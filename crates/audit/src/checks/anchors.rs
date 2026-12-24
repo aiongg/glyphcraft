@@ -149,18 +149,14 @@ pub(crate) fn missing(ctx: &GlyphCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     if marks.is_empty() {
         return;
     }
-    let mut wanted = match ctx.services.default_anchors(font, &glyph.name) {
-        Ok(names) => names,
-        Err(e) => return sink.skip(e.reason),
-    };
-    if wanted.iter().any(|n| n.starts_with('_')) {
-        return;
-    }
-    wanted.retain(|n| marks.contains(n));
-    if wanted.is_empty() {
-        return;
-    }
     for layer in drawn_masters(glyph) {
+        let wanted = |here: &[String]| ctx.services.default_anchors(font, &glyph.name, &layer.id, here);
+        match wanted(&[]) {
+            Ok(names) if names.iter().any(|n| n.starts_with('_')) => return,
+            Ok(names) if !names.iter().any(|n| marks.contains(n)) => continue,
+            Ok(_) => {}
+            Err(e) => return sink.skip(e.reason),
+        }
         let have = match ctx.services.effective_anchors(font, &glyph.name, &layer.id) {
             Ok(names) => names,
             Err(e) => {
@@ -168,7 +164,10 @@ pub(crate) fn missing(ctx: &GlyphCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
                 continue;
             }
         };
-        let lacks: Vec<String> = wanted.iter().filter(|n| !have.contains(n)).cloned().collect();
+        let lacks: Vec<String> = match wanted(&have) {
+            Ok(names) => names.into_iter().filter(|n| marks.contains(n) && !have.contains(n)).collect(),
+            Err(e) => return sink.skip(e.reason),
+        };
         if lacks.is_empty() {
             continue;
         }
@@ -185,20 +184,19 @@ pub(crate) fn mark_without_attachment(ctx: &GlyphCtx<'_>, _: &Params<'_>, sink: 
     if special_glyph(glyph) {
         return;
     }
-    let wanted = match ctx.services.default_anchors(font, &glyph.name) {
-        Ok(names) => names,
-        Err(e) => return sink.skip(e.reason),
-    };
-    let expected: Vec<String> = wanted.into_iter().filter(|n| n.starts_with('_')).collect();
-    if expected.is_empty() {
-        return;
-    }
     for layer in drawn_masters(glyph) {
+        let expected: Vec<String> = match ctx.services.default_anchors(font, &glyph.name, &layer.id, &[]) {
+            Ok(names) => names.into_iter().filter(|n| n.starts_with('_')).collect(),
+            Err(e) => return sink.skip(e.reason),
+        };
+        if expected.is_empty() {
+            return;
+        }
         match ctx.services.effective_anchors(font, &glyph.name, &layer.id) {
             Ok(have) if have.iter().any(|n| n.starts_with('_')) => {}
             Ok(_) => {
                 let message = format!("{} is a combining mark without an attaching anchor (such as {}).", glyph.name, expected.join(", "));
-                sink.push(Hit::new("no-attaching-anchor", message).place(on_layer(layer, expected.clone())));
+                sink.push(Hit::new("no-attaching-anchor", message).place(on_layer(layer, expected)));
             }
             Err(e) => sink.skip(e.reason),
         }

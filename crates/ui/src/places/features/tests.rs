@@ -10,9 +10,9 @@ use crate::places::testing::{drag, element, enter, font, go, key, masters, press
 use crate::testing::TestApp;
 
 /// The field of the line, and those of a rule.
-const TEXT: &str = "Type a text to try a feature on";
-const FROM: &str = "Any of these glyphs";
-const TO: &str = "Become";
+const TEXT: &str = "Sample text";
+const FROM: &str = "Glyphs";
+const TO: &str = "Result";
 
 /// Code by hand with what an edit must leave alone: comments, odd spaces, a class, a lookup with a flag, a language.
 const HAND: &str = "# By hand\n@Low = [n  o\th];\n\nlookup up {\n    lookupflag IgnoreMarks; # marks\n    sub n by H;\n} up;\n\nsub  o  by  H ;   # the big one\nlookupflag 0;\nscript latn;\nlanguage TRK exclude_dflt;\n  sub @Low' n by H;\n";
@@ -75,14 +75,32 @@ fn code(t: &TestApp) -> String {
     t.app.session.font().unwrap().features.features[0].code.clone()
 }
 
-/// Types `text` into the field called `field`. A button, such as that of the place Glyphs, can have the same name.
-fn set(t: &mut TestApp, field: &str, text: &str) {
+/// The field called just `name`, or what is no field and has that name: a list, a button.
+fn control(t: &mut TestApp, name: &str, field: bool) -> String {
     let all = t.ok("ui.elements", json!({"limit": 1000}));
-    let typed = |e: &&Value| e["role"].as_str().is_some_and(|role| role.ends_with("Input"));
-    let field = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == field && typed(e));
-    let field = field.unwrap_or_else(|| panic!("no such field in {all}"))["id"].clone();
+    let is = |e: &&Value| e["label"] == name && e["role"].as_str().is_some_and(|role| role.ends_with("Input")) == field;
+    let found = all["elements"].as_array().unwrap().iter().find(is);
+    found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].as_str().unwrap().to_string()
+}
+
+/// Types `text` into the field called `field`.
+fn set(t: &mut TestApp, field: &str, text: &str) {
+    let field = control(t, field, true);
     t.ok("ui.set", json!({"element": field, "value": text}));
     t.frames(3);
+}
+
+/// Presses what is called just `name`.
+fn click(t: &mut TestApp, name: &str) {
+    let id = exact(t, name);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+fn make(t: &mut TestApp, kind: &str) {
+    press(t, "Add Rule");
+    press(t, "Kind of rule");
+    press(t, kind);
 }
 
 /// Job 96: the shapes are drawn, one press makes the feature, another switches it off.
@@ -92,14 +110,10 @@ fn a_set_the_font_has_shapes_for_is_added_and_switched_with_one_press_each() {
     add_letter(&mut t.app.session, "n.sc", None);
     go(&mut t, json!({"place": "features"}));
     // With N in the font "Small Capitals From Capitals" is ready too.
-    let ready = exact(&mut t, "Small Capitals");
-    t.ok("ui.click", json!({"element": ready}));
-    t.frames(4);
+    click(&mut t, "Small Capitals");
     let of = |t: &TestApp| t.app.session.font().unwrap().features.features.iter().map(|f| (f.name.clone(), f.disabled)).collect::<Vec<_>>();
     assert_eq!(of(&t), [("smcp".to_string(), false)]);
-    let switch = element(&mut t, "On or off: Small Capitals");
-    t.ok("ui.click", json!({"element": switch}));
-    t.frames(3);
+    click(&mut t, "Exported");
     assert_eq!(of(&t), [("smcp".to_string(), true)]);
 }
 
@@ -110,24 +124,28 @@ fn code_one_writes_shows_what_it_changes_in_the_line() {
     t.ok("engine.execute", json!({"command": "font.features.addFeature", "params": {"tag": "ss01", "code": ""}}));
     go(&mut t, json!({"place": "features"}));
     set(&mut t, TEXT, "noh");
-    let button = exact(&mut t, "Code");
-    t.ok("ui.click", json!({"element": button}));
-    t.frames(3);
+    click(&mut t, "Code");
     let field = element(&mut t, "Feature Code");
     t.ok("ui.set", json!({"element": field, "value": "sub n by o;"}));
     t.frames(3);
     assert_eq!(t.app.session.font().unwrap().features.features[0].code, "sub n by o;");
-    assert!(comes(&mut t, "Without Stylistic Set 1"));
-    assert!(comes(&mut t, "With Stylistic Set 1: one glyph changes"));
+    assert!(comes(&mut t, "Off: n o h"));
+    assert!(comes(&mut t, "On: o o h"));
+}
+
+#[test]
+fn a_feature_that_is_not_exported_shows_what_it_would_do() {
+    let mut t = feature("ss01", "sub n by o;");
+    run(&mut t, "font.features.setDisabled", json!({"entries": [{"kind": "feature", "name": "ss01"}], "disabled": true}));
+    set(&mut t, TEXT, "noh");
+    assert!(comes(&mut t, "On: o o h"));
 }
 
 /// The first press in the code puts the caret where it is, not after the last line.
 #[test]
 fn the_first_press_in_the_code_puts_the_caret_there() {
     let mut t = feature("ss01", "sub n by o;\nsub h by o;");
-    let button = exact(&mut t, "Code");
-    t.ok("ui.click", json!({"element": button}));
-    t.frames(3);
+    click(&mut t, "Code");
     assert_eq!(typed_at_the_start(&mut t, "Feature Code"), "~sub n by o;\nsub h by o;");
 }
 
@@ -144,12 +162,12 @@ fn a_rule_is_made_by_typing_letters_seen_at_work_and_kept_as_one_step() {
     let mut t = feature("ss01", "");
     set(&mut t, TEXT, "noh");
     let before = steps(&t);
-    press(&mut t, "Make a rule");
+    press(&mut t, "Add Rule");
     set(&mut t, FROM, "n");
     set(&mut t, TO, "o");
-    assert!(comes(&mut t, "With Stylistic Set 1: one glyph changes"), "the line shows the rule before it is kept");
+    assert!(comes(&mut t, "On: o o h"), "the line shows the rule before it is kept");
     assert_eq!((code(&t), steps(&t)), (String::new(), before));
-    press(&mut t, "Keep the rule");
+    press(&mut t, "Add Rule");
     assert!(code(&t).contains("sub n by o;"), "{}", code(&t));
     assert_eq!(steps(&t), before + 1);
     assert!(comes(&mut t, "n → o"));
@@ -163,38 +181,39 @@ fn every_letter_with_a_form_of_an_ending_gets_it_at_once() {
     }
     run(&mut t, "font.features.addFeature", json!({"tag": "swsh", "code": ""}));
     go(&mut t, json!({"place": "features"}));
-    press(&mut t, "Make a rule");
-    press(&mut t, "Every glyph with a form ending in");
+    press(&mut t, "Add Rule");
+    press(&mut t, "All glyphs with ending");
     press(&mut t, ".swsh");
-    press(&mut t, "Keep the rule");
+    press(&mut t, "Add Rule");
     assert!(code(&t).contains("sub [n o] by [n.swsh o.swsh];"), "{}", code(&t));
 }
 
 #[test]
 fn making_changing_and_taking_out_a_rule_leaves_every_other_byte_of_the_code() {
     let mut t = feature("calt", HAND);
-    press(&mut t, "Make a rule");
+    press(&mut t, "Add Rule");
     set(&mut t, FROM, "h");
     set(&mut t, TO, "n");
-    press(&mut t, "Keep the rule");
+    press(&mut t, "Add Rule");
     let made = code(&t);
     assert!(made.contains("sub h by n;"), "{made}");
     // What was there stands in the same order, with the new lines between.
     let mut lines = made.lines();
     assert!(HAND.lines().all(|old| lines.any(|new| new == old)), "{made}");
     press(&mut t, "h → n");
-    press(&mut t, "Take out");
+    key(&mut t, "Delete", json!({}));
+    t.frames(3);
     assert_eq!(code(&t), HAND);
 
-    press(&mut t, "o → H");
-    press(&mut t, "Change…");
+    press(&mut t, "Edit Rule: o → H");
     set(&mut t, TO, "n");
-    press(&mut t, "Keep the rule");
+    press(&mut t, "Change Rule");
     let changed = HAND.replace("by  H ;", "by  n ;");
     assert_eq!(code(&t), changed);
 
     press(&mut t, "(@Low) n → H");
-    press(&mut t, "Take out");
+    key(&mut t, "Delete", json!({}));
+    t.frames(3);
     assert_eq!(code(&t), changed.replace("  sub @Low' n by H;\n", ""));
 }
 
@@ -202,7 +221,8 @@ fn making_changing_and_taking_out_a_rule_leaves_every_other_byte_of_the_code() {
 fn a_rule_runs_before_another_and_goes_by_a_key() {
     let mut t = feature("calt", "sub h' n by H;\nsub h' o by n;\n");
     press(&mut t, "(h) o → n");
-    press(&mut t, "Run earlier");
+    key(&mut t, "ArrowUp", json!({"alt": true}));
+    t.frames(3);
     assert_eq!(code(&t), "sub h' o by n;\nsub h' n by H;\n");
     key(&mut t, "Escape", json!({}));
     key(&mut t, "ArrowRight", json!({}));
@@ -218,11 +238,12 @@ fn a_rule_the_app_wrote_is_taken_over_when_a_change_of_it_is_kept() {
     run(&mut t, "font.features.addFeature", json!({"tag": "smcp", "automatic": true}));
     go(&mut t, json!({"place": "features"}));
     let (was, before) = (code(&t), steps(&t));
-    press(&mut t, "n → n.sc");
-    assert_eq!((count(&mut t, "Take over"), count(&mut t, "Take out")), (1, 0));
-    press(&mut t, "Change…");
+    assert_eq!((count(&mut t, "Turn Off Automatic Update"), count(&mut t, "Delete Rule")), (1, 0));
+    let row = element(&mut t, "n → n.sc");
+    t.ok("ui.click", json!({"element": row, "count": 2}));
+    t.frames(4);
     set(&mut t, TO, "o");
-    press(&mut t, "Take over and keep");
+    press(&mut t, "Change Rule");
     let entry = &t.app.session.font().unwrap().features.features[0];
     assert!(!entry.automatic);
     assert_eq!((entry.code.clone(), steps(&t)), (was.replace("n.sc", "o"), before + 1));
@@ -231,15 +252,14 @@ fn a_rule_the_app_wrote_is_taken_over_when_a_change_of_it_is_kept() {
 #[test]
 fn a_place_in_the_code_chooses_its_rule() {
     let mut t = feature("calt", "sub h' n by H;\nsub h' o by n;");
-    let button = exact(&mut t, "Code");
-    t.ok("ui.click", json!({"element": button}));
-    t.frames(3);
-    assert_eq!(count(&mut t, "Take out"), 0);
+    click(&mut t, "Code");
     // The middle of the field lies under the last line, so the caret goes to the end.
     let field = element(&mut t, "Feature Code");
     t.ok("ui.click", json!({"element": field}));
     t.frames(4);
-    press(&mut t, "Take out");
+    click(&mut t, "Rules");
+    key(&mut t, "Delete", json!({}));
+    t.frames(3);
     assert_eq!(code(&t).trim_end(), "sub h' n by H;");
 }
 
@@ -249,12 +269,14 @@ fn a_rule_can_be_for_one_language_the_font_names() {
     run(&mut t, "font.features.addPrefix", json!({"name": "Languages", "code": "languagesystem DFLT dflt;\nlanguagesystem latn TRK;"}));
     run(&mut t, "font.features.addFeature", json!({"tag": "locl", "code": ""}));
     go(&mut t, json!({"place": "features"}));
-    press(&mut t, "Make a rule");
+    press(&mut t, "Add Rule");
     set(&mut t, FROM, "n");
     set(&mut t, TO, "o");
-    press(&mut t, "For which language");
+    let list = control(&mut t, "Language", false);
+    t.ok("ui.click", json!({"element": list}));
+    t.frames(4);
     press(&mut t, "Turkish");
-    press(&mut t, "Keep the rule");
+    press(&mut t, "Add Rule");
     let code = code(&t);
     let at = |what: &str| code.find(what).unwrap_or_else(|| panic!("no `{what}` in {code}"));
     assert!(at("script latn;") < at("language TRK") && at("language TRK") < at("sub n by o;"), "{code}");
@@ -269,12 +291,10 @@ fn a_feature_shows_when_the_chosen_one_is_removed() {
         run(&mut t, "font.features.addFeature", json!({"tag": tag, "code": ""}));
     }
     go(&mut t, json!({"place": "features"}));
-    press(&mut t, "Contextual Alternates calt");
-    let button = exact(&mut t, "Remove");
-    t.ok("ui.click", json!({"element": button}));
-    t.frames(4);
+    press(&mut t, "Contextual Alternates");
+    press(&mut t, "Delete Feature");
     assert_eq!(t.app.session.font().unwrap().features.features.len(), 1);
-    assert_eq!(count(&mut t, "Make a rule"), 1);
+    assert_eq!(count(&mut t, "Add Rule"), 1);
 }
 
 #[test]
@@ -288,19 +308,22 @@ fn letters_that_join_are_typed_plainly_and_get_their_forms() {
     }
     go(&mut t, json!({"place": "features"}));
     // The preview font is there when the line knows what the feature changes.
-    assert!(comes(&mut t, "With Required Ligatures: nothing changes"));
-    press(&mut t, "Make a rule");
-    press(&mut t, "Several glyphs become one");
-    set(&mut t, "Glyphs", "با");
-    press(&mut t, "Become: beh_alef-ar");
-    press(&mut t, "Keep the rule");
+    assert!(comes(&mut t, "On: "));
+    make(&mut t, "Join Glyphs");
+    set(&mut t, FROM, "با");
+    press(&mut t, "Result: beh_alef-ar");
+    press(&mut t, "Add Rule");
     assert!(code(&t).contains("sub beh-ar.init alef-ar.fina by beh_alef-ar;"), "{}", code(&t));
 }
 
 #[test]
 fn a_set_gets_the_name_apps_show() {
     let mut t = feature("ss01", "sub n by o;");
-    enter(&mut t, "The name apps show", "Round n");
+    let field = control(&mut t, "Name", true);
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": "Round n"}));
+    key(&mut t, "Return", json!({}));
     assert_eq!(t.app.session.font().unwrap().features.features[0].labels[0].value, "Round n");
 }
 
@@ -323,14 +346,15 @@ fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
     t.app.session.add_document(with_file, Some(folder.join("Test.glyphcraft"))).unwrap();
     t.frames(2);
     go(&mut t, json!({"place": "features", "glyph": "n"}));
-    assert!(comes(&mut t, "Small Capitals smcp, from a file"));
+    assert!(comes(&mut t, "Small Capitals"));
     let all = t.ok("ui.elements", json!({"limit": 2000}));
-    assert!(all["elements"].as_array().unwrap().iter().all(|e| e["label"] != "Small Capitals"), "it is not offered as well");
+    let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Small Capitals").count();
+    assert_eq!(named, 1, "it is not offered as well");
     assert_eq!(count(&mut t, "Included files"), 1, "the shared code without a name has one to read");
     set(&mut t, TEXT, "noh");
-    press(&mut t, "Small Capitals smcp, from a file");
-    assert!(comes(&mut t, "With Small Capitals: one glyph changes"));
-    press(&mut t, "Show that code");
+    click(&mut t, "Small Capitals");
+    assert!(comes(&mut t, "On: n.sc o h"));
+    press(&mut t, "Show Shared Code");
     element(&mut t, "Feature Code");
     let _ = std::fs::remove_dir_all(&folder);
 }
@@ -353,11 +377,11 @@ fn type_name(t: &mut TestApp, name: &str) {
 #[test]
 fn a_list_of_letters_is_made_with_the_plus_and_renamed_in_its_row_with_the_code_that_uses_it() {
     let mut t = feature("ss01", "sub @Low by H;");
-    press(&mut t, "Add a list");
+    press(&mut t, "Add Glyph List");
     type_name(&mut t, "Low");
     assert_eq!(names(&t, "class"), ["Low"]);
     let before = steps(&t);
-    let row = element(&mut t, "Low Low");
+    let row = element(&mut t, "@Low");
     t.ok("ui.click", json!({"element": row, "count": 2}));
     t.frames(8);
     type_name(&mut t, "Small");
@@ -374,7 +398,7 @@ fn features_are_put_in_order_by_dragging_and_by_a_key() {
     }
     go(&mut t, json!({"place": "features"}));
     let before = steps(&t);
-    let (from, to) = (rect(&mut t, "Stylistic Set 1 ss01"), rect(&mut t, "Stylistic Set 3 ss03"));
+    let (from, to) = (rect(&mut t, "Stylistic Set 1"), rect(&mut t, "Stylistic Set 3"));
     drag(&mut t, PointerButton::Primary, from.left_center() + vec2(20.0, 0.0), to.left_bottom() + vec2(20.0, -2.0));
     assert_eq!(names(&t, "feature"), ["ss02", "ss03", "ss01"]);
     key(&mut t, "ArrowUp", json!({"alt": true}));
@@ -389,9 +413,8 @@ fn what_new_letters_put_out_of_date_is_updated_with_one_press() {
     run(&mut t, "font.features.update", json!({}));
     add_letter(&mut t.app.session, "o.sc", None);
     go(&mut t, json!({"place": "features"}));
-    assert!(comes(&mut t, "Update all"));
     let before = steps(&t);
-    press(&mut t, "Update all");
+    press(&mut t, "Update All Features");
     let font = t.app.session.font().unwrap();
     assert!(font.features.features.iter().any(|f| f.name == "smcp" && f.code.contains("o.sc")));
     assert_eq!(steps(&t), before + 1);
@@ -405,19 +428,21 @@ fn a_right_click_turns_several_off_at_once_and_the_search_finds_by_any_name() {
     }
     run(&mut t, "font.features.addClass", json!({"name": "Low", "code": "n o"}));
     go(&mut t, json!({"place": "features"}));
-    press(&mut t, "Stylistic Set 1 ss01");
+    press(&mut t, "Stylistic Set 1");
     let before = steps(&t);
-    let other = element(&mut t, "Small Capitals smcp");
+    let other = element(&mut t, "Small Capitals");
     t.ok("ui.click", json!({"element": other, "mods": ["cmd"]}));
     t.frames(6);
     t.ok("ui.click", json!({"element": other, "button": "right"}));
     t.frames(6);
-    press(&mut t, "Turn off");
+    press(&mut t, "Exclude from Export");
     assert!(t.app.session.font().unwrap().features.features.iter().all(|f| f.disabled));
     assert_eq!(steps(&t), before + 1);
-    for (text, found) in [("small cap", "Small Capitals smcp"), ("SS01", "Stylistic Set 1 ss01"), ("@low", "Low Low")] {
-        set(&mut t, "Find a feature", text);
-        let rows = ["Small Capitals smcp", "Stylistic Set 1 ss01", "Low Low"].map(|row| (row, count(&mut t, row)));
+    press(&mut t, "Panel Menu");
+    press(&mut t, "Find Feature");
+    for (text, found) in [("small cap", "Small Capitals"), ("SS01", "Stylistic Set 1"), ("@low", "@Low")] {
+        set(&mut t, "Find Feature", text);
+        let rows = ["Small Capitals", "Stylistic Set 1", "@Low"].map(|row| (row, count(&mut t, row)));
         assert_eq!(rows.into_iter().filter(|(_, n)| *n > 0).map(|(row, _)| row).collect::<Vec<_>>(), [found], "{text}");
     }
 }
@@ -437,7 +462,7 @@ fn ligatures() -> TestApp {
 fn a_feature_typed_by_its_tag_is_the_one_that_is_added() {
     let mut t = started();
     go(&mut t, json!({"place": "features"}));
-    press(&mut t, "Add a feature");
+    press(&mut t, "Add Feature…");
     enter(&mut t, "Search features", "liga");
     t.frames(3);
     let names: Vec<String> = t.app.session.font().unwrap().features.features.iter().map(|f| f.name.clone()).collect();
@@ -448,12 +473,11 @@ fn a_feature_typed_by_its_tag_is_the_one_that_is_added() {
 #[test]
 fn a_ligature_is_made_by_typing_its_letters_and_its_name() {
     let mut t = ligatures();
-    press(&mut t, "Make a rule");
-    press(&mut t, "Several glyphs become one");
+    make(&mut t, "Join Glyphs");
     t.ok("ui.text", json!({"text": "fi"}));
     t.frames(3);
     set(&mut t, TO, "f_i");
-    press(&mut t, "Keep the rule");
+    press(&mut t, "Add Rule");
     assert!(code(&t).contains("sub f i by f_i;"), "{}", code(&t));
 }
 
@@ -461,17 +485,28 @@ fn a_ligature_is_made_by_typing_its_letters_and_its_name() {
 fn a_joined_letter_gets_the_name_standard_ligatures_go_by_in_one_step() {
     let mut t = ligatures();
     let before = steps(&t);
-    press(&mut t, "Rename to fi");
+    press(&mut t, "Rename f_i to fi");
     let font = t.app.session.font().unwrap();
     assert!(font.glyph("fi").is_some() && font.glyph("f_i").is_none());
     let liga = &font.features.features[0];
     assert!(liga.automatic && liga.code.contains("sub f i by fi;"), "{}", liga.code);
-    assert_eq!((steps(&t), count(&mut t, "Rename to")), (before + 1, 0));
+    assert_eq!((steps(&t), count(&mut t, "Rename f_i")), (before + 1, 0));
 }
 
 #[test]
 fn escape_with_nothing_open_stays_in_features() {
     let mut t = feature("ss01", "sub n by o;");
     key(&mut t, "Escape", json!({}));
-    assert!(comes(&mut t, "Make a rule"));
+    assert!(comes(&mut t, "Add Rule"));
+}
+
+/// Properties: a feature is for a language as long as it has rules for it.
+#[test]
+fn a_language_goes_with_its_rules() {
+    let mut t = feature("locl", "sub h by n;\nscript latn;\nlanguage TRK;\nsub n by o;\n");
+    let before = steps(&t);
+    press(&mut t, "Remove Language: Turkish");
+    let code = code(&t);
+    assert!(code.contains("sub h by n;") && !code.contains("sub n by o;"), "{code}");
+    assert_eq!((steps(&t), count(&mut t, "Remove Language: Turkish")), (before + 1, 0));
 }

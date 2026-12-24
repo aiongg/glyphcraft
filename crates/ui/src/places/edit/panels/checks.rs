@@ -1,20 +1,31 @@
-//! The panel Checks (card C1): errors and repairs.
+//! The panel Checks (card C1): errors and repairs. What it shows is [`crate::places::edit::checks`], which Release shows too.
 
+use craft::ui::runtime::env::Env;
 use egui::Ui;
 
 use super::super::Edit;
-use super::super::frame::bodies;
+use super::super::checks::ChecksWords;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::places::PlaceCx;
+use crate::places::kit::panel::MenuRow;
 use crate::shell::dock::PanelId;
 
-pub const DEF: PanelDef =
-    PanelDef::new("edit.checks", |w| &w.edit_checks, |w| &w.edit_checks_for, "checks", Stands::Dock, Body::Own(show)).replaces(&[PanelId::FontAudit]);
+pub const DEF: PanelDef = PanelDef::new("edit.checks", |w| &w.edit_checks, |w| &w.edit_checks_for, "checks", Stands::Dock, Body::Own(show))
+    .replaces(&[PanelId::FontAudit])
+    .menu(rows, picked);
 
-/// What the panel keeps from pass to pass.
+/// What the panel keeps from pass to pass is kept with the checks, in `Edit::checks`.
 #[derive(Default)]
 pub struct State {}
 
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    bodies::checks(edit, ui, cx);
+    edit.checks.show(ui, cx, false);
+}
+
+fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
+    edit.checks.menu(&Env::of(ui).words::<ChecksWords>())
+}
+
+fn picked(edit: &mut Edit, row: &'static str, cx: &mut PlaceCx<'_>) {
+    edit.checks.picked(row, cx);
 }

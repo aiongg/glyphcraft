@@ -33,11 +33,13 @@ pub struct Grab {
 }
 
 impl Grab {
-    pub fn of(known: &Known, font: &Font, weight: &Weight, glyph: &Arc<str>, spot: &Arc<str>) -> Option<Grab> {
+    /// `every`: all masters that have the anchor, not the drawings of `weight` alone.
+    pub fn of(known: &Known, font: &Font, weight: &Weight, glyph: &Arc<str>, spot: &Arc<str>, every: bool) -> Option<Grab> {
         let shown = live(font, &known.data, weight, glyph).into_iter().find(|s| s.name == *spot)?;
         let drawn = font.glyph(glyph)?;
         let mut at = Vec::new();
-        for id in weight.sources() {
+        let ids: Vec<&str> = if every { font.masters.iter().map(|m| m.id.as_str()).collect() } else { weight.sources().collect() };
+        for id in ids {
             let Some(layer) = drawn.layer(id) else { continue };
             if let Some(a) = layer.anchors.iter().find(|a| a.name == **spot) {
                 at.push((id.to_string(), a.x, a.y, true));

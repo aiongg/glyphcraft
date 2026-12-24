@@ -21,9 +21,11 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_model::curve_type::quadratic_curves;
-use glyphcraft_tools::ToolOptions;
 use glyphcraft_tools::options::{Convert, Cut, Edges, Hint, Measures};
+use glyphcraft_tools::rapid::RapidMode;
+use glyphcraft_tools::spiro::Spiro;
 use glyphcraft_tools::tt_instructor::TtDirection;
+use glyphcraft_tools::{Modifiers, ToolOptions};
 use serde_json::{Value, json};
 
 use super::options::{Hints, NOTES};
@@ -32,7 +34,7 @@ use crate::app::catalog::SELECT_TOOL;
 use crate::app::models::palette::TransformModel;
 use crate::canvas::{hinting, hoi};
 use crate::places::PlaceCx;
-use crate::places::edit::bar::{self, act, grid, icon, icons, label, line, number, option, set, set_grid, shown, take};
+use crate::places::edit::bar::{self, act, grid, icon, icons, label, line, number, option, set, shown, take};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Button, Choice, IconButton, List, Number, Segment, Slider, follow};
 use crate::places::shared::turned;
@@ -47,6 +49,12 @@ craft::ui::words! {
         intersect: "glyphcraftToolBar.intersect" = "Intersect";
         smooth_node: "glyphcraftToolBar.smoothNode" = "Smooth node";
         corner_node: "glyphcraftToolBar.cornerNode" = "Corner node";
+        /// Rapid Pen and Spiro Pen: a node between a line and a curve, and a smooth node that lets the curve bend faster.
+        line_curve: "glyphcraftToolBar.lineThenCurve" = "Line then curve";
+        curve_line: "glyphcraftToolBar.curveThenLine" = "Curve then line";
+        loose: "glyphcraftToolBar.looseCurve" = "Loose curve";
+        curve: "glyphcraftToolBar.curveNode" = "Curve";
+        corner: "glyphcraftToolBar.corner" = "Corner";
         keep_shape: "glyphcraftToolBar.keepShape" = "Keep Curve Shape";
         cubic: "glyphcraftToolBar.cubic" = "Cubic curves";
         quadratic: "glyphcraftToolBar.quadratic" = "Quadratic curves";
@@ -129,7 +137,15 @@ pub fn show(ui: &mut Ui, button: &str, hints: Hints, cx: &mut PlaceCx<'_>) -> Op
     match button {
         "select" | "lasso" => select(ui, cx, words),
         "convert" => convert(ui, cx, words),
-        "pen" | "rapid" | "spiro" => pens(ui, cx, words),
+        "pen" => pens(ui, cx, words),
+        "rapid" => {
+            rapid(ui, cx, words);
+            pens(ui, cx, words);
+        }
+        "spiro" => {
+            spiro(ui, cx, words);
+            pens(ui, cx, words);
+        }
         "pencil" => pencil(ui, cx, words),
         "thickness" => thickness(ui, cx, words),
         "pixel" => pixel(ui, cx, words),
@@ -212,6 +228,42 @@ fn draws_quadratic(cx: &mut PlaceCx<'_>, options: &ToolOptions) -> bool {
     options.quadratic.or_else(|| of_layer(cx)).unwrap_or_else(|| cx.view.doc.font.draws_quadratic())
 }
 
+/// The keys that are down, as the tools read them.
+fn held(ui: &Ui) -> Modifiers {
+    let now = ui.input(|i| i.modifiers);
+    Modifiers { shift: now.shift, alt: now.alt, cmd: now.command, ctrl: false }
+}
+
+/// The node a click adds. While a key is held the bar shows the kind it gives.
+fn rapid(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
+    let kinds = [
+        Segment::icon(RapidMode::Curve, Icon::NodeSmooth, words.curve.as_str()),
+        Segment::icon(RapidMode::Corner, Icon::NodeCorner, words.corner.as_str()).key("Alt"),
+        Segment::icon(RapidMode::Tangent, Icon::NodeLineCurve, words.line_curve.as_str()).key("Ctrl Alt"),
+    ];
+    let now = bar::options(cx).rapid.held(held(ui));
+    if let Some(to) = icons(ui, Some(now), &kinds) {
+        set(cx, "rapid", json!(to));
+    }
+    line(ui);
+}
+
+/// As for [`rapid`].
+fn spiro(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
+    let kinds = [
+        Segment::icon(Spiro::Smooth, Icon::NodeSmooth, words.curve.as_str()),
+        Segment::icon(Spiro::Loose, Icon::NodeLoose, words.loose.as_str()).key("Shift"),
+        Segment::icon(Spiro::Corner, Icon::NodeCorner, words.corner.as_str()).key("Alt"),
+        Segment::icon(Spiro::CurveLine, Icon::NodeCurveLine, words.curve_line.as_str()).key("Ctrl"),
+        Segment::icon(Spiro::LineCurve, Icon::NodeLineCurve, words.line_curve.as_str()).key("Ctrl Shift"),
+    ];
+    let now = bar::options(cx).spiro.held(held(ui));
+    if let Some(to) = icons(ui, Some(now), &kinds) {
+        set(cx, "spiro", json!(to));
+    }
+    line(ui);
+}
+
 fn pens(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let now = bar::options(cx);
     let quadratic = draws_quadratic(cx, &now);
@@ -242,7 +294,8 @@ fn pencil(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
 
 fn thickness(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let now = bar::options(cx);
-    let reach = [(false, words.at_node.as_str()), (true, words.whole.as_str())];
+    // Shift takes the whole path for one drag.
+    let reach = [(false, words.at_node.as_str(), ""), (true, words.whole.as_str(), "Shift")];
     if let Some(to) = bar::words(ui, Some(now.whole_stroke), &reach) {
         set(cx, "wholeStroke", json!(to));
     }
@@ -262,7 +315,7 @@ fn pixel(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let name = words.pixel.as_str();
     let field = Number::new(name, Some(grid(cx)).filter(|size| *size > 0.0)).icon(Icon::Pixel).range(1.0..=MAX_GRID);
     if let Some(turn) = number(ui, field.common(&[20.0, 25.0, 50.0, 100.0]), COMMON) {
-        follow(cx, name, turn, set_grid);
+        follow(cx, name, turn, |to| CommandRef::with_params("font.settings.set", json!({ "gridSpacing": to })));
     }
     let forms = [
         Segment::icon(false, Icon::TipSquare, words.square_pixel.as_str()),
@@ -395,7 +448,7 @@ fn notes(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
 }
 
 fn hint(ui: &mut Ui, format: Hints, cx: &mut PlaceCx<'_>, words: &ToolBarWords) -> Option<Pick> {
-    let formats = [(Hints::PostScript, words.postscript.as_str()), (Hints::TrueType, words.truetype.as_str())];
+    let formats = [(Hints::PostScript, words.postscript.as_str(), ""), (Hints::TrueType, words.truetype.as_str(), "")];
     let other = bar::words(ui, Some(format), &formats).map(Pick::Hints);
     line(ui);
     if format == Hints::PostScript {

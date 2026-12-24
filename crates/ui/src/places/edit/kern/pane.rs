@@ -1,4 +1,4 @@
-//! The options row, and the held pair in the panel Properties: both letters with the value between them, under each
+//! The options bar, and the held pair in the panel Properties: both letters with the value between them, under each
 //! letter how many move with it, and the letters of both groups in two columns. The letters stand as on the paper, so of
 //! a pair read from right to left the first one stands at the right.
 
@@ -32,7 +32,7 @@ const VALUE: f32 = 76.0;
 const SHOWN: usize = 80;
 const FOLDED: usize = 9;
 const LETTER: f32 = 26.0;
-/// The letters of the pair in the panel and in the options row: the room they stand in and their size.
+/// The letters of the pair in the panel and in the options bar: the room they stand in and their size.
 const LARGE: (f32, f32) = (56.0, 46.0);
 /// The field of the value, and a button beside it.
 const FIELD: f32 = 58.0;
@@ -126,8 +126,9 @@ impl Kern {
         if bar::icon(ui, IconButton::new(Icon::KernGroup, words.behind.as_str()).on(self.behind)) {
             self.behind = !self.behind;
         }
-        // The canvas writes the value at the held pair alone.
-        let _ = bar::icon(ui, IconButton::new(Icon::Numbers, words.numbers.as_str()).on(false).off(true));
+        if bar::icon(ui, IconButton::new(Icon::Numbers, words.numbers.as_str()).on(self.numbers)) {
+            self.numbers = !self.numbers;
+        }
         bar::line(ui);
         if bar::button(ui, Button::new(words.kern_all.as_str())) {
             cx.fire(CommandRef::new("dialog.autoKern"));

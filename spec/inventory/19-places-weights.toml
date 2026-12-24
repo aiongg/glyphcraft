@@ -75,3 +75,41 @@ ref = "docs/ui-places.md"
 status = "inferred"
 own = true
 notes = "`crates/engine/src/cmd/weight_kinks.rs`. The limit is 0.2% of the em when none is given."
+
+[[behavior]]
+id = "places.weights.lists"
+area = "interpolation"
+milestone = "M5"
+summary = "The screen Masters has three lists at the left, Masters, Styles and Axes. A row of the first two shows a letter, the name and the place in design units; a style has the sign for its export and an axis its tag and an eye for whether apps show it. What is selected is held, and Properties shows its values. The bottom row adds, copies a master, spreads the styles evenly by the stem of the font's plain letter, and deletes; styles and axes are ordered by dragging. The menus add a style at every usual weight between the masters, a master from another font, and open the cross-axis mappings. Everything is one undo step."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+guesses = [
+    "A copy of a master goes one design unit beside its master on the weight axis, towards the other masters when it is the last one, because two masters at one place leave no weights between them.",
+    "Distribute Weights Evenly makes the stem grow by as many units from style to style, not by the same ratio.",
+    "Deleting a master leaves a style at its place, which is calculated from then on.",
+]
+
+[[behavior]]
+id = "places.weights.map"
+area = "interpolation"
+milestone = "M5"
+summary = "The middle of the screen Masters has a map of two axes with the masters as squares, the styles as rings and a dashed cross at the place one looks at, a large sample at that place, and a text in every master or style. A press on the map selects a master or a style. A drag moves only the place one looks at, to whole design units and to a master or style that is near, and changes nothing in the font. A font with one axis has a line, one with more than two chooses which axes show, and one without axes has no map. An optical size axis is drawn so that the same distance is the same factor."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[behavior]]
+id = "places.weights.forms"
+area = "interpolation"
+milestone = "M5"
+summary = "Properties of a style has its name, whether it is exported, its place on every axis in design units, its weight and width class and the style it is the bold of. A place goes no further than the outermost masters, and a place where another style lies has a red edge. Properties of an axis has its name, its tag, whether apps show it, the minimum, default and maximum in the numbers a user of the font sees, and the axis map as a line whose points are dragged, added, typed and deleted. Reset takes the axis's own map out, so that it follows from the masters and styles again."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+guesses = [
+    "Minimum, default and maximum are the user numbers of the first point of the axis map, the origin master and the last point; the masters stay where they are.",
+    "A range that the source file states cannot be changed here.",
+    "The ends of the axis map keep their design value while they are dragged.",
+    "A tag typed here has exactly four characters.",
+]

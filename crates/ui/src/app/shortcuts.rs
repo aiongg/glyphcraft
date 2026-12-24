@@ -21,7 +21,7 @@ use crate::shell::commands::{MODULES, SCOPED_KEYS, find};
 use crate::shell::{getters, numbered_keys};
 
 /// The section the tools' letters are listed under.
-const TOOLS_SECTION: &str = "Tools";
+pub const TOOLS_SECTION: &str = "Tools";
 /// The section the keys of one area are listed under.
 const AREA_SECTION: &str = "Keys of one area";
 /// Most shortcuts of macros and filter modules the keymap gets: it leaves out definitions past its own limit, and the

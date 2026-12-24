@@ -144,6 +144,12 @@ pub struct Hollow {
     pub handle: Color32,
     pub node_width: f32,
     pub handle_width: f32,
+    /// How much larger a selected node is.
+    pub selected_scale: f32,
+    /// The edge of an anchor and its name; a selected one has [`Tokens::anchor`] for both.
+    pub anchor: Color32,
+    pub anchor_width: f32,
+    pub anchor_name: Color32,
     /// The inside of the edited glyph.
     pub glyph: Color32,
 }

@@ -1,10 +1,10 @@
-//! The steps of a change: what each does, its numbers, and the commands it becomes.
+//! The steps of a recipe: what each does, its numbers, and the commands it becomes.
 
 use glyphcraft_model::Font;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::ChangeWords;
+use super::BatchWords;
 
 /// Most steps in a row.
 pub const MAX_STEPS: usize = 12;
@@ -17,63 +17,131 @@ const LEAST_WEIGHT: f64 = 0.5;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
-    Size,
-    Width,
     Thickness,
+    Width,
+    Corners,
     Slant,
+    Size,
     Sides,
+    Extremes,
+    Overlap,
+    Roughen,
     OneWidth,
     Move,
-    Corners,
     Outline,
+    Hatch,
+    Extrude,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 9] =
-        [Kind::Size, Kind::Width, Kind::Thickness, Kind::Slant, Kind::Sides, Kind::OneWidth, Kind::Move, Kind::Corners, Kind::Outline];
+    /// All of them, in the order of the menu. The first ones are what one needs most.
+    pub const ALL: [Kind; 14] = [
+        Kind::Thickness,
+        Kind::Width,
+        Kind::Corners,
+        Kind::Slant,
+        Kind::Size,
+        Kind::Sides,
+        Kind::Extremes,
+        Kind::Overlap,
+        Kind::Roughen,
+        Kind::OneWidth,
+        Kind::Move,
+        Kind::Outline,
+        Kind::Hatch,
+        Kind::Extrude,
+    ];
+    /// How many of [`Kind::ALL`] stand over the line in the menu.
+    pub const USUAL: usize = 9;
 
-    pub fn title(self, words: &ChangeWords) -> &str {
+    /// Its row in the menu, and its section in what the window keeps folded.
+    pub fn id(self) -> &'static str {
         match self {
-            Kind::Size => words.size_step.as_str(),
+            Kind::Thickness => "batch.weight",
+            Kind::Width => "batch.width",
+            Kind::Corners => "batch.corners",
+            Kind::Slant => "batch.slant",
+            Kind::Size => "batch.scale",
+            Kind::Sides => "batch.spacing",
+            Kind::Extremes => "batch.extremes",
+            Kind::Overlap => "batch.overlap",
+            Kind::Roughen => "batch.roughen",
+            Kind::OneWidth => "batch.oneWidth",
+            Kind::Move => "batch.move",
+            Kind::Outline => "batch.offset",
+            Kind::Hatch => "batch.hatch",
+            Kind::Extrude => "batch.extrude",
+        }
+    }
+
+    pub fn of(id: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|kind| kind.id() == id)
+    }
+
+    pub fn title(self, words: &BatchWords) -> &str {
+        match self {
+            Kind::Thickness => words.weight_step.as_str(),
             Kind::Width => words.width_step.as_str(),
-            Kind::Thickness => words.thickness_step.as_str(),
+            Kind::Corners => words.corners_step.as_str(),
             Kind::Slant => words.slant_step.as_str(),
-            Kind::Sides => words.sides_step.as_str(),
+            Kind::Size => words.scale_step.as_str(),
+            Kind::Sides => words.spacing_step.as_str(),
+            Kind::Extremes => words.extremes_step.as_str(),
+            Kind::Overlap => words.overlap_step.as_str(),
+            Kind::Roughen => words.roughen_step.as_str(),
             Kind::OneWidth => words.one_width_step.as_str(),
             Kind::Move => words.move_step.as_str(),
-            Kind::Corners => words.corners_step.as_str(),
-            Kind::Outline => words.outline_step.as_str(),
+            Kind::Outline => words.offset_step.as_str(),
+            Kind::Hatch => words.hatch_step.as_str(),
+            Kind::Extrude => words.extrude_step.as_str(),
         }
     }
 
-    /// The names of its numbers. A step with one number has no second name.
-    pub fn numbers(self, words: &ChangeWords) -> (&str, Option<&str>) {
-        match self {
-            Kind::Size | Kind::Width => (words.percent.as_str(), None),
-            Kind::Thickness => (words.thicker.as_str(), None),
-            Kind::Slant => (words.degrees.as_str(), None),
-            Kind::Sides => (words.left.as_str(), Some(words.right.as_str())),
-            Kind::OneWidth => (words.width.as_str(), None),
-            Kind::Move => (words.across.as_str(), Some(words.up.as_str())),
-            Kind::Corners => (words.radius.as_str(), None),
-            Kind::Outline => (words.grow.as_str(), None),
-        }
+    /// Whether it has nothing to set.
+    pub fn bare(self) -> bool {
+        matches!(self, Kind::Extremes | Kind::Overlap)
     }
 
-    /// Whether it has a second number.
-    fn has_second(self) -> bool {
-        matches!(self, Kind::Sides | Kind::Move)
-    }
-
-    /// How far its numbers go.
+    /// How far its first number goes.
     fn range(self) -> (f64, f64) {
         match self {
             Kind::Size | Kind::Width => (1.0, 1000.0),
             Kind::Thickness => (-MOST_WEIGHT, MOST_WEIGHT),
             Kind::Slant => (-60.0, 60.0),
             Kind::OneWidth => (0.0, 65_535.0),
-            Kind::Corners => (0.0, 10_000.0),
+            Kind::Corners | Kind::Roughen | Kind::Extrude => (0.0, 10_000.0),
+            Kind::Hatch => (1.0, 10_000.0),
             Kind::Sides | Kind::Move | Kind::Outline => (-10_000.0, 10_000.0),
+            Kind::Extremes | Kind::Overlap => (0.0, 0.0),
+        }
+    }
+
+    /// How far its second number goes, and what it is at first; `None` for a step with one number.
+    fn second(self) -> Option<((f64, f64), f64)> {
+        match self {
+            Kind::Sides | Kind::Move => Some(((-10_000.0, 10_000.0), 0.0)),
+            // The length of the pieces an outline is cut into.
+            Kind::Roughen => Some(((1.0, 10_000.0), 50.0)),
+            // Angles.
+            Kind::Hatch => Some(((-360.0, 360.0), 45.0)),
+            Kind::Extrude => Some(((-360.0, 360.0), -45.0)),
+            _ => None,
+        }
+    }
+
+    /// Where its slider goes from and to in a font with `em` units, and whether the same distance on it is the same factor.
+    /// `None` for a step without a slider.
+    pub fn track(self, way: Way, em: f64) -> Option<((f64, f64), bool)> {
+        let units = |most: f64| (most * em / 1000.0).round();
+        match self {
+            Kind::Size | Kind::Width => Some(((25.0, 400.0), true)),
+            Kind::Thickness if way == Way::Percent => Some(((-100.0, 100.0), false)),
+            Kind::Thickness | Kind::Outline => Some(((-units(100.0), units(100.0)), false)),
+            Kind::Slant => Some(((-45.0, 45.0), false)),
+            Kind::Corners | Kind::Roughen => Some(((0.0, units(100.0)), false)),
+            Kind::Extrude => Some(((0.0, units(200.0)), false)),
+            Kind::Hatch => Some(((1.0, units(100.0).max(2.0)), false)),
+            Kind::Sides | Kind::Extremes | Kind::Overlap | Kind::OneWidth | Kind::Move => None,
         }
     }
 
@@ -105,7 +173,7 @@ pub enum Way {
 }
 
 impl Way {
-    pub fn title(self, words: &ChangeWords) -> &str {
+    pub fn title(self, words: &BatchWords) -> &str {
         match self {
             Way::Keep => words.stems_keep.as_str(),
             Way::Thinner => words.stems_thinner.as_str(),
@@ -129,16 +197,17 @@ pub struct Step {
 
 impl Step {
     pub fn new(kind: Kind, a: f64) -> Step {
-        Step { kind, a, b: 0.0, way: kind.ways().first().copied().unwrap_or_default() }
+        Step { kind, a, b: kind.second().map_or(0.0, |(_, usual)| usual), way: kind.ways().first().copied().unwrap_or_default() }
     }
 
-    /// The step as it is added: it changes nothing until a number is given.
+    /// The step as it is added: one that only has an amount changes nothing until it is given.
     pub fn neutral(kind: Kind, width: f64) -> Step {
         Step::new(
             kind,
             match kind {
                 Kind::Size | Kind::Width => 100.0,
                 Kind::OneWidth => width.round(),
+                Kind::Hatch => 20.0,
                 _ => 0.0,
             },
         )
@@ -146,10 +215,9 @@ impl Step {
 
     /// The step with numbers and a way that fit its kind, whatever a file or a person gave.
     pub fn sound(mut self) -> Step {
-        let (low, high) = self.kind.range();
-        let fit = |v: f64, other: f64| if v.is_finite() { v.clamp(low, high) } else { other };
-        self.a = fit(self.a, Step::neutral(self.kind, 0.0).a);
-        self.b = if self.kind.has_second() { fit(self.b, 0.0) } else { 0.0 };
+        let fit = |v: f64, (low, high): (f64, f64), other: f64| if v.is_finite() { v.max(low).min(high) } else { other };
+        self.a = fit(self.a, self.kind.range(), Step::neutral(self.kind, 0.0).a);
+        self.b = self.kind.second().map_or(0.0, |(range, usual)| fit(self.b, range, usual));
         if !self.kind.ways().contains(&self.way) {
             self.way = self.kind.ways().first().copied().unwrap_or_default();
         }
@@ -160,14 +228,16 @@ impl Step {
     pub fn idle(&self) -> bool {
         match self.kind {
             Kind::Size | Kind::Width => self.a == 100.0,
-            Kind::OneWidth => false,
-            _ => self.a == 0.0 && self.b == 0.0,
+            Kind::OneWidth | Kind::Extremes | Kind::Overlap | Kind::Hatch => false,
+            Kind::Sides | Kind::Move => self.a == 0.0 && self.b == 0.0,
+            Kind::Thickness | Kind::Corners | Kind::Slant | Kind::Roughen | Kind::Outline | Kind::Extrude => self.a == 0.0,
         }
     }
 
     /// Whether it works on outlines alone, so that a letter made of parts has to be drawn first.
     pub fn needs_outlines(&self) -> bool {
-        !self.idle() && (matches!(self.kind, Kind::Thickness | Kind::Corners | Kind::Outline) || self.keeps_stems())
+        let filter = matches!(self.kind, Kind::Thickness | Kind::Corners | Kind::Outline | Kind::Roughen | Kind::Hatch | Kind::Extrude);
+        !self.idle() && (filter || self.keeps_stems())
     }
 
     fn keeps_stems(&self) -> bool {
@@ -290,6 +360,21 @@ pub fn commands(step: &Step, font: &Font, glyphs: &[String], stems: &mut Stems) 
             }
             out.push(("filter.offsetCurve", json!({ "glyphs": glyphs, "layers": layers, "horizontal": step.a, "keepCompatible": true })));
         }
+        Kind::Extremes => out.push(("path.addExtremes", json!({ "glyphs": glyphs, "layers": layers }))),
+        Kind::Overlap => out.push(("path.removeOverlap", json!({ "glyphs": glyphs, "layers": layers }))),
+        Kind::Roughen => out.push((
+            "filter.roughen",
+            json!({ "glyphs": glyphs, "layers": layers, "segmentLength": step.b, "horizontal": step.a, "vertical": step.a }),
+        )),
+        Kind::Hatch => {
+            // The command's own shape: a line is a quarter as wide as the way to the next one.
+            let line = (step.a / 4.0).max(1.0);
+            out.push((
+                "filter.hatchOutline",
+                json!({ "glyphs": glyphs, "layers": layers, "stepWidth": step.a, "angle": step.b, "strokeWidth": line }),
+            ));
+        }
+        Kind::Extrude => out.push(("filter.extrude", json!({ "glyphs": glyphs, "layers": layers, "offset": step.a, "angle": step.b }))),
     }
     out
 }
@@ -321,8 +406,11 @@ mod tests {
         let odd = Step { kind: Kind::Size, a: f64::NAN, b: f64::INFINITY, way: Way::Units }.sound();
         assert_eq!((odd.a, odd.b, odd.way), (100.0, 0.0, Way::Keep));
         assert_eq!(Step::new(Kind::Size, 0.0).sound().a, 1.0);
+        let acts = [Kind::OneWidth, Kind::Extremes, Kind::Overlap, Kind::Hatch];
         for kind in Kind::ALL {
-            assert_eq!(Step::neutral(kind, 500.0).idle(), kind != Kind::OneWidth, "{kind:?}");
+            let step = Step::neutral(kind, 500.0);
+            assert_eq!(step.idle(), !acts.contains(&kind), "{kind:?}");
+            assert_eq!((step.clone().sound(), Kind::of(kind.id())), (step, Some(kind)));
         }
     }
 }

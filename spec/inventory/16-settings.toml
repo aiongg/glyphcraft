@@ -1544,14 +1544,14 @@ observe = [
 
 [[command]]
 id = "settings.editShortcuts"
-label = "Edit Shortcuts…"
-menu = []
+label = "Keyboard Shortcuts…"
+menu = ["Help"]
 shortcut = ""
 kind = "ui"
 params = "{open?: bool, command?: id}"
 area = "ui-chrome"
 milestone = "M14"
-summary = "Opens the Keyboard Shortcuts dialog from Settings › Shortcuts, on a command when one is named: the list of commands with search, the recorder, removing and resetting a shortcut, and the question about a combination another command has. Every edit is live; Cancel takes the edits back."
+summary = "Opens the Keyboard Shortcuts dialog from the Help menu or Settings › Shortcuts, on a command when one is named: the list of commands with search, the recorder, removing and resetting a shortcut, and the question about a combination another command has. Every edit is live; Cancel takes the edits back. Its fixed keys list, under a heading for each tool of Edit, what one holds while the tool works; opened from the Help menu with a drawing tool in hand, it stands at that tool."
 ref = "Settings › Shortcuts"
 status = "inferred"
 own = true

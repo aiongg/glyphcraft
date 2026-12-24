@@ -49,7 +49,7 @@ mod tests {
             for with_edit in [false, true] {
                 let mut states = json!({ old: { "size": 200.0 }, "proof": { "page": "text" } });
                 if with_edit {
-                    states["edit"] = json!({ "tool": "text", "faces": ["oval"], "styles": { "page": "axes" } });
+                    states["edit"] = json!({ "tool": "text", "faces": ["oval"] });
                 }
                 let pane = json!({ "open": false, "width": 260.0 });
                 let slot = json!({ "place": old, "left": pane, "states": states });
@@ -70,7 +70,7 @@ mod tests {
                 let edit = state(&places.first.made);
                 assert_eq!(edit["tool"], tool, "{old}");
                 if with_edit {
-                    assert_eq!((&edit["faces"], &edit["styles"]["page"]), (&json!(["oval"]), &json!("axes")), "{old}");
+                    assert_eq!(&edit["faces"], &json!(["oval"]), "{old}");
                 }
                 assert!(places.first.made.contains_key("proof"), "{old}");
                 let written = places.stored_value();
@@ -84,21 +84,6 @@ mod tests {
                 let second = places.second.as_ref().unwrap();
                 assert_eq!((places.first.place, second.place, &state(&second.made)["tool"]), ("weights", "edit", &json!(tool)), "{old}");
             }
-        }
-    }
-
-    /// Who had taken Edit out of the bar beside one of these gets it back; the other places stay as they were chosen.
-    #[test]
-    fn the_bar_has_edit_when_it_had_one_of_these_places() {
-        for (shown, edit) in [
-            (json!({ "edit": false, "compare": true }), false),
-            (json!({ "edit": false, "compare": true, "draw": true }), true),
-            (json!({ "edit": false, "compare": true, "draw": false, "space": false, "kern": false }), true),
-        ] {
-            let window = Arrangement::read(&json!({ "first": { "place": "proof" }, "shown": shown }));
-            assert_eq!(window.shown.get("edit").copied().unwrap_or(true), edit, "{shown}");
-            assert_eq!(window.shown.get("compare"), Some(&true), "{shown}");
-            assert!(MOVED.iter().all(|(old, ..)| !window.shown.contains_key(*old)), "{shown}");
         }
     }
 

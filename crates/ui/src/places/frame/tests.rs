@@ -548,7 +548,11 @@ fn search_puts_first_what_a_word_means() {
         ("sidebearing", "Spacing"),
         ("x-height", "Heights"),
         ("brace layer", "One glyph"),
-        ("master", "Weights"),
+        ("master", "Masters"),
+        ("weights", "Masters"),
+        ("release", "Export"),
+        ("change", "Batch Edit"),
+        ("compare", "Compare"),
         ("alternate", "Make an Alternate"),
         ("svg", "Outlines"),
         ("Illustrator", "Outlines"),
@@ -680,10 +684,10 @@ fn work_that_does_not_fit_is_said_once() {
 fn enter_in_a_field_ends_the_typing_and_the_next_one_is_the_places() {
     let mut t = started();
     let place = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["first"]["place"].clone();
-    go(&mut t, json!({"place": "change", "ready": "ending", "names": ["n", "o"]}));
-    enter(&mut t, "Name ending", "ss01");
-    assert_eq!(place(&mut t), json!("change"));
-    key(&mut t, "Enter", json!({}));
+    go(&mut t, json!({"place": "weights", "glyph": "n"}));
+    enter(&mut t, "Width Bold", "520");
+    assert_eq!(place(&mut t), json!("weights"));
+    key(&mut t, "D", json!({}));
     t.frames(3);
     assert_eq!(place(&mut t), json!("edit"));
 }
@@ -715,7 +719,6 @@ fn every_place_that_leads_to_drawing_opens_the_letter_in_edit_and_escape_leads_b
         ("weights", json!({"glyph": "o", "view": "letter"}), Asks::Key("D"), "o"),
         ("weights", json!({"glyph": "h", "view": "word"}), Asks::Key("D"), "h"),
         ("weights", json!({"glyph": "o", "view": "styles"}), Asks::Key("D"), "o"),
-        ("change", json!({"glyph": "n", "ready": "sides", "names": ["n", "o"]}), Asks::Key("Enter"), "n"),
         ("marks", json!({"glyph": "acutecomb", "page": "marks"}), Asks::Key("Enter"), "acutecomb"),
         // The anchor of a base glyph: the glyph under the marks.
         ("marks", json!({"glyph": "n", "spot": "top"}), Asks::Key("Enter"), "n"),
@@ -804,7 +807,7 @@ fn the_scale_of_a_second_axis_leads_to_its_drawings_and_between_them() {
     };
     assert_eq!((held(&t).0.as_deref(), held(&t).2.as_str()), (Some("m02"), "Bold"));
     let ends = |t: &mut TestApp| {
-        let track = of_axis(t, "slider", "Breadth").1;
+        let track = of_axis(t, "slider", "Width").1;
         (track.left() + 8.0, track.center().x, track.right() - 8.0, track.center().y)
     };
     let (left, _, right, y) = ends(&mut t);
@@ -860,13 +863,13 @@ fn a_number_typed_leads_an_axis_there_and_reset_leads_back() {
     let before = steps(&t);
     type_axis(&mut t, "Weight", "450");
     assert_eq!(stands(&t), (vec![450.0, 100.0], 4));
-    type_axis(&mut t, "Breadth", "90");
+    type_axis(&mut t, "Width", "90");
     assert_eq!(stands(&t), (vec![450.0, 90.0], 4), "the weight stays as heavy");
-    type_axis(&mut t, "Breadth", "4000");
+    type_axis(&mut t, "Width", "4000");
     assert_eq!(stands(&t).0, [450.0, 100.0], "not beyond the drawings");
     type_axis(&mut t, "Weight", "heavy");
     assert_eq!(stands(&t).0, [450.0, 100.0], "no number");
-    type_axis(&mut t, "Breadth", "90");
+    type_axis(&mut t, "Width", "90");
     let field = of_axis(&mut t, "spinButton", "Weight").1;
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let beside = |e: &&Value| {
@@ -953,7 +956,7 @@ fn a_sign_at_a_weight_that_does_not_blend_shows_the_points_and_leads_to_the_repa
     let places = t.app.places.as_ref().unwrap();
     let drawn = places.doc.as_ref().unwrap().weights[places.first.focus.weight].drawn.clone();
     assert_eq!((places.first.place, drawn.as_deref()), ("edit", Some("m02")));
-    press(&mut t, "Open in Weights");
+    press(&mut t, "Open in Masters");
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "weights");
 }
 

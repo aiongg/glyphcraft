@@ -19,11 +19,11 @@ use super::search::{Goal, SearchWords};
 use crate::app::{GlyphCraftApp, menu_alternates, menu_labels, names, plain_text};
 use crate::canvas::text::input::TEXT_MODE;
 use crate::places::edit::color::ColorWords;
-use crate::places::edit::frame::panels::{PANELS, Stands};
-use crate::places::edit::styles::StylesWords;
+use crate::places::edit::frame::panels::{Body, PANELS, Stands};
 use crate::places::edit::tool::TOOLS;
 use crate::places::weights::WeightsWords;
-use crate::places::{edit, info, release, start, weights};
+use crate::places::weights::lists::MastersWords;
+use crate::places::{edit, info, start, weights};
 use crate::shell::commands::MODULES;
 use crate::shell::dock::PanelWords;
 
@@ -195,7 +195,7 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
     let words = Env::of(ui).words::<SearchWords>();
     let no_font = places.doc.is_none().then(|| words.no_font.as_str().to_string());
     let mut out = Vec::new();
-    for def in crate::places::PLACES {
+    for def in crate::places::PLACES.iter().filter(|def| def.shows) {
         let id = format!("place.{}", def.id);
         out.push(
             Thing::new((def.title)(ui), words.place.as_str(), Goal::Place(def.id, serde_json::Value::Null))
@@ -213,18 +213,18 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
             .called_all(other_words::of("edit.layers.color"))
             .unless(no_font.clone()),
     );
-    let heights = Env::of(ui).words::<StylesWords>();
-    let goal = Goal::Place(edit::DEF.id, json!({ "styles": "heights" }));
-    out.push(Thing::new(heights.heights.as_str(), layers.edit_styles.as_str(), goal).known_as("edit.styles.heights").unless(no_font.clone()));
     let title = (weights::DEF.title)(ui);
+    let lists = Env::of(ui).words::<MastersWords>();
+    // The heights stand in Properties while a master is selected.
+    for (id, name, view) in
+        [("weights.heights", &lists.heights, "masters"), ("weights.styles", &lists.styles, "styles"), ("weights.axes", &lists.axes, "axes")]
+    {
+        let goal = Goal::Place(weights::DEF.id, json!({ "view": view }));
+        out.push(Thing::new(name.as_str(), title.clone(), goal).known_as(id).unless(no_font.clone()));
+    }
     let letter = Env::of(ui).words::<WeightsWords>();
     let goal = Goal::Place(weights::DEF.id, json!({ "view": "letter" }));
     out.push(Thing::new(letter.letter.as_str(), title, goal).known_as("weights.letter").unless(no_font.clone()));
-    let title = (release::DEF.title)(ui);
-    for (page, name) in release::pages(ui) {
-        let goal = Goal::Place(release::DEF.id, json!({ "page": page }));
-        out.push(Thing::new(name, title.clone(), goal).near(&title).unless(no_font.clone()));
-    }
     commands(ui, app, &mut out);
     panels(ui, app, &words, no_font.as_ref(), &mut out);
     for button in TOOLS.iter().flat_map(|tool| tool.buttons) {
@@ -254,15 +254,13 @@ pub fn field_of(entry: &info::Entry, under: String) -> Thing {
 
 /// What people look for in Font Info and find elsewhere: the heights, the axes and the weights, which stand with the drawings.
 pub fn beside_info(ui: &Ui) -> [Thing; 3] {
-    let words = Env::of(ui).words::<StylesWords>();
-    let panels = Env::of(ui).words::<PanelWords>();
-    let page = |name: &str, page: &str| {
-        let goal = Goal::Place(edit::DEF.id, json!({ "styles": page }));
-        Thing::new(name, panels.edit_styles.as_str(), goal).known_as(&format!("edit.styles.{page}"))
-    };
+    let words = Env::of(ui).words::<MastersWords>();
+    let title = (weights::DEF.title)(ui);
+    let list = |name: &str, view: &str, id: &str| Thing::new(name, title.clone(), Goal::Place(weights::DEF.id, json!({ "view": view }))).known_as(id);
     let place = Env::of(ui).words::<SearchWords>();
     let weights = Thing::new((weights::DEF.title)(ui), place.place.as_str(), Goal::Place(weights::DEF.id, serde_json::Value::Null));
-    [page(words.heights.as_str(), "heights"), page(words.axes.as_str(), "axes"), weights.known_as("place.weights")]
+    let heights = list(words.heights.as_str(), "masters", "weights.heights");
+    [heights, list(words.axes.as_str(), "axes", "weights.axes"), weights.known_as("place.weights")]
 }
 
 /// The rows of the menus, then the commands without a row that need nothing told: those with a key or a dialog.
@@ -374,7 +372,11 @@ fn opener(def: &crate::places::edit::frame::panels::PanelDef) -> Option<&'static
 fn panels(ui: &Ui, app: &GlyphCraftApp, words: &SearchWords, no_font: Option<&String>, out: &mut Vec<Thing>) {
     let names = Env::of(ui).words::<PanelWords>();
     for def in PANELS {
-        let goal = opener(def).map_or(Goal::Panel(def.panel()), |id| Goal::Command(CommandRef::new(id)));
+        let goal = match (opener(def), def.body) {
+            (Some(id), _) => Goal::Command(CommandRef::new(id)),
+            (None, Body::Opens(place)) => Goal::Place(place, serde_json::Value::Null),
+            _ => Goal::Panel(def.panel()),
+        };
         let mut thing =
             Thing::new((def.name)(&names).as_str(), words.panel.as_str(), goal).known_as(def.id).near("panel").does((def.purpose)(&names).as_str());
         for old in def.replaces.iter().chain(def.old()) {

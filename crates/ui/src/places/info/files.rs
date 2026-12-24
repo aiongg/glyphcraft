@@ -1,82 +1,110 @@
-//! The page Files: every style with the check that makes it a file, what menus show of it, and the names in its file.
+//! The page Files: every style with what is wrong with the names of its file, and those names, to type over.
 
-use craft::ui::runtime::env::Env;
-use egui::{Align, Layout, Rect, Ui, pos2, vec2};
+use std::rc::Rc;
+
+use craft::ui::runtime::env::{Env, Label};
+use egui::Ui;
 use serde_json::json;
 
-use super::InfoWords;
-use crate::places::release::files::exports_check;
-use crate::places::release::names::{self, NamesWords};
-use crate::places::release::{self, Pages, parts};
-use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::places::{PlaceCx, inset, kit};
+use super::fields::{self, Fields};
+use super::names::{self, Named, NamesWords};
+use crate::places::PlaceCx;
+use crate::places::kit::panel::{self, Row, RowTurn, Section, Text};
+use crate::places::kit::{self, Icon};
+use crate::places::tokens::{Look, font, part};
 
 craft::ui::words! {
     /// The words of the page Files.
     pub struct FilesPageWords {
-        names_of: template "glyphcraftInfoFiles.namesOf" = "Names in the file: {style}";
-        write: "glyphcraftInfoFiles.write" = "Write files…";
+        files: "glyphcraftInfoFiles.files" = "Files";
+        off: "glyphcraftInfoFiles.off" = "Not exported";
+        names: "glyphcraftInfoFiles.names" = "Names in the file";
+        full: "glyphcraftInfoFiles.full" = "Full name";
+        postscript: "glyphcraftInfoFiles.postscript" = "PostScript name";
+        version: "glyphcraftInfoFiles.version" = "Version text";
+        unique: "glyphcraftInfoFiles.unique" = "Unique name";
+        menu: "glyphcraftInfoFiles.menu" = "In menus";
+        office: "glyphcraftInfoFiles.office" = "In menus of four";
     }
 }
 
-const ROW: f32 = 46.0;
+/// The styles that show without scrolling in the list.
+const ROWS: f32 = 10.0;
 
 /// What the page remembers.
 #[derive(Default)]
 pub struct Files {
     /// The style whose names in the file show.
-    open: Option<usize>,
+    open: usize,
 }
 
 impl Files {
-    pub fn page(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, pages: &Pages) {
+    pub fn page(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, names: Option<&[Named]>) {
         let env = Env::of(ui);
         let (words, called) = (env.words::<FilesPageWords>(), env.words::<NamesWords>());
-        let title = env.words::<InfoWords>().files.clone();
-        parts::page(ui, title.as_str(), |ui| {
-            let look = Look::of(ui);
-            let doc = std::rc::Rc::clone(&cx.view.doc);
-            ui.add_space(gap::S);
-            if doc.font.instances.is_empty() {
-                parts::note(ui, called.no_styles.as_str());
+        let doc = Rc::clone(&cx.view.doc);
+        let styles = &doc.font.instances;
+        self.open = self.open.min(styles.len().saturating_sub(1));
+        let named = |index: usize| names.unwrap_or_default().iter().find(|named| named.index == index);
+        Section::new("info.files", words.files.as_str()).count(styles.len()).show(ui, cx, |ui, _| {
+            if styles.is_empty() {
+                panel::empty(ui, called.no_styles.as_str());
             }
-            let aside = size::icon_button() + gap::S;
-            for (index, style) in doc.font.instances.iter().enumerate() {
-                let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
-                let named = pages.named().unwrap_or_default().iter().find(|named| named.index == index);
-                if ui.is_rect_visible(rect) {
-                    let check = Rect::from_min_size(rect.min, vec2(size::icon_button(), rect.height()));
-                    kit::part(ui, check, ("check", index), Layout::left_to_right(Align::Center), |ui| exports_check(ui, cx, index));
-                    let rest = Rect::from_min_max(pos2(rect.left() + aside, rect.top()), rect.max);
-                    let on = self.open == Some(index);
-                    let name = words.names_of.fill(&[("style", style.name.as_str())]);
-                    let response = kit::press_on(ui, rest, ui.scope_id().with(("style", index)), &name, named.is_some(), on);
-                    if on || response.hovered() {
-                        ui.painter().rect_filled(rest, look.radius, if on { look.soft } else { look.hover });
-                    }
-                    kit::controls::focus_ring(ui, &response, rest, look);
-                    let inside = rest.shrink2(vec2(gap::S, 0.0));
-                    let (first, second) = (rest.center().y - 9.0, rest.center().y + 9.0);
-                    let ink = if style.exports { look.text } else { look.quiet };
-                    kit::lay_line(ui, pos2(inside.left(), first), &style.name, bold(size::TEXT), ink, inside.width());
-                    if let Some(named) = named {
-                        let fault = names::fault(named, &called);
-                        let ink = if fault.is_some() { look.warn } else { look.quiet };
-                        let under = fault.unwrap_or_else(|| called.menu.fill(&[("family", named.menu.0.as_str()), ("style", named.menu.1.as_str())]));
-                        kit::lay_line(ui, pos2(inside.left(), second), &under, font(size::SMALL), ink, inside.width());
-                    }
-                    if response.clicked() {
-                        self.open = (!on).then_some(index);
+            panel::long_list(ui, "info.files", ROWS * part::row(), styles.len(), |ui, index| {
+                let Some(style) = styles.get(index) else { return };
+                let fault = named(index).filter(|_| style.exports).and_then(|named| names::fault(named, &called));
+                let mut row = Row::new(index, &style.name).on(index == self.open).quiet(if style.exports { "" } else { words.off.as_str() });
+                if let Some(fault) = &fault {
+                    row = row.sign(Icon::Warning, Look::of(ui).warn, fault);
+                }
+                if let Some(RowTurn::Press(_) | RowTurn::Open) = row.show(ui).1 {
+                    self.open = index;
+                }
+            });
+        });
+        let index = self.open;
+        let Some(style) = styles.get(index) else { return };
+        Section::new("info.fileNames", words.names.as_str()).show(ui, cx, |ui, cx| {
+            let named = named(index);
+            let empty = Named::default();
+            let file = named.unwrap_or(&empty);
+            let rows: [(&Label, &str, &str); 4] = [
+                (&words.full, "postscriptFullNames", file.full.as_str()),
+                (&words.postscript, "postscriptFontName", file.postscript.as_str()),
+                (&words.version, "versionString", file.version.as_str()),
+                (&words.unique, "uniqueID", file.unique.as_str()),
+            ];
+            for (name, key, computed) in rows {
+                // Empty while the style states none: then the name in the file is worked out.
+                let own = style.properties.value(key).unwrap_or_default();
+                let field = Text::new(name.as_str(), Some(own)).placeholder(computed);
+                let at = format!("{key} {index}");
+                if let Some(entered) = ui.push_id(index, |ui| fields.text_row(ui, &at, name.as_str(), field)).inner {
+                    let entered = entered.trim();
+                    if entered.is_empty() {
+                        let params = json!({ "scope": "instance", "targets": [index], "keys": [key] });
+                        fields.run(cx, &at, "font.info.removeField", params);
+                    } else {
+                        let params = json!({ "scope": "instance", "targets": [index], "values": { key: entered } });
+                        fields.run(cx, &at, "font.info.set", params);
                     }
                 }
-                if let Some(named) = named.filter(|named| self.open == Some(index) && named.error.is_none()) {
-                    inset(ui, aside + gap::S, |ui| names::record(ui, cx, named, &called));
-                }
             }
-            ui.add_space(gap::L);
-            if kit::button(ui, words.write.as_str(), false, true).clicked() {
-                cx.go(release::DEF.id, json!({ "page": "files" }));
+            told(ui, words.menu.as_str(), &file.menu);
+            if file.office != file.menu && !file.whole {
+                told(ui, words.office.as_str(), &file.office);
+            }
+            if let Some(fault) = named.filter(|_| style.exports).and_then(|named| names::fault(named, &called)) {
+                fields::lines(ui, &fault, Look::of(ui).bad);
             }
         });
     }
+}
+
+/// A row with the family and the style that a menu shows, which one only reads.
+fn told(ui: &mut Ui, words: &str, (family, style): &(String, String)) {
+    let rect = panel::row(ui, words);
+    let shown = format!("{family}, {style}");
+    let shown = shown.trim_matches([',', ' ']);
+    kit::lay_line(ui, rect.left_center(), shown, font(part::TEXT), Look::of(ui).quiet, rect.width());
 }
