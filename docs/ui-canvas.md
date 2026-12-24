@@ -310,6 +310,14 @@ have a command elsewhere, such as Cmd with an arrow, come to it when it names th
 keys of the engine's spacing commands so; with a drawing tool Ctrl and an arrow move the selection by the font's step. Kern types a pair
 with Enter or `/`, since T is Text; Q, E, 0, G, A and X stay Kern's.
 
+B, W and U show and hide what one draws by (`layers/peek.rs`): a similar glyph, the styles one added, the glyph as it was last
+saved. The menu of the panel Layers has a row for each and Search a command (`places.showSimilarGlyph`, `places.showStyles`,
+`places.showLastSaved`); all of them ask `Layers::want`, and the next pass of Edit does it. While no style is added, W opens
+the list of Add Style to Background; it adds none by itself.
+
+While the canvas shows a layer to draw on, `Layers::glyph_under` gives the drawing of the glyph as a pale shape under everything
+else, and `look::on_layer` draws the layer as an outline in its own color (`layers::own_color`), which its picture in Layers has too.
+
 ## Drawing
 
 **Buttons and tools.** Every drawing tool is a button of `outline::DEF`, and stands for a tool of today's canvas
@@ -327,6 +335,11 @@ What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/o
 `tool.options` without an undo step.
 Rapid Pen and Spiro Pen have the kinds of node first: a held key gives its own kind, and the bar shows it meanwhile.
 
+**With little room**, the em between 120 and 240 points high on the screen, nodes and anchors are smaller (`look::small`),
+only the handles of selected nodes show, and the name of an anchor only under the pointer or when it is selected.
+`hidden_handles` (`tools/src/apart.rs`) decides for the painter and for the tools (`Scene::hidden_handles`): what does not
+show can't be hit, and a marquee takes a hidden handle only with its node.
+
 **Held keys** are named nowhere on the canvas. A key a tool reads gets a row in `places/held_keys.rs`, which the Keyboard
 Shortcuts dialog lists under the name of the tool.
 The plain keys of a screen (`Place::key`) stand in the same file, in a group with the name of the screen.
@@ -335,8 +348,15 @@ The plain keys of a screen (`Place::key`) stand in the same file, in a group wit
 list stays open for several switches; a press elsewhere or Escape closes it. `IDLE_ROWS` are
 the rows of that menu that do nothing here and are left out.
 
-**Another letter** opens with a click on its black, or a double click in its room. A single click in the room of
-a letter lets go of the points; beside all lines it deselects.
+**Another letter** opens with a click on its black, or a double click in its room. One click in the room is enough
+while no letter is open, for one that is not drawn, and in another line. In the line of the held letter a single click in the room of a letter
+lets go of the points; beside all lines a click deselects.
+
+**Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
+field, a click selects a letter and a drag moves nothing. A press of a tool that draws zooms in to it.
+
+**Drawing in the background** (a layer of the group Background, or its outline) leaves the letter where it is, filled
+pale under the strokes one draws, which have the color the row has behind the letter (`layers::draws_behind`).
 
 **A chosen anchor** shows the outline of one mark, the one that stands there in the text or else a common one, and
 nothing while one drags. "Mark cloud" at the eye (`view.showMarkCloud`) shows all of them at once.
