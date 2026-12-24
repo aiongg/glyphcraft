@@ -14,17 +14,24 @@
 //! full run gives. Glyph, source, binary and family checks and the check modules always run:
 //! several glyph checks read glyphs no component names (kerning groups, metrics keys).
 //! `all: true` ignores the cache.
+//!
+//! The reports of a large font take gigabytes, so a cache holds at most [`KEPT_BYTES`] of them. A layer whose report did
+//! not fit is examined on every run.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use super::Run;
-use glyphcraft_audit::{AuditContext, CheckSpec, Config, CurveType, LayerReport};
+use glyphcraft_audit::{AuditContext, CheckSpec, Config, CurveType, Finding, LayerReport, Location, Skipped};
 use glyphcraft_model::{Font, Glyph, GlyphTable, Shape};
 
 /// Most glyphs one glyph's components may reach for its reports to be kept; a deeper or wider
 /// tree is examined on every run.
 const MAX_DEPENDENCIES: usize = 256;
+/// Most memory the kept reports of one run take, as [`weight`] estimates it.
+const KEPT_BYTES: usize = 256 << 20;
+/// What a `BTreeMap` of a finding's few numbers takes: one leaf, which has room for eleven.
+const DATA_LEAF: usize = 288;
 
 /// What every kept report depends on besides its glyphs.
 #[derive(Debug, PartialEq)]
@@ -78,10 +85,40 @@ struct Entry {
 }
 
 /// The layer reports of one run, by glyph name.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct LayerCache {
     key: Option<Key>,
     glyphs: HashMap<String, Entry>,
+    /// What the reports take, and the most they may.
+    pub(super) bytes: usize,
+    pub(super) limit: usize,
+}
+
+impl Default for LayerCache {
+    fn default() -> Self {
+        LayerCache { key: None, glyphs: HashMap::new(), bytes: 0, limit: KEPT_BYTES }
+    }
+}
+
+/// About how many bytes `report` takes: its lists and their text.
+fn weight(report: &LayerReport) -> usize {
+    let location = |l: &Location| {
+        let texts = [&l.glyph, &l.layer].into_iter().chain(&l.master).chain(&l.anchors).chain(&l.masters).map(String::len);
+        let lists = size_of_val(l.shapes.as_slice())
+            + size_of_val(l.points.as_slice())
+            + size_of_val(l.segments.as_slice())
+            + size_of_val(l.components.as_slice())
+            + size_of_val(l.order.as_slice())
+            + size_of_val(l.anchors.as_slice())
+            + size_of_val(l.masters.as_slice());
+        texts.sum::<usize>() + lists
+    };
+    let finding = |f: &Finding| size_of::<Finding>() + f.message.len() + location(&f.location) + f.data.len().div_ceil(11) * DATA_LEAF;
+    let skipped = |s: &Skipped| size_of::<Skipped>() + s.reason.len();
+    size_of::<LayerReport>()
+        + report.findings.iter().map(finding).sum::<usize>()
+        + report.skipped.iter().map(skipped).sum::<usize>()
+        + size_of_val(report.truncated.as_slice())
 }
 
 /// The glyph and the glyphs its components reach, or `None` past [`MAX_DEPENDENCIES`].
@@ -138,13 +175,25 @@ impl LayerCache {
         }
     }
 
-    /// Records one layer's report.
+    /// Records one layer's report, if it fits.
     pub(crate) fn record(&mut self, font: &Font, glyph: &Arc<Glyph>, layer: &str, report: &Arc<LayerReport>) {
+        let bytes = self.bytes.saturating_add(weight(report));
+        if bytes > self.limit {
+            return;
+        }
         if let Some(entry) = self.glyphs.get_mut(&glyph.name) {
             entry.reports.push((layer.to_string(), Arc::clone(report)));
+            self.bytes = bytes;
             return;
         }
         let Some(deps) = dependencies(font, glyph) else { return };
         self.glyphs.insert(glyph.name.clone(), Entry { deps, reports: vec![(layer.to_string(), Arc::clone(report))] });
+        self.bytes = bytes;
+    }
+
+    /// How many layers it holds a report of.
+    #[cfg(test)]
+    pub(super) fn layers(&self) -> usize {
+        self.glyphs.values().map(|e| e.reports.len()).sum()
     }
 }

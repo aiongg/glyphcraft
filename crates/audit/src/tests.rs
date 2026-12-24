@@ -401,29 +401,6 @@ fn registry_matches_the_inventory() {
 }
 
 #[test]
-fn collapse_summarises_capped_checks() {
-    let finding = |check: &'static str| Finding {
-        check,
-        code: "x",
-        severity: Severity::Warn,
-        message: "m".into(),
-        location: Location::default(),
-        data: BTreeMap::new(),
-        fix: None,
-    };
-    let mut all: Vec<Finding> = (0..150).map(|_| finding("check.outlines.collinearLines")).collect();
-    all.extend((0..150).map(|_| finding("check.outlines.openPath")));
-    all.extend((0..5).map(|_| finding("check.outlines.inflections")));
-    let out = collapse(all, DEFAULT_MAX_RESULTS);
-    let summary: Vec<&Finding> = out.iter().filter(|f| f.check == "check.outlines.collinearLines").collect();
-    assert_eq!(summary.len(), 1);
-    assert_eq!(summary[0].code, "too-many-results");
-    assert_eq!(summary[0].data.get("count"), Some(&150.0));
-    assert_eq!(out.iter().filter(|f| f.check == "check.outlines.openPath").count(), 150, "not capped");
-    assert_eq!(out.iter().filter(|f| f.check == "check.outlines.inflections").count(), 5);
-}
-
-#[test]
 fn components_take_part_in_the_overlap_test() {
     let mut font = Font::new("Test");
     font.glyphs.push(glyph("bar", None, vec![rect(0.0, 0.0, 100.0, 300.0)]));

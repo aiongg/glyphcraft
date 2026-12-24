@@ -11,7 +11,7 @@
 //! The results equal those of one `audit.run` on the snapshot: the layers are examined in the
 //! same order and the findings sorted the same way at the end.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use super::*;
@@ -97,7 +97,6 @@ pub struct Staged {
     stage: Stage,
     ex: Examined,
     raw: Raw,
-    places: HashMap<usize, Places>,
     /// What [`Staged::finish`] changed, as it was before: a step or cancel whose report then
     /// fails leaves the run in the slot, and the next finish or step undoes the change first.
     before_finish: Option<BeforeFinish>,
@@ -196,7 +195,7 @@ impl Staged {
             tally_notes: self.ex.tally.notes.clone(),
             target_notes: self.target.notes.len(),
         });
-        finish(self.raw.clone(), &self.run, &self.places, &self.target.settings.ignored, true, &mut self.ex);
+        self.raw.finish_so_far(&self.run, &mut self.ex);
         self.target.notes.append(&mut self.ex.tally.notes);
     }
 
@@ -228,6 +227,7 @@ fn start(s: &mut Session, v: &Value) -> Result<Value> {
     let mut run = read_run(&p, s, &font, &mut target.settings)?;
     run.keeps_cache = true;
     let values: BTreeSet<String> = target.settings.values.keys().cloned().collect();
+    let raw = Raw::new(&target.settings.ignored, true);
     let mut staged = Staged {
         id: next_run_id(),
         font: font.clone(),
@@ -241,12 +241,11 @@ fn start(s: &mut Session, v: &Value) -> Result<Value> {
         examined: 0,
         stage: Stage::Layers,
         ex: Examined::default(),
-        raw: Raw::new(),
-        places: HashMap::new(),
+        raw,
         before_finish: None,
     };
     let facts = staged.facts(true);
-    staged.layer_checks = start_font(&font, 0, &staged.run, &facts, &mut staged.ex, &mut staged.places);
+    staged.layer_checks = start_font(&font, 0, &staged.run, &facts, &mut staged.ex, &mut staged.raw);
     staged.layer_ids = layers_of(&font, &staged.run).into_iter().map(|(gi, _, li, _)| (gi, li)).collect();
     staged.layers = staged.layer_ids.len();
     let ctx = AuditContext::new(&font);
@@ -384,5 +383,33 @@ mod tests {
         let warnings = resumed["warnings"].to_string();
         assert!(warnings.contains("a note from compiling") && warnings.contains("a note from the binary checks"), "{resumed}");
         assert!(resumed["summary"]["truncated"].as_u64().unwrap() >= 2, "{resumed}");
+    }
+
+    #[test]
+    fn a_run_after_one_that_could_keep_only_some_of_its_reports_gives_the_same_results() {
+        let mut s = session();
+        let call = json!({"profile": "outlines"});
+        let started = start(&mut s, &call).unwrap();
+        let staged = s.doc().unwrap().audit_staged().unwrap();
+        {
+            let mut st = staged.lock().unwrap();
+            st.advance(1);
+            assert_eq!(st.ex.cache.layers(), 1);
+            st.ex.cache.limit = st.ex.cache.bytes;
+        }
+        while step(&mut s, &json!({"runId": started["runId"]})).unwrap()["finished"] == json!(false) {}
+        let kept = |s: &Session| s.doc().unwrap().audit_run().unwrap().cache.as_ref().unwrap().layers();
+        assert_eq!(kept(&s), 1, "the others did not fit");
+        let mut run = |all: bool| {
+            let mut call = call.clone();
+            call["all"] = json!(all);
+            let mut report = s.execute("audit.run", &call).unwrap();
+            report.as_object_mut().unwrap().remove("runId");
+            (report, kept(&s))
+        };
+        let after = run(false);
+        assert_eq!(after, run(true));
+        assert!(after.1 > 1);
+        assert!(!after.0["results"].as_array().unwrap().is_empty());
     }
 }
