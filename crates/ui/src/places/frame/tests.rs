@@ -855,7 +855,7 @@ fn stands(t: &TestApp) -> (Vec<f64>, usize) {
 
 /// Types `text` into the number of the axis `name`.
 fn type_axis(t: &mut TestApp, name: &str, text: &str) {
-    let field = of_axis(t, "textInput", name).0;
+    let field = of_axis(t, "spinButton", name).0;
     t.ok("ui.click", json!({"element": field}));
     t.frames(3);
     t.ok("ui.text", json!({"text": text}));
@@ -881,7 +881,7 @@ fn a_number_typed_leads_an_axis_there_and_reset_leads_back() {
     type_axis(&mut t, "Weight", "heavy");
     assert_eq!(stands(&t).0, [450.0, 100.0], "no number");
     type_axis(&mut t, "Breadth", "90");
-    let field = of_axis(&mut t, "textInput", "Weight").1;
+    let field = of_axis(&mut t, "spinButton", "Weight").1;
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let beside = |e: &&Value| {
         let (left, top) = (e["rect"][0].as_f64().unwrap_or(-1.0) as f32, e["rect"][1].as_f64().unwrap_or(-1.0) as f32);

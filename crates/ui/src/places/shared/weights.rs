@@ -12,12 +12,15 @@ use glyphcraft_engine::interp::instance::master_weights;
 use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
 use glyphcraft_model::{Font, axes};
 
+use crate::places::kit::panel::Number;
 use crate::places::kit::text::number;
 
 /// Most weights the row shows.
 const MAX_WEIGHTS: usize = 40;
 /// How far two places on an axis lie apart at least.
 pub const APART: f64 = 1e-6;
+/// An axis shorter than this has places between two whole numbers.
+const SHORT: f64 = 40.0;
 
 /// Where the row stands on the axes it does not run along: design values by the tag of the axis. An axis that is not
 /// named is where the font starts from. The axis the row runs along is named while a weight between the others is held.
@@ -70,6 +73,22 @@ impl Scale {
         let (low, high) = self.ends();
         let whole = self.map.to_design(self.map.to_user(v).round());
         (if whole.is_finite() { whole } else { v }).clamp(low, high)
+    }
+
+    /// The field for its number, which a drag of `along` points leads from one end to the other.
+    pub fn field<'a>(&self, name: &'a str, along: f64) -> Number<'a> {
+        let (low, high) = self.ends();
+        let (low, high) = (self.shown(low), self.shown(high));
+        let far = (high - low).abs();
+        // Whole numbers where the axis has many.
+        let decimals = usize::from(far < SHORT);
+        let unit = match self.tag.as_str() {
+            "opsz" => "pt",
+            "slnt" => "\u{b0}",
+            _ => "",
+        };
+        let step = (far / along).clamp(0.05, 10.0);
+        Number::new(name, Some(self.shown(self.at))).unit(unit).range(low.min(high)..=low.max(high)).step(step).decimals(decimals)
     }
 
     /// Whether the row stands away from where the font starts from.

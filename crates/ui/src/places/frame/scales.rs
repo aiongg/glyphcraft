@@ -3,21 +3,24 @@
 //! A dot stands at every stop, filled where something is drawn. A press or a drag near one goes there, else to the place
 //! between; a double click goes back to where the font starts from. The arrow keys go from stop to stop.
 
-use egui::{Align, Align2, CursorIcon, EventFilter, Id, Key, Layout, Modifiers, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align, CursorIcon, EventFilter, Id, Key, Layout, Modifiers, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::{Font, axes};
 
 use super::FrameWords;
 use super::blend::Bad;
 use crate::places::kit::text::{lay_line, number};
-use crate::places::kit::{self, Icon, controls, icon, icon_button, part, press, say};
+use crate::places::kit::{Icon, controls, icon, icon_button, part, press};
 use crate::places::shared::doc::Doc;
+use crate::places::shared::turned;
 use crate::places::shared::weights::{self, APART, Scale};
-use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::tokens::{Look, bold, gap, size};
 
 /// How near to a dot the pointer is at it, in points.
 const NEAR: f32 = 5.0;
-/// The number field of a head, in a wide axis and in a narrow one.
-const FIELD: [f32; 2] = [62.0, 46.0];
+/// The number field of a head is this wide at least.
+const FIELD: f32 = 46.0;
+/// A drag this long on it goes along the whole axis.
+const ALONG: f64 = 300.0;
 
 /// A place of an axis that has a dot, and a column while the axis is open.
 pub struct Stop {
@@ -113,12 +116,6 @@ pub struct Did {
     pub to: Option<f64>,
 }
 
-/// The number typed in a field of an axis.
-fn read(text: &str) -> Option<f64> {
-    let number = text.trim().trim_end_matches("pt").trim_end_matches('\u{b0}').trim().replace(',', ".");
-    number.parse::<f64>().ok().filter(|v| v.is_finite())
-}
-
 /// The head of an axis in `rect`: its name, its number and the way back to where the font starts from.
 pub fn head(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, stands: Stands, words: &FrameWords) -> Did {
     let look = Look::of(ui);
@@ -136,14 +133,12 @@ pub fn head(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, stands: Stands, words:
         right = at.left() - gap::XS;
     }
     if axis.numbers {
-        let [wide, narrow] = FIELD;
-        let at = Rect::from_min_max(pos2(right - size::line(if stands.small { narrow } else { wide }), rect.top()), pos2(right, rect.bottom()));
-        let typed = kit::typed_number(ui, at, id.with("number"), &axis.name, &number(scale.shown(scale.at)), "", false);
-        let unit = unit(&scale.tag).trim_start();
-        if !stands.small && !typed.has_focus && !unit.is_empty() {
-            say(ui, pos2(at.right() - gap::S, at.center().y), Align2::RIGHT_CENTER, unit, font(size::CAPTION), look.quiet);
-        }
-        if let Some(shown) = typed.entered.as_deref().and_then(read) {
+        let common: Vec<f64> = axis.stops.iter().map(|stop| scale.shown(stop.v)).collect();
+        let field = scale.field(&axis.name, ALONG).common(if stands.small { &[] } else { &common });
+        let wide = field.width(ui).max(size::line(FIELD));
+        let at = Rect::from_min_max(pos2(right - wide, rect.top()), pos2(right, rect.bottom()));
+        let turn = part(ui, at, (id, "number"), Layout::left_to_right(Align::Center), |ui| field.show(ui, at));
+        if let Some(shown) = turn.and_then(|turn| turned::value(ui, id.with("from"), scale.shown(scale.at), turn)) {
             did.to = Some(scale.placed(shown));
         }
         right = at.left() - gap::XS;
@@ -273,11 +268,5 @@ mod tests {
         assert_eq!([at(0.0), at(100.0), at(250.0), at(400.0), at(650.0), at(2000.0)], [0.0, 0.0, 0.5, 1.0, 1.5, 2.0]);
         assert_eq!(along([(5.0, 7.0), (5.0, 8.0)], 5.0), 7.0, "two stops at one place");
         assert_eq!(along([], 1.0), 0.0);
-    }
-
-    #[test]
-    fn a_number_is_read_with_its_unit_and_nothing_else_is() {
-        assert_eq!([read(" 18 pt"), read("-6\u{b0}"), read("12,5"), read("bold"), read("")], [Some(18.0), Some(-6.0), Some(12.5), None, None]);
-        assert_eq!(read("inf"), None);
     }
 }
