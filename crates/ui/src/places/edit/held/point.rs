@@ -5,10 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use craft::behavior::kurbo::{Point, Rect as Box2, Shape as _, Vec2};
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Align2, Rect, Ui, pos2, vec2};
-use glyphcraft_model::{NodeKind, Path};
+use glyphcraft_model::{Layer, NodeKind, Path};
+use glyphcraft_tools::draw::{self, OPEN_PATH};
 use serde_json::{Value, json};
 
-use super::{Held, Here, MIXED, cell, cells, entered, read, sign, signs};
+use super::{Held, Here, MIXED, batch, cell, cells, entered, read, sign, signs};
 use crate::app::Msg;
 use crate::app::models::palette::{SelectionKind, Targets};
 use crate::panels::widgets;
@@ -209,6 +210,15 @@ impl Held {
     }
 }
 
+/// The steps that open the path at the point `at` of `layer`, as a press with the Pen does; `None` at an end of an open
+/// path and for a path of one point.
+fn open_steps(here: &Here<'_>, layer: &Layer, at: (usize, usize)) -> Option<Vec<Value>> {
+    let parts = layer.parts(here.side);
+    let path = parts.path(at.0).filter(|path| !is_end(path, at.1))?;
+    let base = here.on(&layer.id, &json!({}));
+    draw::open_steps(path, base.as_object()?, at, parts.shapes.len())
+}
+
 /// The signs of what points and segments are.
 fn kinds(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, points: &Points) {
     let words = here.words;
@@ -224,7 +234,10 @@ fn kinds(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, points: &Points) {
         [a, b] => [a, b].iter().all(|(s, n)| here.path(*s).is_some_and(|p| is_end(p, *n))),
         _ => false,
     };
-    let one = points.one_segment();
+    let opens = match points.on.as_slice() {
+        [at] => Some(*at).filter(|at| open_steps(here, here.layer, *at).is_some()),
+        _ => None,
+    };
     let mut act: Option<CommandRef> = None;
     signs(ui, |ui| {
         for (to, icon, name) in [("corner", Icon::NodeCorner, &words.corner), ("smooth", Icon::NodeSmooth, &words.smooth)] {
@@ -263,11 +276,11 @@ fn kinds(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, points: &Points) {
             let id = if every { "path.connectNodesInAllMasters" } else { "path.connectNodes" };
             act = Some(CommandRef::with_params(id, here.own(&json!({ "points": addresses(&points.on) }))));
         }
-        if sign(ui, Icon::OpenPath, words.open.as_str(), None, one.is_some())
-            && let Some(one) = one
+        if sign(ui, Icon::OpenPath, words.open.as_str(), None, opens.is_some())
+            && let Some(at) = opens
         {
-            let id = if every { "path.deleteAndBreakInAllMasters" } else { "path.deleteAndBreak" };
-            act = Some(CommandRef::with_params(id, here.own(&json!({ "segments": [[one.shape, one.end]] }))));
+            let layers = here.alike(&BTreeSet::from([at.0]));
+            act = Some(batch(OPEN_PATH, layers.iter().filter_map(|layer| open_steps(here, layer, at)).flatten().collect()));
         }
     });
     if let Some(command) = act {
