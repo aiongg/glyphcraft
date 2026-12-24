@@ -14,14 +14,15 @@ use glyphcraft_engine::color::palette::FOREGROUND_INDEX;
 use glyphcraft_model::{Color, ColorStop, Dimension, GradientKind, Layer, Shape, ShapeAttrs};
 use serde_json::{Value, json};
 
-use super::popover::Turn;
-use super::{ColorWords, Colors, Here, Paint, Scheme, follow, popover};
+use super::popover::turn;
+use super::{ColorWords, Colors, Here, Paint, Scheme, popover};
 use crate::canvas::color::knobs::selected_paths;
 use crate::canvas::color::swatch;
 use crate::panels::attributes::{gradient_stops, rgba8};
 use crate::places::PlaceCx;
 use crate::places::edit::layers::{batch, step};
 use crate::places::kit;
+use crate::places::kit::panel::{Turn, follow};
 use crate::places::tokens::{Look, gap, size};
 
 /// Most stops of a gradient (the limit of the commands).
@@ -309,7 +310,7 @@ impl Colors {
                     let steps: Vec<Value> = kin.iter().filter_map(one).collect();
                     CommandRef::with_params("command.batch", json!({ "label": words.stops.as_str(), "steps": steps }))
                 };
-                for turn in bar.edit.events.iter().filter_map(|event| Turn::of(event, |new: &GradientStops| stops_of(&old, new))) {
+                for turn in bar.edit.events.iter().filter_map(|event| turn(event, |new: &GradientStops| stops_of(&old, new))) {
                     drags |= matches!(turn, Turn::Begin);
                     follow(cx, words.stops.as_str(), turn, set);
                 }

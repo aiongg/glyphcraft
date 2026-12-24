@@ -166,18 +166,71 @@ fn a_weight_that_lacks_a_color_layer_is_named_and_gets_it() {
     assert_eq!((missing(&t).len(), layers(&t, "n")[1].len()), (0, 1));
 }
 
+/// Opens the menu of the panel Palettes, whose dots stand over its trash can, and picks `what`.
+fn palettes_menu(t: &mut TestApp, what: &str) {
+    let trash = rect(t, "Delete Color").center();
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let away = |e: &serde_json::Value| (e["rect"][0].as_f64().unwrap() - f64::from(trash.x)).abs();
+    let dots = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Panel Menu");
+    let dots = dots.min_by(|a, b| away(a).total_cmp(&away(b))).unwrap();
+    t.ok("ui.click", json!({"element": dots["id"]}));
+    t.frames(4);
+    press(t, what);
+}
+
+/// What the font says about its palettes: name, light, dark.
+fn stated(t: &TestApp) -> Vec<(Option<String>, bool, bool)> {
+    let stored = palette::stored(font(t), None).unwrap().unwrap();
+    palette::palette_info(stored).into_iter().map(|p| (p.name, p.light, p.dark)).collect()
+}
+
+/// The panel Palettes makes, names and changes palettes of the font, whether or not the held letter has a color.
 #[test]
-fn a_dark_palette_is_added_and_shown_and_colors_go_into_it() {
+fn the_panel_palettes_adds_colors_and_a_dark_palette_with_colors_of_its_own() {
+    let mut t = at("n");
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.palettes"}}));
+    t.frames(4);
+    press(&mut t, "Add Color");
+    press(&mut t, "Add Color");
+    let light = palettes(&t)[0].clone();
+    assert!(palettes(&t).len() == 1 && light.len() == 2 && light[0] != light[1], "{light:?}");
+
+    // The copy shows at once: what follows goes into it.
+    press(&mut t, "Duplicate Palette");
+    assert_eq!(palettes(&t), [light.clone(), light.clone()]);
+    press(&mut t, "Dark");
+    assert_eq!(stated(&t), [(None, false, false), (None, false, true)]);
+    let done = steps(&t);
+    press(&mut t, "Edit Color");
+    enter(&mut t, "Hex color", "00aa55");
+    assert_eq!((palettes(&t), steps(&t)), (vec![light.clone(), vec!["#00AA55FF".into(), light[1].clone()]], done + 1));
+
+    palettes_menu(&mut t, "Rename Palette");
+    // The field has the keyboard.
+    chord(&mut t, "a");
+    t.ok("ui.text", json!({"text": "Night"}));
+    key(&mut t, "Enter", json!({}));
+    t.frames(3);
+    assert_eq!(stated(&t)[1], (Some("Night".into()), false, true));
+
+    // The swatch selected its row.
+    press(&mut t, "Delete Color");
+    assert_eq!(palettes(&t), [[light[1].clone()], [light[1].clone()]]);
+    palettes_menu(&mut t, "Delete Palette");
+    assert_eq!(palettes(&t), [[light[1].clone()]]);
+    palettes_menu(&mut t, "Generate Dark Palette");
+    assert_eq!(stated(&t)[1], (Some("Dark".into()), false, true));
+}
+
+#[test]
+fn a_new_color_has_a_place_in_every_palette() {
     let mut t = at("n");
     choose(&mut t, "New layer", "Add color layer");
-    let light = palettes(&t)[0][0].clone();
-    reach(&mut t, "Add dark palette");
-    assert_eq!(palettes(&t).len(), 2);
+    t.ok("engine.execute", json!({"command": "color.generateDarkPalette", "params": {}}));
+    t.frames(2);
     press(&mut t, "Layer color");
     press(&mut t, "New color");
-    assert!(palettes(&t).iter().all(|p| p.len() == 2), "a color has a place in every palette");
-    reach(&mut t, "Remove palette");
-    assert_eq!((palettes(&t).len(), palettes(&t)[0][0].clone()), (1, light));
+    assert!(palettes(&t).len() == 2 && palettes(&t).iter().all(|p| p.len() == 2));
 }
 
 #[test]

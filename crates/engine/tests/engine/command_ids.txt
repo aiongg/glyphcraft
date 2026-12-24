@@ -21,6 +21,7 @@ export.resultRows
 edit.undo
 edit.redo
 edit.history
+edit.clearHistory
 document.changesSince
 edit.cut
 edit.copy
@@ -711,6 +712,7 @@ colorPalette.setColor
 colorPalette.addPalette
 colorPalette.removePalette
 color.generateDarkPalette
+colorPalette.setPalette
 layer.convertToColorPalette
 layer.setColorPaletteIndex
 layer.convertToIColor

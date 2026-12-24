@@ -63,6 +63,7 @@ pub struct Row<'a> {
     id: Id,
     name: &'a str,
     quiet: &'a str,
+    end: Option<(f32, Paint<'a>)>,
     icon: Option<Icon>,
     paint: Option<(f32, Paint<'a>)>,
     icons: Vec<HeadIcon<'a>>,
@@ -80,6 +81,7 @@ impl<'a> Row<'a> {
             id: Id::unique(("panel.row", id)),
             name,
             quiet: "",
+            end: None,
             icon: None,
             paint: None,
             icons: Vec::new(),
@@ -96,6 +98,12 @@ impl<'a> Row<'a> {
     #[must_use]
     pub fn quiet(self, quiet: &'a str) -> Self {
         Row { quiet, ..self }
+    }
+
+    /// At its right end stands what `paint` draws, `width` points wide: the glyph it is about.
+    #[must_use]
+    pub fn end(self, width: f32, paint: Paint<'a>) -> Self {
+        Row { end: Some((width, paint)), ..self }
     }
 
     #[must_use]
@@ -210,6 +218,10 @@ impl<'a> Row<'a> {
             icon::paint(ui.painter(), at, sign, size::icon(), faded(colour, self.off));
             super::super::tip(ui, ("row.sign", self.id), at, name);
             right = at.left() - part::S;
+        }
+        if let Some((width, paint)) = self.end {
+            paint(ui, Rect::from_min_max(pos2(right - width, rect.top()), pos2(right, rect.bottom())));
+            right -= width + part::S;
         }
         if !self.quiet.is_empty() {
             let at = pos2(right - part::XS, middle);

@@ -2,25 +2,31 @@
 //! letter how many move with it, and the letters of both groups in two columns. The letters stand as on the paper, so of
 //! a pair read from right to left the first one stands at the right.
 
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Layout, Pos2, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use serde_json::Value;
 
 use super::super::Canvas;
+use super::super::bar::{self, Pull};
+use super::pairs::within;
 use super::reach::with;
-use super::reading::{reads, to_left};
+use super::reading::{Reading, reads, to_left};
 use super::values::{self, Pair};
-use super::{Kern, KernToolWords, Target, call, drawings_beside, fill, locked, signed, value};
+use super::{How, Kern, KernToolWords, Target, call, drawings_beside, fill, locked, show, signed, value};
+use crate::places::kit::panel::{Button, IconButton, Number, Text};
 use crate::places::kit::{self, Chip, Icon, press, say};
 use crate::places::shared::cell;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
-use crate::places::shared::words::PICKER;
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, inset};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind, select_entries};
 
+/// The widths of the fields for the pair and its value in the options bar.
+const PAIR: f32 = 56.0;
+const VALUE: f32 = 76.0;
 /// Most letters shown of a group, how many of a larger one until it is unfolded, and their size. Folded, both groups, their
 /// change and All groups stand in the panel without scrolling.
 const SHOWN: usize = 80;
@@ -28,7 +34,6 @@ const FOLDED: usize = 9;
 const LETTER: f32 = 26.0;
 /// The letters of the pair in the panel and in the options row: the room they stand in and their size.
 const LARGE: (f32, f32) = (56.0, 46.0);
-const SMALL: f32 = 24.0;
 /// The field of the value, and a button beside it.
 const FIELD: f32 = 58.0;
 const STEP: f32 = 20.0;
@@ -58,14 +63,6 @@ fn letter(ui: &Ui, ink: &Ink, view: &View, name: &str, room: Rect, em: f32) {
     ink.letter(ui.painter(), &drawn, pos2(left, room.top() + up), scale, look.ink);
 }
 
-/// A letter of the pair in the options row.
-fn small(ui: &mut Ui, ink: &Ink, t: &Target, side: Side) {
-    let name = values::letter(&t.pair, side);
-    let wide = t.view.get(name).width as f32 * SMALL / t.view.em() as f32;
-    let rect = ui.allocate_space(vec2(wide.clamp(SMALL, 2.0 * SMALL), size::control())).1;
-    letter(ui, ink, &t.view, name, rect, SMALL);
-}
-
 /// Whether `word` stands in feature code as a word of its own.
 fn has(code: &str, word: &str) -> bool {
     code.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-'))).any(|w| w == word)
@@ -92,48 +89,55 @@ enum Aside {
 }
 
 impl Kern {
-    /// Both letters with their signs, the value and its steps: what one needs with every panel closed.
+    /// The options bar: the pair and its value, going to the next one, and kerning by itself.
     pub(super) fn row(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<KernToolWords>();
-        let Some(t) = self.target(canvas) else { return };
-        let high = size::control();
-        ui.spacing_mut().item_spacing.x = gap::XS;
-        for side in [Side::Left, Side::Right] {
-            if side == Side::Right {
-                let rect = ui.allocate_space(vec2(FIELD + 2.0 * STEP, high)).1;
-                self.value_in(ui, rect, canvas, cx, &t, "row", &words);
-            }
-            // The signs stand between the letters and the value.
-            if side == Side::Left {
-                small(ui, cx.ink, &t, side);
-            }
-            if let Some((_, text)) = self.sign_of(&t, side) {
-                let wide = kit::badge_size(ui, &text).x;
-                let rect = ui.allocate_space(vec2(wide, high)).1;
-                self.badge(ui, rect.center(), canvas, cx, &t, side, "row", &words);
-            }
-            if side == Side::Right {
-                small(ui, cx.ink, &t, side);
+        for (sign, name, key, by) in
+            [(Icon::ChevronUp, words.previous.as_str(), "\u{2191}", -1), (Icon::Down, words.following.as_str(), "\u{2193}", 1)]
+        {
+            if bar::icon(ui, IconButton::new(sign, name).key(key)) {
+                self.next(by, canvas, cx);
             }
         }
-        if let Some(aside) = Self::aside(&t, canvas) {
-            let wide = kit::lay(ui.painter(), &Self::says(&aside, &words), font(size::SMALL), Look::of(ui).text).size().x + 2.0 * gap::S;
-            let rect = ui.allocate_space(vec2(wide, high)).1;
-            Self::aside_in(ui, rect, &aside, &t, cx, "row", &words);
+        let target = self.target(canvas);
+        let now = target.as_ref().map(|t| show(&t.view, &t.pair)).unwrap_or_default();
+        let rect = bar::room(ui, PAIR);
+        if let Some(text) = Text::new(words.pair.as_str(), Some(&now)).show(ui, rect) {
+            match within(&Reading::of(&cx.view, text.trim())).first() {
+                Some(pair) => self.go_to(pair, canvas, cx),
+                None => cx.say(words.no_such_pair.as_str()),
+            }
         }
-        ui.add_space(gap::M);
-        if kit::icon_button(ui, Icon::Behind, words.behind.as_str(), "", Some(self.behind), true).clicked() {
+        let fixed = target.as_ref().is_none_or(|t| reads(&t.view, &t.pair).is_none() || locked(&t.view).is_some());
+        let value = target.as_ref().map(|t| value(&t.view, &t.pair));
+        let turn = bar::number(ui, Number::new(words.kerning.as_str(), value).off(fixed), VALUE);
+        if let Some(pull) = turn.and_then(|turn| bar::pull(ui, cx.slot.with("kern bar"), value.unwrap_or(0.0), turn)) {
+            match pull {
+                Pull::By(by) => self.move_by(by, How::Drag, canvas, cx, &words),
+                Pull::End(by) => {
+                    self.move_by(by, How::Drag, canvas, cx, &words);
+                    self.finish(cx);
+                }
+                Pull::To(to) => self.enter(&to.to_string(), canvas, cx, &words),
+                Pull::Back => self.cancel(cx),
+            }
+        }
+        bar::line(ui);
+        if bar::icon(ui, IconButton::new(Icon::KernGroup, words.behind.as_str()).on(self.behind)) {
             self.behind = !self.behind;
         }
+        // The canvas writes the value at the held pair alone.
+        let _ = bar::icon(ui, IconButton::new(Icon::Numbers, words.numbers.as_str()).on(false).off(true));
+        bar::line(ui);
+        if bar::button(ui, Button::new(words.kern_all.as_str())) {
+            cx.fire(CommandRef::new("dialog.autoKern"));
+        }
         // The words a pair is offered in come from this list.
-        if ui.available_width() >= PICKER + gap::M {
-            ui.add_space(gap::M);
-            if self.words.lists.picker(ui, cx)
-                && let Some(pair) = self.asked.as_ref().filter(|asked| canvas.strip_id() == Some(asked.text)).map(|asked| asked.pair.clone())
-            {
-                // The pair in the strip stands in a word of that list at once.
-                self.offer_pair(&pair, canvas, cx);
-            }
+        if self.words.lists.picker(ui, cx)
+            && let Some(pair) = self.asked.as_ref().filter(|asked| canvas.strip_id() == Some(asked.text)).map(|asked| asked.pair.clone())
+        {
+            // The pair in the strip stands in a word of that list at once.
+            self.offer_pair(&pair, canvas, cx);
         }
     }
 

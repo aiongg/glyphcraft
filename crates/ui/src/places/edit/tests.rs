@@ -686,8 +686,8 @@ fn a_mark_place_shows_one_mark_until_all_are_asked_for() {
     let mut t = cloud("n");
     assert_eq!(widths(&t), [40.0], "the common one");
     assert!(t.app.tools.view.cloud.thin);
-    press(&mut t, "Show on canvas");
-    press(&mut t, "All marks there");
+    press(&mut t, "Show on Canvas");
+    press(&mut t, "Mark cloud");
     assert_eq!(widths(&t), [60.0]);
     assert!(!t.app.tools.view.cloud.thin);
     assert_eq!(widths(&cloud("n\u{301}")), [60.0], "the one of the text");
@@ -1565,7 +1565,10 @@ fn postscript_hints_show_while_one_sets_them() {
     let mut t = edit();
     assert!(!t.app.view.display.hints);
     key(&mut t, "i", json!({}));
-    press(&mut t, "Horizontal");
+    press(&mut t, "Vertical stem");
+    assert_eq!(t.app.tools.options.hint, glyphcraft_tools::options::Hint::Vertical);
+    t.ok("engine.execute", json!({"command": "hint.ps.addHorizontalHint", "params": {"glyph": "n", "origin": 0, "size": 80}}));
+    t.frames(3);
     assert!(t.app.view.display.hints);
     assert_eq!(t.app.models.hint_canvas.ps.hints.len(), 1);
     key(&mut t, "Escape", json!({}));
@@ -1613,26 +1616,19 @@ fn a_note_is_chosen_in_the_options_row() {
 fn the_size_of_a_pixel_is_typed_beside_its_tool() {
     let mut t = edit();
     key(&mut t, "x", json!({}));
-    enter(&mut t, "Grid", "50");
+    enter(&mut t, "Pixel size", "50");
     assert_eq!(t.app.session.font().unwrap().info.settings.grid_length, Some(50.0));
 }
 
-/// The eye stays open while one turns several things on; Suggestions are four switches that go together.
+/// The eye stays open while one turns several things on.
 #[test]
 fn the_eye_turns_things_on_the_canvas_on_and_off() {
     let mut t = edit();
-    let suggested = |t: &TestApp| {
-        let on = t.app.session.view_switches();
-        [on.suggest_handles, on.suggest_lines, on.suggest_distance, on.suggest_stems]
-    };
-    t.ok("engine.execute", json!({"command": "view.suggestLines", "params": {"on": true}}));
-    press(&mut t, "Show on canvas");
+    press(&mut t, "Show on Canvas");
     press(&mut t, "Curvature");
     assert!(t.app.session.view_switches().curvature);
-    press(&mut t, "Suggestions");
-    assert_eq!(suggested(&t), [false; 4], "one was on");
-    press(&mut t, "Suggestions");
-    assert_eq!(suggested(&t), [true; 4]);
+    press(&mut t, "Curvature");
+    assert!(!t.app.session.view_switches().curvature);
     assert!(steps(&t) == steps(&edit()), "what shows is no change of the font");
 
     let open = |t: &mut TestApp| found(t, "Tension lines").is_some();
@@ -1640,10 +1636,29 @@ fn the_eye_turns_things_on_the_canvas_on_and_off() {
     key(&mut t, "Escape", json!({}));
     let place = t.app.places.as_ref().unwrap().first.place;
     assert!(!open(&mut t) && place == "edit", "Escape closes the list and does nothing else");
-    press(&mut t, "Show on canvas");
+    press(&mut t, "Show on Canvas");
     assert!(open(&mut t));
-    key(&mut t, "k", json!({}));
-    assert!(!open(&mut t), "another tool closes it");
+}
+
+/// The buttons at the right end are those of every tool. The grid is a setting of the font and comes back as wide as it was.
+#[test]
+fn the_bar_ends_with_the_same_buttons_for_every_tool() {
+    let mut t = edit();
+    t.ok("engine.execute", json!({"command": "font.settings.set", "params": {"gridSpacing": 5}}));
+    t.frames(2);
+    let grid = |t: &TestApp| t.app.session.font().unwrap().info.settings.grid_length;
+    press(&mut t, "Snap to Grid");
+    assert_eq!(grid(&t), Some(0.0));
+    press(&mut t, "Snap to Grid");
+    assert_eq!(grid(&t), Some(5.0));
+    let at = rect(&mut t, "Snap to Outlines");
+    press(&mut t, "Snap to Outlines");
+    assert!(!t.app.tools.options.snap);
+    for tool in ["pen", "eraser", "text", "space", "hand"] {
+        go(&mut t, json!({"place": "edit", "tool": tool}));
+        t.frames(3);
+        assert_eq!(rect(&mut t, "Snap to Outlines"), at, "{tool}");
+    }
 }
 
 /// The menu calls a switch what the eye calls it, and has no rows for tabs, which this window lacks.

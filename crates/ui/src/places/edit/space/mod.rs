@@ -75,8 +75,6 @@ craft::ui::words! {
         left: "glyphcraftEditSpace.left" = "Left side";
         right: "glyphcraftEditSpace.right" = "Right side";
         width: "glyphcraftEditSpace.width" = "Width";
-        left_short: "glyphcraftEditSpace.leftShort" = "Left";
-        right_short: "glyphcraftEditSpace.rightShort" = "Right";
         left_of: "glyphcraftEditSpace.leftOf" = "Left of {letter}";
         right_of: "glyphcraftEditSpace.rightOf" = "Right of {letter}";
         width_of: "glyphcraftEditSpace.widthOf" = "Width of {letter}";
@@ -120,15 +118,16 @@ craft::ui::words! {
         released: "glyphcraftEditSpace.released" = "{letter} on its own";
         unknown: "glyphcraftEditSpace.unknown" = "No such glyph";
         /// The switch of the small numbers under all letters.
-        numbers: "glyphcraftEditSpace.numbers" = "Numbers under glyphs";
-        /// The choice of the letters that stand before and after every letter of the texts, what it reads while there are none,
-        /// and its row for none.
-        between: "glyphcraftEditSpace.between" = "Glyphs between";
-        between_off: "glyphcraftEditSpace.betweenOff" = "Between";
-        between_none: "glyphcraftEditSpace.betweenNone" = "None";
+        numbers: "glyphcraftEditSpace.numbers" = "Show Numbers";
+        /// The letters that stand before and after every one.
+        glyph_before: "glyphcraftEditSpace.glyphBefore" = "Glyph before";
+        glyph_after: "glyphcraftEditSpace.glyphAfter" = "Glyph after";
+        left_bearing: "glyphcraftEditSpace.leftSidebearing" = "Left sidebearing";
+        advance: "glyphcraftEditSpace.advanceWidth" = "Advance width";
+        right_bearing: "glyphcraftEditSpace.rightSidebearing" = "Right sidebearing";
         /// The switch of the line that measures at a height, the field for that height, and the two numbers of the held
         /// letter on it.
-        at_height: "glyphcraftEditSpace.atHeight" = "Space at a height";
+        at_height: "glyphcraftEditSpace.atHeight" = "Measure at Height";
         height: "glyphcraftEditSpace.height" = "Height";
         left_at: "glyphcraftEditSpace.leftAt" = "At {height}, left of {letter}";
         right_at: "glyphcraftEditSpace.rightAt" = "At {height}, right of {letter}";

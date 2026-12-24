@@ -25,7 +25,7 @@ mod sight;
 mod stays;
 pub(crate) mod stems;
 
-pub use self::peeks::{select_tool, selects};
+pub use self::peeks::{change_every, select_tool, selects, several};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -36,6 +36,7 @@ use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Id, Key, Layout, Modifiers, Painter, Rect, Ui};
 use glyphcraft_textlayout::Text;
 use glyphcraft_tools::Selection;
+use glyphcraft_tools::options::Measures;
 use serde_json::{Value, json};
 
 use self::behind::Behind;
@@ -58,14 +59,8 @@ craft::ui::words! {
     /// The words of the drawing tools.
     pub struct DrawWords {
         transform: "glyphcraftDraw.transform" = "Transform";
-        every: "glyphcraftDraw.every" = "Change every weight";
-        stems: "glyphcraftDraw.stems" = "Stem thickness";
-        behind: "glyphcraftDraw.behind" = "Related glyph behind";
-        weights: "glyphcraftDraw.weights" = "Other weights behind";
-        was_saved: "glyphcraftDraw.wasSaved" = "Saved glyph behind";
         same_as_saved: "glyphcraftDraw.sameAsSaved" = "Same as saved";
         no_related: "glyphcraftDraw.noRelated" = "No related glyph";
-        under: "glyphcraftDraw.under" = "Picture under the glyph";
         left: "glyphcraftDraw.left" = "Left side";
         right: "glyphcraftDraw.right" = "Right side";
         width: "glyphcraftDraw.width" = "Width";
@@ -278,7 +273,9 @@ impl Draw {
         let top = app.models.canvas.glyph.as_ref().map(|g| g.ascender)?;
         let camera = Camera::new(app.view.canvas, top);
         let edited = Edited::of(app, em)?;
-        if self.stems {
+        // Measure Stems is about them, whether they show with other tools or not.
+        let measures = app.view.tool == "measurement" && app.tools.options.measure == Measures::Stems;
+        if self.stems || measures {
             self.stems(ui, cx, &edited, &camera, free);
         }
         if cx.old_window().view.display.info {
@@ -444,6 +441,11 @@ impl Draw {
         // The canvas stays at the weight the drawing belongs to.
         cx.hold_drawing(&master);
         self.at_layer = Some((held, layer.to_string()));
+    }
+
+    /// Whether the thickness of the strokes shows.
+    pub fn stems_shown(&mut self) -> &mut bool {
+        &mut self.stems
     }
 
     pub fn settle(&mut self) {
