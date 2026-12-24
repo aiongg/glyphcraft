@@ -446,7 +446,7 @@ impl Tool for RapidTool {
         self.settings = cx.settings;
         self.set_default_tension(cx.settings.curve_tension);
         let adds = ev.kind == PointerKind::Move && !cx.scene.locked && self.press_at(cx, ev.pos).is_none();
-        self.hover = Some(ev.pos).filter(|_| adds);
+        self.hover = adds.then_some(ev.pos);
         self.aim(cx.settings.options.rapid.held(ev.mods));
         match ev.kind {
             PointerKind::Down => {

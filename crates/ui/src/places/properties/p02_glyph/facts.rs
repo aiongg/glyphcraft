@@ -94,12 +94,15 @@ impl Taken {
 /// What several glyphs have in common, with the font and the glyphs it was read from.
 type CommonFor = (Arc<Font>, Vec<Arc<str>>, Rc<Common>);
 
+/// The scripts to choose from, with the font they were read from.
+type ScriptsFor = (Arc<Font>, Rc<Vec<Choice<String>>>);
+
 /// What the sections keep from pass to pass.
 #[derive(Default)]
 pub(crate) struct Facts {
     taken: Option<Taken>,
     common: Option<CommonFor>,
-    scripts: Option<(Arc<Font>, Rc<Vec<Choice<String>>>)>,
+    scripts: Option<ScriptsFor>,
     /// The field of the name is to take the keyboard.
     naming: bool,
 }

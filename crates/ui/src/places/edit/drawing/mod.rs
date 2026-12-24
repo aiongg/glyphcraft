@@ -111,6 +111,7 @@ craft::ui::words! {
 /// What the canvas was last told to show: the font, the letter and the master.
 type Told = (u64, Arc<str>, Option<String>);
 
+#[derive(Default)]
 pub struct Draw {
     told: Option<Told>,
     /// A drawing was asked for since then, and somebody may have pointed the old window at its own letter.
@@ -145,32 +146,6 @@ pub struct Draw {
     /// What an empty letter can be built from.
     recipe: Option<build::Kept>,
     measured: Option<stems::Measured>,
-}
-
-impl Default for Draw {
-    fn default() -> Self {
-        Draw {
-            told: None,
-            away: false,
-            fresh: false,
-            clean: false,
-            types: false,
-            canvas: None,
-            stems: false,
-            entry: None,
-            tabbed: None,
-            over: false,
-            guide: None,
-            lock_told: false,
-            stays: None,
-            at_layer: None,
-            thick: Stems::default(),
-            users: None,
-            faults: pane::Faults::default(),
-            recipe: None,
-            measured: None,
-        }
-    }
 }
 
 impl Draw {

@@ -191,7 +191,7 @@ impl Layers {
         self.follow(cx);
         self.show_wanted(ui, cx);
         // What is selected on the canvas shows in Properties instead of a row.
-        if cx.old_window().tools.selection.len() > 0 {
+        if !cx.old_window().tools.selection.is_empty() {
             self.selected = None;
         }
         if self.selected.as_ref().is_some_and(|row| !self.stands(cx, row)) {

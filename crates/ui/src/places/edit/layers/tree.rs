@@ -458,7 +458,7 @@ impl Layers {
                     row = row.lock(on, if on { "Unlock Layer" } else { "Lock Layer" });
                 }
                 if let Some((id, icon, name)) = &item.sign {
-                    row = row.icons(vec![HeadIcon::new(*id, *icon, name)]);
+                    row = row.icons(vec![HeadIcon::new(id, *icon, name)]);
                 }
                 if item.key == Key::Drawing {
                     row = row.export(true, "Exported");

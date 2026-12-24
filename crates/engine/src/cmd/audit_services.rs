@@ -47,6 +47,9 @@ pub const NOT_COMPILED: &str = "could not be compiled";
 /// The `format` of an instance compiled as CFF.
 pub(super) const CFF_FORMAT: &str = "otf";
 
+/// A font's glyphs, with the names of the anchors read from them.
+type LastOwnNames = (GlyphTable, Arc<OwnNames>);
+
 /// The services the engine gives the audit.
 #[derive(Clone, Default)]
 pub struct EngineServices {
@@ -55,7 +58,7 @@ pub struct EngineServices {
     /// The folder a relative shaping test path starts from.
     base: Option<std::path::PathBuf>,
     /// The names of the anchors in the font examined last, with its glyphs as they were.
-    own_names: Arc<Mutex<Option<(GlyphTable, Arc<OwnNames>)>>>,
+    own_names: Arc<Mutex<Option<LastOwnNames>>>,
 }
 
 fn unavailable(e: impl std::fmt::Display) -> Unavailable {

@@ -336,7 +336,9 @@ fn pairs(ui: &mut Ui, cx: &PlaceCx<'_>, row: &Row) -> Option<Option<usize>> {
     let number_wide =
         |left: usize| (lay(ui.painter(), &number(left), bold(part::OVER_LIST), look.quiet).size().x.ceil() + 2.0 * part::XS).max(part::STRIP_LEAST);
     let kept = number_wide(row.letters.len());
-    let mut stand: Vec<(usize, [&Arc<str>; 2], Option<[f32; 2]>, String, Rect)> = Vec::new();
+    // The place in the list, the two names, their widths as cells, the title and the room.
+    type Stand<'a> = (usize, [&'a Arc<str>; 2], Option<[f32; 2]>, String, Rect);
+    let mut stand: Vec<Stand<'_>> = Vec::new();
     let mut left = area.left();
     for (nth, (i, letter)) in row.shown().enumerate() {
         let Some(second) = &letter.second else { continue };
