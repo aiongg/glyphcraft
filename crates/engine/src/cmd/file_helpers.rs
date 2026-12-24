@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use super::common::locked_entry;
 use super::paste_scale::{self, PasteScale};
+use super::power_guides::node_list;
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind, Targets};
@@ -38,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert Glyph",
             ["File"],
             None,
-            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids]} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back at its saved position. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched. A locked glyph whose layers or metrics keys would change is skipped → {reverted: [names], unchanged: [names], skipped: [{glyph, reason}]}",
+            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids], points?: [[shape, node]] (with one glyph and one layer)} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back at its saved position. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. With `points` only the places of these points go back, and whether each is smooth; refused where the shape has other points in the saved file. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched. A locked glyph whose layers or metrics keys would change is skipped → {reverted: [names], unchanged: [names], skipped: [{glyph, reason}]}",
             has_doc,
             revert_glyph
         )
@@ -48,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy Layer to Layer…",
             ["Edit", "Copy and Paste"],
             None,
-            "{glyphs?: [names] (default: every glyph), from: layer id | fromName: layer name, to: layer id | toName: layer name, mode?: \"replace\" | \"append\" (default replace)} copies the paths and components of layer `from` into layer `to` of each glyph, as one undo step. A name stands for each glyph's first layer of that name that is not a master layer, or for the master layer of the master called so. replace removes the paths and components `to` had (its images and other shapes stay); append adds the copies after them. Widths, anchors and the background are not copied. A glyph without both layers, and a locked glyph the copy would change, is skipped and listed; when no glyph has both layers the command fails → {copied: [names], skipped: [{glyph, reason}]}",
+            "{glyphs?: [names] (default: every glyph), from: layer id | fromName: layer name, to: layer id | toName: layer name, mode?: \"replace\" | \"append\" (default replace), points?: [[shape, node]]} copies the paths and components of layer `from` into layer `to` of each glyph, as one undo step. A name stands for each glyph's first layer of that name that is not a master layer, or for the master layer of the master called so. replace removes the paths and components `to` had (its images and other shapes stay); append adds the copies after them. With `points` and no `mode`, only the places of these points are copied, and whether each is smooth; a glyph whose layers do not have the same points in those shapes is skipped. Widths, anchors and the background are not copied. A glyph without both layers, and a locked glyph the copy would change, is skipped and listed; when no glyph has both layers the command fails → {copied: [names], skipped: [{glyph, reason}]}",
             has_doc,
             copy_layer_to_layer
         )
@@ -134,6 +135,32 @@ fn is_outline(shape: &Shape) -> bool {
     matches!(shape, Shape::Path(_) | Shape::Component(_))
 }
 
+/// The shapes of `to` with the points `points` where `from` has them, or why the two do not fit: the shapes of both
+/// layers have to be as many, and those of the points paths with the same points, on the curve and off it.
+fn with_points(to: &Layer, from: &Layer, points: &[(usize, usize)]) -> std::result::Result<Vec<Shape>, String> {
+    if to.shapes.len() != from.shapes.len() {
+        return Err(format!("the layer has {} shapes against {}", to.shapes.len(), from.shapes.len()));
+    }
+    let mut shapes = to.shapes.clone();
+    let mut fits: HashSet<usize> = HashSet::new();
+    for (shape, node) in points {
+        let (Some(Shape::Path(now)), Some(Shape::Path(was))) = (shapes.get_mut(*shape), from.shapes.get(*shape)) else {
+            return Err(format!("shape {shape} is not a path in both layers"));
+        };
+        if fits.insert(*shape) {
+            let kinds = now.nodes.iter().zip(&was.nodes).all(|(a, b)| a.kind == b.kind);
+            if now.nodes.len() != was.nodes.len() || now.closed != was.closed || !kinds {
+                return Err(format!("path {shape} has other points in the two layers"));
+            }
+        }
+        let (Some(now), Some(was)) = (now.nodes.get_mut(*node), was.nodes.get(*node)) else {
+            return Err(format!("path {shape} has no point {node}"));
+        };
+        (now.x, now.y, now.smooth, now.tangent) = (was.x, was.y, was.smooth, was.tangent);
+    }
+    Ok(shapes)
+}
+
 // ── Revert Glyph ────────────────────────────────────────────────────────────────────────────────
 
 /// What one glyph's revert does.
@@ -203,6 +230,11 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
 
+    let points = node_list(&p, "points")?;
+    if points.is_some() && (names.len() != 1 || layer_ids.as_ref().is_none_or(|ids| ids.len() != 1)) {
+        return Err(p.bad("`points` go with one glyph in `glyphs` and one layer in `layers`"));
+    }
+
     let mut plan = Vec::new();
     let mut reverted = Vec::new();
     let mut unchanged = Vec::new();
@@ -235,11 +267,17 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                 for id in ids {
                     let before = find_layer(old, id);
                     let now = layers.iter().position(|l| l.id == *id);
+                    if points.is_some() && (before.is_none() || now.is_none()) {
+                        return Err(p.bad(format!("`points`: glyph `{name}` lacks the layer `{id}` in the document or in the saved file")));
+                    }
                     match (before, now) {
                         (Some(b), Some(i)) => {
                             any_layer = true;
                             if let Some(slot) = layers.get_mut(i) {
-                                *slot = b.clone();
+                                match &points {
+                                    Some(points) => slot.shapes = with_points(slot, b, points).map_err(|why| p.bad(format!("`points`: {why}")))?,
+                                    None => *slot = b.clone(),
+                                }
                             }
                         }
                         (Some(b), None) => {
@@ -307,6 +345,10 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
         Some("append") => true,
         Some(other) => return Err(p.bad(format!("`mode` must be \"replace\" or \"append\", got \"{other}\""))),
     };
+    let points = node_list(&p, "points")?;
+    if points.is_some() && p.get("mode").is_some() {
+        return Err(p.bad("give `points` or `mode`, not both"));
+    }
     let font = s.font()?;
     let names = glyph_names(&p, font)?;
 
@@ -314,6 +356,7 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
     let mut plan: Vec<(String, String, Vec<Shape>)> = Vec::new();
     let mut skipped = Vec::new();
     let mut any_locked = false;
+    let mut unlike = false;
     for name in &names {
         let Some(g) = font.glyph(name) else { continue };
         let (Some(src), Some(dst)) = (from.find(font, g), to.find(font, g)) else {
@@ -325,14 +368,31 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
             skipped.push(json!({"glyph": name, "reason": "the two layers are the same"}));
             continue;
         }
-        let mut shapes: Vec<Shape> = if append { dst.shapes.clone() } else { dst.shapes.iter().filter(|s| !is_outline(s)).cloned().collect() };
-        shapes.extend(src.shapes.iter().filter(|s| is_outline(s)).cloned());
+        let shapes = match &points {
+            Some(points) => match with_points(dst, src, points) {
+                Ok(shapes) => shapes,
+                Err(why) => {
+                    skipped.push(json!({"glyph": name, "reason": why}));
+                    unlike = true;
+                    continue;
+                }
+            },
+            None => {
+                let mut shapes: Vec<Shape> =
+                    if append { dst.shapes.clone() } else { dst.shapes.iter().filter(|s| !is_outline(s)).cloned().collect() };
+                shapes.extend(src.shapes.iter().filter(|s| is_outline(s)).cloned());
+                shapes
+            }
+        };
         if g.info.locked && shapes != dst.shapes {
             skipped.push(locked_entry(name));
             any_locked = true;
             continue;
         }
         plan.push((name.clone(), dst.id.clone(), shapes));
+    }
+    if plan.is_empty() && !any_locked && unlike {
+        return Err(p.bad("`points`: the two layers have other points in these shapes"));
     }
     if plan.is_empty() && !any_locked {
         return Err(p.bad(format!("no glyph has both layer `{}` and layer `{}`", from.text(), to.text())));
