@@ -335,7 +335,7 @@ impl Outcome {
 
 /// Gives the copy of the font that a run writes the prefix with its language systems when its code lists
 /// none, before the other prefixes, where the compiler wants it. Someone who never opened the feature code
-/// has no such prefix, and marks would not attach in the scripts the font kerns. Code that lists language
+/// has no such prefix, and Hebrew marks would not attach in a font without Hebrew kerning. Code that lists language
 /// systems, or may in a file it includes or a style's parameters, is left alone; an automatic prefix the
 /// font has is brought up to date by the export itself.
 fn list_scripts(session: &mut Session) {
@@ -893,7 +893,7 @@ mod tests {
     }
 
     #[test]
-    fn the_copy_that_is_written_lists_the_scripts_whose_kerning_would_leave_marks_behind() {
+    fn the_copy_that_is_written_lists_the_kerned_scripts_of_a_font_with_marks() {
         let font = |prefix: Option<&str>| {
             let mut s = Session::with_document();
             s.edit("letters", |font| {

@@ -1841,10 +1841,10 @@ fn feature_code_is_compiled_with_the_generated_kerning() {
     let lookups = FontRef::new(&out.bytes).unwrap().gpos().unwrap().lookup_list().unwrap().lookup_count();
     assert_eq!(lookups, 1);
 
-    // With the marker, the generated lookups go there.
+    // With the marker, the generated lookups go there, and the record they bring for Latin has the code's rule too.
     Arc::make_mut(&mut ufo.features).prefixes[0].code = "languagesystem DFLT dflt;\nfeature kern {\n# Automatic Code\npos A V -20;\n} kern;\n".into();
     let out = compile_ttf(&ufo, &Options::default()).unwrap();
-    assert_eq!(latn_av(&out), -80, "{:?}", out.warnings);
+    assert_eq!(latn_av(&out), -100, "{:?}", out.warnings);
 
     // Skipping features leaves every layout table out.
     let out = compile_ttf(&f, &Options { skip_features: true, ..Options::default() }).unwrap();
