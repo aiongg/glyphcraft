@@ -21,7 +21,7 @@ const PROPERTIES: &[&str] = &[
     include_str!("../places/edit/held/mod.rs"),
     include_str!("../places/edit/held/part.rs"),
     include_str!("../places/edit/held/point.rs"),
-    include_str!("../places/draw/pane.rs"),
+    include_str!("../places/edit/drawing/pane.rs"),
     include_str!("../panels/info_box_component_state.rs"),
     include_str!("../panels/info_box_guide.rs"),
     include_str!("../panels/info_box_hoi.rs"),

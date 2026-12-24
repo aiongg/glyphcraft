@@ -476,7 +476,7 @@ impl Kern {
 
     /// Opens a dialog of the font's kerning at the held weight, with `pick` for the chosen `rows`, else for all pairs. It
     /// takes pairs of one direction: that of the row pressed last.
-    fn ask_for(&mut self, dialog: &str, pick: bool, rows: &[Pair], cx: &mut PlaceCx<'_>) {
+    pub(super) fn ask_for(&mut self, dialog: &str, pick: bool, rows: &[Pair], cx: &mut PlaceCx<'_>) {
         self.finish(cx);
         let view = &cx.view;
         let way = |pair: &Pair| reading::reads(view, pair).map(|reads| reads.direction);
