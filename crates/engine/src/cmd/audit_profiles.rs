@@ -118,7 +118,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Stop Ignoring Issue",
             [],
             None,
-            "{check: id, glyph?: name, master?: id, location?: object} removes from the open document's ignore list the entries of `check` that name this glyph, master and location; a key left out matches any entry. Refused when no entry matches → {removed: count, entries: count}",
+            "{check: id, glyph?: name, fontWide?: bool, master?: id, location?: object} removes from the open document's ignore list the entries of `check` that name this glyph, master and location; a key left out matches any entry. `fontWide: true` removes only entries that name no glyph. Refused when no entry matches → {removed: count, entries: count}",
             has_doc,
             unignore_issue
         ),
@@ -832,12 +832,18 @@ fn unignore_issue(s: &mut Session, v: &Value) -> Result<Value> {
         Some(loc) => Some(location_from_plist(&loc).map_err(|e| p.bad(e))?),
         None => None,
     };
+    let font_wide = match p.get("fontWide") {
+        None => false,
+        Some(Value::Bool(on)) => *on,
+        Some(_) => return Err(p.bad("`fontWide` must be true or false")),
+    };
     let (mut doc, doc_problems) = doc_settings(s);
     refuse_unread(&p, DOC_STORE, &doc_problems)?;
     let before = doc.ignored.len();
     doc.ignored.retain(|e| {
         let hit = e.check == check
             && glyph.is_none_or(|g| e.glyph.as_deref() == Some(g))
+            && (!font_wide || e.glyph.is_none())
             && master.is_none_or(|m| e.master.as_deref() == Some(m))
             && location.as_ref().is_none_or(|l| e.location == *l);
         !hit
