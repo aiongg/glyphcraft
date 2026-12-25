@@ -1,11 +1,15 @@
 //! A node while Edit All Masters is on (card P21, [`Thing::EveryMaster`](super::Thing::EveryMaster)): where it stands in
-//! each master, and which of them take what is changed here.
+//! each master, and which of them take what is changed here. A master whose drawing of the glyph is left out between masters
+//! has no row and takes nothing; while that drawing is the one in hand, it alone takes the changes.
 
 use std::collections::BTreeSet;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Rect, Ui, pos2, vec2};
+use glyphcraft_engine::cmd::all_layers::{LayerMatch, layer_match};
+use glyphcraft_engine::interp::sources::{left_out, used_with};
+use glyphcraft_model::{Layer, LayerSide};
 use serde_json::json;
 
 use super::Of;
@@ -55,10 +59,11 @@ impl Form {
         let mut unchecked = kept.1.clone();
         let lines = lines(&hand, at, &unchecked);
         let chosen: Vec<&Line> = lines.iter().filter(|line| line.on).collect();
-        let head = if chosen.len() == lines.len() {
+        let all = hand.font().masters.len();
+        let head = if chosen.len() == all {
             words.all_masters.as_str().to_string()
         } else {
-            words.some_masters.fill(&[("some", &Tongue::of(ui).count(chosen.len())), ("all", &Tongue::of(ui).count(lines.len()))])
+            words.some_masters.fill(&[("some", &Tongue::of(ui).count(chosen.len())), ("all", &Tongue::of(ui).count(all))])
         };
         let one = HeadIcon::new("one", Icon::Close, words.one_master.as_str()).key("Ctrl Shift E");
         if banner(ui, Icon::AllMasters, &head, vec![one]).is_some() {
@@ -70,7 +75,8 @@ impl Form {
         // With all that match the shell takes the change to them, to the drawings between the masters too.
         let some = lines.iter().any(|line| line.at.is_some() && !line.on);
         let ids: Vec<String> = chosen.iter().map(|line| line.id.clone()).collect();
-        self.nodes.kind(ui, cx, &hand, at, (false, some.then_some(ids.as_slice())));
+        let to = if some { Some(ids.clone()) } else { used_drawings(&hand) };
+        self.nodes.kind(ui, cx, &hand, at, (false, to.as_deref()));
 
         let common = |of: fn((f64, f64)) -> f64| {
             let mut values = chosen.iter().filter_map(|line| line.at).map(of);
@@ -93,7 +99,7 @@ impl Form {
                 });
             }
         });
-        self.corners.show(ui, cx, &hand, &[at], some.then_some(ids.as_slice()));
+        self.corners.show(ui, cx, &hand, &[at], to.as_deref());
         let last = chosen.len() < 2;
         let mut turned = None;
         Section::new("node.masters", words.masters.as_str()).show(ui, cx, |ui, _| {
@@ -121,14 +127,25 @@ impl Form {
     }
 }
 
+/// The drawings that match the one in hand and are used between masters with it; `None` while none of the glyph is left out.
+fn used_drawings(hand: &Hand) -> Option<Vec<String>> {
+    let (glyph, own) = (hand.glyph()?, hand.layer()?);
+    let used = used_with(hand.font(), glyph, &own.id)?;
+    let matches = |layer: &&Layer| !matches!(layer_match(layer, own, LayerSide::Foreground), LayerMatch::LeftAlone { .. });
+    Some(glyph.layers.iter().filter(|layer| used.contains(&layer.id)).filter(matches).map(|layer| layer.id.clone()).collect())
+}
+
 fn lines(hand: &Hand, at: (usize, usize), unchecked: &BTreeSet<String>) -> Vec<Line> {
-    let matched = matched(hand);
+    let out = hand.glyph().map(|glyph| left_out(hand.font(), glyph)).unwrap_or_default();
+    let alone = out.contains(&hand.layer_id.as_str());
+    let mut matched = matched(hand);
+    matched.retain(|layer| !alone || layer.id == hand.layer_id);
     let line = |master: &glyphcraft_model::Master| {
         let node = matched.iter().find(|layer| layer.id == master.id).and_then(|layer| layer.path(at.0)?.nodes.get(at.1));
         let on = node.is_some() && !unchecked.contains(&master.id);
         Line { id: master.id.clone(), name: master.name.clone(), at: node.map(|node| (node.x, node.y)), on }
     };
-    let mut lines: Vec<Line> = hand.font().masters.iter().map(line).collect();
+    let mut lines: Vec<Line> = hand.font().masters.iter().filter(|m| m.id == hand.layer_id || !out.contains(&m.id.as_str())).map(line).collect();
     // The one that was left can be gone from the font.
     if !lines.iter().any(|line| line.on)
         && let Some(own) = lines.iter_mut().find(|line| line.id == hand.layer_id)

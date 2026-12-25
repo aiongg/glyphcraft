@@ -24,10 +24,11 @@
 //! a dialog that was opened for such a drawing, from whatever panel or menu ([`for_dialog`]).
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::cmd::all_layers::{LayerMatch, Takers, layer_match, takers};
+use glyphcraft_engine::cmd::all_layers::{LayerMatch, Takers, layer_match, moves, takers};
 use glyphcraft_engine::find_command;
 use glyphcraft_engine::interp::labels::layer_title;
-use glyphcraft_engine::model::{Font, LayerSide};
+use glyphcraft_engine::interp::sources::used_with;
+use glyphcraft_engine::model::{Font, Glyph, LayerSide};
 use glyphcraft_engine::selection_targets::takes_param;
 use glyphcraft_engine::step_names;
 use serde_json::{Map, Value, json};
@@ -457,7 +458,7 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
         // Its weights are chosen, as in a form that lists them, or it is for one drawing.
         Follows::Repeats if stays(params) => None,
         Follows::Matches => {
-            let chosen = checked(app, params).map(|ids| json!(ids));
+            let chosen = checked(app, id, params).map(|ids| json!(ids));
             if chosen.is_none() && params.contains_key("matchLayers") {
                 return None;
             }
@@ -468,7 +469,7 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
         Follows::Repeats => {
             let (mut layers, others) = others(app, params)?;
             if MOVES.contains(&id)
-                && let Some(chosen) = checked(app, params)
+                && let Some(chosen) = checked(app, id, params)
             {
                 layers.retain(|layer| chosen.contains(layer));
             }
@@ -581,22 +582,33 @@ pub fn on_this_layer(app: &GlyphCraftApp, command: &mut CommandRef) {
     }
 }
 
-/// The masters that are checked, for a change to the one node that is selected; `None` for all that match. The checks
-/// stand in Properties while one node is selected (card P21), and hold only then.
-fn checked(app: &GlyphCraftApp, params: &Map<String, Value>) -> Option<Vec<String>> {
-    let (name, unchecked) = &app.view.unchecked_masters;
-    if unchecked.is_empty() || app.view.edits_background() || params.get("glyph").and_then(Value::as_str) != Some(name.as_str()) {
+/// The drawings that take `command`, where not all that match do; `None` for all of them. A drawing left out between masters
+/// takes nothing that only moves what there is; what adds or takes away something goes there too, so that it can be used
+/// again. The checks of the masters stand in Properties while one node is selected (card P21), and hold only then.
+fn checked(app: &GlyphCraftApp, command: &str, params: &Map<String, Value>) -> Option<Vec<String>> {
+    if app.view.edits_background() {
         return None;
     }
     let font = app.session.interaction_start().or_else(|| app.session.font().ok())?;
-    let id = params.get("layer")?.as_str()?;
-    let layer = font.glyph(name)?.layers.iter().find(|l| l.id == id)?;
-    let selection = &app.view.selected().selection;
-    let (1, Some((shape, node))) = (selection.len(), selection.points.first()) else { return None };
-    if !layer.parts(LayerSide::Foreground).path(*shape)?.nodes.get(*node)?.on_curve() {
-        return None;
+    let glyph = font.glyph(params.get("glyph")?.as_str()?)?;
+    let layer = params.get("layer")?.as_str()?;
+    let adds = params.get("duplicate") == Some(&Value::Bool(true));
+    let used = if !adds && (moves(command) || MOVES.contains(&command)) { used_with(font, glyph, layer) } else { None };
+    let (name, unchecked) = &app.view.unchecked_masters;
+    if unchecked.is_empty() || glyph.name.as_str() != name.as_str() || !holds_one_node(app, glyph, layer) {
+        return used;
     }
-    Some(font.masters.iter().map(|m| m.id.clone()).filter(|id| !unchecked.contains(id)).collect())
+    let masters = font.masters.iter().map(|m| m.id.clone()).filter(|id| !unchecked.contains(id));
+    Some(masters.filter(|id| used.as_ref().is_none_or(|used| used.contains(id))).collect())
+}
+
+/// Whether one node of the layer `id` of `glyph` is all that is selected.
+fn holds_one_node(app: &GlyphCraftApp, glyph: &Glyph, id: &str) -> bool {
+    let selection = &app.view.selected().selection;
+    let (1, Some((shape, node))) = (selection.len(), selection.points.first()) else { return false };
+    let layer = glyph.layers.iter().find(|l| l.id == id);
+    let path = layer.and_then(|layer| layer.path(*shape));
+    path.and_then(|path| path.nodes.get(*node)).is_some_and(|node| node.on_curve())
 }
 
 /// The ids of the layers that match the one `params` name, and the names of the weights that do not, with the reason.
