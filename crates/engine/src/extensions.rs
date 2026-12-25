@@ -760,11 +760,14 @@ pub(crate) fn names_another(command: &str, params: &Value, document: Option<u64>
     other("document", document) || other("project", project)
 }
 
-/// Where the parameters of `command` hold the steps it runs, as the keys that lead there.
-pub(crate) fn steps_at(command: &str) -> &'static [&'static str] {
+/// Where `params` of `command` hold the steps it runs or keeps, as the keys that lead there. An action set is given as its
+/// steps or as a macro.
+pub(crate) fn steps_at(command: &str, params: &Value) -> &'static [&'static str] {
     match command {
-        "command.batch" => &["steps"],
+        "command.batch" | "script.saveActionSet" => &["steps"],
         "script.run" => &["macro", "steps"],
+        "script.runActionSet" if params.get("set").is_some_and(Value::is_array) => &["set"],
+        "script.runActionSet" => &["set", "steps"],
         _ => &[],
     }
 }
@@ -772,7 +775,7 @@ pub(crate) fn steps_at(command: &str) -> &'static [&'static str] {
 /// The steps in `params` of `command` ([`steps_at`]) with the parameters each has without its session's, when that
 /// changes one.
 fn steps_without_session_params(command: &str, params: &Value, log: bool, depth: u32) -> Option<Value> {
-    let path = steps_at(command);
+    let path = steps_at(command, params);
     if path.is_empty() {
         return None;
     }
@@ -806,7 +809,12 @@ pub(crate) fn settle_steps(steps: &mut [Value], document: Option<u64>, project: 
 }
 
 fn settle_params(command: &str, params: &mut Value, document: Option<u64>, project: Option<u64>, depth: u32) -> std::result::Result<(), String> {
-    if names_another(command, params, document, project) {
+    let lists_another = ID_LISTS.iter().filter(|(c, _)| *c == command).any(|(_, key)| {
+        let active = if *key == "projects" { project } else { document };
+        let other = |id: &Value| id.is_number() && (active.is_none() || id.as_u64() != active);
+        params.get(*key).and_then(Value::as_array).is_some_and(|ids| ids.iter().any(other))
+    });
+    if lists_another || names_another(command, params, document, project) {
         return Err("it is for a document or project that is not the active one, and its number means another one in another session".into());
     }
     if let Some(map) = params.as_object_mut() {
@@ -822,7 +830,7 @@ fn settle_params(command: &str, params: &mut Value, document: Option<u64>, proje
             }
         }
     }
-    let path = steps_at(command);
+    let path = steps_at(command, params);
     if path.is_empty() {
         return Ok(());
     }
@@ -861,7 +869,7 @@ fn without_params<'a>(command: &str, params: &'a Value, log: bool, depth: u32) -
     }
     let mut kept = params.clone();
     if let Some(steps) = steps
-        && let Some(at) = steps_at(command).iter().try_fold(&mut kept, |at, key| at.get_mut(*key))
+        && let Some(at) = steps_at(command, params).iter().try_fold(&mut kept, |at, key| at.get_mut(*key))
     {
         *at = steps;
     }

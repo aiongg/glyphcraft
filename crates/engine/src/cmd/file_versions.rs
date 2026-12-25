@@ -28,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert To Version",
             ["File"],
             None,
-            "{version: string} put the version file.listVersions named in place of the active document's font, as one undo step. The document then has unsaved changes; its file is not touched until it is saved. A version that cannot be read or fails the model's checks is refused and the document stays as it was → {version, glyphs, warnings}",
+            "{version: string} put the version file.listVersions named in place of the active document's font, as one undo step. The document then has unsaved changes; its file is not touched until it is saved. A version that cannot be read or fails the model's checks, or that has a locked glyph drawn otherwise, is refused and the document stays as it was → {version, glyphs, warnings}",
             has_doc,
             revert_to
         ),
@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert to Saved",
             ["File"],
             None,
-            "{} put the document as it was last saved or opened in place of its font, as one undo step, so the font has no unsaved changes. Changed texts of included feature files stay. Refused when the font has none → {glyphs}",
+            "{} put the document as it was last saved or opened in place of its font, as one undo step, so the font has no unsaved changes. Changed texts of included feature files stay. Refused when the font has none, or when a locked glyph is drawn otherwise there → {glyphs}",
             |s: &Session| s.active().filter(|d| d.font_modified()).map(|_| ()).ok_or_else(|| "the font has no unsaved changes".into()),
             revert_to_saved
         ),
@@ -66,7 +66,9 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
     let (font, warnings) = glyphcraft_format::load_reporting(&bytes).map_err(|e| p.bad(format!("the version cannot be read: {e}")))?;
     let glyphs = font.glyphs.len();
     let before = Arc::clone(&s.doc()?.font);
-    s.edit_with("Revert To Version", Lock::MayOpen, |f, _| {
+    let renamed = renames_to(s.doc()?, &font);
+    s.edit_with("Revert To Version", Lock::MayOpen, |f, renames| {
+        *renames = renamed;
         // The document keeps the format its file has.
         let format = f.source.clone();
         *f = font;
@@ -100,7 +102,30 @@ fn revert_to(_: &mut Session, _: &Value) -> Result<Value> {
     Err(crate::EngineError::Unsupported("versions of a file on disk in the browser".into()))
 }
 
-/// The glyph renames between the document's font and its saved one, while the undo or redo list still holds that.
+/// The glyph renames from the document's font back to `earlier`, a font of the same document that no list holds: those
+/// the undo steps made, as far as `earlier` has a glyph under the old name and none under the new one.
+fn renames_to(doc: &crate::DocState, earlier: &glyphcraft_model::Font) -> Vec<glyphcraft_model::Renamed> {
+    // What each glyph renamed later is called now, by its name before the step looked at.
+    let mut now_of: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut found: Vec<glyphcraft_model::Renamed> = Vec::new();
+    let mut taken = std::collections::HashSet::new();
+    for step in doc.history.undo.iter().rev() {
+        let back: Vec<(String, String)> =
+            step.renames.iter().map(|r| (r.from.clone(), now_of.remove(&r.to).unwrap_or_else(|| r.to.clone()))).collect();
+        for (then, now) in back {
+            let known = earlier.glyph(&then).is_some() && earlier.glyph(&now).is_none() && doc.font.glyph(&now).is_some();
+            if known && !taken.contains(&then) && !taken.contains(&now) {
+                taken.extend([then.clone(), now.clone()]);
+                found.push(glyphcraft_model::Renamed { from: now.clone(), to: then.clone() });
+            }
+            now_of.insert(then, now);
+        }
+    }
+    found
+}
+
+/// The glyph renames between the document's font and its saved one, all of them while the undo or redo list still holds
+/// that.
 fn renames_to_saved(doc: &crate::DocState) -> Vec<glyphcraft_model::Renamed> {
     let is_saved = |e: &crate::HistoryEntry| Arc::ptr_eq(&e.font, &doc.saved);
     let (undo, redo) = (&doc.history.undo, &doc.history.redo);
@@ -111,8 +136,9 @@ fn renames_to_saved(doc: &crate::DocState) -> Vec<glyphcraft_model::Renamed> {
     }
     if let Some(at) = redo.iter().rposition(is_saved) {
         redo.iter().skip(at).rev().for_each(|e| all.add(&e.renames));
+        return all.pairs().to_vec();
     }
-    all.pairs().to_vec()
+    renames_to(doc, &doc.saved)
 }
 
 fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
