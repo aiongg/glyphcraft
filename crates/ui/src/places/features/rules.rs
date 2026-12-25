@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::ui::runtime::commands::CommandRef;
 use egui::{Align, Align2, Color32, Layout, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
 use serde_json::{Value, json};
 
@@ -17,6 +18,7 @@ use super::picture::With;
 use super::trial::{Trials, Want, warnings};
 use super::words::RuleWords;
 use crate::app::tongue::Tongue;
+use crate::places::follow::Then;
 use crate::places::kit::panel::{Button, IconButton, MenuRow, context_menu};
 use crate::places::kit::{self, Chip, Icon, Way, icon, lay_line, press, press_on, say, way};
 use crate::places::proof::set::Setting;
@@ -38,8 +40,6 @@ const CHIP: f32 = 30.0;
 /// Longest name of a row, in characters, and most rules whose warnings are kept.
 const NAMED: usize = 200;
 const WARNED: usize = 500;
-/// How many passes a new rule is looked for: the font comes into the window a pass after the answer.
-const TRIES: u8 = 4;
 
 /// Why the last wish was not granted.
 #[derive(Clone, Debug, PartialEq)]
@@ -72,8 +72,6 @@ pub struct Rules {
     pub languages: Languages,
     pub endings: Endings,
     pub chosen: Option<Chosen>,
-    /// The rule to choose once it is read, and for how many passes more.
-    next: Option<(String, u8)>,
     /// The row to bring into view.
     reveal: Option<usize>,
     /// The height of what stands under the chosen row.
@@ -134,7 +132,6 @@ impl Rules {
             self.filed = filed.is_some();
             self.of = Some(entry.clone());
             self.chosen = None;
-            self.next = None;
             self.refused = None;
             self.caret = None;
             // A new rule goes with one to the next feature; one that is changed stays where it is.
@@ -147,14 +144,7 @@ impl Rules {
         self.languages.sync(&cx.view.doc.font.features);
         self.endings.sync(&cx.view.doc);
         let changed = self.book.sync(entry, filed, cx);
-        if let Some((id, left)) = self.next.take() {
-            if let Some((index, rule)) = self.book.find(cx, changed, |r| r.id == id) {
-                self.chosen = Some(Chosen { index, rule, open: None });
-                self.reveal = Some(index);
-            } else if left > 0 {
-                self.next = Some((id, left - 1));
-            }
-        } else if changed && let Some(chosen) = self.chosen.take() {
+        if changed && let Some(chosen) = self.chosen.take() {
             let found = self.book.find(cx, true, |r| r.id == chosen.rule.id);
             self.chosen = found.map(|(index, rule)| Chosen { index, rule, open: chosen.open });
         }
@@ -162,7 +152,7 @@ impl Rules {
 
     /// Whether another pass is needed for what was asked for.
     pub fn waits(&self) -> bool {
-        self.next.is_some() || self.book.waits() || self.wish > 0
+        self.book.waits() || self.wish > 0
     }
 
     pub fn choose(&mut self, index: usize) {
@@ -181,6 +171,14 @@ impl Rules {
         if let Some((index, rule)) = found
             && self.chosen.as_ref().is_none_or(|c| c.index != index)
         {
+            self.chosen = Some(Chosen { index, rule, open: None });
+            self.reveal = Some(index);
+        }
+    }
+
+    /// Chooses the rule `id`, which a command just wrote. Nothing is chosen when it is not among the rules that show.
+    pub fn choose_made(&mut self, id: &str, cx: &mut PlaceCx<'_>) {
+        if let Some((index, rule)) = self.book.find(cx, true, |r| r.id == id) {
             self.chosen = Some(Chosen { index, rule, open: None });
             self.reveal = Some(index);
         }
@@ -241,13 +239,15 @@ impl Rules {
     pub fn move_by(&mut self, earlier: bool, cx: &mut PlaceCx<'_>) {
         let Some((rule, other)) = self.beside(earlier) else { return };
         let side = if earlier { "above" } else { "below" };
-        cx.ask("rule moved", "font.features.moveRule", json!({ "id": rule.id, side: other.id }));
+        let command = CommandRef::with_params("font.features.moveRule", json!({ "id": rule.id, side: other.id }));
+        cx.run_then("rule moved", command, Then::Rule);
     }
 
     /// Makes the rules that change the letters of the chosen exception keep to it.
     fn mend(&self, cx: &mut PlaceCx<'_>) {
         if let Some(rule) = self.chosen.as_ref().map(|c| &c.rule).filter(|r| r.idle == Some(true)) {
-            cx.ask("rule mended", "font.features.holdException", json!({ "id": rule.id, "takeOver": rule.generated }));
+            let command = CommandRef::with_params("font.features.holdException", json!({ "id": rule.id, "takeOver": rule.generated }));
+            cx.run_then("rule mended", command, Then::Rule);
         }
     }
 
@@ -290,7 +290,6 @@ impl Rules {
             if !warnings.is_empty() {
                 self.warned.insert(id.to_string(), warnings);
             }
-            self.next = Some((id.to_string(), TRIES));
         }
     }
 
