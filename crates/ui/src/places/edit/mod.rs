@@ -55,6 +55,7 @@ pub mod tool;
 pub mod typing;
 mod undone;
 pub mod words;
+mod zones;
 mod zoom;
 
 use std::collections::{HashMap, HashSet};
@@ -1842,8 +1843,8 @@ impl Canvas {
     }
 
     /// The band and the edge of the line in use, and the height lines in the color `heights` where the text has them. `ground`:
-    /// the color the person chose for the canvas.
-    fn paint_ground(&self, painter: &Painter, look: &Look, heights: Option<Color32>, ground: Option<Color32>) {
+    /// the color the person chose for the canvas. The alignment zones lie under the height lines, in the color `zones`.
+    fn paint_ground(&self, painter: &Painter, look: &Look, heights: Option<Color32>, zones: Option<Color32>, ground: Option<Color32>) {
         let paper = self.eye.paper;
         if let Some(ground) = ground {
             painter.rect_filled(paper, 0.0, ground);
@@ -1857,8 +1858,14 @@ impl Canvas {
         let seen = self.laid.seen(&self.eye);
         for line in self.laid.lines.get(seen).unwrap_or_default() {
             let shows = Some(line.text) == used && self.stack.get(line.text).is_some_and(|text| text.heights);
-            let Some(color) = heights.filter(|_| shows) else { continue };
+            if !shows {
+                continue;
+            }
             let stage = self.eye.stage(line, 0.0);
+            if let Some(color) = zones {
+                zones::paint(painter, paper.x_range(), &stage, &line.zones, color);
+            }
+            let Some(color) = heights else { continue };
             for height in line.heights.iter() {
                 let (y, thick) = stage.height_line(*height, painter.pixels_per_point());
                 painter.hline(paper.x_range(), y, Stroke::new(thick, color));
@@ -2914,8 +2921,11 @@ impl Place for Edit {
         let settings = app.session.settings();
         let heights = app.view.display.metrics.then(|| canvas_tokens::metric_line(settings, look));
         let ground = canvas_tokens::chosen(settings, "canvas", look.dark);
+        // Between the letters one judges the white, so the tools that set it go without zones.
+        let spacing = TOOLS.get(self.on).is_some_and(|tool| [typing::DEF.id, space::DEF.id, kern::DEF.id].contains(&tool.id));
+        let zones = (app.view.display.alignment_zones && !space && !spacing).then(|| canvas_tokens::metric_line(settings, look));
         let first = painter.add(Shape::Noop);
-        self.canvas.paint_ground(&painter, look, heights, ground);
+        self.canvas.paint_ground(&painter, look, heights, zones, ground);
         if let Some(tool) = self.tools.get(self.on).filter(|_| !space) {
             tool.under(&painter, look, &self.canvas);
             tool.behind(&painter, look, ink, &self.canvas);

@@ -214,6 +214,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("view.showNodesInForeground", "show points, show nodes"),
     ("view.showIndexes", "point numbers, node numbers"),
     ("view.showMetrics", "metric lines, height lines, vertical metrics, zones"),
+    ("view.showAlignmentZones", "overshoot, blue values, blue zones"),
     ("view.showGuides", "guidelines, helper lines, rulers"),
     ("view.showBackground", "show mask, show sketch"),
     ("view.fillPreview", "filled outline, black preview, fill glyph"),

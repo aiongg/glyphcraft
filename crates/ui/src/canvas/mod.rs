@@ -58,6 +58,8 @@ pub struct Display {
     pub path_direction: bool,
     pub metrics: bool,
     pub metrics_names: bool,
+    /// The bands of the alignment zones in Edit (`view.showAlignmentZones`).
+    pub alignment_zones: bool,
     pub background: bool,
     pub anchors: bool,
     pub bounding_box: bool,
@@ -105,6 +107,7 @@ impl Default for Display {
             path_direction: false,
             metrics: true,
             metrics_names: false,
+            alignment_zones: true,
             background: true,
             anchors: true,
             bounding_box: false,

@@ -360,6 +360,7 @@ const VIEW: &[Entry] = &[
         ],
     ),
     Row("view.showMetrics"),
+    Row("view.showAlignmentZones"),
     Row("view.showGuides"),
     Row("view.showRulers"),
     Row("view.showAnchors"),
