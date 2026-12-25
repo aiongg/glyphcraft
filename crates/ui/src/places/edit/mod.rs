@@ -746,6 +746,8 @@ impl Canvas {
     /// another. Where no letter stands, as at the caret in an empty line, the window goes to the place alone.
     pub fn hold(&mut self, spot: Spot, cx: &mut PlaceCx<'_>) {
         let another = self.held != Some(spot);
+        // A letter that was to come with its word, which is not waited for any more.
+        let waited = another && self.lead.is_some();
         if another {
             self.finish_drag(cx);
             self.wait_no_more();
@@ -754,7 +756,8 @@ impl Canvas {
         (self.held, self.was, self.chosen) = (Some(spot), Some(spot), None);
         self.tell(cx);
         // The letter that was to come into view is left for another: nothing is to come into view any more.
-        if self.letter != before && before.is_some() && before == self.opened_for {
+        let left = self.letter != before && before.is_some() && before == self.opened_for;
+        if left || waited && self.letter != self.opened_for {
             self.opened = None;
         }
         if another || self.letter != before {
