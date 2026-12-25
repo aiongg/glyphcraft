@@ -53,7 +53,7 @@ use shapes::{Candidate, Kind, Shapes, difference, tells_apart};
 
 /// Most pairs one call measures or changes, over all its masters.
 pub const MAX_PAIRS: usize = 1_000_000;
-/// Most profile comparisons one call of Build Kerning Groups makes, counted once per master.
+/// Most profile comparisons Build Kerning Groups makes for one side, counted once per master.
 pub const MAX_GROUP_COMPARISONS: usize = 20_000_000;
 /// Sampling step of the optical profiles by default, in units.
 const DEFAULT_STEP: f64 = 5.0;
@@ -671,8 +671,8 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let mut groups_json = Map::new();
     let mut assign: Vec<(String, GroupSide, String)> = Vec::new();
-    let mut comparisons = 0usize;
     for side in &sides {
+        let mut comparisons = 0usize;
         let mut candidates: Vec<Candidate> = Vec::new();
         crate::work::plan(usable.len());
         for (name, kind) in &usable {
