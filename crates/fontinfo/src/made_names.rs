@@ -264,6 +264,8 @@ struct Edit<'a> {
     after: &'a Made,
     /// The family name of the font before and after.
     family: (&'a str, &'a str),
+    /// What the names are of, for the user.
+    of: &'a str,
 }
 
 impl Edit<'_> {
@@ -272,6 +274,17 @@ impl Edit<'_> {
         let (from, to) = self.family;
         let by_family = || if from == to { None } else { renamed(form, text, from, to) };
         next(kind, text, self.before, self.after).or_else(by_family)
+    }
+
+    /// Whether `text` was a name of `kind` that an export built before the edit.
+    fn was_built(&self, kind: Kind, text: &str) -> bool {
+        self.before.names(kind, true).iter().any(|name| is_name(kind, name.as_deref(), text))
+    }
+
+    /// Whether the PostScript name `text`, one of those after the edit, has a family that had to be shortened.
+    fn is_short(&self, kind: Kind, form: Form, text: &str) -> bool {
+        let mut families = self.after.on.iter().map(|n| n.family.as_str()).chain([self.family.1]);
+        kind == Kind::PostScript && !families.any(|family| text.starts_with(&held_as(form, family)))
     }
 
     /// Whether the new style name gives an export another name of `kind` than `text`, which stays.
@@ -287,7 +300,7 @@ impl Edit<'_> {
 
     /// The new texts of the names in `now` that stood in `old`. `basis` says whether those are meant that others are built
     /// from. In an `entry`, the style-linked family that a field states is left out: Link Style keeps it.
-    fn renames(&self, old: Places<'_>, now: Places<'_>, basis: bool, entry: bool, of: &str, said: &mut Said) -> HashMap<NameId, String> {
+    fn renames(&self, old: Places<'_>, now: Places<'_>, basis: bool, entry: bool, said: &mut Said) -> HashMap<NameId, String> {
         let mut stood = HashSet::new();
         look_at(old.0, old.1, old.2, &mut |name| {
             stood.insert(id_of(name));
@@ -301,12 +314,11 @@ impl Edit<'_> {
             }
             let new = self.rename(kind, name.form, &name.text);
             if new.is_none() && !name.off && self.passes_by(kind, &name.text) {
-                said.stay.add(name, of);
+                said.stay.add(name, self.of);
             }
             let Some(new) = new.filter(|new| *new != name.text) else { return };
-            let mut families = self.after.on.iter().map(|n| n.family.as_str()).chain([self.family.1]);
-            if kind == Kind::PostScript && !families.any(|family| new.starts_with(&held_as(name.form, family))) {
-                said.short.add(&Kept { text: new.clone(), ..*name }, of);
+            if self.is_short(kind, name.form, &new) {
+                said.short.add(&Kept { text: new.clone(), ..*name }, self.of);
             }
             out.insert(id_of(name), new);
         });
@@ -314,8 +326,8 @@ impl Edit<'_> {
     }
 
     /// Renames the names in copies of the fields or parameters above; where Link Style keeps them (`linked`), by the family
-    /// name alone. Whether they are the ones that are right here.
-    fn rename_copies(&self, properties: &mut Properties, params: &mut Params, linked: bool) -> bool {
+    /// name alone. Whether they are the ones that are right here. One that was right and has no new form is named to the user.
+    fn rename_copies(&self, properties: &mut Properties, params: &mut Params, linked: bool, said: &mut Said) -> bool {
         let (from, to) = self.family;
         let mut built = linked;
         each(properties, params, &mut UserData::default(), &mut |name| {
@@ -324,7 +336,11 @@ impl Edit<'_> {
             }
             let kind = kind_of(name.key, name.id)?;
             built |= next(kind, &name.text, self.before, self.after).is_some();
-            self.rename(kind, name.form, &name.text)
+            let new = self.rename(kind, name.form, &name.text);
+            if new.is_none() && self.was_built(kind, &name.text) && self.passes_by(kind, &name.text) {
+                said.stay.add(name, self.of);
+            }
+            new
         });
         built
     }
@@ -422,58 +438,67 @@ fn file_states(font: &Font, master: &Master, key: &str, row: Option<Row>) -> Opt
     Some(info.get(NAME_RECORDS).and_then(Value::as_array).is_some_and(|records| records.items.iter().any(is_row)))
 }
 
-/// The names a master or an export entry takes from above, before and after the edit.
+/// The names a master or an export entry takes from above.
 struct Above<'a> {
     before: &'a Stated,
+    /// As the edit left them. One that differs from `before` is the user's word, for all below.
+    edited: &'a Stated,
+    /// With what [`follow`] did to them since.
     now: &'a Stated,
-    /// The names above that [`follow`] renamed. Another one that differs is what the edit itself says, for all below.
-    renamed: &'a HashSet<NameId>,
 }
 
 /// The names that a master or an export entry, which states `own` itself, had from above and has to state itself from here
 /// on, because the ones above are no longer right for it, or never were for its new name. `file` says whether its file states
 /// a name ([`file_states`]). An `entry` keeps the style-linked family of a field but for the family name in it.
-fn own_names(above: &Above<'_>, own: &Stated, edit: &Edit<'_>, basis: bool, entry: bool, file: &dyn Fn(&str, Option<Row>) -> Option<bool>) -> Stated {
+fn own_names(
+    above: &Above<'_>,
+    own: &Stated,
+    edit: &Edit<'_>,
+    basis: bool,
+    entry: bool,
+    file: &dyn Fn(&str, Option<Row>) -> Option<bool>,
+    said: &mut Said,
+) -> Stated {
     let mut out = Stated::default();
     let linked = |key: &str| entry && kind_of(key, 0) == Some(Kind::LinkedFamily);
     // What an entry has as its style-linked family goes into its other names.
     let meant = |key: &str| if linked(key) { basis } else { kind_of(key, 0).is_some_and(|kind| kind.is_basis() == basis) };
-    let renamed = |key: &str| above.renamed.iter().any(|(_, _, of, _, _)| of == key);
     for p in above.before.properties.0.iter().filter(|p| meant(&p.key) && !own.has(&p.key)) {
         let (in_file, Some(theirs)) = (file(&p.key, None), above.now.properties.get(&p.key)) else { continue };
-        if in_file == Some(false) || theirs.value != p.value && !renamed(&p.key) {
+        if in_file == Some(false) || above.edited.properties.get(&p.key).is_none_or(|edited| edited.value != p.value) {
             continue;
         }
         let mut copy = Properties(vec![p.clone()]);
-        let built = edit.rename_copies(&mut copy, &mut Params::default(), linked(&p.key));
+        let built = edit.rename_copies(&mut copy, &mut Params::default(), linked(&p.key), said);
         out.properties.0.extend(copy.0.into_iter().filter(|copy| (built || in_file == Some(true)) && copy.value != theirs.value));
     }
     for p in above.before.params.0.iter().filter(|p| meant(&p.name) && !own.has(&p.name)) {
-        let (in_file, Some(theirs)) = (file(&p.name, None), above.now.params.0.iter().find(|q| q.name == p.name)) else { continue };
-        if in_file == Some(false) || theirs.value != p.value && !renamed(&p.name) {
+        let named = |stated: &Stated| stated.params.0.iter().find(|q| q.name == p.name).cloned();
+        let (in_file, Some(theirs)) = (file(&p.name, None), named(above.now)) else { continue };
+        if in_file == Some(false) || named(above.edited).is_none_or(|edited| edited.value != p.value) {
             continue;
         }
         let mut copy = Params(vec![p.clone()]);
-        let built = edit.rename_copies(&mut Properties::default(), &mut copy, linked(&p.name));
+        let built = edit.rename_copies(&mut Properties::default(), &mut copy, linked(&p.name), said);
         out.params.0.extend(copy.0.into_iter().filter(|copy| (built || in_file == Some(true)) && copy.value != theirs.value));
-    }
-    if basis {
-        return out;
     }
     // An export builds no name from the entries of the name table.
-    for p in &above.before.params.0 {
+    for p in above.before.params.0.iter().filter(|_| !basis) {
         let Some(row) = row_of(p).filter(|row| own.row(*row).is_none()) else { continue };
-        let [name_id, ..] = row;
         let (in_file, Some(theirs)) = (file(NAME_ENTRY, Some(row)), above.now.row(row)) else { continue };
-        let text = p.value.as_str().and_then(|text| text.split_once(';')).map_or("", |(_, name)| name.trim());
-        let renamed = || above.renamed.iter().any(|(id, _, key, _, was)| *id == name_id && key == NAME_ENTRY && was == text);
-        if in_file == Some(false) || theirs.value != p.value && !renamed() {
+        if in_file == Some(false) || above.edited.row(row).is_none_or(|edited| edited.value != p.value) {
             continue;
         }
         let mut copy = Params(vec![p.clone()]);
-        let built = edit.rename_copies(&mut Properties::default(), &mut copy, false);
+        let built = edit.rename_copies(&mut Properties::default(), &mut copy, false, said);
         out.params.0.extend(copy.0.into_iter().filter(|copy| (built || in_file == Some(true)) && copy.value != theirs.value));
     }
+    look_at(&out.properties, &out.params, &UserData::default(), &mut |name| {
+        let is_new = |kind: &Kind| !edit.was_built(*kind, &name.text) && edit.is_short(*kind, name.form, &name.text);
+        if kind_of(name.key, name.id).filter(is_new).is_some() {
+            said.short.add(name, edit.of);
+        }
+    });
     out
 }
 
@@ -493,59 +518,57 @@ fn states_names(properties: &Properties, params: &Params, user_data: &UserData) 
     any
 }
 
-/// The names of the font and of its masters. Returns those that were renamed.
-fn follow_masters(before: &Font, font: &mut Font, build: Build<'_>, said: &mut Said) -> HashSet<NameId> {
-    let mut renamed: HashSet<NameId> = HashSet::new();
+/// The names of the font and of its masters.
+fn follow_masters(before: &Font, font: &mut Font, build: Build<'_>, said: &mut Said) {
     let info = |font: &Font| states_names(&font.info.properties, &font.info.params, &font.info.user_data);
     if !info(before) && !before.masters.iter().any(|m| states_names(&m.properties, &m.params, &m.user_data)) {
-        return renamed;
+        return;
     }
     let (from, to) = (before.family_name.trim().to_string(), font.family_name.trim().to_string());
     let same = |a: &Master, b: &Master| (&a.id, &a.name, &a.properties, &a.params) == (&b.id, &b.name, &b.properties, &b.params);
     let same_masters = before.masters.len() == font.masters.len() && before.masters.iter().zip(font.masters.iter()).all(|(a, b)| same(a, b));
     if same_masters && from == to && before.info == font.info {
-        return renamed;
+        return;
     }
-    let Some(default) = axes::default_source(font).or_else(|| font.masters.first()).map(|m| m.id.clone()) else { return renamed };
+    let Some(default) = axes::default_source(font).or_else(|| font.masters.first()).map(|m| m.id.clone()) else { return };
     let ids: Vec<String> = font.masters.iter().map(|m| m.id.clone()).collect();
     let was: HashMap<&str, Made> = ids.iter().filter_map(|id| Some((id.as_str(), Made::of(before, Of::Master(id), build)?))).collect();
     let family = (from.as_str(), to.as_str());
     let above = Stated::of(&before.info.properties, &before.info.params);
+    let edited = Stated::of(&font.info.properties, &font.info.params);
     for basis in [true, false] {
         if let Some(old) = was.get(default.as_str())
             && let Some(now) = Made::of(font, Of::Master(&default), build)
         {
-            let edit = Edit { before: old, after: &now, family };
+            let edit = Edit { before: old, after: &now, family, of: "the font" };
             let (old, now) = (&before.info, &font.info);
             let old = (&old.properties, &old.params, &old.user_data);
-            let new = edit.renames(old, (&now.properties, &now.params, &now.user_data), basis, false, "the font", said);
+            let new = edit.renames(old, (&now.properties, &now.params, &now.user_data), basis, false, said);
             if !new.is_empty() {
-                renamed.extend(new.keys().cloned());
                 let info = Arc::make_mut(&mut font.info);
                 write(&new, &mut info.properties, &mut info.params, &mut info.user_data);
             }
         }
         let now_above = Stated::of(&font.info.properties, &font.info.params);
-        let above = Above { before: &above, now: &now_above, renamed: &renamed.clone() };
+        let above = Above { before: &above, edited: &edited, now: &now_above };
         for (i, id) in ids.iter().enumerate() {
             let (Some(old), Some(now)) = (before.masters.iter().find(|m| m.id == *id), font.masters.get(i)) else { continue };
             if same(old, now) && before.info == font.info && from == to {
                 continue;
             }
             let (Some(was), Some(made)) = (was.get(id.as_str()), Made::of(font, Of::Master(id), build)) else { continue };
-            let edit = Edit { before: was, after: &made, family };
             let of = format!("the master `{}`", now.name);
+            let edit = Edit { before: was, after: &made, family, of: &of };
             let places = (&now.properties, &now.params, &now.user_data);
-            let new = edit.renames((&old.properties, &old.params, &old.user_data), places, basis, false, &of, said);
+            let new = edit.renames((&old.properties, &old.params, &old.user_data), places, basis, false, said);
             let mut own = Stated::default();
             if *id != default {
                 let states = Stated::of(&now.properties, &now.params);
-                own = own_names(&above, &states, &edit, basis, false, &|key, row| file_states(font, now, key, row));
+                own = own_names(&above, &states, &edit, basis, false, &|key, row| file_states(font, now, key, row), said);
                 if is_ufo_family(font.source.format) {
                     own = with_all_rows(&states, above.now, own);
                 }
             }
-            renamed.extend(new.keys().cloned());
             if (!new.is_empty() || !own.is_empty())
                 && let Some(m) = Arc::make_mut(&mut font.masters).get_mut(i)
             {
@@ -555,7 +578,6 @@ fn follow_masters(before: &Font, font: &mut Font, build: Build<'_>, said: &mut S
             }
         }
     }
-    renamed
 }
 
 /// The names the static export entry `i` of `now` takes from the font and its master in `font`: that font itself, or the
@@ -575,8 +597,24 @@ fn above_entry(font: &Font, now: &Font, i: usize) -> Stated {
     out
 }
 
+/// The style names called `from` that an entry has from above under another key, called `to`. One the edit changed is the
+/// user's word.
+fn style_names_from_above(before: &Stated, now: &Stated, from: &str, to: &str) -> Stated {
+    let is_style = |key: &str| kind_of(key, 0) == Some(Kind::StyleName);
+    let mut new = Stated {
+        properties: Properties(now.properties.0.iter().filter(|p| is_style(&p.key) && before.properties.0.contains(p)).cloned().collect()),
+        params: Params(now.params.0.iter().filter(|p| is_style(&p.name) && before.params.0.contains(p)).cloned().collect()),
+    };
+    let old = new.clone();
+    each(&mut new.properties, &mut new.params, &mut UserData::default(), &mut |name| (name.text == from).then(|| to.to_string()));
+    new.properties.0.retain(|p| !old.properties.0.contains(p));
+    new.params.0.retain(|p| !old.params.0.contains(p));
+    new
+}
+
 /// The style names that export entries state under another key, for the entries that got a new name: Link Style reads them,
-/// so they go before it. [`follow`] does the rest.
+/// so they go before it. An entry that takes such a name from the font or its master states the new one itself. [`follow`]
+/// does the rest.
 pub fn follow_style_names(before: &Font, font: &mut Font) {
     if before.instances.len() != font.instances.len() {
         return;
@@ -597,12 +635,20 @@ pub fn follow_style_names(before: &Font, font: &mut Font) {
         if any && let Some(entry) = Arc::make_mut(&mut font.instances).get_mut(i) {
             each(&mut entry.properties, &mut entry.params, &mut entry.user_data, &mut |name| goes(name).then(|| to.clone()));
         }
+        let new = style_names_from_above(&above_entry(before, font, i), &above_entry(font, font, i), &from, &to);
+        if !new.is_empty()
+            && let Some(entry) = Arc::make_mut(&mut font.instances).get_mut(i)
+        {
+            let own = Stated::of(&entry.properties, &entry.params);
+            entry.properties.0.extend(new.properties.0.into_iter().filter(|p| !own.has(&p.key)));
+            entry.params.0.extend(new.params.0.into_iter().filter(|p| !own.has(&p.name)));
+        }
     }
 }
 
-/// The names of the static export entries, `renamed` being those of the font and the masters that were renamed. A variable
+/// The names of the static export entries. `edited` is the font as the edit left it, before [`follow_masters`]. A variable
 /// font takes the names of the default master.
-fn follow_entries(before: &Font, font: &mut Font, build: Build<'_>, renamed: &HashSet<NameId>, said: &mut Said) {
+fn follow_entries(before: &Font, edited: &Font, font: &mut Font, build: Build<'_>, said: &mut Said) {
     // Entries that were added or taken out are not told apart from the others by their place.
     if before.instances.len() != font.instances.len() {
         return;
@@ -614,8 +660,8 @@ fn follow_entries(before: &Font, font: &mut Font, build: Build<'_>, renamed: &Ha
     }
     for i in 0..font.instances.len() {
         let (Some(old), Some(now)) = (before.instances.get(i), font.instances.get(i)) else { continue };
-        let (above, now_above) = (above_entry(before, font, i), above_entry(font, font, i));
-        let above = Above { before: &above, now: &now_above, renamed };
+        let (above, edited, now_above) = (above_entry(before, font, i), above_entry(edited, font, i), above_entry(font, font, i));
+        let above = Above { before: &above, edited: &edited, now: &now_above };
         if same_font && above.before == above.now && says(old) == says(now) {
             continue;
         }
@@ -626,10 +672,10 @@ fn follow_entries(before: &Font, font: &mut Font, build: Build<'_>, renamed: &Ha
         let of = format!("the export entry `{}`", crate::target::instance_name(now));
         for basis in [true, false] {
             let (Some(made), Some(now)) = (Made::of(font, Of::Entry(i), build), font.instances.get(i)) else { continue };
-            let edit = Edit { before: &was, after: &made, family: (&from, &to) };
+            let edit = Edit { before: &was, after: &made, family: (&from, &to), of: &of };
             let places = (&now.properties, &now.params, &now.user_data);
-            let new = edit.renames((&old.properties, &old.params, &old.user_data), places, basis, true, &of, said);
-            let own = own_names(&above, &Stated::of(&now.properties, &now.params), &edit, basis, true, &|_, _| None);
+            let new = edit.renames((&old.properties, &old.params, &old.user_data), places, basis, true, said);
+            let own = own_names(&above, &Stated::of(&now.properties, &now.params), &edit, basis, true, &|_, _| None, said);
             if (!new.is_empty() || !own.is_empty())
                 && let Some(entry) = Arc::make_mut(&mut font.instances).get_mut(i)
             {
@@ -652,8 +698,9 @@ fn follow_entries(before: &Font, font: &mut Font, build: Build<'_>, renamed: &Ha
 pub fn follow(before: &Font, font: &mut Font, build: Build<'_>) -> Vec<String> {
     let mut said = Said::default();
     follow_style_names(before, font);
-    let renamed = follow_masters(before, font, build, &mut said);
-    follow_entries(before, font, build, &renamed, &mut said);
+    let edited = font.clone();
+    follow_masters(before, font, build, &mut said);
+    follow_entries(before, &edited, font, build, &mut said);
     let stay = said.stay.message("these names are not made from the old style name and stay as they are");
     let mut out: Vec<String> = stay.into_iter().chain(short_message(said.short)).collect();
     out.extend(family_names::follow(before, font));

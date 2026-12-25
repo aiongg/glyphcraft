@@ -10,7 +10,7 @@ use glyphcraft_compile::drawing::resolve;
 use glyphcraft_compile::info::derive;
 use glyphcraft_engine::Session;
 use glyphcraft_model::plist::{Dict, Str, Value as Plist};
-use glyphcraft_model::{Font, Instance, Localized, Param, Params, Properties, Property, PropertyValue, SourceFormat, Target};
+use glyphcraft_model::{Axis, Font, Instance, Localized, Param, Params, Properties, Property, PropertyValue, SourceFormat, Target};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 
@@ -51,6 +51,22 @@ fn one(style: &str, format: SourceFormat) -> Font {
     font.source.format = format;
     Arc::make_mut(&mut font.masters)[0].name = style.into();
     font.instances = Arc::new(vec![flagged(style)]);
+    font
+}
+
+/// "Test Sans" with two masters and an export entry at each, called `styles`. The first master is the default.
+fn two(styles: [&str; 2]) -> Font {
+    let mut font = one(styles[0], SourceFormat::Glyphs);
+    font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    let masters = Arc::make_mut(&mut font.masters);
+    let mut second = masters[0].clone();
+    (second.id, second.name) = ("m02".into(), styles[1].into());
+    masters.push(second);
+    for (master, at) in masters.iter_mut().zip([400.0, 700.0]) {
+        master.location = vec![at];
+    }
+    let entry = |(style, at): (&str, f64)| Instance { location: vec![at], ..flagged(style) };
+    font.instances = Arc::new(styles.into_iter().zip([400.0, 700.0]).map(entry).collect::<Vec<_>>());
     font
 }
 
@@ -311,6 +327,71 @@ fn a_master_keeps_the_table_entry_that_is_right_for_it() {
     assert_eq!(entries(&font(&s).info.params), ["1; Test Sans Book", "9; Ben"]);
     assert_eq!(entries(&font(&s).masters[1].params), ["9; Ada", "1; Test Sans"]);
     assert_eq!(entries(&font(&s).instances[0].params), ["1; Test Sans"], "the export called Regular");
+}
+
+/// A name of the font that is right for two masters and the export entries at them, after a new name of either master.
+#[test]
+fn a_renamed_master_leaves_the_names_of_the_entries_and_of_the_other_master() {
+    for (styles, key, value, to) in [
+        (["Regular", "Bold"], ENTRY, "1; Test Sans", "Heavy"),
+        (["Regular", "Bold"], "styleMapFamilyNames", "Test Sans", "Heavy"),
+        (["Light", "Medium"], ENTRY, "2; Regular", "Italic"),
+        (["Light", "Medium"], "styleMapStyleNames", "Regular", "Italic"),
+    ] {
+        for renamed in [0, 1] {
+            let what = format!("{key} `{value}`, {} to {to}", styles[renamed]);
+            let plain = two(styles);
+            let mut stated = plain.clone();
+            let info = Arc::make_mut(&mut stated.info);
+            if key == ENTRY {
+                info.params.0.push(Param::new(key, text(value)));
+            } else {
+                info.properties.set(key, value, true);
+            }
+            let targets = [0, 1].map(Target::Instance).into_iter().chain(plain.masters.iter().map(|m| Target::Master(m.id.clone())));
+            let targets: Vec<Target> = targets.collect();
+            let names = |s: &Session| targets.iter().map(|target| english(font(s), target)).collect::<Vec<_>>();
+            let (mut built, mut s) = (opened(plain.clone()), opened(stated));
+            let before = names(&s);
+            assert_eq!(before, names(&built), "{what}: before");
+            for s in [&mut built, &mut s] {
+                let out = run(s, "font.master.set", json!({"masters": [renamed], "name": to}));
+                assert!(!warnings(&out).iter().any(|w| w.contains(STAYS)), "{what}: {out}");
+            }
+            let after = names(&s);
+            assert_eq!(after, names(&built), "{what}");
+            assert_eq!(after[..2], before[..2], "{what}: the entries");
+            assert_eq!(after[3 - renamed], before[3 - renamed], "{what}: the other master");
+        }
+    }
+}
+
+/// What an export entry takes from above goes with its new name too: the reply says where it cannot or was cut, and Link
+/// Style reads a style name that the master spells.
+#[test]
+fn names_from_above_that_an_entry_outgrows() {
+    let long = format!("B{}", "x".repeat(55));
+    let cut = format!("TestSa-{long}");
+    for (to, own, says) in
+        [("Heavy", Some("TestSans-Heavy"), None), ("粗", None, Some(STAYS)), (long.as_str(), Some(cut.as_str()), Some("at most 63 characters"))]
+    {
+        let mut before = one("Bold", SourceFormat::Glyphs);
+        Arc::make_mut(&mut before.info).properties.set("postscriptFontName", "TestSans-Bold", false);
+        let mut s = opened(before);
+        let said = rename(&mut s, true, to);
+        assert_eq!(font(&s).instances[0].properties.value("postscriptFontName"), own, "{to}");
+        for words in [STAYS, "at most 63 characters"] {
+            let named = said.iter().any(|w| w.contains(words) && w.contains("of the export entry"));
+            assert_eq!(named, says == Some(words), "{to}: {said:?}");
+        }
+    }
+
+    let mut before = two(["Regular", "Bold"]);
+    Arc::make_mut(&mut before.masters)[1].properties.set("styleNames", "Bold", true);
+    let mut s = opened(before);
+    run(&mut s, "font.instance.set", json!({"instances": [1], "styleName": "Heavy"}));
+    let names = english(font(&s), &Target::Instance(1));
+    assert_eq!([1, 2, 16, 17].map(|id| names[&id].as_str()), ["Test Sans", "Bold", "Test Sans", "Heavy"]);
 }
 
 /// Another family for one export entry alone reaches the names that entry states, and no other's.
