@@ -359,6 +359,28 @@ fn a_version_and_a_file_with_other_units_are_taken_from() {
 }
 
 #[test]
+fn an_open_font_gives_the_glyphs_the_document_lacks_and_leaves_those_it_has() {
+    let mut large = open(font());
+    run(&mut large, "font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 2000}));
+    let mut s = open(Font::clone(large.font().unwrap()));
+    s.add_document(font(), None).unwrap();
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["odieresis"]}));
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["dieresiscomb"]}));
+    let (id, p) = width("o", "light", 700.0);
+    run(&mut s, id, p);
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let had = layer(&s, "o", "light");
+
+    let reply = run(&mut s, "document.takeFrom", json!({"document": 0, "glyphs": ["odieresis"], "parts": "missing"}));
+    assert_eq!(reply["added"], json!(["dieresiscomb", "odieresis"]));
+    assert_eq!(layer(&s, "o", "light"), had, "the font keeps its own o");
+    assert_eq!(layer(&s, "dieresiscomb", "bold").anchors[0].y, 500.0, "in the units of the document");
+    assert_eq!(s.font().unwrap().glyph("odieresis").unwrap().unicodes, [0xF6]);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.font().unwrap().glyphs.len(), before.glyphs.len(), "one step");
+}
+
+#[test]
 fn what_cannot_be_taken_is_refused_and_changes_nothing() {
     let path = temp_dir("take-from-refused").join("Mine.glyphcraft");
     let mut s = document(&path);
@@ -367,7 +389,9 @@ fn what_cannot_be_taken_is_refused_and_changes_nothing() {
     let before = Arc::clone(&s.doc().unwrap().font);
     for (params, why) in [
         (json!({}), "name the glyphs or the pairs"),
-        (json!({"path": path, "version": "x", "glyphs": ["n"]}), "not both"),
+        (json!({"path": path, "version": "x", "glyphs": ["n"]}), "give one of"),
+        (json!({"document": 0, "glyphs": ["n"]}), "name another open one"),
+        (json!({"glyphs": ["n"], "parts": "some"}), "`parts`"),
         (json!({"version": "x", "glyphs": ["n"]}), "no versions"),
         (json!({"path": path.with_file_name("None.ufo"), "glyphs": ["n"]}), "None.ufo"),
         (json!({"glyphs": ["n", "nope"]}), "no glyph `nope`"),
