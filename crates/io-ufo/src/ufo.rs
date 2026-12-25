@@ -1971,7 +1971,8 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     }
     // The rest of the font information. As above, a master whose file differed from the default
     // master's keeps its own value while the default master's is unchanged and this master has
-    // none of its own; a key its file does not have stays out of it after a change too.
+    // none of its own; a key its file does not have stays out of it after a change too, with the
+    // exceptions named at the rule below.
     let (read_info, _) = kept_dict(master, FONTINFO);
     let mine_now = info_entries(font, master, &read_info).0;
     let default_now = if is_default { mine_now.clone() } else { info_entries(font, read_default, &default_info).0 };
