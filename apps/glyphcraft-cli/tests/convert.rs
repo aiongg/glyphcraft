@@ -186,6 +186,16 @@ fn a_name_that_opening_a_source_replaces_is_said_once_by_each_command() {
     assert_eq!((code, said(&stderr), listed(&stdout)), (0, 0, 1), "{stdout}{stderr}");
     let (code, _, stderr) = cli(&["compile", src, "-o", &out("Quiet.ttf"), "--warnings", "none"]);
     assert_eq!((code, said(&stderr)), (0, 0), "{stderr}");
+    // A compile that fails says it too: the output is a folder.
+    std::fs::create_dir_all(dir.join("Folder.ttf/in")).unwrap();
+    let folder = out("Folder.ttf");
+    for (warnings, times) in [("default", 1), ("none", 0)] {
+        let (code, _, stderr) = cli(&["compile", src, "-o", &folder, "--warnings", warnings]);
+        assert!(code != 0 && said(&stderr) == times, "{code} {stderr}");
+    }
+    let other = out("Src.glyphcraft");
+    let (code, _, stderr) = cli(&["autohint", &other, "--reference", src, "--glyphs", "l", "--report-only"]);
+    assert_eq!((code, said(&stderr)), (0, 1), "{stderr}");
     let (code, _, stderr) = cli(&["autohint", src, "-o", &out("Hinted.glyphcraft")]);
     assert_eq!((code, said(&stderr)), (0, 1), "{stderr}");
     let (code, _, stderr) = cli(&["run", "--settings-dir", "", "--in", src, "--save", &out("Run.glyphcraft")]);

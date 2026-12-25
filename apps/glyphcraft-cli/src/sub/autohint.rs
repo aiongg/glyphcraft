@@ -404,7 +404,7 @@ fn hint_with_reference(
     let mut opened = Value::Null;
     if selection.is_some() || overlaps.is_some() {
         let mut session = Session::new();
-        opened = read(&mut session, reference, parsed.value("face"))?;
+        opened = open(&mut session, reference, parsed.value("face"))?;
         if let Some(sel) = selection {
             let (key, names) = sel.resolve(&mut session, reference)?;
             params.insert(key.into(), json!(names));
@@ -446,12 +446,8 @@ fn hint_with_reference(
     let mut session = Session::new();
     let result = execute(&mut session, "autohint.ps.referenceFont", &Value::Object(params)).map_err(|f| {
         let read: Vec<&str> = std::iter::once(reference).chain(parsed.positional.iter().map(String::as_str)).collect();
-        io::warn_of(reference, &opened);
         judged(&read, f)
     })?;
-    // The command says some of them itself, after the name of the file.
-    let own: Vec<&str> = io::warnings_of(&result).filter_map(|w| w.strip_prefix(reference)?.strip_prefix(": ")).collect();
-    io::with_input(reference, || io::warnings_of(&opened).filter(|w| !own.contains(w)).for_each(warn));
     let mut warnings: Vec<&str> = result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     if parsed.switch("json") {
         // One line per file, the reference first; a warning goes with the file it names, else with
@@ -482,7 +478,10 @@ fn hint_with_reference(
         }
         return Ok(());
     }
-    for w in warnings {
+    // The command says some of what opening the reference said, after the name of the file.
+    let said: Vec<&str> = io::warnings_of(&opened).collect();
+    let is_said = |w: &str| w.strip_prefix(reference).and_then(|w| w.strip_prefix(": ")).is_some_and(|w| said.contains(&w));
+    for w in warnings.into_iter().filter(|w| !is_said(w)) {
         warn(w);
     }
     for file in result.get("files").and_then(Value::as_array).into_iter().flatten() {
@@ -919,13 +918,6 @@ pub(super) fn save(session: &mut Session, target: &Target) -> Outcome {
 /// Opens `input` (a collection member with `face`) as the session's document, and says what the
 /// reader left out or replaced.
 pub(super) fn open(session: &mut Session, input: &str, face: Option<&str>) -> Result<Value, Failure> {
-    let opened = read(session, input, face)?;
-    io::warn_of(input, &opened);
-    Ok(opened)
-}
-
-/// [`open`] for a command that gives the reader's warnings itself: they are in the answer.
-fn read(session: &mut Session, input: &str, face: Option<&str>) -> Result<Value, Failure> {
     let mut params = Map::new();
     params.insert("path".into(), json!(input));
     // The hinted font keeps the glyph names the input gives (see `io::open`).
@@ -936,7 +928,9 @@ fn read(session: &mut Session, input: &str, face: Option<&str>) -> Result<Value,
     if let Some(face) = face {
         params.insert("face".into(), json!(io::face_number(input, face)?));
     }
-    session.execute("file.open", &Value::Object(params)).map_err(|e| Failure::Input(format!("{input}: {e}")))
+    let opened = session.execute("file.open", &Value::Object(params)).map_err(|e| Failure::Input(format!("{input}: {e}")))?;
+    io::warn_of(input, &opened);
+    Ok(opened)
 }
 
 fn print_done(done: &Done, list_glyphs: bool) -> Outcome {

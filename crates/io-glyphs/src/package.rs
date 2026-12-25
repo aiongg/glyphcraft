@@ -166,7 +166,7 @@ fn other_version_line(glyphs: &[String], version: i64) -> Option<String> {
     (!glyphs.is_empty()).then(|| {
         format!(
             "the package says that it is of format version {version}, but these glyphs are of another version, so their shapes are not shown and \
-             their code points can be wrong: {}. A save that stopped halfway can leave a package like this; go back to a copy of it",
+             their code points can be wrong: {}. Other glyphs can have wrong code points too. A save that stopped halfway can leave a package like this; go back to a copy of it",
             named.join(", ")
         )
     })
