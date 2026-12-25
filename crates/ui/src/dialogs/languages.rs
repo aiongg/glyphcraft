@@ -49,6 +49,8 @@ const LIST_ROWS: u16 = 8;
 const LINES: usize = 5;
 /// Most characters the field with the letters takes: more than the longest alphabet, with a space after each letter.
 const MAX_TEXT: usize = 400_000;
+/// The least width in which the two names stand side by side.
+const SIDE_BY_SIDE: f32 = 260.0;
 /// Longest text one searches for.
 const MAX_SEARCH: usize = 64;
 
@@ -69,6 +71,8 @@ craft::ui::words! {
         restore_tip: "glyphcraftLanguages.restoreTip" = "The language as it came with GlyphCraft";
         name: "glyphcraftLanguages.name" = "Name";
         own_name: "glyphcraftLanguages.ownName" = "Name in the Language";
+        /// The caption of the field for the name in the language, where it stands beside Name.
+        own_name_short: "glyphcraftLanguages.ownNameShort" = "Own name";
         script: "glyphcraftLanguages.script" = "Script";
         letters: "glyphcraftLanguages.letters" = "Letters";
         letters_help: "glyphcraftLanguages.lettersHelp" = "Every letter it needs, with spaces between them";
@@ -338,8 +342,10 @@ fn fields(ui: &mut Ui, model: &LanguagesModel, language: &Entry, words: &Languag
     let _ = FieldGroup::new(words.languages.clone()).id_salt("language fields").show(ui, |ui, _| {
         let (mut name, mut own_name) = (None, None);
         let mut english = |ui: &mut Ui| name = line(ui, &words.name, &language.name, ("language name", id), above);
-        let mut native = |ui: &mut Ui| own_name = line(ui, &words.own_name, &language.own_name, ("language own name", id), above);
-        if above {
+        let caption = if above { &words.own_name_short } else { &words.own_name };
+        let mut native = |ui: &mut Ui| own_name = line(ui, caption, &language.own_name, ("language own name", id), above);
+        let room = ui.available_width();
+        if above && room.is_finite() && room >= SIDE_BY_SIDE {
             let turns = Way::of(ui.max_rect()).turns();
             ui.columns(2, |halves| {
                 if let [left, right] = halves {

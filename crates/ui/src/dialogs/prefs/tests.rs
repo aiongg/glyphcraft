@@ -604,18 +604,28 @@ fn typed_strings_stay_with_their_group_when_the_group_above_goes() {
 }
 
 #[test]
-fn a_group_of_sample_texts_is_renamed_above_its_strings() {
-    let mut t = opened(Page::SampleTexts);
-    settings(&mut t, json!({"group": 1}));
-    let before = Model::of(&t.app).groups;
-    press_field(&mut t, "Name");
-    key(&mut t, "a", json!({"cmd": true}));
-    t.ok("ui.text", json!({"text": " Mine "}));
-    t.frames(4);
-    press(&mut t, "Find setting");
-    let now = Model::of(&t.app).groups;
-    assert_eq!((now[1].name.as_str(), &now[1].strings), ("Mine", &before[1].strings));
-    assert_eq!((&now[0], &now[2], Model::of(&t.app).group), (&before[0], &before[2], 1));
+fn a_typed_name_goes_to_its_group_however_the_field_is_left() {
+    for exit in ["Find setting", "Add Group", "Remove Group"] {
+        let mut t = opened(Page::SampleTexts);
+        // Two empty groups read alike but for their names.
+        post(&mut t, [0, 1].map(|group| Msg::run("settings.setSampleStrings", json!({"group": group, "strings": []}))));
+        settings(&mut t, json!({"group": 1}));
+        let before = Model::of(&t.app).groups;
+        press_field(&mut t, "Name");
+        key(&mut t, "a", json!({"cmd": true}));
+        t.ok("ui.text", json!({"text": " Mine "}));
+        t.frames(4);
+        press(&mut t, exit);
+        let now = Model::of(&t.app).groups;
+        let names: Vec<&str> = now.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(now[0], before[0], "{exit}: {names:?}");
+        if exit == "Remove Group" {
+            assert_eq!((now.len(), &now[1]), (before.len() - 1, &before[2]), "{exit}: {names:?}");
+            assert!(!names.contains(&"Mine"), "{exit}: {names:?}");
+        } else {
+            assert_eq!((names[1], &now[2]), ("Mine", &before[2]), "{exit}: {names:?}");
+        }
+    }
 }
 
 #[test]

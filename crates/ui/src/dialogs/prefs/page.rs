@@ -90,7 +90,7 @@ fn item_row(ui: &mut Ui, item: Item, model: &Model, local: &mut Local, w: &Prefs
                 asked.push(Asked::Library(AppearanceAction::Import));
             }
         }
-        Item::LightTheme | Item::DarkTheme => theme::show(ui, &local.tiles, item, &model.state, local.narrow, w, sent, asked),
+        Item::LightTheme | Item::DarkTheme => theme::show(ui, &local.tiles, item, &model.state, w, sent, asked),
         Item::Colors => canvas::colors(ui, model, w, sent),
         _ => rows::row(ui, item, &model.state, w, &mut local.drag, sent, asked),
     }

@@ -101,8 +101,6 @@ pub struct Local {
     pub cancel: bool,
     /// The pictures of the themes.
     pub tiles: theme::Tiles,
-    /// The list of sections is a field at the top, since the window is narrow.
-    pub narrow: bool,
     /// The text field of the Extensions section's Add.
     pub new_index: String,
     pub shortcuts: crate::dialogs::settings_shortcuts::ShortcutsInPage,
@@ -263,7 +261,7 @@ pub fn body(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
     let foot = Rect::from_min_max(pos2(logical.left(), (logical.bottom() - part::dialog_foot()).max(logical.top())), logical.max);
     let above = Rect::from_min_max(logical.min, pos2(logical.right(), foot.top()));
     let narrow = room.width() < NARROW;
-    local.narrow = narrow;
+    local.tiles.narrow = narrow;
     let (list, content) = if narrow {
         let top = Rect::from_min_size(above.min, vec2(above.width(), 2.0 * part::field() + 2.0 * part::M + part::S));
         (top, Rect::from_min_max(pos2(above.left(), top.bottom()), above.max))

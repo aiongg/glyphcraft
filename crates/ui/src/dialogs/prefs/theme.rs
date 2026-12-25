@@ -42,6 +42,8 @@ struct Tile {
 /// The tiles, made again when the library of themes changed.
 #[derive(Default)]
 pub struct Tiles {
+    /// The window is narrow, so a row holds three.
+    pub narrow: bool,
     of: Option<u64>,
     tiles: Vec<Tile>,
 }
@@ -74,15 +76,15 @@ impl Tiles {
     }
 }
 
-/// The tiles for the light or the dark theme, as `item` says: four in a row, three in a `narrow` window.
-pub fn show(ui: &mut Ui, tiles: &Tiles, item: Item, state: &State, narrow: bool, w: &PrefsWords, sent: &mut Vec<Msg>, asked: &mut Vec<Asked>) {
+/// The tiles for the light or the dark theme, as `item` says: four in a row, three in a narrow window.
+pub fn show(ui: &mut Ui, tiles: &Tiles, item: Item, state: &State, w: &PrefsWords, sent: &mut Vec<Msg>, asked: &mut Vec<Asked>) {
     let dark = item == Item::DarkTheme;
     let now = if dark { &state.shown.theme.dark } else { &state.shown.theme.light };
     let set = if dark { w.dark.as_str() } else { w.light.as_str() };
     let fitting: Vec<&Tile> =
         tiles.tiles.iter().filter(|tile| if dark { tile.variants != Variants::LightOnly } else { tile.variants != Variants::DarkOnly }).collect();
     let wide = ui.available_width();
-    let per: u8 = if narrow { 3 } else { 4 };
+    let per: u8 = if tiles.narrow { 3 } else { 4 };
     let each = ((wide - END - GAP * f32::from(per - 1)) / f32::from(per)).max(STRIP + PANE + 16.0);
     for chunk in fitting.chunks(usize::from(per)) {
         // A name too long for one line under its picture takes a second one, and the whole row is as high.

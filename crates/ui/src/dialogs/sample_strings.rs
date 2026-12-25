@@ -99,11 +99,21 @@ impl Held {
     /// else where it moved to.
     fn place(&self, groups: &[Group]) -> Option<usize> {
         let held = self.group.as_ref()?;
-        let there = |g: &Group| g == held || (groups.len() == self.count && (g.name == held.name || g.strings == held.strings));
+        let same_count = groups.len() == self.count;
+        let there = |g: &Group| g == held || (same_count && g.name == held.name);
         if groups.get(self.at).is_some_and(there) {
             return Some(self.at);
         }
-        groups.iter().position(|g| g == held)
+        if let Some(at) = groups.iter().position(|g| g == held) {
+            return Some(at);
+        }
+        // Another name at its place: its strings tell it when no other group has them and the old name is gone.
+        let alike = |g: &Group| g.strings == held.strings;
+        let renamed = same_count
+            && groups.get(self.at).is_some_and(alike)
+            && groups.iter().filter(|g| alike(g)).count() == 1
+            && !groups.iter().any(|g| g.name == held.name);
+        renamed.then_some(self.at)
     }
 }
 
