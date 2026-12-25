@@ -85,7 +85,8 @@ fn is_const(name: &str) -> bool {
 }
 
 /// The pieces of the message `expr` gives.
-pub fn pieces(expr: &Expr, names: Names) -> Vec<Piece> {
+#[cfg(test)]
+fn pieces(expr: &Expr, names: Names) -> Vec<Piece> {
     written(expr, names, MAX_DEPTH).unwrap_or_else(|| vec![Piece::Hole(hole(expr))])
 }
 

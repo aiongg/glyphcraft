@@ -457,7 +457,13 @@ impl List {
     fn languages(&self, folders: &[PathBuf], write: &dyn Fn(&str, &str) -> Result<(), String>) -> Result<String, String> {
         let mut codes = std::collections::BTreeSet::new();
         for folder in folders {
-            let found = std::fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?.flatten();
+            let found = match std::fs::read_dir(folder) {
+                Ok(found) => found.flatten(),
+                Err(e) => {
+                    println!("i18n-report: {}: {e}", folder.display());
+                    continue;
+                }
+            };
             codes.extend(found.filter(|entry| entry.path().is_dir()).map(|entry| entry.file_name().to_string_lossy().into_owned()));
         }
         let mut out = String::new();
