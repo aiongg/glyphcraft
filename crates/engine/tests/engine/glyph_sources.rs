@@ -113,6 +113,9 @@ fn a_version_takes_the_place_of_a_source_as_it_is_used() {
     let kept = s.font().unwrap().glyph("e").unwrap().layers.iter().find(|l| l.info.name.as_deref() == Some("kept")).unwrap().id.clone();
     run(&mut s, "layers.useAsMaster", json!({"glyphs": ["e"], "layer": kept, "name": "was"}));
     assert_eq!((inactive(&s, "was"), inactive(&s, "black")), (vec![false], vec![true]));
+    run(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "brace", "active": false}));
+    run(&mut s, "layers.clearIntermediate", json!({"glyph": "e", "layer": "brace"}));
+    assert_eq!(inactive(&s, "brace"), [false], "an intermediate layer that becomes a version");
 }
 
 /// Each value of an axis with listed values has a master from which its export starts. The drawing there is used whatever its mark
