@@ -215,6 +215,14 @@ fn references(font: &Font, doomed: &HashSet<&str>) -> References {
     References { components: uses, attachments, keys }
 }
 
+/// The glyphs that stay and are written anew when `doomed` ones go with `components: "decompose"` and `metricsKeys:
+/// "dissolve"`.
+pub(super) fn rewritten_without(font: &Font, doomed: &HashSet<&str>) -> HashSet<String> {
+    let References { components, attachments, keys } = references(font, doomed);
+    let users = components.into_iter().map(|u| u.glyph).chain(attachments.into_iter().map(|u| u.glyph));
+    users.chain(keys.into_iter().map(|k| k.glyph)).collect()
+}
+
 /// Whether `hint` is a corner, cap, segment component or brush of a `doomed` glyph.
 fn attaches_doomed(hint: &Hint, doomed: &HashSet<&str>) -> bool {
     used_glyph(hint).is_some_and(|(_, name)| doomed.contains(name))
