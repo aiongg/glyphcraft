@@ -957,7 +957,11 @@ impl GlyphCraftApp {
                     let warns = own
                         .as_ref()
                         .filter(|(one, own)| one.id == "edit.paste" || own.get("matched").is_none())
-                        .and_then(|(one, own)| self.notice(&one.id, own));
+                        .and_then(|(one, own)| self.notice(&one.id, own))
+                        .or_else(|| {
+                            let (id, reply) = own.as_ref().map_or((&command.id, &reply), |(one, own)| (&one.id, *own));
+                            notices::of_bends(&self.tongue, id, reply)
+                        });
                     if let Some(warns) = warns {
                         told.words = format!("{}. {}", told.words.trim_end_matches('.'), warns.english);
                         told.shown = if self.tongue.is_english() {

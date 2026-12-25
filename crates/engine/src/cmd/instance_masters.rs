@@ -292,7 +292,9 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
                         let share = carried_on::settle(near, &mut l, step, em);
                         limited.extend(carried_on::limited(&g.name, &id, share));
                     }
-                    copies.place(&g.name, g.layers.iter().filter(|l| l.is_master_layer() || !l.info.attrs.coordinates.is_empty()), &mut l);
+                    let from: Vec<&Layer> = g.layers.iter().filter(|l| l.is_master_layer() || !l.info.attrs.coordinates.is_empty()).collect();
+                    glyphcraft_interp::marks::put_back(&mut l, &from);
+                    copies.place(&g.name, from, &mut l);
                     l.id = id.clone();
                     l.master = id.clone();
                     l

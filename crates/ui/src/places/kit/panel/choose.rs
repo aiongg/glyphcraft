@@ -501,8 +501,17 @@ pub fn switch(ui: &mut Ui, name: &str, on: Option<bool>, off: bool) -> Option<bo
     switch_noted(ui, name, "", on, off)
 }
 
+/// [`switch`], off for the reason `why`, which its tooltip gives; no reason leaves it as it is.
+pub fn switch_off_for(ui: &mut Ui, name: &str, why: Option<&str>, on: Option<bool>, off: bool) -> Option<bool> {
+    turned(ui, name, ("", why.unwrap_or_default()), on, off || why.is_some())
+}
+
 /// [`switch`] with `note` quiet before the track.
 pub fn switch_noted(ui: &mut Ui, name: &str, note: &str, on: Option<bool>, off: bool) -> Option<bool> {
+    turned(ui, name, (note, ""), on, off)
+}
+
+fn turned(ui: &mut Ui, name: &str, (note, why): (&str, &str), on: Option<bool>, off: bool) -> Option<bool> {
     let look = Look::of(ui);
     let rect = super::one(ui);
     let lit = on == Some(true);
@@ -530,6 +539,7 @@ pub fn switch_noted(ui: &mut Ui, name: &str, note: &str, on: Option<bool>, off: 
         said.widget_info(|| WidgetInfo::labeled(Role::Label, true, note));
         words.max.x = at.left() - part::M;
     }
+    let response = if why.is_empty() { response } else { tip(ui, response, &format!("{name}: {why}"), "") };
     beside(ui, way.rect(words), name, response, off).clicked().then_some(!lit)
 }
 

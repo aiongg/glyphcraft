@@ -690,6 +690,7 @@
 "path.unlockPath" = "Unlocks paths and components so the mouse tools can edit them again."
 "path.addRectangle" = "Adds a rectangle of a given size and position to the glyph."
 "path.addEllipse" = "Adds an ellipse of a given size and position to the glyph."
+"path.toggleSuperSmooth" = "Marks nodes between two curves so that the outline passes them with the same curvature on both sides, or takes the mark away."
 "path.toggleNodeTypeInAllMasters" = "Switches nodes between smooth and corner in every matching master, intermediate and alternate layer at once."
 "path.convertSegmentToCurveInAllMasters" = "Turns straight segments into curves in every matching master, intermediate and alternate layer at once."
 "path.insertNodeInAllMasters" = "Adds a node at the same place on a segment in every matching master, intermediate and alternate layer."

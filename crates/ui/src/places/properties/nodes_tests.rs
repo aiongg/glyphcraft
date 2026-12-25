@@ -447,3 +447,56 @@ fn a_double_click_on_a_cut_corner_selects_both_its_nodes() {
     assert_eq!(corner.points.len(), 2);
     assert!(twice(50.0, 250.0).points.len() > 2);
 }
+
+/// The switch "Super-smooth" changes the nodes that are selected in every master, and is off beside a line.
+#[test]
+fn super_smooth_is_a_switch_beside_the_kind_of_a_node() {
+    let mut t = edit();
+    every_master(&mut t, true);
+    round(&mut t);
+    let marked = |t: &TestApp| [0, 1].map(|m| layer(t, m).path(1).unwrap().nodes.iter().filter(|n| n.is_super_smooth()).count());
+    let before = (steps(&t), curve(&t, 0), t.app.tools.selection.clone());
+    tap(&mut t, "Super-smooth");
+    assert_eq!((marked(&t), steps(&t)), ([1, 1], before.0 + 1));
+    assert_eq!((curve(&t, 0), t.app.tools.selection.clone()), (before.1, before.2), "no point moves and the node stays selected");
+
+    let nodes: Vec<Item> = curve(&t, 0).iter().enumerate().filter(|(_, (_, on))| *on).map(|(n, _)| Item::Point(1, n)).collect();
+    hold(&mut t, nodes[..2].iter().cloned());
+    tap(&mut t, "Super-smooth");
+    assert_eq!(marked(&t), [2, 2], "of two that differ the other one changes");
+    tap(&mut t, "Super-smooth");
+    assert_eq!(marked(&t), [0, 0]);
+
+    let enabled = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Super-smooth").unwrap()["enabled"].clone()
+    };
+    assert_eq!(enabled(&mut t), true);
+    hold_at(&mut t, 450.0, 0.0);
+    assert_eq!(enabled(&mut t), false, "a corner of the box is between two lines");
+}
+
+/// A super-smooth node whose handle has no length is drawn as an ordinary one, and Properties says why.
+#[test]
+fn a_super_smooth_node_without_a_place_says_why() {
+    let mut t = edit();
+    round(&mut t);
+    tap(&mut t, "Super-smooth");
+    let says = "1 node drawn as an ordinary one: a handle of the node has no length";
+    assert!(found(&mut t, says).is_none());
+    let node = curve(&t, 0).iter().position(|(_, on)| *on).unwrap();
+    let master = masters(&t.app.session)[0].clone();
+    t.app
+        .session
+        .edit("a handle", |font| {
+            let mut glyph = font.glyph_mut("n")?;
+            let layer = glyph.layers.iter_mut().find(|layer| layer.id == master).unwrap();
+            let Shape::Path(path) = &mut layer.shapes[1] else { panic!("no path") };
+            let (at, next) = (path.nodes[node].point(), (node + 1) % path.nodes.len());
+            (path.nodes[next].x, path.nodes[next].y) = (at.x, at.y);
+            Ok(())
+        })
+        .unwrap();
+    t.frames(6);
+    assert!(found(&mut t, says).is_some());
+}

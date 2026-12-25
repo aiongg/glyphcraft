@@ -477,3 +477,25 @@ fn a_point_without_a_place_on_the_screen_opens_no_menu_and_reaches_no_tool() {
         assert_eq!((t.app.tools.selection.clone(), t.app.session.inspect()), before, "{method} {params}");
     }
 }
+
+/// Toggle Super Smooth has a check mark while the node is super-smooth, and is off with the reason beside a line.
+#[test]
+fn super_smooth_is_checked_on_a_marked_node_and_off_beside_a_line() {
+    let mut app = edit_app();
+    app.session.execute("path.addEllipse", &json!({"glyph": "A", "x": 400, "y": 100, "width": 200, "height": 200})).unwrap();
+    app.drain();
+    let item = |app: &mut GlyphCraftApp, x: i32| {
+        let menu = call(app, "ui.contextMenu.list", json!({"x": x, "y": 300}));
+        let items = menu["sections"][0]["items"].as_array().unwrap().clone();
+        items.into_iter().find(|i| i["command"] == "path.toggleSuperSmooth").unwrap_or_else(|| panic!("{menu}"))
+    };
+    for on in [true, false] {
+        let found = item(&mut app, 500);
+        assert_eq!((&found["checked"], &found["enabled"]), (&json!(!on), &json!(true)), "{found}");
+        call(&mut app, "ui.contextMenu.invoke", json!({"command": "path.toggleSuperSmooth"}));
+        assert_eq!(matches!(&layer(&app).shapes[1], Shape::Path(p) if p.has_super_smooth()), on);
+    }
+    let corner = item(&mut app, 300);
+    assert_eq!((&corner["checked"], &corner["enabled"]), (&json!(false), &json!(false)), "{corner}");
+    assert!(corner["disabled_reason"].as_str().unwrap().contains("between two curves"), "{corner}");
+}

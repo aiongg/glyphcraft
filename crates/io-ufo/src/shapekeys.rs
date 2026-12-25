@@ -26,6 +26,7 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
+use glyphcraft_model::super_smooth_entry::curves_to_drawn;
 use glyphcraft_model::{Alignment, Anchor, Family, Hoi, Node, NodeInfo, Rare, Shape, SmartValue, UserData};
 use glyphcraft_plist::{Dict, Num, Str, Value};
 
@@ -176,7 +177,8 @@ pub(crate) fn entries(c: &Glif<'_>, w: &mut Written) {
     let mut pi = 0usize;
     for s in &l.shapes {
         if let Shape::Path(p) = s {
-            for (j, n) in p.nodes.iter().enumerate() {
+            // The points of the interpolation curves are where the file has the node.
+            for (j, n) in p.resolved().nodes.iter().enumerate() {
                 if let Some(v) = node_dict(n) {
                     w.put(&format!("{NODE_USER_DATA}{pi}.{}", glyphs_index(p.closed, p.nodes.len(), j)), v);
                 }
@@ -466,7 +468,8 @@ fn node_user_data(shapes: &mut [Shape], key: &str, v: &Value) -> bool {
     }
     let Some(Shape::Path(path)) = shapes.iter_mut().filter(|s| is_contour(s)).nth(pi) else { return false };
     let (closed, len) = (path.closed, path.nodes.len());
-    let Some(node) = path.nodes.get_mut(model_index(closed, len, gi)).filter(|_| gi < len) else { return false };
+    let at = model_index(closed, len, gi);
+    let Some(node) = path.nodes.get_mut(at).filter(|_| gi < len) else { return false };
     if !node.info.user_data.is_empty() || !node.info.hoi.is_empty() || node.info.extra.get(Family::Glyphs, "attr").is_some() {
         return false;
     }
@@ -478,6 +481,8 @@ fn node_user_data(shapes: &mut [Shape], key: &str, v: &Value) -> bool {
     }
     node.info = Rare::new(info);
     node.info.tidy();
+    // A super-smooth node is where it was drawn by now ([`crate::shapedata::read`]).
+    curves_to_drawn(path, at);
     true
 }
 

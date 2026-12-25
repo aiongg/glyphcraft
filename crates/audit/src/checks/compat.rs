@@ -795,6 +795,7 @@ struct Item {
 }
 
 fn path_item(shape: usize, path: &Path) -> Item {
+    let path = path.resolved();
     let n = path.nodes.len();
     let contour = contour(&path.node_points());
     let mut points = Vec::new();

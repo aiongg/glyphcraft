@@ -1325,7 +1325,7 @@ id = "roundtrip.ufoIdentifiers"
 area = "import-export"
 milestone = "M1"
 summary = "A valid `identifier` on a point, contour, component, anchor or guideline is never removed or changed once present, and stays unique within its glyph: a copy is written without it. `public.objectLibs` is kept in step with them: an entry follows its object through edits and is deleted when the object is, and a new identifier is minted only when an object first needs an object lib."
-notes = "What GlyphCraft writes for a shape or anchor (node locks, orientations and tangent joins, drawing attributes, component and anchor data: docs/spec/30-source-formats.md § 3.1a) follows the object and goes with it; the identifier it derives for an object that had none is taken off again on reading while it still matches the object's place. Another tool's entry for an identifier no object has is kept as user data."
+notes = "What GlyphCraft writes for a shape or anchor (node locks, orientations, tangent joins and super-smooth nodes, drawing attributes, component and anchor data: docs/spec/30-source-formats.md § 3.1a) follows the object and goes with it; the identifier it derives for an object that had none is taken off again on reading while it still matches the object's place. Another tool's entry for an identifier no object has is kept as user data."
 ref = "UFO 3 conventions › Identifiers; GLIF › public.objectLibs; lib.plist › public.objectLibs"
 status = "docs"
 

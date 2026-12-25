@@ -2,12 +2,14 @@
 //! under it, when strokes or masks make it differ, the paths as drawn in light grey (`stroke.display`,
 //! `mask.display`). Fill Preview fills its closed contours, without the open corners an export erases, while the Text,
 //! Hand or Zoom tool is active, without a stroke, as the glyphs of the text around it are; `Tokens::hollow` tints them
-//! otherwise. Open paths have no inside: they keep their stroke, except in text mode.
+//! otherwise. Where super-smooth nodes make it differ, the path through the nodes as drawn lies under it as a thin gray line,
+//! while nodes show. Open paths have no inside: they keep their stroke, except in text mode.
 
 use craft::behavior::kurbo::{BezPath, PathEl};
 use egui::{Shape, Stroke};
 
 use super::super::layers::PaintCx;
+use super::nodes::drawn_paths;
 use super::{fill_shapes, outline_shapes};
 
 pub fn paint(cx: &PaintCx<'_>) {
@@ -32,6 +34,7 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     if let Some(mark) = &t.hollow {
         out.extend(fill_shapes(cx, glyph.fill.as_ref().unwrap_or(&glyph.outline), mark.glyph));
     }
+    out.extend(drawn_paths(cx));
     out.extend(outline_shapes(cx, &glyph.outline, stroke));
     out
 }

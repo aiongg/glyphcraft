@@ -74,13 +74,15 @@ impl Review {
         let l = layer(font, &state.glyph, &state.layer).ok()?;
         let total = ps_hints(l).map(|h| h.len()).unwrap_or(0);
         let list = hints_of(l, state.horizontal).ok()?;
+        // A hint holds on to the outline, not to the place a super-smooth node was drawn at.
+        let outline = l.resolved();
         let reviewed = state.hint.and_then(|h| list.iter().position(|(i, _)| *i == h).map(|at| (at, h)));
         let (origin, size) = reviewed
             .and_then(|(at, _)| list.get(at))
             .map(|(_, h)| {
-                let origin = h.origin.position(l, h.horizontal).ok();
+                let origin = h.origin.position(&outline, h.horizontal).ok();
                 let size = match (&h.other, origin) {
-                    (Some(other), Some(o)) => other.position(l, h.horizontal).ok().map(|v| v - o),
+                    (Some(other), Some(o)) => other.position(&outline, h.horizontal).ok().map(|v| v - o),
                     _ => None,
                 };
                 (origin, size)

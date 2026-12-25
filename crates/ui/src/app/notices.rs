@@ -5,6 +5,7 @@
 //! | `glyph.matchMasters`, `glyph.relocateStartPoints`, the two hinting Autohints, `document.mergeFromFile`, the edits that take `matchLayers`, the commands "in All Masters": `skipped` | the label, then each skipped glyph with its reason |
 //! | `font.info.pasteRows`: `skipped` | the label, then each skipped row with its reason |
 //! | `component.setTransform`, `component.setAnchor` on several components: `skipped` | the label, then the base glyph of each skipped component with its reason |
+//! | `path.toggleSuperSmooth`: `refused`, `ordinary` | how many nodes stayed as they are and how many are drawn as ordinary ones, each with the first reason |
 //! | the transformations: `freed` | that a part placed automatically is placed by hand from now on |
 //! | `color.generateDarkPalette`: `palette`, `name` | the new palette's number and name |
 //! | `kerning.buildGroups`, `font.buildFromConstructions` | how many groups or glyphs it built (`dialogs::font_questions::notice`) |
@@ -68,6 +69,11 @@ craft::ui::words! {
         /// How many glyphs a written list leaves out.
         left_out: count "glyphcraftNotice.leftOutOfFile" =
             "{n} glyph left out: the file cannot hold its name" | "{n} glyphs left out: the file cannot hold their names";
+        /// The nodes that cannot be super-smooth, and why.
+        nodes_left: count "glyphcraftNotice.nodesLeft" = "{n} node left as it is: {why}" | "{n} nodes left as they are: {why}";
+        /// The super-smooth nodes that are drawn as ordinary ones, and why.
+        nodes_ordinary: count "glyphcraftNotice.nodesOrdinary" =
+            "{n} node drawn as an ordinary one: {why}" | "{n} nodes drawn as ordinary ones: {why}";
         /// The first warning, and how many follow.
         more_warnings: count "glyphcraftNotice.moreWarnings" = "{first} (+{n} more warning)" | "{first} (+{n} more warnings)";
     }
@@ -120,6 +126,8 @@ impl Told {
 pub fn plain(text: String) -> String {
     if text.is_ascii() { text } else { craft::i18n::strip_isolates(&text) }
 }
+
+const SUPER_SMOOTH: &str = "path.toggleSuperSmooth";
 
 /// The commands whose reply lists, under `skipped`, the glyphs, layers or components they left alone.
 const REPORTS_SKIPPED: [&str; 7] = [
@@ -175,11 +183,32 @@ fn freed(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     Some(of_command(t, id, t.words::<ReplyNoticeWords>().by_hand.as_str()))
 }
 
+/// `2 nodes drawn as ordinary ones: a handle of the node has no length`, for super-smooth nodes; `reason` in English.
+pub fn ordinary(t: &Tongue, n: usize, reason: &str) -> String {
+    fmt(&counted(t, &t.words::<ReplyNoticeWords>().nodes_ordinary, n), &[("why", why(t, None, reason).as_str())])
+}
+
+/// What `path.toggleSuperSmooth` says of the nodes that did not become what was asked.
+fn bends(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
+    let list = |key: &str| {
+        let list = reply.get(key)?.as_array()?;
+        Some((list.len(), list.first()?.get("why")?.as_str()?))
+    };
+    let left = |(n, reason): (usize, &str)| fmt(&counted(t, &t.words::<ReplyNoticeWords>().nodes_left, n), &[("why", why(t, None, reason).as_str())]);
+    let said: Vec<String> = [list("refused").map(left), list("ordinary").map(|(n, reason)| ordinary(t, n, reason))].into_iter().flatten().collect();
+    (id == SUPER_SMOOTH && !said.is_empty()).then(|| of_command(t, id, &said.join(". ")))
+}
+
+/// [`bends`] beside what the window says of the masters.
+pub fn of_bends(t: &Tongue, id: &str, reply: &Value) -> Option<Told> {
+    Told::of(t, |t| bends(t, id, reply))
+}
+
 /// The notice of [`told`] in the language of `t`.
 pub fn written(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Option<String> {
     // What a change says of other weights stands beside what it says of the parts it took out of their places.
     let skipped = skipped(t, font, id, reply).filter(|_| reports_skipped(id, reply));
-    let said: Vec<String> = [skipped, freed(t, id, reply)].into_iter().flatten().collect();
+    let said: Vec<String> = [skipped, freed(t, id, reply), bends(t, id, reply)].into_iter().flatten().collect();
     if !said.is_empty() {
         return Some(said.join(". "));
     }
@@ -393,6 +422,24 @@ mod tests {
         assert_eq!(notice("anchor.setExpressions", &reply).as_deref(), Some("there is no anchor `mid`"));
         let reply = json!({"hinted": [], "skipped": [{"glyph": "l", "reason": "no stems"}], "warnings": []});
         assert_eq!(notice("hint.tt.autohintGlyph", &reply).as_deref(), Some("Autohint: skipped l (no stems)"));
+    }
+
+    /// Toggle Super Smooth names the nodes it left alone and those that show no difference.
+    #[test]
+    fn super_smooth_says_which_nodes_are_not() {
+        let beside = json!({"point": [0, 0], "why": "the node is not between two curves"});
+        let bare = json!({"point": [0, 3], "why": "a handle of the node has no length"});
+        let left = "Toggle Super Smooth: 2 nodes left as they are: the node is not between two curves";
+        let drawn = "1 node drawn as an ordinary one: a handle of the node has no length";
+        let table = [
+            (json!({"selection": {}}), None),
+            (json!({"refused": [beside, beside]}), Some(left.to_string())),
+            (json!({"ordinary": [bare]}), Some(format!("Toggle Super Smooth: {drawn}"))),
+            (json!({"refused": [beside, beside], "ordinary": [bare], "matched": [], "skipped": []}), Some(format!("{left}. {drawn}"))),
+        ];
+        for (reply, said) in table {
+            assert_eq!(notice("path.toggleSuperSmooth", &reply), said, "{reply}");
+        }
     }
 
     /// Generate Dark Palette from its Font menu row adds a palette and says so in the status line.

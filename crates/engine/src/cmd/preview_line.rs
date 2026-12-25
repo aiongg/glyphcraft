@@ -103,10 +103,11 @@ pub(super) struct Nodes {
 }
 
 impl Nodes {
-    /// Adds the nodes of `layer`'s own paths, moved by `at`. Answers whether they fit.
+    /// Adds the nodes of `layer`'s own paths, where the outline has them, moved by `at`. Answers whether they fit.
     pub fn add(&mut self, layer: &Layer, at: (f64, f64)) -> bool {
         for shape in &layer.shapes {
             let Shape::Path(path) = shape else { continue };
+            let path = path.resolved();
             if self.marks.len().saturating_add(path.nodes.len()) > MAX_SHOWN_NODES {
                 return false;
             }

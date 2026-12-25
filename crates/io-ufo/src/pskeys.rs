@@ -38,6 +38,7 @@ use glyphcraft_hinting::imported::remove_imported_program;
 use glyphcraft_hinting::ps::{has_ps_hints, stem_hint};
 use glyphcraft_hinting::settings::{IMPORTED_GLYPH_PROGRAM_KEY, IMPORTED_OUTLINE_KEY};
 use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+use glyphcraft_model::super_smooth::resolved_shapes;
 use glyphcraft_model::{Font, Layer, MAX_COORDINATE, Node, NodeKind, Path, Shape};
 use glyphcraft_plist::{Dict, Value};
 
@@ -93,12 +94,13 @@ fn rounded(v: f64, places: usize) -> Option<f64> {
     format!("{v:.places$}").parse::<f64>().ok().filter(|r| r.is_finite())
 }
 
-/// The id of the layer's outline with the advance `width`; `None` when it has none (module notes).
+/// The id of the layer's outline with the advance `width`, its super-smooth nodes where the file has
+/// them; `None` when it has none (module notes).
 fn outline_id(layer: &Layer, width: f64, form: Form) -> Option<String> {
     // otfautohint rounds to nine places, then to four.
     let coordinate = |v: f64| if form == Form::Autohint { number(rounded(v, 9)?, 4) } else { number(v, 3) };
     let mut text = format!("w{}", coordinate(width)?);
-    for shape in &layer.shapes {
+    for shape in resolved_shapes(&layer.shapes).iter() {
         let p = match shape {
             Shape::Path(p) if p.closed => p,
             Shape::Image(_) => continue,
@@ -223,6 +225,7 @@ fn read(layer: &Layer, width: f64, v: &Value) -> Result<(Vec<Stem>, Form), Strin
 }
 
 fn hints_of(layer: &Layer, stems: &[Stem]) -> Vec<PsHint> {
+    let layer = &*layer.resolved();
     stems.iter().map(|s| stem_hint(layer, s.horizontal, s.lb, s.rt)).collect()
 }
 
@@ -495,7 +498,7 @@ pub fn copy_hints(to: &mut Layer, from: &Layer) -> bool {
 
 /// Whether two layers have the same shapes, node for node.
 fn same_shapes(a: &Layer, b: &Layer) -> bool {
-    let same_node = |a: &Node, b: &Node| a.kind == b.kind && a.x == b.x && a.y == b.y;
+    let same_node = |a: &Node, b: &Node| a.kind == b.kind && a.x == b.x && a.y == b.y && a.is_super_smooth() == b.is_super_smooth();
     a.shapes.len() == b.shapes.len()
         && a.shapes.iter().zip(&b.shapes).all(|(a, b)| match (a, b) {
             (Shape::Path(a), Shape::Path(b)) => {
