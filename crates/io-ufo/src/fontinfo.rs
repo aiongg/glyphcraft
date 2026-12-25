@@ -751,6 +751,12 @@ fn entry_record(text: &str) -> Option<Record> {
     Some(Record { name_id, platform, encoding, language, string: s.trim().to_string() })
 }
 
+/// The name ID and the language of a `Name Table Entry` that another language of a name can stand for as well.
+pub(crate) fn localized_entry(text: &str) -> Option<(u16, &'static str)> {
+    let r = entry_record(text).filter(|r| r.platform == 3 && r.encoding == 1)?;
+    Some((u16::try_from(r.name_id).ok()?, u16::try_from(r.language).ok().and_then(language_tag)?))
+}
+
 fn records_to_model(info: &Dict, v: &Value, mode: Records) -> Vec<Item> {
     let Some(list) = v.as_array().and_then(|a| a.items.iter().map(record_of).collect::<Option<Vec<_>>>()) else {
         return vec![Item::Param(raw_param(RECORDS, v))];

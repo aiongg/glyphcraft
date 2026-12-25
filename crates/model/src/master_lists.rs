@@ -111,11 +111,16 @@ pub fn merged_names(font: &Properties, own: &Properties, own_records: bool) -> P
     Properties(font.0.iter().filter_map(merged).chain(new).collect())
 }
 
+/// The ID that the name `key` has in the name table, where another language of it is a record.
+pub fn name_id(key: &str) -> Option<u16> {
+    if key == FAMILY_NAMES { Some(FAMILY_NAME_ID) } else { NAMES.iter().find(|(_, property, ..)| *property == key).and_then(|n| n.3) }
+}
+
 /// The name records of the font as entries of the name table. `skip` says of which names the other languages are left out.
 pub fn records_of(info: &FontInfo, skip: impl Fn(&str) -> bool) -> Vec<Param> {
     let mut out = Vec::new();
     for p in info.properties.0.iter().filter(|p| !skip(&p.key)) {
-        let id = if p.key == FAMILY_NAMES { Some(FAMILY_NAME_ID) } else { NAMES.iter().find(|(_, key, ..)| *key == p.key).and_then(|n| n.3) };
+        let id = name_id(&p.key);
         for l in other_languages(p) {
             let language = LANGUAGES.iter().find(|(tag, _)| *tag == l.language).map(|(_, n)| *n);
             if let (Some(id), Some(language)) = (id, language) {

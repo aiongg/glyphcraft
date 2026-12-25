@@ -6,7 +6,7 @@
 //! designspace's own dictionary goes over the interpolated values and under the instance's names;
 //! the instance's goes over everything, the OS/2 classes its location gives included.
 
-use glyphcraft_model::master_lists::{Laying, NAME_ENTRY};
+use glyphcraft_model::master_lists::{Laying, NAME_ENTRY, name_id};
 use glyphcraft_model::plist::{Dict, Value};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Font, Instance, Localized, Param, Property, PropertyValue, is_ufo_family, metric};
 
@@ -194,6 +194,14 @@ fn put(own: &mut Vec<Property>, params: &mut Vec<Param>, new: &[Property], info:
     for p in &info.params.0 {
         if p.name == NAME_ENTRY {
             params.retain(|q| q.name != NAME_ENTRY || ids(&q.value) != ids(&p.value));
+            // The same record as another language of a name.
+            if let Some((id, language)) = p.value.as_str().and_then(fontinfo::localized_entry) {
+                for q in own.iter_mut().filter(|q| name_id(&q.key) == Some(id)) {
+                    if let PropertyValue::Localized(values) = &mut q.value {
+                        values.retain(|l| l.language != language);
+                    }
+                }
+            }
         } else {
             let key = fontinfo::ufo_key_of(&p.name);
             params.retain(|q| fontinfo::ufo_key_of(&q.name) != key);

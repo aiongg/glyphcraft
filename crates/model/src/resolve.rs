@@ -43,7 +43,7 @@ use glyphcraft_geom::{Affine, BezPath, Point};
 
 use glyphcraft_glyphdata::GlyphData;
 
-use crate::master_lists::{FAMILY_NAMES, SELECTION_FLAGS, Stated, merged_names, remove_default, states_records};
+use crate::master_lists::{FAMILY_NAMES, SELECTION_FLAGS, Stated, default_text, merged_names, remove_default, states_records};
 use crate::param_names::{self, ParamKey, STYLE_FLAGS, canonical_params};
 use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, PropertyValue, Shape, SourceFormat, metric, param_flag};
 
@@ -791,7 +791,7 @@ fn overlay(properties: &mut Properties, params: &mut Params, own_properties: &Pr
     // The family name for all languages: a version 4 file has the font's in `familyNames`, an older one in a key of its own.
     // The other languages stay in both.
     let names_family = |p: &crate::Param| !p.disabled && p.name == "familyName" && p.value.as_str().is_some_and(|name| !name.is_empty());
-    if own_params.0.iter().any(names_family) && own_properties.get(FAMILY_NAMES).is_none() {
+    if own_params.0.iter().any(names_family) && own_properties.get(FAMILY_NAMES).and_then(default_text).is_none() {
         for p in properties.0.iter_mut().filter(|p| p.key == FAMILY_NAMES) {
             remove_default(p);
         }

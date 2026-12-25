@@ -37,7 +37,7 @@ use glyphcraft_interp::compat::{self, MasterPairs};
 use glyphcraft_interp::instance::{instance_font_with_stand_ins, options_for};
 use glyphcraft_interp::{Designspace, GlyphSources, UserLocation, doc_rules};
 use glyphcraft_model::attach::used_glyph;
-use glyphcraft_model::master_lists::{ADDED_PARAMS, Laying, SELECTION_FLAGS};
+use glyphcraft_model::master_lists::{ADDED_PARAMS, Laying, NAME_RECORDS, SELECTION_FLAGS};
 use glyphcraft_model::plist::xml;
 use glyphcraft_model::plist::{Number, Value as PValue};
 use glyphcraft_model::{Family, Font, Instance, Shape, SourceFormat};
@@ -884,6 +884,10 @@ fn custom_params(made: &mut Font, inst: &Instance, label: &str, warnings: &mut V
     if let Some(master) = std::sync::Arc::make_mut(&mut made.masters).first_mut() {
         let laying = ufo.then(|| Laying::begin(&info, &mut master.properties, &master.params));
         for p in params.iter().filter(|p| !NOT_CARRIED.contains(&p.name.as_str()) && !stays_on(p)) {
+            // Beside other records a list of none says nothing.
+            if ufo && p.name == NAME_RECORDS && p.value.as_array().is_some_and(|list| list.items.is_empty()) {
+                continue;
+            }
             // Every row counts.
             if ADDED_PARAMS.contains(&p.name.as_str()) {
                 master.params.0.push((*p).clone());
@@ -1373,7 +1377,7 @@ mod tests {
         let prevent = |id: &str| Param::new("Prevent Name ID", PValue::String(id.into()));
         std::sync::Arc::make_mut(&mut f.info).params.0.extend([row("300; Font"), prevent("16")]);
         std::sync::Arc::make_mut(&mut f.masters)[0].params.0.push(row("303; Own"));
-        inst.params.0 = vec![row("301; One"), prevent("17")];
+        inst.params.0 = vec![row("301; One"), prevent("17"), Param::new(NAME_RECORDS, PValue::Array(Default::default()))];
         custom_params(&mut f, &inst, "Rows", &mut Vec::new());
         let rows: Vec<_> = f.masters[0].params.0.iter().filter_map(|p| p.value.as_str()).collect();
         assert_eq!(rows, ["303; Own", "301; One", "16", "17"]);
