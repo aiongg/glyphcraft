@@ -464,6 +464,7 @@ fn super_smooth_is_a_switch_beside_the_kind_of_a_node() {
     hold(&mut t, nodes[..2].iter().cloned());
     tap(&mut t, "Super-smooth");
     assert_eq!(marked(&t), [2, 2], "of two that differ the other one changes");
+    assert_eq!(t.app.tools.selection, Selection::from_items(nodes[..2].iter().cloned()), "both stay selected");
     tap(&mut t, "Super-smooth");
     assert_eq!(marked(&t), [0, 0]);
 
