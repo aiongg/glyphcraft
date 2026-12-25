@@ -382,6 +382,8 @@ fn added_to(font: &Font, id: &str, params: &Map<String, Value>) -> Vec<String> {
         "path.addSelectionToBackground" => sketch,
         "path.selectionToBackground" => sketch && empty(),
         "path.swapWithBackground" => empty(),
+        // The window Import Outlines asks for the weights itself, and fits the drawing to each.
+        "file.importOutlines" if params.contains_key("as") => false,
         _ => ADDS.contains(&id) && !sketch,
     };
     if !adds {

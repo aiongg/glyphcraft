@@ -7,10 +7,14 @@
 //! | Import as, Size, Width, Unicode from | change every picture at once |
 //! | the name below a picture | renames the glyph |
 //! | the list below a name that is taken | puts the drawing into that glyph, adds a glyph beside it, or leaves the file out |
+//! | Names in Use, with two or more such names | sets all these lists at once |
 //! | Import | runs `file.importOutlines` with `as`, one undo step; the new glyphs are chosen in Glyphs |
 //!
-//! What the settings mean, the names and the codes are the engine's (`cmd::import_drawings`). One file chosen while a letter
-//! is open goes into that letter without this window (`canvas::images::drop::picked`).
+//! One file, while a letter that is not locked is open, can also become a part of that letter, which is the first choice of
+//! Import as. The picture then shows the letter's drawing pale and the new one black over it, and the new paths are selected
+//! on the canvas after the import. Size and Width start as they were last chosen for this ([`PartChoice`]).
+//!
+//! What the settings mean, the names and the codes are the engine's (`cmd::import_drawings`).
 
 use std::sync::Arc;
 
@@ -18,13 +22,15 @@ use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDi
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Rect, ScrollArea, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
-use glyphcraft_engine::cmd::import_drawings::{Drawings, Existing, Item, Kind, MAX_IMPORT_FILES, Plan, Settings, Size, Width, room_in};
+use glyphcraft_engine::cmd::import_drawings::{Drawings, Existing, Item, Kind, MAX_IMPORT_FILES, Part, Plan, Settings, Size, Width, room_in};
+use glyphcraft_engine::cmd::stroke::shown_layer_outline;
 use glyphcraft_engine::model::glyphdata::GlyphData;
-use glyphcraft_engine::model::{Font, Metrics};
+use glyphcraft_engine::model::{Font, Layer, LayerSide, Metrics};
 use glyphcraft_engine::params::codepoint;
 use serde_json::Value;
 
 use crate::app::{GlyphCraftApp, Msg};
+use crate::canvas::tools;
 use crate::places::glyphs::dialog;
 use crate::places::kit;
 use crate::places::kit::panel::{self, Button, Choice, DialogPress, List, Number, Segment, Text, Turn};
@@ -32,6 +38,7 @@ use crate::places::shared::ink::Ink;
 use crate::places::shared::store::Drawn;
 use crate::places::tokens::{Look, font, part};
 use crate::shell::commands::{Module, UiCommand};
+use crate::shell::every_weight;
 use crate::shell::params::{flag, strings};
 
 craft::ui::words! {
@@ -41,6 +48,8 @@ craft::ui::words! {
         kind: "glyphcraftImportOutlines.kind" = "Import as";
         icons: "glyphcraftImportOutlines.icons" = "Icons";
         glyphs: "glyphcraftImportOutlines.glyphs" = "Glyphs";
+        /// The open letter, such as `g`.
+        part: "glyphcraftImportOutlines.part" = "Part of {name}";
         size: "glyphcraftImportOutlines.size" = "Size";
         artboard_to_em: "glyphcraftImportOutlines.artboardToEm" = "Artboard to Em";
         to_cap_height: "glyphcraftImportOutlines.toCapHeight" = "Drawing to Cap Height";
@@ -48,6 +57,7 @@ craft::ui::words! {
         original: "glyphcraftImportOutlines.original" = "Original Units";
         width: "glyphcraftImportOutlines.width" = "Width";
         artboard: "glyphcraftImportOutlines.artboard" = "Artboard";
+        keep: "glyphcraftImportOutlines.keep" = "Keep Width";
         with_sidebearings: "glyphcraftImportOutlines.withSidebearings" = "Drawing plus Sidebearings";
         sidebearings: "glyphcraftImportOutlines.sidebearings" = "Sidebearings";
         unicode: "glyphcraftImportOutlines.unicode" = "Unicode from";
@@ -58,9 +68,13 @@ craft::ui::words! {
         /// A name that is free, such as `ring.1`.
         add_as: "glyphcraftImportOutlines.addAs" = "Add as {name}";
         leave_out: "glyphcraftImportOutlines.leaveOut" = "Leave Out";
+        names_in_use: "glyphcraftImportOutlines.namesInUse" = "Names in Use";
+        add_beside: "glyphcraftImportOutlines.addBeside" = "Add Beside";
         cancel: "glyphcraftImportOutlines.cancel" = "Cancel";
         import: "glyphcraftImportOutlines.import" = "Import {count} Glyphs";
         import_one: "glyphcraftImportOutlines.importOne" = "Import 1 Glyph";
+        /// The open letter, such as `g`.
+        import_into: "glyphcraftImportOutlines.importInto" = "Import into {name}";
     }
 }
 
@@ -75,6 +89,8 @@ const SETTINGS: f32 = 272.0;
 /// two files, and how many rows of them show at once.
 const CELL: f32 = 88.0;
 const PICTURE: f32 = 76.0;
+/// The height of the one picture of a drawing that becomes a part of a letter.
+const PART_PICTURE: f32 = 220.0;
 const MARGIN: f32 = 8.0;
 const GAP: f32 = 12.0;
 const ROWS: usize = 3;
@@ -88,7 +104,7 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Import Outlines…",
     menu: &[],
     shortcut: None,
-    params: "{files: [paths] (SVG, PDF or EPS), open?: bool (default true; false closes the window)} shows the files as they would stand in the font, with the size, the width, the names and the codes to choose before file.importOutlines imports them as glyphs of their own (its `as`); file.importPlan gives the same without the window",
+    params: "{files: [paths] (SVG, PDF or EPS), open?: bool (default true; false closes the window)} shows the files as they would stand in the font, with the size, the width, the names and the codes to choose before file.importOutlines imports them as glyphs of their own, or one file as a part of the glyph that is open (its `as`); file.importPlan gives the same without the window",
 }];
 
 /// The files the window is open for.
@@ -96,6 +112,40 @@ pub struct Importing {
     files: Arc<Drawings>,
     /// The id of the font they are for.
     pub doc: u64,
+}
+
+/// The size and the width last chosen for a part of a letter, as long as the app runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PartChoice {
+    size: Option<Size>,
+    width: Option<Width>,
+    sidebearings: Option<f64>,
+}
+
+impl PartChoice {
+    /// Takes over what `next` changes of `now`.
+    fn note(&mut self, now: &Settings, next: &Settings) {
+        self.size = if next.size == now.size { self.size } else { Some(next.size) };
+        self.width = if next.width == now.width { self.width } else { Some(next.width) };
+        self.sidebearings = if next.sidebearings == now.sidebearings { self.sidebearings } else { Some(next.sidebearings) };
+    }
+
+    fn put(self, settings: &mut Settings) {
+        settings.size = self.size.unwrap_or(settings.size);
+        settings.width = self.width.unwrap_or(settings.width);
+        settings.sidebearings = self.sidebearings.unwrap_or(settings.sidebearings);
+    }
+}
+
+/// The letter that is open to draw in, on the layer and the side in use; `None` while it is locked, and where none is open.
+fn open_part(app: &GlyphCraftApp) -> Option<Part> {
+    if !app.targets_chosen() || app.font_view_shows() || !crate::places::frame::letter_open(app) {
+        return None;
+    }
+    let target = tools::target(&app.session, &app.view)?;
+    let locked = app.session.font().ok()?.glyph(&target.glyph)?.info.locked;
+    let part = Part { glyph: target.glyph, layer: target.layer, side: target.side, all_masters: every_weight::on(app) };
+    (!locked).then_some(part)
 }
 
 fn open(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
@@ -117,14 +167,32 @@ struct Stand {
     /// Of the master that shows.
     metrics: Metrics,
     step: f64,
+    /// The open letter, when there is one file for it.
+    part: Option<Part>,
 }
 
 impl Stand {
-    fn of(app: &GlyphCraftApp, doc: u64) -> Option<Stand> {
+    fn of(app: &GlyphCraftApp, importing: &Importing) -> Option<Stand> {
+        let doc = importing.doc;
         let font = Arc::clone(&app.session.active().filter(|front| front.id == doc)?.font);
         let data = app.session.glyph_data().ok()?;
         let (metrics, step) = room_in(&font, crate::shell::masters::current_master(&font, &app.view.layers)?);
-        Some(Stand { font, data, metrics, step })
+        let part = if importing.files.files.len() == 1 { open_part(app) } else { None };
+        Some(Stand { font, data, metrics, step, part })
+    }
+
+    /// What the open letter has on the layer and the side in use.
+    fn present(&self) -> Option<Drawn> {
+        let part = self.part.as_ref()?;
+        let (glyph, layer) = (self.font.glyph(&part.glyph)?, part.layer_in(&self.font)?);
+        let outline = match part.side {
+            LayerSide::Foreground => shown_layer_outline(&self.font, glyph, layer),
+            LayerSide::Background => {
+                let shapes = layer.parts(part.side).shapes.to_vec();
+                shown_layer_outline(&self.font, glyph, &Layer { shapes, ..Layer::new(layer.master.as_str(), layer.width) })
+            }
+        };
+        Some(Drawn::new(outline.unwrap_or_default(), layer.width))
     }
 }
 
@@ -136,9 +204,16 @@ struct Work {
     ink: Ink,
     stand: Stand,
     settings: Settings,
+    /// The settings for the other way: for glyphs of their own while a part is chosen, for the part while it is not.
+    /// `None` while there is no letter the file could become a part of.
+    other: Option<Settings>,
+    /// What was chosen for a part.
+    chosen: PartChoice,
+    /// The drawing the open letter has.
+    present: Option<Drawn>,
     plan: Plan,
-    /// What the plan was made for.
-    planned: Option<(Arc<Font>, Settings)>,
+    /// What the plan and the drawing of the open letter were made for.
+    planned: Option<(Arc<Font>, Settings, Option<Part>)>,
     /// The names and the first code as they are typed.
     names: Vec<String>,
     code: String,
@@ -154,11 +229,13 @@ struct Done {
     /// The name of this file was typed.
     named: Option<usize>,
     existing: Option<(usize, Existing)>,
+    /// What all files do whose names are taken.
+    every: Option<Existing>,
     press: Option<DialogPress>,
 }
 
 impl Work {
-    fn new(files: Arc<Drawings>, stand: Stand) -> Work {
+    fn new(files: Arc<Drawings>, stand: Stand, chosen: PartChoice) -> Work {
         let settings = files.usual(&stand.font);
         let drawn = files.files.iter().map(|one| one.outline.as_ref().ok().map(|outline| Drawn::new(outline.curves(), 0.0))).collect();
         let first_code = settings.unicode_from.map_or_else(String::new, |code| format!("{code:04X}"));
@@ -169,6 +246,9 @@ impl Work {
             ink: Ink::default(),
             stand,
             settings,
+            other: None,
+            chosen,
+            present: None,
             plan: Plan::default(),
             planned: None,
             names: Vec::new(),
@@ -178,28 +258,78 @@ impl Work {
         };
         work.plan_again();
         work.names = work.plan.items.iter().map(|item| item.name.clone()).collect();
+        work.follow_letter();
+        if work.other.is_some() {
+            work.choose(Kind::Part);
+        }
+        work.plan_again();
         work
     }
 
-    /// Makes the plan for the font and the settings as they are now.
+    /// Keeps the settings for a part with the letter that is open now. Without one the file becomes a glyph of its own.
+    fn follow_letter(&mut self) {
+        let is_part = self.settings.kind == Kind::Part;
+        match self.stand.part.clone() {
+            Some(part) => {
+                let there = if is_part { Some(&mut self.settings) } else { self.other.as_mut() };
+                if let Some(settings) = there {
+                    settings.part = Some(part);
+                } else {
+                    let mut settings = self.files.usual_for(&self.stand.font, part);
+                    self.chosen.put(&mut settings);
+                    self.other = Some(settings);
+                }
+            }
+            None => {
+                if is_part {
+                    self.settings = self.other.take().unwrap_or_else(|| self.files.usual(&self.stand.font));
+                }
+                self.other = None;
+            }
+        }
+    }
+
+    /// Makes `kind` what the files are. A part has a size and a width of its own.
+    fn choose(&mut self, kind: Kind) {
+        if (kind == Kind::Part) != (self.settings.kind == Kind::Part)
+            && let Some(other) = &mut self.other
+        {
+            std::mem::swap(other, &mut self.settings);
+        }
+        self.settings.kind = kind;
+    }
+
+    /// Makes the plan for the font, the open letter and the settings as they are now.
     fn plan_again(&mut self) {
-        let same = self.planned.as_ref().is_some_and(|(font, settings)| Arc::ptr_eq(font, &self.stand.font) && *settings == self.settings);
+        let same = self
+            .planned
+            .as_ref()
+            .is_some_and(|(font, settings, part)| Arc::ptr_eq(font, &self.stand.font) && *settings == self.settings && *part == self.stand.part);
         if !same {
             self.plan = self.files.plan(&self.stand.font, &self.stand.data, &self.settings);
-            self.planned = Some((Arc::clone(&self.stand.font), self.settings.clone()));
+            self.present = self.stand.present();
+            self.planned = Some((Arc::clone(&self.stand.font), self.settings.clone(), self.stand.part.clone()));
         }
     }
 
     /// Takes over what the hand did.
     fn take(&mut self, done: &mut Done) {
         if let Some(settings) = done.settings.take() {
-            self.settings = settings;
+            let kind = settings.kind;
+            if self.settings.kind == Kind::Part {
+                self.chosen.note(&self.settings, &settings);
+            }
+            self.settings = Settings { kind: self.settings.kind, ..settings };
+            self.choose(kind);
         }
         if let Some((at, name)) = done.named.take().and_then(|at| Some((at, self.names.get(at)?))) {
             self.settings.names.insert(at, name.clone());
         }
         if let Some((at, existing)) = done.existing.take() {
             self.settings.existing.insert(at, existing);
+        }
+        if let Some(every) = done.every.take() {
+            self.settings.existing.extend(self.plan.for_all(every));
         }
         self.plan_again();
     }
@@ -229,7 +359,11 @@ fn view(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords) -> Done {
         });
     });
     let count = work.plan.count();
-    let main = if count == 1 { words.import_one.as_str().to_string() } else { words.import.as_str().replace("{count}", &count.to_string()) };
+    let main = match &work.settings {
+        Settings { kind: Kind::Part, part: Some(part), .. } => words.import_into.as_str().replace("{name}", &part.glyph),
+        _ if count == 1 => words.import_one.as_str().to_string(),
+        _ => words.import.as_str().replace("{count}", &count.to_string()),
+    };
     let no_code = work.settings.kind == Kind::Icons && code_of(&work.code, words.none.as_str()).is_err();
     done.press = panel::dialog_foot(ui, None, Button::new(words.cancel.as_str()), Button::new(&main).off(count == 0 || no_code));
     done
@@ -238,9 +372,21 @@ fn view(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords) -> Done {
 /// The settings for all files.
 fn form(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords, done: &mut Done) {
     let mut next = work.settings.clone();
+    let is_part = work.settings.kind == Kind::Part;
     let rect = panel::row(ui, words.kind.as_str());
-    let kinds = [Segment::words(Kind::Icons, words.icons.as_str()), Segment::words(Kind::Glyphs, words.glyphs.as_str())];
-    if let Some(kind) = panel::segments(ui, rect, Some(next.kind), &kinds) {
+    let kind = if let Some(part) = &work.stand.part {
+        // The name of a letter can be too long for a third of the row.
+        let kinds = [
+            Choice::new(Kind::Part, words.part.as_str().replace("{name}", &part.glyph)),
+            Choice::new(Kind::Icons, words.icons.as_str()),
+            Choice::new(Kind::Glyphs, words.glyphs.as_str()),
+        ];
+        List::new(words.kind.as_str(), Some(&work.settings.kind), &kinds).show(ui, rect)
+    } else {
+        let kinds = [Segment::words(Kind::Icons, words.icons.as_str()), Segment::words(Kind::Glyphs, words.glyphs.as_str())];
+        panel::segments(ui, rect, Some(next.kind), &kinds)
+    };
+    if let Some(kind) = kind {
         next.kind = kind;
     }
     let rect = panel::row(ui, words.size.as_str());
@@ -254,11 +400,17 @@ fn form(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords, done: &mut Do
         next.size = size;
     }
     let rect = panel::row(ui, words.width.as_str());
-    let widths = [Choice::new(Width::Artboard, words.artboard.as_str()), Choice::new(Width::Sidebearings, words.with_sidebearings.as_str())];
-    if let Some(width) = List::new(words.width.as_str(), Some(&work.settings.width), &widths).show(ui, rect) {
+    let mut widths = vec![Choice::new(Width::Artboard, words.artboard.as_str()), Choice::new(Width::Sidebearings, words.with_sidebearings.as_str())];
+    if is_part {
+        widths.insert(0, Choice::new(Width::Keep, words.keep.as_str()));
+    }
+    let width = work.settings.width_in_use();
+    // A background has no width to choose.
+    let fixed = is_part && work.stand.part.as_ref().is_some_and(|part| part.side == LayerSide::Background);
+    if let Some(width) = List::new(words.width.as_str(), Some(&width), &widths).off(fixed).show(ui, rect) {
         next.width = width;
     }
-    if work.settings.width == Width::Sidebearings {
+    if width == Width::Sidebearings {
         let rect = panel::row(ui, words.sidebearings.as_str());
         let most = f64::from(work.stand.font.units_per_em);
         match Number::new(words.sidebearings.as_str(), Some(next.sidebearings)).range(0.0..=most).show(ui, rect) {
@@ -271,16 +423,29 @@ fn form(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords, done: &mut Do
     let rect = panel::row(ui, words.unicode.as_str());
     let none = words.none.as_str();
     let choices: Vec<&str> = [work.first_code.as_str(), none].into_iter().filter(|choice| !choice.is_empty()).collect();
-    let field = Text::new(words.unicode.as_str(), None).placeholder(none).choices(&choices).off(work.settings.kind == Kind::Glyphs);
+    let field = Text::new(words.unicode.as_str(), None).placeholder(none).choices(&choices).off(work.settings.kind != Kind::Icons);
     field.bad(code_of(&work.code, none).is_err()).live(ui, rect, &mut work.code);
     if let Ok(code) = code_of(&work.code, none) {
         next.unicode_from = code;
     }
+    if work.plan.taken().nth(1).is_some() {
+        let rect = panel::row(ui, words.names_in_use.as_str());
+        let choices = [
+            Choice::new(Existing::Replace, words.replace.as_str()).off(!work.plan.can_replace()),
+            Choice::new(Existing::Add, words.add_beside.as_str()),
+            Choice::new(Existing::Skip, words.leave_out.as_str()),
+        ];
+        done.every = List::new(words.names_in_use.as_str(), work.plan.done_by_all().as_ref(), &choices).show(ui, rect);
+    }
     done.settings = (next != work.settings).then_some(next);
 }
 
-/// The files, side by side.
+/// The files, side by side, or the open letter with the one that becomes a part of it.
 fn pictures(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords, done: &mut Done) {
+    if work.settings.kind == Kind::Part {
+        let rect = ui.allocate_space(vec2(ui.available_width(), PART_PICTURE + part::XS + part::field())).1;
+        return whole_letter(ui, rect, work);
+    }
     let (wide, count) = (ui.available_width(), work.plan.items.len());
     let columns = (((wide + GAP) / (CELL + GAP)).floor() as usize).max(1);
     let cell = ((wide - GAP * (columns as f32 - 1.0)) / columns as f32).max(0.0);
@@ -305,6 +470,25 @@ fn pictures(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords, done: &mu
     });
 }
 
+/// The open letter as it will be, and below it its code, or why the file can't become a part of it.
+fn whole_letter(ui: &Ui, rect: Rect, work: &Work) {
+    let look = Look::of(ui);
+    let Some(item) = work.plan.items.first() else { return };
+    let frame = Rect::from_min_size(rect.min, vec2(rect.width(), PART_PICTURE));
+    let edge = Stroke::new(1.0, if item.problem.is_some() { look.bad } else { look.edge });
+    ui.painter().rect(frame, look.radius_chip, look.paper, edge, StrokeKind::Inside);
+    paint(ui, frame.shrink(1.0), 0, item, work);
+    let line = Rect::from_min_max(pos2(rect.left(), frame.bottom() + part::XS), rect.max);
+    match &item.problem {
+        Some(why) => kit::lay_line(ui, line.left_center(), why, font(part::TEXT), look.bad, line.width()),
+        None => kit::lay_line(ui, line.left_center(), &code_words(item), font(part::TEXT), look.quiet, line.width()),
+    }
+}
+
+fn code_words(item: &Item) -> String {
+    item.unicode.map_or_else(|| "–".to_string(), |code| format!("U+{code:04X}"))
+}
+
 /// The file at the place `at`: its picture, its name, and its code, or what to do about the name, or why it can't be imported.
 fn file(ui: &mut Ui, rect: Rect, at: usize, work: &mut Work, words: &ImportOutlinesWords, done: &mut Done) {
     let look = Look::of(ui);
@@ -324,7 +508,7 @@ fn file(ui: &mut Ui, rect: Rect, at: usize, work: &mut Work, words: &ImportOutli
     {
         done.named = Some(at);
     }
-    let code = item.unicode.map_or_else(|| "–".to_string(), |code| format!("U+{code:04X}"));
+    let code = code_words(item);
     if let Some(why) = &item.problem {
         kit::lay_line(ui, line.left_center(), why, font(part::TEXT), look.bad, line.width());
     } else if item.taken {
@@ -343,7 +527,8 @@ fn file(ui: &mut Ui, rect: Rect, at: usize, work: &mut Work, words: &ImportOutli
     }
 }
 
-/// The drawing in `room` as it will stand in the font: the letter field fills the height.
+/// The drawing in `room` as it will stand in the font: the letter field fills the height. What the letter has already that
+/// the drawing becomes a part of is pale behind it.
 fn paint(ui: &Ui, room: Rect, at: usize, item: &Item, work: &Work) {
     let (look, metrics) = (Look::of(ui), &work.stand.metrics);
     let scale = (room.height() - 2.0 * MARGIN) / (metrics.ascender - metrics.descender) as f32;
@@ -356,9 +541,15 @@ fn paint(ui: &Ui, room: Rect, at: usize, item: &Item, work: &Work) {
         painter.hline(room.x_range(), high(y), Stroke::new(1.0, look.hair));
     }
     let outline = work.files.files.get(at).and_then(|one| one.outline.as_ref().ok());
-    let (Some(outline), Some(Some(drawn))) = (outline, work.drawn.get(at)) else { return };
-    let Ok(fit) = outline.fit(&work.settings, metrics, work.stand.step) else { return };
-    let origin = pos2(room.center().x + (fit.dx - fit.advance / 2.0) as f32 * scale, high(fit.dy));
+    let fit = outline.and_then(|outline| outline.fit(&work.settings, metrics, work.stand.step).ok());
+    let present = work.present.as_ref().filter(|_| work.settings.kind == Kind::Part);
+    let advance = fit.and_then(|fit| fit.advance).or(present.map(|letter| letter.width)).unwrap_or_default();
+    let across = |x: f64| room.center().x + (x - advance / 2.0) as f32 * scale;
+    if let Some(letter) = present {
+        work.ink.letter(&painter, letter, pos2(across(0.0), high(0.0)), scale, look.pale);
+    }
+    let (Some(outline), Some(fit), Some(Some(drawn))) = (outline, fit, work.drawn.get(at)) else { return };
+    let origin = pos2(across(fit.dx), high(fit.dy));
     let ink = if item.glyph.is_some() { look.ink } else { look.pale };
     let scale = fit.scale as f32 * scale;
     if outline.is_filled() {
@@ -405,19 +596,23 @@ impl StackDialog for ImportOutlinesDialog {
 /// Opens the window while files wait for it, keeps it in step with the font, and runs the import that was pressed. It
 /// closes when another font comes to the front.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    if let Some(dialog) = host.get_mut::<ImportOutlinesDialog>() {
+        app.import_part = dialog.work.chosen;
+    }
     if let Some(result) = host.take::<ImportOutlinesDialog>() {
         app.importing = None;
         if let DialogResult::Ok(import) = result {
             app.sent.push(import);
         }
     }
-    let now = app.importing.as_ref().and_then(|importing| Some((Arc::clone(&importing.files), Stand::of(app, importing.doc)?)));
+    let now = app.importing.as_ref().and_then(|importing| Some((Arc::clone(&importing.files), Stand::of(app, importing)?)));
     match (host.get_mut::<ImportOutlinesDialog>(), now) {
         (Some(dialog), Some((files, stand))) => {
             if Arc::ptr_eq(&dialog.work.files, &files) {
                 dialog.work.stand = stand;
+                dialog.work.follow_letter();
             } else {
-                dialog.work = Work::new(files, stand);
+                dialog.work = Work::new(files, stand, app.import_part);
             }
         }
         (Some(dialog), None) => {
@@ -425,7 +620,7 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             dialog.closing = true;
         }
         (None, Some((files, stand))) => {
-            let _ = host.open(ImportOutlinesDialog { work: Work::new(files, stand), closing: false });
+            let _ = host.open(ImportOutlinesDialog { work: Work::new(files, stand, app.import_part), closing: false });
         }
         (None, None) => app.importing = None,
     }
@@ -440,14 +635,16 @@ pub fn after_run(app: &mut GlyphCraftApp, command: &str, result: &Value) {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
     use craft::ui::runtime::commands::CommandRef;
-    use serde_json::json;
+    use glyphcraft_engine::model::Shape;
+    use serde_json::{Value, json};
 
     use super::{ID, code_of};
     use crate::app::Msg;
-    use crate::places::testing::{choose, press, steps, window};
+    use crate::places::testing::{choose, found, go, press, started, steps, window};
+    use crate::testing::TestApp;
 
     /// The window shows the files before anything is added. A file whose name the font has is left out with one choice, and
     /// after the import Glyphs shows with the new glyphs chosen.
@@ -482,6 +679,135 @@ mod tests {
         assert!(font.glyph("n.1").is_none() && drawn(&t) == n);
         assert_eq!(t.app.places.as_ref().unwrap().active().place, crate::places::glyphs::DEF.id);
         assert_eq!(t.app.view.font_view.selected, ["home", "ring"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Opens the window for icons of these names.
+    fn show(t: &mut TestApp, dir: &str, names: &[&str]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-{dir}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files: Vec<_> = names.iter().map(|name| dir.join(name)).collect();
+        for file in &files {
+            std::fs::write(file, r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0H24V24H0Z"/></svg>"#).unwrap();
+        }
+        t.app.sent.push(Msg::Shell(CommandRef::with_params(ID, json!({ "files": files }))));
+        t.frames(4);
+        dir
+    }
+
+    /// Picks `what` in the list `name` that stands at `now`: the window behind has lists of the same names.
+    fn pick(t: &mut TestApp, name: &str, now: &str, what: &str) {
+        let find = |t: &mut TestApp, fits: &dyn Fn(&Value) -> bool| {
+            let all = t.ok("ui.elements", json!({"limit": 2000}));
+            let found = all["elements"].as_array().unwrap().iter().find(|e| fits(e)).map(|e| e["id"].clone());
+            found.unwrap_or_else(|| panic!("no `{name}` at `{now}` with `{what}` in {all}"))
+        };
+        let list = find(t, &|e| e["label"] == name && e["value"] == now);
+        t.ok("ui.click", json!({ "element": list }));
+        t.frames(4);
+        let row = find(t, &|e| e["label"] == what && e["role"].as_str().is_some_and(|role| role.starts_with("menuItem")));
+        t.ok("ui.click", json!({ "element": row }));
+        t.frames(4);
+    }
+
+    /// n open in Edit.
+    fn editing() -> TestApp {
+        let mut t = started();
+        go(&mut t, json!({"place": "edit", "glyph": "n"}));
+        t
+    }
+
+    /// The number of shapes n has in each master, and its widths there.
+    fn n(t: &TestApp) -> Vec<(usize, f64)> {
+        let font = t.app.session.font().unwrap();
+        let n = font.glyph("n").unwrap();
+        font.masters.iter().map(|master| n.layer(&master.id).map_or((0, 0.0), |layer| (layer.shapes.len(), layer.width))).collect()
+    }
+
+    /// The height of the last path of n in the first master.
+    fn height(t: &TestApp) -> f64 {
+        let font = t.app.session.font().unwrap();
+        let layer = font.glyph("n").unwrap().layer(&font.masters[0].id).unwrap();
+        let Some(Shape::Path(path)) = layer.shapes.last() else { panic!("no path") };
+        let ys = || path.nodes.iter().map(|node| node.y);
+        ys().fold(f64::MIN, f64::max) - ys().fold(f64::MAX, f64::min)
+    }
+
+    /// One file with n open starts as a part of n. It goes on the master in use and keeps the width of n, its paths are
+    /// selected, and Edit stays. The size chosen for it is there the next time, and not for icons.
+    #[test]
+    fn one_file_becomes_a_part_of_the_open_letter() {
+        let mut t = editing();
+        let (done, before) = (steps(&t), n(&t));
+        let dir = show(&mut t, "part", &["home.svg"]);
+        assert_eq!((steps(&t), n(&t)), (done, before.clone()), "nothing is added yet: {}", t.app.status);
+        press(&mut t, "Import into n");
+        t.frames(4);
+        let (count, width) = before[0];
+        assert_eq!((steps(&t), n(&t)), (done + 1, vec![(count + 1, width), before[1]]), "{}", t.app.status);
+        assert_eq!(height(&t), 1000.0, "as high as the letters with ascender and descender");
+        assert_eq!(t.app.tools.selection.shapes.iter().copied().collect::<Vec<_>>(), [count]);
+        assert_eq!(t.app.places.as_ref().unwrap().active().place, crate::places::edit::DEF.id);
+
+        show(&mut t, "part", &["home.svg"]);
+        pick(&mut t, "Size", "Artboard to Em", "Original Units");
+        press(&mut t, "Cancel");
+        t.frames(4);
+        assert_eq!(steps(&t), done + 1);
+        show(&mut t, "part", &["home.svg"]);
+        press(&mut t, "Import into n");
+        t.frames(4);
+        assert_eq!((n(&t)[0].0, height(&t)), (count + 2, 24.0), "{}", t.app.status);
+
+        show(&mut t, "part", &["home.svg"]);
+        pick(&mut t, "Import as", "Part of n", "Icons");
+        press(&mut t, "Import 1 Glyph");
+        t.frames(6);
+        let font = t.app.session.font().unwrap();
+        assert_eq!(font.glyph("home").unwrap().layer(&font.masters[0].id).unwrap().width, 1000.0, "{}", t.app.status);
+        assert_eq!(n(&t)[0].0, count + 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With Edit All Masters a part goes into every master in one step. A locked letter has no part, nor have two files.
+    #[test]
+    fn a_part_follows_the_switch_and_the_lock() {
+        let mut t = editing();
+        t.app.view.display.match_when_editing = true;
+        let (done, before) = (steps(&t), n(&t));
+        let dir = show(&mut t, "part-all", &["home.svg"]);
+        press(&mut t, "Import into n");
+        t.frames(4);
+        let more: Vec<(usize, f64)> = before.iter().map(|(count, width)| (count + 1, *width)).collect();
+        assert_eq!((steps(&t), n(&t)), (done + 1, more), "{}", t.app.status);
+
+        show(&mut t, "part-all", &["home.svg", "ring.svg"]);
+        assert!(found(&mut t, "Import 2 Glyphs").is_some() && found(&mut t, "Import into n").is_none());
+        press(&mut t, "Cancel");
+        t.ok("engine.execute", json!({"command": "glyph.toggleLocked", "params": {"glyphs": ["n"], "locked": true}}));
+        show(&mut t, "part-all", &["home.svg"]);
+        assert!(found(&mut t, "Import 1 Glyph").is_some() && found(&mut t, "Import into n").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With two or more taken names one list sets what all of those files do.
+    #[test]
+    fn names_in_use_are_set_at_once() {
+        let mut t = window();
+        let dir = show(&mut t, "names", &["n.svg", "home.svg"]);
+        assert!(found(&mut t, "Names in Use").is_none(), "one name has its own list");
+        press(&mut t, "Cancel");
+        t.frames(4);
+        let done = steps(&t);
+        show(&mut t, "names", &["n.svg", "o.svg", "home.svg", "ring.svg"]);
+        pick(&mut t, "Names in Use", "Add Beside", "Leave Out");
+        assert!(found(&mut t, "Import 2 Glyphs").is_some(), "home and ring are new");
+        pick(&mut t, "Names in Use", "Leave Out", "Replace");
+        press(&mut t, "Import 4 Glyphs");
+        t.frames(6);
+        let font = t.app.session.font().unwrap();
+        assert!(font.glyph("n.1").is_none() && font.glyph("o.1").is_none());
+        assert_eq!((steps(&t), n(&t)[0]), (done + 1, (1, 1000.0)), "{}", t.app.status);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

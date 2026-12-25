@@ -11,7 +11,7 @@
 //! | `file.saveAs` | a file to write, offered under the document's name (`DocState::file_name`) with its format's extension; each format is a file type of its own |
 //! | `file.exportWithModule` | a file to write, offered as the document's title with the format module's first extension |
 //! | `file.save` | as Save As, for a document without a file it can write back to (never saved, or a compiled font) |
-//! | `file.importOutlines` | several SVG, PDF or EPS files, into `files`; `canvas::images::drop::picked` says whether they go into the open letter or into the window Import Outlines |
+//! | `file.importOutlines` | several SVG, PDF or EPS files, into `files`; `canvas::images::drop::picked` shows them in the window Import Outlines |
 //! | `bitmap.importStrikes` | several bitmap font files, into `paths` |
 //! | `glyph.addImage` | several image files, into `files`; `canvas::images::drop::picked` says which glyphs they go on |
 //! | `file.print` with `saveAs` | a PDF file to write the pages to, into `output` |

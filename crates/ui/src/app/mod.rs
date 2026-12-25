@@ -328,6 +328,8 @@ pub struct GlyphCraftApp {
     pub printing: crate::dialogs::print::PrintState,
     /// The files Import Outlines is open for.
     pub importing: Option<crate::dialogs::import_outlines::Importing>,
+    /// The size and the width last chosen there for a part of a glyph.
+    pub import_part: crate::dialogs::import_outlines::PartChoice,
     /// The system's print service; `None` in tests, which print nothing.
     #[cfg(not(target_arch = "wasm32"))]
     pub print_host: Option<Arc<dyn print_host::PrintHost>>,
@@ -448,6 +450,7 @@ impl GlyphCraftApp {
             preview_host: None,
             printing: Default::default(),
             importing: None,
+            import_part: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             print_host: None,
             user_store: None,
