@@ -189,6 +189,11 @@ feature change the letter into it, in one undo step. Without a number it takes t
 has no form for any of the glyphs, has no name of its own and is not turned off. A generated set is
 generated again; one written by hand gets a rule. An alternate of `O.ss01` is `O.ss02`.
 
+`glyph.makeLigature` is ours too: it makes one glyph of letters that stand side by side, with the
+letters as its components, gives it their kerning and writes the rule that joins them, in one undo
+step. A ligature that a rule already makes is left as it is. `glyph.setLigatureFeature` moves one
+to another feature and `glyph.ligature` reads one (12-feature-code.md › Ligatures).
+
 ### 3.3 Copy and paste between fonts
 
 `edit.copy` / `edit.paste` in Font View transfer whole glyphs.

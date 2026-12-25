@@ -12,6 +12,7 @@ use glyphcraft_model::axes;
 use super::{Of, Thing};
 use crate::places::PlaceCx;
 use crate::places::edit::Canvas;
+use crate::places::edit::ligature::{is_on, with};
 use crate::places::edit::texts::{LEADS, SIZES, Text, TextId, spell};
 use crate::places::features::due::Due;
 use crate::places::features::files::Files;
@@ -341,28 +342,6 @@ fn languages(ui: &mut Ui, find: &str, finder: &mut Finder, list: &Arc<Listing>, 
         }
     });
     picked
-}
-
-/// The tag of a feature as a text holds it: `-liga`, `aalt=2`.
-fn tag_of(feature: &str) -> &str {
-    feature.strip_prefix('-').unwrap_or(feature).split('=').next().unwrap_or_default()
-}
-
-/// Whether `tag` is on in a text with these features.
-fn is_on(features: &[String], tag: &str) -> bool {
-    match features.iter().rev().find(|feature| tag_of(feature) == tag) {
-        Some(feature) => !feature.starts_with('-') && !feature.ends_with("=0"),
-        None => effects::default_on(tag),
-    }
-}
-
-/// `features` with `tag` on or off. What is as it would be by itself is not written down.
-fn with(features: &[String], tag: &str, on: bool) -> Vec<String> {
-    let mut out: Vec<String> = features.iter().filter(|feature| tag_of(feature) != tag).cloned().collect();
-    if on != effects::default_on(tag) {
-        out.push(if on { tag.to_string() } else { format!("-{tag}") });
-    }
-    out
 }
 
 #[cfg(test)]

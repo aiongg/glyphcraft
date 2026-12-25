@@ -42,6 +42,9 @@ fn every_glyph_management_edit_is_one_undo_step() {
         ("glyph.newGlyph", json!({"name": "A.alt"})),
         ("glyph.duplicateGlyph", json!({"glyphs": ["A", "b"]})),
         ("glyph.makeAlternate", json!({"glyphs": ["A", "b"]})),
+        ("glyph.makeLigature", json!({"letters": ["A", "b"]})),
+        // `A_b` is a ligature by its name alone, so it gets its rule where it is moved.
+        ("glyph.setLigatureFeature", json!({"glyph": "A_b", "feature": "liga"})),
         ("glyph.removeGlyph", json!({"glyphs": ["b", "c"]})),
         ("glyph.updateGlyphInfo", json!({"glyphs": ["c"]})),
         ("glyphInfo.addToFont", json!({"names": ["adieresis", "eth"]})),
@@ -68,6 +71,9 @@ fn every_glyph_management_edit_is_one_undo_step() {
     ];
     for (id, params) in cases {
         let mut s = fixture();
+        if id == "glyph.setLigatureFeature" {
+            run(&mut s, "glyph.newGlyph", json!({"name": "A_b"}));
+        }
         let before = s.doc().unwrap().font.clone();
         let steps = s.doc().unwrap().history.undo.len();
         run(&mut s, id, params.clone());

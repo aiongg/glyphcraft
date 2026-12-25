@@ -1,0 +1,32 @@
+# Source: GlyphCraft's own window design (docs/ui-canvas.md); the reference has no counterpart.
+# Date:   2026-12-25
+
+[[command]]
+id = "places.makeLigature"
+label = "Make Ligature"
+menu = ["Glyph"]
+context = ["canvas"]
+shortcut = ""
+kind = "ui"
+params = "{}"
+area = "features"
+milestone = "M8"
+summary = "Joins letters side by side in Edit: a range selected with Text, the pair of Kerning, else the held letter and the next one, or the one before it at the end of a line. The engine makes the glyph and its rule (glyph.makeLigature); the ligature then stands in the place of its letters and is held with Select, and its feature goes on in this line. Zoom, view and the other letters stay where they are. One undo takes back the glyph, its rule, its kerning and the feature of the line, and selects the letters again with the tool that was on. Letters the font joins already are shown the same way, and nothing is made. The row stands in Glyph, in Search, in the section Ligature of Properties, and in the right click, where it shows the letters. It is off with the reason for a space, an accent alone, a letter the font lacks, one letter, and letters on two lines."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "places.makeLigatureWithPrevious"
+label = "Make Ligature with Previous Letter"
+menu = []
+context = ["canvas"]
+shortcut = ""
+kind = "ui"
+params = "{}"
+area = "features"
+milestone = "M8"
+summary = "Joins the held letter and the one before it, as Make Ligature does. The right click on a letter has it beside Make Ligature where a letter stands on both sides."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true

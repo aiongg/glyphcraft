@@ -98,6 +98,8 @@ pub enum Origin {
 
 /// View and window state: what no engine command changes.
 pub struct ViewState {
+    /// What the letters that are selected in Edit can be joined to.
+    pub ligatures: crate::places::edit::ligature::Offers,
     /// The current tool's id (`glyphcraft_tools::TOOLS`).
     pub tool: &'static str,
     /// The tool each rail slot showed last.
@@ -221,6 +223,7 @@ impl ViewState {
 impl Default for ViewState {
     fn default() -> Self {
         ViewState {
+            ligatures: Default::default(),
             tool: "select",
             tools_last_used: Tracked::default(),
             glyph: None,

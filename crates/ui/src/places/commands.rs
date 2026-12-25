@@ -6,6 +6,7 @@ use egui::Context;
 use serde_json::Value;
 
 use super::edit::layers::{Peek, differs_from_saved};
+use super::edit::ligature;
 use super::frame::{self, Places, arrange};
 use super::{moved, used};
 use crate::app::GlyphCraftApp;
@@ -125,8 +126,17 @@ pub const TRANSFORM: &str = "transform.show";
 pub const SPLIT: &str = "view.splitWindow";
 
 /// The menu rows that only the window with places has.
-pub const ROWS: &[&str] =
-    &["view.leftPane", "view.rightPane", SPLIT, "view.resetWindow", "view.showMarkCloud", TRANSFORM, super::doors::ADD, super::doors::REPLACE];
+pub const ROWS: &[&str] = &[
+    "view.leftPane",
+    "view.rightPane",
+    SPLIT,
+    "view.resetWindow",
+    "view.showMarkCloud",
+    TRANSFORM,
+    super::doors::ADD,
+    super::doors::REPLACE,
+    ligature::MAKE,
+];
 /// The menu row that only the window with panels has: Reset Window does its work here.
 pub const PANELS_ROW: &str = "window.resetLayout";
 
@@ -251,14 +261,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             })
         }
         "view.resetWindow" => reset(app),
-        COLOR_SHAPE => with(app, |places, app| {
-            places.read(app);
-            if !places.docks() {
-                return Err("Edit does not show".into());
-            }
-            places.with(app, false, |made, cx| made.open(&serde_json::json!({ "color": "shape" }), cx));
-            Ok(())
-        }),
+        COLOR_SHAPE => in_edit(app, &serde_json::json!({ "color": "shape" })),
         other => {
             let peek = Peek::of_command(other).ok_or_else(|| format!("unknown command {other}"))?;
             with(app, |places, app| {
@@ -600,6 +603,18 @@ fn kept_workspaces(places: &mut Places, p: &Value) -> Result<Option<arrange::Arr
         }
     }
     Ok(window)
+}
+
+/// Has Edit carry out `what` ([`super::Place::open`]), where it shows.
+pub fn in_edit(app: &mut GlyphCraftApp, what: &Value) -> Result<(), String> {
+    with(app, |places, app| {
+        places.read(app);
+        if !places.docks() {
+            return Err("Edit does not show".into());
+        }
+        places.with(app, false, |made, cx| made.open(what, cx));
+        Ok(())
+    })
 }
 
 /// Runs `f` on the new window's state.

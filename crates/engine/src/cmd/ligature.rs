@@ -44,13 +44,12 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "glyph.makeLigature",
             "Make Ligature",
-            ["Glyph"],
+            [],
             None,
             "{letters: [names] (2 to 16 glyphs that stand side by side, in reading order, as they show; a ligature among them counts as its letters), feature?: \"liga\"|\"dlig\"|\"hlig\"|\"rlig\" (for a new one; default liga, and rlig for a lam with an alef)} makes one glyph of the letters and the rule that joins them. The glyph holds the letters as components in every master, at their kerned distance; kerned letters are placed by hand. It is kerned as its first letter on one side and its last on the other: their groups and the pairs they have by themselves. A letter with such pairs and no group gets a group together with the ligature. Its name has the feature as its ending where generated code would put it elsewhere (t_t.liga). A ligature the font has is left as it is; one without a rule gets the rule. Generated code is brought up to date, code written by hand gets a rule, and a rule for alternates stands behind the feature that makes them. Refused: a space or an accent alone, a glyph that does not export, and a feature that is turned off → {glyph, letters: [names], feature: tag, made: bool (the glyph is new), ruled: bool (the rule is new), off: bool (programs leave this feature off until somebody turns it on), missing: [master ids] (masters in which a letter has nothing to show)}",
             has_doc,
             make
-        )
-        .context(&["canvas"]),
+        ),
         cmd!(
             "glyph.setLigatureFeature",
             "Set Ligature Feature",
@@ -65,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Ligature",
             [],
             None,
-            "{glyph: name | letters: [names] (in reading order, as they show)} the ligature a glyph is, or the one these letters become → {ligature: {glyph, letters: [names], feature: tag, off: bool (programs leave this feature off until somebody turns it on), written: bool (false: the name says it is one, but no rule makes it), origin: \"hand\"|\"app\"|\"generated\"|null, why: string|null (why its feature can't be changed)}|null}",
+            "{glyph: name | letters: [names] (in reading order, as they show), at?: index} the ligature a glyph is, or the one these letters become; with `at`, the longest one a rule makes of the letter at this place and those beside it → {ligature: {glyph, letters: [names], feature: tag, off: bool (programs leave this feature off until somebody turns it on), written: bool (false: the name says it is one, but no rule makes it), origin: \"hand\"|\"app\"|\"generated\"|null, why: string|null (why its feature can't be changed)}|null}",
             has_doc,
             read
         ),
@@ -135,9 +134,34 @@ fn feature_of(rule: &Value) -> Option<String> {
     written.or_else(|| used.iter().find(|t| !off(t)).or_else(|| used.first()).copied()).map(str::to_string)
 }
 
+fn takes(input: &[Vec<&str>], letters: &[String]) -> bool {
+    input.len() == letters.len() && input.iter().zip(letters).all(|(set, letter)| set.contains(&letter.as_str()))
+}
+
 /// The rules that join letters into `glyph`, or that join exactly `letters`, those of features that are on by default first.
 fn ligatures(s: &mut Session, glyph: Option<&str>, letters: Option<&[String]>) -> Result<Vec<Found>> {
     let Some(named) = glyph.or_else(|| letters?.first().map(String::as_str)) else { return Ok(Vec::new()) };
+    found_by(s, named, |made, input| match letters {
+        Some(letters) => takes(input, letters).then(|| letters.to_vec()),
+        None if made == named => Some(input.iter().filter_map(|set| set.first()).map(|name| (*name).to_string()).collect()),
+        None => None,
+    })
+}
+
+/// The longest ligature a rule makes of the letter `at` a place of `letters` and those beside it.
+fn around(s: &mut Session, letters: &[String], at: usize) -> Result<Option<Found>> {
+    let Some(named) = letters.get(at) else { return Ok(None) };
+    let found = found_by(s, named, |_, input| {
+        let first = (at + 1).saturating_sub(input.len());
+        (first..=at).filter_map(|from| letters.get(from..from.checked_add(input.len())?)).find(|some| takes(input, some)).map(<[String]>::to_vec)
+    })?;
+    // Of those of one length the first counts.
+    Ok(found.into_iter().rev().max_by_key(|f| f.letters.len()))
+}
+
+/// The ligatures of the rules that name the glyph `named`. `letters` says which letters one joins, by its glyph and what the rule
+/// takes at each place, or that it does not count.
+fn found_by(s: &mut Session, named: &str, letters: impl Fn(&str, &[Vec<&str>]) -> Option<Vec<String>>) -> Result<Vec<Found>> {
     let mut out = Vec::new();
     for rule in rules_naming(s, named, &["ligature"])? {
         if !items(&rule, "before").is_empty() || !items(&rule, "after").is_empty() {
@@ -147,15 +171,8 @@ fn ligatures(s: &mut Session, glyph: Option<&str>, letters: Option<&[String]>) -
         let results: Vec<&str> = strings(result.get("glyphs")).collect();
         let [made] = results.as_slice() else { continue };
         let input: Vec<Vec<&str>> = items(&rule, "input").iter().map(|set| strings(set.get("glyphs")).collect()).collect();
-        let fits = |letters: &[String]| input.len() == letters.len() && input.iter().zip(letters).all(|(set, letter)| set.contains(&letter.as_str()));
-        if glyph.is_some_and(|g| g != *made) || letters.is_some_and(|l| !fits(l)) {
-            continue;
-        }
+        let Some(joined) = letters(made, &input) else { continue };
         let Some(feature) = feature_of(&rule) else { continue };
-        let joined = match letters {
-            Some(letters) => letters.to_vec(),
-            None => input.iter().filter_map(|set| set.first()).map(|name| (*name).to_string()).collect(),
-        };
         let text = |key: &str| rule.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
         let origin = text("origin");
         let why = if rule.get("included") == Some(&json!(true)) {
@@ -424,8 +441,9 @@ fn made_later(s: &mut Session, tag: &str, letters: &[String]) -> Result<Option<S
             let makes = items(&rule, "results").iter().any(|set| strings(set.get("glyphs")).any(|g| g == letter));
             let index = rule.pointer("/entry/index").and_then(Value::as_u64).unwrap_or_default();
             let feature = rule.pointer("/entry/kind").and_then(Value::as_str) == Some("feature");
-            if makes && feature && index >= at as u64 && last.as_ref().is_none_or(|(i, _)| index > *i) {
-                last = rule.pointer("/entry/name").and_then(Value::as_str).filter(|name| *name != tag).map(|name| (index, name.to_string()));
+            let Some(name) = rule.pointer("/entry/name").and_then(Value::as_str).filter(|name| feature && *name != tag) else { continue };
+            if makes && index >= at as u64 && last.as_ref().is_none_or(|(i, _)| index > *i) {
+                last = Some((index, name.to_string()));
             }
         }
     }
@@ -653,6 +671,12 @@ fn read(s: &mut Session, v: &Value) -> Result<Value> {
             let found = ligatures(s, Some(glyph), None)?.into_iter().next();
             (data, cx) = auto(s, &p)?;
             (found, rule_of_name(&cx, &data, glyph).map(|(tag, letters)| (glyph.to_string(), tag, letters)))
+        }
+        (None, true) if p.get("at").is_some() => {
+            let given: Vec<String> = p.strings("letters")?.into_iter().map(str::to_string).collect();
+            let at = p.opt_int("at", 0, i64::from(u32::MAX))?.and_then(|at| usize::try_from(at).ok()).unwrap_or_default();
+            data = s.glyph_data()?;
+            (around(s, &given, at)?, None)
         }
         (None, true) => {
             let given = names(&p, s.font()?)?;
