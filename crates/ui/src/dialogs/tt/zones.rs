@@ -47,6 +47,7 @@ use serde_json::{Map, Value, json};
 use super::deltas::{self, Cell, Click, Column, DeltaTable, Outcome};
 use crate::app::Msg;
 use crate::dialogs::windows;
+use crate::shell::picked::row_after;
 
 /// The plus button's new zone, in units per 1000 units per em.
 const NEW_ZONE_SIZE: f64 = 16.0;
@@ -435,9 +436,37 @@ pub enum Sheet {
 pub struct Editor {
     pub selected: Option<usize>,
     pub sheet: Option<Sheet>,
+    /// How often rows took other places: a field that is open then closes, and what is typed in it goes, instead of being entered
+    /// in the row that stands there now.
+    turn: u32,
 }
 
 impl Editor {
+    /// The list was `old` and is `new`, after `one_step` or several. The selection and the sheet stay with their row, and go when it
+    /// is gone.
+    pub(crate) fn follow(&mut self, old: &[Entry], new: &[Entry], one_step: bool) {
+        if old == new {
+            return;
+        }
+        let after = |at: usize| entry_after(old, new, at, one_step);
+        self.selected = self.selected.and_then(after);
+        self.sheet = self.sheet.take().and_then(|sheet| {
+            Some(match sheet {
+                Sheet::Deltas(at) => Sheet::Deltas(after(at)?),
+                Sheet::Filter { at, text } => Sheet::Filter { at: after(at)?, text },
+            })
+        });
+        if (0..old.len().min(new.len())).any(|at| after(at) != Some(at)) {
+            self.turn = self.turn.wrapping_add(1);
+        }
+    }
+
+    /// The id of a control of the row at `at` ([`row_id`]).
+    fn control(&self, kind: Kind, at: usize, part: &str) -> egui::Id {
+        let id = row_id(kind, at, part);
+        if self.turn == 0 { id } else { id.with(self.turn) }
+    }
+
     /// Drops a selection or sheet that points past the list, and a sheet off the main master.
     fn fit(&mut self, list: &List) {
         let count = list.entries.len();
@@ -452,8 +481,22 @@ impl Editor {
     }
 }
 
-/// The id of a control of the row at `at`: `select`, `name`, `position`, `size`, `align`, `orientation`, `deltas` or
-/// `filter`.
+/// Where the entry at `at` of the list `old` stands in `new`. Commands name an entry by its name, so one name that both lists have
+/// once is the same entry; another name is told by the place ([`row_after`]).
+fn entry_after(old: &[Entry], new: &[Entry], at: usize, one_step: bool) -> Option<usize> {
+    let name = &old.get(at)?.name;
+    let only = |list: &[Entry]| {
+        let mut places = list.iter().enumerate().filter(|(_, entry)| entry.name == *name).map(|(place, _)| place);
+        places.next().filter(|_| places.next().is_none())
+    };
+    match (only(old), only(new)) {
+        (Some(_), Some(now)) => Some(now),
+        _ => row_after(old, new, at, one_step),
+    }
+}
+
+/// The id of a control of the row at `at`, before rows took other places: `select`, `name`, `position`, `size`, `align`,
+/// `orientation`, `deltas` or `filter`.
 pub fn row_id(kind: Kind, at: usize, part: &str) -> egui::Id {
     egui::Id::unique((kind.row(), at, part))
 }
@@ -492,7 +535,7 @@ pub fn view(ui: &mut Ui, list: &List, editor: &mut Editor, controls: &mut Vec<Co
     }
     // The rows move: a removal or a new list takes the selection and the sheets with it.
     if controls.iter().any(|c| matches!(c, Control::Remove(_) | Control::GetPs)) {
-        *editor = Editor::default();
+        (editor.selected, editor.sheet) = (None, None);
     }
 }
 
@@ -555,45 +598,48 @@ pub fn family_note(words: &ZonesWords, check: &FamilyCheck, count: usize) -> Lab
 fn row(ui: &mut Ui, words: &ZonesWords, list: &List, at: usize, entry: &Entry, editor: &mut Editor, controls: &mut Vec<Control>) {
     let kind = list.kind;
     let number = at.saturating_add(1).to_string();
-    let select = Button::new(number).id(row_id(kind, at, "select")).tooltip(words.select_tip.clone()).selected(editor.selected == Some(at));
+    let select = Button::new(number).id(editor.control(kind, at, "select")).tooltip(words.select_tip.clone()).selected(editor.selected == Some(at));
     if select.show(ui).clicked() {
         editor.selected = Some(at);
     }
     if kind == Kind::Stems {
         let (mark, tip) = if entry.horizontal { (&words.y_stem, &words.y_stem_tip) } else { (&words.x_stem, &words.x_stem_tip) };
-        if Button::new(mark.clone()).id(row_id(kind, at, "orientation")).tooltip(tip.clone()).show(ui).clicked() {
+        if Button::new(mark.clone()).id(editor.control(kind, at, "orientation")).tooltip(tip.clone()).show(ui).clicked() {
             controls.push(Control::Orientation(at));
         }
     }
-    let name = TextField::new(words.name.clone(), Bind::given(entry.name.clone())).id(row_id(kind, at, "name")).show(ui);
+    let name = TextField::new(words.name.clone(), Bind::given(entry.name.clone())).id(editor.control(kind, at, "name")).show(ui);
     if let Some(text) = name.events.committed() {
         controls.push(Control::Name(at, text.clone()));
     }
     if kind == Kind::Zones {
-        let position = NumberField::new(words.position.clone(), Bind::given(Some(entry.position))).id(row_id(kind, at, "position")).show(ui);
+        let position = NumberField::new(words.position.clone(), Bind::given(Some(entry.position))).id(editor.control(kind, at, "position")).show(ui);
         if let Some(Some(n)) = position.edit.events.committed() {
             controls.push(Control::Position(at, *n));
         }
     }
-    let size = NumberField::new(words.size.clone(), Bind::given(Some(entry.size))).id(row_id(kind, at, "size")).show(ui);
+    let size = NumberField::new(words.size.clone(), Bind::given(Some(entry.size))).id(editor.control(kind, at, "size")).show(ui);
     if let Some(Some(n)) = size.edit.events.committed() {
         controls.push(Control::Size(at, *n));
     }
     if kind == Kind::Zones {
         let mut choices = vec![Choice::new(None, words.none.clone())];
         choices.extend(list.entries.iter().filter(|e| e.name != entry.name).map(|e| Choice::new(Some(e.name.clone()), e.name.clone())));
-        let align = Select::new(words.align.clone(), Bind::given(entry.align.clone()), &choices).id(row_id(kind, at, "align")).show(ui);
+        let align = Select::new(words.align.clone(), Bind::given(entry.align.clone()), &choices).id(editor.control(kind, at, "align")).show(ui);
         if let Some(to) = align.events.committed() {
             controls.push(Control::Align(at, to.clone()));
         }
     }
     if list.main {
-        let deltas = Button::new(words.deltas.clone()).id(row_id(kind, at, "deltas")).tooltip(words.deltas_tip.clone()).selected(entry.has_deltas());
+        let deltas =
+            Button::new(words.deltas.clone()).id(editor.control(kind, at, "deltas")).tooltip(words.deltas_tip.clone()).selected(entry.has_deltas());
         if deltas.show(ui).clicked() {
             editor.sheet = Some(Sheet::Deltas(at));
         }
-        let filter =
-            Button::new(words.filter.clone()).id(row_id(kind, at, "filter")).tooltip(words.filter_tip.clone()).selected(entry.filter.is_some());
+        let filter = Button::new(words.filter.clone())
+            .id(editor.control(kind, at, "filter"))
+            .tooltip(words.filter_tip.clone())
+            .selected(entry.filter.is_some());
         if filter.show(ui).clicked() {
             editor.sheet = Some(Sheet::Filter { at, text: entry.filter.clone().unwrap_or_default() });
         }
@@ -794,6 +840,32 @@ mod tests {
         let ok = f.node_of(button_id(Kind::Zones, "ok")).expect("OK");
         f.click(&ok).settle();
         assert_eq!(*posted.borrow(), vec![("hint.tt.setZone", json!({"master": "m01", "zone": "baseline", "filter": "category == \"Letter\""}))]);
+    }
+
+    /// The selected row and the sheet of a row stay with their entry, and a field that is open closes when rows take other places.
+    #[test]
+    fn the_selection_and_the_sheets_stay_with_their_entry() {
+        let list = |names: &str| names.chars().map(|name| Entry { name: name.into(), ..Entry::default() }).collect::<Vec<_>>();
+        for (what, old, new, one_step, want, moved) in [
+            ("one before it goes", "abc", "bc", true, Some(0), true),
+            ("it goes", "abc", "ac", true, None, true),
+            ("one is added after it", "abc", "abcd", true, Some(1), false),
+            ("another order", "abc", "cab", true, Some(2), true),
+            ("another name", "abc", "axc", true, Some(1), false),
+            ("gone, and another one there", "abc", "axc", false, None, true),
+        ] {
+            let mut editor = Editor { selected: Some(1), sheet: Some(Sheet::Filter { at: 1, text: "typed".into() }), turn: 0 };
+            editor.follow(&list(old), &list(new), one_step);
+            assert_eq!(editor.selected, want, "{what}");
+            assert_eq!(editor.sheet, want.map(|at| Sheet::Filter { at, text: "typed".into() }), "{what}");
+            assert_eq!(editor.turn != 0, moved, "{what}");
+        }
+        // Two values at once: the names tell them.
+        let mut new = list("abc");
+        new.iter_mut().for_each(|entry| entry.size += 1.0);
+        let mut editor = Editor { selected: Some(1), ..Editor::default() };
+        editor.follow(&list("abc"), &new, false);
+        assert_eq!(editor.selected, Some(1));
     }
 
     #[test]

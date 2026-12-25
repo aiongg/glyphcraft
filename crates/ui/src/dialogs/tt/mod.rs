@@ -16,8 +16,11 @@ pub mod zones;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 mod wire_tests;
 
+use std::collections::BTreeMap;
+
 use craft::ui::dialog::DialogHost;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_engine::hinting::settings::main_master;
 use serde_json::Value;
 
@@ -43,6 +46,8 @@ pub struct TtState {
     read_at: Option<(u64, u64)>,
     /// The same for the zones or stems editor.
     list_read_at: Option<(u64, u64)>,
+    /// The undo steps made, undone or redone in each font since that editor read it.
+    steps: BTreeMap<u64, usize>,
 }
 
 impl TtState {
@@ -50,6 +55,12 @@ impl TtState {
     pub fn revert(&mut self, doc: u64) {
         self.drafts.retain(|other| other != doc);
         self.reverted.push(doc);
+    }
+
+    /// What the editor of zones or stems must know of `change` to follow its rows when it reads the font next.
+    pub(crate) fn carry(&mut self, change: &FontChange) {
+        let steps = self.steps.entry(change.document).or_default();
+        *steps = steps.saturating_add(change.steps.len());
     }
 
     /// Only the fonts `open` lets through are still open.
@@ -225,7 +236,12 @@ pub fn run_definitions(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     app.tt.list_read_at = revision;
     if let Some(dialog) = host.get_mut::<DefinitionsDialog>() {
         if moved {
-            dialog.list = app.session.font().ok().and_then(|font| List::at(font, dialog.kind, &dialog.place).ok());
+            let steps = revision.and_then(|(doc, _)| app.tt.steps.remove(&doc)).unwrap_or(0);
+            let list = app.session.font().ok().and_then(|font| List::at(font, dialog.kind, &dialog.place).ok());
+            if let (Some(old), Some(new)) = (&dialog.list, &list) {
+                dialog.editor.follow(&old.entries, &new.entries, steps <= 1);
+            }
+            dialog.list = list;
         }
         app.sent.append(&mut dialog.outbox);
     }

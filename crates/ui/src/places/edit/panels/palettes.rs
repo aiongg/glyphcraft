@@ -379,3 +379,56 @@ fn picked(edit: &mut Edit, row: &'static str, cx: &mut PlaceCx<'_>) {
         _ => {}
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use glyphcraft_engine::Session;
+    use serde_json::Value;
+
+    use super::*;
+
+    /// The color that is selected and the palette that is renamed stay the same ones while others are removed, made or changed, also by
+    /// Undo; they are let go of when they are gone.
+    #[test]
+    fn the_rows_stay_with_their_colors_and_palettes() {
+        let undo = || ("edit.undo", json!({}));
+        let color_goes = |row: usize| ("colorPalette.removeColor", json!({"index": row}));
+        let another = |row: usize| ("colorPalette.setColor", json!({"palette": 0, "index": row, "color": "#123456"}));
+        let palette_goes = |palette: usize| ("colorPalette.removePalette", json!({"palette": palette}));
+        let new_color = ("colorPalette.addColor", json!({"color": "#FFFFFF"}));
+        type Steps = Vec<(&'static str, Value)>;
+        let cases: [(Steps, Option<usize>, Option<usize>); 9] = [
+            (vec![color_goes(0)], Some(0), Some(1)),
+            (vec![color_goes(0), undo()], Some(1), Some(1)),
+            (vec![color_goes(2)], Some(1), Some(1)),
+            (vec![color_goes(1)], None, Some(1)),
+            (vec![color_goes(1), undo()], None, Some(1)),
+            (vec![another(1)], Some(1), Some(1)),
+            (vec![new_color], Some(1), Some(1)),
+            (vec![palette_goes(0)], Some(1), Some(0)),
+            (vec![palette_goes(1)], Some(1), None),
+        ];
+        for (steps, color, renamed) in cases {
+            let mut s = Session::with_document();
+            for colors in ["#110000", "#220000", "#330000"] {
+                s.execute("colorPalette.addColor", &json!({"color": colors})).unwrap();
+            }
+            for palette in [1, 2] {
+                s.execute("colorPalette.addPalette", &json!({})).unwrap();
+                s.execute("colorPalette.setColor", &json!({"palette": palette, "index": 0, "color": format!("#0000{palette}0")})).unwrap();
+            }
+            let palettes = palette::read(s.font().unwrap(), None).unwrap();
+            let scheme = Scheme { palettes: palettes.into(), info: Vec::new().into(), names: Vec::new().into(), shown: 0, own: None };
+            let mut state = State { scheme: Some(scheme), on: Some(1), open: Some(1), renaming: Some((1, true)) };
+            s.report_font_changes();
+            for (id, params) in &steps {
+                s.execute(id, params).unwrap();
+            }
+            s.take_font_changes().iter().for_each(|change| state.carry(change));
+            assert_eq!((state.on, state.open), (color, color), "{steps:?}");
+            assert_eq!(state.renaming, renamed.map(|palette| (palette, true)), "{steps:?}");
+        }
+    }
+}

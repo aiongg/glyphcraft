@@ -17,7 +17,7 @@
 //! |---|---|
 //! | The colors of the panel Palettes | `places::edit::panels::palettes` |
 //! | The stem or number that gets another name in Properties | `places::properties` |
-//! | The rows of Font Info, and texts refused in them | `shell::font_info`, `panels::font_info::param_value` |
+//! | The rows of Font Info, and texts refused in them | `shell::font_info_rows` |
 //! | The selected TrueType instructions | `shell::tabs::picks` |
 //! | The row and the sheet of the editor of TrueType zones and stems | `dialogs::tt::zones` |
 //!
@@ -41,6 +41,8 @@ pub(crate) fn follow(app: &mut GlyphCraftApp) {
     let mut changes = std::mem::take(&mut app.for_places);
     for change in app.session.take_font_changes() {
         crate::shell::tabs::upkeep::carry(app, &change);
+        crate::shell::font_info_rows::carry(app, &change);
+        app.tt.carry(&change);
         changes.push(change);
     }
     match &mut app.places {

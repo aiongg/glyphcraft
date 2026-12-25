@@ -9,7 +9,8 @@
 //! | `font.info.rows.copy`, `.cut`, `.paste`, `.delete` | act on the selected rows of the shown tab; paste asks the window for the clipboard's text and pastes it into what the tab shows |
 //!
 //! The row selection is view state: it names rows by kind, key and place among the rows of that key, and the projection
-//! marks those the shown tab has, so it stays when other masters or exports are picked. Another document has none of it.
+//! marks those the shown tab has, so it stays when other masters or exports are picked. Another document has none of it. It goes along
+//! with each change of the font ([`super::font_info_rows`]).
 //!
 //! The dialogs module (`dialogs::field_picker`, `custom_parameter_picker`, `os2_bits`, `panose`, `feature_picker`) takes the request
 //! on its next pass and opens the dialog.
@@ -98,7 +99,7 @@ pub const DELETE_ROWS: &str = "font.info.rows.delete";
 const MAX_SELECTED_ROWS: usize = 512;
 
 /// One row of a tab: a General field or a parameter, its key and its place among the rows of that key and kind.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct RowKey {
     pub param: bool,
     pub key: String,
