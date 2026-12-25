@@ -181,7 +181,7 @@ pub(super) fn open(path: &Path, bytes: &[u8]) -> Result<(Font, Vec<String>)> {
     }
     if other_depth > 0 {
         warnings.push(format!(
-            "{other_depth} {bitmaps} a depth other than the font's {} bits per pixel; {glyphs}",
+            "{other_depth} {bitmaps} a depth other than the font's ({} in bits per pixel); {glyphs}",
             file.depth,
             bitmaps = glyphcraft_model::noun(other_depth, "bitmap has", "bitmaps have"),
             glyphs = glyphcraft_model::noun(other_depth, "its glyph opens without one", "their glyphs open without one")

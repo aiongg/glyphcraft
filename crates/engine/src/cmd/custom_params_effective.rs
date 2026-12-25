@@ -578,7 +578,7 @@ fn move_row(s: &mut Session, p: &Value) -> Result<Value> {
         for (key, n) in [("row", from), ("toIndex", to)] {
             if n >= rows {
                 return Err(p.bad(format!(
-                    "{at} has {rows} {custom}, counted from 0; `{key}` {n} is past them",
+                    "{at} has {rows} {custom}, counted from 0; `{key}` {n} is past the last one",
                     custom = glyphcraft_model::noun(rows, "custom parameter row", "custom parameter rows")
                 )));
             }

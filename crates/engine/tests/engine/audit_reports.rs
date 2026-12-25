@@ -34,7 +34,7 @@ fn audit_export_writes_the_last_results_in_each_format() {
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 2, "{text}");
     assert!(lines[0].starts_with("FAIL check.outlines.openPath ") && lines[0].contains(" A/"), "{text}");
-    assert!(lines[1].starts_with("1 failed, 0 warnings, 0 notes;"), "{text}");
+    assert!(lines[1].starts_with("failed: 1, warnings: 0, notes: 0;"), "{text}");
 
     let md = dir.join("report.md");
     run(&mut s, "audit.export", json!({"path": md}));
@@ -81,10 +81,7 @@ fn audit_export_filters_a_given_result_document_by_severity() {
     let out = run(&mut s, "audit.export", json!({"path": path, "results": doc, "minSeverity": "fail"}));
     assert_eq!(out["results"], 1);
     let text = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(
-        text,
-        "FAIL check.metrics.winAscentDescent [A] OS/2.usWinAscent: Too low.\n1 failed, 0 warnings, 0 notes; 0 checks passed, 0 skipped\n"
-    );
+    assert_eq!(text, "FAIL check.metrics.winAscentDescent [A] OS/2.usWinAscent: Too low.\nfailed: 1, warnings: 0, notes: 0; passed: 0, skipped: 0\n");
     assert!(s.execute("audit.export", &json!({"path": dir.join("x.txt"), "results": "nope"})).is_err());
     assert!(s.execute("audit.export", &json!({"path": dir.join("x.txt"), "results": doc, "target": "document"})).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
