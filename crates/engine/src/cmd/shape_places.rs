@@ -35,6 +35,7 @@ use serde_json::{Value, json};
 
 use super::corner::{CORNER_PREFIX, file_index};
 use super::detect::contour;
+use super::drawn_shape::Run;
 use super::every_master::blends_with;
 use super::node::differs;
 use super::stem_filters::with_parts;
@@ -60,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Find Places for Shape",
         [],
         None,
-        "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\" (default both; corner shapes only), glyphs?: [names] (default: every glyph that has paths of its own and whose name does not start with _), layer?: master id (default: every master), source?: name} finds where the corner glyph (_corner.) or cap glyph (_cap.) `shape` fits: the ends of straight stems at that height, in every master, with the nodes at their corners. Baseline and descender mean the lower ends of stems, the others the upper ones; an end counts within 1 percent of the em around the line and its overshoot. A corner shape goes onto one corner, a cap onto both corners of an end with nothing beside it. `group` says what `glyph.addShape` makes of the glyph: included (a place is free or has the shape, and the glyph is a letter, or of the category and case of `source` when that is given), otherGlyphs (the same in a glyph of another kind), otherShape (another shape sits at each place), ownDrawing (a serif or a cut corner is drawn at each place) or notPossible, with `why` and `reason`. `state` of a place: free, has, otherShape, ownDrawing or no. A place counts when one master has it, and is `no` when its nodes make no corner in another one, which `layer` then names. `mirrored`: a corner shape is mirrored there. `add` counts the places that are free. `skipped`: layers that are left alone, being built differently from the glyph's first drawn master (`why`: empty, start, shapes) or an alternate for a part of the range (`why`: alternate). `why` is unfitted where the shape cannot be fitted, or would push out another one that hangs on the layer; `detail` says more. A run past the work limit ends early: `stopped` is the glyph it stopped at → {shape, height, glyphs: [{glyph, group, why?, reason?, add: count, places: [{nodes: [[shape, node]], side: \"left\" | \"right\" | \"both\", mirrored: bool, state, why?, reason?, detail?, layer?, width: number, layers: [{layer, at: [[x, y]]}]}], skipped: [{layer, why, reason}]}], stopped: name | null}",
+        "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\" (default both; corner shapes only), glyphs?: [names] (default: every glyph that has paths of its own and whose name does not start with _), layer?: master id (default: every master), source?: name} finds where the corner glyph (_corner.) or cap glyph (_cap.) `shape` fits: the ends of straight stems at that height, in every master, with the nodes at their corners. Baseline and descender mean the lower ends of stems, the others the upper ones; an end counts within 1 percent of the em around the line and its overshoot. A corner shape goes onto one corner, a cap onto both corners of an end with nothing beside it. `group` says what `glyph.addShape` makes of the glyph: included (a place is free or has the shape, and the glyph is a letter, or of the category and case of `source` when that is given), otherGlyphs (the same in a glyph of another kind), otherShape (another shape sits at each place), ownDrawing (a serif or a cut corner is drawn at each place) or notPossible, with `why` and `reason`. `state` of a place: free, has, otherShape, ownDrawing or no. A place counts when one master has it, and is `no` when its nodes make no corner in another one, which `layer` then names. `mirrored`: a corner shape is mirrored there. `add` counts the places that are free. `skipped`: layers that are left alone, being built differently from the glyph's first drawn master (`why`: empty, start, shapes) or an alternate for a part of the range (`why`: alternate). `why` is unfitted where the shape cannot be fitted, or would push out another one that hangs on the layer; `detail` says more. `drawings` gives the first and the last node of what is drawn at each corner of an ownDrawing place, in the direction of the path. A run past the work limit ends early: `stopped` is the glyph it stopped at → {shape, height, glyphs: [{glyph, group, why?, reason?, add: count, places: [{nodes: [[shape, node]], side: \"left\" | \"right\" | \"both\", mirrored: bool, state, why?, reason?, detail?, layer?, drawings?: [{first: [shape, node], last: [shape, node]}], width: number, layers: [{layer, at: [[x, y]]}]}], skipped: [{layer, why, reason}]}], stopped: name | null}",
         has_doc,
         shape_places
     )]
@@ -286,6 +287,8 @@ pub(super) struct Place {
     len: usize,
     /// The nodes in the model's order; for a cap the first one in path order comes first.
     nodes: Vec<usize>,
+    /// The nodes of the drawing at each of them, from the one side of the corner to the other; `None` at a plain corner.
+    drawn: Vec<Option<Run>>,
     side: &'static str,
     /// The level edge begins at the node of the corner.
     leaves: bool,
@@ -351,6 +354,10 @@ impl Place {
             "width": self.width,
             "layers": self.seats.iter().map(|(id, points)| json!({"layer": id, "at": at(points)})).collect::<Vec<_>>(),
         });
+        if let (State::OwnDrawing, Some(o)) = (&self.state, out.as_object_mut()) {
+            let ends = |run: &Run| json!({"first": [run.shape, run.first], "last": [run.shape, run.last(self.len)]});
+            o.insert("drawings".into(), json!(self.drawn.iter().flatten().map(ends).collect::<Vec<_>>()));
+        }
         if let (State::No(why, layer), Some(o)) = (&self.state, out.as_object_mut()) {
             o.insert("why".into(), json!(why.word()));
             o.insert("reason".into(), json!(why.reason()));
@@ -973,6 +980,7 @@ impl<'f> Planner<'f> {
             path,
             len,
             nodes: spot.corners.iter().map(|c| c.node).collect(),
+            drawn: spot.corners.iter().map(|c| drawing_at(c, path, len)).collect(),
             side: match self.wanted.kind {
                 Kind::Cap => "both",
                 Kind::Corner if spot.left => "left",
@@ -1072,6 +1080,14 @@ struct Seated {
     at: Vec<Point>,
     /// The level edge is too short for a shape on the other corner of the end as well: whether a corner shape sits there.
     crowded: Option<bool>,
+}
+
+/// The nodes of the drawing at a corner of path `shape`, which has `len` nodes.
+fn drawing_at(corner: &EndCorner, shape: usize, len: usize) -> Option<Run> {
+    let side = corner.drawn?;
+    let (first, last) = if corner.leaves { (side, corner.node) } else { (corner.node, side) };
+    let count = last.checked_add(len)?.checked_sub(first)?.checked_rem(len)?.checked_add(1)?;
+    Some(Run { shape, first, count, leaves: corner.leaves })
 }
 
 fn corner_seat(drawing: &Drawing<'_>, corner: &EndCorner, head: bool) -> std::result::Result<Seat, Why> {

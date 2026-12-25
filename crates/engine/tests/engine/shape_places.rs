@@ -224,6 +224,10 @@ fn every_letter_has_the_places_it_should() {
     for (glyph, height, group, places) in cases {
         assert_eq!(told(&mut s, glyph, "_corner.serif", height, json!({})), (group.to_string(), places), "{glyph} {height}");
     }
+    // From where the drawing leaves the stem to the line, and the other way round.
+    let r = run(&mut s, "glyph.shapePlaces", json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["T"]}));
+    let drawings: Vec<&Value> = r["glyphs"][0]["places"].as_array().unwrap().iter().map(|p| &p["drawings"]).collect();
+    assert_eq!(drawings, [&json!([{"first": [0, 6], "last": [0, 0]}]), &json!([{"first": [0, 1], "last": [0, 3]}])]);
     // The shape drawn for the right foot would have to be mirrored on the other side.
     let turned = told(&mut s, "I", "_corner.right", "baseline", json!({})).1;
     assert_eq!(turned.iter().map(|p| (p.2, p.3.as_str())).collect::<Vec<_>>(), [(true, "rightOnly"), (false, "free")]);
