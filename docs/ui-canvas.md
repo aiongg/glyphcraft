@@ -367,7 +367,8 @@ lists of phrases are in Pairs & Phrases, under Window › More.
 brings it in front, from any place, and so do the commands of the other two old panels of the kerning. The menu of the
 panel opens the Kerning Table, the list of the window with panels: it alone has the pairs of text set from top to bottom.
 
-- *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. A press
+- *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value, a sign where it
+  is an exception, and a check. A press
   holds the pair with Kerning on (`Edit::hold_listed_pair`): Properties says whether it has the value of its groups or is an
   exception, and makes one of it. The check is a box one presses; Return checks the chosen pair and goes to the next one
   (`Kern::check_next`). Previous Pair and Next Pair go through the list when the pair was chosen there, else along the line (`Kern::walk`). A value typed or dragged at one of
@@ -377,13 +378,14 @@ panel opens the Kerning Table, the list of the window with panels: it alone has 
   them the glyphs of the chosen one. G brings it in front while Kerning is on. The large view (`group/large.rs`) lies over
   the canvas and has the same glyphs in a grid, with those of other groups whose side looks the same; the list beside it is
   the panel's. While it is open it has the keys (`Edit::large_groups`). Glyphs are dragged from both onto a row of the
-  list, with their accented forms unless Alt is held. What becomes of their kerning is in `groups.rs` (`moved`).
+  list, with their accented forms unless Alt is held; a form in another group than its letter stays there. What
+  becomes of their kerning is in `groups.rs` (`moved`).
   *Overlay* draws the members over each other at the side they share, red where one differs by more than groups from
   shapes allow, and *Pairs* has what the group is kerned with, its exceptions, and a field for every value.
   Delete Group, Join Groups and Groups from Shapes are dialogs (`Kern::group_dialogs`). Each asks the engine what would
   become of the font (`apply: false`) and changes nothing before its button is pressed. Groups from Shapes and the similar
-  glyphs under Members compare letters and figures of every script and the joined forms of Arabic letters
-  (`reading::has_own_shape`).
+  glyphs under Members compare letters and figures of every script and the joined forms of Arabic letters. A letter made of another
+  one is among them if it is no accented form of that one, as ø of o and a stroke (`reading::has_own_shape`).
 - *Collisions* (`sheet.rs`) draws pairs with their gaps, the closest first and those that touch in red. It looks at every
   pair of the line in use, at the held pair with all glyphs of both groups, or at every kerned pair of the font with all
   glyphs of their groups. Two letters whose groups are kerned well can still collide when one has an accent; this is where
