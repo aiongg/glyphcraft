@@ -243,7 +243,7 @@ pub(super) fn with_warnings(mut out: Value, warnings: Vec<String>) -> Value {
 }
 
 /// A `.glyphs` file of version 4 holds the font's family name as the text of `familyNames` for all languages. So an edit that
-/// gives the font another such text there names the family, unless it gives the family name as well.
+/// gives the font another such text there names the family, unless it gives the family another name as well.
 fn follow_family_property(before: &Font, font: &mut Font) {
     let is_glyphs = matches!(font.source.format, SourceFormat::Glyphs | SourceFormat::GlyphsPackage);
     if !is_glyphs || font.source.glyphs_version.is_none_or(|version| version < 4) {
@@ -333,8 +333,8 @@ impl StyleLinks {
     /// not where everything of the other font was taken.
     #[must_use]
     pub(super) fn follow_merge(&self, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
+        follow_family_property(&self.before, font);
         if all_of.is_none() {
-            follow_family_property(&self.before, font);
             follow_style_names(&self.before, font);
         }
         let mut warnings = self.link(font, said, all_of);

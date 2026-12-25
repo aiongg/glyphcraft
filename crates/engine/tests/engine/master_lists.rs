@@ -408,6 +408,34 @@ fn the_records_of_a_master_stay_through_changes_of_format_and_what_is_laid_over_
     }
 }
 
+/// A record of `public.fontInfo` takes the place of the same language of a name, also where the master states the name.
+#[test]
+fn a_record_laid_over_a_name_leaves_one_of_its_language() {
+    let record = |text: &str| {
+        let numbers = [("nameID", 9), ("platformID", 3), ("encodingID", 1), ("languageID", 1036)];
+        let mut record = glyphcraft_model::plist::Dict::new();
+        numbers.into_iter().for_each(|(key, n)| record.insert(key, num(n)));
+        record.insert("string", Plist::String(Str::new(text)));
+        Plist::Array(glyphcraft_model::plist::Array { items: vec![Plist::Dict(record)], ..Default::default() })
+    };
+    let french = "<dict><key>encodingID</key><integer>1</integer><key>languageID</key><integer>1036</integer><key>nameID</key><integer>9</integer>\
+                  <key>platformID</key><integer>3</integer><key>string</key><string>Dessin</string></dict>";
+    for own in [false, true] {
+        let mut font = read(&files("openTypeNameRecords", Some(french), None));
+        if own {
+            Arc::make_mut(&mut font.masters)[0].properties.set("designers", "A2", true);
+        }
+        let mut info = glyphcraft_model::plist::Dict::new();
+        info.insert("openTypeNameRecords", record("Neuf"));
+        Arc::make_mut(&mut font.instances)[1].user_data.0.insert(glyphcraft_io_ufo::public_info::KEY, Plist::Dict(info));
+        let mut made = glyphcraft_interp::instance_font(&font, 1, &Default::default()).unwrap();
+        glyphcraft_io_ufo::public_info::apply(&font, 1, &mut made, None, &mut Vec::new());
+        let id = made.masters[0].id.clone();
+        let written = String::from_utf8(ufo::write_built(&made, &id).unwrap()["fontinfo.plist"].clone()).unwrap();
+        assert!(written.contains("Neuf") && !written.contains("Dessin"), "own name {own}: {written}");
+    }
+}
+
 /// `public.fontInfo` of an instance states each list as a whole, an empty one too.
 #[test]
 fn public_font_info_takes_the_place_of_the_fonts_lists() {

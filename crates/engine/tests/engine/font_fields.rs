@@ -472,6 +472,9 @@ fn the_family_names_of_a_version_4_file_name_the_family() {
             let of = format!("version {version}, {id} {params}");
             let want = if version == 4 || *in_4 == "Meadows" { *in_4 } else { "Fields" };
             assert_eq!(s.font().unwrap().family_name, want, "{of}");
+            run(&mut s, "edit.undo", json!({}));
+            assert_eq!(s.font().unwrap().family_name, "Fields", "undone, {of}");
+            run(&mut s, "edit.redo", json!({}));
             let path = dir.join(format!("{version}-{i}.glyphs"));
             run(&mut s, "file.saveAs", json!({"path": path, "version": version}));
             let mut s = Session::new();
