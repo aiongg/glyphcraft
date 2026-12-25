@@ -15,8 +15,9 @@
 //! outer command decides what its transaction is.
 //!
 //! A locked glyph refuses every edit of its drawing (decision 0004 item 7): [`Session::edit`]
-//! rejects a change to the layers or metrics keys of a glyph that was locked, whichever command
-//! makes it, and [`check_unlocked`] lets a command refuse early with the same message.
+//! rejects a change to the layers or metrics keys of a glyph that was locked, and taking its lock
+//! off, whichever command makes it (`locks`); [`check_unlocked`] lets a command refuse early with
+//! the same message.
 //!
 //! A drag or a dialog preview is one *interaction* ([`Session::begin`], [`Session::preview`],
 //! [`Session::commit`], [`Session::cancel`]): previews run on the snapshot taken at the start
@@ -56,6 +57,7 @@ pub mod io;
 pub mod joined_letters;
 pub(crate) mod linked;
 pub mod live_lines;
+pub(crate) mod locks;
 pub mod log;
 pub mod macros;
 pub mod menu_layout;
@@ -117,6 +119,7 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, PropsCache, Renamed};
 pub use glyphcraft_pathops as pathops;
 pub use glyphcraft_plugins as plugins;
+use locks::Lock;
 use serde_json::{Value, json};
 
 /// The registered name of the language a name's language tag (`model::LANGUAGES`) stands for: `DEU` is German.
@@ -335,31 +338,6 @@ pub(crate) fn push_undo(
             steps(r, "redo")
         )),
     }
-}
-
-/// The first glyph that was locked in `before` and whose drawing (layers or metrics keys)
-/// differs in `next`. Unlocking, renaming, re-encoding or removing a locked glyph is allowed;
-/// kerning is font data. Only glyphs `next` no longer shares with `before` are looked into.
-fn locked_glyph_changed(next: &Font, before: &Font) -> Option<String> {
-    let (new, old) = (next.glyphs.as_arcs(), before.glyphs.as_arcs());
-    if std::ptr::eq(new, old) {
-        return None;
-    }
-    for (i, g) in new.iter().enumerate() {
-        let was = match old.get(i) {
-            Some(b) if Arc::ptr_eq(b, g) => continue,
-            Some(b) if b.name == g.name => b,
-            _ => match before.glyph(&g.name) {
-                Some(b) if Arc::ptr_eq(b, g) => continue,
-                Some(b) => b,
-                None => continue,
-            },
-        };
-        if was.info.locked && (was.layers != g.layers || was.info.metrics_keys != g.info.metrics_keys) {
-            return Some(was.name.clone());
-        }
-    }
-    None
 }
 
 /// Most labels of each history list `document.inspect` shows; `edit.history` lists more.
@@ -935,6 +913,11 @@ impl Session {
     /// text sessions show renamed glyphs under their new names and lose removed ones, and undo goes by the list too;
     /// a rename missing from it counts as a glyph removed and another added.
     pub(crate) fn edit_renaming<T>(&mut self, label: &str, f: impl FnOnce(&mut Font, &mut Vec<Renamed>) -> Result<T>) -> Result<T> {
+        self.edit_with(label, Lock::Stays, f)
+    }
+
+    /// [`Session::edit_renaming`] that says whether the edit may take the lock off a glyph ([`locks`]).
+    pub(crate) fn edit_with<T>(&mut self, label: &str, lock: Lock, f: impl FnOnce(&mut Font, &mut Vec<Renamed>) -> Result<T>) -> Result<T> {
         let i = self.active.filter(|i| *i < self.docs.len()).ok_or(EngineError::NoDocument)?;
         let stamp = self.stamp();
         let budget = self.undo_budget();
@@ -950,7 +933,7 @@ impl Session {
         if next.same_as(&doc.font) {
             return Ok(out);
         }
-        if let Some(name) = locked_glyph_changed(&next, &doc.font) {
+        if let Some(name) = locks::broken(&next, &doc.font, &renames, lock) {
             return Err(EngineError::Locked(name));
         }
         if let Some(stamp) = stamp

@@ -146,6 +146,41 @@ fn a_merged_rename_is_followed_by_the_text_tabs() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// A locked glyph is known again under the name the file gives it: with a new master among the changes the merge is
+/// refused rather than the glyph redrawn, and a merge that only renames it leaves it locked.
+#[test]
+fn a_locked_glyph_the_file_renames_is_not_redrawn_or_unlocked() {
+    let d = dir("locked-rename");
+    let path = d.join("sample.glyphcraft");
+    let mut s = Session::new();
+    s.add_document(Font::new("Sample"), None).unwrap();
+    let triangle = json!([{"x": 0, "y": 0, "type": "line"}, {"x": 90, "y": 0, "type": "line"}, {"x": 0, "y": 70, "type": "line"}]);
+    run(&mut s, "path.addPath", json!({ "glyph": "A", "nodes": triangle }));
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    run(&mut s, "glyph.toggleLocked", json!({ "glyphs": ["A"], "locked": true }));
+    let mut other = Session::new();
+    run(&mut other, "file.open", json!({ "path": path }));
+    run(&mut other, "glyph.rename", json!({ "glyph": "A", "newName": "A.file" }));
+    run(&mut other, "file.save", json!({}));
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let r = run(&mut s, "document.mergeFromFile", json!({ "path": path, "take": "all" }));
+    assert!(s.font().unwrap().glyph("A.file").unwrap().info.locked, "{r}");
+    assert!(r["warnings"].to_string().contains("`A.file` stays locked"), "{r}");
+    run(&mut s, "edit.undo", json!({}));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+
+    run(&mut other, "spacing.setWidth", json!({ "glyphs": ["A.file"], "value": 910 }));
+    run(&mut other, "font.axes.add", json!({ "name": "Weight", "tag": "wght" }));
+    run(&mut other, "font.master.add", json!({ "name": "Bold" }));
+    run(&mut other, "font.master.setAxisLocation", json!({ "masters": [0], "location": [400] }));
+    run(&mut other, "font.master.setAxisLocation", json!({ "masters": [1], "location": [700] }));
+    run(&mut other, "file.save", json!({}));
+    let e = s.execute("document.mergeFromFile", &json!({ "path": path, "take": "all" })).unwrap_err().to_string();
+    assert!(e.contains("glyph `A` is locked"), "{e}");
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn a_stale_change_id_refuses_the_merge_and_changes_nothing() {
     let d = dir("stale");

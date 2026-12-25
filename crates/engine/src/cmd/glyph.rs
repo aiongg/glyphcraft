@@ -743,7 +743,7 @@ fn toggle_locked(s: &mut Session, v: &Value) -> Result<Value> {
         Some(Value::Bool(b)) => *b,
         Some(other) => return Err(p.bad(format!("`locked` must be true or false, got {}", kind(other)))),
     };
-    s.edit(if locked { "Lock Glyph" } else { "Unlock Glyph" }, |font| {
+    s.edit_with(if locked { "Lock Glyph" } else { "Unlock Glyph" }, crate::locks::Lock::MayOpen, |font, _| {
         for name in &names {
             let mut g = font.glyph_mut(name)?;
             if g.info.locked != locked {

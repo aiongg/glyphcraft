@@ -237,6 +237,35 @@ fn audit_fix_repairs_the_free_components_beside_a_locked_one() {
     assert_eq!(s.font().unwrap().glyph("b").unwrap().layers[0].shapes.len(), 2);
 }
 
+/// The two fixes that delete shapes leave a locked component where it is, list it, and delete the rest.
+#[test]
+fn audit_fix_deletes_no_locked_component() {
+    let component = |locked: bool| {
+        let mut c = Component::new("a", 0.0, 0.0);
+        c.info.locked = locked;
+        Shape::Component(c)
+    };
+    // Three copies at one place, of which the second is locked; and a space with ink.
+    for (check, glyph, shapes) in [
+        ("check.components.duplicate", "b", vec![component(false), component(true), component(false)]),
+        ("check.glyphset.whitespaceInk", "space", vec![component(false), component(true)]),
+    ] {
+        let mut s = Session::with_document();
+        add(&mut s, "a", rect(0.0, 0.0, 100.0, 100.0));
+        s.edit("components", |font| {
+            font.glyph_mut(glyph)?.layers[0].shapes = shapes;
+            Ok(())
+        })
+        .unwrap();
+        let select = json!({"profile": "strict", "checks": [check], "glyphs": [glyph], "safeOnly": false});
+        let r = run(&mut s, "audit.fix", select);
+        assert_eq!(r["applied"][0]["command"], json!("edit.delete"), "{check}: {r}");
+        assert!(r["skipped"].to_string().contains("is locked: unlock it to remove it"), "{check}: {r}");
+        let left = if glyph == "b" { vec![false, true] } else { vec![true] };
+        assert_eq!(locked(&s, glyph), left, "{check}: {r}");
+    }
+}
+
 #[test]
 fn audit_fix_layer_steps_snap_align_and_clean_up() {
     let mut s = Session::with_document();

@@ -79,7 +79,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Changes from File",
             [],
             None,
-            "{path: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number} compare the active document with a source file as document.compareWithFile does (with the same parts, glyphs and tolerance) and apply the chosen changes from the file to the document as one undo step: the ids document.compareWithFile returned, or \"all\". All or nothing: an id that is not among the changes as the document and the file are now (either changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then the document is unchanged. A locked glyph whose drawing the changes would alter is left as it is and listed (with masters or axes among the changes, the merge is refused instead). Intermediate layers and masters that come to one place, and styles or families with a new name, are treated as in source.merge. Nothing is written to disk → {applied: [id], skipped?: [{glyph, reason}], warnings?: [string]}",
+            "{path: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number} compare the active document with a source file as document.compareWithFile does (with the same parts, glyphs and tolerance) and apply the chosen changes from the file to the document as one undo step: the ids document.compareWithFile returned, or \"all\". All or nothing: an id that is not among the changes as the document and the file are now (either changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then the document is unchanged. A locked glyph whose drawing the changes would alter is left as it is and listed (with masters or axes among the changes, the merge is refused instead). The document's locks stay on: a glyph the file has unlocked is named in warnings. Intermediate layers and masters that come to one place, and styles or families with a new name, are treated as in source.merge. Nothing is written to disk → {applied: [id], skipped?: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             merge_from_file
         ).files(const { &[FileParam::read("path")] }),
@@ -209,12 +209,13 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
         "is not among the changes from the document to the file as they are now (one of them changed since it was listed, or the parts or glyphs differ): the document is unchanged",
     )?;
     let skipped = leave_locked(base, &other, &mut chosen);
-    let (merged, warnings) = apply::apply(p.command(), base, &other, &d, &chosen)?;
+    let (mut merged, mut warnings) = apply::apply(p.command(), base, &other, &d, &chosen)?;
+    let renamed = apply::renamed(base, &other, &chosen);
+    warnings.extend(crate::locks::keep(&mut merged, base, &renamed));
     merged
         .check()
         .map_err(|e| EngineError::Interaction(format!("the merged document would not be a consistent font ({e}): the document is unchanged")))?;
     let applied: Vec<String> = chosen.iter().map(|c| c.id.clone()).collect();
-    let renamed = apply::renamed(base, &other, &chosen);
     s.edit_renaming("Merge Changes from File", |font, renames| {
         *font = merged;
         *renames = renamed;
