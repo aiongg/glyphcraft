@@ -369,6 +369,8 @@ fn step_compile(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
         let overtaken = result.as_ref().is_some_and(|made| Some(made.state.includes) != files);
         if active != Some((key.0, key.1)) || overtaken || (stopped && app.feature_work.asked.is_none()) {
             app.feature_work.compile_wanted = true;
+            // The compile that is made now may be of another document, and the one this was of is in doubt still.
+            app.feature_work.doubted = None;
         } else if !stopped {
             land_compile(app, key, result);
         }

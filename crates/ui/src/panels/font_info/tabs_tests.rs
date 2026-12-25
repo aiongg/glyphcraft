@@ -274,6 +274,61 @@ fn a_font_whose_automatic_code_may_be_another_is_compiled_again() {
     assert_eq!(state.revision, app.session.doc().expect("a document").revision, "compiled again");
 }
 
+/// A compile whose document is no longer the one shown when it lands is made again once the document is shown again, whether
+/// it ended before the other document came up or after.
+#[test]
+fn a_compile_dropped_for_another_document_is_made_when_its_own_is_shown_again() {
+    use crate::shell::feature_work::step;
+    use glyphcraft_engine::feature_state::{SessionFeaturesExt as _, Standing};
+    use glyphcraft_engine::model::Glyph;
+    let jobs = Arc::new(craft::host::ManualJobs::new());
+    let host = Host::builder(APP).jobs(Arc::<craft::host::ManualJobs>::clone(&jobs)).build();
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
+    app.sent.push(Msg::run("glyph.newGlyph", json!({ "name": "f_i" })));
+    app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": true })));
+    app.drain();
+    let run = |app: &mut GlyphCraftApp, from: f64| {
+        for now in [from, from + 0.6, from + 0.7] {
+            step(app, now);
+            jobs.run_all();
+        }
+        step(app, from + 0.8);
+    };
+    let show = |app: &mut GlyphCraftApp, index: usize| {
+        app.run_now(Msg::run("document.activate", json!({ "index": index })), false).expect("shown");
+    };
+    run(&mut app, 1.0);
+    let other = Session::with_document().font().expect("a font").clone();
+    app.session.add_document(other, None).expect("added");
+    for (from, new, ends_first) in [(10.0, "f_l", true), (50.0, "f_f_l", false)] {
+        show(&mut app, 0);
+        let first = app.session.feature_state().expect("compiled");
+        assert_eq!(first.standing(&app.session, app.session.doc().expect("a document")), Standing::Current);
+        app.session
+            .edit("a glyph", |font| {
+                let mut glyph = Glyph::clone(font.glyphs.get("a").expect("a"));
+                (glyph.name, glyph.unicodes) = (new.into(), Default::default());
+                font.glyphs.push(glyph);
+                Ok(())
+            })
+            .unwrap();
+        step(&mut app, from);
+        step(&mut app, from + 0.6);
+        if ends_first {
+            jobs.run_all();
+        }
+        show(&mut app, 1);
+        run(&mut app, from + 1.0);
+        run(&mut app, from + 10.0);
+        show(&mut app, 0);
+        assert!(app.session.feature_state().is_some_and(|state| Arc::ptr_eq(&state, &first)), "{new}: the result was dropped");
+        run(&mut app, from + 20.0);
+        let (state, doc) = (app.session.feature_state().expect("a compile"), app.session.doc().expect("a document"));
+        assert_eq!(state.revision, doc.revision, "{new}: compiled again");
+        assert_eq!(state.standing(&app.session, doc), Standing::Current, "{new}");
+    }
+}
+
 /// The Compile button's compile runs as a job with the button busy until it lands; an edit while it runs drops the
 /// result and the code is compiled again once the document stands still.
 #[test]
