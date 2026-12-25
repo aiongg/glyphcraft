@@ -1,6 +1,7 @@
 //! The letters in the middle, in sections: laid out once per change, drawn only where one looks, so a font of tens of
 //! thousands of letters scrolls like a small one.
 
+use glyphcraft_engine::cmd::status;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -61,17 +62,19 @@ pub struct Caption {
     pub code: bool,
     pub width: bool,
     pub sides: bool,
+    /// The glyph's status, one of the font's own.
+    pub status: bool,
 }
 
 impl Default for Caption {
     fn default() -> Self {
-        Caption { name: true, code: false, width: false, sides: false }
+        Caption { name: true, code: false, width: false, sides: false, status: false }
     }
 }
 
 impl Caption {
     fn lines(self) -> usize {
-        [self.name, self.code, self.width, self.sides].into_iter().filter(|on| *on).count()
+        [self.name, self.code, self.width, self.sides, self.status].into_iter().filter(|on| *on).count()
     }
 }
 
@@ -660,6 +663,11 @@ fn caption_of(view: &View, name: &str, caption: Caption) -> Vec<String> {
     if caption.sides {
         let letter = view.get(name);
         lines.push(format!("{}  {}", number(letter.left().round()), number(letter.right().round())));
+    }
+    if caption.status {
+        let defs = status::definitions(&view.doc.font);
+        let now = view.doc.font.glyph(name).and_then(|g| status::status_of(&defs, g));
+        lines.push(now.map_or_else(|| "–".to_string(), |def| def.name.clone()));
     }
     lines
 }

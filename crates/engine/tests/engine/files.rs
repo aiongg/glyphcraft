@@ -1320,6 +1320,85 @@ fn save_as_converts_a_glyphs_file_between_format_versions() {
 }
 
 #[test]
+fn a_version_set_in_the_font_settings_converts_after_a_native_save_too() {
+    let dir = temp("set-version");
+    let path = dir.join("Test.glyphs");
+    std::fs::write(&path, v3_with_hint_and_background()).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let original = fingerprint(&s);
+    run(&mut s, "font.settings.set", json!({ "fileFormatVersion": 2 }));
+    let native = dir.join("Test.glyphcraft");
+    run(&mut s, "file.saveAs", json!({ "path": native }));
+    let mut again = Session::new();
+    run(&mut again, "file.open", json!({ "path": native }));
+    let source = &again.font().unwrap().source;
+    assert_eq!((source.glyphs_version, source.kept_version()), (Some(2), 3));
+    let v2 = dir.join("Two.glyphs");
+    run(&mut again, "file.saveAs", json!({ "path": v2 }));
+    assert!(std::fs::read_to_string(&v2).unwrap().contains("origin = \"{0, 1}\";"));
+    assert_eq!(fingerprint(&again), original);
+    assert_eq!(again.font().unwrap().source.kept_version(), 2, "the document goes on in the form of the file");
+    // Set back, nothing is left to convert.
+    run(&mut s, "font.settings.set", json!({ "fileFormatVersion": 3 }));
+    assert_eq!(s.font().unwrap().source.glyphs_kept_version, None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The save in another version that does not come to its end: cancelled while the new file is checked, or refused by
+/// the disk after that.
+#[test]
+fn a_save_in_another_version_that_stops_leaves_the_file_and_the_document_as_they_were() {
+    use glyphcraft_engine::{EngineError, io, work};
+    let dir = temp("version-stops");
+    let path = dir.join("Test.glyphs");
+    let text = v3_with_hint_and_background();
+    std::fs::write(&path, &text).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let before = s.font().unwrap().clone();
+
+    let mut font = before.clone();
+    font.source.set_glyphs_version(2);
+    let token = work::Token::new();
+    token.cancel();
+    let cancelled = work::with(token, None, || io::save(&font, &path, io::SaveFormat::Glyphs).map(|_| ()));
+    assert!(matches!(cancelled, Err(EngineError::Cancelled)), "{cancelled:?}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+
+    // No file system here takes a name this long.
+    let long = dir.join(format!("{}.glyphs", "x".repeat(300)));
+    assert!(s.execute("file.saveAs", &json!({ "path": long, "version": 2 })).is_err());
+    assert_eq!(*s.font().unwrap(), before);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing is left beside the file");
+    run(&mut s, "file.save", json!({}));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "the document is still a version 3 file");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_save_in_another_version_nobody_could_open_again_is_refused() {
+    let dir = temp("version-unreadable");
+    let path = dir.join("Test.glyphs");
+    // A key of version 3, which version 2 does not know, with something no version 3 file has there.
+    let text = "{\n.appVersion = \"1192\";\nfamilyName = Old;\nfontMaster = (\n{\nid = m01;\n}\n);\nglyphs = (\n{\nglyphname = A;\nlayers = (\n{\nlayerId = m01;\nshapes = odd;\nwidth = 600;\n}\n);\n}\n);\nunitsPerEm = 1000;\nversionMajor = 1;\nversionMinor = 0;\n}\n";
+    std::fs::write(&path, text).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let before = s.font().unwrap().clone();
+    for (path, format) in [(path.clone(), "glyphs"), (dir.join("New.glyphs"), "glyphs"), (dir.join("New.glyphspackage"), "glyphspackage")] {
+        let p = json!({ "path": path, "format": format, "version": 3, "force": true });
+        let why = s.execute("file.saveAs", &p).unwrap_err().to_string();
+        assert!(why.contains("could not be opened again, because of glyph `A`"), "{why}");
+        assert_eq!(*s.font().unwrap(), before);
+    }
+    let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left, ["Test.glyphs"], "nothing new is written");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn contextual_kerning_is_reported_going_from_version_4_to_3() {
     let dir = temp("version4");
     let mut font = glyphcraft_model::Font::new("Context");

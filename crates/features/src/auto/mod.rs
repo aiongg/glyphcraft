@@ -37,15 +37,17 @@ mod locl;
 mod script_names;
 mod suffix;
 
+pub use suffix::slashed_zero_of;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Glyph, GlyphProps, Snippet, glyph_props};
 
-use crate::FeatureError;
 use crate::lower::{TopLevel, top_level};
 use crate::source_map::{EntryKind, EntryRef};
+use crate::{FeatureError, variant_names};
 
 pub use aalt::listed_feature;
 pub use ccmp::{LacksForm, SoftDottedLetter, is_soft_dotted, soft_dotted_letters};
@@ -229,6 +231,8 @@ pub struct AutoContext {
     font: Option<Font>,
     /// The style the figures without a suffix are drawn in, once it was asked for ([`figures`]).
     plain_figures: OnceLock<Option<figures::Style>>,
+    /// Set once a generator went by a drawing, a width or where an anchor stands.
+    measured: OnceLock<()>,
 }
 
 /// The exporting glyphs of `font`, or those of `glyphs` it has, each once.
@@ -269,6 +273,7 @@ impl AutoContext {
             source: None,
             font: None,
             plain_figures: OnceLock::new(),
+            measured: OnceLock::new(),
         })
     }
 
@@ -333,7 +338,19 @@ impl AutoContext {
         &self.existing
     }
 
-    /// The production name, width and anchors of `name`, when known.
+    /// Whether the entries generated so far rest on drawings, widths or the places of anchors, and not only on what the
+    /// glyphs, their anchors and their components are called and which glyphs kern.
+    pub fn measured(&self) -> bool {
+        self.measured.get().is_some()
+    }
+
+    /// A generator that goes by a drawing, a width or where an anchor stands says so here, each time it does.
+    fn measures(&self) {
+        self.measured.get_or_init(|| ());
+    }
+
+    /// The production name, width and anchors of `name`, when known. For the width and the places of the anchors see
+    /// [`AutoContext::measured`].
     pub fn shape(&self, name: &str) -> Option<&AutoShape> {
         self.shapes.get(name)
     }
@@ -407,9 +424,9 @@ const DERIVED: [&str; 2] = ["aalt", langsys::NAME];
 /// numbered sets, in number order.
 const FEATURE_ORDER: &[&str] = &[
     "aalt", "ccmp", "locl", "nukt", "akhn", "rphf", "rkrf", "pref", "blwf", "half", "vatu", "cjct", "pres", "abvs", "blws", "psts", "subs", "sinf",
-    "sups", "numr", "dnom", "frac", "afrc", "ordn", "lnum", "pnum", "tnum", "onum", "case", "init", "medi", "med2", "fina", "fin2", "fin3", "dlig",
-    "liga", "hlig", "rlig", "c2sc", "smcp", "c2pc", "pcap", "hist", "titl", "swsh", "ornm", "salt", "ssXX", "cvXX", "ital", "fwid", "hwid", "pwid",
-    "qwid", "twid", "hkna", "vkna", "pkna", "hojo", "ruby", "vert", "vrt2", "cpsp",
+    "sups", "numr", "dnom", "frac", "afrc", "ordn", "lnum", "pnum", "tnum", "onum", "zero", "case", "init", "medi", "med2", "fina", "fin2", "fin3",
+    "dlig", "liga", "hlig", "rlig", "c2sc", "smcp", "c2pc", "pcap", "hist", "titl", "swsh", "ornm", "salt", "ssXX", "cvXX", "ital", "fwid", "hwid",
+    "pwid", "qwid", "twid", "hkna", "vkna", "pkna", "hojo", "ruby", "vert", "vrt2", "cpsp",
 ];
 
 /// Where `name` sorts among the entries Update adds; names outside the order sort last, in the
@@ -467,6 +484,12 @@ pub fn place_of(snippets: &[Snippet], kind: EntryKind, name: &str) -> usize {
     }
 }
 
+/// The code `entry` gets when Update writes `code`: the names of a character variant stay in front of its rules, as
+/// nothing else holds them.
+fn written_over(kind: EntryKind, entry: &Snippet, code: &str) -> String {
+    if kind == EntryKind::Feature && variant_names::is_variant(&entry.name) { variant_names::kept(&entry.code, code) } else { code.to_string() }
+}
+
 /// Puts `entry` into `entries` by Update's rules for one entry: an automatic entry of that name
 /// takes its code (all of them, when the name is repeated); a new entry goes where [`place_of`]
 /// says.
@@ -475,8 +498,9 @@ fn merge_one(entries: &mut Features, entry: AutoEntry, report: &mut UpdateReport
     let snippets = list_mut(entries, kind);
     if snippets.iter().any(|s| s.name == entry.name) {
         for s in snippets.iter_mut().filter(|s| s.name == entry.name && s.automatic) {
-            if s.code != entry.code {
-                s.code.clone_from(&entry.code);
+            let code = written_over(kind, s, &entry.code);
+            if s.code != code {
+                s.code = code;
                 if !report.updated.iter().any(|(k, n)| *k == kind && *n == entry.name) {
                     report.updated.push((kind, entry.name.clone()));
                 }
@@ -613,9 +637,11 @@ pub fn update_entry(entries: &Features, entry: EntryRef, cx: &AutoContext) -> Re
             let report = update(entries, cx)?;
             // A manual entry of the same name may stand before this one.
             let written = list(&report.features, entry.kind).iter().find(|s| s.automatic && s.name == snippet.name);
-            written.map(|s| s.code.clone()).unwrap_or_default()
+            // Its names are those of the first entry of the name, which may be another one.
+            written.map(|s| variant_names::without_block(&s.code)).unwrap_or_default()
         }
     };
+    let code = written_over(entry.kind, snippet, &code);
     let mut out = entries.clone();
     if let Some(s) = list_mut(&mut out, entry.kind).get_mut(entry.index) {
         s.code = code;

@@ -94,6 +94,33 @@ fn a_side_is_dragged_in_one_step_and_the_glyphs_that_follow_go_along() {
     }
 }
 
+/// Two signs link the held weight alone, and so does a key that names no other glyph.
+#[test]
+fn a_key_with_two_signs_stays_with_the_held_weight() {
+    for place in ["glyphs", "edit"] {
+        let mut t = at(place, "o");
+        go(&mut t, json!({ "place": place, "glyph": "o", "weight": 2 }));
+        let keys = |t: &TestApp| {
+            let glyph = t.app.session.font().unwrap().glyph("o").unwrap().clone();
+            let of = |keys: &glyphcraft_model::MetricsKeys| [keys.left.clone(), keys.width.clone()];
+            (
+                of(&glyph.info.metrics_keys),
+                masters(&t.app.session).iter().map(|id| of(&glyph.layer(id).unwrap().info.metrics_keys)).collect::<Vec<_>>(),
+            )
+        };
+        let light = sides(&t, "o", 0);
+        let before = steps(&t);
+        for (text, key, left) in [("==n", "=n", 50.0), ("==64", "=64", 64.0)] {
+            enter(&mut t, "Left sidebearing", text);
+            assert_eq!(keys(&t), ([None, None], vec![[None, None], [Some(key.to_string()), None]]), "{place} {text}");
+            assert_eq!((sides(&t, "o", 0), sides(&t, "o", 1).0), (light, left), "{place} {text}");
+        }
+        enter(&mut t, "Advance width", "==n");
+        assert_eq!(keys(&t).1, [[None, None], [Some("=64".to_string()), Some("=n".to_string())]], "{place}");
+        assert_eq!((sides(&t, "o", 0), sides(&t, "o", 1).1, steps(&t)), (light, sides(&t, "n", 1).1, before + 3), "{place}");
+    }
+}
+
 /// A press on another glyph ends the typing: the text goes to the glyph it was begun for.
 #[test]
 fn what_is_typed_goes_to_the_glyph_it_was_begun_for() {
@@ -181,4 +208,39 @@ fn a_group_shows_four_members_and_the_number_of_the_others_and_a_glyph_changes_i
         assert!(left_group(&t, "n").is_some_and(|group| group != "o"), "{place}");
         assert_eq!(kern(&t, "H", "n"), Some(-70.0), "{place}");
     }
+}
+
+/// The height and the vertical origin of a glyph's first master, as they are stored, and the key of the height.
+fn tall(t: &TestApp, name: &str) -> (Option<f64>, Option<f64>, Option<String>) {
+    let glyph = t.app.session.font().unwrap().glyph(name).unwrap();
+    let layer = &glyph.layer(&masters(&t.app.session)[0]).unwrap().info;
+    (layer.vert_width, layer.vert_origin, glyph.info.metrics_keys.vert_width.clone())
+}
+
+#[test]
+fn the_height_shows_for_a_glyph_that_has_one_and_reset_gives_the_default_back() {
+    for place in ["glyphs", "edit"] {
+        let mut t = at(place, "n");
+        assert!(called(&mut t, "Vertical origin").is_empty(), "{place}: n is set across");
+        run(&mut t, "spacing.setVerticalWidth", json!({ "glyphs": ["n"], "value": 1200 }));
+        let before = steps(&t);
+        enter(&mut t, "Vertical origin", "\u{2212}50");
+        assert_eq!((tall(&t, "n"), steps(&t)), ((Some(1200.0), Some(-50.0), None), before + 1), "{place}");
+        enter(&mut t, "Height", "= o");
+        assert_eq!((tall(&t, "n").2.as_deref(), steps(&t)), (Some("=o"), before + 2), "{place}");
+        press(&mut t, "Reset Height and Vertical Origin");
+        assert_eq!((tall(&t, "n"), steps(&t)), ((None, None, None), before + 3), "{place}: both, as one step");
+        assert!(called(&mut t, "Vertical origin").is_empty(), "{place}");
+    }
+}
+
+#[test]
+fn a_glyph_of_a_script_that_is_set_from_top_to_bottom_has_the_row_at_its_default() {
+    let mut t = at("glyphs", "n");
+    run(&mut t, "glyph.setScript", json!({ "glyphs": ["n"], "script": "han" }));
+    let reset = shown(&mut t, "Reset Height and Vertical Origin");
+    assert_eq!(reset["enabled"], json!(false), "{reset}");
+    let before = steps(&t);
+    enter(&mut t, "Height", "900");
+    assert_eq!((tall(&t, "n"), steps(&t)), ((Some(900.0), None, None), before + 1));
 }

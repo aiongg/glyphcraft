@@ -81,25 +81,18 @@ fn mark(font: &Font) -> (Arc<Features>, u64) {
     (Arc::clone(&font.features), names.finish())
 }
 
-/// An answer, with the font it was read from.
-struct Kept {
+/// An answer about `A`, with the font it was read from.
+pub(super) struct Kept<A, F> {
     doc: u64,
     font: Arc<Font>,
     mark: (Arc<Features>, u64),
-    about: About,
-    found: Option<Found>,
+    about: A,
+    found: Option<F>,
 }
 
-/// What the section keeps from pass to pass.
-#[derive(Default)]
-pub(super) struct Ligature {
-    /// The glyph, and the letters beside it.
-    kept: [Option<Kept>; 2],
-}
-
-impl Ligature {
-    fn ask(&mut self, nth: usize, about: About, cx: &mut PlaceCx<'_>) -> Option<Found> {
-        let kept = self.kept.get_mut(nth)?;
+impl<A: PartialEq, F: Clone> Kept<A, F> {
+    /// The answer in `kept`, while it is about the same and the font says the same, else what `read` gives.
+    pub fn ask(kept: &mut Option<Self>, about: A, cx: &mut PlaceCx<'_>, read: impl FnOnce(&A, &mut PlaceCx<'_>) -> Option<F>) -> Option<F> {
         let (doc, font) = (cx.view.doc.id, Arc::clone(&cx.view.doc.font));
         let mut new = None;
         if let Some(kept) = kept.as_mut().filter(|kept| kept.about == about && kept.doc == doc) {
@@ -115,9 +108,22 @@ impl Ligature {
             new = Some(now);
         }
         let mark = new.unwrap_or_else(|| mark(&font));
-        let found = cx.query(ASK, &about.params()).ok().as_ref().and_then(Found::read);
+        let found = read(&about, cx);
         *kept = Some(Kept { doc, font, mark, about, found: found.clone() });
         found
+    }
+}
+
+/// What the section keeps from pass to pass.
+#[derive(Default)]
+pub(super) struct Ligature {
+    /// The glyph, and the letters beside it.
+    kept: [Option<Kept<About, Found>>; 2],
+}
+
+impl Ligature {
+    fn ask(&mut self, nth: usize, about: About, cx: &mut PlaceCx<'_>) -> Option<Found> {
+        Kept::ask(self.kept.get_mut(nth)?, about, cx, |about, cx| cx.query(ASK, &about.params()).ok().as_ref().and_then(Found::read))
     }
 
     /// The section of a glyph. Nothing shows where it is no ligature and stands beside no letters of one that is off.
@@ -161,7 +167,7 @@ impl Ligature {
 }
 
 /// The row with the letters. Gives the one that was pressed.
-fn from(ui: &mut Ui, cx: &PlaceCx<'_>, words: &LigatureWords, letters: &[Arc<str>]) -> Option<Way> {
+pub(super) fn from(ui: &mut Ui, cx: &PlaceCx<'_>, words: &LigatureWords, letters: &[Arc<str>]) -> Option<Way> {
     let rect = row(ui, words.from.as_str());
     match down_from(ui, rect, |ui| Strip::new("ligature.from", letters).wrap().show(ui, &cx.view, cx.ink)) {
         Some(StripPick::Glyph(name)) => Some(Way::To(name)),

@@ -7,8 +7,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use egui::Color32;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::font_view::{FONT_FILTERS, font_filters};
+use glyphcraft_engine::cmd::status::{self, StatusDef};
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::joined_letters;
 use glyphcraft_engine::language_list::Entry;
@@ -185,12 +187,14 @@ pub enum Set {
     /// The masters don't match, so weights between them can't be calculated.
     Unmatched,
     Tag(String),
+    /// One of the font's own statuses, by its code.
+    Status(i64),
 }
 
 impl Set {
     /// Whether the list changes with facts of the letters, not only with the letters there are.
     pub fn follows_facts(&self) -> bool {
-        matches!(self, Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Empty | Set::Stale | Set::Unmatched | Set::Tag(_))
+        matches!(self, Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Empty | Set::Stale | Set::Unmatched | Set::Tag(_) | Set::Status(_))
     }
 
     /// Sets of one group add up when they show together; those of several groups narrow each other.
@@ -198,6 +202,7 @@ impl Set {
         match self {
             Set::All | Set::Kind(_) | Set::Shown(_) => 0,
             Set::Missing | Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Empty | Set::Stale | Set::Unmatched => 1,
+            Set::Status(_) => 1,
             Set::Tag(_) => 2,
             Set::Ready(_) | Set::Own(_) => 3,
             Set::Language(_) => 4,
@@ -266,6 +271,14 @@ pub struct Facts {
     pub changed: usize,
     /// The tags in use, with how many letters have each.
     pub tags: BTreeMap<String, usize>,
+    /// The font's own statuses in its order, with how many letters are in each.
+    pub own: Vec<(StatusDef, usize)>,
+}
+
+/// The color of a status.
+pub fn tint([r, g, b, a]: [f64; 4]) -> Color32 {
+    let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Color32::from_rgba_unmultiplied(byte(r), byte(g), byte(b), byte(a))
 }
 
 /// The day a glyph's last change names.
@@ -280,7 +293,8 @@ fn is_empty(glyph: &Glyph) -> bool {
 
 impl Facts {
     fn of(doc: &Doc) -> Facts {
-        let mut facts = Facts::default();
+        let mut facts = Facts { own: status::definitions(&doc.font).into_iter().map(|def| (def, 0)).collect(), ..Facts::default() };
+        let defs: Vec<StatusDef> = facts.own.iter().map(|(def, _)| def.clone()).collect();
         let glyphs = || doc.order.entries.iter().filter_map(|e| doc.font.glyph(&e.name));
         for glyph in glyphs() {
             if let Some(count) = mark_of(glyph.info.color.as_ref()).and_then(|m| facts.marks.get_mut(m)) {
@@ -291,6 +305,11 @@ impl Facts {
             facts.empty += usize::from(is_empty(glyph));
             for tag in glyph.info.tags.iter() {
                 *facts.tags.entry(tag.to_string()).or_default() += 1;
+            }
+            if let Some(code) = status::status_of(&defs, glyph).map(|def| def.code)
+                && let Some((_, count)) = facts.own.iter_mut().find(|(def, _)| def.code == code)
+            {
+                *count += 1;
             }
         }
         facts.day = glyphs().filter_map(|g| day_of(g.info.last_change.as_ref())).max().map(str::to_string);
@@ -1129,6 +1148,7 @@ impl Known {
             Set::Own(path) => self.own.iter().any(|o| o.path == *path),
             Set::Language(key) => self.covers.iter().any(|c| c.key == *key),
             Set::Ready(id) => self.sets_have.iter().any(|s| s.id == *id),
+            Set::Status(code) => self.facts.own.iter().any(|(def, _)| def.code == *code),
             _ => true,
         }
     }
@@ -1227,6 +1247,11 @@ impl Known {
                 one(words.unmatched.as_str(), has(&|g| unmatched.contains(g.name.as_str())))
             }
             Set::Tag(tag) => one(tag, has(&|g| g.info.tags.iter().any(|t| t.as_str() == tag))),
+            Set::Status(code) => {
+                let defs = status::definitions(&doc.font);
+                let name = defs.iter().find(|def| def.code == *code).map_or("", |def| def.name.as_str());
+                one(name, has(&|g| status::status_of(&defs, g).is_some_and(|def| def.code == *code)))
+            }
             Set::Changed => {
                 let day = self.facts.day.clone().unwrap_or_default();
                 let title = words.changed_on.fill(&[("day", kit::date(&cx.app.host, &day).as_str())]);

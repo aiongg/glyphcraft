@@ -107,7 +107,8 @@ fn axes() -> VariableFeatures {
         let range = AxisRange { minimum: default, default, maximum };
         FeatureAxis { tag: tag.into(), name: name.into(), internal: range, external: range, map: Vec::new() }
     };
-    let axes = FeatureAxes { axes: vec![axis("wght", "Weight", 200.0, 1000.0), axis("wdth", "Width", 100.0, 200.0)], masters: Vec::new() };
+    let axes =
+        FeatureAxes { axes: vec![axis("wght", "Weight", 200.0, 1000.0), axis("wdth", "Width", 100.0, 200.0)], masters: Vec::new(), part: None };
     VariableFeatures::for_axes(&axes).unwrap()
 }
 

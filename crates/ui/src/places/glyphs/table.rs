@@ -13,11 +13,12 @@ use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _}
 use craft::ui::menu::{Menu, entry_rows};
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Color32, Key, Painter, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use glyphcraft_engine::cmd::status::{self, StatusDef};
 use glyphcraft_model::{Font, Glyph, GlyphProps, PropsCache};
 use glyphcraft_spacing::Field;
 use serde_json::{Value, json};
 
-use super::data::{Item, Section, sign};
+use super::data::{self, Item, Section, sign};
 use super::fields::{self, same};
 use super::grid::{Hit, How, Style};
 use super::menu::parts_of;
@@ -68,6 +69,8 @@ pub enum Col {
     FileName,
     TopGroup,
     BottomGroup,
+    /// The glyph's status, one of the font's own; a column only where the font has some.
+    Own,
 }
 
 /// How a cell is written in.
@@ -81,7 +84,7 @@ enum Way {
 
 impl Col {
     /// Every column one can choose, in the order they stand.
-    pub const ALL: [Col; 20] = [
+    pub const ALL: [Col; 21] = [
         Col::Name,
         Col::Code,
         Col::Kind,
@@ -94,6 +97,7 @@ impl Col {
         Col::Parts,
         Col::Tags,
         Col::State,
+        Col::Own,
         Col::Files,
         Col::Note,
         Col::Changed,
@@ -121,6 +125,7 @@ impl Col {
             Col::Script => "script",
             Col::Tags => "tags",
             Col::State => "color",
+            Col::Own => "status",
             Col::Files => "export",
             Col::Note => "note",
             Col::Parts => "components",
@@ -150,7 +155,8 @@ impl Col {
             Col::Kind => words.category.as_str(),
             Col::Script => words.script.as_str(),
             Col::Tags => words.tags.as_str(),
-            Col::State => words.state.as_str(),
+            Col::State => words.label_head.as_str(),
+            Col::Own => words.state.as_str(),
             Col::Files => words.in_files.as_str(),
             Col::Note => words.note_head.as_str(),
             Col::Parts => words.built_from.as_str(),
@@ -189,7 +195,7 @@ impl Col {
     fn way(self) -> Way {
         match self {
             Col::Letter | Col::Changed => Way::No,
-            Col::Kind | Col::State | Col::Direction => Way::Choice,
+            Col::Kind | Col::State | Col::Own | Col::Direction => Way::Choice,
             Col::Files => Way::Switch,
             _ => Way::Text,
         }
@@ -231,6 +237,8 @@ pub struct Writing {
 enum Put {
     Kind(KindOf),
     Mark(Option<usize>),
+    /// By its code; none clears the stored one.
+    Status(Option<i64>),
     /// By its place in [`DIRECTIONS`]; none for what the letter's data says.
     Direction(Option<usize>),
 }
@@ -264,6 +272,8 @@ pub struct Table {
     choice: Option<(Col, Pos2)>,
     choosing: Option<Pos2>,
     props: Option<Arc<PropsCache>>,
+    /// The font's own statuses.
+    statuses: Rc<Vec<StatusDef>>,
 }
 
 impl Default for Table {
@@ -280,6 +290,7 @@ impl Default for Table {
             choice: None,
             choosing: None,
             props: None,
+            statuses: Rc::default(),
         }
     }
 }
@@ -323,7 +334,7 @@ fn text(col: Col, glyph: &Glyph, props: Option<&GlyphProps>, words: &GlyphsWords
         Col::Parts => parts_of(glyph).join(" "),
         // To the minute.
         Col::Changed => info.last_change.as_ref().and_then(|t| t.get(..16)).unwrap_or_default().to_string(),
-        Col::Letter | Col::Left | Col::Width | Col::Right | Col::Files => String::new(),
+        Col::Letter | Col::Left | Col::Width | Col::Right | Col::Files | Col::Own => String::new(),
     }
 }
 
@@ -334,7 +345,18 @@ impl Table {
     }
 
     fn all(&self) -> impl Iterator<Item = Col> {
-        std::iter::once(Col::Letter).chain(self.cols.iter().map(move |col| self.stands(*col)))
+        let cols = self.cols.iter().filter(move |col| self.offers(**col));
+        std::iter::once(Col::Letter).chain(cols.map(move |col| self.stands(*col)))
+    }
+
+    /// Whether the font has what the column is about.
+    fn offers(&self, col: Col) -> bool {
+        col != Col::Own || !self.statuses.is_empty()
+    }
+
+    /// The status column's text: the name of the status `glyph` is in.
+    fn status_name(&self, glyph: &Glyph) -> String {
+        status::status_of(&self.statuses, glyph).map(|def| def.name.clone()).unwrap_or_default()
     }
 
     /// The column that stands at the place of `col`. From the right the two sides of a glyph change places, so that the left
@@ -373,16 +395,17 @@ impl Table {
     /// The letters' properties, as the rows read them.
     pub fn learn(&mut self, cx: &mut PlaceCx<'_>) {
         self.props = cx.old_window().session.effective_props().ok();
+        self.statuses = Rc::new(status::definitions(&cx.view.doc.font));
     }
 
     /// Whether the rows have the order of a head.
     fn sorted(&self) -> bool {
-        self.sort.is_some()
+        self.sort.is_some_and(|(col, _)| self.offers(col))
     }
 
     /// Brings the order in line with the head and the letters there are.
     pub fn rank(&mut self, cx: &mut PlaceCx<'_>) {
-        let Some((col, up)) = self.sort else {
+        let Some((col, up)) = self.sort.filter(|(col, _)| self.offers(*col)) else {
             if self.ranked.take().is_some() {
                 self.turn += 1;
             }
@@ -552,6 +575,7 @@ impl Table {
                 let shown = match col {
                     Col::Left | Col::Width | Col::Right => room(cx, item, col),
                     Col::Code if let Some(taken) = taken => hex(&taken.codes),
+                    Col::Own => glyph.map(|g| self.status_name(g)).unwrap_or_default(),
                     _ => glyph.map(|g| text(col, g, props.map(|p| &**p), words, extra.kinds)).unwrap_or_default(),
                 };
                 self.write(ui, cx, cell, i, writing, &shown, words, hits);
@@ -561,6 +585,7 @@ impl Table {
                 (Col::Letter, _) => String::new(),
                 (Col::Code, _) if let Some(taken) = taken => hex(&taken.codes),
                 (Col::Name, None) => item.name().to_string(),
+                (Col::Own, Some(glyph)) => self.status_name(glyph),
                 (Col::Left | Col::Width | Col::Right, Some(_)) => room(cx, item, col),
                 (Col::Changed, Some(glyph)) => kit::date(&cx.app.host, &text(col, glyph, None, words, extra.kinds)),
                 (_, Some(glyph)) => text(col, glyph, props.map(|p| &**p), words, extra.kinds),
@@ -587,6 +612,16 @@ impl Table {
                     if exports {
                         icon::paint(ui.painter(), cell, Icon::Check, size::icon(), look.quiet);
                     }
+                }
+                Col::Own => {
+                    let reads = Reads::of(cell);
+                    let now = glyph.and_then(|g| status::status_of(&self.statuses, g));
+                    let mut rest = cell;
+                    if let Some(def) = now {
+                        ui.painter().circle_filled(reads.pos(pos2(cell.left() + gap::S + 4.0, cell.center().y)), 4.0, data::tint(def.color));
+                        rest.min.x += gap::M;
+                    }
+                    write_in(ui, reads.rect(rest), &shown, font(size::TEXT), look.text, false);
                 }
                 Col::State => {
                     let reads = Reads::of(cell);
@@ -875,6 +910,15 @@ impl Glyphs {
                     let by_name = Choice::new(Put::Direction(None), words.by_code.as_str().to_string());
                     DIRECTIONS.iter().enumerate().map(one).chain([by_name]).collect()
                 }
+                Col::Own => {
+                    let defs = &self.table.statuses;
+                    let now = same(glyphs().map(|g| status::status_of(defs, g).map(|def| def.code)));
+                    // Without a default one a glyph can be in none.
+                    let none = (!defs.iter().any(|def| def.is_default))
+                        .then(|| Choice::new(Put::Status(None), words.no_status.as_str().to_string()).checked(now == Some(None)));
+                    let one = |def: &StatusDef| Choice::new(Put::Status(Some(def.code)), def.name.clone()).checked(now == Some(Some(def.code)));
+                    none.into_iter().chain(defs.iter().map(one)).collect()
+                }
                 _ => {
                     let now = same(glyphs().map(|g| mark_of(g.info.color.as_ref())));
                     let none = Choice::new(Put::Mark(None), kinds.no_mark.as_str().to_string()).checked(now == Some(None));
@@ -886,6 +930,11 @@ impl Glyphs {
             match picked {
                 Some(Put::Kind(kind)) => fields::set_kind(&names, kind, cx),
                 Some(Put::Mark(mark)) => self.set_mark(mark, cx),
+                Some(Put::Status(code)) if !names.is_empty() => {
+                    let glyphs: Vec<&str> = names.iter().map(|name| &**name).collect();
+                    cx.run("glyph.setStatus", json!({ "glyphs": glyphs, "status": code }));
+                }
+                Some(Put::Status(_)) => {}
                 Some(Put::Direction(at)) => {
                     let text = at.and_then(|i| DIRECTIONS.get(i)).copied().unwrap_or_default();
                     fields::set_cell(&names, Col::Direction.id(), text, cx);
@@ -898,7 +947,8 @@ impl Glyphs {
         }
         if let Some(at) = self.table.choosing {
             let shown = |c: Col| self.table.cols.contains(&c);
-            let list: Vec<Choice<Col>> = Col::ALL.into_iter().map(|c| Choice::new(c, c.words(words).to_string()).checked(shown(c))).collect();
+            let offered = Col::ALL.into_iter().filter(|c| self.table.offers(*c));
+            let list: Vec<Choice<Col>> = offered.map(|c| Choice::new(c, c.words(words).to_string()).checked(shown(c))).collect();
             let (picked, open) = menu(ui, canvas, "table.columns", words.columns.as_str(), at, &list);
             if let Some(col) = picked {
                 self.table.turn_column(col);

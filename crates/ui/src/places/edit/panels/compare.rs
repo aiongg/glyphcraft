@@ -511,9 +511,9 @@ impl State {
         self.compare.take_files(value);
     }
 
-    /// Paints the other font's glyphs behind those of the texts that differ.
+    /// Paints the other font's glyphs behind those of the texts that differ, while the texts show.
     pub fn behind(&self, ui: &Ui, painter: &Painter, canvas: &Canvas, cx: &PlaceCx<'_>) {
-        if self.overlay && is_recent(ui.ctx(), self.seen) {
+        if self.overlay && !canvas.shows_shape_alone() && is_recent(ui.ctx(), self.seen) {
             self.paint(painter, canvas, cx, (Look::of(ui).bad, false));
         }
     }

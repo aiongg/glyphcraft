@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1912 rows to check: 3832 guesses and 1253 observe steps.**
+**1912 rows to check: 3833 guesses and 1253 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -152,8 +152,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Only the handle of a smooth node next to a line turns when the node moves (nodes.tangentFollowsLine); all other handles keep their offset from their node.
 - [ ] `move.shiftConstrains` (behavior, M3, docs): Holding Shift while dragging the selection (nodes, handles, segments, components, anchors, guides,…
   - Guess: A single handle is held to the axes through its node, not to the axes through its place at the press.
-  - Guess: In an italic master the vertical is upright; the italic angle adds no axis.
-  - Guess: Only horizontal and vertical; no 45° directions, unlike the Draw tool.
+  - Guess: In an italic master the vertical stays upright, and the italic angle is a third way the drag can take; along it only heights snap.
+  - Guess: No 45° directions, unlike the Draw tool.
   - Observe: Shift-drag a node, then a lone handle, then a component: note the directions each drag allows.
   - Observe: In a master with an italic angle of 12°, Shift-drag a node upwards: note whether it goes straight up or along the angle.
 - [ ] `move.nudge` (behavior, M3, handbook): Nudging (Ctrl+Option while moving nodes, or Option pressed after a drag has…
@@ -463,7 +463,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Components are measured like paths, and the ruler stays until the next click or tool change (03b question 10).
   - Guess: With placements, the outlines of all glyphs are merged together, so two glyphs that overlap measure as one shape; a ruler across two kerned glyphs that collide would settle it.
 - [ ] `annotation.add` (M3, inferred, live): Add Annotation
-  - Guess: New annotations get a text box 200 units wide, an arrow at 45° and a circle 100 units across; the handbook gives no defaults (03b question 11).
+  - Guess: New annotations get a text box a fifth of the units per em wide, an arrow at 45° and a circle 100 units across; the handbook gives no defaults (03b question 11).
 - [ ] `annotation.update` (M3, handbook, live): Edit Annotation
   - Guess: A new text note and the text typed into it are one undo step, and a new note left empty is removed without a step; no source says how the reference app records them.
 - [ ] `editView.bottomBar` (panel, M3, handbook): Edit View bottom bar
@@ -492,6 +492,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Handles show and work on selected annotations only.
 - [ ] `annotationText` (tool, M3, handbook): Text Annotation
   - Guess: Cmd+Return and a click outside commit the typed text and Escape cancels; watching the reference app type a note would settle the keys.
+  - Guess: A click makes a note 160 points wide on screen, between a fifth of the em and one em; a drag sets the width, and no note is drawn narrower than 96 points; the handbook gives no sizes.
   - Guess: A new note left empty, or cancelled with Escape, is removed; checking whether the reference app keeps an empty note would settle it.
   - Guess: A new note is undone and added again with its text when it is committed, so the add and the typing are one undo step; how the reference app records them is not documented.
   - Observe: Text Annotation tool: click, type two lines with Return between them, press Cmd+Return, then Undo once; note whether the note goes away or only its text.
@@ -2671,6 +2672,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The built-in default holds groups of our own choosing: spacing strings built around n, o, H and O with placeholders, figures, and traditional pangrams for Latin, Greek and Cyrillic; no source lists the reference defaults we may copy.
 - [ ] `places.edit.kerningCollisions` (behavior, M5, inferred): The tab Collisions of the panel Kerning draws the pairs that get…
   - Guess: Two letters stand near each other within 3 % of the em.
+  - Guess: Two letters stand far apart from twice the middle gap of the font's letters beside themselves without kerning, and at least 5 % of the em more than that gap.
 - [ ] `places.edit.textPanel` (behavior, M5, inferred): The panel Text lists texts for the canvas: words with the held…
   - Guess: A sample string is left out while the font lacks more than half of its characters.
 - [ ] `places.edit.ownTexts` (behavior, M5, inferred): Add to My Texts keeps what stands in the field of the…
@@ -3338,7 +3340,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `capComponent.add` (M13, handbook, live): Add Cap Component
   - Guess: The cap glyph's first path is open; it replaces the host segment between the two nodes, its start joins the side before the first node and its end the side after the second, and those sides are cut where the cap's ends meet them, as a corner's ends are fitted; left and right anchors act as for corners. The sources agree on the joining; an export of the cap test font settles the cut points.
   - Guess: Each side is cut at its point nearest the cap's end node and then ends at that node, so a cap end that is off the side's line bends the side to it; the cap glyph's other paths are added to the layer, placed as the cap is.
-  - Guess: A new cap is stored with Fit off; adding a cap in the reference app and reading its Info box settles it.
+  - Guess: A new cap is stored with Fit on, so that it is as wide as the stroke end in every master; adding a cap in the reference app and reading its Info box settles it.
   - Observe: In the cap test font (a `_cap.flag` glyph with an `origin` anchor and an open path, an `l` with an 80-unit stem), select the two top nodes of the stem, choose Add Cap Component from the context menu, pick `_cap.flag`, then export an OTF and send it back: its `l` outline shows where the cap's path goes and whether the stem's top segment is replaced.
 - [ ] `capComponent.decompose` (M13, handbook, live): Decompose Cap
   - Guess: Decompose Cap writes the fitted outline into the host path in place of the cap and keeps the node order of the host before the cap; settled by decomposing a cap in the reference app and comparing node order with the exported outline.
@@ -3362,7 +3364,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `capComponent.setAlignment` (M13, handbook, live): Set Cap Alignment
   - Guess: On a path that runs clockwise, left and right turn the cap so that it still spans the stem end from its first node to its second, as centre does, and point into the filled side of an outer contour; adding a cap to a counter and to a reversed outer contour in the reference app settles it.
   - Guess: For a cap, left turns it to the side before the first node and right to the side after the second, as corners do; centre (both) follows the line between the two nodes and none keeps it unrotated, as staff answers say. Exporting the slanted-stem cap with each mode settles left and right.
-  - Guess: A new cap is stored with options 0 (left), as a new corner is; the 3.0.3 screenshot shows four caps in centre alignment, which may have been set by hand. Adding a cap in the reference app and reading its Info box settles it.
+  - Guess: A new cap is stored in centre alignment, as the four caps in the 3.0.3 screenshot are, which may have been set by hand. Adding a cap in the reference app and reading its Info box settles it.
   - Observe: Add `_cap.flag` to the slanted stem of `slash` and export once per alignment mode the Info box offers: note the cap's rotation in each export.
   - Observe: Reverse the path of `l`, add `_cap.flag` to its top segment and export once per alignment mode: note whether the cap points into or out of the stem and whether it spans the segment.
 - [ ] `segmentComponent.add` (M13, handbook, live): Add Segment Component
@@ -4910,7 +4912,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Metrics are matched by kind and name, stems and numbers by name; a value the other font lacks takes the active font's first master's value. Settle with two fonts whose metrics differ in the reference app.
   - Guess: Only each glyph's master layer comes along, not the other font's special layers of that master; settle with F7 in the reference app.
   - Guess: An intermediate layer that is where the added master stands is left out of interpolation, with a warning, since a glyph interpolates from one source at a place. Settle by adding a master at the place of an intermediate layer in the reference app.
-  - Guess: Glyphs missing in the imported master get an empty layer for it; glyphs only the other font has are not added; axis coordinates come from the other font's master by axis tag, 0 for tags it lacks. Settle by adding a master from a font with different glyphs in the reference app.
+  - Guess: Glyphs missing in the imported master get an empty layer for it; glyphs only the other font has are not added; axis coordinates come from the other font's master by axis tag. On an axis it lacks its Axis Location or its weight or width class says where the master stands; without one it takes the place of the active font's default master, with a warning. A master with the name of another is called `name copy`. Settle by adding a master from a font with different glyphs and no axes in the reference app.
   - Guess: Refused while a glyph is locked, since a new master needs a layer in every glyph. No source describes this; locking a glyph and doing so in the reference app would settle it.
   - Guess: A new master outside the range a designspace states for an axis widens that range, as font.master.setAxisLocation does. No source describes this.
   - Observe: In F7 (two documents), choose Add Other Font on the Masters tab and pick the second document: note what happens to glyphs only one font has, and the new master's coordinates.

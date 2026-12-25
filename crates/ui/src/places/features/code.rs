@@ -13,6 +13,7 @@ use super::files::Filed;
 use super::words::RuleWords;
 use super::{FeaturesPlace, FeaturesWords, fill};
 use crate::app::models::font_features::{DiagnosticModel, EntryPane, FeaturesModel};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::panels::font_info::code_editor::{self, ReadOnly, Room};
 use crate::places::PlaceCx;
@@ -48,8 +49,8 @@ pub(super) fn problem_lines(ui: &Ui, problems: &[&DiagnosticModel], at: Pos2, wi
         let y = at.y + (i as f32 + 0.5) * PROBLEM;
         // What is about no line of its own says only what is wrong.
         let line = match problem.line {
-            0 => t.message(&problem.message).into_owned(),
-            line => fill(&fill(words.problem.as_str(), "line", &line.to_string()), "message", &t.message(&problem.message)),
+            0 => plain_text::refusal(&t, &problem.message, None),
+            line => fill(&fill(words.problem.as_str(), "line", &line.to_string()), "message", &plain_text::reason(&t, &problem.message, None)),
         };
         lay_line(ui, pos2(at.x, y), &line, font(part::TEXT), if problem.error { look.bad } else { look.warn }, width);
     }

@@ -292,6 +292,18 @@ fn layers_re_interpolate_equals_the_interpolation_at_the_layer_location() {
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(right_edge(&e_layer(&s, "regular")), 999.0);
 
+    // The only master on its side of the origin: the pace is that of the masters it is carried on from.
+    let mut s = session(
+        &[("thin", 200.0), ("black", 700.0), ("hair", 100.0)],
+        vec![
+            layer("thin", "thin", vec![rect(0.0, 100.0)]),
+            layer("black", "black", vec![rect(0.0, 300.0)]),
+            layer("hair", "hair", vec![rect(0.0, 999.0)]),
+        ],
+    );
+    let out = run(&mut s, "layers.reInterpolate", json!({"glyphs": ["e"], "layer": "hair"}));
+    assert_eq!((right_edge(&e_layer(&s, "hair")), &out["limited"]), (60.0, &Value::Null));
+
     // An intermediate layer is interpolated at its coordinates.
     let mut s = two_masters();
     run(&mut s, "layers.setIntermediate", json!({"glyph": "e", "layer": "b", "coordinates": {"wght": 300}}));

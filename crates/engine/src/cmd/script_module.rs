@@ -75,8 +75,9 @@ const CLOSED: &[&str] = &[
     // Read or make other documents.
     "font.master.addFromOtherFont",
     "font.overlayFonts",
-    // Changes a user setting.
+    // Change a user setting.
     "path.togglePowerNudge",
+    "path.toggleMoveAlongSlant",
     // Run other commands.
     "filter.repeatLastFilter",
     "font.addVariation",

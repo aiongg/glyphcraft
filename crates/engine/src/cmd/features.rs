@@ -2,7 +2,7 @@
 //!
 //! Commands: `font.features.list`, `get`, `listAvailable`, `addPrefix`, `addClass`, `addFeature`,
 //! `remove`, `rename`, `reorder`, `setCode`, `setAutomatic`, `setNotes`, `update`, `updateEntry`,
-//! `setLabel`, `removeLabel`, `openSpec`, and the row of `expandCode` (`features_expand`). Entry data and Update logic live in
+//! `setLabel`, `removeLabel`, `setVariantName`, `openSpec`, and the row of `expandCode` (`features_expand`). Entry data and Update logic live in
 //! `glyphcraft_features` (`auto`, `assemble`, `registry`).
 //!
 //! An entry is named by its group (`kind`), its name (a feature's tag, a class name without `@`)
@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use glyphcraft_features::auto::{self, AutoContext, AutoEntry};
 use glyphcraft_features::rename::Subject;
+use glyphcraft_features::variant_names::{self, Field, Name};
 use glyphcraft_features::{EntryKind, EntryRef, FeatureError, MAX_ENTRIES, MAX_ENTRY_BYTES, registry};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Features, Font, Localized, MAX_NAME_LEN, Snippet, language_id};
 use serde_json::{Value, json};
@@ -52,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Feature Entry",
             [],
             None,
-            "{kind: \"prefix\"|\"class\"|\"feature\", name: string (a feature's tag, a class name with or without @), index?: position in the group (default: the first entry of that name)} one entry → {kind, name, index, code, automatic, disabled, notes, errors: bool, labels?: [{language, name}] (stylistic sets ss01–ss20)}",
+            "{kind: \"prefix\"|\"class\"|\"feature\", name: string (a feature's tag, a class name with or without @), index?: position in the group (default: the first entry of that name)} one entry → {kind, name, index, code, automatic, disabled, notes, errors: bool, labels?: [{language, name}] (stylistic sets ss01–ss20), variantNames?: {name: [{language, name}], sample: [{language, name}], forms: [[{language, name}]]} (character variants cv01–cv99)}",
             has_doc,
             get
         ),
@@ -181,6 +182,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{tag: \"ss01\"…\"ss20\", index?, language: string} remove one localized name of a stylistic set; a language without a name is refused → {tag, labels: [{language, name}]}",
             has_doc,
             remove_label
+        ),
+        cmd!(
+            "font.features.setVariantName",
+            "Set Character Variant Name",
+            [],
+            None,
+            "{tag: \"cv01\"…\"cv99\", index?, field: \"name\" (what programs call the variant)|\"sample\" (the text they may show it with)|\"form\" (the name of one form), form?: int 1–99 (with field \"form\"), language?: OpenType language tag (default: \"dflt\", the fallback name), name: string, empty to take it out} change one text of a character variant, kept in the cvParameters block of its code; Update keeps the block → {tag, variantNames: {name, sample, forms}}",
+            has_doc,
+            set_variant_name
         ),
         cmd!(
             query "font.features.openSpec",
@@ -422,6 +432,9 @@ fn get(s: &mut Session, raw: &Value) -> Result<Value> {
         map.insert("notes".into(), json!(e.notes));
         if entry.kind == EntryKind::Feature && is_stylistic_set(&e.name) {
             map.insert("labels".into(), labels_json(e));
+        }
+        if entry.kind == EntryKind::Feature && variant_names::is_variant(&e.name) {
+            map.insert("variantNames".into(), variant_json(&e.code));
         }
     }
     Ok(out)
@@ -849,6 +862,56 @@ fn remove_label(s: &mut Session, raw: &Value) -> Result<Value> {
         Ok(labels_json(e))
     })?;
     Ok(json!({ "tag": tag, "labels": labels }))
+}
+
+// ── Character variant names ─────────────────────────────────────────────────────────────────────
+
+fn variant_json(code: &str) -> Value {
+    let names = variant_names::read(code);
+    let list = |names: &[Name]| Value::Array(names.iter().map(|n| json!({"language": n.language, "name": n.text})).collect());
+    json!({"name": list(&names.name), "sample": list(&names.sample), "forms": names.forms.iter().map(|f| list(f)).collect::<Vec<_>>()})
+}
+
+fn set_variant_name(s: &mut Session, raw: &Value) -> Result<Value> {
+    let p = Params::new("font.features.setVariantName", raw)?;
+    let f = &s.font()?.features;
+    let tag = p.str("tag")?;
+    if !variant_names::is_variant(tag) {
+        return Err(p.bad(format!("only character variants (cv01 to cv99) have these names, got `{tag}`")));
+    }
+    let index = p.opt_int("index", 0, MAX_ENTRIES as i64)?.map(|i| i as usize);
+    let entry = find(&p, f, EntryKind::Feature, tag, index)?;
+    let field = match p.str("field")? {
+        "name" => Field::Name,
+        "sample" => Field::Sample,
+        "form" => {
+            let form = p.opt_int("form", 1, variant_names::MAX_FORMS as i64)?.ok_or_else(|| p.bad("`form` is required with field \"form\""))?;
+            Field::Form(usize::try_from(form - 1).unwrap_or_default())
+        }
+        other => return Err(p.bad(format!("`field` is \"name\", \"sample\" or \"form\", got \"{other}\""))),
+    };
+    let language = language_param(&p, false)?;
+    let name = p.str("name")?.to_string();
+    if name.chars().count() > MAX_LABEL_CHARS {
+        return Err(p.bad(format!("the name has more than {MAX_LABEL_CHARS} characters")));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(p.bad("the name is one line of text"));
+    }
+    let e = snippet(&p, f, entry)?;
+    let code = variant_names::set(&e.code, field, &language, &name).map_err(|why| p.bad(why.to_string()))?;
+    check_code(&p, &code)?;
+    let tag = e.name.clone();
+    let names = variant_json(&code);
+    // The same text again is no step to undo.
+    if code != e.code {
+        let command = p.command();
+        s.edit("Set Character Variant Name", |font| {
+            snippet_mut(Arc::make_mut(&mut font.features), entry, command)?.code = code;
+            Ok(())
+        })?;
+    }
+    Ok(json!({ "tag": tag, "variantNames": names }))
 }
 
 // ── Queries: the specification, the expanded code ───────────────────────────────────────────────

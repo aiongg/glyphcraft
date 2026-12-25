@@ -1261,6 +1261,7 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `path.harmonizeNodes` | Harmonize Nodes | M13 | `spec/inventory/90-secondary.toml` |
 | `path.harmonizeHandles` | Harmonize Handles | M13 | `spec/inventory/90-secondary.toml` |
 | `path.togglePowerNudge` | Power Nudge | M13 | `spec/inventory/90-secondary.toml` |
+| `path.toggleMoveAlongSlant` | Move Along Slant | M13 | `spec/inventory/90-secondary.toml` |
 | `path.setServantNode` | Set Servant Node | M13 | `spec/inventory/90-secondary.toml` |
 | `path.slideNode` | Slide Node Along Curve | M13 | `spec/inventory/90-secondary.toml` |
 | `path.setNodeWidths` | Set Node Widths | M13 | `spec/inventory/90-secondary.toml` |
@@ -1375,6 +1376,7 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `glyph.addSubSuperscripts` | Add Subscripts / Superscripts… | M13 | `spec/inventory/90-secondary.toml` |
 | `filter.nonLinearTransform` | Non-Linear Transform… | M13 | `spec/inventory/90-secondary.toml` |
 | `glyph.autotraceImage` | Autotrace Image | M13 | `spec/inventory/90-secondary.toml` |
+| `image.getTracedOutline` | Get Traced Outline | M13 | `spec/inventory/90-secondary.toml` |
 | `font.compareGlyphs` | Compare Glyphs of Two Fonts… | M12 | `spec/inventory/90-secondary.toml` |
 | `font.compareLayers` | Compare Layers… | M13 | `spec/inventory/90-secondary.toml` |
 | `font.interpolateFonts` | Interpolate Fonts… | M13 | `spec/inventory/90-secondary.toml` |

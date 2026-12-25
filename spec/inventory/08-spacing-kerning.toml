@@ -208,14 +208,15 @@ label = "Set Vertical Origin"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{glyphs: [names], layer?: id, value: number|string}'
+params = '{glyphs: [names], layer?: id, value?: number|string, reset?: bool}'
 area = "spacing-kerning"
 milestone = "M5"
-summary = "Sets the vertical origin of a glyph layer (the O field of the vertical Info box and of the Font View inspector) to a number or stores a metrics key for it. The origin is stored as `vertOrigin`, measured down from the master's ascender; the vertical width stays, so the top and bottom sidebearings change in opposite directions."
+summary = "Sets the vertical origin of a glyph layer (the O field of the vertical Info box and of the Font View inspector) to a number or stores a metrics key for it. The origin is stored as `vertOrigin`, measured down from the master's ascender; the vertical width stays, so the top and bottom sidebearings change in opposite directions. With `reset` in place of `value` the layer has its default again, without the key."
 ref = "Edit View › Info Box › Vertical Layout; Font View › Glyph Properties › Metrics"
 status = "inferred"
 notes = "The handbook documents the O field in the vertical Info box and the inspector; editing it is assumed by analogy with the other fields. Built in M5.20 (`cmd/vertical_metrics.rs`, sharing the setter of `cmd/spacing.rs`); the key is stored in `vertOrigin` metrics keys, glyph-level or, with `==`, on the layer. One undo step. A developer's answer says the vertical origin defaults to the ascender and can be changed for glyphs shared with horizontal text (thread \"Ideas about a better vertical mode of the Edit view\", forum.glyphsapp.com/t/14230, 2020-03-29); the scripting API resets vertOrigin to its default with None (docu.glyphsapp.com); the Info box also shows a negative origin (version 3 release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html), build 3308). Locked glyphs are skipped and named in `skipped`."
 guesses = [
+  "Resetting the vertical origin takes away the key of the glyph too, which its other layers share; those keep their numbers.",
   "Setting the vertical origin keeps the vertical width, so the whole vertical box moves; a glyph with a vertical origin typed into the reference Info box settles it.",
   "The vertical origin field takes the width's key forms (a glyph name, a constant, a calculation, `==` for the layer); `|` and `@` are refused.",
   "A layer with no stored vertical origin reads 0, which stands for the ascender, the reference's default place (notes); the number its field shows is not documented.",
@@ -232,14 +233,15 @@ label = "Set Vertical Width"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{glyphs: [names], layer?: id, value: number|string}'
+params = '{glyphs: [names], layer?: id, value?: number|string, reset?: bool}'
 area = "spacing-kerning"
 milestone = "M5"
-summary = "Sets the vertical width (the H field of the vertical Info box and of the Font View inspector) of a glyph layer to a number or stores a metrics key for it; the handbook lists `vertWidthMetricsKey` among the stored metrics keys. The vertical origin stays, so the bottom sidebearing takes the change."
+summary = "Sets the vertical width (the H field of the vertical Info box and of the Font View inspector) of a glyph layer to a number or stores a metrics key for it; the handbook lists `vertWidthMetricsKey` among the stored metrics keys. The vertical origin stays, so the bottom sidebearing takes the change. With `reset` in place of `value` the layer has its default again, without the key."
 ref = "Edit View › Info Box › Vertical Layout; Font View › Glyph Properties › Metrics"
 status = "inferred"
-notes = "The handbook documents the H field and the `vertWidthMetricsKey` attribute; editing the field is assumed by analogy with the width. Built in M5.20 (`cmd/vertical_metrics.rs`). Update Metrics and the out-of-sync scan cover the key; a layer with no stored vertical width reads the master's ascender minus its descender. One undo step. Locked glyphs are skipped and named in `skipped`."
+notes = "The handbook documents the H field and the `vertWidthMetricsKey` attribute; editing the field is assumed by analogy with the width. Built in M5.20 (`cmd/vertical_metrics.rs`). Update Metrics and the out-of-sync scan cover the key; a layer with no stored vertical width reads the master's ascender minus its descender. One undo step. Locked glyphs are skipped and named in `skipped`. In Properties the height and the vertical origin stand in the section Spacing where a glyph has one of them, is written from top to bottom, or is of a script that can be (`p02_glyph/tall.rs`)."
 guesses = [
+  "Resetting the vertical width takes away the key of the glyph too, which its other layers share; those keep their numbers.",
   "A numeric vertical width change is absorbed by the bottom sidebearing, as the width's is by the right one.",
   "A vertical width key may be a glyph name, a constant or a calculation; `|` and `@` are refused, as in the width field.",
 ]

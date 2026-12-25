@@ -3554,7 +3554,7 @@ summary = "Compares two sources and lists every difference: glyphs added, remove
 ref = "Our design, after the reference vendor's free source-comparison companion tool"
 status = "inferred"
 own = true
-guesses = ["Masters and instances are matched by axis location first and by name second, and glyphs by name; a renamed glyph is reported as a rename when its outlines and code points are unchanged. A comparison with the companion tool on two versions of one font would settle it.", "A change id is the part name and a hash of the change's place and both values (`glyphs:3f2a1c9b04de`), so it is stable between runs and changes when either side changes; the companion tool's own way of naming changes would settle it.", "Kerning groups are compared per glyph under the kerning part, and the non-kerning glyph groups of a UFO under the features part; how the companion tool groups them would settle it."]
+guesses = ["Masters and instances are matched by axis location first and by name second, and glyphs by name; a renamed glyph is reported as a rename when its code points, and its outlines at the masters both sources have, are unchanged. A comparison with the companion tool on two versions of one font would settle it.", "A change id is the part name and a hash of the change's place and both values (`glyphs:3f2a1c9b04de`), so it is stable between runs and changes when either side changes; the companion tool's own way of naming changes would settle it.", "Kerning groups are compared per glyph under the kerning part, and the non-kerning glyph groups of a UFO under the features part; how the companion tool groups them would settle it."]
 notes = "Text output: one line per change with its id, kind, place and short values. --glyphs and --glyph-file take the shared glyph-list grammar (`cli.global.glyphSelector`: names, glyph ids, `U+XXXX`, ranges, `re:PATTERN`, `*`; CID items select nothing in a source), resolved against A and against B, so an item that names a glyph of only one of them still selects it. Values are compared in the native file's form, so data a format keeps unread (extra keys) takes part."
 
 [[cli]]
@@ -3742,7 +3742,7 @@ kind = "engine"
 params = "{base: path, other: path, take: [id] | \"all\", parts?: [string], glyphs?: [name], tolerance?: number, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} → {applied: [id], output: path, format, losses, warnings?: [string]}"
 area = "cli-tools"
 milestone = "M12"
-summary = "Applies the chosen changes of source.diff from OTHER to BASE and writes the result to output in BASE's format. All or nothing: a change that no longer applies, or a result that is not a consistent font, refuses the whole merge and nothing is written."
+summary = "Applies the chosen changes of source.diff from OTHER to BASE and writes the result to output in BASE's format. All or nothing: a change that no longer applies, or a result that is not a consistent font, refuses the whole merge and nothing is written. Kerning pairs, and components, metrics keys and hints of other glyphs, that the changes leave under the old name of a glyph they rename follow the glyph, except what OTHER has under the old name too."
 guesses = ["A merged designspace is refused where its UFOs would replace BASE's (without inPlace) or OTHER's; a user workflow that wants that would settle it."]
 ref = "Our design (docs/spec/20-cli.md › sources)"
 status = "inferred"
@@ -3882,7 +3882,7 @@ kind = "engine"
 params = "{path: path, take: [id] | \"all\", parts?: [string], glyphs?: [name], tolerance?: number} → {applied: [id], skipped?: [{glyph, reason}]}"
 area = "cli-tools"
 milestone = "M13"
-summary = "Applies chosen changes from a source file to the active document as one undo step. All or nothing, as source.merge: an id that is no longer among the changes, or a result that is not a consistent font leaves the document unchanged; a locked glyph whose drawing the changes would alter is skipped and listed (with masters or axes among them the merge is refused). A glyph locked in the document stays locked when the file has it unlocked, and is named in the warnings."
+summary = "Applies chosen changes from a source file to the active document as one undo step. All or nothing, as source.merge: an id that is no longer among the changes, or a result that is not a consistent font leaves the document unchanged; a locked glyph whose drawing the changes would alter keeps it, takes only the name the file gives it, and is listed (with masters or axes among them the merge is refused). What the changes leave under the old name of a renamed glyph follows it, as in source.merge. A glyph locked in the document stays locked when the file has it unlocked, and is named in the warnings."
 notes = "The comparison is made again with the same parts, glyphs and tolerance, so an id stays valid only while neither the document nor the file changes what it describes. Nothing is written to disk."
 ref = "Our design"
 status = "inferred"

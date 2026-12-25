@@ -51,14 +51,14 @@ use glyphcraft_features::{
 };
 use glyphcraft_model::cid::CidFont;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Features, Font, Params, Resolved, ResolvedGlyph, is_ufo_family, param_flag};
+use glyphcraft_model::{Features, Font, Params, Resolved, ResolvedGlyph, SourceFormat, is_ufo_family, param_flag};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
 
 use crate::CompileError;
 use crate::export_params::{ExportEdits, automatic_disabled};
 
 /// The parameter that turns the regeneration of automatic feature code off.
-const UPDATE_FEATURES: &str = "Update Features";
+pub(crate) const UPDATE_FEATURES: &str = "Update Features";
 
 /// The parameter that merges the generated kerning lookups.
 const KEEP_KERNING_IN_ONE_LOOKUP: &str = "Keep Kerning in one Lookup";
@@ -183,6 +183,8 @@ pub struct VariableLayout<'a> {
     pub layout: &'a glyphcraft_features::var_layout::VarLayout,
     pub masters: Vec<OtherMaster<'a>>,
     pub designspace: &'a glyphcraft_interp::Designspace,
+    /// What the feature code is read against: the axes and masters of `designspace`.
+    pub feature_axes: &'a glyphcraft_features::fea_variable::FeatureAxes,
     /// The sources of each glyph of the source font, by name.
     pub glyph_sources: &'a std::collections::HashMap<String, glyphcraft_interp::GlyphSources>,
     /// Where glyphs have intermediate layers, in the order of `layout`'s intermediate locations.
@@ -229,16 +231,19 @@ pub fn updates_features(params: &Params) -> bool {
     params.get(UPDATE_FEATURES).and_then(param_flag) != Some(false) && !automatic_disabled(params)
 }
 
+/// Whether an export with `params` writes the automatic ones of `entries`, of a source of `format`, anew.
+pub(crate) fn writes_anew(entries: &Features, format: SourceFormat, params: &Params) -> bool {
+    let has_automatic = entries.prefixes.iter().chain(&entries.classes).chain(&entries.features).any(|e| e.automatic);
+    has_automatic && updates_features(params) && !is_ufo_family(format)
+}
+
 /// The entries compiled for `input`'s target: the automatic ones regenerated (unless off), then
 /// the instance parameters applied.
 fn entries(input: &LayoutInput, font: &Font, opts: &LayoutOptions, warnings: &mut Vec<String>) -> Result<Features, CompileError> {
     let resolved = input.resolved;
     let mut entries: Features = (*font.features).clone();
-    let has_automatic = entries.prefixes.iter().chain(&entries.classes).chain(&entries.features).any(|e| e.automatic);
     if opts.regenerate_automatic
-        && updates_features(&resolved.params)
-        && has_automatic
-        && !is_ufo_family(resolved.format)
+        && writes_anew(&entries, resolved.format, &resolved.params)
         && let Some(data) = input.data
     {
         let names: Vec<String> = input.order.iter().map(|g| g.name.clone()).collect();
@@ -391,7 +396,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         Some(font) => {
             let sources = input.edits.source_names();
             let glyphs: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), sources.get(n.as_str()).copied().unwrap_or(n.as_str()))).collect();
-            let target = if input.variable.is_some() { BoundsTarget::Variable } else { BoundsTarget::Master(&resolved.master) };
+            let target = input.variable.map_or(BoundsTarget::Master(&resolved.master), |v| BoundsTarget::Variable(v.feature_axes));
             glyphcraft_features::optical::bounds_features(font, &glyphs, target, warnings)
         }
         None => Vec::new(),
@@ -436,7 +441,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
                 }
                 let target = match input.variable {
                     Some(variable) => {
-                        values = values.for_layout(variable.layout);
+                        values = values.for_design(variable.feature_axes);
                         Target::Variable
                     }
                     None => Target::Master(resolved.master.clone()),
@@ -473,7 +478,8 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     // The variable font's axes, masters and number values, for the code's variable syntax.
     let variable_features = match (input.variable, input.font) {
         (Some(variable), Some(font)) => {
-            Some(glyphcraft_features::var_info::VariableFeatures::new(font, variable.layout).map_err(|e| request_error(e.to_string()))?)
+            let made = glyphcraft_features::var_info::VariableFeatures::new(font, variable.layout, variable.feature_axes);
+            Some(made.map_err(|e| request_error(e.to_string()))?)
         }
         _ => None,
     };

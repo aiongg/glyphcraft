@@ -6,6 +6,7 @@
 //! The Info box, the Palette sections, the Font View inspector and Font Info use these instead of building their own
 //! fields. Every palette panel draws its body through [`scrolling`].
 
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::icons;
 use craft::behavior::Anchor9;
@@ -222,7 +223,7 @@ pub fn key_or_number(ui: &mut Ui, label: Label, metric: &KeyedNumber, read_only:
                 .limit(MAX_KEY_CHARS)
                 .read_only(read_only || !metric.editable());
             if let Some(message) = &metric.message {
-                field = field.tooltip(Tongue::of(ui).message(message).into_owned());
+                field = field.tooltip(plain_text::refusal(&Tongue::of(ui), message, None));
             }
             let edit = field.show(ui);
             if let Some(text) = edit.events.committed()

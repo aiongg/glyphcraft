@@ -2,13 +2,13 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use craft::behavior::kurbo::Point;
-use egui::{Pos2, pos2, vec2};
+use egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::texts::RECORD;
 use crate::canvas::camera::Camera;
-use crate::places::testing::{chord, font, font_of, found, go, key, pinch, press, rect, sides, steps};
+use crate::places::testing::{chord, enter, font, font_of, found, go, hover, key, pinch, press, rect, sides, steps};
 use crate::testing::TestApp;
 
 const ALT: fn() -> Value = || json!({"alt": true});
@@ -81,7 +81,7 @@ fn beside(t: &TestApp) -> Pos2 {
 }
 
 /// Presses a glyph in the panel Glyphs. The row over the canvas has the same names.
-fn pick(t: &mut TestApp, name: &str) {
+pub(super) fn pick(t: &mut TestApp, name: &str) {
     let paper = t.app.view.canvas.rect;
     let all = t.ok("ui.elements", json!({"prefix": name}));
     let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap_or(f64::NAN) as f32;
@@ -121,6 +121,18 @@ fn a_double_click_opens_a_glyph_and_one_beside_it_leads_back() {
     assert!(!is_alone(&t));
     assert_eq!((held(&t).as_str(), written(&t).as_str(), steps(&t)), ("o", "no", font_steps));
     assert!((zoom(&t) / before.1 - 1.0).abs() < 0.001, "the lines have their zoom again");
+}
+
+/// A slow pass can hold both clicks: then the glyph that wasn't selected opens all the same.
+#[test]
+fn both_clicks_in_one_pass_open_another_glyph() {
+    let mut t = lines("no", "n");
+    let pos = on_screen(&t, 700.0, 250.0);
+    let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.frame_with(vec![Event::PointerMoved(pos)]);
+    t.frame_with(vec![button(true), button(false), button(true), button(false)]);
+    t.frames(6);
+    assert_eq!((held(&t).as_str(), is_alone(&t), written(&t).as_str()), ("o", true, "no"));
 }
 
 /// The second click opens the glyph that the first one selected, whatever node lies there, and changes none.
@@ -257,6 +269,7 @@ fn undo_goes_to_the_glyph_it_changes() {
     chord(&mut t, "z");
     t.frames(6);
     assert_eq!((held(&t).as_str(), sides(&t, "n", 0).0, is_alone(&t)), ("n", moved - 1.0, true));
+    assert_eq!(t.app.tools.selection.points.len(), 4, "the nodes it had chosen");
     assert_eq!(written(&t), "no");
 }
 
@@ -406,6 +419,9 @@ fn a_glyph_that_would_become_a_ligature_is_set_apart() {
     chord(&mut t, "z");
     t.frames(6);
     assert_eq!((held(&t).as_str(), written(&t).as_str()), ("n", "no"));
+    key(&mut t, "z", json!({"cmd": true, "shift": true}));
+    t.frames(6);
+    assert_eq!((held(&t).as_str(), written(&t).as_str()), ("H", "n H o"), "Redo goes to the glyph, not to the space before it");
 }
 
 /// In a line without a glyph the switch does nothing, and the tool one types with stays.
@@ -421,4 +437,110 @@ fn an_empty_line_keeps_the_tool() {
     t.frames(4);
     assert!(answer["ok"] != true && !is_alone(&t), "{answer}");
     assert_eq!((t.app.view.tool, written(&t)), before);
+}
+
+/// A second place takes room from the canvas: the glyph comes back into the part that is left.
+#[test]
+fn a_glyph_stays_in_sight_beside_a_second_place() {
+    let mut t = alone("no", "n");
+    t.ok("ui.menu.invoke", json!({"command": "view.splitWindow"}));
+    t.frames(8);
+    let paper = t.app.view.canvas.rect;
+    let middle = on_screen(&t, 240.0, 250.0);
+    assert!(is_alone(&t) && paper.contains(middle), "{middle:?} in {paper:?}");
+}
+
+/// Each font keeps its own view: one glyph alone, or the lines.
+#[test]
+fn a_glyph_stays_alone_while_another_font_shows() {
+    let show = |t: &mut TestApp, index: usize| {
+        t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": index}}));
+        t.frames(6);
+    };
+    let mut t = lines("nono", "n");
+    let lines = stands(&t);
+    switch(&mut t);
+    t.ok("ui.menu.invoke", json!({"command": "view.nextGlyphInLine"}));
+    t.frames(4);
+    let first = stands(&t);
+    assert_eq!(held(&t), "o");
+
+    let other = glyphcraft_model::Font::clone(noted(font(), "on", 100.0).font().unwrap());
+    t.app.session.add_document(other, None).unwrap();
+    t.frames(4);
+    go(&mut t, json!({"place": "edit", "glyph": "n", "fit": false}));
+    t.frames(4);
+    assert!(!is_alone(&t), "the other font shows its lines");
+    show(&mut t, 0);
+    assert!(is_alone(&t) && held(&t) == "o" && same(stands(&t), first), "{:?}, not {first:?}", stands(&t));
+
+    show(&mut t, 1);
+    assert!(!is_alone(&t), "the other font still shows its lines");
+    switch(&mut t);
+    let second = stands(&t);
+    show(&mut t, 0);
+    assert!(is_alone(&t) && held(&t) == "o" && same(stands(&t), first), "both alone: the first");
+    show(&mut t, 1);
+    assert!(is_alone(&t) && held(&t) == "n" && same(stands(&t), second), "both alone: the second");
+
+    // The way back to the lines is kept too.
+    show(&mut t, 0);
+    t.ok("ui.menu.invoke", json!({"command": "view.previousGlyphInLine"}));
+    t.frames(4);
+    switch(&mut t);
+    assert!(!is_alone(&t) && same(stands(&t), lines), "{:?}, not {lines:?}", stands(&t));
+}
+
+/// Undo takes another line spacing back while a glyph shows alone: the lines come back with that glyph where it stood.
+#[test]
+fn the_lines_come_back_by_the_glyph_after_they_moved() {
+    let mut t = lines("nono\nnono\nohoh", "h");
+    enter(&mut t, "Line spacing", "200");
+    t.frames(6);
+    assert_eq!(held(&t), "h");
+    let (before, spaced) = (stands(&t), kept(&t, "lead"));
+    switch(&mut t);
+    chord(&mut t, "z");
+    t.frames(6);
+    assert!(is_alone(&t) && kept(&t, "lead") != spaced, "the line spacing is taken back");
+    switch(&mut t);
+    assert!(!is_alone(&t) && same(before, stands(&t)), "{before:?} {:?}", stands(&t));
+}
+
+/// Where the held glyph reaches into the label of its line, a press is on the glyph and not on the field there.
+#[test]
+fn a_glyph_that_reaches_into_the_label_has_the_press() {
+    for reaches in [true, false] {
+        for (name, key) in [("Size", "size"), ("Line spacing", "lead")] {
+            let mut s = font();
+            if reaches {
+                s.execute("path.addRectangle", &json!({"glyph": "H", "x": -2000, "y": 600, "width": 6000, "height": 900})).unwrap();
+            }
+            let mut t = lines_of(s, "H", "H");
+            let field = on_paper(&mut t, name);
+            let before = kept(&t, key);
+            hover(&mut t, field);
+            click(&mut t, field, 1);
+            t.ok("ui.text", json!({"text": "150"}));
+            t.ok("ui.key", json!({"key": "Return"}));
+            t.frames(4);
+            assert_eq!(kept(&t, key) == before, reaches, "{name}, under the glyph: {reaches}");
+        }
+    }
+}
+
+/// What the first line has as `key` in what is written of the texts.
+fn kept(t: &TestApp, key: &str) -> Value {
+    let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
+    state["texts"]["texts"][0][key].clone()
+}
+
+/// The middle of the field `name` in the label of a line.
+fn on_paper(t: &mut TestApp, name: &str) -> Pos2 {
+    let paper = t.app.view.canvas.rect;
+    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": name}));
+    let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap_or(f64::NAN) as f32;
+    let at = |e: &Value| pos2((side(e, 0) + side(e, 2)) / 2.0, (side(e, 1) + side(e, 3)) / 2.0);
+    let on = all["elements"].as_array().unwrap().iter().map(at).find(|at| paper.contains(*at));
+    on.unwrap_or_else(|| panic!("no `{name}` on the paper in {all}"))
 }

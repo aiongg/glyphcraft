@@ -30,6 +30,7 @@ use self::rows::{Dress, Lines, filled};
 use super::texts::{Spot, spell};
 use super::typing::{self, wrap};
 use super::{Canvas, Edit, IMPORT_TEXTS, font_step, item};
+use crate::app::plain_text;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, HeadIcon, List, MenuRow, Section, Strip, StripPick, body_and_foot, empty, foot, one};
 use crate::places::kit::{self, Icon};
@@ -520,9 +521,10 @@ impl Panel {
                 self.source = Source::Mine;
             }
             Err(why) => {
-                let why = cx.app.tongue.message(&why.to_string()).into_owned();
-                let words = self.says.as_ref().map(|words| words.not_read.fill(&[("why", &why)]));
-                cx.say(words.unwrap_or(why));
+                let (t, why) = (&cx.app.tongue, why.to_string());
+                let words = self.says.as_ref().map(|words| words.not_read.fill(&[("why", &plain_text::reason(t, &why, None))]));
+                let words = words.unwrap_or_else(|| plain_text::refusal(t, &why, None));
+                cx.say(words);
             }
         }
     }

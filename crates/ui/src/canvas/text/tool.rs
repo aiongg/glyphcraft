@@ -106,7 +106,7 @@ impl ActiveTool for TextTool {
         self.bridge.set_button_down(down);
     }
 
-    fn set_arrows(&mut self, presses: Vec<(glyphcraft_tools::Key, glyphcraft_tools::Modifiers)>) {
-        self.bridge.set_arrows(presses);
+    fn set_presses(&mut self, presses: Vec<(glyphcraft_tools::Key, glyphcraft_tools::Modifiers)>) {
+        self.bridge.set_presses(presses);
     }
 }

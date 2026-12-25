@@ -112,6 +112,16 @@ entries tagged by format family, each a property-list value with its spelling an
 - A file has positions as lists: `Font::as_file` is the font numbered 1, 2, 3 in the order of its lists, and a font is always
   serialized so.
 
+**Shapes, nodes, guides, notes and hints** (`crates/model/src/ids/shapes.rs`, [decision 0012](decisions/0012-ids-of-shapes-and-nodes.md)):
+
+- Each has an id while its document is open: `ShapeId`, and `NodeId` for a node, which counts within its layer. No file has them, and
+  `==` leaves them out.
+- The end of every edit numbers what has no id. A shape or node that was drawn anew gets the id of the one it stands for, by its place
+  or its index. So most commands do nothing for this. Decision 0012 lists the exceptions, such as a node of another layer that is put
+  into a path that stays (`Node::anew`).
+- `Kept` says where each node and shape of a layer is after an edit. Hints, instructions, corner components, links of guides and metric
+  lines, and stored selections name nodes by the numbers of the file, and are rewritten with it after each edit.
+
 **Planned (M1):** the full model of [`docs/spec/30-source-formats.md`](spec/30-source-formats.md)
 § Recommended model. In short ([decision 0003](decisions/0003-source-model.md)):
 
@@ -215,6 +225,9 @@ snapping and the selection model. Events arrive in font units with the view they
 in, so tolerances given in screen points hold at every zoom. A tool sees the document as a
 `Scene`: one layer, its master's guides and metric lines, and its components' outlines.
 
+A `Selection` has the numbers of one drawing. To keep one while the font changes, take a `Held` from it (`crates/tools/src/held.rs`): it
+has the ids, and gives the numbers for the drawing there is then, without what is gone.
+
 ## History
 
 One history per document, of whole-font snapshots. The reference keeps a history per glyph, with
@@ -245,7 +258,7 @@ The milestones add these stages:
 | Export steps (M7) | `crates/engine/src/export_steps.rs`, before the compiler, on a copy of the font | linked sources (Import Font, Import Master), PreFilter, Scale to UPM, Filter (components decomposed first), Export Folder |
 | Export parameters (M7) | `crates/compile/src/export_params.rs`, right after resolving | Export, Keep, Remove, Rename and Reencode Glyphs and Arabic presentation forms change the resolved glyphs and hand a rename map to the kerning writer |
 | Names and legacy `kern` (M7) | `info.rs`, `kern_table.rs` | the name parameters and properties, OS/2 classes, and the `kern` table when Export kern Table asks for it |
-| Layout (M8) | `layout.rs`, through the `fea` crate | feature code assembled, tokens expanded and lowered, automatic features regenerated per target, compiled by fea-rs with the generated kerning and marks; `preview.rs` builds the layout-only preview font |
+| Layout (M8) | `layout.rs`, through the `fea` crate | feature code assembled, tokens expanded and lowered, automatic features regenerated per target, compiled by fea-rs with the generated kerning and marks; `preview.rs` builds the layout-only preview font, with the automatic features `automatic.rs` keeps from the last build |
 | Variations (M9) | `crates/compile/src/var/` (`compile_variable`) | the variable compile: the same stages for every source of the designspace from `interp`, then one table builder per module (`fvar`, `avar`, `gvar`, `HVAR`, `VVAR`, `MVAR`, `STAT`, feature variations, `CFF2`), each from plain data rather than the font |
 
 The CLI, the control channel and the oracle harness all export through the engine, so the export

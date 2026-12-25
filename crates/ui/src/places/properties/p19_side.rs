@@ -258,7 +258,7 @@ impl Form {
                         let glyph = base.font.glyph(name)?;
                         glyph_metric(&base.font, glyph, links::layer(glyph, master)?, links::field(side)).ok().flatten()
                     };
-                    links::release(&base.font, &base.links, &[me], has, SideWords::english().unlink_step.as_str())
+                    links::release(&base.font, &base.links, &here.weight, &[me], has, SideWords::english().unlink_step.as_str())
                 }
             };
             cx.edit(command);
@@ -338,7 +338,10 @@ fn enter(text: &str, here: &Here<'_>, cx: &mut PlaceCx<'_>, words: &SideWords) {
         Taken::Number { value, named } => (value - now, named.then_some(value)),
         Taken::More(more) => (more - links::offset(&base.font, &base.links, weight, name, *side).unwrap_or(*now), None),
         Taken::Link(key) => {
-            cx.edit(links::hold(&base.font, &base.links, &[(Arc::clone(name), *side)], &key, SideWords::english().link_step.as_str()));
+            if links::of_one_weight(&key) {
+                tell_between(here, cx, words);
+            }
+            cx.edit(links::hold(&base.font, &base.links, weight, &[(Arc::clone(name), *side)], &key, SideWords::english().link_step.as_str()));
             return;
         }
         Taken::Loops => return cx.say(words.loops.as_str()),

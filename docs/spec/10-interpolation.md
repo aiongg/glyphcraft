@@ -91,7 +91,8 @@ Managed in Font Info › Masters (`font.master.add`, `font.master.setAxisLocatio
   that master is interpolated from the chosen origin, whose glyphs make the instance.
 - `font.master.addFromOtherFont` copies a master out of another open document (Masters tab plus
   menu). This chapter labels the menu entry Add Other Master; the Font Info chapter's row labels
-  it Add Other Font.
+  it Add Other Font. On an axis the other font lacks, the master stands at its weight or width class, else where the default
+  master does; the reply names a master whose place was not stated or is another master's.
 
 What interpolates: outlines, and by implication everything else an instance needs (widths,
 anchors, component placement, vertical metrics, kerning, named stems and number values). Only
@@ -126,6 +127,11 @@ meet. So the drawing is put on the grid, and handles that would point back are s
 segments. One that would still cross itself or close up goes three, two or one quarter of the way from
 the nearest master, else none; the reply names it in `limited` with that `share`. Between the masters
 nothing of this applies.
+
+The straight line has the pace of the masters next to it, in design coordinates. An axis mapping that goes
+on past the masters does not change it. A variable font normalizes each side of the origin by its own
+length, as OpenType does; static instances, new masters and `layers.reInterpolate` do so only where the
+drawings they are made from lie on both sides.
 
 Static instances:
 

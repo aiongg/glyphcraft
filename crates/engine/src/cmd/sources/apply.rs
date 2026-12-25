@@ -2,24 +2,27 @@
 //!
 //! The changes come from comparing the same two fonts, so their indices point into A and B as
 //! they are. Parts are applied in an order that keeps the font consistent: axes (moving the
-//! master and instance locations with them), masters, instances, Font Info, glyphs, kerning,
+//! master and instance locations with them), masters, instances, Font Info, glyphs, kerning
+//! (then what is left under the old name of a renamed glyph follows it, [`follow_renames`]),
 //! features; the layers and kerning of removed masters go last, and then the glyphs that would have
 //! two sources at one place are settled ([`settle_places`]) and the styles of a family that got another
 //! name stay together ([`StyleLinks::follow_merge`]). The caller checks that the result is a
 //! consistent font before writing anything.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_hinting::Source;
 use glyphcraft_model::{
-    Axis, AxisId, Font, Glyph, GlyphTable, Instance, KernWrite, Layer, Master, MetricId, NumberId, PerAxis, Renamed, Shape, StemId,
+    Axis, AxisId, Font, Glyph, GlyphTable, Instance, KernWrite, Layer, Master, MetricId, NumberId, PerAxis, Renamed, Shape, StemId, side_group,
+    with_renamed_references,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::super::kerning_group_edits::{Along, Version, keep_all_own_values};
-use super::compare::{Change, Diff, Dir, List, Place, glyph_at, map_glyph, mapped_context, to_json};
+use super::compare::{Change, Diff, Dir, List, Place, glyph_at, kern_pairs, map_glyph, mapped_context, to_json};
 use crate::cmd::merged_layers::settle_places;
 use crate::cmd::metric_defs::{JoinedReferences, ReferenceLists, take_unlisted};
 use crate::cmd::style_links::StyleLinks;
@@ -153,6 +156,7 @@ pub(super) fn apply(
     glyphs(&mut font, &file, diff, chosen)?;
     let missing = references.finish(&mut font, &mut file)?;
     kerning(&mut font, b, diff, chosen)?;
+    follow_renames(&mut font, b, diff, &renamed(a, b, chosen));
 
     let sel = of(List::Prefixes);
     if !sel.is_empty() {
@@ -183,7 +187,7 @@ pub(super) fn apply(
     if let Some(from) = styles {
         links = links.in_order(&from, &font);
     }
-    warnings.extend(links.follow_merge(&mut font, &[], (chosen.len() == diff.changes.len()).then_some(b)));
+    warnings.extend(links.follow_merge(&mut font, b, chosen.len() == diff.changes.len()));
     let masters = b.masters.iter().map(|m| (diff.masters.a_id(&m.id), m.id.clone())).collect();
     let version = Version { font: b, masters, names: HashMap::new() };
     keep_all_own_values(command, &mut font, a, &Along::Version(&version))?;
@@ -191,8 +195,8 @@ pub(super) fn apply(
 }
 
 /// `item` with its field `field` taken from `from` (left out when `from` has none, which is the
-/// field's default). The way through JSON gives everything that goes by the numbers of definitions the numbers 1, 2, 3 …: `keep` gives
-/// it (first) what the item (second) and `from` (third) have of that.
+/// field's default). The way through JSON gives everything that goes by the numbers of definitions the numbers 1, 2, 3 … and takes the
+/// ids of guides away: `keep` gives it (first) what the item (second) and `from` (third) have of that.
 fn set_field<T: Clone + Serialize + DeserializeOwned>(item: &T, from: &T, field: &str, keep: impl Fn(&mut T, &T, &T, &str)) -> Result<T> {
     let mut v = to_json(item)?;
     let w = to_json(from)?;
@@ -211,7 +215,7 @@ fn set_field<T: Clone + Serialize + DeserializeOwned>(item: &T, from: &T, field:
     Ok(set)
 }
 
-/// `keep` of [`set_field`] for a record that has nothing by the numbers of definitions.
+/// `keep` of [`set_field`] for a record that has nothing by the numbers of definitions and nothing with an id.
 fn keep_none<T>(_: &mut T, _: &T, _: &T, _: &str) {}
 
 fn keep_place_of_style(set: &mut Instance, item: &Instance, from: &Instance, field: &str) {
@@ -224,6 +228,8 @@ fn keep_values_of_master(set: &mut Master, item: &Master, from: &Master, field: 
     set.metric_values = of("metricValues").metric_values.clone();
     set.stem_values = of("stem_values").stem_values.clone();
     set.number_values = of("number_values").number_values.clone();
+    // With their ids: those of `from` have none.
+    set.guides = of("guides").guides.clone();
 }
 
 /// The list `base` with the chosen record changes applied, and for each resulting item its index
@@ -291,8 +297,11 @@ fn set_info(font: &mut Font, b: &Font, name: &str) -> std::result::Result<(), ()
 }
 
 /// `template`'s shapes with its paths (and images, raw shapes) taken from `paths` and its
-/// components from `components`, in `template`'s interleaving; extra shapes go at the end.
-fn recombine(template: &[Shape], paths: Vec<Shape>, components: Vec<Shape>) -> Vec<Shape> {
+/// components from `components`, in `template`'s interleaving; extra shapes go at the end. When all of them are those of `theirs`,
+/// the layer they are taken from, they stand in its order: what is taken along names them by their place there.
+fn recombine(template: &[Shape], paths: Vec<Shape>, components: Vec<Shape>, theirs: &[Shape]) -> Vec<Shape> {
+    let (their_paths, their_components) = split(theirs);
+    let template = if paths == their_paths && components == their_components { theirs } else { template };
     let mut p = paths.into_iter();
     let mut c = components.into_iter();
     let mut out: Vec<Shape> = template.iter().filter_map(|s| if matches!(s, Shape::Component(_)) { c.next() } else { p.next() }).collect();
@@ -311,6 +320,34 @@ pub(super) fn renamed(a: &Font, b: &Font, chosen: &[&Change]) -> Vec<Renamed> {
             _ => None,
         })
         .collect()
+}
+
+/// `b` as the file from which the `chosen` changes come into `a`, with what they take whose numbers name nodes.
+pub(super) fn source<'f>(a: &Font, b: &'f Font, diff: &Diff, chosen: &[&Change]) -> Source<'f> {
+    let renamed: HashMap<String, String> = renamed(a, b, chosen).into_iter().map(|one| (one.from, one.to)).collect();
+    let mut source = Source {
+        file: b,
+        base: None,
+        masters: b.masters.iter().map(|m| (diff.masters.a_id(&m.id), m.id.clone())).collect(),
+        glyphs: HashSet::new(),
+        lines: HashSet::new(),
+    };
+    for c in chosen {
+        match &c.place {
+            Place::GlyphField { a: i, field: "info", .. } => {
+                let name = a.glyphs.as_arcs().get(*i).map(|glyph| glyph.name.clone());
+                source.glyphs.extend(name.map(|name| renamed.get(&name).cloned().unwrap_or(name)));
+            }
+            Place::Record { list: List::Masters, a: Some(i), b: Some(_), field } if field.as_deref().is_none_or(|field| field == "user_data") => {
+                source.lines.extend(a.masters.get(*i).map(|master| master.id.clone()));
+            }
+            Place::Record { list: List::Masters, a: None, b: Some(j), field: None } => {
+                source.lines.extend(b.masters.get(*j).map(|master| diff.masters.a_id(&master.id)));
+            }
+            _ => {}
+        }
+    }
+    source
 }
 
 fn split(shapes: &[Shape]) -> (Vec<Shape>, Vec<Shape>) {
@@ -383,11 +420,11 @@ fn glyphs(font: &mut Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<
                             "width" => la.width = lb.width,
                             "outlines" => {
                                 let (_, components) = split(&la.shapes);
-                                la.shapes = recombine(&la.shapes, split(&lb.shapes).0, components);
+                                la.shapes = recombine(&la.shapes, split(&lb.shapes).0, components, &lb.shapes);
                             }
                             "components" => {
                                 let (paths, _) = split(&la.shapes);
-                                la.shapes = recombine(&la.shapes, paths, split(&lb.shapes).1);
+                                la.shapes = recombine(&la.shapes, paths, split(&lb.shapes).1, &lb.shapes);
                             }
                             "anchors" => la.anchors = lb.anchors.clone(),
                             "info" => la.info = lb.info.clone(),
@@ -449,6 +486,45 @@ fn kerning(font: &mut Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result
         }
     }
     Ok(())
+}
+
+/// Gives what still has the old name of a glyph in `renames` the new one: the kerning pairs, and what other glyphs use of it.
+/// The changes that do so are changes of their own, which may not have been compared or chosen. What `b` has under the old
+/// name too stays, so that all changes together make `b`; a pair that is there under the new name stays as it is.
+fn follow_renames(font: &mut Font, b: &Font, diff: &Diff, renames: &[Renamed]) {
+    if renames.is_empty() {
+        return;
+    }
+    let names: HashMap<&str, &str> = renames.iter().map(|r| (r.from.as_str(), r.to.as_str())).collect();
+    let used_there = |name: &str| b.glyph(name).is_some_and(|g| with_renamed_references(g, &names).is_some());
+    let followed: Vec<Glyph> = font.glyphs.iter().filter_map(|g| with_renamed_references(g, &names)).filter(|g| !used_there(&g.name)).collect();
+    for glyph in followed {
+        let name = glyph.name.clone();
+        if let Ok(mut g) = font.glyph_mut(&name) {
+            *g = glyph;
+        }
+    }
+    let new_side = |side: &str| if side_group(side).is_some() { None } else { names.get(side).copied() };
+    for dir in Dir::ALL {
+        let here = kern_pairs(dir.table(&font.kerning), None);
+        let there = kern_pairs(dir.table(&b.kerning), Some(&diff.masters));
+        let mut writes: Vec<KernWrite<'_>> = Vec::new();
+        for (pair, value) in here.iter().filter(|(pair, _)| !there.contains_key(*pair)) {
+            let (master, first, second) = pair;
+            let (to_first, to_second) = (new_side(first), new_side(second));
+            if to_first.is_none() && to_second.is_none() {
+                continue;
+            }
+            writes.push(KernWrite { master, first, second, value: None });
+            let (first, second) = (to_first.unwrap_or(first), to_second.unwrap_or(second));
+            if !here.contains_key(&(master.clone(), first.to_string(), second.to_string())) {
+                writes.push(KernWrite { master, first, second, value: Some(*value) });
+            }
+        }
+        if !writes.is_empty() {
+            dir.table_mut(Arc::make_mut(&mut font.kerning)).apply(writes);
+        }
+    }
 }
 
 /// Drops the layers and kerning of masters that were removed.

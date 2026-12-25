@@ -16,6 +16,7 @@ use glyphcraft_engine::cmd::corner_made;
 use glyphcraft_engine::cmd::transform::tool_origin;
 use glyphcraft_engine::model::{Font, Path};
 use glyphcraft_geom::Point;
+use glyphcraft_tools::bbox::{Grab, grab_at};
 use glyphcraft_tools::{
     Action, Context, Hit, Item, Key, KeyEvent, Modifiers, Output, PointerEvent, PointerKind, Rulers, Scene, Selection, ToolSettings, Toolbox, View,
     ViewChange, guide_drag, hit_test_with_corners, pick_test,
@@ -89,6 +90,12 @@ fn over(toolbox: &Toolbox, cx: &Context<'_>, pos: Point) -> Over {
     }
     if !matches!(toolbox.active_id(), "select" | glyphcraft_tools::all_layers::ID) {
         return Over::Nothing;
+    }
+    // The handles of the box take a press before what lies under them.
+    if toolbox.active_id() == "select"
+        && let Some((_, Grab::Knob(knob))) = grab_at(cx, pos)
+    {
+        return if knob.is_side() { Over::Side { level: knob.side().0 == 0 } } else { Over::Nothing };
     }
     let tolerance = cx.settings.hit_tolerance;
     let locked = || hit_test_with_corners(cx.scene, &cx.view, pos, tolerance);

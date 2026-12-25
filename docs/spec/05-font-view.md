@@ -187,12 +187,14 @@ Transform Again (`transform.again`).
 `glyph.makeAlternate` is ours: it names the copy for a stylistic set (`O.ss01`) and has the set's
 feature change the letter into it, in one undo step. Without a number it takes the first set that
 has no form for any of the glyphs, has no name of its own and is not turned off. A generated set is
-generated again; one written by hand gets a rule. An alternate of `O.ss01` is `O.ss02`.
+generated again; one written by hand gets a rule. An alternate of `O.ss01` is `O.ss02`. `glyph.alternate` reads what a
+glyph is a form of, the forms it has, and which features would hide each.
 
 `glyph.makeLigature` is ours too: it makes one glyph of letters that stand side by side, with the
-letters as its components, gives it their kerning and writes the rule that joins them, in one undo
-step. A ligature that a rule already makes is left as it is. `glyph.setLigatureFeature` moves one
-to another feature and `glyph.ligature` reads one (12-feature-code.md › Ligatures).
+letters, or the shorter ligatures that show for them, as its components, gives it their kerning and
+writes the rule that joins them, in one undo step. A ligature that a rule already makes is left as it
+is. `glyph.setLigatureFeature` moves one to another feature and `glyph.ligature` reads one
+(12-feature-code.md › Ligatures).
 
 ### 3.3 Copy and paste between fonts
 

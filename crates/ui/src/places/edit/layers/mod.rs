@@ -11,6 +11,7 @@
 //! | [`take`] | taking a version back: the whole glyph, or the chosen nodes |
 //! | [`special`] | adding range and intermediate drawings, and where they apply (card L5) |
 //! | [`forms`] | the values of the other rows in Properties |
+//! | [`trace`] | tracing the picture, with a look at the outline first |
 //! | [`fills`] | how the paths of a full-color layer are painted |
 //!
 //! Nothing here depends on the tool that is on. [`show`] is the panel's content; [`Layers::behind`], [`Layers::glyph_under`]
@@ -24,6 +25,7 @@ mod forms;
 mod peek;
 mod special;
 mod take;
+mod trace;
 mod tree;
 
 use std::cell::{Cell, RefCell};
@@ -229,6 +231,7 @@ pub struct Layers {
     /// What is typed into the field that finds a glyph for the background.
     find: String,
     pictures: tree::Pictures,
+    trace: trace::Trace,
     /// The row whose values Properties shows, when it has a form. `None` for what Properties reads from the canvas.
     pub selected: Option<Chosen>,
     /// The layer of [`Layers::selected`] once the canvas showed it: the canvas goes there only after the pass of the press.
@@ -270,6 +273,7 @@ impl Default for Layers {
             lists_styles: false,
             find: String::new(),
             pictures: tree::Pictures::default(),
+            trace: trace::Trace::default(),
             selected: None,
             been: None,
             before: None,
@@ -324,6 +328,7 @@ impl Layers {
     /// Once at the beginning of a pass of Edit, whether the panel is open or not.
     pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.follow(cx);
+        self.trace.pass();
         self.show_wanted(ui, cx);
         self.behind.look(cx.app.session.files_seen());
         self.put_chosen(ui, cx);
@@ -468,6 +473,11 @@ impl Layers {
         let layer = glyph.layers.iter().find(|l| l.id == shown)?;
         let drawn = self.behind.outline(&font, &held, if on == DrawsOn::Layer { &layer.master } else { &layer.id })?;
         Some(Thing::filled(drawn, look.pale))
+    }
+
+    /// The outline a trace of the glyph's picture would add, while its settings are open, for [`paint`] over the picture.
+    pub fn traced(&self, cx: &PlaceCx<'_>, look: &Look) -> Option<Thing> {
+        self.trace.outline(&cx.glyph, look)
     }
 
     /// Whether the glyph's picture is to be painted.

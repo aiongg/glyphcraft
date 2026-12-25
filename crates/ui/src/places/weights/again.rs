@@ -51,7 +51,7 @@ pub enum Again {
 }
 
 /// Why a drawing cannot begin again.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Why {
     /// The letter has no other drawing.
     Alone,
@@ -65,6 +65,22 @@ pub enum Why {
     Unlike,
     /// A letter it is made of, by name, is not drawn in this weight, a layer id.
     Part { part: String, weight: String },
+    /// A copy of this drawing, a layer id, is all there is, and something is drawn that it would take the place of. Said
+    /// where many are redrawn at once, which asks for no glyph by itself.
+    CopyOnly { of: String },
+}
+
+impl Why {
+    /// It with what `name` says in the place of the layer ids.
+    pub fn with_names(self, name: impl Fn(&str) -> String) -> Why {
+        match self {
+            Why::Order { light, heavy, part } => Why::Order { light: name(&light), heavy: name(&heavy), part },
+            Why::Would { light, heavy } => Why::Would { light: name(&light), heavy: name(&heavy) },
+            Why::Part { part, weight } => Why::Part { part, weight: name(&weight) },
+            Why::CopyOnly { of } => Why::CopyOnly { of: name(&of) },
+            why @ (Why::Alone | Why::Apart | Why::Unlike) => why,
+        }
+    }
 }
 
 impl Again {

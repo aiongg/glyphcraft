@@ -33,6 +33,8 @@ impl Edit {
     /// Shows the row, and goes where it was pressed. Not while the panels are hidden: then nothing stands on the paper.
     pub(super) fn glyphs_in_line(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         self.canvas.labelled.clear();
+        self.canvas.heads.clear();
+        self.canvas.on_ink = None;
         if cx.old_window().view.lent.bare {
             return;
         }

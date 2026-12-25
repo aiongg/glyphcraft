@@ -295,9 +295,8 @@ Tools: `select` (`V`), `lasso` and `selectAllLayers` (`V` / `Shift+V`).
 - A segment counts as selected when both end nodes are selected or one of its handles is
   (`selection.segmentCountsAsSelected`). This definition is used by Shift+Delete and Open Corner.
 
-- After an edit the same things are selected as before it, whatever their numbers are now. A node is looked for by its
-  path and place (`glyphcraft_hinting::certain_nodes`); one that is gone, or that could be more than one, is no longer
-  selected. A command that returns a `selection` says itself what is selected.
+- After an edit the same things are selected as before it, whatever their numbers are now. They are
+  found by their ids (`glyphcraft_tools::Held`); what is gone is no longer selected. A command that returns a `selection` says itself what is selected.
 - Undo and redo bring the selection back only if the steps taken changed the open letter or its global guides: undo what
   was selected before the oldest step taken, redo what was selected after the newest. A step made in another tab, or while
   another glyph, layer or side was shown, brings nothing back; the selection then stays on its things as after an edit.
@@ -479,7 +478,9 @@ A per-node state whose effect depends on the neighbouring segments:
   on-curve position differs from the drawn node; the drawn path shows grey underneath and a
   small grey dot marks the effective node. Built: the two handles stay, and the outline passes
   the node on the line between them where both curvatures are equal (`crates/model/src/super_smooth.rs`).
-  A node for which there is no such place is drawn as the ordinary node it is.
+  A node for which there is no such place is drawn as the ordinary node it is, with a gray star
+  outline behind it; Properties says why. It keeps its state and works again once the handles
+  allow it.
 - **Line–curve** (half square / half circle icon, `nodes.superSmoothBetweenLineAndCurve`): a
   curvature-continuous blend from the straight into the curve. Consumes part of the straight
   segment, so that segment must be long enough; grey dots on the line show the consumed length,
@@ -491,7 +492,8 @@ A per-node state whose effect depends on the neighbouring segments:
 
 - **Bounding box** (`view.showBoundingBox`, `Cmd+Alt+Shift+B`): shown for multi-node selections,
   eight knobs. Drag a knob: scale about the opposite knob; `Shift` proportional; `Alt` about the
-  box centre (`boundingBox.scaleKnobs`). Drag just outside the box: rotate about the opposite
+  box centre (`boundingBox.scaleKnobs`). `Cmd` on the knob of a side: skew, the opposite side stays,
+  with `Alt` the box centre (`boundingBox.skewSides`). Drag just outside the box: rotate about the opposite
   knob; `Alt` about the selection centre (`boundingBox.rotateOutside`).
 - **Rotate tool** (`rotate`, `R`) and **Scale tool** (`scale`, `S`): click sets the origin, drag
   transforms the selection. `Shift` = 90° steps (rotate) or proportional (scale).

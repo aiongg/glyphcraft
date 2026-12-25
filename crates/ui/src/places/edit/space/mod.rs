@@ -204,12 +204,13 @@ pub fn letter_of(doc: &Doc, typed: &str) -> Option<Arc<str>> {
     one.or_else(|| doc.font.glyph(typed).map(|g| g.name.as_str().into()))
 }
 
-/// How a link reads in a field for `side`: `= n + 10`.
+/// How a link reads in a field for `side`: `= n + 10`, or `== n + 10` for one of the held weight alone.
 pub fn reads_link(doc: &Doc, link: &Link, side: Side) -> String {
+    let sign = if link.local { "==" } else { "=" };
     if link.scaled {
-        return link.key.clone();
+        return format!("{sign}{}", link.key.trim().trim_start_matches('='));
     }
-    let mut out = format!("= {}", doc.show(&link.to.0));
+    let mut out = format!("{sign} {}", doc.show(&link.to.0));
     if link.to.1 != side {
         out.push_str(if link.to.1 == Side::Left { " left" } else { " right" });
     }
@@ -553,6 +554,13 @@ impl Space {
         }
     }
 
+    /// The same for a link of one weight.
+    fn tell_link(key: &str, name: &str, weight: &Weight, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        if links::of_one_weight(key) {
+            Self::tell_between(name, weight, cx, words);
+        }
+    }
+
     /// One more press of a key gives `side` of the held letter `by` units more room.
     fn press_by(&mut self, side: Side, by: f64, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
         self.press(What::Side(side), by, canvas, cx, words);
@@ -657,7 +665,8 @@ impl Space {
             Taken::Number { value, named } => (value - now, named.then_some(value)),
             Taken::More(more) => (more - links::offset(&doc.font, &base.links, &weight, &held.name, side).unwrap_or(now), None),
             Taken::Link(key) => {
-                cx.edit(links::hold(&doc.font, &base.links, &[(Arc::clone(&held.name), side)], &key, &label));
+                Self::tell_link(&key, &held.name, &weight, cx, words);
+                cx.edit(links::hold(&doc.font, &base.links, &weight, &[(Arc::clone(&held.name), side)], &key, &label));
                 return;
             }
             Taken::Loops => return cx.say(words.loops.as_str()),
@@ -700,7 +709,8 @@ impl Space {
             Taken::Number { value, named } => (value, named.then_some(value)),
             Taken::More(value) => (value, None),
             Taken::Link(key) => {
-                cx.edit(links::hold_width(&doc.font, &base.links, &[Arc::clone(&held.name)], &key, &label));
+                Self::tell_link(&key, &held.name, &weight, cx, words);
+                cx.edit(links::hold_width(&doc.font, &base.links, &weight, &[Arc::clone(&held.name)], &key, &label));
                 return;
             }
             Taken::Loops => return cx.say(words.loops.as_str()),

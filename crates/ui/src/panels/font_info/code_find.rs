@@ -19,6 +19,7 @@ use craft::ui::text::TextField;
 use egui::Ui;
 
 use crate::app::models::font_features::{EntryPane, FindModel};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 
@@ -146,7 +147,7 @@ pub fn bar(ui: &mut Ui, entry: &EntryPane, sent: &mut Vec<Msg>) -> Option<FindAc
 /// too, in the all-entries scope).
 fn count_text(found: &FindModel, words: &CodeFindWords, t: &Tongue) -> String {
     if let Some(problem) = &found.problem {
-        return t.message(problem).into_owned();
+        return plain_text::refusal(t, problem, None);
     }
     if found.state.query.is_empty() {
         return String::new();

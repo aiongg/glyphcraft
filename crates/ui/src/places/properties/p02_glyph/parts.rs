@@ -9,7 +9,7 @@ use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui};
 use glyphcraft_engine::cmd::every_master::blends_with;
 use glyphcraft_engine::components::default_anchors::{default_anchor_names, usual_place};
-use glyphcraft_model::{Component, Glyph, Layer, Shape};
+use glyphcraft_model::{Component, Glyph, Layer, Shape, ShapeId};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
@@ -31,9 +31,9 @@ const OTHER: &str = "anchor";
 /// What the sections keep from pass to pass.
 #[derive(Default)]
 pub(crate) struct Parts {
-    /// The component that is selected here, by its place among the shapes. An anchor is not selected then: Delete is for one
+    /// The component that is selected here. An anchor is not selected then: Delete is for one
     /// thing.
-    component: Option<usize>,
+    component: Option<ShapeId>,
     /// What the glyph can be built from while nothing is drawn.
     recipe: Option<build::Kept>,
     anchor: Option<String>,
@@ -70,10 +70,10 @@ impl Parts {
                 _ => None,
             })
             .collect();
-        let selected = self.component.filter(|nth| all.iter().any(|(at, _)| at == nth));
+        let selected = self.component.and_then(|id| all.iter().find(|(_, component)| component.id == id)).map(|(at, _)| *at);
         let component = |nth: Option<usize>| {
-            let name = nth.and_then(|nth| all.iter().find(|(at, _)| *at == nth)).map(|(_, component)| &component.glyph);
-            Thing::of(("component", &glyph.name, &layer.id, nth, name))
+            let which = nth.and_then(|nth| all.iter().find(|(at, _)| *at == nth)).map(|(_, component)| (component.id, &component.glyph));
+            Thing::of(("component", &glyph.name, &layer.id, which))
         };
         let (mut way, mut picked) = (None, None);
         // Building replaces what every master has, so it is offered only while none has an outline.
@@ -130,9 +130,10 @@ impl Parts {
                 // It is selected on the canvas, and one goes on there.
                 cx.uses_middle(ui.ctx());
             } else {
-                (self.component, self.anchor) = (if selected == Some(nth) { None } else { Some(nth) }, None);
+                let id = all.iter().find(|(at, _)| *at == nth).map(|(_, component)| component.id);
+                (self.component, self.anchor) = (id.filter(|id| selected != Some(nth) && !id.is_none()), None);
                 if self.component.is_some() {
-                    used::picks(ui.ctx(), component(self.component));
+                    used::picks(ui.ctx(), component(Some(nth)));
                 }
             }
         }

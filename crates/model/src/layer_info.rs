@@ -8,7 +8,7 @@
 
 use std::sync::LazyLock;
 
-use glyphcraft_plist::Value;
+use glyphcraft_plist::{Num, Value};
 use serde::{Deserialize, Serialize};
 
 use crate::rare::{Rare, RareDefault};
@@ -162,6 +162,15 @@ impl Hint {
     pub fn kind(&self) -> Option<&str> {
         self.value.as_dict()?.get("type")?.as_str()
     }
+
+    /// Whether it is a PostScript hint, by its type alone: a stem or a ghost, by its name in any case or by its number.
+    pub fn is_postscript(&self) -> bool {
+        match self.value.as_dict().and_then(|entries| entries.get("type")) {
+            Some(Value::String(name)) => ["Stem", "TopGhost", "BottomGhost"].iter().any(|one| name.as_str().eq_ignore_ascii_case(one)),
+            Some(Value::Number(number)) => matches!(number.value(), Num::Int(-1..=1)),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -206,6 +215,13 @@ pub struct Annotation {
     pub width: f64,
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
     pub extra: Extra,
+}
+
+impl Annotation {
+    /// The box width of a new text note that is given none, in font units: a fifth of the em.
+    pub fn default_text_width(units_per_em: u16) -> f64 {
+        (f64::from(units_per_em) / 5.0).round().max(1.0)
+    }
 }
 
 impl PartialEq for Annotation {

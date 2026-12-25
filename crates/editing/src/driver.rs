@@ -323,6 +323,14 @@ impl ToolSession {
     /// cleared.
     pub fn report(&mut self, session: &mut Session, errors: Vec<String>) -> Report {
         self.sync(session);
+        if !(self.toolbox.hoi_picks().is_empty() && self.handles.instructions().is_empty()) {
+            // Where no glyph is edited, there is nothing to find them in.
+            let _ = self.run_tool(session, |toolbox, handles, cx| {
+                toolbox.follow(cx.scene);
+                handles.sync(cx);
+                Output::default()
+            });
+        }
         let layers = if self.all_layers() { session.font().ok().and_then(|font| crate::all_layers::reached(font, &self.edit)) } else { None };
         Report {
             tool: self.toolbox.active_id(),
@@ -335,7 +343,7 @@ impl ToolSession {
             options: self.options.clone(),
             hoi_picks: self.toolbox.hoi_picks().to_vec(),
             image_selected: self.handles.image_selected() && self.kept.selection.is_empty(),
-            instructions: self.handles.instructions().to_vec(),
+            instructions: self.handles.instructions(),
             layers,
             view: self.view,
             size: self.size,

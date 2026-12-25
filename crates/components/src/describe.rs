@@ -387,9 +387,9 @@ pub fn component_box(font: &Font, data: Option<&GlyphData>, glyph: &str, layer: 
     })
 }
 
-/// The node of a path that a corner or cap hint's node index names: the hint counts a closed path's nodes with the
-/// start node last.
-fn model_node(path: &Path, node: usize) -> usize {
+/// The node of a path that the node index of a corner, cap, segment or brush hint names: the hint counts a closed path's nodes
+/// with the start node last.
+pub(crate) fn model_node(path: &Path, node: usize) -> usize {
     let len = path.nodes.len();
     if path.closed && len > 0 { (node + 1) % len } else { node }
 }

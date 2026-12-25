@@ -38,13 +38,16 @@
 //!    mark tries, in order: the suffixed mark, the `.case` mark for an uppercase composite, the
 //!    `.i` and `.narrow` marks on a dotless i or j, the plain mark. Two marks in a row become
 //!    their mark ligature (`circumflexcomb_gravecomb`) when the font has one.
+//!
+//! Circled numbers and ready fractions are built from the figures instead (`figures.rs`); of the rules above only the
+//! first, a glyph data file's parts, goes before that.
 
 use std::collections::HashSet;
 
 use glyphcraft_glyphdata::{Case, Category, GlyphData, MAX_DECOMPOSITION_DEPTH, code_point_name};
 use glyphcraft_model::{Component, Font, Glyph, Layer, MAX_NAME_LEN, Shape};
 
-use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_PARTS, align, first_places};
+use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_PARTS, align, figures, first_places};
 
 /// The combining class of the horn (U+031B): a letter that carries it stays a base.
 const CCC_ATTACHED_ABOVE_RIGHT: u8 = 216;
@@ -123,6 +126,12 @@ fn parts_of(font: &Font, data: &GlyphData, name: &str, lenient: bool) -> Result<
         }
         return refuse_self(name, parts).map(Some);
     }
+    // Before the ligature parts: `one_zero.circled` is the number 10 in one circle.
+    if let Some((built, base, suffix)) = figures::stands_for(font, data, name)
+        && (suffix.is_none() || custom_decomposition(data, base)?.is_none())
+    {
+        return figures::parts(font, data, name, suffix, built, lenient).map(Some);
+    }
     let (base, suffix) = data.split_suffix(name);
     let Some((kind, slots)) = raw_slots(font, data, name, base, suffix)? else {
         return Ok(None);
@@ -177,6 +186,9 @@ pub fn composite_glyph_among(pairs: &first_places::Pairs, data: &GlyphData, name
             g
         }
     };
+    if figures::in_a_circle(font, data, name, parts) {
+        return figures::circle_around(font, glyph, parts);
+    }
     for master in font.masters.iter() {
         // Bases side by side, each mark over the base before it; alignment then places them.
         let mut shapes = Vec::with_capacity(parts.len());
@@ -300,7 +312,7 @@ fn custom_decomposition(data: &GlyphData, name: &str) -> Result<Option<Vec<Strin
 }
 
 /// `name` with `.suffix` appended, or `name` itself.
-fn suffixed(name: &str, suffix: Option<&str>) -> String {
+pub(crate) fn suffixed(name: &str, suffix: Option<&str>) -> String {
     match suffix {
         Some(s) => format!("{name}.{s}"),
         None => name.to_string(),
@@ -376,7 +388,7 @@ fn names_in(font: &Font, data: &GlyphData, name: &str, composite: &str) -> Vec<S
 
 /// The glyph of `font` that stands for `name`, a name the glyph database gives, in the composite `composite`: the one
 /// with the character, else one with a usual name of it.
-fn part_in(font: &Font, data: &GlyphData, name: &str, composite: &str) -> Option<String> {
+pub(crate) fn part_in(font: &Font, data: &GlyphData, name: &str, composite: &str) -> Option<String> {
     names_in(font, data, name, composite).into_iter().find(|n| font.glyph(n).is_some())
 }
 

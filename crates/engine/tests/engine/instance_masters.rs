@@ -10,8 +10,8 @@ use glyphcraft_engine::interp::Designspace;
 use glyphcraft_engine::interp::designspace::Location;
 use glyphcraft_engine::interp::instance::{InterpOptions, instance_font, master_weights};
 use glyphcraft_engine::{EngineError, Session};
-use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Glyph, Instance, Layer, Master, Param, Path, PerAxis, Shape};
+use glyphcraft_model::plist::{Number, Str, Value as Plist};
+use glyphcraft_model::{Axis, Font, Glyph, Instance, Layer, Master, Param, Path, PerAxis, Shape, SourceFormat, StyleClass};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -378,6 +378,86 @@ fn the_styles_of_a_font_say_where_an_added_master_stands() {
         run(&mut s, "font.instance.add", json!({"styleName": name, "axes": {"wght": at}, "weightClass": class}));
     }
     assert_eq!(black_added(&mut s), (170.0, 700.0));
+}
+
+/// A font with the masters ExtraLight, Regular and Bold on a weight axis, whose map `points` holds as `(user, design)`, in front
+/// of a font without axes and with one master, Regular, that `change` makes ready.
+fn weights_and_a_loose_font(points: [(f64, f64); 3], change: impl FnOnce(&mut Font)) -> Session {
+    let mut sans = Font::new("Sans");
+    sans.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+    Arc::make_mut(&mut sans.info).params = glyphcraft_engine::interp::params::set_axis_mappings(&sans.info.params, "wght", &points).unwrap();
+    let first = &mut Arc::make_mut(&mut sans.masters)[0];
+    (first.name, first.location) = ("ExtraLight".into(), PerAxis::as_read(vec![points[0].1]));
+    let mut loose = Font::new("Loose");
+    loose.glyphs.remove("b");
+    change(&mut loose);
+    let mut s = Session::new();
+    s.add_document(sans, None).unwrap();
+    for (name, (_, at)) in [("Regular", points[1]), ("Bold", points[2])] {
+        run(&mut s, "font.master.add", json!({"name": name, "axes": {"wght": at}}));
+    }
+    s.add_document(loose, None).unwrap();
+    run(&mut s, "document.activate", json!({"index": 0}));
+    s
+}
+
+/// A font without axes says by its weight class where its master stands; one that says nothing puts it where the default master
+/// is. Never at 0, which would widen the axis, and never under a name that is taken.
+#[test]
+fn a_master_of_a_font_without_axes_stands_at_its_weight_class() {
+    let same = [(200.0, 200.0), (400.0, 400.0), (700.0, 700.0)];
+    let mapped = [(200.0, 40.0), (400.0, 90.0), (700.0, 180.0)];
+    fn class(font: &mut Font, class: i64) {
+        Arc::make_mut(&mut font.info).params.set("weightClass", Plist::Number(Number::int(class)));
+    }
+    fn style(font: &mut Font, class: Option<f64>) {
+        let style = Instance { name: "Only".into(), weight_class: class.map(StyleClass::Number), ..Default::default() };
+        Arc::make_mut(&mut font.instances).push(style);
+    }
+    let unstated = "master `Regular copy` stands where master `Regular` does, since its font gives no place on `Weight`";
+    let taken = "master `Regular copy` stands where master `Regular` does: move one";
+    #[allow(clippy::type_complexity)]
+    let cases: [(&str, [(f64, f64); 3], fn(&mut Font), f64, Option<&str>); 7] = [
+        ("nothing", same, |_| {}, 400.0, Some(unstated)),
+        ("nothing, with a map", mapped, |_| {}, 90.0, Some(unstated)),
+        ("the class of the font", same, |f| class(f, 600), 600.0, None),
+        ("the class of the font, with a map", mapped, |f| class(f, 550), 135.0, None),
+        ("the class of its style", same, |f| style(f, Some(300.0)), 300.0, None),
+        ("a style without a class is Regular", same, |f| style(f, None), 400.0, Some(taken)),
+        ("a compiled font of class 400", same, |f| f.source.format = SourceFormat::Binary, 400.0, Some(taken)),
+    ];
+    for (case, points, change, at, notice) in cases {
+        let mut s = weights_and_a_loose_font(points, change);
+        let before = Font::clone(font(&s));
+        let out = run(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": 0}]}));
+        let f = font(&s);
+        let added = f.masters.last().unwrap();
+        assert_eq!((added.name.as_str(), added.location.design(&f.axes, 0)), ("Regular copy", at), "{case}: {out}");
+        assert_eq!(out["masters"][0]["name"], "Regular copy", "{case}");
+        // The window shows the first warning; the glyph `b` that is missing has one too.
+        match notice {
+            Some(notice) => assert!(out["warnings"][0].as_str().unwrap().starts_with(notice), "{case}: {out}"),
+            None => assert!(!out["warnings"].to_string().contains("stands where"), "{case}: {out}"),
+        }
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(*font(&s), before, "{case}: undone");
+    }
+}
+
+/// With the axis in both fonts its place there counts; a name that is taken is numbered like other copies.
+#[test]
+fn an_added_master_gets_a_name_of_its_own() {
+    let mut s = two_fonts();
+    run(&mut s, "document.activate", json!({"index": 1}));
+    run(&mut s, "font.master.set", json!({"masters": [0], "name": "Regular"}));
+    run(&mut s, "document.activate", json!({"index": 0}));
+    let twice = json!({"sources": [{"font": 1, "master": 0}, {"font": 1, "master": 0}]});
+    let out = run(&mut s, "font.master.addFromOtherFont", twice);
+    let f = font(&s);
+    let all: Vec<(&str, f64)> = f.masters.iter().map(|m| (m.name.as_str(), m.location.design(&f.axes, 0))).collect();
+    assert_eq!(all, [("Regular", 400.0), ("Regular copy", 900.0), ("Regular copy 2", 900.0)]);
+    let told: Vec<&str> = out["warnings"].as_array().unwrap().iter().filter_map(Value::as_str).filter(|w| w.contains("stands where")).collect();
+    assert_eq!(told, ["master `Regular copy 2` stands where master `Regular copy` does: move one of them in Masters"]);
 }
 
 #[test]

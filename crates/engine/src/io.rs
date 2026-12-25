@@ -1090,6 +1090,27 @@ fn glyphs_info_losses(font: &Font) -> Option<Value> {
     )
 }
 
+/// The loss report's entry for what [`glyphcraft_io_glyphs::convert`] named; `None` for no line.
+pub(crate) fn version_loss(from: u32, to: u32, items: Vec<String>) -> Option<Value> {
+    let what = if from == to {
+        format!("names of which a version {to} file has one where the document had two")
+    } else {
+        format!("values the version {from} file had that version {to} has no form for or may not read")
+    };
+    (!items.is_empty()).then(|| json!({ "family": "glyphs", "entries": items.len(), "what": what, "items": items }))
+}
+
+/// What a `.glyphs` file of `font` in another format version changes, by writing and reading it back
+/// ([`glyphcraft_io_glyphs::read_back_losses`]). A cancel stops it, and a file that could not be opened again is refused,
+/// before anything is written to disk.
+pub(crate) fn read_back_losses(font: &Font) -> Result<Vec<String>> {
+    use glyphcraft_io_glyphs::NoComparison;
+    glyphcraft_io_glyphs::read_back_losses(font, &crate::work::cancelled).map_err(|e| match e {
+        NoComparison::Stopped => crate::EngineError::Cancelled,
+        NoComparison::Unreadable(why) => crate::EngineError::Io(why),
+    })
+}
+
 fn family_name(f: Family) -> &'static str {
     match f {
         Family::Glyphs => "glyphs",
@@ -1372,7 +1393,26 @@ pub(crate) fn prepare_save(font: &Font, data: &GlyphData, path: &Path, format: S
     let font: &Font = converted.as_ref().unwrap_or(font);
     let stated = if format.is_ufo() { crate::stated_placement::as_stated(font, data) } else { None };
     let font: &Font = stated.as_ref().unwrap_or(font);
+    // A command that saves a document prepared it, and named this; one that converts files did not.
+    let mut named = Vec::new();
+    let joined = matches!(format, SaveFormat::Glyphs | SaveFormat::GlyphsPackage).then(|| {
+        let mut font = font.clone();
+        named = glyphcraft_io_glyphs::join_names(&mut font);
+        font
+    });
+    let font: &Font = joined.as_ref().unwrap_or(font);
+    let (in_version, lines) = match &joined {
+        Some(font) => glyphcraft_io_glyphs::in_written_version(font),
+        None => (std::borrow::Cow::Borrowed(font), Vec::new()),
+    };
+    named.extend(lines);
+    if matches!(in_version, std::borrow::Cow::Owned(_)) {
+        named.extend(read_back_losses(&in_version)?);
+    }
+    let changed = version_loss(font.source.kept_version(), font.source.glyphs_version.unwrap_or(3), named);
+    let font: &Font = &in_version;
     let mut losses = loss_report(font, format);
+    losses.extend(changed);
     losses.extend(dropped.unwrap_or_default());
     let ufo = || -> Result<BTreeMap<String, Vec<u8>>> {
         let mut files = glyphcraft_io_ufo::ufo::write(font)?;
