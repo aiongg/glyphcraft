@@ -182,11 +182,12 @@ menu of the panel has the stored selections (`edit/panels/stored.rs`).
 - An intermediate drawing, a version, a color layer and a background stand for themselves: what Properties, Transform and
   a dialog opened for one change goes nowhere else, whatever Edit All Masters says. An intermediate drawing whose points no longer match
   then stands in the list of Compatibility.
-- A corner is a change that stays open: another size or kind starts from the outline as it was, Sharp and Escape take it
-  back, and whatever is done elsewhere keeps it. The outline stores the points alone: a corner made earlier can be made
-  sharp, and has a size while cutting it again gives the same points. Such a round or open corner gets another size in
-  every weight that has it in the same size. A round corner beside a curve, and an ink trap, have none.
-- The size of a round corner ends with half of the shorter segment beside it, and so does the slider.
+- A corner that was cut stays a corner: selected by either of its nodes, or by a double click on its arc, it gets another
+  kind or size, or becomes sharp, also after the file was closed. Its first node keeps a record of the corner
+  (`corner_made.rs` of the engine), which counts while the points of the corner stand to each other as it says. A corner
+  without a record, as in a font of others, is one when cutting it again gives the same outline.
+- The slider of a round corner and of an ink trap ends with the largest size that changes something.
+- X, Y, W and H also take a change: `+10`, `+5%`, `105%`. `-10` is a change in W and H and a place in X and Y.
 - Things that differ show `–`.
 
 **What a panel promises**
