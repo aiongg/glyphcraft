@@ -496,3 +496,54 @@ fn a_master_that_comes_or_goes_moves_only_what_read_it() {
     assert_eq!((width(&out, "Agrave", "m01"), width(&out, "Agrave", "m02")), (777.0, 777.0), "removed");
     assert_eq!(width(&out, "Apinned", "m01"), 600.0, "the pinned component reads its own master now");
 }
+
+/// On two masters: a letter placed by hand in a forced ring, `A.loose` whose first letter a ring placed by hand
+/// releases, and a composite of each.
+fn mixed() -> Font {
+    use glyphcraft_model::{Alignment, ComponentInfo};
+    let at = |c: Component, alignment| with_info(c, ComponentInfo { alignment, ..Default::default() });
+    let mut f = font(vec![
+        letter_a(),
+        drawn("ring", 1000.0, (10.0, 0.0, 990.0, 900.0), &[]),
+        composite("A.circled", vec![at(part("ring"), Alignment::Forced), at(part_at("A", 200.0, 0.0), Alignment::Disabled)]),
+        composite("A.circled.ss01", vec![part("A.circled")]),
+        composite("A.loose", vec![part_at("A", 7.0, 0.0), at(part_at("ring", 300.0, 0.0), Alignment::Disabled)]),
+        composite("A.loose.ss01", vec![part("A.loose")]),
+    ]);
+    f.glyphs.get_mut("A.loose").unwrap().layers[0].width = 777.0;
+    let all: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();
+    let mut f = realign_glyphs(f, &all).unwrap();
+    let mut second = f.masters[0].clone();
+    (second.id, second.name) = ("m02".into(), "Bold".into());
+    Arc::make_mut(&mut f.masters).push(second);
+    for name in all {
+        let mut g = f.glyphs.get_mut(&name).unwrap();
+        let mut l = g.layers[0].clone();
+        (l.id, l.master) = ("m02".into(), "m02".into());
+        g.layers.push(l);
+    }
+    f
+}
+
+#[test]
+fn an_edit_of_a_base_reaches_a_mixed_composite_only_through_its_row() {
+    let f = mixed();
+    let widths = |f: &Font, glyph: &str| f.glyph(glyph).unwrap().layers.iter().map(|l| l.width).collect::<Vec<_>>();
+    assert_eq!((widths(&f, "A.circled"), widths(&f, "A.circled.ss01")), (vec![1000.0; 2], vec![1000.0; 2]));
+    assert_eq!((widths(&f, "A.loose"), widths(&f, "A.loose.ss01")), (vec![777.0; 2], vec![777.0; 2]), "a composite takes the width a person set");
+
+    let wider = |glyph: &str| {
+        let mut new = f.clone();
+        new.glyphs.get_mut(glyph).unwrap().layers[0].width += 50.0;
+        realign(&f, new).unwrap()
+    };
+    let out = wider("A");
+    for name in ["A.circled", "A.circled.ss01", "A.loose", "A.loose.ss01"] {
+        assert!(Arc::ptr_eq(out.glyph(name).unwrap(), f.glyph(name).unwrap()), "{name}: the width of the letter is not its own");
+    }
+    let out = wider("ring");
+    assert_eq!(widths(&out, "A.circled"), [1050.0, 1000.0], "on the master of the edit alone");
+    assert_eq!(widths(&out, "A.circled.ss01"), [1050.0, 1000.0]);
+    assert_eq!(pos(&layer(&out, "A.circled"), 1), (200.0, 0.0));
+    assert!(Arc::ptr_eq(out.glyph("A.loose").unwrap(), f.glyph("A.loose").unwrap()));
+}

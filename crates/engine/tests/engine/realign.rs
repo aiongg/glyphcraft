@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Component, Font, Glyph, Layer, Path, Shape};
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Glyph, Layer, Path, Shape};
 use glyphcraft_testkit::{rect, snapshot};
 use serde_json::{Value, json};
 
@@ -131,4 +131,97 @@ fn realigned_composites_are_stamped_as_changed() {
     assert!(stamp.is_some());
     assert_eq!(f.glyph("Aacute").unwrap().info.last_change, stamp, "the composite moved with A");
     assert_eq!(f.glyph("acutecomb").unwrap().info.last_change, None, "the mark did not move");
+}
+
+/// [`session`] with a ring 1000 wide, `A.circled` (the ring, forced, with an `A` placed by hand at 200) and `A.loose` (an
+/// `A` at 40 and an accent placed by hand, 777 wide).
+fn mixed() -> Session {
+    let mut s = session();
+    s.edit("fixture", |f| {
+        let part = |glyph: &str, x: f64, alignment| {
+            let mut c = Component::new(glyph, x, 0.0);
+            c.info.alignment = alignment;
+            Shape::Component(c)
+        };
+        let glyphs = [
+            ("ring", 1000.0, vec![Shape::Path(Path::rect(10.0, 0.0, 990.0, 900.0))]),
+            ("A.circled", 1000.0, vec![part("ring", 0.0, Alignment::Forced), part("A", 200.0, Alignment::Disabled)]),
+            ("A.loose", 777.0, vec![part("A", 40.0, Alignment::Default), part("acutecomb", 9.0, Alignment::Disabled)]),
+        ];
+        for (name, width, shapes) in glyphs {
+            let mut g = Glyph::new(name);
+            let mut l = Layer::new("m01", width);
+            l.shapes = shapes;
+            g.layers.push(l);
+            f.glyphs.push(g);
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// The width of `glyph` and where its two components stand.
+fn placed(s: &Session, glyph: &str) -> (f64, f64, f64) {
+    let l = &s.font().unwrap().glyph(glyph).unwrap().layers[0];
+    let x = |i: usize| {
+        let Shape::Component(c) = &l.shapes[i] else { panic!("not a component") };
+        c.affine().as_coeffs()[4]
+    };
+    (l.width, x(0), x(1))
+}
+
+#[test]
+fn an_edit_of_a_letter_leaves_the_width_of_the_ring_around_it() {
+    let mut s = mixed();
+    let before = s.doc().unwrap().font.clone();
+    run(&mut s, "spacing.increaseRightSidebearing", json!({"glyphs": ["A"], "amount": 10}));
+    assert_eq!((placed(&s, "A.circled"), placed(&s, "A.loose")), ((1000.0, 0.0, 200.0), (777.0, 40.0, 9.0)));
+    run(&mut s, "spacing.increaseRightSidebearing", json!({"glyphs": ["ring"], "amount": 10}));
+    assert_eq!(placed(&s, "A.circled"), (1010.0, 0.0, 200.0), "the ring gives the width");
+    let after = s.doc().unwrap().font.clone();
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(placed(&s, "A.circled"), (1000.0, 0.0, 200.0));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+    run(&mut s, "edit.redo", json!({}));
+    run(&mut s, "edit.redo", json!({}));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &after));
+}
+
+#[test]
+fn a_width_can_be_typed_where_the_first_letter_is_not_in_the_row_and_stays() {
+    let mut s = mixed();
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["A.loose"], "value": 800}));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["A"], "value": 70}));
+    assert_eq!(placed(&s, "A.loose"), (800.0, 40.0, 9.0));
+    let e = s.execute("spacing.setWidth", &json!({"glyphs": ["A.circled"], "value": 800})).unwrap_err().to_string();
+    assert!(e.contains("aligned automatically"), "the ring gives the width: {e}");
+}
+
+#[test]
+fn a_letter_placed_by_hand_or_released_keeps_its_drawing_when_its_glyph_gets_more_room() {
+    let mut s = mixed();
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["A"], "value": 70, "keepComposites": true}));
+    assert_eq!(placed(&s, "A.circled"), (1000.0, 0.0, 150.0), "the drawing of A went 50 to the right");
+    assert_eq!(placed(&s, "A.loose"), (777.0, -10.0, 9.0));
+    assert_eq!(aacute(s.font().unwrap()), (650.0, (350.0, 200.0)), "an aligned one follows");
+}
+
+#[test]
+fn enabling_alignment_beside_a_component_placed_by_hand_forces_it() {
+    let mut s = mixed();
+    let alignments = |s: &Session| {
+        let l = &s.font().unwrap().glyph("A.circled").unwrap().layers[0];
+        let of = |shape: &Shape| if let Shape::Component(c) = shape { c.info.alignment } else { panic!("not a component") };
+        l.shapes.iter().map(of).collect::<Vec<_>>()
+    };
+    run(&mut s, "component.disableAutomaticAlignment", json!({"glyph": "A.circled"}));
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["A.circled"], "value": 1300}));
+    run(&mut s, "component.enableAutomaticAlignment", json!({"glyph": "A.circled", "components": [0]}));
+    assert_eq!(alignments(&s), [Alignment::Forced, Alignment::Disabled]);
+    assert_eq!(placed(&s, "A.circled"), (1000.0, 0.0, 200.0), "it is laid out at once");
+    run(&mut s, "component.enableAutomaticAlignment", json!({"glyph": "A.circled"}));
+    assert_eq!(alignments(&s), [Alignment::Default; 2], "nothing is left placed by hand");
+    assert_eq!(placed(&s, "A.circled"), (1600.0, 0.0, 1000.0));
 }

@@ -201,3 +201,24 @@ fn a_moved_master_moves_only_intermediate_layers() {
     assert!((width("Aalt-650") - 550.0).abs() < 1e-9, "{}", width("Aalt-650"));
     assert_eq!((width("light"), width("bold")), (999.0, 600.0));
 }
+
+/// A composite with an accent placed by hand, on an intermediate layer: a forced letter gives the width it has there, one
+/// that follows the usual rules leaves the width alone.
+#[test]
+fn an_accent_placed_by_hand_on_an_intermediate_layer_leaves_the_width_to_the_letter() {
+    use glyphcraft_model::Alignment;
+    let mut f = font();
+    let place = |f: &mut Font, alignments: [Alignment; 2]| {
+        for l in &mut f.glyphs.get_mut("Aacute").unwrap().layers {
+            for (shape, alignment) in l.shapes.iter_mut().zip(alignments) {
+                let Shape::Component(c) = shape else { continue };
+                c.info.alignment = alignment;
+            }
+        }
+    };
+    place(&mut f, [Alignment::Forced, Alignment::Disabled]);
+    let out = align_layer(&f, "Aacute", "Aacute-500").unwrap().unwrap();
+    assert_eq!((out.width, translation(&out, 1)), (500.0, (0.0, 0.0)));
+    place(&mut f, [Alignment::Default, Alignment::Disabled]);
+    assert_eq!(align_layer(&f, "Aacute", "Aacute-500").unwrap(), None);
+}

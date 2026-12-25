@@ -397,7 +397,7 @@ ref = "Reusing Shapes › Components › Automatic Alignment"
 status = "handbook"
 notes = "Documented, not yet observed. The layer is laid out at once, also when the component was aligned already but stood elsewhere, so audit.fix can put a misaligned component right. The context menu shows it for selected components that are not aligned and acts on those; with a mixed selection Enable and Disable both show (M6.34)."
 guesses = [
-  "Enable stores 0 (decided by the layer) on a layer of components only and 1 (forced) on a layer that has paths, so the item always aligns the component; enabling alignment on a component next to a path in the reference app settles it.",
+  "Enable stores 0 (decided by the layer) on a layer of aligned components only and 1 (forced) on a layer that has paths or another component that stays placed by hand (`components.autoAlignMixed`), so the item always aligns the component; enabling alignment on a component next to a path, and on one next to a component placed by hand, in the reference app settles it.",
   "With aligned and unaligned components selected both Enable and Disable Automatic Alignment show, each for the components whose state it changes; the context menu of such a selection in the reference app settles it.",
   "Enable refuses a locked component that is not aligned, since aligning would move it, and refuses every component while the font's Disable Automatic Alignment option is on, since nothing would be aligned; the context menu then leaves the item out. The context menu of a locked component in the reference app settles the first, that of a component in such a font the second.",
 ]
@@ -892,8 +892,23 @@ summary = "Automatic alignment is on by default for a glyph layer whose shapes a
 ref = "Reusing Shapes › Components › Automatic Alignment"
 status = "handbook"
 notes = "Documented, not yet observed. The file format stores alignment per component as a number: -1 off, 0 decided by the layer (this rule and components.pathOnLayerDisablesAutoAlign), 1 forced on whatever the layer holds, 3 horizontal only (GlyphsSDK file-format specification v3, `GSComponentAlignment`, Apache-2.0). The model reads it as `Alignment` (M1). Positions are stored already aligned, so a file opens with the reference's placement."
+
+[[behavior]]
+id = "components.autoAlignMixed"
+area = "components"
+milestone = "M6"
+summary = "On a layer that holds components only, some aligned and some placed by hand, the aligned bases stand side by side from the left edge and the end of that row is the width; a component placed by hand adds nothing to it. Beside a component placed by hand, a base whose alignment is decided by the layer keeps its place, and only a forced or horizontally aligned one stands in the row. When the first component is not in the row, the width is the designer's and no edit of a base changes it. Aligned marks follow their anchors in every case."
+ref = "File-format specification v3 (`GSComponentAlignment`); measured on public .glyphs sources, see notes"
+status = "inferred"
+notes = "The handbook does not say what decides the width of such a layer. Measured on the layers of about 60 public .glyphs sources the reference app saved, by comparing the stored width with the end of the row. It differs in 0.4% of 63,637 layers with one aligned base and nothing placed by hand; in 0.1% of 1,440 whose first base is forced and another base is placed by hand; in 13% of 1,658 whose first base is decided by the layer and only marks are placed by hand; in 60.7% of 298 whose first base is decided by the layer and another base is placed by hand. Aligned marks beside a component placed by hand stand off their anchor in 0.5% of 2,607 (decided by the layer) and in none of 824 (forced), the same share as in other layers. Code: `crates/model/src/aligned_row.rs` (who gives the width), `crates/components/src/align.rs` (the places)."
 guesses = [
-  "A component that is not aligned keeps its stored position but still counts: its anchors serve the marks after it and, as a base, it moves the next base to follow its stored place; a composite with one disabled base among aligned ones in the reference app settles it.",
+  "A base placed by hand ends the row: an aligned base after it keeps its stored place, also a forced one, and adds nothing to the width. In the sources such a base stands after the one placed by hand in 8 of 449 cases; a composite of a forced base, one placed by hand and another forced one in the reference app settles it.",
+  "A pixel the Pixel tool painted does not count as a component placed by hand, so painting on a composite leaves its letters aligned.",
+  "A base joined to the one before it by #exit and #entry stays joined when that one is placed by hand, and adds nothing to the width then.",
+]
+observe = [
+  "Build `Aacute` from `A` and `acutecomb`, choose Disable Automatic Alignment on the accent only, then change the right sidebearing of `A`: note whether the width of `Aacute` follows.",
+  "Build a glyph from a ring and `A`, both aligned, choose Disable Automatic Alignment on `A` and move it into the ring, then change the widths of the ring and of `A` in turn: note the width of the glyph after each.",
 ]
 
 [[behavior]]
