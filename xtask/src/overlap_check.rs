@@ -58,6 +58,10 @@ const GRID: f64 = 1.0;
 const MOVED: (f64, f64) = (26.0, 15.0);
 /// Offset and angle of Extrude.
 const EXTRUDE: (f64, f64) = (30.0, 30.0);
+/// Pieces of an edge that are swept, or not, one by one.
+const PIECES: u32 = 4;
+/// How far beside an edge its ink is looked for, in units.
+const BESIDE: f64 = 0.001;
 /// Most threads, so that a run leaves room for other work on the machine.
 const MAX_THREADS: usize = 5;
 /// Operations without a result in time after which the run stops: their threads go on and slow down the others.
@@ -123,16 +127,35 @@ fn moved(contours: &[Contour]) -> Vec<Contour> {
     paths.flat_map(|p| contours_from_bez(&(Affine::translate(MOVED) * p))).collect()
 }
 
-/// The area each edge covers on its way along `sweep`, all drawn the same way round. Together with
-/// the letter this is all the letter covers on that way, however thin its tips are. The edges of
-/// contours that cancel each other count too, though they hold no ink.
+/// Whether `p` is inside `polygons` with the nonzero rule.
+fn has_ink(polygons: &[Polygon], p: Point) -> bool {
+    let edges = polygons.iter().flat_map(|q| q.iter().zip(q.iter().cycle().skip(1)));
+    let crossed = edges.filter(|(a, b)| (a.y <= p.y) != (b.y <= p.y) && a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y) > p.x);
+    crossed.map(|(a, b)| if b.y > a.y { 1 } else { -1 }).sum::<i32>() != 0
+}
+
+/// The area the edges cover on their way along `sweep`, all drawn the same way round. Together with
+/// the letter this is all the letter covers on that way, however thin its tips are. An edge without
+/// ink on either side, as of a line drawn there and back, covers nothing.
 fn swept_edges(polygons: &[Polygon], sweep: Vec2) -> Vec<Polygon> {
-    let edges = polygons.iter().flat_map(|p| p.iter().zip(p.iter().cycle().skip(1)));
-    let area = |(&a, &b): (&Point, &Point)| {
-        let (a, b) = if (b - a).cross(sweep) < 0.0 { (b, a) } else { (a, b) };
-        vec![a, b, b + sweep, a + sweep]
-    };
-    edges.map(area).collect()
+    let mut out = Vec::new();
+    for (a, b) in polygons.iter().flat_map(|p| p.iter().zip(p.iter().cycle().skip(1))) {
+        let (a, b) = if (*b - *a).cross(sweep) < 0.0 { (*b, *a) } else { (*a, *b) };
+        let length = (b - a).hypot();
+        if length == 0.0 {
+            continue;
+        }
+        let beside = Vec2::new(a.y - b.y, b.x - a.x) * (BESIDE / length);
+        let at = |piece: u32| a.lerp(b, f64::from(piece) / f64::from(PIECES));
+        for piece in 0..PIECES {
+            let (from, to) = (at(piece), at(piece + 1));
+            let middle = from.midpoint(to);
+            if has_ink(polygons, middle + beside) || has_ink(polygons, middle - beside) {
+                out.push(vec![from, to, to + sweep, from + sweep]);
+            }
+        }
+    }
+    out
 }
 
 #[derive(Clone, Copy)]
@@ -286,7 +309,7 @@ pub struct Sources {
     pub warnings: Vec<String>,
     /// Layers in all, with and without closed paths.
     pub layers: usize,
-    /// Closed paths that make no outline, left out of their layer.
+    /// Closed paths left out of their layer: they make no outline, or [`is_damaged_test_case`].
     pub unreadable_paths: usize,
 }
 
@@ -306,7 +329,7 @@ fn is_test_case(source: &str) -> bool {
 }
 
 /// Whether `contour` is a path of a compiler test case that no operation can read, damaged on
-/// purpose. In a real font such a path stays in, and the operations fail on it.
+/// purpose. In a real font the operations get such a path, and their failure fails the run.
 pub fn is_damaged_test_case(source: &str, contour: &Contour) -> bool {
     is_test_case(source) && contour.to_bez().is_err()
 }
@@ -482,6 +505,19 @@ mod tests {
             assert_eq!(check(Op::Extrude, &drawn), Some(Verdict::Right), "{svg}");
             assert_eq!(check(Op::Extrude, &reversed), Some(Verdict::Right), "{svg}, reversed");
         }
+    }
+
+    #[test]
+    fn an_edge_without_ink_casts_no_shadow() {
+        let line = contours("M0,0 L0,300 Z");
+        assert_eq!(verdict(Op::Extrude, &line, &[], &[]), Verdict::Right);
+        let shadow = contours("M0,0 L26,15 L26,315 L0,300 Z");
+        assert!(matches!(verdict(Op::Extrude, &line, &[], &shadow), Verdict::Wrong(_)));
+        // The lower edge goes on to the right of the square and comes back.
+        let square = contours("M0,0 L0,200 L200,200 L200,0 Z");
+        let spur = contours("M0,0 L0,200 L200,200 L200,0 L400,0 Z");
+        let shadow = result(Op::Extrude, &square, &[]).unwrap();
+        assert_eq!(verdict(Op::Extrude, &spur, &[], &shadow), Verdict::Right);
     }
 
     #[test]
