@@ -84,6 +84,7 @@ pub const PARTS: &[Part] = &[
     part("compare.files", &[("edit", "/compare/files"), ("compare", "/files")], 28 * KB, Rule::Recent(compare::FILES)),
     // Five texts of 20,000 characters each, at 3 bytes a character.
     part("proof.texts", &[("proof", "/texts")], 320 * KB, Rule::Each),
+    part("proof.file", &[("proof", "/file")], 8 * KB, Rule::Last),
     part("release.formats", &[("release", "/files/formats")], KB, Rule::Last),
     part("release.folders", &[("release", "/files/folders")], 56 * KB, Rule::Each),
 ];
@@ -477,6 +478,7 @@ pub fn inside_roots(mut found: Vec<Found>) -> Vec<Found> {
     for Found { part, value } in &mut found {
         match (part.name, value) {
             ("release.folders", Value::Object(folders)) => folders.retain(|_, folder| inside(folder, file_access::check_write)),
+            ("proof.file", file) => *file = Some(file.take()).filter(|file| inside(file, file_access::check_read)).unwrap_or_default(),
             ("compare.files", Value::Array(files)) => files.retain(|file| inside(file, file_access::check_read)),
             _ => {}
         }

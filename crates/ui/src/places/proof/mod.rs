@@ -5,6 +5,7 @@
 //! |---|---|
 //! | [`kinds`] | what one chooses: the page, its text, the paper |
 //! | [`texts`] | the sample texts, by language, for what the font has |
+//! | [`text_file`] | a text from a file |
 //! | [`pairs`] | the text of the page Kerning |
 //! | [`page`] | the paper: paragraphs, their columns and lines, the letter one presses |
 //! | [`styles`] | the styles that show below each other |
@@ -23,6 +24,7 @@ pub mod pairs;
 pub mod pane;
 pub mod set;
 pub mod styles;
+pub mod text_file;
 pub mod texts;
 
 use std::collections::{BTreeMap, HashMap};
@@ -42,6 +44,7 @@ pub use self::kinds::{Format, Page, Paper, To, Wording};
 use self::page::{Block, Mark, Sheet};
 use self::set::Shapers;
 use self::styles::Styles;
+use self::text_file::{News, TextFile};
 use super::features::due::Due;
 use super::shared::mine::{Shelf, Texts};
 use super::shared::pan::{self, Move, Off};
@@ -75,6 +78,12 @@ craft::ui::words! {
         /// Among My texts: one that is not written yet.
         new_text: "glyphcraftProof.newText" = "New Text";
         file: "glyphcraftProof.file" = "From File…";
+        /// The kind of the files in the window of the system that asks for one, and what is said where there is no such window.
+        text_files: "glyphcraftProof.textFiles" = "Text files";
+        no_window: "glyphcraftProof.noWindow" = "No file window available";
+        file_long: "glyphcraftProof.fileLong" = "Text too long: only the beginning shows";
+        /// `{file}` is the name of a file that is gone or holds something else by now.
+        file_lost: template "glyphcraftProof.fileLost" = "Can’t read {file}: the sample text shows instead";
         language: "glyphcraftProof.language" = "Language";
         /// Before the word lists, in the place of the language while the text is Glyphs in words.
         words: "glyphcraftProof.words" = "Words";
@@ -303,6 +312,8 @@ pub struct Proof {
     /// The texts one typed on this computer, and the ones the font keeps.
     own: BTreeMap<String, String>,
     kept: Texts,
+    /// The file one chose a text from.
+    file: TextFile,
     /// The texts taken from this computer, the last one at the end.
     removed: Vec<Removed>,
     /// Whether Undo and Redo are about one of them now, whatever the font has to undo or to redo.
@@ -354,6 +365,7 @@ impl Default for Proof {
             mine: None,
             own: BTreeMap::new(),
             kept: Texts::new("proof.texts", texts::MAX_TEXT),
+            file: TextFile::default(),
             removed: Vec::new(),
             undoes: false,
             redoes: false,
@@ -395,15 +407,26 @@ impl Proof {
         self.columns.get(&self.page).copied().unwrap_or_else(|| self.page.columns().0)
     }
 
-    /// The text the page reads. One's own is the sample that showed before until one types.
+    /// The text the page reads. One's own is the text that showed before until one types.
     fn text(&mut self, cx: &PlaceCx<'_>) -> String {
-        if self.wording != Wording::Own {
-            return self.sample(cx, self.wording);
+        let mut wording = self.wording;
+        if wording == Wording::Own {
+            let key = self.mine(&cx.view.doc.font);
+            if let Some(typed) = self.typed(&cx.view.doc.font, key) {
+                return typed;
+            }
+            wording = self.before;
         }
-        let key = self.mine(&cx.view.doc.font);
-        match self.typed(&cx.view.doc.font, key) {
-            Some(typed) => typed,
-            None => self.sample(cx, self.before),
+        match self.file.text().filter(|_| wording == Wording::File) {
+            Some(text) => text.to_string(),
+            None => self.sample(cx, wording),
+        }
+    }
+
+    /// Reads the file whose text the page is to show, unless that was done. While it cannot be read a sample shows.
+    fn read_file(&mut self) {
+        if self.wording == Wording::File && !self.file.read_once() {
+            self.wording = Wording::Sample;
         }
     }
 
@@ -555,12 +578,17 @@ impl Proof {
     fn take(&mut self, wording: Wording) {
         if wording == Wording::Own {
             if self.wording != Wording::Own {
-                self.before = if self.wording == Wording::Capitals { Wording::Capitals } else { Wording::Sample };
+                self.before = if self.wording == Wording::Letters { Wording::Sample } else { self.wording };
             }
             self.wish = WISH;
         }
         self.wording = wording;
         self.mark = None;
+        if wording == Wording::File {
+            // It may have changed since.
+            self.file.again();
+            self.read_file();
+        }
     }
 
     /// Opens the Print dialog with the page that shows, or with `file` asks where to save it as a PDF file.
@@ -619,6 +647,14 @@ impl Place for Proof {
         self.follow_removed(cx);
         if std::mem::take(&mut self.aside) {
             cx.say(Env::of(ui).words::<ProofWords>().aside.as_str());
+        }
+        self.read_file();
+        if let Some(news) = self.file.news() {
+            let words = Env::of(ui).words::<ProofWords>();
+            match news {
+                News::Long => cx.say(words.file_long.as_str()),
+                News::Lost(file) => cx.say(words.file_lost.fill(&[("file", file.as_str())])),
+            }
         }
         if let Some(by) = pan::pinch(ui, canvas.rect) {
             self.zoom = (self.zoom * by).clamp(*ZOOM.start(), *ZOOM.end());
@@ -687,6 +723,16 @@ impl Place for Proof {
         self.kept.settle();
     }
 
+    fn open(&mut self, at: &Value, _: &mut PlaceCx<'_>) {
+        if let Some(path) = at.get("path").and_then(Value::as_str).and_then(|path| text_file::path(path).ok()) {
+            self.file.choose(path);
+            if !self.page.reads() {
+                self.turn_to(Page::Text);
+            }
+            self.take(Wording::File);
+        }
+    }
+
     fn save(&self) -> Value {
         json!({
             "page": self.page.id(),
@@ -744,7 +790,7 @@ impl Place for Proof {
     }
 
     fn work(&self) -> Vec<(&'static str, Value)> {
-        vec![("proof.texts", json!(self.own))]
+        vec![("proof.texts", json!(self.own)), ("proof.file", self.file.kept())]
     }
 
     fn take_work(&mut self, part: &str, value: &Value) {
@@ -752,6 +798,9 @@ impl Place for Proof {
             let known = own.iter().filter(|(id, _)| KEPT.contains(&id.as_str()));
             let read = known.filter_map(|(id, text)| Some((id.clone(), text.as_str()?.chars().take(texts::MAX_TEXT).collect::<String>())));
             self.own = read.collect();
+        }
+        if let Some(path) = value.as_str().filter(|_| part == "proof.file").and_then(|path| text_file::path(path).ok()) {
+            self.file.choose(path);
         }
     }
 

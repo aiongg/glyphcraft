@@ -5,10 +5,24 @@
 id = "places.proof.pages"
 area = "proofing"
 milestone = "M5"
-summary = "Proof shows sheets of A4, A3 or Letter paper, white, cream or black: a page of text, a waterfall, the table of all glyphs, all styles, kerning pairs, languages. The text is a sample in one of eight languages, capitals and figures, each glyph in words, or one's own; its style, size in points, line spacing and columns can be set. Each page has a size and columns of its own, and the size is the one on the paper. Where a word that begins a line has no room in a column, as a kerning pair between its letters, the page has fewer columns; the lists of words and the waterfall end with a whole word. Of several texts of one's own, among them those typed on pages that had a text each in earlier versions, a list chooses which one shows. A sample comes again until the first sheet is full; one's own text comes once and goes on to further sheets. The kerning page has the pairs most fonts kern, then up to 160 of the font's own, the largest values first. Print and Save as PDF give the page to the Print dialog as it is set on the screen: its lines, columns, line spacing and styles. The color of the paper stays on the screen; the window names characters that cannot be printed."
+summary = "Proof shows sheets of A4, A3 or Letter paper, white, cream or black: a page of text, a waterfall, the table of all glyphs, all styles, kerning pairs, languages. The text is a sample in one of eight languages, capitals and figures, each glyph in words, one's own or that of a file; its style, size in points, line spacing and columns can be set. Each page has a size and columns of its own, and the size is the one on the paper. Where a word that begins a line has no room in a column, as a kerning pair between its letters, the page has fewer columns; the lists of words and the waterfall end with a whole word. Of several texts of one's own, among them those typed on pages that had a text each in earlier versions, a list chooses which one shows. A sample comes again until the first sheet is full; one's own text comes once and goes on to further sheets. The kerning page has the pairs most fonts kern, then up to 160 of the font's own, the largest values first. Print and Save as PDF give the page to the Print dialog as it is set on the screen: its lines, columns, line spacing and styles. The color of the paper stays on the screen; the window names characters that cannot be printed."
 ref = "docs/ui-places.md"
 status = "inferred"
 own = true
+
+[[behavior]]
+id = "places.proof.textFile"
+area = "proofing"
+milestone = "M5"
+summary = "From File… in the list of the texts of Proof opens a plain text file, and the page shows its text as it shows one's own: once, on as many sheets as it takes. The list names the file. The window keeps the path on this computer and reads the file again when it opens and when one picks the file in the list; while it cannot be read a sample text shows, and the window says so. My texts begin with the text of the file when it showed before."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+guesses = [
+  "A text file is UTF-8, with or without a byte order mark, or UTF-16 with one; any other file is refused, and so is one without text.",
+  "A file has at most 1 MB, and the page shows the first 20,000 characters and 400 paragraphs of it.",
+  "A file that changes while its text shows is read again only when one picks it again or the window opens.",
+]
 
 [[behavior]]
 id = "places.proof.styles"

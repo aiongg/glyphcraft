@@ -203,6 +203,7 @@ fn paths_kept_for_later_stay_inside_the_automation_roots() {
     for (command, params, root) in [
         ("places.go", json!({"place": "release", "page": "files", "folder": outside, "write": true}), "write root"),
         ("places.go", json!({"place": "compare", "path": outside.join("a.ttf")}), "read root"),
+        ("places.go", json!({"place": "proof", "path": outside.join("a.txt")}), "read root"),
         ("tableViewer.openFont", json!({"path": outside.join("a.ttf")}), "read root"),
         ("tableViewer.compareWithFile", json!({"path": outside.join("a.ttf")}), "read root"),
         ("tableViewer.show", json!({"font": outside.join("a.ttf")}), "read root"),
@@ -219,12 +220,14 @@ fn paths_kept_for_later_stay_inside_the_automation_roots() {
     let states = json!({
         "release": {"files": {"folders": {"/fonts/A.glyphcraft": outside, "/fonts/B.glyphcraft": base.join("root")}}},
         "compare": {"files": [outside.join("a.ttf"), base.join("root/a.ttf")]},
+        "proof": {"file": outside.join("a.txt")},
     });
     t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": {"first": {"place": "weights", "states": states}}}}));
     t.frames(2);
     let work = t.app.places.as_ref().unwrap().stored_value()["work"].clone();
     assert_eq!(work["release.folders"], json!({"/fonts/B.glyphcraft": base.join("root")}));
     assert_eq!(work["compare.files"], json!([base.join("root/a.ttf")]));
+    assert_eq!(work["proof.file"], json!(null));
     let _ = std::fs::remove_dir_all(&base);
 }
 

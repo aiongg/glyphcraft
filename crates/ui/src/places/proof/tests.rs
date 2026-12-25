@@ -1,13 +1,17 @@
 //! Proof, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use std::sync::Arc;
+
+use craft::host::{Host, Picked, ScriptedFiles};
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Event, Modifiers, PointerButton};
 use serde_json::json;
 
+use crate::app::APP;
 use crate::dialogs::print::{PageLayout, Paper, Style};
 use crate::places::testing::{
-    choose, chord, element, found, go, keep, kept, key, masters, pinch, press, rect, said, sides, started, steps, swipe, typed_at_the_start,
+    choose, chord, element, found, go, keep, kept, key, masters, pick_row, pinch, press, rect, said, sides, started, steps, swipe, typed_at_the_start,
 };
 use crate::testing::TestApp;
 
@@ -627,6 +631,58 @@ fn rows(t: &mut TestApp, name: &str) -> Vec<String> {
     key(t, "Escape", json!({}));
     t.frames(4);
     shown
+}
+
+/// The list of the texts, whose value is the one that shows.
+fn text_list(t: &mut TestApp) -> serde_json::Value {
+    let all = t.ok("ui.elements", json!({"role": "comboBox", "limit": 2000}));
+    all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Text").unwrap().clone()
+}
+
+/// Picks `what` in the list of the texts. A row of the pages begins with the same word.
+fn take_text(t: &mut TestApp, what: &str) {
+    let list = text_list(t);
+    t.ok("ui.click", json!({"element": list["id"]}));
+    t.frames(4);
+    pick_row(t, what);
+}
+
+/// From File… asks for a file, the page shows its text, and the list names it. It is read again when one comes back to it.
+/// One that is no text is refused, and one that is gone leaves the sample text.
+#[test]
+fn the_text_of_a_file_shows_and_the_list_names_it() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-proof-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Story.txt");
+    std::fs::write(&file, "\u{feff}ooo\r\n\r\nhon\r\n").unwrap();
+    let mut t = started();
+    let chooser = Arc::new(ScriptedFiles::held());
+    t.app.host = Arc::new(Host::builder(APP).files(chooser.clone()).build());
+    go(&mut t, json!({"place": "proof"}));
+    take_text(&mut t, "From File…");
+    chooser.answer(Picked::Paths(vec![file.clone()])).unwrap();
+    t.frames(6);
+    assert_eq!((lines(&mut t, "ooo").len(), lines(&mut t, "hon").len()), (1, 1));
+    assert_eq!(text_list(&mut t)["value"], "Story.txt");
+
+    std::fs::write(&file, "nono").unwrap();
+    take_text(&mut t, "Uppercase and figures");
+    take_text(&mut t, "Story.txt");
+    assert_eq!((lines(&mut t, "nono").len(), lines(&mut t, "ooo").len()), (1, 0));
+
+    let picture = dir.join("Picture.png");
+    std::fs::write(&picture, [0x89, b'P', b'N', b'G', 0, 0]).unwrap();
+    let error = t.error("engine.execute", json!({"command": "places.go", "params": {"place": "proof", "path": picture}}));
+    assert!(error.contains("plain text"), "{error}");
+    assert_eq!(lines(&mut t, "nono").len(), 1);
+
+    let stored = t.app.places.as_ref().unwrap().stored_value();
+    assert_eq!((&stored["work"]["proof.file"], &stored["last"]["first"]["states"]["proof"]["text"]), (&json!(file), &json!("file")));
+    std::fs::remove_dir_all(&dir).unwrap();
+    take_text(&mut t, "Uppercase and figures");
+    take_text(&mut t, "Story.txt");
+    assert_eq!(said(&mut t), json!("Can’t read Story.txt: the sample text shows instead"));
+    assert_eq!(t.app.places.as_ref().unwrap().stored_value()["last"]["first"]["states"]["proof"]["text"], json!("sample"));
 }
 
 /// Texts of the pages that once had one each stand under My texts, each once, beside the one that was there. They stay
