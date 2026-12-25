@@ -7,7 +7,7 @@ use glyphcraft_geom::Point;
 use crate::MAX_LASSO_POINTS;
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
-use crate::hit::hit_test;
+use crate::hit::pick_test;
 use crate::output::{Action, Output, Overlay, OverlayKind};
 use crate::selection::{Selection, in_region};
 use crate::tool::{Context, Tool};
@@ -46,7 +46,7 @@ impl LassoTool {
                     selection.insert(item);
                 }
             }
-        } else if let Some(hit) = hit_test(cx.scene, &cx.view, ev.pos, cx.settings.hit_tolerance) {
+        } else if let Some(hit) = pick_test(cx.scene, &cx.view, ev.pos, cx.settings.hit_tolerance, false) {
             for item in hit.items() {
                 if d.extend {
                     selection.toggle(item);

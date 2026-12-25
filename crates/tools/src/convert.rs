@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::draw::constrain;
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
-use crate::hit::{Hit, HitResult, hit_test};
+use crate::hit::{Hit, HitResult, hit_test, pick_test};
 use crate::node_facts::owner;
 use crate::options::Convert;
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
@@ -126,9 +126,13 @@ pub struct ConvertTool {
     hover: Option<HitResult>,
 }
 
+fn is_point(hit: &HitResult) -> bool {
+    matches!(hit.hit, Hit::Node { .. } | Hit::Handle { .. })
+}
+
 impl ConvertTool {
     fn hit(cx: &Context<'_>, pos: Point) -> Option<HitResult> {
-        hit_test(cx.scene, &cx.view, pos, cx.settings.hit_tolerance).filter(|h| matches!(h.hit, Hit::Node { .. } | Hit::Handle { .. }))
+        pick_test(cx.scene, &cx.view, pos, cx.settings.hit_tolerance, false).filter(is_point)
     }
 }
 
@@ -143,7 +147,8 @@ impl Tool for ConvertTool {
         }
         match ev.kind {
             PointerKind::Move => {
-                self.hover = Self::hit(cx, ev.pos);
+                let locked = || hit_test(cx.scene, &cx.view, ev.pos, cx.settings.hit_tolerance).filter(is_point);
+                self.hover = Self::hit(cx, ev.pos).or_else(locked);
                 Output::default()
             }
             PointerKind::Down => {

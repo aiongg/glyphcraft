@@ -11,12 +11,12 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_geom::Point;
-use glyphcraft_model::{LayerSide, NodeKind, Shape};
+use glyphcraft_model::{LayerSide, NodeKind, Path, Shape};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::MAX_SELECTION_LIST;
-use crate::attachment::{AttachmentKind, host_editable, is_selectable};
+use crate::attachment::{AttachmentKind, host_editable, is_selectable, on_locked_path};
 use crate::geometry::point_in_polygon;
 use crate::scene::Scene;
 
@@ -299,12 +299,22 @@ impl Selection {
 
     /// Drops every entry that `scene` does not draw: points, anchors, annotations and guides that are switched off,
     /// guides whose filter leaves the glyph out, and the points of paths outside the path focus. Hidden things cannot
-    /// be moved or deleted unseen.
+    /// be moved or deleted unseen. What is locked goes too ([`Selection::retain_free`]).
     pub fn retain_shown(&mut self, scene: &Scene) {
         self.points.retain(|&(s, _)| scene.nodes_shown && scene.shape_editable(s));
         self.anchors.retain(|_| scene.anchors_shown);
         self.annotations.retain(|_| scene.annotations_shown);
         self.guides.retain(|&g| scene.guide_shown(g));
+        self.retain_free(scene);
+    }
+
+    /// Drops every entry that a lock keeps from being selected ([`Scene::item_locked`]), also one that was selected
+    /// before it was locked.
+    pub fn retain_free(&mut self, scene: &Scene) {
+        let held: Vec<Item> = self.items().into_iter().filter(|item| scene.item_locked(item)).collect();
+        for item in &held {
+            self.remove(item);
+        }
     }
 
     /// The selected on-curve nodes.
@@ -341,6 +351,22 @@ impl Selection {
     }
 }
 
+/// The paths whose points can be selected: shown, and not locked.
+fn free_paths<'a>(scene: &'a Scene<'_>) -> impl Iterator<Item = (usize, &'a Path)> + 'a {
+    scene.shown_paths().filter(|(_, path)| !path.info.locked)
+}
+
+/// The names of the anchors that can be selected.
+fn free_anchors<'a>(scene: &'a Scene<'_>) -> impl Iterator<Item = String> + 'a {
+    scene.shown_anchors().iter().filter(|a| !a.info.locked).map(|a| a.name.clone())
+}
+
+/// The components that can be selected, by shape index.
+fn free_components<'a>(scene: &'a Scene<'_>) -> impl Iterator<Item = usize> + 'a {
+    let shapes = scene.layer.shapes.iter().enumerate();
+    shapes.filter(move |(i, shape)| matches!(shape, Shape::Component(_)) && scene.shape_editable(*i) && !scene.shape_locked(*i)).map(|(i, _)| i)
+}
+
 /// Every point of the path at `shape` (what a double-click near a segment selects).
 pub fn path_points(scene: &Scene, shape: usize) -> Selection {
     let mut s = Selection::new();
@@ -352,24 +378,21 @@ pub fn path_points(scene: &Scene, shape: usize) -> Selection {
 
 /// `edit.selectAll`: every point of every path; when they are all selected already, the anchors
 /// and components too; when those are all selected as well, the corner, cap and segment components
-/// and brushes (foreground only).
+/// and brushes (foreground only). What is locked is left out, here and in every selection below.
 pub fn select_all(scene: &Scene, current: &Selection) -> Selection {
     let mut s = Selection::new();
-    for (i, path) in scene.shown_paths() {
+    for (i, path) in free_paths(scene) {
         s.points.extend((0..path.nodes.len()).map(|n| (i, n)));
     }
     if !s.points.is_subset(&current.points) {
         return s;
     }
-    s.anchors.extend(scene.shown_anchors().iter().map(|a| a.name.clone()));
-    for (i, shape) in scene.layer.shapes.iter().enumerate() {
-        if matches!(shape, Shape::Component(_)) && scene.shape_editable(i) {
-            s.shapes.insert(i);
-        }
-    }
+    s.anchors.extend(free_anchors(scene));
+    s.shapes.extend(free_components(scene));
     if scene.side == LayerSide::Foreground && s.anchors.is_subset(&current.anchors) && s.shapes.is_subset(&current.shapes) {
         let hints = scene.layer.info.hints.iter().enumerate();
-        s.hints.extend(hints.filter(|&(i, h)| is_selectable(&scene.layer, i) && host_editable(scene, h)).map(|(i, _)| i));
+        s.hints
+            .extend(hints.filter(|&(i, h)| is_selectable(&scene.layer, i) && host_editable(scene, h) && !on_locked_path(scene, h)).map(|(i, _)| i));
     }
     s
 }
@@ -377,10 +400,10 @@ pub fn select_all(scene: &Scene, current: &Selection) -> Selection {
 /// `edit.invertSelection`: the points and anchors that are not selected.
 pub fn invert(scene: &Scene, current: &Selection) -> Selection {
     let mut s = Selection::new();
-    for (i, path) in scene.shown_paths() {
+    for (i, path) in free_paths(scene) {
         s.points.extend((0..path.nodes.len()).map(|n| (i, n)).filter(|p| !current.points.contains(p)));
     }
-    s.anchors.extend(scene.shown_anchors().iter().map(|a| a.name.clone()).filter(|a| !current.anchors.contains(a)));
+    s.anchors.extend(free_anchors(scene).filter(|a| !current.anchors.contains(a)));
     s
 }
 
@@ -388,18 +411,15 @@ pub fn invert(scene: &Scene, current: &Selection) -> Selection {
 /// selected, in shape order, then the anchors, then the local guides, then the global guides.
 pub fn tab_order(scene: &Scene) -> Vec<Item> {
     let mut out = Vec::new();
-    for (i, path) in scene.shown_paths() {
+    for (i, path) in free_paths(scene) {
         out.extend((0..path.nodes.len()).map(|n| Item::Point(i, n)));
     }
-    for (i, shape) in scene.layer.shapes.iter().enumerate() {
-        if matches!(shape, Shape::Component(_)) && scene.shape_editable(i) {
-            out.push(Item::Shape(i));
-        }
-    }
-    out.extend(scene.shown_anchors().iter().map(|a| Item::Anchor(a.name.clone())));
+    out.extend(free_components(scene).map(Item::Shape));
+    out.extend(free_anchors(scene).map(Item::Anchor));
     if scene.guides_shown {
-        out.extend((0..scene.local_guides().len()).map(|index| Item::Guide(GuideRef { scope: GuideScope::Local, index })));
-        out.extend(scene.shown_global_guides().map(|(index, _)| Item::Guide(GuideRef { scope: GuideScope::Global, index })));
+        let local = scene.local_guides().iter().enumerate().map(|(index, g)| (GuideRef { scope: GuideScope::Local, index }, g));
+        let global = scene.shown_global_guides().map(|(index, g)| (GuideRef { scope: GuideScope::Global, index }, g));
+        out.extend(local.chain(global).filter(|(_, g)| !g.locked).map(|(at, _)| Item::Guide(at)));
     }
     out
 }
@@ -425,7 +445,7 @@ pub fn in_region(scene: &Scene, polygon: &[Point], nodes_only: bool, components:
     if polygon.len() < 3 {
         return s;
     }
-    for (i, path) in scene.shown_paths() {
+    for (i, path) in free_paths(scene) {
         let owners = if scene.hidden_handles.is_empty() { Vec::new() } else { crate::apart::owners(path) };
         let inside = |n: usize| path.nodes.get(n).is_some_and(|node| point_in_polygon(node.point(), polygon));
         for (n, node) in path.nodes.iter().enumerate() {
@@ -440,19 +460,23 @@ pub fn in_region(scene: &Scene, polygon: &[Point], nodes_only: bool, components:
             }
         }
     }
-    for e in scene.extra_nodes.iter().filter(|e| scene.shape_editable(e.a.0) && scene.shape_editable(e.b.0)) {
+    for e in scene
+        .extra_nodes
+        .iter()
+        .filter(|e| scene.shape_editable(e.a.0) && scene.shape_editable(e.b.0) && !scene.item_locked(&Item::Intersection(e.key())))
+    {
         if point_in_polygon(e.at, polygon) {
             s.intersections.insert(e.key());
         }
     }
-    for a in scene.shown_anchors() {
+    for a in scene.shown_anchors().iter().filter(|a| !a.info.locked) {
         if point_in_polygon(Point::new(a.x, a.y), polygon) {
             s.anchors.insert(a.name.clone());
         }
     }
     if components {
         for c in scene.components() {
-            if scene.shape_editable(c.shape) && c.nodes.iter().any(|p| point_in_polygon(*p, polygon)) {
+            if scene.shape_editable(c.shape) && !scene.shape_locked(c.shape) && c.nodes.iter().any(|p| point_in_polygon(*p, polygon)) {
                 s.shapes.insert(c.shape);
             }
         }

@@ -42,7 +42,7 @@ use crate::free_parts::Freed;
 use crate::geometry::{dist, finite, rect_corners};
 use crate::guide_drag::GuideDrag;
 use crate::hint_drag::HintDrag;
-use crate::hit::{Hit, HitResult, hit_test_with_corners};
+use crate::hit::{Hit, HitResult, hit_test_with_corners, pick_test};
 use crate::magnetic::Magnetic;
 use crate::node_facts::{change_type, locked_handle, on_lock, owner};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, offset_badge};
@@ -297,6 +297,11 @@ impl SmartDrag {
     }
 }
 
+/// What a press at `pos` selects.
+fn pick(cx: &Context<'_>, pos: Point) -> Option<HitResult> {
+    pick_test(cx.scene, &cx.view, pos, cx.settings.hit_tolerance, true)
+}
+
 /// The Select tool.
 #[derive(Clone, Debug, Default)]
 pub struct SelectTool {
@@ -335,7 +340,9 @@ impl SelectTool {
         match ev.kind {
             PointerKind::Move => {
                 if matches!(self.state, State::Idle) {
-                    self.hover = hit_test_with_corners(cx.scene, &cx.view, ev.pos, cx.settings.hit_tolerance);
+                    // Something locked shows that it is, where a press takes nothing else.
+                    let locked = || hit_test_with_corners(cx.scene, &cx.view, ev.pos, cx.settings.hit_tolerance);
+                    self.hover = pick(cx, ev.pos).or_else(locked);
                 }
                 Output::default()
             }
@@ -379,7 +386,7 @@ impl SelectTool {
             }
             return out;
         }
-        let Some(hit) = hit_test_with_corners(scene, &cx.view, ev.pos, cx.settings.hit_tolerance) else {
+        let Some(hit) = pick(cx, ev.pos) else {
             let base = if ev.mods.shift { cx.selection.clone() } else { Selection::new() };
             if !ev.mods.shift && !cx.selection.is_empty() {
                 out.push(Action::Select { selection: Selection::new() });
@@ -643,7 +650,7 @@ impl SelectTool {
     fn double_click(&mut self, cx: &Context<'_>, ev: &PointerEvent) -> Output {
         let mut out = self.cancel();
         out.handled = true;
-        let Some(hit) = hit_test_with_corners(cx.scene, &cx.view, ev.pos, cx.settings.hit_tolerance) else { return out };
+        let Some(hit) = pick(cx, ev.pos) else { return out };
         match hit.hit {
             Hit::Node { shape, node } if !hit.locked && !ev.mods.shift => {
                 let mut params = cx.scene.target();
