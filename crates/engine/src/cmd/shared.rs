@@ -12,7 +12,6 @@ use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_data::{Link, MetricLine, line_links, links};
 use glyphcraft_model::guide_follow::{self, BothGuides, Reference};
-use glyphcraft_model::plist::{Num, Number, Str, Value as Plist};
 use glyphcraft_model::{
     Font, Guide, Hint, HoiCurve, Layer, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, Master, Path, RawShape, Renamed, Shape, ShapeId, Transform,
     hint_place,

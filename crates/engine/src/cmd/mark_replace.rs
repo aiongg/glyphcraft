@@ -16,7 +16,7 @@ use glyphcraft_components::propagate::{BaseRead, base_read};
 use glyphcraft_geom::{BezPath, PathEl, Point, Rect, Shape as _};
 use glyphcraft_hinting::{RemapMode, RemapReport, remap_layer};
 use glyphcraft_model::attach::{fit_layer, fitting_cost};
-use glyphcraft_model::{Component, Font, Glyph, Layer, LayerSide, Shape};
+use glyphcraft_model::{Component, Font, Glyph, Layer, Shape};
 
 use super::drawn_shape::farthest;
 use super::holds::layer_name;
