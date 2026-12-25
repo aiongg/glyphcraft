@@ -10,6 +10,9 @@
 //! ([`crate::file_access`]). A file that changed on disk since its text was read here is written only when the caller
 //! names it. Recovery copies hold the font alone: a crash loses texts that were not written.
 //!
+//! A changed text can wait for a file that whoever asks may not read ([`Place::Hidden`]). A reply then has the name the
+//! code gives it and one fixed sentence, whatever is at its place and wherever a link leads.
+//!
 //! [`bring_along`] writes the files into another folder the font goes to; a save there uses it ([`with_save`]).
 //!
 //! # What is remembered of a file
@@ -65,6 +68,8 @@ pub struct IncludeState {
     disk: Arc<BTreeMap<PathBuf, OnDisk>>,
     /// Those of `texts` that differ from it.
     changed: IncludeTexts,
+    /// What each file of `texts` was called when its text was changed: its path from the folder includes are read from.
+    names: Arc<BTreeMap<PathBuf, String>>,
     /// The files the running command wrote ([`IncludeState::begin_command`]).
     writes: Vec<Write>,
 }
@@ -127,8 +132,9 @@ impl IncludeState {
         before
     }
 
-    fn set(&mut self, path: PathBuf, text: Arc<str>, disk: OnDisk) {
+    fn set(&mut self, path: PathBuf, name: String, text: Arc<str>, disk: OnDisk) {
         Arc::make_mut(&mut self.disk).insert(path.clone(), disk);
+        Arc::make_mut(&mut self.names).insert(path.clone(), name);
         self.texts.insert(path, text);
         self.compare();
     }
@@ -183,6 +189,13 @@ impl IncludeState {
             };
             if let Some(state) = state {
                 disk.insert(m.to.clone(), state);
+            }
+        }
+        // A file keeps its name in the new folder.
+        let names = Arc::clone(&self.names);
+        for m in moves {
+            if let Some(name) = names.get(&m.from) {
+                Arc::make_mut(&mut self.names).insert(m.to.clone(), name.clone());
             }
         }
         self.texts = relocated(&self.texts, moves);
@@ -297,8 +310,12 @@ impl File {
 /// The files on disk the active document's feature code includes, in the order it reads them. They are read now.
 pub fn files(s: &Session) -> Result<Vec<File>> {
     let doc = s.doc()?;
-    let dir = doc.path.as_deref().and_then(crate::cmd::source_feature_dir);
-    Ok(included(doc, dir).into_iter().map(|file| describe(doc, file)).collect())
+    Ok(included(doc, folder(doc)).into_iter().map(|file| describe(doc, file)).collect())
+}
+
+/// The folder the code of `doc` reads its includes from.
+fn folder(doc: &DocState) -> Option<PathBuf> {
+    doc.path.as_deref().and_then(crate::cmd::source_feature_dir)
 }
 
 /// The files the code of `doc` includes, read from the folder `dir`.
@@ -319,7 +336,7 @@ fn included(doc: &DocState, dir: Option<PathBuf>) -> Vec<IncludedFile> {
 }
 
 fn describe(doc: &DocState, file: IncludedFile) -> File {
-    let IncludedFile { name, path, text, lossy } = file;
+    let IncludedFile { name, path, text, lossy, .. } = file;
     let (stored, unread) = match text {
         Ok(text) => (text, None),
         Err(why) => (Arc::from(""), Some(why)),
@@ -501,7 +518,7 @@ fn set_active(s: &mut Session, p: &Params) -> Result<Value> {
             note(doc, before);
         }
     }
-    doc.includes.set(path.clone(), text, disk);
+    doc.includes.set(path.clone(), file.name.clone(), text, disk);
     doc.bump_revision();
     let changed = doc.includes.changed.get(&path).is_some();
     if let Some(dropped) = dropped {
@@ -510,26 +527,64 @@ fn set_active(s: &mut Session, p: &Params) -> Result<Value> {
     Ok(json!({ "include": file.name, "changed": changed }))
 }
 
-/// A changed text not written yet: the file's name, its path, and the text.
-type Unwritten = (String, PathBuf, Arc<str>);
+/// A changed text not written yet.
+struct Unwritten {
+    /// What replies call its file.
+    name: String,
+    path: PathBuf,
+    text: Arc<str>,
+    place: Place,
+}
 
-/// The texts not written yet.
+/// Where the file of a changed text is, to whoever asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// The code reads it.
+    Read,
+    /// The code does not read it: it stopped including the file, or was saved into another folder. Its name is the whole
+    /// path.
+    Elsewhere,
+    /// It may not be read, so nothing is told of it: neither where it is, nor whether it is there or changed.
+    Hidden,
+}
+
+/// What a hidden file is called when the code that may be read does not name it.
+const UNNAMED: &str = "an included file that may not be read";
+/// Why a hidden file is not written.
+const HIDDEN: &str = "it may not be read here, so it is not written either";
+
+/// The texts not written yet, by name: the order of their paths would tell something of a hidden one.
 fn unwritten(s: &Session) -> Result<Vec<Unwritten>> {
     let doc = s.doc()?;
     if doc.changed_includes().is_empty() {
         return Ok(Vec::new());
     }
-    let known = files(s)?;
-    // The code may have stopped including one, or was saved into another folder.
-    let name = |path: &Path| known.iter().find(|f| f.path.as_deref() == Some(path)).map_or_else(|| path.display().to_string(), |f| f.name.clone());
-    Ok(doc.changed_includes().iter().map(|(path, text)| (name(path), path.clone(), Arc::clone(text))).collect())
+    let known = included(doc, folder(doc));
+    let called = |path: &Path| {
+        if !file_access::may_name(path) {
+            // Only what the code says and what the file was called when its text was changed: the disk is not asked.
+            let was = doc.includes.names.get(path);
+            let says = was.and_then(|was| known.iter().find(|f| f.tried.contains(was)));
+            return (says.map_or_else(|| UNNAMED.to_string(), |f| f.name.clone()), Place::Hidden);
+        }
+        let read = known.iter().find(|f| f.path.as_deref() == Some(path));
+        read.map_or_else(|| (path.display().to_string(), Place::Elsewhere), |f| (f.name.clone(), Place::Read))
+    };
+    let mut out: Vec<Unwritten> = Vec::new();
+    for (path, text) in doc.changed_includes().iter() {
+        let (name, place) = called(path);
+        out.push(Unwritten { name, path: path.clone(), text: Arc::clone(text), place });
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
 }
 
 /// An included file a save asks about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Waiting {
     pub name: String,
-    /// Its text was changed here, and the file by something else on disk since: writing it would replace that.
+    /// Its text was changed here, and the file by something else on disk since: writing it would replace that. Also said
+    /// of every file that may not be read.
     pub conflict: bool,
     /// It goes along into the folder the font is saved into, and a different file has its place there.
     pub taken: bool,
@@ -557,11 +612,10 @@ pub fn waiting(s: &Session, given: &Value) -> Result<Vec<Waiting>> {
     let doc = s.doc()?;
     let going = going(s, &Params::new("file.saveAs", given)?);
     let mut out = Vec::new();
-    for (name, path, text) in unwritten(s)? {
+    for Unwritten { name, path, text, place } in unwritten(s)? {
         if !goes(&going, &path) {
-            // Only a file the code does not read is called by its whole path ([`unwritten`]).
-            let elsewhere = Path::new(&name) == path;
-            out.push(Waiting { conflict: moved_on(doc, &path, &text).unwrap_or(true), name, taken: false, elsewhere });
+            let conflict = place == Place::Hidden || moved_on(doc, &path, &text).unwrap_or(true);
+            out.push(Waiting { name, conflict, taken: false, elsewhere: place == Place::Elsewhere });
         }
     }
     let taken = going.into_iter().filter(|a| matches!(a.fate, Fate::Goes { there: There::Another, .. }));
@@ -584,7 +638,10 @@ pub fn write_with(given: &Map<String, Value>, includes: &[Waiting]) -> Map<Strin
 /// `replace` does not say yes to its name. `key` is the parameter that names those.
 fn check(s: &Session, p: &Params, texts: &[Unwritten], key: &str, replace: &dyn Fn(&str) -> bool) -> Result<()> {
     let doc = s.doc()?;
-    for (name, path, text) in texts {
+    for Unwritten { name, path, text, place } in texts {
+        if *place == Place::Hidden {
+            return Err(p.bad(format!("`{name}` cannot be written: {HIDDEN}")));
+        }
         if let Some(why) = write_refused(path) {
             return Err(p.bad(format!("`{name}` cannot be written: {why}")));
         }
@@ -600,7 +657,7 @@ fn check(s: &Session, p: &Params, texts: &[Unwritten], key: &str, replace: &dyn 
 fn put(s: &mut Session, texts: Vec<Unwritten>) -> Result<(Vec<String>, Vec<String>)> {
     let doc = s.doc_mut()?;
     let (mut written, mut failed) = (Vec::new(), Vec::new());
-    for (name, path, text) in texts {
+    for Unwritten { name, path, text, .. } in texts {
         let before = io::read_file(&path).ok().and_then(|bytes| String::from_utf8(bytes).ok()).map(Arc::from);
         match glyphcraft_format::write_atomic(&path, text.as_bytes()) {
             Ok(()) => {
@@ -624,10 +681,10 @@ pub(crate) fn write_command(s: &mut Session, p: &Params) -> Result<Value> {
     let every = p.get("force") == Some(&Value::Bool(true));
     let mut texts = unwritten(s)?;
     if let Some(only) = &only {
-        if let Some(unknown) = only.iter().find(|name| !texts.iter().any(|(n, ..)| n == *name)) {
+        if let Some(unknown) = only.iter().find(|name| !texts.iter().any(|t| t.name == **name)) {
             return Err(p.bad(format!("`{unknown}` is no included file with changes that are not written")));
         }
-        texts.retain(|(name, ..)| only.contains(&name.as_str()));
+        texts.retain(|t| only.contains(&t.name.as_str()));
     }
     check(s, p, &texts, "force", &|name| every || forced.contains(&name))?;
     let (written, failed) = put(s, texts)?;
@@ -639,7 +696,7 @@ pub(crate) fn write_command(s: &mut Session, p: &Params) -> Result<Value> {
         }
         return Err(p.bad(why));
     }
-    let left: Vec<String> = unwritten(s)?.into_iter().map(|(name, ..)| name).collect();
+    let left: Vec<String> = unwritten(s)?.into_iter().map(|t| t.name).collect();
     Ok(json!({ "written": written, "unwritten": left }))
 }
 
@@ -665,14 +722,13 @@ pub(crate) fn with_save(s: &mut Session, p: &Params, save: impl FnOnce(&mut Sess
         // One that goes along is written there alone.
         let going = going(s, p);
         texts = unwritten(s)?;
-        texts.retain(|(_, path, _)| !goes(&going, path));
+        texts.retain(|t| !goes(&going, &t.path));
         check(s, p, &texts, "replaceIncluded", &replaced)?;
     }
     let mut reply = save(s)?;
     let (written, mut warnings) = if texts.is_empty() { Default::default() } else { put(s, texts)? };
     let brought = places.map(|(from, to)| follow_font(s, &from, to, &replaced)).unwrap_or_default();
-    let mut unsaved: Vec<String> = unwritten(s).unwrap_or_default().into_iter().map(|(name, ..)| name).collect();
-    unsaved.sort();
+    let unsaved: Vec<String> = unwritten(s).unwrap_or_default().into_iter().map(|t| t.name).collect();
     if let Some(map) = reply.as_object_mut() {
         for (key, names) in [("includedFilesWritten", written), ("includedFilesBrought", brought.names), ("includedFilesUnsaved", unsaved)] {
             if !names.is_empty() {
@@ -719,7 +775,7 @@ fn follow_font(s: &mut Session, from: &IncludeFolder, to: IncludeFolder, replace
 
 /// Refuses to close a document with changed texts, which a save of the font does not write.
 pub(crate) fn refuse_loss(s: &Session, p: &Params) -> Result<()> {
-    let names: Vec<String> = unwritten(s)?.into_iter().map(|(name, ..)| format!("`{name}`")).collect();
+    let names: Vec<String> = unwritten(s)?.into_iter().map(|t| format!("`{}`", t.name)).collect();
     if names.is_empty() {
         return Ok(());
     }

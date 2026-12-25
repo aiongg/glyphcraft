@@ -156,13 +156,17 @@ fn a_request_does_not_learn_what_is_outside_the_folder_it_may_read() {
     let states = ["nothing", "file", "not text", "folder", "link"];
     // The last one names a file that may be read, by way of a folder that may not.
     let names = ["../away", "../away/x.fea", "link", "link/x.fea", "../away/../font/rules.fea"];
-    for (i, name) in names.into_iter().enumerate() {
-        let (mut s, dir) = including(&format!("includes-untold-{i}"), name);
-        std::fs::write(dir.join("main.fea"), format!("feature liga {{\n  include({name});\n}} liga;\n")).unwrap();
+    // The code names it itself, or through a file in a folder of its own, where it is looked for in both folders.
+    for (i, (name, nested)) in names.into_iter().flat_map(|name| [(name, false), (name, true)]).enumerate() {
+        let first = if nested { "parts/all.fea" } else { name };
+        let (mut s, dir) = including(&format!("includes-untold-{i}"), first);
+        std::fs::write(dir.join("main.fea"), format!("feature liga {{\n  include({first});\n}} liga;\n")).unwrap();
+        std::fs::create_dir_all(dir.join("parts")).unwrap();
+        std::fs::write(dir.join("parts/all.fea"), format!("include({name});\n")).unwrap();
         let away = dir.parent().unwrap().join("away");
         let other = dir.parent().unwrap().join("other.fea");
         std::fs::write(&other, "sub a by b;\n").unwrap();
-        symlink(&away, dir.join("link")).unwrap();
+        symlink(&away, dir.join(if nested { "parts/link" } else { "link" })).unwrap();
         // The first compile is not a kept one, as every later one is.
         told(&mut s, &dir, name);
         let nothing = told(&mut s, &dir, name);
@@ -177,7 +181,7 @@ fn a_request_does_not_learn_what_is_outside_the_folder_it_may_read() {
                 "link" => symlink(&other, &away).unwrap(),
                 _ => {}
             }
-            assert_eq!(told(&mut s, &dir, name), nothing, "{name}, {state}");
+            assert_eq!(told(&mut s, &dir, name), nothing, "{name}, {nested}, {state}");
             match state {
                 "folder" => std::fs::remove_dir_all(&away).unwrap(),
                 "nothing" => {}
@@ -192,11 +196,25 @@ fn a_request_does_not_learn_what_is_outside_the_folder_it_may_read() {
     }
 }
 
-/// The person at the window is told what is wrong, and a compile kept for the one is not given to the other.
+/// The person at the window is told what is wrong, and a compile kept for the one is not given to the other: also of an
+/// absolute path, which is not looked for, and of a font without a file, whose code has no folder to look in.
 #[test]
 fn a_person_is_told_that_an_included_file_is_not_there() {
     let (mut s, dir) = including("includes-exact", "../away.fea");
     let roots = AutomationRoots::new(Some(&dir), Some(&dir)).unwrap().unwrap();
+    let mut unsaved = Session::with_document();
+    run(&mut unsaved, "font.features.addFeature", json!({"tag": "liga", "code": "include(away.fea);"}));
+    let (mut absolute, of_absolute) = including("includes-exact-absolute", "/away.fea");
+    for (s, of) in [(&mut unsaved, "no folder"), (&mut absolute, "absolute")] {
+        let mut compile = || run(s, "font.features.compile", json!({}))["diagnostics"].to_string();
+        for _ in 0..2 {
+            let asked = confine(Some(&roots), &mut compile);
+            assert!(asked.contains("or may not be read"), "{of}: {asked}");
+            let exact = compile();
+            assert!(exact.contains("not found") && !exact.contains("or may not be read"), "{of}: {exact}");
+        }
+    }
+    std::fs::remove_dir_all(of_absolute.parent().unwrap()).unwrap();
     let compile = |s: &mut Session| run(s, "font.features.compile", json!({}))["diagnostics"].to_string();
     let asked = |s: &mut Session| confine(Some(&roots), || compile(s));
     let hedged = "or may not be read";
@@ -245,6 +263,107 @@ fn a_request_does_not_learn_whether_a_file_it_may_not_read_changed() {
     std::fs::remove_file(&secret).unwrap();
     assert_eq!(asked(), before);
     std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
+/// What the commands about changed texts say to a request confined to the folder `dir` of the changed file it is told is
+/// called `name`. The file is never written.
+#[cfg(unix)]
+fn told_of_changed(s: &mut Session, dir: &std::path::Path, name: &str) -> Vec<String> {
+    let roots = AutomationRoots::new(Some(dir), Some(dir)).unwrap().unwrap();
+    confine(Some(&roots), || {
+        let next = json!({"path": dir.join("next/Font.glyphcraft")});
+        let mut out: Vec<String> = [("file.save", json!({})), ("file.saveAs", next)]
+            .into_iter()
+            .map(|(command, params)| {
+                let asked = run(s, "file.questions", json!({"command": command, "params": params}));
+                assert_eq!(asked["questions"][0]["includes"][0]["include"], name, "{asked}");
+                asked.to_string()
+            })
+            .collect();
+        let unsaved = run(s, "file.save", json!({}))["includedFilesUnsaved"].clone();
+        assert_eq!(unsaved, json!([name]));
+        out.push(unsaved.to_string());
+        for (id, params) in [
+            ("file.save", json!({"includedFiles": "write"})),
+            ("file.save", json!({"includedFiles": "write", "replaceIncluded": [name]})),
+            ("file.close", json!({})),
+            ("font.features.writeIncluded", json!({})),
+            ("font.features.writeIncluded", json!({"includes": [name], "force": true})),
+        ] {
+            let e = refused(s, id, params);
+            assert!(e.contains(name), "{id}: {e}");
+            out.push(e);
+        }
+        out.push(refused(s, "font.features.setIncluded", json!({"include": name, "code": "# theirs\n"})));
+        out.push(run(s, "font.features.includedFiles", json!({})).to_string());
+        out
+    })
+}
+
+/// A changed text can wait for a file outside the read root, or behind a link that leads there. A request gets the name
+/// the code it may read has for it, and the same replies whatever is outside.
+#[cfg(unix)]
+#[test]
+fn a_request_does_not_learn_what_is_behind_a_changed_text() {
+    use std::os::unix::fs::symlink;
+    // The statement in the code, the link and where it leads, the name of the changed file and what a request is told.
+    let cases = [
+        ("link.fea", "link.fea", "private/real.fea", "link.fea", "link.fea"),
+        ("link/real.fea", "link", "private", "link/real.fea", "link/real.fea"),
+        ("../private/real.fea", "unused", "private", "../private/real.fea", "../private/real.fea"),
+        // Named in an included file, and found beside that.
+        ("parts/all.fea", "parts/link.fea", "private/real.fea", "parts/link.fea", "link.fea"),
+        // Named only in a file outside.
+        ("link.fea", "link.fea", "private/real.fea", "../private/deep.fea", "an included file that may not be read"),
+    ];
+    for (i, (include, link, to, changed, name)) in cases.into_iter().enumerate() {
+        let (mut s, dir) = including(&format!("includes-hidden-{i}"), include);
+        let base = dir.parent().unwrap().to_path_buf();
+        let private = base.join("private");
+        let clear = || {
+            let _ = std::fs::remove_dir_all(&private).or_else(|_| std::fs::remove_file(&private));
+        };
+        let fill = |text: &str| {
+            std::fs::create_dir_all(&private).unwrap();
+            std::fs::write(private.join("real.fea"), format!("include(../private/deep.fea);\n{text}")).unwrap();
+            std::fs::write(private.join("deep.fea"), text).unwrap();
+        };
+        clear();
+        fill("sub a by b;\n");
+        std::fs::create_dir_all(dir.join("parts")).unwrap();
+        std::fs::create_dir_all(dir.join("next")).unwrap();
+        std::fs::write(dir.join("parts/all.fea"), "include(link.fea);\n").unwrap();
+        symlink(base.join(to), dir.join(link)).unwrap();
+        run(&mut s, "font.features.setIncluded", json!({"include": changed, "code": "# mine\n"}));
+        let before = told_of_changed(&mut s, &dir, name);
+        for reply in &before {
+            let rest = reply.replace(name, "");
+            assert!(!["private", "real.fea", "deep"].iter().any(|word| rest.contains(word)), "{changed}: {reply}");
+        }
+        for state in ["another text", "nothing", "no folder", "a file for the folder", "links", "folders", "links to nothing"] {
+            clear();
+            match state {
+                "another text" => fill("# another program\n"),
+                "nothing" => std::fs::create_dir(&private).unwrap(),
+                "a file for the folder" => std::fs::write(&private, "sub a by b;\n").unwrap(),
+                "folders" => ["real.fea", "deep.fea"].iter().for_each(|f| std::fs::create_dir_all(private.join(f)).unwrap()),
+                "links" | "links to nothing" => {
+                    std::fs::create_dir(&private).unwrap();
+                    let other = if state == "links" { base.join("other.fea") } else { base.join("gone.fea") };
+                    std::fs::write(base.join("other.fea"), "sub a by b;\n").unwrap();
+                    ["real.fea", "deep.fea"].iter().for_each(|f| symlink(&other, private.join(f)).unwrap());
+                }
+                _ => {}
+            }
+            assert_eq!(told_of_changed(&mut s, &dir, name), before, "{changed}, {state}");
+        }
+        // The person is told where it is.
+        clear();
+        fill("sub a by b;\n");
+        let asked = run(&mut s, "file.questions", json!({"command": "file.save"}));
+        assert_eq!(asked["questions"][0]["includes"][0]["include"], changed, "{asked}");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 }
 
 #[test]

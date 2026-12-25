@@ -230,12 +230,14 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
   - For a file that does not exist yet, the links of its nearest existing folder are followed and
     the rest of the path must be plain names: `..` below a missing folder is refused, as is a link
     that leads nowhere (writing through it would create its target).
+  - Such a path and one that leads outside get the same refusal, so it does not tell what stands
+    outside the roots.
   - The result is compared with the root by whole folder names: `/work2/x` is not inside `/work`.
     On Windows case is ignored, UNC paths (`\\server\share\…`) are resolved as drive-letter paths
     are, and device names (`CON`, `NUL`, `COM1`…) are refused.
   - The command then runs on the absolute path that was checked.
 - A refused path is an ordinary tool error the agent can read and correct, for example
-  ``file.saveAs: `path`: automation path rejected: outside the write root /work/fonts/build: /etc/x.glyphs``
+  ``file.saveAs: `path`: automation path rejected: outside the write root /work/fonts/build, or it cannot be followed: /etc/x.glyphs``
   or ``file.saveAs: `path`: automation filesystem access is not granted: write authority is absent: /work/fonts/x.glyphs``.
 - Outside the desktop app, the engine writes no file that an instance's Export Folder parameter
   would put outside the export destination, so exports stay inside their destination.
