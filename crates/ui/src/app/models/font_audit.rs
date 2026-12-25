@@ -291,7 +291,7 @@ pub fn project(model: &mut Tracked<FontAuditModel>, kept: &mut Kept, cx: &mut Pr
         let font = cx.session.font().ok();
         let glyph = font.and_then(|f| crate::canvas::tools::edited_glyph(f, cx.view)).map(str::to_string);
         let active = cx.session.active().filter(|d| d.id == run.doc);
-        let revision = active.map(|d| d.revision);
+        let now = active.map(|d| (d.revision, cx.session.includes_seen(d).key));
         let masters: HashMap<String, String> =
             active.map(|d| d.font.masters.iter().map(|m| (m.id.clone(), m.name.clone())).collect()).unwrap_or_default();
         m.list = kept.list(Of {
@@ -325,9 +325,9 @@ pub fn project(model: &mut Tracked<FontAuditModel>, kept: &mut Kept, cx: &mut Pr
             "partial"
         } else if !run.kept {
             "files"
-        } else if revision.is_none() {
+        } else if now.is_none() {
             "inactive"
-        } else if revision != Some(run.revision) {
+        } else if now != Some((run.revision, run.includes)) {
             "changed"
         } else {
             ""

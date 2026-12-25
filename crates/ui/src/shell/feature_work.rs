@@ -160,8 +160,13 @@ pub fn want(app: &mut GlyphCraftApp) {
 /// Compiles the active document's current master in the background now: the Features tab's Compile button. A compile
 /// of the same revision and master under way is the one asked for.
 pub fn ask(app: &mut GlyphCraftApp) -> Result<(), String> {
-    // An included file may have been written a moment ago, without the window losing the focus.
-    app.session.look_again();
+    // An included file may have been written a moment ago, without the window losing the focus. A compile under way stands
+    // for files that are too many to follow.
+    if app.feature_work.compile.is_none() {
+        app.session.look_at_all()
+    } else {
+        app.session.look_again()
+    }
     let doc = app.session.active().ok_or("no document is open")?;
     let id = doc.id;
     let master = crate::shell::masters::current_master_id(&doc.font, &app.view.layers).ok_or("the font has no master")?;
@@ -289,7 +294,10 @@ fn step_compile(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
     {
         let (key, stopped) = (key.clone(), token.is_cancelled());
         app.feature_work.compile = None;
-        if active != Some((key.0, key.1)) || (stopped && app.feature_work.asked.is_none()) {
+        // Of files that are too many to follow, and somebody else had them compiled meanwhile.
+        let files = app.session.active().map(|d| app.session.includes_seen(d).key);
+        let overtaken = result.as_ref().is_some_and(|made| Some(made.state.includes) != files);
+        if active != Some((key.0, key.1)) || overtaken || (stopped && app.feature_work.asked.is_none()) {
             app.feature_work.compile_wanted = true;
         } else if !stopped {
             land_compile(app, key, result);

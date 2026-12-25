@@ -604,9 +604,7 @@ fn compile(s: &mut Session, raw: &Value) -> Result<Value> {
     }
     let p = Params::new("font.features.compile", raw)?;
     let force = p.bool_or("force", false)?;
-    // The person may have changed an included file in another program a moment ago.
-    s.look_again();
-    let cx = super::features_check::check_context(s)?;
+    let mut cx = super::features_check::check_context(s)?;
     let doc = s.doc()?;
     let (doc_id, revision) = (doc.id, doc.revision);
     let font = s.font()?;
@@ -614,7 +612,13 @@ fn compile(s: &mut Session, raw: &Value) -> Result<Value> {
     let targets = targets_param(&p, font)?;
     let confined = crate::file_access::current().is_some();
     let same = |a: &AheadCompile| a.revision == revision && a.state.master == master && a.state.includes == cx.includes_key && a.confined == confined;
+    // One that is there was made a moment ago, for this command, from the files as the last look found them.
     let ahead = s.ahead_compile_of(doc_id).filter(|a| !force && same(a));
+    if ahead.is_none() {
+        // The person may have changed an included file in another program.
+        s.look_at_all();
+        cx = super::features_check::check_context(s)?;
+    }
     let check = match targets {
         None => None,
         Some((targets, all)) => Some(match ahead.as_ref().and_then(|a| a.targets.clone()).filter(|_| all) {

@@ -16,12 +16,16 @@
 //! - after [`Session::look_again`]: when the window gets the focus, when a request of an agent or a script arrives, when
 //!   `font.features.compile` runs, and for a proof or a drawn font ([`crate::preview_font::drawn_font`]). Any other host
 //!   calls it when files beside its documents may have changed;
-//! - when the document is another one or gets another path, and for the included files at each new revision, whose code
-//!   may include others.
+//! - for what is new: another document, another path or other folders in force, feature code or the text of an included
+//!   file that changed in the document, and an image nobody asked for since the number is there.
 //!
 //! A look compares the state of every file asked for since the number is there. While all are as they were the number
 //! stays, so a look that finds nothing new costs no work after it. One change, a file that is gone or one that is there
 //! at last gives a new number.
+//!
+//! Included files are read whole, so only so many are followed. Beyond that the key stays over a look, and with it what is
+//! kept: it is another one once the code changed, and after [`Session::look_at_all`], with which a person who asks for a
+//! compile gets one of the files as they are. A proof is not kept then.
 //!
 //! A file's state is noted before it is read, so that a change in between is found by the next look.
 //!
@@ -35,6 +39,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use glyphcraft_color::{AssetError, AssetStore};
 use glyphcraft_compile::live::Included;
+use glyphcraft_fea::IncludeTexts;
+use glyphcraft_model::{Features, Instance};
 
 use crate::cmd::features_compile::included_of;
 use crate::file_access::AutomationRoots;
@@ -109,13 +115,13 @@ impl FilesSeen {
     }
 
     fn state(&self, path: &str) -> State {
-        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(state) = asked.get(path) {
-            return *state;
-        }
-        let state = State::of(self.store.as_ref(), path);
-        asked.insert(path.to_string(), state);
-        state
+        let asked = || self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = asked().get(path).copied();
+        known.unwrap_or_else(|| {
+            // Not under the lock: the disk may be slow, and the window waits for the same lock.
+            let state = State::of(self.store.as_ref(), path);
+            *asked().entry(path.to_string()).or_insert(state)
+        })
     }
 }
 
@@ -149,8 +155,26 @@ impl AssetStore for FilesSeen {
 pub struct IncludesSeen {
     /// Stands for what the files hold and for which of them may be read. The same for all code that includes nothing.
     pub key: u64,
-    /// `None` when there are more files than are followed; `key` is then another one after each look.
+    /// `None` when there are more files than are followed (see the module documentation).
     pub included: Option<Included>,
+}
+
+/// The included files, and the code that includes them.
+struct Read {
+    features: Arc<Features>,
+    /// Whose parameters may hold feature code.
+    instances: Arc<Vec<Instance>>,
+    texts: IncludeTexts,
+    /// [`KeptLooks::all`] when they were read.
+    all: u64,
+    seen: Arc<IncludesSeen>,
+}
+
+impl Read {
+    /// Whether it is of the code of `doc` as it is now.
+    fn is_of(&self, doc: &DocState) -> bool {
+        Arc::ptr_eq(&self.features, &doc.font.features) && Arc::ptr_eq(&self.instances, &doc.font.instances) && self.texts == *doc.changed_includes()
+    }
 }
 
 /// Whose files were looked at.
@@ -215,9 +239,10 @@ impl<T> Looks<T> {
 pub(crate) struct KeptLooks {
     /// Moves with each [`Session::look_again`].
     turn: AtomicU64,
+    /// Moves with each [`Session::look_at_all`].
+    all: AtomicU64,
     files: Looks<FilesSeen>,
-    /// With the revision whose code was read.
-    includes: Looks<(u64, Arc<IncludesSeen>)>,
+    includes: Looks<Read>,
 }
 
 impl std::fmt::Debug for KeptLooks {
@@ -231,6 +256,12 @@ impl Session {
     /// ask the disk.
     pub fn look_again(&self) {
         self.assets.looks.turn.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// [`Session::look_again`], after which included files that are too many to follow count as changed.
+    pub fn look_at_all(&self) {
+        self.assets.looks.all.fetch_add(1, Ordering::Relaxed);
+        self.look_again();
     }
 
     /// The image and SVG files of the active document, for something that is kept: a store like [`Session::assets`]
@@ -248,20 +279,20 @@ impl Session {
         seen
     }
 
-    /// The files the feature code of `doc` includes, for something that is kept. They are read once for each revision,
-    /// and after [`Session::look_again`].
+    /// The files the feature code of `doc` includes, for something that is kept. They are read when the code changed and
+    /// after [`Session::look_again`].
     pub fn includes_seen(&self, doc: &DocState) -> Arc<IncludesSeen> {
         let looks = &self.assets.looks;
-        let turn = looks.turn.load(Ordering::Relaxed);
-        if let Some((then, kept)) = looks.includes.get(Some(doc))
-            && then == turn
-            && kept.0 == doc.revision
-        {
-            return Arc::clone(&kept.1);
+        let (turn, all) = (looks.turn.load(Ordering::Relaxed), looks.all.load(Ordering::Relaxed));
+        let last = looks.includes.get(Some(doc)).filter(|(_, read)| read.is_of(doc));
+        if let Some((_, read)) = last.as_ref().filter(|(then, _)| *then == turn) {
+            return Arc::clone(&read.seen);
         }
         let included = included_of(doc);
-        let seen = Arc::new(IncludesSeen { key: included.as_ref().map_or_else(next, |i| i.key), included });
-        looks.includes.put(Some(doc), turn, Arc::new((doc.revision, Arc::clone(&seen))));
+        let beyond = || last.filter(|(_, read)| read.seen.included.is_none() && read.all == all).map_or_else(next, |(_, read)| read.seen.key);
+        let seen = Arc::new(IncludesSeen { key: included.as_ref().map_or_else(beyond, |i| i.key), included });
+        let (features, instances, texts) = (Arc::clone(&doc.font.features), Arc::clone(&doc.font.instances), doc.changed_includes().clone());
+        looks.includes.put(Some(doc), turn, Arc::new(Read { features, instances, texts, all, seen: Arc::clone(&seen) }));
         seen
     }
 }

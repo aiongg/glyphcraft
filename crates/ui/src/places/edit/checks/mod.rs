@@ -126,8 +126,8 @@ const MAX_ENTRIES: usize = 60_000;
 const SETTLED: u8 = 3;
 const PATIENCE: u8 = 60;
 
-/// A font at a revision, with what stands for the files its feature code includes and for its images on disk.
-type At = (u64, u64, u64, u64);
+/// A font at a revision, with what stands for the files its feature code includes. No check reads an image.
+type At = (u64, u64, u64);
 type Answer = Result<Found, String>;
 /// The font, its files when they were checked as they are now, and the letter when it is about one.
 type TryKey = (At, Option<At>, Option<Arc<str>>);
@@ -246,7 +246,7 @@ pub struct Checks {
 
 fn now(cx: &PlaceCx<'_>) -> At {
     let doc = &cx.view.doc;
-    (doc.id, doc.revision, doc.includes, doc.files)
+    (doc.id, doc.revision, doc.includes)
 }
 
 /// The answer about the font `id`, which may be of an earlier revision.

@@ -25,7 +25,7 @@ fn ensure_run(app: &mut GlyphCraftApp) -> Result<Arc<Run>, String> {
     if let Some(run) = &app.view.font_audit.run {
         return Ok(Arc::clone(run));
     }
-    let doc = app.session.active().map(|d| (d.id, d.revision)).ok_or("no font is open")?;
+    let doc = app.session.active().map(|d| (d.id, d.revision, app.session.includes_seen(d).key)).ok_or("no font is open")?;
     let report = app
         .session
         .query("audit.results", &json!({"includeIgnored": true}))

@@ -355,3 +355,29 @@ fn the_list_is_made_once_for_a_run_and_a_filter() {
     call(&mut app, "audit.filterResults", json!({"minSeverity": "fail"}));
     assert!(!Arc::ptr_eq(&first, &list(&app)));
 }
+
+/// An included file that changed on disk makes the listed run one of another state of the font, as an edit does; run again
+/// it is current.
+#[test]
+fn a_run_is_of_the_included_files_as_they_were() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-audit-include-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("rules.fea"), "sub a by b;\n").unwrap();
+    let font = audited_session().font().unwrap().clone();
+    let mut session = Session::new();
+    session.add_document(font, Some(dir.join("Font.glyphcraft"))).unwrap();
+    session.execute("font.features.addFeature", &json!({"tag": "liga", "code": "include(rules.fea);"})).unwrap();
+    let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
+    let blocked = |app: &mut GlyphCraftApp| {
+        call(app, "audit.panel.setView", json!({"selected": []}));
+        app.models.font_audit.blocked.clone()
+    };
+    call(&mut app, "audit.panel.run", json!({"profile": "outlines"}));
+    assert_eq!(blocked(&mut app), "");
+    std::fs::write(dir.join("rules.fea"), "sub a by b;\nsub b by c;\n").unwrap();
+    app.session.look_again();
+    assert_eq!(blocked(&mut app), "changed");
+    call(&mut app, "audit.panel.run", json!({"again": true}));
+    assert_eq!(blocked(&mut app), "");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

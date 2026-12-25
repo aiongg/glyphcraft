@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use glyphcraft_color::AssetStore as _;
+use glyphcraft_color::{AssetStore as _, MAX_ASSET_BYTES};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::preview_line::Place;
 use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, lines};
@@ -248,8 +248,8 @@ fn numbers(s: &Session) -> (u64, u64) {
     (s.files_seen().number(), s.includes_seen(s.doc().unwrap()).key)
 }
 
-/// An image says nothing of the feature code, and an included file nothing of the drawings. A new revision reads the
-/// included files, not the images. A file nobody asked for changes nothing.
+/// An image says nothing of the feature code, and an included file nothing of the drawings. A new revision reads neither;
+/// feature code that changed reads the included files. A file nobody asked for changes nothing.
 #[test]
 fn images_and_included_files_have_numbers_of_their_own() {
     let dir = folder("numbers");
@@ -284,8 +284,10 @@ fn images_and_included_files_have_numbers_of_their_own() {
         Ok(())
     })
     .unwrap();
+    assert_eq!(numbers(&s), third, "a width reads nothing");
+    run(&mut s, "font.features.addFeature", json!({"tag": "salt", "code": "sub b by c;"}));
     let fourth = numbers(&s);
-    assert!(fourth.0 == third.0 && fourth.1 != third.1, "a new revision: {third:?} {fourth:?}");
+    assert!(fourth.0 == third.0 && fourth.1 != third.1, "other code: {third:?} {fourth:?}");
     s.look_again();
     let fifth = numbers(&s);
     assert!(fifth.0 != fourth.0 && fifth.1 == fourth.1, "{fourth:?} {fifth:?}");
@@ -311,17 +313,47 @@ fn a_file_an_instances_parameter_includes_is_followed() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Code that includes more than is followed has another number after each look, and one between two looks.
+/// What is made of code that includes more than is followed stands while the code does, however often the disk is looked at.
+/// The command that compiles reads the files as they are.
 #[test]
-fn included_files_too_large_to_follow_count_as_changed_after_each_look() {
+fn included_files_too_large_to_follow_count_as_changed_when_a_compile_is_asked_for() {
     let dir = folder("large");
-    std::fs::write(dir.join(RULES), "# filler\n".repeat(600_000)).unwrap();
-    let s = session(&dir);
-    let first = s.includes_seen(s.doc().unwrap());
-    assert!(first.included.is_none());
-    assert_eq!(numbers(&s).1, first.key);
+    let large = |rule: &str| std::fs::write(dir.join(RULES), format!("{}{rule}\n", "# filler\n".repeat(600_000))).unwrap();
+    large("sub a by b;");
+    let mut s = session(&dir);
+    assert!(s.includes_seen(s.doc().unwrap()).included.is_none());
+    assert_eq!(run(&mut s, "font.features.compile", json!({}))["ok"], true);
+    let (first, before) = (numbers(&s).1, kept(full_shaper(&mut s, &master()).unwrap()));
+    large("sub a by qq;");
     s.look_again();
-    assert_ne!(numbers(&s).1, first.key);
+    assert_eq!(numbers(&s).1, first);
+    assert!(s.feature_state().unwrap().is_current(&s, s.doc().unwrap()));
+    assert!(before.is_ok() && same(&before, &kept(full_shaper(&mut s, &master()).unwrap())));
+
+    assert_eq!(run(&mut s, "font.features.compile", json!({}))["ok"], false, "the font has no glyph qq");
+    let second = numbers(&s).1;
+    assert_ne!(second, first);
+    assert!(s.feature_state().unwrap().is_current(&s, s.doc().unwrap()));
+    assert!(kept(full_shaper(&mut s, &master()).unwrap()).is_err());
+    run(&mut s, "font.features.addFeature", json!({"tag": "salt", "code": "sub b by c;"}));
+    assert_ne!(numbers(&s).1, second, "other code");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A file that is refused for its size is the same file at each look, until it is another one.
+#[test]
+fn an_image_too_large_to_read_counts_as_changed_only_when_it_is_another_one() {
+    let dir = folder("too-large");
+    let s = session(&dir);
+    std::fs::File::create(dir.join(IMAGE)).unwrap().set_len(MAX_ASSET_BYTES as u64 + 1).unwrap();
+    assert!(s.files_seen().read(IMAGE).is_err());
+    let first = numbers(&s).0;
+    s.look_again();
+    assert_eq!(numbers(&s).0, first);
+    std::fs::write(dir.join(IMAGE), image(0)).unwrap();
+    s.look_again();
+    assert_ne!(numbers(&s).0, first);
+    assert!(s.files_seen().read(IMAGE).is_ok());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

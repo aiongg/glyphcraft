@@ -314,18 +314,46 @@ fn a_changed_included_file_is_compiled_in_the_background_after_a_look() {
     let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
 }
 
-/// Included files too large to follow count as changed after every look; they start no compile, which would never end.
+/// A compile lands as it was made, although the included file changed under way: the next look at the disk finds that, and
+/// only then the code is compiled again.
+#[test]
+fn a_file_that_changed_under_way_is_compiled_after_the_next_look() {
+    use crate::shell::feature_work::{ask, step};
+    use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
+    let (app, file) = compiled_with_include("under-way", "sub a by b;\n");
+    let jobs = Arc::new(craft::host::ManualJobs::new());
+    let host = Host::builder(APP).jobs(Arc::<craft::host::ManualJobs>::clone(&jobs)).build();
+    let mut app = GlyphCraftApp::with_edit_tab(app.session, Arc::new(host));
+    ask(&mut app).expect("started");
+    jobs.run_all();
+    std::fs::write(&file, "sub a by b;\nsub c by qq;\n").expect("written");
+    step(&mut app, 10.0);
+    let landed = app.session.feature_state().expect("compiled");
+    assert!(!landed.has_errors() && !app.view.font_info.features.compiling, "the compile made of the file as it was is taken");
+    app.session.look_again();
+    for now in [20.0, 20.6] {
+        step(&mut app, now);
+    }
+    jobs.run_all();
+    step(&mut app, 20.7);
+    assert!(app.session.feature_state().is_some_and(|state| state.has_errors()));
+    let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
+}
+
+/// The compile of a document whose included files are too large to follow stands while its code does, whatever the disk is
+/// looked at for; nothing would tell when to stop compiling it again.
 #[test]
 fn included_files_too_large_to_follow_start_no_background_compile() {
     use crate::shell::feature_work::step;
     use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
     let (mut app, file) = compiled_with_include("large", &format!("{}sub a by b;\n", "# filler\n".repeat(600_000)));
     let first = app.session.feature_state().expect("compiled");
+    app.session.look_again();
     for now in [10.0, 10.6, 10.7] {
-        app.session.look_again();
         step(&mut app, now);
     }
-    assert!(app.session.feature_state().is_some_and(|state| Arc::ptr_eq(&state, &first)));
+    let state = app.session.feature_state().expect("compiled");
+    assert!(Arc::ptr_eq(&state, &first) && state.is_current(&app.session, app.session.doc().expect("a document")));
     let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
 }
 

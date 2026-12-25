@@ -838,9 +838,9 @@ impl Built {
     }
 }
 
-/// What a kept build was made of: the document, its revision, the target and whether it has the
-/// layout tables.
-type BuildKey = (u64, u64, Target, bool);
+/// What a kept build was made of: the document, its revision, the target, whether it has the layout tables, and what
+/// stands for the image files and, with layout tables, for the included files ([`crate::kept_files`]).
+type BuildKey = (u64, u64, Target, bool, (u64, u64));
 
 /// The last build of a document's proof.
 #[derive(Clone, Debug, Default)]
@@ -884,6 +884,9 @@ pub(super) struct Source {
     glyph_data: Arc<glyphcraft_model::glyphdata::GlyphData>,
     pub(super) assets: Arc<dyn glyphcraft_color::AssetStore>,
     include_texts: glyphcraft_fea::IncludeTexts,
+    /// For a document, [`crate::kept_files::FilesSeen::number`] and, unless its included files are too many to follow,
+    /// [`crate::kept_files::IncludesSeen::key`].
+    beside: Option<(u64, Option<u64>)>,
 }
 
 impl Source {
@@ -894,7 +897,7 @@ impl Source {
         glyph_data: Arc<glyphcraft_model::glyphdata::GlyphData>,
         assets: Arc<dyn glyphcraft_color::AssetStore>,
     ) -> Source {
-        Source { id: 0, revision: 0, path: Some(path), font: Arc::new(font), glyph_data, assets, include_texts: Default::default() }
+        Source { id: 0, revision: 0, path: Some(path), font: Arc::new(font), glyph_data, assets, include_texts: Default::default(), beside: None }
     }
 
     fn of(s: &Session) -> Result<Source> {
@@ -905,7 +908,9 @@ impl Source {
         let (id, revision, path, font) = (doc.id, doc.revision, doc.path.clone(), doc.font.clone());
         let include_texts = doc.changed_includes().clone();
         s.look_again();
-        Ok(Source { id, revision, path, font, glyph_data: s.glyph_data_of(doc)?, assets: s.files_seen(), include_texts })
+        let assets = s.files_seen();
+        let beside = Some((assets.number(), s.includes_seen(doc).included.as_ref().map(|included| included.key)));
+        Ok(Source { id, revision, path, font, glyph_data: s.glyph_data_of(doc)?, assets, include_texts, beside })
     }
 
     /// The colors of the letters of `built`, which was built with the parameters `p`.
@@ -914,7 +919,14 @@ impl Source {
         Ok(Letters::new(Arc::clone(&self.font), self.revision, target, Arc::clone(&self.assets), &built.names))
     }
 
-    /// A document that did not change since the build `kept` is not compiled again.
+    /// What a build at `target` is kept by; `None` when nothing tells whether it still stands.
+    fn key(&self, target: &Target, shaped: bool) -> Option<BuildKey> {
+        let (files, includes) = self.beside?;
+        let includes = if shaped { includes? } else { 0 };
+        Some((self.id, self.revision, target.clone(), shaped, (files, includes)))
+    }
+
+    /// While the document and the files beside it are as they were for the build `kept`, it is not compiled again.
     pub(super) fn build(&self, kept: &mut KeptBuild, p: &Params<'_>, shaped: bool) -> Result<Built> {
         let (name, target) = document_target(&self.font, p)?;
         self.build_target(kept, name, target, shaped)
@@ -922,9 +934,9 @@ impl Source {
 
     /// [`Source::build`] at `target`, whose label is `name`.
     pub(super) fn build_target(&self, kept: &mut KeptBuild, name: String, target: Target, shaped: bool) -> Result<Built> {
-        let key = (self.id, self.revision, target, shaped);
+        let key = self.key(&target, shaped);
         if let Some((of, built)) = &kept.0
-            && *of == key
+            && key.as_ref() == Some(of)
         {
             return Ok(built.clone());
         }
@@ -935,12 +947,12 @@ impl Source {
             ..Options::default()
         };
         super::compile::source_includes(&mut options, self.path.as_deref(), &self.include_texts);
-        let compiled = glyphcraft_compile::compile(&self.font, &key.2, Flavour::TrueType, &options)?;
+        let compiled = glyphcraft_compile::compile(&self.font, &target, Flavour::TrueType, &options)?;
         let named = glyphcraft_proof::select_glyphs(&compiled.bytes, 0, &Selection::default())?;
         let names = compiled.glyph_order.into_iter().zip(named).collect();
         let label = format!("{} {name}", self.font.family_name).trim().to_string();
         let built = Built { label, bytes: Arc::new(compiled.bytes), names: Arc::new(names) };
-        kept.0 = Some((key, built.clone()));
+        kept.0 = key.map(|key| (key, built.clone()));
         Ok(built)
     }
 }
@@ -1257,6 +1269,73 @@ fn page_paths(base: &Path, count: usize) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A kept build stands while the files it was made from do, for the person and for a request confined to a folder apart.
+    #[test]
+    fn a_kept_build_follows_the_files_beside_the_document() {
+        use crate::file_access::{AutomationRoots, confine};
+        use crate::imagery::{Rgba8, to_png};
+        const IMAGE: &str = "A 64.png";
+        const RULES: &str = "../rules.fea";
+
+        let outer = std::env::temp_dir().join(format!("glyphcraft-proof-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&outer);
+        let dir = outer.join("font");
+        std::fs::create_dir_all(&dir).unwrap();
+        let image = |step: usize| {
+            let pixels = (0..64 * 64).flat_map(|i| [(i * step % 251) as u8, 0, 0, 255]).collect();
+            std::fs::write(dir.join(IMAGE), to_png(&Rgba8 { width: 64, height: 64, pixels }).unwrap()).unwrap();
+        };
+        let rules = |text: &str| std::fs::write(dir.join(RULES), text).unwrap();
+        image(0);
+        rules("sub a by b;\n");
+        let font = Session::with_document().font().unwrap().clone();
+        let mut s = Session::new();
+        s.add_document(font, Some(dir.join("Font.glyphcraft"))).unwrap();
+        s.execute("font.features.addFeature", &json!({"tag": "liga", "code": format!("include({RULES});")})).unwrap();
+        s.edit("icolor layer", |font| {
+            let mut l = glyphcraft_model::Layer::new("m01", 600.0);
+            l.id = "x1".into();
+            font.glyph_mut("A")?.layers.push(l);
+            Ok(())
+        })
+        .unwrap();
+        s.execute("layer.convertToIColor", &json!({"glyph": "A", "layer": "x1", "size": 64})).unwrap();
+        s.execute("layer.setIColorImage", &json!({"glyph": "A", "layer": "x1", "path": IMAGE})).unwrap();
+
+        let none = json!({});
+        let p = Params::new("font.proof", &none).unwrap();
+        let build = |s: &mut Session, shaped: bool| build_document(s, &p, shaped).map(|built| built.bytes);
+        // With layout tables or without, what changes, and whether the build still stands.
+        let steps: [(bool, &dyn Fn(), bool); 6] = [
+            (true, &|| {}, true),
+            (true, &|| image(1), false),
+            (true, &|| rules("sub a by b;\nsub b by c;\n"), false),
+            (false, &|| {}, true),
+            (false, &|| image(3), false),
+            (false, &|| rules("sub a by c;\nsub b by c;\nsub c by d;\n"), true),
+        ];
+        for (at, (shaped, change, stands)) in steps.into_iter().enumerate() {
+            let before = build(&mut s, shaped).unwrap();
+            change();
+            let after = build(&mut s, shaped).unwrap();
+            assert_eq!(Arc::ptr_eq(&before, &after), stands, "step {at}");
+            assert_eq!(before == after, stands, "step {at}: the font shows the change");
+        }
+
+        // The rules lie outside the folder the request may read.
+        build(&mut s, true).unwrap();
+        let roots = AutomationRoots::new(Some(&dir), Some(&dir)).unwrap();
+        assert!(confine(roots.as_ref(), || build(&mut s, true)).is_err(), "the person's build was served");
+
+        // Too large to follow: nothing tells whether a build with layout tables still stands.
+        rules(&format!("{}sub a by b;\n", "# filler\n".repeat(600_000)));
+        for (shaped, stands) in [(true, false), (false, true)] {
+            let before = build(&mut s, shaped).unwrap();
+            assert_eq!(Arc::ptr_eq(&before, &build(&mut s, shaped).unwrap()), stands, "with layout tables: {shaped}");
+        }
+        std::fs::remove_dir_all(&outer).unwrap();
+    }
 
     /// The document's proof is compiled in memory, names its glyphs as the document does, comes back without a file and
     /// is not compiled again while the document stays as it is (M13.67).
