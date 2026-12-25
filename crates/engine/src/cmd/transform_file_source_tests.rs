@@ -244,6 +244,13 @@ fn a_glyph_table_counts_only_changed_glyphs_that_it_writes() {
     ]);
     let r = run(&input, &dir.join("out.glyphcraft"), json!({"glyphTable": table})).unwrap();
     assert_eq!(r["glyphsChanged"], 1, "{r}");
+    // `B` alone does not move, and is written as outlines because `A` goes.
+    let table = json!([
+        {"source": ".notdef", "output": ".notdef", "x": 0, "y": 0},
+        {"source": "B", "output": "B", "x": 0, "y": 0}
+    ]);
+    let r = run(&input, &dir.join("decomposed.glyphcraft"), json!({"glyphTable": table})).unwrap();
+    assert_eq!(r["glyphsChanged"], 1, "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
