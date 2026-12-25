@@ -24,6 +24,7 @@
 //! | double-click a node | a corner between straight segments gets both handles (`path.convertNodes`), any other node `path.toggleNodeType` (`Alt`: `path.toggleNodeTypeKeepingOutline`) |
 //! | double-click a segment | select its whole path |
 //! | double-click a component | `component.editBaseGlyph`: its base glyph is edited, an accent or a part with no place in text where it stands, any other in the text |
+//! | double-click the fitted outline of a corner, cap or segment component or of a brush | `cornerComponent.editGlyph` (a cap too), `segmentComponent.editGlyph`, `brush.editGlyph`: its glyph is edited, where the copy stands when its place alone puts it there |
 //! | double-click an anchor | `anchor.editName`: its name is typed on the canvas |
 //! | drag a guide's knob, or the guide elsewhere; double-click it | see [`crate::guide_drag`] |
 //! | drag a smart handle of a selected smart component | `smartComponent.setValue` in one interaction |
@@ -37,6 +38,7 @@
 use glyphcraft_geom::Point;
 use serde_json::{Value, json};
 
+use crate::attachment;
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::free_parts::Freed;
 use crate::geometry::{dist, finite, rect_corners};
@@ -665,6 +667,12 @@ impl SelectTool {
             Hit::Segment { shape, .. } | Hit::Implied { shape, .. } => out.push(Action::Select { selection: path_points(cx.scene, shape) }),
             Hit::Component { shape } if !ev.mods.shift => {
                 out.push(Action::Run { invocation: Invocation::new("component.editBaseGlyph", json!({"component": shape})) });
+            }
+            Hit::Attachment { hint } if !ev.mods.shift => {
+                if let Some(kind) = cx.scene.layer.info.hints.get(hint).and_then(attachment::kind) {
+                    let (id, key) = kind.edits();
+                    out.push(Action::Run { invocation: Invocation::new(id, json!({ key: hint })) });
+                }
             }
             Hit::Anchor { name } if !ev.mods.shift && !cx.scene.locked => {
                 out.push(Action::Run { invocation: Invocation::new("anchor.editName", json!({"anchor": name})) });

@@ -620,8 +620,15 @@ scaled to nothing open as a letter of the text (`placed::opens` in `crates/compo
 is open (`part/around.rs`). A bar at the top names it, says "In 89 glyphs", which shows them in Glyphs, and has × to close
 (`part/bar.rs`). A component in what is open opens one level deeper. Escape, after the chosen points, the × and a double
 click beside lead back one level, to the view one came from and with the component selected. Text, Spacing, Kerning and
-Hint close all levels; Hand and Zoom keep them. Corner shapes, stroke ends, segments and brushes open as a letter of the
-text.
+Hint close all levels; Hand and Zoom keep them.
+
+**So is a corner shape, a stroke end, a segment or a brush**, by `cornerComponent.editGlyph`, `segmentComponent.editGlyph` and
+`brush.editGlyph` (a double click on its line, Edit Shape in the context menu, Info, Search, for the first two kinds also Edit
+Shape in Properties), when the copy is only moved, scaled, turned or mirrored: no node lies more than a unit from where that
+puts it. One that is fitted to a leaning stem or bent along a curve opens as a letter of the text. This is asked on opening
+and at each other weight, not while one draws. The pale letter keeps the copy, which follows while one draws. The place hangs
+on the end node of a corner, so it stands still while a tool drags (`PartView::still`). Finding a place fits the whole layer:
+`Fits` keeps the result as long as the font is the same.
 
 **Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
 field, a click selects a letter and a drag moves nothing. A double click, a press of a tool that draws, and a part of it
