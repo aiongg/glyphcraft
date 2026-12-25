@@ -178,8 +178,8 @@ fn is_drawn(ui: &Ui, cx: &mut PlaceCx<'_>) -> bool {
     }
     let far = |weight: &Weight| (weight.along - held.along).abs();
     let near = doc.weights.iter().enumerate().filter(|(_, weight)| has(weight)).min_by(|a, b| far(a.1).total_cmp(&far(b.1)));
-    if let Some((weight, _)) = near {
-        cx.hold_weight(weight);
+    if let Some((_, weight)) = near {
+        cx.move_to(Stand::of(weight));
         ui.ctx().request_repaint();
     }
     false

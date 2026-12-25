@@ -8,6 +8,7 @@ use glyphcraft_model::Font;
 
 use super::Canvas;
 use crate::places::PlaceCx;
+use crate::places::shared::stand::Stand;
 use crate::places::shared::store::View;
 
 /// How many passes the font may take to change after a step was asked for.
@@ -30,6 +31,11 @@ impl Changed {
     /// Whether the weight of `view` is made of one of these drawings.
     pub fn is_in(&self, view: &View) -> bool {
         view.weight().is_some_and(|weight| weight.sources().any(|id| self.masters.iter().any(|master| master == id)))
+    }
+
+    /// Where the first of these drawings stands.
+    pub fn place(&self, font: &Font) -> Option<Stand> {
+        self.masters.iter().find_map(|id| Stand::at_master(font, id))
     }
 }
 
@@ -90,15 +96,5 @@ impl Canvas {
                     && on_paper(letter.x, letter.drawn.width)
             })
         })
-    }
-
-    /// The letter `changed` is held: shows it, at a weight whose drawing changed.
-    pub fn show_changed(&mut self, changed: &Changed, cx: &mut PlaceCx<'_>) {
-        if let Some(area) = self.held().map(|(line, letter)| super::letter_area(line, letter)) {
-            self.reveal(area);
-        }
-        if let Some(master) = changed.masters.first().filter(|_| !changed.is_in(&cx.view)) {
-            cx.move_to_master(master);
-        }
     }
 }

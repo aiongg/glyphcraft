@@ -19,7 +19,6 @@ use glyphcraft_textlayout::{Item, PreviewShaper};
 
 use super::eye::Eye;
 use super::item;
-use super::stands::Rows;
 use super::texts::{MAX_LINE, Spot, Stack, Text, TextId};
 use crate::places::PlaceCx;
 use crate::places::proof::lacking;
@@ -259,7 +258,7 @@ struct Row<'a> {
 /// between those of the person's texts. An offered text stays as it was offered.
 /// `false` beside it says that it has to be done again in the next pass: a font for shaping is being
 /// built, or letters between two drawings are being made.
-pub fn lay(stack: &Stack, stands: &mut Rows, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Laid, bool) {
+pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Laid, bool) {
     let doc = Rc::clone(&cx.view.doc);
     let puts = |text: &'_ Text, items: &Range<usize>| -> Vec<Put> {
         let own = text.items.items().get(items.clone()).unwrap_or_default();
@@ -277,7 +276,7 @@ pub fn lay(stack: &Stack, stands: &mut Rows, around: Option<&Around>, cx: &mut P
     let all = stack.texts().flat_map(|text| text.rows().into_iter().enumerate().map(move |(row, items)| (text, row, items)));
     let mut rows: Vec<Row<'_>> = Vec::new();
     for (text, row, items) in all.take(MAX_LINES) {
-        let view = stands.view(text.at_of(row), cx);
+        let view = cx.view_at(text.at_of(row));
         let key = view.key();
         rows.push(Row { text, row, puts: puts(text, &items), items, view, key, features: text.features_of(row) });
     }

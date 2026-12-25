@@ -34,8 +34,6 @@ pub enum Wish {
         /// The number the going there was given ([`crate::places::frame::sides::Side::visit`]).
         visit: u64,
     },
-    /// The value that was dragged goes back to where it was.
-    Back,
     /// Show this letter where one stands: in a line that has it, else in an offered one.
     Bring(Arc<str>),
     /// The linked side shows this letter: hold it where a line has it. Nothing is offered.

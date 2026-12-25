@@ -80,6 +80,13 @@ impl Stand {
         self.master.as_deref()
     }
 
+    /// Whether two places are one on every axis, and no two masters at one spot are meant. One that was carried along to where a
+    /// master stands names none ([`Stand::settled`]).
+    pub fn meets(&self, other: &Stand) -> bool {
+        let one = self.master.is_none() || other.master.is_none() || self.master == other.master;
+        one && same(&self.values, &other.values)
+    }
+
     /// The same place but for the value on the axis at the place `axis` of the font.
     pub fn with(&self, axis: usize, value: f64) -> Stand {
         let mut to = self.clone();

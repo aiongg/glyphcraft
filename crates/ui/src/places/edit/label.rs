@@ -22,11 +22,11 @@ use crate::app::appearance::in_window;
 use crate::places::kit::panel::Number;
 use crate::places::kit::text::{beside, lay_in};
 use crate::places::kit::{self, Icon, icon, number};
-use crate::places::shared::store::View;
+use crate::places::shared::stand::Stand as Place;
 use crate::places::shared::weights::APART;
 use crate::places::shared::{axis_names, turned};
 use crate::places::tokens::{Look, font, gap, part, size};
-use crate::places::{Place, PlaceCx};
+use crate::places::{Place as _, PlaceCx};
 
 /// The sizes and line spacings to choose from.
 const COMMON_SIZES: [f64; 10] = [12.0, 18.0, 24.0, 36.0, 48.0, 72.0, 96.0, 128.0, 200.0, 400.0];
@@ -64,8 +64,8 @@ enum Act {
     Use(TextId),
     /// A number as it shows, but on an axis the place in design units.
     Number(TextId, Part, f64),
-    /// The font at a weight of the row where the line stands.
-    Weight(TextId, View),
+    /// The place of a weight of the row where the line stands.
+    Weight(TextId, Place),
     Double(TextId),
     Delete(TextId),
     /// Moves a line this many places down.
@@ -181,11 +181,17 @@ impl Edit {
         let arrow = used || pointed;
 
         let text = self.canvas.stack.get(id)?;
-        let own = text.own.values().any(|own| own.at.is_some());
+        let shown = self.canvas.stand_in(id)?.clone();
         // The font where this line stands: the window may stand elsewhere on every axis.
-        let view = self.canvas.stands.view(&text.at, cx);
+        let view = cx.view_at(&shown);
         let doc = Rc::clone(&view.doc);
-        let weight = Some(view.weight).filter(|_| !own);
+        // Rows at different weights have no one name.
+        let along = |at: &Place| doc.along.and_then(|axis| at.values().get(axis)).copied();
+        let one = text.places().all(|at| match (along(at), along(&shown)) {
+            (Some(a), Some(b)) => (a - b).abs() < APART,
+            _ => at.meets(&shown),
+        });
+        let weight = Some(view.weight).filter(|_| one);
         // While a drawing between the weights is open in this line, its name says so.
         let holds = self.canvas.held_spot().is_some_and(|spot| spot.text == id);
         let between = if holds { self.drawn_at(cx) } else { None };
@@ -237,7 +243,7 @@ impl Edit {
             if at == 0 && doc.weights.len() > 1 && x + TYPING <= end {
                 let stand = Stand { at: pos2(x, y), id: slot.with("weight"), color, arrow };
                 let (right, new) = weight_field(ui, words.weight.as_str(), (weight, between.as_deref()), &doc.names, &stand);
-                act = new.map(|weight| Act::Weight(id, view.at(weight))).or(act);
+                act = new.and_then(|weight| doc.weights.get(weight)).map(|weight| Act::Weight(id, Place::of(weight))).or(act);
                 x = right + gap::S;
             }
         }
@@ -371,8 +377,12 @@ impl Edit {
                 let Some(size) = self.canvas.stack.get(id).map(|text| text.size) else { return };
                 self.canvas.measure(id, size, value as f32 / 100.0, cx);
             }
-            Act::Number(id, Part::Axis(axis), to) => self.canvas.set_axis(id, axis, to, cx),
-            Act::Weight(id, view) => self.canvas.set_weight(id, &view, cx),
+            Act::Number(id, Part::Axis(axis), to) => {
+                if let Some(to) = self.canvas.stand_in(id).map(|at| at.with(axis, to)) {
+                    self.canvas.lead_line(id, to, false, cx);
+                }
+            }
+            Act::Weight(id, to) => self.canvas.lead_line(id, to, false, cx),
             Act::Double(id) => {
                 if self.canvas.double_text(id, cx).is_none() {
                     cx.say(words.full.as_str());

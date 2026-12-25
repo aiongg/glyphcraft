@@ -811,13 +811,6 @@ impl PlaceCx<'_> {
         self.at_place(to);
     }
 
-    /// The line that is dragged goes back to where it was.
-    pub fn drag_back(&mut self) {
-        if self.line.is_some() {
-            self.asks.push(Ask::Lead(Wish::Back));
-        }
-    }
-
     fn at_place(&mut self, to: Stand) {
         if to != self.at {
             self.end();

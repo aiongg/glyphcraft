@@ -395,7 +395,7 @@ impl Text {
     }
 
     /// As the record and [`Stack::saved`] hold it.
-    fn saved(&self, font: Option<&Font>) -> Value {
+    pub(super) fn saved(&self, font: Option<&Font>) -> Value {
         let mut out = json!({
             "text": spell(self.items.items()), "weight": write_at(&self.at, font), "size": self.size, "lead": self.lead,
             "heights": self.heights, "black": self.black, "features": self.features, "rtl": self.rtl, "language": self.language, "plain": self.plain,
@@ -790,9 +790,10 @@ impl Stack {
         self.drag.as_ref().map(|drag| (drag.text, drag.row))
     }
 
-    /// The pass is over. A drag that nobody went on with in it has ended. Returns the line to go on with.
-    pub fn pass_over(&mut self) -> Option<(TextId, RowId)> {
-        if self.drag.as_mut().is_some_and(|drag| std::mem::take(&mut drag.seen)) {
+    /// The pass is over. A drag that nobody went on with in it has ended, unless a button is still `down`. Returns the line to go
+    /// on with.
+    pub fn pass_over(&mut self, down: bool) -> Option<(TextId, RowId)> {
+        if self.drag.as_mut().is_some_and(|drag| std::mem::take(&mut drag.seen)) || down {
             return None;
         }
         self.end_drag()

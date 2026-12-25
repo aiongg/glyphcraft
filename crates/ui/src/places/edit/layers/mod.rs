@@ -381,7 +381,7 @@ impl Layers {
             self.been = None;
             return;
         };
-        let on = font.glyph(&cx.focus.glyph).and_then(|glyph| shown(font, cx, glyph));
+        let on = font.glyph(&cx.glyph).and_then(|glyph| shown(font, cx, glyph));
         if on.as_ref() == Some(id) {
             self.been = on;
         } else if self.been.as_ref() == Some(id) {
