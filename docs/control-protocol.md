@@ -538,7 +538,7 @@ without a leading `show`, `set` or `toggle`, first letter lower case.
 | `fillPreview`; `outline` | Fill Preview; `outline: true` is Fill Preview off |
 | `tunniLines`, `curveTension`, `curveLength`, `indexes`, `detailsAcrossGlyphs`, `lockOutline`, `metricsBeam`, `stemWidths`, `counterWidths`, `cornerAngles`, `quickMeasurement`, `measurementLine`, `spacingCutOff` | the editing aids |
 | `suggestHandles`, `suggestLines`, `suggestDistance`, `suggestStems` | the suggestions |
-| `keepLayerSelectionInSync`, `editBackground`, `powerNudge` | Edit and Path switches |
+| `keepLayerSelectionInSync`, `editBackground`, `powerNudge`, `moveAlongSlant` | Edit and Path switches |
 | `palette`, `previewPanel`, `auditPanel` | the Palette, the Preview panel, the Audit panel |
 
 The list follows the menus' switches; an unknown key is an error that lists them all. The

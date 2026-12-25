@@ -13,7 +13,7 @@ use glyphcraft_engine::font_record;
 use serde_json::Value;
 
 use super::{Places, Slot};
-use crate::app::notices::Told;
+use crate::app::notices::{self, Told};
 use crate::app::{GlyphCraftApp, plain_text};
 use crate::places::Place;
 
@@ -86,8 +86,7 @@ impl Places {
                             log::warn!("cannot keep `{name}` in the font: {error}");
                             let error = error.to_string();
                             refused = Told::of(&app.tongue, |t| {
-                                let why =
-                                    if t.is_english() { plain_text::message(&error).into_owned() } else { plain_text::refusal(t, &error, None) };
+                                let why = notices::why(t, None, &plain_text::without_command(&error));
                                 Some(t.words::<NotesWords>().refused.fill(&[("font", title.as_str()), ("why", why.as_str())]))
                             });
                         }

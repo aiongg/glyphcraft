@@ -446,10 +446,10 @@ fn a_query_read_leaves_the_command_log_alone_and_refuses_an_edit() {
     assert!(Arc::ptr_eq(&font, &s.doc().unwrap().font));
 }
 
-/// A version 4 file holds the family name in `familyNames`: each command that writes its text for all languages names the
-/// family, which a save keeps. In version 3 the two are different fields.
+/// A version 4 file holds the family name in `familyNames`, a version 2 file has no place for these: each command that writes the
+/// text for all languages names the family, which a save keeps. In version 3 the two are different fields.
 #[test]
-fn the_family_names_of_a_version_4_file_name_the_family() {
+fn the_family_names_of_a_version_2_or_4_file_name_the_family() {
     let dir = glyphcraft_testkit::temp_dir("family-names-4");
     let own = |value: &str| json!([{"language": "dflt", "value": value}, {"language": "DEU", "value": "Felder"}]);
     let edits = [
@@ -460,8 +460,8 @@ fn the_family_names_of_a_version_4_file_name_the_family() {
         ("font.info.pasteRows", json!({"scope": "font", "rows": [{"kind": "field", "key": "familyNames", "value": own("Acres")}]}), "Acres"),
         ("font.customParameters.set", json!({"scope": "font", "name": "familyNames", "value": "Acres"}), "Acres"),
     ];
-    for version in [3, 4] {
-        for (i, (id, params, in_4)) in edits.iter().enumerate() {
+    for version in [2, 3, 4] {
+        for (i, (id, params, named)) in edits.iter().enumerate() {
             let mut font = Font::new("Fields");
             font.source.format = glyphcraft_model::SourceFormat::Glyphs;
             font.source.glyphs_version = Some(version);
@@ -470,7 +470,7 @@ fn the_family_names_of_a_version_4_file_name_the_family() {
             s.add_document(font, None).unwrap();
             run(&mut s, id, params.clone());
             let of = format!("version {version}, {id} {params}");
-            let want = if version == 4 || *in_4 == "Meadows" { *in_4 } else { "Fields" };
+            let want = if version != 3 || *named == "Meadows" { *named } else { "Fields" };
             assert_eq!(s.font().unwrap().family_name, want, "{of}");
             run(&mut s, "edit.undo", json!({}));
             assert_eq!(s.font().unwrap().family_name, "Fields", "undone, {of}");

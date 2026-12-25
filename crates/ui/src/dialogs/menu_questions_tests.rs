@@ -251,7 +251,7 @@ fn a_recorded_macro_acts_on_the_chosen_letters_from_the_menu() {
     font_view(&mut app, json!([]));
     app.fire(row.command);
     app.drain();
-    let said = crate::app::plain_text::status(&app.status).into_owned();
+    let said = crate::app::plain_text::status(&app.status, None).into_owned();
     assert_eq!(said, "Turn: nothing is chosen: choose glyphs first");
     assert_eq!(font(&app), now);
 

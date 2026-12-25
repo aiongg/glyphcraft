@@ -152,8 +152,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Only the handle of a smooth node next to a line turns when the node moves (nodes.tangentFollowsLine); all other handles keep their offset from their node.
 - [ ] `move.shiftConstrains` (behavior, M3, docs): Holding Shift while dragging the selection (nodes, handles, segments, components, anchors, guides,…
   - Guess: A single handle is held to the axes through its node, not to the axes through its place at the press.
-  - Guess: In an italic master the vertical is upright; the italic angle adds no axis.
-  - Guess: Only horizontal and vertical; no 45° directions, unlike the Draw tool.
+  - Guess: In an italic master the vertical stays upright, and the italic angle is a third way the drag can take; along it only heights snap.
+  - Guess: No 45° directions, unlike the Draw tool.
   - Observe: Shift-drag a node, then a lone handle, then a component: note the directions each drag allows.
   - Observe: In a master with an italic angle of 12°, Shift-drag a node upwards: note whether it goes straight up or along the angle.
 - [ ] `move.nudge` (behavior, M3, handbook): Nudging (Ctrl+Option while moving nodes, or Option pressed after a drag has…
@@ -3338,7 +3338,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `capComponent.add` (M13, handbook, live): Add Cap Component
   - Guess: The cap glyph's first path is open; it replaces the host segment between the two nodes, its start joins the side before the first node and its end the side after the second, and those sides are cut where the cap's ends meet them, as a corner's ends are fitted; left and right anchors act as for corners. The sources agree on the joining; an export of the cap test font settles the cut points.
   - Guess: Each side is cut at its point nearest the cap's end node and then ends at that node, so a cap end that is off the side's line bends the side to it; the cap glyph's other paths are added to the layer, placed as the cap is.
-  - Guess: A new cap is stored with Fit off; adding a cap in the reference app and reading its Info box settles it.
+  - Guess: A new cap is stored with Fit on, so that it is as wide as the stroke end in every master; adding a cap in the reference app and reading its Info box settles it.
   - Observe: In the cap test font (a `_cap.flag` glyph with an `origin` anchor and an open path, an `l` with an 80-unit stem), select the two top nodes of the stem, choose Add Cap Component from the context menu, pick `_cap.flag`, then export an OTF and send it back: its `l` outline shows where the cap's path goes and whether the stem's top segment is replaced.
 - [ ] `capComponent.decompose` (M13, handbook, live): Decompose Cap
   - Guess: Decompose Cap writes the fitted outline into the host path in place of the cap and keeps the node order of the host before the cap; settled by decomposing a cap in the reference app and comparing node order with the exported outline.
@@ -3362,7 +3362,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `capComponent.setAlignment` (M13, handbook, live): Set Cap Alignment
   - Guess: On a path that runs clockwise, left and right turn the cap so that it still spans the stem end from its first node to its second, as centre does, and point into the filled side of an outer contour; adding a cap to a counter and to a reversed outer contour in the reference app settles it.
   - Guess: For a cap, left turns it to the side before the first node and right to the side after the second, as corners do; centre (both) follows the line between the two nodes and none keeps it unrotated, as staff answers say. Exporting the slanted-stem cap with each mode settles left and right.
-  - Guess: A new cap is stored with options 0 (left), as a new corner is; the 3.0.3 screenshot shows four caps in centre alignment, which may have been set by hand. Adding a cap in the reference app and reading its Info box settles it.
+  - Guess: A new cap is stored in centre alignment, as the four caps in the 3.0.3 screenshot are, which may have been set by hand. Adding a cap in the reference app and reading its Info box settles it.
   - Observe: Add `_cap.flag` to the slanted stem of `slash` and export once per alignment mode the Info box offers: note the cap's rotation in each export.
   - Observe: Reverse the path of `l`, add `_cap.flag` to its top segment and export once per alignment mode: note whether the cap points into or out of the stem and whether it spans the segment.
 - [ ] `segmentComponent.add` (M13, handbook, live): Add Segment Component

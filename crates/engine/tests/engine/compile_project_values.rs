@@ -444,22 +444,26 @@ fn bump_version_raises_the_font_revision_of_the_feature_code() {
     assert!(result.to_string().contains("40000.000"), "{result}");
 }
 
-/// A version or unique identifier the feature code states stays, also where its text is the one a font without it gets.
+/// The version and the unique identifier are the compiler's (row `fea.table.name.reserved`): records of the feature code
+/// for them are dropped with a warning, in an ordinary compile and in a project compile, which writes the version of the
+/// `head` block.
 #[test]
-fn a_name_the_feature_code_states_is_not_generated_again() {
-    let mut ufo = Ufo::new(&[".notdef", "a"]);
+fn a_version_and_an_identifier_in_the_feature_code_are_dropped() {
     let head = "table head {\n  FontRevision 2.000;\n} head;\n";
-    ufo.features = head;
-    let (bytes, _) = ufo.project("generated", &[]);
-    assert!(names(&bytes)[&(5, 3)].starts_with("Version 2.000"), "{:?}", names(&bytes));
-    // What an ordinary compile, which generates neither from the revision, writes.
-    let (plain, _) = ufo.compile("plain", json!({})).unwrap();
-    let (version, unique) = (names(&plain)[&(5, 3)].clone(), names(&plain)[&(3, 3)].clone());
-    assert!(!version.starts_with("Version 2.000"), "{version}");
-    let code = format!("{head}table name {{\n  nameid 5 \"{version}\";\n  nameid 3 \"{unique}\";\n}} name;\n");
-    let stated = Ufo { features: &code, ..Ufo::new(&[".notdef", "a"]) };
-    let (bytes, _) = stated.project("stated", &[]);
-    assert_eq!((&names(&bytes)[&(5, 3)], &names(&bytes)[&(3, 3)]), (&version, &unique));
+    let code = format!("{head}table name {{\n  nameid 5 \"Version 7.000\";\n  nameid 3 \"7.000;MINE;Synth\";\n  nameid 9 \"Ann\";\n}} name;\n");
+    let without = Ufo { features: head, ..Ufo::new(&[".notdef", "a"]) };
+    let with = Ufo { features: &code, ..Ufo::new(&[".notdef", "a"]) };
+    for params in [json!({}), json!({"projectOptions": []})] {
+        let (plain, _) = without.compile("without-names", params.clone()).unwrap();
+        let (bytes, result) = with.compile("with-names", params.clone()).unwrap();
+        let (plain, names) = (names(&plain), names(&bytes));
+        assert_eq!((&names[&(5, 3)], &names[&(3, 3)]), (&plain[&(5, 3)], &plain[&(3, 3)]), "{params}");
+        assert_eq!(names[&(5, 3)].starts_with("Version 2.000"), params != json!({}), "{names:?}");
+        assert_eq!(names[&(9, 3)], "Ann", "a name of the code's own is written: {names:?}");
+        for id in [3, 5] {
+            assert!(result.to_string().contains(&format!("name ID {id} is set by the font compiler")), "{result}");
+        }
+    }
 }
 
 /// makeotf 5.0.1 writes 32767.25 for 32768.25, 40000.25 and 70000.25 alike.

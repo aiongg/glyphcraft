@@ -8,12 +8,13 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::every_master::goes;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Shape};
-use glyphcraft_spacing::derives_metrics_with;
+use glyphcraft_spacing::{derives_metrics_with, metrics_source};
 use serde_json::{Value, json};
 
-use super::plan::Take;
+use super::linked::behind;
+use super::plan::{Take, has_no_width};
 use super::recipe::{Make, Pair, Recipe, turned_on};
-use super::skipped::{Made, Notes, Why, on_outlines};
+use super::skipped::{Made, Notes, Stop, Why, on_outlines};
 use super::steps::{Command, Kind, Stems, Step, commands, giving};
 use crate::app::targets::BATCH;
 use crate::places::release::work::Desk;
@@ -45,15 +46,16 @@ pub struct Order {
 impl Order {
     /// The command of the step at `nth`, which finds its glyphs, in `font`; `to` are the glyphs the recipe is for.
     fn given(&self, nth: usize, step: &Step, font: &Font, to: &[String]) -> Option<Command> {
-        // A command that names no master goes to all of them.
-        let layer = self.masters.first().filter(|_| self.masters.len() < font.masters.len()).map(String::as_str);
-        let take = self.takes.get(&nth);
-        let glyphs: Vec<&str> = match take {
+        let other: Vec<&str> = self.takes.get(&nth).into_iter().flat_map(|take| &take.other).map(|name| &**name).collect();
+        giving(step, font, &self.taken(nth, to), &other, &self.masters)
+    }
+
+    /// The glyphs of that step.
+    fn taken<'a>(&'a self, nth: usize, to: &'a [String]) -> Vec<&'a str> {
+        match self.takes.get(&nth) {
             Some(take) => take.glyphs.iter().map(|name| &**name).collect(),
             None => to.iter().map(String::as_str).collect(),
-        };
-        let other: Vec<&str> = take.into_iter().flat_map(|take| &take.other).map(|name| &**name).collect();
-        giving(step, font, &glyphs, &other, layer)
+        }
     }
 }
 
@@ -299,8 +301,21 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
         }
         let font = runner.font()?;
         if step.kind.finds() {
+            // Every copy gets every step, but an accent has no width.
+            let marks = |name: &String| font.glyph(name).zip(data.as_deref()).is_some_and(|(glyph, data)| has_no_width(glyph, data));
+            let spares = step.kind == Kind::Space && order.recipe.makes_new();
+            let (bare, to): (Vec<String>, Vec<String>) = to.into_iter().partition(|name| spares && marks(name));
+            for (name, master) in bare.iter().flat_map(|name| order.masters.iter().map(move |master| (name, master))) {
+                runner.notes.add(name, master, Why::Told(Stop::NoWidth, String::new()));
+            }
             if let Some((id, params)) = order.given(i, step, &font, &to) {
                 runner.run(id, params)?;
+                if step.kind == Kind::Space {
+                    follow_links(&mut runner, &font)?;
+                }
+            }
+            for (master, why) in step.leaves_masters(&font, &order.masters) {
+                order.taken(i, &to).into_iter().for_each(|name| runner.notes.add(name, master, why.clone()));
             }
             if step.kind == Kind::Accent && stems.iter().any(|(_, stem)| stem.is_none()) {
                 // Letters it made may be the first of the sample that are there.
@@ -338,6 +353,22 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
         whole_numbers(&mut runner, order, &to)?;
     }
     Ok((runner.ran, runner.notes))
+}
+
+/// Brings the glyphs in line that are linked to what Auto Space changed since `before`, also those the recipe is not for. Such a
+/// glyph gets the value of every key it has in that master, not only of the one that reads the change.
+fn follow_links(runner: &mut Runner<'_>, before: &Font) -> Result<(), String> {
+    for master in runner.masters {
+        let (font, data) = (runner.font()?, runner.data());
+        if metrics_source(&font, master).is_some_and(|source| source.id != *master) {
+            continue;
+        }
+        let glyphs = behind(before, &font, data.as_deref(), master);
+        if !glyphs.is_empty() {
+            runner.run("glyph.updateMetrics", json!({ "glyphs": glyphs, "layer": master, "keepComposites": true }))?;
+        }
+    }
+    Ok(())
 }
 
 /// The letters `pairs` make that `font` has.
@@ -470,6 +501,7 @@ mod tests {
     use glyphcraft_model::{Node, NodeKind, Path};
 
     use super::super::recipe::pairs;
+    use super::super::steps::Way;
     use super::*;
     use crate::places::testing;
 
@@ -504,6 +536,66 @@ mod tests {
         let sets: Vec<(Vec<String>, Vec<String>)> = out.iter().map(|(_, p)| (strings(p, "glyphs"), strings(p, "layers"))).collect();
         let names = |list: &[&str]| list.iter().map(|name| (*name).to_string()).collect::<Vec<_>>();
         assert_eq!(sets, [(names(&["n", "h"]), names(&["m01", "m02"])), (names(&["o"]), names(&["m01"]))]);
+    }
+
+    /// Runs `step` over `names` in the masters `masters`; gives the commands and what each glyph is left out for.
+    fn space(session: &mut Session, make: Make, step: Step, names: &[&str], masters: &[&str]) -> (Vec<&'static str>, Notes) {
+        let recipe = Recipe { make, steps: vec![step], ..Recipe::default() };
+        let names: Vec<Arc<str>> = names.iter().map(|name| Arc::from(*name)).collect();
+        let list = pairs(session.font().unwrap(), None, &recipe, &names).list;
+        let masters = masters.iter().map(|id| (*id).to_string()).collect();
+        let order = Order { recipe, masters, sample: Vec::new(), takes: Arc::default() };
+        let (ran, notes) = carry_out(session, &Desk::alone(), &order, &list).unwrap();
+        (ran.into_iter().map(|(id, _)| id).collect(), notes)
+    }
+
+    /// A side that is linked to one Auto Space moves goes along, through other glyphs too, also in a glyph the run is not for
+    /// and on the other side of the same glyph; not in another master and not in a locked glyph.
+    #[test]
+    fn what_is_linked_follows_auto_space() {
+        let mut session = testing::font();
+        for (name, key) in [("m", "=|"), ("x", "=h"), ("z", "=n")] {
+            for layer in testing::masters(&session) {
+                session.execute("path.addRectangle", &json!({"glyph": name, "layer": layer, "x": 50, "y": 0, "width": 300, "height": 500})).unwrap();
+                session.execute("spacing.setWidth", &json!({"glyphs": [name], "layer": layer, "value": 380})).unwrap();
+                session.execute("spacing.setLeftSidebearing", &json!({"glyphs": [name], "layer": layer, "value": key})).unwrap();
+            }
+        }
+        let lock = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            font.glyph_mut("z")?.info.locked = true;
+            Ok(())
+        };
+        session.edit("lock", lock).unwrap();
+        let before = session.font().unwrap().clone();
+        let (ran, _) = space(&mut session, Make::Same, Step::new(Kind::Space, 10.0), &["n", "m"], &["m01"]);
+        assert_eq!(ran, ["spacing.autoSpace", "glyph.updateMetrics"]);
+        let font = session.font().unwrap();
+        let sides = ["n", "h", "x", "m", "z"].map(|name| testing::sides_of(font, name, 0));
+        assert_eq!(sides, [(60.0, 500.0), (60.0, 480.0), (60.0, 390.0), (40.0, 380.0), testing::sides_of(&before, "z", 0)]);
+        for name in ["n", "h", "x", "m", "z"] {
+            assert_eq!(testing::sides_of(font, name, 1), testing::sides_of(&before, name, 1), "{name}");
+        }
+        // Nothing is linked to H.
+        let (ran, _) = space(&mut session, Make::Same, Step::new(Kind::Space, 10.0), &["H"], &["m01"]);
+        assert_eq!(ran, ["spacing.autoSpace"]);
+    }
+
+    /// Of the copies an accent has no width either, and says so.
+    #[test]
+    fn a_copied_accent_gets_no_sidebearings() {
+        let mut session = testing::parts();
+        let tight = Step { way: Way::Tight, ..Step::new(Kind::Space, 0.0) };
+        let before = testing::sides_of(session.font().unwrap(), "acutecomb", 0);
+        let make = Make::New { ending: ".alt".into() };
+        let (_, notes) = space(&mut session, make, tight, &["n", "acutecomb"], &["m01", "m02"]);
+        let font = session.font().unwrap();
+        assert_eq!((testing::sides_of(font, "acutecomb.alt", 0), testing::sides_of(font, "n.alt", 0)), (before, (0.0, 80.0)));
+        let left = |name: &str| {
+            let pair = Pair { from: name.into(), to: format!("{name}.alt").into() };
+            notes.outcome(font, font, &pair, &testing::masters(&session), &HashSet::new()).1
+        };
+        assert_eq!(left("acutecomb").unwrap().why, [(Why::Told(Stop::NoWidth, String::new()), Vec::<String>::new())]);
+        assert!(left("n").is_none_or(|left| left.why == [(Why::NoChange, Vec::<String>::new())]));
     }
 
     /// A component that is locked in Bold stays in both masters: decomposed in one alone, they would no longer match.

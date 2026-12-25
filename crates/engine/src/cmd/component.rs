@@ -29,6 +29,7 @@ use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COORDINATE,
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range};
+use super::metrics_io::realigned_since;
 use super::node::{Plan, with_matched};
 use super::*;
 use crate::base_groups::{blank, join};
@@ -777,13 +778,14 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
         return Ok(out);
     }
     let (i, mut transform) = next.iter().next().map(|(i, t)| (*i, *t)).ok_or_else(|| p.bad("the layer has no components"))?;
-    // The engine places an aligned component again after an edit of the layer: reply with that place, as it is stored. A layer that cannot
-    // be aligned is left as the edit made it, and the edit stands.
-    if !std::sync::Arc::ptr_eq(&font, &s.doc()?.font) {
-        let layer = s.font()?.glyph(&t.glyph).and_then(|g| g.layers.iter().find(|l| l.id == r.layer.id));
-        if let Some(Shape::Component(c)) = layer.and_then(|l| l.shapes.get(i)) {
-            transform = c.transform;
-        }
+    // The engine places an aligned component again when the command is over: reply with that place, the gaps of its row
+    // included. A layer that cannot be aligned is left as the edit made it, and the edit stands.
+    let edited = s.doc()?.font.clone();
+    if !std::sync::Arc::ptr_eq(&font, &edited)
+        && let Some(layer) = realigned_since(&font, &edited, &data, &t.glyph, &r.layer.id)
+        && let Some(Shape::Component(c)) = layer.shapes.get(i)
+    {
+        transform = c.transform;
     }
     let ((px, py), (sx, sy), angle, (kx, _)) = fields_of(&transform).unwrap_or(((0.0, 0.0), (1.0, 1.0), 0.0, (0.0, 0.0)));
     let reply = json!({
@@ -807,6 +809,7 @@ fn within(t: &Transform) -> bool {
 
 /// What `edit` makes of the components of `glyph`'s layer `layer` when it gives those of `edited` the transforms `next`; or why one of
 /// them cannot take it.
+#[allow(clippy::too_many_arguments)]
 fn matching_transforms(
     font: &Font,
     data: &GlyphData,

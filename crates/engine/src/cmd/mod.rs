@@ -162,6 +162,7 @@ mod loss_report;
 mod made_names;
 mod mark_decision;
 mod mark_giving;
+mod mark_onto;
 mod mark_places;
 mod mark_replace;
 mod master_refs;
@@ -318,6 +319,7 @@ mod export_check;
 pub mod export_profiles;
 mod export_results;
 pub mod export_settings;
+pub mod export_setup;
 mod expressions;
 pub mod external_changes;
 mod file_helpers;
@@ -373,6 +375,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub use self::autokern::{GROUP_DEPTH_SHARE, GROUP_DIFFERENCE, copy_of, default_round as autokern_default_round};
+pub use self::autotrace::{TRACE_SMOOTHNESS, TRACE_THRESHOLD};
 pub(crate) use self::clipboard_masters::SessionMark;
 pub use self::clipboard_route::over_another;
 pub(crate) use self::edit::in_document;
@@ -601,6 +604,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     compile_export::specs,
     export_check::specs,
     export_settings::specs,
+    export_setup::specs,
     test_install::specs,
     all_masters::specs,
     export_results::specs,

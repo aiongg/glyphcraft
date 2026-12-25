@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::{Env, Label};
 use egui::{Align, Key, Layout, Modifiers, Order, Painter, PointerButton, Pos2, Rect, Ui, pos2, vec2};
-use glyphcraft_tools::{PointerKind, Selection};
+use glyphcraft_tools::{Held, PointerKind, Selection};
 use serde_json::{Value, json};
 
 use self::bars::Pick;
@@ -127,8 +127,8 @@ struct Outline {
     note: &'static str,
     /// The letter and the weight between two drawings one tried to draw at.
     tried: Option<(Arc<str>, WeightKey)>,
-    /// The held letter in the last pass, and what was selected in it.
-    parts: Option<(Spot, Selection)>,
+    /// The held letter in the last pass and its weight, and what was selected in it, by numbers and by ids.
+    parts: Option<((Spot, WeightKey), Selection, Held)>,
     /// Where the button went down last on the paper.
     pressed: Option<Pos2>,
     /// The letter the last click selected; `None` where it did something else. A second click there shows the letter alone.
@@ -233,17 +233,21 @@ impl Outline {
     /// Comes near to a small letter when a part of it was chosen in a panel: only a letter that is open shows which part it
     /// is, and moves it with the arrows.
     fn follow_parts(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        let Some(held) = canvas.held_spot() else {
+        // Another weight is another drawing, with ids of its own.
+        let Some(held) = canvas.held_spot().map(|spot| (spot, cx.view.key())) else {
             self.parts = None;
             return;
         };
         let now = &cx.old_window().tools.selection;
-        let known = self.parts.as_ref().filter(|(spot, _)| *spot == held);
-        if known.is_some_and(|(_, before)| before == now) {
+        let known = self.parts.as_ref().filter(|(spot, ..)| *spot == held);
+        if known.is_some_and(|(_, before, _)| before == now) {
             return;
         }
-        let chosen = known.is_some() && !now.is_empty();
-        self.parts = Some((held, now.clone()));
+        let now = now.clone();
+        let ids = crate::canvas::tools::held(cx.old_window(), &now);
+        // An edit gives what is selected other numbers, and nothing was chosen then.
+        let chosen = known.is_some_and(|(.., before)| !before.is_same_choice(&ids)) && !now.is_empty();
+        self.parts = Some((held, now, ids));
         if chosen && !used::is_middle(ui.ctx(), cx.slot, cx.place) && !is_between(cx) && Self::is_small(canvas) {
             canvas.approach();
         }
@@ -310,7 +314,7 @@ pub(in crate::places::edit) fn clear_of(rect: Rect, taken: &[Rect], desk: Rect) 
 
 /// The letter whose black a press was on. The one whose room it was in counts too with `room` set, when it has nothing drawn,
 /// and in another text than that of the held letter.
-fn spot_at(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
+pub(super) fn spot_at(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
     let line = canvas.laid.lines.get(hit.line)?;
     let empty = hit.letter.and_then(|at| line.letters.get(at)).is_some_and(|letter| letter.drawn.bounds.is_none());
     let room = room || empty || canvas.held_spot().is_some_and(|held| held.text != line.text);
@@ -533,6 +537,13 @@ impl Tool for Outline {
             if let Some(spot) = spot.filter(|spot| *spot != held) {
                 self.came = Some(spot);
                 canvas.hold(spot, cx);
+                // Both clicks of a slow pass: the first selects the letter, the second opens it.
+                if twice && is_select(cx.old_window().view.tool) {
+                    self.came = None;
+                    drop_inside(cx);
+                    canvas.go_alone(cx);
+                    ui.ctx().request_repaint();
+                }
             }
         }
     }

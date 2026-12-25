@@ -1472,6 +1472,7 @@ commands = [
     "path.selectionToBackground",
     "path.tidyUpPaths",
     "path.tidyUpPathsForAllMasters",
+    "path.toggleMoveAlongSlant",
     "path.togglePowerNudge",
     "plugin.runFilter",
     "script.run",

@@ -149,7 +149,7 @@ milestone = "M3"
 summary = "Builds a solid drop-shadow body by sweeping the glyph shape along a straight vector of the given length and direction. By default the original shape is then cut out of the swept shape, leaving only the shadow; Don't Subtract keeps the full swept shape."
 ref = "Filters › Built-in Filters › Extrude"
 status = "handbook"
-notes = "Documented, not yet observed. Curves are split where they run parallel to the sweep. The sweep vector is rounded to the grid, so are new points; an offset of 0 (or one that rounds to 0) changes nothing. Open paths and components are not changed; locked paths are, and keep their lock. No export string form is documented, so Extrude has none until a written source shows one (owner's decision): filter.apply refuses an Extrude string or positional items and runs it with named parameters only."
+notes = "Documented, not yet observed. Curves are split where they run parallel to the sweep. The sweep vector is rounded to the grid, so are new points; an offset of 0 (or one that rounds to 0) changes nothing. Open paths, closed paths that lie on one line and components are not changed; locked paths are, and keep their lock. No export string form is documented, so Extrude has none until a written source shows one (owner's decision): filter.apply refuses an Extrude string or positional items and runs it with named parameters only."
 guesses = [
   "The construction is ours: the swept shape is the original area plus the band each piece of a closed path sweeps.",
   "The offset runs from 0 to 1000000 units and the angle from -360 to 360 degrees.",

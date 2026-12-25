@@ -21,6 +21,7 @@ use serde_json::{Map, Value, json};
 
 use super::add_shape::Replace;
 use super::mark_decision::give;
+use super::mark_onto::Onto;
 use super::mark_replace::{MAX_WORK, Replaced, give_in_place, without_accent};
 use super::{CommandSpec, cmd, has_doc};
 use crate::params::Params;
@@ -33,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Letters That Take a Mark",
             [],
             None,
-            "{mark: name} the letters known to carry the mark: those of the font in its order, then those it lacks. `group` is \"lacks\" (holds its letter without the mark), \"missing\" (not in the font, or nothing drawn), \"otherAccent\" (holds another form of the mark), \"ownDrawing\" (drawn or built otherwise; glyph.addMark can put the mark in place of a drawn accent with `replace`), \"letterMissing\" (the font lacks a glyph it is built of), \"notPossible\" (the mark cannot be given; `reason` says why) or \"has\". `form` is the form of the mark the letter would get, `holds` the other one it has now; `waits` says what drawing the mark would wait for. What is possible is found for all \"lacks\" and \"missing\" letters together, as glyph.addMark gives it by default, and for the \"otherAccent\" ones with them; a locked letter is not tried → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?}]}",
+            "{mark: name} the letters known to carry the mark: those of the font in its order, then those it lacks. `group` is \"lacks\" (holds its letter without the mark), \"missing\" (not in the font, or nothing drawn), \"otherAccent\" (holds another form of the mark), \"ownDrawing\" (drawn or built otherwise; glyph.addMark can put the mark in place of a drawn accent with `replace`), \"letterMissing\" (the font lacks a glyph it is built of), \"notPossible\" (the mark cannot be given; `reason` says why) or \"has\". `form` is the form of the mark the letter would get, `holds` the other one it has now; `waits` says what drawing the mark would wait for; `onto` names the glyphs of the font that become the letter when the mark is put on them (K for Kacute, Acircumflex for Acircumflexacute, i and idotless for iacute). What is possible is found for all \"lacks\" and \"missing\" letters together, as glyph.addMark gives it by default, and for the \"otherAccent\" ones with them; a locked letter is not tried → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?, onto?: [names]}]}",
             has_doc,
             mark_places
         ),
@@ -61,7 +62,7 @@ struct Mark {
 /// One letter that carries the mark, as its recipe has it.
 pub(super) struct Letter {
     pub name: String,
-    /// Its code point, for a letter that is not in the font.
+    /// Its code point: the first one of a glyph of the font, which may have none.
     pub code: Option<u32>,
     /// What it is built of, the letter first, with the form of the mark it would get.
     pub parts: Vec<String>,
@@ -246,7 +247,7 @@ impl<'a> Look<'a> {
 }
 
 /// The character of a glyph: its code point in the font, else the one the database gives its name without the suffix.
-fn code_of(font: &Font, data: &GlyphData, name: &str) -> Option<u32> {
+pub(super) fn code_of(font: &Font, data: &GlyphData, name: &str) -> Option<u32> {
     let own = font.glyph(name).and_then(|g| g.unicodes.first().copied());
     own.or_else(|| data.lookup(data.split_suffix(name).0, &[]).unicode.map(|u| u.value))
 }
@@ -260,6 +261,7 @@ fn mark_places(s: &mut Session, v: &Value) -> Result<Value> {
     let locked = |letter: &Letter| font.glyph(&letter.name).is_some_and(|g| g.info.locked);
     let groups: Vec<Group> = letters.iter().map(|letter| look.group(letter)).collect();
     let verdicts = verdicts(&look, letters.iter().zip(&groups).filter(|(letter, _)| !locked(letter)))?;
+    let bases = Onto::new(font, &data, look.mark.code)?;
     let entry = |(letter, group): (&Letter, &Group)| {
         let mut out = Map::new();
         out.insert("glyph".into(), json!(letter.name));
@@ -286,6 +288,10 @@ fn mark_places(s: &mut Session, v: &Value) -> Result<Value> {
         }
         if locked(letter) {
             out.insert("locked".into(), json!(true));
+        }
+        let onto = bases.of(letter);
+        if !onto.is_empty() {
+            out.insert("onto".into(), json!(onto));
         }
         Value::Object(out)
     };

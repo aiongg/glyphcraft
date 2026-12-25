@@ -1,7 +1,10 @@
 //! Buttons, and the menu one of them opens.
 
-use craft::ui::contract::{Entry, Trigger};
-use craft::ui::menu::Menu;
+use std::cell::Cell;
+use std::rc::Rc;
+
+use craft::ui::contract::{Entry, ShowContainer as _, Trigger};
+use craft::ui::menu::{Menu, entry_rows};
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Rect, Response, Shape, Ui, pos2, vec2};
 
@@ -32,6 +35,13 @@ pub enum MenuRow {
     },
     Head(String),
     Line,
+    /// A row with `rows` of its own in a menu beside it. A pick there gives `id`, and its place is put into `chosen`.
+    Sub {
+        id: &'static str,
+        words: String,
+        rows: Vec<String>,
+        chosen: Rc<Cell<Option<usize>>>,
+    },
 }
 
 impl MenuRow {
@@ -101,6 +111,7 @@ impl MenuRow {
             }
             MenuRow::Head(words) => Entry::heading(words.clone()),
             MenuRow::Line => Entry::separator(),
+            MenuRow::Sub { id, words, .. } => Entry::new(*id, words.clone()),
         }
     }
 }
@@ -109,7 +120,33 @@ impl MenuRow {
 pub fn menu(ui: &mut Ui, opener: &Response, name: &str, rows: &[MenuRow]) -> Option<&'static str> {
     let entries: Vec<Entry<&'static str>> = rows.iter().map(|row| row.entry(ui.ctx())).collect();
     let menu = Menu::new(name.to_string()).opened_by(opener, Trigger::Click);
-    in_window(ui, opener.id.with("menu"), |ui| picked(menu.pick(ui, &entries).picked, ui))
+    in_window(ui, opener.id.with("menu"), |ui| {
+        let chosen = if rows.iter().any(|row| matches!(row, MenuRow::Sub { .. })) {
+            menu.show(ui, |ui, _| with_submenus(ui, rows, &entries)).inner.flatten()
+        } else {
+            menu.pick(ui, &entries).picked
+        };
+        picked(chosen, ui)
+    })
+}
+
+/// The rows of a menu in which some have rows of their own. Gives the id of the one that ran.
+fn with_submenus(ui: &mut Ui, rows: &[MenuRow], entries: &[Entry<&'static str>]) -> Option<&'static str> {
+    let mut ran = None;
+    for (row, entry) in rows.iter().zip(entries) {
+        if let MenuRow::Sub { id, words, rows, chosen } = row {
+            let _ = Menu::submenu_row(ui, words.clone(), |ui, _| {
+                let inner: Vec<Entry<usize>> = rows.iter().enumerate().map(|(nth, words)| Entry::new(nth, words.clone())).collect();
+                if let Some(nth) = entry_rows(ui, &inner) {
+                    chosen.set(Some(nth));
+                    ran = Some(*id);
+                }
+            });
+        } else if entry_rows(ui, std::slice::from_ref(entry)).is_some() {
+            ran = entry.value().copied();
+        }
+    }
+    ran
 }
 
 /// The menu of a right click on `on`.

@@ -285,7 +285,7 @@ fn layer_display_is_a_query_and_refuses_what_it_cannot_describe() {
     let before = s.doc().unwrap().font.clone();
     let r = run(&mut s, "layer.display", json!({"glyph": "host"}));
     assert_eq!((r["glyph"].clone(), r["side"].clone(), r["width"].clone()), (json!("host"), json!("foreground"), json!(600.0)));
-    assert_eq!(r["components"][0]["state"], json!("aligned"));
+    assert_eq!(r["components"][0]["state"], json!("horizontal"), "a part alone on its layer keeps its height");
     assert_eq!(r["atLocation"], Value::Null);
     let named = run(&mut s, "layer.display", json!({"glyph": "host", "layer": "m01"}));
     assert_eq!(named["layer"], json!("m01"));

@@ -20,6 +20,7 @@
 //! | The stem or number that gets another name in Properties | `places::properties` |
 //! | The rows of Font Info, texts refused in them, and where its open dialogs write to | `shell::font_info_rows` |
 //! | The selected TrueType instructions | `shell::tabs::picks` |
+//! | The hint of the dialog Review Hints | `dialogs::review_hints` |
 //! | The row and the sheet of the editor of TrueType zones and stems | `dialogs::tt::zones` |
 //! | The instances ticked in Generate Instances | `dialogs::interp::fonts` |
 //! | The metric or stem a dialog is open for | `dialogs::interp::masters` |
@@ -195,16 +196,6 @@ impl<'a> Names<'a> {
             *id = new;
         }
     }
-}
-
-/// `rows` of a list that was `old` and is `new`. A row that is gone, or can't be told, is left out.
-pub(crate) fn rows_after<T: PartialEq, R: Copy + Into<usize> + TryFrom<usize>, C: FromIterator<R>>(
-    rows: impl IntoIterator<Item = R>,
-    change: &FontChange,
-    old: &[T],
-    new: &[T],
-) -> C {
-    rows.into_iter().filter_map(|row| row_in(change, old, new, row.into()).and_then(|row| R::try_from(row).ok())).collect()
 }
 
 /// Whether what is remembered by the number of a row goes along with `change` now (module doc).

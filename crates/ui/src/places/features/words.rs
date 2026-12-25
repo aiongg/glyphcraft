@@ -3,6 +3,7 @@
 use super::book::{Does, Rule};
 use super::draft::{Lack, What};
 use super::fill;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 
 craft::ui::words! {
@@ -186,8 +187,12 @@ impl RuleWords {
         }
         let short = said.trim_end_matches(". Nothing was changed").trim_end_matches('.');
         match said.split_once("not compile: ") {
-            Some((_, why)) => fill(self.no_compile.as_str(), "why", &t.message(why.trim_end_matches(". Nothing was changed").trim_end_matches('.'))),
-            None => fill(self.no_change.as_str(), "why", &t.message(short)),
+            Some((_, why)) => fill(
+                self.no_compile.as_str(),
+                "why",
+                &plain_text::reason(t, why.trim_end_matches(". Nothing was changed").trim_end_matches('.'), None),
+            ),
+            None => fill(self.no_change.as_str(), "why", &plain_text::reason(t, short, None)),
         }
     }
 }
@@ -202,7 +207,7 @@ mod tests {
         let (words, t) = (RuleWords::default(), Tongue::default());
         let why = "font.features.addRule: the rule `sub a by b;` does not compile: glyph `b` is not in the font. Nothing was changed";
         let said = words.refusal(why, &t);
-        assert!(said.ends_with("glyph `b` is not in the font"), "{said}");
+        assert!(said.ends_with("glyph “b” is not in the font"), "{said}");
         assert!(!said.contains("addRule") && !said.contains("Nothing was changed"), "{said}");
         assert_eq!(words.refusal("font.features.setRule: there is no rule `x`: it was changed", &t), words.was_changed.as_str());
     }

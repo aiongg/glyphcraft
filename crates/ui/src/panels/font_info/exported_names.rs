@@ -12,7 +12,7 @@ use craft::ui::sections::Section;
 use egui::Ui;
 
 use crate::app::models::exported_names::{ExportedModel, ExportedName};
-use crate::app::models::font_exports::sentence;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 
 craft::ui::words! {
@@ -116,7 +116,7 @@ pub fn view(ui: &mut Ui, model: &ExportedModel) {
     let (words, t) = (Env::of(ui).words::<ExportedWords>(), Tongue::of(ui));
     Section::new(words.title.clone()).id_salt("exportsAsExported").show(ui, |ui, _| {
         if let Some(error) = &model.error {
-            warn(ui, words.failed.fill(&[("why", &sentence(&t.message(error)))]));
+            warn(ui, words.failed.fill(&[("why", &plain_text::reason(&t, error, None))]));
             return;
         }
         for c in &model.conflicts {
@@ -129,7 +129,7 @@ pub fn view(ui: &mut Ui, model: &ExportedModel) {
             warn(ui, text);
         }
         for token in &model.tokens {
-            warn(ui, t.message(token).into_owned());
+            warn(ui, plain_text::refusal(&t, token, None));
         }
         line(ui, words.file.clone(), ("exportedFile", 0), model.file.clone());
         if let (Some(weight), Some(width)) = (model.weight_class, model.width_class) {

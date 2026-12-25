@@ -6,13 +6,16 @@ use std::hash::Hash;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Id, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::view_state::switch_key;
+use glyphcraft_model::shown_metrics::glyph_slant;
 use glyphcraft_tools::ToolOptions;
+use glyphcraft_tools::drag_aids::ALONG_SLANT_SETTING;
 use serde_json::{Value, json};
 
 use super::drawing::{change_every, several};
 use super::{Edit, shows};
 use crate::app::Msg;
 use crate::canvas::tools::options::SET;
+use crate::canvas::tools::{active_master, edited_glyph};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Button, IconButton, Number, Reach, Segment, Turn, segments};
 use crate::places::kit::way::scroll_row;
@@ -30,6 +33,8 @@ craft::ui::words! {
         stems: "glyphcraftEditBar.stems" = "Show Stems";
         grid: "glyphcraftEditBar.grid" = "Snap to Grid";
         outlines: "glyphcraftEditBar.outlines" = "Snap to Outlines";
+        /// The up and down keys follow the italic angle.
+        slant: "glyphcraftEditBar.slant" = "Move Along Slant";
     }
 }
 
@@ -38,7 +43,7 @@ const INSET: f32 = 9.0;
 /// The line between two groups, and the room at both of its sides.
 const LINE: f32 = 18.0;
 const BESIDE: f32 = 4.0;
-/// The buttons at the right end.
+/// The buttons at the right end, without the one of a slanted master.
 const COMMON: usize = 5;
 /// The narrowest window in which Edit All Masters has words.
 const WITH_WORDS: f32 = 1280.0;
@@ -179,6 +184,16 @@ pub fn grid(cx: &PlaceCx<'_>) -> f64 {
     cx.view.doc.font.info.settings.grid_length.unwrap_or(GRID)
 }
 
+/// Whether the master in hand leans the letter in hand.
+fn slanted(cx: &mut PlaceCx<'_>) -> bool {
+    let app = cx.old_window();
+    let Ok(font) = app.session.font() else { return false };
+    let Some(master) = active_master(font, &app.view) else { return false };
+    let glyph = edited_glyph(font, &app.view).and_then(|name| font.glyph(name));
+    let data = app.session.glyph_data().ok();
+    glyph_slant(font, master, glyph.map(|g| &**g), data.as_deref()) != 0.0
+}
+
 /// The button Edit All Masters, with words where the window has room for them.
 fn every_button<'a>(ui: &Ui, words: &'a BarWords) -> IconButton<'a> {
     let button = IconButton::new(Icon::AllMasters, words.every.as_str()).key("Ctrl Shift E");
@@ -192,7 +207,8 @@ impl Edit {
         let whole = ui.available_rect_before_wrap();
         let words = Env::of(ui).words::<BarWords>();
         let every = every_button(ui, &words).width(ui, part::icon());
-        let wide = every + (COMMON - 1) as f32 * (part::icon() + part::S);
+        let slanted = slanted(cx);
+        let wide = every + (COMMON - 1 + usize::from(slanted)) as f32 * (part::icon() + part::S);
         let middle = (whole.right() - wide).max(whole.left());
         let left = Rect::from_min_max(whole.min, pos2((middle - part::L).max(whole.left()), whole.bottom()));
         let right = Rect::from_min_max(pos2(middle, whole.top()), whole.max);
@@ -207,11 +223,11 @@ impl Edit {
         });
         kit::part(ui, way.rect(right), "bar of all tools", row, |ui| {
             ui.spacing_mut().item_spacing = vec2(part::S, 0.0);
-            self.common(ui, cx);
+            self.common(ui, slanted, cx);
         });
     }
 
-    fn common(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    fn common(&mut self, ui: &mut Ui, slanted: bool, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<BarWords>();
         let many = several(cx);
         let every = many && cx.old_window().view.display.match_when_editing;
@@ -235,6 +251,12 @@ impl Edit {
         let snap = options(cx).snap;
         if icon(ui, IconButton::new(Icon::Magnet, words.outlines.as_str()).on(snap)) {
             set(cx, "snap", json!(!snap));
+        }
+        if slanted {
+            let on = cx.old_window().session.settings().get_bool(ALONG_SLANT_SETTING).unwrap_or(false);
+            if icon(ui, IconButton::new(Icon::Slant, words.slant.as_str()).on(on)) {
+                cx.run("path.toggleMoveAlongSlant", json!({ "on": !on }));
+            }
         }
         shows::eye(ui, cx);
     }

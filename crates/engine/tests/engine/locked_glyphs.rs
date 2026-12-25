@@ -520,7 +520,7 @@ fn a_font_wide_audit_fix_lists_the_locked_glyphs() {
     let r = run(&mut s, "audit.fix", json!({"profile": "strict", "checks": [CHECK], "safeOnly": false}));
     assert_eq!(r["applied"][0]["command"], "hint.ps.autohintGlyph", "{r}");
     let left: Vec<&Value> = r["skipped"].as_array().unwrap().iter().filter(|e| e["reason"] == LOCKED).collect();
-    assert_eq!(left, [&json!({"glyph": "B", "fix": "autohint", "reason": LOCKED})], "{r}");
+    assert_eq!(left, [&json!({"glyph": "B", "fix": "autohint", "reason": LOCKED, "held": "locked"})], "{r}");
     assert!(glyph(&s, "A") != a && glyph(&s, "B") == b, "{r}");
 
     // With nothing but locked glyphs left to fix, no call is listed as applied.

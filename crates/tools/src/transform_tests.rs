@@ -163,6 +163,54 @@ fn a_side_knob_scales_one_axis_and_escape_cancels() {
 }
 
 #[test]
+fn cmd_skews_by_a_side_knob_and_the_opposite_side_stays() {
+    let cmd = Modifiers::CMD;
+    // Knob, where the drag goes, the command, its angle and its origin.
+    for (from, to, id, angle, origin) in [
+        ((50.0, 106.0), (150.0, 120.0), "transform.slantRight", 45.0, [50.0, 0.0]),
+        ((50.0, -6.0), (150.0, -6.0), "transform.slantRight", -45.0, [50.0, 100.0]),
+        ((106.0, 50.0), (106.0, 150.0), "transform.slantUp", 45.0, [0.0, 50.0]),
+        ((-6.0, 50.0), (-6.0, 150.0), "transform.slantUp", -45.0, [100.0, 50.0]),
+    ] {
+        let mut shell = Shell::new(square());
+        let mut tool = SelectTool::default();
+        shell.drag(&mut tool, from, to, cmd);
+        assert_eq!(shell.begins(), vec!["Skew".to_string()]);
+        let p = shell.last_preview();
+        assert_eq!((p.id.as_str(), p.params), (id, square_targets(json!({"angle": angle, "origin": origin}))), "{from:?}");
+        assert_eq!(shell.actions.last(), Some(&Action::Commit));
+    }
+    // About the centre with Alt; pressed and let go during the drag; never as far as a right angle.
+    let mut shell = Shell::new(square());
+    let mut tool = SelectTool::default();
+    shell.pointer(&mut tool, Down, 50.0, 106.0, NONE);
+    shell.pointer(&mut tool, Drag, 100.0, 106.0, NONE);
+    assert_eq!(shell.last_preview().id, "transform.scale");
+    shell.run(|cx| tool.modifiers(cx, Modifiers { alt: true, ..cmd }));
+    assert_eq!(shell.last_preview().params, square_targets(json!({"angle": 45.0, "origin": [50.0, 50.0]})));
+    shell.pointer(&mut tool, Drag, 1_000_050.0, 106.0, cmd);
+    assert_eq!(shell.last_preview().params["angle"], json!(89.0));
+    shell.run(|cx| tool.modifiers(cx, NONE));
+    assert_eq!(shell.last_preview().id, "transform.scale");
+    shell.pointer(&mut tool, Up, 1_000_050.0, 106.0, NONE);
+    assert_eq!(shell.begins().len(), 1, "one interaction for the whole drag");
+
+    // A corner scales as ever.
+    let mut shell = Shell::new(square());
+    shell.drag(&mut SelectTool::default(), (106.0, 106.0), (156.0, 106.0), cmd);
+    assert_eq!(shell.last_preview().id, "transform.scale");
+}
+
+#[test]
+fn a_flat_box_does_not_skew_across_its_flat_side() {
+    let layer = square_layer();
+    let scene = Scene::new("A", "m01", &layer);
+    let at = Point::new(50.0, 0.0);
+    let inv = bbox::skew_invocation(&scene, &square(), Knob::Top, at, Point::new(90.0, 0.0), at);
+    assert_eq!(inv.params["angle"], json!(0.0));
+}
+
+#[test]
 fn a_drag_just_outside_the_box_rotates_about_the_opposite_knob() {
     let mut shell = Shell::new(square());
     let mut tool = SelectTool::default();

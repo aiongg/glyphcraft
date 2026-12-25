@@ -681,10 +681,37 @@ pub(crate) fn write_shape(s: &Shape, at: &str, version: u32) -> Result<Value> {
     }
 }
 
-/// Whether version 3 cannot hold all of a path's or component's paint attributes.
+/// Whether the report names a path's or component's paint attributes for version 3.
 fn paint_needs_v4(a: &ShapeAttrs) -> bool {
     let colors = a.fill_color.iter().chain(&a.stroke_color).chain(a.shadow.iter().chain(&a.shadow_in).map(|s| &s.color));
-    a.gradient.as_ref().is_some_and(paint::gradient_needs_v4) || colors.into_iter().any(paint::color_needs_v4)
+    a.gradient.as_ref().is_some_and(|g| paint::gradient_needs_v4(g, paint::color_rounds)) || colors.into_iter().any(paint::color_rounds)
+}
+
+/// Makes the attributes of a shape as written (`w`) and as read back (`r`) equal in what [`losses`]
+/// names for `version`.
+pub(crate) fn settle_attrs(w: &mut ShapeAttrs, r: &mut ShapeAttrs, version: u32) {
+    if version == 2 {
+        (*w, *r) = (ShapeAttrs::default(), ShapeAttrs::default());
+    }
+    if version != 3 {
+        return;
+    }
+    for (w, r) in [(&w.fill_color, &mut r.fill_color), (&w.stroke_color, &mut r.stroke_color)] {
+        if r.is_some() && w.as_ref().is_some_and(paint::color_needs_v4) {
+            *r = *w;
+        }
+    }
+    for (w, r) in [(&w.shadow, &mut r.shadow), (&w.shadow_in, &mut r.shadow_in)] {
+        if r.is_some() && w.as_ref().is_some_and(|s| paint::color_needs_v4(&s.color)) {
+            *r = *w;
+        }
+    }
+    if w.gradient.as_ref().is_some_and(|g| paint::gradient_needs_v4(g, paint::color_needs_v4)) {
+        r.gradient = w.gradient.clone();
+    }
+    if w.stroke_pos.as_ref().is_some_and(paint::stroke_pos_unconvertible) {
+        r.stroke_pos = w.stroke_pos.clone();
+    }
 }
 
 /// What a format version cannot hold of the shapes' data, one line per kind with the number of

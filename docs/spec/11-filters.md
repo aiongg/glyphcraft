@@ -109,7 +109,8 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
 - The swept shape is the original area plus the band each piece of a closed path covers as it
   moves. Curves are split where they run parallel to the sweep, so each band is a simple area.
 - The sweep vector is rounded to the grid, and so are new points. An offset of 0, or one that
-  rounds to 0, changes nothing. Open paths stay as they are.
+  rounds to 0, changes nothing. Open paths stay as they are, and so do closed paths that lie on one
+  line: they enclose nothing that could cast a shadow.
 - Offset 0 to 1,000,000 units; angle -360 to 360 degrees. The dialog's first values are ours:
   offset 50, angle -45, Don't Subtract off.
 - No export string is documented, so Extrude has none until a written source shows its form
