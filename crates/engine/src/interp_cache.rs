@@ -52,8 +52,10 @@ use glyphcraft_compile::CompileError;
 use glyphcraft_compile::color::variable::interpolate_color_layers;
 use glyphcraft_interp::compat::{check_glyph, scope};
 use glyphcraft_interp::doc_rules::DocRules;
-use glyphcraft_interp::instance::{instance_font_with_notes, instance_glyphs, instance_rules, options_for};
-use glyphcraft_interp::{Compat, Designspace, GlyphSources, InterpError, InterpOptions, MAX_AXES, MAX_COORDINATE, MasterPairs, ModelCache};
+use glyphcraft_interp::instance::{instance_font_with_notes, instance_glyphs, instance_rules, is_drawn, options_for};
+use glyphcraft_interp::{
+    Compat, Designspace, GlyphSources, InterpError, InterpOptions, MAX_AXES, MAX_COORDINATE, MasterPairs, MismatchKind, ModelCache,
+};
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::{Font, Glyph, GlyphTable, Instance, KernFirst, KernTable, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, MasterKerning, Shape};
 
@@ -293,6 +295,23 @@ impl InterpCache {
         }
         let known = self.compat.iter().filter(|(_, c)| !c.ok).map(|(name, _)| name.clone()).collect();
         (known, font.glyphs.len().saturating_sub(self.compat.len()))
+    }
+
+    /// The glyphs known to lack a weight: their drawings don't match, or a master has no layer of them. Not the ones that
+    /// differ in their anchors alone, whose weights can be calculated all the same, nor a glyph nobody has drawn.
+    pub fn known_unmatched(&mut self, font: &Arc<Font>, revision: u64) -> HashSet<String> {
+        self.sync(font, revision);
+        let Ok((_, pairs)) = self.designspace_and_scope(font) else { return HashSet::new() };
+        let of_anchors = |kind: &MismatchKind| matches!(kind, MismatchKind::AnchorCount { .. } | MismatchKind::AnchorName { .. });
+        // With no difference named, the sources can't be read.
+        let differs = |c: &Compat| !c.ok && (c.first_mismatch.is_empty() || c.first_mismatch.iter().any(|m| !of_anchors(&m.kind)));
+        let unmatched = |name: &str, compat: &Compat| {
+            font.glyph(name).is_some_and(|glyph| {
+                let drawn = || glyph.layers.iter().any(|l| l.is_source_layer() && is_drawn(l));
+                (differs(compat) || pairs.masters.iter().any(|id| glyph.layer(id).is_none())) && drawn()
+            })
+        };
+        self.compat.iter().filter(|(name, c)| unmatched(name, c)).map(|(name, _)| name.clone()).collect()
     }
 
     /// Why `glyph`'s layers cannot interpolate, on one line with the layers' names: the first difference of each pair of
@@ -961,6 +980,8 @@ pub trait SessionInterpExt {
     /// The active document's glyphs known to be incompatible and how many are not checked yet
     /// ([`InterpCache::known_incompatible`]).
     fn known_incompatible(&mut self) -> (HashSet<String>, usize);
+    /// The glyphs known to lack a weight ([`InterpCache::known_unmatched`]).
+    fn known_unmatched(&mut self) -> HashSet<String>;
 
     /// Why `glyph`'s layers cannot interpolate, with the layers' names ([`InterpCache::reason`]); `None` when they can.
     fn compat_reason(&mut self, glyph: &str) -> Option<Arc<str>>;
@@ -1062,6 +1083,11 @@ impl SessionInterpExt for crate::Session {
     fn known_incompatible(&mut self) -> (HashSet<String>, usize) {
         let Some((cache, font, revision)) = interp_cache(self) else { return Default::default() };
         cache.known_incompatible(&font, revision)
+    }
+
+    fn known_unmatched(&mut self) -> HashSet<String> {
+        let Some((cache, font, revision)) = interp_cache(self) else { return HashSet::new() };
+        cache.known_unmatched(&font, revision)
     }
 
     fn compat_reason(&mut self, glyph: &str) -> Option<Arc<str>> {
@@ -1341,6 +1367,35 @@ mod tests {
         assert_eq!(cache.known_incompatible(&edited, 2).1, 1, "one glyph is checked again");
         assert!(Arc::ptr_eq(&cache.reason(&edited, 2, &name(2_990)).unwrap(), &reason), "the other glyphs' reasons are kept");
         assert!(!cache.check_some(&edited, 2, &[], true, 0), "one pass does it");
+    }
+
+    #[test]
+    fn a_glyph_is_unmatched_by_its_drawings_and_not_by_its_anchors() {
+        let changed = |name: &str, change: fn(&mut Glyph)| {
+            let mut g = Glyph::clone(&glyph(name, 100.0, 300.0));
+            change(&mut g);
+            Arc::new(g)
+        };
+        let anchor = |g: &mut Glyph| g.layers[1].anchors.push(glyphcraft_model::Anchor::new("top", 100.0, 700.0));
+        let mut f = Font::clone(&font());
+        f.glyphs = GlyphTable::from_glyphs(vec![
+            changed("fine", |_| {}),
+            changed("anchor", anchor),
+            changed("path", |g| g.layers[1].shapes.push(Shape::Path(Path::rect(400.0, 0.0, 500.0, 700.0)))),
+            changed("empty", |g| g.layers[1].shapes.clear()),
+            changed("absent", |g| g.layers.truncate(1)),
+            changed("undrawn", |g| {
+                g.layers.truncate(1);
+                g.layers[0].shapes.clear();
+            }),
+        ]);
+        let f = Arc::new(f);
+        let mut cache = InterpCache::new();
+        assert!(!cache.check_some(&f, 1, &[], true, usize::MAX));
+        assert!(cache.known_incompatible(&f, 1).0.contains("anchor"));
+        let mut unmatched: Vec<String> = cache.known_unmatched(&f, 1).into_iter().collect();
+        unmatched.sort();
+        assert_eq!(unmatched, ["absent", "empty", "path"]);
     }
 
     #[test]

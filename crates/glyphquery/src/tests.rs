@@ -554,6 +554,18 @@ fn the_filter_tree_is_edited_by_path() {
     assert_eq!(back, items);
 }
 
+/// A pair counts for the glyph it names and for the glyphs of a group it names, on the side that faces the pair.
+#[test]
+fn a_kerning_pair_counts_for_glyphs_and_their_groups() {
+    let (mut font, data) = (font(), data());
+    font.glyph_mut("B").unwrap().kern_groups.right = Some("B".into());
+    font.glyph_mut("C").unwrap().kern_groups.left = Some("B".into());
+    let master = font.masters[0].id.clone();
+    std::sync::Arc::make_mut(&mut font.kerning).ltr.set(&master, "@MMK_L_B", "A", -10.0);
+    let kerned = with_rules(&font, &data, None, one("hasKerningPairs", "is", json!(true)));
+    assert_eq!(kerned, vec!["A".to_string(), "B".to_string()]);
+}
+
 #[test]
 fn spacing_rules() {
     let (mut font, data) = (font(), data());
