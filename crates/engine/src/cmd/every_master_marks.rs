@@ -13,9 +13,11 @@ use std::sync::Arc;
 
 use glyphcraft_model::plist::{Num, Number, Value};
 use glyphcraft_model::{Font, Layer, Node, Path, Shape};
+use serde_json::Map;
 
 use super::super::node::differs;
 use super::super::pathops::{PAIRING_WORK, pairs_up};
+use super::between::{self, Pair, Step};
 use super::order::{Guide, Order, is_as_listed, is_sure, order_of, put_in_order, spots};
 use super::{Part, layer_of};
 use crate::{Result, Session};
@@ -53,6 +55,20 @@ pub(super) const BY_DRAWING: &[&str] = &[
     "transform.booleanUnion",
 ];
 
+#[cfg(test)]
+thread_local! {
+    /// Keeps what isn't sure, to measure it.
+    pub(super) static TRUST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+#[cfg(test)]
+fn trusted() -> bool {
+    TRUST.get()
+}
+#[cfg(not(test))]
+fn trusted() -> bool {
+    false
+}
+
 /// The key of a mark in a node's user data.
 pub(super) const KEY: &str = "glyphcraft.sync";
 
@@ -65,8 +81,9 @@ pub(super) struct Marks {
     of: Vec<(String, String, Vec<String>)>,
     /// The font without them, before the step.
     before: Option<Arc<Font>>,
-    /// The step's command.
+    /// The step's command; the filter that is run again for [`super::REPEAT`].
     id: String,
+    step: Step,
 }
 
 /// What a step left, by glyph and layer.
@@ -83,7 +100,8 @@ pub(super) struct Left {
 impl Marks {
     /// Marks the nodes of the layers of `parts`, for a step by the command `id`. A layer whose nodes don't pair up with those of the
     /// layer in hand before the step gets none.
-    pub fn put(s: &mut Session, id: &str, parts: &[Part]) -> Result<Marks> {
+    pub fn put(s: &mut Session, id: &str, params: &Map<String, serde_json::Value>, parts: &[Part]) -> Result<Marks> {
+        let step = Step { id: id.to_string(), params: params.clone() };
         let last = (id == super::REPEAT).then(|| crate::cmd::filter::last_filter(s)).flatten();
         let id = last.as_ref().map_or(id, |(id, _)| id.as_str());
         if !BY_DRAWING.contains(&id) {
@@ -103,19 +121,23 @@ impl Marks {
                     out.push((part.glyph.clone(), part.own.clone(), take));
                 }
             }
-            Marks { of: out, before: Some(Arc::clone(&s.doc()?.font)), id: id.to_string() }
+            Marks { of: out, before: Some(Arc::clone(&s.doc()?.font)), id: id.to_string(), step }
         };
         marks.on_each(s, "Mark", mark)?;
         Ok(marks)
     }
 
     /// Takes the marks off, and puts the shapes and nodes of each layer in the order of the layer in hand where that is all in
-    /// which the two differ. One whose nodes don't belong for sure to those of the layer in hand gets back what it had before the step.
+    /// which the two differ. One whose nodes don't belong for sure to those of the layer in hand, or that is drawn wrong halfway to it
+    /// ([`between::far`]), gets back what it had before the step.
     /// A layer with hints or corner components, which go by the places of nodes, keeps its order.
     pub fn take_off(self, s: &mut Session) -> Result<Left> {
         let mut left = Left::default();
         let mut back: Vec<(String, Layer)> = Vec::new();
         let mut orders: Vec<(String, String, Order)> = Vec::new();
+        let limit = between::limit();
+        // The layers to look at halfway to the one in hand, with what they were.
+        let mut pairs: Vec<(Pair, Layer)> = Vec::new();
         {
             let font = s.font()?;
             for (name, own, take) in &self.of {
@@ -140,10 +162,18 @@ impl Marks {
                     }
                     if !same_nodes(own, &ordered, &guide) {
                         left.twisted.push((name.clone(), own.id.clone(), other.id.clone()));
-                    } else if other != other_was && !only_marks_differ(other, other_was) && !is_sure(&self.id, (own, &ordered), (own_was, other_was))
+                    } else if !trusted()
+                        && other != other_was
+                        && !only_marks_differ(other, other_was)
+                        && !is_sure(&self.id, (own, &ordered), (own_was, other_was))
                     {
                         back.push((name.clone(), other_was.clone()));
                         continue;
+                    } else if limit.is_some()
+                        && [(other, other_was), (own, own_was)].iter().any(|(now, was)| now != was && !only_marks_differ(now, was))
+                    {
+                        let pair = Pair { glyph: name.clone(), own: own.id.clone(), other: other.id.clone() };
+                        pairs.push((pair, other_was.clone()));
                     }
                     if !is_as_listed(&order) {
                         orders.push((name.clone(), other.id.clone(), order));
@@ -163,6 +193,12 @@ impl Marks {
             })?;
         }
         self.on_each(s, "Unmark", unmark)?;
+        if let Some((limit, before)) = limit.zip(self.before.as_ref()).filter(|_| !pairs.is_empty()) {
+            let (pairs, were): (Vec<Pair>, Vec<Layer>) = pairs.into_iter().unzip();
+            let far = between::far(s, before, &self.step, &pairs, limit)?;
+            let bad = pairs.into_iter().zip(were).zip(far).filter(|(_, far)| far.is_some_and(|far| far > limit));
+            back.extend(bad.map(|((pair, was), _)| (pair.glyph, was)));
+        }
         if !back.is_empty() {
             left.unsure = back.iter().map(|(name, layer)| (name.clone(), layer.id.clone())).collect();
             s.edit("Keep Layers", |font| {
