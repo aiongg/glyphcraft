@@ -200,7 +200,7 @@ mod tests {
     /// is where it stood in the frame before.
     fn row(direction: Direction, sizes: &[f32]) -> (Vec<Rect>, bool) {
         let mut frames = craft::ui::testing::Frames::new();
-        frames.screen(vec2(200.0, 60.0));
+        frames.window(vec2(200.0, 60.0));
         let (mut now, mut before) = (Vec::new(), Vec::new());
         for _ in 0..6 {
             before = std::mem::take(&mut now);

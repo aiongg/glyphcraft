@@ -391,8 +391,10 @@ fn the_message_of_a_locked_part_is_drawn_in_the_language_of_the_window() {
     t.frames(2);
     run(&mut t, CommandRef::with_params("transform.mirrorHorizontal", json!({"glyphs": ["n"], "layer": "m01"})));
     assert_eq!(t.app.status, "Flipped in 3 masters. The letter o is locked in Bold and stays as it is.");
-    let shown = said(&mut t);
-    let shown = shown.as_str().unwrap();
+    t.frames(10);
+    // `ui.inspect` tells a program the English; this is what a person reads.
+    let shown = t.frames.texts().iter().find(|run| run.text.contains("Flipped") && run.text.contains("Bold"));
+    let shown = shown.expect("the message is drawn").text.clone();
     // The test language stands in brackets around every translated text.
     let mut depth = 0_i32;
     let mut outside = String::new();
@@ -405,7 +407,6 @@ fn the_message_of_a_locked_part_is_drawn_in_the_language_of_the_window() {
         }
     }
     assert_eq!(outside, "", "{shown}");
-    assert!(shown.contains("Bold"), "{shown}");
 }
 
 /// Also in a font with one master a command says that all it could change is locked.
