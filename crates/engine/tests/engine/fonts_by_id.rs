@@ -355,6 +355,7 @@ struct DialogCase {
     /// What it opens with: the parameters of its command, with a font's name and the folder to write into.
     params: fn(&str, &str) -> Value,
     /// A value given while it is open, with a font's reference.
+    #[allow(clippy::type_complexity)]
     set: Option<fn(&str) -> (&'static str, Value)>,
     prepare: Prepare,
 }

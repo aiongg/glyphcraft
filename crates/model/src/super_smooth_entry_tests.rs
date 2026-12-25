@@ -8,7 +8,7 @@ fn bowl(far: f64) -> Path {
     let kind = |i: usize| {
         if i == 0 {
             NodeKind::Line
-        } else if i % 3 == 0 {
+        } else if i.is_multiple_of(3) {
             NodeKind::Curve
         } else {
             NodeKind::OffCurve

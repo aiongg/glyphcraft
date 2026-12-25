@@ -1064,7 +1064,7 @@ mod tests {
             (50.0, 500.0),
         ];
         let n = Contour::new(true, points.iter().map(|&(x, y)| crate::Node::new(Point::new(x, y), crate::NodeKind::Line)).collect());
-        let out = change_weight(&[n.clone()], &o).unwrap();
+        let out = change_weight(std::slice::from_ref(&n), &o).unwrap();
         let x = |i: usize| out.contours[0].nodes[i].point.x;
         assert_eq!((x(1) - x(0), x(5) - x(4), out.share), (90.0, 90.0, 1.0));
         assert_eq!((x(1), x(9), x(10)), (120.0, 120.0, 120.0), "the edge of the stem stays upright past the notch");
