@@ -272,3 +272,21 @@ fn reset_colors_returns_both_sets_to_their_defaults_and_keeps_other_preferences(
     run(&mut s, "settings.resetColors", json!({}));
     assert_eq!(s.settings().stored(), defaults.stored());
 }
+
+/// The person presses the shortcut later, so a confined request stores none for a macro that is not installed, such as a file
+/// of its own.
+#[test]
+fn a_confined_request_imports_no_shortcut_of_a_macro_file() {
+    use glyphcraft_engine::file_access::{AutomationRoots, confine};
+    let dir = scratch("confined");
+    let set = json!([{"command": "script.run", "params": {"macro": dir.join("x.fcmacro")}, "shortcut": "Cmd+Alt+E"}, {"command": "edit.undo", "shortcut": "Cmd+Alt+U"}]);
+    let file = dir.join("keys.json");
+    std::fs::write(&file, json!({"shortcuts": set}).to_string()).unwrap();
+    let roots = AutomationRoots::new(Some(&dir), Some(&dir)).unwrap().unwrap();
+    let mut s = Session::new();
+    for given in [json!({"shortcuts": set}), json!({"path": file})] {
+        assert_eq!(confine(Some(&roots), || run(&mut s, "settings.importShortcuts", given.clone()))["imported"], 1, "{given}");
+        assert_eq!(run(&mut s, "settings.importShortcuts", given)["imported"], 2);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

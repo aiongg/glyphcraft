@@ -11,6 +11,7 @@ use base64::Engine as _;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::extension_sync::{self, SyncOptions};
 use glyphcraft_engine::extensions;
+use glyphcraft_engine::file_access::{AutomationRoots, confine};
 use glyphcraft_plugins::{fixtures, sha256};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
@@ -610,4 +611,81 @@ fn the_index_list_is_logged_without_its_password() {
     let logged = s.extensions().log.since(0).map(|l| l.to_line()).collect::<Vec<_>>().join("\n");
     assert!(logged.contains("https://example.com/ext/index.json"), "the rest of the list stays readable");
     assert_eq!(s.settings().get("addons.alternatePluginRepos").unwrap(), json!(format!("{BASE}/index.json")), "the setting is untouched");
+}
+
+/// The person runs a macro of the folder as their own, so a confined request installs none, by file, bytes or index. A
+/// module, which reaches no file, it can install.
+#[test]
+fn a_confined_request_installs_modules_and_no_macros() {
+    let (mut s, data, shelf) = setup("indexes-confined-macro");
+    let (program, square) = (macro_file("Mine"), module(ID, "1"));
+    std::fs::write(shelf.join("mine.fcmacro"), &program).unwrap();
+    std::fs::write(shelf.join("square.wasm"), &square).unwrap();
+    let index = shelf.join("index.json");
+    write_index(&index, vec![macro_entry("org.test.mine", "1", "mine.fcmacro", &program)]);
+    let roots = AutomationRoots::new(Some(&shelf), Some(&shelf)).unwrap().unwrap();
+    run(&mut s, "pluginManager.reloadIndexes", json!({"indexes": [index.display().to_string()]}));
+    confine(Some(&roots), || {
+        for (command, params) in [
+            ("plugin.installFromFile", json!({"path": shelf.join("mine.fcmacro")})),
+            ("plugin.installFromFile", json!({"dataBase64": base64::engine::general_purpose::STANDARD.encode(&program), "name": "mine.fcmacro"})),
+            ("pluginManager.install", json!({"id": "org.test.mine"})),
+        ] {
+            let e = err(&mut s, command, params);
+            assert!(e.contains("Macros folder"), "{command}: {e}");
+        }
+        run(&mut s, "plugin.installFromFile", json!({"path": shelf.join("square.wasm")}));
+    });
+    assert_eq!(installed_version(&s).as_deref(), Some("1"));
+    let macros = data.join(extensions::MACROS_FOLDER);
+    assert!(!macros.exists() || std::fs::read_dir(&macros).unwrap().next().is_none());
+}
+
+/// The person installs from the list later: of an index that a confined request names, the macros and the entries whose file
+/// or picture lies outside its folder are left out.
+#[test]
+fn an_index_a_confined_request_names_lists_no_file_outside() {
+    let (mut s, data, shelf) = setup("indexes-confined-list");
+    let bytes = module(ID, "1");
+    let outside = data.join("outside.wasm");
+    std::fs::write(&outside, &bytes).unwrap();
+    std::fs::write(shelf.join("in.wasm"), &bytes).unwrap();
+    let mut pictured = entry("org.test.pictured", "1", "in.wasm", &bytes, None);
+    pictured["screenshot"] = json!(data.join("outside.png"));
+    let program = macro_file("Mine");
+    std::fs::write(shelf.join("mine.fcmacro"), &program).unwrap();
+    let index = shelf.join("index.json");
+    write_index(
+        &index,
+        vec![
+            macro_entry("org.test.macro", "1", "mine.fcmacro", &program),
+            entry("org.test.in", "1", "in.wasm", &bytes, None),
+            entry("org.test.out", "1", &format!("file://{}", outside.display()), &bytes, None),
+            pictured,
+        ],
+    );
+    let given = json!({"indexes": [index.display().to_string()]});
+    let listed = |s: &mut Session| -> Vec<String> {
+        let out = run(s, "pluginManager.reloadIndexes", given.clone());
+        assert!(out["indexes"][0]["error"].is_null(), "{out}");
+        s.extensions().indexes.iter().flat_map(|index| &index.index.entries).map(|entry| entry.id.clone()).collect()
+    };
+    let roots = AutomationRoots::new(Some(&shelf), Some(&shelf)).unwrap().unwrap();
+    assert_eq!(confine(Some(&roots), || listed(&mut s)), ["org.test.in"]);
+    assert_eq!(listed(&mut s).len(), 4);
+}
+
+/// The content a confined request gives for an index of the person's list is the request's: its macros are left out too.
+#[test]
+fn a_confined_request_gives_no_index_with_macros() {
+    let (mut s, _data, shelf) = setup("indexes-confined-fetched");
+    let (program, square) = (macro_file("Mine"), module(ID, "1"));
+    let entries = [macro_entry("org.test.macro", "1", "mine.fcmacro", &program), entry(ID, "1", "square.wasm", &square, None)];
+    let index = json!({"format": "glyphcraft.extensions", "version": 1, "entries": entries});
+    let given = json!({"fetched": [base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&index).unwrap())]});
+    https_index(&mut s);
+    let roots = AutomationRoots::new(Some(&shelf), None).unwrap().unwrap();
+    let count = |s: &mut Session| run(s, "pluginManager.reloadIndexes", given.clone())["indexes"][0]["entries"].clone();
+    assert_eq!(confine(Some(&roots), || count(&mut s)), 1);
+    assert_eq!(count(&mut s), 2);
 }

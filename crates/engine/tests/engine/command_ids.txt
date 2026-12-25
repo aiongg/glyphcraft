@@ -41,9 +41,6 @@ cornerComponent.add
 cornerComponent.setGlyph
 cornerComponent.setScale
 cornerComponent.setAlignment
-glyph.ligature
-glyph.makeLigature
-glyph.setLigatureFeature
 pixel.addPixelGlyph
 pixel.setPixels
 glyph.newGlyph
@@ -62,6 +59,9 @@ glyphInfo.addToFont
 edit.pasteSpecial
 glyph.makeAlternate
 glyph.alternate
+glyph.makeLigature
+glyph.setLigatureFeature
+glyph.ligature
 glyph.swapUnicodes
 path.addPath
 path.setNodes
@@ -179,6 +179,8 @@ layers.reorder
 layers.useAsMaster
 layers.addDrawingLayer
 layers.setDrawingGroup
+layers.copy
+layers.copyShapes
 layers.rows
 layers.rowMenu
 layers.menuAction
@@ -194,6 +196,7 @@ transform.slantRight
 transform.slantDown
 transform.slantUp
 transform.again
+transform.each
 transform.alignLeft
 transform.alignCenterHorizontal
 transform.alignRight
@@ -956,6 +959,7 @@ filter.changeXHeight
 path.setCurveTension
 path.harmonizeNodes
 path.harmonizeHandles
+path.alignNodesToExtremes
 path.selectTunniLines
 path.setNodeWidths
 path.makeInkTrap

@@ -22,8 +22,8 @@ use crate::selection::Selection;
 use crate::snap::{Moving, snap};
 use crate::tool::{Context, Tool};
 
-/// Nodes in the largest primitive (the ellipse): what a snap must not hit of the shape itself.
-const PRIMITIVE_NODES: usize = 12;
+/// Nodes in the largest primitive (a rectangle with round corners): what a snap must not hit of the shape itself.
+const PRIMITIVE_NODES: usize = 16;
 
 #[derive(Clone, Debug)]
 struct Press {
@@ -97,7 +97,11 @@ impl PrimitiveTool {
         let press = self.press.as_mut()?;
         press.last = pos;
         let to = Self::snapped(cx, pos, mods, press.shape);
-        let extra = shape_params(press.start, to, mods)?;
+        let mut extra = shape_params(press.start, to, mods)?;
+        let radius = cx.settings.options.shape_radius;
+        if !self.ellipse && radius > 0.0 {
+            extra.insert("radius".into(), json!(radius));
+        }
         let p = params(&press.base, Value::Object(extra));
         if press.sent.as_ref() == Some(&p) {
             return None;

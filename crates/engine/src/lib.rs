@@ -1735,7 +1735,7 @@ impl Session {
             let _modules = extensions::ModuleScope::enter(&self.extensions);
             self.depth += 1;
             let files = glyphcraft_format::written::mark();
-            let r = (spec.run)(self, params);
+            let r = cmd::off_grid::run(spec.id, params, || (spec.run)(self, params));
             self.depth -= 1;
             // The next step may read what this one wrote.
             if glyphcraft_format::written::mark() != files {
@@ -1769,7 +1769,7 @@ impl Session {
         let (outcome, written) = glyphcraft_format::written::collect(|| {
             guard::catch_panic_in(id, || {
                 cmd::host_steps::look_ahead(self, id, params)?;
-                (spec.run)(self, params)
+                cmd::off_grid::run(spec.id, params, || (spec.run)(self, params))
             })
         });
         self.depth = 0;

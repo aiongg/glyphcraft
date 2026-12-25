@@ -211,6 +211,25 @@ fn an_export_decomposes_a_locked_component() {
     assert_eq!((probe(bytes, 'A').x_min, probe(bytes, 'B').x_min), (100.0, 107.0));
 }
 
+/// Remove Overlap leaves a glyph alone in which a locked path would change; an export merges it like any other.
+#[test]
+fn an_export_merges_a_locked_path() {
+    let mut s = font();
+    let bar = json!([{"x": 400, "y": 200}, {"x": 800, "y": 200}, {"x": 800, "y": 300}, {"x": 400, "y": 300}]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": bar}));
+    run(&mut s, "path.lockPath", json!({"glyph": "A", "shapes": [1]}));
+    for (at, filter) in [Vec::new(), vec![("Filter", text("RemoveOverlap"))]].into_iter().enumerate() {
+        let (name, overlap) = (format!("I{at}"), filter.is_empty());
+        add_instance(&mut s, &name, filter);
+        let (fonts, _) = export(&mut s, json!({"timestamp": 0, "removeOverlap": overlap}));
+        let bytes = instance(&fonts, &name);
+        let font = skrifa::FontRef::new(bytes).unwrap();
+        let glyph = font.loca(None).unwrap().get_glyf(font.charmap().map('A').unwrap(), &font.glyf().unwrap()).unwrap();
+        let Some(GlyfGlyph::Simple(glyph)) = glyph else { panic!("{name}: A is no simple glyph") };
+        assert_eq!(glyph.end_pts_of_contours().len(), 1, "{name}");
+    }
+}
+
 /// `filter.customParameter.transformations`, `.includeExclude`, `.syntax`: an instance's Filter
 /// strings run in order, each on the glyphs it includes.
 #[test]

@@ -185,7 +185,7 @@ fn advance(v: &VariableFont, tag: &str, at: &[F2Dot14]) -> f64 {
     let a = GlyphId16::new(v.compiled.glyph_order.iter().position(|n| n == "a").unwrap() as u16);
     let gpos = font.gpos().unwrap();
     let list = gpos.feature_list().unwrap();
-    let record = list.feature_records().iter().find(|r| r.feature_tag().to_string() == tag).unwrap_or_else(|| panic!("no feature {tag}"));
+    let record = list.feature_records().iter().find(|r| r.feature_tag() == tag).unwrap_or_else(|| panic!("no feature {tag}"));
     for index in record.feature(list.offset_data()).unwrap().lookup_list_indices() {
         let lookup = gpos.lookup_list().unwrap().lookups().get(usize::from(index.get())).unwrap();
         let PositionSubtables::Single(subtables) = lookup.subtables().unwrap() else { panic!("not a single adjustment") };
@@ -227,7 +227,7 @@ fn check(case: &Case) {
     let axes = FontRef::new(&v.compiled.bytes).unwrap().axes();
     let tags: Vec<String> = axes.iter().map(|a| a.tag().to_string()).collect();
     assert_eq!(tags, case.tags, "{name}");
-    let own = axes.iter().find(|a| a.tag().to_string() == *axis).unwrap();
+    let own = axes.iter().find(|a| a.tag() == *axis).unwrap();
     assert_eq!((own.min_value(), own.default_value(), own.max_value()), *range, "{name}");
     for (i, (condition, held)) in case.conditions.iter().enumerate() {
         for user in users(*range, *held) {

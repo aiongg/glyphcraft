@@ -1219,10 +1219,25 @@ on, so the engine track, where oracles prove correctness, goes first.
 
 ## Shipped so far
 
+- **MOCK.5, larger pieces of the drawing** (not built or tested yet): Copy Values from Master in Masters (`font.master.copyValues`);
+  From Font in Add Glyphs takes glyphs of another font in with their parts, layers and corners; in Font order, which is the
+  order of the exports, glyphs are dragged to another place (`glyph.reorder`); Use Between Masters in the menu of a drawing in Layers
+  leaves it out of what lies between the masters; Proof shows the text of a file and keeps its settings as templates; the search of
+  Font Info finds what All parameters holds.
 - **MOCK.5, names of the color labels** (not built or tested yet): To check, To redraw, Done, Blue and Purple are five full labels
   in Glyphs (color in the grid, row at the left, table, right click, smart sets), Masters and Properties, each with one name
   everywhere. A smart set rule finds every color that reads as the label one picks; one kept with a single color finds that
   color. Settings › Appearance › Names of labels gives them names of the person's own (`appearance.labelName.orange`, …).
+- **MOCK.3, small controls of the drawing** (not built or tested yet): the set With issues in Glyph Sets (the glyphs Checks found
+  a fault in); how many glyphs are selected, under the grid; "No Unicode value" in New Glyph; Batch Edit for the glyph set Glyphs
+  shows; Commercial among the licenses; one allowed device removed in Settings (`settings.resetTrustedDevices {device}`); Copy
+  Groups from Font… in the menu of Kerning, with or without the pairs, one undo step.
+- **MOCK.4, controls of the window that were always off** (not built or tested yet): Snap to Grid switches the rounding of what a
+  hand edits in one drawing off and on for the window, and the font's own grid stays (`snapToGrid: false` on the commands that move
+  or add nodes, parts, anchors and guides); a rectangle has a corner radius (`radius` of `path.addRectangle`); the pixel tool paints
+  round pixels, components of `pixel.round`, beside square ones; `transform.each` scales, turns and moves every selected object about
+  its own center; `path.alignNodesToExtremes` moves a smooth node onto the extreme beside it. What the last one does is a guess: no
+  source describes it.
 - **SMOOTH.1, super-smooth nodes between two curves** (M3.27): a marked node stays where it is drawn, and the outline passes the line
   between its two handles where the curvature of both curves is equal, while one drags, between masters and in every export.
   `path.toggleSuperSmooth` (`Alt+Shift+Return`, `Shift`+double-click, the node menu, Properties). The canvas draws a star, the drawn

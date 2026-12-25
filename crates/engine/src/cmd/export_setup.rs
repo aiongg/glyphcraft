@@ -9,7 +9,7 @@ use glyphcraft_compile::var::names::{FILE_NAME, VARIABLE_FILE_NAME, variable_nam
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_FILTER_STRINGS, MAX_INSTANCES, target};
 use glyphcraft_interp::designspace::variable_settings;
 use glyphcraft_interp::params::{DISABLE_MASTERS, disabled_masters, names_master, set_disabled_masters};
-use glyphcraft_model::{Font, Instance, Master, Param, Shape, plist};
+use glyphcraft_model::{Font, Instance, Master, Param, plist};
 use glyphcraft_pathops::filters::{self, Args, FilterString};
 use serde_json::{Map, json};
 

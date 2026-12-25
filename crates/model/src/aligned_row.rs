@@ -8,11 +8,18 @@ use crate::{Alignment, Component, Layer, Shape};
 
 /// The glyph the Pixel tool paints with.
 pub const PIXEL_GLYPH: &str = "pixel";
+/// The glyph it paints round pixels with, so that both kinds can stand in one font.
+pub const ROUND_PIXEL_GLYPH: &str = "pixel.round";
 
-/// Whether `c` is a pixel as the Pixel tool paints it: a component of [`PIXEL_GLYPH`] with automatic alignment off.
+/// Whether the Pixel tool paints with the glyph `name`.
+pub fn is_pixel_glyph(name: &str) -> bool {
+    name == PIXEL_GLYPH || name == ROUND_PIXEL_GLYPH
+}
+
+/// Whether `c` is a pixel as the Pixel tool paints it: a component of a pixel glyph ([`is_pixel_glyph`]) with automatic alignment off.
 /// It is drawing on top of the letters and no part of the glyph's composition.
 pub fn is_painted_pixel(c: &Component) -> bool {
-    c.info.alignment == Alignment::Disabled && c.glyph == PIXEL_GLYPH
+    c.info.alignment == Alignment::Disabled && is_pixel_glyph(&c.glyph)
 }
 
 /// Whether a component of `layer` is placed by hand. It releases the letters that only follow the usual rules

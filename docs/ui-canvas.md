@@ -305,6 +305,7 @@ says how each goes to the other masters.
 | Changes how the glyph is built: components, anchors, nodes, the order of shapes, start and direction of a path, flips, quarter turns, booleans, corners | every master that matches |
 | Draws, erases or cuts with a tool | the master in use, or with Edit All Masters every one that matches |
 | Moves, scales, turns by another angle, Center in Width, Auto Space | the same; the last two measure each master by itself, matching or not |
+| Chooses under Drawn From what a component is drawn from | the master in use, or with Edit All Masters every one that matches, each with its own: its own master's layer, or its own layer of the same name and kind; a value on an axis goes to the masters at the same place on that axis. An intermediate layer keeps its own place. The message names those that keep what they have |
 | Cuts; pastes what was copied in this font | every master that matches; Paste gives each its own shape |
 | Pastes anything else: a drawing of another app, a glyph copied in a font with other masters | the master in use, or with Edit All Masters every one that matches, each with the same shape |
 | Deletes or cuts everything that is drawn | the master in use |
@@ -484,6 +485,11 @@ With `problems: [glyph]` in the same call that list shows only these glyphs, wit
 of one, and `master: layer id` holds the drawing at fault. The causes and their words are those of every other place
 (`shared/missing.rs`, `edit/missing.rs`).
 
+**Transform** (`edit/panels/transform.rs`) works on what is selected, and without a selection on the whole drawing. The menu of
+its first tab has Transform Each, which scales, turns and moves every selected object about its own center in a dialog
+(`transform.each`). The menu of the tab Align has Align Nodes to Extremes (`path.alignNodesToExtremes`): a smooth node beside
+an extreme of its curve moves onto it.
+
 **Batch Edit** (`edit/panels/batch.rs`, the recipe and its run in `places/change/`) carries steps out on many glyphs, or on
 copies of them, as one undo step. Selected glyphs are the ones selected in Glyphs while the held glyph is among them, else the
 held one. The run works on a copy of the font on a thread of its own and lands whether the panel shows or not
@@ -657,8 +663,9 @@ held hint or instruction, as it does with the curve of a point under Curve inter
 
 **The options bar** (`edit/bar.rs`) has the options of the tool at the left, which scroll sideways in a narrow window, and
 at the right the same five buttons for every tool: Edit All Masters (with its name beside it where the window is wide), Show Stems, Snap to Grid, Snap to Outlines, the eye.
-They are settings of the window. Snap to Grid is off: every command rounds to the grid of the font (`common::grid`), which
-is set in Font Info.
+They are settings of the window. While Snap to Grid is off, the window adds `snapToGrid: false` to every edit by hand,
+on the canvas, in a panel or in a dialog (`canvas/tools/options.rs`), and the command leaves points where they are put (`engine/src/cmd/off_grid.rs`). The grid of
+the font, set in Font Info, stays as it is, and commands on a list of glyphs, filters and requests of agents keep to it.
 A tool writes its part in `Tool::options` with the parts of `bar.rs`; those of the drawing tools are in `outline/bars.rs`.
 What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/options.rs`), set by the command
 `tool.options` without an undo step.

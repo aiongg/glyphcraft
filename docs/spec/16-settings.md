@@ -219,7 +219,7 @@ with an automation root; its page shows the text session `1` in the first master
 | First visit | The device, known by its IP address, gets a page asking it to wait. The page reloads every 2 seconds. `sharing.status` lists the device as waiting. |
 | Answer | `sharing.answerDevice {device, trust}`. Trusted devices are kept in the user's settings (`sharing.trustedDevices`). Refused devices are turned away while the preview runs. |
 | Watch | A trusted device gets the active tab's glyphs, filled on one line in the tab's master, as SVG inside the page. The page reloads every second with a meta refresh and has no script. The browser's own zoom and scrolling apply. |
-| Reset | `settings.resetTrustedDevices` forgets every trusted device. |
+| Reset | `settings.resetTrustedDevices` forgets every trusted device, or the one named in `device`. |
 | Turn off | The port closes; the address and the waiting and refused devices are forgotten. |
 
 Limits: 64 trusted devices (the oldest go first), 8 waiting at once, 64 refused. The page is drawn
