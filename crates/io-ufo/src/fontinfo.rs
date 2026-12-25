@@ -26,6 +26,11 @@
 //! a value equal to the reference's default is no parameter, and writing does the reverse. In a
 //! master beside a default master with another value it is one ([`split`]).
 //!
+//! **Lists of several parts.** `openTypeOS2CodePageRanges`, `openTypeOS2Selection` and `openTypeNameRecords` become several
+//! parameters or properties each. The file of a master states such a list as a whole, so a master whose list differs from the
+//! default master's holds all of its parts: a flag that is off, an empty list and records of none where only the font has
+//! that part ([`split`]). A master whose file leaves the key out has the font's.
+//!
 //! **Reading is checked by writing.** A key whose model form would not write back to the same
 //! value (an unusual order) is kept as a parameter under its UFO name, marked [`RAW`], and written
 //! as it is. The order of a list of bits and the sign of a UFO 2's `winDescent` do not make a value
@@ -35,8 +40,12 @@
 //! so no compile uses it: a compile takes the default of a key the file does not have. It is
 //! written back until the model gets another value for its key.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
+use glyphcraft_model::master_lists::{
+    CODE_PAGE_REST, NAME_ENTRY, NAME_RECORDS as RECORDS, SELECTION, SELECTION_FLAGS, SELECTION_REST, Stated, is_list_part,
+};
+use glyphcraft_model::param_names::catalogue_name;
 use glyphcraft_model::ufo_instance::{CODE_PAGE_BITS, NAMES, RENAMED};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Family, HINT_LISTS, Localized, Param, Params, Properties, Property, PropertyValue, replaces_as_written};
 use glyphcraft_plist::{Array, Dict, Num, Number, Value};
@@ -213,17 +222,12 @@ const ALIASES: &[(&str, &str)] = &[
     ("sampleText", "openTypeNameSampleText"),
 ];
 
-const SELECTION: &str = "openTypeOS2Selection";
 const TYPO_METRICS: &str = "Use Typo Metrics";
 const WWS_NAMES: &str = "Has WWS Names";
-const SELECTION_REST: &str = "openTypeOS2SelectionUnsupportedBits";
 const CODE_PAGES: &str = "openTypeOS2CodePageRanges";
 const CODE_PAGE_PARAM: &str = "codePageRanges";
-const CODE_PAGE_REST: &str = "codePageRangesUnsupportedBits";
 const GASP: &str = "openTypeGaspRangeRecords";
 const GASP_PARAM: &str = "GASP Table";
-const RECORDS: &str = "openTypeNameRecords";
-const NAME_ENTRY: &str = "Name Table Entry";
 const CREATED: &str = "openTypeHeadCreated";
 
 /// Languages whose value is the property's default rather than a name record.
@@ -776,7 +780,8 @@ pub(crate) fn ufo_key_of(name: &str) -> &str {
 }
 
 /// A master's font information: the font's, with the master's own properties and parameters in
-/// place of the font's of the same key or name.
+/// place of the font's of the same key or name. A list the master states takes the place of the
+/// font's, whatever parts either is made of ([`Stated`]).
 pub(crate) fn effective(font: &Info, master: &Info) -> Info {
     let mut properties = font.properties.clone();
     for p in &master.properties.0 {
@@ -786,12 +791,28 @@ pub(crate) fn effective(font: &Info, master: &Info) -> Info {
         }
     }
     // A name the master has replaces every font parameter of that name (or of the same UFO key,
-    // for a raw one). A blue value or stem list that is off leaves the font's in use, as in an export.
-    let own: Vec<&Param> = master.params.0.iter().filter(|p| !(p.disabled && HINT_LISTS.contains(&p.name.as_str()))).collect();
-    let taken: Vec<&str> = own.iter().map(|p| if is_raw(p) { p.name.as_str() } else { ufo_key_of(&p.name) }).collect();
-    let mut params: Vec<Param> =
-        font.params.0.iter().filter(|p| !own.iter().any(|m| m.name == p.name) && !taken.contains(&ufo_key_of(&p.name))).cloned().collect();
+    // for a raw one). A blue value or stem list that is off leaves the font's in use, as in an export; so does a part of a
+    // list that the user switched off.
+    let unused = |p: &Param| p.disabled && (HINT_LISTS.contains(&p.name.as_str()) || !is_raw(p) && is_list_part(&catalogue_name(&p.name)));
+    let own: Vec<&Param> = master.params.0.iter().filter(|p| !unused(p)).collect();
+    let names: HashSet<&str> = own.iter().map(|p| p.name.as_str()).collect();
+    let taken: HashSet<&str> = own.iter().map(|p| if is_raw(p) { p.name.as_str() } else { ufo_key_of(&p.name) }).collect();
+    let spelled: HashSet<_> = own.iter().map(|p| catalogue_name(&p.name)).collect();
+    let stated = Stated::of(spelled.iter().map(|name| &**name), true);
+    let stays = |p: &&Param| {
+        let name = catalogue_name(&p.name);
+        let same_name = names.contains(p.name.as_str()) || name == CODE_PAGE_PARAM && spelled.contains(&name);
+        !same_name && !taken.contains(ufo_key_of(&p.name)) && !stated.covers(&name)
+    };
+    let mut params: Vec<Param> = font.params.0.iter().filter(stays).cloned().collect();
     params.extend(master.params.0.iter().cloned());
+    // Without a bit left the file still has to say so, or a reader takes the font's list.
+    let flag =
+        |params: &[Param], on: bool| params.iter().any(|p| !p.disabled && SELECTION_FLAGS.contains(&p.name.as_str()) && truthy(&p.value) == on);
+    let other_bits = params.iter().any(|p| !p.disabled && [SELECTION_REST, SELECTION].contains(&p.name.as_str()));
+    if flag(&font.params.0, true) && flag(&master.params.0, false) && !flag(&params, true) && !other_bits {
+        params.push(Param::new(SELECTION_REST, int_list(&[])));
+    }
     let date = if master.params.0.iter().any(|p| p.name == CREATED) { None } else { font.date.clone() };
     Info { properties, params: Params(params), date, design: master.design.clone() }
 }
@@ -812,15 +833,28 @@ pub(crate) fn replaced(font: &Info, master: &Info, master_name: &str) -> Vec<Str
 /// What a master's own font information has that the font's does not: the properties and the
 /// parameter names whose values differ. A different date becomes a raw parameter. The reference's default, for which
 /// [`derive`] gives no parameter, is one where the font has another value: the master would take that else.
-pub(crate) fn split(font: &Info, mine: Info) -> Info {
-    let properties = mine.properties.0.into_iter().filter(|p| font.properties.get(&p.key) != Some(p)).collect();
-    let values = |params: &[Param], name: &str| -> Vec<Param> { params.iter().filter(|p| p.name == name).cloned().collect() };
-    let differs: Vec<String> =
-        mine.params.0.iter().filter(|p| values(&font.params.0, &p.name) != values(&mine.params.0, &p.name)).map(|p| p.name.clone()).collect();
-    let stated = mine.params.0;
-    let mut params: Vec<Param> = stated.iter().filter(|p| differs.contains(&p.name)).cloned().collect();
-    if let Some(d) = mine.date.filter(|d| font.date.as_ref() != Some(d))
-        && let Some(t) = model_date_to_ufo(&d)
+///
+/// With `whole`, a list that several parameters make up, and that differs from the font's, is stated in all its parts
+/// ([`whole_lists`]). Without it only the parts that differ are, as versions before
+/// [`glyphcraft_model::master_lists::are_stated_whole`] read a master.
+pub(crate) fn split(font: &Info, mine: Info, whole: bool) -> Info {
+    let mut by_name: HashMap<&str, (Vec<&Param>, Vec<&Param>)> = HashMap::new();
+    for p in &mine.params.0 {
+        by_name.entry(p.name.as_str()).or_default().0.push(p);
+    }
+    for p in &font.params.0 {
+        if let Some((_, theirs)) = by_name.get_mut(p.name.as_str()) {
+            theirs.push(p);
+        }
+    }
+    let differs = |p: &&Param| by_name.get(p.name.as_str()).is_some_and(|(ours, theirs)| ours != theirs);
+    let mut params: Vec<Param> = mine.params.0.iter().filter(differs).cloned().collect();
+    let mut properties: Vec<Property> = mine.properties.0.iter().filter(|p| font.properties.get(&p.key) != Some(p)).cloned().collect();
+    if whole {
+        whole_lists(font, &mine, &mut properties, &mut params);
+    }
+    if let Some(d) = mine.date.as_ref().filter(|d| font.date.as_ref() != Some(d))
+        && let Some(t) = model_date_to_ufo(d)
     {
         params.push(raw_param(CREATED, &string(&t)));
     }
@@ -828,7 +862,7 @@ pub(crate) fn split(font: &Info, mine: Info) -> Info {
         let states = |params: &[Param]| params.iter().any(|p| !p.disabled && ufo_key_of(&p.name) == key);
         // The reference's default does not depend on the units per em.
         if states(&font.params.0)
-            && !states(&stated)
+            && !states(&mine.params.0)
             && let Some((reference, _)) = defaults(key, 0.0)
         {
             let name = RENAMED.iter().find(|(_, u)| *u == key).map_or(key, |(g, _)| *g);
@@ -836,6 +870,48 @@ pub(crate) fn split(font: &Info, mine: Info) -> Info {
         }
     }
     Info { properties: Properties(properties), params: Params(params), date: None, design: mine.design }
+}
+
+/// Adds to a master's own `properties` and `params` what makes each list in its file (`mine`) stand by itself, where it
+/// differs from the font's: the parts it has in common with the font's, and one that is off or empty for each part that only
+/// the font's has. A list the file does not state is the font's.
+fn whole_lists(font: &Info, mine: &Info, properties: &mut Vec<Property>, params: &mut Vec<Param>) {
+    let first = |info: &Info, name: &str| info.params.0.iter().find(|p| !p.disabled && p.name == name).map(|p| p.value.clone());
+    for parts in [&[CODE_PAGE_PARAM, CODE_PAGE_REST][..], &[TYPO_METRICS, WWS_NAMES, SELECTION_REST]] {
+        let stated = parts.iter().any(|name| first(mine, name).is_some());
+        if !stated || parts.iter().all(|name| first(mine, name) == first(font, name)) {
+            continue;
+        }
+        for name in parts {
+            if params.iter().any(|p| !p.disabled && p.name == *name) {
+                continue;
+            }
+            let none = || if SELECTION_FLAGS.contains(name) { int(0) } else { int_list(&[]) };
+            if let Some(value) = first(mine, name).or_else(|| first(font, name).map(|_| none())) {
+                params.push(Param::new(*name, value));
+            }
+        }
+    }
+    // Name records are `Name Table Entry` parameters, localised values of properties, or the list as written.
+    let rows = |info: &Info| info.params.0.iter().any(|p| !p.disabled && p.name == NAME_ENTRY);
+    let as_written = |info: &Info| first(info, RECORDS);
+    let localised =
+        |p: &Property| matches!(&p.value, PropertyValue::Localized(v) if v.iter().any(|l| !DEFAULT_LANGUAGES.contains(&l.language.as_str())));
+    let (has_rows, written) = (rows(mine), as_written(mine));
+    if !has_rows && written.is_none() && !mine.properties.0.iter().any(localised) {
+        return;
+    }
+    let theirs = rows(font) || as_written(font).is_some_and(|v| v.as_array().is_none_or(|a| !a.items.is_empty()));
+    if !has_rows && written.is_none() && theirs {
+        params.push(raw_param(RECORDS, &int_list(&[])));
+    }
+    for p in font.properties.0.iter().filter(|p| localised(p) && mine.properties.get(&p.key).is_none()) {
+        let PropertyValue::Localized(values) = &p.value else { continue };
+        // The file does not state the name itself, so it stays the font's. The family name has a field of its own: a property
+        // that states none leaves it.
+        let own = values.iter().filter(|l| p.key != FAMILY_NAMES && DEFAULT_LANGUAGES.contains(&l.language.as_str())).cloned().collect();
+        properties.push(Property { key: p.key.clone(), value: PropertyValue::Localized(own), extra: p.extra.clone() });
+    }
 }
 
 /// What the writer produced, and what it had no place for.
@@ -1070,6 +1146,10 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
     }
     if !records.is_empty() {
         let items = records.iter().map(record_value).collect();
+        // A list of none as written says that the font's records are not the master's; the names have some.
+        if out.get(RECORDS).and_then(Value::as_array).is_some_and(|a| a.items.is_empty()) {
+            out.remove(RECORDS);
+        }
         set(&mut out, &mut lost, RECORDS, Value::Array(Array { items, ..Default::default() }), "localised names");
     }
     // Guides added beside a list the reader could not take follow it.

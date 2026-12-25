@@ -504,7 +504,13 @@ fn own_names(
     out
 }
 
-/// The rows a UFO's master states from here on: the file of one that states an entry of the name table states them all.
+/// Whether the master `m` of a UFO or a designspace states name records, which then take the place of all of the font's
+/// ([`glyphcraft_model::master_lists`]).
+fn has_records(font: &Font, m: &Master) -> bool {
+    is_ufo_family(font.source.format) && m.params.0.iter().any(|p| !p.disabled && [NAME_ENTRY, NAME_RECORDS].contains(&p.name.as_str()))
+}
+
+/// The rows a UFO's master states from here on: one that states an entry of the name table states them all.
 fn with_all_rows(own: &Stated, now: &Stated, new: Stated) -> Stated {
     let any = |stated: &Stated| stated.params.0.iter().any(|p| p.name == NAME_ENTRY);
     if any(own) || !any(&new) {
@@ -566,7 +572,10 @@ fn follow_masters(before: &Font, font: &mut Font, build: Build<'_>, said: &mut S
             let mut own = Stated::default();
             if *id != default {
                 let states = Stated::of(&now.properties, &now.params);
-                own = own_names(&above, &states, &edit, basis, false, &|key, row| file_states(font, now, key, row), said);
+                // Beside entries of its own it has none of the font's.
+                let has_records = has_records(font, now);
+                let file = |key: &str, row: Option<Row>| if has_records && row.is_some() { Some(false) } else { file_states(font, now, key, row) };
+                own = own_names(&above, &states, &edit, basis, false, &file, said);
                 if is_ufo_family(font.source.format) {
                     own = with_all_rows(&states, above.now, own);
                 }
@@ -591,6 +600,9 @@ fn above_entry(font: &Font, now: &Font, i: usize) -> Stated {
     if (lone || !ufo)
         && let Some(master) = place.and_then(|place| font.masters.iter().find(|m| m.id == place.id))
     {
+        if has_records(font, master) {
+            out.params.0.retain(|p| p.name != NAME_ENTRY);
+        }
         out = out.under(Stated::of(&master.properties, &master.params));
     }
     if ufo {

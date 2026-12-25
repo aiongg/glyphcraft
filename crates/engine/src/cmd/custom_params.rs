@@ -19,14 +19,18 @@ use std::sync::Arc;
 use glyphcraft_fontinfo::catalog::{self, Effect, ParamSpec};
 use glyphcraft_fontinfo::value as fv;
 use glyphcraft_fontinfo::{Scope, fields, syntax, target};
+use glyphcraft_model::master_lists::ADDED_PARAMS;
 use glyphcraft_model::plist::Value as Plist;
-use glyphcraft_model::{Extra, Font, Localized, Param, Params, Properties, PropertyValue};
+use glyphcraft_model::{Extra, Font, Localized, Param, Params, Properties, PropertyValue, is_ufo_family};
 use serde_json::{Value, json};
 
 use super::metric_defs::HintLists;
 use super::style_links::{StyleLinks, is_name, with_warnings};
 use super::*;
 use crate::params::Params as Args;
+
+/// The most masters a warning names.
+const MAX_NAMED_MASTERS: usize = 10;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -340,6 +344,25 @@ pub(super) fn refused_name(scope: Scope, name: &str) -> Option<String> {
     refused.then(|| format!("`{name}` is a name property masters do not hold (font.info.listFields lists those they do)"))
 }
 
+/// What to tell when the masters `indexes` of `font` get their first row of `name`, a parameter of which every row counts:
+/// in a UFO or a designspace a master's rows take the place of the font's.
+fn hides_rows(font: &Font, indexes: &[usize], name: &str) -> Option<String> {
+    let states = |params: &Params| params.0.iter().any(|p| !p.disabled && p.name == name);
+    if !is_ufo_family(font.source.format) || !ADDED_PARAMS.contains(&name) || !states(&font.info.params) {
+        return None;
+    }
+    let first = |m: &&glyphcraft_model::Master| !states(&m.params);
+    let masters: Vec<String> = indexes
+        .iter()
+        .filter_map(|i| font.masters.get(*i))
+        .filter(first)
+        .map(|m| format!("`{}`", font.master_label(m)))
+        .take(MAX_NAMED_MASTERS)
+        .collect();
+    let named = masters.join(", ");
+    (!masters.is_empty()).then(|| format!("here a master's `{name}` rows take the place of the font's, which no longer count in {named}"))
+}
+
 fn add(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Args::new("font.customParameters.add", p)?;
     let scope = scope(&p)?;
@@ -361,7 +384,8 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let prop_value = property.map(|localized| property_value(&p, name, localized, &value)).transpose()?;
     let indexes = targets(&p, s.font()?, scope, "targets")?;
-    let warnings = s.edit("Add Custom Parameter", |font| {
+    let hidden = if scope == Scope::Master { hides_rows(s.font()?, &indexes, name) } else { None };
+    let mut warnings = s.edit("Add Custom Parameter", |font| {
         let hints = HintLists::of(font);
         let links = is_name(spec.map_or(name, |s| s.name)).then(|| StyleLinks::of(font));
         for &i in &indexes {
@@ -394,6 +418,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         hints.follow_main(&p, font)?;
         Ok(warnings)
     })?;
+    warnings.extend(hidden);
     let font = s.font()?;
     let mut out = json!({
         "scope": scope.name(),
