@@ -1,0 +1,370 @@
+//! What a font keeps that names nodes and shapes by number stays on them through every edit: a stem hint, an instruction, a corner
+//! component, the links of a local guide, a global guide and a metric line, and a stored selection, all in one letter.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::corner::{CornerHint, CornerTarget, corner_hint};
+use glyphcraft_engine::model::guide_data::{self, Link, MetricLine};
+use glyphcraft_engine::model::{Component, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_hinting::{
+    Direction, Edge, NodeOrder, NodeRef, PsHint, TtInstruction, TtKind, TtPoint, ZoneRef, ps_hints, set_ps_hints, set_tt_instructions,
+    tt_instructions,
+};
+use serde_json::{Value, json};
+
+/// What [`letter`] keeps, each with the place it is on.
+const ALL: [&str; 10] = [
+    "stem 300 0",
+    "stem 300 500",
+    "snap 200 700",
+    "corner 400 500",
+    "guide 100 700",
+    "global 300 500",
+    "line 200 0",
+    "stored 100 0",
+    "stored 400 0",
+    "stored B",
+];
+
+fn run(s: &mut Session, id: &str, p: Value) -> Value {
+    s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
+}
+
+fn node(path: usize, node: usize) -> Edge {
+    Edge::Node(NodeRef::new(path, node))
+}
+
+/// The letter A: a path, a component of B and another path, so that counting the paths and counting the shapes differ.
+fn letter() -> Session {
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        font.add_glyph("_corner.serif", Vec::new(), 600.0)?;
+        let points = [(0.0, 50.0), (-50.0, 50.0), (-50.0, 0.0), (25.0, 0.0)];
+        let corner = Path::new(false, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
+        font.glyph_mut("_corner.serif")?.layer_mut("m01").unwrap().shapes = vec![Shape::Path(corner)];
+        font.glyph_mut("B")?.layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::rect(500.0, 0.0, 560.0, 60.0))];
+        let mut g = font.glyph_mut("A")?;
+        let layer = g.layer_mut("m01").unwrap();
+        layer.shapes = vec![
+            Shape::Path(Path::rect(100.0, 0.0, 200.0, 700.0)),
+            Shape::Component(Component::new("B", 0.0, 0.0)),
+            Shape::Path(Path::rect(300.0, 0.0, 400.0, 500.0)),
+        ];
+        set_ps_hints(layer, &[PsHint::stem(true, node(1, 0), node(1, 3))]).unwrap();
+        let on = TtPoint::Node(NodeRef::new(0, 2));
+        set_tt_instructions(layer, &[TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, on)]).unwrap();
+        // A file counts the start node last: this is node 2.
+        layer.info.hints.push(CornerHint::new("_corner.serif", 2, 1).to_hint());
+        drop(g);
+        let line = MetricLine { metric: 0, zone: false };
+        guide_data::set_line_links(&mut Arc::make_mut(&mut font.masters)[0], &[(line, Link::global("A", 0, 1))]).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let local = run(&mut s, "guide.add", json!({"glyph": "A", "x": 100, "angle": 90}))["guide"].clone();
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [local], "nodes": [[0, 3]]}));
+    let global = run(&mut s, "guide.addGlobal", json!({"x": 300, "angle": 90}))["guide"].clone();
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [global], "nodes": [[2, 3]]}));
+    run(&mut s, "edit.storeSelection", json!({"glyph": "A", "name": "feet", "points": [[0, 0], [2, 1]], "shapes": [1]}));
+    assert_eq!(held(&mut s), ALL);
+    s
+}
+
+fn layer(s: &Session) -> Layer {
+    s.font().unwrap().glyph("A").unwrap().layer("m01").unwrap().clone()
+}
+
+/// Everything in A that names a node or shape, with what it names.
+fn held(s: &mut Session) -> Vec<String> {
+    let stored = s.query("edit.getStoredSelections", &json!({"glyph": "A"})).unwrap();
+    let l = layer(s);
+    let of = |what: &str, shape: usize, node: usize| match l.shapes.get(shape) {
+        Some(Shape::Path(p)) => p.nodes.get(node).map_or(format!("{what} nothing"), |n| format!("{what} {} {}", n.x, n.y)),
+        Some(Shape::Component(c)) => format!("{what} {}", c.glyph),
+        _ => format!("{what} nothing"),
+    };
+    let paths: Vec<usize> = (0..l.shapes.len()).filter(|i| matches!(l.shapes[*i], Shape::Path(_))).collect();
+    let mut out = Vec::new();
+    for (_, hint) in ps_hints(&l).unwrap() {
+        for edge in [Some(hint.origin), hint.other].into_iter().flatten() {
+            out.push(match edge {
+                Edge::Node(r) => of("stem", paths[r.path], r.node),
+                Edge::Value(v) => format!("stem at {v}"),
+            });
+        }
+    }
+    for (_, instruction) in tt_instructions(&l).unwrap() {
+        let TtPoint::Node(r) = instruction.target else { panic!("not on a node") };
+        out.push(of("snap", paths[r.path], r.node));
+    }
+    for corner in l.info.hints.iter().filter_map(|hint| corner_hint(hint).ok().flatten()) {
+        let CornerTarget::Node { shape, node } = corner.target else { panic!("not on a node") };
+        let path = paths.iter().position(|at| *at == shape).unwrap();
+        out.push(of("corner", shape, NodeOrder::of(&l).to_model(NodeRef::new(path, node)).node));
+    }
+    out.extend(l.info.guides.iter().flat_map(guide_data::links).map(|link| of("guide", link.shape, link.node)));
+    let master = &s.font().unwrap().masters[0];
+    out.extend(master.guides.iter().flat_map(guide_data::links).map(|link| of("global", link.shape, link.node)));
+    out.extend(guide_data::line_links(master).into_iter().map(|(_, link)| of("line", link.shape, link.node)));
+    let index = |v: &Value| usize::try_from(v.as_u64().unwrap()).unwrap();
+    for entry in stored["selections"].as_array().unwrap() {
+        out.extend(entry["points"].as_array().unwrap().iter().map(|at| of("stored", index(&at[0]), index(&at[1]))));
+        out.extend(entry["shapes"].as_array().unwrap().iter().map(|at| of("stored", index(at), 0)));
+    }
+    out
+}
+
+fn without(gone: &[&str]) -> Vec<&'static str> {
+    ALL.into_iter().filter(|one| !gone.contains(one)).collect()
+}
+
+#[test]
+fn everything_that_names_a_node_or_shape_stays_on_it() {
+    let insert = |segment: [usize; 2]| ("path.insertNode", json!({"glyph": "A", "segment": segment}));
+    let first = ("path.makeNodeFirst", json!({"glyph": "A", "point": [2, 2]}));
+    let reverse = ("path.reverseContours", json!({"glyph": "A"}));
+    let order = ("glyph.setShapeOrder", json!({"glyph": "A", "order": [2, 0, 1]}));
+    let swap = ("path.swapWithBackground", json!({"glyph": "A"}));
+    let delete = |what: Value| {
+        let mut params = json!({"glyph": "A"});
+        params.as_object_mut().unwrap().extend(what.as_object().unwrap().clone());
+        ("edit.delete", params)
+    };
+    let with_decompose = |glyph: &str| ("glyph.removeGlyph", json!({"glyphs": [glyph], "components": "decompose"}));
+    // The steps, and what they take away with the node or shape it is on.
+    let cases: Vec<(Vec<(&str, Value)>, Vec<&str>)> = vec![
+        (vec![insert([0, 1])], vec![]),
+        (vec![insert([2, 1])], vec![]),
+        (vec![first.clone()], vec![]),
+        (vec![reverse.clone()], vec![]),
+        (vec![order.clone()], vec![]),
+        (vec![insert([2, 1]), reverse.clone(), first, order.clone(), insert([0, 2])], vec![]),
+        (vec![swap.clone(), swap], vec![]),
+        (vec![delete(json!({"shapes": [1]}))], vec!["stored B"]),
+        (vec![delete(json!({"shapes": [0]}))], vec!["snap 200 700", "guide 100 700", "line 200 0", "stored 100 0"]),
+        (vec![delete(json!({"points": [[0, 1]]}))], vec!["line 200 0"]),
+        (vec![("path.deleteAndBreak", json!({"glyph": "A", "points": [[2, 1]]}))], vec!["stored 400 0"]),
+        (vec![order, delete(json!({"points": [[1, 1]]})), reverse], vec!["line 200 0"]),
+        (vec![with_decompose("B")], vec!["stored B"]),
+        (vec![with_decompose("_corner.serif")], vec!["corner 400 500"]),
+        (vec![("glyph.removeGlyph", json!({"glyphs": ["B", "_corner.serif"], "components": "remove"}))], vec!["corner 400 500", "stored B"]),
+    ];
+    for (steps, gone) in cases {
+        let expected = without(&gone);
+        // One command after another, and all of them as one step.
+        let mut s = letter();
+        for (id, params) in &steps {
+            run(&mut s, id, params.clone());
+        }
+        assert_eq!(held(&mut s), expected, "{steps:?}");
+        for _ in &steps {
+            run(&mut s, "edit.undo", json!({}));
+        }
+        assert_eq!(held(&mut s), ALL, "{steps:?} undone");
+        for _ in &steps {
+            run(&mut s, "edit.redo", json!({}));
+        }
+        assert_eq!(held(&mut s), expected, "{steps:?} redone");
+
+        let mut s = letter();
+        let listed: Vec<Value> = steps.iter().map(|(id, params)| json!({"command": id, "params": params})).collect();
+        run(&mut s, "command.batch", json!({"steps": listed}));
+        assert_eq!(held(&mut s), expected, "{steps:?} in a batch");
+    }
+}
+
+/// While the letter is swapped with its background, what belongs to the drawing goes along with it.
+#[test]
+fn hints_and_local_guides_go_to_the_background_with_the_drawing() {
+    let mut s = letter();
+    run(&mut s, "path.swapWithBackground", json!({"glyph": "A"}));
+    let l = layer(&s);
+    assert!(l.shapes.is_empty() && l.info.hints.is_empty() && l.info.guides.is_empty());
+    run(&mut s, "path.insertNode", json!({"glyph": "A", "side": "background", "segment": [2, 1]}));
+    run(&mut s, "path.swapWithBackground", json!({"glyph": "A"}));
+    let on = held(&mut s);
+    let own: Vec<&str> = ALL.into_iter().filter(|one| !one.starts_with("global") && !one.starts_with("line")).collect();
+    assert_eq!(on.iter().filter(|one| own.contains(&one.as_str())).count(), own.len(), "{on:?}");
+}
+
+/// An edit that inserts a node and puts one end of a stem on it: the other end follows its node all the same.
+#[test]
+fn a_hint_changed_by_the_edit_keeps_what_the_edit_left() {
+    let mut s = Session::with_document();
+    let edit = |s: &mut Session, change: &dyn Fn(&mut Layer)| {
+        s.edit("edit", |font| {
+            change(font.glyph_mut("A")?.layer_mut("m01").unwrap());
+            Ok(())
+        })
+        .unwrap();
+    };
+    edit(&mut s, &|layer| {
+        layer.shapes = vec![Shape::Path(Path::rect(300.0, 0.0, 400.0, 500.0))];
+        set_ps_hints(layer, &[PsHint::stem(true, node(0, 1), node(0, 2))]).unwrap();
+    });
+    edit(&mut s, &|layer| {
+        if let Shape::Path(path) = &mut layer.shapes[0] {
+            path.nodes.insert(1, Node::new(350.0, 0.0, NodeKind::Line));
+        }
+        // The first end says what it said; the second one names the new node.
+        let family = layer.info.hints[0].family;
+        let order = NodeOrder::of(layer);
+        layer.info.hints[0].value = PsHint::stem(true, node(0, 1), node(0, 1)).to_hint(family, &order).value;
+    });
+    assert_eq!(held(&mut s), ["stem 400 0", "stem 350 0"]);
+}
+
+/// A hint an edit adds with the numbers of one that is there names what it says.
+#[test]
+fn a_hint_that_is_new_stands_as_it_is_written() {
+    let mut s = letter();
+    s.edit("edit", |font| {
+        let mut g = font.glyph_mut("A")?;
+        let layer = g.layer_mut("m01").unwrap();
+        if let Shape::Path(path) = &mut layer.shapes[0] {
+            path.nodes.insert(1, Node::new(150.0, 0.0, NodeKind::Line));
+        }
+        let hint = PsHint::stem(true, node(0, 1), node(0, 3)).to_hint(layer.info.hints[0].family, &NodeOrder::of(layer));
+        layer.info.hints.insert(0, hint);
+        Ok(())
+    })
+    .unwrap();
+    let on = held(&mut s);
+    assert_eq!(on[..4], ["stem 150 0", "stem 200 700", "stem 300 0", "stem 300 500"]);
+    assert_eq!(on[2..], ALL);
+}
+
+/// The outline of another layer in the place of the letter's own, whose hints and links stay.
+#[test]
+fn hints_stay_when_the_outline_of_another_layer_takes_the_place_of_theirs() {
+    let mut s = letter();
+    s.edit("backup", |font| {
+        let mut g = font.glyph_mut("A")?;
+        let mut copy = g.layer("m01").unwrap().clone();
+        copy.id = "backup".into();
+        copy.info.hints.clear();
+        g.layers.push(copy);
+        Ok(())
+    })
+    .unwrap();
+    for id in ["path.insertNode", "path.reverseContours"] {
+        run(&mut s, id, if id == "path.insertNode" { json!({"glyph": "A", "segment": [2, 1]}) } else { json!({"glyph": "A"}) });
+    }
+    run(&mut s, "edit.copyLayerToLayer", json!({"glyphs": ["A"], "from": "backup", "to": "m01"}));
+    assert_eq!(held(&mut s), ALL);
+}
+
+/// Mirrored with its corner, a path is reversed, and the corner sits on the same node. Mirrored again, all is as it was.
+#[test]
+fn mirroring_keeps_everything_on_its_node() {
+    let mut s = letter();
+    let shapes = json!({"glyph": "A", "shapes": [0, 2]});
+    run(&mut s, "transform.mirrorHorizontal", shapes.clone());
+    let mirrored: Vec<String> = ALL
+        .iter()
+        .map(|one| match one.split(' ').collect::<Vec<_>>()[..] {
+            [what, x, y] => format!("{what} {} {y}", 500 - x.parse::<i32>().unwrap()),
+            _ => one.to_string(),
+        })
+        .collect();
+    assert_eq!(held(&mut s), mirrored);
+    run(&mut s, "transform.mirrorHorizontal", shapes);
+    assert_eq!(held(&mut s), ALL);
+}
+
+/// [`letter`] opened from a file.
+fn saved(name: &str) -> (PathBuf, PathBuf, Session) {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-references-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Test.glyphspackage");
+    run(&mut letter(), "file.saveAs", json!({ "path": path }));
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    assert_eq!(held(&mut s), ALL);
+    (dir, path, s)
+}
+
+/// A node is inserted before those that are named, and a new hint takes the numbers of another one.
+fn change(s: &mut Session) {
+    run(s, "path.insertNode", json!({"glyph": "A", "segment": [2, 1]}));
+    run(s, "path.insertNode", json!({"glyph": "A", "segment": [0, 1]}));
+    run(s, "glyph.setShapeOrder", json!({"glyph": "A", "order": [2, 0, 1]}));
+}
+
+#[test]
+fn an_earlier_state_put_back_names_what_it_named() {
+    let (dir, path, _) = saved("back");
+    let backs = [
+        ("file.revertGlyph", json!({"glyphs": ["A"]})),
+        ("file.revertToSaved", json!({})),
+        ("document.mergeFromFile", json!({"path": path, "take": "all"})),
+    ];
+    for (id, params) in backs {
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({ "path": path }));
+        change(&mut s);
+        assert_eq!(held(&mut s), ALL);
+        assert_ne!(layer(&s).shapes.len(), 0);
+        run(&mut s, id, params);
+        assert_eq!(held(&mut s), ALL, "{id}");
+        run(&mut s, "path.insertNode", json!({"glyph": "A", "segment": [2, 1]}));
+        assert_eq!(held(&mut s), ALL, "an edit after {id}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Another program changed the letter in the file. Whether everything is taken from there or the drawing alone, all names what it
+/// named: the hints of the drawing have the numbers of the file, and what lies outside of it follows.
+#[test]
+fn what_another_program_did_to_the_file_leaves_everything_on_its_node() {
+    for all in [true, false] {
+        let (dir, path, mut s) = saved(if all { "all" } else { "layer" });
+        let mut other = Session::new();
+        run(&mut other, "file.open", json!({ "path": path }));
+        change(&mut other);
+        run(&mut other, "file.save", json!({}));
+        let accept = if all { json!("all") } else { json!([{"glyph": "A", "layer": "m01"}]) };
+        run(&mut s, "file.reviewExternalChanges", json!({ "accept": accept }));
+        assert_eq!(layer(&s).shapes, layer(&other).shapes);
+        assert_eq!(held(&mut s), ALL, "everything taken: {all}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Some dozens of edits that keep every named node, in any order: all stays on its node, and so it does all the way back and forth.
+#[test]
+fn many_edits_and_their_undo_keep_everything_on_its_node() {
+    const EDITS: usize = 60;
+    let mut s = letter();
+    let mut seed = 7_u64;
+    let mut any = move |below: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from((seed >> 33) % u64::try_from(below).unwrap()).unwrap()
+    };
+    let mut done = Vec::new();
+    while done.len() < EDITS {
+        let l = layer(&s);
+        let paths: Vec<(usize, usize)> =
+            l.shapes.iter().enumerate().filter_map(|(i, shape)| if let Shape::Path(p) = shape { Some((i, p.nodes.len())) } else { None }).collect();
+        let (shape, nodes) = paths[any(paths.len())];
+        let (id, params) = match any(4) {
+            0 => ("path.insertNode", json!({"glyph": "A", "segment": [shape, any(nodes)], "t": 0.3})),
+            1 => ("path.makeNodeFirst", json!({"glyph": "A", "point": [shape, 1 + any(nodes - 1)]})),
+            2 => ("path.reverseContours", json!({"glyph": "A", "shapes": [shape]})),
+            _ => ("glyph.setShapeOrder", json!({"glyph": "A", "order": [[1, 2, 0], [2, 0, 1], [1, 0, 2]][any(3)]})),
+        };
+        done.push(id);
+        run(&mut s, id, params);
+        assert_eq!(held(&mut s), ALL, "{done:?}");
+    }
+    for way in ["edit.undo", "edit.redo"] {
+        for _ in 0..EDITS {
+            run(&mut s, way, json!({}));
+            assert_eq!(held(&mut s), ALL, "{way}");
+        }
+    }
+}
