@@ -11,6 +11,7 @@ use std::sync::Arc;
 use craft::ui::contract::overlay::Anchor;
 use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _};
 use craft::ui::menu::{Menu, entry_rows};
+use craft::ui::runtime::env::Env;
 use egui::{Align2, Color32, Key, Painter, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::{Font, Glyph, GlyphProps, PropsCache};
 use glyphcraft_spacing::Field;
@@ -25,7 +26,7 @@ use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
 use crate::places::edit::missing;
 use crate::places::kit::way::{self, Way as Reads};
-use crate::places::kit::{self, Icon, icon, number, press, say};
+use crate::places::kit::{self, Icon, KitWords, icon, number, press, say};
 use crate::places::properties::p02_glyph::{facts::Taken, hex, shown_codes};
 use crate::places::shared::cell::{Cell, pale, stand, stands};
 use crate::places::shared::letters::{LetterWords, mark_of};
@@ -471,7 +472,7 @@ impl Table {
                 continue;
             }
             let title = col.words(words);
-            let response = press(ui, cell, ui.scope_id().with(("table head", col)), &format!("{} {title}", words.sort_by.as_str()), true);
+            let response = press(ui, cell, ui.scope_id().with(("table head", col)), &words.sort_by.fill(&[("column", title)]), true);
             ui.painter().rect_filled(cell, 0.0, if response.hovered() { look.hover } else { look.pane });
             let arrow = match self.sort {
                 Some((c, up)) if c == col => Some(if up { "↑" } else { "↓" }),
@@ -516,6 +517,7 @@ impl Table {
             ui.painter().rect_filled(rect, 0.0, look.soft);
         }
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
+        let told = Env::of(ui).words::<KitWords>();
         let font_now = Arc::clone(&cx.view.doc.font);
         let glyph = match item {
             Item::Has(name) => font_now.glyph(name),
@@ -548,6 +550,7 @@ impl Table {
                 (Col::Code, _) if let Some(taken) = taken => hex(&taken.codes),
                 (Col::Name, None) => item.name().to_string(),
                 (Col::Left | Col::Width | Col::Right, Some(_)) => room(cx, item, col),
+                (Col::Changed, Some(glyph)) => kit::date(&cx.app.host, &text(col, glyph, None, words, extra.kinds)),
                 (_, Some(glyph)) => text(col, glyph, props.map(|p| &**p), words, extra.kinds),
                 (_, None) => String::new(),
             };
@@ -556,10 +559,10 @@ impl Table {
             response.widget_info(|| {
                 let name = item.name();
                 let label = match col {
-                    Col::Letter if glyph.is_none() => format!("{name}, {}", words.lacks.as_str()),
+                    Col::Letter if glyph.is_none() => told.told.fill(&[("name", &**name), ("value", words.lacks.as_str())]),
                     Col::Letter => name.to_string(),
                     Col::Files => format!("{name} {}", col.words(words)),
-                    _ => format!("{name} {}: {shown}", col.words(words)),
+                    _ => told.named.fill(&[("name", format!("{name} {}", col.words(words)).as_str()), ("value", shown.as_str())]),
                 };
                 WidgetInfo::selected(Role::Button, true, if col == Col::Files { exports } else { on }, label)
             });

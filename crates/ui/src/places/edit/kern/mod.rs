@@ -56,7 +56,7 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::Rect as Area;
 use craft::keymap::Chord;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{CursorIcon, Key, Painter, Rect, Ui};
 use glyphcraft_engine::DocState;
 use glyphcraft_spacing::metrics_source;
@@ -92,6 +92,8 @@ craft::ui::words! {
     /// The words of the Kern tool.
     pub struct KernToolWords {
         value: "glyphcraftEditKern.value" = "Kerning value";
+        /// What the number under a gap is called: `{value}` is that number.
+        at_gap: template "glyphcraftEditKern.atGap" = "{value} at the gap";
         /// The undo steps of one letter that is kerned without its group, and with it again. `{letter}` is that letter.
         only: "glyphcraftEditKern.only" = "Kern {letter} alone";
         back: "glyphcraftEditKern.back" = "Kern {letter} with group";
@@ -113,7 +115,7 @@ craft::ui::words! {
         /// Pairs of single glyphs go to the groups of these glyphs. What it did, as the numbers of all pairs, or that there
         /// was none.
         compress: "glyphcraftEditKern.compress" = "Compress Kerning";
-        compressed: "glyphcraftEditKern.compressed" = "Pairs before: {before}, now: {after}";
+        compressed: template "glyphcraftEditKern.compressed" = "Pairs before: {before}, now: {after}";
         compressed_none: "glyphcraftEditKern.compressedNone" = "No pair can go to a group";
         take: "glyphcraftEditKern.take" = "Copy from Master…";
         open_list: "glyphcraftEditKern.openList" = "Open Pair List…";
@@ -127,6 +129,7 @@ craft::ui::words! {
         exceptions: "glyphcraftEditKern.exceptions" = "Exceptions";
         /// Pairs of letters or groups the font does not have.
         idle: "glyphcraftEditKern.idle" = "Unused";
+        idle_count: template "glyphcraftEditKern.idleCount" = "Unused: {count}";
         pair_list: "glyphcraftEditKern.pairList" = "Pair list";
         sort: "glyphcraftEditKern.sort" = "Sort Pairs";
         by_frequency: "glyphcraftEditKern.byFrequency" = "By Frequency";
@@ -139,7 +142,9 @@ craft::ui::words! {
         check: "glyphcraftEditKern.check" = "Mark as Checked";
         uncheck: "glyphcraftEditKern.uncheck" = "Mark as Unchecked";
         check_next: "glyphcraftEditKern.checkNext" = "Check and Next Pair";
+        /// `{count}` is how many of all are checked, such as 3 / 20.
         checked: "glyphcraftEditKern.checked" = "Checked pairs";
+        checked_count: template "glyphcraftEditKern.checkedCount" = "Checked pairs: {count}";
         no_pairs: "glyphcraftEditKern.noPairs" = "No pairs";
         /// Also the undo step.
         add_pair: "glyphcraftEditKern.addPair" = "Add Pair";
@@ -169,8 +174,7 @@ craft::ui::words! {
         exception: "glyphcraftEditKern.exception" = "Exception";
         glyph: "glyphcraftEditKern.glyph" = "Glyph";
         /// Under the name of a group.
-        glyphs: "glyphcraftEditKern.glyphs" = "{count} glyphs";
-        one_glyph: "glyphcraftEditKern.oneGlyph" = "1 glyph";
+        glyphs: count "glyphcraftEditKern.glyphs" = "{n} glyph" | "{n} glyphs";
         add_line: "glyphcraftEditKern.addLine" = "Add Line with Group Members";
         no_line: "glyphcraftEditKern.noLine" = "No room for another line";
         show_groups: "glyphcraftEditKern.showGroups" = "Show Kerning Groups";
@@ -190,11 +194,12 @@ craft::ui::words! {
         /// Beside the number of pairs that name a letter or a group this font does not have.
         take_lacking: "glyphcraftEditKern.takeLacking" = "Not in this font";
         /// Pairs that have the value their groups give anyway.
-        covered: "glyphcraftEditKern.covered" = "Same as group";
+        covered: template "glyphcraftEditKern.covered" = "Same as group: {count}";
         clean_up: "glyphcraftEditKern.cleanUp" = "Clean Up {count}";
         clean_label: "glyphcraftEditKern.cleanLabel" = "Clean Up Kerning";
         /// `{weights}` are the names of the drawings beside a weight that is none of them: a change goes to all of these.
         calculated: "glyphcraftEditKern.calculated" = "Weights that change";
+        calculated_in: template "glyphcraftEditKern.calculatedIn" = "Weights that change: {weights}";
         changed_in: "glyphcraftEditKern.changedIn" = "Changed in {weights}";
         unknown_number: "glyphcraftEditKern.unknownNumber" = "Not a number";
     }
@@ -213,9 +218,14 @@ const REACH: f64 = 12.0;
 /// How far the shaped gap may differ from the kerning before feature code is said to move it, in units.
 const BY_CODE: f64 = 1.5;
 
-/// `text` with `{name}` filled in.
+/// `text` with `{name}` filled in, to be drawn.
 fn fill(text: &str, name: &str, value: &str) -> String {
-    text.replace(&format!("{{{name}}}"), value)
+    craft::i18n::fmt(text, &[(name, value)])
+}
+
+/// `text` with `{name}` filled in, for an undo step: without marks of direction around the value.
+fn step_name(text: &str, name: &str, value: &str) -> String {
+    craft::i18n::fmt_plain(text, &[(name, value)])
 }
 
 /// A value with its sign.
@@ -257,7 +267,7 @@ fn drawings_beside(view: &View, words: &KernToolWords) -> Option<(String, String
     match names.len() {
         0 => None,
         1..=NAMED => Some((all, title.to_string())),
-        many => Some((many.to_string(), format!("{title}: {all}"))),
+        many => Some((many.to_string(), words.calculated_in.fill(&[("weights", &all)]))),
     }
 }
 
@@ -590,8 +600,9 @@ impl Kern {
         }
     }
 
-    fn label(view: &View, pair: &Pair, words: &KernToolWords) -> String {
-        fill(words.kern_of.as_str(), "pair", &show(view, pair))
+    /// The undo step of a change to `pair`, in English.
+    fn label(view: &View, pair: &Pair) -> String {
+        step_name(KernToolWords::english().kern_of.as_str(), "pair", &show(view, pair))
     }
 
     /// The held gap stands `delta` units off where it was when this drag or run of presses began.
@@ -603,7 +614,7 @@ impl Kern {
 
     /// As [`Kern::move_by`] for the gap of `target`.
     fn move_at(&mut self, target: &Target, delta: f64, how: How, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        let label = Self::label(&target.view, &target.pair, words);
+        let label = Self::label(&target.view, &target.pair);
         if !self.goes_on(target, matches!(how, How::Drag)) {
             if self.changing() {
                 self.change = None;
@@ -650,7 +661,7 @@ impl Kern {
 
     /// Carries out what the hand does on a number that is the value of `pair`: every one of `rows` changes by as much.
     fn turn_value(&mut self, turn: Turn<f64>, view: &View, (pair, rows): (&Pair, &[Pair]), cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        let label = || if let [one] = rows { Self::label(view, one, words) } else { many::label(rows.len(), words) };
+        let label = || if let [one] = rows { Self::label(view, one) } else { many::label(rows.len()) };
         match turn {
             Turn::Begin => {
                 self.finish(cx);
@@ -702,7 +713,7 @@ impl Kern {
         let held = values::hold(&t.view, &t.pair);
         if !held.is_empty() {
             tell_between(&t.view, cx, words);
-            cx.edit(values::change(&held, delta, &Self::label(&t.view, &t.pair, words)));
+            cx.edit(values::change(&held, delta, &Self::label(&t.view, &t.pair)));
         }
     }
 
@@ -729,17 +740,6 @@ impl Kern {
         }
     }
 
-    /// Takes the held pair's kerning away.
-    fn clear(&mut self, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        self.finish(cx);
-        let Some(t) = self.target(canvas) else { return };
-        let label = Self::label(&t.view, &t.pair, words);
-        if let Some(command) = values::clear(&values::hold(&t.view, &t.pair), &label) {
-            tell_between(&t.view, cx, words);
-            cx.edit(command);
-        }
-    }
-
     /// Kerns one letter of the pair alone from now on, or gives it back to its group.
     fn toggle_only(&mut self, side: Side, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         self.finish(cx);
@@ -748,12 +748,12 @@ impl Kern {
             return;
         }
         if values::alone(&t.view, &t.pair).has(side) {
-            let label = fill(words.back.as_str(), "letter", &call(&t.view, values::letter(&t.pair, side)));
+            let label = step_name(KernToolWords::english().back.as_str(), "letter", &call(&t.view, values::letter(&t.pair, side)));
             if let Some(command) = values::back(&t.view, &t.pair, side, &label) {
                 cx.edit(command);
             }
         } else {
-            let label = fill(words.only.as_str(), "letter", &call(&t.view, values::letter(&t.pair, side)));
+            let label = step_name(KernToolWords::english().only.as_str(), "letter", &call(&t.view, values::letter(&t.pair, side)));
             if let Some(command) = values::open(&t.view, &t.pair, side, &label) {
                 tell_between(&t.view, cx, words);
                 cx.edit(command);

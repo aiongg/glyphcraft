@@ -39,7 +39,7 @@ pub fn main_button(ui: &mut Ui, words: &str, enabled: bool) -> Response {
     let look = Look::of(ui);
     let galley = kit::lay(ui.painter(), words, bold(size::TEXT), look.on_hold);
     let rect = ui.allocate_space(vec2(galley.size().x + 2.0 * gap::L, size::control() + gap::XS)).1;
-    let response = kit::press(ui, rect, ui.scope_id().with(("main", words)), words, enabled);
+    let response = kit::press(ui, rect, ui.scope_id().with(("main", kit::key(ui, words))), words, enabled);
     ui.painter().rect_filled(rect, look.radius, if enabled { look.hold } else { look.track });
     kit::controls::focus_ring(ui, &response, rect, look);
     ui.painter().galley(Align2::CENTER_CENTER.anchor_size(rect.center(), galley.size()).min, galley, look.on_hold);
@@ -59,7 +59,7 @@ pub fn beside(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
 pub fn bar(ui: &mut Ui, name: &str, part: f32) {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), 6.0)).1;
-    let response = ui.interact(rect, ui.scope_id().with(("bar", name)), egui::Sense::hover());
+    let response = ui.interact(rect, ui.scope_id().with(("bar", kit::key(ui, name))), egui::Sense::hover());
     let percent = f64::from((part * 100.0).round());
     response.widget_info(|| {
         let mut info = egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, name);

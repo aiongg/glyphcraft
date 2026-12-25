@@ -58,6 +58,8 @@ use super::shared::mine::{self, Shelf};
 use super::tokens::{Look, bold, font, gap, part};
 use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of Glyphs.
@@ -116,7 +118,7 @@ craft::ui::words! {
         stale: "glyphcraftGlyphs.stale" = "Out of step";
         /// Letters whose masters don't match: some styles can't be calculated.
         unmatched: "glyphcraftGlyphs.unmatched" = "Styles unavailable";
-        set_right: "glyphcraftGlyphs.setRight" = "Update {count} Glyphs";
+        set_right: count "glyphcraftGlyphs.setRight" = "Update {n} Glyphs" | "Update {n} Glyphs";
         set_right_tip: "glyphcraftGlyphs.setRightTip" = "Every side goes back to what it follows. A glyph can get wider or narrower with it.";
         tags: "glyphcraftGlyphs.tags" = "Tags";
         languages: "glyphcraftGlyphs.languages" = "Languages";
@@ -170,20 +172,24 @@ craft::ui::words! {
         like_width: "glyphcraftGlyphs.likeWidth" = "With the same width";
         like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
         like_none: "glyphcraftGlyphs.likeNone" = "No other glyph is like {letter} in this";
-        letters: "glyphcraftGlyphs.letters" = "{count} glyphs";
+        letters: count "glyphcraftGlyphs.letters" = "{n} glyphs" | "{n} glyphs";
+        /// Said at a side or a width of the master, while the glyph shows in its form for a range of weights.
+        other_form: "glyphcraftGlyphs.otherForm" = "Drawn in {weight}. The form shown has {value}";
         open_line: "glyphcraftGlyphs.openLine" = "Open in One Line";
         change_them: "glyphcraftGlyphs.changeThem" = "Batch Edit…";
         make_set: "glyphcraftGlyphs.makeSet" = "New Set from Selection…";
         add_it: "glyphcraftGlyphs.addIt" = "Add to Font";
         /// Under the letters, while the chosen ones are not in the font.
         enter_adds: "glyphcraftGlyphs.enterAdds" = "{letter} is not in the font. Enter adds it.";
-        enter_adds_all: "glyphcraftGlyphs.enterAddsAll" = "{count} glyphs are not in the font. Enter adds them.";
+        enter_adds_all: count "glyphcraftGlyphs.enterAddsAll" =
+            "{n} glyph is not in the font. Enter adds it." | "{n} glyphs are not in the font. Enter adds them.";
         was_added: "glyphcraftGlyphs.wasAdded" = "{letter} was added to the font";
-        were_added: "glyphcraftGlyphs.wereAdded" = "{count} glyphs were added to the font";
+        were_added: count "glyphcraftGlyphs.wereAdded" = "{n} glyph was added to the font" | "{n} glyphs were added to the font";
         // The table.
         note_head: "glyphcraftGlyphs.noteHead" = "Note";
         columns: "glyphcraftGlyphs.columns" = "Columns";
-        sort_by: "glyphcraftGlyphs.sortBy" = "Sort by";
+        /// The head of a column, which sorts by it.
+        sort_by: template "glyphcraftGlyphs.sortByColumn" = "Sort by {column}";
         // The menu of a right click.
         menu: "glyphcraftGlyphs.menu" = "Glyph menu";
         open: "glyphcraftGlyphs.open" = "Open in Edit";
@@ -336,7 +342,7 @@ impl Default for Glyphs {
 
 /// `text` with `{name}` filled in.
 fn fill(text: &str, name: &str, value: &str) -> String {
-    text.replace(&format!("{{{name}}}"), value)
+    craft::i18n::fmt(text, &[(name, value)])
 }
 
 impl Glyphs {
@@ -502,7 +508,7 @@ impl Glyphs {
         match self.picked.as_slice() {
             [] => None,
             [name] => self.wish(&Arc::clone(name), cx).map(|wish| line(&wish)),
-            more => Some(fill(words.enter_adds_all.as_str(), "count", &more.len().min(data::MAX_WISHES).to_string())),
+            more => Some(counted(&cx.app.tongue, &words.enter_adds_all, more.len().min(data::MAX_WISHES))),
         }
     }
 
@@ -522,10 +528,10 @@ impl Glyphs {
         let mut line = match added {
             [] => return,
             [one] => fill(words.was_added.as_str(), "letter", one.as_str().unwrap_or_default()),
-            more => fill(words.were_added.as_str(), "count", &more.len().to_string()),
+            more => counted(&cx.app.tongue, &words.were_added, more.len()),
         };
         // Such as a feature that does not lead to the new joined forms, or what a save in the font's format leaves out.
-        if let Some(warning) = crate::app::notices::notice("glyph.addGlyphs", reply) {
+        if let Some(warning) = crate::app::notices::written(&cx.app.tongue, None, "glyph.addGlyphs", reply) {
             line = format!("{line}. {warning}");
         }
         cx.say_undo(line);
@@ -558,14 +564,14 @@ impl Glyphs {
         cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": super::edit::panels::batch::DEF.id, "show": true })));
     }
 
-    /// Makes a set of the chosen letters, those the font lacks among them. `button`: the words that were pressed.
+    /// Makes a set of the chosen letters, those the font lacks among them. `button`: the words that were pressed, in English.
     fn make_set(&mut self, button: &str, cx: &mut PlaceCx<'_>) {
         let names = if self.picked.is_empty() { self.real(cx) } else { self.picked.clone() };
         Self::make_set_of(&names, None, button, cx);
     }
 
     /// Asks for the name of a new set with the letters `names`; `name` stands there already, and the words of the
-    /// `button` over it. The set is kept on this computer.
+    /// `button`, in English, over it. The set is kept on this computer.
     pub(in crate::places) fn make_set_of(names: &[Arc<str>], name: Option<&str>, button: &str, cx: &mut PlaceCx<'_>) {
         let mut params = json!({ "glyphs": strings(names).join(" ") });
         if let Some(name) = name {
@@ -575,10 +581,10 @@ impl Glyphs {
     }
 
     /// Moves the own set at `path` to the shelf `to`; it stays the one that shows.
-    fn move_set(&mut self, path: &[String], to: Shelf, ui: &Ui, cx: &mut PlaceCx<'_>) {
+    fn move_set(&mut self, path: &[String], to: Shelf, cx: &mut PlaceCx<'_>) {
         if let Some((steps, there)) = self.known.moved(path) {
             self.moving = Some(there);
-            cx.ask("moved", "command.batch", json!({ "label": mine::label(ui, to), "steps": steps }));
+            cx.ask("moved", "command.batch", json!({ "label": mine::step(to), "steps": steps }));
         }
     }
 
@@ -879,8 +885,8 @@ impl Glyphs {
         }
     }
 
-    /// What a set is called on the chip above the grid.
-    fn set_name(&self, set: &Set, words: &GlyphsWords, kinds: &LetterWords) -> String {
+    /// What a set is called on the chip above the grid: a language and a ready-made set in the language of `t`.
+    fn set_name(&self, set: &Set, words: &GlyphsWords, kinds: &LetterWords, t: &Tongue) -> String {
         match set {
             Set::All => kinds.all.as_str().to_string(),
             Set::Kind(kind) => kinds.kind(*kind).to_string(),
@@ -892,8 +898,8 @@ impl Glyphs {
             Set::Empty => words.empty.as_str().to_string(),
             Set::Stale => words.stale.as_str().to_string(),
             Set::Unmatched => words.unmatched.as_str().to_string(),
-            Set::Language(key) => self.known.covers.iter().find(|c| c.key == *key).map_or_else(|| key.clone(), |c| c.name.clone()),
-            Set::Ready(id) => self.known.sets_have.iter().find(|one| one.id == *id).map_or_else(|| id.clone(), |one| one.name.clone()),
+            Set::Language(key) => self.known.covers.iter().find(|c| c.key == *key).map_or_else(|| key.clone(), |c| t.name(&c.name).into_owned()),
+            Set::Ready(id) => self.known.sets_have.iter().find(|one| one.id == *id).map_or_else(|| id.clone(), |one| t.name(&one.name).into_owned()),
             Set::Own(path) => self.known.own.iter().find(|o| o.path == *path).map(|o| o.name.clone()).unwrap_or_default(),
             Set::Shown(shown) => shown.title.clone(),
             Set::Tag(tag) => tag.clone(),
@@ -962,7 +968,7 @@ impl Glyphs {
 
     /// What narrows the grid, each with a cross: the one way back. The chips end at `end`, counted from the left of the row.
     fn chips(&mut self, ui: &mut Ui, end: f32, words: &GlyphsWords) {
-        let kinds = Env::of(ui).words::<LetterWords>();
+        let (kinds, t) = (Env::of(ui).words::<LetterWords>(), Tongue::of(ui));
         let mut sets: Vec<Set> = Vec::new();
         if self.show.set != Set::All {
             sets.push(self.show.set.clone());
@@ -975,7 +981,7 @@ impl Glyphs {
             return;
         }
         let rect = way.rect(egui::Rect::from_min_size(pos2(line.left(), line.center().y - room.y / 2.0), room));
-        let names: Vec<String> = sets.iter().map(|set| self.set_name(set, words, &kinds)).collect();
+        let names: Vec<String> = sets.iter().map(|set| self.set_name(set, words, &kinds, &t)).collect();
         // One line that scrolls: every chip can be reached and taken off.
         let text = Look::of(ui).text;
         let wide: f32 = names.iter().map(|name| kit::lay(ui.painter(), name, font(part::TEXT), text).size().x.ceil() + CHIP_ROOM).sum();

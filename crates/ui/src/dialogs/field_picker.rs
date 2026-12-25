@@ -16,6 +16,8 @@ use egui::Ui;
 use serde_json::{Value, json};
 
 use super::windows;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
 
@@ -114,7 +116,7 @@ impl StackDialog for FieldPicker {
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
-        let words = Env::of(ui).words::<FieldPickerWords>();
+        let (words, t) = (Env::of(ui).words::<FieldPickerWords>(), Tongue::of(ui));
         let FieldPicker { choices, error, selection, open, .. } = self;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(selection))
             .shaped(windows::form(ui, "fieldPicker"))
@@ -123,7 +125,7 @@ impl StackDialog for FieldPicker {
             .show(ui, |ui, _, selection| {
                 match (choices.as_deref(), error.as_deref()) {
                     (_, Some(error)) => {
-                        Text::new(error.to_string()).show(ui);
+                        Text::new(plain_text::refusal(&t, error, None)).show(ui);
                     }
                     (None, None) => {
                         Text::new(words.loading.clone()).shade(Shade::Muted).show(ui);
@@ -138,15 +140,15 @@ impl StackDialog for FieldPicker {
                             ColumnSpec::new(LOCALIZABLE, words.localizable.clone(), ColumnWidth::Content),
                         ];
                         let positions: Vec<usize> = (0..list.len()).collect();
-                        let source =
-                            keyed(&positions, |at| *at).with_text(|at| Cow::Owned(list.get(*at).map_or_else(String::new, |c| c.label.clone())));
+                        let source = keyed(&positions, |at| *at)
+                            .with_text(|at| Cow::Owned(list.get(*at).map_or_else(String::new, |c| t.name(&c.label).into_owned())));
                         let _ = Table::<usize>::new(words.list.clone(), columns)
                             .max_rows(LIST_ROWS)
                             .select(SelectMode::Multi)
                             .selection(Bind::bound(selection))
                             .show_items(ui, &source, &mut |at, icx| {
                                 let Some(choice) = list.get(*at) else { return ListRow::new("") };
-                                let row = ListRow::new(choice.label.clone()).cells(icx.cells()).cell(KEY, choice.key.clone());
+                                let row = ListRow::new(t.name(&choice.label).into_owned()).cells(icx.cells()).cell(KEY, choice.key.clone());
                                 if choice.localizable { row.cell(LOCALIZABLE, words.yes.clone()) } else { row }
                             });
                     }

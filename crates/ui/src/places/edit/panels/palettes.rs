@@ -4,7 +4,7 @@
 use std::cell::Cell;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::color::Rgba;
 use serde_json::json;
@@ -28,7 +28,7 @@ craft::ui::words! {
         palette: "glyphcraftEditPalettes.palette" = "Palette";
         new_palette: "glyphcraftEditPalettes.newPalette" = "New Palette";
         /// A palette without a name of its own.
-        numbered: "glyphcraftEditPalettes.numbered" = "Palette {number}";
+        numbered: template "glyphcraftEditPalettes.numbered" = "Palette {number}";
         any: "glyphcraftEditPalettes.any" = "Any";
         light: "glyphcraftEditPalettes.light" = "Light";
         dark: "glyphcraftEditPalettes.dark" = "Dark";
@@ -167,7 +167,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
             Act::On(row) => state.on = Some(row),
             Act::Color(row, turn) => {
                 let set = |color: Rgba| scheme.params(json!({ "palette": shown, "index": row, "color": color.hex() }));
-                follow(cx, words.edit_color.as_str(), turn, |color| CommandRef::with_params("colorPalette.setColor", set(color)));
+                follow(cx, PalettesWords::english().edit_color.as_str(), turn, |color| CommandRef::with_params("colorPalette.setColor", set(color)));
             }
         }
     }
@@ -194,7 +194,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
 /// The name of the palette `nth`.
 fn name_of(scheme: &Scheme, nth: usize, words: &PalettesWords) -> String {
     let own = scheme.info.get(nth).and_then(|info| info.name.clone());
-    own.unwrap_or_else(|| words.numbered.as_str().replace("{number}", &(nth + 1).to_string()))
+    own.unwrap_or_else(|| words.numbered.fill(&[("number", (nth + 1).to_string().as_str())]))
 }
 
 /// The palette that shows, or the field for its new name, and the backgrounds it is for.

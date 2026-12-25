@@ -59,13 +59,14 @@ fn row(stem: &Value) -> Option<(String, String)> {
         Some((at(0)? + at(1)?) / 2.0)
     };
     let (a, b) = (middle("first")?, middle("second")?);
-    let (word, letter) = match direction {
-        "vertical" => ("Vertical", "x"),
-        "horizontal" => ("Horizontal", "y"),
-        _ => ("Diagonal", "x"),
-    };
     let [from, to] = [a.min(b), a.max(b)].map(|v| format_number(v.round()));
-    Some((index.to_string(), format!("{word}, {} wide, {letter} {from} to {to}", format_number(width))))
+    let width = format_number(width);
+    let label = match direction {
+        "vertical" => format!("Vertical, {width} wide, x {from} to {to}"),
+        "horizontal" => format!("Horizontal, {width} wide, y {from} to {to}"),
+        _ => format!("Diagonal, {width} wide, x {from} to {to}"),
+    };
+    Some((index.to_string(), label))
 }
 
 /// The command's parameters from the field values.

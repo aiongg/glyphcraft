@@ -2,6 +2,7 @@
 
 use craft::ui::contract::{Entry, Trigger};
 use craft::ui::menu::Menu;
+use craft::ui::runtime::env::Env;
 use egui::{Align2, Rect, Response, Shape, Ui, pos2, vec2};
 
 use super::super::controls::focus_ring;
@@ -9,7 +10,7 @@ use super::super::field::picked;
 use super::super::icon::{self, Icon};
 use super::super::text::{lay, lay_in};
 use super::super::way::Way;
-use super::super::{press, press_on};
+use super::super::{KitWords, key, press, press_on};
 use super::{faded, tip};
 use crate::places::tokens::{Look, bold, font, part, size};
 use crate::places::used::{self, Thing};
@@ -172,7 +173,7 @@ impl<'a> IconButton<'a> {
     /// Shows it in `rect`.
     pub fn show(self, ui: &mut Ui, rect: Rect) -> Response {
         let look = Look::of(ui);
-        let id = ui.scope_id().with(("panel.icon", self.name));
+        let id = ui.scope_id().with(("panel.icon", key(ui, self.name)));
         let lit = self.on == Some(true);
         let response = match self.on {
             Some(on) => press_on(ui, rect, id, self.name, !self.off, on),
@@ -219,7 +220,10 @@ impl<'a> IconButton<'a> {
         let response = self.show(ui, rect);
         let clicked = response.clicked();
         let Some(only) = only else { return clicked.then_some(Reach::Every) };
-        let rows = [MenuRow::new("every", self.name).off(self.off), MenuRow::new("only", format!("{} {only}", self.name)).off(self.off)];
+        let rows = [
+            MenuRow::new("every", self.name).off(self.off),
+            MenuRow::new("only", Env::of(ui).words::<KitWords>().limited.fill(&[("what", self.name), ("only", only)])).off(self.off),
+        ];
         match context_menu(ui, &response, self.name, &rows) {
             Some("only") => Some(Reach::Only),
             Some(_) => Some(Reach::Every),
@@ -297,7 +301,7 @@ impl<'a> Button<'a> {
 
     pub fn show(self, ui: &mut Ui, rect: Rect) -> Response {
         let look = Look::of(ui);
-        let response = press(ui, rect, ui.scope_id().with(("panel.button", self.words)), self.words, !self.off);
+        let response = press(ui, rect, ui.scope_id().with(("panel.button", key(ui, self.words))), self.words, !self.off);
         let hovered = !self.off && response.hovered();
         let (ground, edge, ink, sign) = if self.main {
             (look.hold, look.hold, look.on_hold, look.on_hold)

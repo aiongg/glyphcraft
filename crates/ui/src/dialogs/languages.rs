@@ -35,6 +35,7 @@ use glyphcraft_engine::language_list::{Entry, MAX_NAME_CHARS, letters_of, read_l
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::places::shared::language_list::{self, Finder, Listing, key_of};
 use crate::places::shared::languages::First;
@@ -57,9 +58,9 @@ craft::ui::words! {
         search: "glyphcraftLanguages.search" = "Search by name or code";
         languages: "glyphcraftLanguages.languages" = "Languages";
         nothing: "glyphcraftLanguages.nothing" = "No language has this name. Add Language adds it.";
-        added: "glyphcraftLanguages.added" = "{script}, added by you";
-        changed: "glyphcraftLanguages.changed" = "{script}, changed";
-        more: "glyphcraftLanguages.more" = "More Languages ({count})";
+        added: template "glyphcraftLanguages.added" = "{script}, added by you";
+        changed: template "glyphcraftLanguages.changed" = "{script}, changed";
+        more: template "glyphcraftLanguages.more" = "More Languages ({count})";
         fewer: "glyphcraftLanguages.fewer" = "Fewer Languages";
         add: "glyphcraftLanguages.add" = "Add Language";
         remove: "glyphcraftLanguages.remove" = "Remove Language";
@@ -176,7 +177,7 @@ fn marks_text(marks: &[u32]) -> String {
 }
 
 pub fn section(ui: &mut Ui, model: &LanguagesModel, sent: &mut Vec<Msg>) {
-    let words = Env::of(ui).words::<LanguagesWords>();
+    let (words, t) = (Env::of(ui).words::<LanguagesWords>(), Tongue::of(ui));
     Text::new(words.note.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
     let kept = ui.scope_id().with("found languages");
     let mut found = ui.ctx().data(|data| data.get_temp::<Found>(kept)).unwrap_or_default();
@@ -193,7 +194,7 @@ pub fn section(ui: &mut Ui, model: &LanguagesModel, sent: &mut Vec<Msg>) {
         list(ui, model, &places, shown, &words, sent);
     }
     if let Some(count) = found.more {
-        let title = if found.finder.open { words.fewer.as_str().to_string() } else { words.more.as_str().replace("{count}", &count.to_string()) };
+        let title = if found.finder.open { words.fewer.as_str().to_string() } else { words.more.fill(&[("count", &t.count(count))]) };
         if Button::new(title).show(ui).clicked() {
             found.finder.open = !found.finder.open;
             ui.ctx().request_repaint();
@@ -224,7 +225,7 @@ pub fn section(ui: &mut Ui, model: &LanguagesModel, sent: &mut Vec<Msg>) {
 }
 
 fn list(ui: &mut Ui, model: &LanguagesModel, places: &[usize], shown: Option<usize>, words: &LanguagesWords, sent: &mut Vec<Msg>) {
-    let languages = &model.languages;
+    let (languages, t) = (&model.languages, Tongue::of(ui));
     let source = keyed(places, |at| *at).with_text(|at| Cow::Owned(languages.get(*at).map_or_else(String::new, title)));
     let mut picked = shown.map_or_else(Selection::default, Selection::single);
     let mut rows = List::<usize>::new(words.languages.clone()).max_rows(LIST_ROWS).select(SelectMode::Single).selection(Bind::bound(&mut picked));
@@ -239,9 +240,10 @@ fn list(ui: &mut Ui, model: &LanguagesModel, places: &[usize], shown: Option<usi
     let out = rows.show_items(ui, &source, &mut |at, _| {
         let Some(language) = languages.get(*at) else { return ListRow::new("") };
         let script = model.scripts.iter().find(|(id, _)| *id == language.script).map_or(language.script.as_str(), |(_, name)| name.as_str());
+        let script = t.name(script);
         let state = match (language.built_in, language.changed) {
-            (false, _) => words.added.as_str().replace("{script}", script),
-            (true, true) => words.changed.as_str().replace("{script}", script),
+            (false, _) => words.added.fill(&[("script", &script)]),
+            (true, true) => words.changed.fill(&[("script", &script)]),
             (true, false) => script.to_string(),
         };
         ListRow::new(title(language)).trailing(state)
@@ -267,7 +269,7 @@ fn fields(ui: &mut Ui, model: &LanguagesModel, language: &Entry, words: &Languag
         }
         sent.push(Msg::run("settings.setLanguage", params));
     };
-    let letters = letters_of(language);
+    let (letters, t) = (letters_of(language), Tongue::of(ui));
     let letters_text = letters.iter().map(String::as_str).collect::<Vec<_>>().join(" ");
     let _ = FieldGroup::new(words.languages.clone()).id_salt("language fields").show(ui, |ui, _| {
         let name = line(ui, &words.name, &language.name, ("language name", id));
@@ -278,7 +280,7 @@ fn fields(ui: &mut Ui, model: &LanguagesModel, language: &Entry, words: &Languag
         if let Some(name) = own_name.filter(|name| name.trim() != language.own_name) {
             set("ownName", json!(name.trim()));
         }
-        let scripts: Vec<Choice<String>> = model.scripts.iter().map(|(id, name)| Choice::new(id.clone(), name.clone())).collect();
+        let scripts: Vec<Choice<String>> = model.scripts.iter().map(|(id, name)| Choice::new(id.clone(), t.name(name).into_owned())).collect();
         let mut script = None;
         Field::new(words.script.clone()).show(ui, |ui, _| {
             let select = Select::new(words.script.clone(), Bind::given(language.script.clone()), &scripts).id_salt(("language script", id));

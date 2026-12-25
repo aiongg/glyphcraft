@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2};
 use glyphcraft_model::{Font, axes};
 use serde_json::json;
@@ -89,21 +89,21 @@ impl Form {
             (renamed, switch(ui, words.export.as_str(), Some(style.exports), false))
         });
         if let Some(name) = renamed.as_deref().map(str::trim).filter(|n| !n.is_empty() && *n != name) {
-            cx.edit(family::rename(index, name, words.rename.as_str()));
+            cx.edit(family::rename(index, name, StyleWords::english().rename.as_str()));
         }
         if let Some(on) = exports {
             cx.run("font.instance.setActive", json!({ "instances": [{ "index": index }], "active": on }));
         }
 
         if !font.axes.is_empty() {
-            Section::new("style.location", words.location.as_str()).show(ui, cx, |ui, cx| place(ui, cx, font, index, &location, &words));
+            Section::new("style.location", words.location.as_str()).show(ui, cx, |ui, cx| place(ui, cx, font, index, &location));
         }
         Section::new("style.apps", words.apps.as_str()).show(ui, cx, |ui, cx| apps(ui, cx, font, index, &words));
     }
 }
 
 /// The place on every axis, in design units. A style lies between the masters: there it can be calculated.
-fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, location: &[f64], words: &StyleWords) {
+fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, location: &[f64]) {
     let others = || font.instances.iter().enumerate().filter(|(i, other)| *i != index && other.kind.is_none()).map(|(_, other)| other);
     // Two styles at one place are one font twice.
     let taken = others().any(|other| family::same(&family::full(font, &other.location), location));
@@ -121,7 +121,7 @@ fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, location:
         let field = Number::new(&name, Some(now)).common(&common).range(low..=high).off(high - low <= 0.0).bad(taken);
         let Some(turn) = salted(ui, i, |ui| field.show(ui, rect)) else { continue };
         let tag = axis.tag.as_str();
-        follow(cx, words.move_style.as_str(), turn, |v| {
+        follow(cx, StyleWords::english().move_style.as_str(), turn, |v| {
             CommandRef::with_params("font.instance.set", json!({ "instances": [{ "index": index }], "axes": { tag: v } }))
         });
         // What one looks at goes along.
@@ -138,7 +138,7 @@ fn apps(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, words: &St
     let class = axes::instance_class_value(style, "wght");
     let rect = row(ui, words.weight_class.as_str());
     if let Some(turn) = Number::new(words.weight_class.as_str(), Some(class)).common(&usual).range(1.0..=1000.0).decimals(0).show(ui, rect) {
-        follow(cx, words.weight_class.as_str(), turn, |v| {
+        follow(cx, StyleWords::english().weight_class.as_str(), turn, |v| {
             CommandRef::with_params("font.instance.setWeightClass", json!({ "instances": [{ "index": index }], "weightClass": v }))
         });
     }
@@ -170,7 +170,7 @@ fn apps(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, words: &St
     let rect = row(ui, words.bold_of.as_str());
     let list = List::new(words.bold_of.as_str(), Some(&of), &choices).off(choices.len() < 2);
     if let Some(to) = list.show(ui, rect).filter(|to| *to != of)
-        && let Some(command) = family::set_base(font, index, to, words.link.as_str())
+        && let Some(command) = family::set_base(font, index, to, StyleWords::english().link.as_str())
     {
         cx.edit(command);
     }

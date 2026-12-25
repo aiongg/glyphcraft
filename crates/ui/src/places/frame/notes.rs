@@ -9,11 +9,11 @@
 //! Two places can note under one name. Each reads the font as the one before it left it and adds its own, and all of them
 //! are told what the font took ([`Place::noted`]).
 
-use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::font_record;
 use serde_json::Value;
 
 use super::{Places, Slot};
+use crate::app::notices::Told;
 use crate::app::{GlyphCraftApp, plain_text};
 use crate::places::Place;
 
@@ -85,19 +85,23 @@ impl Places {
                         Err(error) => {
                             log::warn!("cannot keep `{name}` in the font: {error}");
                             let error = error.to_string();
-                            let why = plain_text::message(&error);
-                            refused = Some(NotesWords::english().refused.fill(&[("font", title.as_str()), ("why", why.as_ref())]));
+                            refused = Told::of(&app.tongue, |t| {
+                                let why =
+                                    if t.is_english() { plain_text::message(&error).into_owned() } else { plain_text::refusal(t, &error, None) };
+                                Some(t.words::<NotesWords>().refused.fill(&[("font", title.as_str()), ("why", why.as_str())]))
+                            });
                         }
                     }
                 }
             }
         }
         self.leaving.clear();
-        if let Some(words) = &refused {
-            app.status.clone_from(words);
-            app.status_failed = true;
-        }
-        refused
+        let told = refused?;
+        app.status.clone_from(&told.english);
+        app.status_failed = true;
+        let words = told.english.clone();
+        app.told = Some(told);
+        Some(words)
     }
 }
 

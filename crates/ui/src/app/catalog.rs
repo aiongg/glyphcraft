@@ -192,8 +192,10 @@ impl Catalog {
         if self.drawn.as_ref().is_some_and(|(of, _)| *of == key) {
             return;
         }
-        let folders: HashSet<&str> = self.dynamic.iter().flat_map(|row| row.path.iter().skip(1)).map(String::as_str).collect();
-        let bar = super::menu_drawn::in_language(&self.menu, t, &folders);
+        // The Script menu has the folders of the macros.
+        let scripts = self.dynamic.iter().filter(|row| row.path.first().is_some_and(|menu| menu == "Script"));
+        let folders: HashSet<&str> = scripts.flat_map(|row| row.path.iter().skip(1)).map(String::as_str).collect();
+        let bar = super::menu_drawn::in_language(&self.menu, t, &folders, self.master.as_deref());
         self.drawn = Some((key, Tracked::new(bar)));
     }
 
@@ -426,10 +428,15 @@ impl Catalog {
     }
 }
 
-/// `row`, whose label is the name of a macro, a font or a file: it is the same in every language, which the English name
+/// `row`; where its label is the name of a macro, a font or a file, it is the same in every language, which the English name
 /// beside it says (`menu_drawn::in_language`).
 pub fn own_name(mut row: Row) -> Row {
-    if row.enabled {
+    let id = row.command.id.as_str();
+    // A row that stands for an empty list has no parameters; `clear` empties the recent files.
+    let ours = row.command.params.is_null()
+        || row.command.params.get("clear").is_some()
+        || [super::menus_dynamic::SHOW_REPORTER, crate::shell::font_view::SET_STRIKE].contains(&id);
+    if !ours {
         row.english = Some(row.label.clone());
     }
     row

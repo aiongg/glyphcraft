@@ -33,7 +33,7 @@ pub fn show(kern: &mut Kern, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<
     let act = (low > 0.0).then(|| room(ui, members, "kern.groups.members", |ui| kern.group.members(ui, &all, cx, &words))).flatten();
     let act = kern.group_list(ui, whole, low, &all, cx, &words).or(act);
     if let Some(act) = act {
-        kern.act_on_group(act, ui, canvas, cx, &words);
+        kern.act_on_group(act, ui, canvas, cx);
     }
 }
 
@@ -64,7 +64,7 @@ impl Page {
 
         // Of a name that is too long the end goes, never the number.
         let many = match &group {
-            Some(_) => count(words, names.len()),
+            Some(_) => count(&cx.app.tongue, words, names.len()),
             None => names.len().to_string(),
         };
         // A number alone is set from the left. After a name at its right its comma stands at the right end.
@@ -108,7 +108,7 @@ impl Page {
             self.drag(&name, &view);
         }
         if removes {
-            self.put_selected(&Pick::Out, cx, words);
+            self.put_selected(&Pick::Out, cx);
         }
         act
     }

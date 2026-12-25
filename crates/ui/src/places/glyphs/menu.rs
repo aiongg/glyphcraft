@@ -8,16 +8,19 @@ use craft::ui::contract::overlay::Anchor;
 use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _};
 use craft::ui::menu::{Menu, entry_rows};
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Response, Ui};
 use glyphcraft_model::{Font, Glyph, Shape};
 use serde_json::json;
 
 use super::data::{Set, Shown, width_of};
 use super::{Glyphs, GlyphsWords, fill};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::space::alike::alike;
 use crate::places::edit::space::links::Links;
+use crate::places::kit;
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
 
@@ -163,7 +166,7 @@ impl Glyphs {
             cx.say(fill(words.like_none.as_str(), "letter", &letter));
             return;
         }
-        let title = format!("{}: {}", fill(words.like_title.as_str(), "letter", &letter), how.words(words));
+        let title = kit::named(ui, &fill(words.like_title.as_str(), "letter", &letter), how.words(words));
         self.show_set(Set::Shown(Rc::new(Shown { title, names })), ui);
     }
 
@@ -194,7 +197,7 @@ impl Glyphs {
                     first.push(entry(Do::Kern, words.kern.as_str()));
                 }
                 if stale > 0 {
-                    first.push(entry(Do::SetRight, &fill(words.set_right.as_str(), "count", &stale.to_string())));
+                    first.push(entry(Do::SetRight, &counted(&Tongue::of(ui), &words.set_right, stale)));
                 }
                 first.push(Choice::separator());
                 let mut picked = rows(ui, &first);
@@ -252,7 +255,7 @@ impl Glyphs {
             Do::Mark(mark) => self.set_mark(mark, cx),
             Do::Export(on) => self.set_export(on, cx),
             Do::Rename => self.rename(names, cx),
-            Do::Set => self.make_set(words.make_set.as_str(), cx),
+            Do::Set => self.make_set(GlyphsWords::english().make_set.as_str(), cx),
             Do::Change => self.change(cx),
             Do::Like(how) => {
                 if let Some(name) = first {

@@ -5,22 +5,23 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui};
+use glyphcraft_engine::cmd::every_master::blends_with;
 use glyphcraft_engine::components::default_anchors::{default_anchor_names, usual_place};
 use glyphcraft_model::{Component, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
 use super::super::p28_groups::picture;
-use super::{Way, batch, step};
+use super::{GlyphFormWords, Way, batch, step};
 use crate::places::PlaceCx;
 use crate::places::edit::drawing::{DrawWords, build};
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, list};
 use crate::places::kit::{Icon, number};
 use crate::places::tokens::{part, size};
 use crate::places::used::{self, Thing};
-use crate::shell::every_master;
+use crate::shell::every_master::{self, EveryMasterWords};
 
 /// The anchors the menu names.
 const ANCHORS: [&str; 6] = ["top", "bottom", "center", "ogonek", "topright", "_top"];
@@ -53,9 +54,9 @@ fn is_press(turn: Option<RowTurn>) -> bool {
     matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open))
 }
 
-/// The drawings of `glyph` that change with `layer`: every master with a master's, else `layer` alone.
+/// The drawings of `glyph` that change with `layer`: those it is calculated together with, whether they match or not.
 fn drawings<'f>(glyph: &'f Glyph, layer: &'f Layer) -> impl Iterator<Item = &'f Layer> {
-    glyph.layers.iter().filter(move |one| one.id == layer.id || (layer.is_master_layer() && one.is_master_layer()))
+    std::iter::once(layer).chain(blends_with(glyph, layer))
 }
 
 impl Parts {
@@ -84,11 +85,15 @@ impl Parts {
             self.recipe = None;
         }
         let recipe = self.recipe.as_ref().map(|kept| &kept.recipe);
-        let only = every_master::at_hand(cx.old_window()).map(|(_, name)| every_master::only_in(&name));
-        let mut section = Section::new("glyph.components", "Components")
+        let words = Env::of(ui).words::<GlyphFormWords>();
+        let only = every_master::at_hand(cx.old_window())
+            .map(|(_, name)| craft::i18n::fmt(Env::of(ui).words::<EveryMasterWords>().only_in.as_str(), &[("master", name.as_str())]));
+        let mut section = Section::new("glyph.components", words.components.as_str())
             .empty(all.is_empty() && recipe.is_none())
-            .icon(HeadIcon::new("add", Icon::Plus, "Add Component").only("add only", only.as_deref()))
-            .icon(HeadIcon::new("delete", Icon::Trash, "Delete Component").key("Del").off(selected.is_none()).deletes(component(selected)));
+            .icon(HeadIcon::new("add", Icon::Plus, words.add_component.as_str()).only("add only", only.as_deref()))
+            .icon(
+                HeadIcon::new("delete", Icon::Trash, words.delete_component.as_str()).key("Del").off(selected.is_none()).deletes(component(selected)),
+            );
         if !all.is_empty() {
             section = section.count(all.len());
         }
@@ -96,17 +101,19 @@ impl Parts {
             let doc = Rc::clone(&cx.view.doc);
             let (view, ink) = (cx.view.clone(), cx.ink);
             if let Some(recipe) = recipe {
-                let words = Env::of(ui).words::<DrawWords>();
-                build::show(ui, cx, recipe, &words);
+                let draw = Env::of(ui).words::<DrawWords>();
+                build::show(ui, cx, recipe, &draw);
             }
             list(ui, |ui| {
                 for (nth, component) in &all {
                     let name: Arc<str> = Arc::from(component.glyph.as_str());
                     let there = doc.font.glyph(&name).is_some();
-                    let users = format!("Show Glyphs Using {}", doc.show(&name));
+                    let users = words.show_using.fill(&[("glyph", &doc.show(&name))]);
                     let paint = |ui: &Ui, rect: Rect| picture(ui, &view, ink, &name, (rect, part::STRIP_GLYPH));
-                    let icons =
-                        vec![HeadIcon::new("users", Icon::Grid, &users), HeadIcon::new("open", Icon::OpenGlyph, "Edit Base Glyph").off(!there)];
+                    let icons = vec![
+                        HeadIcon::new("users", Icon::Grid, &users),
+                        HeadIcon::new("open", Icon::OpenGlyph, words.edit_base.as_str()).off(!there),
+                    ];
                     let row = Row::new(("component", *nth), &name).paint(size::icon(), &paint).icons(icons).on(selected == Some(*nth));
                     match row.show(ui).1 {
                         Some(RowTurn::Icon("users")) => way = Some(Way::users(&doc, &name)),
@@ -155,14 +162,17 @@ impl Parts {
         let thing = |name: &Option<String>| Thing::of(("anchor", &glyph.name, &layer.id, name));
         let doc = Rc::clone(&cx.view.doc);
         let usual = cx.old_window().session.glyph_data().map(|data| default_anchor_names(&doc.font, &data, &glyph.name)).unwrap_or_default();
-        let mut rows = vec![MenuRow::new("usual", "Set Default Anchors").off(usual.iter().all(|name| has(name))), MenuRow::Line];
+        let words = Env::of(ui).words::<GlyphFormWords>();
+        let mut rows = vec![MenuRow::new("usual", words.usual_anchors.as_str()).off(usual.iter().all(|name| has(name))), MenuRow::Line];
         rows.extend(ANCHORS.map(|name| MenuRow::new(name, name).off(has(name))));
         // Only the canvas has the form in which it gets its name.
-        rows.extend([MenuRow::Line, MenuRow::new("other", "Other…").off(!on_canvas)]);
-        let mut section = Section::new("glyph.anchors", "Anchors")
+        rows.extend([MenuRow::Line, MenuRow::new("other", words.other_anchor.as_str()).off(!on_canvas)]);
+        let mut section = Section::new("glyph.anchors", words.anchors.as_str())
             .empty(layer.anchors.is_empty())
-            .icon(HeadIcon::new("add", Icon::Plus, "Add Anchor").rows(rows))
-            .icon(HeadIcon::new("delete", Icon::Trash, "Delete Anchor").key("Del").off(self.anchor.is_none()).deletes(thing(&self.anchor)));
+            .icon(HeadIcon::new("add", Icon::Plus, words.add_anchor.as_str()).rows(rows))
+            .icon(
+                HeadIcon::new("delete", Icon::Trash, words.delete_anchor.as_str()).key("Del").off(self.anchor.is_none()).deletes(thing(&self.anchor)),
+            );
         if !layer.anchors.is_empty() {
             section = section.count(layer.anchors.len());
         }
@@ -202,7 +212,7 @@ impl Parts {
                     let there = drawings(glyph, layer).filter(|one| one.anchors.iter().any(|anchor| anchor.name == name));
                     let on = |one: &Layer| json!({ "glyph": glyph.name, "layer": one.id, "anchors": [&name] });
                     let steps: Vec<Value> = there.map(|one| step("anchor.remove", on(one))).collect();
-                    cx.edit(batch("Delete Anchor", &steps));
+                    cx.edit(every_master::for_chosen(batch(GlyphFormWords::english().delete_anchor.as_str(), &steps)));
                 }
             }
             Some(name) if ANCHORS.contains(&name) => self.add(cx, glyph, layer, name),
@@ -224,7 +234,7 @@ impl Parts {
             .collect();
         if !steps.is_empty() {
             self.fresh = Some(name.to_string());
-            cx.edit(batch("Add Anchor", &steps));
+            cx.edit(every_master::for_chosen(batch(GlyphFormWords::english().add_anchor.as_str(), &steps)));
         }
     }
 }

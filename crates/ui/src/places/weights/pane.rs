@@ -4,13 +4,14 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
 use super::columns::{self, Source};
 use super::faults::{Fault, What};
-use super::{Weights, WeightsWords, edit, fill};
+use super::{Weights, WeightsWords, edit, fill, step_name};
+use crate::app::tongue::Tongue;
 use crate::places::kit::controls::shortcut;
 use crate::places::kit::{self, Way, number, press, say, way};
 use crate::places::shared::doc::Doc;
@@ -36,14 +37,17 @@ pub(super) fn named(words: &WeightsWords, doc: &Doc, id: &str) -> String {
 }
 
 /// The fault in words.
-pub fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
+pub fn tell(t: &Tongue, words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
     let name = named(words, doc, &fault.layer);
     let other = named(words, doc, &fault.against);
-    let say = |text: &str| fill(&fill(text, "weight", &name), "other", &other);
+    let say = |text: &str| craft::i18n::fmt(text, &[("weight", &name), ("other", &other)]);
     match &fault.what {
         What::Undrawn => say(words.fault_undrawn.as_str()),
         What::Points | What::Types => say(words.fault_points.as_str()),
-        What::Shapes(own, others) => fill(&fill(&say(words.fault_shapes.as_str()), "count", &own.to_string()), "others", &others.to_string()),
+        What::Shapes(own, others) => craft::i18n::fmt(
+            words.fault_shapes.as_str(),
+            &[("weight", &name), ("count", &own.to_string()), ("other", &other), ("others", &others.to_string())],
+        ),
         What::Parts => say(words.fault_parts.as_str()),
         What::Order => say(words.fault_order.as_str()),
         What::Direction => say(words.fault_reverse.as_str()),
@@ -52,10 +56,10 @@ pub fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
         What::Anchors(None) => say(words.fault_anchors.as_str()),
         What::Kink(kink) => {
             let (a, b) = &kink.between;
-            let text = fill(&fill(words.fault_kink.as_str(), "weight", &named(words, doc, a)), "other", &named(words, doc, b));
-            fill(&text, "angle", &number(kink.angle.round()))
+            let (a, b, angle) = (named(words, doc, a), named(words, doc, b), number(kink.angle.round()));
+            craft::i18n::fmt(words.fault_kink.as_str(), &[("weight", &a), ("other", &b), ("angle", &angle)])
         }
-        What::Said(text) => text.clone(),
+        What::Said(text) => t.message(text).into_owned(),
     }
 }
 
@@ -102,7 +106,7 @@ impl Weights {
                     let text = fill(words.draw_only.as_str(), "weight", &weight.name);
                     if kit::row(ui, None, &text, "", false).clicked() {
                         self.finish(cx);
-                        self.draw_here(cx, weight, &text);
+                        self.draw_here(cx, weight, &step_name(WeightsWords::english().draw_only.as_str(), "weight", &weight.name));
                     }
                 }
                 Some((Source::Only(layer), weight)) => {
@@ -110,7 +114,8 @@ impl Weights {
                     if kit::row(ui, None, &text, "", false).clicked() {
                         self.finish(cx);
                         let delete = edit::step("layers.delete", json!({ "glyphs": [&*held], "layers": [layer] }));
-                        cx.edit(edit::batch(&text, vec![delete]));
+                        let label = step_name(WeightsWords::english().calculate.as_str(), "weight", &weight.name);
+                        cx.edit(edit::batch(&label, vec![delete]));
                     }
                 }
                 _ => {}
@@ -119,7 +124,7 @@ impl Weights {
             let text = fill(words.same_width.as_str(), "weight", &name);
             if kit::row(ui, None, &text, "", false).clicked() {
                 self.finish(cx);
-                let label = fill(words.change_of.as_str(), "letter", &cx.view.doc.show(&held));
+                let label = step_name(WeightsWords::english().change_of.as_str(), "letter", &cx.view.doc.show(&held));
                 match edit::same_width(&cx.view, &held, &label) {
                     Some(command) => cx.edit(command),
                     None => cx.say(words.same_already.as_str()),

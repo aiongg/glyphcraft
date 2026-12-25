@@ -34,7 +34,7 @@ craft::ui::words! {
         edit: "glyphcraftNewGlyph.edit" = "Edit Glyph";
         cancel: "glyphcraftNewGlyph.cancel" = "Cancel";
         digit: "glyphcraftNewGlyph.digit" = "Name can't begin with a digit";
-        sign: "glyphcraftNewGlyph.sign" = "Name can't contain “{sign}”";
+        sign: template "glyphcraftNewGlyph.sign" = "Name can't contain “{sign}”";
         long: "glyphcraftNewGlyph.long" = "Name is too long";
         no_code: "glyphcraftNewGlyph.noCode" = "No character has this code";
     }
@@ -116,7 +116,7 @@ pub(crate) fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let what = read(&window.text, open, &data);
     let reason = match &what {
         Err(Unfit::Digit) => Some(words.digit.as_str().to_string()),
-        Err(Unfit::Sign(sign)) => Some(words.sign.as_str().replace("{sign}", &sign.to_string())),
+        Err(Unfit::Sign(sign)) => Some(words.sign.fill(&[("sign", sign.to_string().as_str())])),
         Err(Unfit::Long) => Some(words.long.as_str().to_string()),
         Err(Unfit::NoCode) => Some(words.no_code.as_str().to_string()),
         Ok(_) => window.refused.clone(),

@@ -4,7 +4,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui};
 use glyphcraft_engine::features::EntryKind as Made;
 use glyphcraft_engine::features::auto::is_generated;
@@ -51,7 +51,7 @@ craft::ui::words! {
         language: "glyphcraftFeatureForm.language" = "Language";
         remove_language: "glyphcraftFeatureForm.removeLanguage" = "Remove Language";
         /// `{name}` is what was typed.
-        no_language: "glyphcraftFeatureForm.noLanguage" = "No language {name}";
+        no_language: template "glyphcraftFeatureForm.noLanguage" = "No language {name}";
         shared: "glyphcraftFeatureForm.shared" = "Rules shared with another language";
         glyphs: "glyphcraftFeatureForm.glyphs" = "Glyphs";
         grid: "glyphcraftFeatureForm.grid" = "Show in Grid";
@@ -96,15 +96,21 @@ impl Form {
         let words = Env::of(ui).words::<FeatureFormWords>();
         let feature = key.kind == EntryKind::Feature;
 
-        let title = match key.kind {
+        // The grid keeps the title of a list over frames: it gets the English one.
+        let english = match key.kind {
             EntryKind::Feature => effects::title(&cx.view.doc, &key.name),
             EntryKind::Class => format!("@{}", key.name),
-            EntryKind::Prefix if key.name.trim().is_empty() => unnamed(&entry.code, &Env::of(ui).words::<FeaturesWords>()),
+            EntryKind::Prefix if key.name.trim().is_empty() => unnamed(&entry.code, &FeaturesWords::english()),
             EntryKind::Prefix => key.name.clone(),
         };
+        let title = match key.kind {
+            EntryKind::Feature => effects::title_in(&cx.app.tongue, &cx.view.doc, &key.name),
+            EntryKind::Prefix if key.name.trim().is_empty() => unnamed(&entry.code, &Env::of(ui).words::<FeaturesWords>()),
+            _ => english.clone(),
+        };
         let quiet = match key.kind {
-            EntryKind::Feature if title != key.name => key.name.clone(),
-            EntryKind::Class => read.glyphs.len().to_string(),
+            EntryKind::Feature if english != key.name => key.name.clone(),
+            EntryKind::Class => cx.app.tongue.count(read.glyphs.len()),
             _ => String::new(),
         };
         let (view, ink, look) = (cx.view.clone(), cx.ink, Look::of(ui));
@@ -156,7 +162,7 @@ impl Form {
                 act = tags(ui, &names, words.language.as_str(), words.remove_language.as_str());
             });
         }
-        glyph_strip(ui, cx, &title, &read.glyphs, &words);
+        glyph_strip(ui, cx, &english, &read.glyphs, &words);
         match act {
             Some(Tag::Remove(nth)) => {
                 let rules = read.languages.get(nth).map(|(_, rules)| rules.as_slice()).unwrap_or_default();
@@ -172,7 +178,7 @@ impl Form {
                 let rule_words = Env::of(ui).words::<RuleWords>();
                 match language::find(&rule_words, &text, &self.named.list, &cx.view.doc.font) {
                     Some((script, language)) => cx.go(DEF.id, json!({ "script": script, "language": language })),
-                    None => cx.say(words.no_language.as_str().replace("{name}", &text)),
+                    None => cx.say(words.no_language.fill(&[("name", &text)])),
                 }
             }
             None => {}
@@ -184,16 +190,16 @@ impl Form {
 /// written, so nothing here can be switched. `made` are the glyphs that come out of it.
 pub fn filed(ui: &mut Ui, tag: &str, made: &[Arc<str>], cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<FeatureFormWords>();
-    let title = effects::name(tag);
+    let (english, title) = (effects::name(tag), effects::name_in(&cx.app.tongue, tag).into_owned());
     let (view, ink, look) = (cx.view.clone(), cx.ink, Look::of(ui));
     let paint = |ui: &Ui, rect: Rect| picture::small(ui, rect, (&view, ink), made, part::STRIP_GLYPH, look.ink);
     let sign = if made.is_empty() { Kind::Icon(Icon::Joined) } else { Kind::Paint(&paint) };
-    what(ui, sign, title, if title == tag { "" } else { tag }, Vec::new());
+    what(ui, sign, &title, if english == tag { "" } else { tag }, Vec::new());
     Section::bare(ui, "feature.state", |ui| switch(ui, words.export.as_str(), Some(true), true));
-    glyph_strip(ui, cx, title, made, &words);
+    glyph_strip(ui, cx, english, made, &words);
 }
 
-/// The glyphs of a feature: a press opens one in Edit, the icon shows them all in the grid under `title`.
+/// The glyphs of a feature: a press opens one in Edit, the icon shows them all in the grid under `title`, which is English.
 fn glyph_strip(ui: &mut Ui, cx: &mut PlaceCx<'_>, title: &str, names: &[Arc<str>], words: &FeatureFormWords) {
     let bare = names.is_empty();
     let grid = HeadIcon::new("grid", Icon::Grid, words.grid.as_str()).off(bare);

@@ -30,7 +30,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Key, Response, Ui};
 use glyphcraft_engine::HistoryEntry;
 use glyphcraft_model::Font;
@@ -122,14 +122,14 @@ craft::ui::words! {
         icelandic: "glyphcraftProof.icelandic" = "Icelandic";
         portuguese: "glyphcraftProof.portuguese" = "Portuguese";
         /// Below the last style of the page: the font has `{count}` that do not show.
-        styles_more: "glyphcraftProof.stylesMore" = "More styles: {count}";
+        styles_more: template "glyphcraftProof.stylesMore" = "More styles: {count}";
         nothing: "glyphcraftProof.nothing" = "Empty Page";
         /// Over the page: `{letters}` are the letters with their weights, `j (Light, Medium)`.
-        no_blend: "glyphcraftProof.noBlend" = "Drawings don’t blend: {letters}";
-        no_drawing: "glyphcraftProof.noDrawing" = "No drawing: {letters}";
+        no_blend: template "glyphcraftProof.noBlend" = "Drawings don’t blend: {letters}";
+        no_drawing: template "glyphcraftProof.noDrawing" = "No drawing: {letters}";
         cut: "glyphcraftProof.cut" = "Text too long: only the beginning is printed";
         /// `{what}` are the characters that neither the font nor the one the print has for names has.
-        not_printed: "glyphcraftProof.notPrinted" = "Not in print: {what}";
+        not_printed: template "glyphcraftProof.notPrinted" = "Not in print: {what}";
     }
 }
 
@@ -450,7 +450,7 @@ impl Proof {
             }
         }
         if in_font {
-            self.kept.keep(cx, key, None, words.remove.as_str());
+            self.kept.keep(cx, key, None, ProofWords::english().remove.as_str());
         } else {
             cx.say(words.removed.as_str());
         }
@@ -587,7 +587,7 @@ impl Proof {
         if !page.whole {
             cx.say(words.cut.as_str());
         } else if !page.missing.is_empty() {
-            cx.say(words.not_printed.as_str().replace("{what}", &page.missing));
+            cx.say(words.not_printed.fill(&[("what", page.missing.as_str())]));
         }
         cx.fire(CommandRef::with_params(crate::dialogs::print::ID, params));
     }

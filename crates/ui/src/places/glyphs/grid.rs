@@ -5,16 +5,18 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::ui::runtime::env::Env;
 use egui::{Align2, Key, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::Font;
 
 use super::GlyphsWords;
 use super::data::{Item, Section, Showing, width_of};
 use super::table::{self, Col, Extra, To};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::missing;
 use crate::places::kit::text::lay_in;
-use crate::places::kit::{self, Icon, icon, number, press, say};
+use crate::places::kit::{self, Icon, KitWords, icon, number, press, say};
 use crate::places::shared::cell;
 use crate::places::shared::letters::mark_of;
 use crate::places::shared::order::Order;
@@ -86,6 +88,8 @@ struct Laid {
     way: Way,
     turn: u64,
     show: Showing,
+    /// The language of the titles.
+    language: Option<u64>,
 }
 
 impl Laid {
@@ -100,6 +104,7 @@ impl Laid {
             && self.epoch == other.epoch
             && (self.width, self.size, self.cap, self.way, self.turn) == (other.width, other.size, other.cap, other.way, other.turn)
             && self.show == other.show
+            && self.language == other.language
     }
 }
 
@@ -265,6 +270,7 @@ impl Grid {
             way: style.way,
             turn: style.turn,
             show: show.clone(),
+            language: cx.app.tongue.generation(),
         };
         if !self.due(laid) {
             return;
@@ -621,15 +627,16 @@ fn head(ui: &Ui, way: kit::Way, at: Pos2, title: &str, has: usize, of: usize, wo
     if of == 0 {
         return false;
     }
-    let count =
-        if of > has && has > 0 { words.some_of.as_str().replace("{has}", &has.to_string()).replace("{of}", &of.to_string()) } else { of.to_string() };
+    let t = Tongue::of(ui);
+    let all = t.count(of);
+    let count = if of > has && has > 0 { words.some_of.fill(&[("has", t.count(has).as_str()), ("of", all.as_str())]) } else { all };
     let count = way.rect(say(ui, way.pos(pos2(title_at.right() + gap::S, at.y)), anchor, &count, font(size::SMALL), look.quiet));
     if has > 0 {
         return false;
     }
     let side = size::icon_button();
     let rect = way.rect(Rect::from_min_size(pos2(count.right() + gap::S, at.y - side / 2.0), vec2(side, side)));
-    let response = press(ui, rect, ui.scope_id().with(("add section", title)), words.add_missing.as_str(), true);
+    let response = press(ui, rect, ui.scope_id().with(("add section", kit::key(ui, title))), words.add_missing.as_str(), true);
     if response.hovered() {
         ui.painter().rect_filled(rect, look.radius_chip, look.hover);
     }
@@ -674,13 +681,14 @@ fn letter(
     let look = Look::of(ui);
     let view = &cx.view;
     let response = ui.interact(rect, ui.scope_id().with(("letter", i)), Sense::click());
-    response.widget_info(|| {
-        let name = match item {
-            Item::Has(name) => name.to_string(),
-            Item::Lacks(wish) => format!("{}, {}", wish.name, words.lacks.as_str()),
-        };
-        WidgetInfo::selected(Role::Button, true, on, name)
-    });
+    let lacks = match item {
+        Item::Has(_) => None,
+        Item::Lacks(wish) => {
+            let told = [("name", &*wish.name), ("value", words.lacks.as_str())];
+            Some(Env::of(ui).words::<KitWords>().told.fill(&told))
+        }
+    };
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, lacks.as_deref().unwrap_or(item.name())));
     // Without a caption nothing below tells the name; a caption that is cut tells itself.
     let response = if cap > 0.0 {
         response
@@ -736,7 +744,7 @@ fn letter(
             }
             if !lines {
                 let at = corner(0.0);
-                let name = format!("{}: {}", words.add_one.as_str(), wish.name);
+                let name = kit::named(ui, words.add_one.as_str(), &wish.name);
                 let response = press(ui, at, ui.scope_id().with(("add letter", i)), &name, true);
                 icon::paint(ui.painter(), at, Icon::Plus, side, if response.hovered() { look.text } else { look.quiet });
                 plus = Some(response.on_hover_text(words.add_one.as_str()));

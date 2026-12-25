@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align, Layout, Rect, ScrollArea, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::cmd::import_drawings::{Drawings, Existing, Item, Kind, MAX_IMPORT_FILES, Part, Plan, Settings, Size, Width, room_in};
 use glyphcraft_engine::cmd::stroke::shown_layer_outline;
@@ -29,6 +29,8 @@ use glyphcraft_engine::model::{Font, Layer, LayerSide, Metrics};
 use glyphcraft_engine::params::codepoint;
 use serde_json::Value;
 
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools;
 use crate::places::glyphs::dialog;
@@ -49,7 +51,7 @@ craft::ui::words! {
         icons: "glyphcraftImportOutlines.icons" = "Icons";
         glyphs: "glyphcraftImportOutlines.glyphs" = "Glyphs";
         /// The open letter, such as `g`.
-        part: "glyphcraftImportOutlines.part" = "Part of {name}";
+        part: template "glyphcraftImportOutlines.part" = "Part of {name}";
         size: "glyphcraftImportOutlines.size" = "Size";
         artboard_to_em: "glyphcraftImportOutlines.artboardToEm" = "Artboard to Em";
         to_cap_height: "glyphcraftImportOutlines.toCapHeight" = "Drawing to Cap Height";
@@ -66,15 +68,14 @@ craft::ui::words! {
         taken: "glyphcraftImportOutlines.taken" = "The font has this name";
         replace: "glyphcraftImportOutlines.replace" = "Replace";
         /// A name that is free, such as `ring.1`.
-        add_as: "glyphcraftImportOutlines.addAs" = "Add as {name}";
+        add_as: template "glyphcraftImportOutlines.addAs" = "Add as {name}";
         leave_out: "glyphcraftImportOutlines.leaveOut" = "Leave Out";
         names_in_use: "glyphcraftImportOutlines.namesInUse" = "Names in Use";
         add_beside: "glyphcraftImportOutlines.addBeside" = "Add Beside";
         cancel: "glyphcraftImportOutlines.cancel" = "Cancel";
-        import: "glyphcraftImportOutlines.import" = "Import {count} Glyphs";
-        import_one: "glyphcraftImportOutlines.importOne" = "Import 1 Glyph";
+        import: count "glyphcraftImportOutlines.import" = "Import {n} Glyph" | "Import {n} Glyphs";
         /// The open letter, such as `g`.
-        import_into: "glyphcraftImportOutlines.importInto" = "Import into {name}";
+        import_into: template "glyphcraftImportOutlines.importInto" = "Import into {name}";
     }
 }
 
@@ -217,6 +218,8 @@ struct Work {
     /// The names and the first code as they are typed.
     names: Vec<String>,
     code: String,
+    /// The word for no code, as the field had it last.
+    none: String,
     first_code: String,
     /// The sidebearings before they are dragged.
     room: f64,
@@ -253,6 +256,7 @@ impl Work {
             planned: None,
             names: Vec::new(),
             code,
+            none: String::new(),
             first_code,
             room,
         };
@@ -335,10 +339,12 @@ impl Work {
     }
 }
 
-/// The code typed as `text`: none for an empty field and for the word `none`, `Err` for what is no code.
+/// The code typed as `text`: none for an empty field and for the word `none`, as it shows or in English, `Err` for what is
+/// no code.
 fn code_of(text: &str, none: &str) -> Result<Option<u32>, ()> {
     let text = text.trim();
-    if text.is_empty() || text.to_lowercase() == none.to_lowercase() {
+    let is_none = [none, ImportOutlinesWords::english().none.as_str()].iter().any(|word| text.to_lowercase() == word.to_lowercase());
+    if text.is_empty() || is_none {
         return Ok(None);
     }
     codepoint(&Value::String(text.to_string())).map(Some).ok_or(())
@@ -361,9 +367,8 @@ fn view(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords) -> Done {
     });
     let count = work.plan.count();
     let main = match &work.settings {
-        Settings { kind: Kind::Part, part: Some(part), .. } => words.import_into.as_str().replace("{name}", &part.glyph),
-        _ if count == 1 => words.import_one.as_str().to_string(),
-        _ => words.import.as_str().replace("{count}", &count.to_string()),
+        Settings { kind: Kind::Part, part: Some(part), .. } => words.import_into.fill(&[("name", &part.glyph)]),
+        _ => counted(&Tongue::of(ui), &words.import, count),
     };
     let no_code = work.settings.kind == Kind::Icons && code_of(&work.code, words.none.as_str()).is_err();
     done.press = panel::dialog_foot(ui, None, Button::new(words.cancel.as_str()), Button::new(&main).off(count == 0 || no_code));
@@ -378,7 +383,7 @@ fn form(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords, done: &mut Do
     let kind = if let Some(part) = &work.stand.part {
         // The name of a letter can be too long for a third of the row.
         let kinds = [
-            Choice::new(Kind::Part, words.part.as_str().replace("{name}", &part.glyph)),
+            Choice::new(Kind::Part, words.part.fill(&[("name", &part.glyph)])),
             Choice::new(Kind::Icons, words.icons.as_str()),
             Choice::new(Kind::Glyphs, words.glyphs.as_str()),
         ];
@@ -423,6 +428,13 @@ fn form(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords, done: &mut Do
     }
     let rect = panel::row(ui, words.unicode.as_str());
     let none = words.none.as_str();
+    // The word chosen in another language is that word in this one.
+    if work.none != none {
+        if !work.none.is_empty() && work.code == work.none {
+            work.code = none.to_string();
+        }
+        work.none = none.to_string();
+    }
     let choices: Vec<&str> = [work.first_code.as_str(), none].into_iter().filter(|choice| !choice.is_empty()).collect();
     let field = Text::new(words.unicode.as_str(), None).placeholder(none).choices(&choices).off(work.settings.kind != Kind::Icons);
     field.bad(code_of(&work.code, none).is_err()).live(ui, rect, &mut work.code);
@@ -482,7 +494,7 @@ fn whole_letter(ui: &Ui, rect: Rect, work: &Work) {
     paint(ui, frame.shrink(1.0), 0, item, work);
     let line = Rect::from_min_max(pos2(rect.left(), frame.bottom() + part::XS), rect.max);
     match &item.problem {
-        Some(why) => kit::lay_line(ui, line.left_center(), why, font(part::TEXT), look.bad, line.width()),
+        Some(why) => kit::lay_line(ui, line.left_center(), &Tongue::of(ui).message(why), font(part::TEXT), look.bad, line.width()),
         None => kit::lay_line(ui, line.left_center(), &code_words(item), font(part::TEXT), look.quiet, line.width()),
     }
 }
@@ -512,13 +524,13 @@ fn file(ui: &mut Ui, rect: Rect, at: usize, work: &mut Work, words: &ImportOutli
     }
     let code = code_words(item);
     if let Some(why) = &item.problem {
-        kit::lay_line(ui, line.left_center(), why, font(part::TEXT), look.bad, line.width());
+        kit::lay_line(ui, line.left_center(), &Tongue::of(ui).message(why), font(part::TEXT), look.bad, line.width());
     } else if item.taken {
         // The list stands where the code does otherwise.
         kit::lay_line(ui, frame.left_top() + vec2(part::S, part::L), &code, font(part::OVER_LIST), look.quiet, frame.width() - 2.0 * part::S);
         let choices = [
             Choice::new(Existing::Replace, words.replace.as_str()).off(!item.can_replace),
-            Choice::new(Existing::Add, words.add_as.as_str().replace("{name}", &item.add_as)),
+            Choice::new(Existing::Add, words.add_as.fill(&[("name", &item.add_as)])),
             Choice::new(Existing::Skip, words.leave_out.as_str()),
         ];
         if let Some(existing) = List::new(words.taken.as_str(), Some(&item.existing), &choices).show(ui, line) {

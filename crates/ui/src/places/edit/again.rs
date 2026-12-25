@@ -16,7 +16,7 @@ craft::ui::words! {
     /// The words of the way back.
     pub struct AgainWords {
         /// `{glyph}` is the name of the glyph.
-        edit: "glyphcraftEditAgain.edit" = "Edit {glyph}";
+        edit: template "glyphcraftEditAgain.edit" = "Edit {glyph}";
         edit_glyph: "glyphcraftEditAgain.editGlyph" = "Edit Glyph";
     }
 }
@@ -68,7 +68,7 @@ pub(super) fn panel(ui: &mut Ui, name: &Arc<str>, cx: &PlaceCx<'_>) -> bool {
     let line: Rect = one(ui);
     let laid = lay_in(ui.painter(), name, font(size::TEXT), look.quiet, line.width());
     ui.painter().galley(Align2::CENTER_CENTER.anchor_size(line.center(), laid.size()).min, laid, look.quiet);
-    let button = words.edit.as_str().replace("{glyph}", name);
+    let button = words.edit.fill(&[("glyph", name)]);
     let rect = one(ui);
     let response = Button::new(&button).show(ui, Rect::from_center_size(rect.center(), vec2(rect.width(), part::field())));
     response.on_hover_text(format!("{} \u{21a9}", words.edit_glyph.as_str())).clicked()

@@ -21,7 +21,10 @@ use egui::Ui;
 use glyphcraft_engine::fontinfo::Scope;
 use serde_json::{Value, json};
 
+use super::feature_picker::with_translated;
 use super::windows;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
 
@@ -143,7 +146,7 @@ impl StackDialog for ParameterPicker {
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
-        let words = Env::of(ui).words::<ParameterPickerWords>();
+        let (words, t) = (Env::of(ui).words::<ParameterPickerWords>(), Tongue::of(ui));
         let ParameterPicker { query, choices, selection, error, open, .. } = self;
         let list: &[ParamChoice] = choices;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(selection))
@@ -153,7 +156,7 @@ impl StackDialog for ParameterPicker {
             .show(ui, |ui, _, selection| {
                 let _ = TextField::search(words.search.clone(), Bind::bound(&mut *query)).limit(MAX_QUERY_CHARS).show(ui);
                 if let Some(error) = error.as_deref() {
-                    Text::new(error.to_string()).show(ui);
+                    Text::new(plain_text::refusal(&t, error, None)).show(ui);
                 }
                 let columns = vec![
                     ColumnSpec::new(NAME, words.name.clone(), ColumnWidth::Content),
@@ -168,10 +171,10 @@ impl StackDialog for ParameterPicker {
                     .empty(words.none.clone())
                     .show_items(ui, &source, &mut |at, icx| {
                         let Some(choice) = list.get(*at) else { return ListRow::new("") };
-                        ListRow::new(choice.name.clone()).cells(icx.cells()).cell(KIND, choice.kind.clone())
+                        ListRow::new(choice.name.clone()).cells(icx.cells()).cell(KIND, t.name(&choice.kind).into_owned())
                     });
                 if let Some(described) = selection.items.last().and_then(|at| list.get(*at)) {
-                    Text::new(described.summary.clone()).shade(Shade::Muted).show(ui);
+                    Text::new(t.name(&described.summary).into_owned()).shade(Shade::Muted).show(ui);
                 }
                 !selection.items.is_empty()
             });
@@ -196,8 +199,16 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(picker) = host.get_mut::<ParameterPicker>()
         && picker.needs_listing()
     {
-        match app.session.query("font.customParameters.describe", &picker.query_params()) {
-            Ok(result) => picker.fill(&result),
+        const LIST: &str = "font.customParameters.describe";
+        match app.session.query(LIST, &picker.query_params()) {
+            Ok(mut found) => {
+                if !app.tongue.is_english()
+                    && let Ok(every) = app.session.query(LIST, &json!({"scope": picker.target.scope.name()}))
+                {
+                    with_translated(&app.tongue, &mut found, &every, "parameters", ("name", &["summary"]), &picker.query);
+                }
+                picker.fill(&found);
+            }
             Err(e) => {
                 picker.error = Some(e.to_string());
                 picker.listed = Some(picker.query.clone());

@@ -18,7 +18,7 @@
 //! | Curve Interpolation | the axis, and the point on the way |
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
 use glyphcraft_geom::grid_step;
@@ -45,7 +45,7 @@ use crate::places::properties::arrange;
 use crate::places::properties::hand::Hand;
 use crate::places::shared::axis_names;
 use crate::places::shared::turned;
-use crate::shell::every_master;
+use crate::shell::every_master::{self, EveryMasterWords};
 
 craft::ui::words! {
     pub struct ToolBarWords {
@@ -205,7 +205,8 @@ fn select(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     line(ui);
     let model = &cx.old_window().models.palette.transform;
     let (none, one) = (model.targets.is_none(), model.boolean.is_none());
-    let only = every_master::at_hand(cx.old_window()).map(|(_, name)| every_master::only_in(&name));
+    let only = every_master::at_hand(cx.old_window())
+        .map(|(_, name)| craft::i18n::fmt(Env::of(ui).words::<EveryMasterWords>().only_in.as_str(), &[("master", name.as_str())]));
     for (sign, name, id) in from_the_left([
         (Icon::MirrorAcross, words.flip_across.as_str(), "transform.mirrorHorizontal"),
         (Icon::MirrorDown, words.flip_down.as_str(), "transform.mirrorVertical"),
@@ -369,8 +370,8 @@ fn pencil(ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &ToolBarWor
         if let Some(line) = selected.as_ref().filter(|_| smoothed.is_some() || going) {
             ui.data_mut(|d| d.insert_temp(held, matches!(turn, Turn::Begin | Turn::To(_))));
             match value.and_then(|value| line.drawn_again(cx, value)) {
-                Some(command) => follow(cx, words.smoothing.as_str(), turn, |_| command.clone()),
-                None if matches!(turn, Turn::Begin) => cx.begin(words.smoothing.as_str()),
+                Some(command) => follow(cx, ToolBarWords::english().smoothing.as_str(), turn, |_| command.clone()),
+                None if matches!(turn, Turn::Begin) => cx.begin(ToolBarWords::english().smoothing.as_str()),
                 None if matches!(turn, Turn::Done(_)) => cx.commit(),
                 None => {}
             }
@@ -415,7 +416,7 @@ fn stroke_width(
     if let Some(line) = selected.filter(|_| on) {
         ui.data_mut(|d| d.insert_temp(held, matches!(turn, Turn::Begin | Turn::To(_))));
         let width = |to: f64| if to > 0.0 { json!(to) } else { Value::Null };
-        follow(cx, name, turn, |to| line.command("path.setStroke", json!({ "width": width(to) })));
+        follow(cx, ToolBarWords::english().thickness.as_str(), turn, |to| line.command("path.setStroke", json!({ "width": width(to) })));
     }
 }
 
@@ -443,7 +444,7 @@ fn pixel(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let name = words.pixel.as_str();
     let field = Number::new(name, Some(grid(cx)).filter(|size| *size > 0.0)).icon(Icon::Pixel).range(1.0..=MAX_GRID);
     if let Some(turn) = number(ui, field.common(&[20.0, 25.0, 50.0, 100.0]), COMMON) {
-        follow(cx, name, turn, |to| CommandRef::with_params("font.settings.set", json!({ "gridSpacing": to })));
+        follow(cx, ToolBarWords::english().pixel.as_str(), turn, |to| CommandRef::with_params("font.settings.set", json!({ "gridSpacing": to })));
     }
     let forms = [
         Segment::icon(false, Icon::TipSquare, words.square_pixel.as_str()),

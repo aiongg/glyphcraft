@@ -2,7 +2,7 @@
 //! the caret in the code chooses the rule it stands in.
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Layout, Rect, Ui, Vec2, pos2, vec2};
 use glyphcraft_model::Features;
 use serde_json::{Value, json};
@@ -64,7 +64,7 @@ impl FeaturesPlace {
             let rect = Way::of(room).rect(Rect::from_min_size(pos2(room.left() + part::L, top), vec2(button.width(ui), part::field())));
             if button.show(ui, rect).clicked() {
                 self.rules.cancel();
-                let command = renamed(&cx.view.doc.font.features, &entry.key, (joined, single.as_str()), &words);
+                let command = renamed(&cx.view.doc.font.features, &entry.key, (joined, single.as_str()));
                 cx.edit(command);
             }
             top = rect.bottom();
@@ -88,8 +88,8 @@ impl FeaturesPlace {
             let y = body.bottom() + (i as f32 + 0.5) * PROBLEM;
             // What is about no line of its own says only what is wrong.
             let line = match problem.line {
-                0 => problem.message.clone(),
-                at => fill(&fill(words.problem.as_str(), "line", &at.to_string()), "message", &problem.message),
+                0 => cx.app.tongue.message(&problem.message).into_owned(),
+                at => fill(&fill(words.problem.as_str(), "line", &at.to_string()), "message", &cx.app.tongue.message(&problem.message)),
             };
             lay_line(ui, pos2(inside.left(), y), &line, font(part::TEXT), if problem.error { look.bad } else { look.warn }, inside.width());
         }
@@ -131,8 +131,8 @@ impl FeaturesPlace {
     fn filed(&mut self, ui: &mut Ui, filed: &Filed, head: Rect, cx: &mut PlaceCx<'_>, words: &FeaturesWords) {
         let look = Look::of(ui);
         let (way, left, y) = (Way::of(head), head.left() + part::L, head.center().y);
-        let title = effects::name(&filed.tag);
-        let end = way.rect(say(ui, way.pos(pos2(left, y)), way.anchor(Align2::LEFT_CENTER), title, bold(part::TITLE), look.text)).right();
+        let title = effects::name_in(&cx.app.tongue, &filed.tag);
+        let end = way.rect(say(ui, way.pos(pos2(left, y)), way.anchor(Align2::LEFT_CENTER), &title, bold(part::TITLE), look.text)).right();
         let mark = if filed.file { &words.in_file } else { &words.in_shared };
         let button = Button::new(words.go_shared.as_str());
         let wide = button.width(ui);
@@ -196,7 +196,7 @@ fn says(words: &FeaturesWords, joined: &str, single: &str) -> String {
 
 /// Gives the letter `joined` the name `single` and brings what the app writes up to date, in one step. Standard Ligatures
 /// without code of its own is written by the app from then on.
-fn renamed(features: &Features, liga: &EntryKey, (joined, single): (&str, &str), words: &FeaturesWords) -> CommandRef {
+fn renamed(features: &Features, liga: &EntryKey, (joined, single): (&str, &str)) -> CommandRef {
     let step = |command: &str, params: Value| json!({ "command": command, "params": params });
     let mut steps = vec![step("glyph.rename", json!({ "glyph": joined, "newName": single, "updateFeatureCode": true }))];
     let empty = liga.snippet(features).is_some_and(|entry| !entry.automatic && entry.code.trim().is_empty());
@@ -206,5 +206,5 @@ fn renamed(features: &Features, liga: &EntryKey, (joined, single): (&str, &str),
     if empty || features.prefixes.iter().chain(&features.classes).chain(&features.features).any(|entry| entry.automatic) {
         steps.push(step(due::UPDATE, due::params()));
     }
-    CommandRef::with_params("command.batch", json!({ "label": says(words, joined, single), "steps": steps }))
+    CommandRef::with_params("command.batch", json!({ "label": says(&FeaturesWords::english(), joined, single), "steps": steps }))
 }

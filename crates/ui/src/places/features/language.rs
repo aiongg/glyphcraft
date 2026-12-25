@@ -1,5 +1,6 @@
 //! The languages the feature code of a font names, for rules that hold in one of them only.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use glyphcraft_engine::features::glyph_refs::{Kind, text, tokenize};
@@ -7,6 +8,7 @@ use glyphcraft_model::{Features, Font, Snippet};
 
 use super::fill;
 use super::words::RuleWords;
+use crate::app::tongue::Tongue;
 use crate::places::shared::scripts;
 
 /// Most languages listed, and the longest code read for them.
@@ -76,32 +78,46 @@ fn of_entry(entry: &Snippet, out: &mut Vec<Language>) {
 /// The language one calls `text`, by its name or its tag: one of `list`, else one of the registry in the script of the
 /// font.
 pub fn find(words: &RuleWords, text: &str, list: &[Language], font: &Font) -> Option<Language> {
+    find_in(&Tongue::default(), words, text, list, font)
+}
+
+/// [`find`] for a name in the language of `t` or in English.
+pub fn find_in(t: &Tongue, words: &RuleWords, text: &str, list: &[Language], font: &Font) -> Option<Language> {
     let text = text.trim();
     if text.is_empty() {
         return None;
     }
     let same = |other: &str| other.eq_ignore_ascii_case(text);
-    if let Some(one) = list.iter().find(|l| same(&name(words, l, list)) || same(if l.1.is_empty() { &l.0 } else { &l.1 })) {
+    if let Some(one) =
+        list.iter().find(|l| same(&name_in(t, words, l, list)) || same(&name(words, l, list)) || same(if l.1.is_empty() { &l.0 } else { &l.1 }))
+    {
         return Some(one.clone());
     }
-    if let Some(script) = glyphcraft_engine::script_tag(text) {
+    let english = if t.is_english() { Vec::new() } else { t.english_of(text) };
+    let called = || std::iter::once(text).chain(english.iter().map(String::as_str));
+    if let Some(script) = called().find_map(glyphcraft_engine::script_tag) {
         return Some((script, String::new()));
     }
-    let tag = glyphcraft_engine::language_tag(text).or_else(|| glyphcraft_engine::language_name(text).map(|_| text.to_string()))?;
+    let tag = called().find_map(glyphcraft_engine::language_tag).or_else(|| glyphcraft_engine::language_name(text).map(|_| text.to_string()))?;
     let named = list.first().map(|(script, _)| script.clone());
     let script = named.or_else(|| scripts::main_of(font).and_then(glyphcraft_engine::script_tag));
     Some((script.unwrap_or_else(|| "latn".to_string()), tag))
 }
 
 /// What a language is called: with its script when `others` holds the same one in another script.
-pub fn name(words: &RuleWords, (script, language): &Language, others: &[Language]) -> String {
-    let script_name = glyphcraft_engine::script_name(script).unwrap_or(script);
+pub fn name(words: &RuleWords, language: &Language, others: &[Language]) -> String {
+    name_in(&Tongue::default(), words, language, others)
+}
+
+/// [`name`] in the language of `t`. A tag without a name stays.
+pub fn name_in(t: &Tongue, words: &RuleWords, (script, language): &Language, others: &[Language]) -> String {
+    let script_name = glyphcraft_engine::script_name(script).map_or(Cow::Borrowed(script.as_str()), |name| t.name(name));
     if language.is_empty() {
-        return fill(words.all_of.as_str(), "script", script_name);
+        return fill(words.all_of.as_str(), "script", &script_name);
     }
-    let own = glyphcraft_engine::language_name(language).unwrap_or(language);
+    let own = glyphcraft_engine::language_name(language).map_or(Cow::Borrowed(language.as_str()), |name| t.name(name));
     let twice = others.iter().any(|(s, l)| l == language && s != script);
-    if twice { format!("{own} ({script_name})") } else { own.to_string() }
+    if twice { fill(&fill(words.in_script.as_str(), "language", &own), "script", &script_name) } else { own.into_owned() }
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
 use craft::ui::runtime::env::Env;
 use egui::Ui;
 
-use super::Layers;
+use super::{Layers, PaneWords};
 use crate::places::PlaceCx;
 use crate::places::edit::color::{ColorWords, New};
 use crate::places::kit::panel::MenuRow;
@@ -12,16 +12,11 @@ use crate::places::tokens::Look;
 
 impl Layers {
     /// The rows of "Add Color Layer".
-    pub(super) fn color_rows(off: bool) -> Vec<MenuRow> {
-        [
-            ("color", "Add Color Layer"),
-            ("color.full", "Add Full-Color Layer"),
-            ("color.svg", "Add SVG Layer…"),
-            ("color.picture", "Add Bitmap Layer…"),
-        ]
-        .into_iter()
-        .map(|(id, words)| MenuRow::new(id, words).off(off))
-        .collect()
+    pub(super) fn color_rows(words: &PaneWords, off: bool) -> Vec<MenuRow> {
+        [("color", &words.add_color), ("color.full", &words.add_full_color), ("color.svg", &words.add_svg), ("color.picture", &words.add_bitmap)]
+            .into_iter()
+            .map(|(id, words)| MenuRow::new(id, words.as_str()).off(off))
+            .collect()
     }
 
     /// Whether `id` was one of [`Self::color_rows`], and adds its layer.

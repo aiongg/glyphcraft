@@ -16,6 +16,7 @@ use super::language::{self, Languages};
 use super::picture::With;
 use super::trial::{Trials, Want, warnings};
 use super::words::RuleWords;
+use crate::app::tongue::Tongue;
 use crate::places::kit::panel::{Button, IconButton, MenuRow, context_menu};
 use crate::places::kit::{self, Chip, Icon, Way, icon, lay_line, press, press_on, say, way};
 use crate::places::proof::set::Setting;
@@ -456,7 +457,7 @@ impl Rules {
             }
             right = at.left() - part::M;
         }
-        let note = self.where_it_holds(rule, words);
+        let note = self.where_it_holds(rule, words, &Tongue::of(ui));
         if !note.is_empty() {
             let wide = NOTE.min(rect.width() * 0.25);
             let colour = if self.warned.contains_key(&rule.id) { look.warn } else { look.quiet };
@@ -474,7 +475,7 @@ impl Rules {
             let between = way.pos(pos2(from.right() + part::slot() / 2.0, y));
             let [from, to] = [from, to].map(|at| way.rect(at));
             for (nth, at) in [from, to].into_iter().enumerate() {
-                let field = press(ui, at, id.with(("field", nth)), &format!("{}: {name}", words.change.as_str()), true);
+                let field = press(ui, at, id.with(("field", nth)), &kit::named(ui, words.change.as_str(), &name), true);
                 let edge = Stroke::new(1.0, if field.hovered() { look.track } else { look.edge });
                 ui.painter().rect(at, look.radius_chip, look.paper, edge, StrokeKind::Inside);
                 if field.clicked() {
@@ -534,13 +535,13 @@ impl Rules {
     }
 
     /// Where a rule holds, in a few words: its languages, the shared rules it belongs to, some weights only.
-    fn where_it_holds(&self, rule: &Rule, words: &RuleWords) -> String {
+    fn where_it_holds(&self, rule: &Rule, words: &RuleWords, t: &Tongue) -> String {
         let holds = &rule.holds;
         let mut out: Vec<String> = Vec::new();
         if let Some(script) = &holds.script {
             let tags = if holds.languages.is_empty() { vec![String::new()] } else { holds.languages.clone() };
             let names: Vec<String> =
-                tags.into_iter().map(|language| language::name(words, &(script.clone(), language), &self.languages.list)).collect();
+                tags.into_iter().map(|language| language::name_in(t, words, &(script.clone(), language), &self.languages.list)).collect();
             out.push(names.join(", "));
         }
         if holds.condition.is_some() {
@@ -578,11 +579,11 @@ impl Rules {
         }
         for warning in self.warned.get(&rule.id).into_iter().flatten() {
             ui.add_space(part::XS);
-            paragraph(ui, warning, look.warn);
+            paragraph(ui, &cx.app.tongue.message(warning), look.warn);
         }
         if let Some(refused) = &self.refused {
             ui.add_space(part::XS);
-            paragraph(ui, &says_refused(refused, words), look.bad);
+            paragraph(ui, &says_refused(refused, words, &cx.app.tongue), look.bad);
         } else if !rule.generated && rule.stuck().is_some() {
             ui.add_space(part::XS);
             paragraph(ui, words.stuck.as_str(), look.quiet);
@@ -596,9 +597,9 @@ fn arrow(ui: &Ui, at: egui::Pos2, look: &Look) {
     icon::paint(ui.painter(), Rect::from_center_size(at, Vec2::splat(size::icon())), Icon::Becomes, size::icon(), look.icon);
 }
 
-pub fn says_refused(refused: &Refused, words: &RuleWords) -> String {
+pub fn says_refused(refused: &Refused, words: &RuleWords, t: &Tongue) -> String {
     match refused {
-        Refused::Engine(message) => words.refusal(message),
+        Refused::Engine(message) => words.refusal(message, t),
         Refused::Set => words.stuck_set.as_str().to_string(),
     }
 }

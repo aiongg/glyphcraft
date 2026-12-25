@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use craft::ui::runtime::env::WordSet as _;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Ui, pos2};
 use glyphcraft_engine::Session;
@@ -11,6 +12,7 @@ use serde_json::json;
 
 use super::DrawWords;
 use super::pane::{batch, step, wide};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit;
 use crate::places::shared::doc::Doc;
@@ -103,20 +105,29 @@ fn quiet(ui: &mut Ui, text: &str) {
     ui.add_space(gap::XS);
 }
 
-/// The button that builds the held letter as `recipe` says, or that nothing is known.
-pub fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &Recipe, words: &DrawWords) {
-    let label = match recipe {
+/// What the button says that builds a letter as `recipe` says; `None` when nothing is known.
+fn label_of(recipe: &Recipe, doc: &Doc, words: &DrawWords, t: &Tongue) -> Option<String> {
+    Some(match recipe {
         Recipe::Parts { missing, undrawn, .. } => match (missing.len(), undrawn.as_slice()) {
             (0, _) => words.build.as_str().to_string(),
-            (1, [name]) => words.build_missing.as_str().replace("{name}", name),
-            (count, names) => {
-                quiet(ui, &words.build_lacks.as_str().replace("{names}", &names.join(", ")));
-                if count == 1 { words.build_one.as_str().to_string() } else { words.build_many.as_str().replace("{count}", &count.to_string()) }
-            }
+            (1, [name]) => words.build_missing.fill(&[("name", name.as_str())]),
+            (1, _) => words.build_one.as_str().to_string(),
+            (count, _) => words.build_many.text(count as u64, &t.count(count)),
         },
-        Recipe::Twin(twin) => words.build_from.as_str().replace("{name}", &cx.view.doc.show(twin)),
-        Recipe::Unknown => return quiet(ui, words.build_unknown.as_str()),
-    };
+        Recipe::Twin(twin) => words.build_from.fill(&[("name", doc.show(twin).as_str())]),
+        Recipe::Unknown => return None,
+    })
+}
+
+/// The button that builds the held letter as `recipe` says, or that nothing is known.
+pub fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &Recipe, words: &DrawWords) {
+    if let Recipe::Parts { missing, undrawn, .. } = recipe
+        && !missing.is_empty()
+        && (missing.len() > 1 || undrawn.len() != 1)
+    {
+        quiet(ui, &words.build_lacks.fill(&[("names", undrawn.join(", ").as_str())]));
+    }
+    let Some(label) = label_of(recipe, &cx.view.doc, words, &Tongue::of(ui)) else { return quiet(ui, words.build_unknown.as_str()) };
     if !wide(ui, &label) {
         return;
     }
@@ -126,9 +137,10 @@ pub fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &Recipe, words: &DrawWord
             steps.push(step("glyph.addGlyphs", json!({ "text": missing.join(" ") })));
         }
         if !undrawn.is_empty() {
-            cx.say_open(words.now_draw.as_str().replace("{names}", &undrawn.join(", ")), to_draw.clone());
+            cx.say_open(words.now_draw.fill(&[("names", undrawn.join(", ").as_str())]), to_draw.clone());
         }
     }
     steps.push(step("glyph.createCompositeAllMasters", json!({ "glyph": &*cx.focus.glyph })));
-    cx.edit(batch(&label, steps));
+    let step_name = label_of(recipe, &cx.view.doc, &DrawWords::english(), &Tongue::default());
+    cx.edit(batch(step_name.as_deref().unwrap_or(&label), steps));
 }

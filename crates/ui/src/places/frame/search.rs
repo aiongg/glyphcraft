@@ -97,8 +97,8 @@ pub struct Search {
     found: Option<(String, Vec<Answer>)>,
 }
 
-/// Which state of the menus a list was made from.
-type Menus = craft::ui::contract::Revision;
+/// Which state of the menus a list was made from, and in which language.
+type Menus = (craft::ui::contract::Revision, Option<u64>);
 
 impl Search {
     pub fn begin(&mut self) {
@@ -300,24 +300,31 @@ fn lists(ui: &Ui, places: &mut Places, app: &GlyphCraftApp, raw: &str) -> Vec<(u
     let Some(doc) = places.doc.as_ref().filter(|_| text.chars().count() > 1) else { return Vec::new() };
     let words = Env::of(ui).words::<ReadyWords>();
     let mut sets: Vec<(u8, Answer)> = Vec::new();
-    let mut set = |name: &str, at: Value| {
-        if let Some(r) = rank(&folded(name), &text) {
+    let t = &app.tongue;
+    // By the name that shows, and by the English one.
+    let named = |name: &str, english: &str| {
+        let ranks = [rank(&folded(name), &text), rank(&folded(english), &text)];
+        ranks.into_iter().flatten().min()
+    };
+    let mut set = |name: &str, english: &str, at: Value| {
+        if let Some(r) = named(name, english) {
             sets.push((r, Answer::new(name.to_string(), words.set.as_str(), Goal::Set(at))));
         }
     };
     for own in own_of(&app.session, &doc.font) {
-        set(&own.name, json!({ "own": own.path }));
+        set(&own.name, &own.name, json!({ "own": own.path }));
     }
     if let Ok(data) = app.session.glyph_data() {
         for ready in places.search.ready.sets(&data).iter() {
-            set(&ready.name, json!({ "set": ready.id }));
+            set(&t.name(&ready.name), &ready.name, json!({ "set": ready.id }));
         }
     }
     let all = app.session.languages().unwrap_or_default();
+    let shown_of = |l: &glyphcraft_engine::language_list::Entry| if l.built_in { t.name(&l.name).into_owned() } else { l.name.clone() };
     let mut languages = Vec::new();
     for language in all.iter() {
         let code = (folded(&language.id) == text).then_some(0);
-        if let Some(r) = [rank(&folded(&language.name), &text), rank(&folded(&language.own_name), &text), code].into_iter().flatten().min() {
+        if let Some(r) = [named(&shown_of(language), &language.name), rank(&folded(&language.own_name), &text), code].into_iter().flatten().min() {
             languages.push((r, language));
         }
     }
@@ -325,7 +332,8 @@ fn lists(ui: &Ui, places: &mut Places, app: &GlyphCraftApp, raw: &str) -> Vec<(u
     sets.sort_by_key(|(r, _)| *r);
     sets.truncate(FEW);
     let row = |(r, l): (u8, &glyphcraft_engine::language_list::Entry)| {
-        let name = if l.own_name.is_empty() || l.own_name == l.name { l.name.clone() } else { format!("{}   {}", l.name, l.own_name) };
+        let shown = shown_of(l);
+        let name = if l.own_name.is_empty() || l.own_name == shown { shown } else { format!("{shown}   {}", l.own_name) };
         (r, Answer::new(name, words.language.as_str(), Goal::Language(key_of(l))))
     };
     sets.extend(languages.into_iter().take(FEW).map(row));
@@ -335,7 +343,7 @@ fn lists(ui: &Ui, places: &mut Places, app: &GlyphCraftApp, raw: &str) -> Vec<(u
 /// The answers to what is typed, the best first; with nothing typed the places. Worked out once for each text and each
 /// state of the menus.
 fn answers(ui: &Ui, places: &mut Places, app: &GlyphCraftApp) -> Vec<Answer> {
-    let menus = app.catalog.menu.revision();
+    let menus = (app.catalog.menu.revision(), app.tongue.generation());
     if places.search.things.as_ref().is_none_or(|(read, _)| *read != menus) {
         places.search.things = Some((menus, finds::all(ui, places, app)));
         places.search.found = None;
@@ -487,7 +495,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
                 let Some(answer) = list.get(i) else { continue };
                 let response = ui.interact(rect, ui.scope_id().with(("answer", i)), Sense::click());
                 let on = i == at;
-                let name = if answer.off { format!("{}: {}", answer.words, answer.end) } else { answer.words.clone() };
+                let name = if answer.off { kit::named(ui, &answer.words, &answer.end) } else { answer.words.clone() };
                 response.widget_info(|| WidgetInfo::selected(Role::Button, !answer.off, on, &name));
                 if on || (response.hovered() && !answer.off) {
                     ui.painter().rect_filled(rect, look.radius_chip, if on { look.soft } else { look.hover });

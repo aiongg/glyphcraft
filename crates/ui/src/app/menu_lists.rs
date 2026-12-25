@@ -45,7 +45,7 @@ craft::ui::words! {
         no_pair: "glyphcraftListMenus.noPair" = "edit a glyph that has another before it in the edit view first";
         no_sets: "glyphcraftListMenus.noSets" = "no action set is saved: save one with Script › Save Action Set";
         /// Before why a file of the Macros folder cannot be read.
-        unreadable: "glyphcraftListMenus.unreadable" = "This action set cannot be read:";
+        unreadable: template "glyphcraftListMenus.unreadable" = "This action set cannot be read: {error}";
     }
 }
 
@@ -141,7 +141,7 @@ fn set_rows(app: &GlyphCraftApp) -> Vec<Row> {
     for (row, entry) in out.iter_mut().zip(macros.iter()) {
         row.enabled = entry.error.is_none();
         row.tooltip = match &entry.error {
-            Some(error) => Some(format!("{} {error}", words.unreadable.as_str())),
+            Some(error) => Some(words.unreadable.fill(&[("error", error.as_str())])),
             None => Some(entry.description.clone()).filter(|d| !d.trim().is_empty()),
         };
     }

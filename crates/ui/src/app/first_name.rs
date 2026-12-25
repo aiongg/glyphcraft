@@ -5,9 +5,11 @@
 
 use std::path::Path;
 
-use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
+
+use super::notices::Told;
+use super::tongue::Tongue;
 
 craft::ui::words! {
     /// What the bottom line says of it.
@@ -36,8 +38,8 @@ pub fn take(session: &mut Session, id: &str, params: &Value) -> Option<String> {
 }
 
 /// What the bottom line says after the save that named the font `name`.
-pub fn says(name: &str) -> String {
-    FirstNameWords::english().called.fill(&[("name", name)])
+pub fn says(t: &Tongue, name: &str) -> Option<Told> {
+    Told::of(t, |t| Some(t.words::<FirstNameWords>().called.fill(&[("name", name)])))
 }
 
 /// The save failed: the font has no name again.

@@ -3,13 +3,14 @@
 //! changed here, [`Icon::Warning`] for what is missing. What a sign means stands in its tooltip, which screen readers
 //! read too.
 
+use craft::ui::runtime::env::Env;
 use egui::{Align2, Color32, Id, Pos2, Rect, Response, Role, Sense, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 use super::controls::focus_ring;
 use super::icon::{self, Icon};
-use super::press;
 use super::text::{lay, say};
 use super::way::Way;
+use super::{KitWords, key, named, press};
 use crate::places::tokens::{Look, font, gap, size};
 
 /// The room between an icon and its number.
@@ -41,8 +42,8 @@ pub fn mark(ui: &Ui, at: Pos2, icon: Icon, text: &str, colour: Color32) -> Rect 
 pub fn sign(ui: &mut Ui, icon: Icon, text: &str, name: &str, colour: Color32) -> Response {
     let wide = mark_width(ui, text) + gap::S;
     let rect = ui.allocate_space(vec2(wide, size::line(20.0))).1;
-    let response = ui.interact(rect, ui.scope_id().with(("sign", name)), Sense::hover());
-    let label = if text.is_empty() { name.to_string() } else { format!("{name}: {text}") };
+    let response = ui.interact(rect, ui.scope_id().with(("sign", key(ui, name))), Sense::hover());
+    let label = if text.is_empty() { name.to_string() } else { named(ui, name, text) };
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &label));
     let drawn = Rect::from_min_size(rect.min, vec2(wide - gap::S, rect.height()));
     mark(ui, Way::of(rect).rect(drawn).left_center(), icon, text, colour);
@@ -55,12 +56,12 @@ pub fn badge_size(ui: &Ui, text: &str) -> Vec2 {
 }
 
 /// A sign under a letter that one presses to change what it says. `own` is for a letter on its own. `name` says what a
-/// press does, `key` is the key that does the same. The text may be that name itself.
+/// press does, `keys` is the key that does the same. The text may be that name itself.
 #[allow(clippy::too_many_arguments)]
-pub fn badge(ui: &mut Ui, centre: Pos2, id: Id, own: bool, text: &str, name: &str, key: &str, enabled: bool) -> Response {
+pub fn badge(ui: &mut Ui, centre: Pos2, id: Id, own: bool, text: &str, name: &str, keys: &str, enabled: bool) -> Response {
     let look = Look::of(ui);
     let rect = Rect::from_center_size(centre, badge_size(ui, text));
-    let label = if text == name { name.to_string() } else { format!("{name}, {text}") };
+    let label = if text == name { name.to_string() } else { Env::of(ui).words::<KitWords>().told.fill(&[("name", name), ("value", text)]) };
     let response = press(ui, rect, id, &label, enabled);
     ui.painter().rect_filled(rect, look.radius, if own { look.hover } else { look.soft });
     if enabled && response.hovered() {
@@ -69,5 +70,5 @@ pub fn badge(ui: &mut Ui, centre: Pos2, id: Id, own: bool, text: &str, name: &st
     focus_ring(ui, &response, rect, look);
     let (icon, colour) = if own { (Icon::Unchain, look.warn) } else { (Icon::Chain, look.hold) };
     mark(ui, pos2(rect.left() + gap::XS + 2.0, rect.center().y), icon, text, colour);
-    if key.is_empty() { response.on_hover_text(name) } else { response.on_hover_text(format!("{name}  ({key})")) }
+    if keys.is_empty() { response.on_hover_text(name) } else { response.on_hover_text(format!("{name}  ({keys})")) }
 }

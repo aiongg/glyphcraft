@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align, Align2, Layout, Rect, ScrollArea, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_geom::Affine;
 use glyphcraft_model::{Glyph, Shape};
@@ -17,6 +17,7 @@ use super::faults::{self, Fault, Kink, What, outline};
 use super::lists::Listing;
 use super::pane::{named, tell};
 use super::{Mode, Weights, WeightsWords, edit, fill};
+use crate::app::tongue::Tongue;
 use crate::places::edit::checks::blending;
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_and_foot, context_menu, empty, foot, list, tabs};
 use crate::places::kit::{self, Icon, Way, icon, number, press};
@@ -56,7 +57,9 @@ craft::ui::words! {
         between: "glyphcraftCompatibility.between" = "Show Between Masters";
         edit: "glyphcraftCompatibility.edit" = "Open in Edit";
         /// The picture of a glyph in one master.
-        picture: "glyphcraftCompatibility.picture" = "{glyph} in {name}";
+        picture: template "glyphcraftCompatibility.picture" = "{glyph} in {name}";
+        /// A glyph, and what is wrong with it in a sentence.
+        told: template "glyphcraftCompatibility.told" = "{glyph}: {problem}";
     }
 }
 
@@ -98,7 +101,7 @@ enum Turn {
     Picture(String, bool),
 }
 
-fn label(fault: &Fault, words: &CompatWords) -> String {
+fn label(t: &Tongue, fault: &Fault, words: &CompatWords) -> String {
     let text = match &fault.what {
         What::Undrawn => &words.undrawn,
         What::Points => &words.nodes,
@@ -110,7 +113,7 @@ fn label(fault: &Fault, words: &CompatWords) -> String {
         What::Start => &words.start,
         What::Anchors(_) => &words.anchors,
         What::Kink(_) => &words.kink,
-        What::Said(text) => return text.clone(),
+        What::Said(text) => return t.message(text).into_owned(),
     };
     text.as_str().to_string()
 }
@@ -216,7 +219,7 @@ fn pictures(ui: &mut Ui, cx: &PlaceCx<'_>, listing: &Listing, problem: &Problem,
             let Some(id) = &master.weight.drawn else { continue };
             // From the left in every language, as the masters stand along the axis.
             let cell = Rect::from_min_size(pos2(rect.left() + i as f32 * wide, rect.top()), vec2(wide, rect.height()));
-            let name = fill(&fill(words.picture.as_str(), "glyph", &shown), "name", &master.weight.name);
+            let name = words.picture.fill(&[("glyph", &shown), ("name", &master.weight.name)]);
             let response = press(ui, cell, ui.scope_id().with(("compatibility.picture", nth, i)), &name, true);
             if response.hovered() {
                 ui.painter().rect_filled(cell, 0.0, look.hover);
@@ -289,16 +292,17 @@ impl Weights {
     }
 
     /// What repairs `fault` of the held glyph; `None` where somebody has to draw.
-    fn mend(&mut self, cx: &mut PlaceCx<'_>, fault: &Fault, words: &WeightsWords) -> Option<Mend> {
+    fn mend(&mut self, cx: &mut PlaceCx<'_>, fault: &Fault) -> Option<Mend> {
         let held = Arc::clone(&cx.focus.glyph);
-        if let Some(command) = fault.repair(words) {
+        let english = WeightsWords::english();
+        if let Some(command) = fault.repair(&english) {
             return Some(Mend::Now(command));
         }
         if let What::Kink(kink) = &fault.what {
             self.faults.smoothing(cx, &held, kink)?;
             let Kink { shape, node, .. } = kink;
             let smooth = edit::step("interpolation.repairKinks", json!({ "glyph": &*held, "point": [shape, node] }));
-            return Some(Mend::Now(edit::batch(words.smooth.as_str(), vec![smooth])));
+            return Some(Mend::Now(edit::batch(english.smooth.as_str(), vec![smooth])));
         }
         fault.begins_again().then(|| self.how_again(cx, &fault.layer)).flatten().map(Mend::Again)
     }
@@ -317,7 +321,7 @@ impl Weights {
 
     /// Begins the drawing of `fault` again.
     fn redraw(&mut self, cx: &mut PlaceCx<'_>, fault: &Fault, how: &Again, words: &WeightsWords) {
-        let Some(command) = how.command(words.repair_again.as_str()) else { return };
+        let Some(command) = how.command(WeightsWords::english().repair_again.as_str()) else { return };
         self.finish(cx);
         let doc = Rc::clone(&cx.view.doc);
         // "It" is the weight one holds; another one that was filled is named.
@@ -333,7 +337,7 @@ impl Weights {
             }
             _ => (&words.began_again, String::new()),
         };
-        self.begun = Some(fill(&fill(text.as_str(), "weight", &named(words, &doc, &fault.layer)), "other", &other));
+        self.begun = Some(craft::i18n::fmt(text.as_str(), &[("weight", &named(words, &doc, &fault.layer)), ("other", &other)]));
         cx.ask(AGAIN, &command.id, command.params);
     }
 
@@ -357,6 +361,7 @@ impl Weights {
     /// The panel: its tab, the rows and the bottom row.
     fn compatibility(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, problems: &[Problem]) {
         let (words, shared) = (Env::of(ui).words::<CompatWords>(), Env::of(ui).words::<WeightsWords>());
+        let (t, english) = (Tongue::of(ui), WeightsWords::english());
         let doc = Rc::clone(&cx.view.doc);
         let listing = self.lists.read(cx);
         let looked = self.faults.settled(&doc.font);
@@ -369,7 +374,7 @@ impl Weights {
             let own = doc.font.glyph(&problem.name).and_then(|glyph| problem.fault.at(glyph, held.as_deref()));
             own.map_or_else(|| Rc::clone(&problem.fault), Rc::new)
         });
-        let mend = fault.as_ref().and_then(|fault| self.mend(cx, fault, &shared));
+        let mend = fault.as_ref().and_then(|fault| self.mend(cx, fault));
         let again = |how: &Again| match how {
             Again::Copy { of, asks: true, .. } => fill(words.copy.as_str(), "name", &named(&shared, &doc, of)),
             _ => shared.repair_again.as_str().to_string(),
@@ -405,7 +410,7 @@ impl Weights {
         let icons = |nth: usize, fault: &Fault| -> Vec<HeadIcon<'_>> {
             let fix = || HeadIcon::new("fix", Icon::Fix, words.fix.as_str());
             match (&mend, &mends) {
-                _ if selected != Some(nth) => fault.repair(&shared).map(|_| fix().off(!ready)).into_iter().collect(),
+                _ if selected != Some(nth) => fault.repair(&english).map(|_| fix().off(!ready)).into_iter().collect(),
                 (Some(Mend::Now(_)), _) => vec![fix().off(!ready)],
                 (Some(Mend::Again(how)), row) => match (&**how, row) {
                     // It says why instead of what it would do.
@@ -428,7 +433,7 @@ impl Weights {
         let mut turn = None;
         let mut row = |ui: &mut Ui, nth: usize| {
             let Some(problem) = problems.get(nth) else { return };
-            let (name, value) = (label(&problem.fault, &words), value(&problem.fault, |id| named(&shared, &doc, id)));
+            let (name, value) = (label(&t, &problem.fault, &words), value(&problem.fault, |id| named(&shared, &doc, id)));
             // The glyph as it stands in the master that the wrong one differs from.
             let stands = |id: &str| listing.masters.iter().find(|m| m.weight.drawn.as_deref() == Some(id));
             let master = stands(&problem.fault.against).or(listing.masters.first());
@@ -444,7 +449,8 @@ impl Weights {
             }
             let (response, did) = row.show(ui);
             // The whole name: the glyph, what is wrong with it, and in which master.
-            let response = response.on_hover_text(format!("{}: {}", doc.show(&problem.name), tell(&shared, &doc, &problem.fault)));
+            let response = response
+                .on_hover_text(words.told.fill(&[("glyph", &doc.show(&problem.name)), ("problem", &tell(&t, &shared, &doc, &problem.fault))]));
             if reveal && selected == Some(nth) {
                 ui.scroll_to_rect(response.rect, None);
             }
@@ -501,11 +507,11 @@ impl Weights {
             }
             Some(Turn::Do("grid", _)) => {
                 let names: Vec<&str> = problems.iter().map(|p| &*p.name).collect();
-                cx.go(crate::places::glyphs::DEF.id, json!({ "show": { "title": words.title.as_str(), "names": names } }));
+                cx.go(crate::places::glyphs::DEF.id, json!({ "show": { "title": CompatWords::english().title.as_str(), "names": names } }));
             }
             Some(Turn::Do("all", _)) => {
                 self.finish(cx);
-                blending::repair(cx, words.fix_all.as_str(), calls);
+                blending::repair(cx, CompatWords::english().fix_all.as_str(), calls);
             }
             Some(Turn::Do("next", _)) => self.next_fault(cx),
             Some(Turn::Do(id, nth)) => {
@@ -530,7 +536,7 @@ impl Weights {
                         cx.edit(command);
                     }
                     ("fix", _) if selected != Some(nth) => {
-                        if let Some(command) = fault.repair(&shared) {
+                        if let Some(command) = fault.repair(&english) {
                             self.finish(cx);
                             cx.edit(command);
                         }

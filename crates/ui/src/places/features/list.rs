@@ -15,6 +15,7 @@ use super::files::{Known, unnamed};
 use super::line::try_features;
 use super::{FeaturesPlace, FeaturesWords, Ready, picture};
 use crate::app::models::font_features::{EntryRow, FeaturesModel};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, HeadIcon, MenuRow, Row, RowTurn, Section};
 use crate::places::kit::{self, Icon, Way};
@@ -194,16 +195,19 @@ impl FeaturesPlace {
     fn suggestions(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &PaneWords, acts: &mut Vec<Act>) -> bool {
         // What a file holds is not offered a second time, and nothing is while that is not known.
         let ready = self.ready.as_ref().filter(|_| self.files.known == Known::All).map(|r| r.list.as_slice()).unwrap_or_default();
-        let ready: Vec<&(String, String)> =
-            ready.iter().filter(|(tag, name)| self.files.of(tag).is_none() && self.pane.finds(&[tag.as_str(), name.as_str()])).collect();
+        let ready: Vec<&(String, String)> = ready
+            .iter()
+            .filter(|(tag, name)| self.files.of(tag).is_none() && self.pane.finds(&[tag.as_str(), name.as_str(), &cx.app.tongue.name(name)]))
+            .collect();
         if ready.is_empty() {
             return false;
         }
         let searching = self.pane.searching();
         under(ui, cx, (SUGGESTED, words.suggested.as_str()), None, (searching, false), |ui, cx| {
-            let look = Look::of(ui);
+            let (look, t) = (Look::of(ui), Tongue::of(ui));
             panel::list(ui, |ui| {
                 for (tag, name) in &ready {
+                    let name = t.name(name);
                     let forms = self.suggested.of(tag);
                     let count = forms.map(|forms| forms.count.to_string()).unwrap_or_default();
                     let paint = |ui: &Ui, rect: Rect| {
@@ -211,7 +215,7 @@ impl FeaturesPlace {
                             picture::small(ui, right_of(rect), (&cx.view, cx.ink), &forms.few, GLYPHS, look.between);
                         }
                     };
-                    let row = Row::new(("suggested", tag), name).quiet(&count).paint(GRIP + PICTURE, &paint);
+                    let row = Row::new(("suggested", tag), &name).quiet(&count).paint(GRIP + PICTURE, &paint);
                     let row = if ui.rect_contains_pointer(next_row(ui)) {
                         row.icons(vec![HeadIcon::new("add", Icon::Plus, words.add_this.as_str())])
                     } else {
@@ -362,15 +366,15 @@ impl FeaturesPlace {
     /// The features that are no entries; whether there are any. The head over the paper says where one stands.
     fn filed_rows(&self, ui: &mut Ui, cx: &PlaceCx<'_>, acts: &mut Vec<Act>) -> bool {
         let look = Look::of(ui);
-        let mut some = false;
-        for filed in self.files.list.iter().filter(|f| self.pane.finds(&[f.tag.as_str(), effects::name(&f.tag)])) {
+        let (mut some, t) = (false, &*cx.app.tongue);
+        for filed in self.files.list.iter().filter(|f| self.pane.finds(&[f.tag.as_str(), effects::name(&f.tag), &effects::name_in(t, &f.tag)])) {
             some = true;
-            let name = effects::name(&filed.tag);
-            let tag = if name == filed.tag { "" } else { filed.tag.as_str() };
+            let name = effects::name_in(t, &filed.tag);
+            let tag = if *name == *filed.tag { "" } else { filed.tag.as_str() };
             let sample = self.effects.of(&filed.tag);
             let paint = |ui: &Ui, rect: Rect| example(ui, right_of(rect), sample, cx, look.ink);
             let on = self.files.chosen.as_ref() == Some(&filed.tag);
-            let row = Row::new(("filed", &filed.tag), name).quiet(tag).paint(GRIP + PICTURE, &paint).on(on);
+            let row = Row::new(("filed", &filed.tag), &name).quiet(tag).paint(GRIP + PICTURE, &paint).on(on);
             if row.show(ui).1.is_some() {
                 acts.push(Act::Filed(filed.tag.clone()));
             }
@@ -461,5 +465,5 @@ pub(super) fn name_of(cx: &PlaceCx<'_>, kind: EntryKind, row: &EntryRow, index: 
     if kind != EntryKind::Feature || row.title.is_empty() {
         return row.name.clone();
     }
-    own().unwrap_or_else(|| row.title.clone())
+    own().unwrap_or_else(|| cx.app.tongue.name(&row.title).into_owned())
 }

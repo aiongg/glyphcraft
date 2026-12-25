@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use egui::{Color32, Rect, Ui};
 
-use super::found::{About, Fact, Kind, Letter, Pair};
+use super::found::{About, EXPORTED, Fact, Kind, Letter, NOT_EXPORTED, Pair};
 use super::kerning::{DOWN, signed};
 use super::{Answer, Compare, CompareWords};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::{Way, number};
 use crate::places::shared::cell::{self, Cell};
@@ -88,7 +89,7 @@ impl Compare {
         if let Some(pair) = answer.pair(nth) {
             return Some(self.told_pair(answer, pair, cx, words));
         }
-        answer.fact(nth).map(|fact| told_fact(fact, words))
+        answer.fact(nth).map(|fact| told_fact(fact, words, &cx.app.tongue))
     }
 
     fn told_pair(&self, answer: &Answer, pair: &Pair, cx: &PlaceCx<'_>, words: &CompareWords) -> Told {
@@ -233,12 +234,27 @@ fn told_glyph(answer: &Answer, letter: &Letter, there: Option<&Weight>, cx: &Pla
     Told { name: kinds(letter, words), quiet, tip }
 }
 
-fn told_fact(fact: &Fact, words: &CompareWords) -> Told {
-    let show = |value: &Option<String>| value.clone().unwrap_or_else(|| "–".to_string());
+fn told_fact(fact: &Fact, words: &CompareWords, t: &Tongue) -> Told {
+    let show = |value: &Option<String>| match (fact.about, value.as_deref()) {
+        (_, None) => "–".to_string(),
+        (About::Style, Some(EXPORTED)) => words.exported.as_str().to_string(),
+        (About::Style, Some(NOT_EXPORTED)) => words.not_exported.as_str().to_string(),
+        (_, Some(value)) => value.to_string(),
+    };
     let (then, now) = (show(&fact.then), show(&fact.now));
     let tip = format!("{}  {then} \u{2192} {now}", fact.about.title(words));
     if fact.about == About::Style {
-        return Told { name: words.style.as_str().to_string(), quiet: format!("{}: {}", fact.what, short(&now)), tip };
+        return Told {
+            name: words.style.as_str().to_string(),
+            quiet: words.style_is.fill(&[("style", fact.what.as_str()), ("value", short(&now).as_str())]),
+            tip,
+        };
     }
-    Told { name: fact.what.clone(), quiet: short(&now), tip }
+    // The rest are names out of the font.
+    let name = match (fact.about, &fact.at) {
+        (About::Height, Some(master)) => words.height_at.fill(&[("height", &*t.name(&fact.what)), ("master", master.as_str())]),
+        (About::Name, _) => t.name(&fact.what).into_owned(),
+        _ => fact.what.clone(),
+    };
+    Told { name, quiet: short(&now), tip }
 }

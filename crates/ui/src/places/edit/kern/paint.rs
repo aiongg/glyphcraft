@@ -178,7 +178,7 @@ impl Kern {
         }
         let galley = lay(ui.painter(), &text, bold(size::CAPTION), look.hold);
         let rect = Rect::from_center_size(at, galley.size() + 2.0 * AROUND);
-        let name = format!("{text} at the gap");
+        let name = words.at_gap.fill(&[("value", &text)]);
         let from = locked(&t.view);
         let response = press(ui, rect, cx.slot.with("kern number"), &name, from.is_none());
         let response = match &from {

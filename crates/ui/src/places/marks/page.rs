@@ -3,12 +3,14 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::ui::runtime::env::WordSet as _;
 use egui::{Align2, CursorIcon, Key, Layout, Pos2, Rect, Response, ScrollArea, Shape as Painted, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::cells::{Cell, Head};
 use super::edit::{self, Grab};
 use super::known::{Known, compose_by, live};
-use super::{Groups, MOVE_ANCHOR, Marks, MarksWords, SIZES, every_master, fill};
+use super::{Groups, MOVE_ANCHOR, Marks, MarksWords, SIZES, every_master};
+use crate::app::tongue::Tongue;
 use crate::places::kit::controls::shortcut;
 use crate::places::kit::panel::{self, IconButton, MenuRow};
 use crate::places::kit::{self, Icon, Way, say};
@@ -243,7 +245,7 @@ impl Marks {
                             let words = head_words(head, words);
                             let anchor = way.anchor(Align2::LEFT_CENTER);
                             let end = way.rect(say(ui, way.pos(at), anchor, &words, bold(size::SMALL), look.quiet)).right();
-                            let count = cells.len().to_string();
+                            let count = Tongue::of(ui).count(cells.len());
                             say(ui, way.pos(pos2(end + gap::M, at.y)), anchor, &count, font(size::SMALL), look.quiet);
                         }
                         Line::Cells(group, from, room) => {
@@ -276,7 +278,7 @@ impl Marks {
     ) {
         let look = Look::of(ui);
         let id = cx.slot.with(("marks.cell", &one.base, &one.mark));
-        let name = fill(&fill(words.on.as_str(), "mark", &one.mark), "letter", &one.base);
+        let name = words.on.fill(&[("mark", &*one.mark), ("letter", &*one.base)]);
         let response = kit::press(ui, rect, id, &name, true).on_hover_text(&name);
         let on = self.selected.as_ref().is_some_and(|(base, mark)| *base == one.base && *mark == one.mark);
         if on {
@@ -327,7 +329,7 @@ impl Marks {
             let plus = ui.push_id(id, |ui| IconButton::new(Icon::Plus, words.give_one.as_str()).show(ui, at)).inner;
             if plus.clicked() {
                 self.select(&one.base, &one.mark, cx);
-                if let Some(command) = edit::give(known, &[Arc::clone(&one.base)], &one.at, words.give_one.as_str()) {
+                if let Some(command) = edit::give(known, &[Arc::clone(&one.base)], &one.at, MarksWords::english().give_one.as_str()) {
                     cx.edit(command);
                 }
             }
@@ -350,7 +352,7 @@ impl Marks {
         let [_, red, _] = look.marks;
         let id = cx.slot.with(("marks.anchor", &one.base, &one.mark, weight_at));
         let room = Rect::from_center_size(at, vec2(2.0 * REACH, 2.0 * REACH));
-        let name = fill(&fill(words.anchor_on.as_str(), "place", &one.at), "letter", &one.base);
+        let name = words.anchor_on.fill(&[("place", &*one.at), ("letter", &*one.base)]);
         let response = ui.interact(room, id, egui::Sense::click_and_drag()).on_hover_cursor(CursorIcon::Move);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
         let keys = shortcut(ui.ctx(), "← → ↑ ↓");
@@ -359,7 +361,7 @@ impl Marks {
         match panel::context_menu(ui, &response, &name, &rows) {
             Some("edit") => cx.open_in_edit(Seen::letter(&one.base)),
             Some("remove") => {
-                if let Some(command) = edit::remove(&cx.view.doc.font, &one.base, &one.at, words.remove_anchor.as_str()) {
+                if let Some(command) = edit::remove(&cx.view.doc.font, &one.base, &one.at, MarksWords::english().remove_anchor.as_str()) {
                     cx.edit(command);
                 }
             }

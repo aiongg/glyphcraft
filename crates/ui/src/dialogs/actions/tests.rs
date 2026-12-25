@@ -243,8 +243,9 @@ fn dialog_actions_lists_editing_commands_that_take_glyphs() {
     for id in ["glyph.newGlyph", "script.run", "script.runActionSet", "edit.undo"] {
         assert!(!ids.contains(&id), "{id}");
     }
-    assert!(matching(&list, "overlap").any(|a| a.id == "path.removeOverlap"));
-    assert!(matching(&list, "zzzz-none").next().is_none());
+    let t = crate::app::tongue::Tongue::default();
+    assert!(matching(&t, &list, "overlap").any(|a| a.id == "path.removeOverlap"));
+    assert!(matching(&t, &list, "zzzz-none").next().is_none());
     assert!(names_param("{glyphs: [names], layer?: id} → {glyphs}", "layer"));
     assert!(!names_param("{glyphs: [names], layers?: [ids]}", "layer"));
     assert!(!names_param("{x: 1} → {layer: id}", "layer"));

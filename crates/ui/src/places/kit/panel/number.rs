@@ -8,15 +8,16 @@ use std::ops::RangeInclusive;
 
 use craft::ui::contract::{Entry, Trigger};
 use craft::ui::menu::Menu;
+use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::passes;
 use egui::{Align2, Color32, CursorIcon, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use super::super::controls::shortcut;
 use super::super::field::{Shape, picked, typed_number_in};
 use super::super::icon::{self, Icon};
-use super::super::press;
 use super::super::text::{lay_in, say};
 use super::super::way::Way;
+use super::super::{KitWords, key, press};
 use super::{IconButton, MIXED, PATIENCE, Turn, bare_field, faded, field_frame, salted};
 use crate::places::tokens::{Look, font, part};
 
@@ -61,6 +62,7 @@ pub struct Number<'a> {
     step: f64,
     decimals: usize,
     from: &'a str,
+    note: &'a str,
     off: bool,
     bad: bool,
     quiet: Option<Color32>,
@@ -85,6 +87,7 @@ impl<'a> Number<'a> {
             step: 1.0,
             decimals: 1,
             from: "",
+            note: "",
             off: false,
             bad: false,
             quiet: None,
@@ -145,6 +148,17 @@ impl<'a> Number<'a> {
     #[must_use]
     pub fn from(self, from: &'a str) -> Self {
         Number { from, ..self }
+    }
+
+    /// What one should know of its value: a line under its name in the tooltip, and a dot at the corner of the field.
+    #[must_use]
+    pub fn note(self, note: &'a str) -> Self {
+        Number { note, ..self }
+    }
+
+    /// The first words of the tooltip.
+    fn told(&self) -> std::borrow::Cow<'a, str> {
+        if self.note.is_empty() { self.name.into() } else { format!("{}\n{}", self.name, self.note).into() }
     }
 
     #[must_use]
@@ -236,20 +250,20 @@ impl<'a> Number<'a> {
 
     /// [`Number::show`], and which row of [`Number::more`] was picked.
     pub fn show_more(self, ui: &mut Ui, rect: Rect) -> (Option<Turn<f64>>, Option<usize>) {
-        let id = ui.scope_id().with(("panel.number", self.name)).with("more");
+        let id = ui.scope_id().with(("panel.number", key(ui, self.name))).with("more");
         let turn = self.show(ui, rect);
         (turn, ui.data_mut(|d| d.remove_temp::<usize>(id)))
     }
 
     /// [`Number::show`], and what was entered when it is not a number: a formula such as `= n + 10`.
     pub fn show_text(self, ui: &mut Ui, rect: Rect) -> (Option<Turn<f64>>, Option<String>) {
-        let id = ui.scope_id().with(("panel.number", self.name));
+        let id = ui.scope_id().with(("panel.number", key(ui, self.name)));
         let phase = ui.data(|d| d.get_temp::<Phase>(id));
         if self.off {
             ui.data_mut(|d| d.remove::<Phase>(id));
             let response = ui.interact(rect, id, Sense::hover());
             self.face(ui, rect, &response, self.value, (false, None));
-            super::tip(ui, response, self.name, self.key);
+            super::tip(ui, response, &self.told(), self.key);
             return (None, None);
         }
         if let Some(Phase::Types { since, held }) = phase {
@@ -386,7 +400,7 @@ impl<'a> Number<'a> {
             turn = self.common_values(ui, rect, id).map(Turn::Put).or(turn);
         }
         if !dragging {
-            let response = super::tip(ui, response, self.name, self.key);
+            let response = super::tip(ui, response, &self.told(), self.key);
             if !self.how.is_empty() {
                 let _ = response.on_hover_text(self.how);
             }
@@ -413,6 +427,9 @@ impl<'a> Number<'a> {
         let Seat { sign, left, mut right, .. } = self.seat(ui, rect, text.as_deref().unwrap_or(MIXED));
         if sign {
             self.sign(ui, rect);
+        }
+        if !self.note.is_empty() {
+            ui.painter().circle_filled(way.pos(pos2(rect.right() - part::XS, rect.top() + part::XS)), part::DOT, faded(look.hold, self.off));
         }
         if !self.from.is_empty() && arrows.is_none() {
             let at = way.pos(pos2(right, rect.center().y));
@@ -493,8 +510,10 @@ impl<'a> Number<'a> {
             ui.painter().rect_filled(at.shrink(1.0), look.radius_chip, look.hover);
             icon::paint(ui.painter(), at, Icon::Down, part::CHEVRON, look.quiet);
         }
+        let kit = Env::of(ui).words::<KitWords>();
         let entry = |(nth, v): (usize, &f64)| {
-            let words = if self.unit.is_empty() { self.written(*v) } else { format!("{} {}", self.written(*v), self.unit) };
+            let words =
+                if self.unit.is_empty() { self.written(*v) } else { kit.measured.fill(&[("value", self.written(*v).as_str()), ("unit", self.unit)]) };
             Entry::new(nth, words).checked(self.value == Some(*v))
         };
         let mut entries: Vec<Entry<usize>> = self.common.iter().enumerate().map(entry).collect();
@@ -595,7 +614,7 @@ impl<'a> Slider<'a> {
     pub fn track(&self, ui: &Ui, rect: Rect) -> Option<Turn<f64>> {
         let look = Look::of(ui);
         let number = &self.number;
-        let id = ui.scope_id().with(("panel.slider", number.name));
+        let id = ui.scope_id().with(("panel.slider", key(ui, number.name)));
         let response = ui.interact(rect, id, if number.off { Sense::hover() } else { Sense::click_and_drag() });
         let (from, to) = (rect.left() + part::THUMB, rect.right() - part::THUMB);
         let way = if self.still { Way::STILL } else { Way::of(rect) };

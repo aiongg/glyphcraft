@@ -9,8 +9,10 @@ use craft::ui::contract::Tracked;
 use egui::Ui;
 
 use super::GlyphCraftApp;
-use super::plain_text;
+use super::menus_dynamic::SHOW_REPORTER;
 use super::tongue::Tongue;
+use super::{document_menu, plain_text};
+use crate::shell::every_master;
 
 /// The keys that reach the drawn bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,28 +47,45 @@ pub fn show(ui: &mut Ui, app: &GlyphCraftApp, keys: BarKeys) -> MenuBarOutput {
 const MAX_DEPTH: usize = 8;
 
 /// `menu` in the language of `t`, each name with its English beside it: craft takes the underlined letter and the Mac its
-/// search from it. An item that has its English already, and a submenu in `folders`, has a name of its own.
-pub(super) fn in_language(menu: &MenuBar, t: &Tongue, folders: &HashSet<&str>) -> MenuBar {
+/// search from it. An item that has its English already, and a submenu of Script in `folders`, has a name of its own.
+/// `master` is the one in use, which a submenu is named after.
+pub(super) fn in_language(menu: &MenuBar, t: &Tongue, folders: &HashSet<&str>, master: Option<&str>) -> MenuBar {
+    let only = master.map(|master| (every_master::only_name(master), every_master::only_name_drawn(t, master)));
+    let none = HashSet::new();
     let mut bar = menu.clone();
     for menu in &mut bar.menus {
+        let names = Names { t, folders: if menu.title == "Script" { folders } else { &none }, only: only.as_ref() };
         let shown = t.name(&menu.title).into_owned();
         menu.english = Some(std::mem::replace(&mut menu.title, shown));
-        translate(&mut menu.children, t, folders, MAX_DEPTH);
+        translate(&mut menu.children, &names, MAX_DEPTH);
     }
     bar
 }
 
-fn translate(nodes: &mut [Node], t: &Tongue, folders: &HashSet<&str>, depth: usize) {
+/// How the names of one menu are found.
+struct Names<'a> {
+    t: &'a Tongue,
+    /// The submenus with a name of their own.
+    folders: &'a HashSet<&'a str>,
+    /// The submenu of the master in use: its name in English, and as it is drawn.
+    only: Option<&'a (String, String)>,
+}
+
+fn translate(nodes: &mut [Node], names: &Names<'_>, depth: usize) {
+    let t = names.t;
     for node in nodes {
         match node {
             Node::Item(item) => translate_item(item, t),
             Node::Submenu { label, english, children, .. } => {
-                if english.is_none() && !folders.contains(label.as_str()) {
-                    let shown = t.name(label).into_owned();
+                if english.is_none() && !names.folders.contains(label.as_str()) {
+                    let shown = match names.only {
+                        Some((only, drawn)) if only == label => drawn.clone(),
+                        _ => t.name(label).into_owned(),
+                    };
                     *english = Some(std::mem::replace(label, shown));
                 }
                 if let Some(depth) = depth.checked_sub(1) {
-                    translate(children, t, folders, depth);
+                    translate(children, names, depth);
                 }
             }
             Node::Heading(text) => *text = t.name(text).into_owned(),
@@ -75,12 +94,31 @@ fn translate(nodes: &mut [Node], t: &Tongue, folders: &HashSet<&str>, depth: usi
     }
 }
 
+craft::ui::words! {
+    /// Rows with the name of something in them.
+    pub struct DrawnMenuWords {
+        /// The row of a reporter module, which shows what it draws.
+        show_reporter: template "glyphcraftDrawnMenu.showReporter" = "Show {name}";
+    }
+}
+
+/// The label of a row that has a name out of a font or a module beside words of ours.
+fn with_name(item: &Item, t: &Tongue) -> Option<String> {
+    if item.command.id == SHOW_REPORTER {
+        let name = item.label.strip_prefix("Show ")?;
+        return Some(t.words::<DrawnMenuWords>().show_reporter.fill(&[("name", name)]));
+    }
+    ["document.activate", "window.project.select"].contains(&item.command.id.as_str()).then(|| document_menu::drawn(t, &item.label))
+}
+
 fn translate_item(item: &mut Item, t: &Tongue) {
-    if item.english.is_none() {
-        let shown = t.command(&item.command.id, &item.label).into_owned();
+    // What a macro or a module says of itself, or a path.
+    let own_tip = item.english.is_some() && item.enabled;
+    let shown = with_name(item, t).or_else(|| item.english.is_none().then(|| t.command(&item.command.id, &item.label).into_owned()));
+    if let Some(shown) = shown {
         item.english = Some(std::mem::replace(&mut item.label, shown));
     }
-    for why in [&mut item.tooltip, &mut item.disabled_reason].into_iter().flatten() {
+    for why in [&mut item.tooltip, &mut item.disabled_reason].into_iter().flatten().filter(|_| !own_tip) {
         *why = plain_text::refusal(t, why, None);
     }
 }

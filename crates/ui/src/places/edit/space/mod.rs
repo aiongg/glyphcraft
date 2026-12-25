@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::Rect as Area;
 use craft::keymap::{Chord, Key as CKey, Mods};
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{CursorIcon, Key, Pos2, Ui};
 use glyphcraft_engine::shortcuts::Custom;
 use glyphcraft_model::Font;
@@ -58,7 +58,7 @@ use crate::places::{PlaceCx, Press};
 
 /// Both sides of the letter `name`, for the list of letters.
 pub fn both_sides(view: &View, name: &str) -> String {
-    let letter = view.get(name);
+    let letter = view.own(name);
     format!("{}  {}", number(letter.left()), number(letter.right()))
 }
 
@@ -134,9 +134,14 @@ const RUN: f64 = 0.7;
 /// How near the line of a side of the held letter the pointer takes it, whichever letter it is on, in points.
 const ON_LINE: f64 = 3.0;
 
-/// `text` with `{name}` filled in.
+/// `text` with `{name}` filled in, to be drawn.
 fn fill(text: &str, name: &str, value: &str) -> String {
-    text.replace(&format!("{{{name}}}"), value)
+    craft::i18n::fmt(text, &[(name, value)])
+}
+
+/// The undo step of a change to the room of `letter`, in English.
+fn step_name(letter: &str) -> String {
+    craft::i18n::fmt_plain(SpaceToolWords::english().space_of.as_str(), &[("letter", letter)])
 }
 
 /// Which way a side gets more room, with 1.0 for the right: what the pointer has goes along with it. A line that is read
@@ -353,7 +358,7 @@ struct Drag {
 }
 
 /// A number one types into.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Typing {
     Side(Side),
     Width,
@@ -479,12 +484,12 @@ impl Space {
             }
             Self::tell_between(&weight, cx, words);
             let base = Base { font: Arc::clone(&cx.view.doc.font), links: self.links(cx) };
-            cx.begin(&fill(words.space_of.as_str(), "letter", &cx.view.doc.show(&held.name)));
+            cx.begin(&step_name(&cx.view.doc.show(&held.name)));
             self.change = Some(Change { name: held.name, weight: held.view.key(), what, every, delta: 0.0, pressed, base, kind });
         }
         let Some(change) = self.change.as_mut() else { return };
         (change.delta, change.pressed) = (delta, pressed);
-        let label = fill(words.space_of.as_str(), "letter", &cx.view.doc.show(&change.name));
+        let label = step_name(&cx.view.doc.show(&change.name));
         let weight = if every { sides::every(&change.base.font, &weight, &change.name) } else { weight };
         cx.preview(match what {
             What::Side(side) => sides::shift(&change.base, &change.kind, &weight, &change.name, side, delta, &label),
@@ -622,7 +627,7 @@ impl Space {
         }
         let doc = Rc::clone(&cx.view.doc);
         let base = Base { font: Arc::clone(&doc.font), links: self.links(cx) };
-        let label = fill(words.space_of.as_str(), "letter", &doc.show(&held.name));
+        let label = step_name(&doc.show(&held.name));
         let now = side_of(&held.drawn, side);
         let (delta, kept) = match sides::take(&base, &weight, &held.name, Some(side), text, kind == Kind::Free, |n| letter_of(&doc, n)) {
             Taken::Number { value, named } => (value - now, named.then_some(value)),
@@ -658,7 +663,7 @@ impl Space {
         let doc = Rc::clone(&cx.view.doc);
         let kind = self.kind(&held, cx);
         let base = Base { font: Arc::clone(&doc.font), links: self.links(cx) };
-        let label = fill(words.space_of.as_str(), "letter", &doc.show(&held.name));
+        let label = step_name(&doc.show(&held.name));
         let can = matches!(kind, Kind::Free | Kind::Empty);
         let taken = sides::take(&base, &weight, &held.name, None, text, can, |n| letter_of(&doc, n));
         if taken != Taken::Unknown && !kind.has_width() {

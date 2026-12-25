@@ -6,13 +6,14 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, Label, WordSet as _};
 use egui::{Align2, Rect, Ui, Vec2, pos2};
 use glyphcraft_model::{ColorLabel, Font, Glyph, GlyphInfo};
 use serde_json::{Value, json};
 
 use super::super::p28_groups::{down_from, picture};
-use super::{hex, shown_codes};
+use super::{GlyphFormWords, hex, shown_codes};
+use crate::app::tongue::Tongue;
 use crate::places::glyphs::GlyphsWords;
 use crate::places::glyphs::fields::{self, Common, same};
 use crate::places::glyphs::pane::{KindOf, codes_of};
@@ -26,50 +27,49 @@ use crate::places::{Ask, PlaceCx};
 const FACTS: &str = "glyph.facts";
 
 /// The categories, as the list names them. The last one returns to what the glyph data says.
-const CATEGORIES: [(KindOf, &str); 10] = [
-    (KindOf::Capital, "Uppercase"),
-    (KindOf::Small, "Lowercase"),
-    (KindOf::Letter, "Letter"),
-    (KindOf::Figure, "Figure"),
-    (KindOf::Punctuation, "Punctuation"),
-    (KindOf::Symbol, "Symbol"),
-    (KindOf::Mark, "Mark"),
-    (KindOf::Space, "Space"),
-    (KindOf::Other, "Other"),
-    (KindOf::ByName, "Default"),
-];
+fn categories(words: &GlyphFormWords) -> [(KindOf, &Label); 10] {
+    [
+        (KindOf::Capital, &words.uppercase),
+        (KindOf::Small, &words.lowercase),
+        (KindOf::Letter, &words.letter),
+        (KindOf::Figure, &words.figure),
+        (KindOf::Punctuation, &words.punctuation),
+        (KindOf::Symbol, &words.symbol),
+        (KindOf::Mark, &words.mark),
+        (KindOf::Space, &words.space),
+        (KindOf::Other, &words.other),
+        (KindOf::ByName, &words.default),
+    ]
+}
 
 /// The scripts the list has in every font, after them those of the glyphs of this one.
-const SCRIPTS: [(&str, &str); 8] = [
-    ("latin", "Latin"),
-    ("cyrillic", "Cyrillic"),
-    ("greek", "Greek"),
-    ("arabic", "Arabic"),
-    ("hebrew", "Hebrew"),
-    ("devanagari", "Devanagari"),
-    ("han", "Han"),
-    ("", "Common"),
-];
+fn usual_scripts(words: &GlyphFormWords) -> [(&'static str, &Label); 8] {
+    [
+        ("latin", &words.latin),
+        ("cyrillic", &words.cyrillic),
+        ("greek", &words.greek),
+        ("arabic", &words.arabic),
+        ("hebrew", &words.hebrew),
+        ("devanagari", &words.devanagari),
+        ("han", &words.han),
+        ("", &words.common),
+    ]
+}
 
-/// The color labels, with what `glyph.setColorLabel` calls them.
-const LABELS: [(&str, Option<&str>); 6] = [
-    ("No Label", None),
-    ("Orange", Some("orange")),
-    ("Red", Some("red")),
-    ("Green", Some("darkGreen")),
-    ("Blue", Some("blue")),
-    ("Purple", Some("purple")),
-];
+/// What `glyph.setColorLabel` calls the color labels.
+const LABELS: [Option<&str>; 6] = [None, Some("orange"), Some("red"), Some("darkGreen"), Some("blue"), Some("purple")];
 
 /// Which way a glyph is read, as the font keeps it.
-const DIRECTIONS: [(&str, &str); 6] = [
-    ("", "Default"),
-    ("LTR", "Left to right"),
-    ("RTL", "Right to left"),
-    ("BIDI", "Both directions"),
-    ("VTL", "Top to bottom"),
-    ("VTR", "Top to bottom, left to right"),
-];
+fn directions(words: &GlyphFormWords) -> [(&'static str, &Label); 6] {
+    [
+        ("", &words.default),
+        ("LTR", &words.to_right),
+        ("RTL", &words.to_left),
+        ("BIDI", &words.both_ways),
+        ("VTL", &words.down),
+        ("VTR", &words.down_to_right),
+    ]
+}
 
 /// Unicode values that were typed for a glyph while another one has them.
 #[derive(Debug)]
@@ -94,8 +94,8 @@ impl Taken {
 /// What several glyphs have in common, with the font and the glyphs it was read from.
 type CommonFor = (Arc<Font>, Vec<Arc<str>>, Rc<Common>);
 
-/// The scripts to choose from, with the font they were read from.
-type ScriptsFor = (Arc<Font>, Rc<Vec<Choice<String>>>);
+/// The scripts of the glyphs beside the usual ones, with the font they were read from.
+type ScriptsFor = (Arc<Font>, Rc<Vec<String>>);
 
 /// What the sections keep from pass to pass.
 #[derive(Default)]
@@ -132,23 +132,29 @@ fn owner(font: &Font, name: &str, codes: &[u32]) -> Option<Arc<str>> {
     Some(Arc::from(other.name.as_str()))
 }
 
-/// The scripts to choose from: the usual ones, those of the glyphs of the font, and `now`.
-fn scripts(cx: &mut PlaceCx<'_>) -> Vec<Choice<String>> {
+/// The scripts of the glyphs of the font that are not among the usual ones.
+fn further_scripts(cx: &mut PlaceCx<'_>) -> Vec<String> {
     let font = Arc::clone(&cx.view.doc.font);
-    let mut all: Vec<Choice<String>> = Vec::new();
+    let words = GlyphFormWords::english();
+    let usual = usual_scripts(&words);
     let mut more: Vec<String> = Vec::new();
     if let Ok(props) = cx.old_window().session.effective_props() {
         for script in font.glyphs.iter().filter_map(|glyph| props.get(glyph)?.script.value.as_ref()) {
-            if !more.contains(script) && !SCRIPTS.iter().any(|(id, _)| *id == script.as_str()) {
+            if !more.contains(script) && !usual.iter().any(|(id, _)| *id == script.as_str()) {
                 more.push(script.clone());
             }
         }
     }
     more.sort();
-    let [usual @ .., common] = SCRIPTS;
-    all.extend(usual.map(|(id, words)| Choice::new(id.to_string(), words)));
-    all.extend(more.into_iter().map(|id| Choice::new(id.clone(), titled(&id))));
-    all.push(Choice::new(common.0.to_string(), common.1));
+    more
+}
+
+/// The scripts to choose from: the usual ones and `more`.
+fn scripts(more: &[String], t: &Tongue, words: &GlyphFormWords) -> Vec<Choice<String>> {
+    let [usual @ .., common] = usual_scripts(words);
+    let mut all: Vec<Choice<String>> = usual.iter().map(|(id, name)| Choice::new((*id).to_string(), name.as_str())).collect();
+    all.extend(more.iter().map(|id| Choice::new(id.clone(), t.name(&titled(id)))));
+    all.push(Choice::new(common.0.to_string(), common.1.as_str()));
     all
 }
 
@@ -175,14 +181,14 @@ impl Facts {
         common
     }
 
-    fn scripts(&mut self, cx: &mut PlaceCx<'_>) -> Rc<Vec<Choice<String>>> {
+    fn further_scripts(&mut self, cx: &mut PlaceCx<'_>) -> Rc<Vec<String>> {
         let font = Arc::clone(&cx.view.doc.font);
         if let Some((seen, scripts)) = &self.scripts
             && (Arc::ptr_eq(seen, &font) || cx.changing())
         {
             return Rc::clone(scripts);
         }
-        let all = Rc::new(scripts(cx));
+        let all = Rc::new(further_scripts(cx));
         self.scripts = Some((font, Rc::clone(&all)));
         all
     }
@@ -197,12 +203,13 @@ impl Facts {
         if self.naming && (cx.folded)(FACTS) {
             cx.asks.push(Ask::Fold { section: FACTS, folded: false });
         }
-        Section::new(FACTS, "Glyph").show(ui, cx, |ui, cx| {
+        let words = Env::of(ui).words::<GlyphFormWords>();
+        Section::new(FACTS, words.glyph.as_str()).show(ui, cx, |ui, cx| {
             if let ([name], [to]) = (names, to) {
-                let rect = row(ui, "Name");
+                let rect = row(ui, words.name.as_str());
                 // The key is that of Glyphs.
                 let key = if on_canvas { "" } else { "F2" };
-                if let Some(text) = Text::new("Name", Some(name)).key(key).take(self.naming).show(ui, rect) {
+                if let Some(text) = Text::new(words.name.as_str(), Some(name)).key(key).take(self.naming).show(ui, rect) {
                     if text.trim().is_empty() {
                         cx.say(Env::of(ui).words::<GlyphsWords>().no_name.as_str());
                     } else {
@@ -210,21 +217,23 @@ impl Facts {
                     }
                 }
                 self.naming &= !ui.ctx().text_edit_focused();
-                self.unicode(ui, cx, name, to);
+                self.unicode(ui, cx, name, to, &words);
             }
             self.kinds(ui, cx, names, to);
         });
     }
 
     /// The Unicode values of `name`, and under them the glyph that has the ones that were typed.
-    fn unicode(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, name: &Arc<str>, to: &Arc<str>) {
+    fn unicode(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, name: &Arc<str>, to: &Arc<str>, words: &GlyphFormWords) {
         let doc = Rc::clone(&cx.view.doc);
         let Some(glyph) = doc.font.glyph(name) else { return };
         // The font may have changed since, by an undo or in another place.
         self.taken.take_if(|taken| taken.glyph != *name || !taken.stands(&doc.font));
         let codes = hex(&self.taken.as_ref().map_or_else(|| shown_codes(&glyph.unicodes), |taken| taken.codes.clone()));
-        let rect = row(ui, "Unicode");
-        if let Some(text) = Text::new("Unicode", Some(&codes)).placeholder("None").bad(self.taken.is_some()).show(ui, rect) {
+        let rect = row(ui, words.unicode.as_str());
+        if let Some(text) =
+            Text::new(words.unicode.as_str(), Some(&codes)).placeholder(words.no_unicode.as_str()).bad(self.taken.is_some()).show(ui, rect)
+        {
             match codes_of(&text) {
                 None => cx.say(Env::of(ui).words::<GlyphsWords>().bad_code.as_str()),
                 Some(codes) => {
@@ -250,7 +259,7 @@ impl Facts {
         let after = way.pos(pos2(at.right() + part::S, middle));
         say(ui, after, way.anchor(Align2::LEFT_CENTER), &hex(&has), font(part::TEXT), look.quiet);
         let button = Rect::from_center_size(pos2(rect.right() + part::OUT - part::slot() / 2.0, middle), Vec2::splat(part::slot()));
-        if IconButton::new(Icon::SwapCode, "Swap Unicode Values").show(ui, way.rect(button)).clicked() {
+        if IconButton::new(Icon::SwapCode, words.swap.as_str()).show(ui, way.rect(button)).clicked() {
             cx.run("glyph.swapUnicodes", json!({ "glyph": &**name, "unicodes": taken.codes }));
             self.taken = None;
         }
@@ -261,26 +270,28 @@ impl Facts {
         let doc = Rc::clone(&cx.view.doc);
         let common = self.common(cx, names);
         let glyphs = strings(names);
-        let categories = CATEGORIES.map(|(kind, words)| Choice::new(kind, words));
-        let rect = row(ui, "Category");
-        if let Some(kind) = List::new("Category", common.kind.as_ref(), &categories).show(ui, rect) {
+        let words = Env::of(ui).words::<GlyphFormWords>();
+        let categories = categories(&words).map(|(kind, name)| Choice::new(kind, name.as_str()));
+        let rect = row(ui, words.category.as_str());
+        if let Some(kind) = List::new(words.category.as_str(), common.kind.as_ref(), &categories).show(ui, rect) {
             fields::set_kind(names, kind, cx, &Env::of(ui).words::<GlyphsWords>());
         }
-        let scripts = self.scripts(cx);
-        let rect = row(ui, "Script");
-        if let Some(script) = List::new("Script", common.script.as_ref(), &scripts).show(ui, rect) {
+        let scripts = scripts(&self.further_scripts(cx), &Tongue::of(ui), &words);
+        let rect = row(ui, words.script.as_str());
+        if let Some(script) = List::new(words.script.as_str(), common.script.as_ref(), &scripts).show(ui, rect) {
             fields::set_script(names, &script, cx);
         }
-        let rect = row(ui, "Label");
+        let rect = row(ui, words.label.as_str());
         let label = same(names.iter().map(|name| label_place(doc.font.glyph(name).and_then(|glyph| glyph.info.color.as_ref())))).flatten();
-        if let Some(nth) = down_from(ui, rect, |ui| labels(ui, &LABELS.map(|(words, _)| words), label)) {
-            let color = LABELS.get(usize::from(nth)).and_then(|(_, id)| *id);
+        let colors = [&words.no_label, &words.orange, &words.red, &words.green, &words.blue, &words.purple].map(|name| name.as_str());
+        if let Some(nth) = down_from(ui, rect, |ui| labels(ui, &colors, label)) {
+            let color = LABELS.get(usize::from(nth)).copied().flatten();
             cx.run("glyph.setColorLabel", json!({ "glyphs": glyphs, "color": color }));
         }
-        let rect = row(ui, "Tags");
+        let rect = row(ui, words.tags.as_str());
         // Of several glyphs the tags that all of them have.
         let all: Vec<String> = common.tags.iter().filter(|(_, count)| *count == names.len()).map(|(tag, _)| tag.clone()).collect();
-        match down_from(ui, rect, |ui| tags(ui, &all, "Add Tag", "Remove Tag")) {
+        match down_from(ui, rect, |ui| tags(ui, &all, words.add_tag.as_str(), words.remove_tag.as_str())) {
             Some(Tag::Remove(nth)) => {
                 if let Some(tag) = all.get(nth) {
                     cx.run("glyph.removeTag", json!({ "glyphs": glyphs, "tag": tag }));
@@ -289,28 +300,32 @@ impl Facts {
             Some(Tag::Add(text)) => fields::add_tags(to, &text, cx),
             None => {}
         }
-        if let Some(export) = switch(ui, "Export", common.export, false) {
+        if let Some(export) = switch(ui, words.export.as_str(), common.export, false) {
             cx.run("glyph.setExport", json!({ "glyphs": glyphs, "export": export }));
         }
     }
 
     /// The section Advanced, which is folded at first: the names a file and a list use, and the direction.
     pub fn advanced(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, names: &[Arc<str>], to: &[Arc<str>]) {
-        Section::new("glyph.advanced", "Advanced").shut().show(ui, cx, |ui, cx| {
+        let words = Env::of(ui).words::<GlyphFormWords>();
+        Section::new("glyph.advanced", words.advanced.as_str()).shut().show(ui, cx, |ui, cx| {
             let doc = Rc::clone(&cx.view.doc);
             let glyphs: Vec<&Arc<Glyph>> = names.iter().filter_map(|name| doc.font.glyph(name)).collect();
             let set = |of: fn(&GlyphInfo) -> &Option<String>| same(glyphs.iter().map(|glyph| of(&glyph.info).clone().unwrap_or_default()));
-            let texts = [("Export name", "productionName", set(|info| &info.production)), ("Sort name", "sortName", set(|info| &info.sort_name))];
-            for (words, column, text) in texts {
-                let rect = row(ui, words);
-                if let Some(text) = Text::new(words, text.as_deref()).placeholder("Default").show(ui, rect) {
+            let texts = [
+                (words.export_name.as_str(), "productionName", set(|info| &info.production)),
+                (words.sort_name.as_str(), "sortName", set(|info| &info.sort_name)),
+            ];
+            for (name, column, text) in texts {
+                let rect = row(ui, name);
+                if let Some(text) = Text::new(name, text.as_deref()).placeholder(words.default.as_str()).show(ui, rect) {
                     fields::set_cell(to, column, text.trim(), cx);
                 }
             }
-            let choices = DIRECTIONS.map(|(id, words)| Choice::new(id.to_string(), words));
+            let choices = directions(&words).map(|(id, name)| Choice::new(id.to_string(), name.as_str()));
             let now = set(|info| &info.direction);
-            let rect = row(ui, "Direction");
-            if let Some(direction) = List::new("Direction", now.as_ref(), &choices).show(ui, rect) {
+            let rect = row(ui, words.direction.as_str());
+            if let Some(direction) = List::new(words.direction.as_str(), now.as_ref(), &choices).show(ui, rect) {
                 fields::set_cell(names, "direction", &direction, cx);
             }
         });
@@ -318,11 +333,12 @@ impl Facts {
 
     /// The section Note, which is folded at first.
     pub fn note(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, names: &[Arc<str>], to: &[Arc<str>]) {
-        Section::new("glyph.note", "Note").shut().show(ui, cx, |ui, cx| {
+        let words = Env::of(ui).words::<GlyphFormWords>();
+        Section::new("glyph.note", words.note.as_str()).shut().show(ui, cx, |ui, cx| {
             let doc = Rc::clone(&cx.view.doc);
             let note = same(names.iter().filter_map(|name| doc.font.glyph(name)).map(|glyph| glyph.info.note.replace(['\n', '\r'], " ")));
             let rect = one(ui);
-            if let Some(text) = Text::new("Note", note.as_deref()).placeholder("Add note").show(ui, rect) {
+            if let Some(text) = Text::new(words.note.as_str(), note.as_deref()).placeholder(words.add_note.as_str()).show(ui, rect) {
                 cx.run("glyph.setNote", json!({ "glyphs": strings(to), "note": text.trim() }));
             }
         });

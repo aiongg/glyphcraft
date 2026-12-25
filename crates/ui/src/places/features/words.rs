@@ -3,6 +3,7 @@
 use super::book::{Does, Rule};
 use super::draft::{Lack, What};
 use super::fill;
+use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of the rules.
@@ -44,11 +45,17 @@ craft::ui::words! {
         offers: "glyphcraftRules.offers" = "Suggested";
         /// Before the other way to read what one typed: a letter by its name, or a row of letters.
         either: "glyphcraftRules.either" = "Or";
+        /// The other way to read what was typed.
+        or_read: "glyphcraftRules.orRead" = "Or {reading}";
+        /// The glyphs under a field of a rule, by the name of the field.
+        letters_of: "glyphcraftRules.lettersOf" = "{place}, Glyphs";
         joined_forms: "glyphcraftRules.joinedForms" = "Add Positional Forms";
         everywhere: "glyphcraftRules.everywhere" = "All languages";
         language: "glyphcraftRules.language" = "Language";
         /// Every language of a script; `{script}` is its name.
         all_of: "glyphcraftRules.allOf" = "{script}";
+        /// A language that stands in the list for another script too.
+        in_script: "glyphcraftRules.inScript" = "{language} ({script})";
         keep: "glyphcraftRules.keep" = "Add Rule";
         keep_change: "glyphcraftRules.keepChange" = "Change Rule";
         cancel: "glyphcraftRules.cancel" = "Cancel";
@@ -152,7 +159,7 @@ impl RuleWords {
     }
 
     /// A refusal of the engine in the words of the window.
-    pub fn refusal(&self, message: &str) -> String {
+    pub fn refusal(&self, message: &str, t: &Tongue) -> String {
         // The message begins with the command that refuses.
         let said = message.split_once(": ").filter(|(command, _)| command.starts_with("font.features.")).map_or(message, |(_, said)| said);
         if said.contains("there is no rule `") || said.contains("no longer where it was read") {
@@ -169,8 +176,8 @@ impl RuleWords {
         }
         let short = said.trim_end_matches(". Nothing was changed").trim_end_matches('.');
         match said.split_once("not compile: ") {
-            Some((_, why)) => fill(self.no_compile.as_str(), "why", why.trim_end_matches(". Nothing was changed").trim_end_matches('.')),
-            None => fill(self.no_change.as_str(), "why", short),
+            Some((_, why)) => fill(self.no_compile.as_str(), "why", &t.message(why.trim_end_matches(". Nothing was changed").trim_end_matches('.'))),
+            None => fill(self.no_change.as_str(), "why", &t.message(short)),
         }
     }
 }
@@ -178,13 +185,15 @@ impl RuleWords {
 #[cfg(test)]
 mod tests {
     use super::RuleWords;
+    use crate::app::tongue::Tongue;
 
     #[test]
     fn a_refusal_says_why_without_the_command() {
-        let words = RuleWords::default();
-        let said = words.refusal("font.features.addRule: the rule `sub a by b;` does not compile: glyph `b` is not in the font. Nothing was changed");
+        let (words, t) = (RuleWords::default(), Tongue::default());
+        let why = "font.features.addRule: the rule `sub a by b;` does not compile: glyph `b` is not in the font. Nothing was changed";
+        let said = words.refusal(why, &t);
         assert!(said.ends_with("glyph `b` is not in the font"), "{said}");
         assert!(!said.contains("addRule") && !said.contains("Nothing was changed"), "{said}");
-        assert_eq!(words.refusal("font.features.setRule: there is no rule `x`: it was changed"), words.was_changed.as_str());
+        assert_eq!(words.refusal("font.features.setRule: there is no rule `x`: it was changed", &t), words.was_changed.as_str());
     }
 }

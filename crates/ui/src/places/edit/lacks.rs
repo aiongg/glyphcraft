@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use super::lay::{Letter, Line};
 use super::{Canvas, letter_area};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::glyphs::data::{Known, Wish};
 use crate::places::glyphs::{Glyphs, GlyphsWords};
@@ -37,8 +38,8 @@ craft::ui::words! {
     /// The words about characters of a text that the font lacks.
     pub struct LacksWords {
         /// A button; {letter} is the character.
-        add: "glyphcraftEditLacks.add" = "Add {letter}";
-        add_all: "glyphcraftEditLacks.addAll" = "Add all {count}";
+        add: template "glyphcraftEditLacks.add" = "Add {letter}";
+        add_all: count "glyphcraftEditLacks.addAll" = "Add all {n}" | "Add all {n}";
     }
 }
 
@@ -137,7 +138,7 @@ impl Lacks {
                     continue;
                 }
                 free -= 1;
-                let name = words.add.as_str().replace("{letter}", &cell::called(canvas.sign_of(c), c));
+                let name = words.add.fill(&[("letter", cell::called(canvas.sign_of(c), c).as_str())]);
                 let response = button(ui, rect, cx.slot.with(("lacks", l, i)), &name);
                 let active = response.hovered();
                 ui.painter().circle(rect.center(), RADIUS, look.paper, look.control_edge(active));
@@ -150,7 +151,7 @@ impl Lacks {
                 continue;
             }
             // Behind the end of the line, a row under the other buttons.
-            let name = words.add_all.as_str().replace("{count}", &all.len().to_string());
+            let name = words.add_all.text(all.len() as u64, &Tongue::of(ui).count(all.len()));
             let wide = kit::lay(ui.painter(), &name, font(size::TEXT), look.text).size().x + 2.0 * gap::M;
             let end = line.letters.iter().map(|letter| letter_area(line, letter).x1).fold(line.left, f64::max);
             let at = canvas.eye.to_screen((end, line.bottom).into());

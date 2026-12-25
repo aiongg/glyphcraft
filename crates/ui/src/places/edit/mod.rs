@@ -97,6 +97,7 @@ use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
 use crate::app::catalog::SELECT_TOOL;
+use crate::app::plain_text;
 use crate::app::timing::time;
 use crate::canvas::color::swatch;
 use crate::canvas::text::TEXT_TOOL;
@@ -133,7 +134,7 @@ craft::ui::words! {
         hand: "glyphcraftEdit.hand" = "Hand";
         zoom: "glyphcraftEdit.zoom" = "Zoom";
         /// Gives the held letter a drawing at a weight that lies between two drawings.
-        draw_here: "glyphcraftEdit.drawHere" = "Draw {weight} here";
+        draw_here: template "glyphcraftEdit.drawHere" = "Draw {weight} here";
         this_text: "glyphcraftEdit.thisText" = "This text";
         size: "glyphcraftEdit.size" = "Size";
         line_spacing: "glyphcraftEdit.lineSpacing" = "Line spacing";
@@ -2046,7 +2047,8 @@ impl Edit {
             Phase::Hover | Phase::Drag => {}
         }
         // The label takes its own clicks and lies over the letters; a drag that begins on it is the tool's.
-        if matches!(phase, Phase::Press | Phase::Click | Phase::Double) && self.canvas.is_covered(at) && (types || phase != Phase::Press) {
+        if matches!(phase, Phase::Press | Phase::Click | Phase::Double) && self.canvas.is_covered(at) && (self.canvas.types || phase != Phase::Press)
+        {
             return;
         }
         // A click beside the letters selects the line, one beside all lines deselects. A tool that types does it as the
@@ -2781,6 +2783,13 @@ impl Place for Edit {
             texts::follow(&mut left.known, &left.kept, before, now);
         }
     }
+}
+
+/// Why something failed, in the language of the window: `why` is the English of the command or of the file.
+pub(crate) fn refused(cx: &mut PlaceCx<'_>, why: &str) -> String {
+    let font = Arc::clone(&cx.view.doc.font);
+    let tongue = Arc::clone(&cx.old_window().tongue);
+    plain_text::refusal(&tongue, why, Some(&font))
 }
 
 #[cfg(test)]

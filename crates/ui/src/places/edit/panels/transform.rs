@@ -3,7 +3,7 @@
 //! Everything goes to what is selected, and without a selection to the whole drawing ([`arrange`]).
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Response, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::transform::last_turn;
@@ -22,6 +22,7 @@ use crate::places::properties::arrange::{self, ArrangeWords, To, reach, with};
 use crate::places::properties::hand::{Hand, batch, step};
 use crate::places::tokens::part;
 use crate::shell::dock::PanelId;
+use crate::shell::every_master::EveryMasterWords;
 use crate::shell::palette::TransformSettings;
 use crate::shell::{every_master, every_weight};
 
@@ -263,7 +264,8 @@ impl State {
         let off = !self.can.turn;
         let mut set: Option<Value> = None;
         let mut act: Option<(&'static str, Value, Reach)> = None;
-        let only = every_master::at_hand(cx.old_window()).map(|(_, name)| every_master::only_in(&name));
+        let only = every_master::at_hand(cx.old_window())
+            .map(|(_, name)| craft::i18n::fmt(Env::of(ui).words::<EveryMasterWords>().only_in.as_str(), &[("master", name.as_str())]));
         // Only a turn by a quarter or a half goes to every master.
         let turns = only.as_deref().filter(|_| every_master::offered("transform.rotateClockwise", &json!({ "angle": rotate })));
         Section::bare(ui, "transform.turns", |ui| {
@@ -480,8 +482,9 @@ fn picked_row(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
             if every {
                 // Converted together the masters keep the same nodes. A batch names its glyph itself.
                 let whole = json!({ "glyph": hand.glyph, "allMasters": true });
-                let label = if id == "quadratic" { "Convert to Quadratic" } else { "Convert to Cubic" };
-                cx.edit(batch(label, vec![step(command, whole)]));
+                let names = TransformPanelWords::english();
+                let label = if id == "quadratic" { &names.quadratic } else { &names.cubic };
+                cx.edit(batch(label.as_str(), vec![step(command, whole)]));
             } else {
                 cx.run(command, hand.own(&json!({})));
             }

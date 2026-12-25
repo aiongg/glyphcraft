@@ -34,7 +34,8 @@ use glyphcraft_engine::settings::{
 };
 use serde_json::{Value, json};
 
-use crate::app::{Msg, tongue};
+use crate::app::Msg;
+use crate::app::tongue::{self, Tongue};
 use crate::shell::extension_manager::LOG_SETTING;
 
 craft::ui::words! {
@@ -89,9 +90,9 @@ fn groups(section: &str) -> Vec<(&'static str, Vec<&'static ScreenDef>)> {
     groups
 }
 
-/// A bold heading with what belongs to it.
-pub fn group(ui: &mut Ui, title: &Label, mut body: impl FnMut(&mut Ui)) {
-    let _ = Stack::new().id_salt(("glyphcraftSettings.group", title.as_str())).show(ui, |ui, _| {
+/// A bold heading with what belongs to it. `key` tells the group from the others of its section.
+pub fn group(ui: &mut Ui, key: &str, title: &Label, mut body: impl FnMut(&mut Ui)) {
+    let _ = Stack::new().id_salt(("glyphcraftSettings.group", key)).show(ui, |ui, _| {
         Text::new(title.clone()).role(TypeRole::BodyStrong).show(ui);
         body(ui);
     });
@@ -109,11 +110,11 @@ pub fn set(id: &str, value: Value) -> Msg {
 
 /// Shows the groups of `section`.
 pub fn show(ui: &mut Ui, section: &str, values: &Values, sent: &mut Vec<Msg>) {
-    let words = Env::of(ui).words::<RowWords>();
+    let (words, t) = (Env::of(ui).words::<RowWords>(), Tongue::of(ui));
     for (title, defs) in groups(section) {
-        group(ui, &Label::Static(title), |ui| {
+        group(ui, title, &named(&t, title), |ui| {
             for def in &defs {
-                row(ui, def, values.get(def.id).unwrap_or(&Value::Null), sent, &words);
+                row(ui, def, values.get(def.id).unwrap_or(&Value::Null), sent, &words, &t);
             }
             if defs.iter().any(|def| def.id == GUIDE_OPACITY) {
                 one_opacity(ui, values, sent, &words);
@@ -122,9 +123,14 @@ pub fn show(ui: &mut Ui, section: &str, values: &Values, sent: &mut Vec<Msg>) {
     }
 }
 
-fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>, words: &RowWords) {
+/// A name or a help line of the engine's table, in the language of `t`.
+pub fn named(t: &Tongue, english: &'static str) -> Label {
+    Label::from(t.name(english).into_owned())
+}
+
+fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>, words: &RowWords, t: &Tongue) {
     let Some(kind) = setting(def.id).map(|s| s.kind) else { return };
-    let label = Label::Static(def.label);
+    let label = named(t, def.label);
     let salt = ("glyphcraftSettings.row", def.id);
     match kind {
         Kind::Bool => {
@@ -134,7 +140,7 @@ fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>,
             }
         }
         Kind::Choice(choices) => {
-            let entries: Vec<Entry<String>> = choices.iter().map(|c| Entry::new((*c).to_string(), choice(c, words))).collect();
+            let entries: Vec<Entry<String>> = choices.iter().map(|c| Entry::new((*c).to_string(), choice(c, words, t))).collect();
             let held = value.as_str().unwrap_or_default().to_string();
             let mut picked = held.clone();
             Field::new(label.clone()).show(ui, |ui, _| {
@@ -162,8 +168,8 @@ fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>,
                 sent.push(set(def.id, json!(n)));
             }
         }
-        Kind::Text if def.id == tongue::SETTING => language(ui, def, value.as_str().unwrap_or(tongue::SYSTEM), sent, words),
-        Kind::Text if def.id == POWER_GUIDE_KINDS => lines(ui, def, value.as_str().unwrap_or_default(), sent, words),
+        Kind::Text if def.id == tongue::SETTING => language(ui, def, value.as_str().unwrap_or(tongue::SYSTEM), sent, words, t),
+        Kind::Text if def.id == POWER_GUIDE_KINDS => lines(ui, def, value.as_str().unwrap_or_default(), sent, words, t),
         Kind::Text => {
             let held = value.as_str().unwrap_or_default().to_string();
             Field::new(label.clone()).show(ui, |ui, _| {
@@ -178,16 +184,16 @@ fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>,
         // The colours stand in a grid of their own.
         Kind::Color => return,
     }
-    note(ui, &Label::Static(def.help));
+    note(ui, &named(t, def.help));
 }
 
 /// The languages, each in its own name. A stored one without a catalog shows as the computer's.
-fn language(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words: &RowWords) {
+fn language(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words: &RowWords, t: &Tongue) {
     let host = Host::try_of_ctx(ui.ctx());
     let choices = tongue::choices(host.as_ref().and_then(|host| host.i18n()), words.system_language.as_str());
     let held = choices.iter().find(|(code, _)| code.eq_ignore_ascii_case(held)).map_or(tongue::SYSTEM, |(code, _)| code.as_str()).to_owned();
     let entries: Vec<Entry<String>> = choices.into_iter().map(|(code, name)| Entry::new(code, Label::from(name))).collect();
-    let label = Label::Static(def.label);
+    let label = named(t, def.label);
     let mut picked = None;
     Field::new(label.clone()).show(ui, |ui, _| {
         let select = Select::new(label.clone(), Bind::given(held.clone()), &entries).id_salt(("glyphcraftSettings.row", def.id));
@@ -199,7 +205,7 @@ fn language(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words
 }
 
 /// How a choice reads.
-fn choice(value: &str, words: &RowWords) -> Label {
+fn choice(value: &str, words: &RowWords, t: &Tongue) -> Label {
     match value {
         "small" => words.small.clone(),
         "regular" => words.regular.clone(),
@@ -210,7 +216,7 @@ fn choice(value: &str, words: &RowWords) -> Label {
         "immediately" => words.immediately.clone(),
         "onPointerIdle" => words.pointer_idle.clone(),
         "afterDelay" => words.after_delay.clone(),
-        other => Label::from(other.to_string()),
+        other => Label::from(t.name(other).into_owned()),
     }
 }
 
@@ -222,8 +228,8 @@ fn with_line(list: &str, kind: &str, on: bool) -> String {
 }
 
 /// A check box for each kind of line nodes can be linked to.
-fn lines(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words: &RowWords) {
-    Text::new(Label::Static(def.label)).show(ui);
+fn lines(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words: &RowWords, t: &Tongue) {
+    Text::new(named(t, def.label)).show(ui);
     for (kind, word) in &LINES {
         let on = held.split(',').any(|part| part.trim().eq_ignore_ascii_case(kind));
         let check = Checkbox::new(Bind::given(on)).label(word(words).clone()).id_salt(("glyphcraftSettings.line", *kind));

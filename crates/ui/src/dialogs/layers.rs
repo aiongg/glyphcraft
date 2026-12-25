@@ -17,7 +17,7 @@ use glyphcraft_engine::interp::labels::{brace_label, bracket_label};
 use glyphcraft_engine::model::{Font, Glyph};
 use serde_json::{Map, Value, json};
 
-use super::fields::{Field, Kind, MAX_CHOICES, Needed};
+use super::fields::{Field, Kind, MAX_CHOICES, Names, Needed};
 use super::spec::{After, DialogSpec, Fields, Shaped};
 use crate::app::{GlyphCraftApp, Msg};
 
@@ -72,6 +72,7 @@ fn choice(key: &str, label: &str, choices: Vec<(String, String)>, default: &str,
         group: None,
         blocks_ok: false,
         same_as: None,
+        names: Names::CHOICES,
     }
 }
 
@@ -89,7 +90,8 @@ fn source_fields(session: &Session) -> Vec<Field> {
             sources,
             THIS_FONT,
             "Where the outlines come from: this font (a copy of the current outlines), a font file or another open document",
-        ),
+        )
+        .with_names(Names::but(|word| word == THIS_FONT || word == FILE)),
         Field::open_file("file", "File", &["glyphcraft", "glyphs", "otf", "ttf"], "The font file, when Source is The File Below")
             .needed(Needed::While { key: "source", is: FILE }),
     ]
@@ -149,6 +151,7 @@ fn master_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<
         .map(|pair| {
             let key = format!("{MASTER_KEY}{}", pair.master);
             choice(&key, &pair.name, sources.clone(), &pair.from, "The source master this master's backgrounds are copied from")
+                .with_names(Names { label: true, ..Names::CHOICES })
         })
         .collect();
     if fields.is_empty() { Err("every master has a source master of its name".into()) } else { Ok(fields) }

@@ -150,7 +150,7 @@ fn remove_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<
             .collect();
         fields.push(Field::choice(
             "components",
-            &format!("Used {}", users.join(", ")),
+            &format!("Used {list}", list = users.join(", ")),
             &[("decompose", "Decompose them"), ("remove", "Remove them")],
             "decompose",
             "decompose first turns every component, corner, cap, segment component and brush that uses a removed glyph into outlines; remove deletes them",
@@ -196,7 +196,7 @@ fn glyph_names(report: &Value, key: &str) -> String {
         }
     }
     let shown = names.iter().take(NAMED).copied().collect::<Vec<_>>().join(", ");
-    if names.len() > NAMED { format!("{shown} and {} more", names.len() - NAMED) } else { shown }
+    if names.len() > NAMED { format!("{shown} and {n} more", n = names.len() - NAMED) } else { shown }
 }
 
 // ── Find and Replace ──

@@ -2,7 +2,7 @@
 //! is on.
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_model::Layer;
 use serde_json::{Value, json};
@@ -11,6 +11,7 @@ use super::hand::Hand;
 use super::p01_master::{StemWords, stem_name};
 use super::{Of, p01_master};
 use crate::app::models::hint_canvas::{Choice as Reference, PsHintBox, PsHintKind, ROUNDINGS, TtBox};
+use crate::app::tongue::Tongue;
 use crate::canvas::hinting::{MAX_PPM, MIN_PPM, RenderingIntent};
 use crate::dialogs::tt::deltas::{self, Outcome};
 use crate::places::PlaceCx;
@@ -171,15 +172,16 @@ fn values(ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, hint: &PsHintBox, mark
     }
     let room = row(ui, words.origin.as_str());
     if let Some(turn) = Number::new(words.origin.as_str(), hint.origin).show(ui, room) {
-        follow(cx, words.change.as_str(), turn, |v| set("origin", v));
+        follow(cx, HintWords::english().change.as_str(), turn, |v| set("origin", v));
     }
     let room = row(ui, words.stem.as_str());
     let field = Number::new(words.stem.as_str(), hint.size).range(-LARGEST..=LARGEST).off(marks == Marks::Ghost);
     if let Some(turn) = field.show(ui, room) {
-        follow(cx, words.change.as_str(), turn, |v| set("size", v));
+        follow(cx, HintWords::english().change.as_str(), turn, |v| set("size", v));
     }
+    let t = Tongue::of(ui);
     for (nth, warning) in hint.warnings.iter().enumerate() {
-        let _ = Row::new(("warning", nth), warning).icon(Icon::Warning).show(ui);
+        let _ = Row::new(("warning", nth), &t.message(warning)).icon(Icon::Warning).show(ui);
     }
 }
 

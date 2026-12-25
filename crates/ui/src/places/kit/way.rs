@@ -160,7 +160,7 @@ pub fn key(key: Key) -> Key {
 /// Whether a line of `text` is set from the right: the window reads that way and the text has words that do. A name out of the
 /// font, a number or code keeps its signs where they are written.
 pub fn line_from_right(text: &str) -> bool {
-    from_right() && text.chars().any(reads_from_right)
+    from_right() && text.chars().any(|c| reads_from_right(c) && !c.is_numeric())
 }
 
 /// Whether `c` belongs to a script that is written from the right: the blocks Unicode keeps for them.
@@ -189,7 +189,9 @@ mod tests {
         assert_eq!((key(Key::ArrowLeft), key(Key::ArrowUp)), (Key::ArrowRight, Key::ArrowUp));
         assert!(as_it_is(|| !Way::of(room).turns() && key(Key::ArrowLeft) == Key::ArrowLeft));
         assert!(Way::of(room).turns());
-        assert!(line_from_right("حرف A") && !line_from_right("\u{2212}12") && !line_from_right("A.alt"));
+        assert!(
+            line_from_right("حرف A") && !line_from_right("\u{2212}12") && !line_from_right("A.alt") && !line_from_right("\u{2212}\u{661}\u{662}")
+        );
         set(Direction::Ltr);
         assert!(!line_from_right("حرف"));
     }

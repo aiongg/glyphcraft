@@ -9,7 +9,7 @@ use std::sync::Arc;
 use craft::ui::contract::{Entry, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Id, Rect, Ui, Vec2, pos2};
 use glyphcraft_model::{Glyph, Master};
 use serde_json::json;
@@ -111,9 +111,11 @@ pub fn sign(ui: &mut Ui, cell: Rect, id: Id, bad: &Bad, made: &dyn Place, cx: &m
             cx.fire(CommandRef::with_params(view, json!({ "on": true })));
         }
     }
+    // The names of undo steps stay English.
+    let english = WeightsWords::english();
     // A drawing that would only be a copy is asked about in Weights.
-    let follows = || bad.again.as_ref().filter(|a| matches!(a, Again::Follows(_))).and_then(|a| a.command(bad.fault.label(&words)));
-    let repair = bad.fault.repair(&words).or_else(follows);
+    let follows = || bad.again.as_ref().filter(|a| matches!(a, Again::Follows(_))).and_then(|a| a.command(bad.fault.label(&english)));
+    let repair = bad.fault.repair(&english).or_else(follows);
     let mut choices: Vec<Entry<Do>> = Vec::new();
     if repair.is_some() {
         choices.push(Entry::new(Do::Repair, bad.fault.label(&words).to_string()));

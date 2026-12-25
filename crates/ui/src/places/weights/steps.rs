@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use craft::ui::runtime::env::WordSet as _;
 use egui::Ui;
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
@@ -11,6 +12,7 @@ use super::axis::{self, APART, Axis};
 use super::edit::{batch, step};
 use super::family::{Family, Style};
 use super::{Weights, WeightsWords, fill};
+use crate::app::plain_text;
 use crate::places::PlaceCx;
 use crate::places::kit::number;
 use crate::places::kit::panel::{Button, Section, Text, buttons, pair, row};
@@ -46,7 +48,7 @@ impl Weights {
         let ask = json!({ "glyph": letter, "location": axis::location(&cx.view.doc, weight), "by": "units" });
         let out = match cx.query("interpolation.evenStems", &ask) {
             Ok(out) => out,
-            Err(refusal) => return cx.say(refusal),
+            Err(refusal) => return cx.say(plain_text::refusal(&cx.app.tongue, &refusal, Some(&cx.view.doc.font))),
         };
         let moves: Vec<Value> = moves_of(&out).iter().map(|m| json!({ "from": m.from, "to": m.to })).collect();
         match out.get("axis") {
@@ -98,7 +100,7 @@ impl Weights {
         let ask = json!({ "glyph": &*cx.focus.glyph, "location": axis::location(&cx.view.doc, &style.weight), "widths": [width] });
         let out = match cx.query("interpolation.stems", &ask) {
             Ok(out) => out,
-            Err(refusal) => return cx.say(refusal),
+            Err(refusal) => return cx.say(plain_text::refusal(&cx.app.tongue, &refusal, Some(&cx.view.doc.font))),
         };
         let place = out.pointer("/places/0");
         let value = |key: &str| place.and_then(|p| p.get(key)).and_then(Value::as_f64);
@@ -119,7 +121,7 @@ impl Weights {
     fn even(&mut self, cx: &mut PlaceCx<'_>, style: &Style, by: &str, words: &WeightsWords) {
         let ask = json!({ "glyph": &*cx.focus.glyph, "location": axis::location(&cx.view.doc, &style.weight), "by": by });
         match cx.query("interpolation.evenStems", &ask) {
-            Err(refusal) => cx.say(refusal),
+            Err(refusal) => cx.say(plain_text::refusal(&cx.app.tongue, &refusal, Some(&cx.view.doc.font))),
             Ok(out) => {
                 let moves = moves_of(&out);
                 let lost = out.pointer("/steps").and_then(Value::as_array).is_some_and(|s| s.iter().any(|s| s.get("to").is_none_or(Value::is_null)));
@@ -189,7 +191,10 @@ impl Weights {
         let tag = family.along.and_then(|i| cx.view.doc.font.axes.get(i)).map(|a| a.tag.clone());
         if let Some(tag) = tag.filter(|_| pressed == 0) {
             self.finish(cx);
-            cx.edit(batch(words.take_places.as_str(), vec![step("font.instance.setPlaces", json!({ "axis": tag, "moves": moves }))]));
+            cx.edit(batch(
+                WeightsWords::english().take_places.as_str(),
+                vec![step("font.instance.setPlaces", json!({ "axis": tag, "moves": moves }))],
+            ));
         }
         self.proposal = None;
         ui.ctx().request_repaint();

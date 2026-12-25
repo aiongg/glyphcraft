@@ -2,7 +2,7 @@
 //! or in all, and whether it measures.
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::model::guide_data::MAX_MAGNETISM;
 use serde_json::{Value, json};
@@ -89,7 +89,7 @@ impl Form {
         let guide = cx.old_window().models.palette.info_box.guide.clone();
         let locked = guide.as_ref().is_some_and(|guide| guide.locked);
         let many = hand.selection.guides.len();
-        let (title, count) = if many > 1 { (&words.guides, many.to_string()) } else { (&words.guide, String::new()) };
+        let (title, count) = if many > 1 { (&words.guides, cx.app.tongue.count(many)) } else { (&words.guide, String::new()) };
         let delete = HeadIcon::new("delete", Icon::Trash, words.delete.as_str()).key("Delete").off(locked);
         if what(ui, Kind::Icon(Icon::Guide), title.as_str(), &count, vec![delete]).is_some() {
             let all: Vec<Value> = hand.selection.guides.iter().map(|g| json!({ "scope": g.scope.as_str(), "index": g.index })).collect();
@@ -107,7 +107,7 @@ fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, guide: &GuideBox, words: &GuideWords
     let ([x, y], slot) = pair(ui);
     for (rect, letter, name, key, now) in [(x, "X", &words.x, "x", guide.x), (y, "Y", &words.y, "y", guide.y)] {
         if let Some(turn) = Number::new(name.as_str(), Some(now)).letter(letter).off(guide.locked).show(ui, rect) {
-            follow(cx, words.moved.as_str(), turn, |v| set(guide, "guide.setProperties", json!({ key: v })));
+            follow(cx, GuideWords::english().moved.as_str(), turn, |v| set(guide, "guide.setProperties", json!({ key: v })));
         }
     }
     let icon = if guide.locked { Icon::Lock } else { Icon::Unlocked };
@@ -118,7 +118,7 @@ fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, guide: &GuideBox, words: &GuideWords
     let off = guide.locked || guide.angle_locked;
     let field = Number::new(words.angle.as_str(), Some(shown(guide.angle))).icon(Icon::Angle).unit("°").common(&[0.0, 45.0, 90.0, -45.0]);
     if let Some(turn) = field.off(off).show(ui, angle) {
-        follow(cx, words.turned.as_str(), turn, |v| set(guide, "guide.setProperties", json!({ "angle": v })));
+        follow(cx, GuideWords::english().turned.as_str(), turn, |v| set(guide, "guide.setProperties", json!({ "angle": v })));
     }
     if IconButton::new(Icon::RotateCw, words.turn.as_str()).off(off).show(ui, slot).clicked() {
         // Angles run counterclockwise.
@@ -154,7 +154,7 @@ fn advanced(ui: &mut Ui, cx: &mut PlaceCx<'_>, guide: &GuideBox, words: &GuideWo
     let room = row(ui, words.magnetism.as_str());
     let field = Number::new(words.magnetism.as_str(), Some(guide.magnetism)).range(0.0..=MAX_MAGNETISM).off(guide.locked);
     if let Some(turn) = field.show(ui, room) {
-        follow(cx, words.pulls.as_str(), turn, |v| set(guide, "guide.setAppearance", json!({ "magnetism": v })));
+        follow(cx, GuideWords::english().pulls.as_str(), turn, |v| set(guide, "guide.setAppearance", json!({ "magnetism": v })));
     }
     if let Some(on) = switch(ui, words.lock_angle.as_str(), Some(guide.angle_locked), guide.locked) {
         cx.edit(set(guide, "guide.setProperties", json!({ "angleLocked": on })));

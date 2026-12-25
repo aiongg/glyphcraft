@@ -28,7 +28,7 @@ pub const READY: bool = true;
 craft::ui::words! {
     /// The words of a component.
     pub struct ComponentWords {
-        several: template "glyphcraftComponentForm.several" = "{count} components";
+        several: count "glyphcraftComponentForm.several" = "{n} component" | "{n} components";
         using: template "glyphcraftComponentForm.using" = "Show Glyphs Using {name}";
         /// The title of those glyphs in the grid.
         users: template "glyphcraftComponentForm.users" = "Glyphs using {name}";
@@ -143,8 +143,8 @@ impl Parts {
 
     /// The head of the form.
     pub fn head(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ComponentWords, icon: Option<Icon>) {
-        let count = self.part.components.len().to_string();
-        let several = words.several.fill(&[("count", count.as_str())]);
+        let count = self.part.components.len();
+        let several = words.several.text(count as u64, &cx.app.tongue.count(count));
         let base = self.part.base.as_deref();
         let name = base.unwrap_or(several.as_str());
         let using = words.using.fill(&[("name", name)]);
@@ -167,15 +167,16 @@ impl Parts {
             HeadIcon::new("base", Icon::OpenGlyph, words.edit_base.as_str()).off(missing),
         ];
         match (what(ui, kind, name, "", icons), base) {
-            (Some("using"), Some(base)) => show_users(cx, base, words),
+            (Some("using"), Some(base)) => show_users(cx, base),
             (Some("base"), Some(base)) => cx.run("component.editBaseGlyph", json!({ "glyph": base })),
             _ => {}
         }
     }
 
     pub fn aligned(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ComponentWords) {
-        let label = words.aligned.as_str();
-        match switch(ui, label, self.placing.on, !self.placing.can) {
+        let english = ComponentWords::english();
+        let label = english.aligned.as_str();
+        match switch(ui, words.aligned.as_str(), self.placing.on, !self.placing.can) {
             // Where components or masters differ, the others are aligned too.
             Some(true) if self.placing.free => self.each(cx, label, "component.enableAutomaticAlignment", |state| state.alignable),
             Some(_) => self.each(cx, label, "component.disableAutomaticAlignment", |state| state.aligned),
@@ -189,7 +190,7 @@ impl Parts {
         let ([x, y], _) = pair(ui);
         for (rect, letter, name, key, now, free) in [(x, "X", &words.x, "x", part.x, part.x_free), (y, "Y", &words.y, "y", part.y, part.y_free)] {
             if let Some(turn) = Number::new(name.as_str(), now).letter(letter).off(!free).show(ui, rect) {
-                follow(cx, words.moved.as_str(), turn, |v| self.set(&[(key, v)]));
+                follow(cx, ComponentWords::english().moved.as_str(), turn, |v| self.set(&[(key, v)]));
             }
         }
     }
@@ -224,7 +225,7 @@ impl Parts {
         };
         let layers = self.hand.drawings(has);
         let extra = json!({ "components": part.components, "anchor": anchor });
-        cx.edit(self.hand.each(words.anchor.as_str(), &layers, "component.setAnchor", &extra));
+        cx.edit(self.hand.each(ComponentWords::english().anchor.as_str(), &layers, "component.setAnchor", &extra));
     }
 
     /// The layer of its base glyph the component is drawn from, or its own place on the axes; only where there is a choice.
@@ -254,7 +255,7 @@ impl Parts {
                 };
                 salted(ui, ("axis", nth), |ui| {
                     if let Some(turn) = Number::new(&name, axis.value).show(ui, field) {
-                        follow(cx, words.drawn_from.as_str(), turn, |v| {
+                        follow(cx, ComponentWords::english().drawn_from.as_str(), turn, |v| {
                             let mut location = others();
                             location.insert(axis.tag.clone(), json!(v));
                             let at = json!({ "component": source.component, "location": location });
@@ -271,10 +272,10 @@ impl Parts {
 }
 
 /// Shows the glyphs that have `base` as a component in the grid.
-fn show_users(cx: &mut PlaceCx<'_>, base: &str, words: &ComponentWords) {
+fn show_users(cx: &mut PlaceCx<'_>, base: &str) {
     let listed = cx.query("glyph.listComposites", &json!({ "glyph": base })).unwrap_or_default();
     let names = listed.get("composites").cloned().unwrap_or_else(|| json!([]));
-    let title = words.users.fill(&[("name", base)]);
+    let title = craft::i18n::fmt_plain(ComponentWords::english().users.as_str(), &[("name", base)]);
     cx.go(glyphs::DEF.id, json!({ "show": { "title": title.as_str(), "names": names } }));
 }
 
@@ -371,11 +372,11 @@ impl Form {
             let part = &parts.part;
             let field = Number::new(words.rotation.as_str(), part.rotation).icon(Icon::Angle).unit("°").range(-360.0..=360.0);
             if let Some(turn) = field.off(!part.editable).show(ui, rotation) {
-                follow(cx, words.rotated.as_str(), turn, |v| parts.set(&[("rotation", v)]));
+                follow(cx, ComponentWords::english().rotated.as_str(), turn, |v| parts.set(&[("rotation", v)]));
             }
             let field = Number::new(words.slant.as_str(), part.slant).icon(Icon::Slant).unit("°").range(-STEEPEST..=STEEPEST);
             if let Some(turn) = field.off(!part.editable).show(ui, slant) {
-                follow(cx, words.slanted.as_str(), turn, |v| parts.set(&[("slant", v)]));
+                follow(cx, ComponentWords::english().slanted.as_str(), turn, |v| parts.set(&[("slant", v)]));
             }
         });
         parts.source(ui, cx, words);
@@ -397,7 +398,7 @@ impl Form {
                 let ratio = if key == "scaleX" { y / x } else { x / y };
                 ratio.is_finite().then_some(ratio)
             });
-            follow(cx, words.scaled.as_str(), turn, |v| match ratio {
+            follow(cx, ComponentWords::english().scaled.as_str(), turn, |v| match ratio {
                 Some(ratio) => parts.set(&[(key, v), (other, (v * ratio).clamp(-LARGEST, LARGEST))]),
                 None => parts.set(&[(key, v)]),
             });

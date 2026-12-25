@@ -11,6 +11,7 @@
 //! | a secondary click on a cell | `compareFamily.openGlyph` in that cell's document |
 
 use craft::behavior::{ColumnKey, ColumnWidth, DisplayOrder, ItemSource};
+use craft::i18n::fmt;
 use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, CollectionEvent, ColumnSpec, Entry, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Tracked};
@@ -26,6 +27,9 @@ use serde_json::{Value, json};
 
 use crate::app::Msg;
 use crate::app::models::compare::{CompareFamilyModel, FamilyRow};
+use crate::app::notices::counted;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::shell::compare_family::{ATTRIBUTES, FILTERS};
 
 craft::ui::words! {
@@ -50,8 +54,10 @@ craft::ui::words! {
         no_value: "glyphcraftCompareFamily.noValue" = "--";
         no_match: "glyphcraftCompareFamily.noMatch" = "No glyph matches the filter.";
         not_read: "glyphcraftCompareFamily.notRead" = "Press Update to read the open documents.";
-        of: "glyphcraftCompareFamily.of" = "of";
-        listed: "glyphcraftCompareFamily.listed" = "glyphs are listed.";
+        /// How many rows of all the table shows.
+        listed: count "glyphcraftCompareFamily.listed" = "{n} of {total} glyphs are listed." | "{n} of {total} glyphs are listed.";
+        /// A cell of the attribute Glyphs: the glyph's advance width.
+        width: template "glyphcraftCompareFamily.width" = "width {value}";
     }
 }
 
@@ -79,7 +85,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     let _ = Stack::new().fill_width().show(ui, |ui, _| {
         toolbar(ui, &words, model, sent);
         if let Some(error) = &model.error {
-            Text::new(error.clone()).show(ui);
+            Text::new(plain_text::refusal(&Tongue::of(ui), error, None)).show(ui);
         } else if model.attribute.is_empty() {
             Text::new(words.not_read.clone()).shade(Shade::Muted).show(ui);
         } else {
@@ -164,6 +170,8 @@ fn table(ui: &mut Ui, words: &CompareFamilyWords, model: &CompareFamilyModel, se
                     words.missing.as_str().to_string()
                 } else if cell.empty {
                     words.no_value.as_str().to_string()
+                } else if let Some(value) = cell.text.strip_prefix("width ").filter(|_| model.attribute == "glyphs") {
+                    words.width.fill(&[("value", value)])
                 } else {
                     cell.text.clone()
                 };
@@ -186,7 +194,8 @@ fn table(ui: &mut Ui, words: &CompareFamilyWords, model: &CompareFamilyModel, se
         sent.extend(msg);
     }
     if model.total > rows.len() {
-        Text::new(format!("{} {} {} {}", rows.len(), words.of.as_str(), model.total, words.listed.as_str())).shade(Shade::Muted).show(ui);
+        let t = Tongue::of(ui);
+        Text::new(fmt(&counted(&t, &words.listed, rows.len()), &[("total", &t.count(model.total))])).shade(Shade::Muted).show(ui);
     }
 }
 

@@ -264,7 +264,7 @@ pub fn grid_shapes(cx: &PaintCx<'_>) -> Drawn {
             if cx.display.metrics_names
                 && let Some(left) = screen(cx, 0.0, line.y)
             {
-                let name = line.name.as_deref().unwrap_or(&line.kind);
+                let name = line.name.as_deref().unwrap_or_else(|| cx.words.height(&line.kind));
                 out.label(
                     Pos2::new(left.x + cx.tokens.label_gap, left.y - 2.0),
                     Align2::LEFT_BOTTOM,

@@ -11,6 +11,8 @@ use super::cells::{self, By, Head};
 use super::known::Known;
 use super::ready::{self, missing_marks};
 use super::{Adding, Marks, MarksWords};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, HeadIcon, MenuRow, Row, Section, Segment};
 use crate::places::kit::{self, Icon, Way, say};
@@ -144,7 +146,7 @@ impl Marks {
     #[allow(clippy::too_many_arguments)]
     fn mark_row(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords, known: &Known, weight: &Weight, mark: &Arc<str>, on: bool) {
         let lack = self.lack(known, weight, mark);
-        let count = lack.to_string();
+        let count = Tongue::of(ui).count(lack);
         let wide = if lack > 0 { kit::mark_width(ui, &count) } else { 0.0 };
         let (view, ink) = (&cx.view, cx.ink);
         let paint = |ui: &Ui, room: Rect| {
@@ -219,7 +221,7 @@ impl Marks {
         let Some(adding) = &mut self.adding else { return };
         let look = Look::of(ui);
         let count = adding.rows.iter().filter(|r| r.on).count();
-        let label = super::fill(words.add_count.as_str(), "count", &count.to_string());
+        let label = counted(&Tongue::of(ui), &words.add_count, count);
         let (_, pressed) = panel::body_and_foot(
             ui,
             "marks.add",

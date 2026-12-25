@@ -75,6 +75,7 @@ use self::catalog::{Catalog, Kind, TOOL_PREFIX};
 use self::files::Picks;
 use self::models::{Models, ProjectCx, Stamp};
 pub use self::msg::{Msg, Preview, ViewMsg};
+use self::notices::Told;
 use crate::shell::dock::{self, PanelId};
 use crate::shell::every_weight;
 
@@ -714,7 +715,7 @@ impl GlyphCraftApp {
                 }
                 let of_masters = (origin == Origin::Person && self.places.is_some()).then(|| command.clone());
                 let every = if origin == Origin::Person { every_weight::everywhere(self, &command) } else { None };
-                let left_out = every.as_ref().and_then(every_weight::Everywhere::notice);
+                let left_out = every.as_ref().and_then(|every| every.told(&self.tongue));
                 let asked = command.id.clone();
                 let command = every.map_or(command, |every| every.command);
                 let mut params = if command.params.is_null() { json!({}) } else { command.params.clone() };
@@ -812,25 +813,30 @@ impl GlyphCraftApp {
                 crate::shell::extension_downloads::after_run(self, &command.id, &params, &reply);
                 web_store::after_run(self, &command.id, &params, &reply);
                 crate::shell::text_preview::note_export(&mut self.view.text_preview, &reply);
-                let locked = self.session.font().ok().and_then(|font| font_view::locked_notice(font, &reply));
-                let told = own.as_ref().and_then(|(one, own)| self.after_command(one, own).or_else(|| notices::notice(&one.id, own)));
-                let notice = told.or_else(|| self.after_command(&command, &reply)).or_else(|| notices::notice(&command.id, &reply));
+                let locked = self.session.font().ok().and_then(|font| Told::of(&self.tongue, |t| font_view::locked_notice(t, font, &reply)));
+                let told = own.as_ref().and_then(|(one, own)| self.after_command(one, own).or_else(|| self.notice(&one.id, own)));
+                let notice = told.or_else(|| self.after_command(&command, &reply)).or_else(|| self.notice(&command.id, &reply));
                 let notice = notice.or(locked).or(left_out);
                 let exported = if origin == Origin::Person { export_results::after_run(self, &command.id, &reply) } else { None };
-                let told = of_masters.zip(font_before).zip(self.session.font().ok());
-                let told = told.and_then(|((asked, before), font)| crate::shell::every_master::message(&before, font, &asked, &reply));
+                // While a path is being drawn nothing is said of the masters: one draws them one after the other.
+                let drawing = self.tools.by_tool && self.tools.drawing();
+                let told = of_masters.filter(|_| !drawing).zip(font_before).zip(self.session.font().ok());
+                let told = told.and_then(|((asked, before), font)| crate::shell::every_master::message_in(&self.tongue, &before, font, &asked, &reply));
                 if let Some(mut told) = told {
                     // What the command itself warns of. The layers it left alone are in the message.
-                    let warns = own.as_ref().filter(|(_, own)| own.get("matched").is_none()).and_then(|(one, own)| notices::notice(&one.id, own));
+                    let warns = own.as_ref().filter(|(_, own)| own.get("matched").is_none()).and_then(|(one, own)| self.notice(&one.id, own));
                     if let Some(warns) = warns {
-                        told.words = format!("{}. {warns}", told.words.trim_end_matches('.'));
+                        told.words = format!("{}. {}", told.words.trim_end_matches('.'), warns.english);
+                        told.shown = format!("{}. {}", told.shown.trim_end_matches('.'), warns.shown);
                     }
                     self.tell(told);
-                } else if let Some(notice) = opened.pop().or(exported).or(notice) {
+                } else if let Some(notice) = opened.pop().or(exported) {
                     self.status = notice;
+                } else if let Some(notice) = notice {
+                    self.notify(notice);
                 }
-                if let Some(name) = first_name {
-                    self.status = first_name::says(&name);
+                if let Some(told) = first_name.and_then(|name| first_name::says(&self.tongue, &name)) {
+                    self.notify(told);
                 }
                 if let Some(refused) = refused {
                     // The command did its work, but what somebody typed is not in the font.
@@ -875,10 +881,21 @@ impl GlyphCraftApp {
 
     /// Says what a command did to the masters, with its button.
     pub(crate) fn tell(&mut self, told: crate::shell::every_master::Told) {
-        self.status.clone_from(&told.words);
+        self.notify(Told::both(&self.tongue, told.words.clone(), told.shown.clone()));
         if let Some(places) = &mut self.places {
             places.told = Some(told);
         }
+    }
+
+    /// Has the status line say `told`, which the window draws in its own language.
+    pub(crate) fn notify(&mut self, told: Told) {
+        self.status.clone_from(&told.english);
+        self.told = Some(told);
+    }
+
+    /// What the reply of the command `id` calls for ([`notices::written`]).
+    pub(crate) fn notice(&self, id: &str, reply: &Value) -> Option<Told> {
+        notices::told(&self.tongue, self.session.font().ok(), id, reply)
     }
 
     /// One step of a change a place has open. Steps after its end, which a place posted before it heard of it, do nothing.

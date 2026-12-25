@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::Rect as Area;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Side as Stored};
 use serde_json::json;
@@ -232,8 +232,7 @@ impl Kern {
                 let choices = [Segment::words(false, with.as_str()).off(off), Segment::words(true, without.as_str()).off(off)];
                 pressed.alone = panel::segments(ui, line, Some(alone), &choices);
                 if let Some(group) = &group {
-                    let count =
-                        if many == 1 { words.one_glyph.as_str().to_string() } else { fill(words.glyphs.as_str(), "count", &many.to_string()) };
+                    let count = words.glyphs.text(many as u64, &cx.app.tongue.count(many));
                     panel::over_list(ui, group, &count);
                 }
                 pressed.pick = Strip::new(id, &names).on(Some(&**own)).wrap().most(most).show(ui, &t.view, cx.ink);
@@ -292,7 +291,7 @@ impl Kern {
         let weight = t.view.weight();
         let masters: Vec<String> = weight.into_iter().flat_map(|w| w.sources()).filter(|master| has(master)).map(str::to_string).collect();
         let gone = masters.into_iter().map(|master| (master, one.direction, gone.clone()));
-        cx.edit(values::batch(words.delete_exception.as_str(), values::by_table("kerning.deletePairs", gone)));
+        cx.edit(values::batch(KernToolWords::english().delete_exception.as_str(), values::by_table("kerning.deletePairs", gone)));
     }
 
     /// A new line with the held pair once for every glyph of the group at `side`, so that one sees the value at each.

@@ -45,7 +45,7 @@ craft::ui::words! {
         style: "glyphcraftLine.style" = "Style";
         axes: "glyphcraftLine.axes" = "Axes";
         add_style: "glyphcraftLine.addStyle" = "Add Style";
-        reset: "glyphcraftLine.reset" = "Reset {axis}";
+        reset: template "glyphcraftLine.reset" = "Reset {axis}";
         features: "glyphcraftLine.features" = "Features";
         show_features: "glyphcraftLine.showFeatures" = "Show Features";
         reset_features: "glyphcraftLine.resetFeatures" = "Reset Features";
@@ -188,7 +188,7 @@ impl Form {
         let mut out: Vec<(String, String)> = Vec::new();
         for tag in own.chain(filed).chain(kern).filter(|tag| !tag.is_empty()) {
             if out.iter().all(|(there, _)| there != tag) {
-                out.push((tag.to_string(), effects::title(doc, tag)));
+                out.push((tag.to_string(), effects::title_in(&cx.app.tongue, doc, tag)));
             }
         }
         out
@@ -276,7 +276,7 @@ fn places(ui: &mut Ui, id: TextId, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, wo
             };
             let name = axis_names::called(ui, &scale.tag, &scale.name);
             over_list(ui, &name, "");
-            let reset = words.reset.as_str().replace("{axis}", &name);
+            let reset = words.reset.fill(&[("axis", &name)]);
             let slider = Slider::new(scale.field(&name, ALONG)).dots(&dots).usual(scale.shown(scale.home), &reset);
             let turn = slider.show(ui);
             let slot = cx.slot.with(("line axis", scale.axis));

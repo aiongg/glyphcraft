@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::host::PickRequest;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Ui, vec2};
 use glyphcraft_engine::color::layers::{ColorLayerKind, ICOLOR_SIZES};
 use glyphcraft_model::Layer;
@@ -42,7 +42,7 @@ impl Colors {
         let steps = here.in_step().into_iter().map(|id| step(command, json!({ "glyph": &*here.name, "layer": id, "fit": true, "add": true })));
         let came = Rc::new(Cell::new(false));
         self.asked = Some(Asked { doc: cx.view.doc.id, glyph: Arc::clone(&here.name), came: Rc::clone(&came), before: here.ids() });
-        ask(svg, words.add.as_str(), steps.collect(), Some(came), words, cx);
+        ask(svg, ColorWords::english().add.as_str(), steps.collect(), Some(came), words, cx);
     }
 
     /// Leads to the layer that came with its file.
@@ -74,7 +74,7 @@ impl Colors {
             let svg = *kind == ColorLayerKind::Svg;
             let command = if svg { "layer.setSvgImage" } else { "layer.setIColorImage" };
             let one = |id: &String| step(command, json!({ "glyph": &*here.name, "layer": id, "fit": true }));
-            ask(svg, words.choose_file.as_str(), kin.iter().map(one).collect(), None, &words, cx);
+            ask(svg, ColorWords::english().choose_file.as_str(), kin.iter().map(one).collect(), None, &words, cx);
         }
         let ColorLayerKind::IColor(pixels) = kind else { return };
         ui.horizontal(|ui| {
@@ -91,7 +91,7 @@ impl Colors {
             };
             let to = to.round().clamp(f64::from(*ICOLOR_SIZES.start()), f64::from(*ICOLOR_SIZES.end())) as u16;
             let one = |id: &String| -> Value { step("layer.setIColorSize", json!({ "glyph": &*here.name, "layer": id, "size": to })) };
-            batch(cx, words.picture_size.as_str(), kin.iter().map(one).collect());
+            batch(cx, ColorWords::english().picture_size.as_str(), kin.iter().map(one).collect());
         });
     }
 }
@@ -102,7 +102,8 @@ fn ask(svg: bool, label: &str, steps: Vec<Value>, came: Option<Rc<Cell<bool>>>, 
     let request = PickRequest::open("image").title(words.choose_file.as_str());
     let request = if svg { request.filter(words.svg_files.as_str(), &["svg"]) } else { request.filter(words.pictures.as_str(), &BITMAP_EXTENSIONS) };
     let label = label.to_string();
-    cx.pick(request, words.no_window.as_str(), move |path| {
+    // Said in the status line.
+    cx.pick(request, ColorWords::english().no_window.as_str(), move |path| {
         let mut steps = steps.clone();
         for params in steps.iter_mut().filter_map(|step| step.get_mut("params")) {
             put(params, "path", path.to_string_lossy());

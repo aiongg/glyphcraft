@@ -19,6 +19,7 @@ use craft::ui::text::TextField;
 use egui::Ui;
 
 use crate::app::models::font_features::{EntryPane, FindModel};
+use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 
 craft::ui::words! {
@@ -38,8 +39,9 @@ craft::ui::words! {
         all_entries: "glyphcraftFeatureFind.allEntries" = "All Entries";
         close: "glyphcraftFeatureFind.close" = "Close Find";
         no_matches: "glyphcraftFeatureFind.noMatches" = "No matches";
-        matches: "glyphcraftFeatureFind.matches" = "matches";
-        here: "glyphcraftFeatureFind.here" = "here";
+        matches: count "glyphcraftFeatureFind.matches" = "{n} matches" | "{n} matches";
+        /// The matches in all entries, then those in the shown one.
+        here: template "glyphcraftFeatureFind.here" = "{matches}, {n} here";
     }
 }
 
@@ -85,7 +87,7 @@ pub fn bar(ui: &mut Ui, entry: &EntryPane, sent: &mut Vec<Msg>) -> Option<FindAc
         if query.submitted && any {
             action = Some(FindAction::Next);
         }
-        Text::new(count_text(found, &words)).shade(Shade::Muted).show(ui);
+        Text::new(count_text(found, &words, &Tongue::of(ui))).shade(Shade::Muted).show(ui);
         if Button::new(words.previous.clone()).enabled(any).id_salt("glyphcraftFeatureFind.previous").show(ui).clicked() && any {
             action = Some(FindAction::Previous);
         }
@@ -140,9 +142,9 @@ pub fn bar(ui: &mut Ui, entry: &EntryPane, sent: &mut Vec<Msg>) -> Option<FindAc
 
 /// The count beside the query: why it cannot run, nothing while it is empty, else the matches (in the shown entry
 /// too, in the all-entries scope).
-fn count_text(found: &FindModel, words: &CodeFindWords) -> String {
+fn count_text(found: &FindModel, words: &CodeFindWords, t: &Tongue) -> String {
     if let Some(problem) = &found.problem {
-        return problem.clone();
+        return t.message(problem).into_owned();
     }
     if found.state.query.is_empty() {
         return String::new();
@@ -151,9 +153,9 @@ fn count_text(found: &FindModel, words: &CodeFindWords) -> String {
         return words.no_matches.as_str().to_string();
     }
     let more = if found.truncated { "+" } else { "" };
-    let mut text = format!("{}{more} {}", found.total, words.matches.as_str());
+    let mut text = words.matches.text(found.total as u64, &format!("{}{more}", t.count(found.total)));
     if found.state.all_entries {
-        text = format!("{text}, {} {}", found.here.len(), words.here.as_str());
+        text = words.here.fill(&[("matches", &text), ("n", &t.count(found.here.len()))]);
     }
     text
 }

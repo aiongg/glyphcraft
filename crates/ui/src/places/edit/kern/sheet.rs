@@ -376,7 +376,7 @@ impl Kern {
                 return self.gap_rows(ui, cx, (view, held), &shown, words);
             }
             let said = match scope {
-                _ if !whole => self.sheet.wide.failure().filter(|_| scope == Scope::Font).unwrap_or_default().to_string(),
+                _ if !whole => cx.app.tongue.message(self.sheet.wide.failure().filter(|_| scope == Scope::Font).unwrap_or_default()).into_owned(),
                 _ if looked_at == 0 => words.no_pairs.as_str().to_string(),
                 Scope::Line => own.none_in_line.as_str().to_string(),
                 Scope::Pair => fill(own.none_in_pair.as_str(), "pair", &held.map(|pair| show(view, pair)).unwrap_or_default()),

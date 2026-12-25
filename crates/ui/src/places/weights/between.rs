@@ -2,11 +2,12 @@
 
 use std::rc::Rc;
 
+use craft::ui::runtime::env::WordSet as _;
 use egui::{Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
 use super::axis::{APART, Axis};
 use super::edit::batch;
-use super::{Show, Weights, WeightsWords, add, fill, names};
+use super::{Show, Weights, WeightsWords, add, names, step_name};
 use crate::places::PlaceCx;
 use crate::places::edit::space::links::{self, Entered};
 use crate::places::kit::{self, number};
@@ -71,7 +72,7 @@ impl Weights {
             steps.push(add::style(&doc.font, &name, add::places(&doc.font, &axis.weight(now).location), class));
             self.finish(cx);
             self.hold_next = Some(now);
-            cx.edit(batch(&fill(words.add_step.as_str(), "name", &name), steps));
+            cx.edit(batch(&step_name(WeightsWords::english().add_step.as_str(), "name", &name), steps));
         }
     }
 

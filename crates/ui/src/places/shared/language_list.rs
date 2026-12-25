@@ -18,6 +18,7 @@ use glyphcraft_engine::language_list::{Entry, finds, folded};
 use glyphcraft_model::glyphdata::sets::Language;
 
 use super::languages::First;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon};
 
@@ -65,6 +66,8 @@ pub struct Listing {
     keys: HashMap<String, usize>,
     /// The scripts the font is made for; none for a font without letters.
     scripts: HashSet<String>,
+    /// The names of `all` in the language of the window; empty in English.
+    named: Vec<String>,
 }
 
 /// The scripts a font with the characters `has` is made for: it has half the letters of one of their languages, or more
@@ -110,6 +113,14 @@ fn usual(all: &[Entry], script: &[usize]) -> Vec<usize> {
 impl Listing {
     /// The list for a font with the characters `has`. A font without letters is of every script.
     pub fn of(all: Arc<Vec<Entry>>, has: impl Fn(char) -> bool, first: &First) -> Listing {
+        Listing::of_in(&Tongue::default(), all, has, first)
+    }
+
+    /// [`Listing::of`] with the names, and the order by them, in the language of `t`. A language the person added keeps its
+    /// name.
+    pub fn of_in(t: &Tongue, all: Arc<Vec<Entry>>, has: impl Fn(char) -> bool, first: &First) -> Listing {
+        let name = |l: &Entry| if l.built_in { t.name(&l.name).into_owned() } else { l.name.clone() };
+        let named: Vec<String> = if t.is_english() { Vec::new() } else { all.iter().map(name).collect() };
         let scripts = scripts_of(&all, has);
         let written = |language: &Entry| scripts.is_empty() || scripts.contains(language.script.as_str());
         let keys: HashMap<String, usize> = all.iter().enumerate().map(|(at, l)| (key_of(l), at)).collect();
@@ -138,11 +149,16 @@ impl Listing {
 
         let mut rest: Vec<usize> = (0..all.len()).filter(|at| !seen.contains(at)).collect();
         // `'Auhelawa` stands at A.
-        let name = |l: &Entry| folded(l.name.trim_start_matches(|c: char| !c.is_alphanumeric()));
-        rest.sort_by_cached_key(|at| all.get(*at).map(|l| (!written(l), name(l), l.id.clone())));
+        let name = |at: usize, l: &Entry| folded(named.get(at).unwrap_or(&l.name).trim_start_matches(|c: char| !c.is_alphanumeric()));
+        rest.sort_by_cached_key(|at| all.get(*at).map(|l| (!written(l), name(*at, l), l.id.clone())));
         order.extend(rest);
         let scripts = scripts.into_iter().map(str::to_string).collect();
-        Listing { order, top, keys, scripts, all }
+        Listing { order, top, keys, scripts, named, all }
+    }
+
+    /// What the language at `place` of [`Listing::all`] is called in the language of the window.
+    pub fn name(&self, place: usize) -> &str {
+        self.named.get(place).or_else(|| self.all.get(place).map(|l| &l.name)).map_or("", String::as_str)
     }
 
     /// The scripts the font is made for, by the glyph data's ids; none for a font without letters.
@@ -155,12 +171,12 @@ impl Listing {
         self.keys.get(key).copied()
     }
 
-    /// Whether `text` begins the name of a language, in English or in its own words, with every accent as it is there:
+    /// Whether `text` begins the name of a language, in the language of the window, in English or in its own words, with every accent as it is there:
     /// for a field that takes letters too.
     pub fn names(&self, text: &str) -> bool {
         let text = text.to_lowercase();
         let begins = |l: &Entry| l.name.to_lowercase().starts_with(&text) || l.own_name.to_lowercase().starts_with(&text);
-        text.chars().count() > 1 && self.all.iter().any(begins)
+        text.chars().count() > 1 && (self.all.iter().any(begins) || self.named.iter().any(|name| name.to_lowercase().starts_with(&text)))
     }
 
     /// The languages at the top.
@@ -185,11 +201,16 @@ impl Listing {
         let query = folded(find);
         let query = query.trim();
         if !query.is_empty() {
-            let found = self.order.iter().copied().filter(|at| self.all.get(*at).is_some_and(|l| finds(l, query)));
+            let found =
+                self.order.iter().copied().filter(|at| {
+                    self.all.get(*at).is_some_and(|l| finds(l, query)) || self.named.get(*at).is_some_and(|n| folded(n).contains(query))
+                });
             let (gone, mut found): (Vec<usize>, Vec<usize>) = found.partition(out);
             // `de` is German before it is Indonesian and Swedish.
             let begins = |l: &Entry| folded(&l.id) == query || folded(&l.name).starts_with(query) || folded(&l.own_name).starts_with(query);
-            found.sort_by_cached_key(|at| !self.all.get(*at).is_some_and(begins));
+            found.sort_by_cached_key(|at| {
+                !self.all.get(*at).is_some_and(begins) && !self.named.get(*at).is_some_and(|n| folded(n).starts_with(query))
+            });
             let more = (!gone.is_empty()).then_some(Row::LeftOut(gone.len()));
             return found.into_iter().map(Row::Language).chain(more).collect();
         }
@@ -270,7 +291,7 @@ impl PlaceCx<'_> {
     /// The languages in the order every place lists them, for this font.
     pub fn language_list(&mut self) -> Arc<Listing> {
         let all = self.app.session.languages().unwrap_or_default();
-        self.languages.list(all, &self.view.doc)
+        self.languages.list(&self.app.tongue, all, &self.view.doc)
     }
 }
 

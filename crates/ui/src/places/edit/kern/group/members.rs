@@ -127,7 +127,7 @@ impl Page {
             self.drag(&name, &view);
         }
         if let (Some(name), Some(group)) = (added, self.shown().map(str::to_string)) {
-            self.put_along(&[name], &Pick::Into(group), cx, words);
+            self.put_along(&[name], &Pick::Into(group), cx);
         }
     }
 

@@ -4,7 +4,7 @@
 use std::ops::RangeInclusive;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::{Env, Label};
+use craft::ui::runtime::env::{Env, Label, WordSet as _};
 use egui::{Rect, Ui, vec2};
 use glyphcraft_engine::fontinfo::UPM_RANGE;
 use serde_json::{Map, Value, json};
@@ -12,6 +12,8 @@ use serde_json::{Map, Value, json};
 use super::fields::{self, Fields};
 use crate::app::models::font_exports::sentence;
 use crate::app::models::font_info::{FieldWarning, field_warnings};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::panels::font_info::param_value::number_json;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, Choice, List, Number, Section, Turn};
@@ -68,6 +70,9 @@ const FAR: f64 = 10_000.0;
 const FINEST: f64 = 1000.0;
 const NEAR: f64 = 0.001;
 
+/// The name of a field, in the language of the words.
+type Named = fn(&FontPageWords) -> &Label;
+
 /// What the page knows of the font, for one revision of it.
 #[derive(Default)]
 pub struct Settings {
@@ -107,8 +112,8 @@ impl Settings {
         fields.unfold(cx, "info.units", &[UNITS, SCALE, GRID, SUBDIVISION]);
         Section::new("info.units", words.units_and_grid.as_str()).show(ui, cx, |ui, cx| {
             self.units(ui, cx, fields, &words);
-            self.number(ui, cx, fields, (GRID, &words.grid), (0.0..=FAR, 3), &words);
-            self.number(ui, cx, fields, (SUBDIVISION, &words.subdivision), (1.0..=FINEST, 0), &words);
+            self.number(ui, cx, fields, (GRID, |words| &words.grid), (0.0..=FAR, 3), &words);
+            self.number(ui, cx, fields, (SUBDIVISION, |words| &words.subdivision), (1.0..=FINEST, 0), &words);
             self.scale(ui, cx, fields, &words);
         });
         fields.unfold(cx, "info.behavior", &[OWN_NAMES, BY_HAND, ALTERNATES]);
@@ -142,8 +147,8 @@ impl Settings {
         });
         fields.unfold(cx, "info.arrows", &[SHIFT, COMMAND]);
         Section::new("info.arrows", words.arrows.as_str()).show(ui, cx, |ui, cx| {
-            let command = if cfg!(target_os = "macos") { &words.command } else { &words.ctrl };
-            self.number(ui, cx, fields, (SHIFT, &words.shift), (NEAR..=FAR, 3), &words);
+            let command: Named = if cfg!(target_os = "macos") { |words| &words.command } else { |words| &words.ctrl };
+            self.number(ui, cx, fields, (SHIFT, |words| &words.shift), (NEAR..=FAR, 3), &words);
             self.number(ui, cx, fields, (COMMAND, command), (NEAR..=FAR, 3), &words);
         });
     }
@@ -155,11 +160,12 @@ impl Settings {
         let now = f64::from(cx.view.doc.font.units_per_em);
         if let Some(turn) = fields.number(ui, UNITS, units_field(name, now), rect, words.wrong.as_str()) {
             let command = |to: f64| CommandRef::with_params("font.info.set", json!({ "values": { UNITS: number_json(to) } }));
-            fields.turn(cx, UNITS, name, turn, command);
+            fields.turn(cx, UNITS, FontPageWords::english().units.as_str(), turn, command);
         }
         fields.fault(ui, UNITS);
         for warning in self.warnings.iter().filter(|warning| warning.field == UNITS) {
-            fields::lines(ui, &sentence(&warning.message), Look::of(ui).warn);
+            let why = plain_text::refusal(&Tongue::of(ui), &warning.message, None);
+            fields::lines(ui, &sentence(&why), Look::of(ui).warn);
         }
     }
 
@@ -169,15 +175,15 @@ impl Settings {
         ui: &mut Ui,
         cx: &mut PlaceCx<'_>,
         fields: &mut Fields,
-        (key, name): (&'static str, &Label),
+        (key, named): (&'static str, Named),
         (range, decimals): (RangeInclusive<f64>, usize),
         words: &FontPageWords,
     ) {
-        let name = name.as_str();
+        let name = named(words).as_str();
         let rect = panel::row(ui, name);
         let number = Number::new(name, self.values.get(key).and_then(Value::as_f64)).range(range).decimals(decimals);
         if let Some(turn) = fields.number(ui, key, number, rect, words.wrong.as_str()) {
-            fields.turn(cx, key, name, turn, |to| set(key, number_json(to)));
+            fields.turn(cx, key, named(&FontPageWords::english()).as_str(), turn, |to| set(key, number_json(to)));
         }
         fields.fault(ui, key);
     }

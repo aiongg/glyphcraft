@@ -15,7 +15,7 @@ use super::{FeaturesPlace, FeaturesWords, features};
 use crate::app::models::font_features::FeaturesModel;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::banner;
-use crate::places::kit::{Icon, Way, lay_line, say};
+use crate::places::kit::{self, Icon, Way, lay_line, say};
 use crate::places::proof::lacking::{self, Lacking};
 use crate::places::proof::set::{self, Letter, Room, SetLine, Setting};
 use crate::places::proof::{Page, ProofWords, effects, texts};
@@ -257,8 +257,8 @@ impl Drawing<'_> {
             Source::Glyph(name) => name.to_string(),
             Source::Fallback(c) => c.to_string(),
         });
-        let name = format!("{word}: {}", names.collect::<Vec<String>>().join(" "));
-        let response = ui.interact(area, ui.scope_id().with(("features line", word)), Sense::hover());
+        let name = kit::named(ui, word, &names.collect::<Vec<String>>().join(" "));
+        let response = ui.interact(area, ui.scope_id().with(("features line", kit::key(ui, word))), Sense::hover());
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
         let mut lacking = Lacking::default();
         let base = middle + MIDDLE * size_;

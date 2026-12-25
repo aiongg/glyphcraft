@@ -19,7 +19,7 @@ use glyphcraft_engine::model::plist::Value as Plist;
 use glyphcraft_engine::model::{Font, Params};
 use serde_json::{Map, Value, json};
 
-use super::super::fields::{Field, MAX_FIELDS};
+use super::super::fields::{Field, MAX_FIELDS, Names};
 use super::super::spec::{DialogSpec, Fields, Shaped};
 use super::no_link;
 
@@ -40,22 +40,22 @@ pub const VIRTUAL_MASTER_DIALOG: DialogSpec = DialogSpec::new(
 /// Parameters of `font.customParameters.set` the dialogs pass through, so no axis may have one of these names.
 const RESERVED: [&str; 6] = ["scope", "targets", "name", "index", "value", "enabled"];
 
-/// One number field per axis of the active font, keyed and labelled by the axis name.
-pub fn location_fields(session: &Session, doc: &str) -> Vec<Field> {
+/// One number field per axis of the active font, keyed and labelled by the axis name; `doc` is its help for the axis's tag.
+pub fn location_fields(session: &Session, doc: fn(&str) -> String) -> Vec<Field> {
     let Ok(font) = session.font() else { return Vec::new() };
     font.axes
         .iter()
         .take(MAX_FIELDS)
-        .map(|a| Field::number(&a.name, &a.name, -MAX_COORDINATE, MAX_COORDINATE, 0.0, &format!("{doc} ({})", a.tag)))
+        .map(|a| Field::number(&a.name, &a.name, -MAX_COORDINATE, MAX_COORDINATE, 0.0, &doc(&a.tag)).with_names(Names::LABEL))
         .collect()
 }
 
 fn fields(session: &Session) -> Vec<Field> {
-    location_fields(session, "The external coordinate on this axis")
+    location_fields(session, |tag| format!("The external coordinate on this axis ({tag})"))
 }
 
 fn virtual_fields(session: &Session) -> Vec<Field> {
-    location_fields(session, "The virtual master's coordinate on this axis")
+    location_fields(session, |tag| format!("The virtual master's coordinate on this axis ({tag})"))
 }
 
 /// Refuses a font the dialog cannot show: no axes, more axes than fields, or an axis named like one of the command's

@@ -29,12 +29,14 @@ mod plain;
 pub mod repairs;
 pub mod unattached;
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::host::PickRequest;
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::WordSet as _;
 use craft_ext::ui::runtime::shown::is_recent;
 use egui::Context;
 use glyphcraft_engine::Session;
@@ -45,6 +47,7 @@ use self::list::{List, ListKey, Row};
 use self::plain::PlainWords;
 use self::repairs::{Pressed, nothing_done};
 use crate::app::Msg;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::MenuRow;
 use crate::places::release::work::{Checked, Desk};
@@ -95,8 +98,7 @@ craft::ui::words! {
         other_shape: "glyphcraftChecks.otherShape" = "Not fixed: the glyph would look different. Press the glyph to draw it.";
         no_blend: "glyphcraftChecks.noBlend" = "Not fixed: the weights would no longer match. Press the glyph to draw it.";
         /// At the icon of the panel, which has a dot then.
-        problem: "glyphcraftChecks.problem" = "1 problem in this glyph";
-        problems: template "glyphcraftChecks.problems" = "{n} problems in this glyph";
+        problems: count "glyphcraftChecks.problems" = "{n} problem in this glyph" | "{n} problems in this glyph";
     }
 }
 
@@ -309,8 +311,7 @@ impl Checks {
         }
         match self.troubles(cx) {
             0 => None,
-            1 => Some(words.problem.as_str().to_string()),
-            n => Some(words.problems.fill(&[("n", n.to_string().as_str())])),
+            n => Some(words.problems.text(n as u64, &cx.app.tongue.count(n))),
         }
     }
 
@@ -509,13 +510,14 @@ impl Checks {
     /// Asks where the report goes, and writes it there as what the name ends in.
     fn save_report(&self, cx: &mut PlaceCx<'_>) {
         let (Some(report), Some(words)) = (self.report().map(Arc::clone), &self.words) else { return };
+        let english = ChecksWords::english();
         let title = words.report.as_str().trim_end_matches('…');
         let mut request = PickRequest::save("report").title(title);
         for kind in REPORTS {
             request = request.filter(kind.to_ascii_uppercase(), &[kind]);
         }
-        let request = request.file_name(format!("{}.html", words.title.as_str())).suggested_extension("html");
-        cx.pick(request, words.no_window.as_str(), move |path| {
+        let request = request.file_name(format!("{}.html", english.title.as_str())).suggested_extension("html");
+        cx.pick(request, english.no_window.as_str(), move |path| {
             Some(Msg::run("audit.export", json!({ "path": path.to_string_lossy(), "results": &*report })))
         });
     }
@@ -600,7 +602,8 @@ impl Checks {
     /// Runs `command` for each of `entries`, as one undo step.
     fn each(&self, cx: &mut PlaceCx<'_>, command: &str, mut entries: Vec<Value>, label: impl Fn(&ChecksWords) -> &str) {
         if entries.len() > 1 {
-            let label = self.words.as_ref().map(|words| label(&**words).to_string()).unwrap_or_default();
+            let english = ChecksWords::english();
+            let label = label(&english);
             let steps: Vec<Value> = entries.into_iter().take(MAX_ENTRIES).map(|entry| json!({ "command": command, "params": entry })).collect();
             cx.run("command.batch", json!({ "label": label, "steps": steps }));
         } else if let Some(entry) = entries.pop() {
@@ -622,7 +625,7 @@ impl Checks {
                 if recorded(cx) {
                     cx.ask(FIXED, "audit.fix", params);
                 } else {
-                    let label = self.words.as_ref().map(|words| words.fix.as_str().to_string()).unwrap_or_default();
+                    let label = ChecksWords::english().fix.as_str().to_string();
                     // The trial made the same font already.
                     let made = self.alone(&kind).filter(|(alone, fresh)| *fresh && alone.call == params).and_then(|(alone, _)| alone.font.clone());
                     let ready = made.map(|font| (cx.view.doc.revision, font));
@@ -630,7 +633,7 @@ impl Checks {
                 }
             }
             Act::FixAll(tried) => {
-                let label = self.words.as_ref().map(|words| words.fix_all.as_str().to_string()).unwrap_or_default();
+                let label = ChecksWords::english().fix_all.as_str().to_string();
                 if !recorded(cx) {
                     // The button can be pressed only while the trial is of the font as it is.
                     cx.repair(Pressed { label, calls: tried.calls, ready: tried.font.map(|font| (cx.view.doc.revision, font)) });
@@ -745,7 +748,8 @@ impl Checks {
                     Repair::Letters if name.is_some() => {
                         let names: Vec<Arc<str>> =
                             kind.letters.iter().filter(|letter| !letter.ignored).map(|letter| Arc::clone(&letter.name)).collect();
-                        in_grid(self.label(kind), &names, cx);
+                        let t = Arc::clone(&cx.app.tongue);
+                        in_grid(&self.label(kind, &t), &names, cx);
                     }
                     Repair::Letters => cx.go("glyphs", json!({})),
                     _ if LINES.contains(&kind.check.as_str()) => cx.fire(CommandRef::with_params("font.info", json!({ "page": "lines" }))),
@@ -758,9 +762,9 @@ impl Checks {
         }
     }
 
-    /// What a kind is called: in our words where there are some.
-    fn label<'k>(&'k self, kind: &'k Kind) -> &'k str {
-        self.plain.as_ref().and_then(|plain| plain.of(kind)).unwrap_or(kind.label.as_str())
+    /// What a kind is called: in our words where there are some, else as the engine calls it, in the language of `t`.
+    fn label<'k>(&'k self, kind: &'k Kind, t: &'k Tongue) -> Cow<'k, str> {
+        self.plain.as_ref().and_then(|plain| plain.of(kind)).map_or_else(|| t.name(&kind.label), Cow::Borrowed)
     }
 
     /// Remembers the points of a fault, when they are still those of the drawing that will show.

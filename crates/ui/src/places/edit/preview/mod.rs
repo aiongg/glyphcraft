@@ -18,7 +18,7 @@ use std::rc::Rc;
 
 use craft::host::PickRequest;
 use craft::ui::primitives::TextureCache;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Color32, ColorImage, Rect, Role, Sense, TextureOptions, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_imagery::{Rgba8, to_png};
 use glyphcraft_textlayout::Item;
@@ -28,7 +28,7 @@ use self::fit::Fit;
 use self::page::{Of, Page, UNIT};
 use self::picture::Sheet;
 use super::texts::{At, MAX_LETTERS, Own, Spot, Text};
-use super::{Canvas, Edit};
+use super::{Canvas, Edit, refused};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, IconButton, List, MenuRow, Number};
 use crate::places::kit::{self, Icon, Way};
@@ -60,7 +60,7 @@ craft::ui::words! {
         window: "glyphcraftEditPreview.window" = "Open in New Window";
         /// The name of the file of a picture.
         file: "glyphcraftEditPreview.file" = "Preview";
-        not_saved: "glyphcraftEditPreview.notSaved" = "Picture not saved: {why}";
+        not_saved: template "glyphcraftEditPreview.notSaved" = "Picture not saved: {why}";
         no_window: "glyphcraftEditPreview.noWindow" = "No file window here";
     }
 }
@@ -124,8 +124,8 @@ pub struct Preview {
     held: Option<Spot>,
     /// Save Picture was chosen: the next pass makes it.
     wanted: bool,
-    /// The picture to write once its file is chosen, and what to say when that fails.
-    made: Option<(Vec<u8>, String)>,
+    /// The picture to write once its file is chosen.
+    made: Option<Vec<u8>>,
 }
 
 impl Default for Preview {
@@ -213,9 +213,11 @@ impl Preview {
 
     /// Writes the picture that was made to the file that was chosen for it.
     pub fn write(&mut self, path: &Path, cx: &mut PlaceCx<'_>) {
-        let Some((picture, failed)) = self.made.take() else { return };
+        let Some(picture) = self.made.take() else { return };
         if let Err(why) = glyphcraft_engine::file_access::write(path, &picture) {
-            cx.say(failed.replace("{why}", &why));
+            let why = refused(cx, &why);
+            let words = cx.old_window().tongue.words::<PreviewWords>();
+            cx.say(words.not_saved.fill(&[("why", why.as_str())]));
         }
     }
 
@@ -402,11 +404,13 @@ impl Preview {
     fn save_picture(&mut self, picture: Option<Vec<u8>>, ui: &Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<PreviewWords>();
         let Some(picture) = picture else { return };
-        self.made = Some((picture, words.not_saved.as_str().to_string()));
-        let name = format!("{}.png", words.file.as_str());
+        self.made = Some(picture);
+        // The name of the file and the words for the status line.
+        let english = PreviewWords::english();
+        let name = format!("{}.png", english.file.as_str());
         let title = words.save.as_str().trim_end_matches('…');
         let request = PickRequest::save("export").title(title).filter("PNG", &["png"]).file_name(name).suggested_extension("png");
-        cx.pick_for(request, words.no_window.as_str(), super::SAVE_PICTURE, json!({}));
+        cx.pick_for(request, english.no_window.as_str(), super::SAVE_PICTURE, json!({}));
     }
 
     /// The picture of so many pixels that `shown` says.

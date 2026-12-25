@@ -106,7 +106,7 @@ craft::ui::words! {
         hide_points: "glyphcraftFrame.hidePoints" = "Hide nodes";
         in_masters: "glyphcraftFrame.inMasters" = "Open in Masters";
         /// `{style}` can't be calculated, since the masters don't match; `{master}` is the one that differs, or a component.
-        style_missing: "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn't match";
+        style_missing: template "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn't match";
         /// `{place}` is a place, or several with commas.
         too_large: "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
     }
@@ -392,7 +392,7 @@ impl Places {
         let untold = self.kept.borrow_mut().work.untold();
         let names: Vec<String> = untold.into_iter().filter_map(def).map(|d| (d.title)(ui)).collect();
         let words = Env::of(ui).words::<FrameWords>();
-        (!names.is_empty()).then(|| words.too_large.as_str().replace("{place}", &names.join(", ")))
+        (!names.is_empty()).then(|| words.too_large.fill(&[("place", names.join(", ").as_str())]))
     }
 
     /// The window as it was left last.

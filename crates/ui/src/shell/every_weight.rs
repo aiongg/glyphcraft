@@ -21,7 +21,6 @@
 //! a dialog that was opened for such a drawing, from whatever panel or menu ([`for_dialog`]).
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::cmd::all_layers::{LayerMatch, Takers, layer_match, takers};
 use glyphcraft_engine::find_command;
 use glyphcraft_engine::interp::labels::layer_title;
@@ -29,6 +28,8 @@ use glyphcraft_engine::model::{Font, LayerSide};
 use glyphcraft_engine::selection_targets::takes_param;
 use serde_json::{Map, Value, json};
 
+use crate::app::notices::{Told, because};
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg, Preview};
 
 const BATCH: &str = "command.batch";
@@ -37,8 +38,8 @@ craft::ui::words! {
     /// What a dialog says that the switch does not reach.
     pub struct EveryWeightWords {
         alone: "glyphcraftEveryWeight.alone" = "Changes this weight only";
-        /// Before the weights that did not take a change, each with the reason.
-        left_out: "glyphcraftEveryWeight.leftOut" = "Not changed";
+        /// The weights that did not take a change, each with the reason.
+        left_out: template "glyphcraftEveryWeight.leftOut" = "Not changed: {list}";
     }
 }
 
@@ -181,17 +182,31 @@ pub fn says_alone(app: &GlyphCraftApp, id: &str) -> bool {
     on(app) && follows(id) == Some(Follows::Alone)
 }
 
+/// A weight a change does not reach, by its name, and why.
+type LeftOut = (String, String);
+
 /// A command for every weight.
 pub struct Everywhere {
     pub command: CommandRef,
     /// The weights that do not take it, with the reason, when the command does not say so in its reply.
-    pub left_out: Vec<String>,
+    pub left_out: Vec<LeftOut>,
 }
 
 impl Everywhere {
     /// Which weights did not take the change, as a line for the status.
     pub fn notice(&self) -> Option<String> {
-        (!self.left_out.is_empty()).then(|| format!("{}: {}", EveryWeightWords::english().left_out.as_str(), self.left_out.join(", ")))
+        self.written(&Tongue::default())
+    }
+
+    /// [`Self::notice`] in English and in the language of `t`.
+    pub fn told(&self, t: &Tongue) -> Option<Told> {
+        Told::of(t, |t| self.written(t))
+    }
+
+    fn written(&self, t: &Tongue) -> Option<String> {
+        let words = t.words::<EveryWeightWords>();
+        let list: Vec<String> = self.left_out.iter().map(|(name, why)| because(t, name, why)).collect();
+        (!list.is_empty()).then(|| words.left_out.fill(&[("list", list.join(", ").as_str())]))
     }
 }
 
@@ -260,6 +275,9 @@ fn stay(font: &Font, command: &str, params: &mut Value, built: bool) {
 /// others step by step; one that names several layers has chosen its weights. While a change is shown before it is kept, the
 /// weights are compared as they were before it.
 pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
+    if super::every_master::has_chosen(command) {
+        return None;
+    }
     if let Some(every) = adding(app, command) {
         return Some(every);
     }
@@ -353,9 +371,9 @@ pub fn adding(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
         let Takers { layers, left_out: left } = takers(font, glyph, layer);
         any |= !layers.is_empty();
         for (_, name, why) in left {
-            let line = format!("{name} ({why})");
-            if !left_out.contains(&line) {
-                left_out.push(line);
+            let left = (name.to_string(), why.to_string());
+            if !left_out.contains(&left) {
+                left_out.push(left);
             }
         }
     }
@@ -418,7 +436,7 @@ fn batch(label: &str, steps: &[(String, Map<String, Value>)]) -> CommandRef {
 type Step = (String, Map<String, Value>);
 
 /// The command `id` on the edited layer and wherever else it goes; `None` when it stays as it is.
-fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: &mut Vec<String>) -> Option<Vec<Step>> {
+fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: &mut Vec<LeftOut>) -> Option<Vec<Step>> {
     if between(app, params) {
         return None;
     }
@@ -543,7 +561,7 @@ fn checked(app: &GlyphCraftApp, params: &Map<String, Value>) -> Option<Vec<Strin
 
 /// The ids of the layers that match the one `params` name, and the names of the weights that do not, with the reason.
 /// `None` when they name no one layer of a letter, or its background.
-fn others(app: &GlyphCraftApp, params: &Map<String, Value>) -> Option<(Vec<String>, Vec<String>)> {
+fn others(app: &GlyphCraftApp, params: &Map<String, Value>) -> Option<(Vec<String>, Vec<LeftOut>)> {
     if params.get("side").and_then(Value::as_str) == Some("background") {
         return None;
     }
@@ -555,7 +573,7 @@ fn others(app: &GlyphCraftApp, params: &Map<String, Value>) -> Option<(Vec<Strin
     for layer in &glyph.layers {
         match layer_match(layer, edited, LayerSide::Foreground) {
             LayerMatch::Matched => layers.push(layer.id.clone()),
-            LayerMatch::LeftAlone { reason, named: true } => left.push(format!("{} ({reason})", layer_title(font, layer))),
+            LayerMatch::LeftAlone { reason, named: true } => left.push((layer_title(font, layer), reason.to_string())),
             LayerMatch::Edited | LayerMatch::LeftAlone { .. } => {}
         }
     }

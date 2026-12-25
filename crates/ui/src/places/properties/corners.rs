@@ -1,13 +1,13 @@
 //! The section "Corner" of nodes: sharp, round, with an ink trap, open or with a loop.
 //!
 //! What is selected is a corner node, or a node of a corner that was cut earlier, also by hand in another app
-//! ([`corner_made`]). Another kind goes to every master that matches, since it adds points, and leaves the whole corner
+//! ([`corner_made`]). Another kind goes to every master that matches, since it adds points (`shell::every_master`), and leaves the whole corner
 //! selected. The size of a corner goes to the drawing that shows, and to all with Edit All Masters.
 
 use std::collections::BTreeSet;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::cmd::corner_helpers::{default_ink_trap_width, default_loop_size};
 use glyphcraft_engine::cmd::corner_made::{self, CornerKind, MadeCorner};
@@ -21,6 +21,7 @@ use crate::places::PlaceCx;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Number, Section, Segment, Slider, Turn, follow, one, segments};
 use crate::places::kit::way::as_it_is;
+use crate::shell::every_master::for_chosen;
 
 /// A round corner begins with this part of the em as its radius.
 const RADIUS: f64 = 0.04;
@@ -122,7 +123,7 @@ impl Corners {
         // `None` in it is a sharp corner.
         let now: Option<Option<CornerKind>> = corners.iter().all(|corner| corner.as_ref().map(|corner| corner.kind) == first).then_some(first);
         let still = nodes.iter().any(|at| is_still(hand, *at));
-        // The masters whose drawing has corners there too.
+        // The masters whose drawing has corners there too: they take the size.
         let able = |layer: &&Layer| layer.id == hand.layer_id || nodes.iter().all(|at| found(hand, layer, *at).is_some());
         let all: Vec<String> = matched(hand).into_iter().filter(able).map(|layer| layer.id.clone()).collect();
         Section::new("node.corner", words.corner_kinds.as_str()).show(ui, cx, |ui, cx| {
@@ -133,7 +134,7 @@ impl Corners {
             // Pictures of a corner of the drawing, from left to right in every language.
             if let Some(kind) = as_it_is(|| segments(ui, rect, now, &segs)).filter(|kind| now != Some(*kind)) {
                 let size = kind.map(|kind| self.size(kind, hand));
-                cx.edit(command(hand, &all, nodes, (kind, size), &words));
+                cx.edit(command(hand, std::slice::from_ref(&hand.layer_id), nodes, (kind, size)));
                 select(cx, hand, nodes, kind, size);
             } else if let Some(Some(kind)) = now {
                 let own = std::slice::from_ref(&hand.layer_id);
@@ -175,18 +176,18 @@ impl Corners {
             self.keep(kind, size);
         }
         // The points keep their numbers, so the corners stay selected.
-        follow(cx, name(Some(kind), words), turn, |size| command(hand, layers, nodes, (Some(kind), Some(size)), words));
+        follow(cx, name(Some(kind), &NodeWords::english()), turn, |size| for_chosen(command(hand, layers, nodes, (Some(kind), Some(size)))));
     }
 }
 
 /// Makes the corners at `nodes` of each of `layers` what it says.
-fn command(hand: &Hand, layers: &[String], nodes: &[At], (kind, size): (Option<CornerKind>, Option<f64>), words: &NodeWords) -> CommandRef {
+fn command(hand: &Hand, layers: &[String], nodes: &[At], (kind, size): (Option<CornerKind>, Option<f64>)) -> CommandRef {
     let mut extra = json!({ "points": nodes.iter().map(|at| [at.0, at.1]).collect::<Vec<_>>(), "kind": kind.map_or("sharp", CornerKind::name) });
     if let (Some(size), Some(extra)) = (size, extra.as_object_mut()) {
         extra.insert("size".into(), json!(size));
     }
     let steps: Vec<Value> = layers.iter().map(|layer| step("path.setCorner", hand.on(layer, &extra))).collect();
-    batch(name(kind, words), steps)
+    batch(name(kind, &NodeWords::english()), steps)
 }
 
 /// Selects the corners at `nodes` as they are once [`command`] ran.
