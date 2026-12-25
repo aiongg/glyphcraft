@@ -694,11 +694,11 @@ fn a_placed_images_pixel_size_follows_its_file() {
     let path = file.to_string_lossy().into_owned();
     let mut sizes = ImageSizes::default();
     std::fs::write(&file, png_header(200, 100)).unwrap();
-    assert_eq!(sizes.get(&s, Some(&path)), Some((200.0, 100.0)));
+    assert_eq!(sizes.get(&s, "m01", Some(&path)), Some((200.0, 100.0)));
     // Another length too: a time stamp alone may not tell two writes apart.
     std::fs::write(&file, [png_header(300, 100), vec![0]].concat()).unwrap();
     s.look_again();
-    assert_eq!(sizes.get(&s, Some(&path)), Some((300.0, 100.0)));
+    assert_eq!(sizes.get(&s, "m01", Some(&path)), Some((300.0, 100.0)));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
