@@ -262,7 +262,7 @@ pub fn stem_ends(contours: &[Contour], options: &EndOptions, work: &mut usize) -
         let end = match terminals {
             Reached::No => continue,
             Reached::Missed(why) => Err(why),
-            Reached::At(terminals) => end_of(stem, terminals, &found, shape, &real, options.own),
+            Reached::At(terminals) => end_of(stem, *terminals, &found, shape, &real, options.own),
         };
         match end {
             Ok(end) if !out.ends.iter().any(|e| same(e, &end)) => out.ends.push(end),
@@ -303,7 +303,7 @@ enum Reached {
     No,
     Missed(NoEnd),
     /// The two sides, the left one first.
-    At([Option<Terminal>; 2]),
+    At(Box<[Option<Terminal>; 2]>),
 }
 
 struct Search<'a> {
@@ -419,7 +419,7 @@ impl Search<'_> {
             found.reverse();
         }
         Some(match (found.iter().any(Option::is_some), missed) {
-            (true, _) => Reached::At(found),
+            (true, _) => Reached::At(Box::new(found)),
             (false, Some((_, why))) => Reached::Missed(why),
             (false, None) => Reached::No,
         })
