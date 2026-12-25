@@ -432,7 +432,7 @@ impl Weights {
         let (words, telling) = (Env::of(ui).words::<CompatWords>(), Telling::of(ui));
         let shared = Arc::clone(&telling.own);
         let doc = Rc::clone(&cx.view.doc);
-        let listing = self.lists.read(cx);
+        let listing = self.lists.listing(cx);
         let looked = self.faults.settled(&doc.font);
         let ready = looked && !cx.repairs().busy(doc.id);
         let selected = problems.iter().position(|p| p.name == cx.glyph);

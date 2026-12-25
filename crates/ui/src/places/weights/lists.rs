@@ -192,6 +192,36 @@ fn stands_at(row: &Weight, held: &Weight) -> bool {
     if held.location.is_empty() { row.drawn.is_some() && row.drawn == held.drawn } else { family::same(&row.location, &held.location) }
 }
 
+/// A row that a person selected, or that was selected for them.
+///
+/// It counts while the same font shows, has the row, and one stands where one stood then, whatever else lies there. A change
+/// of the font that takes one along to another place is no going elsewhere. [`Lists::keep_up`] drops it as soon as one of
+/// these no longer holds, so that it doesn't count again when one comes back.
+struct Picked {
+    row: Pick,
+    doc: u64,
+    /// Where one stood, and the font as it was then.
+    from: Stand,
+    font: Arc<Font>,
+}
+
+impl Picked {
+    fn now(row: Pick, cx: &PlaceCx<'_>) -> Picked {
+        Picked { row, doc: cx.view.doc.id, from: cx.stand(), font: Arc::clone(&cx.view.doc.font) }
+    }
+
+    /// Whether it still counts.
+    fn holds(&self, cx: &PlaceCx<'_>, listing: &Listing) -> bool {
+        let font = &cx.view.doc.font;
+        let stays = || {
+            let now = cx.stand();
+            now == self.from || (!Arc::ptr_eq(&self.font, font) && self.from.carried(&self.font, font).settled(font) == now.settled(font))
+        };
+        // Whoever goes elsewhere ends an open change first.
+        self.doc == cx.view.doc.id && listing.of(&self.row).is_some() && (cx.changing() || stays())
+    }
+}
+
 /// What the lists keep from pass to pass.
 #[derive(Default)]
 pub struct Lists {
@@ -204,10 +234,9 @@ pub struct Lists {
     read: Option<(Arc<Font>, Rc<Listing>)>,
     /// The letter before the names, for one state of the font.
     letter: Option<(Arc<Font>, Option<Arc<str>>)>,
-    /// Where one stood once a master was picked, and once a style was: that row counts while one stands there, whatever else
-    /// lies there. The other list follows the place.
-    master_at: Option<Stand>,
-    style_at: Option<Stand>,
+    /// The master and the style that were picked. A list without one follows the place.
+    master_pick: Option<Picked>,
+    style_pick: Option<Picked>,
     /// The font and its masters when one was to come: the new one is selected once it is there.
     before: Option<(u64, Vec<String>)>,
     /// The place of a style that was to come.
@@ -233,8 +262,16 @@ enum Turn {
 }
 
 impl Lists {
-    /// The masters and styles of the font as it is now.
+    /// The masters and styles of the font as it is now, once what is selected goes by where one stands now. Whatever shows a
+    /// selected row or acts on it reads the lists first.
     pub fn read(&mut self, cx: &mut PlaceCx<'_>) -> Rc<Listing> {
+        let listing = self.listing(cx);
+        self.keep_up(cx, &listing);
+        listing
+    }
+
+    /// The masters and styles of the font as it is now.
+    pub(super) fn listing(&mut self, cx: &mut PlaceCx<'_>) -> Rc<Listing> {
         let font = Arc::clone(&cx.view.doc.font);
         let same = |a: &Font, b: &Font| {
             Arc::ptr_eq(&a.masters, &b.masters)
@@ -281,11 +318,17 @@ impl Lists {
     }
 
     /// Selects what lies where one looks, but for a row that was picked there, and what was to come once it is there.
-    pub(super) fn keep_up(&mut self, cx: &mut PlaceCx<'_>, listing: &Listing) {
+    fn keep_up(&mut self, cx: &mut PlaceCx<'_>, listing: &Listing) {
         let doc = Rc::clone(&cx.view.doc);
         self.axis = self.axis.min(doc.font.axes.len().saturating_sub(1));
-        let now = Some(cx.stand());
-        let (master, style) = (self.master_at == now, self.style_at == now);
+        for pick in [&mut self.master_pick, &mut self.style_pick] {
+            *pick = pick.take().filter(|pick| pick.holds(cx, listing));
+            // While a change is open the pick keeps the place and the font of its beginning, which each preview starts from.
+            if let Some(pick) = pick.as_mut().filter(|_| !cx.changing()) {
+                (pick.from, pick.font) = (cx.stand(), Arc::clone(&doc.font));
+            }
+        }
+        let (master, style) = (self.master_pick.is_some(), self.style_pick.is_some());
         if let Some(held) = cx.view.weight() {
             let there = |row: &&Listed| stands_at(&row.weight, held);
             // Of several masters at one spot it is the one that one stands at.
@@ -332,22 +375,26 @@ impl Lists {
 
     /// Selects the row of the master `id` and moves nothing.
     pub(super) fn mark(&mut self, id: &str, cx: &PlaceCx<'_>) {
-        (self.master, self.master_at) = (Some(id.to_string()), Some(cx.stand()));
+        self.master = Some(id.to_string());
+        self.master_pick = Some(Picked::now(Pick::Master(id.to_string()), cx));
+    }
+
+    /// Nothing is picked any more: both lists follow the place.
+    pub(super) fn let_go(&mut self) {
+        (self.master_pick, self.style_pick) = (None, None);
     }
 
     /// Where the row of the front list lies that a person selected, which need not be where one stands. Properties shows that
-    /// row and Open opens it, as the other commands act on it.
+    /// row and Open opens it, as the other commands act on it. `None` where only the place counts. Between masters that leaves
+    /// the row last selected marked: Rename, Duplicate and Trash act on that one, while Properties and Open are of the place.
     pub(super) fn selected(&mut self, cx: &mut PlaceCx<'_>) -> Option<Stand> {
-        let at = match self.tab {
-            Tab::Masters => &self.master_at,
-            Tab::Styles => &self.style_at,
+        let listing = self.read(cx);
+        let pick = match self.tab {
+            Tab::Masters => self.master_pick.as_ref()?,
+            Tab::Styles => self.style_pick.as_ref()?,
             Tab::Axes => return None,
         };
-        if *at != Some(cx.stand()) {
-            return None;
-        }
-        let pick = self.picked()?;
-        self.read(cx).of(&pick).map(|row| Stand::of(&row.weight).settled(&cx.view.doc.font))
+        listing.of(&pick.row).map(|row| Stand::of(&row.weight).settled(&cx.view.doc.font))
     }
 
     /// Selects a master or a style, and holds its place.
@@ -358,11 +405,8 @@ impl Lists {
         }
         let Some(row) = listing.of(pick) else { return };
         cx.move_to(Stand::of(&row.weight));
-        let now = Some(cx.stand());
-        match pick {
-            Pick::Master(_) => (self.master_at, self.style_at) = (now, None),
-            Pick::Style(_) => (self.master_at, self.style_at) = (None, now),
-        }
+        let now = Some(Picked::now(pick.clone(), cx));
+        (self.master_pick, self.style_pick) = if let Pick::Master(_) = pick { (now, None) } else { (None, now) };
     }
 
     /// The rows of the front list.
@@ -535,7 +579,6 @@ impl Weights {
         let words = Env::of(ui).words::<MastersWords>();
         let shared = Env::of(ui).words::<WeightsWords>();
         let listing = self.lists.read(cx);
-        self.lists.keep_up(cx, &listing);
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         let menu = self.menu(cx, &listing, &words, &shared);
         let titles = [words.masters.as_str(), words.styles.as_str(), words.axes.as_str()];
@@ -570,6 +613,7 @@ impl Weights {
     pub(super) fn properties_head(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<MastersWords>();
         let shared = Env::of(ui).words::<WeightsWords>();
+        let listing = self.lists.read(cx);
         let open = MenuRow::new("open", words.open.as_str()).key("D");
         let rows = match self.lists.tab {
             Tab::Masters => {
@@ -582,7 +626,6 @@ impl Weights {
         };
         let (_, picked) = tabs(ui, cx.slot.with("masters.properties"), &[words.properties.as_str()], 0, (words.menu.as_str(), &rows));
         if let Some(id) = picked {
-            let listing = self.lists.read(cx);
             self.act(cx, id, &listing, &words, &shared);
         }
     }
@@ -612,7 +655,7 @@ impl Weights {
                 // The place in the font, which may have settings of variable fonts between the styles.
                 let Some((from, there)) = at(from).zip(at(to)) else { return };
                 // The dragged one is selected, though one stands elsewhere.
-                (self.lists.style, self.lists.style_at) = (there, Some(cx.stand()));
+                (self.lists.style, self.lists.style_pick) = (there, Some(Picked::now(Pick::Style(there), cx)));
                 let params = json!({ "instances": [{ "index": from }], "toIndex": there });
                 cx.edit(batch(words.order_styles.as_str(), vec![step("font.instance.reorder", params)]));
             }
@@ -806,7 +849,7 @@ impl Weights {
         match self.lists.tab {
             Tab::Masters => {
                 let Some(id) = self.lists.master.take().filter(|id| master_goes(doc, id)) else { return };
-                self.lists.master_at = None;
+                self.lists.master_pick = None;
                 let remove = step("font.master.remove", json!({ "masters": [{ "id": id }] }));
                 family::edit(cx, batch(words.delete_master.as_str(), vec![remove]), shared);
             }

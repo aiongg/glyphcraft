@@ -563,6 +563,7 @@ impl Place for Weights {
                 weights.pane(ui, cx);
                 return;
             }
+            weights.lists.read(cx);
             if let Some(thing) = weights.thing(cx) {
                 // A master that is only selected shows its own numbers, not those of the place.
                 match weights.lists.selected(cx).filter(|_| thing == Thing::Master) {
@@ -684,6 +685,11 @@ impl Place for Weights {
 
     fn undoes(&self) -> bool {
         self.mode == Mode::Masters && self.proposal.is_some()
+    }
+
+    fn led(&mut self) {
+        self.selected = None;
+        self.lists.let_go();
     }
 
     fn settle(&mut self) {

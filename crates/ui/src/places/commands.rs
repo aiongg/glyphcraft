@@ -473,11 +473,8 @@ pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &C
             super::edit::layers::show_own(cx, &master);
             cx.move_to_master(&master);
         };
-        let led = places.with(app, second, |made, cx| {
-            made.led();
-            choose(cx);
-        });
-        return led.is_some();
+        places.leads(app, second);
+        return places.with(app, second, |_, cx| choose(cx)).is_some();
     }
     ctx.is_some_and(|ctx| deletes_elsewhere(&ctx, places, command))
 }

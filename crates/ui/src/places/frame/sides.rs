@@ -212,6 +212,15 @@ impl Places {
         }
     }
 
+    /// The strip or a key is about to lead the place of a side, which a linked one shares.
+    pub(in crate::places) fn leads(&mut self, app: &mut GlyphCraftApp, second: bool) {
+        self.with(app, second, |made, _| made.led());
+        // An Edit has lines of its own.
+        if self.linked() && !self.edits(!second) {
+            self.with(app, !second, |made, _| made.led());
+        }
+    }
+
     /// A side goes to another place on the axes: the line in use where the place is that of one.
     pub fn move_to(&mut self, app: &mut GlyphCraftApp, second: bool, to: Stand) {
         self.settle(app);

@@ -148,8 +148,8 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     });
     let Some(Some((To { axis, v }, at))) = to else { return };
     let Some(axis) = axis else {
-        places.with(app, second, |made, cx| {
-            made.led();
+        places.leads(app, second);
+        places.with(app, second, |_, cx| {
             if let Some(to) = cx.view.at(v.round().max(0.0) as usize).weight().map(Stand::of) {
                 cx.move_to(to);
             }
@@ -171,7 +171,7 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
         }
     });
     if held.values().get(axis).is_some_and(|at| *at != v) {
-        places.with(app, second, |made, _| made.led());
+        places.leads(app, second);
         places.move_to(app, second, there);
         ui.ctx().request_repaint();
     }

@@ -196,7 +196,8 @@ pub trait Place {
         None
     }
 
-    /// The strip of the axes under this place, or a key that chooses a master, is about to lead the held weight elsewhere.
+    /// The strip of the axes under this place, or a key that chooses a master, is about to lead the held weight elsewhere, or
+    /// that of a side this one is linked to. The place counts from then on, also where one stands there already.
     fn led(&mut self) {}
 
     /// A key was pressed. `true` when it was for this place; the window's own keys come after. Delete and Backspace come only
