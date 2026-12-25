@@ -95,7 +95,11 @@ fn a_run_with_a_step_of_the_window_changes_nothing() {
     let before = state(&mut t);
 
     let window = "a window command: send it by itself";
-    let set_text = |tab: Value| step("editView.setText", tab);
+    let set_text = |params: Value| step("editView.setText", params);
+    let given_params = |params: Value| {
+        let m = json!({"args": {"p": {}}, "steps": [step("editView.setText", json!({"$arg": "p"}))]});
+        step("script.run", json!({"macro": m, "args": {"p": params}}))
+    };
     for (last, said) in [
         (master.clone(), "step 1 runs `view.selectMaster`"),
         (step("view.setZoom", json!({"zoom": 2})), "step 1 runs `view.setZoom`"),
@@ -113,9 +117,16 @@ fn a_run_with_a_step_of_the_window_changes_nothing() {
         (set_text(json!({"glyphs": ["h", "h"]})), "step 1 runs `editView.setText`"),
         (set_text(json!({"glyphs": ["h", "h"], "tab": null})), "step 1 runs `editView.setText`"),
         (run_macro(json!({"steps": [set_text(json!({"glyphs": ["h", "h"]}))]})), "step 1 runs `editView.setText`"),
+        (set_text(json!({"glyphs": ["h", "h"], "tab": "window:1"})), "step 1 runs `editView.setText`"),
+        (step("editView.pasteText", json!({"text": "h", "tab": "window:1"})), "step 1 runs `editView.pasteText`"),
+        (
+            step("font.addVariation", json!({"axis": "wght", "location": 950, "commands": [adds("v.alt"), master]})),
+            "`commands[1]` runs `view.selectMaster`",
+        ),
+        (given_params(json!({"glyphs": ["h", "h"]})), "step 1 runs `editView.setText`"),
     ] {
         let batch = json!({"steps": [adds("n.alt"), last]});
-        let alone = last["command"].as_str().is_some_and(|id| id.starts_with("script.")).then(|| last.clone());
+        let alone = last["command"].as_str().is_some_and(|id| id.starts_with("script.") || id == "font.addVariation").then(|| last.clone());
         for run in alone.into_iter().chain([step("command.batch", batch)]) {
             let why = t.error("engine.execute", run.clone());
             assert!(why.contains(said) && why.contains(window), "{run}: {why}");
@@ -134,7 +145,11 @@ fn a_run_with_a_step_of_the_window_changes_nothing() {
     // The text of a tab that is named is the engine's: what shows stays. A switch is the engine's too.
     let named = set_text(json!({"glyphs": ["h", "h"], "tab": "notes"}));
     let switch = step("view.showNodes", json!({"on": false}));
-    run(&mut t, "command.batch", json!({"steps": [named, switch, run_macro(json!({"steps": [named]}))]}));
+    run(
+        &mut t,
+        "command.batch",
+        json!({"steps": [named, switch, run_macro(json!({"steps": [named]})), given_params(json!({"glyphs": ["h"], "tab": "notes"}))]}),
+    );
     t.frames(3);
     let after = state(&mut t);
     assert_eq!((&after.0, &after.1, &after.2), (&before.0, &before.1, &before.2));
@@ -146,6 +161,27 @@ fn a_run_with_a_step_of_the_window_changes_nothing() {
     for (command, params) in [("command.batch", json!({"steps": goes})), ("script.run", json!({"macro": {"steps": goes}}))] {
         optical().execute(command, &params).unwrap();
     }
+}
+
+/// The text of the tab that shows has an id for one command alone: a recorded macro has none, and does not run as if it reached it.
+#[test]
+fn a_macro_recorded_while_typing_is_refused_with_the_reason() {
+    let mut t = window();
+    run(&mut t, "script.recordMacro", json!({"action": "start"}));
+    let reply = t.ok("engine.execute", json!({"command": "editView.setText", "params": {"glyphs": ["h", "h"]}}));
+    run(&mut t, "glyph.setColorLabel", json!({"glyphs": ["h"], "color": 1}));
+    let recorded = t.ok("engine.execute", json!({"command": "script.recordMacro", "params": {"action": "stop"}}))["macro"].clone();
+    assert!(!recorded.to_string().contains("window:"), "{recorded}");
+    let why = t.error("engine.execute", json!({"command": "script.run", "params": {"macro": recorded}}));
+    assert!(why.contains("step 1 runs `editView.setText`, a window command"), "{why}");
+
+    // The id that a reply gives is good for the tab that shows and for no other.
+    let set = |tab: &Value| json!({"command": "editView.setText", "params": {"glyphs": ["n"], "tab": tab}});
+    assert_eq!(t.ok("engine.execute", set(&reply["tab"]))["items"], json!(["n"]));
+    assert!(t.error("engine.execute", set(&json!("window:9999"))).contains("not the tab that shows"));
+    let paste = json!({"command": "editView.pasteText", "params": {"text": "h", "tab": reply["tab"]}});
+    assert!(t.error("engine.execute", paste).contains("does not reach"));
+    assert!(t.app.session.text_tabs().is_empty());
 }
 
 /// What isn't a going somewhere leads nobody: a letter that is taken out, another font in front, a command that changes the font.

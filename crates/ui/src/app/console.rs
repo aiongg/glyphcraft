@@ -478,6 +478,7 @@ mod tests {
             assert!(app.status.contains("window command"), "{}", app.status);
             assert!(!app.session.font().unwrap().glyphs.iter().any(|g| g.name == "b.alt"));
         }
+        app.status.clear();
         app.sent.push(console(json!({ "line": "editView.setText {\"glyphs\": [\"a.alt\", \"a.alt\"]}" })));
         app.drain();
         assert_eq!((app.status.as_str(), app.view.text.text.len()), ("", 2), "the text of the tab that shows");

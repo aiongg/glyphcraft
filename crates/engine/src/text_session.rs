@@ -533,6 +533,19 @@ pub fn check_tab(tab: &str) -> std::result::Result<(), String> {
     Ok(())
 }
 
+/// How the ids begin under which a window hands the texts of its own tabs over for one command. No other tab has such an id,
+/// and it means nothing in another session.
+pub const WINDOW_TAB: &str = "window:";
+
+/// Whether the parameter `tab` of `params` is a window's own ([`WINDOW_TAB`]).
+pub fn names_window_tab(params: &Value) -> bool {
+    params.get("tab").is_some_and(is_window_tab)
+}
+
+pub(crate) fn is_window_tab(tab: &Value) -> bool {
+    tab.as_str().is_some_and(|tab| tab.starts_with(WINDOW_TAB))
+}
+
 /// The text sessions of the active document.
 pub trait SessionTextExt {
     /// The text session of tab `tab`, if the active document has one.

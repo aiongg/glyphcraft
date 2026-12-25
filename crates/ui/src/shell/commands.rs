@@ -136,12 +136,15 @@ pub fn find(id: &str) -> Option<(&'static Module, &'static UiCommand)> {
 }
 
 /// Whether the window runs the command `id` with `params` itself, or takes part in it: its own commands, the engine's that it
-/// runs on state of its own ([`own`]) and the text commands on the tab that shows. The engine refuses a batch, macro or
+/// runs on state of its own ([`own`]), the text commands on the tab that shows, and whatever names a tab of the window. The engine refuses a batch, macro or
 /// script with such a step (`Session::set_host_steps`): it would run the step on what it keeps for hosts without this
 /// window, and the window would not follow.
 pub fn runs_itself(id: &str, params: &Value) -> bool {
     static SHELL: LazyLock<HashSet<&'static str>> =
         LazyLock::new(|| MODULES.iter().flat_map(|module| module.commands).map(|command| command.id).collect());
+    if glyphcraft_engine::text_session::names_window_tab(params) {
+        return true;
+    }
     if crate::canvas::text::commands::ENGINE_TEXT.contains(&id) {
         return !crate::canvas::text::commands::names_tab(params);
     }
@@ -293,7 +296,13 @@ mod tests {
         {
             assert!(!runs_itself(id, &json!({})), "{id}");
         }
-        for (params, windows) in [(json!(null), true), (json!({"tab": null}), true), (json!({"tab": "1"}), false), (json!({"tab": 1}), false)] {
+        for (params, windows) in [
+            (json!(null), true),
+            (json!({"tab": null}), true),
+            (json!({"tab": "1"}), false),
+            (json!({"tab": 1}), false),
+            (json!({"tab": "window:1"}), true),
+        ] {
             assert_eq!(runs_itself("editView.setText", &params), windows, "{params}");
         }
     }

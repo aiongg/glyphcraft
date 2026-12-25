@@ -356,6 +356,9 @@ pub struct Canvas {
     /// View commands that came while a letter that was opened is still on its way, in their order ([`Canvas::turn`]). What the
     /// program does meanwhile leaves them; a press, a key or a request for another letter drops them.
     turns: Vec<Move>,
+    /// Where the caret was when a view command had put the view, until the next pass is over: what brought it there came before
+    /// the command, whose view stands.
+    framed: Option<typing::Seen>,
     /// A step of the font was asked for, and what it changes is to be seen.
     undone: Option<undone::Undone>,
     /// Where the labels of the lines stand on the screen, as they were painted last.
@@ -999,7 +1002,7 @@ impl Canvas {
     fn turn(&mut self, what: Move, em: f64, margin: f64) -> Result<(), Off> {
         self.turn_on(em, margin);
         if self.turns.is_empty() && !self.waits_for(what) {
-            return self.turn_now(what, em, margin);
+            return self.carry_out(what, em, margin);
         }
         if matches!(what, Move::To(aim) if aim.is_whole()) {
             self.turns.clear();
@@ -1015,10 +1018,23 @@ impl Canvas {
     fn turn_on(&mut self, em: f64, margin: f64) {
         while let Some(what) = self.turns.first().copied().filter(|what| !self.waits_for(*what)) {
             self.turns.remove(0);
-            if let Err(why) = self.turn_now(what, em, margin) {
+            if let Err(why) = self.carry_out(what, em, margin) {
                 log::warn!("{what:?} waited, and now {why}");
             }
         }
+    }
+
+    /// The view that a command asked for wins over what the program would still bring into view for what came before it: the
+    /// caret, and what one works on in a line that got another size. A zoom about that place, before the texts stand still,
+    /// puts it nowhere yet.
+    fn carry_out(&mut self, what: Move, em: f64, margin: f64) -> Result<(), Off> {
+        self.turn_now(what, em, margin)?;
+        let about = matches!(what, Move::In | Move::Out | Move::Actual | Move::To(Aim::Zoom { center: None, .. }));
+        if !about || (self.whole && self.fresh.is_none()) {
+            self.framed = typing::caret_now(self);
+            self.sized = false;
+        }
+        Ok(())
     }
 
     fn turn_now(&mut self, what: Move, em: f64, margin: f64) -> Result<(), Off> {
@@ -2785,6 +2801,7 @@ impl Place for Edit {
             self.canvas.follow_size();
         }
         self.tool(|tool, canvas| tool.pass(ui, canvas, cx));
+        self.canvas.framed = None;
         if let Some((kern, canvas)) = self.at_caret() {
             kern.caret_pass(ui, canvas, cx);
         }

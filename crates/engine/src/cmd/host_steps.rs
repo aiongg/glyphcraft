@@ -5,12 +5,13 @@
 //! success, and the window would not follow. So the run is refused:
 //!
 //! - [`look_ahead`] walks the steps of the run, and of the batches and macros among them, before the first one runs;
-//! - [`refuse`] is asked by whatever runs given or stored steps (`command.batch`, and `script::run_steps` for macros,
-//!   action sets, macro texts and script modules), for the steps that can't be seen ahead: those an earlier step's
-//!   result fills in, those of a macro an earlier step writes, and those a script module works out from the font.
+//! - [`refuse`] is asked by whatever runs given or stored steps (`command.batch`, `font.addVariation`, and
+//!   `script::run_steps` for macros, action sets, macro texts and script modules), for the steps that can't be seen ahead:
+//!   those an earlier step's result fills in, those of a macro an earlier step writes, and those a script module works out
+//!   from the font.
 //!
-//! What else is wrong with a step is left to its turn. The walk stops where the run would: at a macro that runs itself,
-//! at the nesting limits, and after as many steps, bytes and values as one macro run may take.
+//! What else is wrong with a step is left to its turn: the walk ends at the first thing that stops the run for certain, such
+//! as a command that does not exist, a macro that runs itself, or more steps, bytes or values than one macro run may take.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -21,9 +22,11 @@ use serde_json::{Value, json};
 use super::script::{call_args, read_file, read_text};
 use crate::extensions::{LastRun, LoadedMacro};
 use crate::macros::text::{ParsedText, parse_line};
-use crate::macros::{BATCH, BUILT_IN_ARGS, MAX_MACRO_NESTING, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_RESOLVED_VALUES, Macro, Step};
+use crate::macros::{
+    BATCH, BUILT_IN_ARGS, MAX_MACRO_NESTING, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_RESOLVED_VALUES, Macro, MacroError, Step,
+};
 use crate::params::Params;
-use crate::{EngineError, HostSteps, MAX_DEPTH, Result, Session};
+use crate::{EngineError, HostSteps, MAX_DEPTH, Result, Session, work};
 
 const WHY: &str = "a window command: send it by itself, since a batch or macro runs engine commands only";
 
@@ -39,7 +42,11 @@ pub(crate) fn look_ahead(s: &Session, id: &str, params: &Value) -> Result<()> {
         bytes_left: MAX_MACRO_RUN_BYTES,
         values_left: MAX_RESOLVED_VALUES,
     };
-    look.inside(id, params, 0).map_err(|found| EngineError::BadParams { command: id.into(), message: found.to_string() })
+    match look.inside(id, params, 0) {
+        Ok(()) | Err(End::Stopped) => Ok(()),
+        Err(End::Cancelled) => Err(EngineError::Cancelled),
+        Err(End::Found(found)) => Err(EngineError::BadParams { command: id.into(), message: found.to_string() }),
+    }
 }
 
 /// Refuses the step `id` when it is one of the host's own.
@@ -97,6 +104,36 @@ impl fmt::Display for Found {
     }
 }
 
+/// Why the walk ends before the last step.
+enum End {
+    Found(Found),
+    /// The run stops here for certain.
+    Stopped,
+    Cancelled,
+}
+
+type Walk = std::result::Result<(), End>;
+
+/// `walk` with the place of the run it was in.
+fn within(walk: Walk, place: impl FnOnce() -> String) -> Walk {
+    walk.map_err(|end| match end {
+        End::Found(found) => End::Found(found.within(place())),
+        end => end,
+    })
+}
+
+/// Whether `value` is one that the run fills in: an argument of its macro or an earlier step's result.
+fn filled_later(value: &Value) -> bool {
+    value.get("$arg").is_some() || value.get("$step").is_some()
+}
+
+/// The end of the walk at a step whose `params` can't be read. With a value among them that is filled in later they may be
+/// right by then.
+fn unreadable(params: &Value) -> Walk {
+    let later = params.as_object().is_some_and(|map| map.values().any(filled_later));
+    if later { Ok(()) } else { Err(End::Stopped) }
+}
+
 struct Look<'s> {
     s: &'s Session,
     host: HostSteps,
@@ -110,28 +147,29 @@ struct Look<'s> {
 }
 
 impl Look<'_> {
-    fn step(&mut self, id: &str, params: &Value, depth: u32) -> std::result::Result<(), Found> {
+    fn step(&mut self, id: &str, params: &Value, depth: u32) -> Walk {
+        work::check().map_err(|_| End::Cancelled)?;
+        // [`refuse`] sees them filled in.
+        if filled_later(params) {
+            return Ok(());
+        }
         if (self.host)(id, params) {
-            return Err(Found::new(id));
+            return Err(End::Found(Found::new(id)));
+        }
+        if matches!(id, "edit.undo" | "edit.redo") || super::registry::find(id).is_none() {
+            return Err(End::Stopped);
         }
         self.inside(id, params, depth)
     }
 
     /// The steps that `id` runs, itself run by `depth` others.
-    fn inside(&mut self, id: &str, params: &Value, depth: u32) -> std::result::Result<(), Found> {
+    fn inside(&mut self, id: &str, params: &Value, depth: u32) -> Walk {
         if depth >= MAX_DEPTH {
-            return Ok(());
+            return Err(End::Stopped);
         }
         match id {
-            BATCH => {
-                let steps = params.get("steps").and_then(Value::as_array).into_iter().flatten();
-                for (i, step) in steps.enumerate() {
-                    let Some(id) = step.get("command").and_then(Value::as_str) else { continue };
-                    let params = step.get("params").unwrap_or(&Value::Null);
-                    self.step(id, params, depth + 1).map_err(|found| found.within(format!("step {i}")))?;
-                }
-                Ok(())
-            }
+            BATCH => self.listed(params.get("steps"), depth, |i| format!("step {i}")),
+            "font.addVariation" => self.listed(params.get("commands"), depth, |i| format!("`commands[{i}]`")),
             "script.rerunLast" | "script.repeatLastAction" => {
                 let session = self.s;
                 match &session.extensions().last_run {
@@ -142,36 +180,58 @@ impl Look<'_> {
             // It gives the steps back and runs none.
             "script.run" | "script.runActionSet" | "script.runText" if params.get("dryRun") == Some(&Value::Bool(true)) => Ok(()),
             "script.run" => match Params::new("script.run", params) {
-                Ok(p) if p.get("module").is_none() => self.given(&p, p.get("macro"), depth),
-                _ => Ok(()),
+                Ok(p) if p.get("module").is_none() => self.given(&p, p.get("macro"), params, depth),
+                Ok(_) => Ok(()),
+                Err(_) => unreadable(params),
             },
             "script.runActionSet" => match Params::new("script.runActionSet", params) {
                 Ok(p) => match p.get("set") {
-                    Some(Value::Array(steps)) => self.given(&p, Some(&json!({ "steps": steps })), depth),
-                    set => self.given(&p, set, depth),
+                    Some(Value::Array(steps)) => self.given(&p, Some(&json!({ "steps": steps })), params, depth),
+                    set => self.given(&p, set, params, depth),
                 },
-                Err(_) => Ok(()),
+                Err(_) => unreadable(params),
             },
             "script.runText" => self.text(params, depth),
             _ => Ok(()),
         }
     }
 
-    /// The macro `spec`: a name, a path or the macro itself.
-    fn given(&mut self, p: &Params, spec: Option<&Value>, depth: u32) -> std::result::Result<(), Found> {
+    /// Steps in a list of `{command, params}`.
+    fn listed(&mut self, steps: Option<&Value>, depth: u32, place: impl Fn(usize) -> String) -> Walk {
+        for (i, step) in steps.and_then(Value::as_array).into_iter().flatten().enumerate() {
+            match step.get("command") {
+                Some(Value::String(id)) => {
+                    let params = step.get("params").unwrap_or(&Value::Null);
+                    within(self.step(id, params, depth + 1), || place(i))?;
+                }
+                Some(id) if filled_later(id) => {}
+                None if filled_later(step) => {}
+                _ => return Err(End::Stopped),
+            }
+        }
+        Ok(())
+    }
+
+    /// The macro `spec` of a step with the parameters `params`: a name, a path or the macro itself.
+    fn given(&mut self, p: &Params, spec: Option<&Value>, params: &Value, depth: u32) -> Walk {
         let (key, m) = match spec {
             Some(Value::String(name)) => match self.named(p, name) {
                 Some(loaded) => (Some(loaded.key), loaded.m),
+                None if self.bytes_left == 0 => return Err(End::Stopped),
+                // An earlier step may write it.
                 None => return Ok(()),
             },
+            Some(spec) if filled_later(spec) => return Ok(()),
             Some(spec @ Value::Object(_)) => match Macro::from_value(spec) {
                 Ok(m) => (None, Arc::new(m)),
-                Err(_) => return Ok(()),
+                Err(_) => return Err(End::Stopped),
             },
-            _ => return Ok(()),
+            _ => return Err(End::Stopped),
         };
-        let Ok(args) = call_args(p) else { return Ok(()) };
-        self.steps(key, &m, &args, None, depth)
+        match call_args(p) {
+            Ok(args) => self.steps(key, &m, &args, None, depth),
+            Err(_) => unreadable(params),
+        }
     }
 
     fn named(&mut self, p: &Params, name: &str) -> Option<LoadedMacro> {
@@ -186,38 +246,49 @@ impl Look<'_> {
         read
     }
 
-    fn text(&mut self, params: &Value, depth: u32) -> std::result::Result<(), Found> {
-        let Ok(p) = Params::new("script.runText", params) else { return Ok(()) };
-        let Ok((parsed, header)) = read_text(&p) else { return Ok(()) };
+    fn text(&mut self, params: &Value, depth: u32) -> Walk {
+        let Ok(p) = Params::new("script.runText", params) else { return unreadable(params) };
+        let Ok((parsed, header)) = read_text(&p) else { return unreadable(params) };
         self.lines_not_read(p.opt_str("text").ok().flatten().unwrap_or_default(), &parsed)?;
-        let (Ok((m, lines)), Ok(args)) = (parsed.into_macro(&header), call_args(&p)) else { return Ok(()) };
-        self.steps(None, &m, &args, Some(&lines), depth)
+        match (parsed.into_macro(&header), call_args(&p)) {
+            (Ok((m, lines)), Ok(args)) => self.steps(None, &m, &args, Some(&lines), depth),
+            _ => unreadable(params),
+        }
     }
 
     /// The commands only the window has: the engine doesn't know them, so their lines did not read.
-    fn lines_not_read(&self, text: &str, parsed: &ParsedText) -> std::result::Result<(), Found> {
-        for line in parsed.errors.iter().map(|error| error.line) {
-            let steps = text.lines().nth(line.saturating_sub(1)).and_then(|line| parse_line(line).ok()).unwrap_or_default();
+    fn lines_not_read(&self, text: &str, parsed: &ParsedText) -> Walk {
+        // In the order of the lines.
+        let mut errors = parsed.errors.iter().map(|error| error.line).peekable();
+        for (i, line) in text.lines().enumerate() {
+            if errors.peek().is_none() {
+                break;
+            }
+            let number = i.saturating_add(1);
+            if errors.next_if_eq(&number).is_none() {
+                continue;
+            }
+            let steps = parse_line(line).unwrap_or_default();
             if let Some(step) = steps.iter().find(|step| (self.host)(&step.command, &step.params)) {
-                return Err(Found::new(&step.command).within(format!("line {line}")));
+                return Err(End::Found(Found::new(&step.command).within(format!("line {number}"))));
             }
         }
         Ok(())
     }
 
     /// The steps of a macro run with `args`; `key` as the run names it, `lines` as in a macro text.
-    fn steps(&mut self, key: Option<String>, m: &Macro, args: &Value, lines: Option<&[usize]>, depth: u32) -> std::result::Result<(), Found> {
-        if self.running.len() >= MAX_MACRO_NESTING || key.as_ref().is_some_and(|key| self.running.contains(key)) {
-            return Ok(());
+    fn steps(&mut self, key: Option<String>, m: &Macro, args: &Value, lines: Option<&[usize]>, depth: u32) -> Walk {
+        if self.running.len() >= MAX_MACRO_NESTING {
+            return Err(End::Stopped);
         }
-        let Some(left) = self.steps_left.checked_sub(m.steps.len()) else {
-            self.steps_left = 0;
-            return Ok(());
-        };
-        self.steps_left = left;
+        self.steps_left = self.steps_left.checked_sub(m.steps.len()).ok_or(End::Stopped)?;
         // As written: with a command only the window has, the macro does not resolve.
-        if let Some((i, step)) = m.steps.iter().enumerate().find(|(_, step)| (self.host)(&step.command, &step.params)) {
-            return Err(Found::new(&step.command).within(place(lines, i)));
+        let own = |step: &Step| !filled_later(&step.params) && (self.host)(&step.command, &step.params);
+        if let Some((i, step)) = m.steps.iter().enumerate().find(|(_, step)| own(step)) {
+            return Err(End::Found(Found::new(&step.command).within(place(lines, i))));
+        }
+        if key.as_ref().is_some_and(|key| self.running.contains(key)) {
+            return Err(End::Stopped);
         }
         let mut args = args.as_object().cloned().unwrap_or_default();
         for name in BUILT_IN_ARGS {
@@ -226,13 +297,16 @@ impl Look<'_> {
                 args.insert((*name).to_string(), json!([]));
             }
         }
-        let Ok(steps) = m.resolve_within(&Value::Object(args), &mut self.values_left) else { return Ok(()) };
+        let steps = match m.resolve_within(&Value::Object(args), &mut self.values_left) {
+            Ok(steps) => steps,
+            // An earlier step's result may be what is given for it.
+            Err(MacroError::BadArg(..)) => return Ok(()),
+            Err(_) => return Err(End::Stopped),
+        };
         self.running.push(key.unwrap_or_default());
-        let looked = steps
-            .iter()
-            .enumerate()
-            .try_for_each(|(i, step)| self.step(&step.command, &step.params, depth + 1).map_err(|found| found.within(place(lines, i))));
+        let mut steps = steps.iter().enumerate();
+        let walk = steps.try_for_each(|(i, step)| within(self.step(&step.command, &step.params, depth + 1), || place(lines, i)));
         self.running.pop();
-        looked
+        walk
     }
 }

@@ -222,6 +222,33 @@ fn rerun_last_runs_the_same_macro_on_a_new_selection() {
     assert_eq!(undo_labels(&s), ["Set 610", "Set 610"]);
 }
 
+/// The list has what the folder has, also when a run that wrote a macro is undone; and the macro's steps are looked at as it runs.
+#[test]
+fn a_macro_written_by_a_run_that_fails_is_gone_from_the_list() {
+    let dir = temp_dir("macros-undone").join("Macros");
+    let mut s = Session::with_document();
+    s.extensions_mut().macros_dir = Some(dir.clone());
+    s.set_host_steps(|id, _| id == "layers.select");
+    let new = |name: &str| json!({"command": "glyph.newGlyph", "params": {"name": name}});
+    let save = |steps: Value| json!({"command": "script.saveActionSet", "params": {"name": "Made", "steps": steps, "replace": true}});
+    let play = json!({"command": "script.run", "params": {"macro": "Made"}});
+    run(&mut s, "command.batch", json!({"steps": [save(json!([new("a.one")])), play]}));
+    let kept = s.extensions().find_macro("Made").unwrap().1.clone();
+    for (steps, said) in [
+        (json!([new("a.two"), save(json!([{"command": "layers.select", "params": {}}])), play]), "send it by itself"),
+        (json!([save(json!([new("a.two")])), {"command": "glyph.newGlyph", "params": {"name": "a.one"}}]), "a.one"),
+    ] {
+        let e = s.execute("command.batch", &json!({"steps": steps})).unwrap_err().to_string();
+        assert!(e.contains(said), "{e}");
+        assert_eq!(s.extensions().find_macro("Made").unwrap().1, &kept);
+        assert!(s.font().unwrap().glyph("a.two").is_none());
+    }
+    std::fs::remove_file(dir.join("Made.fcmacro")).unwrap();
+    glyphcraft_engine::macros::poll(s.extensions_mut());
+    assert!(s.execute("command.batch", &json!({"steps": [save(json!([])), {"command": "glyph.newGlyph", "params": {"name": "a.one"}}]})).is_err());
+    assert!(s.extensions().find_macro("Made").is_none() && !dir.join("Made.fcmacro").exists());
+}
+
 #[test]
 fn the_macros_folder_is_listed_saved_to_and_run_from() {
     let dir = temp_dir("macros-folder").join("Macros");

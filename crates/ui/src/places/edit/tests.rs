@@ -3031,7 +3031,7 @@ fn in_the_middle(t: &TestApp, (x, y): (f64, f64), aside: egui::Vec2) -> bool {
 /// letter gets its own view first.
 #[test]
 fn a_view_asked_for_waits_for_the_letter_opened_before_it() {
-    for (tool, text, name) in [("v", "no", "o"), ("v", "n", "h"), ("z", "no", "o"), ("z", "n", "h")] {
+    for (tool, text, name) in ["v", "z", "t"].into_iter().flat_map(|tool| [(tool, "no", "o"), (tool, "n", "h")]) {
         for at_once in [true, false] {
             let mut t = edit_of(with_text(text, 200.0));
             key(&mut t, tool, json!({}));
@@ -3048,6 +3048,12 @@ fn a_view_asked_for_waits_for_the_letter_opened_before_it() {
             t.frames(10);
             assert_eq!(held(&t), name, "{tool}, at once: {at_once}");
             assert!(in_the_middle(&t, (50.0, 450.0), vec2(12.0, 0.0)), "{tool}, {name}, at once: {at_once}");
+            if tool == "t" {
+                let at = t.app.view.canvas.center;
+                key(&mut t, "ArrowLeft", json!({}));
+                t.frames(2);
+                assert_ne!(t.app.view.canvas.center, at, "the view goes with the caret again");
+            }
         }
     }
 }
@@ -3122,7 +3128,7 @@ fn fault(t: &TestApp) -> (String, (f64, f64)) {
 /// font is in front, and again after one went to another glyph by hand.
 #[test]
 fn a_fault_of_font_audit_is_brought_to_the_middle() {
-    for from in ["v", "z", "s", "k", "glyphs", "weights", "proof", "font"] {
+    for from in ["v", "z", "s", "k", "t", "glyphs", "weights", "proof", "font"] {
         let mut t = audited();
         let (id, middle) = fault(&t);
         for turn in 0..2 {
@@ -3135,7 +3141,10 @@ fn a_fault_of_font_audit_is_brought_to_the_middle() {
                 "glyphs" | "weights" | "proof" => go(&mut t, json!({"place": from})),
                 tool => {
                     go(&mut t, json!({"place": "edit", "glyph": "n"}));
-                    key(&mut t, tool, json!({}));
+                    // With the Text tool on, T is a letter.
+                    if turn == 0 || tool != "t" {
+                        key(&mut t, tool, json!({}));
+                    }
                 }
             }
             command(&mut t, "audit.revealIssue", json!({"result": id}));

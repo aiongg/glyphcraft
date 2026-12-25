@@ -1480,6 +1480,7 @@ impl Session {
             let view = (self.view_switches, self.tool_state.clone());
             (self.docs.clone(), self.active, self.untitled, self.settings.clone(), self.projects.clone(), view)
         });
+        let macros = self.extensions.macros_revision;
         let _modules = extensions::ModuleScope::enter(&self.extensions);
         self.depth = 1;
         self.renumbered = glyphcraft_hinting::Renumbered::default();
@@ -1547,6 +1548,9 @@ impl Session {
                     }
                     (self.docs, self.active, self.untitled, self.settings, self.projects) = (docs, active, untitled, settings, projects);
                     (self.view_switches, self.tool_state) = view;
+                }
+                if self.extensions.macros_revision != macros {
+                    crate::macros::read_again(&mut self.extensions);
                 }
                 Err(e)
             }
