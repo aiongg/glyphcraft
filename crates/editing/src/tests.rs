@@ -432,6 +432,36 @@ fn undo_brings_back_the_selection_of_its_own_document_and_side() {
     assert!(kept.selection.is_empty(), "nothing was selected in it yet");
 }
 
+/// A change with a preview that ends where it began leaves the selection as it was then, though a preview in between took
+/// the node away. What the person selected meanwhile stays.
+#[test]
+fn a_change_that_ends_where_it_began_keeps_the_selection() {
+    for (other, commit) in [(None, true), (None, false), (Some(points(&[(0, 2)])), true)] {
+        let mut s = session();
+        let (mut edit, mut kept) = (edit_a(), KeptSelection::default());
+        kept.sync(&s, &mut edit, SceneOptions::default());
+        kept.selection = points(&[(0, 1)]);
+        kept.sync(&s, &mut edit, SceneOptions::default());
+        s.begin("change").unwrap();
+        s.preview("edit.delete", &json!({"glyph": "A", "points": [[0, 1]]})).unwrap();
+        kept.sync(&s, &mut edit, SceneOptions::default());
+        assert!(kept.selection.is_empty());
+        s.preview("selection.move", &json!({"glyph": "A", "points": [[0, 1]], "dx": 0, "dy": 0})).unwrap();
+        kept.sync(&s, &mut edit, SceneOptions::default());
+        if let Some(other) = &other {
+            kept.selection = other.clone();
+            kept.sync(&s, &mut edit, SceneOptions::default());
+        }
+        if commit {
+            assert!(!s.commit().unwrap());
+        } else {
+            s.cancel().unwrap();
+        }
+        kept.sync(&s, &mut edit, SceneOptions::default());
+        assert_eq!(kept.selection, other.unwrap_or_else(|| points(&[(0, 1)])));
+    }
+}
+
 /// A glyph that undo brings back, after it was removed or renamed, has its selection again.
 #[test]
 fn a_glyph_that_comes_back_has_its_selection_again() {

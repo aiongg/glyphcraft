@@ -86,6 +86,8 @@ struct Seen {
     image: bool,
     /// What was selected for the drawing a command is about to make ([`Past::expect_next`]).
     next: Option<Selection>,
+    /// Steps were made or taken since: the numbers are of an older drawing.
+    stale: bool,
     /// The name the glyph had until the command that ran last renamed it.
     old_name: Option<String>,
 }
@@ -105,6 +107,7 @@ impl Seen {
             focus: live.focus.clone(),
             image: *live.image,
             next: None,
+            stale: false,
             old_name: None,
         })
     }
@@ -165,6 +168,8 @@ pub struct Past {
     now: Option<Seen>,
     /// [`Past::now`] as it was when the running interaction began.
     began: Option<Seen>,
+    /// Something else was selected while it runs: its end leaves that.
+    chosen: bool,
     back: Option<Back>,
     /// The newest step, while what is selected after it is not known yet.
     open: Option<u64>,
@@ -195,9 +200,12 @@ impl Past {
         let was = was.filter(|was| was.document == seen.document && was.target == seen.target);
         let given = was.as_ref().is_some_and(|was| was.next.as_ref() == Some(&*selection));
         let back = back.filter(|back| back.document == seen.document && back.selected.target == seen.target);
+        self.chosen |= self.began.is_some() && was.is_some() && !given && !untouched;
         let back = back.filter(|back| back.why != Why::Ended || given || untouched);
+        // The last preview may have looked as at the start, and what an earlier one took away is not selected any more.
+        let ended = !given && back.as_ref().is_some_and(|back| back.why == Why::Ended);
         match (was, back) {
-            (Some(was), _) if was.is_drawn_as(&seen) => {
+            (Some(was), _) if !ended && was.is_drawn_as(&seen) => {
                 if given {
                     // Still waiting for the command: what was selected until now is kept.
                     self.now = Some(Seen { selection: was.selection, next: was.next, ..seen });
@@ -245,11 +253,12 @@ impl Past {
         if session.interaction().is_some() {
             if self.began.is_none() {
                 self.began.clone_from(&self.now);
+                self.chosen = false;
             }
             return;
         }
         let began = self.began.take();
-        let start = began.as_ref().or(self.now.as_ref()).map(|seen| (seen.document, seen.selected()));
+        let start = began.as_ref().or(self.now.as_ref()).filter(|seen| !seen.stale).map(|seen| (seen.document, seen.selected()));
         let active = session.active().map(|doc| doc.id);
         let (after, mut last) = (self.read, self.read);
         for doc in session.documents() {
@@ -257,6 +266,9 @@ impl Past {
             let Some(&(place, _)) = changes.last() else { continue };
             last = last.max(place);
             let known = !doc.step_changes_lost(after);
+            if let Some(now) = self.now.as_mut().filter(|now| now.document == doc.id) {
+                now.stale = true;
+            }
             let start = start.as_ref().filter(|(document, _)| known && *document == doc.id).map(|(_, selected)| selected.clone());
             let back = self.replay(doc.id, tab, changes, start);
             if active == Some(doc.id) {
@@ -270,7 +282,7 @@ impl Past {
             }
             self.records.retain(|&step, record| session.documents().iter().any(|doc| doc.id == record.document && doc.history.has_step(step)));
             self.limit();
-        } else if let Some(began) = began {
+        } else if let Some(began) = began.filter(|_| !self.chosen) {
             self.back = Some(Back { document: began.document, selected: began.selected(), why: Why::Ended });
         }
     }
