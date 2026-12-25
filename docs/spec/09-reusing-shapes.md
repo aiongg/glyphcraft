@@ -155,9 +155,15 @@ Click the glyph name in the component Info box and choose another glyph
 
 ### 3.4 Navigating between base glyph and composites
 
-- Double-click a component, or press the arrow button of its Info box, to insert the base glyph
-  next to the composite in the tab text and activate it (`component.editBaseGlyph`, 03b;
-  `components.doubleClickOpensBase`).
+- Double-click a component, or press the arrow button of its Info box, to edit the base glyph
+  (`component.editBaseGlyph`, 03b; `components.doubleClickOpensBase`). A base glyph that is a letter
+  joins the tab text next to the composite and becomes the edited one.
+- Our difference from the reference app: in Edit of the window with places, a mark (other than a
+  Spacing Combining one, which has a width of its own in the text) and a glyph that is neither
+  exported nor encoded open in place, over the letter that has the component and where it stands.
+  A spacing accent (Mark, Spacing) opens in place too. A component scaled to nothing has no place
+  to draw in, so its base joins the text. Corner shapes, stroke ends, segments and brushes open in
+  the text (`cornerComponent.editGlyph`, `segmentComponent.editGlyph`, `brush.editGlyph`).
 - Context menu "Show all glyphs that use this glyph as a component"
   (`glyph.showGlyphsUsingAsComponent`); headless query `glyph.listComposites`, which with
   `attachments` also lists the glyphs that use the glyph as a corner, cap, segment component or
@@ -767,7 +773,7 @@ Alignment and anchors
   forced components included (`components.fontWideDisableAutoAlign`).
 - **Q-14** Arrow button position and insertion side. **Answered (handbook, ours):** top right, base
   glyph inserted to the left, as the Measuring page says (`components.infoBoxExtraControls`,
-  `components.doubleClickOpensBase`).
+  `components.doubleClickOpensBase`). A base glyph that opens in place does not join the text (§3.4).
 
 Composition and editing
 
