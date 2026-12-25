@@ -41,7 +41,7 @@ use crate::commands::{self, Change};
 use crate::lock::{LOCKED, without_outline_edits};
 use crate::marks::{ImageSizes, compat_ends, hoi_marks, ps_marks, scene_image, tt_badges};
 use crate::options::Options;
-use crate::selection::{KeptSelection, retain_valid, selection_targets};
+use crate::selection::{KeptSelection, retain_shown, retain_valid, selection_targets};
 use crate::smart::SmartCache;
 use crate::suggest::suggest;
 use crate::target::{EditTarget, SceneOptions, Target, resolve, scene};
@@ -261,7 +261,7 @@ impl ToolSession {
             // Hidden hints cannot be acted on.
             self.kept.selection.hints.clear();
         }
-        self.scene_options = SceneOptions::of(session.view_switches());
+        self.scene_options = SceneOptions::of(session.view_switches()).for_tool(self.toolbox.base_id());
         if self.follows_tab
             && let Some(shown) = session.showing_tab().and_then(|tab| session.edited_in(tab))
         {
@@ -418,15 +418,16 @@ impl ToolSession {
         Ok((report, handled))
     }
 
-    /// Replaces the selection by `selection`, keeping only the addresses the edited layer has.
+    /// Replaces the selection by `selection`, keeping only the addresses the edited layer has and shows.
     pub fn set_selection(&mut self, session: &mut Session, mut selection: Selection) -> Report {
         let before = self.seen();
         self.sync(session);
         if let Ok(font) = session.font()
-            && let Some(scene) = scene(font, session.glyph_data().ok().as_deref(), &self.edit, self.scene_options)
+            && let Some(mut scene) = scene(font, session.glyph_data().ok().as_deref(), &self.edit, self.scene_options)
         {
             let mut focus = None;
             retain_valid(&scene, &mut selection, &mut focus);
+            retain_shown(&mut scene, &mut selection, self.edit.focus.as_ref());
         } else {
             selection = Selection::new();
         }
@@ -636,11 +637,15 @@ impl ToolSession {
             drop(scene);
             let found = session.query("edit.getStoredSelections", &query).map_err(|e| e.to_string())?;
             self.kept.selection = commands::recalled(params, &found)?;
+            self.kept.recheck();
             return Ok(());
         }
         match commands::change(id, params, &scene, &self.kept.selection)? {
             Change::Select(selection) => self.kept.selection = selection,
-            Change::Focus(shapes) => self.edit.focus = Some(shapes),
+            Change::Focus(shapes) => {
+                self.kept.selection.points.retain(|(shape, _)| shapes.contains(shape));
+                self.edit.focus = Some(shapes);
+            }
         }
         Ok(())
     }

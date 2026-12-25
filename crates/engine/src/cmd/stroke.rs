@@ -29,8 +29,8 @@ use crate::params::{MAX_TARGETS, Params, TargetKind, Targets};
 
 pub use glyphcraft_compile::components_opt::{CornerCache, OpenCorners};
 pub use glyphcraft_compile::drawing::{
-    CAP_AXIS_KEY, MASK_MODE_KEY, cap_axis, format_version, layer_outline, mask_mode, outward, shapes_outline, shown_layer_outline, shown_outline,
-    stroke_style,
+    CAP_AXIS_KEY, MASK_MODE_KEY, cap_axis, drawn_outline, drawn_shapes, format_version, layer_outline, mask_mode, outward, shapes_outline,
+    shown_layer_outline, shown_outline, stroke_style,
 };
 
 /// The keys `path.setStroke` reads besides the target.
@@ -424,8 +424,9 @@ type Outlines = HashMap<usize, Vec<Path>>;
 
 /// The united stroke outlines of the stroked paths of `shapes` (every one, or those at `only`),
 /// rounded to `grid`. The outlines take the curve type of `shapes`, or with no curve among them
-/// quadratic when `font_quadratic`. With `only`, an index that is not a stroked path fails.
-fn united_outlines(shapes: &[Shape], only: Option<&[usize]>, grid: f64, font_quadratic: bool) -> std::result::Result<Outlines, String> {
+/// quadratic when `font_quadratic`. With `few`, they are drawn again with few nodes. With `only`, an
+/// index that is not a stroked path fails.
+fn united_outlines(shapes: &[Shape], only: Option<&[usize]>, grid: f64, font_quadratic: bool, few: bool) -> std::result::Result<Outlines, String> {
     if let Some(only) = only {
         for &i in only {
             match shapes.get(i) {
@@ -443,7 +444,10 @@ fn united_outlines(shapes: &[Shape], only: Option<&[usize]>, grid: f64, font_qua
             continue;
         }
         let Some(style) = stroke_style(&path.info.attrs)? else { continue };
-        let outline = glyphcraft_compile::thickness::stroke_path(path, &style).map_err(|e| format!("shape {i}: {e}"))?;
+        let mut outline = glyphcraft_compile::thickness::stroke_path(path, &style).map_err(|e| format!("shape {i}: {e}"))?;
+        if few {
+            outline = glyphcraft_compile::thickness::redraw_path(&outline, path, &style).map_err(|e| format!("shape {i}: {e}"))?;
+        }
         expanded.insert(i, to_paths(&outline, path, grid, quadratic).map_err(|e| format!("shape {i}: {e}"))?);
     }
     Ok(expanded)
@@ -461,7 +465,7 @@ fn expand_shapes(
 ) -> std::result::Result<Expansion, String> {
     let mut expanded = match ready {
         Some(ready) => ready.clone(),
-        None => united_outlines(shapes, only, grid, font_quadratic)?,
+        None => united_outlines(shapes, only, grid, font_quadratic, true)?,
     };
     if expanded.is_empty() {
         return Ok(Expansion::default());
@@ -533,7 +537,7 @@ fn node_kind(k: glyphcraft_pathops::NodeKind) -> NodeKind {
 /// Stroke outlines as model paths with `template`'s attributes minus the stroke, their cubics
 /// rewritten as quadratic splines when `quadratic`. Points are rounded to `grid`; a line node
 /// that lands on the node before it goes, and so does a contour left with fewer than three nodes.
-fn to_paths(outline: &[BezPath], template: &Path, grid: f64, quadratic: bool) -> std::result::Result<Vec<Path>, PathOpError> {
+pub(super) fn to_paths(outline: &[BezPath], template: &Path, grid: f64, quadratic: bool) -> std::result::Result<Vec<Path>, PathOpError> {
     let mut info = template.info.clone();
     clear_stroke(&mut info.attrs);
     info.tidy();
@@ -765,11 +769,10 @@ fn all_masters_outlines(
     let Some(g) = font.glyph(glyph) else { return (GlyphOutlines::new(), false) };
     let layers: Vec<&Layer> = g.layers.iter().filter(|l| masters.contains(&l.id)).collect();
     // A layer that fails is left to report its error when it is expanded.
-    let united: GlyphOutlines = layers
-        .iter()
-        .filter_map(|l| united_outlines(l.parts(LayerSide::Foreground).shapes, only, grid, font_quadratic).ok().map(|o| (l.id.clone(), o)))
-        .filter(|(_, o)| !o.is_empty())
-        .collect();
+    let united = |few: bool| -> GlyphOutlines {
+        let outlines = |l: &&Layer| united_outlines(l.parts(LayerSide::Foreground).shapes, only, grid, font_quadratic, few).ok();
+        layers.iter().filter_map(|l| outlines(l).map(|o| (l.id.clone(), o))).filter(|(_, o)| !o.is_empty()).collect()
+    };
     let points = |o: &Outlines| {
         let mut list: Vec<_> = o
             .iter()
@@ -778,11 +781,18 @@ fn all_masters_outlines(
         list.sort_by_key(|(i, _)| *i);
         list
     };
-    let mut all = united.values().map(points);
-    let first = all.next();
-    if all.all(|p| Some(p) == first) {
-        return (united, false);
+    let agree = |outlines: &GlyphOutlines| {
+        let mut all = outlines.values().map(points);
+        let first = all.next();
+        all.all(|p| Some(p) == first)
+    };
+    let every_node = united(false);
+    if agree(&every_node) {
+        // Each master is drawn again by itself, so the masters may stop agreeing.
+        let few = united(true);
+        return (if few.len() == every_node.len() && agree(&few) { few } else { every_node }, false);
     }
+    let united = every_node;
     let layers: Vec<&Layer> = layers.into_iter().filter(|l| united.contains_key(&l.id)).collect();
     match compatible_outlines(&layers, &[], LayerSide::Foreground, only, grid, font_quadratic) {
         Ok(built) => (built, true),
@@ -846,7 +856,7 @@ fn expand_outline(s: &mut Session, value: &Value) -> Result<Value> {
         let id = t.layer_id(font)?;
         // An index that is not a stroked path of the addressed layer is reported as such.
         if let Some(layer) = font.glyph(&t.glyph).and_then(|g| g.layers.iter().find(|l| l.id == id)) {
-            united_outlines(layer.parts(t.side).shapes, only.as_deref(), step, font_quadratic).map_err(&bad)?;
+            united_outlines(layer.parts(t.side).shapes, only.as_deref(), step, font_quadratic, false).map_err(&bad)?;
         }
         Some(kept_compatible(font, &t.glyph, std::slice::from_ref(&id), t.side, only.as_deref(), step, font_quadratic).map_err(&bad)?)
     } else {

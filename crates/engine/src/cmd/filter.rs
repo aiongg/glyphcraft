@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::Point;
 use glyphcraft_model::{Font, Layer, LayerSide, Node, NodeKind, Path, Shape, shown_metrics};
+use glyphcraft_pathops::filters::round_corners::corner_fit;
 use glyphcraft_pathops::filters::{
     self, Args, Context, Filter, FilterString, Input, MAX_ITEMS, MAX_SCOPE_NAMES, MasterMetrics, Param, ParamKind, Slot, Value as Arg,
 };
@@ -27,6 +28,7 @@ use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::{Map, Value, json};
 
 use super::common::{Scope, each_layer, grid, in_range, master_metrics, scope};
+use super::corner_made::{CornerKind, fitting, remember};
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind, Targets};
@@ -38,9 +40,9 @@ const TARGET_KEYS: [&str; 12] =
 const LAYER_TARGETS: &[TargetKind] = &[TargetKind::Glyphs, TargetKind::Layer];
 const SELECTION_TARGETS: &[TargetKind] = &[TargetKind::Glyphs, TargetKind::Layer, TargetKind::Points, TargetKind::Segments];
 
-/// Filters that are Path menu commands: export name, command, label, menu.
+/// Filters that are commands of their own: export name, command, label, menu.
 const COMMAND_FILTERS: [(&str, &str, &str, &[&str]); 3] = [
-    ("Transformations", "path.transformations", "Transformations", &["Path"]),
+    ("Transformations", "path.transformations", "Transformations", &[]),
     ("AddExtremes", "path.addExtremes", "Add Extremes", &["Path"]),
     ("RemoveOverlap", "path.removeOverlap", "Remove Overlap", &["Path"]),
 ];
@@ -278,7 +280,20 @@ fn filter_layer(
             // As Selection to Background with nothing selected: the background becomes a copy.
             super::background::copy_side(layer, LayerSide::Foreground, None, false);
         }
+        let rounds = f.id() == "filter.roundCorners" && !picked.is_empty() && !args.flag("visualCorrections");
+        let sharp: Vec<Option<Path>> = slots.iter().map(|s| layer.path(*s).filter(|_| rounds).cloned()).collect();
         write_back(p, layer, &slots, &sources, out)?;
+        for (c, (slot, sharp)) in slots.iter().zip(sharp).enumerate() {
+            let Some(sharp) = sharp else { continue };
+            let corners: Vec<usize> = picked
+                .iter()
+                .filter(|(contour, node)| *contour == c && contours.get(c).is_some_and(|contour| corner_fit(contour, *node).is_some()))
+                .map(|(_, node)| *node)
+                .collect();
+            if let Some(Shape::Path(cut)) = layer.shapes.get_mut(*slot) {
+                remember(&sharp, cut, &corners, CornerKind::Round, |corner| fitting(&sharp, corner, CornerKind::Round, args.number("radius")));
+            }
+        }
     }
     Ok(None)
 }
@@ -728,19 +743,32 @@ fn param_json(p: &Param) -> Value {
 // ── filter.repeatLastFilter ─────────────────────────────────────────────────────────────────────
 
 /// The last filter run in this session, from the journal: a `filter.*` command of the registry,
-/// or `filter.apply`, run by itself or as a step of a `command.batch`.
-fn last_filter(s: &Session) -> Option<(String, Value)> {
+/// or `filter.apply`, run by itself or as a step of a `command.batch`. A step of a batch that is for
+/// one chosen layer (`everyMaster: false`) is given with `matchLayers: false`: repeated, it is for one layer again.
+pub(super) fn last_filter(s: &Session) -> Option<(String, Value)> {
     let is_filter = |id: &str| id == "filter.apply" || filters::registry().iter().any(|f| f.id() == id);
     s.journal().iter().rev().find_map(|(id, params)| {
         if is_filter(id) {
             return Some((id.clone(), params.clone()));
         }
         let steps = params.get("steps").filter(|_| id == "command.batch")?.as_array()?;
+        let layers: HashSet<&str> = steps.iter().filter_map(|step| step.get("params")).flat_map(layers_in).collect();
+        let chosen = params.get("everyMaster") == Some(&Value::Bool(false)) && layers.len() == 1;
         steps.iter().rev().find_map(|step| {
             let id = step.get("command")?.as_str().filter(|id| is_filter(id))?;
-            Some((id.to_string(), step.get("params").cloned().unwrap_or_default()))
+            let mut params = step.get("params").cloned().unwrap_or_default();
+            if let Some(map) = params.as_object_mut().filter(|_| chosen) {
+                map.insert("matchLayers".into(), Value::Bool(false));
+            }
+            Some((id.to_string(), params))
         })
     })
+}
+
+/// The layers that the parameters of a step name.
+fn layers_in(params: &Value) -> impl Iterator<Item = &str> {
+    let listed = params.get("layers").and_then(Value::as_array).into_iter().flatten();
+    params.get("layer").into_iter().chain(listed).filter_map(Value::as_str)
 }
 
 fn can_repeat(s: &Session) -> std::result::Result<(), String> {

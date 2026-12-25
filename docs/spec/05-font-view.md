@@ -181,7 +181,8 @@ the database record of its name (§4).
 
 `glyph.duplicateGlyph` (Cmd+D) copies each selected glyph within the font. The copy gets the
 suffix `.001`, or `.002` when that is taken, and so on; the copies become the selection (tutorial
-"Adding glyphs to your font").
+"Adding glyphs to your font"). The key works in Glyphs alone; while one edits a glyph, Cmd+D is
+Transform Again (`transform.again`).
 
 `glyph.makeAlternate` is ours: it names the copy for a stylistic set (`O.ss01`) and has the set's
 feature change the letter into it, in one undo step. Without a number it takes the first set that
@@ -233,7 +234,13 @@ glyph in Edit View, or the Text-tool selection. Sequence:
    *Remove* dissolves those keys; *Cancel* keeps them dangling. A dangling key is shown in
    turquoise and is repaired by re-pointing it, replacing it with a number, or recreating the glyph.
 
-Headless parameters `components` and `metricsKeys` pick the answers; without them the command
+4. If feature code written by hand names a doomed glyph, the dialog lists the rules and offers to take
+   them out (the default) or to keep them. Taking them out is part of the same undo step: the rules that
+   need the glyph go, with the lookups and entries left empty and what calls them, and classes lose the
+   glyph, as in an export without it (`docs/spec/40-compile.md` § 1.6). Automatic code is written anew.
+
+Headless parameter `featureCode` (`remove`, or `keep`, the default) answers the last question.
+Headless parameters `components` and `metricsKeys` pick the other answers; without them the command
 refuses when either situation arises.
 
 Kerning pairs that name a doomed glyph stay. They are obsolete pairs until Clean Up

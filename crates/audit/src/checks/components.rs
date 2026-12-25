@@ -115,11 +115,8 @@ pub(crate) fn misaligned(ctx: &GlyphCtx<'_>, params: &Params<'_>, sink: &mut Sin
         }
         for &i in &found.unattached {
             let Some(Shape::Component(c)) = layer.shapes.get(i) else { continue };
-            let message = format!(
-                "Shape {} ({}) is a mark, but no component before it has an anchor it attaches to, so it is left where it is.",
-                Nth(i),
-                c.glyph
-            );
+            let message =
+                format!("Shape {} ({}) is a mark, but nothing before it has an anchor it attaches to, so it is left where it is.", Nth(i), c.glyph);
             sink.push(Hit::new("unattached-mark", message).place(place(vec![i])).without_fix());
         }
         if let Some(width) = found.width

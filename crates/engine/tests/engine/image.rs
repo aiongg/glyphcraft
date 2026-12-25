@@ -248,7 +248,7 @@ fn crops_are_set_reset_and_fitted_to_the_layer_bounds() {
 }
 
 #[test]
-fn a_locked_image_refuses_every_edit_until_unlocked() {
+fn a_locked_image_keeps_its_place_until_unlocked() {
     let dir = folder("lock");
     let file = write(&dir, "A.png", &png(400, 300, None));
     let mut s = Session::with_document();
@@ -269,6 +269,12 @@ fn a_locked_image_refuses_every_edit_until_unlocked() {
         let e = run_err(&mut s, id, params);
         assert!(e.contains("locked"), "{id}: {e}");
     }
+    // The lock is about the place.
+    run(&mut s, "image.setOpacity", json!({"glyph": "A", "opacity": 20}));
+    assert_eq!(info(&mut s, "A")["alpha"].as_f64(), Some(20.0));
+    for opacity in [json!(-1), json!(101), json!(null)] {
+        run_err(&mut s, "image.setOpacity", json!({"glyph": "A", "opacity": opacity}));
+    }
     run(&mut s, "image.unlock", json!({"glyph": "A"}));
     run(&mut s, "image.setTransform", json!({"glyph": "A", "x": 5}));
     assert_eq!(info(&mut s, "A")["x"].as_f64(), Some(5.0));
@@ -276,6 +282,7 @@ fn a_locked_image_refuses_every_edit_until_unlocked() {
     for id in ["image.lock", "image.unlock", "image.resetCrop", "image.setCropToLayerBounds"] {
         run_err(&mut s, id, json!({"glyph": "B"}));
     }
+    run_err(&mut s, "image.setOpacity", json!({"glyph": "B", "opacity": 20}));
 }
 
 #[test]

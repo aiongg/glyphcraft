@@ -10,7 +10,7 @@ use glyphcraft_engine::cmd::special_layers::{Begins, begins_from};
 use glyphcraft_engine::interp::instance::interpolate_layer;
 use glyphcraft_engine::interp::{AlternateSet, Designspace, GlyphSources, InterpOptions, Location, RangeSet};
 use glyphcraft_engine::model::corner::{CornerHint, corner_hint};
-use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, Shape};
 use glyphcraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
@@ -302,6 +302,58 @@ fn a_drawing_the_others_do_not_reach_would_be_a_copy() {
     assert_eq!(beyond(&three, "bold"), Some(vec![("light".to_string(), -3.0), ("regular".to_string(), 4.0)]));
     run(&mut three, "layers.reInterpolate", json!({"glyph": "e", "layer": "bold"}));
     assert_eq!(right_edge(&e_layer(&three, "bold")), 140.0);
+}
+
+/// A handle that gets shorter from Light to Regular has no length left on the way to Bold. It follows its segment there,
+/// and the drawing has whole units.
+#[test]
+fn a_handle_does_not_point_back_in_a_drawing_that_is_carried_on() {
+    // A stem 300 high with a round shoulder: its side goes straight up to `node` and on to the handle.
+    let shoulder = |right: f64, node: f64, handle: f64| -> Shape {
+        let on = |x: f64, y: f64, kind: NodeKind| Node::new(x, y, kind);
+        let mut nodes = vec![
+            on(0.0, 0.0, NodeKind::Line),
+            on(right, 0.0, NodeKind::Line),
+            on(right, node, NodeKind::Line),
+            on(right, handle, NodeKind::OffCurve),
+            on(right - 20.0, 500.0, NodeKind::OffCurve),
+            on(right - 60.0, 500.0, NodeKind::Curve),
+            on(0.0, 500.0, NodeKind::Line),
+        ];
+        nodes[2].smooth = true;
+        Shape::Path(Path::new(true, nodes))
+    };
+    let places = [("light", 300.0), ("regular", 400.0), ("bold", 700.0)];
+    let drawings = [("light", shoulder(100.5, 349.0, 460.0)), ("regular", shoulder(120.0, 369.0, 420.0)), ("bold", rect(0.0, 10.0))];
+    let mut s = session(&places, drawings.into_iter().map(|(id, shape)| layer(id, id, vec![shape])).collect());
+    let out = run(&mut s, "layers.reInterpolate", json!({"glyph": "e", "layer": "bold"}));
+    assert_eq!(out, json!({"glyphs": ["e"], "skipped": []}));
+    let bold = e_layer(&s, "bold");
+    let Some(Shape::Path(path)) = bold.shapes.first() else { panic!("{bold:?}") };
+    let at = |i: usize| (path.nodes[i].x, path.nodes[i].y);
+    assert_eq!(at(2), (179.0, 429.0), "the nodes go on in a straight line");
+    assert_eq!(at(3).0, 179.0, "the shoulder begins upright");
+    assert!(at(3).1 > 429.0 && at(3).1 < 500.0, "{path:?}");
+    assert!(path.nodes.iter().all(|n| n.x.fract() == 0.0 && n.y.fract() == 0.0), "{path:?}");
+}
+
+/// Two bars that come nearer from Light to Regular would lie across each other in Bold.
+#[test]
+fn a_drawing_that_would_fold_is_carried_on_less_far_and_named() {
+    let bars = |inner: f64| vec![rect(0.0, inner), rect(200.0 - inner, inner)];
+    let places = [("light", 300.0), ("regular", 400.0), ("bold", 700.0)];
+    let mut s = session(&places, vec![layer("light", "light", bars(50.0)), layer("regular", "regular", bars(65.0)), layer("bold", "bold", vec![])]);
+    let out = run(&mut s, "layers.reInterpolate", json!({"glyph": "e", "layer": "bold"}));
+    assert_eq!(out["limited"], json!([{"glyph": "e", "layer": "bold", "share": 0.75}]));
+    assert_eq!(right_edge(&e_layer(&s, "bold")), 99.0);
+
+    // A style there that becomes a drawing.
+    let mut s = session(&places[..2], vec![layer("light", "light", bars(50.0)), layer("regular", "regular", bars(65.0))]);
+    run(&mut s, "font.instance.add", json!({"styleName": "Bold", "axes": {"wght": 700}}));
+    let out = run(&mut s, "font.instance.toMaster", json!({"instance": {"name": "Bold"}}));
+    let id = out["master"]["id"].as_str().unwrap().to_string();
+    assert_eq!(out["limited"], json!([{"glyph": "e", "layer": id, "share": 0.75}]));
+    assert_eq!(right_edge(&e_layer(&s, &id)), 99.0);
 }
 
 /// The drawings that are carried on to `id`, with their parts to a thousandth.

@@ -45,7 +45,7 @@ use serde_json::{Value, json};
 use super::features::{
     MAX_LABEL_CHARS, MAX_LABELS, MAX_NOTES_BYTES, entry_count, entry_param, group, group_mut, kind_name, message, name_problem, snippet_mut,
 };
-use super::features_io::{MAX_TEXT_BYTES, add_entries, entries_of};
+use super::features_io::{MAX_TEXT_BYTES, add_entries, entries_of, other_text};
 use super::*;
 use crate::params::Params;
 use crate::{Result, Session};
@@ -80,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste Feature Entries",
             [],
             None,
-            "{text: string (at most 16 MB)} add the entries of clipboard text after the font's, as one undo step. Text copied with font.features.copyEntries gives back each entry with its code, flags, notes and names; other text is read as File › Import › Features reads text. A class or prefix whose name the font already has gets a numeric suffix (Upper2) and the pasted references to a renamed class follow it; a feature keeps its tag. Refused: text with no feature code, an invalid name, more than 4 MB of code in one entry, more entries than a font may hold → {entries: [{kind, name, index}] (the pasted entries, in sidebar order), counts: {prefixes, classes, features}, renamed: [{kind, from, to}], sharedTags}",
+            "{text: string (at most 16 MB)} add the entries of clipboard text after the font's, as one undo step. Text copied with font.features.copyEntries gives back each entry with its code, flags, notes and names; other text is read as File › Import › Features reads text. A class or prefix whose name the font already has gets a numeric suffix (Upper2) and the pasted references to a renamed class follow it; a feature keeps its tag. languagesystem statements the font has already are left out. Refused: text with no feature code, an invalid name, more than 4 MB of code in one entry, more entries than a font may hold → {entries: [{kind, name, index}] (the pasted entries, in sidebar order), counts: {prefixes, classes, features}, renamed: [{kind, from, to}], sharedTags, languageSystemsLeftOut}",
             has_doc,
             paste_entries
         ),
@@ -360,7 +360,10 @@ fn paste_entries(s: &mut Session, raw: &Value) -> Result<Value> {
             }
             new
         }
-        None => entries_of(&text).map_err(|e| p.bad(e))?,
+        None => match other_text(&text) {
+            Some(why) => return Err(p.bad(why)),
+            None => entries_of(&text).map_err(|e| p.bad(e))?,
+        },
     };
     if new.is_empty() {
         return Err(p.bad("the text holds no feature code"));
@@ -390,6 +393,7 @@ fn paste_entries(s: &mut Session, raw: &Value) -> Result<Value> {
         "counts": {"prefixes": prefixes, "classes": classes, "features": features},
         "renamed": added.renamed,
         "sharedTags": added.shared_tags,
+        "languageSystemsLeftOut": added.languages,
     }))
 }
 

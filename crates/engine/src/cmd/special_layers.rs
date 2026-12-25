@@ -19,10 +19,11 @@ use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, Mode
 use glyphcraft_model::{AxisRule, Font, Glyph, Layer, LayerAttrs, LayerSide, Shape};
 use serde_json::{Map, Value, json};
 
-use super::common::{LOCKED, Outcome, in_range, layer_ids, scope, skip_locked};
+use super::common::{LOCKED, Outcome, grid, in_range, layer_ids, scope, skip_locked};
 use super::shared::renumber_hints;
 use super::*;
 use crate::EngineError;
+use crate::carried_on::{self, LEAST_PART};
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets, kind};
 use crate::stated_placement::Copies;
 
@@ -90,7 +91,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Re-Interpolate",
             [],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), location?: {tag: number}} replace each layer's outline, anchors and width with the interpolation of the glyph's other layers at the layer's location: a master layer's master, an intermediate layer's coordinates, an alternate layer's place among the layers of its range. The layer itself is left out of the sources, and so is one with nothing drawn on it while another has a drawing; a single drawing is copied. `location` overrides axes of that location; a backup layer has none and needs `location`, the axes left out taking its master's values. Locations beyond the masters extrapolate. With `glyphs`, a glyph or layer that cannot be interpolated is skipped and named; with `glyph`, it is an error → {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), location?: {tag: number}} replace each layer's outline, anchors and width with the interpolation of the glyph's other layers at the layer's location: a master layer's master, an intermediate layer's coordinates, an alternate layer's place among the layers of its range. The layer itself is left out of the sources, and so is one with nothing drawn on it while another has a drawing; a single drawing is copied. `location` overrides axes of that location; a backup layer has none and needs `location`, the axes left out taking its master's values. Locations beyond the masters extrapolate, and the result lies on the font's grid there; where a handle would point back, the handles are stretched with their segments instead. A drawing that would cross itself or close up goes three, two or one quarter of the way from the nearest layer, else none, and is named in `limited` with that share. With `glyphs`, a glyph or layer that cannot be interpolated is skipped and named; with `glyph`, it is an error → {glyphs: [names], skipped: [{glyph, layer?, reason}], limited?: [{glyph, layer, share: 0 to 0.75}]}",
             has_doc,
             re_interpolate
         )
@@ -661,9 +662,6 @@ fn others_of(
     }
 }
 
-/// The least part of a source that counts in a blend.
-const LEAST_PART: f64 = 1e-6;
-
 /// What `layers.reInterpolate` makes a drawing from.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Begins {
@@ -716,7 +714,8 @@ fn with_a_part<'g>(glyph: &'g Glyph, weights: &[(String, f64)]) -> Vec<&'g Layer
 }
 
 /// Layer `id` of `glyph` with its drawing replaced by the interpolation of the glyph's other
-/// drawings at its location; the reason when it cannot be. Components stay in place as `copies` has it.
+/// drawings at its location, and how much of the way it went ([`carried_on::settle`]); the reason when it cannot be.
+/// Components stay in place as `copies` has it.
 fn reinterpolated(
     font: &Font,
     copies: &mut Copies,
@@ -725,7 +724,7 @@ fn reinterpolated(
     id: &str,
     given: &[(usize, f64)],
     options: &InterpOptions,
-) -> std::result::Result<Layer, String> {
+) -> std::result::Result<(Layer, f64), String> {
     let layer = glyph.layers.iter().find(|l| l.id == id).ok_or_else(|| "the glyph has no such layer".to_string())?;
     let a = &layer.info.attrs;
     if a.color_palette.is_some() || a.full_color || a.svg || a.sbix_size.is_some() || !a.smart_poles.is_empty() {
@@ -746,10 +745,12 @@ fn reinterpolated(
     out.width = new.width;
     out.shapes = new.shapes;
     out.anchors = new.anchors;
+    let near = carried_on::nearest(&weights).and_then(|id| glyph.layers.iter().find(|l| l.id == id));
+    let share = near.map_or(1.0, |near| carried_on::settle(near, &mut out, grid(font), f64::from(font.units_per_em)));
     copies.place(&glyph.name, with_a_part(glyph, &weights), &mut out);
     out.info.vert_width = new.info.vert_width;
     out.info.vert_origin = new.info.vert_origin;
-    Ok(out)
+    Ok((out, share))
 }
 
 fn re_interpolate(s: &mut Session, value: &Value) -> Result<Value> {
@@ -762,6 +763,7 @@ fn re_interpolate(s: &mut Session, value: &Value) -> Result<Value> {
     let mut copies = Copies::new(font, font);
     let mut out = Outcome::default();
     let mut replaced: Vec<(String, Layer)> = Vec::new();
+    let mut limited: Vec<Value> = Vec::new();
     for name in &scope.glyphs {
         let g = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
         if g.info.locked {
@@ -774,7 +776,8 @@ fn re_interpolate(s: &mut Session, value: &Value) -> Result<Value> {
         let mut changed = false;
         for id in &scope.layers {
             match reinterpolated(font, &mut copies, &designspace, g, id, &given, &options) {
-                Ok(layer) => {
+                Ok((layer, share)) => {
+                    limited.extend(carried_on::limited(name, id, share));
                     replaced.push((name.clone(), layer));
                     changed = true;
                 }
@@ -797,7 +800,9 @@ fn re_interpolate(s: &mut Session, value: &Value) -> Result<Value> {
             Ok(())
         })?;
     }
-    Ok(out.to_json())
+    let mut reply = out.to_json();
+    carried_on::report(&mut reply, limited);
+    Ok(reply)
 }
 
 // ── Shape order ─────────────────────────────────────────────────────────────────────────────────

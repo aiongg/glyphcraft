@@ -8,13 +8,17 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_compile::drawing::shown_outline;
+use glyphcraft_geom::{BezPath, PathEl};
 use glyphcraft_model::Font;
+use glyphcraft_model::alternates::switches_at;
+use glyphcraft_model::axes::design_value;
 use glyphcraft_proof::{Colors as _, MAX_VECTOR_GLYPHS, MAX_VECTOR_SEGMENTS, PageMark, PlacedLetter, PlacedPages, ProofOptions};
 use serde_json::{Map, Value};
 
 use super::Result;
 use super::proof::Source;
 use super::proof_color::{Letters, Place};
+use crate::EngineError;
 use crate::interp_cache::{InterpCache, ViewError, unblended};
 use crate::params::Params;
 
@@ -267,6 +271,22 @@ struct Drawn {
 }
 
 /// The letters of the pages as they are made.
+/// The closed contours of `outline`: an open path is not ink, so a filled page leaves it out.
+fn closed_only(outline: &BezPath) -> BezPath {
+    let mut kept = Vec::new();
+    let mut contour = Vec::new();
+    for el in outline.elements() {
+        if matches!(el, PathEl::MoveTo(_)) {
+            contour.clear();
+        }
+        contour.push(*el);
+        if matches!(el, PathEl::ClosePath) {
+            kept.append(&mut contour);
+        }
+    }
+    BezPath::from_vec(kept)
+}
+
 struct Making {
     letters: Vec<PlacedLetter>,
     /// The style of each letter.
@@ -281,7 +301,7 @@ impl Making {
     fn draw(&mut self, p: &Params<'_>, (nth, used): (usize, &Used), (from, master): (&Font, &str), colors: Option<&Letters>) -> Result<()> {
         let Some(glyph) = from.glyph(&used.glyph) else { return Ok(()) };
         let Some(layer) = glyph.layer(master) else { return Ok(()) };
-        let segments = super::view_export::segments(&shown_outline(from, glyph, master).unwrap_or_default());
+        let segments = super::view_export::segments(&closed_only(&shown_outline(from, glyph, master).unwrap_or_default()));
         let left = self.left.checked_sub(segments.len());
         self.left = left.ok_or_else(|| p.bad(format!("the outlines have more than {MAX_VECTOR_SEGMENTS} segments: print fewer glyphs")))?;
         if self.letters.len() >= MAX_VECTOR_GLYPHS {
@@ -350,22 +370,38 @@ impl Placed {
         for (nth, style) in self.styles.iter().enumerate() {
             let used: Vec<(usize, &Used)> = self.used.iter().enumerate().filter(|(_, used)| used.style == nth).collect();
             let colors = if color { self.colors(source, nth) } else { None };
-            match style {
+            let (own, location) = match style {
                 Style::Master(id) => {
-                    for one in used {
-                        making.draw(p, one, (font, id), colors.as_ref())?;
-                    }
+                    let Ok(master) = font.master(id) else { continue };
+                    let location = (0..font.axes.len()).map(|i| design_value(&master.location, i)).collect();
+                    (Some(id.as_str()), location)
                 }
-                Style::Location(location) => {
-                    for batch in used.chunks(BATCH) {
-                        let names: Vec<String> = batch.iter().map(|(_, used)| used.glyph.clone()).collect();
-                        let view = blends.location_drawings(font, source.revision, location, &names);
-                        let view = view.map_err(|e| ViewError::from(e).refusing(|message| p.bad(message)))?;
-                        let Some(master) = view.masters.first() else { continue };
-                        // A glyph with a part that does not blend is not drawn without that part.
-                        for one in batch.iter().filter(|(_, used)| unblended(font, Some(&view), &used.glyph.as_str().into()).is_none()) {
-                            making.draw(p, *one, (&view, &master.id), colors.as_ref())?;
-                        }
+                Style::Location(location) => (None, location.clone()),
+            };
+            // At a master, only a glyph with another form for a range of weights has to be made.
+            let switches = |used: &Used| font.glyph(&used.glyph).is_some_and(|glyph| switches_at(font, glyph, &location));
+            let (made, drawn): (Vec<_>, Vec<_>) = used.into_iter().partition(|(_, used)| own.is_none() || switches(used));
+            for one in drawn {
+                if let Some(id) = own {
+                    making.draw(p, one, (font, id), colors.as_ref())?;
+                }
+            }
+            for batch in made.chunks(BATCH) {
+                let names: Vec<String> = batch.iter().map(|(_, used)| used.glyph.clone()).collect();
+                let view = match (blends.location_drawings(font, source.revision, &location, &names), own) {
+                    (Ok(view), _) => Some(view),
+                    (Err(e), own) => match (ViewError::from(e).refusing(|message| p.bad(message)), own) {
+                        (EngineError::Cancelled, _) => return Err(EngineError::Cancelled),
+                        (e, None) => return Err(e),
+                        (_, Some(_)) => None,
+                    },
+                };
+                for one in batch {
+                    let whole = unblended(font, view.as_deref(), &one.1.glyph.as_str().into()).is_none();
+                    let there = view.as_deref().filter(|_| whole).and_then(|view| Some((view, view.masters.first()?.id.as_str())));
+                    // A glyph with a part that does not blend is not drawn without that part: a master has its own drawing.
+                    if let Some(from) = there.or_else(|| own.map(|id| (&**font, id))) {
+                        making.draw(p, *one, from, colors.as_ref())?;
                     }
                 }
             }

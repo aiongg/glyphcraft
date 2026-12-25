@@ -52,8 +52,9 @@ Input: the source model plus export options. Output: a list of errors and warnin
 - An anchor that stands twice in one drawing: the last counts, in a static font, an instance between
   masters, a variable font and what a component passes on, with a warning that names each such glyph
   once and its masters. **Difference from fontmake:** it refuses a variable font whose masters differ in that.
-- Refuse more than 65535 glyphs (`compile.glyphCountLimit`), a codepoint mapped to two glyphs
-  (`compile.cmapConflict`), and report advisory items: name lengths (`compile.nameLengthAdvice`),
+- Refuse more than 65535 glyphs (`compile.glyphCountLimit`) and a codepoint mapped to two glyphs
+  (`compile.cmapConflict`): of an export of several fonts, those that hold both glyphs are not written and
+  the others are; a collection that would hold one is not written. Report advisory items: name lengths (`compile.nameLengthAdvice`),
   weight classes below 250 (`compile.os2WeightAdvice`).
 - Resolve feature `include()` paths against the source location (`compile.expandFeatureIncludes`).
 
@@ -76,7 +77,8 @@ Input: the source model plus export options. Output: a list of errors and warnin
 - Variable font: keep all masters; single-point axes are removed from the variation model
   (`compile.variableOnlyTables`).
 - Apply instance glyph filters here (`compile.subsetOnExport`): Keep Glyphs and Remove Glyphs
-  unless the subset switch is off, as fontmake's `--no-subset` ignores them.
+  unless the subset switch is off, as fontmake's `--no-subset` ignores them. § 1.6 says what goes with
+  the glyphs they leave out.
 - Source preparation, before the master is resolved, as both references do when they load a
   source: corner components are fitted into their paths, then smart components are drawn as
   outlines (`glyphcraft_compile::prepare_source`). GlyphCraft then writes components pinned to
@@ -317,6 +319,60 @@ source for one build, before any stage runs:
 - `variable: false` (`--no-variable-features`, per-master layout merged by varLib) and
   `expandToInstances` (`--expand-features-to-instances`) are refused: one variable feature set is
   compiled, and instances compile the source's code with includes resolved against its folder.
+
+#### Glyphs the font is made without
+
+`compile.rulesWithoutGlyphs`. A font has the glyphs that are left after the export flags, Export
+Glyphs, Keep Glyphs and Remove Glyphs, and no others: **nothing that a kept glyph refers to is put
+back**. What needs a missing glyph goes, in the same way for all of these causes, in static and in
+variable fonts:
+
+| Refers to a missing glyph | What the font has |
+|---|---|
+| A component | The base glyph's outline in the composite (§ 1.3), as both reference compilers do |
+| A feature rule | The code without the rule (below) |
+| Kerning, anchors, generated marks | The pairs, groups and marks of the glyphs that are there |
+| Metrics, vertical metrics, variation data | The entries of the glyphs that are there |
+| A color layer built from a color glyph | That component as its outline, with a warning |
+| An alternate layer's substitution | The feature variations without it; a record that loses all of its substitutions keeps its place |
+| `MATH` data | The data without the glyph, with a warning |
+
+The feature code in the source stays as it is. Before the compiler reads it, `crates/fea`
+(`left_out.rs`) takes out what needs a missing glyph:
+
+- A class loses the glyph. Classes that a substitution replaces one for one lose the pair, so the
+  other pairs stay together.
+- A rule with a place in its sequence or its result that has no glyph left goes, and so does the last
+  anchor of a mark rule. An alternate set loses the glyph, so later alternates move up, as in
+  fontTools' subsetter.
+- A lookup or feature that loses a rule and does nothing more goes, and so do the calls of the
+  lookup and the lines of `aalt` that name the feature. Nothing is generated in place of a feature
+  that goes. Its class and anchor definitions stay, since later code may use them.
+- A contextual rule that only called such lookups becomes an `ignore` rule: its context still keeps
+  the later rules of the lookup from applying, as it does in the full font.
+- `lookupflag` with a mark class or filtering set that has no glyph left becomes `IgnoreMarks`,
+  which skips the same marks.
+
+Text is therefore shaped as in the full font whenever every glyph is in the font at every step of the
+shaping. It is not when a missing glyph is only a step on the way (`a` to a missing `a.x` to `b`), nor
+where two subtables of a class kerning lookup overlap and the first loses its last rule for a glyph.
+
+One warning of the export, and of `file.exportCheck` before it, says how many rules went and lists
+them with their places and the glyphs they need. A name that neither the font nor its source has is
+still an error, one for each name, at the first rule that uses it. It stops only the fonts whose code
+uses it: a static export writes the others and lists this one in `skipped` with `error`. A rule that
+goes for a missing glyph does not need its other names.
+
+The reference compilers differ from this and from each other:
+
+| Compiler | Feature code that names a glyph that isn't exported | Glyphs that kept glyphs lead to |
+|---|---|---|
+| fontc | An error: the code is compiled against the exported glyphs | Not added; components are drawn as outlines |
+| fontmake (ufo2ft), `public.skipExportGlyphs` | An error, from feaLib | Not added; components are drawn as outlines |
+| fontmake, Keep Glyphs or Remove Glyphs on an instance | Compiled whole, then subset with fontTools: its rules go from the built tables | **Added**: the subsetter's closure keeps each glyph that `GSUB` makes from kept glyphs, and component bases |
+
+GlyphCraft does not add glyphs because a glyph someone left out would then be in the font. The
+warning names the glyphs to export for the rules to stay.
 
 ### 1.7 Variation tables
 
@@ -838,6 +894,7 @@ table says otherwise. Each row is also on `crates/oracle/allow.toml` with the so
 | Marks of a UFO source in the kern writer's split | from `public.openTypeCategories` | from the glyph's stored category and subcategory | the compiler does not fill a UFO's categories from the glyph database (`compile.nonSpacingMarkWidth`); the rules with marks land in other lookups, with the same values |
 | The scripts of the generated kerning of a source whose masters kern in different directions | taken from every master's pairs: the variable font gets a script for pairs only another master has, holding only those pairs | taken from the built master's pairs | the static comparison builds one master. In `KerningRtlOnlyMaster.glyphs` only the second master has right-to-left pairs, so a Latin pair read in `hebr` is 0 in fontc's font and the `DFLT` value in GlyphCraft's; `latn` and `DFLT` agree. The kern measure lists this difference (`KNOWN` in `crates/oracle/tests/kern.rs`), not the allow-list |
 | Advances of a `.glyphs` source with `isFixedPitch` | every glyph takes the `.monospace` number, else the width of `space` | the source's own advances | the handbook states the widths as a side effect of the parameter; neither glyphsLib nor fontc applies it. A UFO or designspace saved as `.glyphs` has the parameter as `postscriptIsFixedPitch`, which leaves the advances as they are |
+| `isFixedPitch` and PANOSE proportion with no parameter | set when a narrow and a wide letter share one advance and every glyph but `.notdef` has it, twice it or none | only what the source says | a code font that is not marked is not offered as one by editors and terminals |
 | Yes-or-no custom parameters of a `.glyphs` source (`Use Typo Metrics`, `Has WWS Names`, `isFixedPitch`, `postscriptForceBold`) | on only when the value is exactly 1 | on for any number, or text that reads as a number, other than 0 (`glyphcraft_model::param_flag`) | glyphsLib applies `bool(value)`, so fontmake builds a hand-written 2 as on; the reference app writes only 0 and 1. No corpus source has another value, so this row has no allow-list entry |
 | The *Decompose Components* and *Decompose Glyphs* parameters | not read (nor by fontmake) | every composite, or the listed composites, of a TrueType build become contours | the handbook describes them (`docs/plans/M6.md` › M6.16). No corpus source has them, so this row has no allow-list entry |
 | A master that a designspace leaves out the metrics of (`WghtVarOS2`: the Bold master has no ascender, descender or line gap) | takes its own default for each, so `MVAR` varies (`hasc` −393) | keeps the default source's value, so the delta is 0 | a master states only what differs from the font; allow-listed for both references |
@@ -853,6 +910,8 @@ table says otherwise. Each row is also on `crates/oracle/allow.toml` with the so
 | `public.openTypePostUnderlinePosition` in a UFO's lib | not read | the `post` position; `CFF ` keeps the PostScript one | ufo2ft (fontmake) reads the key (`compile.underlineDefaults`) |
 | Where the ufo2ft filter list is read for a `.glyphs` master that is not the default one | the default master's user data | the built master's user data, else the font's | the static comparison builds one master, and fontmake builds each master from its own lib, where glyphsLib puts that master's user data |
 | A designspace axis whose map has points outside the axis range (range 300–700, points at 100 and 900 as well) | the points outside are written to `avar` with from-coordinates beyond −1 and 1 (−2 and nearly 2), which the format does not allow, and the masters' normalized locations come from the map's ends | the points outside are left out; the masters' locations come from the axis range. A map that is linear inside the range writes no `avar` | fontmake 3.12.1 writes the same font. Pinned by `map_points_outside_the_axis_range_are_left_out` in `crates/compile/src/var/avar.rs`. No corpus source has such a map |
+| An axis that goes on past its last master (`AxisMappingsBeyondMasters`: the map ends at 900, the last master stands at 700) | built from the masters: `wght` 400–700 (fontmake: 300–900, and past 700 the letters go back to the origin's) | refused, with the axis and both values | fontmake's font shows the lightest drawing under the name of the heaviest style (`docs/spec/10-interpolation.md` § 10.1) |
+| A map that neither rises nor falls throughout (`AxisLocationNonMonotonic`, or the `avar` of an opened font) | built | refused, with the axis and both values | the axis would turn back; fontmake 3.12.1 refuses it too |
 | A designspace axis whose range is wider than its map (range 100–900, map 300–700) | refused: the map must reach the axis minimum, default and maximum (fontmake 3.12.1 refuses it too) | compiled: the map is read past its ends as fontTools' `piecewiseLinearMap` reads it (the same offset as the nearest point), and the `avar` points are those fontTools' normalization gives | refusing would leave such a source with no variable font; the result is a valid table and matches what fontTools computes before its check. Pinned by `an_axis_range_wider_than_the_map_extends_the_map` |
 | Rounding of `gvar` deltas | each delta rounded on its own, so a source's coordinates can come back one unit off | region by region, each later region taken from the rounded earlier ones, as fontmake's varLib rounds them | every master and intermediate layer comes back exactly as `glyf` would store it; fontmake gives the same font (`compile.gvarIupOptimisation`) |
 | Overlap flags in a variable font | never set | `OVERLAP_SIMPLE` on every simple glyph | a variable font keeps its overlaps, and some rasterizers need the flag to draw them (`compile.overlapFlags`) |
