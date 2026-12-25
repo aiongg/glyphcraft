@@ -307,6 +307,8 @@ source model
 - **UFO 2 and 3, designspace 4 and 5:** our own reader and writer, in the layout fontTools
   writes; norad reads our output in tests (decision 0003). Round trips are byte-exact for files
   ufoLib and designspaceLib wrote.
+- **A save of several files** (a package, a UFO, a designspace, their images, a UFO export) is all or nothing: when it
+  fails, every file is put back (`format::rollback`), and the error says so or names those that could not be.
 - **Compiled fonts** open for editing through `decompile` and are written by `compile`.
 - **SVG** (`io-svg`): outlines are read through usvg and written as a compact document. Only
   geometry is read; styling, text, images and effects are left out and reported. A first pass
