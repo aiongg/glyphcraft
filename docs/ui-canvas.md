@@ -615,8 +615,8 @@ click deselects everything.
 
 **An accent is edited where it stands** (`part.rs`). `component.editBaseGlyph` (a double click on a component, Info,
 Properties, Layers, Search) opens a mark, or a glyph that is neither exported nor encoded, over the letter that has it: é
-stays in its line and the canvas edits `acutecomb`. A component that is a letter, a Spacing Combining mark and a component
-scaled to nothing open as a letter of the text (`placed::opens` in `crates/components`). The letter lies pale around what
+stays in its line and the canvas edits `acutecomb`. A component that is a letter and a Spacing Combining mark open as a
+letter of the text (`placed::opens` in `crates/components`). The letter lies pale around what
 is open (`part/around.rs`). A bar at the top names it, says "In 89 glyphs", which shows them in Glyphs, and has × to close
 (`part/bar.rs`). A component in what is open opens one level deeper. Escape, after the chosen points, the × and a double
 click beside lead back one level, to the view one came from and with the component selected. Text, Spacing, Kerning and
@@ -625,10 +625,17 @@ Hint close all levels; Hand and Zoom keep them.
 **So is a corner shape, a stroke end, a segment or a brush**, by `cornerComponent.editGlyph`, `segmentComponent.editGlyph` and
 `brush.editGlyph` (a double click on its line, Edit Shape in the context menu, Info, Search, for the first two kinds also Edit
 Shape in Properties), when the copy is only moved, scaled, turned or mirrored: no node lies more than a unit from where that
-puts it. One that is fitted to a leaning stem or bent along a curve opens as a letter of the text. This is asked on opening
-and at each other weight, not while one draws. The pale letter keeps the copy, which follows while one draws. The place hangs
+puts it. The pale letter keeps the copy, which follows while one draws. The place hangs
 on the end node of a corner, so it stands still while a tool drags (`PartView::still`). Finding a place fits the whole layer:
 `Fits` keeps the result as long as the font is the same.
+
+**What can't be drawn on where it stands shows alone**: a shape that is fitted to a leaning stem, bent along a curve or not
+fitted at all, and a component of an accent that is scaled to nothing. It is the same view with another place: the original is
+only moved, so that its origin is at the node its hint names (`placed::stands_alone`). No letter shows and none takes a click
+(`Canvas::shows_shape_alone`); a cross marks the origin, and two short pale lines stand for the stem of a corner or a cap
+(`Foot` in `part/around.rs`). In place or alone is asked on opening and at each other weight, not while one draws
+(`PartView::alone`), so at another weight the view may change from one to the other and what is open stays open. A shape whose
+hint names no node opens as a letter of the text.
 
 **Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
 field, a click selects a letter and a drag moves nothing. A double click, a press of a tool that draws, and a part of it

@@ -6,7 +6,7 @@ use glyphcraft_model::attach::{Attachment, CapHint, SegmentHint, fit_layer};
 use glyphcraft_model::corner::{CornerAlignment, CornerHint, CornerTarget};
 use glyphcraft_model::{Anchor, Component, Font, Hint, Layer, Node, NodeKind, Path, Shape, Transform};
 
-use crate::placed::{At, Opens, attached_copies, copy_at, has_inverse, opens};
+use crate::placed::{At, Opens, attached_copies, copy_at, has_inverse, opens, stands_alone};
 
 const MASTER: &str = "m01";
 
@@ -304,4 +304,76 @@ fn an_attachment_hangs_by_the_anchors_of_its_kind() {
     layer.info.hints = vec![corner("_corner.one", 3, (1.0, 1.0))];
     let by = copy_at(&font, &layer, At::Hint(0)).unwrap().by;
     assert!((by * Point::new(10.0, 0.0) - Point::new(120.0, 0.0)).hypot() < 1e-6, "{by:?}");
+}
+
+/// The point of the letter comes from the hint: also where the fitting has none, and none where the hint names no node.
+#[test]
+fn what_shows_alone_stands_on_the_node_its_hint_names() {
+    use NodeKind::{Curve as C, Line as L, OffCurve as O};
+    let stem = || vec![lines(true, &[(100.0, 0.0), (180.0, 0.0), (180.0, 700.0), (100.0, 700.0)])];
+    let leaning = || vec![lines(true, &[(38.0, 86.0), (302.0, 86.0), (412.0, 500.0), (148.0, 500.0)])];
+    let arch = || vec![curves(false, &[(10.0, 20.0, L), (10.0, 100.0, O), (200.0, 100.0, O), (200.0, 0.0, C)])];
+    let bar = || lines(true, &[(0.0, 500.0), (0.0, 400.0), (500.0, 400.0), (500.0, 500.0)]);
+    let cross = || vec![bar(), lines(true, &[(200.0, 600.0), (200.0, 0.0), (300.0, 0.0), (300.0, 600.0)])];
+    let apart = || vec![bar(), lines(true, &[(900.0, 600.0), (900.0, 0.0), (950.0, 0.0), (950.0, 600.0)])];
+    let crossing = || {
+        let target = CornerTarget::Intersection { shape: 0, node: 1, other_shape: 1, other_node: 0 };
+        CornerHint { target, ..CornerHint::new("_corner.one", 0, 1) }.to_hint()
+    };
+    let (one, plain) = ("_corner.one", (1.0, 1.0));
+    type Row = (&'static str, Vec<Shape>, Hint, Option<(f64, f64)>);
+    let rows: Vec<Row> = vec![
+        ("corner on a leaning stem", leaning(), corner(one, 0, plain), Some((302.0, 86.0))),
+        ("corner on the start node", leaning(), corner(one, 3, plain), Some((38.0, 86.0))),
+        ("corner scaled to nothing", stem(), corner(one, 1, (0.0, 1.0)), Some((180.0, 700.0))),
+        ("corner on a crossing", cross(), crossing(), Some((200.0, 400.0))),
+        ("corner on paths that cross no more", apart(), crossing(), Some((500.0, 400.0))),
+        ("cap", stem(), cap("_cap.flag", 1, plain, CornerAlignment::Both, false), Some((180.0, 700.0))),
+        ("segment on a curve", arch(), segment(3), Some((10.0, 20.0))),
+        ("segment where none ends", arch(), segment(0), Some((10.0, 20.0))),
+        ("brush", stem(), brush("_brush.bar", 0), Some((100.0, 0.0))),
+        ("no such path", stem(), CornerHint::new(one, 7, 0).to_hint(), None),
+        ("no such node", stem(), corner(one, 4, plain), None),
+        ("a node beyond all numbers", stem(), corner(one, usize::MAX, plain), None),
+        ("no such glyph", stem(), corner("_corner.none", 3, plain), None),
+    ];
+    let font = parts();
+    for (what, shapes, hint, expected) in rows {
+        let mut layer = Layer::new(MASTER, 600.0);
+        (layer.shapes, layer.info.hints) = (shapes, vec![hint]);
+        let found = stands_alone(&font, &layer, At::Hint(0)).map(|copy| copy.node);
+        assert!(found.map(|at| (at.x.round(), at.y.round())) == expected, "{what}: {found:?}");
+    }
+    for (by, expected) in [([0.0, 0.0, 0.0, 0.0, 120.0, 30.0], Some(Point::new(120.0, 30.0))), ([f64::NAN, 0.0, 0.0, 1.0, 0.0, 0.0], None)] {
+        let (font, layer) = copied("acutecomb", &[0x301], by);
+        assert_eq!(stands_alone(&font, &layer, At::Shape(1)).map(|copy| copy.node), expected, "{by:?}");
+    }
+}
+
+#[test]
+fn what_shows_alone_is_only_moved_by_the_anchor_it_is_attached_by() {
+    let mut font = parts();
+    let mut layer = Layer::new(MASTER, 600.0);
+    layer.shapes = vec![lines(true, &[(100.0, 0.0), (400.0, 0.0), (500.0, 500.0), (200.0, 500.0)])];
+    let host = Affine::translate((30.0, 40.0)) * Affine::rotate(0.3) * Affine::scale_non_uniform(-0.5, 2.0);
+    let kinds = [
+        (corner("_corner.one", 3, (0.0, 1.0)), vec!["origin", "left"], "origin"),
+        (cap("_cap.flag", 3, (1.0, 1.0), CornerAlignment::Both, false), vec!["origin", "node1", "node2"], "node1"),
+        (cap("_cap.wide", 3, (1.0, 1.0), CornerAlignment::Both, false), vec!["node1", "origin"], "origin"),
+        (segment(0), vec!["end", "start"], "start"),
+        (brush("_brush.bar", 0), vec!["start", "end"], "start"),
+    ];
+    for (hint, names, by) in kinds {
+        layer.info.hints = vec![hint];
+        let glyph = stands_alone(&font, &layer, At::Hint(0)).unwrap().glyph;
+        let anchors: Vec<Anchor> = names.iter().enumerate().map(|(nth, name)| Anchor::new(*name, 7.0 + 20.0 * nth as f64, 3.0)).collect();
+        let at = anchors.iter().find(|anchor| anchor.name == by).map(|anchor| Point::new(anchor.x, anchor.y)).unwrap();
+        font.glyph_mut(&glyph).unwrap().layer_mut(MASTER).unwrap().anchors = anchors;
+        let copy = stands_alone(&font, &layer, At::Hint(0)).unwrap();
+        assert_eq!((copy.origin, copy.node), (at, Point::new(100.0, 0.0)), "{glyph}");
+        assert_eq!(copy.hangs, names, "{glyph}");
+        let placed = copy.by(host);
+        assert_eq!(placed.as_coeffs()[..4], [1.0, 0.0, 0.0, 1.0], "{glyph}: neither turned nor scaled");
+        assert!((placed * at - host * Point::new(100.0, 0.0)).hypot() < 1e-9, "{glyph}");
+    }
 }
