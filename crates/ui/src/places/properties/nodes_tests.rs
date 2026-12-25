@@ -370,8 +370,9 @@ fn turn(t: &mut TestApp) {
 /// too, and how it is made.
 type Change = (&'static str, bool, bool, fn(&mut TestApp));
 
-/// What is changed on a drawing that is no master's goes to that drawing and no other, whatever Edit All Masters says. On a
-/// master's it goes to every drawing the font blends when the switch is on, or when they would no longer blend.
+/// What is changed on a version or a color layer goes to that drawing and no other, whatever Edit All Masters says. On a
+/// master's it goes to every drawing the font blends when the switch is on, or when they would no longer blend, and from an
+/// intermediate layer only then.
 #[test]
 fn a_change_stays_on_a_drawing_that_is_no_masters() {
     let changes: [Change; 4] = [
@@ -398,7 +399,7 @@ fn a_change_stays_on_a_drawing_that_is_no_masters() {
                 change(&mut t);
                 let after = shapes(&t);
                 let changed: Vec<&str> = before.iter().zip(&after).filter(|(was, now)| was != now).map(|(was, _)| was.0.as_str()).collect();
-                let blends = held == "master" && (on || always);
+                let blends = always && matches!(held, "master" | "between") || on && held == "master";
                 let expected = if blends { vec![all[0].as_str(), all[1].as_str(), "between"] } else { vec![own] };
                 assert_eq!(changed, expected, "{name} on {held}, the switch {on}");
                 t.ok("engine.execute", json!({"command": "edit.undo"}));

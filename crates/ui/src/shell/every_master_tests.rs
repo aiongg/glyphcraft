@@ -1,0 +1,335 @@
+//! What changes how a glyph is built goes to all its masters, as the window sends it.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::sync::Arc;
+
+use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::interp::{Designspace, missing};
+use glyphcraft_engine::model::{Glyph, Shape};
+use serde_json::{Value, json};
+
+use super::{ONLY, keep, offered};
+use crate::app::Msg;
+use crate::places::testing::{font, go, masters, said, steps};
+use crate::testing::TestApp;
+
+/// Three masters, Regular, Bold and Black, with a style between the first two. n has two paths that overlap, an o and an
+/// anchor, at other places in each master.
+fn three() -> Session {
+    let mut s = font();
+    s.edit("a third master", |font| {
+        let mut black = font.masters[1].clone();
+        (black.id, black.name, black.location) = ("m03".into(), "Black".into(), vec![1200.0]);
+        Arc::make_mut(&mut font.masters).push(black);
+        let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+        for name in names {
+            let mut g = font.glyph_mut(&name)?;
+            let mut layer = g.layers[1].clone();
+            (layer.id, layer.master) = ("m03".into(), "m03".into());
+            layer.width += 90.0;
+            g.layers.push(layer);
+        }
+        Ok(())
+    })
+    .unwrap();
+    for (nth, master) in ["m01", "m02", "m03"].into_iter().enumerate() {
+        let more = 10 * nth;
+        let on = |extra: Value| {
+            let mut params = json!({"glyph": "n", "layer": master});
+            params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            params
+        };
+        s.execute("path.addRectangle", &on(json!({"x": 300 + more, "y": -50, "width": 200 + more, "height": 200 + more}))).unwrap();
+        s.execute("glyph.addComponent", &on(json!({"component": "o"}))).unwrap();
+        s.execute("anchor.add", &on(json!({"name": "top", "x": 200 + more, "y": 500 + more}))).unwrap();
+    }
+    s
+}
+
+/// The window with n in Edit at Regular.
+fn opened() -> TestApp {
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = three();
+    t.frames(2);
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    assert_eq!(masters(&t.app.session), ["m01", "m02", "m03"]);
+    t
+}
+
+fn n(t: &TestApp) -> Arc<Glyph> {
+    Arc::clone(t.app.session.font().unwrap().glyph("n").unwrap())
+}
+
+/// Runs `command` as a panel or a menu does.
+fn run(t: &mut TestApp, command: CommandRef) {
+    t.app.sent.push(Msg::Run(command));
+    t.frames(3);
+}
+
+/// The masters whose drawing differs between the two.
+fn changed(before: &Glyph, after: &Glyph) -> Vec<String> {
+    before.layers.iter().zip(&after.layers).filter(|(old, new)| old != new).map(|(old, _)| old.id.clone()).collect()
+}
+
+/// Whether every style of the font can be calculated for n.
+fn calculates(t: &TestApp) -> bool {
+    let font = t.app.session.font().unwrap();
+    missing::styles(font, &Designspace::new(font).unwrap(), "n").is_empty()
+}
+
+/// The commands of the list, each with what it gets besides the glyph and the layer, and what is done before it in every
+/// master.
+fn cases() -> Vec<(&'static str, Value, Option<(&'static str, Value)>)> {
+    vec![
+        ("anchor.add", json!({"name": "bottom", "x": 100, "y": 0}), None),
+        ("anchor.remove", json!({"anchors": ["top"]}), None),
+        ("anchor.rename", json!({"anchor": "top", "name": "above"}), None),
+        ("component.decompose", json!({"components": [2]}), None),
+        ("component.setBaseGlyph", json!({"components": [2], "base": "h"}), None),
+        ("edit.delete", json!({"points": [[0, 1]]}), None),
+        ("edit.delete", json!({"shapes": [1]}), None),
+        ("edit.delete", json!({"shapes": [2]}), None),
+        ("filter.roundCorners", json!({"radius": 10}), None),
+        ("glyph.addComponent", json!({"component": "o"}), None),
+        ("glyph.decomposeGlyph", json!({}), None),
+        ("glyph.setComponents", json!({"components": ["o", "h"]}), None),
+        ("glyph.setShapeOrder", json!({"order": [1, 0, 2]}), None),
+        ("glyph.swapShapes", json!({"a": 0, "b": 1}), None),
+        ("path.addNodesAtLine", json!({"from": [0, 250], "to": [700, 250]}), None),
+        ("path.correctPathDirection", json!({}), Some(("path.reverseContours", json!({"shapes": [0]})))),
+        ("path.deleteAndBreak", json!({"points": [[0, 1]]}), None),
+        ("path.insertNode", json!({"segment": [0, 1]}), None),
+        ("path.eraseOpenCorners", json!({}), Some(("path.openCorner", json!({"points": [[0, 1]]})))),
+        ("path.loopCorner", json!({"points": [[0, 1]], "size": 20}), None),
+        ("path.makeArc", json!({"segments": [[0, 1]]}), None),
+        ("path.makeInkTrap", json!({"points": [[0, 1]], "width": 20}), None),
+        ("path.makeNodeFirst", json!({"point": [0, 2]}), None),
+        ("path.openCorner", json!({"points": [[0, 1]]}), None),
+        ("path.removeOverlap", json!({}), None),
+        ("path.reverseContours", json!({"shapes": [0]}), None),
+        ("transform.booleanSubtract", json!({"shapes": [1]}), None),
+        ("transform.booleanUnion", json!({}), None),
+        ("transform.mirrorHorizontal", json!({"shapes": [0]}), None),
+        ("transform.mirrorVertical", json!({}), None),
+        ("transform.rotateClockwise", json!({"angle": 90}), None),
+    ]
+}
+
+/// Each goes to all three masters with Edit All Masters off, they match and every style is calculated afterwards, and one
+/// undo takes all of it back. Kept to one master it changes that one.
+#[test]
+fn what_builds_a_glyph_goes_to_all_its_masters_and_one_undo_takes_it_back() {
+    for (id, extra, first) in cases() {
+        let mut t = opened();
+        assert!(calculates(&t), "the masters match to begin with");
+        for master in masters(&t.app.session) {
+            if let Some((id, extra)) = &first {
+                let mut params = extra.clone();
+                params["glyph"] = json!("n");
+                params["layer"] = json!(master);
+                t.app.session.execute(id, &params).unwrap();
+            }
+        }
+        t.frames(2);
+        let mut params = extra.clone();
+        params["glyph"] = json!("n");
+        params["layer"] = json!("m01");
+        let command = CommandRef::with_params(id, params);
+        let (before, start) = (n(&t), steps(&t));
+
+        run(&mut t, command.clone());
+        let case = format!("{id} {extra}: {}", t.app.status);
+        assert_eq!(changed(&before, &n(&t)), ["m01", "m02", "m03"], "{case}");
+        assert!(calculates(&t), "{case}");
+        assert_eq!(steps(&t), start + 1, "{case}");
+        run(&mut t, CommandRef::new("edit.undo"));
+        assert!(*n(&t) == *before, "{case}: undo");
+
+        let mut only = command;
+        keep(&mut only, None);
+        run(&mut t, only);
+        assert_eq!(changed(&before, &n(&t)), ["m01"], "{case}: kept to Regular");
+    }
+}
+
+/// What only moves something stays with the master in use, and so do turns by another angle.
+#[test]
+fn what_only_moves_stays_with_the_master_in_use() {
+    let cases = [
+        ("selection.move", json!({"points": [[0, 1]], "dx": 10, "dy": 0})),
+        ("transform.rotateClockwise", json!({"angle": 30})),
+        ("transform.scale", json!({"x": 120, "y": 120})),
+    ];
+    for (id, extra) in cases {
+        let mut t = opened();
+        let before = n(&t);
+        let mut params = extra;
+        params["glyph"] = json!("n");
+        params["layer"] = json!("m01");
+        run(&mut t, CommandRef::with_params(id, params));
+        assert_eq!(changed(&before, &n(&t)), ["m01"], "{id}: {}", t.app.status);
+    }
+}
+
+/// Center in Width moves the drawing, so it follows the switch, and so does Auto Space in Edit. Each master is measured by itself,
+/// so one that is built differently takes part.
+#[test]
+fn spacing_a_glyph_follows_the_switch_whether_the_masters_match_or_not() {
+    let cases = [
+        ("spacing.centerInWidth", json!({"glyphs": ["n"], "layer": "m01"})),
+        ("spacing.autoSpace", json!({"glyphs": ["n"], "method": "custom", "percentOfUpm": 7})),
+    ];
+    for (id, params) in cases {
+        for on in [false, true] {
+            let mut t = opened();
+            t.app.session.execute("path.insertNode", &json!({"glyph": "n", "layer": "m02", "segment": [0, 1]})).unwrap();
+            t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
+            t.frames(2);
+            let before = n(&t);
+            run(&mut t, CommandRef::with_params(id, params.clone()));
+            let wanted: &[&str] = if on { &["m01", "m02", "m03"] } else { &["m01"] };
+            assert_eq!(changed(&before, &n(&t)), wanted, "{id}, the switch {on}: {}", t.app.status);
+        }
+    }
+}
+
+/// The message says in how many masters it was done, names one that was left out, and after a change of one master the styles
+/// that can't be calculated any more. Its button does the command in all masters.
+#[test]
+fn the_window_says_which_masters_changed() {
+    let decompose = || CommandRef::with_params("glyph.decomposeGlyph", json!({"glyphs": ["n"], "layer": "m01"}));
+    let mut t = opened();
+    let whole = n(&t);
+    run(&mut t, decompose());
+    assert_eq!(said(&mut t), "Glyph decomposed in 3 masters");
+    let everywhere = n(&t);
+    run(&mut t, CommandRef::new("edit.undo"));
+
+    t.app.fire(CommandRef::with_params(ONLY, json!({"command": "glyph.decomposeGlyph"})));
+    t.frames(3);
+    assert_eq!(said(&mut t), "Glyph decomposed in Regular only. Medium is unavailable.");
+    assert_eq!(changed(&whole, &n(&t)), ["m01"]);
+    let label = t.app.session.active().unwrap().history.undo.last().unwrap().label.to_string();
+    assert_eq!(label, "Decompose Glyph in Regular Only");
+    crate::places::testing::press(&mut t, "Decompose Glyph in All Masters");
+    assert!(*n(&t) == *everywhere, "{}", t.app.status);
+
+    // Bold has a path more: it is left alone, whatever stands at the same place in its list.
+    let mut t = opened();
+    t.app.session.execute("path.addRectangle", &json!({"glyph": "n", "layer": "m02", "x": 0, "y": 600, "width": 50, "height": 50})).unwrap();
+    t.frames(2);
+    let before = n(&t);
+    run(&mut t, decompose());
+    assert_eq!(changed(&before, &n(&t)), ["m01", "m03"]);
+    assert_eq!(said(&mut t), "Glyph decomposed in 2 of 3 masters. Bold doesn’t match.");
+}
+
+/// Cut and then Paste leaves every master as it was, whatever was cut and whether Edit All Masters is on or off.
+#[test]
+fn cut_and_paste_leave_every_master_as_it_was() {
+    let cuts = [json!({"shapes": [1]}), json!({"points": [[1, 0], [1, 1], [1, 2], [1, 3]]}), json!({"shapes": [2]})];
+    // The order of the list and the names of the nodes are new; what stands there is not.
+    let drawn = |glyph: &Glyph| -> Vec<Vec<String>> {
+        let one = |shape: &Shape| match shape {
+            Shape::Path(path) => {
+                let mut nodes: Vec<String> = path.nodes.iter().map(|n| format!("{} {}", n.x, n.y)).collect();
+                nodes.sort();
+                format!("path {nodes:?}")
+            }
+            Shape::Component(c) => format!("{} {:?}", c.glyph, c.transform),
+            _ => String::new(),
+        };
+        glyph.layers.iter().map(|layer| layer.shapes.iter().map(one).collect::<std::collections::BTreeSet<_>>().into_iter().collect()).collect()
+    };
+    for on in [false, true] {
+        for cut in &cuts {
+            let mut t = opened();
+            t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
+            let before = drawn(&n(&t));
+            let mut params = cut.clone();
+            params["glyph"] = json!("n");
+            params["layer"] = json!("m01");
+            let copied = t.app.session.execute("edit.copy", &params).unwrap();
+            run(&mut t, CommandRef::with_params("edit.cut", params));
+            assert_eq!(drawn(&n(&t))[1..], before[1..], "{cut}: Cut takes from the master in use");
+            assert_ne!(drawn(&n(&t))[0], before[0], "{cut}");
+            run(&mut t, CommandRef::with_params("edit.paste", json!({"glyph": "n", "layer": "m01", "json": copied["json"]})));
+            assert_eq!(drawn(&n(&t)), before, "{cut}, the switch {on}: {}", t.app.status);
+        }
+    }
+}
+
+/// Component from Selection takes nothing from a master that is built differently, where another shape stands at that place,
+/// and names it before the new glyph is made.
+#[test]
+fn a_component_from_selection_leaves_a_master_that_does_not_match_alone() {
+    let mut t = opened();
+    t.app.session.execute("path.cutWithLine", &json!({"glyph": "n", "layer": "m01", "shapes": [0], "from": [0, 300], "to": [700, 300]})).unwrap();
+    t.frames(2);
+    let before = n(&t);
+    t.ok("engine.execute", json!({"command": "dialog.open", "params": {"command": "glyph.componentFromSelection", "params": {"glyph": "n", "layer": "m01", "shapes": [1]}}}));
+    let shown = t.ok("ui.dialog.inspect", json!({})).to_string();
+    assert!(shown.contains("Bold") && shown.contains("Black") && shown.contains("In Regular Only"), "{shown}");
+    t.ok("ui.dialog.confirm", json!({}));
+    assert_eq!(changed(&before, &n(&t)), ["m01"]);
+}
+
+/// "In Regular Only" stands in the menus of Glyph and Path while the font has several masters, with the rows that build.
+#[test]
+fn the_menus_offer_the_second_way_for_the_master_in_use() {
+    let mut t = opened();
+    let bar = t.ok("ui.menu.list", json!({})).to_string();
+    assert!(bar.contains("In Regular Only"), "{bar}");
+    assert!(!bar.contains("glyph.addComponentAllMasters"), "{bar}");
+    for (id, there) in [("glyph.decomposeGlyph", true), ("path.reverseContours", true), ("selection.move", false), ("edit.delete", false)] {
+        assert_eq!(offered(id, &Value::Null), there, "{id}");
+    }
+    let layer = t.app.session.execute("layers.addBackupLayer", &json!({"glyphs": ["n"], "master": "m01", "name": "Kept"})).is_ok();
+    assert!(layer);
+    assert_eq!(super::in_use(&t.app).map(|(_, name)| name).as_deref(), Some("Regular"));
+}
+
+/// The Knife cuts the master in use. With Edit All Masters it cuts the others at the same share of the same segments, where a
+/// line at that height would miss them, and leaves a master that is built differently alone.
+#[test]
+fn the_knife_cuts_the_same_segments_in_every_master_with_edit_all_masters() {
+    // The stem is 500 high in Regular and stands 1000 higher in Black.
+    let make = |on: bool| {
+        let mut t = opened();
+        t.app.session.execute("selection.move", &json!({"glyph": "n", "layer": "m03", "shapes": [0], "dx": 0, "dy": 1000})).unwrap();
+        t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
+        t.frames(2);
+        t
+    };
+    let cut = |t: &mut TestApp| {
+        t.ok("ui.tool.select", json!({"tool": "knife"}));
+        let event = |kind: &str, x: i32| json!({"kind": kind, "x": x, "y": 300});
+        let done = t.ok("ui.pointer", json!({"events": [event("down", 0), event("drag", 250), event("drag", 700), event("up", 700)]}));
+        assert_eq!(done["errors"], json!([]), "{done}");
+        t.frames(3);
+    };
+    let paths = |t: &TestApp| -> Vec<usize> { n(t).layers.iter().map(|l| l.shapes.iter().filter(|s| matches!(s, Shape::Path(_))).count()).collect() };
+
+    let mut t = make(false);
+    let before = n(&t);
+    cut(&mut t);
+    assert_eq!(changed(&before, &n(&t)), ["m01"], "{}", t.app.status);
+
+    let mut t = make(true);
+    cut(&mut t);
+    assert_eq!(paths(&t), [3, 3, 3], "{}", t.app.status);
+    assert!(calculates(&t));
+    let at = |t: &TestApp, layer: usize, y: f64| {
+        n(t).layers[layer].shapes.iter().any(|s| matches!(s, Shape::Path(p) if p.nodes.iter().filter(|n| (n.y - y).abs() < 0.5).count() == 2))
+    };
+    assert!(at(&t, 0, 300.0) && at(&t, 2, 1300.0), "the same share of the stem");
+
+    let mut t = make(true);
+    t.app.session.execute("path.addRectangle", &json!({"glyph": "n", "layer": "m02", "x": 0, "y": 600, "width": 50, "height": 50})).unwrap();
+    t.frames(2);
+    let before = n(&t);
+    cut(&mut t);
+    assert_eq!(changed(&before, &n(&t)), ["m01", "m03"], "{}", t.app.status);
+    assert_eq!(said(&mut t), "Paths cut in 2 of 3 masters. Bold doesn’t match.");
+}

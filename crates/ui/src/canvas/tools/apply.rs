@@ -215,6 +215,13 @@ pub fn sync(app: &mut GlyphCraftApp) {
 /// Hands `input` to the toolbox and carries out its answer; the shortcut of a macro or a filter module runs that
 /// instead. Returns the errors, in order.
 pub fn input(app: &mut GlyphCraftApp, input: ToolInput) -> Vec<String> {
+    app.tools.by_tool = !matches!(input, ToolInput::Key(_));
+    let errors = carry_out(app, input);
+    app.tools.by_tool = false;
+    errors
+}
+
+fn carry_out(app: &mut GlyphCraftApp, input: ToolInput) -> Vec<String> {
     if let ToolInput::Key(ev) = &input
         && let Some(errors) = crate::app::shortcuts::canvas_key(app, ev)
     {
@@ -331,7 +338,12 @@ pub fn key(app: &mut GlyphCraftApp, ev: glyphcraft_tools::KeyEvent) -> Option<Ve
 pub fn apply(app: &mut GlyphCraftApp, out: Output) -> Vec<String> {
     let out = crate::canvas::overlays::unless_locked(app, out);
     let mut errors = Vec::new();
-    for action in out.actions {
+    for mut action in out.actions {
+        if let Action::Run { invocation } | Action::Preview { invocation } = &mut action {
+            let mut command = CommandRef::with_params(std::mem::take(&mut invocation.id), invocation.params.take());
+            every_weight::on_this_layer(app, &mut command);
+            (invocation.id, invocation.params) = (command.id, command.params);
+        }
         let ran = match &action {
             Action::Run { invocation } => Some((invocation.id.clone(), invocation.params.clone())),
             _ => None,

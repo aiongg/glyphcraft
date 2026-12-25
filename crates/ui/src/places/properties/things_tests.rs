@@ -163,17 +163,17 @@ fn a_component_leads_to_its_glyph_to_all_that_use_it_and_to_its_outline() {
     assert!(found(&mut t, "Glyphs using o").is_some());
 }
 
-/// The master's own anchor gets another name, or that of every master; it stays selected.
+/// The anchor gets another name in every master, whatever Edit All Masters says; it stays selected.
 #[test]
 fn an_anchor_is_renamed_and_follows_a_formula_until_a_number_is_typed() {
     let names = |t: &TestApp| [0, 1].map(|master| layer(t, "n", master).anchors[0].name.clone());
-    for (every, other) in [(false, "top"), (true, "ogonek")] {
+    for every in [false, true] {
         let mut t = edit("n");
         both(&mut t, "anchor.add", &json!({"name": "top", "x": 200, "y": 500}));
         every_master(&mut t, every);
         hold(&mut t, [Item::Anchor("top".into())]);
         type_in(&mut t, "Anchor name", "textInput", "ogonek");
-        assert_eq!(names(&t), ["ogonek", other]);
+        assert_eq!(names(&t), ["ogonek", "ogonek"]);
         assert_eq!(t.app.tools.selection, Selection::from_items([Item::Anchor("ogonek".into())]));
     }
 
@@ -192,18 +192,18 @@ fn an_anchor_is_renamed_and_follows_a_formula_until_a_number_is_typed() {
     assert_eq!(layer(&t, "n", 1).anchors[0].x, 200.0);
 }
 
-/// The trash can and the key Delete take an anchor away, in the master or in all of them.
+/// The trash can and the key Delete take an anchor away in every master, whatever Edit All Masters says.
 #[test]
 fn an_anchor_is_deleted_from_properties_and_with_the_key() {
     let count = |t: &TestApp| [0, 1].map(|master| layer(t, "n", master).anchors.len());
-    for (every, left) in [(false, [0, 1]), (true, [0, 0])] {
+    for every in [false, true] {
         let mut t = edit("n");
         both(&mut t, "anchor.add", &json!({"name": "top", "x": 200, "y": 500}));
         every_master(&mut t, every);
         hold(&mut t, [Item::Anchor("top".into())]);
         let before = steps(&t);
         tap(&mut t, "Delete Anchor");
-        assert_eq!((count(&t), steps(&t)), (left, before + 1));
+        assert_eq!((count(&t), steps(&t)), ([0, 0], before + 1));
         assert!(t.app.tools.selection.is_empty());
     }
     let mut t = edit("n");
@@ -212,7 +212,7 @@ fn an_anchor_is_deleted_from_properties_and_with_the_key() {
     hold(&mut t, [Item::Anchor("top".into())]);
     key(&mut t, "Delete", json!({}));
     t.frames(2);
-    assert_eq!(count(&t), [0, 1]);
+    assert_eq!(count(&t), [0, 0]);
 }
 
 /// A press on a mark shows that one at the anchor, a second press the usual one again.

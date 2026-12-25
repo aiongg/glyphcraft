@@ -292,6 +292,7 @@ mod display_aids;
 mod display_strings;
 mod drag_aids;
 pub mod encodings;
+pub mod every_master;
 mod export_check;
 pub mod export_profiles;
 mod export_results;

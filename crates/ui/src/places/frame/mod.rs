@@ -266,6 +266,8 @@ pub struct Places {
     menu_closed: Option<u8>,
     /// What the line over the bottom says.
     said: Option<said::Said>,
+    /// What a command did to the masters, on its way to [`Places::listen`].
+    pub(crate) told: Option<crate::shell::every_master::Told>,
     /// Where the row of weights stands that ends lowest in this pass.
     pub(in crate::places) weights_row: Option<Rect>,
     /// The status text last shown, to notice a new one.
@@ -327,6 +329,7 @@ impl Places {
             top_end: 0.0,
             menu_closed: None,
             said: None,
+            told: None,
             weights_row: None,
             status_seen: String::new(),
             change: None,
@@ -684,6 +687,12 @@ impl Places {
     /// Shows what the app says: a notice, or why something failed ([`said`]).
     fn listen(&mut self, app: &mut GlyphCraftApp) {
         let failed = std::mem::take(&mut app.status_failed);
+        if let Some(told) = self.told.take().filter(|told| !failed && told.words == app.status) {
+            self.status_seen.clone_from(&app.status);
+            let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
+            self.tell(app, said::Said::of_masters(told, said::step_of(app), now));
+            return;
+        }
         if app.status == self.status_seen && !failed {
             return;
         }

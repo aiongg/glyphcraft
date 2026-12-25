@@ -354,6 +354,20 @@ status = "inferred"
 own = true
 
 [[command]]
+id = "glyph.inThisMasterOnly"
+label = "In This Master Only"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{command: id, params?: object}"
+area = "interpolation"
+milestone = "M5"
+summary = "Runs a command that changes how a glyph is built, such as Decompose Glyph, on the master in use alone; without it the window sends such a command to every master of the glyph that matches. The submenu \"In Regular Only\", with the name of that master, stands at the end of the menus Glyph and Path and of the context menu while the font has several masters, and Search names its rows in full. A button in a panel or the options bar does the same with Alt held, and on a right click."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+
+[[command]]
 id = "places.showStyles"
 label = "Show Styles in Background"
 menu = []

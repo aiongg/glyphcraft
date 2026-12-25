@@ -744,7 +744,7 @@ fn param_json(p: &Param) -> Value {
 
 /// The last filter run in this session, from the journal: a `filter.*` command of the registry,
 /// or `filter.apply`, run by itself or as a step of a `command.batch`.
-fn last_filter(s: &Session) -> Option<(String, Value)> {
+pub(super) fn last_filter(s: &Session) -> Option<(String, Value)> {
     let is_filter = |id: &str| id == "filter.apply" || filters::registry().iter().any(|f| f.id() == id);
     s.journal().iter().rev().find_map(|(id, params)| {
         if is_filter(id) {
