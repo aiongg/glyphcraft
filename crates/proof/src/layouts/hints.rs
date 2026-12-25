@@ -56,6 +56,12 @@ pub(crate) fn read(face: &Face<'_>) -> FontHints {
     instanced(face).unwrap_or_default()
 }
 
+/// [`read`] for a sheet that shows hints or does not: a font that is CID-keyed names its glyphs and places its
+/// baseline by that either way. Only a `CFF ` table says so, so no other font is read for nothing.
+pub(crate) fn read_for(face: &Face<'_>, shown: bool) -> FontHints {
+    if shown || face.font.table_data(Tag::new(b"CFF ")).is_some() { read(face) } else { FontHints::default() }
+}
+
 fn from_table(data: &[u8]) -> Option<FontHints> {
     let mut warnings = Vec::new();
     glyphcraft_decompile::bare_cff::read_cff(data, &mut warnings).ok().map(|font| from_ps(&font))

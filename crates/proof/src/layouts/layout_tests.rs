@@ -622,3 +622,22 @@ fn small_svg_glyph_scales_keep_their_precision() {
     let made = proof(&font, 0, &odd).unwrap();
     assert!(String::from_utf8(made.files[0].clone()).unwrap().contains("matrix(0.0054321 0 0 -0.0054321 "));
 }
+
+#[test]
+fn a_cid_keyed_font_is_named_by_cid_on_a_sheet_without_hints() {
+    use glyphcraft_model::cid::{CidFont, Ros, SubFont};
+    let mut f = model("Cid", ABC);
+    let mut all = SubFont::new("Cid-All");
+    all.glyphs = [".notdef", "A", "B", "I"].map(String::from).to_vec();
+    CidFont {
+        ros: Ros { registry: "Test".into(), ordering: "Latin1".into(), supplement: 0 },
+        font_name: Some("Cid-Regular".into()),
+        cids: [(".notdef", 0), ("A", 1), ("B", 2), ("I", 3)].iter().map(|(n, c)| (n.to_string(), *c)).collect(),
+        subfonts: vec![all],
+    }
+    .store(&mut f);
+    let options = Options { remove_overlap: false, skip_features: true, ..Options::default() };
+    let font = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &options).unwrap().bytes;
+    let boxes = layout(&[font], &sheet(Sheet::Boxes));
+    assert!(labels(&boxes, 0).iter().any(|l| l == "CID 1"), "{:?}", labels(&boxes, 0));
+}
