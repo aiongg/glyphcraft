@@ -490,6 +490,7 @@
 "font.features.updateEntry" = "Regenerates the code of one automatic prefix, class or feature."
 "font.features.setLabel" = "Adds or changes the name of a stylistic set in one language."
 "font.features.removeLabel" = "Removes the name of a stylistic set in one language."
+"font.features.setVariantName" = "Sets the name, sample text or a form's name of a character variant in one language."
 "font.features.compile" = "Compiles the feature code so that text tabs can preview it, and reports errors and warnings."
 "font.features.applyFix" = "Applies the suggested correction for an error found while compiling the feature code."
 "font.features.setDisabled" = "Disables or enables prefixes, classes and features. Disabled ones stay in the font but are left out of compiling and export."

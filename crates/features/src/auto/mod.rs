@@ -37,15 +37,17 @@ mod locl;
 mod script_names;
 mod suffix;
 
+pub use suffix::slashed_zero_of;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Glyph, GlyphProps, Snippet, glyph_props};
 
-use crate::FeatureError;
 use crate::lower::{TopLevel, top_level};
 use crate::source_map::{EntryKind, EntryRef};
+use crate::{FeatureError, variant_names};
 
 pub use aalt::listed_feature;
 pub use ccmp::{LacksForm, SoftDottedLetter, is_soft_dotted, soft_dotted_letters};
@@ -407,9 +409,9 @@ const DERIVED: [&str; 2] = ["aalt", langsys::NAME];
 /// numbered sets, in number order.
 const FEATURE_ORDER: &[&str] = &[
     "aalt", "ccmp", "locl", "nukt", "akhn", "rphf", "rkrf", "pref", "blwf", "half", "vatu", "cjct", "pres", "abvs", "blws", "psts", "subs", "sinf",
-    "sups", "numr", "dnom", "frac", "afrc", "ordn", "lnum", "pnum", "tnum", "onum", "case", "init", "medi", "med2", "fina", "fin2", "fin3", "dlig",
-    "liga", "hlig", "rlig", "c2sc", "smcp", "c2pc", "pcap", "hist", "titl", "swsh", "ornm", "salt", "ssXX", "cvXX", "ital", "fwid", "hwid", "pwid",
-    "qwid", "twid", "hkna", "vkna", "pkna", "hojo", "ruby", "vert", "vrt2", "cpsp",
+    "sups", "numr", "dnom", "frac", "afrc", "ordn", "lnum", "pnum", "tnum", "onum", "zero", "case", "init", "medi", "med2", "fina", "fin2", "fin3",
+    "dlig", "liga", "hlig", "rlig", "c2sc", "smcp", "c2pc", "pcap", "hist", "titl", "swsh", "ornm", "salt", "ssXX", "cvXX", "ital", "fwid", "hwid",
+    "pwid", "qwid", "twid", "hkna", "vkna", "pkna", "hojo", "ruby", "vert", "vrt2", "cpsp",
 ];
 
 /// Where `name` sorts among the entries Update adds; names outside the order sort last, in the
@@ -470,13 +472,20 @@ pub fn place_of(snippets: &[Snippet], kind: EntryKind, name: &str) -> usize {
 /// Puts `entry` into `entries` by Update's rules for one entry: an automatic entry of that name
 /// takes its code (all of them, when the name is repeated); a new entry goes where [`place_of`]
 /// says.
+/// The code `entry` gets when Update writes `code`: the names of a character variant stay in front of its rules, as
+/// nothing else holds them.
+fn written_over(kind: EntryKind, entry: &Snippet, code: &str) -> String {
+    if kind == EntryKind::Feature && variant_names::is_variant(&entry.name) { variant_names::kept(&entry.code, code) } else { code.to_string() }
+}
+
 fn merge_one(entries: &mut Features, entry: AutoEntry, report: &mut UpdateReport) {
     let kind = entry.kind;
     let snippets = list_mut(entries, kind);
     if snippets.iter().any(|s| s.name == entry.name) {
         for s in snippets.iter_mut().filter(|s| s.name == entry.name && s.automatic) {
-            if s.code != entry.code {
-                s.code.clone_from(&entry.code);
+            let code = written_over(kind, s, &entry.code);
+            if s.code != code {
+                s.code = code;
                 if !report.updated.iter().any(|(k, n)| *k == kind && *n == entry.name) {
                     report.updated.push((kind, entry.name.clone()));
                 }
@@ -616,6 +625,7 @@ pub fn update_entry(entries: &Features, entry: EntryRef, cx: &AutoContext) -> Re
             written.map(|s| s.code.clone()).unwrap_or_default()
         }
     };
+    let code = written_over(entry.kind, snippet, &code);
     let mut out = entries.clone();
     if let Some(s) = list_mut(&mut out, entry.kind).get_mut(entry.index) {
         s.code = code;

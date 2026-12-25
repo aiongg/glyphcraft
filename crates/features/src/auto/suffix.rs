@@ -1,7 +1,7 @@
 //! Features that substitute glyphs by their name suffix (M8.10; `docs/spec/12-feature-code.md`
 //! § 8).
 //!
-//! Rows: `autoFeature.smcp`, `c2sc`, `pcap`, `c2pc`, `sups`, `subs`, `sinf`, `numr`, `dnom`, `case`, `hist`, `swsh`, `titl`, `init`, `medi`, `med2`, `fina`, `fin2`, `fin3`, `fwid`, `hwid`, `pwid`, `qwid`, `twid`, `hkna`, `vkna`, `pkna`, `hojo`, `ital`, `ruby`, `vert`, `vrt2`, `cvXX`, `ssXX`, `salt`, `glyphName.chainedSuffixes`.
+//! Rows: `autoFeature.smcp`, `c2sc`, `pcap`, `c2pc`, `sups`, `subs`, `sinf`, `numr`, `dnom`, `case`, `hist`, `swsh`, `titl`, `init`, `medi`, `med2`, `fina`, `fin2`, `fin3`, `fwid`, `hwid`, `pwid`, `qwid`, `twid`, `hkna`, `vkna`, `pkna`, `hojo`, `ital`, `ruby`, `vert`, `vrt2`, `cvXX`, `ssXX`, `salt`, `zero`, `glyphName.chainedSuffixes`.
 //!
 //! Each feature writes one `sub base by base.suffix;` line per suffixed glyph whose base (the
 //! name without its last suffix) is an exporting glyph, in the glyph order of the suffixed
@@ -277,6 +277,40 @@ impl Generator for Numbered {
     }
 }
 
+/// The suffixes of a slashed zero, the preferred one first. `.zero` names the feature. The others are taken on a zero
+/// alone, since a letter may carry them too (`l.slash`).
+const SLASHED: [&str; 3] = ["zero", "slash", "slashed"];
+
+/// The zero that `name` is the slashed form of: `zero` for `zero.zero` and `zero.slash`, `zero.tf` for `zero.tf.zero`.
+pub fn slashed_zero_of(name: &str) -> Option<&str> {
+    SLASHED.iter().find_map(|suffix| {
+        let base = base_of(name, suffix)?;
+        (*suffix == "zero" || base == "zero" || base.starts_with("zero.")).then_some(base)
+    })
+}
+
+/// zero: `sub zero by zero.zero;` for every glyph with a slashed form.
+struct SlashedZero;
+
+impl Generator for SlashedZero {
+    fn names(&self) -> &'static [&'static str] {
+        &["zero"]
+    }
+
+    fn generate(&self, cx: &AutoContext) -> Result<Vec<AutoEntry>, FeatureError> {
+        let mut rules = Vec::new();
+        for (index, glyph) in cx.glyphs().iter().enumerate() {
+            let Some(base) = slashed_zero_of(&glyph.name).and_then(|base| cx.glyph(base)) else { continue };
+            let priority = SLASHED.iter().position(|s| base_of(&glyph.name, s).is_some()).unwrap_or(SLASHED.len());
+            let priority = u16::try_from(priority).unwrap_or(u16::MAX);
+            rules.push(Rule { source: &base.name, target: &glyph.name, priority, order: index });
+        }
+        Ok(single_entry("zero", rules)?.into_iter().collect())
+    }
+}
+
+static ZERO: SlashedZero = SlashedZero;
+
 static C2SC: Capitals = Capitals { names: &["c2sc"], suffixes: &["c2sc", "sc", "smcp"], from_capitals: true };
 static SMCP: Capitals = Capitals { names: &["smcp"], suffixes: &["smcp", "sc"], from_capitals: false };
 static C2PC: Capitals = Capitals { names: &["c2pc"], suffixes: &["c2pc", "pc", "pcap"], from_capitals: true };
@@ -324,7 +358,7 @@ static SS: Numbered = Numbered { names: &SS_TAGS };
 pub(super) fn generators() -> Vec<&'static dyn Generator> {
     vec![
         &C2SC, &SMCP, &C2PC, &PCAP, &SUPS, &SUBS, &SINF, &DNOM, &NUMR, &HIST, &CASE, &CV, &SS, &SALT, &SWSH, &TITL, &INIT, &MEDI, &MED2, &FINA,
-        &FIN2, &FIN3, &FWID, &HKNA, &HOJO, &HWID, &ITAL, &PKNA, &PWID, &QWID, &RUBY, &TWID, &VKNA, &VERT, &VRT2,
+        &FIN2, &FIN3, &FWID, &HKNA, &HOJO, &HWID, &ITAL, &PKNA, &PWID, &QWID, &RUBY, &TWID, &VKNA, &VERT, &VRT2, &ZERO,
     ]
 }
 
@@ -365,6 +399,14 @@ mod tests {
             assert!(!e.optional);
             e.code
         })
+    }
+
+    #[test]
+    fn auto_feature_zero_leads_to_the_slashed_zeros() {
+        let cx = names(&["zero", "zero.tf", "l", "l.slash", "zero.slash", "zero.zero", "zero.tf.zero", "orphan.zero"]);
+        assert_eq!(code(&ZERO, &cx, "zero").unwrap(), "sub zero by zero.zero;\nsub zero.tf by zero.tf.zero;\n");
+        assert_eq!(code(&ZERO, &names(&["zero", "zero.slashed"]), "zero").unwrap(), "sub zero by zero.slashed;\n");
+        assert_eq!(code(&ZERO, &names(&["zero", "l", "l.slash"]), "zero"), None);
     }
 
     #[test]
