@@ -179,6 +179,38 @@ fn a_mark_that_is_not_there_is_refused_and_an_empty_one_is_taken() {
     }
 }
 
+/// `e` is drawn in the second master alone, `c` in both.
+#[test]
+fn a_letter_whose_base_is_not_drawn_yet_gets_the_accent_and_is_named_as_waiting() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.axes.add", json!({}));
+    run(&mut s, "font.master.add", json!({"name": "Bold"}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    let first = s.font().unwrap().master_label(&s.font().unwrap().masters[0]).to_string();
+    run(&mut s, "glyph.newGlyph", json!({"name": "acutecomb", "unicodes": [0x301]}));
+    let draw = |s: &mut Session, glyph: &str, id: &str, y: f64| {
+        run(s, "path.addRectangle", json!({"glyph": glyph, "layer": id, "x": 50, "y": y, "width": 400, "height": 500}));
+    };
+    for id in &ids {
+        draw(&mut s, "acutecomb", id, 560.0);
+        draw(&mut s, "c", id, 0.0);
+    }
+    draw(&mut s, "e", &ids[1], 0.0);
+    let waits = format!("it waits for the drawing of `e` ({first})");
+    let places = run(&mut s, "glyph.markPlaces", json!({"mark": "acutecomb"}));
+    let told = |glyph: &str| places["letters"].as_array().unwrap().iter().find(|l| l["glyph"] == glyph).unwrap()["waits"].clone();
+    assert_eq!((told("eacute"), told("cacute")), (json!(waits), Value::Null), "{places}");
+    let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute", "cacute"]}));
+    assert_eq!(out["added"], json!(["eacute", "cacute"]), "{out}");
+    assert_eq!(out["waiting"], json!([{"glyph": "eacute", "reason": waits}]), "{out}");
+    let accent = |s: &Session| parts(s, "eacute", &ids[0])[1].clone();
+    let before = accent(&s);
+    draw(&mut s, "e", &ids[0], 0.0);
+    run(&mut s, "glyph.setAnchors", json!({"glyphs": ["e"]}));
+    assert_ne!(accent(&s), before, "it goes on the anchor");
+    assert_eq!(accent(&s), parts(&s, "cacute", &ids[0])[1], "as on a letter of the same drawing");
+}
+
 /// Two masters, and an acute with `top` but no `_top` that `eacute` has at no distance from its `e`, in the masters
 /// `placed_in` names; `eacute` is drawn in the others. `cacute` holds its letter alone.
 fn loose_acute(placed_in: &[usize]) -> (Session, [String; 2]) {

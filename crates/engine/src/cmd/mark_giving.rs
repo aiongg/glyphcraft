@@ -6,7 +6,7 @@
 //! after a command ([`Giving::check`]), not foretold from the parts.
 //!
 //! - A mark whose base has nothing drawn yet waits on it: it takes no room and follows the anchor the base gets with its
-//!   first outline.
+//!   first outline. The answer names the letter and what it waits for.
 //! - A mark a person placed keeps its place whatever form it is pointed at.
 //! - The parts that are there keep their places and the layer its width. Where alignment would change one of them, or move
 //!   the mark, it is turned off for the parts of that layer, as in a letter built anew.
@@ -43,6 +43,14 @@ pub(super) struct Giving<'l> {
     /// The font with its parts ready and automatic alignment on, to ask where anchors put a mark.
     aligning: Font,
     filled: Vec<Filled>,
+}
+
+/// How a mark that no anchor holds may stand.
+enum Off {
+    /// Where other letters have it.
+    AsOthers,
+    /// On a base without a drawing, until that has its anchor.
+    Waits,
 }
 
 /// A layer that got the mark.
@@ -167,18 +175,29 @@ impl<'l> Giving<'l> {
     }
 
     /// Refuses the letter, now in `font` with the mark, where a mark it got does not stand as the module doc says, or
-    /// another part lost its hold since `before`.
-    pub fn check(&self, before: &Font, font: &Font) -> Told<()> {
+    /// another part lost its hold since `before`. Else says what drawing it waits for, if it does.
+    pub fn check(&self, before: &Font, font: &Font) -> Told<Option<String>> {
         let name = &self.letter.name;
         let result = metrics::realign(before, font.clone()).map_err(|e| e.to_string())?;
         let aligning = aligning(&result);
         let Some(glyph) = result.glyph(name) else { return Err(format!("there is no glyph `{name}`")) };
+        let mut waits: Vec<(&str, String)> = Vec::new();
         for filled in &self.filled {
             let Some(layer) = glyph.layers.iter().find(|l| l.id == filled.id) else { continue };
             let on: Vec<usize> = on_anchors(&aligning, glyph, layer)?.into_iter().filter(|a| near(a.stored, a.wanted)).map(|a| a.shape).collect();
             for &(shape, part) in &filled.given {
-                if !on.contains(&shape) && !self.as_elsewhere(&result, layer, shape, part) {
-                    return Err(self.why(&result, layer, part));
+                if on.contains(&shape) {
+                    continue;
+                }
+                match self.off_anchors(&result, layer, shape, part) {
+                    Some(Off::AsOthers) => {}
+                    Some(Off::Waits) => {
+                        let wait = (self.part(self.base_of(part)), layer_name(&result, layer));
+                        if !waits.contains(&wait) {
+                            waits.push(wait);
+                        }
+                    }
+                    None => return Err(self.why(&result, layer, part)),
                 }
             }
             let held = match (&filled.was, before.glyph(name)) {
@@ -191,29 +210,36 @@ impl<'l> Giving<'l> {
                 return Err(format!("`{part}` would no longer stand on `{anchor}` ({})", layer_name(&result, layer)));
             }
         }
+        let waits = waits.first().map(|(base, _)| {
+            let layers: Vec<&str> = waits.iter().filter(|(b, _)| b == base).map(|(_, layer)| layer.as_str()).collect();
+            format!("it waits for the drawing of `{base}` ({})", layers.join(", "))
+        });
         if before.glyph(name).is_none() {
-            return Ok(());
+            return Ok(waits);
         }
         for user in ComponentIndex::new(&result).users(name) {
             if let Some(Lost { part, anchor, layer, .. }) = lost_hold(before, &result, &user)? {
                 return Err(format!("`{part}` in `{user}`, which is built with it, would no longer stand on `{anchor}` ({layer})"));
             }
         }
-        Ok(())
+        Ok(waits)
     }
 
-    /// Whether the mark `part` stands as in the letter built anew, and that has it on the letter: where others have it, or
-    /// waiting for a base without a drawing.
-    fn as_elsewhere(&self, font: &Font, layer: &Layer, shape: usize, part: usize) -> bool {
+    /// How the mark `part`, which no anchor holds, stands as in the letter built anew; `None` where it does not, or where
+    /// nothing says that this is on the letter.
+    fn off_anchors(&self, font: &Font, layer: &Layer, shape: usize, part: usize) -> Option<Off> {
         let built = self.built.layer(&layer.master).and_then(|composite| self.as_built(composite, layer, part));
         if !placing(layer, shape).zip(built).is_some_and(|((at, _), built)| near(at, built)) {
-            return false;
+            return None;
         }
         // The letters say it for the masters, not for a place between them.
         let between = !layer.is_master_layer() && layer.info.attrs.coordinates.iter().any(Option::is_some);
         let said = !between && self.said.get(part).copied().unwrap_or(false);
+        if said {
+            return Some(Off::AsOthers);
+        }
         let undrawn = || font.outline(self.part(self.base_of(part)), &layer.master).is_ok_and(|o| o.elements().is_empty());
-        said || (self.attaches(font, layer, part) && undrawn())
+        (self.attaches(font, layer, part) && undrawn()).then_some(Off::Waits)
     }
 
     /// Whether the mark `part` has an anchor to attach by.
