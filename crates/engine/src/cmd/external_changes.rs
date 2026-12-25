@@ -931,6 +931,10 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, source: 
         }
         let mut done = glyphcraft_hinting::Renumbered::default();
         super::shared::settle_taken(&doc.font, &mut next, source, &[], &mut done, &mut upkeep);
+        // What differed in its numbers alone is the same now.
+        if next.same_as(&doc.font) {
+            return Ok(());
+        }
         doc.ids.number(&mut next, &doc.font, &[]);
         crate::follow_nodes(&doc.font, &mut next, &done, true, &mut upkeep);
         if let Some(name) = locks::broken(&next, &doc.font, &[], Lock::Stays) {

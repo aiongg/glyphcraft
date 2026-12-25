@@ -13,7 +13,9 @@
 //!
 //! - Global guides, metric lines and stored selections lie outside of the drawing, and a program that doesn't know them leaves their
 //!   numbers as they are when it changes the drawing. So where the file says what it said when it was last read or written
-//!   ([`Source::base`]), the numbers are read in the drawing it had then.
+//!   ([`Source::base`]), the numbers are read in the drawing it had then. That is asked of a whole list: the links of all global guides
+//!   of a master, those of all its metric lines, the stored selections of a glyph. A program that knows them can give one of them the
+//!   numbers that the one beside it had, but where it leaves the whole list as it was, each number names in both drawings the same.
 //! - What the document has loses its node when the outline of the file takes the place of one that was drawn otherwise. Where the file
 //!   has the same thing, with the same numbers, it is read as the file's. One of the file's stands for one of the document's: it is not
 //!   there for that when another one of the document has become it by following its nodes.
@@ -21,7 +23,8 @@
 //! A drawing that is the same in both has the same numbers. A node that is not in the drawing the edit leaves is gone, with what the
 //! module above says of that. Which node of two drawings is which say the rules that give the ids ([`Kept::worked_out`]).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::hash::Hash;
 use std::sync::Arc;
 
 use glyphcraft_model::guide_data::{self, Link, MetricLine};
@@ -138,7 +141,8 @@ impl<'a> Ways<'a> {
         Some(document.node(side, node))
     }
 
-    /// The node that the file names by these numbers; `unchanged`: as when it was last read or written.
+    /// The node that the file names by these numbers; `unchanged`: the list they are in is as it was when the file was last read or
+    /// written.
     pub fn node_of_file(&self, side: LayerSide, node: (usize, usize), unchanged: bool) -> Option<Option<(usize, usize)>> {
         if let Some((base, direct)) = self.base.as_ref().filter(|_| unchanged) {
             let through = || self.document.as_ref()?.node(side, base.as_ref()?.node(side, node)?);
@@ -170,36 +174,60 @@ enum Fate<T> {
 }
 
 /// Which of `now`, the hints or guides of a list, are the document's and stand for one of `theirs`, those of the file. `fates` says what
-/// becomes of each of `now`, and `after` what one of the file says in the drawing the edit leaves; `None` when it loses something.
-fn stand_for_theirs<T: PartialEq>(now: &[T], fates: &[Fate<T>], theirs: &[T], after: impl Fn(&T) -> Option<T>) -> Vec<bool> {
+/// becomes of each of `now`, and `after` what one of the file says in the drawing the edit leaves; `None` when it loses something. Two
+/// that are equal have the same `key`; the work grows with the lists alone where all with the same key are equal.
+fn stand_for_theirs<T: PartialEq, K: Eq + Hash>(
+    now: &[T],
+    fates: &[Fate<T>],
+    theirs: &[T],
+    key: impl Fn(&T) -> K,
+    after: impl Fn(&T) -> Option<T>,
+) -> Vec<bool> {
     let mut found = vec![false; now.len()];
     if theirs.is_empty() || !fates.iter().any(|fate| matches!(fate, Fate::Loses)) {
         return found;
     }
-    let mut left: Vec<Option<(&T, T)>> = theirs.iter().map(|one| Some((one, after(one)?))).collect();
-    // Both lists mostly have one order: look for each from where the one before it was.
-    let mut from = 0;
-    let mut take = |is_it: &dyn Fn(&(&T, T)) -> bool| {
-        let at = (from..left.len()).chain(0..from).find(|at| left.get(*at).and_then(Option::as_ref).is_some_and(is_it));
-        if let Some(at) = at {
-            from = at + 1;
-            if let Some(slot) = left.get_mut(at) {
-                *slot = None;
-            }
-        }
-        at.is_some()
-    };
+    let says: Vec<Option<T>> = theirs.iter().map(after).collect();
+    // Those of the file that keep all they name and that none of the document's stands for yet.
+    let mut left: Vec<bool> = says.iter().map(Option::is_some).collect();
+    let mut by_raw: HashMap<K, VecDeque<usize>> = HashMap::new();
+    let mut by_after: HashMap<K, VecDeque<usize>> = HashMap::new();
+    for (at, (raw, says)) in theirs.iter().zip(&says).enumerate() {
+        let Some(says) = says else { continue };
+        by_raw.entry(key(raw)).or_default().push_back(at);
+        by_after.entry(key(says)).or_default().push_back(at);
+    }
     for fate in fates {
-        if let Fate::Follows(says) = fate {
-            take(&|(_, after)| after == says);
+        if let Fate::Follows(one) = fate {
+            take(by_after.get_mut(&key(one)), &mut left, |at| says.get(at).and_then(Option::as_ref) == Some(one));
         }
     }
     for ((one, fate), found) in now.iter().zip(fates).zip(&mut found) {
         if matches!(fate, Fate::Loses) {
-            *found = take(&|(raw, _)| *raw == one);
+            *found = take(by_raw.get_mut(&key(one)), &mut left, |at| theirs.get(at) == Some(one));
         }
     }
     found
+}
+
+/// Takes the first of `among` that is `left` and that `is_it` says yes to, and says whether there is one. Those that are no longer left
+/// go from `among`.
+fn take(among: Option<&mut VecDeque<usize>>, left: &mut [bool], is_it: impl Fn(usize) -> bool) -> bool {
+    let Some(among) = among else { return false };
+    let mut nth = 0;
+    while let Some(at) = among.get(nth).copied() {
+        let is_left = left.get_mut(at).filter(|left| **left);
+        if is_left.is_some() && !is_it(at) {
+            nth += 1;
+            continue;
+        }
+        among.remove(nth);
+        if let Some(left) = is_left {
+            *left = false;
+            return true;
+        }
+    }
+    false
 }
 
 /// Brings the hints and guides in the layers of `next`, which takes parts of `source` into `old`, to the numbers of the drawing they
@@ -254,7 +282,7 @@ fn settle_layer(was: Option<&Layer>, file: &Layer, now: &Layer, glyph: &str, rep
             _ => Went::Nowhere,
         };
         let from_document = |link: &Link| on(of_document.as_ref().map(|(_, kept)| kept), link);
-        let settled = settle_guides(now.parts(side).guides, file.parts(side).guides, from_document, |_, link| on(Some(&of_file), link));
+        let settled = settle_guides(now.parts(side).guides, file.parts(side).guides, from_document, |link| on(Some(&of_file), link));
         for one in settled {
             if !one.gone.is_empty() {
                 report.removed.push(layer_links_gone(glyph, now, side, one.at, one.gone.len()));
@@ -305,7 +333,7 @@ fn settle_hints(
     };
     let fates: Vec<Fate<Hint>> = here.hints.iter().map(fate).collect();
     let theirs: &[Hint] = if there.hints.len() > MAX_LAYER_HINTS { &[] } else { there.hints };
-    let as_theirs = stand_for_theirs(here.hints, &fates, theirs, |hint| after(&from_file, hint));
+    let as_theirs = stand_for_theirs(here.hints, &fates, theirs, |hint| hint.family, |hint| after(&from_file, hint));
 
     let mut listed = here.hints.to_vec();
     for (hint, _) in listed.iter_mut().zip(&as_theirs).filter(|(_, as_theirs)| **as_theirs) {
@@ -335,8 +363,7 @@ impl Settled {
 }
 
 /// The guides of `now` whose links change, or that become new ones because they stand for one of `theirs`, the guides of the file.
-/// `from_file` gets the whole list a link is in as well.
-fn settle_guides(now: &[Guide], theirs: &[Guide], from_document: impl Fn(&Link) -> Went, from_file: impl Fn(&[Link], &Link) -> Went) -> Vec<Settled> {
+fn settle_guides(now: &[Guide], theirs: &[Guide], from_document: impl Fn(&Link) -> Went, from_file: impl Fn(&Link) -> Went) -> Vec<Settled> {
     fn after(links: &[Link], went: impl Fn(&Link) -> Went) -> Option<Vec<Link>> {
         match follow(links, links, went) {
             None => Some(links.to_vec()),
@@ -351,14 +378,14 @@ fn settle_guides(now: &[Guide], theirs: &[Guide], from_document: impl Fn(&Link) 
         if guide.id.is_none() { Fate::OfFile } else { after(links, &from_document).map_or(Fate::Loses, Fate::Follows) }
     };
     let fates: Vec<Fate<Vec<Link>>> = now.iter().zip(&named).map(fate).collect();
-    let theirs: Vec<Vec<Link>> = theirs.iter().map(guide_data::links).filter(|links| !links.is_empty()).collect();
-    let as_theirs = stand_for_theirs(&named, &fates, &theirs, |links| after(links, |link| from_file(links, link)));
+    let theirs = linked(theirs);
+    let as_theirs = stand_for_theirs(&named, &fates, &theirs, Vec::clone, |links| after(links, &from_file));
     let mut out = Vec::new();
     for (at, ((links, fate), as_theirs)) in named.into_iter().zip(&fates).zip(as_theirs).enumerate() {
         if links.is_empty() || !(as_theirs || matches!(fate, Fate::OfFile)) {
             continue;
         }
-        match follow(&links, &links, |link| from_file(&links, link)) {
+        match follow(&links, &links, &from_file) {
             Some((links, gone)) => out.push(Settled { at, links, gone }),
             None if as_theirs => out.push(Settled { at, links, gone: Vec::new() }),
             None => {}
@@ -367,12 +394,25 @@ fn settle_guides(now: &[Guide], theirs: &[Guide], from_document: impl Fn(&Link) 
     out
 }
 
+/// The links of each of `guides` that has some.
+fn linked(guides: &[Guide]) -> Vec<Vec<Link>> {
+    guides.iter().map(guide_data::links).filter(|links| !links.is_empty()).collect()
+}
+
+/// The links of the metric lines of a master, or some of them.
+type LineLinks = Vec<(MetricLine, Link)>;
+
+/// What a master gets, by its index: guides, and the links of its lines where those are the file's.
+type MasterEdit = (usize, Vec<Settled>, Option<LineLinks>);
+
+/// Asks where a node is that something names ([`Ways::node_of_document`], [`Ways::node_of_file`]).
+type Ask<'f> = dyn Fn(&Ways<'_>, (usize, usize)) -> Option<Option<(usize, usize)>> + 'f;
+
 /// [`settle_layers`] for the global guides of the masters and the links of their metric lines. Of a link of the document whose node is
 /// gone, `done` gets where the file has it.
 pub fn settle_masters(old: &Font, next: &mut Font, source: &Source<'_>, done: &mut Renumbered, upkeep: &mut Upkeep) {
     let mut report = RemapReport::default();
-    // Per master: its guides, and the links of its lines where those are the file's.
-    let mut edits: Vec<(usize, Vec<Settled>, Option<Vec<(MetricLine, Link)>>)> = Vec::new();
+    let mut edits: Vec<MasterEdit> = Vec::new();
     for (nth, master) in next.masters.iter().enumerate() {
         let lines = guide_data::line_links(master);
         let lines_of_file = source.lines.contains(&master.id);
@@ -401,7 +441,7 @@ pub fn settle_masters(old: &Font, next: &mut Font, source: &Source<'_>, done: &m
         if ways.is_empty() && !lines_of_file {
             continue;
         }
-        let find = |link: &Link, ask: &dyn Fn(&Ways<'_>, (usize, usize)) -> Option<Option<(usize, usize)>>| {
+        let find = |link: &Link, ask: &Ask<'_>| {
             let found = link.glyph.as_deref().and_then(|name| ways.get(name)).and_then(|ways| ask(ways, (link.shape, link.node)));
             // One that names nothing, or a glyph that is not there, stands.
             found.map_or(Went::Nowhere, |at| at.map_or(Went::Away, |(shape, node)| Went::To(shape, node)))
@@ -409,34 +449,41 @@ pub fn settle_masters(old: &Font, next: &mut Font, source: &Source<'_>, done: &m
         let from_document = |link: &Link| find(link, &|ways, node| ways.node_of_document(LayerSide::Foreground, node));
         let from_file = |link: &Link, unchanged: bool| find(link, &|ways, node| ways.node_of_file(LayerSide::Foreground, node, unchanged));
 
-        let before: HashSet<Vec<Link>> = base.map(|base| base.guides.iter().map(guide_data::links).collect()).unwrap_or_default();
         let their_guides = theirs.map(|theirs| theirs.guides.as_slice()).unwrap_or_default();
-        let settled = settle_guides(&master.guides, their_guides, from_document, |links, link| from_file(link, before.contains(links)));
+        // A program that doesn't know links can add a guide of its own, which has none.
+        let guides_unchanged = base.is_some_and(|base| linked(&base.guides) == linked(their_guides));
+        let settled = settle_guides(&master.guides, their_guides, from_document, |link| from_file(link, guides_unchanged));
         for one in settled.iter().filter(|one| !one.gone.is_empty()) {
             master_links_gone(next, master, Holder::Guide(one.at), &one.gone, |_| NODE_GONE, &mut report);
         }
 
         // By the ids of the metrics: each font counts its own.
         let placed = |font: &Font, to: &Font, line: MetricLine| Some(MetricLine { metric: metric_place(font, to, line.metric)?, zone: line.zone });
-        let before: HashSet<(MetricLine, Link)> = base.map(guide_data::line_links).unwrap_or_default().into_iter().collect();
-        let is_unchanged = |line: MetricLine, link: &Link| {
-            source.base.and_then(|base| placed(source.file, base, line)).is_some_and(|line| before.contains(&(line, link.clone())))
-        };
+        let their_lines = theirs.map(guide_data::line_links).unwrap_or_default();
+        let lines_unchanged = source.base.zip(base).is_some_and(|(font, base)| {
+            let before = guide_data::line_links(base);
+            let is_same = |((line, link), (was, named)): (&(MetricLine, Link), &(MetricLine, Link))| {
+                link == named && placed(source.file, font, *line) == Some(*was)
+            };
+            before.len() == their_lines.len() && their_lines.iter().zip(&before).all(is_same)
+        });
         let mut settled_lines = None;
         if lines_of_file {
-            let mut out: Vec<(MetricLine, Link)> = Vec::with_capacity(lines.len());
+            let mut out: LineLinks = Vec::with_capacity(lines.len());
             let mut seen = HashSet::new();
-            for (line, link) in lines {
+            // By the line, in the file where the document doesn't have its metric.
+            let mut gone: BTreeMap<MetricLine, Vec<Link>> = BTreeMap::new();
+            let mut without_metric: BTreeMap<MetricLine, Vec<Link>> = BTreeMap::new();
+            for (line, mut link) in lines {
                 let Some(now) = placed(source.file, next, line) else {
-                    master_links_gone(source.file, master, Holder::Line(line), &[link], |_| "the metric is gone", &mut report);
+                    without_metric.entry(line).or_default().push(link);
                     continue;
                 };
-                let mut link = link;
-                match from_file(&link, is_unchanged(line, &link)) {
+                match from_file(&link, lines_unchanged) {
                     Went::Nowhere => {}
                     Went::To(shape, node) => (link.shape, link.node) = (shape, node),
                     Went::Away => {
-                        master_links_gone(next, master, Holder::Line(now), &[link], |_| NODE_GONE, &mut report);
+                        gone.entry(now).or_default().push(link);
                         continue;
                     }
                 }
@@ -444,14 +491,31 @@ pub fn settle_masters(old: &Font, next: &mut Font, source: &Source<'_>, done: &m
                     out.push((now, link));
                 }
             }
+            for (line, links) in without_metric {
+                master_links_gone(source.file, master, Holder::Line(line), &links, |_| "the metric is gone", &mut report);
+            }
+            for (line, links) in gone {
+                master_links_gone(next, master, Holder::Line(line), &links, |_| NODE_GONE, &mut report);
+            }
             settled_lines = Some(out);
-        } else if let Some(theirs) = theirs {
-            let theirs: HashSet<(MetricLine, Link)> = guide_data::line_links(theirs).into_iter().collect();
+        } else if !their_lines.is_empty() {
+            let theirs: HashSet<(MetricLine, Link)> = their_lines.into_iter().collect();
+            // What the links say after the edit that keep their nodes: one that loses its own is none of these.
+            let mut says: HashSet<(MetricLine, Link)> = HashSet::new();
+            let mut lost: LineLinks = Vec::new();
             for (line, link) in lines {
+                let Some(now) = placed(old, next, line) else { continue };
+                match from_document(&link) {
+                    Went::Away => lost.push((line, link)),
+                    Went::To(shape, node) => _ = says.insert((now, Link { shape, node, ..link })),
+                    Went::Nowhere => _ = says.insert((now, link)),
+                }
+            }
+            for (line, link) in lost {
                 let Some((there, now)) = placed(old, source.file, line).zip(placed(old, next, line)) else { continue };
-                if matches!(from_document(&link), Went::Away)
-                    && theirs.contains(&(there, link.clone()))
-                    && let Went::To(shape, node) = from_file(&link, is_unchanged(there, &link))
+                if theirs.contains(&(there, link.clone()))
+                    && let Went::To(shape, node) = from_file(&link, lines_unchanged)
+                    && says.insert((now, Link { shape, node, ..link.clone() }))
                 {
                     done.in_file.lines.insert((master.id.clone(), now, link), (shape, node));
                 }
@@ -473,5 +537,35 @@ pub fn settle_masters(old: &Font, next: &mut Font, source: &Source<'_>, done: &m
             // No longer than the list just read, so storing it cannot fail.
             let _ = guide_data::set_line_links(master, &lines);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Guides that each have one link, to the nodes `nodes`.
+    fn guides(nodes: impl Iterator<Item = usize>) -> Vec<Vec<Link>> {
+        nodes.map(|node| vec![Link::global("A", 0, node)]).collect()
+    }
+
+    fn stand(now: &[Vec<Link>], theirs: &[Vec<Link>], fate: impl Fn(usize) -> Fate<Vec<Link>>) -> usize {
+        let fates: Vec<Fate<Vec<Link>>> = (0..now.len()).map(fate).collect();
+        stand_for_theirs(now, &fates, theirs, Vec::clone, |links| Some(links.clone())).into_iter().filter(|stands| *stands).count()
+    }
+
+    #[test]
+    fn one_of_the_file_stands_for_one_of_the_document_and_quickly_in_long_lists() {
+        const MANY: usize = 100_000;
+        let start = std::time::Instant::now();
+        let all = guides(0..MANY);
+        assert_eq!(stand(&all, &all, |_| Fate::Loses), MANY);
+        assert_eq!(stand(&all, &guides(MANY..2 * MANY), |_| Fate::Loses), 0);
+        // All say the same, and half of them are found by following their nodes.
+        let alike = guides(std::iter::repeat_n(3, MANY));
+        let fate = |at: usize| if at % 2 == 0 { Fate::Follows(vec![Link::global("A", 0, 3)]) } else { Fate::Loses };
+        assert_eq!(stand(&alike, &alike, fate), MANY / 2);
+        assert_eq!(stand(&alike, &guides(std::iter::repeat_n(3, MANY / 2)), fate), 0);
+        assert!(start.elapsed().as_secs() < 10, "the work grows with the lists, not with their square");
     }
 }
