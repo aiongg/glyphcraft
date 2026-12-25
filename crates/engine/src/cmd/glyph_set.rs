@@ -1,5 +1,6 @@
 //! The glyph set: Add Glyphs, Duplicate Glyph, Add to Font from the glyph database, and whole
-//! glyphs on the clipboard (Copy, Paste and Paste Special in Font View).
+//! glyphs on the clipboard (Copy, Paste and Paste Special in Font View, and in Edit View for a glyph with nothing selected
+//! in it).
 //!
 //! New glyphs take their code points from the glyph data and their place from the default sort
 //! order, among the glyphs already there; the others keep their order (`glyphOrder.default`).
@@ -10,17 +11,20 @@ use std::sync::Arc;
 use glyphcraft_components::recipe::{self, Recipe};
 use glyphcraft_components::{compose, first_places};
 use glyphcraft_fontinfo::ScaleError;
+use glyphcraft_geom::variation::MAX_AXES;
 use glyphcraft_geom::{Rect, Shape as _};
 use glyphcraft_interp::places::Places;
+use glyphcraft_io_svg::clipboard::{Fragment, check};
 use glyphcraft_model::glyphdata::{GlyphData, items, validate};
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{
-    Component, Font, Glyph, GlyphTable, Layer, MAX_COMPONENT_DEPTH, MAX_GLYPHS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, ModelError, Shape, glyph_order,
-    insert_by_sort_key,
+    Axis, Component, Font, Glyph, GlyphTable, Layer, LayerAttrs, LayerSide, MAX_COMPONENT_DEPTH, MAX_GLYPHS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS,
+    Master, ModelError, Shape, glyph_order, insert_by_sort_key,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::clipboard_masters::{CopiedFrom, Most};
 use super::common::{locked_entry, skip_locked};
 use super::kerning_group_edits::{Along, keep_all_own_values};
 use super::merged_layers::{set_aside, set_aside_crowded};
@@ -38,6 +42,8 @@ const GLYPHS_VERSION: u32 = 1;
 const MAX_CLIP_BYTES: usize = 64 << 20;
 /// Most masters copied-glyphs text may describe.
 const MAX_CLIP_MASTERS: usize = 4096;
+/// The longest name of a master that a message repeats from copied-glyphs text, in bytes.
+const MAX_SAID_NAME: usize = 200;
 /// Most entries in one `parts` list.
 const MAX_PARTS: usize = 16;
 
@@ -443,7 +449,8 @@ fn add_to_font(s: &mut Session, v: &Value) -> Result<Value> {
 /// Copied glyphs as clipboard text: the glyphs whole, the masters they were drawn for (so a
 /// paste can match them to the target's), the master shown when copying, the units per em of the
 /// font they come from, and each master layer's side bearings with components resolved in the
-/// source font.
+/// source font. For a paste of the drawing alone ([`drawing`]) it also says where the masters stand
+/// and, of a glyph copied in the edit view, which drawing was shown.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct GlyphClip {
@@ -456,9 +463,34 @@ struct GlyphClip {
     glyphs_version: Option<u32>,
     #[serde(default)]
     masters: Vec<ClipMaster>,
+    /// The axis tags of the font, in its order. Text without them doesn't say where the masters stand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    axes: Option<Vec<String>>,
+    /// The number of the font's document in the session it was copied in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    document: Option<u64>,
+    /// Which session that was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    session: Option<String>,
     #[serde(default)]
     active_master: Option<String>,
+    /// The layer shown of a single glyph, when it was named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    active_layer: Option<String>,
+    /// Its background was shown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    active_background: bool,
     glyphs: Vec<ClipGlyph>,
+}
+
+impl GlyphClip {
+    /// The layer of `glyph` that was shown when copying.
+    fn shown<'g>(&self, glyph: &'g Glyph) -> Option<&'g Layer> {
+        match &self.active_layer {
+            Some(id) => glyph.layers.iter().find(|l| l.id == *id),
+            None => glyph.layer(self.active_master.as_deref()?),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -466,6 +498,12 @@ struct ClipMaster {
     id: String,
     #[serde(default)]
     name: String,
+    /// What messages call it ([`Font::master_label`]), where that is not `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
+    /// In design coordinates, one for each axis.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    location: Vec<f64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -506,6 +544,27 @@ fn outline_box(font: &Font, glyph: &Glyph, master: &str) -> Option<Rect> {
     font.outline_of(glyph, master).ok().filter(|b| !b.elements().is_empty()).map(|b| b.bounding_box())
 }
 
+/// The drawing that `shown` names of the one glyph in `names`; `None` without it.
+fn shown_drawing<'f>(p: &Params, font: &'f Font, names: &[String]) -> Result<Option<(&'f Layer, LayerSide)>> {
+    let Some(shown) = p.opt_object("shown")? else { return Ok(None) };
+    let [name] = names else { return Err(p.bad("`shown` names the drawing shown of one glyph: give a single one in `glyphs`")) };
+    let text = |key: &str| match shown.get(key).filter(|value| !value.is_null()) {
+        None => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.as_str())),
+        Some(other) => Err(p.bad(format!("`shown.{key}` must be a string, got {}", kind(other)))),
+    };
+    let id = text("layer")?.ok_or_else(|| p.bad("`shown` must name a `layer`"))?;
+    let layer = font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == id));
+    let layer = layer.ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{id}`")))?;
+    let side = match text("side")? {
+        Some(side) => {
+            LayerSide::parse(side).ok_or_else(|| p.bad(format!("`shown.side` must be \"foreground\" or \"background\", got \"{side}\"")))?
+        }
+        None => LayerSide::Foreground,
+    };
+    Ok(Some((layer, side)))
+}
+
 /// `edit.copy` with `glyphs`: the glyphs whole, as clipboard text.
 pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
     let font = s.font()?;
@@ -513,10 +572,13 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
     if names.is_empty() {
         return Err(p.bad("`glyphs` is empty"));
     }
-    let active = match p.opt_str("master")? {
-        Some(id) => font.master(id)?.id.clone(),
-        None => font.default_master()?.id.clone(),
+    let shown = shown_drawing(p, font, &names)?;
+    let active = match (p.opt_str("master")?, shown) {
+        (Some(id), _) => font.master(id)?.id.clone(),
+        (None, Some((layer, _))) => layer.master.clone(),
+        (None, None) => font.default_master()?.id.clone(),
     };
+    let from = CopiedFrom::active(s)?;
     let mut glyphs = Vec::with_capacity(names.len());
     for name in &names {
         let Some(g) = font.glyph(name) else { continue };
@@ -531,40 +593,110 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
             .collect();
         glyphs.push(ClipGlyph { glyph: Glyph::clone(g), metrics });
     }
+    let clip_master = |m: &Master| {
+        let label = Some(font.master_label(m)).filter(|label| *label != m.name).map(str::to_string);
+        ClipMaster { id: m.id.clone(), name: m.name.clone(), label, location: m.location.clone() }
+    };
     let clip = GlyphClip {
         format: GLYPHS_FORMAT.into(),
         version: GLYPHS_VERSION,
         units_per_em: Some(font.units_per_em),
         glyphs_version: Some(paste_scale::mask_version(font)),
-        masters: font.masters.iter().map(|m| ClipMaster { id: m.id.clone(), name: m.name.clone() }).collect(),
+        masters: font.masters.iter().map(clip_master).collect(),
+        axes: Some(font.axes.iter().map(|axis| axis.tag.clone()).collect()),
+        document: from.document,
+        session: from.session,
         active_master: Some(active),
+        active_layer: shown.map(|(layer, _)| layer.id.clone()),
+        active_background: shown.is_some_and(|(_, side)| side == LayerSide::Background),
         glyphs,
     };
     let text = serde_json::to_string(&clip).map_err(|e| crate::EngineError::Internal(format!("copied glyphs could not be written: {e}")))?;
-    Ok(json!({"json": text, "glyphs": names}))
+    let mut out = json!({"json": text, "glyphs": names});
+    if let (Some((layer, side)), [name], Some(o)) = (shown, names.as_slice(), out.as_object_mut()) {
+        let (_, fragment) = super::clipboard::whole_side(name, layer, side);
+        // The glyph is copied also when it draws nothing, or nothing that other apps could read.
+        if !fragment.is_empty()
+            && let Ok((svg, glif)) = super::clipboard::for_others(font, name, layer, &fragment)
+        {
+            o.insert("svg".into(), json!(svg));
+            if let Some(glif) = glif {
+                o.insert("glif".into(), json!(glif));
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn decode(p: &Params, text: &str) -> Result<GlyphClip> {
+    read(text).map_err(|why| p.bad(why))
+}
+
+fn read(text: &str) -> std::result::Result<GlyphClip, String> {
     if text.len() > MAX_CLIP_BYTES {
-        return Err(p.bad(format!("the copied glyphs are {} bytes; at most {MAX_CLIP_BYTES} are allowed", text.len())));
+        return Err(format!("the copied glyphs are {} bytes; at most {MAX_CLIP_BYTES} are allowed", text.len()));
     }
-    let clip: GlyphClip = serde_json::from_str(text).map_err(|e| p.bad(format!("the copied glyphs cannot be read: {e}")))?;
+    let clip: GlyphClip = serde_json::from_str(text).map_err(|e| format!("the copied glyphs cannot be read: {e}"))?;
     if clip.format != GLYPHS_FORMAT {
-        return Err(p.bad("the clipboard text does not hold copied glyphs"));
+        return Err("the clipboard text does not hold copied glyphs".into());
     }
     if clip.version > GLYPHS_VERSION {
-        return Err(p.bad(format!("the copied glyphs are version {}; this build reads up to {GLYPHS_VERSION}", clip.version)));
+        return Err(format!("the copied glyphs are version {}; this build reads up to {GLYPHS_VERSION}", clip.version));
     }
     if clip.glyphs.is_empty() {
-        return Err(p.bad("the clipboard text holds no glyphs"));
+        return Err("the clipboard text holds no glyphs".into());
     }
     if clip.glyphs.len() > MAX_GLYPHS {
-        return Err(p.bad(format!("the clipboard text holds {} glyphs; at most {MAX_GLYPHS} are allowed", clip.glyphs.len())));
+        return Err(format!("the clipboard text holds {} glyphs; at most {MAX_GLYPHS} are allowed", clip.glyphs.len()));
     }
     if clip.masters.len() > MAX_CLIP_MASTERS {
-        return Err(p.bad(format!("the clipboard text describes {} masters; at most {MAX_CLIP_MASTERS} are allowed", clip.masters.len())));
+        return Err(format!("the clipboard text describes {} masters; at most {MAX_CLIP_MASTERS} are allowed", clip.masters.len()));
     }
     Ok(clip)
+}
+
+/// The names of the glyphs that copied-glyphs `text` holds; none when it can't be read.
+pub fn copied_names(text: &str) -> Vec<String> {
+    #[derive(Deserialize)]
+    struct Named {
+        name: String,
+    }
+    #[derive(Deserialize)]
+    struct Held {
+        glyph: Named,
+    }
+    #[derive(Deserialize)]
+    struct Clip {
+        glyphs: Vec<Held>,
+    }
+    let clip = serde_json::from_str::<Clip>(text).map(|clip| clip.glyphs).unwrap_or_default();
+    clip.into_iter().map(|held| held.glyph.name).collect()
+}
+
+/// The drawing of the one glyph that copied-glyphs `text` holds, as a copy of it from all masters would be: what was shown when it
+/// was copied, with the same parts as the other masters draw them ([`super::clipboard_masters`]). `None` when the text holds
+/// several glyphs. With it the name of the master that was shown, but not for a background or for a layer beside the masters.
+pub(super) fn drawing(text: &str) -> std::result::Result<Option<(Fragment, Option<String>)>, String> {
+    let clip = read(text)?;
+    let [ClipGlyph { glyph, .. }] = clip.glyphs.as_slice() else { return Ok(None) };
+    let shown = clip.active_layer.as_ref().or(clip.active_master.as_ref()).filter(|_| !clip.active_background);
+    let master = shown.and_then(|id| clip.masters.iter().find(|m| m.id == *id));
+    let master = master.map(|m| m.label.as_ref().unwrap_or(&m.name).clone()).filter(|name| (1..=MAX_SAID_NAME).contains(&name.len()));
+    let Some(layer) = clip.shown(glyph) else { return Ok(Some((Fragment::default(), master))) };
+    let side = if clip.active_background { LayerSide::Background } else { LayerSide::Foreground };
+    let (t, fragment) = super::clipboard::whole_side(&glyph.name, layer, side);
+    let mut fragment = Fragment { units_per_em: clip.units_per_em, glyphs_version: clip.glyphs_version, ..fragment };
+    check(&fragment).map_err(|e| format!("the copied glyph cannot be pasted: {e}"))?;
+    if let Some(axes) = clip.axes.as_ref().filter(|axes| axes.len() <= MAX_AXES) {
+        // What a copy asks of a font is where its masters stand.
+        let mut font = Font::new("");
+        font.axes = Arc::new(axes.iter().map(|tag| Axis { tag: tag.clone(), ..Axis::default() }).collect());
+        let master = |m: &ClipMaster| Master { id: m.id.clone(), name: m.name.clone(), location: m.location.clone(), ..Master::default() };
+        font.masters = Arc::new(clip.masters.iter().map(master).collect());
+        let from = CopiedFrom { document: clip.document, session: clip.session.clone() };
+        fragment.masters = super::clipboard_masters::others((&font, from), glyph, layer, (&t, &fragment), Most::READ).masters;
+    }
+    Ok(Some((fragment, master)))
 }
 
 /// Makes the masks of the copied glyphs do in `font` what they do in the font they come from.
@@ -792,7 +924,11 @@ struct Overwrite {
 fn overwrite(font: &Font, clip: &GlyphClip, map: &HashMap<String, String>, c: &ClipGlyph, target: &Glyph) -> Overwrite {
     let mut source = c.glyph.clone();
     source.layers = map_layers(&c.glyph, map, font, None).0;
-    let active = clip.active_master.as_deref().and_then(|m| c.glyph.layer(m)).cloned();
+    let mut active = clip.shown(&c.glyph).cloned();
+    // It goes into a master's layer, which has no place, range or color of its own.
+    if let Some(layer) = active.as_mut().filter(|l| !l.is_master_layer()) {
+        (layer.info.attrs, layer.info.name) = (LayerAttrs::default(), None);
+    }
     let metrics = c
         .metrics
         .iter()

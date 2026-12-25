@@ -36,6 +36,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Color32, Shape, Stroke, Ui};
 use glyphcraft_engine::cmd::is_drawing_layer;
 use glyphcraft_model::{Font, Glyph, Layer};
+use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
 
 pub(crate) use self::act::{menu_picked, menu_rows};
@@ -161,6 +162,28 @@ craft::ui::words! {
     }
 }
 
+/// Most rows that are lit from outside the panel.
+const MAX_LIT: usize = 4_096;
+
+/// Paths and components of a glyph whose rows are to be lit, by their places in the list of shapes of a layer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lead {
+    glyph: Arc<str>,
+    layer: String,
+    shapes: Vec<usize>,
+}
+
+impl Lead {
+    /// From `rows` of what the place was opened at: `{layer, shapes}`, for `glyph`.
+    pub fn read(at: &Value, glyph: &Arc<str>) -> Option<Lead> {
+        let rows = at.get("rows")?;
+        let shapes = rows.get("shapes")?.as_array()?.iter().take(MAX_LIT).filter_map(Value::as_u64);
+        let shapes: Vec<usize> = shapes.filter_map(|at| usize::try_from(at).ok()).collect();
+        let layer = rows.get("layer")?.as_str()?.to_string();
+        (!shapes.is_empty()).then(|| Lead { glyph: Arc::clone(glyph), layer, shapes })
+    }
+}
+
 /// What the panel keeps: what stands behind, what is shown and selected, and what it read of the font.
 pub struct Layers {
     behind: behind::Behind,
@@ -178,6 +201,10 @@ pub struct Layers {
     rows: Vec<Key>,
     /// The shape whose row was pressed last. The canvas selects it unless it is locked, so it is not among the rows.
     shape: Option<Key>,
+    /// The rows that a message shows, lit once their drawing is on the canvas.
+    lead: Option<Lead>,
+    /// While the rows of a message are lit, their layer and whether it has been on the canvas since.
+    led: Option<(String, bool)>,
     /// The rows that are folded otherwise than they begin.
     turned: HashSet<Key>,
     renaming: Option<Key>,
@@ -225,6 +252,8 @@ impl Default for Layers {
             new: None,
             rows: Vec::new(),
             shape: None,
+            lead: None,
+            led: None,
             turned: HashSet::new(),
             renaming: None,
             dragged: None,
@@ -261,6 +290,7 @@ impl Layers {
         self.held = Arc::clone(&cx.focus.glyph);
         self.behind.leave();
         self.rows.clear();
+        self.led = None;
         self.shape = None;
         self.turned.clear();
         (self.new, self.selected, self.renaming, self.dragged, self.users) = (None, None, None, None, None);
@@ -287,7 +317,8 @@ impl Layers {
         }
         // Nor does a layer that is gone, or one of another weight, stay among the rows.
         let font = Arc::clone(&cx.view.doc.font);
-        if let Some((glyph, master)) = font.glyph(&cx.focus.glyph).zip(cx.view.weight().and_then(|w| w.drawn.as_deref())) {
+        let drawn = cx.view.weight().and_then(|w| w.drawn.clone());
+        if let Some((glyph, master)) = font.glyph(&cx.focus.glyph).zip(drawn.as_deref()) {
             let there = |id: &str| id == master || glyph.layers.iter().any(|l| l.id == id && l.master == master);
             self.rows.retain(|row| act::layer_of(row, master).is_none_or(there));
             // A locked shape, which only its row shows as selected, gives way to what is selected on the canvas.
@@ -295,11 +326,47 @@ impl Layers {
             if self.shape.as_ref().is_some_and(locked) && !cx.old_window().tools.selection.is_empty() {
                 self.shape = None;
             }
+            // Nor do the rows a message lit stay once the canvas selects something or shows another layer: what one presses then,
+            // such as the trash can, is for that.
+            if let Some((layer, been)) = &mut self.led {
+                let on = shown(&font, cx, glyph).as_deref() == Some(layer.as_str());
+                if !cx.old_window().tools.selection.is_empty() || !there(layer) || (*been && !on) {
+                    self.rows.retain(|row| !matches!(row, Key::Shape(..)));
+                    self.led = None;
+                } else {
+                    *been |= on;
+                }
+            }
+            if self.lead.as_ref().is_some_and(|lead| there(&lead.layer) || lead.glyph != cx.focus.glyph) {
+                self.follow_lead(cx);
+            } else if ui.input(|i| i.pointer.any_pressed()) {
+                // One goes on with something else before its drawing shows.
+                self.lead = None;
+            }
+        } else if self.led.take().is_some() {
+            // Nothing is drawn in the weight that shows.
+            self.rows.retain(|row| !matches!(row, Key::Shape(..)));
         }
         if self.new.is_some()
             && let Some(glyph) = cx.view.doc.font.glyph(&cx.focus.glyph).cloned()
         {
             self.show_new(ui, cx, &glyph);
+        }
+    }
+
+    /// Lights the rows `lead` in the next pass that shows its drawing.
+    pub fn lead_to(&mut self, lead: Lead) {
+        self.lead = Some(lead);
+    }
+
+    /// Lights the rows of [`Layers::lead_to`], unless one has gone to another glyph. What is locked is lit in its row alone, so
+    /// nothing is selected on the canvas.
+    fn follow_lead(&mut self, cx: &mut PlaceCx<'_>) {
+        if let Some(lead) = self.lead.take().filter(|lead| lead.glyph == cx.focus.glyph) {
+            act::select(cx, Selection::new());
+            (self.selected, self.shape) = (None, None);
+            self.led = Some((lead.layer.clone(), false));
+            self.rows = lead.shapes.iter().map(|at| Key::Shape(lead.layer.clone(), *at)).collect();
         }
     }
 

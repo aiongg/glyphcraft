@@ -285,6 +285,30 @@ pub fn kept(text: &str) -> bool {
     is_abbreviation || is_key || is_path || has_extension
 }
 
+/// Words that only join what stands beside them.
+const JOINING: &[&str] = &["and", "as", "at", "by", "for", "from", "in", "into", "of", "on", "or", "the", "to", "with"];
+
+/// How many words `template` has beside its placeholders, without the [`JOINING`] ones: none in `{a} and {b}`, two in
+/// `{name} is locked`. With none it fits any text that has such a word in it.
+pub fn own_words(template: &str) -> usize {
+    let mut depth = 0_usize;
+    // Two braces are one that is written.
+    let own: String = template
+        .replace("{{", " ")
+        .replace("}}", " ")
+        .chars()
+        .map(|c| {
+            match c {
+                '{' => depth = depth.saturating_add(1),
+                '}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            if depth == 0 && c.is_alphabetic() { c } else { ' ' }
+        })
+        .collect();
+    own.split_whitespace().filter(|word| word.chars().count() >= 2 && !JOINING.contains(&word.to_lowercase().as_str())).count()
+}
+
 impl Tongue {
     /// The language of `host`.
     pub fn new(host: &Host) -> Tongue {
@@ -411,8 +435,9 @@ impl Tongue {
         if let Some(bare) = shown.strip_suffix('…') {
             english.extend(back.get(bare).into_iter().flatten().map(|text| format!("{text}…")));
         } else {
-            let long = back.get(&format!("{shown}…"));
-            english.extend(long.into_iter().flatten().map(|text| text.trim_end_matches('…').to_owned()));
+            // Some languages have a space before the "…" (`name_in`).
+            let long = ["…", " …", "\u{a0}…", "\u{202f}…"].into_iter().filter_map(|end| back.get(&format!("{shown}{end}")));
+            english.extend(long.flatten().map(|text| text.trim_end_matches('…').to_owned()));
         }
         let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
         english.extend(said.iter().filter(|(_, as_shown)| as_shown.as_ref() == shown).map(|(text, _)| text.clone()));
@@ -443,7 +468,8 @@ enum Whose {
     /// The app's: the name of a command or another thing of the app may stand for the whole of it.
     Ours,
     /// Nobody knows, as in a message taken apart at its colon or its commas: `Bold` may be the name of a style or a word of
-    /// the app. Only the rows of messages count, and of those not the ones that are a name of the app too.
+    /// the app. Only the rows of messages count, and of those not the ones that are a name of the app too. One that catches a
+    /// name needs two words of its own ([`own_words`]): `Add {name}` fits a file called `Add on.json` too.
     Unknown,
 }
 
@@ -503,7 +529,12 @@ impl Work<'_> {
                 let fits = there || found.captures.iter().any(|&(key, value)| first(key) && value == command);
                 wrong.set(wrong.get() || !fits);
             }
-            let shown = match kind(found.english, key) {
+            let kind = kind(found.english, key);
+            // `step {step}: {why}`
+            let is_digits = value.bytes().all(|b| b.is_ascii_digit());
+            let is_name = !is_digits && matches!(kind, ValueKind::Kept | ValueKind::Name | ValueKind::Title);
+            wrong.set(wrong.get() || (whose == Whose::Unknown && is_name && own_words(found.english) < 2));
+            let shown = match kind {
                 ValueKind::Kept => {
                     wrong.set(wrong.get() || value.contains(": ") || value.contains("; "));
                     None
@@ -511,13 +542,23 @@ impl Work<'_> {
                 ValueKind::Name | ValueKind::Message => self.translated(value, Whose::Ours, depth),
                 ValueKind::Title => plain_text::is_ours(value).then(|| self.translated(value, Whose::Ours, depth)).flatten(),
                 ValueKind::Word(ours) => ours.contains(&value).then(|| self.translated(value, Whose::Ours, depth)).flatten(),
-                ValueKind::Number => number(i18n, value),
+                ValueKind::Number => number(i18n, value).or_else(|| {
+                    // `layer at {at}: {n}` has a note there.
+                    if found.english.ends_with(&format!(": {{{key}}}")) {
+                        return self.translated(value, Whose::Ours, depth);
+                    }
+                    // `Clean Up {count}` is no template for a layer called Clean Up Stems.
+                    let is_number = value.contains(|c: char| c.is_ascii_digit()) && !value.contains(char::is_alphabetic);
+                    wrong.set(wrong.get() || !is_number);
+                    None
+                }),
                 ValueKind::List => self.parts(value, if value.contains("; ") { "; " } else { ", " }, depth),
             };
             Some(format!("{}{}{}", VALUE[0], shown.as_deref().unwrap_or(value), VALUE[1]))
         };
         let shown = i18n.message_with(lang, text, &value);
-        (shown != text && !wrong.get()).then_some(shown)
+        // The marks around the values are no translation.
+        (shown.replace(VALUE, "") != text && !wrong.get()).then_some(shown)
     }
 
     /// The parts of `text` that `between` joins, each translated; `None` when it has one part, or the catalogs have nothing for any

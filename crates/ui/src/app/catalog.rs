@@ -292,6 +292,7 @@ impl Catalog {
         if self.font_view != shows {
             self.font_view = shows;
             self.remake();
+            self.rebuild_menu();
         }
     }
 
@@ -439,6 +440,7 @@ impl Catalog {
             greyed: &self.greyed,
             dialogs: &self.dialogs,
             places: self.places,
+            font_view: self.font_view,
             own_select_all: self.custom.iter().any(|(id, _)| id == SELECT_ALL),
             master: self.master.as_deref(),
         };
@@ -600,6 +602,8 @@ struct MenuStates<'a> {
     dialogs: &'a [&'static str],
     /// The window with places shows, not the one with panels.
     places: bool,
+    /// Glyphs shows, not a drawing.
+    font_view: bool,
     /// The user gave Select All a shortcut of their own, which is the app's command's.
     own_select_all: bool,
     /// The name of the master in use, where a command can be kept to it (`shell::every_master`).
@@ -607,7 +611,10 @@ struct MenuStates<'a> {
 }
 
 /// The menus that end in the submenu of the commands for the master in use alone.
-const WITH_ONLY: [&str; 2] = ["Glyph", "Path"];
+const WITH_ONLY: [&str; 3] = [EDIT, "Glyph", "Path"];
+const EDIT: &str = "Edit";
+/// Those of Edit, while a drawing shows: in Glyphs they are about whole glyphs.
+const EDIT_ONLY: [&str; 2] = ["edit.cut", "edit.paste"];
 
 impl MenuStates<'_> {
     /// `row` with its check mark when it is a switch's.
@@ -646,7 +653,8 @@ impl MenuStates<'_> {
         let mut out = Vec::new();
         for top in WITH_ONLY {
             let mut own: Vec<Row> = Vec::new();
-            for (_, _, row) in rows.iter().filter(|(_, menu, _)| menu.first() == Some(&top)) {
+            let here = |id: &str| top != EDIT || (!self.font_view && EDIT_ONLY.contains(&id));
+            for (_, _, row) in rows.iter().filter(|(id, menu, _)| menu.first() == Some(&top) && here(id)) {
                 if !every_master::offered(&row.command.id, &row.command.params) {
                     continue;
                 }

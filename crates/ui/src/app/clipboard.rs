@@ -3,6 +3,11 @@
 //! - Copy and Cut on the canvas run `edit.copy` and `edit.cut` on the selection and put the `json` text of the result
 //!   on the clipboard; our own fragment pastes back without loss, and `edit.paste` also reads the SVG other apps put
 //!   there.
+//!   In the window with places the text also holds the same parts of the other masters, and a paste gives each its own
+//!   (`shell::every_master`).
+//! - On the canvas with nothing selected in the open glyph, Copy runs `edit.copy` on the whole glyph, as in Font View, and
+//!   says which drawing of it is shown ([`whole_glyph`]). A single copied glyph, from either view, pastes on the canvas as its
+//!   drawing (`intoGlyph`); several are added to the font.
 //! - In Font View, Copy runs `edit.copy` with the selected glyphs and Font View's master and puts the copied glyphs
 //!   (the `glyphcraft-glyphs` text) on the clipboard; Paste runs `edit.paste` with that text, which adds the glyphs (a
 //!   taken name gets the first free `.001` suffix), in this document or another. Text that holds no copied glyphs is
@@ -16,7 +21,7 @@
 //!   `GlyphCraftApp::clipboard_reader`) and calls [`paste`]; without a reader (tests, the browser) it asks the window for
 //!   a paste event and takes the text when it arrives. Paste Special opens `dialog.pasteSpecial` on
 //!   copied glyphs, with the selected glyphs as its `targets` and Font View's master, or on the canvas the edited glyph
-//!   and the master of the layer it shows.
+//!   and the master of the layer it shows. One copied glyph over one other begins with Selected Glyphs.
 //! - Drawing apps put a PDF on the clipboard, which the text reader does not carry. On the canvas the desktop app's
 //!   [`ClipboardFlavours`] (`GlyphCraftApp::clipboard_flavours`) reads it off the window's thread: Paste whose text is
 //!   neither our fragment nor SVG, or that finds no text, starts the read with the edited glyph's targets and document
@@ -159,6 +164,8 @@ pub struct Clipboard {
     pub request: Option<PasteKind>,
     /// The master a waiting paste of kerning goes to, when it named one.
     pub master: Option<String>,
+    /// The master that a waiting Paste is kept to, when it was asked for in that one only (`shell::every_master::ONLY`).
+    pub only: Option<String>,
     /// The pass the window was asked for the clipboard's text in.
     pub asked: Option<u64>,
     /// The clipboard's PDF is being read for this paste.
@@ -201,6 +208,7 @@ pub fn fired(app: &mut GlyphCraftApp, command: CommandRef) -> Option<CommandRef>
     match command.id.as_str() {
         PASTE | PASTE_SPECIAL if ["json", "svg", "pdf", "text"].iter().all(|k| command.params.get(k).is_none_or(Value::is_null)) => {
             app.clipboard.request = Some(if command.id == PASTE { PasteKind::Paste } else { PasteKind::Special });
+            app.clipboard.only = None;
             None
         }
         PASTE_ATTRIBUTES if command.params.get("text").is_none_or(Value::is_null) => {
@@ -226,6 +234,26 @@ pub fn fired(app: &mut GlyphCraftApp, command: CommandRef) -> Option<CommandRef>
         }
         _ => Some(command),
     }
+}
+
+/// The Copy that a person `fired`, which became `targeted` when its targets were filled. With nothing selected in the open glyph
+/// it is for the whole glyph, and names the drawing that is shown: the layer, and the side that is edited. Any other command is
+/// `targeted`.
+pub(super) fn whole_glyph(app: &GlyphCraftApp, fired: &CommandRef, targeted: CommandRef) -> CommandRef {
+    // Between two masters the selection belongs to a drawing that doesn't show.
+    let selected = app.between().is_none() && (!app.tools.selection.is_empty() || crate::canvas::images::is_selected(app));
+    if fired.id != COPY || !is_empty(&fired.params) || app.font_view_shows() || !app.targets_chosen() || selected {
+        return targeted;
+    }
+    let Some(glyph) = targeted.params.get("glyph") else { return targeted };
+    let mut params = Map::new();
+    params.insert("glyphs".into(), json!([glyph]));
+    let shown = ["layer", "side"].into_iter().filter_map(|key| Some((key.to_string(), targeted.params.get(key)?.clone())));
+    let shown: Map<String, Value> = shown.collect();
+    if shown.contains_key("layer") {
+        params.insert("shown".into(), Value::Object(shown));
+    }
+    CommandRef::with_params(COPY, Value::Object(params))
 }
 
 /// The edit command a fired command stands for while a list holds the keyboard focus: the Edit menu's, and with
@@ -305,8 +333,8 @@ fn holds_corners(text: &str) -> bool {
     text.trim_start().starts_with('{') && (text.contains(CORNERS_FORMAT) || text.contains(ATTACHMENTS_FORMAT))
 }
 
-/// The message that pastes `text` as `kind` asks: `edit.paste` into the edited glyph (on the canvas) or the copied
-/// glyphs into the font (in Font View), or Paste Special's dialog. Errors when there is nothing to paste, or no glyph
+/// The message that pastes `text` as `kind` asks: `edit.paste` into the edited glyph (on the canvas; a single copied glyph as
+/// its drawing) or the copied glyphs into the font (in Font View), or Paste Special's dialog. Errors when there is nothing to paste, or no glyph
 /// to paste a drawing into ([`GlyphCraftApp::targets_chosen`]).
 pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result<Msg, String> {
     if text.len() > MAX_PASTE_BYTES {
@@ -362,6 +390,10 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
         return Ok(Msg::Shell(CommandRef::with_params("dialog.pasteKerningConflict", Value::Object(params))));
     }
     let glyphs = holds_glyphs(text);
+    if glyphs && kind == PasteKind::Paste && app.clipboard.only.is_some() && glyphcraft_engine::cmd::copied_names(text).len() > 1 {
+        app.clipboard.only = None;
+        return Err(crate::shell::every_master::several_glyphs());
+    }
     if kind == PasteKind::Special {
         if !glyphs {
             return Err("Paste Special: the clipboard holds no copied glyphs".into());
@@ -376,6 +408,9 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
         };
         let mut params = Map::new();
         params.insert("text".into(), json!(text));
+        if glyphcraft_engine::cmd::over_another(text, &targets) {
+            params.insert("mode".into(), json!("selected"));
+        }
         if !targets.is_empty() {
             params.insert("targets".into(), json!(targets));
         }
@@ -409,10 +444,21 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
     if holds_corners(text) && !points.is_empty() {
         params.insert("points".into(), json!(points.iter().map(|&(s, n)| [s, n]).collect::<Vec<_>>()));
     }
+    if glyphs {
+        params.insert("intoGlyph".into(), json!(true));
+    }
     params.insert("text".into(), json!(text));
     params.insert("holes".into(), json!(true));
     command.params = Value::Object(params);
+    keep_to_one(app, &mut command);
     Ok(Msg::Run(command))
+}
+
+/// Keeps a paste to the master it was asked for, when that was one only.
+fn keep_to_one(app: &mut GlyphCraftApp, command: &mut CommandRef) {
+    if let Some(master) = app.clipboard.only.take() {
+        crate::shell::every_master::keep(command, Some(&master));
+    }
 }
 
 /// Takes the clipboard's text for the paste that waits for it from `GlyphCraftApp::clipboard_reader` and pastes it.
@@ -470,7 +516,8 @@ fn start_pdf(app: &mut GlyphCraftApp, text: Option<String>) {
         app.status = "Paste: the clipboard is still being read for the last paste".into();
         return;
     }
-    let command = crate::canvas::tools::targets::with_targets(app, CommandRef::new(PASTE));
+    let mut command = crate::canvas::tools::targets::with_targets(app, CommandRef::new(PASTE));
+    keep_to_one(app, &mut command);
     let document = app.session.active().map(|d| d.id);
     let wake = match &app.window {
         Some(ctx) => {

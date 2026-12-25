@@ -1803,6 +1803,7 @@ status = "handbook"
 notes = "Runs edit.pasteSpecial with a live preview: the mode as a pop-up menu, the parts as checkboxes (sent in the first two modes), All Masters (sent with As Components). Cmd+Alt+V (the paste key with Option) or Edit › Paste Special opens it on the copied glyphs on the system clipboard, with the selected glyphs (Edit View: the edited glyph) as `targets` and the master shown as `master`. Clipboard text without copied glyphs opens nothing. Documented, not yet observed."
 guesses = [
   "The dialog opens on Glyphs With Same Name with All Data ticked. Settled by observation.",
+  "With one copied glyph and one other to paste over it opens on Selected Glyphs, since the glyph of the same name is not meant.",
 ]
 observe = [
   "Open Paste Special for the first time and write down which mode and which boxes are on.",
@@ -2579,7 +2580,7 @@ milestone = "M4"
 summary = "In Font View, edit.copy (Cmd+C) puts the selected glyphs, with all their data, on the clipboard so they can be pasted into another font file."
 ref = "Font View › Copying Glyphs Between Files"
 status = "handbook"
-notes = "edit.copy with `glyphs` returns the glyphs whole as JSON text (format glyphcraft-glyphs) with the masters they belong to, the master shown and each master layer's side bearings, for edit.paste and edit.pasteSpecial. Documented, not yet observed."
+notes = "edit.copy with `glyphs` returns the glyphs whole as JSON text (format glyphcraft-glyphs) with the masters they belong to and where these stand, the master shown and each master layer's side bearings, for edit.paste and edit.pasteSpecial. In Edit View Copy with nothing selected in the glyph gives the same, with the layer and side shown. Documented, not yet observed."
 
 [[behavior]]
 id = "fontView.paste.glyphs"

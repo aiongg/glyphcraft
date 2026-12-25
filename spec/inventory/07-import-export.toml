@@ -1438,7 +1438,7 @@ status = "handbook"
 id = "paste.roundsToGrid"
 area = "drawing"
 milestone = "M3"
-summary = "Node coordinates of pasted outlines are rounded to the font's grid, except when the font's grid spacing is zero, in which case fractional coordinates are kept."
+summary = "Node coordinates of pasted outlines are rounded to the font's grid, except when the font's grid spacing is zero, in which case fractional coordinates are kept. Shapes, anchors and guides copied in GlyphCraft that go back to a master as its own, neither moved nor scaled, keep their coordinates (edit.paste)."
 ref = "Import & Export › Vector Drawing Applications › Adobe Illustrator"
 status = "handbook"
 

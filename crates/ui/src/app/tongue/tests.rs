@@ -181,10 +181,14 @@ fn backwards_from_a_row_for_one_command() {
 #[test]
 fn english_is_the_text_itself() {
     let t = Tongue::default();
-    for text in ["path.makeArc: select a glyph first", "Saved: a.glyphs", "run `path.makeArc` first", "a.nope: unknown command", ""] {
+    let unpasted = "edit.paste: Nothing pasted. The copied glyph has no drawing in Regular.";
+    for text in ["path.makeArc: select a glyph first", "Saved: a.glyphs", "run `path.makeArc` first", "a.nope: unknown command", unpasted, ""] {
         assert_eq!(plain_text::said(&t, text, None, |head| head.into()), plain_text::status(text));
         assert_eq!(plain_text::refusal(&t, text, None), plain_text::message(text));
     }
+    // It says itself what was not done, so no command stands in front of it.
+    let t = tongue("de", "@msg\tNothing pasted. The copied glyph has no drawing in {master}.\tNichts eingesetzt. Die Glyphe ist in {master} leer.\n");
+    assert_eq!(plain_text::said(&t, unpasted, None, |head| head.into()), "Nichts eingesetzt. Die Glyphe ist in Regular leer.");
 }
 
 #[test]
@@ -222,6 +226,63 @@ fn a_language_without_a_catalog_is_the_computers() {
     assert_eq!((found("zh-CN"), found("pt")), (None, None));
     let names: Vec<String> = choices(Some(&i18n), "Computer").into_iter().map(|(_, name)| name).collect();
     assert!(names.starts_with(&["Computer".into(), "English".into()]) && names.contains(&"正體中文".into()), "{names:?}");
+}
+
+/// A template with hardly a word of its own fits by chance: a file, a style or a macro keeps its name in front of a colon, and
+/// lines that have rows of their own are looked up.
+#[test]
+fn a_template_that_fits_by_chance_changes_no_name() {
+    let t = tongue(
+        "de",
+        "@msg\t{a} and {b}\t{a} und {b}\n\
+         @msg\t{glyph} in {name}\t{glyph} von {name}\n\
+         @msg\t{value} {unit}\t{value} {unit}\n\
+         @msg\t{sentence}.\t{sentence}.\n\
+         @msg\tAdd {name}\t{name} hinzufügen\n\
+         @msg\t{name} is locked\t{name} ist gesperrt\n\
+         @msg\tselect a glyph first\tzuerst eine Glyphe wählen\n\
+         @msg\tstep {step}: {why}\tSchritt {step}: {why}\n\
+         @msg\tlayer at {at}: {n}\tEbene bei {at}: {n}\n\
+         @msg\tClean Up {count}\t{count} aufräumen\n\
+         @msg\tno such file\tdie Datei fehlt\n",
+    );
+    for (text, shown) in [
+        ("a.json: step 2: no such file", "a.json: Schritt 2: die Datei fehlt"),
+        ("a.json: step Black: no such file", "a.json: step Black: die Datei fehlt"),
+        ("a.json: layer at 3: no such file", "a.json: Ebene bei 3: die Datei fehlt"),
+        ("Clean Up Italics: no such file", "Clean Up Italics: die Datei fehlt"),
+        ("Clean Up 3", "3 aufräumen"),
+        ("/x/Black and White.json: no such file", "/x/Black and White.json: die Datei fehlt"),
+        ("Light in Dark: no such file", "Light in Dark: die Datei fehlt"),
+        ("Add on.json: no such file", "Add on.json: die Datei fehlt"),
+        ("a.ttf: n is locked", "a.ttf: n ist gesperrt"),
+        ("select a glyph first\nno such file", "zuerst eine Glyphe wählen\ndie Datei fehlt"),
+        ("Add SemiBold", "SemiBold hinzufügen"),
+    ] {
+        assert_eq!(plain_text::said(&t, text, None, crate::app::names::step), shown, "{text}");
+    }
+    let own = ["{a} and {b}", "{value} {unit}", "In {glyph}: {cause}", "Add {name}", "{name} is locked", "`{{` in {name} is open"];
+    assert_eq!(own.map(super::own_words), [0, 0, 0, 1, 2, 2]);
+}
+
+/// Two sentences have one full stop between them, whatever the language ends a sentence with and also behind a name from right to
+/// left.
+#[test]
+fn a_sentence_is_joined_to_the_next_with_one_full_stop() {
+    use crate::shell::every_master::{and_then, full};
+    let t = tongue("hi", "\t{done}. {more}\t{done}। {more}\n");
+    let joined = |first: &str| crate::app::notices::plain(and_then(&t, first, "Mehr।"));
+    assert_eq!(joined("Fertig"), "Fertig। Mehr।");
+    assert_eq!(joined("Fertig।"), "Fertig। Mehr।");
+    assert_eq!(joined("Fertig."), "Fertig. Mehr।");
+    assert_eq!(joined("\u{2068}שחור.\u{2069}"), "שחור. Mehr।");
+    assert_eq!(and_then(&Tongue::default(), "Cut", "More."), "Cut. More.");
+    // A sentence can end in the name of a master that has a stop of its own.
+    let t = tongue("de", "\t{sentence}.\t{sentence}.\n");
+    let closed = ["Fertig", "nur in Bold Cond.", "nur in \u{2068}Bold Cond.\u{2069}"].map(|text| crate::app::notices::plain(full(&t, text)));
+    assert_eq!(closed, ["Fertig.", "nur in Bold Cond.", "nur in Bold Cond."]);
+    let t = tongue("ja", "\t{first} {second}\t{first}{second}\n\t{done}. {more}\t{done}。{more}\n");
+    assert_eq!([and_then(&t, "甲。", "乙。"), and_then(&t, "甲", "乙。")], ["甲。乙。", "甲。乙。"]);
 }
 
 /// Without a face of the system, as in a browser, Chinese and Japanese show only with a face that ships; without one their

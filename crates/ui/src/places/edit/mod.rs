@@ -2618,6 +2618,9 @@ impl Place for Edit {
         if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {
             self.canvas.layers.color.lead_to(lead);
         }
+        if let Some(rows) = layers::Lead::read(at, &cx.focus.glyph) {
+            self.canvas.layers.lead_to(rows);
+        }
         if let Some(what) = at.get("checks").and_then(Value::as_str) {
             self.checks.turn_to(what, cx);
         }

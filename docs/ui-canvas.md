@@ -224,7 +224,9 @@ says how each goes to the other masters.
 | Changes how the glyph is built: components, anchors, nodes, the order of shapes, start and direction of a path, flips, quarter turns, booleans, corners | every master that matches |
 | Draws, erases or cuts with a tool | the master in use, or with Edit All Masters every one that matches |
 | Moves, scales, turns by another angle, Center in Width, Auto Space | the same; the last two measure each master by itself, matching or not |
-| Deletes everything that is drawn | the master in use |
+| Cuts; pastes what was copied in this font | every master that matches; Paste gives each its own shape |
+| Pastes anything else: a drawing of another app, a glyph copied in a font with other masters | the master in use, or with Edit All Masters every one that matches, each with the same shape |
+| Deletes or cuts everything that is drawn | the master in use |
 | Creates a composite | every master, whatever is drawn there; the message names those whose own drawing was replaced |
 | Works on a background, a color layer or a version | that layer |
 | Works on an intermediate layer | what builds goes to the masters too; what moves stays on it |
@@ -236,21 +238,96 @@ says how each goes to the other masters.
 - Anchors are found by their name, corner, cap and segment components and brushes by the node they sit on. A master that has
   the added anchor already gets no second one. When corners alone are deleted, a master that lacks one of them is left alone and
   named; when nodes or shapes go with them it takes part.
-- Convert to Quadratic and Correct Path Direction are worked out once for all masters that match, so they still match afterwards.
+- Copy and Cut take the same shapes, nodes and anchors from every master that matches, and Paste gives each its own. After Cut and
+  Paste the shapes and anchors that were cut whole stand where they were in every master, also beside the grid. They are at the
+  end of their lists, alike in every master. Some nodes of a path come back as an open path. Corner, cap and segment components
+  and hints on a cut path don't come back.
+- Paste gives each master its own in another glyph too, and in another font with the same masters: the same ids at the same places
+  on the axes, also with another number of units per em.
+- The copy may have nothing for a master, as when the copied glyph is empty or built differently there. In the same glyph that
+  master is then left alone and named: "The copy has nothing for Bold." In another glyph Edit All Masters decides. When it is off,
+  the master is left alone and named there too. When it is on, a master that matched the one in use before the paste gets the same
+  shapes as that one, and of the copied anchors those it lacks: an anchor it has stays. The message says so: "Bold got the same drawing as
+  Regular.", or "4 masters got the same drawing as Regular." for more than three. Two empty masters match, whatever anchors they have. So
+  a glyph that is empty in every master gets the shape in all of them, and in one that is drawn in one master only the empty ones
+  are left alone. A master that lacks nothing of what was copied, as when an anchor alone was copied and it has one, stays as it
+  is and is not named.
+- Another glyph is one of another name, also when the copied one was renamed since, or one in another font while the font it was
+  copied from is open too. A font that was closed and opened again holds the same glyphs, also when GlyphCraft was quit in between.
+  In the browser the name alone counts.
+- Copy with nothing selected in the open glyph copies the whole glyph, as Copy in Glyphs does: every master, the spacing, the anchors
+  and the kerning groups. It knows which drawing was shown: the layer, and whether it was the background.
+  - Paste in Edit adds that drawing to the open glyph, by the rules here; the width, the kerning groups and all else of the glyph
+    stay. The anchors that a master has stay where they are, and it gets those it lacks. Anchors that were copied by themselves or
+    with nodes and shapes replace those of the same name. Of a glyph copied in Glyphs it is the drawing of the master in use there.
+    A glyph that draws nothing where it was copied changes nothing, and the message says so: "Nothing pasted. The copied glyph has no
+    drawing in Regular." Several glyphs copied in Glyphs are added to the font.
+  - Paste Special replaces the whole glyph, in Edit and in Glyphs. With one copied glyph and one other to paste over, it begins with
+    Selected Glyphs, otherwise with Glyphs With Same Name.
+  - Paste in Glyphs adds a glyph.
+- With something selected in the glyph Copy is for that alone, and with letters selected as text for the text. Cut with nothing
+  selected takes all that is drawn from the master in use, and copies the drawing, not the whole glyph.
+- Cut in Regular Only takes from Regular and copies from every master that matches, so a later Paste goes by the same rules.
+- The master in use gets the copied parts when the copy has no entry of its own for it. When it has one with nothing in it, as
+  for a master that lacked the copied anchor, the master in use gets nothing. In another glyph with Edit All Masters on, it gets the
+  anchor if it lacks it, as every other master does.
+- A master that can't take its shape, as when it would lie out of range there, is left alone and named, and the others get theirs.
+- A paste in another master than the one it was copied in gives that one its own shape too. In that master only, it is the copied one.
+- An anchor that a master lacks when it is copied with other parts is not made there by Paste.
+- What is too much to copy from all masters (more than 64 others that match, or 50,000 nodes) is cut from the master in use only,
+  and the message says so. A paste then has something for that master alone. A glyph copied whole has its
+  drawing for up to 1,024 others.
+- A copy with Alt and a drag draws by hand: it goes to the master in use, or with Edit All Masters to every one that matches, each
+  with a copy of its own shape.
+- Convert to Quadratic is worked out once for all masters that match, so they still match afterwards.
+- Correct Path Direction takes the order of the shapes and the start nodes from the master in use, and the paths run alike in
+  all of them afterwards, whether the master in use has anything wrong or not. A master that differs only by the direction of a path
+  matches afterwards; one that is built differently is put right by itself. The message says so when there was nothing to do:
+  "Nothing changed. All paths run the right way.", with "Not checked: …" for layers of another range, or "Nothing changed. There
+  are no paths."
+- The message counts the masters, and names the layer when only one has changed: "Path direction corrected in Bold only", "2
+  composites created in Regular only".
 - With several glyphs the message counts those that changed in every master: "Extremes added in 10 of 12 glyphs, 3 masters. Bold
   doesn’t match: a, b.", or "Not possible in Bold: a, b." It names three at most, then "and 14 more". Its button, "Show 2 Glyphs",
   opens Glyphs at that master with those glyphs selected. A message with a button stays 10 seconds, and as long as the pointer is
-  over it. A command that changed nothing says nothing of the masters.
-- A path or a component that is locked in the master in use is left alone in the other masters too, unless they have locks of their
-  own. One that is locked in another master only stays as it is there, and the message says which styles become unavailable.
-- Repeat Last Filter goes to all masters, but after a Batch Edit of one chosen master to one.
+  over it.
+- The other masters get only what the command did to the one in use. When it finds nothing to do there, nothing changes in any of
+  them, also where another master has something: Add Extremes at Regular adds none to Bold alone. Set and Reset Anchors, Create
+  Composite and Correct Path Direction are made in every master in any case. A glyph in which nothing changed keeps its
+  last-change time.
+- A path or a component that is locked in one of the masters that match counts as locked in all of them, for the commands that leave
+  locked parts alone (`respects` in `cmd/every_master.rs`). What is free changes in every master, and the locks stay where they
+  are. In a master that doesn't match a lock counts only there.
+- The message says so: "Glyph decomposed in 3 masters. The accent ´ (acutecomb) is locked in Bold and stays as it is.", with "Show
+  Bold", which shows Layers at that master with the rows of the locked parts lit (`rows` and `master` of `places.go`; the canvas
+  selects nothing that is locked) until something is selected on the canvas or another drawing shows. When nothing changed because of a lock: "Nothing changed. All components are locked.", with "Show in
+  Layers", or "… is locked in Bold." With several glyphs: "Locked in Bold: a, b.", and "Locked: a." for glyphs that are locked
+  as a whole (`shell/every_master/locked.rs`).
+- A command that works out on each drawing how many nodes there are (Remove Overlap, Roughen, Extrude) can leave Bold with as many
+  nodes as Regular, but not the same ones. Then the message says after whatever else there is to say: "The nodes in Bold no longer match, so weights in between are
+  distorted.", with Undo.
+- When such a command leaves as many nodes and it isn't sure which of them belong together, or there are too many nodes to tell,
+  Bold stays as it was before the command, and the message says so: "Unchanged in Bold, because the nodes might no longer match.",
+  with Undo; with several glyphs "…: a, b.", with the button that shows them. In Batch Edit the row of the glyph has "Nodes might not match". The command can be done in Bold by
+  itself.
+- What this does not catch: two nodes at the ends of one long line can be taken for the same one, so Offset Curve on an I with serifs
+  drawn as five overlapping bars can pair them wrongly without a message. New nodes of Extrude and Hatch may sit elsewhere on the
+  same curve in each master and are not checked. Now and then a master that would have been fine stays as it was, most often after
+  Intersect. A layer with hints whose shapes only stand in another order counts as distorted. Of a path that crosses itself, Erase
+  Open Corners can keep one half in one master and the other half in the next.
+- In the browser a glyph of the same name in another open font counts as the same glyph when it is pasted.
+- After Correct Path Direction the paths of masters that match run alike, as the drawing in use needs it: a counter that reaches
+  over the edge in Bold only stays a counter there. A master that is built differently goes by its own drawing.
+- Repeat Last Filter goes to all masters, but only to the one in use after a batch that ran the filter on some of the masters.
 - Backspace while a path is being drawn takes back its last node where it is drawn, and nothing is said of the masters.
 - The Knife with Edit All Masters cuts the same segments at the same share of their length, not along the same line.
-- "In Regular Only", with the name of the master in use, is the second way: a submenu at the end of Glyph, Path and the
-  context menu, and Alt or a right click on a button. Its parameter is `matchLayers: false`, which a panel that repairs one
-  master sends as well. The message then has the way back to all: "Decompose Glyph in All Masters".
+- "In Regular Only", with the name of the master in use, is the second way: a submenu at the end of Glyph, Path, the
+  context menu and, with Cut and Paste while a drawing shows, Edit, and Alt or a right click on a button. Its parameter is `matchLayers: false`, which a panel that repairs one
+  master sends as well. The message then has the way back to all: "Decompose Glyph in All Masters". After a paste it has it only
+  when another master would get something.
 - A panel in which one chooses the masters (Batch Edit, the size of a corner) sends its batch with `everyMaster: false`: the steps
-  go to the layers they name and to no other, also when that is a single one.
+  go to the layers they name and to no other, also when that is a single one. Batch Edit for all masters sends
+  `everyMaster: "listed"`: the steps stay on the layers they name, and those that match stay alike by the two rules above.
 - Scripts, the CLI, MCP and the control channel are not touched by this: a command there changes the layers it names, unless
   its `command.batch` asks for `everyMaster`.
 

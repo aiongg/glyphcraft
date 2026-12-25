@@ -342,7 +342,7 @@ fn raw_area(path: &Path) -> Option<f64> {
 }
 
 /// The direction of a closed path with area: `true` for counter-clockwise.
-fn direction(path: &Path) -> Option<bool> {
+pub(super) fn direction(path: &Path) -> Option<bool> {
     if !path.closed {
         return None;
     }
