@@ -2309,6 +2309,44 @@ fn feature_files_that_differ_in_numbers_vary_in_the_variable_font() {
     }
 }
 
+/// The line about the rules a font loses with its glyphs is the same before the export and in it, also where the
+/// masters have feature files of their own and where Rename Glyphs changes what the code calls a glyph.
+#[test]
+fn the_check_tells_the_rules_the_export_leaves_out() {
+    use glyphcraft_model::plist::{Array, Value};
+    let told = |font: &Font| build(font, None).compiled.warnings.into_iter().find(|w| crate::layout::tells_rules_left_out(w));
+    let checked = |font: &Font| rules_left_out(font, None, &Options::default()).unwrap();
+    let without_e = |mut font: Font| {
+        font.glyph_mut("e").unwrap().export = false;
+        font
+    };
+
+    let kern = |value: i32| format!("feature kern {{ pos a e {value}; pos a o {value}; }} kern;\n");
+    let numbers = without_e(with_feature_files(&kern(-40), &kern(-80)));
+    let line = told(&numbers).unwrap();
+    assert!(line.contains("pos a e (") && line.contains("-80"), "{line}");
+    assert_eq!(checked(&numbers), Some(line));
+    // Of files that differ in more the origin's counts.
+    let alone = without_e(with_feature_files("", "feature liga { sub a o by e; } liga;\n"));
+    assert_eq!(checked(&alone), told(&alone));
+
+    let renamed = |code: &str| {
+        let mut font = without_e(two_masters());
+        font.features = Arc::new(glyphcraft_features::per_master::features_of(code));
+        let items = vec![Value::String("a=alpha".into())];
+        Arc::make_mut(&mut font.info).params.0.push(Param::new("Rename Glyphs", Value::Array(Array { items, ..Default::default() })));
+        font
+    };
+    let new_name = renamed("feature ss01 { sub alpha by o; sub b by e; } ss01;\n");
+    let line = told(&new_name).unwrap();
+    assert!(line.starts_with("1 rule left out") && line.contains("sub b by e; (e)"), "{line}");
+    assert_eq!(checked(&new_name), Some(line));
+    // No glyph has the old name any more, which is the export's error and no rule left out.
+    let old_name = renamed("feature ss01 { sub a by o; sub b by e; } ss01;\n");
+    assert!(compile_variable(&old_name, None, &Options::default(), &VariableOptions::default()).is_err());
+    assert_eq!(checked(&old_name), None);
+}
+
 /// An instance between masters keeps the default source's code; one at a master has its file.
 #[test]
 fn instances_compile_the_file_of_the_master_they_lie_on() {

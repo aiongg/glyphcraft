@@ -19,8 +19,10 @@ pub struct GlyphOrder {
     cids: BTreeMap<u16, u16>,
     /// Production name → glyph id, for names no glyph has as its own.
     aliases: HashMap<String, u16>,
-    /// What the code may call the source's glyphs that this font is made without.
-    left_out: HashSet<String>,
+    /// The source's glyphs that this font is made without, each name once and none of a glyph above.
+    left_out: Vec<LeftOutGlyph>,
+    /// What the code may call them.
+    left_out_names: HashSet<String>,
     /// CID → name of those glyphs.
     left_out_cids: BTreeMap<u16, String>,
 }
@@ -94,23 +96,47 @@ impl GlyphOrder {
         self
     }
 
-    /// Tells which glyphs of the source the font is made without: the code loses the rules that need
-    /// one (`left_out.rs`) instead of naming a glyph that does not exist. Given last: a name that
-    /// stands for a glyph of the font is not taken.
+    /// Tells which glyphs of the source the font is made without. The code may name them: it is compiled
+    /// with them ([`Self::with_all`]), and then they go from the tables (`cut.rs`). They are not among
+    /// [`Self::names`], and [`Self::len`] does not count them.
+    ///
+    /// Given last. A name that a glyph of the font has is that glyph's; else a left-out glyph's own name
+    /// wins over a production name, as it does in a font with all glyphs.
     pub fn with_left_out(mut self, glyphs: impl IntoIterator<Item = LeftOutGlyph>) -> Self {
+        let known = self.left_out.len();
         for glyph in glyphs {
-            if self.id(&glyph.name).is_some() {
-                continue;
+            if !self.has_name(&glyph.name) && self.left_out_names.insert(glyph.name.clone()) {
+                self.aliases.remove(&glyph.name);
+                self.left_out.push(glyph);
             }
+        }
+        for glyph in self.left_out.iter().skip(known) {
             if let Some(cid) = glyph.cid.and_then(|cid| u16::try_from(cid).ok()).filter(|cid| !self.cids.contains_key(cid)) {
                 self.left_out_cids.entry(cid).or_insert_with(|| glyph.name.clone());
             }
-            if let Some(name) = glyph.production_name.filter(|name| self.id(name).is_none()) {
-                self.left_out.insert(name);
+            if let Some(name) = glyph.production_name.as_ref().filter(|name| self.id(name).is_none()) {
+                self.left_out_names.insert(name.clone());
             }
-            self.left_out.insert(glyph.name);
         }
         self
+    }
+
+    /// The order the code is compiled with: the glyphs the font is made without stand behind its own, so
+    /// that the ids of [`Self::len`] and above are theirs. `None` when there are none, or when they are
+    /// more than fit in glyph ids beside the font's own.
+    pub(crate) fn with_all(&self) -> Option<Self> {
+        if self.left_out.is_empty() || self.names.len().saturating_add(self.left_out.len()) > MAX_GLYPHS {
+            return None;
+        }
+        let names = self.names.iter().chain(self.left_out.iter().map(|glyph| &glyph.name)).cloned().collect();
+        let mut all = Self { cids: self.cids.clone(), aliases: self.aliases.clone(), ..Self::new(names).ok()? };
+        for (cid, name) in &self.left_out_cids {
+            if let Some(&id) = all.ids.get(name) {
+                all.cids.entry(*cid).or_insert(id);
+            }
+        }
+        let productions = self.left_out.iter().filter_map(|glyph| Some((glyph.name.as_str(), glyph.production_name.as_deref()?)));
+        Some(all.with_production_names(productions))
     }
 
     /// Whether the source has glyphs the font is made without.
@@ -120,7 +146,7 @@ impl GlyphOrder {
 
     /// Whether `name` stands for a glyph the font is made without.
     pub(crate) fn is_left_out(&self, name: &str) -> bool {
-        self.left_out.contains(name)
+        self.left_out_names.contains(name)
     }
 
     /// Whether a glyph of the font or of its source is called `name`.
@@ -133,8 +159,8 @@ impl GlyphOrder {
         self.ids.get(name).or_else(|| self.aliases.get(name)).map(|&id| GlyphId16::new(id))
     }
 
-    /// Whether a glyph is called `name`.
-    pub(crate) fn has_name(&self, name: &str) -> bool {
+    /// Whether a glyph of the font is called `name`, by its own name.
+    pub fn has_name(&self, name: &str) -> bool {
         self.ids.contains_key(name)
     }
 

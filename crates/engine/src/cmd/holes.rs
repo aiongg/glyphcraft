@@ -27,10 +27,17 @@ pub(super) fn to_turn(shapes: &[Shape], new: &[usize]) -> Vec<usize> {
     turned.into_iter().filter_map(|n| at.get(n).copied()).collect()
 }
 
-/// Turns those of the shapes `new` round that [`to_turn`] names.
-pub(super) fn turn(shapes: &mut [Shape], new: &[usize]) {
-    for i in to_turn(shapes, new) {
-        if let Some(Shape::Path(path)) = shapes.get_mut(i)
+/// Turns those of the shapes `new` round that [`to_turn`] names, and returns them.
+pub(super) fn turn(shapes: &mut [Shape], new: &[usize]) -> Vec<usize> {
+    let turned = to_turn(shapes, new);
+    turn_round(shapes, &turned);
+    turned
+}
+
+/// Turns the paths among `shapes` round that `which` names.
+pub(super) fn turn_round(shapes: &mut [Shape], which: &[usize]) {
+    for i in which {
+        if let Some(Shape::Path(path)) = shapes.get_mut(*i)
             && let Ok(turned) = reversed(path)
         {
             *path = turned;
