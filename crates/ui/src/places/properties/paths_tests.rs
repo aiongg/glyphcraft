@@ -70,12 +70,13 @@ fn says(t: &TestApp, words: &str) -> bool {
     t.frames.texts().iter().any(|run| run.text == words)
 }
 
-/// The highest control called `name` right of `from`, scrolled to where it shows; `field` asks for a number.
+/// The highest control called `name` right of `from`, scrolled to where it shows; `field` asks for a number,
+/// which Properties and the panel over the canvas can both have.
 fn control(t: &mut TestApp, name: &str, field: bool, from: f64) -> Value {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let at = |e: &Value, side: usize| e["rect"][side].as_f64().unwrap_or(f64::MIN);
     let kind = |e: &Value| if field { e["role"] == "spinButton" } else { !["spinButton", "slider", "label"].iter().any(|role| e["role"] == *role) };
-    let fits = |e: &&Value| e["label"] == name && at(e, 0) > from && kind(e);
+    let fits = |e: &&Value| e["label"] == name && at(e, 0) > from && (!field || from >= PROPERTIES || at(e, 0) < PROPERTIES) && kind(e);
     let found = all["elements"].as_array().unwrap().iter().filter(fits).min_by(|a, b| at(a, 1).total_cmp(&at(b, 1)));
     let id = found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone();
     reveal(t, &id);
@@ -91,7 +92,11 @@ fn tap(t: &mut TestApp, name: &str) {
 }
 
 fn enter(t: &mut TestApp, name: &str, text: &str) {
-    let id = control(t, name, true, PROPERTIES);
+    enter_from(t, name, text, PROPERTIES);
+}
+
+fn enter_from(t: &mut TestApp, name: &str, text: &str, from: f64) {
+    let id = control(t, name, true, from);
     t.ok("ui.click", json!({"element": id}));
     t.frames(4);
     t.ok("ui.text", json!({"text": text}));
@@ -235,10 +240,50 @@ fn a_turn_without_a_selection_goes_to_the_whole_glyph_and_down_takes_back_up() {
     let mut t = panel("Transform");
     let before = steps(&t);
     tap(&mut t, "Scale Up");
-    assert_eq!(boxed(&t, 0, 0), (50.0, 0.0, 440.0, 550.0), "10 % from the reference point");
+    assert_eq!(boxed(&t, 0, 0), (30.0, -25.0, 440.0, 550.0), "10 % from the center, whatever the point in Properties is");
     assert_eq!(steps(&t), before + 1);
     tap(&mut t, "Scale Down");
     assert_eq!(boxed(&t, 0, 0), (50.0, 0.0, 400.0, 500.0));
+}
+
+/// The nine points of Transform are the origin of its buttons and of the menu, and X is of them there. Those of Properties are a
+/// setting of their own. A point placed with a tool leaves none marked, and a press on one goes back to the box.
+#[test]
+fn the_nine_points_of_transform_are_the_origin() {
+    let nine = |nth: usize| format!("Center for Rotate, Scale, Slant and Reflect {nth}");
+    let mut t = panel("Transform");
+    let origin = |t: &TestApp| t.app.view.palette.transform.at_box_point().map(str::to_string);
+    hold(&mut t, [Item::Shape(0)]);
+    enter_from(&mut t, "Horizontal position", "300", OPENED);
+    assert_eq!(boxed(&t, 0, 0), (100.0, 0.0, 400.0, 500.0), "the center is at 300");
+    enter_from(&mut t, "Horizontal position", "250", OPENED);
+
+    tap(&mut t, &nine(7));
+    assert_eq!(origin(&t).as_deref(), Some("bottomLeft"));
+    tap(&mut t, "Scale Up");
+    assert_eq!(boxed(&t, 0, 0), (50.0, 0.0, 440.0, 550.0));
+    tap(&mut t, "Scale Down");
+    tap(&mut t, "Slant Right");
+    assert_eq!(boxed(&t, 0, 0), (50.0, 0.0, 488.0, 500.0));
+    tap(&mut t, "Slant Left");
+    t.ok("ui.menu.invoke", json!({"command": "transform.rotateClockwise", "params": {"angle": 180}}));
+    t.frames(6);
+    assert_eq!(boxed(&t, 0, 0), (-350.0, -500.0, 400.0, 500.0));
+    t.ok("ui.menu.invoke", json!({"command": "transform.rotateClockwise", "params": {"angle": 180}}));
+    t.frames(6);
+
+    run(&mut t, "infoBox.setReferencePoint", json!({"point": "topRight"}));
+    assert_eq!(origin(&t).as_deref(), Some("bottomLeft"));
+
+    run(&mut t, "transform.setOrigin", json!({"mode": "reference", "point": [0, 0]}));
+    assert_eq!(origin(&t), None);
+    let before = boxed(&t, 0, 0);
+    tap(&mut t, "Scale Up");
+    let (left, low, ..) = boxed(&t, 0, 0);
+    assert_eq!((left, low), ((before.0 * 1.1).round(), (before.1 * 1.1).round()));
+    tap(&mut t, &nine(5));
+    assert_eq!((origin(&t).as_deref(), t.app.view.palette.transform.point), (Some("center"), None));
+    assert_eq!(t.app.view.palette.reference_point, "topRight");
 }
 
 #[test]

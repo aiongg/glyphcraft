@@ -501,7 +501,7 @@ struct FreeDrag {
 }
 
 /// The Rotate and Scale tools' shared state machine: a click places the reference point
-/// (`transform.setOrigin` with `point`), a drag transforms the selection about it, or about the
+/// (`transform.setOrigin` with `point`) and makes it the origin of every transformation, a drag transforms the selection about it, or about the
 /// centre of the selection's box while no point is placed.
 #[derive(Clone, Debug)]
 pub struct Freehand {
@@ -600,7 +600,9 @@ impl Freehand {
                     }
                     out.push(Action::Commit);
                 } else if usable(ev.pos) {
-                    out.push(Action::Run { invocation: Invocation::new("transform.setOrigin", json!({"point": [ev.pos.x, ev.pos.y]})) });
+                    out.push(Action::Run {
+                        invocation: Invocation::new("transform.setOrigin", json!({"mode": "reference", "point": [ev.pos.x, ev.pos.y]})),
+                    });
                 }
                 self.drag = None;
                 out

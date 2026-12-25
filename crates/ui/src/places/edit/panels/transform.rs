@@ -18,7 +18,7 @@ use crate::places::kit::panel::{
     Button, IconButton, MenuRow, Number, Reach, Section, Segment, Turn, body, buttons, one, pair, row, segments, tabs_over,
 };
 use crate::places::kit::{Icon, Way};
-use crate::places::properties::arrange::{self, ArrangeWords, To, reach, with};
+use crate::places::properties::arrange::{self, ArrangeWords, Nine, To, reach, with};
 use crate::places::properties::hand::{Hand, batch, step};
 use crate::places::tokens::part;
 use crate::shell::dock::PanelId;
@@ -238,12 +238,12 @@ fn corners(cx: &mut PlaceCx<'_>, id: &str) -> Option<CommandRef> {
     corners.filter(|_| id.starts_with("transform.mirror")).map(|corners| CommandRef::with_params(id, corners.with(json!({}))))
 }
 
-/// The turn `id` with `extra` of what `hand` has selected, about its origin (`PaletteView::origin_of`).
+/// The turn `id` with `extra` of what `hand` has selected, about the transformation origin, which the nine points of the panel choose.
 fn turned(hand: &Hand, cx: &mut PlaceCx<'_>, id: &str, extra: &Value) -> CommandRef {
     if let Some(flip) = corners(cx, id) {
         return flip;
     }
-    let origin = cx.old_window().view.palette.origin_of(id);
+    let origin = cx.old_window().view.palette.transform.origin_param();
     let address = with(&reach(hand, cx, true), extra);
     CommandRef::with_params(id, with(&address, &json!({ "origin": origin })))
 }
@@ -257,7 +257,7 @@ impl State {
     /// The tab Transform.
     fn turns(&mut self, ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>, words: &TransformPanelWords) {
         ui.add_space(part::L);
-        Section::bare(ui, "transform.place", |ui| arrange::position(ui, hand, cx));
+        Section::bare(ui, "transform.place", |ui| arrange::position(ui, hand, cx, Nine::Origin));
         Section::line(ui);
         let kept = cx.old_window().view.palette.transform.clone();
         let (rotate, slant, scale) = (kept.rotate_angle, kept.slant_angle, kept.scale_percent().0 - 100.0);

@@ -721,7 +721,7 @@ pub fn swatch(ui: &mut Ui, rect: Rect, name: &str, colour: Color32, on: bool) ->
     tip(ui, response, name, "")
 }
 
-/// The reference point, 3 × 3 dots: 0 is at the top left, 8 at the bottom right, in every language. Gives the dot that was pressed.
+/// Nine points of a box, 3 × 3 dots, `now` the marked one: 0 is at the top left, 8 at the bottom right, in every language. Gives the dot that was pressed.
 pub fn reference(ui: &mut Ui, rect: Rect, name: &str, now: Option<usize>, off: bool) -> Option<usize> {
     let look = Look::of(ui);
     let side = rect.width().min(rect.height());

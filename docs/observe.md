@@ -509,7 +509,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Draw a 7-unit square, scale it 90 % with the origin at its bottom left, press the reverse scale button, save, and read the coordinates in the saved file.
 - [ ] `transform.originIndicator` (behavior, M3, handbook): The reference point is set by clicking the canvas with the Scale…
   - Guess: A placed reference point serves the Rotate and Scale tools in every glyph and document until another is placed, or until a box point is chosen in the Palette or Reference Point is pressed while it is on, which take it away; rotating in a second glyph after a click in the first settles it.
-  - Guess: With other tools the crosshair shows only while the Transformations section works about the reference point; placing a point and switching to the Select tool in the reference app settles it.
+  - Guess: A click with the Rotate or Scale tool also makes the point the origin of the other transformations, and with other tools the crosshair shows only while it is; placing a point and switching to the Select tool in the reference app settles it.
   - Observe: Click with the Rotate tool, then choose the Select tool with the box origin and with the reference point chosen in the Palette: note when the crosshair shows.
   - Observe: Click with the Rotate tool in one glyph, open another glyph and drag with the Rotate tool: note the point it turns about. Then choose a box point in the Palette and drag again.
 - [ ] `transform.originCjkLayerCenter` (behavior, M3, handbook): For CJK glyphs the metrics-point control is replaced by a layer-dimensions control…

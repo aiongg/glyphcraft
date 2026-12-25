@@ -90,6 +90,11 @@ impl TransformSettings {
         }
     }
 
+    /// The point of the box the transformations go about; `None` with any other origin.
+    pub fn at_box_point(&self) -> Option<&str> {
+        (self.mode == OriginMode::Box).then_some(self.box_point.as_str())
+    }
+
     /// The horizontal and vertical percentages a Scale button applies: with the lock closed, the horizontal field for
     /// both.
     pub fn scale_percent(&self) -> (f64, f64) {
@@ -101,7 +106,8 @@ impl TransformSettings {
 /// The Info box's and the Palette sections' view state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaletteView {
-    /// The point of the selection's box the Info box reports and edits.
+    /// The point of the selection's box the Info box and Properties report and edit. Transform has its own
+    /// ([`TransformSettings`]).
     pub reference_point: String,
     /// Editing the Info box width or height scales both.
     pub size_locked: bool,
@@ -115,18 +121,6 @@ pub struct PaletteView {
     /// The panels `window.palette` closed, which showing the Palette opens again, and whether each was in front of its
     /// group.
     pub hidden: Vec<(super::dock::PanelId, bool)>,
-}
-
-impl PaletteView {
-    /// The `origin` of the transformation `id` in the menu and the panel Transform. A flip and a turn go about the
-    /// transformation origin, as in the options bars: at first the center of what is selected, so that it stays where it is.
-    /// A change of size and a slant go from the reference point, as the fields W and H do.
-    pub fn origin_of(&self, id: &str) -> Value {
-        if id.starts_with("transform.mirror") || id.starts_with("transform.rotate") {
-            return self.transform.origin_param();
-        }
-        json!({"mode": "box", "boxPoint": self.reference_point})
-    }
 }
 
 impl Default for PaletteView {
@@ -296,6 +290,7 @@ mod tests {
         assert_eq!(placed.origin_param(), json!({"mode": "reference", "point": [10.0, 20.0]}));
         let cleared = set_origin(&placed, &json!({"point": null})).expect("cleared");
         assert_eq!((cleared.mode, cleared.point), (OriginMode::Box, None));
+        assert_eq!((t.at_box_point(), placed.at_box_point(), cleared.at_box_point()), (Some("center"), None, Some("center")));
         assert!(set_origin(&placed, &json!({"mode": "reference", "point": null})).is_err());
         assert!(set_origin(&t, &json!({"boxPoint": "middle"})).is_err());
         assert!(set_settings(&t, &json!({"scaleX": 0})).is_err());

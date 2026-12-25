@@ -43,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Transformation Origin",
             [],
             None,
-            "{mode?: \"box\" | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y] | null} choose the fixed point of the Transformations section. `point` places the reference point (what a click with the Rotate or Scale tool does), which those tools turn and scale about; without `mode` the mode stays. `point: null` takes the reference point away, and mode \"reference\" becomes \"box\" → {origin: {mode, boxPoint, metric, point}, scale: {x, y, locked}, rotateAngle, slantAngle}",
+            "{mode?: \"box\" | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y] | null} choose the fixed point of the Transformations section. `point` places the reference point (a click with the Rotate or Scale tool does so with mode \"reference\"), which those tools turn and scale about; without `mode` the mode stays. `point: null` takes the reference point away, and mode \"reference\" becomes \"box\" → {origin: {mode, boxPoint, metric, point}, scale: {x, y, locked}, rotateAngle, slantAngle}",
             always,
             set_origin
         ),

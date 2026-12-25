@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2, vec2};
-use glyphcraft_engine::cmd::transform::moved_as_one;
+use glyphcraft_engine::cmd::transform::{BoxPoint, moved_as_one};
 use glyphcraft_model::{LayerParts, Path, Shape};
 use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
@@ -27,6 +27,8 @@ craft::ui::words! {
     pub struct ArrangeWords {
         position: "glyphcraftArrange.position" = "Position";
         reference: "glyphcraftArrange.reference" = "Reference point";
+        /// The nine points in Transform.
+        origin: "glyphcraftArrange.origin" = "Center for Rotate, Scale, Slant and Reflect";
         x: "glyphcraftArrange.x" = "Horizontal position";
         y: "glyphcraftArrange.y" = "Vertical position";
         width: "glyphcraftArrange.width" = "Width";
@@ -84,6 +86,24 @@ impl To {
     }
 }
 
+/// What the nine points beside the place and the size choose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Nine {
+    /// In Properties: the point X and Y are of, and that stays when W or H changes.
+    Place,
+    /// In Transform: the same, and the transformation origin. With an origin that is no point of the box none is marked, and the
+    /// numbers are of the center.
+    Origin,
+}
+
+/// How far the point `name` of a box is from its lower left corner, as shares of its width and height.
+fn share(name: &str) -> [f64; 2] {
+    BoxPoint::parse(name).map_or([0.0, 0.0], |point| {
+        let at = point.point_in(glyphcraft_geom::Rect::new(0.0, 0.0, 1.0, 1.0));
+        [at.x, at.y]
+    })
+}
+
 /// Whether a node, a handle, a path or a component is selected.
 pub fn drawn(selection: &Selection) -> bool {
     !(selection.points.is_empty() && selection.shapes.is_empty())
@@ -134,8 +154,11 @@ impl Frame {
             let now = cx.old_window().models.palette.info_box.selection.clone()?;
             let one = matches!(now.kind, SelectionKind::Node | SelectionKind::Handle);
             let address = now.place.with(json!({}));
+            // The numbers of the selection are of the point chosen in Properties.
+            let ([to_x, to_y], [from_x, from_y]) = (share(reference), share(&now.reference));
+            let of = |at: Option<f64>, share: f64, side: Option<f64>| at.map(|at| at + share * side.unwrap_or(0.0));
             return Some(Frame {
-                at: [now.x, now.y],
+                at: [of(now.x, to_x - from_x, now.width), of(now.y, to_y - from_y, now.height)],
                 size: if one { [None, None] } else { [sized(now.width), sized(now.height)] },
                 moves: address.clone(),
                 off: [0.0, 0.0],
@@ -170,19 +193,28 @@ impl Frame {
     }
 }
 
-/// The block with the reference point, X and Y, W and H, of what is selected or of the whole drawing.
-pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
+/// The block with the nine points, X and Y, W and H, of what is selected or of the whole drawing.
+pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>, nine: Nine) {
     let words = Env::of(ui).words::<ArrangeWords>();
     // Undo steps are English.
     let names = ArrangeWords::english();
     let rooms = panel::position(ui);
-    let (reference, locked) = {
+    let (chosen, locked) = {
         let kept = &cx.old_window().view.palette;
-        (kept.reference_point.clone(), kept.size_locked)
+        let chosen = match nine {
+            Nine::Place => Some(kept.reference_point.clone()),
+            Nine::Origin => kept.transform.at_box_point().map(str::to_string),
+        };
+        (chosen, kept.size_locked)
+    };
+    let nth = BOX_POINTS.iter().position(|point| chosen.as_deref() == Some(*point));
+    let reference = chosen.unwrap_or_else(|| "center".into());
+    let name = match nine {
+        Nine::Place => words.reference.as_str(),
+        Nine::Origin => words.origin.as_str(),
     };
     let frame = hand.and_then(|hand| Frame::of(hand, cx, &reference));
-    let nth = BOX_POINTS.iter().position(|point| *point == reference);
-    let picked = panel::reference(ui, rooms.reference, words.reference.as_str(), nth, frame.is_none());
+    let picked = panel::reference(ui, rooms.reference, name, nth, frame.is_none());
     let mut turned: Option<(&str, Turn<CommandRef>)> = None;
     for (axis, (rect, letter, name, key)) in [(rooms.x, "X", &words.x, "x"), (rooms.y, "Y", &words.y, "y")].into_iter().enumerate() {
         let now = frame.as_ref().and_then(|frame| frame.at.get(axis).copied().flatten());
@@ -216,7 +248,11 @@ pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
         follow(cx, label, turn, |command| command);
     }
     if let Some(point) = picked.and_then(|nth| BOX_POINTS.get(nth).copied()) {
-        cx.run("infoBox.setReferencePoint", json!({ "point": point }));
+        match nine {
+            Nine::Place => cx.run("infoBox.setReferencePoint", json!({ "point": point })),
+            // A point placed with the Rotate or Scale tool goes, or the tools would keep turning about it.
+            Nine::Origin => cx.run("transform.setOrigin", json!({ "mode": "box", "boxPoint": point, "point": null })),
+        }
     }
     if link {
         cx.run("infoBox.setSizeLock", json!({ "locked": !locked }));
