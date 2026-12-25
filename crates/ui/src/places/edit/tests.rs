@@ -3060,6 +3060,7 @@ fn what_typing_took_over_is_offered_again_and_a_full_canvas_takes_no_step() {
     assert!(stack.undo(0));
     assert!(stack.redo(0));
     assert!(stack.strip().is_none() && stack.get(offered).is_none());
+    assert!(stack.undo(0));
 
     let room = super::texts::MAX_LETTERS - 4;
     stack.add(0, Text::new(items(&"n".repeat(room - 1)), Stand::default(), 120.0), None).unwrap();
