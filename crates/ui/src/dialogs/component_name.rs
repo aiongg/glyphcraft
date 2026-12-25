@@ -1,8 +1,8 @@
 //! Component from Selection (`dialog.componentFromSelection`): Glyph › Component from Selection asks for the name of
 //! the glyph that will hold the selected shapes.
 //!
-//! The name field starts with the suggestion `glyph.componentFromSelection` itself uses: `_part.` and the edited
-//! glyph's name, with `.001`, `.002`… while that name is taken. Nothing runs until OK, which runs the command once;
+//! The name field starts with the name `glyph.componentFromSelection` itself gives a new glyph: that of the accent the
+//! shapes draw, else `_part.` and the edited glyph's name, with `.001`, `.002`… while that name is taken. Nothing runs until OK, which runs the command once;
 //! the app then edits the new glyph (`shell::components::after_run`). Cancel changes nothing.
 
 use glyphcraft_engine::model::MAX_NAME_LEN;
@@ -18,25 +18,23 @@ pub const SPECS: &[DialogSpec] =
         // Asked only when a master doesn't match.
         .third(Third { id: "own", caption: "", key: "masters", ok: "matching", value: "own", ok_caption: None })];
 
-/// Most numbered names tried before the suggestion gives up and leaves the name to the person.
-const MAX_SUFFIX: usize = 999;
-
-/// The suggested name for a component made from `glyph`'s shapes in `font`.
-pub fn suggestion(font: &glyphcraft_engine::model::Font, glyph: &str) -> String {
-    let base = format!("_part.{glyph}");
-    if font.glyph(&base).is_none() {
-        return base;
-    }
-    (1..=MAX_SUFFIX).map(|n| format!("{base}.{n:03}")).find(|name| font.glyph(name).is_none()).unwrap_or(base)
-}
-
 fn fields(session: &mut glyphcraft_engine::Session, targets: &Map<String, Value>) -> Result<Vec<Field>, String> {
     let glyph = targets.get("glyph").and_then(Value::as_str).ok_or("Component from Selection: select the shapes of a glyph first")?;
+    let data = session.glyph_data().map_err(|e| e.to_string())?;
     let font = session.font().map_err(|e| e.to_string())?;
     if font.glyph(glyph).is_none() {
         return Err(format!("Component from Selection: there is no glyph `{}`", glyph.chars().take(64).collect::<String>()));
     }
-    let name = suggestion(font, glyph);
+    let shapes: Vec<usize> = targets
+        .get("shapes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_u64)
+        .filter_map(|i| usize::try_from(i).ok())
+        .collect();
+    let layer = targets.get("layer").and_then(Value::as_str);
+    let name = glyphcraft_engine::cmd::make_component::suggested_name(font, &data, glyph, layer, &shapes);
     let own = targets.get("layer").and_then(Value::as_str).map(str::to_string).or_else(|| font.masters.first().map(|m| m.id.clone()));
     let master = own.as_ref().and_then(|layer| font.masters.iter().find(|m| m.id == *layer)).map(|m| font.master_label(m));
     let only = master.map_or_else(|| "In This Master Only".to_string(), |name| format!("In {name} Only"));

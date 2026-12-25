@@ -97,21 +97,24 @@ label = "Component from Selection"
 menu = ["Glyph"]
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, shapes?: [indices], name?: string, masters?: \"matching\" (default) | \"own\"}"
+params = "{glyph: name, layer?: id, shapes?: [indices], name?: string, masters?: \"matching\" (default) | \"own\"} → {name, created, glyph, layer, component, components, linked, notLinked: [{shapes, reason}], skipped, warnings, selection}"
 context = ["canvas"]
 area = "components"
 milestone = "M6"
-summary = "Moves the selected paths and components of a layer into a new glyph with the given name and puts a component referencing that glyph in their place. In the UI it first asks for the name, then appends the new glyph to the current Edit View tab and makes it the active glyph. Also offered in the canvas context menu. Every master whose shapes and node types match those of the layer changes, for scripts, the CLI and MCP as in the window; one that is built differently stays as it is and is listed in `skipped` with its name, since the same index may be another shape there. `masters: own` changes the layer alone."
+summary = "Moves the selected paths and components of a layer into a new glyph with the given name and puts a component referencing that glyph in their place. In the UI it first asks for the name, then appends the new glyph to the current Edit View tab and makes it the active glyph. Also offered in the canvas context menu. Every master whose shapes and node types match those of the layer changes, for scripts, the CLI and MCP as in the window; one that is built differently stays as it is and is listed in `skipped` with its name, since the same index may be another shape there. `masters: own` changes the layer alone. Closed paths of the glyph with the same drawing, moved or mirrored, become components of the new glyph too, and a `_part.` glyph that draws the same already is used. An accent drawn on a letter becomes the accent of the font, with its anchors."
 ref = "Reusing Shapes › Components › Turning Paths into Components"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 16:09–16:21: offered in the canvas context menu; it asks for a name and then the selected paths are replaced by a component. Not shown: the Glyph menu entry, the new glyph being added to the tab. At the same point the dialog says the change applies to all master layers (dialog.componentFromSelection)."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 16:09–16:21: offered in the canvas context menu; it asks for a name and then the selected paths are replaced by a component. Not shown: the Glyph menu entry, the new glyph being added to the tab. At the same point the dialog says the change applies to all master layers (dialog.componentFromSelection). `crates/engine/src/cmd/make_component.rs`. A stroke drawn over the accent that is there already becomes a plain part, and the accent stays."
 guesses = [
   "The suggested name is `_part.` plus the current glyph's name, with `.001`, `.002` appended while the name is taken; the dialog of the reference app settles it.",
   "A name that is already a glyph is refused with a message; the reference app settles it.",
   "The new glyph keeps the shapes at their coordinates and the component sits at offset zero; anchors stay on the original layer; the reference app settles it.",
   "On each other master with the same shapes and node types in the same order the shapes with the same indices move into the new glyph's layer of that master; a master that is built differently stays as it is, its layer of the new glyph is empty, and the dialog names it before OK and offers the master in use alone; a two-master font in the reference app settles it.",
+  "Closed paths that are the one accent missing from the glyph's composition, and stand on its side of the rest, become that accent: the glyph itself while it is missing or empty, one of its variants that draws the same, else a new variant with `.001`. With the accent of the composition there already they are a plain part.",
+  "Equal drawings in the glyph are linked in the same step where they are equal within one unit on every layer that takes part; an accent is not looked for a second time, since it stands once.",
+  "Automatic alignment is turned off on the components that it would move by more than one unit, so that the glyph looks the same.",
   "Without a name the command takes the suggested one; each layer of the new glyph takes the width of the original glyph's layer of its master; the reference app's new glyph settles it.",
-  "Only master layers are split: a non-master layer is refused, and images in the selection are refused; the reference app with a brace layer or an image selected settles it.",
+  "The command starts from a master layer; intermediate layers built like it are split too, and the new glyph gets a layer at the same location. Another layer as the start is refused, and images in the selection are refused; the reference app with a brace layer or an image selected settles it.",
   "Hints move with the paths they point at; a PostScript hint that links a moved and a kept path stays with its end on the moved path turned into a number, a TrueType instruction or corner component that does is removed and reported, and any other hint that does is removed with a warning; a hinted glyph in the reference app settles it.",
 ]
 
@@ -1223,10 +1226,10 @@ label = "Suggest Part Name"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name}"
+params = "{glyph: name, layer?: id, shapes?: [indices]}"
 area = "components"
 milestone = "M6"
-summary = "Query: the name Component from Selection gives the new glyph when none is given: `_part.` and the glyph's name, numbered while taken."
+summary = "Query: the name Component from Selection gives a new glyph for the shapes when none is given: that of the accent they draw, else `_part.` and the glyph's name, numbered while taken."
 ref = "Reusing Shapes › Components › Turning Paths into Components"
 status = "handbook"
 notes = "Built in H11.small.1; the same function glyph.componentFromSelection uses."

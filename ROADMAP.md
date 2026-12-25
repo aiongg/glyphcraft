@@ -1227,6 +1227,7 @@ on, so the engine track, where oracles prove correctness, goes first.
 - **A shared shape made of what is drawn** (ENG.2, engine only, not built or tested yet): `cornerComponent.fromSelection` and
   `capComponent.fromSelection` turn a drawn serif or stroke end into a corner or cap glyph in every master. The glyph looks the same,
   which the command checks, and equal drawings of the glyph are linked in the same step. A mirrored stroke end is not.
+  `glyph.componentFromSelection` links equal drawings too, and makes an accent of the stroke that is drawn over a letter.
 - **Planning:** charter, clean-room policy, reference index with licences, six decision records,
   architecture, execution plan, testing plan, UI design frame, control-protocol and MCP documents.
 - **Specification:** 24 inventory files (1,009 commands, 33 tools, 182 panels, 47 settings, 241
