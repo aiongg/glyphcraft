@@ -573,8 +573,8 @@ fn list_instructions(s: &mut Session, v: &Value) -> Result<Value> {
     let r = read(&p, font)?;
     let layer = r.target.resolve(font)?.layer;
     let hs = settings(&p, font)?;
-    let zones: Vec<String> = hs.tt_zones.iter().map(|z| z.name.clone()).collect();
-    let stems: Vec<String> = hs.tt_stems.iter().map(|z| z.name.clone()).collect();
+    let zones = hs.zone_references();
+    let stems = hs.stem_references();
     let names = column_names(font);
     let drops = variable_drops(font, p.str("glyph")?, layer, &r.list);
     let items: Vec<Value> = r

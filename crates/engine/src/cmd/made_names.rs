@@ -22,7 +22,7 @@ fn built(font: &Font, of: Of<'_>, basis: Basis) -> Option<Names> {
         Of::Master(id) => Target::Master(id.to_string()),
         Of::Entry(i) => {
             let mut entry = font.instances.get(i)?.clone();
-            if font.master_at(&entry.location).is_none() {
+            if font.master_at(&entry.location.in_order(&font.axes)).is_none() {
                 entry.location.clone_from(&font.masters.first()?.location);
             }
             read.instances = Arc::new(vec![entry]);

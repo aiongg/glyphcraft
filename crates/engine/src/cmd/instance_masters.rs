@@ -16,6 +16,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_compile::hinted_instance_font;
+use glyphcraft_fontinfo::warnings::family_of;
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, MAX_MASTERS, target};
 use glyphcraft_interp::instance::{master_weights, options_for};
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, MAX_GENERATED_INSTANCES};
@@ -534,11 +535,6 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 // ── Generate Instances ──────────────────────────────────────────────────────────────────────────
-
-/// The family name an instance exports with: its own familyNames field, else the font's.
-fn family_of<'a>(font: &'a Font, inst: &'a Instance) -> &'a str {
-    inst.properties.value("familyNames").or_else(|| inst.properties.value("familyName")).unwrap_or(font.family_name.as_str())
-}
 
 /// The document made from instance `index` of `font`: its interpolation, with one master named
 /// after the instance and the instance as its only export. `round_kerning`: its kerning in whole

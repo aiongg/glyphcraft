@@ -119,6 +119,8 @@ pub struct EffectiveAnchor {
     pub x: f64,
     pub y: f64,
     pub source: AnchorSource,
+    /// A turned component lies on the way from the glyph that has the anchor of its own.
+    pub turned: bool,
 }
 
 /// Whether the font propagates anchors: true unless the font's Propagate Anchors parameter is
@@ -153,61 +155,13 @@ fn is_turned(comp: &Component) -> bool {
     b.abs() > LEVEL * a.abs()
 }
 
-/// Whether a turned component is anywhere below `layer`.
-fn holds_turned(font: &Font, layer: &Layer) -> bool {
-    let mut seen: HashSet<&str> = HashSet::new();
-    let mut open: Vec<&Layer> = vec![layer];
-    while let Some(layer) = open.pop() {
-        for shape in &layer.shapes {
-            let Shape::Component(c) = shape else { continue };
-            if is_turned(c) {
-                return true;
-            }
-            if seen.insert(c.glyph.as_str())
-                && let Some(base) = font.glyph(&c.glyph)
-            {
-                open.extend(base.layers.iter());
-            }
-        }
-    }
-    false
-}
-
 /// [`effective_anchors_with`] without the anchors a turned component moved to the side: a `top` drawn above a shape does
 /// not lie above it any more once the shape is turned by a quarter. One turned by half, or mirrored, is renamed by the
 /// flips and stays. An anchor of a glyph's own stays, however its outline came to be.
 pub fn upright_anchors(font: &Font, data: Option<&GlyphData>, glyph: &str, layer: &str) -> Result<Vec<EffectiveAnchor>, ComponentsError> {
     let mut all = effective_anchors_with(font, data, glyph, layer)?;
-    if let Some(l) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == layer))
-        && holds_turned(font, l)
-    {
-        all.retain(|a| is_upright(font, data, l, a));
-    }
+    all.retain(|a| !a.turned);
     Ok(all)
-}
-
-/// Whether no component on the way of `anchor`, one of `layer`, from the glyph that has it is turned.
-fn is_upright(font: &Font, data: Option<&GlyphData>, layer: &Layer, anchor: &EffectiveAnchor) -> bool {
-    /// How far apart two readings of one place may be.
-    const SAME: f64 = 1e-3;
-    let (mut layer, mut anchor) = (layer, anchor.clone());
-    for _ in 0..MAX_COMPONENT_DEPTH {
-        let AnchorSource::Component { component, .. } = &anchor.source else { return true };
-        let Some(Shape::Component(c)) = layer.shapes.get(*component) else { return true };
-        if is_turned(c) {
-            return false;
-        }
-        let Some((base, below)) = font.glyph(&c.glyph).and_then(|g| Some((g, base_layer(font, g, layer, c)?))) else { return true };
-        let [xx, yx, xy, yy, dx, dy] = matrix(c);
-        let lies = |a: &EffectiveAnchor| {
-            let (x, y) = (xx * a.x + xy * a.y + dx, yx * a.x + yy * a.y + dy);
-            (x - anchor.x).abs() < SAME && (y - anchor.y).abs() < SAME
-        };
-        let from = effective_anchors_with(font, data, &base.name, &below.id).unwrap_or_default().into_iter().find(lies);
-        let Some(from) = from else { return true };
-        (layer, anchor) = (below, from);
-    }
-    true
 }
 
 /// The effective anchors of every glyph's master layer of `master`, computed in dependency order
@@ -553,6 +507,7 @@ struct Moving {
     y: f64,
     before_flip: String,
     plain: String,
+    turned: bool,
 }
 
 /// The anchors a smart component passes on, and the height of its pole layers.
@@ -741,7 +696,8 @@ impl<'a> Run<'a> {
                     name = ligature_name(&name, before);
                 }
                 check_name(&name)?;
-                out.insert(EffectiveAnchor { name, x: m.x, y: m.y, source: AnchorSource::Component { component: shape, base: comp.glyph.clone() } })?;
+                let source = AnchorSource::Component { component: shape, base: comp.glyph.clone() };
+                out.insert(EffectiveAnchor { name, x: m.x, y: m.y, source, turned: m.turned })?;
             }
             before = before.saturating_add(bases);
         }
@@ -788,8 +744,12 @@ impl<'a> Run<'a> {
             None => {
                 let lists: HashMap<&str, Vec<Anchor>> =
                     propagated.iter().map(|(id, list)| (*id, list.iter().map(|a| Anchor::new(a.name.clone(), a.x, a.y)).collect())).collect();
+                // An interpolated anchor is turned when a pole layer had it through a turned part.
+                let turned: HashSet<&str> =
+                    propagated.iter().flat_map(|(_, list)| list.iter()).filter(|a| a.turned).map(|a| a.name.as_str()).collect();
+                let anchor = |a: Anchor| EffectiveAnchor { turned: turned.contains(a.name.as_str()), ..own_anchor(a.name, a.x, a.y) };
                 let r: SmartResult = smart::interpolate_anchors(base, comp, master, |l| lists.get(l.id.as_str()).map_or(&[][..], Vec::as_slice))
-                    .map(|found| found.map(|list| list.into_iter().map(|a| own_anchor(a.name, a.x, a.y)).collect()));
+                    .map(|found| found.map(|list| list.into_iter().map(anchor).collect()));
                 self.smart.insert(key, r.clone());
                 r
             }
@@ -880,6 +840,7 @@ fn move_through(glyph: &str, comp: &Component, index: usize, inherited: &[Effect
         return Err(ComponentsError::BadPlacement { glyph: glyph.to_string() });
     }
     let (xf, yf) = flips(&m);
+    let turned = is_turned(comp);
     let adjusted = origin_adjusted(inherited.to_vec());
     let rename_to = comp.info.anchor.as_deref().filter(|_| index > 0).and_then(|attr| {
         let x = attr.split('_').next().unwrap_or(attr);
@@ -901,7 +862,7 @@ fn move_through(glyph: &str, comp: &Component, index: usize, inherited: &[Effect
         if !(x.is_finite() && y.is_finite()) {
             return Err(ComponentsError::BadPlacement { glyph: glyph.to_string() });
         }
-        out.push(Moving { name, x, y, before_flip, plain });
+        out.push(Moving { name, x, y, before_flip, plain, turned: turned || a.turned });
     }
     Ok(out)
 }
@@ -1013,11 +974,8 @@ pub(crate) fn weigh_anchors(sources: &LocationSources<'_>, lists: &[Arc<[Effecti
         rows.push(row);
     }
     let values = sources.model.interpolate(&sources.at, &rows).ok()?;
-    let placed: Vec<EffectiveAnchor> = first
-        .iter()
-        .zip(values.as_chunks::<2>().0)
-        .map(|(a, &[x, y])| EffectiveAnchor { name: a.name.clone(), x: round6(x), y: round6(y), source: a.source.clone() })
-        .collect();
+    let placed: Vec<EffectiveAnchor> =
+        first.iter().zip(values.as_chunks::<2>().0).map(|(a, &[x, y])| EffectiveAnchor { x: round6(x), y: round6(y), ..a.clone() }).collect();
     (placed.len() == first.len() && placed.iter().all(|a| in_range(a.x) && in_range(a.y))).then_some(placed)
 }
 
@@ -1040,7 +998,7 @@ fn own_anchors(layer: &Layer) -> Vec<EffectiveAnchor> {
 }
 
 fn own_anchor(name: String, x: f64, y: f64) -> EffectiveAnchor {
-    EffectiveAnchor { name, x, y, source: AnchorSource::Own }
+    EffectiveAnchor { name, x, y, source: AnchorSource::Own, turned: false }
 }
 
 /// `anchors` with the `*origin` anchor's position subtracted from the others, and that
