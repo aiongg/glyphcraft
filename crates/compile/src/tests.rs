@@ -1175,7 +1175,7 @@ fn parameters_override_the_defaults() {
     assert_eq!(os2.fs_type(), 0);
     assert_eq!(os2.ach_vend_id(), skrifa::raw::types::Tag::new(b"NONE"), "four spaces are no vendor id (fontc)");
     assert_eq!(font.head().unwrap().lowest_rec_ppem(), 9);
-    if i != usize::MAX {
+    if f.metrics.iter().any(|d| d.kind == glyphcraft_model::metric::ITALIC_ANGLE) {
         assert_eq!(os2.fs_selection().bits() & 0x81, 0x81, "ITALIC from the angle, USE_TYPO_METRICS");
         assert_eq!(font.post().unwrap().italic_angle().to_f64(), -10.0, "counter-clockwise");
         assert_eq!(font.hhea().unwrap().caret_slope_run(), 176, "1000 × tan 10°");
