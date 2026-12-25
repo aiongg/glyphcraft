@@ -333,7 +333,7 @@ impl Weights {
         self.mode = Mode::Masters;
         match one {
             Past::Axis { axis, .. } => (self.lists.tab, self.lists.axis) = (Tab::Axes, *axis),
-            Past::Style(i) => self.lists.pick(cx, &Pick::Style(*i), listing),
+            Past::Style(i) => self.pick_row(&Pick::Style(*i), cx, listing),
         }
         self.lists.follow = true;
     }
@@ -393,13 +393,13 @@ impl Weights {
         Some(how)
     }
 
-    /// Begins the drawing of `fault` again.
-    fn redraw(&mut self, cx: &mut PlaceCx<'_>, fault: &Fault, how: &Again, words: &WeightsWords) {
+    /// Begins the drawing of `fault` again; `held` is the one that is selected.
+    fn redraw(&mut self, cx: &mut PlaceCx<'_>, fault: &Fault, how: &Again, held: Option<&str>, words: &WeightsWords) {
         let Some(command) = how.command(WeightsWords::english().repair_again.as_str()) else { return };
         self.finish(cx);
         let doc = Rc::clone(&cx.view.doc);
-        // "It" is the weight one holds; another one that was filled is named.
-        let holds = cx.view.weight().is_some_and(|w| w.drawn.as_deref() == Some(fault.layer.as_str()));
+        // "It" is the drawing that is selected; another one that was filled is named.
+        let holds = held == Some(fault.layer.as_str());
         let (text, other) = match how {
             Again::Copy { of, .. } => {
                 let text = match again::bolder(&doc.font, &fault.layer, of).filter(|_| holds) {
@@ -443,9 +443,9 @@ impl Weights {
         let ready = looked && !cx.repairs().busy(doc.id);
         let selected = problems.iter().position(|p| p.name == cx.glyph);
         let open = self.open_row(problems, cx);
-        // The engine names one of several drawings that differ; the one that is held comes first.
+        // The engine names one of several drawings that differ; the one that is selected comes first.
+        let held = self.held_drawing(cx, &listing);
         let fault = selected.and_then(|i| problems.get(i)).map(|problem| {
-            let held = cx.view.weight().and_then(|w| w.drawn.clone());
             let own = doc.font.glyph(&problem.name).and_then(|glyph| problem.fault.at(glyph, held.as_deref()));
             own.map_or_else(|| Rc::clone(&problem.fault), Rc::new)
         });
@@ -631,7 +631,7 @@ impl Weights {
                         self.mode = Mode::Letter;
                         self.show_fault(cx, &problem.name);
                     }
-                    ("redraw", Some(Mend::Again(how))) => self.redraw(cx, &fault, &how, &shared),
+                    ("redraw", Some(Mend::Again(how))) => self.redraw(cx, &fault, &how, held.as_deref(), &shared),
                     ("fix", Some(Mend::Now(command))) if selected == Some(nth) => {
                         self.finish(cx);
                         cx.edit(command);
