@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::KeyInterp;
 use glyphcraft_engine::components::metrics::side_sources;
 use glyphcraft_engine::interp::instance::source_weights;
 use glyphcraft_engine::interp::sources::GlyphSources;
@@ -14,7 +15,10 @@ use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_spacing::aligned::offset_amount;
 use glyphcraft_spacing::keys::{Body, Op};
-use glyphcraft_spacing::{Field, derives_metrics, effective_key, glyph_metric, metrics_source, parse_stored};
+use glyphcraft_spacing::{
+    Entry, Field, Referenced, derives_metrics, effective_key, evaluate_key_with, evaluate_with, glyph_metric, metrics_source, parse_field,
+    parse_stored, reference,
+};
 use serde_json::{Value, json};
 
 use crate::places::shared::line::Side;
@@ -241,6 +245,28 @@ pub fn layers<'f>(font: &'f Font, name: &str) -> Vec<&'f str> {
     masters.chain(others.map(|l| l.id.as_str())).collect()
 }
 
+/// Whether the drawing `id` can be given a number: an intermediate or alternate layer whose parts set its room cannot.
+/// A master layer counts, so that the engine says why it refuses one.
+fn takes(font: &Font, name: &str, id: &str) -> bool {
+    let drawing = font.glyph(name).and_then(|glyph| layer(glyph, id));
+    drawing.is_some_and(|l| l.is_master_layer() || !derives_metrics(font, l))
+}
+
+/// The [`layers`] of `name` that can be given a number.
+pub fn writable<'f>(font: &'f Font, name: &str) -> Vec<&'f str> {
+    layers(font, name).into_iter().filter(|id| takes(font, name, id)).collect()
+}
+
+/// The [`writable`] layers of `name` for the key `text` of `field`: an intermediate or alternate layer where the key has
+/// no value, as where the letter it names cannot be calculated, keeps its number.
+pub fn keyable<'f>(font: &'f Font, name: &str, field: Field, text: &str) -> Vec<&'f str> {
+    let Ok(Entry::Key(key)) = parse_field(text, field, |n| font.glyph(n).is_some()) else { return writable(font, name) };
+    let interp = KeyInterp::default();
+    let master = |id: &str| font.glyph(name).and_then(|glyph| layer(glyph, id)).is_some_and(Layer::is_master_layer);
+    let has_value = |id: &str| master(id) || evaluate_key_with(font, Some(&interp), name, id, field, &key).is_ok();
+    writable(font, name).into_iter().filter(|id| has_value(id)).collect()
+}
+
 /// The drawing of `glyph` with the id `id`, a master layer or any other.
 pub fn layer<'f>(glyph: &'f Glyph, id: &str) -> Option<&'f Layer> {
     glyph.layers.iter().find(|l| l.id == id)
@@ -275,25 +301,22 @@ pub fn sources(font: &Font, weight: &Weight, name: &str) -> Vec<String> {
     drawings(font, weight, name).into_iter().map(|(id, _)| id).collect()
 }
 
-/// The drawings of `name` that a change goes to when the number is typed for `typed`: those standing where the drawings
-/// `typed` is calculated from stand, so that a letter that follows gets the number. `None` when `name` lacks one.
+/// The drawings of `name` that a change goes to when the number is typed for `typed`: those a key of `typed` reads from
+/// the drawings `typed` is calculated from, so that a letter that follows gets the number. `None` when `name` lacks one.
 pub fn moved(font: &Font, weight: &Weight, typed: &str, name: &str) -> Option<Vec<String>> {
     if typed == name || weight.drawn.is_some() || weight.location.is_empty() {
         return Some(sources(font, weight, name));
     }
     let (from, to) = (font.glyph(typed)?, font.glyph(name)?);
-    let there = |id: String| {
-        let one = layer(from, &id)?;
-        if one.is_master_layer() {
-            return layer(to, &id).map(|_| id);
-        }
-        let same = |l: &&Layer| {
-            let (a, b) = (&one.info.attrs, &l.info.attrs);
-            !l.is_master_layer() && l.is_source_layer() && l.master == one.master && a.coordinates == b.coordinates && a.axis_rules == b.axis_rules
-        };
-        to.layers.iter().find(same).map(|l| l.id.clone())
+    // The letter's key reads what the engine takes for each drawing, which for a plain alternate layer is the master.
+    let there = |id: String| match reference(font, to, layer(from, &id)?, true)? {
+        Referenced::Layer(l) => Some(l.id.clone()),
+        Referenced::At(_) => None,
     };
-    sources(font, weight, typed).into_iter().map(there).collect()
+    let mut out: Vec<String> = sources(font, weight, typed).into_iter().map(there).collect::<Option<_>>()?;
+    out.sort();
+    out.dedup();
+    Some(out)
 }
 
 /// What the drawings that a change at `weight` goes to are called, where the weight is none of them; none at a drawn one.
@@ -406,7 +429,14 @@ fn update_in(font: &Font, name: &str, side: Option<Side>, on: &[&str], steps: &m
         return;
     }
     let has = keyed_in(font, name, side.map_or(Field::Width, field));
-    for master in on.iter().filter(|m| has.contains(*m)) {
+    let read = side.map_or(Field::Width, field);
+    let interp = KeyInterp::default();
+    // A further layer whose key cannot be brought in line stays as it is, and the others change.
+    let can = |id: &str| {
+        let master = font.glyph(name).and_then(|glyph| layer(glyph, id)).is_some_and(Layer::is_master_layer);
+        master || (takes(font, name, id) && evaluate_with(font, Some(&interp), name, id, read).is_ok())
+    };
+    for master in on.iter().filter(|m| has.contains(*m) && can(m)) {
         let field = side.map_or("width", field_name);
         steps.push(step("spacing.updateMetricsKey", json!({ "glyph": name, "layer": master, "field": field })));
     }
@@ -453,7 +483,7 @@ pub fn widths(font: &Font, links: &Links, moved: &[Arc<str>], behind: &[Edge], o
 /// Lets the width of a letter stand on its own, if it follows another one.
 pub fn free_width(font: &Font, links: &Links, name: &str, steps: &mut Vec<Value>) {
     let Some(glyph) = links.width(name).and_then(|_| font.glyph(name)) else { return };
-    for master in layers(font, name) {
+    for master in writable(font, name) {
         if let Some(layer) = layer(glyph, master) {
             steps.push(step("spacing.setWidth", json!({ "glyphs": [name], "layer": master, "value": layer.width })));
         }
@@ -463,7 +493,7 @@ pub fn free_width(font: &Font, links: &Links, name: &str, steps: &mut Vec<Value>
 /// Lets a side stand on its own with the room it has at each master.
 fn free_side(font: &Font, name: &str, side: Side, steps: &mut Vec<Value>) {
     let Some(glyph) = font.glyph(name) else { return };
-    for master in layers(font, name) {
+    for master in writable(font, name) {
         let now = layer(glyph, master).and_then(|layer| glyph_metric(font, glyph, layer, field(side)).ok().flatten());
         if let Some(now) = now {
             steps.push(step(set_command(side), json!({ "glyphs": [name], "layer": master, "value": now })));
@@ -499,7 +529,7 @@ pub fn shift_steps(font: &Font, links: &Links, weight: &Weight, typed: &str, nam
     let me: Arc<str> = name.into();
     if let Some(link) = links.of(name, side).filter(|l| !l.scaled) {
         let key = key(side, &link.to, link.extra + delta);
-        for master in layers(font, name) {
+        for master in keyable(font, name, field(side), &key) {
             steps.push(step(set_command(side), json!({ "glyphs": [name], "layer": master, "value": key })));
         }
         let on = reached_anywhere(font, links, name);
@@ -632,7 +662,7 @@ fn hold_side(font: &Font, links: &Links, me: &Edge, key: &str, steps: &mut Vec<V
     if *side == Side::Right {
         free_width(font, links, name, steps);
     }
-    for master in layers(font, name) {
+    for master in keyable(font, name, field(*side), key) {
         steps.push(step(set_command(*side), json!({ "glyphs": [&**name], "layer": master, "value": key })));
     }
     let on = reached_anywhere(font, links, name);
@@ -653,7 +683,7 @@ pub fn hold_width(font: &Font, links: &Links, names: &[Arc<str>], key: &str, lab
         if links.of(name, Side::Right).is_some() {
             free_side(font, name, Side::Right, &mut steps);
         }
-        for master in layers(font, name) {
+        for master in keyable(font, name, Field::Width, key) {
             steps.push(step("spacing.setWidth", json!({ "glyphs": [&**name], "layer": master, "value": key })));
         }
         let on = reached_anywhere(font, links, name);
@@ -697,7 +727,7 @@ fn width_went(font: &Font, links: &Links, name: &str, on: &[&str], steps: &mut V
 pub fn release(font: &Font, sides: &[Edge], now: impl Fn(&str, &str, Side) -> Option<f64>, label: &str) -> CommandRef {
     let mut steps = Vec::new();
     for (name, side) in sides {
-        for master in layers(font, name) {
+        for master in writable(font, name) {
             if let Some(value) = now(name, master, *side) {
                 steps.push(step(set_command(*side), json!({ "glyphs": [&**name], "layer": master, "value": tidy(value) })));
             }
