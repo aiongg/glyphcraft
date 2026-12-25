@@ -295,6 +295,8 @@ fn install_module(
         ext.forget_module(other);
     }
     ext.registry = registry;
+    // So is one that failed to load from it: removing it by the file's name would move the new module's file out.
+    ext.forget_failed_module(&file);
     ext.module_switches.insert(file.clone(), on);
     // The error was the replaced copy's.
     ext.module_errors.remove(&id);
