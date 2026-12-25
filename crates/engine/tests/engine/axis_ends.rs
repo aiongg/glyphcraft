@@ -48,7 +48,7 @@ fn family() -> Font {
             .iter()
             .map(|(id, name, at)| {
                 let mut m = template.clone();
-                (m.id, m.name, m.location) = ((*id).into(), (*name).into(), vec![*at]);
+                (m.id, m.name, m.location) = ((*id).into(), (*name).into(), PerAxis::as_read(vec![*at]));
                 m
             })
             .collect(),

@@ -291,7 +291,7 @@ fn autohinting_for_an_italic_instance_hints_the_italic_hint_master() {
         let masters = Arc::make_mut(&mut font.masters);
         masters[0].location = PerAxis::as_read(vec![0.0]);
         let mut italic = masters[0].clone();
-        (italic.id, italic.name, italic.location) = ("m02".into(), "Italic".into(), vec![1.0]);
+        (italic.id, italic.name, italic.location) = ("m02".into(), "Italic".into(), PerAxis::as_read(vec![1.0]));
         masters.push(italic);
         for name in ["l", "H"] {
             let mut g = font.glyph_mut(name)?;

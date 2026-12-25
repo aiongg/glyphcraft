@@ -365,7 +365,7 @@ fn summary(s: &mut Session, selection: Selection) -> Result<FontSummary> {
                     metrics.entry(def.kind.clone()).or_insert(v.pos);
                 }
             }
-            MasterSummary { id: m.id.clone(), name: m.name.clone(), location: m.location.clone(), metrics }
+            MasterSummary { id: m.id.clone(), name: m.name.clone(), location: m.location.in_order(&font.axes).into_owned(), metrics }
         })
         .collect();
     let glyphs = font

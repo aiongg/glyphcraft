@@ -185,7 +185,7 @@ pub(super) fn move_local_interpolation(font: &mut Font, from: &[Option<usize>]) 
         .filter(|(_, i)| i.kind.as_deref() != Some("variable") && !i.params.0.iter().any(is_read))
         .map(|(i, _)| i)
         .collect();
-    let origin = glyphcraft_model::axes::origin(font).map(|m| m.location.clone()).unwrap_or_default();
+    let origin = glyphcraft_model::axes::origin(font).map(|m| m.location.in_order(&font.axes).into_owned()).unwrap_or_default();
     let used = font.info.params.0.iter().position(is_read);
     let mut kept: Vec<Param> = Vec::with_capacity(font.info.params.0.len());
     let mut handed: Vec<(usize, Param)> = Vec::new();
@@ -200,7 +200,8 @@ pub(super) fn move_local_interpolation(font: &mut Font, from: &[Option<usize>]) 
         let with = |text: String| Param { value: Plist::String(Str::new(text)), ..prm.clone() };
         // Only the first value switched on counts; the others need no export's coordinates.
         let readers: &[usize] = if used == Some(k) { &heirs } else { &[] };
-        let texts: Vec<(usize, String)> = readers.iter().filter_map(|&i| font.instances.get(i).map(|inst| (i, local.text(&inst.location)))).collect();
+        let texts: Vec<(usize, String)> =
+            readers.iter().filter_map(|&i| font.instances.get(i).map(|inst| (i, local.text(&inst.location.in_order(&font.axes))))).collect();
         let first = texts.first().map_or_else(|| local.text(&origin), |(_, t)| t.clone());
         if texts.iter().all(|(_, t)| *t == first) {
             kept.push(with(first));
@@ -221,7 +222,7 @@ pub(super) fn move_local_interpolation(font: &mut Font, from: &[Option<usize>]) 
         }
         let next = inst.params.0.iter().filter_map(|prm| match read(prm) {
             Some(local) if local.values.is_empty() && !font_has_one => None,
-            Some(local) => Some(Param { value: Plist::String(Str::new(local.text(&inst.location))), ..prm.clone() }),
+            Some(local) => Some(Param { value: Plist::String(Str::new(local.text(&inst.location.in_order(&font.axes)))), ..prm.clone() }),
             None => Some(prm.clone()),
         });
         own.push((i, next.collect()));

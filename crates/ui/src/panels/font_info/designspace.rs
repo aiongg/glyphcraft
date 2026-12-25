@@ -403,7 +403,7 @@ mod tests {
         app.drain();
         assert!(app.status.is_empty(), "{}", app.status);
         assert_eq!(app.session.doc().unwrap().history.undo.len(), steps + 1);
-        assert_eq!(app.session.font().unwrap().masters[1].location, [700.0, 80.0]);
+        assert_eq!(*app.session.font().unwrap().masters[1].location.as_written(), [700.0, 80.0]);
         assert!(place(PointKind::Virtual(0), &to).is_none());
     }
 

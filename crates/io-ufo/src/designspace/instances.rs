@@ -15,8 +15,8 @@
 use std::collections::HashMap;
 
 use glyphcraft_model::axes::{Mapping, number_value};
-use glyphcraft_model::{PerAxis, 
-    DEFAULT_LANGUAGE, Font, Instance, Localized, Param, Params, Properties, Property, PropertyValue, StyleClass, StyleMapStated, UserData,
+use glyphcraft_model::{
+    DEFAULT_LANGUAGE, Font, Instance, Localized, Param, Params, PerAxis, Properties, Property, PropertyValue, StyleClass, StyleMapStated, UserData,
 };
 use glyphcraft_plist::xml::{self, Element, Node as XNode};
 use glyphcraft_plist::{Array, Dict, Str, Value, xmlplist};

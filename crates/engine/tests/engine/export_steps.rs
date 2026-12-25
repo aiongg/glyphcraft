@@ -811,7 +811,7 @@ fn disable_masters_takes_a_master_id_at_export() {
     let mut s = variable_session(vec![("Full", vec![]), ("Reduced", vec![("Disable Masters", text("mid"))])]);
     s.edit("third master", |font| {
         let mut mid = font.masters[1].clone();
-        (mid.id, mid.name, mid.location) = ("mid".into(), "Ultra".into(), vec![1000.0]);
+        (mid.id, mid.name, mid.location) = ("mid".into(), "Ultra".into(), PerAxis::as_read(vec![1000.0]));
         Arc::make_mut(&mut font.masters).push(mid);
         let mut h = font.glyph_mut("H")?;
         let mut layer = h.layers[1].clone();

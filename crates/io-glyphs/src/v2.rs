@@ -45,10 +45,10 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{PerAxis, 
+use glyphcraft_model::{
     AlignmentZone, Anchor, Axis, Component, Extra, Family, Font, FontInfo, Glyph, GlyphTable, Guide, Instance, Layer, MAX_COORDINATE, Master,
-    MetricDef, MetricValue, NameParts, Node, NodeInfo, NodeKind, Param, Params, Path, PathInfo, Properties, RawShape, Settings, Shape, Source,
-    SourceFormat, StemDef, Transform, guide_data, guide_follow, metric,
+    MetricDef, MetricValue, NameParts, Node, NodeInfo, NodeKind, Param, Params, Path, PathInfo, PerAxis, Properties, RawShape, Settings, Shape,
+    Source, SourceFormat, StemDef, Transform, guide_data, guide_follow, metric,
 };
 use glyphcraft_plist::openstep::Dialect;
 use glyphcraft_plist::openstep::canonical_number;

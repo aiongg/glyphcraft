@@ -38,9 +38,9 @@ use std::sync::Arc;
 
 use glyphcraft_model::axes::{AXIS_MAPPINGS, DEFAULT_SOURCE, ORIGIN, ORIGIN_READ, default_source, named_origin, piecewise_linear_map};
 use glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS;
-use glyphcraft_model::{PerAxis, 
-    Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, Source,
-    SourceFormat, UserData, stated_name, ufo_kept,
+use glyphcraft_model::{
+    Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, PerAxis,
+    Source, SourceFormat, UserData, stated_name, ufo_kept,
 };
 use glyphcraft_plist::xml::{self, Element, Node as XNode, Text};
 use glyphcraft_plist::{Array, Dict, Value, xmlplist};
@@ -3421,7 +3421,8 @@ mod tests {
         for (el, id) in elements.iter().zip(source_ids(&elements)) {
             let location = read_location(el, &axes, &labels).unwrap();
             file_of.insert(id.clone(), el.attr("filename").unwrap_or("").to_string());
-            let mut master = Master { id, name: el.attr("stylename").unwrap_or("").into(), location: PerAxis::as_read(location.clone()), ..Default::default() };
+            let mut master =
+                Master { id, name: el.attr("stylename").unwrap_or("").into(), location: PerAxis::as_read(location.clone()), ..Default::default() };
             if let Some(layer) = el.attr("layer") {
                 ds(&mut master.extra, "layer", Value::String(layer.into()));
             }

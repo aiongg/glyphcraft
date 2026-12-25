@@ -4,7 +4,7 @@
 //! members are added to the first as masters. Members that do not fit together are refused,
 //! naming the first difference, and nothing opens.
 
-use glyphcraft_model::{Axis, Font, Master, MetricValue};
+use glyphcraft_model::{Axis, Font, Master, MetricValue, PerAxis};
 
 use crate::{EngineError, Result};
 

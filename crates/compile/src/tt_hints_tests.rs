@@ -1070,7 +1070,8 @@ fn roman_and_italic() -> Font {
     }
     set_tt_instructions(f.glyph_mut("o").unwrap().layer_mut("m03").unwrap(), &snap(9)).unwrap();
     set_tt_instructions(f.glyph_mut("J").unwrap().layer_mut("m03").unwrap(), &snap(0)).unwrap();
-    let instance = |name: &str, location: Vec<f64>| glyphcraft_model::Instance { name: name.into(), location: PerAxis::as_read(location), ..Default::default() };
+    let instance =
+        |name: &str, location: Vec<f64>| glyphcraft_model::Instance { name: name.into(), location: PerAxis::as_read(location), ..Default::default() };
     f.instances = std::sync::Arc::new(vec![
         instance("Medium", vec![150.0, 0.0]),
         instance("Medium Italic", vec![150.0, 1.0]),
@@ -1127,7 +1128,11 @@ fn the_variable_font_of_each_discrete_value_has_its_hint_master_s_programs() {
     f.instances = Default::default();
     let f = crate::var::with_subspace_settings(&f).unwrap().unwrap();
     let built = |setting: usize| {
-        assert!(f.instances[setting].location.in_order(&f.axes).ends_with(&[setting as f64]), "setting {setting}: {:?}", f.instances[setting].location);
+        assert!(
+            f.instances[setting].location.in_order(&f.axes).ends_with(&[setting as f64]),
+            "setting {setting}: {:?}",
+            f.instances[setting].location
+        );
         crate::var::compile_variable(&f, Some(setting), &Options::default(), &crate::var::VariableOptions::default()).unwrap().compiled
     };
     has_the_hints_of_each_value(&built(0), &built(1));

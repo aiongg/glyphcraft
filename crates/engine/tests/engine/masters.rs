@@ -111,11 +111,11 @@ fn set_writes_every_named_master_in_one_undo_step() {
     run(&mut s, "font.master.set", json!({"masters": ["Regular", "Bold"], "metrics": {"x-height": {"position": 520}}, "axes": {"wght": 450}}));
     for m in font(&s).masters.iter() {
         assert_eq!(font(&s).metric_pos(m, "x-height", 0.0), 520.0, "{}", m.name);
-        assert_eq!(m.location, vec![450.0], "{}", m.name);
+        assert_eq!(*m.location.as_written(), [450.0], "{}", m.name);
     }
     run(&mut s, "edit.undo", json!({}));
     let f = font(&s);
-    assert_eq!(f.masters.iter().map(|m| m.location[0]).collect::<Vec<_>>(), vec![400.0, 700.0], "one undo restores both masters");
+    assert_eq!(f.masters.iter().map(|m| m.location.as_written()[0]).collect::<Vec<_>>(), vec![400.0, 700.0], "one undo restores both masters");
 
     run(&mut s, "font.master.set", json!({"masters": ["m02"], "name": "Black"}));
     assert_eq!(font(&s).masters[1].name, "Black");
@@ -155,7 +155,7 @@ fn add_appends_an_empty_master_with_a_layer_in_every_glyph() {
     let f = font(&s);
     let m = &f.masters[2];
     assert_eq!(m.name, "Regular");
-    assert_eq!(m.location, vec![400.0], "the first master's coordinates");
+    assert_eq!(*m.location.as_written(), [400.0], "the first master's coordinates");
     assert_eq!(f.metric(m, "ascender"), Some(MetricValue { pos: 800.0, over: 16.0 }));
     assert_eq!(f.metric(m, "descender"), Some(MetricValue { pos: -200.0, over: -16.0 }));
     for g in f.glyphs.iter() {
@@ -598,7 +598,7 @@ fn with_setting(disabled: Plist, params: &[(&str, &str)]) -> Session {
     s.edit("setting", |font| {
         let masters = Arc::make_mut(&mut font.masters);
         let mut black = masters[1].clone();
-        (black.id, black.name, black.location) = ("m03".into(), "Black".into(), vec![900.0]);
+        (black.id, black.name, black.location) = ("m03".into(), "Black".into(), PerAxis::as_read(vec![900.0]));
         masters.push(black);
         for i in 0..font.glyphs.len() {
             let mut g = font.glyphs.get_mut_at(i).unwrap();

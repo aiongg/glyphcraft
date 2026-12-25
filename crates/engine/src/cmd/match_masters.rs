@@ -183,7 +183,7 @@ fn match_masters(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let strong = p.bool_or("strong", false)?;
     // What a master's sub-space is read from, while the edit holds the font.
-    let font_places: Vec<(String, Vec<f64>)> = font.masters.iter().map(|m| (m.id.clone(), m.location.clone())).collect();
+    let font_places: Vec<(String, Vec<f64>)> = font.masters.iter().map(|m| (m.id.clone(), m.location.in_order(&font.axes).into_owned())).collect();
     let axes_of = Font::clone(font);
     let out = s.edit("Match Masters", |font| {
         each_glyph(font, &glyphs, single, |name, g, out| {

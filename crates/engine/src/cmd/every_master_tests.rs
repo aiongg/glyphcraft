@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use glyphcraft_model::corner::{CornerHint, CornerTarget, corner_hint};
-use glyphcraft_model::{Alignment, Anchor, Axis, Component, Glyph, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Alignment, Anchor, Axis, Component, Glyph, Layer, Node, NodeKind, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use super::unlike;
@@ -21,7 +21,7 @@ fn font(count: usize) -> Session {
         let masters = Arc::make_mut(&mut font.masters);
         for nth in 1..=count {
             let mut master = first.clone();
-            (master.id, master.name, master.location) = (format!("m{nth:02}"), format!("Master {nth}"), vec![100.0 * nth as f64]);
+            (master.id, master.name, master.location) = (format!("m{nth:02}"), format!("Master {nth}"), PerAxis::as_read(vec![100.0 * nth as f64]));
             if nth == 1 { masters[0] = master } else { masters.push(master) }
         }
         let mut glyph = font.glyph_mut("n")?;

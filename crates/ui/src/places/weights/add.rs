@@ -142,7 +142,8 @@ pub fn plan(doc: &Doc, which: Which, held: usize) -> Option<Plan> {
     let start = doc.weights.get(doc.start)?;
     let master = font.master(start.drawn.as_ref()?).ok()?;
     let own = font.instances.iter().filter(|i| i.kind.is_none());
-    let instance = own.clone().find(|i| family::same(&i.location, &master.location)).or_else(|| own.clone().next());
+    let instance =
+        own.clone().find(|i| family::same(&family::full(font, &i.location), &family::full(font, &master.location))).or_else(|| own.clone().next());
     let class = instance.map(|i| axes::instance_class_value(i, "wght")).or_else(|| names::class_of(font.master_name(master))).unwrap_or(400.0);
     let to = match (heavier, class) {
         (true, c) if c < 675.0 => 700.0,
@@ -292,7 +293,7 @@ pub fn of_drawings(font: &Font) -> Vec<Value> {
     let one = |m: &Master| {
         let name = font.master_name(m);
         let class = weight_axis.map(|i| axes::mapping(font, i).to_user(m.location.design(&font.axes, i))).or_else(|| names::class_of(name));
-        style(font, name, places(font, &m.location), class.unwrap_or(400.0))
+        style(font, name, places(font, &family::full(font, &m.location)), class.unwrap_or(400.0))
     };
     font.masters.iter().map(one).collect()
 }
@@ -373,7 +374,7 @@ fn command(doc: &Doc, plan: &Plan, sides: Sides, plain: Plain, label: &str) -> O
             }
             if styles.is_empty() {
                 for master in font.masters.iter() {
-                    let mut at = places(font, &master.location);
+                    let mut at = places(font, &family::full(font, &master.location));
                     at.entry("wght").or_insert(json!(here));
                     let name = font.master_name(master);
                     let own = if master.id == *id { class } else { names::class_of(name).unwrap_or(class) };

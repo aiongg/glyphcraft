@@ -461,6 +461,6 @@ fn font_instance_clean_up_sorts_instances_that_share_a_name() {
     .unwrap();
     let r = run(&mut s, "font.instance.cleanUp", json!({}));
     assert_eq!(r["changed"][0]["field"], "order", "{r}");
-    let at: Vec<f64> = s.font().unwrap().instances.iter().map(|i| i.location[0]).collect();
+    let at: Vec<f64> = s.font().unwrap().instances.iter().map(|i| i.location.as_written()[0]).collect();
     assert_eq!(at, [400.0, 700.0]);
 }

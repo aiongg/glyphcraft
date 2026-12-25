@@ -58,19 +58,20 @@ pub fn two_axes() -> Session {
     let mut s = font();
     s.edit("a second axis", |font| {
         font.axes.edit().push(Axis { name: "Breadth".into(), tag: "wdth".into(), ..Axis::default() });
+        let breadth = font.axes.last().unwrap().id;
         for instance in Arc::make_mut(&mut font.instances) {
-            instance.location.push(100.0);
+            instance.location.set(breadth, 100.0);
         }
         let masters = Arc::make_mut(&mut font.masters);
         let mut narrow = masters.clone();
         for master in masters.iter_mut() {
-            master.location.push(100.0);
+            master.location.set(breadth, 100.0);
         }
         let from: Vec<String> = masters.iter().map(|m| m.id.clone()).collect();
         for (master, id) in narrow.iter_mut().zip(["m03", "m04"]) {
             master.id = id.into();
             master.name = format!("Narrow {}", master.name);
-            master.location.push(75.0);
+            master.location.set(breadth, 75.0);
         }
         masters.extend(narrow);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
@@ -97,13 +98,14 @@ pub fn optical() -> Session {
     let mut s = font();
     s.edit("optical sizes", |font| {
         font.axes.edit().push(Axis { name: "Optical".into(), tag: "opsz".into(), ..Axis::default() });
+        let optical = font.axes.last().unwrap().id;
         for instance in Arc::make_mut(&mut font.instances) {
-            instance.location.push(18.0);
+            instance.location.set(optical, 18.0);
         }
         let masters = Arc::make_mut(&mut font.masters);
         let usual = masters.clone();
         for master in masters.iter_mut() {
-            master.location.push(18.0);
+            master.location.set(optical, 18.0);
         }
         let mut made = Vec::new();
         for (size, called, ids) in [(6.0, "Caption", ["m03", "m04"]), (72.0, "Display", ["m05", "m06"])] {
@@ -111,7 +113,7 @@ pub fn optical() -> Session {
                 let mut master = from.clone();
                 master.id = id.into();
                 master.name = format!("{called} {}", from.name);
-                master.location.push(size);
+                master.location.set(optical, size);
                 masters.push(master);
                 made.push((from.id.clone(), id));
             }

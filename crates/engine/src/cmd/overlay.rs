@@ -35,7 +35,7 @@ use glyphcraft_color::palette::{self, COLOR_PALETTES_PARAM, Change, Palettes, Rg
 use glyphcraft_fontinfo::{MAX_MASTERS, target};
 use glyphcraft_geom::Affine;
 use glyphcraft_model::{
-    Anchor, Font, Glyph, GlyphTable, KernContext, KernGroups, Kerning, Layer, LayerAttrs, MAX_COORDINATE, MAX_GLYPHS, PaletteEntry, Shape,
+    Anchor, Font, Glyph, GlyphTable, KernContext, KernGroups, Kerning, Layer, LayerAttrs, MAX_COORDINATE, MAX_GLYPHS, PaletteEntry, PerAxis, Shape,
 };
 use serde_json::{Value, json};
 

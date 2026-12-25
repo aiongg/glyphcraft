@@ -125,7 +125,7 @@ pub(super) fn named_glyphs(glyphs: &[String]) -> Option<String> {
 pub(super) fn fit(font: &Font, axes: &[Axis], location: &[f64]) -> Fitted {
     // Each master layer holds the main design, so that only alternate layers have ranges to lose.
     let mut out = in_plain_form(font).unwrap_or_else(|| font.clone());
-    let own: Vec<f64> = font.masters.first().map(|m| m.location.clone()).unwrap_or_default();
+    let own: Vec<f64> = font.masters.first().map(|m| m.location.in_order(&font.axes).into_owned()).unwrap_or_default();
     let from: Vec<Option<usize>> = axes
         .iter()
         .zip(location)
