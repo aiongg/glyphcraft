@@ -289,7 +289,7 @@ fn even_stems(s: &mut Session, v: &Value) -> Result<Value> {
         .filter(|(_, i)| i.kind.is_none() && on_line(&meter.home, &i.location, meter.axis))
         .map(|(i, instance)| (i, axes::design_value(&instance.location, meter.axis)))
         .collect();
-    let (mut steps, mut moves) = (Vec::new(), Vec::new());
+    let mut proposed: Vec<(f64, Option<(f64, f64)>, Map<String, Value>)> = Vec::new();
     let drawn = meter.drawn.clone();
     for pair in drawn.windows(2) {
         let [low, high] = pair else { continue };
@@ -303,8 +303,6 @@ fn even_stems(s: &mut Session, v: &Value) -> Result<Value> {
         }
         let count = inside.len() as f64 + 1.0;
         let mut before = *low;
-        let mut found_for = Vec::with_capacity(inside.len());
-        let mut said = Vec::with_capacity(inside.len());
         for (i, from) in inside.iter().copied().enumerate() {
             let part = (i as f64 + 1.0) / count;
             let wanted = if by == "units" { first + (last - first) * part } else { first * (last / first).powf(part) };
@@ -321,34 +319,55 @@ fn even_stems(s: &mut Session, v: &Value) -> Result<Value> {
             step.insert("was".into(), json!(was.map(hundredths)));
             step.insert("wanted".into(), json!(hundredths(wanted)));
             before = found.map_or(from, |(to, _)| to);
-            found_for.push(found);
-            said.push(step);
+            proposed.push((from, found, step));
         }
-        keep_order(&inside, &mut found_for);
-        for ((from, found), mut step) in inside.into_iter().zip(found_for).zip(said) {
-            step.insert("to".into(), json!(found.map(|(to, _)| to)));
-            if let Some((to, reached)) = found {
-                step.insert("reached".into(), json!(hundredths(reached)));
-                if (to - from).abs() >= APART {
-                    moves.push(json!({ "from": from, "to": to }));
-                }
+    }
+    let real = |from: f64, found: Option<(f64, f64)>| found.map(|(to, _)| (from, to)).filter(|(from, to)| (to - from).abs() >= APART);
+    let mut kept: Vec<(f64, f64)> = proposed.iter().filter_map(|(from, found, _)| real(*from, *found)).collect();
+    let (all_styles, masters) = places(&font, meter.axis);
+    keep_order(&all_styles, &masters, &mut kept);
+    let (mut steps, mut moves) = (Vec::new(), Vec::new());
+    for (from, mut found, mut step) in proposed {
+        if real(from, found).is_some() {
+            match moved(&kept, from) {
+                Some(to) => moves.push(json!({ "from": from, "to": to })),
+                None => found = None,
             }
-            steps.push(Value::Object(step));
         }
+        step.insert("to".into(), json!(found.map(|(to, _)| to)));
+        if let Some((_, reached)) = found {
+            step.insert("reached".into(), json!(hundredths(reached)));
+        }
+        steps.push(Value::Object(step));
     }
     Ok(json!({ "glyph": meter.glyph, "axis": meter.tag, "strokes": meter.strokes(), "by": by, "steps": steps, "moves": moves }))
 }
 
-/// Takes back the places found that would reach the next style up, where that one stays or goes: the styles
-/// keep their order, and `font.instance.setPlaces` refuses moves that don't. `styles` are the places between two
-/// masters, ascending, and `found` the place and thickness found for each.
-fn keep_order(styles: &[f64], found: &mut [Option<(f64, f64)>]) {
-    let mut above = f64::INFINITY;
-    for (from, found) in styles.iter().zip(found).rev() {
-        if found.is_some_and(|(to, _)| to > above - APART) {
-            *found = None;
+/// The places on `axis` that static styles hold, and those that masters hold.
+fn places(font: &Font, axis: usize) -> (Vec<f64>, Vec<f64>) {
+    let styles = font.instances.iter().filter(|i| i.kind.is_none()).map(|i| axes::design_value(&i.location, axis)).collect();
+    let masters = font.masters.iter().map(|m| axes::design_value(&m.location, axis)).collect();
+    (styles, masters)
+}
+
+/// Takes back the moves that `font.instance.setPlaces` refuses: one from a master's place, and one that puts two
+/// places of the axis out of order, wherever their styles and masters lie on the other axes.
+fn keep_order(styles: &[f64], masters: &[f64], moves: &mut Vec<(f64, f64)>) {
+    moves.retain(|(from, _)| !masters.iter().any(|v| (v - from).abs() < APART));
+    let order = sorted(styles.iter().chain(masters).copied().collect());
+    let mut now: Vec<f64> = order.iter().map(|v| moved(moves, *v).unwrap_or(*v)).collect();
+    let mut i = 0;
+    while let Some(&[a, b]) = now.get(i..i + 2) {
+        if b - a >= APART {
+            i += 1;
+            continue;
         }
-        above = found.map_or(*from, |(to, _)| to);
+        // Back goes whichever of the two has moved; the pair below may then be out of order.
+        let back = if order.get(i) == Some(&a) { i + 1 } else { i };
+        let (Some(was), Some(place)) = (order.get(back).copied(), now.get_mut(back)) else { break };
+        *place = was;
+        moves.retain(|(from, _)| (from - was).abs() >= APART);
+        i = i.saturating_sub(1);
     }
 }
 
@@ -394,9 +413,7 @@ fn set_places(s: &mut Session, v: &Value) -> Result<Value> {
         }
         moves.push((from, to));
     }
-    let is_static = |i: &&glyphcraft_model::Instance| i.kind.is_none();
-    let styles: Vec<f64> = font.instances.iter().filter(is_static).map(|i| axes::design_value(&i.location, axis)).collect();
-    let masters: Vec<f64> = font.masters.iter().map(|m| axes::design_value(&m.location, axis)).collect();
+    let (styles, masters) = places(&font, axis);
     for (from, _) in &moves {
         if masters.iter().any(|v| (v - from).abs() < APART) {
             return Err(p.bad(format!("a master lies at {from} on `{tag}`: only calculated styles move")));
@@ -447,25 +464,31 @@ fn set_places(s: &mut Session, v: &Value) -> Result<Value> {
 mod tests {
     use super::keep_order;
 
-    /// A proposal may not reach a style that stays: Move Styles refuses that.
+    /// What is left is what Move Styles takes.
     #[test]
-    fn a_proposed_place_stays_below_the_next_style() {
-        let to = |at: f64| Some((at, 0.0));
-        for (found, kept) in [
-            // Onto a style that stays, and past it.
-            (vec![to(400.0), None], vec![None, None]),
-            (vec![to(450.0), None], vec![None, None]),
+    fn a_proposed_move_keeps_every_place_of_the_axis_in_order() {
+        type Case = (&'static [f64], &'static [f64], &'static [(f64, f64)], &'static [(f64, f64)]);
+        let cases: [Case; 9] = [
+            // Onto a style that stays, and past it, going up and going down.
+            (&[300.0, 400.0], &[], &[(300.0, 400.0)], &[]),
+            (&[300.0, 400.0], &[], &[(300.0, 450.0)], &[]),
+            (&[300.0, 400.0, 500.0], &[], &[(500.0, 350.0)], &[]),
             // The next one goes on: the place is free.
-            (vec![to(400.0), to(500.0)], vec![to(400.0), to(500.0)]),
+            (&[300.0, 400.0], &[], &[(300.0, 400.0), (400.0, 500.0)], &[(300.0, 400.0), (400.0, 500.0)]),
             // Short of it.
-            (vec![to(250.0), None], vec![to(250.0), None]),
-        ] {
-            let mut found = found;
-            keep_order(&[300.0, 400.0], &mut found);
-            assert_eq!(found, kept);
+            (&[300.0, 400.0], &[], &[(300.0, 250.0)], &[(300.0, 250.0)]),
+            // Both counted on the top style moving.
+            (&[300.0, 400.0, 500.0], &[], &[(300.0, 400.0), (400.0, 500.0)], &[]),
+            // A style off the line stands between.
+            (&[300.0, 500.0, 350.0], &[], &[(300.0, 400.0), (500.0, 600.0)], &[(500.0, 600.0)]),
+            // A master off the line: in the way, and at the place a style would leave.
+            (&[300.0], &[100.0, 350.0], &[(300.0, 400.0)], &[]),
+            (&[300.0], &[100.0, 300.0], &[(300.0, 320.0)], &[]),
+        ];
+        for (styles, masters, proposed, kept) in cases {
+            let mut moves = proposed.to_vec();
+            keep_order(styles, masters, &mut moves);
+            assert_eq!(moves, kept, "{styles:?} {masters:?} {proposed:?}");
         }
-        let mut found = vec![to(400.0), to(500.0), None];
-        keep_order(&[300.0, 400.0, 500.0], &mut found);
-        assert_eq!(found, [None, None, None], "both counted on the top style moving");
     }
 }
