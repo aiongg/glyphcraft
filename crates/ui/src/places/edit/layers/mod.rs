@@ -35,6 +35,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Color32, Shape, Stroke, Ui};
 use glyphcraft_engine::cmd::is_drawing_layer;
+use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
 use glyphcraft_model::{Font, Glyph, Layer};
 use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
@@ -280,6 +281,24 @@ impl Default for Layers {
 }
 
 impl Layers {
+    /// What is kept about a layer of the held glyph is not about one an edit adds, though that can have the id of one that Undo
+    /// took back: a new id is made of the glyph and of how many layers it has. Undo and Redo bring back the layer it was.
+    pub(super) fn carry(&mut self, change: &FontChange) {
+        if !matches!(change.kind, ChangeKind::Edit | ChangeKind::Commit) {
+            return;
+        }
+        let name = change.renames.iter().find(|r| *r.from == *self.held).map_or(&*self.held, |r| &*r.to);
+        let Some((old, new)) = change.before.glyph(&self.held).zip(change.after.glyph(name)) else { return };
+        if Arc::ptr_eq(old, new) {
+            return;
+        }
+        let had: HashSet<&str> = old.layers.iter().map(|layer| layer.id.as_str()).collect();
+        let new: HashSet<&str> = new.layers.iter().map(|layer| layer.id.as_str()).filter(|id| !had.contains(id)).collect();
+        self.behind.forget(&new);
+        self.color.forget(&new);
+        self.hidden.retain(|layer| !new.contains(layer.as_str()));
+    }
+
     /// What belongs to the glyph or the font one left goes.
     fn follow(&mut self, cx: &mut PlaceCx<'_>) {
         let id = cx.view.doc.id;

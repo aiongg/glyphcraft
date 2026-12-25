@@ -7,6 +7,7 @@ use std::sync::Arc;
 use craft::host::{Host, Picked, ScriptedFiles};
 use egui::epaint::ColorMode;
 use egui::{Color32, PointerButton, Rect, pos2, vec2};
+use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
 use glyphcraft_engine::color::layers::{ColorLayerKind, kind};
 use glyphcraft_engine::imagery::{self, Rgba8};
@@ -17,7 +18,7 @@ use super::special::version_name;
 use super::tree::locked;
 use super::{Layers, is_version, name_of, own_color};
 use crate::app::APP;
-use crate::places::testing::{chord, drag, every_row_works, found, go, key, press, said, started, steps, two_axes};
+use crate::places::testing::{chord, drag, every_row_works, font, found, go, key, press, said, started, steps, two_axes};
 use crate::places::tokens::LIGHT as LOOK;
 use crate::testing::TestApp;
 
@@ -140,6 +141,37 @@ fn a_new_version_is_kept_in_every_master_and_new_layer_adds_one_to_draw_on() {
     chord(&mut t, "z");
     chord(&mut t, "z");
     assert_eq!(drawings(&t), before);
+}
+
+/// A new version can get the id of one that Undo took back, and is not shown for that. What Undo or Redo brings back is as it was.
+#[test]
+fn what_is_kept_about_a_layer_is_not_about_the_next_one_with_its_id() {
+    let add = ("layers.addBackupLayer", json!({"glyphs": ["n"], "name": "old"}));
+    let ids = |s: &Session| s.font().unwrap().glyph("n").unwrap().layers.iter().map(|l| l.id.clone()).collect::<Vec<_>>();
+    let nothing = json!({});
+    for (then, stays) in [(["undo", "add"], false), (["undo", "redo"], true), (["delete", "undo"], true)] {
+        let mut s = font();
+        let before = ids(&s);
+        s.execute(add.0, &add.1).unwrap();
+        let id = ids(&s).into_iter().find(|id| !before.contains(id)).unwrap();
+        let mut layers = Layers { held: "n".into(), ..Layers::default() };
+        layers.behind.compare(&id, true);
+        layers.color.hide(id.clone(), true);
+        layers.hidden.insert(id.clone());
+        s.report_font_changes();
+        for step in then {
+            match step {
+                "undo" => s.execute("edit.undo", &nothing),
+                "redo" => s.execute("edit.redo", &nothing),
+                "delete" => s.execute("layers.delete", &json!({"glyphs": ["n"], "layers": [id]})),
+                _ => s.execute(add.0, &add.1),
+            }
+            .unwrap();
+        }
+        s.take_font_changes().iter().for_each(|change| layers.carry(change));
+        assert!(ids(&s).contains(&id), "{then:?}: the id is there again");
+        assert_eq!([layers.behind.compares(&id), layers.color.hides(&id), layers.hidden.contains(&id)], [stays; 3], "{then:?}");
+    }
 }
 
 #[test]

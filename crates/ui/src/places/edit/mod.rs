@@ -2759,6 +2759,7 @@ impl Place for Edit {
     fn carry(&mut self, change: &FontChange) {
         if self.font == Some(change.document) {
             self.canvas.stack.carry(&change.after, change.kind == ChangeKind::Preview);
+            self.canvas.layers.carry(change);
             self.panels.palettes.carry(change);
             self.panels.properties.carry(change);
         }

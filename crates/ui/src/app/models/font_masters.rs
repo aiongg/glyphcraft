@@ -170,7 +170,9 @@ pub fn project(font: &Font, doc: u64, view: &MastersTabView, exports: Option<&[u
             .enumerate()
             .map(|(at, n)| (n.name.clone(), shared(chosen.iter().map(|m| m.number_values.get(at).copied().unwrap_or_default()))))
             .collect(),
-        designspace: exports.map(|exports| super::designspace::project(font, view.shown_axes(doc, font), &selected, exports)).unwrap_or_default(),
+        designspace: exports
+            .map(|exports| super::designspace::project(doc, font, view.shown_axes(doc, font), &selected, exports))
+            .unwrap_or_default(),
         selected,
     }
 }

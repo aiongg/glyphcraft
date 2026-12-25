@@ -20,6 +20,7 @@
 //! | The rows of Font Info, and texts refused in them | `shell::font_info_rows` |
 //! | The selected TrueType instructions | `shell::tabs::picks` |
 //! | The row and the sheet of the editor of TrueType zones and stems | `dialogs::tt::zones` |
+//! | The instances ticked in Generate Instances | `dialogs::interp::fonts` |
 //!
 //! Nodes, shapes, guides and hints in the drawing have the record of the undo steps (`glyphcraft_editing::past`).
 //!
@@ -43,6 +44,7 @@ pub(crate) fn follow(app: &mut GlyphCraftApp) {
         crate::shell::tabs::upkeep::carry(app, &change);
         crate::shell::font_info_rows::carry(app, &change);
         app.tt.carry(&change);
+        crate::dialogs::interp::fonts::carry(app, &change);
         changes.push(change);
     }
     match &mut app.places {

@@ -548,6 +548,11 @@ impl Colors {
         }
     }
 
+    /// The layers `new` came just now: one that was hidden before that is another one.
+    pub(in crate::places::edit) fn forget(&mut self, new: &HashSet<&str>) {
+        self.hidden.retain(|layer| !new.contains(layer.as_str()));
+    }
+
     /// Adds a color layer and goes to it: a copy of the drawing, in a color the letter does not use yet or with fills of its
     /// shapes, or a file once it is chosen.
     pub fn add(&mut self, here: &Here, new: New, words: &ColorWords, cx: &mut PlaceCx<'_>) {

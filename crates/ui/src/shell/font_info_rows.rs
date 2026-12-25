@@ -38,7 +38,7 @@ fn shown_before(view: &FontInfoView, change: &FontChange, scope: Scope) -> Targe
 }
 
 /// Where the master or style at `at` stands now.
-fn place_after(change: &FontChange, scope: Scope, at: usize) -> Option<usize> {
+pub(crate) fn place_after(change: &FontChange, scope: Scope, at: usize) -> Option<usize> {
     let (old, new) = (&*change.before, &*change.after);
     match scope {
         Scope::Font => Some(at),
