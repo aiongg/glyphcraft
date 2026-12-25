@@ -90,7 +90,7 @@ craft::ui::words! {
         letter: "glyphcraftWeights.letter" = "One glyph";
         word: "glyphcraftWeights.word" = "A word";
         text: "glyphcraftWeights.text" = "Word";
-        drawings: "glyphcraftWeights.drawings" = "Masters";
+        drawings: "glyphcraftWeights.drawings" = "Masters only";
         drawings_tip: "glyphcraftWeights.drawingsTip" = "The masters and the current position";
         every: "glyphcraftWeights.every" = "All instances";
         every_weight_tip: "glyphcraftWeights.allTip" = "The calculated instances too";
