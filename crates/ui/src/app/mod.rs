@@ -782,7 +782,8 @@ impl GlyphCraftApp {
                 let asked = command.id.clone();
                 let command = every.map_or(command, |every| every.command);
                 let mut params = if command.params.is_null() { json!({}) } else { command.params.clone() };
-                if matches!(command.id.as_str(), "file.save" | "file.saveAs") {
+                // The new window has no tabs: it keeps its lines in a record of its own, and the texts of the file stay.
+                if self.places.is_none() && matches!(command.id.as_str(), "file.save" | "file.saveAs") {
                     crate::shell::tabs::upkeep::store_display_strings(self);
                 }
                 let refused = crate::places::frame::notes::before_command(self, &command.id, &params);
