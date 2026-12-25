@@ -1,26 +1,32 @@
-//! The row over the strip of the axes while the masters of the held letter don't match: what is missing, why, a button that
-//! puts it right, one that opens Compatibility, and a small window for those who have never heard of it.
+//! The row over the strip of the axes while the masters of the held letter don't match: which styles can't be used, why, a button
+//! that puts it right, one that opens Compatibility, and a small window for those who have never heard of it.
 //!
 //! It lies over the lowest part of the paper, so the view of the canvas does not move when it comes and goes. What it says
 //! comes from [`crate::places::shared::missing`].
 
+use std::sync::Arc;
+
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Align, Align2, Layout, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align, Align2, Layout, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_engine::interp::instance::is_drawn;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
+use glyphcraft_model::Font;
 use serde_json::json;
 
 use super::Edit;
 use crate::places::kit::panel::{Button, IconButton, popover};
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Icon, icon};
-use crate::places::shared::missing::{Against, Cause, Kind, Told};
+use crate::places::shared::cell;
+use crate::places::shared::doc::Doc;
+use crate::places::shared::missing::{Against, Cause, Kind, Told, styles_of};
+use crate::places::shared::part_names::{MARKER, Part, PartWords};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, font, part, size};
 use crate::places::{PlaceCx, weights};
 
-/// Most styles that are named; of more there is the number.
+/// Most styles, and most parts, that are named; of more there is the number.
 const NAMED: usize = 3;
 /// The least room of the cause; in less it is left out.
 const LEAST: f32 = 40.0;
@@ -32,55 +38,72 @@ const LETTER: f32 = 44.0;
 const SHOWN: [&str; 6] = ["a", "n", "o", "e", "H", "O"];
 
 craft::ui::words! {
-    /// The words of the row over the axes while the masters of a glyph don't match.
+    /// The words of the row over the axes while the masters of a glyph don't match, and of every other place that says it.
     pub struct MissingWords {
-        one: template "glyphcraftMissing.one" = "{a} is missing";
-        two: template "glyphcraftMissing.two" = "{a} and {b} are missing";
-        three: template "glyphcraftMissing.three" = "{a}, {b} and {c} are missing";
-        more: template "glyphcraftMissing.more" = "{n} styles are missing";
+        one: template "glyphcraftMissing.one" = "{a} is unavailable";
+        two: template "glyphcraftMissing.two" = "{a} and {b} are unavailable";
+        three: template "glyphcraftMissing.three" = "{a}, {b} and {c} are unavailable";
+        more: template "glyphcraftMissing.more" = "{n} styles are unavailable";
         /// The font has no styles between its masters.
         between: "glyphcraftMissing.between" = "Weights between can’t be calculated";
-        empty: template "glyphcraftMissing.empty" = "{master} is empty";
-        drawn_rest: template "glyphcraftMissing.drawnRest" = "{master} has paths, the other masters have components";
-        drawn_one: template "glyphcraftMissing.drawnOne" = "{master} has paths, {other} has components";
-        made_rest: template "glyphcraftMissing.madeRest" = "{master} has components, the other masters have paths";
-        made_one: template "glyphcraftMissing.madeOne" = "{master} has components, {other} has paths";
-        lacks: template "glyphcraftMissing.lacks" = "{master} lacks {part}";
-        parts_rest: template "glyphcraftMissing.partsRest" = "{master} has {n} components, the other masters {m}";
-        parts_one: template "glyphcraftMissing.partsOne" = "{master} has {n} components, {other} {m}";
-        paths_rest: template "glyphcraftMissing.pathsRest" = "{master} has {n} paths, the other masters {m}";
-        paths_one: template "glyphcraftMissing.pathsOne" = "{master} has {n} paths, {other} {m}";
-        order: template "glyphcraftMissing.order" = "The paths have another order in {master}";
-        order_than: template "glyphcraftMissing.orderThan" = "The paths have another order in {master} than in {other}";
-        nodes_rest: template "glyphcraftMissing.nodesRest" = "Path {path} has {n} nodes in {master}, {m} in the other masters";
-        nodes_one: template "glyphcraftMissing.nodesOne" = "Path {path} has {n} nodes in {master}, {m} in {other}";
-        types: template "glyphcraftMissing.types" = "Path {path} has other kinds of nodes in {master}";
-        types_than: template "glyphcraftMissing.typesThan" = "Path {path} has other kinds of nodes in {master} than in {other}";
-        way: template "glyphcraftMissing.way" = "Path {path} runs the other way in {master}";
-        way_than: template "glyphcraftMissing.wayThan" = "Path {path} runs the other way in {master} than in {other}";
-        start: template "glyphcraftMissing.start" = "Path {path} begins at another node in {master}";
-        start_than: template "glyphcraftMissing.startThan" = "Path {path} begins at another node in {master} than in {other}";
+        /// Every style has a picture all the same.
+        unmatched: "glyphcraftMissing.unmatched" = "Masters don’t match";
+        /// One style, and why: the cause goes on in the sentence.
+        style: template "glyphcraftMissing.style" = "{style} is unavailable: {cause}";
+        empty: template "glyphcraftMissing.empty" = "Nothing is drawn in {master} yet";
+        drawn_rest: template "glyphcraftMissing.drawnRest" = "{master} is one drawing, the other masters are built from {parts}";
+        drawn_one: template "glyphcraftMissing.drawnOne" = "{master} is one drawing, {other} is built from {parts}";
+        made_rest: template "glyphcraftMissing.madeRest" = "{master} is built from {parts}, the other masters are one drawing";
+        made_one: template "glyphcraftMissing.madeOne" = "{master} is built from {parts}, {other} is one drawing";
+        parts_two: template "glyphcraftMissing.partsTwo" = "{a} and {b}";
+        parts_three: template "glyphcraftMissing.partsThree" = "{a}, {b} and {c}";
+        parts_more: template "glyphcraftMissing.partsMore" = "{n} parts";
+        /// `part` is "The accent ´ (acutecomb)" here, and `path` "The hole (path 2)".
+        lacks: template "glyphcraftMissing.lacks" = "{part} is missing in {master}";
+        extra: template "glyphcraftMissing.extra" = "{part} is in {master} only";
+        paths_rest: template "glyphcraftMissing.pathsRest" = "{master} has {n} shapes (paths), the other masters {m}";
+        paths_one: template "glyphcraftMissing.pathsOne" = "{master} has {n} shapes (paths), {other} {m}";
+        path_rest: template "glyphcraftMissing.pathRest" = "{master} has 1 shape (path), the other masters {m}";
+        path_one: template "glyphcraftMissing.pathOne" = "{master} has 1 shape (path), {other} {m}";
+        order: template "glyphcraftMissing.order" = "The shapes (paths) have another order in {master}";
+        order_than: template "glyphcraftMissing.orderThan" = "The shapes (paths) have another order in {master} than in {other}";
+        nodes_rest: template "glyphcraftMissing.nodesRest" = "{path} has {n} nodes in {master}, {m} in the other masters";
+        nodes_one: template "glyphcraftMissing.nodesOne" = "{path} has {n} nodes in {master}, {m} in {other}";
+        types: template "glyphcraftMissing.types" = "{path} has other kinds of nodes in {master}";
+        types_than: template "glyphcraftMissing.typesThan" = "{path} has other kinds of nodes in {master} than in {other}";
+        way: template "glyphcraftMissing.way" = "{path} runs the other way round in {master}";
+        way_than: template "glyphcraftMissing.wayThan" = "{path} runs the other way round in {master} than in {other}";
+        start: template "glyphcraftMissing.start" = "{path} begins at another node in {master}";
+        start_than: template "glyphcraftMissing.startThan" = "{path} begins at another node in {master} than in {other}";
         differs: template "glyphcraftMissing.differs" = "{master} doesn’t match";
         differs_from: template "glyphcraftMissing.differsFrom" = "{master} and {other} don’t match";
         /// The cause lies in a glyph this one is made of.
         of_part: template "glyphcraftMissing.ofPart" = "{glyph}: {cause}";
         copy: template "glyphcraftMissing.copy" = "Copy from {other}";
         decompose: "glyphcraftMissing.decompose" = "Decompose in All Masters";
-        add: template "glyphcraftMissing.add" = "Add to {master}";
         fix_order: "glyphcraftMissing.fixOrder" = "Fix Order";
         fix_types: "glyphcraftMissing.fixTypes" = "Fix Nodes";
         fix_way: "glyphcraftMissing.fixWay" = "Fix Direction";
         fix_start: "glyphcraftMissing.fixStart" = "Fix Start Node";
         show: "glyphcraftMissing.show" = "Show";
-        why: "glyphcraftMissing.why" = "Why Styles Are Missing";
+        why: "glyphcraftMissing.why" = "Why Styles Are Unavailable";
         calculated: template "glyphcraftMissing.calculated" = "{a} and {b} are drawn. {c} is calculated from them.";
         calculated_between: template "glyphcraftMissing.calculatedBetween" = "{a} and {b} are drawn. The weights between are calculated from them.";
         same: "glyphcraftMissing.same" = "Both need the same paths, nodes and components, in the same order.";
     }
 }
 
+/// How a cause writes the characters of components.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Signs {
+    /// As text.
+    Written,
+    /// As a marker ([`Part::marked`]), where the glyph itself is drawn.
+    Marked,
+}
+
 impl MissingWords {
-    /// What is missing, for the row and for every other place that says it.
+    /// What can't be used, for the row and for every other place that says it.
     pub fn missing(&self, styles: &[String]) -> String {
         match styles {
             [] => self.between.as_str().to_string(),
@@ -91,109 +114,115 @@ impl MissingWords {
         }
     }
 
-    pub fn cause(&self, cause: &Cause) -> String {
-        let (path, n, m) = (cause.path.to_string(), cause.count.to_string(), cause.others.to_string());
+    /// Why the masters don't match, as a sentence of its own; empty where nothing is known.
+    pub fn why(&self, names: &PartWords, told: &Told, doc: &Doc) -> String {
+        self.reason(names, told, doc, Signs::Written)
+    }
+
+    /// "Medium is unavailable: the accent ´ (acutecomb) is missing in ExtraBold".
+    pub fn style(&self, names: &PartWords, style: &str, told: &Told, doc: &Doc) -> String {
+        let cause = self.why(names, told, doc);
+        if cause.is_empty() {
+            return self.one.fill(&[("a", style)]);
+        }
+        // A name at the beginning, of a master or a glyph, stays as it is.
+        let named = told.about != told.glyph || told.cause.as_ref().is_some_and(|cause| cause.begins_with_a_name());
+        let mut letters = cause.chars();
+        let goes_on = match letters.next().filter(|_| !named) {
+            Some(first) => first.to_lowercase().chain(letters).collect(),
+            None => cause,
+        };
+        self.style.fill(&[("style", style), ("cause", goes_on.as_str())])
+    }
+
+    fn reason(&self, names: &PartWords, told: &Told, doc: &Doc, signs: Signs) -> String {
+        let cause = told.cause.as_ref().map(|cause| self.cause(names, cause, signs)).unwrap_or_default();
+        if told.about == told.glyph || cause.is_empty() {
+            return cause;
+        }
+        self.of_part.fill(&[("glyph", doc.show(&told.about).as_str()), ("cause", cause.as_str())])
+    }
+
+    fn cause(&self, names: &PartWords, cause: &Cause, signs: Signs) -> String {
+        let called = |at: usize, part: &Part| if signs == Signs::Marked { part.marked(names, at) } else { part.text(names) };
+        let (path, n, m) = (cause.outline.begin(names, cause.path), cause.count.to_string(), cause.others.to_string());
+        let parts: Vec<String> = cause.parts.iter().take(NAMED).enumerate().map(|(at, part)| called(at, part)).collect();
+        let parts = match parts.as_slice() {
+            _ if cause.parts.len() > NAMED => self.parts_more.fill(&[("n", cause.parts.len().to_string().as_str())]),
+            [a, b] => self.parts_two.fill(&[("a", a.as_str()), ("b", b.as_str())]),
+            [a, b, c] => self.parts_three.fill(&[("a", a.as_str()), ("b", b.as_str()), ("c", c.as_str())]),
+            all => all.first().cloned().unwrap_or_default(),
+        };
+        let part = cause.lacks.as_ref().or(cause.extra.as_ref()).map(|part| part.begin(names, &called(0, part))).unwrap_or_default();
         let with = [
             ("master", cause.title.as_str()),
             ("other", cause.other.as_str()),
             ("path", path.as_str()),
             ("n", n.as_str()),
             ("m", m.as_str()),
-            ("part", cause.lacks.as_deref().unwrap_or_default()),
+            ("parts", parts.as_str()),
+            ("part", part.as_str()),
         ];
         let (rest, either) = (cause.against == Against::Rest, cause.against == Against::Either);
         let words = match cause.kind {
             Kind::Empty => &self.empty,
-            Kind::Kinds if cause.made => {
-                if rest {
-                    &self.made_rest
-                } else {
-                    &self.made_one
-                }
-            }
-            Kind::Kinds => {
-                if rest {
-                    &self.drawn_rest
-                } else {
-                    &self.drawn_one
-                }
-            }
+            Kind::Kinds => match (cause.made, rest) {
+                (true, true) => &self.made_rest,
+                (true, false) => &self.made_one,
+                (false, true) => &self.drawn_rest,
+                (false, false) => &self.drawn_one,
+            },
             Kind::Components if cause.lacks.is_some() => &self.lacks,
-            Kind::Components => {
-                if rest {
-                    &self.parts_rest
-                } else {
-                    &self.parts_one
-                }
-            }
-            Kind::Paths => {
-                if rest {
-                    &self.paths_rest
-                } else {
-                    &self.paths_one
-                }
-            }
-            Kind::Nodes => {
-                if rest {
-                    &self.nodes_rest
-                } else {
-                    &self.nodes_one
-                }
-            }
-            Kind::Order => {
-                if either {
-                    &self.order_than
-                } else {
-                    &self.order
-                }
-            }
-            Kind::Types => {
-                if either {
-                    &self.types_than
-                } else {
-                    &self.types
-                }
-            }
-            Kind::Direction => {
-                if either {
-                    &self.way_than
-                } else {
-                    &self.way
-                }
-            }
-            Kind::Start => {
-                if either {
-                    &self.start_than
-                } else {
-                    &self.start
-                }
-            }
-            Kind::Other => {
-                if either {
-                    &self.differs_from
-                } else {
-                    &self.differs
-                }
-            }
+            Kind::Components if cause.extra.is_some() => &self.extra,
+            Kind::Paths => match (cause.count == 1, rest) {
+                (true, true) => &self.path_rest,
+                (true, false) => &self.path_one,
+                (false, true) => &self.paths_rest,
+                (false, false) => &self.paths_one,
+            },
+            Kind::Nodes if rest => &self.nodes_rest,
+            Kind::Nodes => &self.nodes_one,
+            Kind::Order if either => &self.order_than,
+            Kind::Order => &self.order,
+            Kind::Types if either => &self.types_than,
+            Kind::Types => &self.types,
+            Kind::Direction if either => &self.way_than,
+            Kind::Direction => &self.way,
+            Kind::Start if either => &self.start_than,
+            Kind::Start => &self.start,
+            Kind::Components | Kind::Other if either => &self.differs_from,
+            Kind::Components | Kind::Other => &self.differs,
         };
         words.fill(&with)
     }
 
     /// The name of the button that repairs; `None` where somebody has to draw.
-    pub fn repair(&self, cause: &Cause) -> Option<String> {
+    pub fn repair(&self, names: &PartWords, cause: &Cause) -> Option<String> {
         if cause.repair.is_empty() {
             return None;
         }
         Some(match cause.kind {
             Kind::Empty => self.copy.fill(&[("other", cause.other.as_str())]),
             Kind::Kinds => self.decompose.as_str().to_string(),
-            Kind::Components => self.add.fill(&[("master", cause.title.as_str())]),
+            Kind::Components => cause.lacks.as_ref()?.add(names, &cause.title),
             Kind::Order => self.fix_order.as_str().to_string(),
             Kind::Types => self.fix_types.as_str().to_string(),
             Kind::Direction => self.fix_way.as_str().to_string(),
             Kind::Start => self.fix_start.as_str().to_string(),
             Kind::Paths | Kind::Nodes | Kind::Other => return None,
         })
+    }
+}
+
+/// `response`, a letter whose masters don't match, says at the pointer which styles can't be calculated.
+pub fn tell(ui: &Ui, response: Response, font: &Arc<Font>, glyph: &str) -> Response {
+    if !response.hovered() {
+        return response;
+    }
+    let words = Env::of(ui).words::<MissingWords>();
+    match styles_of(ui.ctx(), font, glyph) {
+        Some(styles) => response.on_hover_text(words.missing(&styles)),
+        None => response.on_hover_text(words.unmatched.as_str()),
     }
 }
 
@@ -206,21 +235,16 @@ impl Edit {
     /// The row. `hidden` while Space shows the letters alone.
     pub(super) fn missing_row(&mut self, ui: &mut Ui, hidden: bool, cx: &mut PlaceCx<'_>) {
         let Some(told) = self.missing.follow(ui.ctx(), cx).filter(|_| !hidden) else { return };
-        let (look, words) = (Look::of(ui), Env::of(ui).words::<MissingWords>());
+        let (look, words, names) = (Look::of(ui), Env::of(ui).words::<MissingWords>(), Env::of(ui).words::<PartWords>());
         let paper = ui.max_rect();
         let row = Rect::from_min_max(pos2(paper.left(), (paper.bottom() - part::head()).max(paper.top())), paper.max);
-        let missing = words.missing(&told.styles);
-        let cause = told.cause.as_ref().map(|cause| words.cause(cause)).unwrap_or_default();
-        let cause = if told.about == told.glyph || cause.is_empty() {
-            cause
-        } else {
-            words.of_part.fill(&[("glyph", cx.view.doc.show(&told.about).as_str()), ("cause", cause.as_str())])
-        };
-        let repair = told.cause.as_ref().and_then(|cause| words.repair(cause));
+        let missing = if told.between || !told.styles.is_empty() { words.missing(&told.styles) } else { String::new() };
+        let cause = words.why(&names, &told, &cx.view.doc);
+        let repair = told.cause.as_ref().and_then(|cause| words.repair(&names, cause));
 
         // A press on it is not one on the canvas under it.
         self.canvas.labelled.push(row);
-        let whole = if cause.is_empty() { missing.clone() } else { format!("{missing}. {cause}") };
+        let whole = [missing.as_str(), cause.as_str()].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(". ");
         let cover = ui.interact(row, cx.slot.with("missing"), Sense::click_and_drag());
         cover.widget_info(|| WidgetInfo::labeled(Role::Label, true, whole.as_str()));
         ui.painter().rect_filled(row, 0.0, look.soft);
@@ -255,22 +279,15 @@ impl Edit {
 
         let sign = Rect::from_center_size(pos2(row.left() + part::SIDE + size::icon() / 2.0, row.center().y), vec2(size::icon(), size::icon()));
         icon::paint(ui.painter(), sign, Icon::Warning, size::icon(), look.warn);
-        let mut x = left;
-        let mut cut = false;
-        for (text, face, least) in [(&missing, bold(part::TEXT), 0.0), (&cause, font(part::TEXT), LEAST)] {
-            let wide = right - x;
-            if text.is_empty() {
-                continue;
-            }
-            if wide <= least {
-                cut = true;
-                continue;
-            }
-            let laid = lay_in(ui.painter(), text, face, look.text, wide);
-            cut |= laid.elided;
-            let at = Align2::LEFT_CENTER.anchor_size(pos2(x, row.center().y), laid.size()).min;
-            x += laid.size().x + part::L;
-            ui.painter().galley(at, laid, look.text);
+        // What can't be used is never cut for the cause.
+        let first = lay_in(ui.painter(), &missing, bold(part::TEXT), look.text, (right - left).max(0.0));
+        let mut cut = first.elided;
+        let x = if missing.is_empty() { left } else { left + first.size().x + part::L };
+        ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(left, row.center().y), first.size()).min, first, look.text);
+        if !cause.is_empty() {
+            let room = Rect::from_min_max(pos2(x, row.top()), pos2(right.max(x), row.bottom()));
+            let marked = words.reason(&names, &told, &cx.view.doc, Signs::Marked);
+            cut |= room.width() < LEAST || write_cause(ui, room, &marked, &told, cx);
         }
         if cut {
             cover.on_hover_text(whole);
@@ -286,6 +303,58 @@ impl Edit {
             None => {}
         }
     }
+}
+
+/// Writes the cause `text` from the left end of `room`, with the glyphs of its parts, twice as large, where it has a marker
+/// ([`Part::marked`]). Gives whether it was cut.
+fn write_cause(ui: &Ui, room: Rect, text: &str, told: &Told, cx: &PlaceCx<'_>) -> bool {
+    let look = Look::of(ui);
+    let face = || font(part::TEXT);
+    let parts: Vec<&Part> = match &told.cause {
+        Some(cause) if cause.kind == Kind::Kinds => cause.parts.iter().collect(),
+        Some(cause) => cause.lacks.iter().chain(&cause.extra).take(1).collect(),
+        None => Vec::new(),
+    };
+    let of_marker = |c: char| u32::from(c).checked_sub(MARKER).and_then(|at| usize::try_from(at).ok()).and_then(|at| parts.get(at)).copied();
+    let scale = 2.0 * part::TEXT / cx.view.em() as f32;
+    let middle = room.center().y;
+    let mut x = room.left();
+    let write = |x: &mut f32, text: &str| {
+        let laid = lay_in(ui.painter(), text, face(), look.text, room.right() - *x);
+        let at = Align2::LEFT_CENTER.anchor_size(pos2(*x, middle), laid.size()).min;
+        *x += laid.size().x;
+        let cut = laid.elided;
+        ui.painter().galley(at, laid, look.text);
+        cut
+    };
+    let mut rest = text;
+    while let Some((at, sign, part)) = rest.char_indices().find_map(|(at, c)| of_marker(c).map(|part| (at, c, part))) {
+        let (before, after) = rest.split_at(at);
+        if !before.is_empty() && write(&mut x, before) {
+            return true;
+        }
+        rest = after.strip_prefix(sign).unwrap_or_default();
+        let drawn = cx.view.get(&part.name);
+        match drawn.bounds.filter(|_| cell::stands(&cx.view, &part.name)) {
+            Some(bounds) => {
+                let wide = bounds.width() as f32 * scale;
+                if x + wide > room.right() {
+                    write(&mut x, "\u{2026}");
+                    return true;
+                }
+                let place = Rect::from_min_max(pos2(x, room.top()), pos2(x + wide, room.bottom()));
+                cell::fitted(ui.painter(), look, &cx.view, cx.ink, &part.name, (place, scale), look.text);
+                x += wide;
+            }
+            // Not drawn at this weight: as text.
+            None => {
+                if write(&mut x, part.sign.as_deref().unwrap_or(&part.name)) {
+                    return true;
+                }
+            }
+        }
+    }
+    !rest.is_empty() && write(&mut x, rest)
 }
 
 /// Opens Compatibility with the glyph and the master the row names.
@@ -313,7 +382,7 @@ fn pictures(ui: &mut Ui, words: &MissingWords, cx: &mut PlaceCx<'_>) {
     let named = middle.is_some();
     let middle = middle.unwrap_or_else(half);
     // The glyph in hand can't be calculated: another one shows how it should be.
-    let font_now = std::sync::Arc::clone(&cx.view.doc.font);
+    let font_now = Arc::clone(&cx.view.doc.font);
     let matches = |cx: &mut PlaceCx<'_>, name: &str| {
         font_now.glyph(name).is_some_and(|g| font_now.masters.iter().all(|m| g.layer(&m.id).is_some_and(is_drawn)))
             && cx.old_window().session.glyph_compat(name).is_some_and(|compat| compat.ok)
@@ -347,3 +416,6 @@ fn pictures(ui: &mut Ui, words: &MissingWords, cx: &mut PlaceCx<'_>) {
         ui.label(egui::RichText::new(text).font(font(size::TEXT)).color(look.text));
     }
 }
+
+#[cfg(test)]
+mod tests;

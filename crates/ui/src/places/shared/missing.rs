@@ -1,5 +1,5 @@
-//! What is missing of a glyph whose masters don't match: the styles, the first cause, the master it is said of, and what
-//! puts it right.
+//! What a glyph whose masters don't match lacks: the styles that can't be calculated, the first cause, the master it is
+//! said of, and what puts it right.
 //!
 //! The engine says which styles have no picture (`glyphcraft_interp::missing`) and why (`causes` of
 //! `interpolation.checkCompatibility`). Here one master is chosen to be named ([`Cause::layer`]): the one that differs
@@ -12,15 +12,18 @@
 //! dragged or a path is open. What it found last can be read anywhere in the window with [`of`].
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use egui::{Context, Id};
+use glyphcraft_engine::interp::Designspace;
+use glyphcraft_engine::interp::instance::is_drawn;
 use glyphcraft_engine::interp::labels::layer_title;
 use glyphcraft_engine::interp::missing;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::{Value, json};
 
+use super::part_names::{Outline, Part};
 use super::store::parts;
 use crate::places::PlaceCx;
 
@@ -87,17 +90,32 @@ pub struct Cause {
     /// What the drawing it is compared with is called.
     pub other: String,
     pub against: Against,
-    /// The path it is about, counted from 1.
+    /// The path it is about, counted from 1, and what a person sees in it.
     pub path: usize,
+    pub outline: Outline,
     /// How many paths, components or nodes the named drawing has, and the other.
     pub count: u64,
     pub others: u64,
     /// The named drawing is made of components, and the other is not.
     pub made: bool,
-    /// The component the named drawing lacks.
-    pub lacks: Option<String>,
+    /// The components of the drawing that is made of some, each once.
+    pub parts: Vec<Part>,
+    /// The component the named drawing lacks, and the one that only it has.
+    pub lacks: Option<Part>,
+    pub extra: Option<Part>,
     /// The steps that put the named drawing right; none where somebody has to draw.
     pub repair: Vec<Value>,
+}
+
+impl Cause {
+    /// Whether the sentence about it begins with the name of the master.
+    pub fn begins_with_a_name(&self) -> bool {
+        match self.kind {
+            Kind::Kinds | Kind::Paths | Kind::Other => true,
+            Kind::Components => self.lacks.is_none() && self.extra.is_none(),
+            Kind::Empty | Kind::Order | Kind::Nodes | Kind::Types | Kind::Direction | Kind::Start => false,
+        }
+    }
 }
 
 /// What is known of a glyph whose masters don't match.
@@ -109,6 +127,8 @@ pub struct Told {
     /// The names of the styles without a picture, in the order of the font; an empty one for a style without a name. None
     /// where the font has no styles between the masters.
     pub styles: Vec<String>,
+    /// There are no such styles, but weights between the masters that can't be calculated.
+    pub between: bool,
     /// The same styles by their place in the font, each with the nearest master that has a drawing.
     pub missing: Vec<missing::MissingStyle>,
     /// `None` where the engine names none.
@@ -134,6 +154,32 @@ fn key(slot: Id) -> Id {
 /// What Edit found missing of `glyph`, the glyph in hand of `slot`.
 pub fn of(ctx: &Context, slot: Id, glyph: &str) -> Option<Arc<Told>> {
     ctx.data(|d| d.get_temp::<Option<Arc<Told>>>(key(slot))).flatten().filter(|told| *told.glyph == *glyph)
+}
+
+/// The names of the styles without a picture of `glyph`, as in [`Told::styles`]; `None` where the font has styles and each
+/// has one. The last answer is kept, so it can be asked for in each pass while the pointer rests on a letter.
+pub fn styles_of(ctx: &Context, font: &Arc<Font>, glyph: &str) -> Option<Vec<String>> {
+    type Kept = (Weak<Font>, String, Option<Vec<String>>);
+    let id = Id::new("places.missing.styles");
+    if let Some((of, name, styles)) = ctx.data(|d| d.get_temp::<Kept>(id))
+        && of.as_ptr() == Arc::as_ptr(font)
+        && name == glyph
+    {
+        return styles;
+    }
+    let missing = Designspace::new(font).map(|space| missing::styles(font, &space, glyph)).unwrap_or_default();
+    let styles = (!missing.is_empty() || !has_styles(font)).then(|| names(font, &missing));
+    ctx.data_mut(|d| d.insert_temp::<Kept>(id, (Arc::downgrade(font), glyph.to_string(), styles.clone())));
+    styles
+}
+
+fn names(font: &Font, missing: &[missing::MissingStyle]) -> Vec<String> {
+    missing.iter().map(|style| font.instances.get(style.instance).map(|instance| instance.name.clone()).unwrap_or_default()).collect()
+}
+
+/// Whether the font has styles other than variable ones.
+fn has_styles(font: &Font) -> bool {
+    font.instances.iter().any(|style| style.kind.as_deref() != Some("variable"))
 }
 
 /// Whether something is being drawn or dragged: what is missing then is not the last word.
@@ -233,13 +279,17 @@ impl Watch {
         if cause.is_none() && missing.is_empty() {
             return None;
         }
-        let name = |style: &missing::MissingStyle| font.instances.get(style.instance).map(|instance| instance.name.clone()).unwrap_or_default();
-        let styles = missing.iter().map(name).collect();
-        Some(Told { glyph: held.name.as_str().into(), about: about.name.as_str().into(), styles, missing, cause })
+        let styles = names(font, &missing);
+        // Without an empty master the others blend.
+        let between = styles.is_empty() && !(has_styles(font) && cause.as_ref().is_some_and(|cause| cause.kind == Kind::Empty));
+        Some(Told { glyph: held.name.as_str().into(), about: about.name.as_str().into(), styles, between, missing, cause })
     }
 
     /// The first cause that keeps a weight between the masters of `glyph` from being calculated.
     fn cause(&self, font: &Font, glyph: &Glyph, cx: &mut PlaceCx<'_>) -> Option<Cause> {
+        if let Some(empty) = undrawn(font, glyph) {
+            return Some(empty);
+        }
         let reply = cx.query("interpolation.checkCompatibility", &json!({ "glyphs": [glyph.name], "startPoints": true })).ok()?;
         let causes = reply.pointer("/glyphs/0/causes")?.as_array()?;
         let stops = |told: &&Value| told.get("stops").and_then(Value::as_bool).unwrap_or(true);
@@ -257,10 +307,19 @@ impl Watch {
             }
         };
         let (named, other) = if turned { (second, first) } else { (first, second) };
+        let doc = std::rc::Rc::clone(&cx.view.doc);
         let number = |key: &str| told.get(key).and_then(Value::as_u64).unwrap_or_default();
         let (count, others) = if turned { (number("others"), number("count")) } else { (number("count"), number("others")) };
         let steps = told.get(if turned { "repairAgainst" } else { "repair" }).and_then(Value::as_array).cloned();
         let at = told.get("shape").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok()).unwrap_or_default();
+        let path = first.shapes.iter().take(at.saturating_add(1)).filter(|shape| matches!(shape, Shape::Path(_))).count().max(1);
+        let made = components(named).next().is_some() && !named.shapes.iter().any(|shape| matches!(shape, Shape::Path(_)));
+        let mut parts: Vec<Part> = Vec::new();
+        for name in components(if made { named } else { other }) {
+            if !parts.iter().any(|part| part.name == name) {
+                parts.push(Part::of(&doc, name));
+            }
+        }
         Some(Cause {
             kind,
             layer: named.id.clone(),
@@ -268,11 +327,15 @@ impl Watch {
             title: layer_title(font, named),
             other: layer_title(font, other),
             against,
-            path: first.shapes.iter().take(at.saturating_add(1)).filter(|shape| matches!(shape, Shape::Path(_))).count().max(1),
+            path,
+            // The named drawing is the one that may run the wrong way.
+            outline: Outline::of(other, path - 1),
             count,
             others,
-            made: components(named).next().is_some() && !named.shapes.iter().any(|shape| matches!(shape, Shape::Path(_))),
-            lacks: lacking(named, other),
+            made,
+            parts,
+            lacks: lacking(named, other).map(|name| Part::of(&doc, name)),
+            extra: lacking(other, named).map(|name| Part::of(&doc, name)),
             repair: steps.unwrap_or_default(),
         })
     }
@@ -294,12 +357,36 @@ impl Watch {
     }
 }
 
+/// The first master that `glyph` has no layer of, while another one has a drawing: as an empty one, which nothing can be
+/// copied into yet.
+fn undrawn(font: &Font, glyph: &Glyph) -> Option<Cause> {
+    let drawn = glyph.layers.iter().find(|layer| layer.is_master_layer() && is_drawn(layer))?;
+    let master = font.masters.iter().find(|master| glyph.layer(&master.id).is_none())?;
+    Some(Cause {
+        kind: Kind::Empty,
+        layer: master.id.clone(),
+        master: master.id.clone(),
+        title: font.master_label(master).to_string(),
+        other: layer_title(font, drawn),
+        against: Against::Rest,
+        path: 1,
+        outline: Outline::default(),
+        count: 0,
+        others: 0,
+        made: false,
+        parts: Vec::new(),
+        lacks: None,
+        extra: None,
+        repair: Vec::new(),
+    })
+}
+
 fn components(layer: &Layer) -> impl Iterator<Item = &str> {
     layer.shapes.iter().filter_map(|shape| if let Shape::Component(c) = shape { Some(c.glyph.as_str()) } else { None })
 }
 
 /// The first component `other` has more often than `layer`.
-fn lacking(layer: &Layer, other: &Layer) -> Option<String> {
+fn lacking<'a>(layer: &Layer, other: &'a Layer) -> Option<&'a str> {
     let count = |layer: &Layer, name: &str| components(layer).filter(|part| *part == name).count();
-    components(other).find(|name| count(layer, name) < count(other, name)).map(str::to_string)
+    components(other).find(|name| count(layer, name) < count(other, name))
 }
