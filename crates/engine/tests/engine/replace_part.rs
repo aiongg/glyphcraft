@@ -185,8 +185,17 @@ fn a_corner_is_replaced_only_by_a_corner_that_sits_the_same_way() {
         assert_eq!(names(&out["skipped"]), ["stem"], "{to}: {out}");
         assert_eq!(used(&s), before);
     }
+    // An old version of the new corner has the old one, and would become a corner of itself.
+    s.edit("kept", |f| {
+        let hints = f.glyph("stem").unwrap().layers[0].info.hints.clone();
+        let mut kept = Layer::new(ids[0].as_str(), 500.0);
+        (kept.id, kept.info.hints) = ("kept".to_string(), hints);
+        f.glyph_mut("_corner.two").unwrap().layers.push(kept);
+        Ok(())
+    })
+    .unwrap();
     let out = run(&mut s, "component.replaceInGlyphs", json!({"from": "_corner.one", "to": "_corner.two"}));
-    assert_eq!(out["glyphs"], json!(["stem"]), "{out}");
+    assert_eq!((names(&out["glyphs"]), names(&out["skipped"])), (vec!["stem"], vec!["_corner.two"]), "{out}");
     assert!(used(&s).iter().all(|h| h.to_string().contains("_corner.two")), "{:?}", used(&s));
 }
 
@@ -265,4 +274,44 @@ fn layers_nobody_draws_from_change_unchecked_and_a_pinned_layer_has_to_be_there(
         skipped.unwrap()["reason"].as_str().unwrap().to_string()
     };
     assert!(reason(&out).contains("is drawn from"), "{out}");
+}
+
+/// The accent stands on the `top` of `hat`, in `stack` and through `inner` in `outer`. `base` below has one too, on which it
+/// would drop.
+#[test]
+fn a_part_that_no_longer_offers_the_anchor_is_refused_though_another_one_has_it() {
+    for (host, user) in [("stack", "stack"), ("inner", "outer")] {
+        for (to, taken) in [("hat.bare", false), ("hat.high", true)] {
+            let (mut s, ids) = session();
+            s.edit("stacked", |f| {
+                let under = [("_top", 0.0, 500.0), ("_top", 0.0, 520.0)];
+                add(f, "hat", &[under, [("top", 0.0, 600.0), ("top", 0.0, 620.0)]]);
+                add(f, "hat.bare", &[under]);
+                add(f, "hat.high", &[under, [("top", 0.0, 650.0), ("top", 0.0, 680.0)]]);
+                let glyphs = [("stack", &["base", "hat", "acute"][..]), ("inner", &["base", "hat"][..]), ("outer", &["inner", "acute"][..])];
+                for (name, parts) in glyphs {
+                    add(f, name, &[]);
+                    for layer in f.glyph_mut(name).unwrap().layers.iter_mut() {
+                        layer.shapes = parts.iter().map(|part| Shape::Component(Component::new(*part, 0.0, 0.0))).collect();
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+            for name in ["hat", "hat.bare", "hat.high"] {
+                for id in &ids {
+                    run(&mut s, "path.addPath", json!({"glyph": name, "layer": id, "nodes": rect(0.0, 510.0, 40.0, 590.0)}));
+                }
+            }
+            let height = |s: &Session| ids.clone().map(|id| parts(s, user, &id).last().unwrap().2);
+            assert_eq!(height(&s), [100.0, 100.0], "{user}");
+            let out = run(&mut s, "component.replaceInGlyphs", json!({"from": "hat", "to": to, "glyphs": [host]}));
+            assert_eq!(names(&out["skipped"]).is_empty(), taken, "{host} {to}: {out}");
+            assert_eq!(height(&s), if taken { [150.0, 160.0] } else { [100.0, 100.0] }, "{host} {to}");
+            if !taken {
+                let reason = out["skipped"][0]["reason"].as_str().unwrap();
+                assert!(reason.contains("`acute`") && reason.contains("on `top` of `base` instead"), "{reason}");
+            }
+        }
+    }
 }

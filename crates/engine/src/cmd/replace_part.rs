@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 use super::attach_segment::{BRUSH, SEGMENT};
 use super::corner::set_entry;
-use super::holds::{Lost, layer_name, lost_hold};
+use super::holds::{Change, layer_name, lost_hold};
 use super::{CommandSpec, cmd, has_doc};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -159,8 +159,9 @@ impl Swap<'_> {
             if swapped.is_empty() && behind.is_empty() {
                 continue;
             }
-            if !(swapped.components.is_empty() && behind.components.is_empty()) && self.within.contains(&glyph.name) {
-                return Err(format!("a component of `{}` in `{}` would make the glyph contain itself", self.to, glyph.name));
+            let components = !(swapped.components.is_empty() && behind.components.is_empty());
+            if glyph.name == self.to || (components && self.within.contains(&glyph.name)) {
+                return Err(format!("`{}` in `{}` would make the glyph contain itself", self.to, glyph.name));
             }
             if !layer.is_backup_layer() {
                 for &(_, kind) in &swapped.hints {
@@ -247,16 +248,16 @@ impl Swap<'_> {
 
     fn all_held(&self, next: &Font, name: &str) -> std::result::Result<(), String> {
         let (from, to) = (self.from, self.to);
-        if let Some(Lost { swapped, part, anchor, layer }) = lost_hold(self.font, next, name)? {
-            return Err(if swapped {
-                format!("`{to}` has no anchor to stand on `{anchor}` with, as `{from}` does ({layer})")
+        if let Some(lost) = lost_hold(&Change::Part, self.font, next, name)? {
+            return Err(if lost.swapped && lost.is_free() {
+                format!("`{to}` has no anchor to stand on `{}` with, as `{from}` does ({})", lost.anchor, lost.layer)
             } else {
-                format!("`{to}` has no anchor `{anchor}` for `{part}` to stand on ({layer})")
+                format!("with `{to}` for `{from}`, `{}` {}", lost.part, lost.told())
             });
         }
         for user in self.index.users(name) {
-            if let Some(Lost { part, anchor, layer, .. }) = lost_hold(self.font, next, &user)? {
-                return Err(format!("`{part}` in `{user}`, which is built with it, would no longer stand on `{anchor}` ({layer})"));
+            if let Some(lost) = lost_hold(&Change::Part, self.font, next, &user)? {
+                return Err(format!("`{}` in `{user}`, which is built with it, {}", lost.part, lost.told()));
             }
         }
         Ok(())

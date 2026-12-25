@@ -1,10 +1,52 @@
-//! Whether a change to one glyph leaves a component of another one without the anchor it stood on.
+//! Whether a change to one glyph leaves a component of it, or of another glyph, without the anchor it stood on.
 //!
 //! A component stands on an anchor of what is before it on its layer, and that may offer an anchor of a glyph several
 //! composites down. So a change is judged by its result: [`lost_hold`] lays a glyph out in the font before and after.
+//!
+//! The same anchor means the same name offered by the same part. When a circumflex loses its `top`, the acute over it finds
+//! the `top` of the letter and drops onto the circumflex: it stands on an anchor of that name, and has lost its hold. What
+//! the change put in place of another part, or added, counts as the same: standing on that is what was asked for.
 
-use glyphcraft_components::align;
+use glyphcraft_components::align::{self, Hold, Step};
 use glyphcraft_model::{Font, Layer, Shape};
+
+/// What a command changes in a glyph.
+pub(super) enum Change<'a> {
+    /// A part has another glyph, at the same place in the list of shapes.
+    Part,
+    /// The glyph `letter` got the mark `form`, or has it for another form.
+    Mark { letter: &'a str, form: &'a str },
+}
+
+impl Change<'_> {
+    /// Whether `now`, on `host`, is what the anchor of `was` came from: all the way down, or as far as the changed part.
+    pub fn same_hold(&self, host: &str, was: &Hold, now: &Hold) -> bool {
+        if was.anchor != now.anchor {
+            return false;
+        }
+        let mut host = host;
+        for at in 0..was.by.len().max(now.by.len()) {
+            let (Some(old), Some(new)) = (was.by.get(at), now.by.get(at)) else { return false };
+            match self {
+                Change::Part if old.shape != new.shape => return false,
+                Change::Part if old.glyph != new.glyph => return true,
+                Change::Mark { letter, form } if host == *letter => {
+                    if new.glyph == *form {
+                        return true;
+                    }
+                    // The new mark may stand before it on the layer.
+                    if old.glyph != new.glyph {
+                        return false;
+                    }
+                }
+                _ if old != new => return false,
+                _ => {}
+            }
+            host = &new.glyph;
+        }
+        true
+    }
+}
 
 /// An aligned component that stood on an anchor and no longer does.
 pub(super) struct Lost {
@@ -13,13 +55,46 @@ pub(super) struct Lost {
     /// Its glyph after the change.
     pub part: String,
     pub anchor: String,
+    /// The glyph whose anchor of the same name it would stand on instead.
+    instead: Option<String>,
     /// What messages call the layer.
     pub layer: String,
 }
 
+impl Lost {
+    /// Whether it stands on nothing after the change.
+    pub fn is_free(&self) -> bool {
+        self.instead.is_none()
+    }
+
+    /// What happens to it, after its name.
+    pub fn told(&self) -> String {
+        let (anchor, layer) = (&self.anchor, &self.layer);
+        match &self.instead {
+            Some(other) => format!("would stand on `{anchor}` of `{other}` instead ({layer})"),
+            None => format!("would no longer stand on `{anchor}` ({layer})"),
+        }
+    }
+
+    /// `None` when the hold `was` of a component of `host` is among `holds`, those after `change`.
+    pub fn of(change: &Change, host: &str, was: &Hold, holds: &[Hold], font: &Font, old: &Layer, new: &Layer) -> Option<Self> {
+        let now = holds.iter().find(|h| h.shape == was.shape);
+        if now.is_some_and(|now| change.same_hold(host, was, now)) {
+            return None;
+        }
+        let part = |layer: &Layer| match layer.shapes.get(was.shape) {
+            Some(Shape::Component(c)) => c.glyph.clone(),
+            _ => "a component".to_string(),
+        };
+        let instead = now.filter(|now| now.anchor == was.anchor).and_then(|now| now.by.last()).map(|step: &Step| step.glyph.clone());
+        let now = part(new);
+        Some(Lost { swapped: part(old) != now, part: now, anchor: was.anchor.clone(), instead, layer: layer_name(font, new) })
+    }
+}
+
 /// The first aligned component of `glyph`, on a layer that counts in the font, that stood on an anchor in `before` and
-/// does not in `after`. The layers hold the same shapes in the same order in both.
-pub(super) fn lost_hold(before: &Font, after: &Font, glyph: &str) -> std::result::Result<Option<Lost>, String> {
+/// does not in `after`, which is `before` with `change`. The layers hold the same shapes in the same order in both.
+pub(super) fn lost_hold(change: &Change, before: &Font, after: &Font, glyph: &str) -> std::result::Result<Option<Lost>, String> {
     let (Some(was), Some(now)) = (before.glyph(glyph), after.glyph(glyph)) else { return Ok(None) };
     for old in was.layers.iter().filter(|l| !l.is_backup_layer()) {
         let Some(new) = now.layers.iter().find(|l| l.id == old.id) else { continue };
@@ -29,13 +104,8 @@ pub(super) fn lost_hold(before: &Font, after: &Font, glyph: &str) -> std::result
             continue;
         }
         let holds = align::held_by(after, now, new).map_err(|e| e.to_string())?;
-        if let Some((shape, anchor)) = held.into_iter().find(|h| !holds.contains(h)) {
-            let part = |layer: &Layer| match layer.shapes.get(shape) {
-                Some(Shape::Component(c)) => c.glyph.clone(),
-                _ => String::new(),
-            };
-            let now = part(new);
-            return Ok(Some(Lost { swapped: part(old) != now, part: now, anchor, layer: layer_name(after, new) }));
+        if let Some(lost) = held.iter().find_map(|hold| Lost::of(change, glyph, hold, &holds, after, old, new)) {
+            return Ok(Some(lost));
         }
     }
     Ok(None)

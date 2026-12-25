@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Accent",
             [],
             None,
-            "{mark: name, glyphs?: [names] (default every letter glyph.markPlaces groups as \"lacks\" or \"missing\", locked ones aside)} gives the mark to the letters, in one undo step. A letter the font lacks is added; one that holds its letter alone gets the mark component on every master, on its anchor; one that holds another form of the mark, only when named here, has that component pointed at the new form. `mark` names a plain mark, and each letter takes the form its recipe prefers, or a form with a suffix, and each takes exactly that. A letter whose accent is drawn stays as it is, and so does one on which the mark would neither stand on an anchor nor where other letters have it, or would come under a mark that is there. A letter whose base has nothing drawn yet gets the mark, which goes on its anchor with the first outline; `waiting` names those among the added and changed → {mark, added: [names], changed: [names], waiting: [{glyph, reason}], skipped: [{glyph, reason}]}",
+            "{mark: name, glyphs?: [names] (default every letter glyph.markPlaces groups as \"lacks\" or \"missing\", locked ones aside)} gives the mark to the letters, in one undo step. A letter the font lacks is added; one that holds its letter alone gets the mark component on each of its master and intermediate layers, on its anchor; one that holds another form of the mark, only when named here, has that component pointed at the new form. `mark` names a plain mark, and each letter takes the form its recipe prefers, or a form with a suffix, and each takes exactly that. A letter whose accent is drawn stays as it is, and so does one on which the mark would neither stand on an anchor nor where other letters have it, or would come under a mark that is there. A letter whose base has nothing drawn yet gets the mark, which goes on its anchor with the first outline; `waiting` names those among the added and changed → {mark, added: [names], changed: [names], waiting: [{glyph, reason}], skipped: [{glyph, reason}]}",
             has_doc,
             add_mark
         ),
@@ -227,7 +227,7 @@ impl<'a> Look<'a> {
             insert_by_sort_key(font, self.data, vec![glyph]).map_err(|e| e.to_string())?;
         }
         first_places::ready_parts(font, self.data, &letter.name, &letter.parts).map_err(|e| e.to_string())?;
-        let mut giving = Giving::new(self, font, letter)?;
+        let mut giving = Giving::new(self, &before, font, letter)?;
         let Some(old) = font.glyph(&letter.name).cloned() else { return Err(format!("there is no glyph `{}`", letter.name)) };
         let mut glyph = Glyph::clone(&old);
         for layer in glyph.layers.iter_mut().filter(|l| l.is_source_layer()) {
@@ -237,7 +237,7 @@ impl<'a> Look<'a> {
             let mut slot = font.glyph_mut(&letter.name).map_err(|e| e.to_string())?;
             *slot = glyph;
         }
-        let waits = giving.check(&before, font)?;
+        let waits = giving.check(font)?;
         Ok(Given { new, waits })
     }
 }
