@@ -452,9 +452,11 @@ fn remembered_nodes_follow_the_glyph() {
 fn nodes_stay_selected_when_their_glyph_gets_another_name() {
     let mut app = edit_app();
     shell(&mut app, "selection.set", json!({"points": [[0, 2]]}));
-    run(&mut app, "glyph.rename", json!({"glyph": "A", "newName": "A.round", "updateInfo": false}));
+    app.run_now(Msg::run("glyph.rename", json!({"glyph": "A", "newName": "A.round", "updateInfo": false})), false).unwrap();
+    app.drain();
     assert_eq!((app.view.selected().target().unwrap().glyph.as_str(), selection(&app)), ("A.round", json!({"points": [[0, 2]]})));
-    run(&mut app, "edit.undo", json!({}));
+    app.run_now(Msg::run("edit.undo", json!({})), false).unwrap();
+    app.drain();
     assert_eq!((app.view.selected().target().unwrap().glyph.as_str(), selection(&app)), ("A", json!({"points": [[0, 2]]})));
 }
 

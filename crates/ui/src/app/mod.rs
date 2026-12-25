@@ -326,7 +326,7 @@ pub struct GlyphCraftApp {
     pub space_preview: crate::shell::space_center::drag::SpacePreview,
     /// The Bitmap Glyph Editor's pixel canvas: its view and its pointer tool.
     pub bitmap_canvas: crate::shell::bitmap_editor::BitmapCanvas,
-    /// The toolbox, the selection and the running interaction.
+    /// The toolbox and the running interaction.
     pub tools: crate::canvas::tools::Tools,
     /// The gradient knob drag in progress (`canvas::color::knobs`).
     pub knobs: crate::canvas::color::knobs::KnobDrag,
