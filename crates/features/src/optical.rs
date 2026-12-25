@@ -94,12 +94,12 @@ pub fn layer_bounds(layer: &Layer, offset: OpticalOffset) -> (f64, f64) {
 }
 
 /// What the bounds are written for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BoundsTarget<'a> {
     /// A static font: the bounds of this master's layers.
     Master(&'a str),
-    /// The variable font: the bounds of every master.
-    Variable,
+    /// The variable font with these axes and masters: the bounds of each of its masters.
+    Variable(&'a FeatureAxes),
 }
 
 /// The `lfbd` and `rtbd` feature entries for `glyphs`, each a pair (name in the compiled font,
@@ -108,16 +108,14 @@ pub enum BoundsTarget<'a> {
 pub fn bounds_features(font: &Font, glyphs: &[(&str, &str)], target: BoundsTarget, warnings: &mut Vec<String>) -> Vec<Snippet> {
     let masters: Vec<&Master> = match target {
         BoundsTarget::Master(id) => font.masters.iter().filter(|m| m.id == id).take(1).collect(),
-        BoundsTarget::Variable => font.masters.iter().collect(),
+        BoundsTarget::Variable(axes) => axes.masters.iter().filter_map(|m| font.masters.get(m.index)).collect(),
     };
     if masters.is_empty() {
         return Vec::new();
     }
     let offsets: Vec<OpticalOffset> = masters.iter().map(|m| OpticalOffset::of_master(m)).collect();
-    // Variable values are written against every master of the font, in its order, which is
-    // `masters` for the variable target.
     let axes = match target {
-        BoundsTarget::Variable if !font.axes.is_empty() => Some(FeatureAxes::from_font(font)),
+        BoundsTarget::Variable(axes) if !axes.axes.is_empty() => Some(axes),
         _ => None,
     };
     let mut left = String::new();
@@ -155,7 +153,7 @@ pub fn bounds_features(font: &Font, glyphs: &[(&str, &str)], target: BoundsTarge
             }
             continue;
         }
-        let written = value_text(&lefts, axes.as_ref()).and_then(|l| Ok((l, value_text(&rights, axes.as_ref())?)));
+        let written = value_text(&lefts, axes).and_then(|l| Ok((l, value_text(&rights, axes)?)));
         match written {
             Ok((l, r)) => {
                 if let Some(l) = l {
