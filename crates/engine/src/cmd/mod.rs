@@ -297,6 +297,7 @@ mod detect;
 mod display_aids;
 mod display_strings;
 mod drag_aids;
+mod drawn_shape;
 pub mod encodings;
 pub mod every_master;
 mod export_check;
@@ -316,6 +317,7 @@ mod hint_view;
 mod kerning_audit;
 pub mod layer_display;
 pub(crate) mod macro_chosen;
+mod make_shape;
 pub mod math_base;
 pub mod measurements;
 pub(crate) mod metrics_files;
@@ -792,6 +794,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     detect::specs,
     shape_places::specs,
     add_shape::specs,
+    make_shape::specs,
     expressions::specs,
     construction::specs,
     related::specs,

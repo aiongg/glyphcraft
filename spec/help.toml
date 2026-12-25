@@ -428,6 +428,8 @@
 "glyph.setComponents" = "Adds or removes components on a glyph layer until they match the list you give."
 "component.setInstanceLocation" = "Draws a component from a chosen master, layer or design location of its glyph, or clears that choice."
 "font.convert" = "Converts font files to another format or outline type, with options to subset or adjust them on the way."
+"cornerComponent.fromSelection" = "Makes a corner glyph of the drawing you select at a corner, and links equal corners of the glyph to it."
+"capComponent.fromSelection" = "Makes a cap glyph of the drawing you select at the end of a stroke, and links equal ends of the glyph to it."
 "cornerComponent.add" = "Attaches a corner glyph to the chosen nodes or path crossings."
 "cornerComponent.setGlyph" = "Swaps the corner glyph used by the chosen corners and keeps their position and settings."
 "cornerComponent.setScale" = "Sets the horizontal and vertical scale of the chosen corners, or mirrors them."

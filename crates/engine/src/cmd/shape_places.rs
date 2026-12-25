@@ -50,7 +50,7 @@ pub const MAX_GLYPH_WORK: usize = 40_000_000;
 /// How far from its line, or from the zone between the line and its overshoot, a stem may end, as a share of the em.
 pub const HEIGHT_TOLERANCE: f64 = 0.01;
 /// What the fitting takes for each unit of [`attach::fitting_cost`], in work units.
-const FIT_WORK: usize = 20;
+pub(super) const FIT_WORK: usize = 20;
 /// How much shorter than the shape a side of the stem may be, in font units.
 const SHORT_SLACK: f64 = 1.0;
 
@@ -433,6 +433,30 @@ impl Place {
             }
         })
     }
+}
+
+/// The layers of `glyph` that take a shape together with its layer `own`, which comes first: those that blend with it and are
+/// built the same. The others are listed, each with the reason.
+pub(super) fn taking_part<'g>(font: &Font, glyph: &'g Glyph, own: &'g Layer) -> (Vec<&'g Layer>, Vec<Value>) {
+    let mut take = vec![own];
+    let mut skipped = Vec::new();
+    for layer in blends_with(glyph, own) {
+        match differs(layer, own, true) {
+            None => take.push(layer),
+            Some(why) => {
+                skipped.push(json!({"layer": layer.id, "why": why.word(), "reason": format!("{}: {}", layer_title(font, layer), why.reason())}));
+            }
+        }
+    }
+    for master in font.masters.iter().filter(|m| glyph.layer(&m.id).is_none()) {
+        let reason = format!("{}: {}", font.master_label(master), "it is empty");
+        skipped.push(json!({"layer": master.id, "why": "empty", "reason": reason}));
+    }
+    for layer in glyph.layers.iter().filter(|l| l.is_source_layer() && l.info.attrs.axis_rules != own.info.attrs.axis_rules) {
+        let reason = format!("{}: it is an alternate for a part of the range", layer_title(font, layer));
+        skipped.push(json!({"layer": layer.id, "why": "alternate", "reason": reason}));
+    }
+    (take, skipped)
 }
 
 /// The alignment of a shape at a corner whose level edge begins there (`leaves`) or ends there: it turns with that edge.
@@ -855,27 +879,7 @@ impl<'f> Planner<'f> {
 
     /// The layers that take part, `own` first, and the entries of the others.
     fn layers<'g>(&self, glyph: &'g Glyph, own: &'g Layer) -> (Vec<&'g Layer>, Vec<Value>) {
-        let mut take = vec![own];
-        let mut skipped = Vec::new();
-        if self.wanted.layer.is_some() {
-            return (take, skipped);
-        }
-        for layer in blends_with(glyph, own) {
-            match differs(layer, own, true) {
-                None => take.push(layer),
-                Some(why) => skipped
-                    .push(json!({"layer": layer.id, "why": why.word(), "reason": format!("{}: {}", layer_title(self.font, layer), why.reason())})),
-            }
-        }
-        for master in self.font.masters.iter().filter(|m| glyph.layer(&m.id).is_none()) {
-            let reason = format!("{}: {}", self.font.master_label(master), "it is empty");
-            skipped.push(json!({"layer": master.id, "why": "empty", "reason": reason}));
-        }
-        for layer in glyph.layers.iter().filter(|l| l.is_source_layer() && l.info.attrs.axis_rules != own.info.attrs.axis_rules) {
-            let reason = format!("{}: it is an alternate for a part of the range", layer_title(self.font, layer));
-            skipped.push(json!({"layer": layer.id, "why": "alternate", "reason": reason}));
-        }
-        (take, skipped)
+        if self.wanted.layer.is_some() { (vec![own], Vec::new()) } else { taking_part(self.font, glyph, own) }
     }
 
     /// Between which heights a stem of `glyph` ends in `master`; `None` when the font has no such line.

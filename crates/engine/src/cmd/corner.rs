@@ -419,7 +419,7 @@ impl Turn {
 
 /// Whether the level one of the two strokes at `node` begins there: the one nearer to level, where that is plain. `None` for two
 /// steep strokes and for two that run much the same way.
-fn level_edge_leaves(segments: &[Segment], node: usize) -> Option<bool> {
+pub(super) fn level_edge_leaves(segments: &[Segment], node: usize) -> Option<bool> {
     /// How far along a stroke its direction is read.
     const NEAR: f64 = 0.01;
     /// The level one is at most this many degrees from level, and the other one at least [`APART`] more.
