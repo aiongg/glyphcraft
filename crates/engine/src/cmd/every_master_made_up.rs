@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{Point, Vec2};
 use glyphcraft_model::corner::CornerHint;
-use glyphcraft_model::{Alignment, Anchor, AxisRule, Component, Dimension, Font, Layer, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_model::{Alignment, Anchor, Axis, AxisRule, Component, Dimension, Font, Layer, Node, NodeKind, Path, Shape, Transform};
 
 /// SplitMix64 (Vigna, public domain).
 pub struct Rng(pub u64);
@@ -48,8 +48,23 @@ const PUSHED: f64 = 35.0;
 /// The masters of the made-up fonts, on a weight axis at 100, 200 and 300.
 pub const MASTERS: [&str; 3] = ["m01", "m02", "m03"];
 
-/// `blank` with the glyphs that the drawings are made with: bases of components, a corner, a cap, a segment and a brush.
-pub fn with_parts(font: &mut Font) {
+/// A font with the first `count` of [`MASTERS`], and what the drawings are made with: bases of components, a corner, a cap, a segment
+/// and a brush.
+pub fn blank(count: usize) -> Arc<Font> {
+    let mut font = Font::new("Made up");
+    Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+    let first = font.default_master().unwrap().clone();
+    let master = |(nth, id): (usize, &&str)| {
+        let mut master = first.clone();
+        (master.id, master.name, master.location) = (id.to_string(), ["Regular", "Bold", "Black"][nth].into(), vec![100.0 * (nth + 1) as f64]);
+        master
+    };
+    *Arc::make_mut(&mut font.masters) = MASTERS.iter().take(count).enumerate().map(master).collect();
+    with_parts(&mut font);
+    Arc::new(font)
+}
+
+fn with_parts(font: &mut Font) {
     let lines = |closed: bool, points: &[(f64, f64)]| Path::new(closed, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
     let component = |name: &str| Shape::Component(Component::new(name, 5.0, 0.0));
     let ends = vec![Anchor::new("start", 0.0, 0.0), Anchor::new("end", 100.0, 0.0)];

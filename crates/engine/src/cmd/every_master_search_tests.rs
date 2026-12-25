@@ -406,7 +406,7 @@ fn locks_hold(case: &Case, (before, after): (&Font, &Font)) -> std::result::Resu
     let (id, params) = case.steps.last().unwrap();
     let Some(lock) = respects(id) else { return Ok(()) };
     for name in &case.glyphs {
-        let part = Part::of(before, name, &case.hand, Some(names_parts(params)));
+        let part = Part::of(before, name, &case.hand, Some(names_parts(params)), false);
         let ids: Vec<&String> = std::iter::once(&part.own).chain(&part.take).collect();
         let there: Vec<(&Layer, &Layer)> = ids.iter().filter_map(|id| Some((layer(before, name, id)?, layer(after, name, id)?))).collect();
         let places: BTreeSet<usize> =
@@ -563,12 +563,7 @@ fn number(key: &str) -> Option<u64> {
 
 /// Searches with the commands whose place in the list, by fours, is `nth`.
 fn search(nth: usize) {
-    let blank = |count: usize| {
-        let mut font = Font::clone(super::tests::font(count).font().unwrap());
-        made_up::with_parts(&mut font);
-        Arc::new(font)
-    };
-    let blanks = [blank(2), blank(3), blank(3)];
+    let blanks = [made_up::blank(2), made_up::blank(3), made_up::blank(3)];
     let (only, first, count) =
         (number("GLYPHCRAFT_SYNC_SEED"), number("GLYPHCRAFT_SYNC_FIRST").unwrap_or(1), number("GLYPHCRAFT_SYNC_CASES").unwrap_or(CASES));
     let seeds = only.map_or(first..first + count, |seed| seed..seed + 1);

@@ -234,9 +234,12 @@ says how each goes to the other masters.
   named; when nodes or shapes go with them it takes part.
 - Convert to Quadratic is worked out once for all masters that match, so they still match afterwards.
 - Correct Path Direction takes the order of the shapes and the start nodes from the master in use, and turns each path where its own
-  drawing needs it, whether the master in use has anything wrong or not. A master that is built differently is put right by
-  itself. The message names a master that changed alone, "Path direction corrected in Bold only", and says so when there was
-  nothing to do: "Nothing changed. All paths run the right way."
+  drawing needs it, whether the master in use has anything wrong or not. A master that differs only by the direction of a path
+  matches afterwards; one that is built differently is put right by itself. The message says so when there was nothing to do:
+  "Nothing changed. All paths run the right way.", with "Not checked: …" for layers of another range, or "Nothing changed. There
+  are no paths."
+- The message counts the masters, and names the layer when only one has changed: "Path direction corrected in Bold only", "2
+  composites created in Regular only".
 - With several glyphs the message counts those that changed in every master: "Extremes added in 10 of 12 glyphs, 3 masters. Bold
   doesn’t match: a, b.", or "Not possible in Bold: a, b." It names three at most, then "and 14 more". Its button, "Show 2 Glyphs",
   opens Glyphs at that master with those glyphs selected. A message with a button stays 10 seconds, and as long as the pointer is

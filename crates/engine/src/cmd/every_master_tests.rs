@@ -8,10 +8,11 @@ use glyphcraft_model::corner::{CornerHint, CornerTarget, corner_hint};
 use glyphcraft_model::{Alignment, Anchor, Axis, Component, Glyph, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
+use super::unlike;
 use crate::Session;
 
 /// A font with `count` masters m01, m02… on a weight axis, and n with a rectangle in each, wider from master to master.
-pub(super) fn font(count: usize) -> Session {
+fn font(count: usize) -> Session {
     let mut s = Session::with_document();
     s.execute("path.addRectangle", &json!({"glyph": "n", "x": 50, "y": 0, "width": 100, "height": 500})).unwrap();
     s.edit("masters", |font| {
@@ -366,6 +367,75 @@ fn directions_are_put_right_in_every_master_by_its_own_need() {
                     assert!(*n(&s) == *before, "{case}: one undo");
                 }
             }
+        }
+    }
+}
+
+/// `n` with one path in each master, by its nodes from the first on.
+fn with_paths(paths: &[Path]) -> Session {
+    let mut s = font(paths.len());
+    each(&mut s, |nth, layer| layer.shapes = vec![Shape::Path(paths[nth].clone())]);
+    s
+}
+
+fn points(layer: &Layer) -> Vec<(f64, f64)> {
+    let Shape::Path(path) = &layer.shapes[0] else { panic!("no path") };
+    path.nodes.iter().map(|node| (node.x, node.y)).collect()
+}
+
+/// A path that is turned in one master and not in the other has the same nodes at the same places in both afterwards, also where
+/// another node is the lowest in one of them, and where the path begins at another node than the lowest.
+#[test]
+fn a_path_that_is_turned_in_one_master_begins_where_the_others_do() {
+    let lines = |points: &[(f64, f64)]| Path::new(true, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
+    let regular = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
+    // The node at the right is the lowest.
+    let bold = [(0.0, 10.0), (120.0, 0.0), (120.0, 100.0), (0.0, 100.0)];
+    for from in 0..4 {
+        for wrong in [[false, false], [false, true], [true, false], [true, true]] {
+            let case = format!("from node {from}, wrong {wrong:?}");
+            let path = |points: &[(f64, f64)], wrong: bool| {
+                let mut path = lines(points);
+                path.nodes.rotate_left(from);
+                if wrong {
+                    path.reverse();
+                }
+                path
+            };
+            let mut s = with_paths(&[path(&regular, wrong[0]), path(&bold, wrong[1])]);
+            let (_, _, reply) = every(&mut s, "path.correctPathDirection", json!({"glyph": "n", "layer": "m01"}));
+            let glyph = n(&s);
+            let pairs: Vec<_> = points(&glyph.layers[0]).into_iter().zip(points(&glyph.layers[1])).collect();
+            for (at, there) in pairs {
+                let nth = regular.iter().position(|point| *point == at).unwrap();
+                assert_eq!(there, bold[nth], "{case}: {reply}");
+            }
+            assert_eq!(directions(&s), [[true], [true]], "{case}");
+        }
+    }
+}
+
+/// A master that differs from the one in hand only by the direction of a path with curves takes part and matches afterwards.
+#[test]
+fn a_master_that_differs_by_direction_alone_matches_after_correct_path_direction() {
+    let curves = |more: f64, wrong: bool| {
+        let Shape::Path(mut path) = curved(more, false) else { panic!("no path") };
+        path.nodes[3].y -= more;
+        if wrong {
+            path.reverse();
+        }
+        path
+    };
+    for wrong in [[false, true], [true, false]] {
+        let mut s = with_paths(&[curves(0.0, wrong[0]), curves(10.0, wrong[1])]);
+        let font = s.font().unwrap();
+        assert_eq!(unlike(font, "n", "m01").len(), 1, "they don't match to begin with");
+        let (_, skipped, reply) = every(&mut s, "path.correctPathDirection", json!({"glyph": "n", "layer": "m01"}));
+        assert!(skipped.is_empty() && unlike(s.font().unwrap(), "n", "m01").is_empty(), "{wrong:?}: {reply}");
+        assert_eq!(directions(&s), [[true], [true]], "{wrong:?}");
+        let glyph = n(&s);
+        for (a, b) in points(&glyph.layers[0]).into_iter().zip(points(&glyph.layers[1])) {
+            assert!((a.0 - b.0).abs() <= 10.0 && (a.1 - b.1).abs() <= 10.0, "{wrong:?}: {a:?} and {b:?} are the same node");
         }
     }
 }

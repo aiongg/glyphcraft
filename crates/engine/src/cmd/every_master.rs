@@ -48,6 +48,7 @@ use serde_json::{Map, Value, json};
 
 use super::attachment_match::{attached, names_attached, on_other};
 use super::node::{Differs, TOGETHER, differs};
+use super::pathops::same_but_for_direction;
 use super::widths::new_layer_width;
 use crate::clock::same_but_last_change;
 use crate::{EngineError, Result, Session};
@@ -289,6 +290,11 @@ fn layer_of<'g>(glyph: &'g Glyph, id: &str) -> Option<&'g Layer> {
     glyph.layers.iter().find(|l| l.id == id)
 }
 
+/// [`differs`]; with `each_way`, for a step that puts the directions right, not when only these differ.
+fn stands_apart(layer: &Layer, own: &Layer, lists: bool, each_way: bool) -> Option<Differs> {
+    differs(layer, own, lists).filter(|_| !(each_way && same_but_for_direction(&layer.shapes, &own.shapes)))
+}
+
 /// Whether `params` name parts of the drawing by their place in a list.
 fn names_parts(params: &Map<String, Value>) -> bool {
     LISTS.iter().any(|key| params.contains_key(*key))
@@ -350,13 +356,13 @@ struct Part {
 
 impl Part {
     /// For a step on the layer `own` of `glyph`. `lists`: whether the step names parts by their place; `None` when it works
-    /// whatever is drawn.
-    fn of(font: &Font, glyph: &str, own: &str, lists: Option<bool>) -> Part {
+    /// whatever is drawn. With `each_way`, a layer takes part also when only the direction of paths differs.
+    fn of(font: &Font, glyph: &str, own: &str, lists: Option<bool>, each_way: bool) -> Part {
         let mut part = Part { glyph: glyph.to_string(), own: own.to_string(), take: Vec::new(), leave: Vec::new() };
         let Some(glyph) = font.glyph(glyph) else { return part };
         let Some(own) = layer_of(glyph, own) else { return part };
         for other in blends_with(glyph, own) {
-            match lists.and_then(|lists| differs(other, own, lists)) {
+            match lists.and_then(|lists| stands_apart(other, own, lists, each_way)) {
                 None => part.take.push(other.id.clone()),
                 Some(why) => part.leave.push((other.id.clone(), layer_title(font, other), why)),
             }
@@ -374,14 +380,14 @@ impl Part {
         part
     }
 
-    /// The layers `listed` of `glyph` by sets that match, the first of each in hand.
-    fn listed(font: &Font, glyph: &str, listed: &[&str], lists: bool) -> Vec<Part> {
+    /// The layers `listed` of `glyph` by sets that match, the first of each in hand. `lists` and `each_way` as in [`Part::of`].
+    fn listed(font: &Font, glyph: &str, listed: &[&str], lists: bool, each_way: bool) -> Vec<Part> {
         let Some(from) = font.glyph(glyph) else { return Vec::new() };
         let mut out: Vec<Part> = Vec::new();
         for layer in listed.iter().filter_map(|id| layer_of(from, id)).filter(|layer| layer.is_source_layer()) {
             let same = |part: &&mut Part| {
                 let own = layer_of(from, &part.own);
-                own.is_some_and(|own| own.info.attrs.axis_rules == layer.info.attrs.axis_rules && differs(layer, own, lists).is_none())
+                own.is_some_and(|own| own.info.attrs.axis_rules == layer.info.attrs.axis_rules && stands_apart(layer, own, lists, each_way).is_none())
             };
             match out.iter_mut().find(same) {
                 Some(part) => part.take.push(layer.id.clone()),
@@ -438,7 +444,7 @@ impl EveryMaster {
             Goes::Settled(_) => Some(true),
             Goes::Repeated | Goes::Together | Goes::EachWay | Goes::Twin(_) => Some(names_parts(map)),
         };
-        let parts: Vec<Part> = place.glyphs.iter().map(|glyph| Part::of(&font, glyph, &place.layer, lists)).collect();
+        let parts: Vec<Part> = place.glyphs.iter().map(|glyph| Part::of(&font, glyph, &place.layer, lists, goes == Goes::EachWay)).collect();
         let lent = if lists.is_some() { Lent::to(s, id, &parts)? } else { Lent::default() };
         // What the step is compared with has the lent locks too.
         let was = Arc::clone(&s.doc()?.font);
@@ -502,7 +508,8 @@ impl EveryMaster {
     fn on_sets(&mut self, s: &mut Session, id: &str, map: &Map<String, Value>, goes: Goes, (layers, glyphs): (&[&str], &[&str])) -> Result<Value> {
         let params = Value::Object(map.clone());
         let font = Arc::clone(&s.doc()?.font);
-        let parts: Vec<Part> = glyphs.iter().flat_map(|glyph| Part::listed(&font, glyph, layers, names_parts(map))).collect();
+        let each_way = goes == Goes::EachWay;
+        let parts: Vec<Part> = glyphs.iter().flat_map(|glyph| Part::listed(&font, glyph, layers, names_parts(map), each_way)).collect();
         self.touch(parts.iter().map(|part| (part.glyph.clone(), part.own.clone())));
         let lent = Lent::to(s, id, &parts)?;
         let was = Arc::clone(&s.doc()?.font);
@@ -568,12 +575,13 @@ impl EveryMaster {
                 }
             }
         }
-        // What the step says of hints it renumbered is not so for a layer that gets its drawing back.
-        if !left {
-            s.renumbered = Renumbered::default();
-        }
-        for part in &back {
+        // What the step says of hints it renumbered is not so for a layer that is as it was.
+        let undone: Vec<&Part> = if left { back.clone() } else { parts.iter().collect() };
+        for part in undone {
             part.take.iter().for_each(|layer| s.renumbered.forget(&part.glyph, layer));
+            if !left {
+                s.renumbered.forget(&part.glyph, &part.own);
+            }
         }
         if back.is_empty() {
             return Ok(());
@@ -631,8 +639,17 @@ impl EveryMaster {
     /// its drawing back, has set it ([`Session::edit`]). A font of which nothing else has changed is put back itself, since an
     /// equal one counts as modified.
     fn keep_times(&self, s: &mut Session) -> Result<()> {
+        // A step may have shown another document, or closed this one.
+        let Some(at) = s.docs.iter().position(|doc| doc.id == self.doc) else { return Ok(()) };
+        let shown = s.active.replace(at);
+        let out = self.keep_times_here(s);
+        s.active = shown;
+        out
+    }
+
+    fn keep_times_here(&self, s: &mut Session) -> Result<()> {
         let doc = s.doc()?;
-        if doc.id != self.doc || Arc::ptr_eq(&doc.font, &self.before) {
+        if Arc::ptr_eq(&doc.font, &self.before) {
             return Ok(());
         }
         let names: BTreeSet<&str> = self.touched.iter().map(|(glyph, _)| glyph.as_str()).collect();
@@ -650,7 +667,9 @@ impl EveryMaster {
                 Ok(())
             })?;
         }
-        if s.font()?.same_as(&self.before) {
+        // One that a step has saved is unchanged as it is.
+        let doc = s.doc()?;
+        if doc.modified() && doc.font.same_as(&self.before) {
             put_font(s, &self.before)?;
         }
         Ok(())
@@ -1094,7 +1113,7 @@ pub fn locks(font: &Font, id: &str, params: &Map<String, Value>) -> Vec<Locks> {
     let kept = map.remove("matchLayers") == Some(Value::Bool(false));
     let Some(place) = Place::of(font, &map) else { return Vec::new() };
     let part = |glyph: &String| {
-        let mut part = Part::of(font, glyph, &place.layer, Some(names_parts(&map)));
+        let mut part = Part::of(font, glyph, &place.layer, Some(names_parts(&map)), false);
         if kept {
             part.take.clear();
         }
