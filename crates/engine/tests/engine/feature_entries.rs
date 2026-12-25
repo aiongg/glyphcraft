@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::{EngineError, Session};
-use glyphcraft_model::{Master, Snippet};
+use glyphcraft_model::{Component, Master, Path, Shape, Snippet};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -192,6 +192,40 @@ fn feature_registry_queries_find_tags_and_their_specification() {
     let spec = run(&mut s, "font.features.openSpec", json!({"tag": "smcp"}));
     assert_eq!(spec["url"], "https://learn.microsoft.com/typography/opentype/spec/features_pt#tag-smcp");
     refused(&mut s, "font.features.openSpec", json!({"tag": "abcd"}), "not a registered feature tag");
+}
+
+/// The features offered for a font are those that show in a text: a rule that swaps a glyph for its own copy does not.
+#[test]
+fn a_feature_whose_glyphs_are_copies_is_not_offered() {
+    let mut s = Session::with_document();
+    s.edit("copies", |font| {
+        for name in ["a", "b", "c", "d"] {
+            font.glyph_mut(name)?.layers[0].shapes.push(Shape::Path(Path::rect(50.0, 0.0, 300.0, 500.0)));
+        }
+        let copies = [
+            ("a.sc", "a", 600.0, 0.0),
+            ("a.sups", "a", 600.0, 300.0),
+            ("b.tf", "b", 700.0, 0.0),
+            ("c.swsh", "c", 700.0, 0.0),
+            ("d.case", "d", 600.0, 0.0),
+        ];
+        for (name, of, width, up) in copies {
+            font.add_glyph(name, vec![], width)?;
+            font.glyph_mut(name)?.layers[0].shapes.push(Shape::Component(Component::new(of, 10.0, up)));
+        }
+        font.add_glyph("e.titl", vec![], 600.0)?;
+        Ok(())
+    })
+    .unwrap();
+    let listed = run(&mut s, "font.features.listAvailable", json!({}));
+    let offered = |tag: &str| listed["features"].as_array().unwrap().iter().any(|f| f["tag"] == tag && f["canGenerate"] == true);
+    for tag in ["smcp", "swsh", "case", "onum", "lnum"] {
+        assert!(!offered(tag), "{tag} changes no drawing");
+    }
+    // A copy above the line and one of another width are of use to these, and an empty glyph may still be drawn.
+    for tag in ["sups", "tnum", "pnum", "titl", "aalt"] {
+        assert!(offered(tag), "{tag} does something");
+    }
 }
 
 /// Needs the automatic generators (the suffix features): `a.sc` calls for `smcp`.
