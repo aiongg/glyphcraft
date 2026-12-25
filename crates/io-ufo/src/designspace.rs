@@ -7,7 +7,8 @@
 //! glyphs. Of a UFO that sources use only so, one is the UFO's master ([`crate::ownlayer`]): the
 //! default source if it is among them, else the first. Values a master's UFO held differently from the default source's (code points, file
 //! names, feature code, export lists, groups, font info) are kept per master and written back as
-//! long as the model has not changed the default master's.
+//! long as the model has not changed the default master's; font info only the default master's UFO states stays there after
+//! a change too, unless the master has a value of its own or a missing key means the format's default.
 //!
 //! The axes ([`axes`]) and the instances and variable fonts ([`instances`]) are model fields; the
 //! axes' maps are the font's `Axis Mappings` parameter, and a default source that glyphsLib would

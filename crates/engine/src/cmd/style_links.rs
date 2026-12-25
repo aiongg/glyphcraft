@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glyphcraft_compile::info::{DEFAULT_LANGUAGES, StyleFamily, linked_family, names_only, style_family};
+use glyphcraft_fontinfo::family_names;
 use glyphcraft_fontinfo::target::instance_name;
 use glyphcraft_fontinfo::warnings::family_of;
 use glyphcraft_model::plist::{Str, Value as PlistValue};
@@ -283,8 +284,20 @@ impl StyleLinks {
 
     /// [`Self::follow`] after a merge. `all_of` is the other font when everything of it was taken: where the
     /// styles have the families they have there, each stays as it came.
+    ///
+    /// The names that are made from the family name go with a new one ([`family_names::follow`]), but not where everything
+    /// of the other font was taken.
     #[must_use]
     pub(super) fn follow_merge(&self, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
+        let mut warnings = self.link(font, said, all_of);
+        if all_of.is_none() {
+            warnings.extend(family_names::follow(&self.before, font));
+        }
+        warnings
+    }
+
+    /// Keeps the styles of each style-linked family in one, for [`Self::follow_merge`].
+    fn link(&self, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
         let mut read = names_only(font);
         let same = read.instances == self.before.instances && read.info == self.before.info && read.family_name == self.before.family_name;
         if same || read.instances.len() != self.before.instances.len() {

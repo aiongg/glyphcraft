@@ -894,7 +894,9 @@ fn merge_fonts_to_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let (mut merged, notes) = merge_with_notes(&fonts).map_err(|e| p.bad(e))?;
     warnings.extend(notes);
     if let Some(f) = family {
+        let before = merged.clone();
         merged.family_name = f;
+        warnings.extend(glyphcraft_fontinfo::family_names::follow(&before, &mut merged));
     }
     let axes: Vec<&str> = merged.axes.iter().map(|a| a.tag.as_str()).collect();
     let masters: Vec<Value> = merged

@@ -58,6 +58,7 @@ pub fn units_per_em(upm: u16) -> Vec<String> {
 /// The warnings of the Font tab's fields, in field order.
 pub fn font(font: &Font) -> Vec<Warning> {
     let mut out: Vec<Warning> = family_name(&font.family_name).map(|m| Warning::new("familyName", m)).into_iter().collect();
+    out.extend(crate::family_names::apart(font).map(|m| Warning::new("familyName", m)));
     out.extend(units_per_em(font.units_per_em).into_iter().map(|m| Warning::new("unitsPerEm", m)));
     out
 }

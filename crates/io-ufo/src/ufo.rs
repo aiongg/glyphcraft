@@ -1971,10 +1971,14 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     }
     // The rest of the font information. As above, a master whose file differed from the default
     // master's keeps its own value while the default master's is unchanged and this master has
-    // none of its own.
+    // none of its own; a key its file does not have stays out of it after a change too, with the
+    // exceptions named at the rule below.
     let (read_info, _) = kept_dict(master, FONTINFO);
     let mine_now = info_entries(font, master, &read_info).0;
     let default_now = if is_default { mine_now.clone() } else { info_entries(font, read_default, &default_info).0 };
+    // What the master itself states, without the font's.
+    let own = Info { properties: master.properties.clone(), params: master.params.clone(), ..Default::default() };
+    let own_now = fontinfo::write(&own, f64::from(font.units_per_em), Some(&read_info)).0;
     let mut keys: Vec<&str> = read_info.entries.iter().map(|(k, _)| k.as_str()).chain(mine_now.keys().map(String::as_str)).collect();
     keys.retain(|k| !fontinfo::ELSEWHERE.contains(k));
     keys.dedup();
@@ -1989,6 +1993,19 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
             && read_info.get(key) != default_info.get(key)
         {
             value = read_info.get(key).cloned();
+        }
+        // What only the default master's file states stays there, also with another value, unless this master states it by now
+        // or a file without the key means the format's default.
+        if !is_default
+            && from_ufo
+            && !design::KEYS.contains(&key)
+            && value.as_ref() == default_now.get(key)
+            && default_info.get(key).is_some()
+            && read_info.get(key).is_none()
+            && !fontinfo::DEFAULTED.contains(&key)
+            && !own_now.contains_key(key)
+        {
+            value = None;
         }
         patch(&mut info, key, value);
     }
