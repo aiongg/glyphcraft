@@ -152,6 +152,7 @@ mod kerning_views;
 mod kerning_window;
 mod language_list;
 mod layer;
+mod layer_copies;
 pub use drawing_layers::{DRAWING_GROUP, DRAWING_LAYER, drawing_group, is_drawing_layer};
 mod layers;
 pub mod layers_menu;
@@ -663,6 +664,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     background::specs,
     layers::specs,
     drawing_layers::specs,
+    layer_copies::specs,
     layers_rows::specs,
     layers_menu::specs,
     transform::specs,

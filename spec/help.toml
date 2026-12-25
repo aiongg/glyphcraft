@@ -661,6 +661,8 @@
 "layers.addBackupLayer" = "Keeps a copy of a layer as a new backup layer in the chosen glyphs."
 "layers.addDrawingLayer" = "Adds an empty layer to draw on. It is saved with the font and never exported."
 "layers.setDrawingGroup" = "Puts layers to draw on into a group, or takes them out of their group."
+"layers.copy" = "Makes a copy of a layer beside it."
+"layers.copyShapes" = "Copies paths and components into another layer of the glyph."
 "layers.delete" = "Deletes layers from the chosen glyphs. Master layers cannot be deleted this way."
 "layers.rename" = "Renames a layer that is not a master layer."
 "layers.reorder" = "Moves a layer that is not a master layer to another place among its master's layers."
