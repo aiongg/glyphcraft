@@ -77,14 +77,14 @@ fn placed_by_hand(font: &Font, data: &GlyphData, moved: &str, layer: &str) -> Ve
             };
             let uses: Vec<usize> = l.shapes.iter().enumerate().filter(|(_, s)| shows(s)).map(|(i, _)| i).collect();
             let Some(first) = uses.first() else { continue };
-            if derives_metrics(font, l) {
+            if derives_metrics(font, data, glyph, l) {
                 // It begins with its first component, so that one moves the whole.
                 let leads = l.shapes.iter().position(|s| matches!(s, Shape::Component(_))) == Some(*first);
                 if leads && seen.insert(glyph.name.as_str()) {
                     queue.push(glyph.name.as_str());
                 }
             }
-            let aligned: HashSet<usize> = aligned_components(font, data, l).into_iter().map(|(i, _)| i).collect();
+            let aligned: HashSet<usize> = aligned_components(font, data, glyph, l).into_iter().map(|(i, _)| i).collect();
             let free: Vec<usize> = uses.into_iter().filter(|i| !aligned.contains(i)).collect();
             if !free.is_empty() {
                 out.push((glyph.name.clone(), l.id.clone(), free));

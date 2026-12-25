@@ -6,6 +6,7 @@
 mod action_sets_filters;
 mod actions_plan;
 mod afdko_cases;
+mod align_letters;
 mod aligned_metrics;
 mod all_masters;
 mod all_masters_edits;
