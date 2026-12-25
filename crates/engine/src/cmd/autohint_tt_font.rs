@@ -182,7 +182,11 @@ fn read_source(font: &SfntFont, count: usize) -> Result<glyphcraft_model::Font> 
     let bytes = glyphcraft_tables::write(font, &WriteOptions::default())?;
     let source = glyphcraft_decompile::decompile_glyphs(&bytes)?.font;
     if source.glyphs.len() != count {
-        return Err(EngineError::Internal(format!("the font was read with {} glyphs, not {count}", source.glyphs.len())));
+        return Err(EngineError::Internal(format!(
+            "the font was read with {} {glyphs}, not {count}",
+            source.glyphs.len(),
+            glyphs = glyphcraft_model::noun(source.glyphs.len(), "glyph", "glyphs")
+        )));
     }
     Ok(source)
 }

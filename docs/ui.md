@@ -26,11 +26,11 @@ panels piece by piece, has its own contract: [`ui-places.md`](ui-places.md). The
 | `panels/widgets.rs` | the controls panels share: number fields, the key-or-number field, the nine-point grid, the scrolling panel body |
 | `places/` | the window with places ([`ui-places.md`](ui-places.md)) |
 | `canvas/` | the document area: `camera.rs`, `layers.rs` (`LAYERS`), the active-tool slot in `mod.rs` |
-| `dialogs/` | dialogs on the window's `DialogHost`: `MODULES` |
+| `dialogs/` | dialogs on the window's `DialogHost`: `ROWS`, each with whose font it works on (`fonts.rs`) |
 | `control/` | the control channel's method table: `MODULES` |
 
 Every list that packages extend is a slice with one line per module: `project()` arms,
-`shell::commands::MODULES`, `canvas::layers::LAYERS`, `dialogs::MODULES`, `control::MODULES`.
+`shell::commands::MODULES`, `canvas::layers::LAYERS`, `dialogs::ROWS`, `control::MODULES`.
 A package adds its own file and one line; it never edits another package's file.
 
 ## The three layers
@@ -141,6 +141,10 @@ default (`shell::masters::current_master` and `shown_layer` give the master and 
 every keystroke. Menu rows, keys and the tool rail fire commands through the same catalog; a
 fired command becomes one of these messages in `GlyphCraftApp::output`.
 
+A posted message is for the font the window showed as it was posted, and runs in that one, whichever font is in front by
+then; the view does not have to say it (`app/front.rs`, `Posted`). A command that acts on no font goes into `FREE` or
+`FREE_AREAS` there; `window.…` with parameters is for a font unless it is in `SET_UP`, and `places.go` unless it names only the place. A new `ViewMsg` says in `front::reach` whether it is of the window, of a font, or only of the moment.
+
 A new shell command goes in its module's `COMMANDS` slice (`shell/window.rs` is the example). A
 new module adds one `Module` line to `shell::commands::MODULES`.
 
@@ -219,12 +223,17 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   Font View is the showing tab. Each open document has its own tab set (`tabs::follow_document`, run when a
   command or the drain may have switched the active document): the live tab's state goes back into its tab, the set is
   put away for its document, and the new document's set comes back with its live tab made live. A window, and each
-  document opened into it, opens on Font View with no Edit View tab; a closed document's tabs are dropped. Tests of
+  document opened into it, opens on Font View with no Edit View tab; a closed document's tabs are dropped. What is
+  picked in a panel or window beside the tabs goes along with them: a new field of `ViewState` that names something in
+  the font is one more line in `shell/tabs/picks.rs`. What is open over the canvas or half done with the pointer ends
+  in `shell/tabs/open.rs`. Tests of
   the edit view start from `GlyphCraftApp::with_edit_tab` (and `TestApp`, which uses it): the app with one Edit View tab
   showing the font's first glyph. `shell/tabs/upkeep.rs` keeps the tabs in step with the document: File › Open (and a
   URL that opens a file) adds a tab per display string behind Font View, Save and Save As write the open tabs into
-  the display strings first, and after each engine command renamed glyphs keep their places in the tabs and removed
-  glyphs leave them (a tab left without glyphs closes and is forgotten). Cmd+Alt+2 to Cmd+Alt+9 show tabs 2 to 9 (numbered shortcuts, below).
+  the display strings first, and with each change of the font renamed glyphs keep their places in the tabs and removed
+  glyphs leave them (a tab left without glyphs closes and is forgotten), also in the tabs of a document that is not in front.
+  `app/carry.rs` hands it the changes, which the engine tells (`docs/engine-api.md`, "What a change did"): a command, Undo and
+  Redo, a script and a file read again are all the same to it. Cmd+Alt+2 to Cmd+Alt+9 show tabs 2 to 9 (numbered shortcuts, below).
 - **Numbered shortcuts.** A shortcut that stands for a numbered series runs one command with the number as a
   parameter: Cmd+1 to Cmd+9 run `view.selectMaster {master}`, Cmd+Alt+2 to Cmd+Alt+9 run `view.showTab {index}`.
   `shell/numbered_keys.rs` lists them; `app::catalog` gives each its own catalog definition through
@@ -335,7 +344,8 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   thread and says in a line that another program changed one (`shell/disk_watch.rs`).
 - **Closing.** `app/close.rs` keeps the question asked before unsaved work closes (the close box,
   `app.quit`, File › Close): one document at a time, then the window or the document closes.
-  `dialogs/unsaved.rs` shows it; `window.closePrompt` answers it from the control channel.
+  `dialogs/unsaved.rs` shows it; `window.closePrompt` answers it from the control channel. Before quitting, a question of
+  `app/file_questions.rs` names the unsaved scripts that a restart would lose (`user_store::lost_scripts`).
 - **Frame hook.** `GlyphCraftApp::frame_hook` (`app/preview_host.rs`) runs once per frame in
   `logic`. `apps/glyphcraft` puts External Preview there and hands over the web server for the
   TrueType preview page; both come from `crates/host`, which has no UI toolkit.
@@ -403,7 +413,14 @@ field rules of the earlier UI: `Return` in a field that has the keyboard takes t
 leaves the dialog open.
 
 A dialog that is not a form over parameters (a picker, a table, a question with its own layout)
-stays a `dialogs::MODULES` module with its own `StackDialog`.
+stays a `dialogs::ROWS` module with its own `StackDialog`.
+
+Each row says whose font its dialog works on (`fonts::Whose`). A dialog asked for about the font in front is
+`Kept`: it stays with that font when another one comes to the front, and closes with it. Its row names the
+commands that open it. The module reads `app.session` as ever and gets its own font there; what it posts is run
+in that font. Call `fonts::act` before a module changes the font itself instead of posting.
+A dialog that writes to masters, styles or a parameter's row, which it knows by their numbers, says so with
+`font_info_rows::opened` and asks `font_info_rows::answered` at OK where they are now.
 
 ## Framework pieces staged in craft-ext
 

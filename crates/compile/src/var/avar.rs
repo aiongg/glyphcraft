@@ -143,7 +143,14 @@ pub fn cross_axis_mappings(font: &Font, designspace: &Designspace, notes: &mut V
         }
     }
     if dropped > 0 {
-        notes.push(format!("{dropped} cross-axis mapping(s) name an axis this variable font leaves out; avar is written without them"));
+        notes.push(format!(
+            "{dropped} {cross}",
+            cross = glyphcraft_model::noun(
+                dropped,
+                "cross-axis mapping names an axis this variable font leaves out; avar is written without it",
+                "cross-axis mappings name an axis this variable font leaves out; avar is written without them"
+            )
+        ));
     }
     out
 }
@@ -270,7 +277,7 @@ mod tests {
     use std::sync::Arc;
 
     use glyphcraft_model::plist::{Dict, Number, Str, Value};
-    use glyphcraft_model::{Axis, AxisRange, Font, Master};
+    use glyphcraft_model::{Axis, AxisRange, Font, Master, PerAxis};
     use write_fonts::dump_table;
     use write_fonts::types::Tag;
 
@@ -289,12 +296,12 @@ mod tests {
 
     fn font(masters: &[f64], origin: Option<usize>, map: &[(i64, i64)]) -> Font {
         let mut f = Font::new("Avar");
-        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         f.masters = Arc::new(
             masters
                 .iter()
                 .enumerate()
-                .map(|(k, v)| Master { id: format!("m{k}"), name: format!("M{k}"), location: vec![*v], ..Master::default() })
+                .map(|(k, v)| Master { id: format!("m{k}"), name: format!("M{k}"), location: PerAxis::as_read(vec![*v]), ..Master::default() })
                 .collect(),
         );
         let info = Arc::make_mut(&mut f.info);
@@ -316,7 +323,7 @@ mod tests {
     /// As [`designspace`], with the axis range a designspace source states.
     fn ranged(masters: &[f64], map: &[(i64, i64)], (minimum, default, maximum): (f64, f64, f64)) -> Designspace {
         let mut f = font(masters, Some(1), map);
-        if let Some(axis) = Arc::make_mut(&mut f.axes).first_mut() {
+        if let Some(axis) = f.axes.edit().first_mut() {
             axis.range = Some(AxisRange { minimum, default, maximum });
         }
         Designspace::new(&f).unwrap()
@@ -414,6 +421,39 @@ mod tests {
         let axis = var.axes.first().unwrap();
         assert_eq!((axis.min, axis.default, axis.max), (100.0, 400.0, 900.0));
         assert!(build_avar(&var).unwrap().is_some());
+    }
+
+    /// Where several user values lead to the default source, the default is the end of the axis if the source stands there, so
+    /// that no side is left on which nothing varies; else the one the source states, or the one the map gives read backwards.
+    #[test]
+    fn the_default_of_an_axis_whose_map_is_flat_at_the_default_source() {
+        let range = |ds: &Designspace| ds.axes().first().map(|a| (a.external.minimum, a.external.default, a.external.maximum)).unwrap();
+        let writes = |ds: &Designspace| build_avar(&VarAxes::from_designspace(ds).unwrap()).is_ok();
+        let falls = [(400, 160), (500, 160), (800, 40)];
+        let rises = [(400, 40), (700, 160), (800, 160)];
+        let middle = [(100, 10), (200, 30), (300, 30), (400, 40)];
+        // The origin is the second master.
+        type Case<'a> = (&'a [f64], &'a [(i64, i64)], (f64, f64, f64), f64);
+        let cases: [Case<'_>; 9] = [
+            (&[40.0, 160.0], &falls, (400.0, 400.0, 800.0), 400.0),
+            (&[40.0, 160.0], &falls, (400.0, 500.0, 800.0), 400.0),
+            // A stated default that leads to the other master.
+            (&[40.0, 160.0], &falls, (400.0, 800.0, 800.0), 400.0),
+            (&[40.0, 160.0], &rises, (400.0, 800.0, 800.0), 800.0),
+            (&[40.0, 160.0], &rises, (400.0, 700.0, 800.0), 800.0),
+            (&[10.0, 30.0, 40.0], &middle, (100.0, 200.0, 400.0), 200.0),
+            (&[10.0, 30.0, 40.0], &middle, (100.0, 250.0, 400.0), 250.0),
+            (&[10.0, 30.0, 40.0], &middle, (100.0, 300.0, 400.0), 300.0),
+            (&[10.0, 30.0, 40.0], &middle, (100.0, 400.0, 400.0), 200.0),
+        ];
+        for (masters, map, stated, wanted) in cases {
+            let ds = ranged(masters, map, stated);
+            assert_eq!(range(&ds), (stated.0, wanted, stated.2), "{map:?} {stated:?}");
+            assert!(writes(&ds), "{map:?} {stated:?}: {:?}", segment_map(&ds, 0));
+        }
+        let ds = designspace(&[40.0, 160.0], Some(1), &falls);
+        assert_eq!(range(&ds), (400.0, 400.0, 800.0), "no range is stated");
+        assert!(writes(&ds), "{:?}", segment_map(&ds, 0));
     }
 
     #[test]

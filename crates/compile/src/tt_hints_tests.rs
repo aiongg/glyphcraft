@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use glyphcraft_hinting::tt::delta_column_key;
 use glyphcraft_hinting::{DeltaDir, Direction, NodeRef, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, set_tt_instructions};
 use glyphcraft_model::plist::{Array, Number, Str, Value};
-use glyphcraft_model::{Font, Node, NodeKind, Param, Path, Shape, Target};
+use glyphcraft_model::{Font, Node, NodeKind, Param, Path, PerAxis, Shape, Target};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, Engine, HintingInstance, HintingOptions, OutlinePen, SmoothMode, Target as Intent};
 use skrifa::raw::TableProvider;
@@ -196,7 +196,7 @@ fn overlapping_with_a_program(text: &str) -> Font {
     }
     let instances = std::sync::Arc::make_mut(&mut f.instances);
     for name in ["Light", "Auto"] {
-        instances.push(glyphcraft_model::Instance { name: name.into(), location: vec![100.0], ..Default::default() });
+        instances.push(glyphcraft_model::Instance { name: name.into(), location: PerAxis::as_read(vec![100.0]), ..Default::default() });
     }
     instances[2].params.0.push(Param::new("Autohint", Value::Number(Number::int(1))));
     f
@@ -334,13 +334,13 @@ fn two_masters() -> Font {
 
 /// `f` with a second master at weight 200 whose layers copy the first's, without hints.
 fn with_second_master(mut f: Font) -> Font {
-    f.axes = std::sync::Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = std::sync::Arc::make_mut(&mut f.masters);
-    masters[0].location = vec![100.0];
+    masters[0].location = PerAxis::as_read(vec![100.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![200.0];
+    bold.location = PerAxis::as_read(vec![200.0]);
     masters.push(bold);
     for i in 0..f.glyphs.len() {
         let mut g = f.glyphs.get_mut_at(i).unwrap();
@@ -350,7 +350,7 @@ fn with_second_master(mut f: Font) -> Font {
         layer.info.hints.clear();
         g.layers.push(layer);
     }
-    let inst = glyphcraft_model::Instance { name: "Medium".into(), location: vec![150.0], ..Default::default() };
+    let inst = glyphcraft_model::Instance { name: "Medium".into(), location: PerAxis::as_read(vec![150.0]), ..Default::default() };
     f.instances = std::sync::Arc::new(vec![inst]);
     f
 }
@@ -480,10 +480,12 @@ fn only_the_masters_of_the_variable_font_decide_about_its_programs() {
         let mut other = masters[0].clone();
         other.id = "m03".into();
         other.name = "Other".into();
-        other.location = vec![150.0];
+        other.location = PerAxis::as_read(vec![150.0]);
         if let Some(ital) = ital {
-            masters.iter_mut().for_each(|m| m.location.push(0.0));
-            other.location = vec![100.0, ital];
+            let axis = glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() };
+            f.axes.edit().push(axis);
+            masters.iter_mut().for_each(|m| m.location.set(f.axes[1].id, 0.0));
+            other.location = PerAxis::as_read(vec![100.0, ital]);
         }
         masters.push(other);
         for i in 0..f.glyphs.len() {
@@ -507,8 +509,6 @@ fn only_the_masters_of_the_variable_font_decide_about_its_programs() {
     let own = (vec![0x00], vec![0x01]);
 
     let mut italic = third(Some(1.0));
-    let axis = glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() };
-    std::sync::Arc::make_mut(&mut italic.axes).push(axis);
     italic.instances = Default::default();
     assert_eq!(programs(&italic, None), own);
 
@@ -784,6 +784,15 @@ fn with_hint_composites_a_composite_is_hinted_as_one_outline() {
     runs_everywhere(&out.bytes);
     assert!(!simple(&compile_ttf(&font(""), &autohinted()).unwrap()), "off by default");
     assert!(!simple(&compile_ttf(&font("--composites"), &Options::default()).unwrap()), "only an autohinted build");
+    // A font the autohinter may not hint keeps its composites.
+    let restricted = |options: &str| {
+        let mut f = font(options);
+        let bits = Array { items: vec![Value::Number(Number::int(1))], ..Default::default() };
+        std::sync::Arc::make_mut(&mut f.info).params.set("fsType", Value::Array(bits));
+        simple(&compile_ttf(&f, &autohinted()).unwrap())
+    };
+    assert!(!restricted("--composites"));
+    assert!(restricted("--composites --ignore-restrictions"));
 }
 
 #[test]
@@ -876,7 +885,7 @@ fn with_brace_layer() -> Font {
     let mut o = f.glyph_mut("o").unwrap();
     let mut brace = o.layers[0].clone();
     brace.id = "brace".into();
-    brace.info.attrs.coordinates = vec![Some(150.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(150.0)]);
     let first = glyphcraft_hinting::tt_instructions(&brace).unwrap().into_iter().take(1).map(|(_, t)| t).collect::<Vec<_>>();
     set_tt_instructions(&mut brace, &first).unwrap();
     o.layers.push(brace);
@@ -895,7 +904,8 @@ fn a_static_instance_at_an_intermediate_layer_takes_its_instructions() {
     let brace = len(&with_brace_layer());
     assert!(brace > 0 && brace < main, "the brace layer's one instruction, not the main master's six: {brace} against {main}");
     let mut away = with_brace_layer();
-    away.instances = std::sync::Arc::new(vec![glyphcraft_model::Instance { name: "Near".into(), location: vec![130.0], ..Default::default() }]);
+    away.instances =
+        std::sync::Arc::new(vec![glyphcraft_model::Instance { name: "Near".into(), location: PerAxis::as_read(vec![130.0]), ..Default::default() }]);
     assert_eq!(len(&away), main, "between the layers the main master's instructions apply");
 }
 
@@ -925,7 +935,7 @@ fn an_instance_whose_paths_differ_from_the_main_master_warns_that_its_hints_stay
             let mut alt = glyphcraft_model::Layer::new(master, 600.0);
             alt.id = format!("{master}-alt");
             alt.shapes.push(Shape::Path(Path::rect(50.0, 0.0, 550.0, 500.0)));
-            alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(140.0), max: None }];
+            alt.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(140.0), max: None }]);
             o.layers.push(alt);
         }
     }
@@ -1039,13 +1049,14 @@ fn roman_and_italic() -> Font {
     set_tt_instructions(&mut f.glyph_mut("I").unwrap().layers[0], &snap(0)).unwrap();
     let mut f = with_second_master(f);
     let axis = glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() };
-    std::sync::Arc::make_mut(&mut f.axes).push(axis);
+    f.axes.edit().push(axis);
     let masters = std::sync::Arc::make_mut(&mut f.masters);
-    masters.iter_mut().for_each(|m| m.location.push(0.0));
+    let slope = f.axes[1].id;
+    masters.iter_mut().for_each(|m| m.location.set(slope, 0.0));
     for (from, id, name) in [(0usize, "m03", "Italic"), (1, "m04", "Bold Italic")] {
         let mut m = masters[from].clone();
         (m.id, m.name) = (id.into(), name.into());
-        m.location[1] = 1.0;
+        m.location.set(slope, 1.0);
         masters.push(m);
     }
     for i in 0..f.glyphs.len() {
@@ -1068,7 +1079,8 @@ fn roman_and_italic() -> Font {
     }
     set_tt_instructions(f.glyph_mut("o").unwrap().layer_mut("m03").unwrap(), &snap(9)).unwrap();
     set_tt_instructions(f.glyph_mut("J").unwrap().layer_mut("m03").unwrap(), &snap(0)).unwrap();
-    let instance = |name: &str, location: Vec<f64>| glyphcraft_model::Instance { name: name.into(), location, ..Default::default() };
+    let instance =
+        |name: &str, location: Vec<f64>| glyphcraft_model::Instance { name: name.into(), location: PerAxis::as_read(location), ..Default::default() };
     f.instances = std::sync::Arc::new(vec![
         instance("Medium", vec![150.0, 0.0]),
         instance("Medium Italic", vec![150.0, 1.0]),
@@ -1125,7 +1137,11 @@ fn the_variable_font_of_each_discrete_value_has_its_hint_master_s_programs() {
     f.instances = Default::default();
     let f = crate::var::with_subspace_settings(&f).unwrap().unwrap();
     let built = |setting: usize| {
-        assert!(f.instances[setting].location.ends_with(&[setting as f64]), "setting {setting}: {:?}", f.instances[setting].location);
+        assert!(
+            f.instances[setting].location.in_order(&f.axes).ends_with(&[setting as f64]),
+            "setting {setting}: {:?}",
+            f.instances[setting].location
+        );
         crate::var::compile_variable(&f, Some(setting), &Options::default(), &crate::var::VariableOptions::default()).unwrap().compiled
     };
     has_the_hints_of_each_value(&built(0), &built(1));
@@ -1136,16 +1152,15 @@ fn the_variable_font_of_each_discrete_value_has_its_hint_master_s_programs() {
 fn a_roman_font_is_hinted_as_without_its_italic() {
     let f = roman_and_italic();
     let mut alone = f.clone();
-    std::sync::Arc::make_mut(&mut alone.axes).pop();
+    let slope = alone.axes.edit().pop().unwrap().id;
+    alone.forget_axis(slope);
     let masters = std::sync::Arc::make_mut(&mut alone.masters);
     masters.truncate(2);
-    masters.iter_mut().for_each(|m| m.location.truncate(1));
     for i in 0..alone.glyphs.len() {
         alone.glyphs.get_mut_at(i).unwrap().layers.truncate(2);
     }
     let instances = std::sync::Arc::make_mut(&mut alone.instances);
     instances.truncate(1);
-    instances[0].location.truncate(1);
     for target in [Target::Master("m01".into()), Target::Master("m02".into()), Target::Instance(0)] {
         let built = |f: &Font| compile(f, &target, crate::Flavour::TrueType, &Options::default()).unwrap();
         let (with, without) = (built(&f), built(&alone));
@@ -1216,7 +1231,7 @@ fn a_source_made_from_an_instance_has_the_instructions_the_instance_exports_with
         let mut d = glyphcraft_model::plist::Dict::new();
         d.insert("horizontal", Value::Bool(true));
         d.insert("place", Value::Array(Array { items: place.map(|v| Value::Number(Number::int(v))).to_vec(), ..Default::default() }));
-        glyphcraft_model::Hint { family: glyphcraft_model::Family::Glyphs, value: Value::Dict(d) }
+        glyphcraft_model::Hint::new(glyphcraft_model::Family::Glyphs, Value::Dict(d))
     };
     let zone = |position: i64| {
         let mut d = glyphcraft_model::plist::Dict::new();
@@ -1230,7 +1245,7 @@ fn a_source_made_from_an_instance_has_the_instructions_the_instance_exports_with
         m.params.0.push(zone(position));
     }
     // The bold masters weigh most in the instances, and have instructions that do not count.
-    std::sync::Arc::make_mut(&mut f.instances).iter_mut().take(2).for_each(|i| i.location[0] = 175.0);
+    std::sync::Arc::make_mut(&mut f.instances).iter_mut().take(2).for_each(|i| i.location.set(f.axes[0].id, 175.0));
     let snap = [instruction(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, node(0, 3), None, None)];
     for (glyph, id) in [("o", "m02"), ("o", "m04"), ("J", "m04")] {
         set_tt_instructions(f.glyph_mut(glyph).unwrap().layer_mut(id).unwrap(), &snap).unwrap();
@@ -1256,4 +1271,120 @@ fn a_source_made_from_an_instance_has_the_instructions_the_instance_exports_with
         assert_eq!(settings.tt_zones.iter().map(|z| z.position).collect::<Vec<_>>(), [position], "instance {index}");
         assert_eq!(out.masters[0].params.0.len(), f.masters[0].params.0.len(), "instance {index}: only the masters' own parameters");
     }
+}
+
+/// A TTFZones or TTFStems parameter of one entry with `deltas`: (column, PPM), one pixel up.
+fn with_deltas(param: &str, name: &str, numbers: [(&str, i64); 2], deltas: &[(&str, u16)]) -> Param {
+    let mut table = glyphcraft_model::plist::Dict::new();
+    for (column, ppm) in deltas {
+        let mut cells = glyphcraft_model::plist::Dict::new();
+        cells.insert(ppm.to_string(), Value::Number(Number::int(1)));
+        table.insert(*column, Value::Dict(cells));
+    }
+    let mut d = glyphcraft_model::plist::Dict::new();
+    d.insert("name", Value::String(Str::new(name)));
+    for (key, v) in numbers {
+        d.insert(key, Value::Number(Number::int(v)));
+    }
+    if !deltas.is_empty() {
+        d.insert("deltas", Value::Dict(table));
+    }
+    Param::new(param, Value::Array(Array { items: vec![Value::Dict(d)], ..Default::default() }))
+}
+
+/// [`two_masters`] with a zone and a stem that differ between the masters, both with `deltas` on
+/// the main master, and the instances Medium (150), Bold (200, not interpolated) and Forced (200,
+/// interpolated with weights of its own).
+fn with_definitions(deltas: &[(&str, u16)]) -> Font {
+    let mut f = two_masters();
+    let zone = |at: i64, deltas: &[(&str, u16)]| with_deltas("TTFZones", "xHeight", [("position", at), ("size", 12)], deltas);
+    let stem = |width: i64, deltas: &[(&str, u16)]| with_deltas("TTFStems", "thick", [("width", width), ("horizontal", 1)], deltas);
+    let masters = std::sync::Arc::make_mut(&mut f.masters);
+    masters[0].params.0.extend([zone(500, deltas), stem(60, deltas)]);
+    masters[1].params.0.extend([zone(540, &[]), stem(120, &[])]);
+    let at = |name: &str, v: f64| glyphcraft_model::Instance { name: name.into(), location: PerAxis::as_read(vec![v]), ..Default::default() };
+    let forced = glyphcraft_model::Instance { manual_interpolation: true, interpolation: vec![("m02".into(), 1.0)], ..at("Forced", 200.0) };
+    f.instances = std::sync::Arc::new(vec![at("Medium", 150.0), at("Bold", 200.0), forced]);
+    f
+}
+
+/// The pixel deltas of zones and stems an instance gets (`hinting.tt.zones.deltas`): those of its
+/// own column, else of the master it sits at, interpolated or not; between the masters none, with
+/// a warning.
+#[test]
+fn an_instance_takes_the_zone_and_stem_deltas_of_the_master_it_sits_at() {
+    let built = |f: &Font, target: Target| {
+        let out = compile(f, &target, crate::Flavour::TrueType, &Options::default()).unwrap();
+        let lost = out.warnings.iter().filter(|w| w.contains("pixel deltas do not interpolate")).cloned().collect::<Vec<_>>();
+        (table(&out, b"prep"), lost)
+    };
+    let of_masters = with_definitions(&[("m01", 12), ("m02", 14)]);
+    assert_eq!(crate::needs_instance_font(&of_masters, &Target::Instance(1)), None);
+    assert_eq!(crate::needs_instance_font(&of_masters, &Target::Instance(2)), Some(2), "the fixture tells the two paths apart");
+    let (plain, _) = built(&with_definitions(&[]), Target::Master("m02".into()));
+    let (light, _) = built(&of_masters, Target::Master("m01".into()));
+    let (bold, lost) = built(&of_masters, Target::Master("m02".into()));
+    assert!(lost.is_empty(), "{lost:?}");
+    assert!(bold != plain && light != plain && light != bold);
+
+    for i in [1, 2] {
+        assert_eq!(built(&of_masters, Target::Instance(i)), (bold.clone(), Vec::new()), "instance {i} sits at m02");
+    }
+    let (between, lost) = built(&of_masters, Target::Instance(0));
+    assert_eq!(between, plain, "no deltas between the masters");
+    assert_eq!(lost.len(), 1, "{lost:?}");
+    assert!(lost[0].contains("`Medium`") && lost[0].contains("zone `xHeight`, stem `thick`"), "{lost:?}");
+
+    // A column named after an instance goes before its master's.
+    let named = with_definitions(&[("m02", 14), ("Medium", 12), ("Bold", 12), ("Forced", 12)]);
+    for i in 0..3 {
+        assert_eq!(built(&named, Target::Instance(i)), (light.clone(), Vec::new()), "instance {i} has a column");
+    }
+    let of_others = with_definitions(&[("Bold", 12)]);
+    assert_eq!(built(&of_others, Target::Instance(0)), (plain.clone(), Vec::new()), "another instance's deltas are no loss");
+
+    // A name that is a master's id does not make the master's column the instance's.
+    let mut like_a_master = of_masters.clone();
+    std::sync::Arc::make_mut(&mut like_a_master.instances)[0].name = "m01".into();
+    let (between, lost) = built(&like_a_master, Target::Instance(0));
+    assert_eq!((between, lost.len()), (plain, 1), "{lost:?}");
+}
+
+/// A variable font has the default master's deltas, exported with a variable font setting or
+/// without one.
+#[test]
+fn a_variable_font_has_the_deltas_of_the_default_master() {
+    let mut f = with_definitions(&[("m01", 12), ("m02", 14)]);
+    let setting = glyphcraft_model::Instance { name: "VF".into(), kind: Some("variable".into()), ..Default::default() };
+    std::sync::Arc::make_mut(&mut f.instances).push(setting);
+    let built = |f: &Font, setting: Option<usize>| {
+        let var = crate::var::compile_variable(f, setting, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+        table(&var.compiled, b"prep")
+    };
+    let light = built(&f, None);
+    assert_eq!(built(&f, Some(3)), light);
+    assert_ne!(built(&with_definitions(&[]), None), light);
+}
+
+/// An interpolated instance at a master that is not the main one has that master's zones, in the
+/// order instructions count them in and with the main master's deltas for it.
+#[test]
+fn an_interpolated_instance_at_the_second_master_lists_its_zones_as_the_main_master_does() {
+    let mut f = with_definitions(&[("m02", 14)]);
+    let zone = |name: &str, at: i64| with_deltas("TTFZones", name, [("position", at), ("size", 12)], &[]).value;
+    let add = |m: &mut glyphcraft_model::Master, first: bool, v: Value| {
+        let (Some(Value::Array(list)), Value::Array(mut more)) = (m.params.0.iter_mut().find(|p| p.name == "TTFZones").map(|p| &mut p.value), v)
+        else {
+            panic!("no zones")
+        };
+        list.items.insert(if first { 0 } else { 1 }, more.items.remove(0));
+    };
+    let masters = std::sync::Arc::make_mut(&mut f.masters);
+    add(&mut masters[0], false, zone("base", 0));
+    add(&mut masters[1], true, zone("base", -8));
+    let built = |target: Target| {
+        let out = compile(&f, &target, crate::Flavour::TrueType, &Options::default()).unwrap();
+        (table(&out, b"cvt "), table(&out, b"prep"))
+    };
+    assert_eq!(built(Target::Instance(2)), built(Target::Master("m02".into())));
 }

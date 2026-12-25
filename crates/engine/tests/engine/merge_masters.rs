@@ -3,6 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -60,12 +61,13 @@ fn layer(master: &str, width: f64, shape: Shape) -> Layer {
 /// layer at 500, and `d`, which moves the component `a`.
 fn family() -> Font {
     let mut f = Font::new("Merge Test");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
-    let master = |id: &str, name: &str, at: f64| Master { id: id.into(), name: name.into(), location: vec![at], ..Master::default() };
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
+    let master =
+        |id: &str, name: &str, at: f64| Master { id: id.into(), name: name.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
     f.masters = Arc::new(vec![master("thin", "Thin", 100.0), master("black", "Black", 900.0)]);
     let mut brace = layer("thin", 451.0, rect(250.0));
     brace.id = "brace".into();
-    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let glyph = |name: &str, unicode: u32, layers: Vec<Layer>| {
         let mut g = Glyph::new(name);
         g.unicodes = vec![unicode];
@@ -219,6 +221,14 @@ fn rules_switch_glyphs_and_a_listed_variable_font_names_its_file() {
     let tags: Vec<String> = gsub.feature_list().unwrap().feature_records().iter().map(|r| r.feature_tag().to_string()).collect();
     assert_eq!(tags, ["rclt"], "processing=\"last\"");
 
+    // A stated file name: its folder and ending are not the font's name.
+    for (filename, file) in [("Stated.TTF", "Stated.ttf"), ("vf/Stated.{ext}", "Stated.ttf"), ("Stated1.5", "Stated1.5.ttf")] {
+        let named = fonts.replace("name=\"MergeWeight\"", &format!("name=\"MergeWeight\" filename=\"{filename}\""));
+        let input = designspace(&dir, &[WEIGHT, rules, SOURCES, &named]);
+        let made = run(json!({ "input": input, "masterFinder": FINDER, "outputDir": dir.join("named") }));
+        assert_eq!(made["fonts"][0]["files"][0]["name"], file, "{filename}");
+    }
+
     let missing = rules.replace("with=\"b\"", "with=\"b.heavy\"");
     let input = designspace(&dir, &[WEIGHT, &missing, SOURCES]);
     let e = refused(json!({ "input": input, "masterFinder": FINDER }));
@@ -247,6 +257,23 @@ fn a_rule_on_an_axis_whose_design_values_fall_covers_the_right_end() {
     assert_eq!(conditions(&bytes), [(0, -1.0, -0.5)]);
     let font = FontRef::new(&bytes).unwrap();
     assert_eq!(font.post().unwrap().italic_angle().to_f64(), 0.0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The source states 200 as the default, which the map leads to the source at 100: that source is the default, and the axis
+/// begins there.
+#[test]
+fn a_stated_default_on_a_flat_piece_of_the_map_finds_its_source() {
+    let dir = temp("flat");
+    write_masters(&dir);
+    let axes = r#"<axes><axis tag="wght" name="Weight" minimum="100" default="200" maximum="900"><map input="100" output="100"/><map input="200" output="100"/><map input="900" output="900"/></axis></axes>"#;
+    let input = designspace(&dir, &[axes, SOURCES]);
+    let out = dir.join("Flat.ttf");
+    run(json!({ "input": input, "masterFinder": FINDER, "output": out }));
+    let bytes = std::fs::read(&out).unwrap();
+    let fvar = FontRef::new(&bytes).unwrap().fvar().unwrap();
+    let axis = &fvar.axes().unwrap()[0];
+    assert_eq!([axis.min_value(), axis.default_value(), axis.max_value()].map(|v| v.to_f64()), [100.0, 100.0, 900.0]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

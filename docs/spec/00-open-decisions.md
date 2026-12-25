@@ -20,7 +20,7 @@ Each feature note also ends with its own open questions about the reference's be
 
 | Area | Decision |
 |---|---|
-| Drawing | Select All Layers is built. Super-smooth nodes and pen points stay deferred |
+| Drawing | Select All Layers is built. Super-smooth nodes between two curves are built (2026-12-25); those between a line and a curve, and pen points, stay deferred |
 | Drawing | Filters change locked paths and keep the lock. Path-direction correction follows the measure recorded in [03a](03a-edit-view-drawing.md) |
 | Drawing | Alt on an implied TrueType on-curve node moves its two handles. A thick guide of negative thickness becomes a hint, as a guess. A global guide's centre-relative position counts from half the glyph's width |
 | Drawing | Mirroring a path flips its corner and cap attachments. Open-corner ears are removed in previews too. `reversePaths` on a component reverses its paths on decomposing |

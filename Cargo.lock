@@ -3588,6 +3588,7 @@ name = "glyphcraft-glyphquery"
 version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-cff",
+ "glyphcraft-components",
  "glyphcraft-geom",
  "glyphcraft-glyphdata",
  "glyphcraft-model",
@@ -3836,6 +3837,7 @@ dependencies = [
 name = "glyphcraft-spacing"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "glyphcraft-components",
  "glyphcraft-geom",
  "glyphcraft-model",
  "thiserror 2.0.21",

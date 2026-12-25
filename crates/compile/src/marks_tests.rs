@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use glyphcraft_features::evaluate::PairEvaluator;
-use glyphcraft_model::{Anchor, Component, Font, Path, Shape, Snippet};
+use glyphcraft_model::{Anchor, Component, Font, Path, PerAxis, Shape, Snippet};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::gpos::PositionSubtables;
@@ -329,13 +329,13 @@ fn base_anchors(out: &Compiled, glyph: &str) -> Vec<(i16, i16, bool, bool)> {
 fn a_variable_font_attaches_contextual_anchors_with_their_deltas() {
     use glyphcraft_model::plist::{Str, Value as PlistValue};
     let mut f = font();
-    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = Arc::make_mut(&mut f.masters);
-    masters[0].location = vec![100.0];
+    masters[0].location = PerAxis::as_read(vec![100.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![200.0];
+    bold.location = PerAxis::as_read(vec![200.0]);
     masters.push(bold);
     for i in 0..f.glyphs.len() {
         let mut g = f.glyphs.get_mut_at(i).unwrap();
@@ -453,7 +453,7 @@ fn the_automatic_code_marker_places_the_generated_mark_lookups() {
 #[test]
 fn an_instance_attaches_marks_at_the_parts_that_are_drawn() {
     use glyphcraft_model::{Axis, AxisRule, Instance, Layer, Master};
-    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
     let layer = |id: &str, master: &str, shapes: Vec<Shape>, anchors: &[(&str, f64, f64)]| {
         let mut l = Layer::new(master, 600.0);
         l.id = id.into();
@@ -471,7 +471,7 @@ fn an_instance_attaches_marks_at_the_parts_that_are_drawn() {
     let ranged = || {
         ["thin", "black"].map(|m| {
             let mut l = layer(&format!("{m}-range"), m, pinned(), &[]);
-            l.info.attrs.axis_rules = vec![AxisRule { min: Some(700.0), max: None }];
+            l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(700.0), max: None }]);
             l
         })
     };
@@ -485,15 +485,15 @@ fn an_instance_attaches_marks_at_the_parts_that_are_drawn() {
     ];
     for (case, shapes, others, want) in cases {
         let mut f = Font::new("Parts");
-        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         f.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
-        f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() }]);
+        f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() }]);
         f.glyphs = glyphcraft_model::GlyphTable::from_glyphs(Vec::new());
         for (name, code) in [("A", 0x41), ("Adieresis", 0xC4), ("acutecomb", 0x301)] {
             f.add_glyph(name, vec![code], 600.0).unwrap();
         }
         let mut between = layer("between", "thin", rect(), &[("top", 320.0, 760.0)]);
-        between.info.attrs.coordinates = vec![Some(500.0)];
+        between.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         f.glyph_mut("A").unwrap().layers =
             vec![layer("thin", "thin", rect(), &[("top", 200.0, 700.0)]), layer("black", "black", rect(), &[("top", 300.0, 740.0)]), between];
         f.glyph_mut("Adieresis").unwrap().layers =

@@ -453,7 +453,7 @@ fn delta(d: i32, short: u8, same: u8, out: &mut Vec<u8>) -> std::result::Result<
         out.push(d.unsigned_abs() as u8);
         if d > 0 { short | same } else { short }
     } else {
-        let word = i16::try_from(d).map_err(|_| format!("two neighbouring points lie {} units apart, more than 32,767", d.unsigned_abs()))?;
+        let word = i16::try_from(d).map_err(|_| format!("two neighboring points lie {} units apart, more than 32,767", d.unsigned_abs()))?;
         out.extend_from_slice(&word.to_be_bytes());
         0
     })

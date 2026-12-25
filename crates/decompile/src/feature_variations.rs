@@ -486,7 +486,7 @@ pub fn apply(plan: Alternates, d: &mut Decompiled) {
                 continue;
             }
             let mut layer = l.clone();
-            layer.info.attrs.axis_rules = rules.clone();
+            layer.info.attrs.axis_rules = font.axes.at(rules.iter().copied());
             for s in &mut layer.shapes {
                 if let Shape::Component(c) = s
                     && let Some(parent) = renames.get(&c.glyph)
@@ -528,15 +528,27 @@ pub fn apply(plan: Alternates, d: &mut Decompiled) {
     d.font = font;
     let shown: Vec<&str> = converted.iter().take(10).map(String::as_str).collect();
     d.warnings.push(format!(
-        "{} glyphs that only GSUB feature variations reach became alternate layers of the glyphs they replace: {}",
+        "{} {glyphs}: {}",
         converted.len(),
-        shown.join(", ")
+        shown.join(", "),
+        glyphs = glyphcraft_model::noun(
+            converted.len(),
+            "glyph that only GSUB feature variations reach became alternate layers of the glyphs it replaces",
+            "glyphs that only GSUB feature variations reach became alternate layers of the glyphs they replace"
+        )
     ));
     if rekerned > 0 {
         d.warnings.push(format!("{rekerned} of them kerned unlike the glyph they replace; an export kerns them as that glyph"));
     }
     if left_out > 0 {
-        d.warnings.push(format!("{left_out} intermediate layers of glyphs turned into alternate layers were left out"));
+        d.warnings.push(format!(
+            "{left_out} {layers} left out",
+            layers = glyphcraft_model::noun(
+                left_out,
+                "intermediate layer of a glyph turned into alternate layers was",
+                "intermediate layers of glyphs turned into alternate layers were"
+            )
+        ));
     }
 }
 

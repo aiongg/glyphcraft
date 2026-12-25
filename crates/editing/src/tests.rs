@@ -46,6 +46,7 @@ fn spec(id: &'static str, params: &'static str, targets: &'static [TargetKind]) 
         context: &[],
         files: &[],
         writes_files: false,
+        showing_tab: None,
     }
 }
 
@@ -277,6 +278,25 @@ fn the_kept_selection_empties_when_the_glyph_or_side_changes() {
     assert_eq!(kept.target().map(|t| t.glyph.as_str()), Some("B"));
 }
 
+#[test]
+fn the_kept_selection_empties_when_another_font_with_the_same_glyph_and_layer_becomes_active() {
+    let mut s = session();
+    run(&mut s, "file.new", json!({}));
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 50, "height": 50}));
+    run(&mut s, "document.activate", json!({"index": 0}));
+    let (mut edit, mut kept) = (edit_a(), KeptSelection::default());
+    kept.sync(&s, &mut edit, SceneOptions::default());
+    kept.selection = points(&[(0, 0)]);
+    let first = kept.target().cloned().unwrap();
+
+    run(&mut s, "document.activate", json!({"index": 1}));
+    let left = kept.sync(&s, &mut edit, SceneOptions::default()).expect("the target is of another font");
+    assert_eq!((left.target.as_ref(), left.selection), (Some(&first), points(&[(0, 0)])));
+    let second = kept.target().unwrap();
+    assert_eq!((&second.glyph, &second.layer, second.side), (&first.glyph, &first.layer, first.side), "only the font tells them apart");
+    assert!(kept.selection.is_empty());
+}
+
 /// The marks of the interpolation tool name a node as the commands take it, on the edited layer, though the layer below
 /// keeps the curve and may list the path from another node on.
 #[test]
@@ -312,4 +332,259 @@ fn a_mark_names_its_node_on_the_edited_layer() {
         assert_eq!(named, wanted, "{toward:?}");
         assert!(marks.spans.iter().all(|m| m.toward == toward));
     }
+}
+
+/// Runs `change` on the first master's layer of `A` as one step.
+fn change(s: &mut Session, change: impl Fn(&mut glyphcraft_engine::model::Layer)) {
+    s.edit("change", |font| {
+        let first = font.masters.first().unwrap().id.clone();
+        change(font.glyph_mut("A")?.layer_mut(&first).unwrap());
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// A stored hint that is neither a PostScript hint nor an attachment.
+fn other_hint() -> glyphcraft_engine::model::Hint {
+    let value = glyphcraft_engine::model::plist::Value::Dict(Default::default());
+    glyphcraft_engine::model::Hint::new(glyphcraft_engine::model::Family::Glyphs, value)
+}
+
+/// Components, guides, notes and hints stay selected when their place in the list changes, move or not, and go with what
+/// was deleted.
+#[test]
+fn things_without_nodes_stay_selected_too() {
+    use glyphcraft_engine::model::{Component, Guide, Shape};
+    use glyphcraft_tools::{GuideRef, GuideScope, Item};
+    let mut s = session();
+    let note = |x: f64| json!({"glyph": "A", "type": "circle", "position": [x, 0.0]});
+    for x in [10.0, 20.0, 30.0] {
+        run(&mut s, "annotation.add", note(x));
+        run(&mut s, "hint.ps.addHorizontalHint", json!({"glyph": "A", "origin": x, "size": 50}));
+    }
+    // An instruction before the hints: these are numbered among themselves.
+    change(&mut s, |layer| {
+        layer.info.hints.insert(0, other_hint());
+        layer.shapes.extend([10.0, 20.0, 30.0].map(|x| Shape::Component(Component::new("B", x, 0.0))));
+        layer.info.guides = [10.0, 20.0, 30.0].map(|x| Guide { x, ..Guide::default() }).to_vec();
+    });
+    let guide = |index| Item::Guide(GuideRef { scope: GuideScope::Local, index });
+    let second = Selection::from_items([Item::Shape(3), guide(1), Item::Annotation(1), Item::Hint(1)]);
+    let options = SceneOptions { guides: true, ..SceneOptions::default() };
+    let (mut edit, mut kept) = (edit_a(), KeptSelection::default());
+    kept.sync(&s, &mut edit, options);
+    kept.selection = second.clone();
+    kept.sync(&s, &mut edit, options);
+    assert_eq!(kept.selection, second);
+
+    // The first of each goes, and another instruction comes.
+    change(&mut s, |layer| {
+        layer.shapes.remove(2);
+        layer.info.guides.remove(0);
+        layer.info.annotations.remove(0);
+        layer.info.hints.remove(1);
+        layer.info.hints.insert(0, other_hint());
+    });
+    kept.sync(&s, &mut edit, options);
+    let first = Selection::from_items([Item::Shape(2), guide(0), Item::Annotation(0), Item::Hint(0)]);
+    assert_eq!(kept.selection, first);
+    // They move.
+    change(&mut s, |layer| {
+        layer.shapes[2] = Shape::Component(Component::new("B", 25.0, 5.0));
+        layer.info.guides[0].x = 25.0;
+        layer.info.annotations[0].x = 25.0;
+    });
+    kept.sync(&s, &mut edit, options);
+    assert_eq!(kept.selection, first);
+    // They go, and others take their numbers.
+    change(&mut s, |layer| {
+        layer.shapes.remove(2);
+        layer.info.guides.remove(0);
+        layer.info.annotations.remove(0);
+        layer.info.hints.remove(2);
+    });
+    kept.sync(&s, &mut edit, options);
+    assert_eq!(kept.selection, Selection::new());
+
+    run(&mut s, "edit.undo", json!({"steps": 3}));
+    kept.sync(&s, &mut edit, options);
+    assert_eq!(kept.selection, second);
+}
+
+/// Undo and redo while another side shows bring nothing back there, and the side they changed keeps what redo needs.
+/// Another document starts with nothing selected.
+#[test]
+fn undo_brings_back_the_selection_of_its_own_document_and_side() {
+    let mut s = session();
+    let font = s.font().unwrap().clone();
+    let (mut edit, mut kept) = (edit_a(), KeptSelection::default());
+    let sync = |s: &Session, kept: &mut KeptSelection, edit: &mut EditTarget| drop(kept.sync(s, edit, SceneOptions::default()));
+    sync(&s, &mut kept, &mut edit);
+    kept.selection = points(&[(0, 1)]);
+    sync(&s, &mut kept, &mut edit);
+    change(&mut s, |layer| layer.width += 10.0);
+    sync(&s, &mut kept, &mut edit);
+    kept.selection = points(&[(0, 3)]);
+    sync(&s, &mut kept, &mut edit);
+
+    run(&mut s, "edit.undo", json!({}));
+    sync(&s, &mut kept, &mut edit);
+    assert_eq!(kept.selection, points(&[(0, 1)]));
+    run(&mut s, "edit.redo", json!({}));
+    sync(&s, &mut kept, &mut edit);
+    assert_eq!(kept.selection, points(&[(0, 3)]));
+
+    edit.side = LayerSide::Background;
+    sync(&s, &mut kept, &mut edit);
+    run(&mut s, "edit.undo", json!({}));
+    sync(&s, &mut kept, &mut edit);
+    assert!(kept.selection.is_empty(), "the background had nothing selected");
+    edit.side = LayerSide::Foreground;
+    sync(&s, &mut kept, &mut edit);
+    assert!(kept.selection.is_empty(), "it did not show when the step was undone");
+    run(&mut s, "edit.redo", json!({}));
+    sync(&s, &mut kept, &mut edit);
+    assert_eq!(kept.selection, points(&[(0, 3)]));
+
+    // The same drawing in another document, which shares it.
+    s.add_document(font, None).unwrap();
+    sync(&s, &mut kept, &mut edit);
+    assert!(kept.selection.is_empty(), "nothing was selected in it yet");
+}
+
+/// What happens while a change with a preview runs.
+enum Meanwhile {
+    Preview(&'static str, Value),
+    Select(Selection),
+    Focus(Vec<usize>),
+    Show(&'static str),
+}
+
+/// A change with a preview that ends without a step leaves the selection as it was when it began, though a preview in
+/// between took away what was selected. What the person selected meanwhile stays, and so does what is selected after
+/// another glyph was shown.
+#[test]
+fn a_change_that_ends_where_it_began_keeps_the_selection() {
+    use Meanwhile::{Focus, Preview, Select, Show};
+    let node = || points(&[(0, 1)]);
+    let anchor = || Selection { anchors: ["top".to_string()].into(), ..Selection::default() };
+    let delete = || Preview("edit.delete", json!({"glyph": "A", "points": [[0, 1]]}));
+    let remove = || Preview("anchor.remove", json!({"glyph": "A", "anchors": ["top"]}));
+    let nothing = || Preview("selection.move", json!({"glyph": "A", "points": [[0, 1]], "dx": 0, "dy": 0}));
+    let other = || Select(points(&[(0, 2)]));
+    // What was selected, what happens, whether it is committed, and what is selected and in focus then.
+    let rows = [
+        ("a node that comes back", node(), vec![delete(), nothing()], true, node(), None),
+        ("the same, cancelled", node(), vec![delete(), nothing()], false, node(), None),
+        ("cancelled without its node", node(), vec![delete()], false, node(), None),
+        ("an anchor that comes back", anchor(), vec![remove(), nothing()], true, anchor(), None),
+        ("cancelled without its anchor", anchor(), vec![remove()], false, anchor(), None),
+        ("another node, committed", node(), vec![delete(), nothing(), other()], true, points(&[(0, 2)]), None),
+        ("another node, cancelled", node(), vec![nothing(), other()], false, points(&[(0, 2)]), None),
+        (
+            "another node, which a preview takes away",
+            node(),
+            vec![other(), Preview("edit.delete", json!({"glyph": "A", "points": [[0, 2]]}))],
+            false,
+            points(&[(0, 2)]),
+            None,
+        ),
+        ("a focus", node(), vec![nothing(), Focus(vec![0])], true, node(), Some(vec![0])),
+        ("another glyph and back", node(), vec![nothing(), Show("B"), Show("A")], true, Selection::new(), None),
+    ];
+    for (row, before, meanwhile, commit, after, focus) in rows {
+        let mut s = session();
+        run(&mut s, "path.addRectangle", json!({"glyph": "B", "x": 0, "y": 0, "width": 50, "height": 50}));
+        run(&mut s, "anchor.add", json!({"glyph": "A", "name": "top", "x": 200, "y": 400}));
+        let (mut edit, mut kept) = (edit_a(), KeptSelection::default());
+        kept.sync(&s, &mut edit, SceneOptions::default());
+        kept.selection = before;
+        kept.sync(&s, &mut edit, SceneOptions::default());
+        s.begin("change").unwrap();
+        for step in meanwhile {
+            match step {
+                Preview(id, params) => drop(s.preview(id, &params).unwrap_or_else(|e| panic!("{row}: {id}: {e}"))),
+                Select(selection) => kept.selection = selection,
+                Focus(paths) => edit.focus = Some(paths),
+                Show(glyph) => edit.glyph = Some(glyph.into()),
+            }
+            kept.sync(&s, &mut edit, SceneOptions::default());
+        }
+        if commit {
+            assert!(!s.commit().unwrap(), "{row}");
+        } else {
+            s.cancel().unwrap();
+        }
+        kept.sync(&s, &mut edit, SceneOptions::default());
+        assert_eq!((kept.selection, edit.focus), (after, focus), "{row}");
+    }
+}
+
+/// What a preview's reply selects is not the person's choice: a cancelled change brings back what was selected.
+#[test]
+fn a_previews_reply_is_not_a_choice() {
+    let mut s = session();
+    let (mut edit, mut kept) = (edit_a(), KeptSelection::default());
+    kept.sync(&s, &mut edit, SceneOptions::default());
+    kept.selection = points(&[(0, 1)]);
+    kept.sync(&s, &mut edit, SceneOptions::default());
+    s.begin("change").unwrap();
+    s.preview("selection.move", &json!({"glyph": "A", "points": [[0, 1]], "dx": 0, "dy": 0})).unwrap();
+    kept.after_command(&s, &mut edit, Some(points(&[(0, 2)])));
+    kept.sync(&s, &mut edit, SceneOptions::default());
+    assert_eq!(kept.selection, points(&[(0, 2)]));
+    s.cancel().unwrap();
+    kept.sync(&s, &mut edit, SceneOptions::default());
+    assert_eq!(kept.selection, points(&[(0, 1)]));
+}
+
+/// A glyph that undo brings back, after it was removed or renamed, has its selection again.
+#[test]
+fn a_glyph_that_comes_back_has_its_selection_again() {
+    for (id, params) in
+        [("glyph.removeGlyph", json!({"glyphs": ["A"]})), ("glyph.rename", json!({"glyph": "A", "newName": "A.x", "updateInfo": false}))]
+    {
+        let mut s = session();
+        let (mut edit, mut kept) = (edit_a(), KeptSelection::default());
+        kept.sync(&s, &mut edit, SceneOptions::default());
+        kept.selection = points(&[(0, 1)]);
+        for step in [None, Some((id, params)), Some(("edit.undo", json!({})))] {
+            if let Some((id, params)) = step {
+                run(&mut s, id, params);
+            }
+            kept.sync(&s, &mut edit, SceneOptions::default());
+        }
+        assert_eq!(kept.selection, points(&[(0, 1)]), "{id}");
+    }
+}
+
+/// A command that was given no layer worked on the first master's: its reply is no selection for another layer.
+#[test]
+fn a_reply_without_a_layer_is_of_the_first_master() {
+    let s = session();
+    let font = s.font().unwrap();
+    let first = resolve(font, &edit_a()).unwrap();
+    let other = crate::Target { layer: "another".into(), ..first.clone() };
+    let returned = |layer: Option<&str>, target: &crate::Target| {
+        let mut selection = json!({"glyph": "A", "points": [[0, 1]]});
+        if let Some(layer) = layer {
+            selection["layer"] = json!(layer);
+        }
+        crate::selection::returned_selection(font, &json!({ "selection": selection }), target).is_some()
+    };
+    assert_eq!((returned(None, &first), returned(None, &other)), (true, false));
+    assert_eq!((returned(Some("another"), &first), returned(Some("another"), &other)), (false, true));
+}
+
+/// A batch selects what its one step on the open layer returned. Of several steps there each returns its own part.
+#[test]
+fn a_batch_selects_what_its_only_step_on_the_layer_returned() {
+    let s = session();
+    let font = s.font().unwrap();
+    let target = resolve(font, &edit_a()).unwrap();
+    let step = |glyph: &str, node: usize| json!({"selection": {"glyph": glyph, "points": [[0, node]]}});
+    let returned = |steps: Value| crate::selection::returned_selection(font, &json!({ "results": steps }), &target);
+    assert_eq!(returned(json!([step("B", 2), step("A", 1), {}])), Some(points(&[(0, 1)])));
+    assert_eq!(returned(json!([step("A", 1), step("A", 2)])), None);
+    assert_eq!(returned(json!([step("B", 1)])), None);
 }

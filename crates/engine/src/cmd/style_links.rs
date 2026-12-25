@@ -22,19 +22,22 @@
 //! the static styles of the linked style's own family that have the name, else for those of other families,
 //! else for those that have it but for letter case.
 //!
-//! A copy of a linked style is a style of its own ([`unlink_copy`]).
+//! A copy of a linked style is a style of its own ([`unlink_copy`], [`own_families`]).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glyphcraft_compile::info::{DEFAULT_LANGUAGES, StyleFamily, linked_family, names_only, style_family};
+use glyphcraft_fontinfo::made_names::follow_style_names;
 use glyphcraft_fontinfo::target::instance_name;
 use glyphcraft_fontinfo::warnings::family_of;
+use glyphcraft_model::master_lists::{FAMILY_NAMES, default_text};
 use glyphcraft_model::plist::{Str, Value as PlistValue};
-use glyphcraft_model::{Font, Instance, PropertyValue, is_ufo_family};
+use glyphcraft_model::{Font, Instance, PropertyValue, SourceFormat, is_ufo_family, stated_name};
 use serde_json::{Value, json};
 
 use super::instances::is_static;
+use super::made_names;
 
 /// The Link Style of a style whose base's name says nothing else. An export reads it as none.
 const REGULAR: &str = "Regular";
@@ -97,6 +100,33 @@ pub(super) fn unlink_copy(copy: &mut Instance) {
     copy.link_style = None;
     clear_family(copy);
     copy.is_bold &= is_called_bold(&name_of(copy));
+}
+
+/// Gives each new copy at `copies` a style-linked family of its own where the font or its master states the one that the
+/// original's Link Style or name gives. `before` has the originals in the places of the copies.
+pub(super) fn own_families(before: &Font, font: &mut Font, copies: &[usize]) {
+    let (old, mut read) = (names_only(before), names_only(font));
+    for &i in copies {
+        let (Some(original), Some(copy)) = (old.instances.get(i), font.instances.get(i)) else { continue };
+        let (Some(was), Some(now)) = (style_family(&old, i), style_family(&read, i)) else { continue };
+        if now.linked == now.by_name || now.linked != family_by_link(original, &was) || is_unnamed(&now.family) {
+            continue;
+        }
+        let (mut by_field, mut by_param) = (copy.clone(), copy.clone());
+        by_field.properties.set(FAMILY_FIELD, &now.by_name, true);
+        by_param.params.set(FAMILY_PARAM, PlistValue::String(Str::new(&now.by_name)));
+        for new in [by_field, by_param] {
+            if let Some(place) = Arc::make_mut(&mut read.instances).get_mut(i) {
+                (place.properties, place.params) = (new.properties.clone(), new.params.clone());
+            }
+            if style_family(&read, i).is_some_and(|f| f.linked == now.by_name)
+                && let Some(copy) = Arc::make_mut(&mut font.instances).get_mut(i)
+            {
+                *copy = new;
+                break;
+            }
+        }
+    }
 }
 
 /// Takes the stated style-linked family out; its texts for single languages stay.
@@ -190,7 +220,7 @@ fn write(font: &mut Font, read: &mut Font, changes: BTreeMap<usize, String>) -> 
             } else {
                 "another setting states its family"
             };
-            warnings.push(format!("`{}` no longer exports in one style-linked family with the styles it was linked to: {why}", name_of(&found)));
+            warnings.push(format!("`{}` no longer exports in one style-linked family with the instances it was linked to: {why}", name_of(&found)));
         }
         if let Some(inst) = Arc::make_mut(&mut font.instances).get_mut(i) {
             inst.link_style = found.link_style;
@@ -210,6 +240,21 @@ pub(super) fn with_warnings(mut out: Value, warnings: Vec<String>) -> Value {
         list.extend(warnings.into_iter().map(Value::from));
     }
     out
+}
+
+/// A `.glyphs` file of version 4 holds the font's family name as the text of `familyNames` for all languages. So an edit that
+/// gives the font another such text there names the family, unless it gives the family another name as well.
+fn follow_family_property(before: &Font, font: &mut Font) {
+    let is_glyphs = matches!(font.source.format, SourceFormat::Glyphs | SourceFormat::GlyphsPackage);
+    if !is_glyphs || font.source.glyphs_version.is_none_or(|version| version < 4) {
+        return;
+    }
+    let stated = |font: &Font| font.info.properties.get(FAMILY_NAMES).and_then(default_text).map(|name| stated_name(name).to_string());
+    if let Some(name) =
+        stated(font).filter(|name| !name.is_empty() && font.family_name == before.family_name && Some(name) != stated(before).as_ref())
+    {
+        font.family_name = name;
+    }
 }
 
 /// Whether the field or parameter `key` names a style or its family in an export, over the entry's name and
@@ -283,8 +328,24 @@ impl StyleLinks {
 
     /// [`Self::follow`] after a merge. `all_of` is the other font when everything of it was taken: where the
     /// styles have the families they have there, each stays as it came.
+    ///
+    /// The stated names that are made from a style name or the family name go with a new one ([`made_names::follow`]), but
+    /// not where everything of the other font was taken.
     #[must_use]
     pub(super) fn follow_merge(&self, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
+        follow_family_property(&self.before, font);
+        if all_of.is_none() {
+            follow_style_names(&self.before, font);
+        }
+        let mut warnings = self.link(font, said, all_of);
+        if all_of.is_none() {
+            warnings.extend(made_names::follow(&self.before, font));
+        }
+        warnings
+    }
+
+    /// Keeps the styles of each style-linked family in one, for [`Self::follow_merge`].
+    fn link(&self, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
         let mut read = names_only(font);
         let same = read.instances == self.before.instances && read.info == self.before.info && read.family_name == self.before.family_name;
         if same || read.instances.len() != self.before.instances.len() {

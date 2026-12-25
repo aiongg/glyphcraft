@@ -54,7 +54,10 @@ fn ours(path: &Path, oracle: Oracle, flavour: Flavour) -> Result<Ours, OursError
         Flavour::TrueType => glyphcraft_compile::Flavour::TrueType,
         Flavour::Cff => glyphcraft_compile::Flavour::Cff,
     };
-    let options = Options { timestamp: glyphcraft_oracle::DEFAULT_TIMESTAMP, remove_overlap: oracle.removes_overlaps(), ..Default::default() };
+    // Both reference compilers write overlapping components as they are.
+    let components = glyphcraft_compile::components_opt::ComponentOptions { leave_overlapping: true, ..Default::default() };
+    let options =
+        Options { timestamp: glyphcraft_oracle::DEFAULT_TIMESTAMP, remove_overlap: oracle.removes_overlaps(), components, ..Default::default() };
     let compiled = compile(&font, &font.default_target().unwrap(), outlines, &options).map_err(|e| OursError::Failed(e.to_string()))?;
     Ok(Ours { bytes: compiled.bytes, warnings, hint })
 }
@@ -230,7 +233,7 @@ fn fontc_splits_a_mixed_glyph_alike() {
     let args =
         ["--prefer-simple-glyphs".as_ref(), "false".as_ref(), "-b".as_ref(), build.as_os_str(), "-o".as_ref(), out.as_os_str(), path.as_os_str()];
     let theirs = reference(&tool, &args, &out);
-    let components = glyphcraft_compile::components_opt::ComponentOptions { split_mixed: true, ..Default::default() };
+    let components = glyphcraft_compile::components_opt::ComponentOptions { split_mixed: true, leave_overlapping: true, ..Default::default() };
     let options = Options { remove_overlap: false, components, ..Default::default() };
     let ours = compile(&font, &font.default_target().unwrap(), glyphcraft_compile::Flavour::TrueType, &options).unwrap().bytes;
     let (ours, theirs) = (stored(&ours), stored(&theirs));

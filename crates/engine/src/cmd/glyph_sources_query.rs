@@ -63,7 +63,7 @@ fn glyph_sources(s: &mut Session, raw: &Value) -> Result<Value> {
         .map(|a| (a.tag.clone(), out.get("location").and_then(|l| l.get(&a.tag)).and_then(Value::as_f64).unwrap_or(a.internal.default)))
         .collect();
     for (a, (tag, v)) in ds.axes().iter().zip(&internal) {
-        external.insert(tag.clone(), json!(a.map.to_user(*v)));
+        external.insert(tag.clone(), json!(a.to_external(*v)));
     }
     let compat = if s.compat_indicators() { s.glyph_compat(&glyph) } else { None };
     let mismatch = |layer: &str| -> String {

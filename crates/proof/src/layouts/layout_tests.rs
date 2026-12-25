@@ -174,7 +174,7 @@ fn black_turns_every_mark_black_or_grey() {
     let hints = layout(&font, &ProofOptions { black: true, ..sheet(Sheet::Hints) });
     for it in &hints.pages[0].items {
         if let Item::Rect { ink: Ink::Rgb(c), .. } = it {
-            assert!(c[0] == c[1] && c[1] == c[2], "grey or black: {c:?}");
+            assert!(c[0] == c[1] && c[1] == c[2], "gray or black: {c:?}");
         }
     }
 }
@@ -621,4 +621,28 @@ fn small_svg_glyph_scales_keep_their_precision() {
     let odd = ProofOptions { sizes: vec![5.4321], ..sheet(Sheet::Text { text: "A".into() }) };
     let made = proof(&font, 0, &odd).unwrap();
     assert!(String::from_utf8(made.files[0].clone()).unwrap().contains("matrix(0.0054321 0 0 -0.0054321 "));
+}
+
+#[test]
+fn a_cid_keyed_font_keeps_its_baseline_on_a_sheet_without_hints() {
+    use glyphcraft_model::cid::{CidFont, Ros, SubFont};
+    let mut f = model("Cid", ABC);
+    let mut all = SubFont::new("Cid-All");
+    all.glyphs = [".notdef", "A", "B", "I"].map(String::from).to_vec();
+    CidFont {
+        ros: Ros { registry: "Test".into(), ordering: "Latin1".into(), supplement: 0 },
+        font_name: Some("Cid-Regular".into()),
+        cids: [(".notdef", 0), ("A", 1), ("B", 2), ("I", 3)].iter().map(|(n, c)| (n.to_string(), *c)).collect(),
+        subfonts: vec![all],
+    }
+    .store(&mut f);
+    let options = Options { remove_overlap: false, skip_features: true, ..Options::default() };
+    let font = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &options).unwrap().bytes;
+    let fonts = [font];
+    let origins = |baseline: Option<f64>| -> Vec<f64> {
+        let doc = layout(&fonts, &ProofOptions { baseline, ..sheet(Sheet::Boxes) });
+        doc.pages[0].items.iter().filter_map(|it| if let Item::Glyph { y, .. } = it { Some(*y) } else { None }).collect()
+    };
+    assert_ne!(origins(Some(-120.0)), origins(Some(0.0)));
+    assert_eq!(origins(None), origins(Some(-120.0)));
 }

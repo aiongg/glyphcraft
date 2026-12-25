@@ -4,6 +4,7 @@
 //! [`set_metric`]. Behaviour notes: `docs/spec/08-spacing-kerning.md`
 //! § 1 and § 2.
 
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MetricsKeys};
 use glyphcraft_spacing::{self as spacing, Entry, Field, Scope, WIDTH_RANGE};
@@ -42,6 +43,7 @@ macro_rules! nudge_spec {
             context: &[],
             files: &[],
             writes_files: false,
+            showing_tab: None,
         }
     };
 }
@@ -54,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Left Sidebearing",
             [],
             None,
-            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key, beam?: height, keepComposites?: bool (default false)} set the left sidebearing of each glyph's layer. With `keepComposites`, components placed by hand that show the glyph are moved back by as much, so that the glyphs holding them keep their drawing. With `beam`, a number is the distance from the left edge to where the outline first meets the horizontal line at that height (the metrics beam), and layers the line misses are skipped. A number moves the layer's outlines, components, anchors, guides and background sideways and changes the width by the same amount, and removes the key the field holds. A key (`n`, `=n`, `=h+8`, `=|n`, `=|`, `=64`, `=H@200`, `==u` for this layer only) is stored and applied at once. Empty layers and locked glyphs are skipped. On a layer aligned automatically the field takes only an offset, `=+N` or `=-N` (`==+N` for this layer only), which alignment adds to the derived value; `=+0` removes it; a number or another key is refused → {glyphs: [names changed], layer, values: {glyph: left sidebearing}, key?: text as shown, skipped: [names]}",
+            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key, beam?: height, keepComposites?: bool (default false)} set the left sidebearing of each glyph's layer. With `keepComposites`, components placed by hand that show the glyph are moved back by as much, so that the glyphs holding them keep their drawing. With `beam`, a number is the distance from the left edge to where the outline first meets the horizontal line at that height (the metrics beam), and layers the line misses are skipped. A number moves the layer's outlines, components, anchors, guides and background sideways and changes the width by the same amount, and removes the key the field holds. A figure alone on its layer that only its key kept from following its base stops being aligned. A key (`n`, `=n`, `=h+8`, `=|n`, `=|`, `=64`, `=H@200`, `==u` for this layer only) is stored and applied at once. Empty layers and locked glyphs are skipped. On a layer aligned automatically the field takes only an offset, `=+N` or `=-N` (`==+N` for this layer only), which alignment adds to the derived value; `=+0` removes it; a number or another key is refused → {glyphs: [names changed], layer, values: {glyph: left sidebearing}, key?: text as shown, skipped: [names]}",
             has_doc,
             set_left
         )
@@ -64,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Right Sidebearing",
             [],
             None,
-            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key, beam?: height, keepComposites?: bool (default false)} set the right sidebearing of each glyph's layer. `keepComposites` counts where the key centers the outline in the width: components placed by hand that show the glyph are then moved back by as much. With `beam`, a number is the distance from where the outline last meets the horizontal line at that height (the metrics beam) to the right edge, and layers the line misses are skipped. A number changes the width and removes the key the field holds; a key (`n`, `=n`, `=o-10`, `=|n`, `=|`, `=64`, `==u` for this layer only) is stored and applied at once. Empty layers and locked glyphs are skipped. On a layer aligned automatically the field takes only an offset, `=+N` or `=-N` (`==+N` for this layer only), which alignment adds to the derived value; `=+0` removes it; a number or another key is refused → {glyphs: [names changed], layer, values: {glyph: right sidebearing}, key?: text as shown, skipped: [names]}",
+            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key, beam?: height, keepComposites?: bool (default false)} set the right sidebearing of each glyph's layer. `keepComposites` counts where the key centers the outline in the width: components placed by hand that show the glyph are then moved back by as much. With `beam`, a number is the distance from where the outline last meets the horizontal line at that height (the metrics beam) to the right edge, and layers the line misses are skipped. A number changes the width and removes the key the field holds; a key (`n`, `=n`, `=o-10`, `=|n`, `=|`, `=64`, `==u` for this layer only) is stored and applied at once. A figure alone on its layer that only its key kept from following its base stops being aligned. Empty layers and locked glyphs are skipped. On a layer aligned automatically the field takes only an offset, `=+N` or `=-N` (`==+N` for this layer only), which alignment adds to the derived value; `=+0` removes it; a number or another key is refused → {glyphs: [names changed], layer, values: {glyph: right sidebearing}, key?: text as shown, skipped: [names]}",
             has_doc,
             set_right
         )
@@ -74,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Width",
             [],
             None,
-            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key} set the advance width of each glyph's layer, from 0 to 65535; the right sidebearing takes the change. A number removes the key the field holds; a key (`n`, `=n`, `=n*2`, `=600`, `==u` for this layer only; no `|` or `@`) is stored and applied at once. A layer aligned automatically takes its width from its components and refuses the field. Locked glyphs are skipped → {glyphs: [names changed], layer, values: {glyph: width}, key?: text as shown, skipped: [names]}",
+            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key} set the advance width of each glyph's layer, from 0 to 65535; the right sidebearing takes the change. A number removes the key the field holds; a key (`n`, `=n`, `=n*2`, `=600`, `==u` for this layer only; no `|` or `@`) is stored and applied at once. A figure alone on its layer that only its key kept from following its base stops being aligned. A layer aligned automatically takes its width from its components and refuses the field. Locked glyphs are skipped → {glyphs: [names changed], layer, values: {glyph: width}, key?: text as shown, skipped: [names]}",
             has_doc,
             set_width
         )
@@ -171,15 +173,18 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
     // A composite placed by hand is measured once its bases stand where they will stay.
     let mut order = if names.len() > 1 { super::autospace::bases_first(font, names.clone()) } else { names.clone() };
     skipped.extend(take_locked(font, &mut order));
+    let data = s.glyph_data()?;
     s.edit(label, |font| {
+        let before = Font::clone(font);
         for name in &order {
             // The width field of a glyph without this master's layer gives it one.
             if field == Field::Width && is_master(font, &layer) && font.glyph(name).is_some_and(|g| !g.layers.iter().any(|l| l.id == layer)) {
                 font.glyph_mut(name)?.layers.push(Layer::new(&layer, 0.0));
             }
             let (glyph, l) = find_layer(&p, font, name, &layer)?;
-            if spacing::derived_field(font, l, field) {
-                let value = set_offset(&p, font, name, &layer, field, &entry)?;
+            if spacing::derived_field(font, &data, glyph, l, field) {
+                set_offset(&p, font, name, &layer, field, &entry)?;
+                let value = derived_value(&before, font, &data, name, &layer, field);
                 values.insert(name.clone(), json!(value));
                 changed.push(name.clone());
                 continue;
@@ -196,8 +201,11 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
             };
             let target = match &entry {
                 Entry::Number(n) => *n,
-                Entry::Key(k) => spacing::evaluate_key_with(font, Some(&super::metrics_keys::KeyInterp::default()), name, &layer, field, k)
-                    .map_err(|e| p.bad(format!("`value` in glyph `{name}`: {e}")))?,
+                Entry::Key(k) => {
+                    let interp = super::metrics_keys::KeyInterp::default();
+                    let value = spacing::evaluate_key_with(font, &data, Some(&interp), name, &layer, field, k);
+                    value.map_err(|e| p.bad(format!("`value` in glyph `{name}`: {e}")))?
+                }
             };
             let vertical = match field {
                 Field::Top | Field::Bottom => vertical_width(font, glyph, l).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?,
@@ -237,7 +245,7 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
             }
             drop(gm);
             if keep {
-                hold_parts(font, name, &layer, moved).map_err(|e| p.bad(e))?;
+                hold_parts(font, &data, name, &layer, moved).map_err(|e| p.bad(e))?;
             }
             values.insert(name.clone(), json!(target));
             changed.push(name.clone());
@@ -259,9 +267,8 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
 /// Sets `field` of a layer whose metrics automatic alignment derives: only an offset key
 /// (`=+N`, `=-N`) on a sidebearing is taken, stored where it was typed for; alignment applies it
 /// when the command ends (`Session::realign_after`). A glyph-wide `=+0` or `=-0` removes the
-/// field's offset. Anything else is refused, naming the glyph. Returns the derived value with the
-/// offset, or `None` when the components cannot be aligned.
-fn set_offset(p: &Params, font: &mut Font, name: &str, layer: &str, field: Field, entry: &Entry) -> Result<Option<f64>> {
+/// field's offset. Anything else is refused, naming the glyph.
+fn set_offset(p: &Params, font: &mut Font, name: &str, layer: &str, field: Field, entry: &Entry) -> Result<()> {
     let what = match field {
         Field::Left => "left sidebearing",
         Field::Right => "right sidebearing",
@@ -296,12 +303,18 @@ fn set_offset(p: &Params, font: &mut Font, name: &str, layer: &str, field: Field
             }
         }
     }
-    let derived = glyphcraft_components::metrics::derived_metrics(font, name, layer).ok().flatten();
-    Ok(derived.and_then(|d| match field {
-        Field::Left => d.lsb,
-        Field::Right => d.rsb,
-        Field::Width | Field::Top | Field::Bottom | Field::VertWidth | Field::VertOrigin => Some(d.width),
-    }))
+    Ok(())
+}
+
+/// The value alignment gives `field` of `name`'s layer `layer` when a command that has brought the font from `before` to
+/// `font` ends; `None` when the components cannot be aligned.
+fn derived_value(before: &Font, font: &Font, data: &GlyphData, name: &str, layer: &str, field: Field) -> Option<f64> {
+    let derived = glyphcraft_components::metrics::derived_metrics_since(before, font, data, name, layer).ok().flatten()?;
+    match field {
+        Field::Left => derived.lsb,
+        Field::Right => derived.rsb,
+        Field::Width | Field::Top | Field::Bottom | Field::VertWidth | Field::VertOrigin => Some(derived.width),
+    }
 }
 
 /// `beam`: the height a left or right sidebearing given as a number is measured at (the metrics
@@ -425,10 +438,10 @@ pub(super) fn get_derived_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let l = g.layers.iter().find(|l| l.id == id).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{id}`")))?;
     let mut out = json!({ "glyph": name, "layer": id, "aligned": false, "width": null, "left": null, "right": null, "offsets": { "left": null, "right": null } });
-    if !spacing::derives_metrics(font, l) {
+    if !spacing::derives_metrics(font, &*s.glyph_data()?, g, l) {
         return Ok(out);
     }
-    let derived = match glyphcraft_components::metrics::derived_metrics(font, name, &id) {
+    let derived = match glyphcraft_components::metrics::derived_metrics(font, &*s.glyph_data()?, name, &id) {
         Ok(Some(d)) => d,
         Ok(None) => return Ok(out),
         Err(e) => {
@@ -491,6 +504,7 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
     let mut vertical_widths = Map::new();
     let mut moved_glyphs = Vec::new();
     let mut skipped = take_locked(font, &mut names);
+    let data = s.glyph_data()?;
     s.edit(label, |font| {
         let both = BothGuides::of(font);
         for name in &names {
@@ -512,7 +526,8 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
                 continue;
             }
             // Alignment would put the components and the width back at once.
-            if font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == layer)).is_some_and(|l| spacing::derives_metrics(font, l)) {
+            let aligned = |g: &Glyph| g.layers.iter().find(|l| l.id == layer).is_some_and(|l| spacing::derives_metrics(font, &data, g, l));
+            if font.glyph(name).is_some_and(|g| aligned(g)) {
                 skipped.push(name.clone());
                 continue;
             }
@@ -531,7 +546,7 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
             moved_glyphs.push(name.clone());
             drop(g);
             if keep && !matches!(edge, Nudge::Right) {
-                hold_parts(font, name, &layer, d).map_err(|e| p.bad(e))?;
+                hold_parts(font, &data, name, &layer, d).map_err(|e| p.bad(e))?;
             }
         }
         Ok(())

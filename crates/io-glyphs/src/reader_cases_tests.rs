@@ -6,7 +6,7 @@
 //! `tests/builder/axes_test.py`, `tests/parser_test.py`); the sources here are our own. Every case
 //! has a name, and one run reports each case that differs.
 use glyphcraft_model::axes::{self, instance_axis_value};
-use glyphcraft_model::{AxisRule, StyleClass};
+use glyphcraft_model::{AxisRule, PerAxis, StyleClass};
 
 use super::*;
 
@@ -509,7 +509,7 @@ fn bracket_layer_names_of_format_2() {
         ("Medium [499‹wg]", vec![]),
         ("[39.6]", vec![]),
     ] {
-        report.check(name, rules(name), want);
+        report.check(name, rules(name), PerAxis::as_read(want));
     }
     report.finish();
 }
@@ -537,7 +537,7 @@ fn axis_rules_of_format_3() {
              {{\nassociatedMasterId = m01;\nattr = {{\naxisRules = (\n{written}\n);\n}};\nlayerId = L1;\nwidth = 600;\n}}\n);\n}}\n);\nunitsPerEm = 1000;\n}}\n"
         );
         let font = read(&text).unwrap();
-        report.check(name, font.glyph("a").unwrap().layers[1].info.attrs.axis_rules.clone(), want);
+        report.check(name, font.glyph("a").unwrap().layers[1].info.attrs.axis_rules.clone(), PerAxis::as_read(want));
         report.check(&format!("{name}, written back"), write(&font).unwrap().contains(written), true);
     }
     report.finish();
@@ -577,11 +577,11 @@ fn locations_of_format_2() {
     let at = |location: &[f64]| (0..3).map(|i| axes::design_value(location, i)).collect::<Vec<_>>();
     let mut report = Report::default();
     for (case, got, want) in [
-        ("the first master", at(&font.masters[0].location), [400.0, 100.0, 12.0]),
-        ("the second master", at(&font.masters[1].location), [700.0, 80.0, 72.0]),
-        ("the first instance", at(&font.instances[0].location), [400.0, 100.0, 12.0]),
-        ("the second instance", at(&font.instances[1].location), [700.0, 80.0, 72.0]),
-        ("an instance without values", at(&font.instances[2].location), [100.0, 100.0, 0.0]),
+        ("the first master", at(&font.masters[0].location.in_order(&font.axes)), [400.0, 100.0, 12.0]),
+        ("the second master", at(&font.masters[1].location.in_order(&font.axes)), [700.0, 80.0, 72.0]),
+        ("the first instance", at(&font.instances[0].location.in_order(&font.axes)), [400.0, 100.0, 12.0]),
+        ("the second instance", at(&font.instances[1].location.in_order(&font.axes)), [700.0, 80.0, 72.0]),
+        ("an instance without values", at(&font.instances[2].location.in_order(&font.axes)), [100.0, 100.0, 0.0]),
     ] {
         report.check(case, got, want.to_vec());
     }

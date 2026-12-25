@@ -19,7 +19,8 @@ pub struct Options {
     pub tunni_lines: bool,
     /// The selection's bounding box and its knobs show (`view.showBoundingBox`).
     pub bounding_box: bool,
-    /// The reference point of the Rotate and Scale tools (`transform.setOrigin`), in font units.
+    /// The point placed with the Rotate or Scale tool (`transform.setOrigin`), in font units. The tools go about it while the
+    /// session's origin is the reference point.
     pub reference: Option<Point>,
     /// The TrueType Instructor's direction (`hint.tt.toggleDirection`).
     pub tt_direction: TtDirection,
@@ -225,7 +226,6 @@ impl Options {
     /// `settings` with the switches the tools read.
     pub fn apply_to(&self, settings: &mut ToolSettings) {
         settings.bounding_box = self.bounding_box;
-        settings.reference = self.reference;
         settings.tunni_lines = self.tunni_lines;
         settings.tt_direction = self.tt_direction;
         settings.slide = self.slide;

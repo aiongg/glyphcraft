@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 glyphcraft-cff.workspace = true
+glyphcraft-components.workspace = true
 glyphcraft-geom.workspace = true
 glyphcraft-model.workspace = true
 glyphcraft-glyphdata.workspace = true

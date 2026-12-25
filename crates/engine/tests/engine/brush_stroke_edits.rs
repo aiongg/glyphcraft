@@ -343,7 +343,7 @@ fn stroke_commands_refuse_bad_targets_and_colours() {
     }
 }
 
-// ── Remove Stem ─────────────────────────────────────────────────────────────────────────────────
+// ── Delete Stem ─────────────────────────────────────────────────────────────────────────────────
 
 fn stem_session() -> Session {
     let mut s = Session::with_document();
@@ -366,7 +366,8 @@ fn stem_names(s: &Session) -> Vec<String> {
 }
 
 fn widths(s: &Session, master: usize) -> Vec<f64> {
-    s.font().unwrap().masters[master].stem_values.clone()
+    let font = s.font().unwrap();
+    font.masters[master].stem_values.in_order(&font.stems).into_owned()
 }
 
 #[test]

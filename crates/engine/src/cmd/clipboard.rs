@@ -18,7 +18,7 @@ use glyphcraft_io_svg::{
 };
 use glyphcraft_io_ufo::glif;
 use glyphcraft_model::guide_data::{self, Link};
-use glyphcraft_model::guide_follow::{place_x, placed_x};
+use glyphcraft_model::guide_follow::{can_place, place_x, placed_x};
 use glyphcraft_model::plist::openstep::{self, Dialect};
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PlistValue};
 use glyphcraft_model::{
@@ -29,6 +29,7 @@ use serde_json::{Map, Value, json};
 
 use super::clipboard_masters::{CopiedFrom, Drawn, Each, Gets, Hand, Most, Open, Others, TOO_MUCH, Taker};
 use super::common::{grid, in_range};
+use super::keep_marks::Marks;
 use super::node::{TOGETHER, is_together};
 use super::paste_scale::{self, PasteScale};
 use super::widths::new_layer_width;
@@ -95,7 +96,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Outlines…",
             ["File", "Import"],
             None,
-            "{files: [paths], glyphs?: [names], layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", onMissingGlyph?: \"add\" | \"skip\" (default skip), scale?: \"unscaled\" | \"em\" (default unscaled), as?: \"icons\" | \"glyphs\" | \"part\", size?: \"artboard\" | \"capHeight\" | \"xHeight\" | \"original\", width?: \"artboard\" | \"sidebearings\" | \"keep\" (default artboard), sidebearings?: number (default 50 of 1000 units per em), unicodeFrom?: hex | number | \"none\" (default the first free code from E001), names?: [name | null], existing?: \"replace\" | \"add\" | \"skip\" | [these or null], allMasters?: bool (default false)} imports SVG, EPS or PDF files (EPS by its `%!` or DOS EPS header, PDF by its `%PDF-` header) as outlines, added to the glyph's layer after its shapes, as one undo step. Each file goes to the glyph named by its base name (A.svg into A), or to the glyph at the same position in `glyphs`. A file whose glyph does not exist is listed in `unmatched`, or with add the glyph is created. unscaled reads one font unit per SVG unit, or per point of a PDF or EPS. A drawing whose box (`viewBox` or width and height, page, bounding box) is as high as the letter field, from the master's descender to its ascender, keeps its place in it, the top of the box at the ascender; any other drawing is moved up or down until its lowest point is on the baseline. em scales the drawing's box to the em with its top edge at the ascender. Coordinates are rounded to the grid; styling is dropped and named in `notes`; a PDF path's line width is kept as its stroke width; with `as` an SVG is read as it looks in one colour: lines keep their thickness, white is cut out of what is below it, and what has no paint is not read. A PDF gives the paths of its first page. A file whose glyph is locked is listed in `skipped`. A file that cannot be read is listed in `failed`; when no file is imported and one failed, the command fails. At most 4096 files and 2,000,000 nodes. With `as` icons or glyphs each file becomes a glyph of its own, drawn in every master, and `glyphs`, `layer`, `side`, `allMasters`, `onMissingGlyph` and `scale` are refused; the parameters from `size` on are for `as` only. icons: the category is Symbol, and the codes go up from `unicodeFrom` in the order of the files, past those the font has. glyphs: code and category follow from the name. size: artboard puts the artboard from the descender to the ascender (a drawing without one becomes as high as a capital), capHeight and xHeight make the drawing that high on the baseline, original takes a unit of the file for a unit of the font; the default is artboard when an SVG file has one, else capHeight. width: the artboard's, or the drawing's with `sidebearings` on both sides, which a drawing without an artboard always gets. `names` has one entry for each file, null for the file's own name. `existing` says what a file does whose name is taken, for all or for each file: add puts it beside the other as name.1; the default is replace for a glyph with nothing drawn, else add. part: the one file is drawn in the one glyph of `glyphs`, after the shapes of `layer` on `side`, at `size`; its name, code and category stay, and `unicodeFrom`, `names` and `existing` are refused. With `allMasters`, and while the glyph has no drawing in any master, it goes into every master, fitted to each; on a background, and on a layer that is no master's, it stays alone. width keep leaves the advance width, which is the default for a glyph with a drawing and the only one on a background; the artboard's left edge then goes to 0, and with original nothing moves sideways. file.importPlan tells what it would do → {imported: [{file, glyph, paths, unicode?, layers?: [ids] (with part), notes?}], added: [names], replaced?: [names] (with icons and glyphs), leftOut?: [files] (with icons and glyphs), unmatched: [files], failed: [{file, error}], skipped: [{file, glyph, reason}], selection? (with part): the new paths on `layer`}",
+            "{files: [paths], glyphs?: [names], layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", onMissingGlyph?: \"add\" | \"skip\" (default skip), scale?: \"unscaled\" | \"em\" (default unscaled), as?: \"icons\" | \"glyphs\" | \"part\", size?: \"artboard\" | \"capHeight\" | \"xHeight\" | \"original\", width?: \"artboard\" | \"sidebearings\" | \"keep\" (default artboard), sidebearings?: number (default 50 of 1000 units per em), unicodeFrom?: hex | number | \"none\" (default the first free code from E001), names?: [name | null], existing?: \"replace\" | \"add\" | \"skip\" | [these or null], allMasters?: bool (default false)} imports SVG, EPS or PDF files (EPS by its `%!` or DOS EPS header, PDF by its `%PDF-` header) as outlines, added to the glyph's layer after its shapes, as one undo step. Each file goes to the glyph named by its base name (A.svg into A), or to the glyph at the same position in `glyphs`. A file whose glyph does not exist is listed in `unmatched`, or with add the glyph is created. unscaled reads one font unit per SVG unit, or per point of a PDF or EPS. A drawing whose box (`viewBox` or width and height, page, bounding box) is as high as the letter field, from the master's descender to its ascender, keeps its place in it, the top of the box at the ascender; any other drawing is moved up or down until its lowest point is on the baseline. em scales the drawing's box to the em with its top edge at the ascender. Coordinates are rounded to the grid; styling is dropped and named in `notes`; a PDF path's line width is kept as its stroke width; with `as` an SVG is read as it looks in one color: lines keep their thickness, white is cut out of what is below it, and what has no paint is not read. A PDF gives the paths of its first page. A file whose glyph is locked is listed in `skipped`. A file that cannot be read is listed in `failed`; when no file is imported and one failed, the command fails. At most 4096 files and 2,000,000 nodes. With `as` icons or glyphs each file becomes a glyph of its own, drawn in every master, and `glyphs`, `layer`, `side`, `allMasters`, `onMissingGlyph` and `scale` are refused; the parameters from `size` on are for `as` only. icons: the category is Symbol, and the codes go up from `unicodeFrom` in the order of the files, past those the font has. glyphs: code and category follow from the name. size: artboard puts the artboard from the descender to the ascender (a drawing without one becomes as high as a capital), capHeight and xHeight make the drawing that high on the baseline, original takes a unit of the file for a unit of the font; the default is artboard when an SVG file has one, else capHeight. width: the artboard's, or the drawing's with `sidebearings` on both sides, which a drawing without an artboard always gets. `names` has one entry for each file, null for the file's own name. `existing` says what a file does whose name is taken, for all or for each file: add puts it beside the other as name.1; the default is replace for a glyph with nothing drawn, else add. part: the one file is drawn in the one glyph of `glyphs`, after the shapes of `layer` on `side`, at `size`; its name, code and category stay, and `unicodeFrom`, `names` and `existing` are refused. With `allMasters`, and while the glyph has no drawing in any master, it goes into every master, fitted to each; on a background, and on a layer that is no master's, it stays alone. width keep leaves the advance width, which is the default for a glyph with a drawing and the only one on a background; the artboard's left edge then goes to 0, and with original nothing moves sideways. file.importPlan tells what it would do → {imported: [{file, glyph, paths, unicode?, layers?: [ids] (with part), notes?}], added: [names], replaced?: [names] (with icons and glyphs), leftOut?: [files] (with icons and glyphs), unmatched: [files], failed: [{file, error}], skipped: [{file, glyph, reason}], selection? (with part): the new paths on `layer`}",
             has_doc,
             import_outlines
         ).files(const { &[FileParam::read("files")] }),
@@ -195,7 +196,7 @@ fn gather(font: &Font, from: CopiedFrom, p: &Params) -> Result<Copied> {
     copied.side = t.side;
     let mut fragment =
         Fragment { units_per_em: Some(font.units_per_em), glyphs_version: Some(paste_scale::mask_version(font)), ..Fragment::default() };
-    let Picked { shapes, places, skipped } = picked(parts, &t);
+    let Picked { shapes, places, skipped } = picked(parts, &t, grid(font));
     fragment.shapes = shapes;
     if !t.has_lists() {
         copied.shapes = places.keys().copied().collect();
@@ -276,7 +277,8 @@ pub(super) fn whole_side(glyph: &str, layer: &Layer, side: LayerSide) -> (Target
     let mut t = Targets::new("edit.copy", glyph, Some(layer.id.clone()));
     t.side = side;
     let parts = layer.parts(side);
-    let Picked { shapes, places, .. } = picked(parts, &t);
+    // Whole shapes: nothing goes to the grid.
+    let Picked { shapes, places, .. } = picked(parts, &t, 0.0);
     let (anchors, guides) = beside(parts);
     let mut fragment = Fragment { shapes, anchors, guides, ..Fragment::default() };
     link_guides(&mut fragment, &places);
@@ -293,8 +295,8 @@ pub(super) struct Picked {
 }
 
 /// What `t` names of the shapes of `parts`, in their order: those in `shapes`, and the selected pieces of the other paths; all of
-/// them without a target list.
-pub(super) fn picked(parts: LayerParts, t: &Targets) -> Picked {
+/// them without a target list. `step` is the grid's.
+pub(super) fn picked(parts: LayerParts, t: &Targets, step: f64) -> Picked {
     let whole: BTreeSet<usize> = if t.has_lists() { t.shapes.iter().copied().collect() } else { (0..parts.shapes.len()).collect() };
     let mut nodes: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     for &(shape, node) in t.points.iter().filter(|(shape, _)| !whole.contains(shape)) {
@@ -318,7 +320,7 @@ pub(super) fn picked(parts: LayerParts, t: &Targets) -> Picked {
                 None => out.skipped += 1,
             }
         } else if let Shape::Path(path) = shape {
-            let pieces = selected_pieces(path, nodes.get(&i).unwrap_or(&none), ends.get(&i).unwrap_or(&none));
+            let pieces = selected_pieces(path, nodes.get(&i).unwrap_or(&none), ends.get(&i).unwrap_or(&none), step);
             out.shapes.extend(pieces.into_iter().map(FragmentShape::Path));
         }
     }
@@ -348,7 +350,7 @@ fn glif_text(glyph: &str, width: f64, f: &Fragment) -> Option<String> {
 /// The selected part of `path`: the whole path when every on-curve node is in `nodes` or every
 /// segment is selected, else one open path per run of selected segments. A segment is selected
 /// when both its end nodes are in `nodes`, or its end node is in `ends`.
-fn selected_pieces(path: &Path, nodes: &BTreeSet<usize>, ends: &BTreeSet<usize>) -> Vec<Path> {
+fn selected_pieces(path: &Path, nodes: &BTreeSet<usize>, ends: &BTreeSet<usize>, step: f64) -> Vec<Path> {
     let mut on_curve = path.nodes.iter().enumerate().filter(|(_, n)| n.on_curve()).map(|(i, _)| i).peekable();
     if on_curve.peek().is_some() && on_curve.all(|i| nodes.contains(&i)) {
         return vec![path.clone()];
@@ -362,6 +364,9 @@ fn selected_pieces(path: &Path, nodes: &BTreeSet<usize>, ends: &BTreeSet<usize>)
     if !picked.is_empty() && picked.iter().all(|b| *b) {
         return vec![path.clone()];
     }
+    // The pieces look as the path does there: a super-smooth node that becomes an end stands where the outline passed it.
+    let marks = Marks::of([path]);
+    let path = &*path.settled();
     let count = segs.len();
     // In a closed path, start after an unselected segment so that no run is split at the seam.
     let first = if path.closed { picked.iter().position(|b| !*b).map_or(0, |u| u + 1) } else { 0 };
@@ -380,6 +385,7 @@ fn selected_pieces(path: &Path, nodes: &BTreeSet<usize>, ends: &BTreeSet<usize>)
         }
     }
     out.extend(open_path(path, &run));
+    out.iter_mut().for_each(|piece| marks.put(piece, step));
     out
 }
 
@@ -399,7 +405,7 @@ fn open_path(path: &Path, run: &[&Segment]) -> Option<Path> {
     if let Some(last) = nodes.last_mut() {
         last.smooth = false;
     }
-    Some(Path { closed: false, nodes, info: path.info.clone(), extra: path.extra.clone() })
+    Some(Path { id: Default::default(), closed: false, nodes, info: path.info.clone(), extra: path.extra.clone() })
 }
 
 // ── Paste ───────────────────────────────────────────────────────────────────────────────────────
@@ -552,7 +558,9 @@ fn layer_fragment(layer: &Layer, flavour: &'static str) -> Pasted {
     for g in &mut guides {
         relink(&mut g.guide, |shape| kept.binary_search(&shape).ok());
     }
-    let notes = (left_out > 0).then(|| format!("{left_out} images or unread shapes left out"));
+    let notes = (left_out > 0).then(|| {
+        format!("{left_out} {images} left out", images = glyphcraft_model::noun(left_out, "image or unread shape", "images or unread shapes"))
+    });
     (Fragment { shapes, anchors: layer.anchors.clone(), guides, ..Fragment::default() }, flavour, notes)
 }
 
@@ -808,15 +816,16 @@ fn content_bounds(f: &Fragment, width: f64) -> Option<Rect> {
     bounds(points)
 }
 
-/// Moves everything in `f` by `(dx, dy)` and rounds it to the grid, in a layer `width` wide.
-fn place(f: &mut Fragment, dx: f64, dy: f64, step: f64, width: f64) {
+/// Moves everything in `f` by `(dx, dy)` and rounds it to the grid, in a layer `width` wide. `false` when a guide's x
+/// went further from what it counts from than it can be stored.
+#[must_use]
+fn place(f: &mut Fragment, dx: f64, dy: f64, step: f64, width: f64) -> bool {
     let r = |v: f64, d: f64| round_to_grid(v + d, step);
     for shape in &mut f.shapes {
         match shape {
             FragmentShape::Path(path) => {
                 for n in &mut path.nodes {
-                    n.x = r(n.x, dx);
-                    n.y = r(n.y, dy);
+                    n.move_to(Point::new(r(n.x, dx), r(n.y, dy)));
                 }
             }
             FragmentShape::Component(c) => match &mut c.transform {
@@ -832,11 +841,15 @@ fn place(f: &mut Fragment, dx: f64, dy: f64, step: f64, width: f64) {
         a.x = r(a.x, dx);
         a.y = r(a.y, dy);
     }
+    let mut fits = true;
     for g in &mut f.guides {
-        let x = r(placed_x(&g.guide, g.scope.into(), width), dx);
+        let now = placed_x(&g.guide, g.scope.into(), width);
+        let x = r(now, dx);
+        fits &= x == now || can_place(&g.guide, x, g.scope.into(), width);
         place_x(&mut g.guide, x, g.scope.into(), width);
         g.guide.y = r(g.guide.y, dy);
     }
+    fits
 }
 
 fn paste(s: &mut Session, p: &Value) -> Result<Value> {
@@ -871,8 +884,10 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
         None => incoming(&p, units_per_em),
     };
     let read = match brought {
-        Ok(Incoming::Glyphs(glyphs, masters)) => {
-            let map = pasted_master_map(&masters, s.font()?);
+        Ok(Incoming::Glyphs(mut glyphs, masters)) => {
+            let font = s.font()?;
+            glyphs.iter_mut().flat_map(|glyph| &mut glyph.layers).for_each(|layer| layer.join_axes(&font.axes));
+            let map = pasted_master_map(&masters, font);
             return super::glyph_set::add_pasted_glyphs(s, glyphs, &map, "glyphsText");
         }
         Ok(Incoming::Fragment(read)) => Ok(read),
@@ -985,12 +1000,18 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     // What goes back unmoved stands where it stood, also beside the grid.
     let still = dx == 0.0 && dy == 0.0 && scale.is_none();
     if !(still && has_own) {
-        place(&mut fragment, dx, dy, step, width);
-        place(&mut kept, dx, dy, step, width);
+        if !place(&mut fragment, dx, dy, step, width) {
+            return Err(p.bad(format!("a guide would be further than {MAX_COORDINATE} from what its x counts from")));
+        }
+        // Anchors only.
+        let _ = place(&mut kept, dx, dy, step, width);
     }
     if !still {
         // As far as the one in hand: what lies further right in a wider master stays so.
-        matched.iter_mut().for_each(|(_, own)| place(own, dx, dy, step, 0.0));
+        // Shapes and anchors only: no guide to refuse.
+        for (_, own) in &mut matched {
+            let _ = place(own, dx, dy, step, 0.0);
+        }
     }
     let placed = content_bounds(&fragment, width);
     if drawn_on.is_some() && placed.is_some_and(|b| !(in_range(b.min_y()) && in_range(b.max_y()))) {
@@ -1208,7 +1229,7 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(n) = &names
         && n.len() != files.len()
     {
-        return Err(p.bad(format!("`glyphs` names {} glyphs for {} files: give one glyph per file", n.len(), files.len())));
+        return Err(p.bad(format!("`glyphs` needs one glyph for each file: it has {} for {}", n.len(), files.len())));
     }
     let add = match p.opt_str("onMissingGlyph")? {
         None | Some("skip") => false,
@@ -1309,7 +1330,11 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
     let failed_json: Vec<Value> = failed.iter().map(|(file, error)| json!({"file": file, "error": error})).collect();
     if jobs.is_empty() {
         if let Some((file, error)) = failed.first() {
-            let more = if failed.len() > 1 { format!(" ({} more files failed)", failed.len() - 1) } else { String::new() };
+            let more = if failed.len() > 1 {
+                format!(" ({} {files} failed)", failed.len() - 1, files = glyphcraft_model::noun(failed.len() - 1, "more file", "more files"))
+            } else {
+                String::new()
+            };
             return Err(p.bad(format!("nothing was imported: {file}: {error}{more}")));
         }
         return Ok(json!({"imported": [], "added": [], "unmatched": unmatched, "failed": failed_json, "skipped": skipped}));

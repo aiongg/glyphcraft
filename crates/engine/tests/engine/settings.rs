@@ -154,7 +154,7 @@ fn reset_colors_returns_every_colour_to_its_default_and_leaves_other_settings() 
     assert_eq!(reset.iter().filter(|id| id.ends_with(".light")).count(), reset.iter().filter(|id| id.ends_with(".dark")).count(), "both sets");
     assert_eq!(s.settings().get("appearance.color.canvas.light").unwrap(), light);
     assert_eq!(s.settings().get("appearance.color.canvas.dark").unwrap(), dark);
-    assert_eq!(s.settings().get_bool("appearance.displayUnicodeValue"), Some(true), "a setting that is no colour stays");
+    assert_eq!(s.settings().get_bool("appearance.displayUnicodeValue"), Some(true), "a setting that is no color stays");
     // Resetting colours already at their defaults changes nothing and lists the same ids.
     assert_eq!(run(&mut s, "settings.resetColors", json!({}))["reset"], r["reset"]);
 }

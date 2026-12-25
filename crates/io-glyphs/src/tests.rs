@@ -1,9 +1,10 @@
 use super::*;
-use glyphcraft_model::{Orientation, Transform};
+use glyphcraft_model::{Orientation, PerAxis, Transform};
 
 mod as_read;
 mod other_version;
 mod package_files;
+mod unread_items;
 
 const V3: &str = "{
 .appVersion = \"3343\";
@@ -103,7 +104,7 @@ fn a_version_3_file_round_trips_through_the_model() {
     assert_eq!(font.source.glyphs_version, Some(3));
     let m = font.default_master().unwrap();
     assert_eq!(font.metric_pos(m, glyphcraft_model::metric::ASCENDER, 0.0), 800.0);
-    assert_eq!((font.axes.len(), font.axes[0].tag.as_str(), m.location.clone()), (1, "wght", vec![400.0]));
+    assert_eq!((font.axes.len(), font.axes[0].tag.as_str(), m.location.in_order(&font.axes).into_owned()), (1, "wght", vec![400.0]));
     assert!(font.extra.get(Family::Glyphs, "axes").is_none(), "typed, not carried");
     let a = font.glyph("A").unwrap();
     assert_eq!(a.unicodes, [65]);
@@ -562,7 +563,10 @@ fn version_3_stems_numbers_guides_and_instances_are_fields() {
     assert_eq!(names, [("stem", false), ("bar", true)]);
     assert_eq!(font.numbers[0].name, "gap");
     let m = font.default_master().unwrap();
-    assert_eq!((m.stem_values.clone(), m.number_values.clone()), (vec![80.0, 60.0], vec![40.0]));
+    assert_eq!(
+        (m.stem_values.in_order(&font.stems).into_owned(), m.number_values.in_order(&font.numbers).into_owned()),
+        (vec![80.0, 60.0], vec![40.0])
+    );
     assert_eq!(m.guides.len(), 2);
     assert_eq!((m.guides[0].x, m.guides[0].angle, m.guides[0].locked, m.guides[0].name.as_deref()), (300.0, 90.0, true, Some("center")));
     assert_eq!((m.guides[1].x, m.guides[1].y), (0.0, 500.0));
@@ -609,7 +613,7 @@ fn a_guide_colour_and_identifier_go_into_its_name() {
 fn editing_a_typed_design_field_writes_the_new_value() {
     let text = v3_design();
     let mut font = read(&text).unwrap();
-    std::sync::Arc::make_mut(&mut font.masters)[0].stem_values[0] = 85.0;
+    std::sync::Arc::make_mut(&mut font.masters)[0].stem_values.set(font.stems[0].id, 85.0);
     let i = &mut std::sync::Arc::make_mut(&mut font.instances)[0];
     i.weight_class = Some(glyphcraft_model::StyleClass::Number(600.0));
     i.visible = true;
@@ -653,16 +657,19 @@ fn version_2_axis_values_name_parts_stems_and_instances_are_fields() {
     let axes: Vec<(&str, &str)> = font.axes.iter().map(|a| (a.name.as_str(), a.tag.as_str())).collect();
     assert_eq!(axes, [("Weight", "wght"), ("Width", "wdth"), ("Custom", "XXXX")], "as many as the highest key used");
     let m = font.default_master().unwrap();
-    assert_eq!(m.location, [180.0, 100.0, 12.0]);
+    assert_eq!(*m.location.in_order(&font.axes), [180.0, 100.0, 12.0]);
     assert!(m.extra.get(Family::Glyphs, "widthValue").is_some(), "a default written anyway stays as written");
     assert_eq!((m.name.as_str(), m.name_parts.weight.as_deref(), m.name_parts.custom.as_deref()), ("Bold Italic", Some("Bold"), Some("Italic")));
     let stems: Vec<bool> = font.stems.iter().map(|s| s.horizontal).collect();
-    assert_eq!((stems, m.stem_values.clone()), (vec![true, false, false], vec![20.0, 80.0, 90.0]));
+    assert_eq!((stems, m.stem_values.in_order(&font.stems).into_owned()), (vec![true, false, false], vec![20.0, 80.0, 90.0]));
     assert_eq!((m.guides[0].x, m.guides[0].y, m.guides[0].angle), (100.0, 0.0, 90.0));
     assert_eq!(m.zones, [glyphcraft_model::AlignmentZone { pos: 400.0, size: 8.0 }]);
     let i = &font.instances[0];
     assert!(!i.exports && i.is_bold);
-    assert_eq!((i.location.clone(), i.weight_class.clone()), (vec![180.0, 100.0, 12.0], Some(glyphcraft_model::StyleClass::Name("Bold".into()))));
+    assert_eq!(
+        (i.location.in_order(&font.axes).into_owned(), i.weight_class.clone()),
+        (vec![180.0, 100.0, 12.0], Some(glyphcraft_model::StyleClass::Name("Bold".into())))
+    );
     assert!(m.extra.get(Family::Glyphs, "alignmentZones").is_none() && font.extra.get(Family::Glyphs, "instances").is_none());
     assert_eq!(write(&font).unwrap(), text);
 }
@@ -671,14 +678,14 @@ fn version_2_axis_values_name_parts_stems_and_instances_are_fields() {
 fn version_2_writes_axis_values_except_defaults() {
     let mut font = read(&v2_design()).unwrap();
     let m = &mut std::sync::Arc::make_mut(&mut font.masters)[0];
-    m.location = vec![100.0, 120.0, 12.0];
+    m.location = PerAxis::as_read(vec![100.0, 120.0, 12.0]);
     std::sync::Arc::make_mut(&mut font.instances)[0].exports = true;
     let out = write(&font).unwrap();
     assert!(!out.contains("weightValue"), "the default is left out: {out}");
     assert!(out.contains("widthValue = 120;") && !out.contains("widthValue = 100;"));
     assert!(out.contains("active = 1;"), "the kept key is overwritten: {out}");
     let back = read(&out).unwrap();
-    assert_eq!(back.masters[0].location, [100.0, 120.0, 12.0]);
+    assert_eq!(*back.masters[0].location.in_order(&back.axes), [100.0, 120.0, 12.0]);
     assert!(back.instances[0].exports);
 }
 
@@ -687,10 +694,10 @@ fn a_version_2_axes_parameter_names_the_axes_and_stays_a_parameter() {
     let param = "customParameters = (\n{\nname = Axes;\nvalue = (\n{\nName = Optical;\nTag = opsz;\n}\n);\n}\n);\n";
     let text = V2.replace("familyName = Old;\n", &format!("{param}familyName = Old;\n"));
     let mut font = read(&text).unwrap();
-    assert_eq!((font.axes.len(), font.axes[0].tag.as_str(), font.masters[0].location.clone()), (1, "opsz", vec![180.0]));
+    assert_eq!((font.axes.len(), font.axes[0].tag.as_str(), font.masters[0].location.in_order(&font.axes).into_owned()), (1, "opsz", vec![180.0]));
     assert!(font.info.params.get("Axes").is_some());
     assert_eq!(write(&font).unwrap(), text);
-    std::sync::Arc::make_mut(&mut font.axes)[0].tag = "OPSZ".into();
+    font.axes.edit()[0].tag = "OPSZ".into();
     let out = write(&font).unwrap();
     assert!(out.contains("Tag = OPSZ;"), "{out}");
     assert_eq!(read(&out).unwrap().axes[0].tag, "OPSZ");
@@ -701,7 +708,7 @@ fn a_version_2_axes_parameter_names_the_axes_and_stays_a_parameter() {
 #[test]
 fn an_axis_range_from_a_designspace_does_not_add_an_axes_parameter() {
     let mut font = read(V2).unwrap();
-    std::sync::Arc::make_mut(&mut font.axes)[0].range = Some(glyphcraft_model::AxisRange { minimum: 100.0, default: 180.0, maximum: 900.0 });
+    font.axes.edit()[0].range = Some(glyphcraft_model::AxisRange { minimum: 100.0, default: 180.0, maximum: 900.0 });
     assert!(!write(&font).unwrap().contains("name = Axes;"));
 }
 
@@ -776,7 +783,7 @@ fn a_version_4_palette_dictionary_is_written_as_lists_before_version_4_and_its_n
             continue;
         }
         let what = format!(
-            "parameter `Color Palettes`: palette names (2), palettes with background styles (2), colour names (2) (format version {version} stores only the colours)"
+            "parameter `Color Palettes`: palette names (2), palettes with background styles (2), color names (2) (format version {version} stores only the colors)"
         );
         let master = format!("master `{}`: {what}", if font.masters[0].name.is_empty() { &font.masters[0].id } else { &font.masters[0].name });
         assert_eq!(lost, [what, master], "version {version}");
@@ -819,9 +826,10 @@ fn designspace_axis_data_travels_in_the_font_user_data() {
         let m = glyphcraft_model::axes::mapping(&font, 0);
         AxisRange { minimum: m.minimum(), default: m.default, maximum: m.maximum() }
     };
-    std::sync::Arc::make_mut(&mut font.axes)[0].range = Some(range);
+    font.axes.edit()[0].range = Some(range);
     assert!(!write(&font).unwrap().contains(crate::ds_axes::KEY), "a range the axis parameters give back is not repeated");
-    let a = &mut std::sync::Arc::make_mut(&mut font.axes)[0];
+    let mut axes = font.axes.edit();
+    let a = &mut axes[0];
     a.range = Some(AxisRange { maximum: range.maximum + 100.0, ..range });
     a.values = vec![range.minimum, range.maximum + 100.0];
     a.ordering = Some(2);
@@ -838,6 +846,7 @@ fn designspace_axis_data_travels_in_the_font_user_data() {
         names: vec![LangName { language: "de".into(), name: "Fett".into() }],
         ..Default::default()
     });
+    drop(axes);
     assert!(crate::info_losses(&font).is_empty(), "{:?}", crate::info_losses(&font));
     let out = write(&font).unwrap();
     assert!(out.contains("\norg.glyphcraft.designspace = {\n"), "{out}");
@@ -1014,7 +1023,7 @@ fn classes_stay_classes_unless_the_groups_come_last_and_plain() {
 fn version_2_reports_feature_labels_lost() {
     let mut font = read(&v3_labels()).unwrap();
     font.source.glyphs_version = Some(2);
-    assert!(info_losses(&font).contains(&"feature labels (1 features)".to_string()), "{:?}", info_losses(&font));
+    assert!(info_losses(&font).contains(&"feature labels (1 feature)".to_string()), "{:?}", info_losses(&font));
 }
 
 #[test]
@@ -1055,12 +1064,12 @@ fn one_line_dictionaries_are_read_into_the_model_and_keep_their_layout() {
     assert_eq!(font.numbers.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["gap"]);
     assert!(font.extra.get(Family::Glyphs, "numbers").is_none(), "typed, not carried");
     let alternate = &font.glyph("A").unwrap().layers[1];
-    assert_eq!(alternate.info.attrs.axis_rules, [glyphcraft_model::AxisRule { min: Some(600.0), max: None }]);
+    assert_eq!(alternate.info.attrs.axis_rules, PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(600.0), max: None }]));
     assert_eq!(write(&font).unwrap(), text);
 
     // An edited value is written in the writer's layout.
     let mut edited = font.clone();
-    Arc::make_mut(&mut edited.numbers)[0].name = "space".into();
+    edited.numbers.edit()[0].name = "space".into();
     assert!(write(&edited).unwrap().contains("numbers = (\n{\nname = space;\n}\n);"));
 }
 
@@ -1081,7 +1090,7 @@ fn a_large_one_line_dictionary_is_read_and_written_in_linear_time() {
 fn a_value_kept_for_its_layout_is_left_out_once_the_field_changes() {
     let text = V3.replace("unitsPerEm = 1000;", "numbers = ({name = gap;});\nunitsPerEm = 1000;");
     let mut font = read(&text).unwrap();
-    Arc::make_mut(&mut font.numbers)[0].name = "space".into();
+    font.numbers.edit()[0].name = "space".into();
     let written = write(&font).unwrap();
     assert!(written.contains("numbers = (\n{\nname = space;\n}\n);") && !written.contains("gap") && !written.contains(LAYOUT_KEY), "{written}");
     // Written in another version, the kept value still matches while the field gives it.
@@ -1220,14 +1229,15 @@ fn kept_layouts_an_edit_made_stale_are_dropped_from_a_copy() {
 
     // A font-level value: the numbers.
     let mut edited = font.clone();
-    Arc::make_mut(&mut edited.numbers)[0].name = "space".into();
+    edited.numbers.edit()[0].name = "space".into();
     let pruned = without_stale_layouts(&edited).unwrap();
     assert_eq!(keeps_layouts(&pruned), (false, true), "the glyph's layouts still hold");
     assert_eq!(write(&pruned).unwrap(), write(&edited).unwrap());
 
     // A layer's value: its axis rule. The other layer's kept attributes stay.
     let mut edited = font.clone();
-    edited.glyph_mut("A").unwrap().layers[0].info.attrs.axis_rules[0].max = Some(500.0);
+    edited.glyph_mut("A").unwrap().layers[0].info.attrs.axis_rules =
+        PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: None, max: Some(500.0) }]);
     let pruned = without_stale_layouts(&edited).unwrap();
     let layers = &pruned.glyph("A").unwrap().layers;
     let kept = |l: &glyphcraft_model::Layer, key: &str| l.extra.iter().any(|e| e.key.as_str() == format!("{LAYOUT_KEY}{key}"));
@@ -1371,7 +1381,7 @@ fn converting_between_versions_rewrites_hints_and_leaves_out_raw_shapes_of_anoth
     let mut v4 = read(V3).unwrap();
     let raw = glyphcraft_plist::openstep::parse("{shapes = ();}").unwrap().root;
     let at = v4.glyphs.iter().position(|g| !g.layers.is_empty()).unwrap();
-    v4.glyphs.get_mut_at(at).unwrap().layers[0].shapes.push(Shape::Raw(glyphcraft_model::RawShape { family: Family::Glyphs, value: raw }));
+    v4.glyphs.get_mut_at(at).unwrap().layers[0].shapes.push(Shape::Raw(glyphcraft_model::RawShape::new(Family::Glyphs, raw)));
     v4.source.glyphs_version = Some(3);
     assert_eq!(convert(&mut v4, 4), ["shapes kept as the version 4 file wrote them, which version 3 cannot read (1)"]);
     assert!(!v4.glyphs.iter().flat_map(|g| g.layers.iter()).flat_map(|l| l.shapes.iter()).any(|s| matches!(s, Shape::Raw(_))));
@@ -1584,12 +1594,12 @@ fn a_kept_list_that_zones_or_stems_replace_is_not_written() {
     let kept = |version: u32, over: f64, zones: Vec<AlignmentZone>, stem: f64| {
         let mut font = Font::new("Kept");
         font.source.glyphs_version = Some(version);
-        font.stems = Arc::new(vec![StemDef { name: "bar".into(), horizontal: true, ..Default::default() }]);
+        font.stems = vec![StemDef { name: "bar".into(), horizontal: true, ..Default::default() }].into();
         let m = &mut Arc::make_mut(&mut font.masters)[0];
-        m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
-        m.metric_values[0].over = over;
+        m.metric_values.values_mut().for_each(|v| v.over = 0.0);
+        m.metric_values.on_mut(font.metrics[0].id).unwrap().over = over;
         m.zones = zones;
-        m.stem_values = vec![stem];
+        m.stem_values = glyphcraft_model::Keyed::as_read(vec![stem]);
         for name in names {
             let items = vec![Value::Number(Number::int(20)), Value::Number(Number::int(10))];
             let mut p = Param::new(name, Value::Array(Array { items, ..Default::default() }));
@@ -1630,11 +1640,11 @@ fn a_kept_list_the_user_set_is_written() {
         for set in names {
             let mut font = Font::new("Kept");
             font.source.glyphs_version = Some(version);
-            font.stems = Arc::new(vec![StemDef { horizontal: true, ..Default::default() }, StemDef::default()]);
+            font.stems = vec![StemDef { horizontal: true, ..Default::default() }, StemDef::default()].into();
             let m = &mut Arc::make_mut(&mut font.masters)[0];
-            m.metric_values[0].over = 16.0;
+            m.metric_values.on_mut(font.metrics[0].id).unwrap().over = 16.0;
             m.zones = vec![AlignmentZone { pos: 650.0, size: 12.0 }];
-            m.stem_values = vec![80.0, 95.0];
+            m.stem_values = glyphcraft_model::Keyed::as_read(vec![80.0, 95.0]);
             for name in names {
                 let mut p = Param::new(name, list(20, 10));
                 p.extra.push(Family::Ufo, glyphcraft_model::AS_WRITTEN, Value::Number(Number::int(1)));

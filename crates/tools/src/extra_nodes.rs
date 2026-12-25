@@ -231,7 +231,7 @@ mod tests {
         let one = extra_node_at(&layer, (2, 2), (1, 1)).map(|e| e.key());
         assert_eq!(one, Some([1, 1, 2, 2]), "either order");
         assert_eq!(hint_extra_node_at(&layer, [0, 1, 1, 2]).map(|e| e.key()), Some([1, 1, 2, 2]), "paths skip the component");
-        assert_eq!(extra_node_at(&layer, (1, 1), (1, 2)), None, "neighbouring segments meet at a node");
+        assert_eq!(extra_node_at(&layer, (1, 1), (1, 2)), None, "neighboring segments meet at a node");
         assert_eq!((path_shape(&layer, 1), shape_path(&layer, 2), shape_path(&layer, 0)), (Some(2), Some(1), None));
     }
 

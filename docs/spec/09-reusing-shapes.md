@@ -86,7 +86,10 @@ blocks A and B), with their suffixed variants.
   the Text tool uses.
 - Each row of the picker shows its glyph at the weight one holds. A glyph without a drawing shows the sign of its
   character pale. `editView.chooseGlyph` takes a `title`: the words of the button that opened the picker.
-- The component is appended to the layer's shapes; order matters for alignment (section 5).
+- The component is appended to the layer's shapes; order matters for alignment (section 5). One that
+  alignment leaves in its place (AA-9), such as a second period, begins where the layer ends, and the
+  layer grows by its width. Where alignment gives the layer its width, as in a row of forced periods, it
+  joins the row with a forced alignment.
 
 ### 2.4 Component from Selection (`glyph.componentFromSelection`, `dialog.componentFromSelection`)
 
@@ -155,9 +158,15 @@ Click the glyph name in the component Info box and choose another glyph
 
 ### 3.4 Navigating between base glyph and composites
 
-- Double-click a component, or press the arrow button of its Info box, to insert the base glyph
-  next to the composite in the tab text and activate it (`component.editBaseGlyph`, 03b;
-  `components.doubleClickOpensBase`).
+- Double-click a component, or press the arrow button of its Info box, to edit the base glyph
+  (`component.editBaseGlyph`, 03b; `components.doubleClickOpensBase`). A base glyph that is a letter
+  joins the tab text next to the composite and becomes the edited one.
+- Our difference from the reference app: in Edit of the window with places, a mark (other than a
+  Spacing Combining one, which has a width of its own in the text) and a glyph that is neither
+  exported nor encoded open in place, over the letter that has the component and where it stands.
+  A spacing accent (Mark, Spacing) opens in place too. A component scaled to nothing has no place
+  to draw in, so its base joins the text. Corner shapes, stroke ends, segments and brushes open in
+  the text (`cornerComponent.editGlyph`, `segmentComponent.editGlyph`, `brush.editGlyph`).
 - Context menu "Show all glyphs that use this glyph as a component"
   (`glyph.showGlyphsUsingAsComponent`); headless query `glyph.listComposites`, which with
   `attachments` also lists the glyphs that use the glyph as a corner, cap, segment component or
@@ -249,7 +258,17 @@ is listed under Open questions and cross-referenced as (Q-n).
   and the window says so; one that stands where alignment has it stays aligned.
 - **AA-8** Exception to AA-7: if the composite has exactly one component and that component's glyph
   has category Number, the component can be moved vertically; its horizontal placement stays
-  automatic. (`components.singleNumberComponentShiftsVertically`)
+  automatic. (`components.singleNumberComponentShiftsVertically`) In the reference app's files a letter
+  alone, and a forced component of any category, keep their height the same way. In an italic the
+  component stands on the slant: x is its height times the tangent of the italic angle, rounded to the
+  grid, and the width does not include it.
+- **AA-9** Alignment 0 covers letters and numbers (measured on public sources, not stated by the
+  handbook; `components.autoAlignMixed`). A component of any other category that hangs on no anchor
+  counts as placed by hand: colon, quotedblleft, hyphen.case. Only alignment 1 or 3 places it. The
+  category set in the font counts before the glyph data. A number alone on its layer counts as placed by
+  hand too when its glyph has a metrics key other than an offset or is named as a tabular or full-width
+  figure (`.tf`, `.tosf`, `.tnum`, `.full`). When it loses that key or name its alignment is turned off, so
+  a width typed over the key stays. On an automatic layer alignment 0 covers every category.
 
 ### 5.2 Metrics of an auto-aligned composite (AM)
 
@@ -263,6 +282,17 @@ is listed under Open questions and cross-referenced as (Q-n).
   sidebearing. (`components.autoAlignMetricsOffsetKeys`)
 - **AM-5** A single-component composite takes its metrics from that one component (stated through
   the examples Alpha/A/A-cy and nine from a flipped six). (`components.autoAlignSingleComponent`)
+- **AM-6** On a layer where some components are aligned and some are placed by hand (measured on public
+  sources, not stated by the handbook; `components.autoAlignMixed`):
+  - The aligned bases stand side by side from the left edge, and the end of that row is the width. A
+    component placed by hand adds nothing to it, and a base placed by hand ends the row: a later base
+    stays where it is.
+  - Beside a component placed by hand, or one that counts as such (AA-9), a base with alignment 0 is not in the row. Only one with 1
+    (forced) or 3 (horizontal) is.
+  - When the first component is not in the row, the width is the designer's: no edit of a base changes
+    it, it can be typed, and metrics keys apply. A key such as `=+20` gives no value then, and is a number
+    (`metricsKey.constant`) where the alignment of the first component is off.
+  - Aligned marks follow their anchors in every case, also on a base placed by hand.
 
 ### 5.3 Anchor pairing and component placement (AP)
 
@@ -300,7 +330,7 @@ Shape order is the order components were added; it is the only ordering the rule
   is as wide as from the leftmost to the rightmost advance box of its bases. One that joins towards the
   left, as in a right-to-left ligature, is moved right with its marks, so that it starts at 0 (or where
   the bases before it end) plus the left offset; components that are not aligned stay where they are,
-  and so does a chain whose first base is not aligned (ours).
+  and so does a chain whose first base is not in the row of AM-6 (ours).
   (`components.exitEntryAnchorsConnectBases`) (Q-6)
 - **AP-9** Anchors named `top` and `bottom` of a component's glyph propagate to the composite: the
   composite behaves as if it had those anchors, for further composition and for mark attachment.
@@ -728,8 +758,9 @@ Alignment and anchors
   `bottom` swaps under a negative vertical scale; left/right and entry/exit swap under a negative
   horizontal scale; a 180° rotation does both (`components.verticalFlipSwapsTopBottomAnchors`).
 - **Q-5** "As if typed". **Answered (ours, corpus):** each base at the sum of the advances before
-  it, no kerning, width the sum, shape order for right-to-left glyphs
-  (`components.multipleBasesSetSideBySide`).
+  it, width the sum, shape order for right-to-left glyphs. The reference app adds the kerning of each
+  pair (596 of 601 pairs in public sources). GlyphCraft looks up no kerning, and leaves a gap that is
+  already between two bases as it is when a base is edited (`components.multipleBasesSetSideBySide`).
 - **Q-6** `exit` / `entry` against `#exit` / `#entry`. **Answered (oracle, ours):** only the `#`
   names connect components; both oracles copy `#` anchors into composites and their mark writers
   ignore them, so they never reach `curs` (`components.exitEntryAnchorsConnectBases`).
@@ -742,9 +773,11 @@ Alignment and anchors
   base's width, the transform kept, a horizontal flip shifted to mirror the sidebearings
   (`components.autoAlignSingleComponent`).
 - **Q-9** Vertical placement of a base. **Answered (ours, corpus):** offset (0, 0) for the first
-  base, its scale, slant and rotation kept (`components.autoAlignBaseThenMarks`).
+  base, its scale, slant and rotation kept (`components.autoAlignBaseThenMarks`). One that is alone on
+  its layer keeps its height (AA-8).
 - **Q-10** Where alignment is stored. **Answered (format):** per component, as `alignment`: −1 off,
-  0 decided by the layer (AA-1, AA-2), 1 forced, 3 horizontal only. Enable stores 0 or 1 (ours,
+  0 decided by the layer (AA-1, AA-2, AA-9), 1 forced, 3 horizontal only. Enable stores 0, or 1 beside a
+  path or a component that stays placed by hand, and for one that 0 leaves in its place (ours,
   `component.enableAutomaticAlignment`). Corpus: 7,097 components with 1, 6,041 with −1, none with 3.
 - **Q-11** Positions after a path is added. **Answered (format, handbook):** they stay as stored;
   the file always holds placed positions (`components.pathOnLayerDisablesAutoAlign`).
@@ -755,7 +788,7 @@ Alignment and anchors
   forced components included (`components.fontWideDisableAutoAlign`).
 - **Q-14** Arrow button position and insertion side. **Answered (handbook, ours):** top right, base
   glyph inserted to the left, as the Measuring page says (`components.infoBoxExtraControls`,
-  `components.doubleClickOpensBase`).
+  `components.doubleClickOpensBase`). A base glyph that opens in place does not join the text (§3.4).
 
 Composition and editing
 
@@ -848,11 +881,11 @@ Pixel tool
 
 Export
 
-- **Q-38** How overlap is tested for keeping TrueType components. **Answered (oracle):** neither
-  oracle tests overlap; both keep every component that is not mixed with contours, not out of the
-  F2Dot14 range and not different between masters, transformed and nested ones included. GlyphCraft
-  does the same since M2 and M3, and keeps that default (the owner's answer to
-  `docs/plans/M6.md` § 7, question 5), which departs from what the texts of Keep Overlapping
-  Components and Keep Transformed Components imply (`docs/spec/40-compile.md` § 4a).
+- **Q-38** How overlap is tested for keeping TrueType components. **Ours:** two components overlap
+  when they share more than one square unit, each drawn in full (`compile.overlappingComponents`,
+  `docs/spec/40-compile.md` § 3.8). Neither oracle tests overlap; both keep every component that is
+  not mixed with contours, not out of the F2Dot14 range and not different between masters,
+  transformed and nested ones included. GlyphCraft keeps the same ones but for those that overlap
+  under Remove Overlap. What the handbook says of the other cases differs (§ 4a there).
 - **Q-39** Composites referencing a non-exporting glyph. **Answered (oracle, M2):** that component
   is inlined with its transform composed (`export.underscoreGlyphsOmitted`).

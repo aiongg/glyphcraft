@@ -141,7 +141,7 @@ impl Crossed {
             }
             usable.push(i);
             let mut own: Vec<Point> = Vec::new();
-            for crossing in line_crossings(&path.segments(), from, to, MOST) {
+            for crossing in line_crossings(&path.resolved().segments(), from, to, MOST) {
                 // A node on the line is the end of one segment and the start of the next.
                 if own.iter().all(|p| dist(*p, crossing.at) > SAME_PLACE) {
                     own.push(crossing.at);

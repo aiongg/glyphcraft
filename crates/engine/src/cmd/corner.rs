@@ -213,10 +213,22 @@ fn node_target(p: &Params, layer: &Layer, segments: &mut PathSegments, shape: us
     let path = match layer.shapes.get(shape) {
         Some(Shape::Path(path)) => path,
         Some(_) => return Err(p.bad(format!("{what}: shape {shape} is not a path"))),
-        None => return Err(p.bad(format!("{what} does not resolve: the layer has {} shapes", layer.shapes.len()))),
+        None => {
+            return Err(p.bad(format!(
+                "{what} does not resolve: the layer has {} {shapes}",
+                layer.shapes.len(),
+                shapes = glyphcraft_model::noun(layer.shapes.len(), "shape", "shapes")
+            )));
+        }
     };
     match path.nodes.get(node) {
-        None => return Err(p.bad(format!("{what} does not resolve: path {shape} has {} nodes", path.nodes.len()))),
+        None => {
+            return Err(p.bad(format!(
+                "{what} does not resolve: path {shape} has {} {nodes}",
+                path.nodes.len(),
+                nodes = glyphcraft_model::noun(path.nodes.len(), "node", "nodes")
+            )));
+        }
         Some(n) if !n.on_curve() => return Err(p.bad(format!("{what} is an off-curve node; a corner sits on an on-curve node"))),
         Some(_) => {}
     }
@@ -263,7 +275,7 @@ fn put(p: &Params, hints: &mut Vec<Hint>, targets: &mut Vec<Option<CornerTarget>
     if let Some(i) = targets.iter().position(|t| t.is_some_and(|t| same_place(t, corner.target)))
         && let Some(slot) = hints.get_mut(i)
     {
-        *slot = corner.to_hint();
+        slot.say(corner.to_hint());
         return Ok((i, true));
     }
     if hints.len() >= MAX_LAYER_HINTS {
@@ -419,7 +431,7 @@ impl Turn {
 
 /// Whether the level one of the two strokes at `node` begins there: the one nearer to level, where that is plain. `None` for two
 /// steep strokes and for two that run much the same way.
-fn level_edge_leaves(segments: &[Segment], node: usize) -> Option<bool> {
+pub(super) fn level_edge_leaves(segments: &[Segment], node: usize) -> Option<bool> {
     /// How far along a stroke its direction is read.
     const NEAR: f64 = 0.01;
     /// The level one is at most this many degrees from level, and the other one at least [`APART`] more.
@@ -477,7 +489,9 @@ fn add_corners(
 fn change_corners(p: &Params, l: &mut Layer, corners: &[usize], f: impl Fn(&CornerHint, &mut Dict) -> Result<()>) -> Result<()> {
     let count = l.info.hints.len();
     for &i in corners {
-        let hint = l.info.hints.get_mut(i).ok_or_else(|| p.bad(format!("`corners`: {i} does not resolve: the layer has {count} hints")))?;
+        let hint = l.info.hints.get_mut(i).ok_or_else(|| {
+            p.bad(format!("`corners`: {i} does not resolve: the layer has {count} {hints}", hints = glyphcraft_model::noun(count, "hint", "hints")))
+        })?;
         let corner = corner::corner_hint(hint)
             .map_err(|m| p.bad(format!("`corners`: hint {i}: {m}")))?
             .ok_or_else(|| p.bad(format!("`corners`: hint {i} is not a corner component")))?;
@@ -698,7 +712,13 @@ pub(crate) fn copy_corners(s: &Session, p: &Params) -> Result<Value> {
     let hints = &r.layer.info.hints;
     let mut clip = Clip { format: CORNERS_FORMAT.into(), version: CORNERS_VERSION, corners: Vec::new() };
     for &i in &corners {
-        let hint = hints.get(i).ok_or_else(|| p.bad(format!("`corners`: {i} does not resolve: the layer has {} hints", hints.len())))?;
+        let hint = hints.get(i).ok_or_else(|| {
+            p.bad(format!(
+                "`corners`: {i} does not resolve: the layer has {} {hints}",
+                hints.len(),
+                hints = glyphcraft_model::noun(hints.len(), "hint", "hints")
+            ))
+        })?;
         let c = corner::corner_hint(hint)
             .map_err(|m| p.bad(format!("`corners`: hint {i}: {m}")))?
             .ok_or_else(|| p.bad(format!("`corners`: hint {i} is not a corner component")))?;

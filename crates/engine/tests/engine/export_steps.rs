@@ -2,6 +2,7 @@
 //! File › Export and `font.compile` run them (`engine/src/export_steps.rs`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -537,18 +538,18 @@ fn a_setting_filter_reaches_the_intermediate_layers_of_a_variable_font() {
     let rect = |x1: f64| Shape::Path(Contour::rect(0.0, 0.0, x1, 700.0));
     let component = || Shape::Component(Component::new("n", 0.0, 0.0));
     let mut f = Font::new("Brace Filter");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
     let filter = Params(vec![Param::new("Filter", text("RoundCorner; 20"))]);
     f.instances = Arc::new(vec![Instance { name: "VF".into(), kind: Some("variable".into()), params: filter, ..Instance::default() }]);
     let mut brace = layer("thin", "n500", 600.0, vec![rect(260.0)]);
-    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let mut composite_brace = layer("thin", "m500", 600.0, vec![component()]);
-    composite_brace.info.attrs.coordinates = vec![Some(500.0)];
+    composite_brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let mut n = Glyph::new("n");
     n.unicodes = vec![0x6E];
     n.layers = vec![layer("thin", "thin", 500.0, vec![rect(100.0)]), layer("black", "black", 700.0, vec![rect(300.0)]), brace];
@@ -601,14 +602,14 @@ fn variable_session(settings: Vec<(&str, Vec<(&str, PValue)>)>) -> Session {
         l
     };
     let mut f = Font::new("Setting");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
     let mut brace = layer("thin", "h500", 640.0, 260.0);
-    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let mut h = Glyph::new("H");
     h.unicodes = vec![0x48];
     h.layers = vec![layer("thin", "thin", 501.0, 100.0), layer("black", "black", 700.0, 300.0), brace];
@@ -810,7 +811,7 @@ fn disable_masters_takes_a_master_id_at_export() {
     let mut s = variable_session(vec![("Full", vec![]), ("Reduced", vec![("Disable Masters", text("mid"))])]);
     s.edit("third master", |font| {
         let mut mid = font.masters[1].clone();
-        (mid.id, mid.name, mid.location) = ("mid".into(), "Ultra".into(), vec![1000.0]);
+        (mid.id, mid.name, mid.location) = ("mid".into(), "Ultra".into(), PerAxis::as_read(vec![1000.0]));
         Arc::make_mut(&mut font.masters).push(mid);
         let mut h = font.glyph_mut("H")?;
         let mut layer = h.layers[1].clone();
@@ -867,11 +868,11 @@ fn a_filter_shifts_every_source_of_a_composite_by_its_bases_origin() {
     let rect = |x1: f64| Shape::Path(Contour::rect(0.0, 0.0, x1, 700.0));
     let component = || Shape::Component(Component::new("n", 0.0, 0.0));
     let mut f = Font::new("Origin Filter");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
     let filter = Params(vec![Param::new("Filter", text("Transformations;OffsetX:20;"))]);
     f.instances = Arc::new(vec![Instance { name: "VF".into(), kind: Some("variable".into()), params: filter, ..Instance::default() }]);
@@ -882,7 +883,7 @@ fn a_filter_shifts_every_source_of_a_composite_by_its_bases_origin() {
     m.unicodes = vec![0x6D];
     m.layers = vec![layer("thin", "thin", component()), layer("black", "black", component()), layer("thin", "m500", component())];
     for g in [&mut n, &mut m] {
-        g.layers[2].info.attrs.coordinates = vec![Some(500.0)];
+        g.layers[2].info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     }
     for l in &mut n.layers {
         l.anchors.push(Anchor::new("*origin", 40.0, 0.0));
@@ -956,11 +957,11 @@ fn between_masters(instances: Vec<Placed<'_>>) -> Session {
     part.info = GlyphInfoBox::new(GlyphInfo { parts: vec![width], ..Default::default() });
 
     let mut f = Font::new("Between");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![700.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![700.0]), ..template },
     ]);
     f.glyphs = GlyphTable::from_glyphs(vec![
         Arc::new(glyph("H", Some('H'), vec![layer("thin", 600.0, bar(30.0, 330.0)), layer("black", 900.0, bar(90.0, 690.0))])),
@@ -973,7 +974,7 @@ fn between_masters(instances: Vec<Placed<'_>>) -> Session {
     kerning.ltr.set("black", "H", "H", -90.0);
     let instance = |(name, at, params): (&str, f64, Vec<(&str, PValue)>)| {
         let params = Params(params.into_iter().map(|(k, v)| Param::new(k, v)).collect());
-        Instance { name: name.into(), location: vec![at], params, exports: true, ..Instance::default() }
+        Instance { name: name.into(), location: PerAxis::as_read(vec![at]), params, exports: true, ..Instance::default() }
     };
     f.instances = Arc::new(instances.into_iter().map(instance).collect());
     let mut s = Session::new();
@@ -1091,7 +1092,7 @@ fn a_filter_runs_on_the_drawing_an_instance_at_a_master_takes() {
                 let mut l = h.layers[i].clone();
                 l.id = id.into();
                 l.shapes = vec![Shape::Path(Contour::rect(x0, 0.0, x1, 700.0))];
-                l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+                l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
                 h.layers.push(l);
             }
             Ok(())
@@ -1126,7 +1127,7 @@ fn an_interpolated_instance_at_a_master_runs_the_steps_of_that_master() {
                 for (i, id) in ["thinAlternate", "blackAlternate"].into_iter().enumerate() {
                     let mut l = b.layers[i].clone();
                     l.id = id.into();
-                    l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+                    l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
                     b.layers.push(l);
                 }
             }
@@ -1194,5 +1195,137 @@ fn a_bad_scale_between_the_masters_is_reported() {
     ] {
         let out = run(&mut s, command, params);
         assert_eq!(warned(&out, "Scale to UPM parameter was not used"), 1, "{command}: {out}");
+    }
+}
+
+/// The audit's binary checks, a document's proof and Text Preview read the font the export writes: Filter and Scale to
+/// UPM run, at a master and between the masters.
+#[test]
+fn what_checks_or_shows_an_export_reads_the_font_it_writes() {
+    use glyphcraft_engine::cmd::audit_services::EngineServices;
+    use glyphcraft_engine::compile::{Flavour, Options};
+    use glyphcraft_engine::preview_font::drawn_font;
+    use glyphcraft_engine::preview_shapers::PreviewPlace;
+    let steps = || vec![("Filter", text("Transformations;OffsetX:30")), ("Scale to UPM", text("2000"))];
+    for at in [400.0, 700.0] {
+        let mut s = between_masters(vec![("One", at, steps())]);
+        let exported = shown(&built_by(&mut s, "file.exportStatic"));
+        assert_eq!((exported.upm, exported.b.1), (2000, false), "at {at}");
+
+        let (audited, notes) = EngineServices::default().compile_all(s.font().unwrap(), &Options::default(), &[Flavour::TrueType, Flavour::Cff]);
+        let of = |format: &str| &audited.iter().find(|c| c.format == format && !c.variable).unwrap_or_else(|| panic!("{format}: {notes:?}")).bytes;
+        assert_eq!(shown(of("ttf")), exported, "the audit at {at}");
+        assert_eq!(units_per_em(of("otf")), 2000, "the audit's CFF font at {at}");
+
+        let drawn = drawn_font(&mut s, &PreviewPlace::Instance(0)).unwrap().unwrap();
+        assert_eq!(shown(&drawn.bytes), exported, "Text Preview at {at}");
+
+        let head = run(&mut s, "tables.tree", json!({"document": true, "instance": "One", "table": "head", "search": "unitsPerEm"}));
+        assert!(head.to_string().contains("2000"), "the proof's font at {at}: {head}");
+    }
+
+    let s = variable_session(vec![("VF", vec![("Scale to UPM", text("2000"))])]);
+    let (audited, notes) = EngineServices::default().compile_all(s.font().unwrap(), &Options::default(), &[Flavour::TrueType]);
+    let variable = audited.iter().find(|c| c.variable).unwrap_or_else(|| panic!("{notes:?}"));
+    assert_eq!(units_per_em(&variable.bytes), 2000, "the audit's variable font");
+}
+
+/// Text Preview lays text out in the document's units, and a font of other units per em is drawn at the same size.
+#[test]
+fn a_text_preview_of_a_scaled_instance_keeps_its_size() {
+    let picture = |params: Vec<(&str, PValue)>| {
+        let mut s = between_masters(vec![("Black", 700.0, params)]);
+        let out = run(&mut s, "textPreview.render", json!({"text": "HBS", "instance": "Black", "format": "svg"}));
+        assert_eq!(out["compiled"], true, "{out}");
+        (out["svg"].clone(), out["width"].clone())
+    };
+    let plain = picture(vec![]);
+    assert_eq!(picture(vec![("Scale to UPM", text("2000"))]), plain);
+    assert_ne!(picture(vec![("Filter", text("Transformations;OffsetX:30"))]).0, plain.0, "a filter shows");
+}
+
+/// A document's proof made on another thread runs the session's filter modules.
+#[test]
+fn a_proof_on_another_thread_runs_the_filter_modules_of_the_session() {
+    use glyphcraft_engine::cmd::proof::document_proof;
+    let params = json!({"document": true, "layout": "outline", "glyphs": ["A"]});
+    let data = |r: &Value| r["proofs"][0]["dataBase64"].as_str().unwrap().to_string();
+    let plain = data(&run(&mut font_with_square(), "font.proof", params.clone()));
+
+    let mut s = font_with_square();
+    add_param(&mut s, false, "Filter", text("Square"));
+    let proof = document_proof(&mut s, params.clone()).unwrap();
+    let (made, _) = std::thread::spawn(move || proof.run()).join().unwrap();
+    let made = data(&made.unwrap());
+    assert!(made != plain, "the module ran");
+    assert!(made == data(&run(&mut s, "font.proof", params.clone())), "as in the session");
+
+    // A module turned off since is seen without an edit.
+    s.extensions_mut().registry.set_enabled("Square", false).unwrap();
+    let e = s.execute("font.proof", &params).unwrap_err().to_string();
+    assert!(e.contains("turned off"), "{e}");
+}
+
+/// A master whose layer carries a range exports the drawing of its `[]` layer, which is the normal one.
+#[test]
+fn a_master_with_a_range_exports_its_normal_drawing() {
+    use glyphcraft_engine::model::{AxisRule, PerAxis};
+    let mut s = between_masters(vec![]);
+    s.edit("a [] layer", |font| {
+        let mut h = font.glyph_mut("H")?;
+        let mut normal = h.layers[0].clone();
+        normal.id = "thinNormal".into();
+        normal.shapes = vec![Shape::Path(Contour::rect(0.0, 0.0, 300.0, 700.0))];
+        normal.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: None, max: None }]);
+        h.layers[0].info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
+        h.layers.push(normal);
+        Ok(())
+    })
+    .unwrap();
+    let h = probe(&built_by(&mut s, "file.exportStatic"), 'H');
+    assert_eq!((h.x_min, h.x_max), (0.0, 300.0));
+}
+
+/// A Filter draws a glyph made only of a smart component, which keeps the anchors the component
+/// gives it: the marks attach as without the filter, at a master, between the masters and in every
+/// master of a variable font.
+#[test]
+fn a_filter_keeps_the_anchors_a_smart_component_gives() {
+    use glyphcraft_engine::model::{Glyph, Layer};
+    // The `GPOS` table of the one export, with the anchors of the smart glyph placed by `top`.
+    let gpos = |at: Option<f64>, filter: bool, top: fn(f64) -> f64| -> Vec<u8> {
+        let params = if filter { vec![("Filter", text("Transformations;OffsetX:30;include:none"))] } else { vec![] };
+        let mut s = between_masters(vec![("One", at.unwrap_or(100.0), params)]);
+        s.edit("anchors", |font| {
+            for l in &mut font.glyph_mut("_part.bar")?.layers {
+                let right = l.shapes.iter().find_map(|s| if let Shape::Path(p) = s { p.nodes.iter().map(|n| n.x).reduce(f64::max) } else { None });
+                l.anchors.push(Anchor::new("top", top(right.unwrap()), 700.0));
+            }
+            let mut mark = Glyph::new("acutecomb");
+            mark.unicodes = vec![0x301];
+            for (id, x1) in [("thin", 60.0), ("black", 120.0)] {
+                let mut l = Layer::new(id, 0.0);
+                l.id = id.into();
+                l.shapes = vec![Shape::Path(Contour::rect(0.0, 750.0, x1, 850.0))];
+                l.anchors.push(Anchor::new("_top", x1 / 2.0, 700.0));
+                mark.layers.push(l);
+            }
+            font.glyphs.push(mark);
+            if at.is_none() {
+                Arc::make_mut(&mut font.instances)[0].kind = Some("variable".into());
+            }
+            Ok(())
+        })
+        .unwrap();
+        let bytes = if at.is_some() { built_by(&mut s, "file.exportStatic") } else { export_variable(&mut s).0.remove(0).1 };
+        let font = skrifa::FontRef::new(&bytes).unwrap();
+        let table = |tag| font.table_data(skrifa::Tag::new(tag)).map(|d| d.as_bytes().to_vec()).unwrap_or_default();
+        // A variable font holds what the second master adds in `GDEF`.
+        [table(b"GPOS"), table(b"GDEF")].concat()
+    };
+    for at in [Some(100.0), Some(700.0), Some(400.0), None] {
+        let plain = gpos(at, false, |right| right / 2.0);
+        assert!(plain != gpos(at, false, |right| right / 3.0), "{at:?}: the anchors of the smart glyph reach the font");
+        assert!(plain == gpos(at, true, |right| right / 2.0), "{at:?}: the filter keeps them");
     }
 }

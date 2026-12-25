@@ -50,8 +50,9 @@ pub trait AssetStore: Send + Sync {
     }
 
     /// A value that changes whenever the file at `path` changes (from its modification time and
-    /// size, say), found without reading the file; `None` when the store cannot tell or cannot
-    /// read the file. A cache of decoded images checks it to keep what is still current.
+    /// size, say), found without reading the file; `None` when the store cannot tell or has no
+    /// such file. A file that cannot be read may have one. A cache of decoded images checks it to
+    /// keep what is still current.
     fn version(&self, path: &str) -> Option<u64> {
         let _ = path;
         None

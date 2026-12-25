@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::plist::{Dict, Str, Value as Plist};
-use glyphcraft_model::{Axis, Extra, Font, Instance, Localized, Master, MetricDef, MetricValue, Param, Property, PropertyValue, StyleClass, metric};
+use glyphcraft_model::{
+    Axis, Extra, Font, Instance, Localized, Master, MetricDef, MetricValue, Param, PerAxis, Property, PropertyValue, StyleClass, metric,
+};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -22,10 +24,15 @@ fn session() -> Session {
 /// [`session`]'s font after `edit`.
 fn session_with(edit: impl FnOnce(&mut Font)) -> Session {
     let mut font = Font::new("Rows");
-    font.metrics = Arc::new(vec![MetricDef::new(metric::X_HEIGHT)]);
+    font.metrics = vec![MetricDef::new(metric::X_HEIGHT)].into();
     let mut regular = font.masters[0].clone();
-    regular.metric_values = vec![MetricValue { pos: 500.0, over: 10.0 }];
-    let bold = Master { id: "m02".into(), name: "Bold".into(), metric_values: vec![MetricValue { pos: 540.0, over: 10.0 }], ..regular.clone() };
+    regular.metric_values = glyphcraft_model::Keyed::as_read(vec![MetricValue { pos: 500.0, over: 10.0 }]);
+    let bold = Master {
+        id: "m02".into(),
+        name: "Bold".into(),
+        metric_values: glyphcraft_model::Keyed::as_read(vec![MetricValue { pos: 540.0, over: 10.0 }]),
+        ..regular.clone()
+    };
     font.masters = Arc::new(vec![regular, bold]);
     font.instances = Arc::new(vec![
         Instance { name: "Regular".into(), ..Default::default() },
@@ -137,14 +144,14 @@ fn the_masters_tab_lists_no_added_fields() {
 #[test]
 fn a_variable_font_setting_first_shows_only_active_and_name() {
     let mut s = session_with(|font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let instances = Arc::make_mut(&mut font.instances);
-        instances[0].location = vec![400.0];
+        instances[0].location = PerAxis::as_read(vec![400.0]);
         instances.push(Instance {
             name: "VF".into(),
             kind: Some("variable".into()),
             weight_class: Some(StyleClass::Number(700.0)),
-            location: vec![900.0],
+            location: PerAxis::as_read(vec![900.0]),
             ..Default::default()
         });
     });

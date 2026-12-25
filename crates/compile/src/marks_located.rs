@@ -20,7 +20,7 @@ use glyphcraft_components::propagate::{AnchorSource, EffectiveAnchor, effective_
 use glyphcraft_interp::{InterpOptions, ModelKind};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::pinned::intermediate_location;
-use glyphcraft_model::{Font, Layer, MAX_COMPONENT_DEPTH, Shape};
+use glyphcraft_model::{Font, Layer, MAX_COMPONENT_DEPTH, PerAxis, Shape};
 
 use crate::layout::VariableLayout;
 use crate::var::reduce::key;
@@ -148,12 +148,12 @@ pub(crate) fn located<'a>(
     while font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.id.starts_with(&prefix))) {
         prefix.push(' ');
     }
-    let mut coordinates: HashMap<usize, Vec<Option<f64>>> = HashMap::new();
+    let mut coordinates: HashMap<usize, PerAxis<Option<f64>>> = HashMap::new();
     for (k, layer) in font.glyphs.iter().flat_map(|g| reach.own(&g.name)) {
         if let Entry::Vacant(slot) = coordinates.entry(*k)
             && let Some(at) = intermediate_location(font, layer)
         {
-            slot.insert(at.into_iter().map(Some).collect());
+            slot.insert(font.axes.at(at.into_iter().map(Some)));
         }
     }
     let options = InterpOptions { model: ModelKind::Variable, hoi: false, ..InterpOptions::default() };
@@ -221,8 +221,10 @@ pub(crate) fn located<'a>(
     let found = effective_anchors_of_layers(&with_layers, data, &wanted);
     if let Some((glyph, e)) = found.failed.first() {
         warnings.push(format!(
-            "anchors were not passed on from components on {} intermediate layers, such as one of `{glyph}`, so those use their own anchors: {e}",
-            found.failed.len()
+            "anchors were not passed on from components on {} {layers} one of `{glyph}`, so {anchors}: {e}",
+            found.failed.len(),
+            layers = glyphcraft_model::noun(found.failed.len(), "intermediate layer,", "intermediate layers, such as"),
+            anchors = glyphcraft_model::noun(found.failed.len(), "it uses its own anchors", "those use their own anchors")
         ));
     }
     let at: HashMap<(&str, usize), &[EffectiveAnchor]> =
@@ -281,7 +283,7 @@ fn follows<'a>(
 
 /// A layer's anchors as stored.
 fn stored(layer: &Layer) -> Vec<EffectiveAnchor> {
-    layer.anchors.iter().map(|a| EffectiveAnchor { name: a.name.clone(), x: a.x, y: a.y, source: AnchorSource::Own }).collect()
+    layer.anchors.iter().map(|a| EffectiveAnchor { name: a.name.clone(), x: a.x, y: a.y, source: AnchorSource::Own, turned: false }).collect()
 }
 
 #[cfg(test)]

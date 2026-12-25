@@ -127,7 +127,8 @@ pub fn layer_aids(layer: &Layer, component_centers: &[Option<Point>], outline: &
         match shape {
             Shape::Path(path) => {
                 let points = path.node_points();
-                let segs = segments(&points, path.closed);
+                // What is measured is the outline; the points are numbered where they are drawn.
+                let segs = segments(&path.resolved().node_points(), path.closed);
                 if ix.contours
                     && let Some(first) = points.first()
                 {

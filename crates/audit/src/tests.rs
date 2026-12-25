@@ -274,6 +274,39 @@ fn near_misses_are_not_reported() {
     assert!(run(&o(vec![rect(0.0, 10.0, 100.0, 400.0)]), "check.outlines.alignmentMiss").findings.is_empty());
 }
 
+/// A super-smooth node is checked where the outline passes it; only the grid is a matter of the drawn place.
+#[test]
+fn a_super_smooth_node_is_checked_where_the_outline_passes_it() {
+    // An `o` whose lowest node is drawn at `x`, far from the middle of its handles, at 196.5.
+    let drawn = |x: f64, marked: bool| {
+        let mut g = clean_o();
+        let Shape::Path(p) = &mut g.layers[0].shapes[0] else { panic!("a path") };
+        (p.nodes[0].x, p.nodes[1].x) = (x, 281.0);
+        p.nodes[0].set_super_smooth(marked);
+        g
+    };
+    let count = |g: &Glyph, id: &str| run(g, id).findings.len();
+    for (x, marked, breaks, off_grid) in [(250.0, false, 1, 0), (250.0, true, 0, 0), (250.5, true, 0, 1)] {
+        let g = drawn(x, marked);
+        assert_eq!(count(&g, "check.outlines.curvatureBreak"), breaks, "at {x}, marked: {marked}");
+        assert_eq!(count(&g, "check.outlines.nodesOffGrid"), off_grid, "at {x}, marked: {marked}");
+    }
+}
+
+#[test]
+fn a_glyph_that_leans_by_its_script_may_have_slightly_slanted_lines() {
+    let id = "check.outlines.almostOrthogonalLine";
+    let (_, mut g) = fixtures().into_iter().find(|(check, _)| *check == id).unwrap();
+    let mut font = Font::new("Test");
+    Arc::make_mut(&mut font.info).params.set("italicAngle", glyphcraft_model::plist::Value::String("cyrillic: 9".into()));
+    let check = [find(id).unwrap()];
+    for (script, reported) in [("latin", true), ("cyrillic", false)] {
+        g.info.script = Some(script.into());
+        let report = run_with(&font, &g, &check, &Config::default());
+        assert_eq!((report.findings.is_empty(), report.skipped.is_empty()), (!reported, reported), "{script}");
+    }
+}
+
 #[test]
 fn path_direction_reads_implied_points_and_overlapping_shapes() {
     // A counter of off-curve nodes only, as TrueType outlines draw small rings.

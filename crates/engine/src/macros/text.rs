@@ -173,6 +173,19 @@ pub fn line_of(step: &Step) -> String {
     }
 }
 
+/// Several steps as one run-style line, which [`parse_line`] reads back as those steps.
+pub(crate) fn run_line_of(steps: &[Step]) -> String {
+    let quoted = |word: &str| format!("'{}'", word.replace('\'', r"'\''"));
+    let mut out = String::from("run");
+    for step in steps {
+        out.push_str(&format!(" --cmd {}", quoted(&step.command)));
+        if step.params.as_object().is_some_and(|map| !map.is_empty()) {
+            out.push_str(&format!(" --params {}", quoted(&step.params.to_string())));
+        }
+    }
+    out
+}
+
 /// Why a line cannot be read, and the byte position in the line where the trouble starts.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ParseError {

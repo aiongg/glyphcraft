@@ -20,7 +20,9 @@
 //! # Build Kerning Groups
 //! How far the sides of two glyphs differ is measured in `autokern/shapes.rs`. In glyph order each
 //! glyph joins the group whose members all lie within `maxDifference` (the closest such group), else
-//! starts one; only glyphs of the same kind are compared.
+//! starts one; only glyphs of the same kind are compared. A glyph that is a copy of another one among them
+//! (`autokern/copies.rs`), or another one with a stroke through it that hardly reaches out on that side
+//! (`autokern/strokes.rs`), is not compared and joins the group of that one.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -41,16 +43,19 @@ use super::*;
 use crate::params::{Params, TargetKind};
 
 mod auto;
+mod copies;
 mod shapes;
 mod similar;
+mod strokes;
 
 pub(super) use self::auto::auto_kern;
 pub use self::auto::default_round;
+pub use self::copies::copy_of;
 use shapes::{Candidate, Kind, Shapes, difference, tells_apart};
 
 /// Most pairs one call measures or changes, over all its masters.
 pub const MAX_PAIRS: usize = 1_000_000;
-/// Most profile comparisons one call of Build Kerning Groups makes, counted once per master.
+/// Most profile comparisons Build Kerning Groups makes for one side, counted once per master.
 pub const MAX_GROUP_COMPARISONS: usize = 20_000_000;
 /// Sampling step of the optical profiles by default, in units.
 const DEFAULT_STEP: f64 = 5.0;
@@ -95,7 +100,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Build Kerning Groups…",
             ["Font", "Kerning"],
             None,
-            "{maxDifference?: units (default 1.5% of the em), glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master; the largest difference counts), side?: \"left\" | \"right\" | \"both\" (default both), replaceExisting?: bool (default false: glyphs that have a group on a side keep it), step?: units between profile samples (default 5), depth?: units each profile is clipped to, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.4), apply?: bool (default false: only propose)} group glyphs whose side profiles match: per row, each profile's depth inward from its extreme (clipped); two glyphs differ by the root mean square of the depth differences over the band (rows inside the x-height or cap height where only one has ink count as the full depth). Glyphs of a script without these heights, and all glyphs of a master that has none, are compared over their whole height, each script for itself. In glyph order each glyph joins the closest group whose members all differ from it by at most maxDifference, else starts one. Lowercase and capitals with figures are never mixed, nor sides where an Arabic form joins the next letter with free ones. Groups of two or more glyphs are named after their first member (with `.2`, `.3`… when that name is taken); a glyph left alone keeps what it has. Where the depth is too small to tell sides apart by maxDifference, no group is made. Locked glyphs are skipped → {groups: {left?: [{name, glyphs}], right?: [{name, glyphs}]}, glyphs: [names changed], skipped: [{glyph, side?, reason}]}",
+            "{maxDifference?: units (default 1.5% of the em), glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master; the largest difference counts), side?: \"left\" | \"right\" | \"both\" (default both), replaceExisting?: bool (default false: glyphs that have a group on a side keep it), step?: units between profile samples (default 5), depth?: units each profile is clipped to, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.4), apply?: bool (default false: only propose)} group glyphs whose side profiles match: per row, each profile's depth inward from its extreme (clipped); two glyphs differ by the root mean square of the depth differences over the band (rows inside the x-height or cap height where only one has ink count as the full depth). Glyphs of a script without these heights, and all glyphs of a master that has none, are compared over their whole height, each script for itself. In glyph order each glyph joins the closest group whose members all differ from it by at most maxDifference, else starts one. A glyph that in every master is only another of the glyphs as a component, neither scaled, turned nor raised, joins the group of that one instead. So does, on each side for itself, a Latin, Greek, Cyrillic, Armenian or Coptic letter that by its ink is in every master another of the glyphs with one straight stroke through it (ø, đ, Ł), where the stroke reaches out over that one by at most maxDifference; with more than 3000 such letters none is looked for. Apart from copies, lowercase and capitals with figures are never mixed, nor sides where an Arabic form joins the next letter with free ones. Groups of two or more glyphs are named after their first member (with `.2`, `.3`… when that name is taken); a glyph left alone keeps what it has. Where the depth is too small to tell sides apart by maxDifference, no group is made. Locked glyphs are skipped → {groups: {left?: [{name, glyphs}], right?: [{name, glyphs}]}, glyphs: [names changed], skipped: [{glyph, side?, reason}]}",
             has_doc,
             build_groups
         )
@@ -666,10 +671,11 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
             None => usable.push((name.clone(), kind.clone())),
         }
     }
+    let bases = strokes::bases(font, &masters, &usable)?;
     let mut groups_json = Map::new();
     let mut assign: Vec<(String, GroupSide, String)> = Vec::new();
-    let mut comparisons = 0usize;
     for side in &sides {
+        let mut comparisons = 0usize;
         let mut candidates: Vec<Candidate> = Vec::new();
         crate::work::plan(usable.len());
         for (name, kind) in &usable {
@@ -681,12 +687,19 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
             }
             candidates.push(Candidate::of(&shapes, name, kind, *side));
         }
+        let copied = copies::originals(font, &candidates, *side);
+        let struck = strokes::places(&bases, &candidates, *side, max_difference);
+        let steps: Vec<Option<usize>> = copied.into_iter().zip(struck).map(|(copy, letter)| copy.or(letter)).collect();
+        let originals = copies::ends(&steps);
         // Clusters of candidate indices, in glyph order.
         let mut clusters: Vec<(&Kind, Vec<usize>)> = Vec::new();
         crate::work::plan(candidates.len());
         for (ci, cand) in candidates.iter().enumerate() {
             crate::work::check()?;
             crate::work::advance(1, "grouping");
+            if originals.get(ci).is_some_and(Option::is_some) {
+                continue;
+            }
             let mut best: Option<(f64, usize)> = None;
             for (k, (kind, members)) in clusters.iter().enumerate() {
                 if !kind.goes_with(&cand.kind, *side) {
@@ -714,6 +727,18 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
                 None => clusters.push((&cand.kind, vec![ci])),
             }
         }
+        // Each copy, and each letter with a stroke, goes with its original, and the glyph order holds again.
+        let place: HashMap<usize, usize> = clusters.iter().enumerate().flat_map(|(k, (_, members))| members.iter().map(move |i| (*i, k))).collect();
+        for (ci, original) in originals.iter().enumerate() {
+            let own = original.as_ref().and_then(|i| place.get(i)).and_then(|k| clusters.get_mut(*k));
+            if let Some((_, members)) = own {
+                members.push(ci);
+            }
+        }
+        for (_, members) in &mut clusters {
+            members.sort_unstable();
+        }
+        clusters.sort_by_key(|(_, members)| members.first().copied());
         let grouped: HashSet<&str> = clusters
             .iter()
             .filter(|(_, m)| m.len() > 1)

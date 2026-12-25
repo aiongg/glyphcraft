@@ -252,7 +252,7 @@ impl fmt::Display for SubrError {
             SubrError::Unsupported(m) => write!(f, "not supported in CFF data: {m}"),
             SubrError::TooLarge { what, limit } => write!(f, "too many {what} (the limit is {limit})"),
             SubrError::Mismatch { glyph } => {
-                write!(f, "the subroutinised charstring of glyph {glyph} does not expand to the original; the font was left as it was")
+                write!(f, "the subroutinized charstring of glyph {glyph} does not expand to the original; the font was left as it was")
             }
         }
     }

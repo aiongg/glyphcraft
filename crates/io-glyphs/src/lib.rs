@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{
     Anchor, Axis, Extra, Family, Features, Font, FontInfo, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernGroups, KernTable, Kerning,
-    Layer, Master, MasterKerning, MetricDef, MetricValue, ModelError, PropertyValue, RawShape, Shape, Snippet, Source, SourceFormat,
+    Keyed, Layer, Master, MasterKerning, MetricDef, MetricValue, ModelError, PerAxis, PropertyValue, RawShape, Shape, Snippet, Source, SourceFormat,
 };
 use glyphcraft_plist::openstep::{self, Dialect};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
@@ -40,7 +40,10 @@ mod palettes;
 mod path_attributes;
 mod replaced_lists;
 mod shape;
+mod shape_places;
+mod super_smooth;
 mod ufo_records;
+mod unread;
 mod uvs;
 mod v2;
 
@@ -72,7 +75,7 @@ pub fn read(text: &str) -> Result<Font> {
 }
 
 /// [`read`], with warnings about what breaks the format's rules and was read in a plainer form
-/// (the `lenient` module).
+/// (the `lenient` module), and what could not be read and is kept (the `unread` module).
 pub fn read_reporting(text: &str) -> Result<(Font, Vec<String>)> {
     let doc = openstep::parse(text)?;
     let Value::Dict(root) = doc.root else { return Err(bad("the file", "the top level is not a dictionary")) };
@@ -83,7 +86,8 @@ pub fn read_reporting(text: &str) -> Result<(Font, Vec<String>)> {
 }
 
 /// The document a root dictionary holds, in whichever format version it states.
-fn read_root(root: Dict) -> Result<(Font, Vec<String>)> {
+fn read_root(mut root: Dict) -> Result<(Font, Vec<String>)> {
+    unread::drop_records(&mut root);
     let mut font = read_font(root)?;
     let mut warnings = Vec::new();
     lenient::close_paths(&mut font, &mut warnings);
@@ -91,6 +95,9 @@ fn read_root(root: Dict) -> Result<(Font, Vec<String>)> {
     ds_axes::take(&mut font);
     path_attributes::take(&mut font, &mut warnings);
     ufo_records::take(&mut font, &mut warnings);
+    super_smooth::take(&mut font, &mut warnings);
+    unread::count_definitions(&mut font);
+    unread::warn(&font, &mut warnings);
     Ok((font, warnings))
 }
 
@@ -104,16 +111,19 @@ pub fn write(font: &Font) -> Result<String> {
 /// What [`write`] leaves out of the document because the format version it writes has no place
 /// for it, one line each: zones beyond the overshoots (versions 3 and 4), glyph metadata the
 /// version has no key for, and what versions 2 and 3 cannot hold of a version 4 `Color Palettes`
-/// dictionary; and a list kept from a UFO that zones or stems set since replace. The axis data only a designspace states travels in the font user data
-/// (`org.glyphcraft.designspace`), and what the UFO and designspace readers keep about their
-/// files under `com.glyphcraft.ufoRecords`.
+/// dictionary; a list kept from a UFO that zones or stems set since replace; and what the reader
+/// could not read of the file and the version has no place for or values set since replace. The axis data only a designspace states
+/// travels in the font user data (`org.glyphcraft.designspace`), and what the UFO and designspace
+/// readers keep about their files under `com.glyphcraft.ufoRecords`.
 pub fn info_losses(font: &Font) -> Vec<String> {
+    let font = &*font.as_file();
     let mut out = glyph::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3));
     out.extend(layer::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3)));
     out.extend(shape::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3)));
     out.extend(palettes::losses(font, font.source.glyphs_version.unwrap_or(3)));
     out.extend(ufo_records::losses(font));
     out.extend(replaced_lists::losses(font, font.source.glyphs_version.unwrap_or(3)));
+    out.extend(unread::losses(font, font.source.glyphs_version.unwrap_or(3)));
     // Versions 3 and 4 hold alignment zones only as the metrics' overshoots; version 2 writes
     // the other zones into `alignmentZones`.
     if font.source.glyphs_version.unwrap_or(3) != 2 {
@@ -130,7 +140,11 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     // Contextual kerning is version 4's; feature labels are not in version 2.
     let version = font.source.glyphs_version.unwrap_or(3);
     if version < 4 && !font.kerning.context.is_empty() {
-        out.push(format!("contextual kerning ({} contexts)", font.kerning.context.len()));
+        out.push(format!(
+            "contextual kerning ({} {contexts})",
+            font.kerning.context.len(),
+            contexts = glyphcraft_model::noun(font.kerning.context.len(), "context", "contexts")
+        ));
     }
     if version == 2 {
         out.extend(v2::property_losses(font));
@@ -138,7 +152,7 @@ pub fn info_losses(font: &Font) -> Vec<String> {
         out.extend(v2::instance_property_losses(font));
         let labelled = font.features.features.iter().filter(|f| !f.labels.is_empty()).count();
         if labelled > 0 {
-            out.push(format!("feature labels ({labelled} features)"));
+            out.push(format!("feature labels ({labelled} {features})", features = glyphcraft_model::noun(labelled, "feature", "features")));
         }
     }
     if version >= 4 {
@@ -149,6 +163,7 @@ pub fn info_losses(font: &Font) -> Vec<String> {
 
 /// The root dictionary of a document, and the dialect its version is written in.
 fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
+    let font = &*font.as_file();
     let version = font.source.glyphs_version.unwrap_or(3);
     let dialect = match version {
         2 => Dialect::Glyphs2,
@@ -156,8 +171,11 @@ fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
         4 => Dialect::Glyphs4,
         v => return Err(GlyphsError::Unsupported(format!("writing format version {v}"))),
     };
-    let font = replaced_lists::without(font, version);
-    let font = ufo_records::with_records(path_attributes::with_keys(&font, version));
+    let font = if version == 2 { shape_places::paths_first(font) } else { std::borrow::Cow::Borrowed(font) };
+    let font = replaced_lists::without(&font, version);
+    let font = unread::for_version(&font, version);
+    let font = super_smooth::with_entries(path_attributes::with_keys(&font, version));
+    let font = ufo_records::with_records(font);
     let root = if version == 2 { v2::write_font(&font)? } else { write_font(&font, version)? };
     Ok((root, dialect))
 }
@@ -581,13 +599,13 @@ fn read_font(mut root: Dict) -> Result<Font> {
     uvs::take(&mut font_info);
     let display_strings = take_strings(&mut root, "DisplayStrings");
     let note = take_note(&mut root);
-    let axes = take_typed_list(&mut root, "axes", read_axis);
+    let axes = take_typed_list(&mut root, "axes", |v| Some(read_axis(v)));
     let instances = take_typed_list(&mut root, "instances", if version >= 4 { read_v4_instance } else { read_instance });
     let stems = design::take_stem_defs(&mut root);
     let numbers = design::take_number_defs(&mut root);
     let metrics = match take(&mut root, "metrics") {
         Some(v) => as_items(v, "metrics")?.into_iter().enumerate().map(|(i, m)| read_metric(m, &format!("metrics[{i}]"))).collect::<Result<_>>()?,
-        None => Vec::new(),
+        None => Default::default(),
     };
     let masters = match take(&mut root, "fontMaster") {
         Some(v) => {
@@ -633,11 +651,11 @@ fn read_font(mut root: Dict) -> Result<Font> {
         groups: Arc::new(groups),
         display_strings: Arc::new(display_strings),
         note,
-        axes: Arc::new(axes),
+        axes: axes.into(),
         instances: Arc::new(instances),
-        metrics: Arc::new(metrics),
-        stems: Arc::new(stems),
-        numbers: Arc::new(numbers),
+        metrics,
+        stems: stems.into(),
+        numbers: numbers.into(),
         masters: Arc::new(masters),
         glyphs: GlyphTable::from_glyphs(glyphs),
         kerning: Arc::new(kerning),
@@ -656,36 +674,69 @@ fn with_v2_keys(mut extra: Extra, keys: Vec<String>) -> Extra {
     extra
 }
 
-/// A kerning table `{master: {first: {second: value}}}`, taken out of `d` when every value in it
-/// is a number; otherwise it stays in `d` as written.
 /// The version 2 key of the left-to-right kerning.
 const V2_KERNING: &str = "kerning";
 
+/// A kerning table `{master: {first: {second: value}}}`, taken out of `d`. What in it is not a
+/// number, or not a dictionary where one belongs, is kept beside it ([`unread`]).
 fn take_kern_table(d: &mut Dict, key: &str) -> KernTable {
-    let Some(v) = d.get(key) else { return KernTable::default() };
-    match kern_table(v) {
-        Some(t) => {
-            take(d, key);
-            t
-        }
-        None => KernTable::default(),
+    let Some(Value::Dict(masters)) = d.get(key) else { return KernTable::default() };
+    let (table, rest) = split_kern_table(masters);
+    if let Some(source) = take(d, key)
+        && !rest.is_empty()
+    {
+        unread::keep(d, key, rest);
+        keep_layout(d, key, source);
     }
+    table
 }
 
+/// A kerning table every value of which is a number.
 fn kern_table(v: &Value) -> Option<KernTable> {
-    let masters = v.as_dict()?;
+    let (table, rest) = split_kern_table(v.as_dict()?);
+    rest.is_empty().then_some(table)
+}
+
+/// The kerning a table holds, and the table of its other entries. A side or master with nothing but
+/// other entries is in that table alone; an empty one is a side or master without pairs.
+fn split_kern_table(masters: &Dict) -> (KernTable, Dict) {
     let mut out = Vec::with_capacity(masters.len());
-    for (master, firsts) in &masters.entries {
-        let firsts = firsts.as_dict()?;
-        let mut fs = Vec::with_capacity(firsts.len());
-        for (first, seconds) in &firsts.entries {
-            let seconds = seconds.as_dict()?;
-            let pairs = seconds.entries.iter().map(|(s, v)| Some((s.as_str().to_string(), v.as_num()?.as_f64()))).collect::<Option<Vec<_>>>()?;
-            fs.push(KernFirst { first: first.as_str().to_string(), seconds: pairs });
+    let mut rest = Dict::new();
+    for (master, value) in &masters.entries {
+        let Some(firsts) = value.as_dict() else {
+            rest.entries.push((master.clone(), value.clone()));
+            continue;
+        };
+        let mut read = Vec::with_capacity(firsts.len());
+        let mut firsts_rest = Dict::new();
+        for (first, value) in &firsts.entries {
+            let Some(seconds) = value.as_dict() else {
+                firsts_rest.entries.push((first.clone(), value.clone()));
+                continue;
+            };
+            let mut pairs = Vec::with_capacity(seconds.len());
+            let mut seconds_rest = Dict::new();
+            for (second, value) in &seconds.entries {
+                match value.as_num() {
+                    Some(n) => pairs.push((second.as_str().to_string(), n.as_f64())),
+                    None => seconds_rest.entries.push((second.clone(), value.clone())),
+                }
+            }
+            if !seconds_rest.is_empty() {
+                firsts_rest.entries.push((first.clone(), Value::Dict(seconds_rest)));
+            }
+            if !pairs.is_empty() || seconds.is_empty() {
+                read.push(KernFirst { first: first.as_str().to_string(), seconds: pairs });
+            }
         }
-        out.push(MasterKerning { master: master.as_str().to_string(), firsts: fs });
+        if !firsts_rest.is_empty() {
+            rest.entries.push((master.clone(), Value::Dict(firsts_rest)));
+        }
+        if !read.is_empty() || firsts.is_empty() {
+            out.push(MasterKerning { master: master.as_str().to_string(), firsts: read });
+        }
     }
-    Some(KernTable::new(out))
+    (KernTable::new(out), rest)
 }
 
 /// A kerning table as the format writes it: in the table's own order, not sorted. Group sides
@@ -766,17 +817,13 @@ fn opt_string(d: &mut Dict, key: &str, at: &str) -> Result<Option<String>> {
     take(d, key).map(|v| as_string(v, &format!("{at}.{key}"))).transpose()
 }
 
-/// The items of the list under `key`, when every one of them reads as a `T`; otherwise the list
-/// stays in `d` as written and the result is empty.
+/// The items of the list under `key` that read as a `T`; the others are kept beside them
+/// ([`unread`]).
 fn take_typed_list<T>(d: &mut Dict, key: &str, read: fn(&Value) -> Option<T>) -> Vec<T> {
-    let Some(Value::Array(a)) = d.get(key) else { return Vec::new() };
-    match a.items.iter().map(read).collect::<Option<Vec<T>>>() {
-        Some(items) => {
-            take(d, key);
-            items
-        }
-        None => Vec::new(),
+    if matches!(d.get(key), Some(Value::Array(a)) if a.items.is_empty()) {
+        take(d, key);
     }
+    unread::take_items(d, key, false, |v| read(v).map(|t| (t, true)))
 }
 
 /// The prefixes, classes and features; `tag_key` is the key a feature names its tag with
@@ -850,16 +897,9 @@ fn push_features(e: &mut Vec<(Str, Value)>, font: &Font, tag_key: &str) {
     }
 }
 
-/// A list of strings, such as `DisplayStrings`; it stays as written if it holds anything else.
+/// A list of strings, such as `DisplayStrings`; anything else in it is kept beside them.
 fn take_strings(d: &mut Dict, key: &str) -> Vec<String> {
-    let Some(Value::Array(a)) = d.get(key) else { return Vec::new() };
-    match a.items.iter().map(|s| s.as_str().map(str::to_string)).collect::<Option<Vec<_>>>() {
-        Some(s) => {
-            take(d, key);
-            s
-        }
-        None => Vec::new(),
-    }
+    take_typed_list(d, key, design::str_of)
 }
 
 fn take_note(d: &mut Dict) -> String {
@@ -891,21 +931,30 @@ fn numbers(v: &Value) -> Option<Vec<f64>> {
     v.as_array()?.items.iter().map(|n| n.as_num().map(Num::as_f64)).collect()
 }
 
-fn read_axis(v: &Value) -> Option<Axis> {
-    let mut d = v.as_dict()?.clone();
+/// An axis of versions 3 and 4. The masters' `axesValues` count the axes, so an item that cannot be
+/// read is an axis too, and a key that cannot be read stays as written.
+fn read_axis(v: &Value) -> Axis {
+    let Some(mut d) = v.as_dict().cloned() else { return unread_axis(v) };
     // Both are empty when left out (the format documents' default); a stated empty one stays as
     // written.
-    let mut text = |key: &str| match d.get(key) {
-        None => Some(String::new()),
-        Some(v) if v.as_str() == Some("") => Some(String::new()),
-        Some(_) => info::text_of(&take(&mut d, key)?),
+    let mut text = |key: &str| {
+        let text = d.get(key).and_then(info::text_of).filter(|t| !t.is_empty());
+        if text.is_some() {
+            take(&mut d, key);
+        }
+        text.unwrap_or_default()
     };
-    let (name, tag) = (text("name")?, text("tag")?);
-    let hidden = match take(&mut d, "hidden") {
-        Some(h) => as_bool01(&h, "hidden").ok()?,
-        None => false,
-    };
-    Some(Axis { name, tag, hidden, extra: into_extra(d), ..Default::default() })
+    let (name, tag) = (text("name"), text("tag"));
+    let hidden = d.get("hidden").and_then(|h| as_bool01(h, "hidden").ok());
+    if hidden.is_some() {
+        take(&mut d, "hidden");
+    }
+    Axis { name, tag, hidden: hidden.unwrap_or(false), extra: into_extra(d), ..Default::default() }
+}
+
+/// The axis that stands for an item of the axis list that is not a dictionary.
+pub(crate) fn unread_axis(raw: &Value) -> Axis {
+    Axis { extra: unread::item_extra(raw), ..Default::default() }
 }
 
 fn read_instance(v: &Value) -> Option<Instance> {
@@ -922,7 +971,7 @@ fn read_instance(v: &Value) -> Option<Instance> {
         Some(x) => as_bool01(&x, "exports").ok()?,
         None => true,
     };
-    let mut i = Instance { name, location, exports, ..Default::default() };
+    let mut i = Instance { name, location: PerAxis::as_read(location), exports, ..Default::default() };
     design::take_instance_fields(&mut d, &mut i);
     i.properties = info::take_properties(&mut d);
     i.params = info::take_params(&mut d);
@@ -932,6 +981,9 @@ fn read_instance(v: &Value) -> Option<Instance> {
 }
 
 fn write_axis(a: &Axis) -> Value {
+    if let Some(raw) = unread::kept_axis(a) {
+        return raw.clone();
+    }
     let mut e = Vec::new();
     for (key, text) in [("name", &a.name), ("tag", &a.tag)] {
         if !text.is_empty() {
@@ -948,14 +1000,14 @@ fn write_numbers(n: &[f64], at: &str) -> Result<Value> {
     Ok(list(n.iter().map(|v| num(*v, at)).collect::<Result<_>>()?))
 }
 
-fn write_instance(i: &Instance, version: u32) -> Result<Value> {
+fn write_instance(i: &Instance, axes: &[Axis], version: u32) -> Result<Value> {
     let mut e = Vec::new();
     let in_properties = version >= 4 && i.extra.get(Family::Glyphs, "name").is_none();
     if !i.name.is_empty() && !in_properties {
         e.push(("name".into(), string(&i.name)));
     }
     if !i.location.is_empty() {
-        e.push(("axesValues".into(), write_numbers(&i.location, "instance")?));
+        e.push(("axesValues".into(), write_numbers(&i.location.in_order(axes), "instance")?));
     }
     if !i.exports {
         e.push(("exports".into(), int(0)));
@@ -968,7 +1020,8 @@ fn write_instance(i: &Instance, version: u32) -> Result<Value> {
     }
     info::push_params(&mut e, &i.params);
     info::push_user_data(&mut e, &i.user_data);
-    Ok(Value::Dict(finish(e, &i.extra)))
+    // The reader always takes `exports`, so an entry of that key is version 2's spelling of the field.
+    Ok(Value::Dict(finish(e, &without_key(&i.extra, "exports", true))))
 }
 
 fn read_metric(v: Value, at: &str) -> Result<MetricDef> {
@@ -976,7 +1029,7 @@ fn read_metric(v: Value, at: &str) -> Result<MetricDef> {
     let kind = opt_string(&mut d, "type", at)?.unwrap_or_default();
     let name = opt_string(&mut d, "name", at)?;
     let filter = opt_string(&mut d, "filter", at)?;
-    Ok(MetricDef { kind, name, filter, extra: into_extra(d) })
+    Ok(MetricDef { kind, name, filter, extra: into_extra(d), id: Default::default() })
 }
 
 fn read_master(v: Value, at: &str) -> Result<Master> {
@@ -1000,12 +1053,12 @@ fn read_master(v: Value, at: &str) -> Result<Master> {
     }
     // Metric values become fields only when every entry is a plain `{over, pos}`; anything else
     // stays as written.
-    let mut metric_values = Vec::new();
+    let mut metric_values = Keyed::default();
     let mut unset_values = None;
     if let Some(values) = take(&mut d, "metricValues") {
         match plain_metric_values(&values) {
             Some(mv) => {
-                metric_values = mv;
+                metric_values = Keyed::as_read(mv);
                 let unset = values.as_array().is_some_and(|a| a.items.iter().any(lenient::has_unset));
                 unset_values = unset.then_some(values);
             }
@@ -1013,8 +1066,8 @@ fn read_master(v: Value, at: &str) -> Result<Master> {
         }
     }
     let (icon, visible) = take_master_display(&mut d)?;
-    let stem_values = design::take_values(&mut d, "stemValues");
-    let number_values = design::take_values(&mut d, "numberValues");
+    let stem_values = Keyed::as_read(design::take_values(&mut d, "stemValues"));
+    let number_values = Keyed::as_read(design::take_values(&mut d, "numberValues"));
     let guides = design::take_guides(&mut d);
     let properties = info::take_properties(&mut d);
     let params = info::take_params(&mut d);
@@ -1026,7 +1079,7 @@ fn read_master(v: Value, at: &str) -> Result<Master> {
     Ok(Master {
         id,
         name,
-        location,
+        location: PerAxis::as_read(location),
         metric_values,
         icon,
         visible,
@@ -1194,7 +1247,7 @@ fn read_layer(v: Value, at: &str, version: u32) -> Result<Layer> {
 }
 
 pub(crate) fn raw(value: Value) -> Shape {
-    Shape::Raw(RawShape { family: Family::Glyphs, value })
+    Shape::Raw(RawShape::new(Family::Glyphs, value))
 }
 
 // ── writing ────────────────────────────────────────────────────────────────────────────────────
@@ -1225,8 +1278,10 @@ fn pair(a: f64, b: f64, at: &str) -> Result<Value> {
 /// A value kept for its layout ([`LAYOUT_KEY`]) replaces its field's value while the two say the
 /// same ([`same_value`]), whichever version is written; once the field is edited the kept value no
 /// longer matches and is left out, and the writer's layout is used. A key an object has twice is
-/// written twice, unless a field has it.
+/// written twice, unless a field has it. Items the reader could not read go back into the lists and
+/// tables they are from ([`unread::merge`]).
 fn finish(mut entries: Vec<(Str, Value)>, extra: &Extra) -> Dict {
+    unread::merge(&mut entries, extra);
     let kept: HashMap<&str, &Value> = extra
         .iter()
         .filter(|e| matches!(e.family, Family::Native | Family::Glyphs) && e.key.as_str() != V2_KEYS)
@@ -1246,7 +1301,8 @@ fn finish(mut entries: Vec<(Str, Value)>, extra: &Extra) -> Dict {
     }
     let fields = entries.len();
     for e in extra.of(Family::Glyphs) {
-        if !e.key.as_str().starts_with(LAYOUT_KEY) && !entries.iter().take(fields).any(|(k, _)| k.as_str() == e.key.as_str()) {
+        let record = e.key.as_str().starts_with(LAYOUT_KEY) || unread::is_record(e.key.as_str());
+        if !record && !entries.iter().take(fields).any(|(k, _)| k.as_str() == e.key.as_str()) {
             entries.push((e.key.clone(), e.value.clone()));
         }
     }
@@ -1322,11 +1378,11 @@ fn write_font(font: &Font, version: u32) -> Result<Dict> {
     push_features(&mut e, font, "tag");
     push_ui_and_note(&mut e, font);
     if !font.instances.is_empty() {
-        e.push(("instances".into(), list(font.instances.iter().map(|i| write_instance(i, version)).collect::<Result<_>>()?)));
+        e.push(("instances".into(), list(font.instances.iter().map(|i| write_instance(i, &font.axes, version)).collect::<Result<_>>()?)));
     }
     let metrics = lenient::metric_ids(&font.metrics);
-    e.push(("fontMaster".into(), list(font.masters.iter().map(|m| write_master(m, &metrics, version)).collect::<Result<_>>()?)));
-    e.push(("glyphs".into(), list(font.glyphs.iter().map(|g| write_glyph(g, version).map(Value::Dict)).collect::<Result<_>>()?)));
+    e.push(("fontMaster".into(), list(font.masters.iter().map(|m| write_master(m, font, &metrics, version)).collect::<Result<_>>()?)));
+    e.push(("glyphs".into(), list(font.glyphs.iter().map(|g| write_glyph(g, &font.axes, version).map(Value::Dict)).collect::<Result<_>>()?)));
     let tables = [(ltr_key, &font.kerning.ltr), (Some("kerningRTL"), &font.kerning.rtl), (Some("kerningVertical"), &font.kerning.vertical)];
     for (key, table) in tables {
         if let Some(key) = key
@@ -1355,19 +1411,20 @@ fn write_metric(m: &MetricDef) -> Value {
     Value::Dict(finish(e, &m.extra))
 }
 
-fn write_master(m: &Master, metrics: &[String], version: u32) -> Result<Value> {
+fn write_master(m: &Master, font: &Font, metrics: &[String], version: u32) -> Result<Value> {
     let mut e = vec![("id".into(), string(&m.id))];
     if !m.name.is_empty() {
         e.push(("name".into(), string(&m.name)));
     }
     if !m.location.is_empty() {
-        e.push(("axesValues".into(), write_numbers(&m.location, "axesValues")?));
+        e.push(("axesValues".into(), write_numbers(&m.location.in_order(&font.axes), "axesValues")?));
     }
     if !m.metric_values.is_empty() {
         // Values the file has none for are written as it has them while nothing set them.
         let unset = lenient::unset_values(m, metrics);
         let values = m
             .metric_values
+            .in_order(&font.metrics)
             .iter()
             .enumerate()
             .map(|(i, v)| {
@@ -1388,19 +1445,19 @@ fn write_master(m: &Master, metrics: &[String], version: u32) -> Result<Value> {
             .collect::<Result<_>>()?;
         e.push(("metricValues".into(), list(values)));
     }
-    design::push_values(&mut e, "stemValues", &m.stem_values)?;
-    design::push_values(&mut e, "numberValues", &m.number_values)?;
+    design::push_values(&mut e, "stemValues", &m.stem_values.in_order(&font.stems))?;
+    design::push_values(&mut e, "numberValues", &m.number_values.in_order(&font.numbers))?;
     design::push_guides(&mut e, &m.guides)?;
     push_master_info(&mut e, m, version);
     Ok(Value::Dict(finish(e, &m.extra)))
 }
 
 /// One glyph's dictionary in format version 3 or 4.
-fn write_glyph(g: &Glyph, version: u32) -> Result<Dict> {
-    kept::in_glyph(&g.name, || write_glyph_in(g, version))
+fn write_glyph(g: &Glyph, axes: &[Axis], version: u32) -> Result<Dict> {
+    kept::in_glyph(&g.name, || write_glyph_in(g, axes, version))
 }
 
-fn write_glyph_in(g: &Glyph, version: u32) -> Result<Dict> {
+fn write_glyph_in(g: &Glyph, axes: &[Axis], version: u32) -> Result<Dict> {
     let at = format!("glyph `{}`", g.name);
     let mut e = vec![("glyphname".into(), string(&g.name))];
     // A spelling kept from reading, while it still reads as the code points. One that reads as
@@ -1416,11 +1473,11 @@ fn write_glyph_in(g: &Glyph, version: u32) -> Result<Dict> {
     }
     push_kern_groups(&mut e, &g.kern_groups, KERN_GROUP_KEYS);
     glyph::push_glyph_info(&mut e, &g.info, version);
-    e.push(("layers".into(), list(g.layers.iter().map(|l| write_layer(l, &at, version)).collect::<Result<_>>()?)));
+    e.push(("layers".into(), list(g.layers.iter().map(|l| write_layer(l, axes, &at, version)).collect::<Result<_>>()?)));
     Ok(finish(e, &without_key(&g.extra, "unicode", stale)))
 }
 
-fn write_layer(l: &Layer, at: &str, version: u32) -> Result<Value> {
+fn write_layer(l: &Layer, axes: &[Axis], at: &str, version: u32) -> Result<Value> {
     let at = format!("{at} layer `{}`", l.id);
     let mut e = vec![("layerId".into(), string(&l.id))];
     if l.id != l.master {
@@ -1428,7 +1485,7 @@ fn write_layer(l: &Layer, at: &str, version: u32) -> Result<Value> {
     }
     e.push(("width".into(), num(l.width, &at)?));
     push_shapes(&mut e, &l.shapes, &l.anchors, &at, version)?;
-    layer::push_layer_info(&mut e, &l.info, version, &SHAPES, &at)?;
+    layer::push_layer_info(&mut e, &l.info, axes, version, &SHAPES, &at)?;
     Ok(Value::Dict(finish(e, &l.extra)))
 }
 

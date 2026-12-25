@@ -103,7 +103,9 @@ pub(super) fn get_shared(s: &mut Session, v: &Value) -> Result<Value> {
         groups.insert(side.into(), json!({"value": shared.copied().flatten(), "mixed": shared.is_none()}));
     }
 
-    let derived: Vec<&str> = Field::ALL.iter().filter(|&&f| layers.iter().any(|&(_, l)| derived_field(font, l, f))).map(|f| f.name()).collect();
+    let data = s.glyph_data()?;
+    let derived: Vec<&str> =
+        Field::ALL.iter().filter(|&&f| layers.iter().any(|&(g, l)| derived_field(font, &data, g, l, f))).map(|f| f.name()).collect();
     Ok(json!({
         "glyphs": read,
         "layer": layer,

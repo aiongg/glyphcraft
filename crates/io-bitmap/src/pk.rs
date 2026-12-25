@@ -79,7 +79,7 @@ pub fn read_pk(bytes: &[u8]) -> Result<Import> {
         }
     }
     if beyond_code > 0 {
-        warnings.push(format!("{beyond_code} characters have a code above {MAX_CODE} and were left out"));
+        warnings.push(format!("characters with a code above {MAX_CODE} were left out ({beyond_code})"));
     }
     widths.warn(&mut warnings);
     Ok(Import { font: tex_font(glyphs, &scale), warnings: warnings.finish() })

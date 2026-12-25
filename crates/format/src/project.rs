@@ -167,7 +167,7 @@ fn check_instance(inst: &Instance) -> Result<(), String> {
     if inst.location.len() > MAX_LOCATION {
         return Err(format!("more than {MAX_LOCATION} axis coordinates"));
     }
-    if !inst.location.iter().all(|&v| number(v)) {
+    if !inst.location.values().all(|&v| number(v)) {
         return Err("an axis coordinate is not a number or is out of range".into());
     }
     if inst.params.0.len() > MAX_INSTANCE_PARAMS {
@@ -194,10 +194,12 @@ fn check_instance(inst: &Instance) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use glyphcraft_model::PerAxis;
+
     use super::*;
 
     fn sample() -> Project {
-        let bold = Instance { name: "Bold".into(), location: vec![700.0], ..Instance::default() };
+        let bold = Instance { name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Instance::default() };
         Project {
             font: Some("../Family.glyphcraft".into()),
             destination: Some("fonts".into()),
@@ -237,7 +239,7 @@ mod tests {
         let old = br#"{"format": "glyphcraft-project", "instances": [{"name": "Bold", "location": [700]}]}"#;
         let project = load_project(old).unwrap();
         assert!(project.axes.is_empty() && project.extra.is_empty());
-        assert_eq!(project.instances.first().map(|i| i.location.clone()), Some(vec![700.0]));
+        assert_eq!(project.instances.first().map(|i| i.location.clone()), Some(PerAxis::as_read(vec![700.0])));
         let text = String::from_utf8(save_project(&project).unwrap()).unwrap();
         assert!(!text.contains("\"axes\""), "{text}");
     }

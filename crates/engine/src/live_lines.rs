@@ -4,7 +4,8 @@
 //! [`shaper`] keeps a few builds of the preview font ([`glyphcraft_compile::live::LiveBase`]) and brings the glyphs a
 //! caller shows up to date in one of them: the build of the first master for every place where the font allows it, else
 //! one of the place itself. An edit a build cannot follow (a new or renamed glyph, a changed feature, a removed
-//! kerning pair) takes a new build. The builds last used stay, so undoing such an edit finds the build before it.
+//! kerning pair) takes a new build, and so does another state of an included file ([`crate::kept_files`]). The builds last
+//! used stay, so undoing such an edit finds the build before it.
 //!
 //! A window does not wait for a build: [`shaper_now`] gives it back as [`Wanted`], to run on another thread, and
 //! [`shapers_before`] has what shapes the lines meanwhile.
@@ -12,13 +13,13 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use glyphcraft_compile::live::{Included, LiveBase, LivePlace, one_base};
+use glyphcraft_compile::live::{LiveBase, LivePlace, one_base};
 use glyphcraft_compile::{CompileError, Options};
 use glyphcraft_model::{Font, Target};
 use glyphcraft_textlayout::PreviewShaper;
 
-use crate::cmd::features_compile::Includes;
 use crate::cmd::preview_line::Place;
+use crate::kept_files::IncludesSeen;
 use crate::preview_shapers::{build_options, shaper_of};
 use crate::{EngineError, Result, Session};
 
@@ -47,14 +48,15 @@ struct Base {
 struct KeptBase {
     doc: u64,
     base: Arc<Base>,
-    /// The last revision asked about, and whether the build follows it.
-    answer: (u64, bool),
+    /// The last revision and included files asked about, and whether the build follows them.
+    answer: ((u64, u64), bool),
 }
 
 /// What was made for some glyphs of a document's revision at a place.
 struct Live {
     doc: u64,
-    revision: u64,
+    /// The revision, and the included files ([`IncludesSeen::key`]).
+    state: (u64, u64),
     place: LivePlace,
     /// The glyphs it holds; `None`: every glyph.
     gids: Option<BTreeSet<u16>>,
@@ -66,8 +68,6 @@ struct Live {
 struct Slot {
     bases: VecDeque<KeptBase>,
     live: VecDeque<Live>,
-    /// The files the code includes, as read for a revision of a document.
-    included: Option<(u64, u64, Option<Included>)>,
     built: usize,
 }
 
@@ -82,8 +82,15 @@ struct Now {
     revision: u64,
     font: Arc<Font>,
     options: Options,
-    /// The files the feature code includes; `None` when they cannot be told.
-    included: Option<Included>,
+    /// The files the feature code includes.
+    includes: Arc<IncludesSeen>,
+}
+
+impl Now {
+    /// The revision and the included files.
+    fn state(&self) -> (u64, u64) {
+        (self.revision, self.includes.key)
+    }
 }
 
 /// A build that lines wait for ([`shaper_now`]). It holds what it reads, so it can run on any thread; the session
@@ -98,7 +105,8 @@ pub struct Wanted {
 /// What came of a [`Wanted`].
 pub struct Built {
     doc: u64,
-    revision: u64,
+    /// The revision and the included files it read.
+    state: (u64, u64),
     at: LivePlace,
     base: std::result::Result<Arc<Base>, String>,
 }
@@ -133,9 +141,7 @@ pub fn shaper_now(
 ) -> Result<std::result::Result<Made, Box<Wanted>>> {
     let options = build_options(s)?;
     let doc = s.doc()?;
-    let (doc, revision, font) = (doc.id, doc.revision, Arc::clone(&doc.font));
-    let included = included(s, (doc, revision), &font, &options);
-    let now = Now { doc, revision, font, options, included };
+    let now = Now { doc: doc.id, revision: doc.revision, font: Arc::clone(&doc.font), options, includes: s.includes_seen(doc) };
     let place = live_place(place);
     Ok(match find(s, &now, &place, shown)? {
         Found::Made(made) => Ok(made),
@@ -167,20 +173,20 @@ impl Wanted {
     /// Builds the font.
     pub fn run(&self) -> Result<Built> {
         let now = &self.now;
-        let at = self.first.as_ref().filter(|_| one_base(&now.font, now.included.as_ref())).unwrap_or(&self.place);
-        let base = match LiveBase::build(&now.font, at, &now.options, now.included.clone()) {
+        let at = self.first.as_ref().filter(|_| one_base(&now.font, now.includes.included.as_ref())).unwrap_or(&self.place);
+        let base = match LiveBase::build(&now.font, at, &now.options, now.includes.included.clone()) {
             Ok(live) => Base::of(live).map(Arc::new),
             Err(CompileError::Cancelled) => return Err(EngineError::Cancelled),
             Err(e) => Err(e.to_string()),
         };
         // A stopped build says nothing of the document.
         crate::work::check()?;
-        Ok(Built { doc: now.doc, revision: now.revision, at: at.clone(), base })
+        Ok(Built { doc: now.doc, state: now.state(), at: at.clone(), base })
     }
 
     /// What to keep when the build stopped for the reason `why`: the lines of this revision stay unshaped.
     pub fn failed(&self, why: String) -> Built {
-        Built { doc: self.now.doc, revision: self.now.revision, at: self.place.clone(), base: Err(why) }
+        Built { doc: self.now.doc, state: self.now.state(), at: self.place.clone(), base: Err(why) }
     }
 }
 
@@ -193,7 +199,7 @@ impl Base {
 /// Keeps `built` for the lines of its document, however far the document has moved on: a build is asked at each
 /// revision whether it follows the font as it is now, and a reason why there is none holds for its revision only.
 pub fn keep_built(s: &mut Session, built: Built) {
-    let Some(revision) = s.documents().iter().find(|d| d.id == built.doc).map(|d| d.revision) else { return };
+    let Some(state) = s.documents().iter().find(|d| d.id == built.doc).map(|d| (d.revision, s.includes_seen(d).key)) else { return };
     let slot = s.slot_mut::<Slot>();
     slot.built += 1;
     match built.base {
@@ -201,10 +207,10 @@ pub fn keep_built(s: &mut Session, built: Built) {
             while slot.bases.len() >= MAX_BASES {
                 slot.bases.pop_front();
             }
-            slot.bases.push_back(KeptBase { doc: built.doc, base, answer: (built.revision, true) });
+            slot.bases.push_back(KeptBase { doc: built.doc, base, answer: (built.state, true) });
         }
-        Err(why) if revision == built.revision => {
-            let _ = keep(s, (built.doc, built.revision), built.at, None, Err(why));
+        Err(why) if state == built.state => {
+            let _ = keep(s, (built.doc, built.state), built.at, None, Err(why));
         }
         Err(_) => {}
     }
@@ -214,7 +220,7 @@ fn find(s: &mut Session, now: &Now, place: &LivePlace, shown: &mut dyn FnMut(&Pr
     if let Some(whole) = kept(s, now, place).find(|l| l.gids.is_none()) {
         return Ok(Found::Made(whole.made.clone()));
     }
-    let of = (now.doc, now.revision);
+    let of = (now.doc, now.state());
     let mut tries: Vec<(LivePlace, Arc<Base>)> = Vec::new();
     let mut open = None;
     if let Some(first) = now.font.masters.first().map(|m| LivePlace::Target(Target::Master(m.id.clone())))
@@ -262,31 +268,19 @@ fn find(s: &mut Session, now: &Now, place: &LivePlace, shown: &mut dyn FnMut(&Pr
     Ok(Found::Build(open))
 }
 
-/// The files the feature code includes, read once per revision.
-fn included(s: &mut Session, (doc, revision): (u64, u64), font: &Font, options: &Options) -> Option<Included> {
-    if let Some((d, r, read)) = &s.slot_mut::<Slot>().included
-        && (*d, *r) == (doc, revision)
-    {
-        return read.clone();
-    }
-    let read = crate::cmd::features_compile::included(font, &Includes { dir: options.feature_dir.as_deref(), texts: &options.include_texts });
-    s.slot_mut::<Slot>().included = Some((doc, revision, read.clone()));
-    read
-}
-
-/// What is kept for the revision at `place`.
+/// What is kept for the revision and the included files at `place`.
 fn kept<'a>(s: &'a mut Session, now: &'a Now, place: &'a LivePlace) -> impl DoubleEndedIterator<Item = &'a Live> {
-    s.slot_mut::<Slot>().live.iter().filter(move |l| l.doc == now.doc && l.revision == now.revision && l.place == *place)
+    s.slot_mut::<Slot>().live.iter().filter(move |l| l.doc == now.doc && l.state == now.state() && l.place == *place)
 }
 
-fn keep(s: &mut Session, (doc, revision): (u64, u64), place: LivePlace, gids: Option<BTreeSet<u16>>, made: Made) -> Made {
+fn keep(s: &mut Session, (doc, state): (u64, (u64, u64)), place: LivePlace, gids: Option<BTreeSet<u16>>, made: Made) -> Made {
     let live = &mut s.slot_mut::<Slot>().live;
     // An older revision is not asked for again, but for an undo, which is as quick to make.
-    live.retain(|l| l.doc != doc || l.revision == revision);
+    live.retain(|l| l.doc != doc || l.state == state);
     while live.len() >= MAX_LIVE {
         live.pop_front();
     }
-    live.push_back(Live { doc, revision, place, gids, made: made.clone() });
+    live.push_back(Live { doc, state, place, gids, made: made.clone() });
     made
 }
 
@@ -297,8 +291,8 @@ fn kept_base(s: &mut Session, now: &Now, at: &LivePlace) -> Option<Arc<Base>> {
         if k.doc != now.doc || k.base.live.place() != at {
             return false;
         }
-        if k.answer.0 != now.revision {
-            k.answer = (now.revision, k.base.live.accepts(&now.font, &now.options, now.included.as_ref()));
+        if k.answer.0 != now.state() {
+            k.answer = (now.state(), k.base.live.accepts(&now.font, &now.options, now.includes.included.as_ref()));
         }
         k.answer.1
     };
