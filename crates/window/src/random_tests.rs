@@ -301,7 +301,7 @@ impl Run {
             5 => TabAct::Glyph(dice.name()),
             6 => TabAct::Text { text: typed, goes: dice.flip() },
             7 => TabAct::Master(dice.of(&font.masters).unwrap().id),
-            8 => TabAct::Layers(vec![(dice.name(), layer)]),
+            8 => TabAct::Layers(vec![(dice.name(), dice.flip().then_some(layer))]),
             9 => TabAct::ItemLayers(vec![(dice.below(4), dice.flip().then_some(layer))]),
             10 => TabAct::Side(if dice.flip() { LayerSide::Background } else { LayerSide::Foreground }),
             11 => TabAct::Rows(vec![layer]),

@@ -213,7 +213,7 @@ pub(crate) fn moved(app: &mut GlyphCraftApp, was: &Was) {
         return;
     }
     if app.view.selected().target() == was.target() {
-        if was.was_elsewhere() {
+        if was.was_elsewhere() && was.target().is_some() {
             // One change took the drawing away and the next one brought it back: nobody saw another.
             let Selected { selection, focus, image, .. } = was.selected().copy();
             app.edit_selected(|selected| (selected.selection, selected.focus, selected.image) = (selection, focus, image));

@@ -419,7 +419,7 @@ impl DocState {
 
     /// Brings all that is of the font in line with it. This is the one place that does.
     fn carry(&mut self, change: &Change) {
-        let (after, names) = (&*change.after, Names::of(&change.renames));
+        let (after, names) = (&*change.after, Names::of(change));
         // A drag remembers its text as it was, with the places and the names of the font from before.
         if self.passed.differs(after) || !(change.open || names.is_empty()) {
             for edit in self.desks.iter_mut().filter_map(|desk| desk.edit.as_mut()) {
@@ -435,12 +435,9 @@ impl DocState {
             return;
         }
         for desk in &mut self.desks {
-            let name = names.now(&desk.glyph);
-            if name != &*desk.glyph {
-                desk.glyph = Arc::from(name);
-            }
-            if after.glyph(&desk.glyph).is_none() {
-                (desk.glyph, desk.picked) = (Arc::clone(&change.first), false);
+            match names.follow(Arc::clone(&desk.glyph)).filter(|name| after.glyph(name).is_some()) {
+                Some(name) => desk.glyph = name,
+                None => (desk.glyph, desk.picked) = (Arc::clone(&change.first), false),
             }
             if let Some(edit) = &mut desk.edit {
                 let edit = Shared::make_mut(edit);

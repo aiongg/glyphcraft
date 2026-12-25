@@ -38,17 +38,13 @@ impl Waits {
         }
     }
 
-    fn rename(&mut self, names: &Names<'_>) {
-        let new = |glyph: &mut Arc<str>| {
-            let now = names.now(glyph);
-            if now != &**glyph {
-                *glyph = Arc::from(now);
-            }
-        };
-        match self {
-            Waits::Word { glyph, .. } | Waits::Letter(glyph) => new(glyph),
-            Waits::Part(wanted) => [&mut wanted.host, &mut wanted.base].into_iter().for_each(new),
-        }
+    /// The same by the names that glyphs have now; `None` where one of them is gone.
+    fn renamed(self, names: &Names<'_>) -> Option<Waits> {
+        Some(match self {
+            Waits::Word { glyph, word, item, features, at } => Waits::Word { glyph: names.follow(glyph)?, word, item, features, at },
+            Waits::Letter(glyph) => Waits::Letter(names.follow(glyph)?),
+            Waits::Part(wanted) => Waits::Part(PartAt { host: names.follow(wanted.host)?, base: names.follow(wanted.base)?, ..wanted }),
+        })
     }
 }
 
@@ -738,19 +734,10 @@ impl Edit {
 
     pub(crate) fn rename(&mut self, names: &Names<'_>) {
         self.texts.rename(names);
-        if let Some(waits) = &mut self.waits {
-            waits.rename(names);
-        }
-        if let Some(part) = &mut self.hand.part {
-            part.rename(names);
-        }
-        let offered_for = self.offered_for.as_mut().map(|(_, glyph)| glyph);
-        for name in self.hand.letter.iter_mut().chain(offered_for) {
-            let now = names.now(name);
-            if now != &**name {
-                *name = Arc::from(now);
-            }
-        }
+        self.waits = self.waits.take().and_then(|waits| waits.renamed(names));
+        self.hand.part = self.hand.part.take().and_then(|part| part.renamed(names));
+        self.hand.letter = self.hand.letter.take().and_then(|letter| names.follow(letter));
+        self.offered_for = self.offered_for.take().and_then(|(text, glyph)| Some((text, names.follow(glyph)?)));
     }
 
     /// The font is `font`: the letter of the side and what waits are ones it has.

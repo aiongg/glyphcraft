@@ -103,6 +103,38 @@ fn another_text_has_another_number() {
     assert_eq!(last, number(&app));
 }
 
+/// What is selected for the next command waits for it no longer once somebody selects, also the same.
+#[test]
+fn selecting_the_same_again_ends_the_wait_for_a_command() {
+    let ways: [fn(&mut GlyphCraftApp); 3] = [
+        |app| {
+            let selection = app.view.selected().selection.clone();
+            app.select(selection);
+        },
+        |app| app.focus(None),
+        |app| app.select_image(false),
+    ];
+    let mut app = app();
+    for (nth, again) in ways.into_iter().enumerate() {
+        let ahead = super::selects(None, app.view.selected().copy(), true);
+        app.tab(ahead);
+        assert!(app.view.selected().is_ahead());
+        again(&mut app);
+        assert!(!app.view.selected().is_ahead(), "way {nth}");
+    }
+}
+
+/// An image that is selected while no tab is open is not when its font comes back, as in a tab that goes behind.
+#[test]
+fn an_image_selected_without_a_tab_is_let_go_of_with_its_font() {
+    let mut app = GlyphCraftApp::new(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    app.select_image(true);
+    assert!(app.view.tabs().live_id().is_none() && app.view.selected().image);
+    app.run_now(Msg::run("file.new", json!({})), false).unwrap();
+    app.run_now(Msg::run("document.activate", json!({"index": 0})), false).unwrap();
+    assert!(!app.view.selected().image);
+}
+
 /// With another session the tabs of a font with the same number stay, and what is done next is for the font that is there; a font
 /// with another number has tabs of its own from the first thing that is done in it.
 #[test]

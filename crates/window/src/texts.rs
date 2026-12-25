@@ -935,7 +935,8 @@ impl Stack {
     pub(crate) fn rename(&mut self, names: &Names<'_>) {
         self.each(|text| {
             let mut new = text.clone();
-            names::rename(&mut new.items, names);
+            // One that is gone stays written.
+            names::rename(&mut new.items, names, names::Taken::Stay);
             new
         });
     }

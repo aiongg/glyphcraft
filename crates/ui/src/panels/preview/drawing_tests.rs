@@ -141,7 +141,7 @@ fn colour_glyphs_draw_in_the_strip_inverted_turned_and_for_all_instances() {
     let (red, blue) = (Color32::from_rgb(255, 0, 0), Color32::from_rgb(0, 0, 255));
     assert!(app.models.preview_area.colors.is_empty() && !shows(&app, red), "the master layer is shown");
 
-    app.tab(TabAct::Layers(vec![("a".into(), layer)]));
+    app.tab(TabAct::Layers(vec![("a".into(), Some(layer))]));
     app.view_changed();
     app.project();
     assert_eq!(app.models.preview_area.colors.len(), 1);

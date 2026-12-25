@@ -710,7 +710,7 @@ fn smart_glyph_settings_open_at_the_layer_that_shows() {
     let mut t = NativeApp::places();
     t.ok("engine.execute", json!({"command": "layers.addBackupLayer", "params": {"glyphs": ["A"]}}));
     let layer = t.app.session.font().unwrap().glyph("A").unwrap().layers.last().unwrap().id.clone();
-    t.app.tab(TabAct::Layers(vec![("A".into(), layer.clone())]));
+    t.app.tab(TabAct::Layers(vec![("A".into(), Some(layer.clone()))]));
     let open = CommandRef::with_params("smartGlyph.showSettings", json!({"glyph": "A"}));
     crate::shell::commands::run(&mut t.app, &open).unwrap();
     assert_eq!(t.app.view.components.smart_glyph.as_ref().and_then(|view| view.layer.clone()), Some(layer));

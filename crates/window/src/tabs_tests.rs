@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, LayerSide, Shape};
+use glyphcraft_model::{Font, Glyph, LayerSide, Shape};
 use glyphcraft_tools::{Item, Selection};
 
 use crate::Action;
@@ -145,6 +145,79 @@ fn a_tab_that_goes_behind_lets_go_of_its_image() {
     window.tab(TabAct::Close(second));
     window.tab(TabAct::Reopen);
     assert_eq!((read(&window).0, live(&window).image), (vec![(0, 2)], false));
+}
+
+/// What is selected while a change is shown has the numbers of what is shown, also where the change comes back to the drawing it began
+/// with, as it does when it is withdrawn.
+#[test]
+fn what_is_selected_while_a_change_is_shown_follows_it_back() {
+    let base = Arc::new(base());
+    let after = edited(&base);
+    for (open, ends) in [(true, false), (false, false), (true, true)] {
+        let mut window = window(&base);
+        window.tell(&base, &after, &[], true);
+        window.tab(select(None, &[(1, 3), (2, 1)], false));
+        if ends {
+            // Another drawing changed last.
+            window.tell(&base, &base.clone(), &[], true);
+        }
+        window.tell(&base, &base.clone(), &[], open);
+        assert_eq!(read(&window).0, [(0, 3), (1, 1)], "shown: {open}");
+    }
+}
+
+/// Edits of other letters leave what is selected as it is, and it still follows the next edit of its own.
+#[test]
+fn an_edit_elsewhere_leaves_the_selection_alone() {
+    let base = Arc::new(base());
+    let mut other = Font::clone(&edited(&base));
+    other.glyphs.remove("A");
+    other.glyphs.insert(0, Glyph::clone(base.glyph("A").unwrap()));
+    let other = Arc::new(other);
+    let mut window = window(&base);
+    window.tab(select(None, &[(0, 0), (1, 1)], false));
+    let before = live(&window).clone();
+    for open in [true, false] {
+        window.tell(&base, &other, &[], open);
+        assert_eq!(*live(&window), before, "shown: {open}");
+    }
+    window.tell(&other, &edited(&base), &[], false);
+    assert_eq!(read(&window).0, [(2, 1)]);
+}
+
+/// A letter shows the drawing of the master again, also one that has none there.
+#[test]
+fn a_picked_layer_is_let_go_of_whatever_the_glyph_has() {
+    let font = Arc::new(with_glyphs(&base(), &[("A", &[("a2", "m0")]), ("B", &[])]));
+    let mut bare = Font::clone(&font);
+    bare.glyphs.get_mut("A").unwrap().layers.retain(|layer| layer.id != "m0");
+    let bare = Arc::new(bare);
+    let mut window = window(&font);
+    window.tab(TabAct::Layers(vec![("A".into(), Some("a2".into()))]));
+    window.tell(&font, &bare, &[], false);
+    let picks = |window: &Window| window.state.doc(DOC).unwrap().tabs().live().layers.len();
+    assert_eq!(picks(&window), 1);
+    window.tab(TabAct::Layers(vec![("A".into(), None)]));
+    assert_eq!(picks(&window), 0);
+}
+
+#[test]
+fn several_acts_in_one_do_what_each_does() {
+    let base = base();
+    let (mut one, mut all) = (window(&base), window(&base));
+    let text = || {
+        let mut text = glyphcraft_textlayout::Text::new();
+        text.replace(0..0, letters("B")).unwrap();
+        text
+    };
+    let first = one.state.doc(DOC).unwrap().tabs().live().id();
+    let acts = vec![TabAct::New { text: text(), shows: false }, TabAct::New { text: text(), shows: true }, TabAct::Close(first), TabAct::Reopen];
+    for act in &acts {
+        one.tab(act.clone());
+    }
+    assert!(all.tab(TabAct::All(acts)));
+    assert_eq!(one.state, all.state);
+    assert_eq!(one.state.doc(DOC).unwrap().tabs().tabs().len(), 3);
 }
 
 /// Nothing is another where the same is selected again.

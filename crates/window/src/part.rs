@@ -119,13 +119,10 @@ impl Part {
         (!self.steps.is_empty()).then_some(self)
     }
 
-    pub(crate) fn rename(&mut self, names: &Names<'_>) {
-        for step in &mut self.steps {
-            let now = names.now(&step.base);
-            if now != &*step.base {
-                step.base = Arc::from(now);
-            }
-        }
+    /// The levels whose glyphs are still there, by the names they have now.
+    pub(crate) fn renamed(self, names: &Names<'_>) -> Option<Part> {
+        let steps: Vec<Step> = self.steps.into_iter().map_while(|step| Some(Step { base: names.follow(step.base)?, ..step })).collect();
+        (!steps.is_empty()).then_some(Part { steps, layer: self.layer })
     }
 }
 

@@ -46,7 +46,7 @@ fn window(font: &Arc<Font>) -> Window {
     let first = window.state.doc(DOC).unwrap().tabs().live().id();
     window.tab(TabAct::Master("m1".into()));
     window.tab(TabAct::ItemLayers(vec![(1, Some("b2".into()))]));
-    window.tab(TabAct::Layers(vec![("C".into(), "c2".into())]));
+    window.tab(TabAct::Layers(vec![("C".into(), Some("c2".into()))]));
     window.tab(TabAct::Rows(vec!["b2".into()]));
     let selection = Selection::from_items([Part::Point(0, 0), Part::Point(0, 1)]);
     window.tab(TabAct::Select { tab: None, selection, focus: None, image: false, ahead: false });
@@ -193,6 +193,37 @@ fn table(base: &Font) -> Vec<Row> {
                 ("waits", "A"),
             ],
             &[],
+        ),
+        row(
+            "a letter is removed, and another one gets its name and has a layer called as its",
+            vec![(glyphs(&[a, ("B", b.1), c]), &[("D", "B")])],
+            GONE,
+            // The text of Edit named the gone letter, and so the other one while that had its name.
+            &[
+                ("cells", "A from -"),
+                ("held", "Some(1) -"),
+                ("letters", "AD|C\nD"),
+                ("rows", ""),
+                ("screen", "A"),
+                ("selected", "C c2: 0"),
+                ("tabs", "C: A C"),
+                ("waits", "-"),
+            ],
+        ),
+        row(
+            "each letter gets the name of the next, and the last is removed",
+            vec![(glyphs(&[("B", a.1), ("C", b.1), d]), &[("A", "B"), ("B", "C")])],
+            &[
+                ("cells", "B C from C"),
+                ("held", "Some(1) C"),
+                ("letters", "BC|C\nC"),
+                ("picks", ""),
+                ("screen", "C picked"),
+                ("selected", "C b2: 2"),
+                ("tabs", "C: B C=b2; C: C"),
+                ("waits", "C"),
+            ],
+            &[("letters", "AB|B\nB"), ("picks", ""), ("tabs", "B: A B=b2; B: B")],
         ),
         row(
             "a letter has another name, and then is removed",

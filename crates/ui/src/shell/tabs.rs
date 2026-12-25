@@ -152,7 +152,8 @@ impl GlyphCraftApp {
         self.hear();
         let mut selected = self.view.selected().copy();
         edit(&mut selected);
-        if !selected.same_as(self.view.selected()) || selected.is_ahead() {
+        let now = self.view.selected();
+        if !selected.same_as(now) || now.is_ahead() {
             self.tab(selects(None, selected, false));
         }
     }
@@ -193,10 +194,9 @@ pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), S
             let keep = position(&p, "keep", positions)?.unwrap_or(current);
             let keep = app.view.tabs().id_at(keep);
             show(app, keep);
-            let others: Vec<u64> = app.view.tabs().tabs().iter().map(Tab::id).filter(|id| Some(*id) != keep).collect();
-            for id in others.into_iter().rev() {
-                app.tab(TabAct::Close(id));
-            }
+            let others = app.view.tabs().tabs().iter().rev().map(Tab::id).filter(|id| Some(*id) != keep);
+            let others = others.map(TabAct::Close).collect();
+            app.tab(TabAct::All(others));
             Ok(())
         }
         "view.reopenLastClosedTab" => {
@@ -362,10 +362,15 @@ impl Was {
         if view.tab_views.document != Some(change.document) {
             return;
         }
-        if let Some(target) = self.target.as_mut().filter(|_| moves_rows(change))
-            && let Some(renamed) = change.renames.iter().find(|renamed| renamed.from.as_str() == target.glyph)
-        {
-            target.glyph = renamed.to.to_string();
+        if let Some(target) = self.target.as_mut().filter(|_| moves_rows(change)) {
+            let mut renames = change.renames.iter().filter(|renamed| renamed.from != renamed.to);
+            if let Some(renamed) = renames.clone().find(|renamed| renamed.from.as_str() == target.glyph) {
+                target.glyph = renamed.to.to_string();
+            } else if renames.any(|renamed| renamed.to.as_str() == target.glyph) {
+                // The glyph is gone, and another one has its name.
+                self.target = None;
+                self.elsewhere = true;
+            }
         }
         self.elsewhere |= view.selected().target() != self.target();
     }
@@ -428,9 +433,11 @@ fn take_view(app: &mut GlyphCraftApp, (document, id): (Option<DocId>, Option<u64
     let mut kept = selected.copy();
     let past = app.tools.park(&app.session, document, id, &mut kept);
     // While an interaction goes on the state holds what was selected before the previews, and has it when they are withdrawn.
+    // Without a number it is what shows without a tab, which it is still while the document has no live one.
+    let is_there = |doc: &DocId| id.is_some() || app.view.state.doc(*doc).is_some_and(|doc| doc.tabs().live_id().is_none());
     if app.session.interaction().is_none()
         && !kept.same_as(selected)
-        && let Some(doc) = document.filter(|_| id.is_some())
+        && let Some(doc) = document.filter(is_there)
     {
         app.act(&Action::Tabs { doc, act: selects(id, kept, false) });
     }

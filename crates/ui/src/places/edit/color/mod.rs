@@ -750,12 +750,10 @@ impl Colors {
 fn end(left: &str, cx: &mut PlaceCx<'_>) {
     let font = Arc::clone(&cx.view.doc.font);
     let app = cx.old_window();
-    let tab = app.view.tab();
-    let Some(layer) = tab.layers.get(left) else { return };
+    let Some(layer) = app.view.tab().layers.get(left) else { return };
     let color = font.glyph(left).is_some_and(|g| g.layers.iter().any(|l| l.id == *layer && kinds::kind(l).is_some()));
-    // To show the drawing of the master again is to have no layer of one's own.
-    if color && let Some(master) = masters::current_master_id(&font, tab) {
-        app.tab(TabAct::Layers(vec![(left.to_string(), master)]));
+    if color {
+        app.tab(TabAct::Layers(vec![(left.to_string(), None)]));
     }
 }
 

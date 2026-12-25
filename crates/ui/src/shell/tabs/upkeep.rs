@@ -56,8 +56,8 @@ pub(crate) fn open_display_strings(app: &mut GlyphCraftApp) -> Vec<String> {
         Err(_) => return Vec::new(),
     };
     // The tabs draw in the master Font View draws in.
-    for text in texts {
-        app.tab(TabAct::New { text, shows: false });
+    if !texts.is_empty() {
+        app.tab(TabAct::All(texts.into_iter().map(|text| TabAct::New { text, shows: false }).collect()));
     }
     for w in &warnings {
         log::warn!("{w}");

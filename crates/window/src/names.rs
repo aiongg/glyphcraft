@@ -3,30 +3,44 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use glyphcraft_model::Font;
 use glyphcraft_textlayout::{Item, Text};
+
+use crate::Change;
 
 /// The names one change gave: all at once, so two letters can have exchanged theirs.
 pub(crate) struct Names<'a> {
     now: HashMap<&'a str, &'a str>,
     was: HashMap<&'a str, &'a str>,
+    before: &'a Font,
 }
 
 impl<'a> Names<'a> {
-    pub fn of(renames: &'a [(String, String)]) -> Names<'a> {
-        let now = renames.iter().map(|(from, to)| (from.as_str(), to.as_str())).collect();
-        Names { now, was: renames.iter().map(|(from, to)| (to.as_str(), from.as_str())).collect() }
+    pub fn of(change: &'a Change) -> Names<'a> {
+        let names = || change.renames.iter().map(|(from, to)| (from.as_str(), to.as_str())).filter(|(from, to)| from != to);
+        Names { now: names().collect(), was: names().map(|(from, to)| (to, from)).collect(), before: &change.before }
     }
 
     pub fn is_empty(&self) -> bool {
         self.now.is_empty()
     }
 
-    /// The name that `name` from before has now.
-    pub fn now<'n>(&self, name: &'n str) -> &'n str
+    /// The name that `name` from before has now. `None` for a glyph that is gone and whose name another one took: what names it must
+    /// not come to name that one. Any other glyph that is gone keeps its name here, which the font lacks now.
+    pub fn now<'n>(&self, name: &'n str) -> Option<&'n str>
     where
         'a: 'n,
     {
-        self.now.get(name).copied().unwrap_or(name)
+        match self.now.get(name) {
+            Some(now) => Some(*now),
+            None => Some(name).filter(|name| !(self.is_given(name) && self.before.glyph(name).is_some())),
+        }
+    }
+
+    /// [`Names::now`] for a shared name.
+    pub fn follow(&self, name: Arc<str>) -> Option<Arc<str>> {
+        let now = self.now(&name)?;
+        Some(if *now == *name { name } else { Arc::from(now) })
     }
 
     /// The name that `name` of now had before.
@@ -36,21 +50,41 @@ impl<'a> Names<'a> {
     {
         self.was.get(name).copied().unwrap_or(name)
     }
+
+    /// Whether a glyph got `name`, which had another one before.
+    pub fn is_given(&self, name: &str) -> bool {
+        self.was.contains_key(name)
+    }
 }
 
-/// Gives the letters of `text` the names they have now.
-pub(crate) fn rename(text: &mut Text, names: &Names<'_>) {
-    let other = |name: &str| names.now(name) != name;
-    let named = |item: &Item| matches!(item, Item::Glyph { name, .. } if other(name));
-    if !text.items().iter().any(named) && !text.current_glyph().is_some_and(other) {
-        return;
-    }
-    let current = text.current_glyph().map(|name| names.now(name).to_string());
-    let new = |item: &Item| match item {
-        Item::Glyph { name, typed } => Item::Glyph { name: Arc::from(names.now(name)), typed: *typed },
-        other => other.clone(),
+/// What becomes of the letters of a text that are gone and whose names other ones took ([`Names::now`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Taken {
+    /// They stay as they are written.
+    Stay,
+    Leave,
+}
+
+/// Gives the letters of `text` the names they have now. Whether any left it.
+pub(crate) fn rename(text: &mut Text, names: &Names<'_>, taken: Taken) -> bool {
+    let stay = taken == Taken::Stay;
+    let same = |name: &str| names.now(name).map_or(stay, |now| now == name);
+    let goes = |name: &str| !stay && names.now(name).is_none();
+    let any = |text: &Text, is: &dyn Fn(&str) -> bool| {
+        text.items().iter().any(|item| matches!(item, Item::Glyph { name, .. } if is(name))) || text.current_glyph().is_some_and(is)
     };
-    rebuild(text, |item| Some(new(item)), current.as_deref());
+    if !any(text, &|name| !same(name)) {
+        return false;
+    }
+    let left = any(text, &goes);
+    let current = text.current_glyph().filter(|name| !goes(name)).map(|name| names.now(name).unwrap_or(name).to_string());
+    let new = |item: &Item| match item {
+        Item::Glyph { name, .. } if goes(name) => None,
+        Item::Glyph { name, typed } => Some(Item::Glyph { name: Arc::from(names.now(name).unwrap_or(name)), typed: *typed }),
+        other => Some(other.clone()),
+    };
+    rebuild(text, new, current.as_deref());
+    left
 }
 
 /// Takes the letters that `gone` names out of `text`; where the current one goes, the one at the caret is it then. Whether

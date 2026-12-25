@@ -27,7 +27,12 @@ pub struct Target {
 
 impl Target {
     fn drawing<'f>(&self, font: &'f Font) -> Option<Drawing<'f>> {
-        let glyph = font.glyph(&self.glyph)?;
+        self.drawing_of(font, &self.glyph)
+    }
+
+    /// The drawing with the glyph called `name`.
+    fn drawing_of<'f>(&self, font: &'f Font, name: &str) -> Option<Drawing<'f>> {
+        let glyph = font.glyph(name)?;
         let layer = glyph.layers.iter().find(|layer| layer.id == self.layer)?;
         let guides = font.master(&layer.master).map(|master| master.guides.as_slice()).unwrap_or_default();
         Some(Drawing { glyph, layer, guides })
@@ -75,6 +80,8 @@ pub struct Selected {
     held: Held,
     in_focus: Held,
     taken: Taken,
+    /// The numbers are of a font that is only shown, by a change that goes on.
+    shown: bool,
 }
 
 impl Selected {
@@ -87,7 +94,7 @@ impl Selected {
         self.taken == Taken::Ahead
     }
 
-    /// Whether the font changed since this was selected. Selected again as it is, it goes along with changes that replace the paths
+    /// Whether the drawing changed since this was selected. Selected again as it is, it goes along with changes that replace the paths
     /// one after the other, each of which has some from before ([`Held`]).
     pub fn is_from_before(&self) -> bool {
         self.taken == Taken::Before
@@ -110,7 +117,7 @@ impl Selected {
 
     /// Holds what the numbers are of in `font`.
     fn hold(&mut self, font: &Font) {
-        (self.held, self.in_focus, self.taken) = (Held::default(), Held::default(), Taken::Now);
+        (self.held, self.in_focus, self.taken, self.shown) = (Held::default(), Held::default(), Taken::Now, false);
         let Some(target) = &self.target else { return };
         let Some(Drawing { layer, guides, .. }) = target.drawing(font) else { return };
         self.held = Held::of(&self.selection, layer, target.side, guides);
@@ -122,19 +129,20 @@ impl Selected {
     /// The same things in the font after `change`, `None` where that says nothing new.
     fn after(&self, change: &Change, names: &Names<'_>) -> Option<Selected> {
         let target = self.target.as_ref()?;
+        let stays = if self.is_ahead() { change.open } else { self.holds_nothing() };
+        if stays {
+            return None;
+        }
         let now = target.drawing(&change.after);
+        let was = target.drawing_of(&change.before, names.was(&target.glyph));
+        // `change.before` is the font at the beginning of a change, not the one shown last.
+        if !self.shown && was.zip(now).is_some_and(|(was, now)| was.same_as(&now)) {
+            return None;
+        }
         if self.is_ahead() {
-            let was = Target { glyph: names.was(&target.glyph).to_string(), ..target.clone() };
-            let was = was.drawing(&change.before);
-            if change.open || was.zip(now).is_some_and(|(was, now)| was.same_as(&now)) {
-                return None;
-            }
             let mut new = self.clone();
             new.hold(&change.after);
             return Some(new);
-        }
-        if self.holds_nothing() {
-            return None;
         }
         let (selection, paths) = match now {
             Some(Drawing { layer, guides, .. }) => (self.held.on(layer, target.side, guides), self.in_focus.paths_on(layer, target.side)),
@@ -148,6 +156,7 @@ impl Selected {
             held: self.held.clone(),
             in_focus: self.in_focus.clone(),
             taken: Taken::Before,
+            shown: change.open,
         })
     }
 }
@@ -239,6 +248,75 @@ impl Tab {
         }
     }
 
+    /// Has the glyphs by the names they have after `change`, without those that are gone, and the layers there are. Whether a glyph left
+    /// the tab.
+    fn follow_names(&mut self, change: &Change, names: &Names<'_>) -> bool {
+        let (before, after) = (&*change.before, &*change.after);
+        // A name a text has that the font never had stays: a display string may have one.
+        let had = |name: &str| names.now(names.was(name)) == Some(name) && before.glyph(names.was(name)).is_some();
+        let gone = |name: &str| after.glyph(name).is_none() && had(name);
+        // What shows in place of the layer `id` of the glyph that is called `name` now; `None` while that has it.
+        let instead = |name: &str, id: &str| -> Option<Option<String>> {
+            let glyph = after.glyph(name)?;
+            if glyph.layers.iter().any(|layer| layer.id == id) {
+                return None;
+            }
+            let home = before.glyph(names.was(name))?.layers.iter().find(|layer| layer.id == id).map(|layer| layer.master.clone());
+            Some(home.filter(|home| glyph.layer(home).is_some()))
+        };
+        let own = |text: &Text| {
+            let item = text.edited_index()?;
+            Some((text.item_glyph(item)?.to_string(), text.layer(item)?.to_string()))
+        };
+        let (shows_text, edited) = (self.shows_text(before), own(&self.text));
+        let mut text = Text::clone(&self.text);
+        let mut dropped = names::rename(&mut text, names, names::Taken::Leave);
+        dropped |= names::remove(&mut text, &gone);
+        if let Some(name) = self.glyph.take() {
+            let now = names.now(&name).filter(|name| !gone(name)).map(str::to_string);
+            dropped |= now.is_none();
+            self.glyph = now.or_else(|| text.current_glyph().map(str::to_string));
+        }
+        for item in 0..text.len() {
+            let other = text.item_glyph(item).zip(text.layer(item)).and_then(|(name, id)| instead(name, id));
+            if let Some(home) = other {
+                text.set_layer(item, home.as_deref());
+            }
+        }
+        let same = match (&edited, &own(&text)) {
+            (Some((name, layer)), Some((now, own))) => names.now(name) == Some(now.as_str()) && layer == own,
+            (edited, now) => edited.is_none() && now.is_none(),
+        };
+        if shows_text && !same {
+            // The rows were of the layers of what was edited before.
+            self.rows.clear();
+        }
+        if *self.text != text {
+            self.text = Shared::new(text);
+        }
+        let master = self.current_master(after).map(|master| master.id.clone());
+        // That of a glyph that is gone stays, for when Undo brings it back, unless another glyph gets its name.
+        let key = |name: &str| {
+            let is_its = before.glyph(name).is_some() || !names.is_given(name);
+            names.now(name).filter(|_| is_its).map(str::to_string)
+        };
+        let layers = std::mem::take(&mut self.layers).into_iter().filter_map(|(name, id)| Some((key(&name)?, id)));
+        let layers = layers.filter_map(|(name, id)| match instead(&name, &id) {
+            Some(home) => home.filter(|home| Some(home) != master.as_ref()).map(|home| (name, home)),
+            None => Some((name, id)),
+        });
+        self.layers = layers.collect();
+        if let Some(target) = &self.selected.target {
+            let new = names.now(&target.glyph).map(|name| Target { glyph: name.to_string(), ..target.clone() });
+            if new.is_none() {
+                self.selected = Shared::default();
+            } else if new != self.selected.target {
+                self.selected = Shared::new(Selected { target: new, ..Selected::clone(&self.selected) });
+            }
+        }
+        dropped
+    }
+
     /// Another tab is shown: a placed image is selected again with a click.
     fn goes_behind(&mut self) {
         if self.selected.image {
@@ -267,8 +345,8 @@ pub enum TabAct {
         goes: bool,
     },
     Master(String),
-    /// Glyphs with the layer each is to show.
-    Layers(Vec<(String, String)>),
+    /// Glyphs with the layer each is to show; `None`: that of the master.
+    Layers(Vec<(String, Option<String>)>),
     /// Items of the text with a layer of their own, or without one.
     ItemLayers(Vec<(usize, Option<String>)>),
     Rows(Vec<String>),
@@ -289,6 +367,8 @@ pub enum TabAct {
         selected: Vec<String>,
         anchor: Option<String>,
     },
+    /// These, one after the other. The tabs are copied once for all of them.
+    All(Vec<TabAct>),
 }
 
 /// The tabs of one font.
@@ -306,6 +386,8 @@ pub struct Tabs {
     closed: Vec<(usize, Tab)>,
     selected: Shared<Vec<String>>,
     anchor: Option<String>,
+    /// The font is shown as a change has it that goes on.
+    open: bool,
 }
 
 impl Tabs {
@@ -391,6 +473,7 @@ impl Tabs {
         let edits = |tab: &Tab| (tab.id, tab.edited_layer(font).map(|(name, layer)| (name.to_string(), layer.to_string())));
         let edited = edits(self.live());
         match act {
+            TabAct::All(acts) => return acts.iter().for_each(|act| self.act(act, font, ids)),
             TabAct::New { text, shows } => {
                 if self.tabs.len() < MAX_TABS {
                     let id = ids.give();
@@ -443,6 +526,10 @@ impl Tabs {
                 let tab = self.live_mut();
                 let master = tab.current_master(font).map(|master| master.id.clone());
                 for (name, id) in picks {
+                    let Some(id) = id else {
+                        tab.layers.remove(name);
+                        continue;
+                    };
                     let Some(layer) = font.glyph(name).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == *id)) else { continue };
                     if layer.is_master_layer() && master.as_ref() == Some(&layer.master) {
                         tab.layers.remove(name);
@@ -465,6 +552,7 @@ impl Tabs {
             TabAct::Rows(rows) => self.live_mut().rows.clone_from(rows),
             TabAct::Side(side) => self.live_mut().side = *side,
             TabAct::Select { tab, selection, focus, image, ahead } => {
+                let open = self.open;
                 if let Some(tab) = self.tab_mut(*tab) {
                     tab.retarget(font);
                     let mut new = Selected {
@@ -477,6 +565,7 @@ impl Tabs {
                     };
                     if !ahead {
                         new.hold(font);
+                        new.shown = open;
                     }
                     if *tab.selected != new {
                         tab.selected = Shared::new(new);
@@ -538,6 +627,7 @@ impl Tabs {
     /// A change that is still open shows the font: the numbers of what is selected follow it. Nothing leaves the tabs before the change is
     /// kept, and what it takes away is held until then.
     pub(crate) fn show_change(&mut self, change: &Change, names: &Names<'_>) {
+        self.open = true;
         for tab in self.tabs.iter_mut().chain(self.closed.iter_mut().map(|(_, tab)| tab)).chain([&mut self.blank]) {
             tab.renumber(change, names);
         }
@@ -546,68 +636,15 @@ impl Tabs {
     /// The font changed: glyphs that have another name keep their places, those that are gone leave the tabs, and in place of a
     /// layer that is gone shows the one of its master. A tab left without glyphs closes and is forgotten.
     pub(crate) fn carry(&mut self, change: &Change, names: &Names<'_>) {
-        let (before, after) = (&change.before, &change.after);
-        // A name a text has that the font never had stays: a display string may have one.
-        let had = |name: &str| names.now(names.was(name)) == name && before.glyph(names.was(name)).is_some();
-        let gone = |name: &str| after.glyph(name).is_none() && had(name);
-        // What shows in place of the layer `id` of the glyph that is called `name` now; `None` while that has it.
-        let instead = |name: &str, id: &str| -> Option<Option<String>> {
-            let glyph = after.glyph(name)?;
-            if glyph.layers.iter().any(|layer| layer.id == id) {
-                return None;
-            }
-            let home = before.glyph(names.was(name))?.layers.iter().find(|layer| layer.id == id).map(|layer| layer.master.clone());
-            Some(home.filter(|home| glyph.layer(home).is_some()))
-        };
+        self.open = false;
+        let after = &*change.after;
+        let nothing_gone = names.is_empty() && has_all(&change.before, after);
         // Whether the tab is left without glyphs.
         let follow = |tab: &mut Tab| -> bool {
-            let shows_text = tab.shows_text(before);
-            let mut text = Text::clone(&tab.text);
-            let own = |text: &Text| {
-                let item = text.edited_index()?;
-                Some((text.item_glyph(item)?.to_string(), text.layer(item)?.to_string()))
-            };
-            names::rename(&mut text, names);
-            let edited = own(&text);
-            let mut dropped = names::remove(&mut text, &gone);
-            if let Some(name) = tab.glyph.take() {
-                let name = names.now(&name).to_string();
-                let is_gone = gone(&name);
-                dropped |= is_gone;
-                tab.glyph = if is_gone { text.current_glyph().map(str::to_string) } else { Some(name) };
-            }
-            for item in 0..text.len() {
-                let other = text.item_glyph(item).zip(text.layer(item)).and_then(|(name, id)| instead(name, id));
-                if let Some(home) = other {
-                    text.set_layer(item, home.as_deref());
-                }
-            }
-            if shows_text && own(&text) != edited {
-                tab.rows.clear();
-            }
-            if *tab.text != text {
-                tab.text = Shared::new(text);
-            }
-            let master = tab.current_master(after).map(|master| master.id.clone());
-            let layers = std::mem::take(&mut tab.layers);
-            // That of a glyph that is gone stays, for when Undo brings it back, unless another glyph gets its name.
-            let is_free = |name: &str| before.glyph(name).is_some() || names.was(name) == name;
-            let layers = layers.into_iter().filter(|(name, _)| is_free(name)).map(|(name, id)| (names.now(&name).to_string(), id));
-            let layers = layers.filter_map(|(name, id)| match instead(&name, &id) {
-                Some(home) => home.filter(|home| Some(home) != master.as_ref()).map(|home| (name, home)),
-                None => Some((name, id)),
-            });
-            tab.layers = layers.collect();
-            if let Some(target) = &tab.selected.target {
-                let name = names.now(&target.glyph);
-                if name != target.glyph {
-                    let target = Some(Target { glyph: name.to_string(), ..target.clone() });
-                    tab.selected = Shared::new(Selected { target, ..Selected::clone(&tab.selected) });
-                }
-            }
+            let emptied = !nothing_gone && tab.follow_names(change, names) && tab.text.is_empty();
             tab.retarget(after);
             tab.renumber(change, names);
-            dropped && tab.text.is_empty()
+            emptied
         };
         let mut emptied = Vec::new();
         for tab in &mut self.tabs {
@@ -625,8 +662,26 @@ impl Tabs {
             }
         }
         self.blank.retarget(after);
-        let now = |name: &String| Some(names.now(name).to_string()).filter(|name| after.glyph(name).is_some());
-        self.select(self.selected.iter().filter_map(now).collect());
-        self.anchor = self.anchor.as_ref().and_then(now);
+        if !nothing_gone {
+            let now = |name: &String| names.now(name).filter(|name| after.glyph(name).is_some()).map(str::to_string);
+            self.select(self.selected.iter().filter_map(now).collect());
+            self.anchor = self.anchor.as_ref().and_then(now);
+        }
     }
+}
+
+/// Whether `after` has every glyph of `before` under its name, with every layer.
+fn has_all(before: &Font, after: &Font) -> bool {
+    let (old, new) = (before.glyphs.as_arcs(), after.glyphs.as_arcs());
+    let has = |(at, glyph): (usize, &Arc<Glyph>)| {
+        // Most glyphs keep their place, which saves looking them up.
+        let now = new.get(at).filter(|now| Arc::ptr_eq(now, glyph) || now.name == glyph.name).or_else(|| after.glyph(&glyph.name));
+        now.is_some_and(|now| {
+            let same = |(at, layer): (usize, &Layer)| {
+                now.layers.get(at).is_some_and(|now| now.id == layer.id) || now.layers.iter().any(|now| now.id == layer.id)
+            };
+            Arc::ptr_eq(now, glyph) || glyph.layers.iter().enumerate().all(same)
+        })
+    };
+    std::ptr::eq(old, new) || old.iter().enumerate().all(has)
 }

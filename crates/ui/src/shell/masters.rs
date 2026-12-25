@@ -214,7 +214,7 @@ fn select_layer(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     }
     // The selected rows, the glyphs that show in another layer, and the items of the text that take one of their own.
     let mut rows = Some(vec![layer.clone()]);
-    let mut layers: Vec<(String, String)> = Vec::new();
+    let mut layers: Vec<(String, Option<String>)> = Vec::new();
     let mut own: Vec<(usize, Option<String>)> = Vec::new();
     match extend {
         // In Font View the cells draw the current master: a click picks the row the buttons act on.
@@ -245,7 +245,7 @@ fn select_layer(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
                         continue;
                     }
                 }
-                layers.push((name.clone(), id.clone()));
+                layers.push((name.clone(), Some(id.clone())));
             }
             if given.is_some() && !shown.is_some_and(|shown| picks.iter().any(|(name, _)| *name == shown.name)) {
                 rows = None;
