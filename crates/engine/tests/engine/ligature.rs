@@ -364,16 +364,23 @@ fn a_longer_ligature_applies_behind_a_shorter_one() {
 fn a_ligature_with_an_alternate_applies_behind_one_of_its_plain_letters() {
     let on: &[&[u8; 4]] = &[b"liga", b"ss01"];
     let mut s = font(&["t.ss01"]);
-    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "sub t by t.ss01;"}));
     make(&mut s, &["f", "f"]);
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "sub t by t.ss01;"}));
     let name = make(&mut s, &["f", "f", "t.ss01"])["glyph"].as_str().unwrap().to_string();
     assert_eq!(shaped(&s, "fft", on), [name.as_str()], "{:?}", s.font().unwrap().features);
 
     // `f t` is one glyph before the alternate is made: nothing can join `f t.ss01`.
-    let mut s = font(&["t.ss01"]);
-    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "sub t by t.ss01;"}));
+    let mut s = font(&["t.ss01", "x.alt"]);
     make(&mut s, &["f", "t"]);
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "sub t by t.ss01;"}));
     refused(&mut s, "glyph.makeLigature", json!({"letters": ["f", "t.ss01"]}));
+
+    // The same for one that would move to a feature that joins them.
+    let mut s = font(&["t.ss01", "x.alt"]);
+    run(&mut s, "font.features.addFeature", json!({"tag": "dlig", "code": "sub f t by x;"}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "sub t by t.ss01;"}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "sub f t.ss01 by x.alt;"}));
+    refused(&mut s, "glyph.setLigatureFeature", json!({"glyph": "x.alt", "feature": "dlig"}));
 }
 
 #[test]
@@ -387,15 +394,27 @@ fn moving_a_ligature_keeps_every_letter_its_rule_takes_and_the_longer_ones() {
         assert_eq!(shaped(&s, text, &[b"liga"]).len(), 2, "{text}: {:?}", code(&s, "liga"));
     }
 
+    // Discretionary comes first here.
     let mut s = font(&[]);
+    run(&mut s, "font.features.addFeature", json!({"tag": "dlig", "code": "sub f i by x;"}));
     make(&mut s, &["t", "t"]);
     make(&mut s, &["t", "t", "t"]);
     run(&mut s, "glyph.setLigatureFeature", json!({"glyph": "t_t.liga", "feature": "dlig"}));
     assert_eq!(shaped(&s, "ttt", both), ["t_t_t.liga"], "{:?}", s.font().unwrap().features);
     assert_eq!(shaped(&s, "tt", both), ["t_t"]);
 
-    // A rule for certain places only would stay behind.
-    for rule in ["sub t' t' o by x.alt;", "sub t t by x.alt;\nscript latn;\nlanguage DEU;\nsub f i by x.alt;"] {
+    // Two short ones take the letters of one place.
+    let mut s = font(&["x.long"]);
+    run(&mut s, "font.features.addFeature", json!({"tag": "dlig", "code": "sub f i by x; sub k i by y;"}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "hlig", "code": "sub [f k] i i by x.long;"}));
+    run(&mut s, "glyph.setLigatureFeature", json!({"glyph": "x.long", "feature": "liga"}));
+    for text in ["fii", "kii"] {
+        assert_eq!(shaped(&s, text, both), ["x.long"], "{text}: {:?}", s.font().unwrap().features);
+        assert_eq!(shaped(&s, text, &[b"liga"]), ["x.long"], "{text}: {:?}", code(&s, "liga"));
+    }
+
+    // A rule for certain places only would stay behind, or count everywhere.
+    for rule in ["script latn;\nsub t t by x.alt;", "sub t' t' o by x.alt;", "sub t t by x.alt;\nscript latn;\nlanguage DEU;\nsub f i by x.alt;"] {
         let mut s = font(&["x.alt"]);
         run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": rule}));
         refused(&mut s, "glyph.setLigatureFeature", json!({"glyph": "x.alt", "feature": "dlig"}));
