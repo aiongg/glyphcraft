@@ -9,7 +9,7 @@ use super::form::exception;
 use super::{held, kern, kern_by, run, started};
 use crate::places::edit::frame::panels::PAIRS;
 use crate::places::edit::texts::RECORD;
-use crate::places::testing::{choose, font, font_of, found, go, key, press};
+use crate::places::testing::{font, font_of, found, go, key, press};
 use crate::testing::TestApp;
 
 /// The pairs of the tab that touch, by their names.
@@ -48,7 +48,14 @@ fn hebrew() -> Session {
 fn shown(session: Session, first: &str, second: &str, scope: &str) -> TestApp {
     let mut t = started(session, first, second);
     press(&mut t, "Collisions");
-    choose(&mut t, "Which pairs", scope);
+    press(&mut t, "Which pairs");
+    // The menu bar has a Font too: the row of the list that opened stands lowest.
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let rows = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
+    let top = |e: &&Value| e["rect"][1].as_f64().unwrap_or(f64::MIN);
+    let row = rows.filter(|e| e["label"] == scope).max_by(|a, b| top(a).total_cmp(&top(b))).unwrap_or_else(|| panic!("no {scope} in {all}"));
+    t.ok("ui.click", json!({"element": row["id"]}));
+    t.frames(4);
     t
 }
 

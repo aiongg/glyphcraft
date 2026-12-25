@@ -393,6 +393,16 @@ fn forget(node: &mut Node) {
     node.info.tidy();
 }
 
+/// Takes the records off those of `nodes`, which a command left sharp, whose corners are gone.
+pub(super) fn drop_gone(path: &mut Path, nodes: &[usize]) {
+    for &at in nodes {
+        let holds = path.nodes.get(at).and_then(Record::read).is_some_and(|record| record.holds(path, at));
+        if !holds && let Some(node) = path.nodes.get_mut(at) {
+            forget(node);
+        }
+    }
+}
+
 /// Has the corners `corners` of `sharp`, which a command cut and got `cut`, remember what they were. `size` gives the size of
 /// each. Returns the first and the last node of each corner; `None`, and nothing noted, where the points of the two paths
 /// do not answer to each other, as when two roundings meet.
@@ -485,6 +495,7 @@ fn recut(
     if sharp.is_empty() {
         return Ok(None);
     }
+    drop_gone(&mut now, &sharp);
     let Some(kind) = kind else { return Ok(Some((now, sharp))) };
     let contour = to_contour(&now);
     let cut = match kind {
