@@ -353,7 +353,7 @@ pub struct Instance {
     #[serde(default)]
     pub name: String,
     /// Design-space coordinates.
-    #[serde(default, skip_serializing_if = "PerAxis::is_empty")]
+    #[serde(default, skip_serializing_if = "PerAxis::is_empty", serialize_with = "crate::per_axis::write")]
     pub location: PerAxis<f64>,
     /// Whether the instance is exported.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
@@ -492,7 +492,7 @@ pub struct Master {
     pub id: String,
     pub name: String,
     /// Design-space coordinates.
-    #[serde(default, skip_serializing_if = "PerAxis::is_empty")]
+    #[serde(default, skip_serializing_if = "PerAxis::is_empty", serialize_with = "crate::per_axis::write")]
     pub location: PerAxis<f64>,
     /// Parallel to [`Font::metrics`]; may be shorter, and a missing value is zero.
     #[serde(default, rename = "metricValues", skip_serializing_if = "Vec::is_empty")]

@@ -376,18 +376,19 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
     let mut master = src.clone();
     master.id = id.clone();
     let mut unmatched: Vec<&str> = Vec::new();
-    master.location = font
+    let places: Vec<f64> = font
         .axes
         .iter()
         .enumerate()
         .map(|(i, axis)| {
             let j = linked.axes.iter().position(|a| a.tag == axis.tag).or_else(|| linked.axes.iter().position(|a| a.name == axis.name));
-            j.and_then(|j| src.location.get(j).copied()).unwrap_or_else(|| {
+            j.and_then(|j| src.location.on(linked.axes.get(j)?.id).copied()).unwrap_or_else(|| {
                 unmatched.push(axis.name.as_str());
-                font.masters.first().and_then(|m| m.location.get(i).copied()).unwrap_or(0.0)
+                font.masters.first().and_then(|m| m.location.in_order(&font.axes).get(i).copied()).unwrap_or(0.0)
             })
         })
         .collect();
+    master.location = font.axes.at(places);
     if !unmatched.is_empty() {
         warnings.push(format!(
             "{IMPORT_MASTER} `{source}`: no value on the axes {}; the first master's value is used",

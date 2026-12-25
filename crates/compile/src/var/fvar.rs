@@ -137,6 +137,7 @@ pub fn named_instances(font: &Font, designspace: &Designspace, warnings: &mut Ve
 
 #[cfg(test)]
 mod tests {
+    use glyphcraft_model::PerAxis;
     use write_fonts::dump_table;
     use write_fonts::types::Tag;
 
@@ -211,8 +212,8 @@ mod tests {
         use glyphcraft_model::{Axis, Master};
         let mut font = Font::new("Dropped");
         let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Axis::default() };
-        let master = |name: &str, at: [f64; 2]| Master { id: name.into(), name: name.into(), location: at.to_vec(), ..Master::default() };
-        let named = |name: &str, at: [f64; 2]| Instance { name: name.into(), location: at.to_vec(), exports: true, ..Instance::default() };
+        let master = |name: &str, at: [f64; 2]| Master { id: name.into(), name: name.into(), location: PerAxis::as_read(at.to_vec()), ..Master::default() };
+        let named = |name: &str, at: [f64; 2]| Instance { name: name.into(), location: PerAxis::as_read(at.to_vec()), exports: true, ..Instance::default() };
         font.axes = vec![axis("Weight", "wght"), axis("Width", "wdth")].into();
         font.masters = Arc::new(vec![master("Light", [300.0, 100.0]), master("Bold", [700.0, 100.0]), master("Light Condensed", [300.0, 75.0])]);
         let mut setting = Instance { name: "VF".into(), kind: Some("variable".into()), ..Instance::default() };

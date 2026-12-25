@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glyphcraft_model::{
+use glyphcraft_model::{PerAxis, 
     Anchor, Axis, Extra, Family, Features, Font, FontInfo, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernGroups, KernTable, Kerning,
     Layer, Master, MasterKerning, MetricDef, MetricValue, ModelError, PropertyValue, RawShape, Shape, Snippet, Source, SourceFormat,
 };
@@ -149,6 +149,7 @@ pub fn info_losses(font: &Font) -> Vec<String> {
 
 /// The root dictionary of a document, and the dialect its version is written in.
 fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
+    let font = &*font.as_file();
     let version = font.source.glyphs_version.unwrap_or(3);
     let dialect = match version {
         2 => Dialect::Glyphs2,
@@ -922,7 +923,7 @@ fn read_instance(v: &Value) -> Option<Instance> {
         Some(x) => as_bool01(&x, "exports").ok()?,
         None => true,
     };
-    let mut i = Instance { name, location, exports, ..Default::default() };
+    let mut i = Instance { name, location: PerAxis::as_read(location), exports, ..Default::default() };
     design::take_instance_fields(&mut d, &mut i);
     i.properties = info::take_properties(&mut d);
     i.params = info::take_params(&mut d);
@@ -955,7 +956,7 @@ fn write_instance(i: &Instance, version: u32) -> Result<Value> {
         e.push(("name".into(), string(&i.name)));
     }
     if !i.location.is_empty() {
-        e.push(("axesValues".into(), write_numbers(&i.location, "instance")?));
+        e.push(("axesValues".into(), write_numbers(&i.location.as_written(), "instance")?));
     }
     if !i.exports {
         e.push(("exports".into(), int(0)));
@@ -1026,7 +1027,7 @@ fn read_master(v: Value, at: &str) -> Result<Master> {
     Ok(Master {
         id,
         name,
-        location,
+        location: PerAxis::as_read(location),
         metric_values,
         icon,
         visible,
@@ -1361,7 +1362,7 @@ fn write_master(m: &Master, metrics: &[String], version: u32) -> Result<Value> {
         e.push(("name".into(), string(&m.name)));
     }
     if !m.location.is_empty() {
-        e.push(("axesValues".into(), write_numbers(&m.location, "axesValues")?));
+        e.push(("axesValues".into(), write_numbers(&m.location.as_written(), "axesValues")?));
     }
     if !m.metric_values.is_empty() {
         // Values the file has none for are written as it has them while nothing set them.

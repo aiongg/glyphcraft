@@ -201,10 +201,10 @@ fn a_variable_font_opens_into_masters_and_intermediate_layers() {
     assert_eq!(glyphcraft_model::axes::mapping_parameter(&f, "wght"), Some(vec![(300.0, 300.0), (400.0, 400.0), (550.0, 625.0), (700.0, 700.0)]));
 
     // The default master first and named as the origin, then one master per axis end.
-    let masters: Vec<_> = f.masters.iter().map(|m| (m.id.as_str(), m.name.as_str(), m.location.clone())).collect();
+    let masters: Vec<_> = f.masters.iter().map(|m| (m.id.as_str(), m.name.as_str(), m.location.in_order(&f.axes).into_owned())).collect();
     assert_eq!(masters, vec![("m01", "Regular", vec![400.0]), ("m02", "Light", vec![300.0]), ("m03", "Bold", vec![700.0])]);
     assert_eq!(f.info.params.get(glyphcraft_model::axes::ORIGIN).and_then(Value::as_str), Some("m01"));
-    let instances: Vec<_> = f.instances.iter().map(|i| (i.name.as_str(), i.location.clone())).collect();
+    let instances: Vec<_> = f.instances.iter().map(|i| (i.name.as_str(), i.location.in_order(&f.axes).into_owned())).collect();
     assert_eq!(instances, vec![("Light", vec![300.0]), ("Regular", vec![400.0]), ("Medium", vec![625.0]), ("Bold", vec![700.0])]);
 
     // Master layers, with the inferred points and advances varied.

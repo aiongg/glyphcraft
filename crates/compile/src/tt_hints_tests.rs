@@ -482,7 +482,9 @@ fn only_the_masters_of_the_variable_font_decide_about_its_programs() {
         other.name = "Other".into();
         other.location = PerAxis::as_read(vec![150.0]);
         if let Some(ital) = ital {
-            masters.iter_mut().for_each(|m| m.location.push(0.0));
+            let axis = glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() };
+            f.axes.edit().push(axis);
+            masters.iter_mut().for_each(|m| m.location.set(f.axes[1].id, 0.0));
             other.location = PerAxis::as_read(vec![100.0, ital]);
         }
         masters.push(other);
@@ -507,8 +509,6 @@ fn only_the_masters_of_the_variable_font_decide_about_its_programs() {
     let own = (vec![0x00], vec![0x01]);
 
     let mut italic = third(Some(1.0));
-    let axis = glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() };
-    italic.axes.edit().push(axis);
     italic.instances = Default::default();
     assert_eq!(programs(&italic, None), own);
 
@@ -1042,11 +1042,12 @@ fn roman_and_italic() -> Font {
     let axis = glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() };
     f.axes.edit().push(axis);
     let masters = std::sync::Arc::make_mut(&mut f.masters);
-    masters.iter_mut().for_each(|m| m.location.push(0.0));
+    let slope = f.axes[1].id;
+    masters.iter_mut().for_each(|m| m.location.set(slope, 0.0));
     for (from, id, name) in [(0usize, "m03", "Italic"), (1, "m04", "Bold Italic")] {
         let mut m = masters[from].clone();
         (m.id, m.name) = (id.into(), name.into());
-        m.location[1] = 1.0;
+        m.location.set(slope, 1.0);
         masters.push(m);
     }
     for i in 0..f.glyphs.len() {
@@ -1069,7 +1070,7 @@ fn roman_and_italic() -> Font {
     }
     set_tt_instructions(f.glyph_mut("o").unwrap().layer_mut("m03").unwrap(), &snap(9)).unwrap();
     set_tt_instructions(f.glyph_mut("J").unwrap().layer_mut("m03").unwrap(), &snap(0)).unwrap();
-    let instance = |name: &str, location: Vec<f64>| glyphcraft_model::Instance { name: name.into(), location, ..Default::default() };
+    let instance = |name: &str, location: Vec<f64>| glyphcraft_model::Instance { name: name.into(), location: PerAxis::as_read(location), ..Default::default() };
     f.instances = std::sync::Arc::new(vec![
         instance("Medium", vec![150.0, 0.0]),
         instance("Medium Italic", vec![150.0, 1.0]),
@@ -1126,7 +1127,7 @@ fn the_variable_font_of_each_discrete_value_has_its_hint_master_s_programs() {
     f.instances = Default::default();
     let f = crate::var::with_subspace_settings(&f).unwrap().unwrap();
     let built = |setting: usize| {
-        assert!(f.instances[setting].location.ends_with(&[setting as f64]), "setting {setting}: {:?}", f.instances[setting].location);
+        assert!(f.instances[setting].location.in_order(&f.axes).ends_with(&[setting as f64]), "setting {setting}: {:?}", f.instances[setting].location);
         crate::var::compile_variable(&f, Some(setting), &Options::default(), &crate::var::VariableOptions::default()).unwrap().compiled
     };
     has_the_hints_of_each_value(&built(0), &built(1));
@@ -1137,16 +1138,15 @@ fn the_variable_font_of_each_discrete_value_has_its_hint_master_s_programs() {
 fn a_roman_font_is_hinted_as_without_its_italic() {
     let f = roman_and_italic();
     let mut alone = f.clone();
-    alone.axes.edit().pop();
+    let slope = alone.axes.edit().pop().unwrap().id;
+    alone.forget_axis(slope);
     let masters = std::sync::Arc::make_mut(&mut alone.masters);
     masters.truncate(2);
-    masters.iter_mut().for_each(|m| m.location.truncate(1));
     for i in 0..alone.glyphs.len() {
         alone.glyphs.get_mut_at(i).unwrap().layers.truncate(2);
     }
     let instances = std::sync::Arc::make_mut(&mut alone.instances);
     instances.truncate(1);
-    instances[0].location.truncate(1);
     for target in [Target::Master("m01".into()), Target::Master("m02".into()), Target::Instance(0)] {
         let built = |f: &Font| compile(f, &target, crate::Flavour::TrueType, &Options::default()).unwrap();
         let (with, without) = (built(&f), built(&alone));
@@ -1231,7 +1231,7 @@ fn a_source_made_from_an_instance_has_the_instructions_the_instance_exports_with
         m.params.0.push(zone(position));
     }
     // The bold masters weigh most in the instances, and have instructions that do not count.
-    std::sync::Arc::make_mut(&mut f.instances).iter_mut().take(2).for_each(|i| i.location[0] = 175.0);
+    std::sync::Arc::make_mut(&mut f.instances).iter_mut().take(2).for_each(|i| i.location.set(f.axes[0].id, 175.0));
     let snap = [instruction(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, node(0, 3), None, None)];
     for (glyph, id) in [("o", "m02"), ("o", "m04"), ("J", "m04")] {
         set_tt_instructions(f.glyph_mut(glyph).unwrap().layer_mut(id).unwrap(), &snap).unwrap();

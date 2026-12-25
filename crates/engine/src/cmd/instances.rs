@@ -315,14 +315,14 @@ fn opt_axes(p: &Params, font: &Font) -> Result<Vec<(usize, f64)>> {
 
 /// Writes `axes` into `location`, filling the axes it leaves out with their current (or default)
 /// coordinates so the location stays parallel to the font's axes.
-fn place(location: &mut Vec<f64>, axis_count: usize, axes: &[(usize, f64)]) {
+fn place(location: &mut PerAxis<f64>, all: &Axes, axes: &[(usize, f64)]) {
     if axes.is_empty() {
         return;
     }
-    let mut next: Vec<f64> = (0..axis_count).map(|i| design_value(location, i)).collect();
+    let mut next = all.at((0..all.len()).map(|i| location.design(all, i)));
     for (i, n) in axes {
-        if let Some(slot) = next.get_mut(*i) {
-            *slot = *n;
+        if let Some(axis) = all.get(*i) {
+            next.set(axis.id, *n);
         }
     }
     *location = next;
@@ -362,7 +362,7 @@ impl Changes {
         out
     }
 
-    fn apply(&self, inst: &mut Instance, axis_count: usize) {
+    fn apply(&self, inst: &mut Instance, all: &Axes) {
         if let Some(a) = self.active {
             inst.exports = a;
         }
@@ -375,7 +375,7 @@ impl Changes {
         if let Some(w) = self.width_class {
             inst.width_class = Some(StyleClass::Number(f64::from(w)));
         }
-        place(&mut inst.location, axis_count, &self.axes);
+        place(&mut inst.location, all, &self.axes);
         if let Some(b) = self.is_bold {
             inst.is_bold = b;
         }
@@ -419,11 +419,10 @@ fn edit_instances(s: &mut Session, p: &Params, key: &str, label: &str, changes: 
     let targets = many_targets(p, s.font()?, key)?;
     let warnings = s.edit(label, |font| {
         let links = (changes.style_name.is_some() || changes.link_style.is_some()).then(|| StyleLinks::of(font));
-        let axis_count = font.axes.len();
         let instances = std::sync::Arc::make_mut(&mut font.instances);
         for &i in &targets {
             let inst = instances.get_mut(i).ok_or_else(|| p.bad(format!("there is no instance #{i}")))?;
-            changes.apply(inst, axis_count);
+            changes.apply(inst, &font.axes);
             if let Some(links) = &links {
                 links.relinked(inst, i);
             }
@@ -582,12 +581,10 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
         if font.instances.len() >= MAX_INSTANCES {
             return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} export entries")));
         }
-        let axis_count = font.axes.len();
-        let mut location: Vec<f64> = match font.masters.first() {
-            Some(m) => (0..axis_count).map(|i| m.location.design(&font.axes, i)).collect(),
-            None => (0..axis_count).map(|i| design_value(&[], i)).collect(),
-        };
-        place(&mut location, axis_count, &axes);
+        let none = PerAxis::default();
+        let start = font.masters.first().map_or(&none, |m| &m.location);
+        let mut location = font.axes.at((0..font.axes.len()).map(|i| start.design(&font.axes, i)));
+        place(&mut location, &font.axes, &axes);
         let inst = Instance {
             name,
             location,

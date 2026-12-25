@@ -263,7 +263,7 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     let mut master = interpolated.clone();
     master.id = id.clone();
     master.name = name.clone();
-    master.location = full.0.clone();
+    master.location = font.axes.at(full.0.iter().copied());
     master.icon = None;
     crate::linked::unmark(&mut master.user_data);
     let origin_id = interpolated.id.clone();
@@ -409,13 +409,13 @@ fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Ma
         .axes
         .iter()
         .map(|a| match other.axes.iter().position(|o| o.tag == a.tag) {
-            Some(j) => m.location.design(&font.axes, j),
+            Some(j) => m.location.design(&other.axes, j),
             None => 0.0,
         })
         .collect();
     let mut out = m.clone();
     out.id = id.to_string();
-    out.location = location;
+    out.location = font.axes.at(location);
     out.metric_values = metric_values;
     out.stem_values = stem_values;
     out.number_values = number_values;

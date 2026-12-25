@@ -2565,6 +2565,7 @@ pub fn info_losses(font: &Font) -> Vec<String> {
 /// [`info_losses`] for the writer `files` names (not a designspace: see
 /// [`crate::designspace::info_losses`]).
 pub fn info_losses_for(font: &Font, files: FilesFrom) -> Vec<String> {
+    let font = &*font.as_file();
     info_losses_with(font, files, ownkeys::carried(font, files))
 }
 
@@ -2576,9 +2577,12 @@ pub fn info_losses_for(font: &Font, files: FilesFrom) -> Vec<String> {
 /// ([`order_losses_may_differ`]). The others are the same for
 /// both fonts, and so is what our own lib keys bring back, which takes a trial save to find out.
 pub fn info_losses_may_differ(a: &Font, b: &Font, files: FilesFrom) -> bool {
-    let lines = |font: &Font| match files {
-        FilesFrom::Designspace => crate::designspace::info_losses_with(font, None),
-        FilesFrom::Single | FilesFrom::PerMaster => font_losses(font, files, None),
+    let lines = |font: &Font| {
+        let font = &*font.as_file();
+        match files {
+            FilesFrom::Designspace => crate::designspace::info_losses_with(font, None),
+            FilesFrom::Single | FilesFrom::PerMaster => font_losses(font, files, None),
+        }
     };
     lines(a) != lines(b)
 }
@@ -3381,7 +3385,7 @@ pub fn ufo_layer_name(font: &Font, l: &Layer) -> Option<String> {
             .coordinates
             .iter()
             .enumerate()
-            .map(|(i, c)| c.or_else(|| master.and_then(|m| m.location.get(i).copied())).map(|v| glif::fmt_number(v, false)))
+            .map(|(i, c)| c.or_else(|| master.and_then(|m| m.location.in_order(&font.axes).get(i).copied())).map(|v| glif::fmt_number(v, false)))
             .collect::<Option<Vec<_>>>()?;
         return Some(format!("{{{}}}", parts.join(", ")));
     }
@@ -3858,6 +3862,7 @@ pub(crate) fn read_from_ufo(master: &Master) -> bool {
 
 /// Writes one master of a document as a UFO of its own, with the document's font-wide values.
 pub fn write_one(font: &Font, master_id: &str) -> Result<Files> {
+    let font = &*font.as_file();
     let turned = glyphcraft_model::alternates::with_pairs_turned(font);
     let font = turned.as_ref().unwrap_or(font);
     let master = font.master(master_id)?;
@@ -3870,6 +3875,7 @@ pub fn write_one(font: &Font, master_id: &str) -> Result<Files> {
 /// [`write_one`] for a UFO that is built from a source, as an instance's is, rather than kept as one:
 /// without GlyphCraft's own lib keys ([`crate::ownkeys`]).
 pub fn write_built(font: &Font, master_id: &str) -> Result<Files> {
+    let font = &*font.as_file();
     let prefix = designspace_file(font, font.master(master_id)?).map(|f| format!("{f}/")).unwrap_or_default();
     let font = &ownkeys::with_merged_kerning(font, master_id);
     let master = font.master(master_id)?;
@@ -3878,6 +3884,7 @@ pub fn write_built(font: &Font, master_id: &str) -> Result<Files> {
 
 /// Writes a document as a single UFO; it must have exactly one master.
 pub fn write(font: &Font) -> Result<Files> {
+    let font = &*font.as_file();
     let turned = glyphcraft_model::alternates::with_pairs_turned(font);
     let font = turned.as_ref().unwrap_or(font);
     let [master] = font.masters.as_slice() else {

@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME, ORIGIN_READ, design_value, named_origin};
-use glyphcraft_model::{
+use glyphcraft_model::{PerAxis, 
     Family, Font, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Master, MasterKerning, MetricDef, MetricValue, NumberDef, Param,
     Property, StemDef, metric, side_group, ufo_side,
 };
@@ -326,7 +326,7 @@ fn master_fields(m: &Master, axes: Option<usize>) -> Fields {
     f.opt("extra", extra_value(&m.extra));
     f.opt("customName", m.name_parts.custom.as_deref().map(text));
     f.opt("iconName", m.icon.as_deref().map(text));
-    f.opt("location", axes.map(|n| location_value(&m.location, n)));
+    f.opt("location", axes.map(|n| location_value(&m.location.as_written(), n)));
     f.flag("visible", m.visible);
     f.opt("weight", m.name_parts.weight.as_deref().map(text));
     f.opt("width", m.name_parts.width.as_deref().map(text));
@@ -398,7 +398,7 @@ fn records(font: &Font, back: &Font, doc: Doc<'_>) -> Records {
         let mut fields = differing(master_fields(m, axes), &master_fields(b, axes));
         // The files give no location: a UFO never, a designspace without axes neither.
         if (family || doc == Doc::Designspace) && b.location.is_empty() && !m.location.is_empty() {
-            fields.put("location", location_value(&m.location, 0));
+            fields.put("location", location_value(&m.location.as_written(), 0));
         }
         out.put(i, MASTER, (!fields.0.is_empty()).then(|| fields.value()));
         out.put(i, MASTER_PARAMS, params_record(&m.params.0, &b.params.0, doc));
@@ -902,7 +902,7 @@ fn set_master_field(m: &mut Master, key: &str, v: &Value) -> bool {
         "customName" => keep(&mut m.name_parts.custom),
         "extra" => extra_of(v).map(|x| x.iter().for_each(|e| m.extra.insert(e.family, e.key.clone(), e.value.clone()))).is_some(),
         "iconName" => keep(&mut m.icon),
-        "location" => location_of(v).map(|l| m.location = l).is_some(),
+        "location" => location_of(v).map(|l| m.location = PerAxis::as_read(l)).is_some(),
         "visible" => v.as_bool().map(|b| m.visible = b).is_some(),
         "weight" => keep(&mut m.name_parts.weight),
         "width" => keep(&mut m.name_parts.width),
@@ -1199,7 +1199,7 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
         } else {
             Vec::new()
         };
-        let moved = doc == Doc::Designspace && !same_place(&b.location, &f.location, ours.axes.len());
+        let moved = doc == Doc::Designspace && !same_place(&b.location.as_written(), &f.location.as_written(), ours.axes.len());
         // One source without stems beside others that have them.
         let unstemmed = same_stems && f.stem_values.is_empty() && !b.stem_values.is_empty();
         let lists = params.is_empty() && retaken.is_empty() && properties.is_empty() && metrics.is_empty() && stem_values.is_empty() && !unstemmed;

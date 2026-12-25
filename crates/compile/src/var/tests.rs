@@ -523,7 +523,7 @@ fn a_virtual_master_extends_an_axis_for_intermediate_layers() {
     let mut f = two_masters();
     f.axes.edit().push(Axis { name: "Cap".into(), tag: "CPHT".into(), ..Axis::default() });
     for m in Arc::make_mut(&mut f.masters) {
-        m.location.push(700.0);
+        m.location.set(f.axes[1].id, 700.0);
     }
     let entry = glyphcraft_interp::params::VirtualMasterEntry { coordinates: vec![("Cap".into(), 800.0)] };
     let params = glyphcraft_interp::params::set_virtual_masters(&f.info.params, &[entry]).unwrap();
@@ -830,13 +830,13 @@ fn an_axis_that_goes_on_past_its_last_master_is_not_built() {
     let mut f = family(&MAP[1..3]);
     let range = Some(AxisRange { minimum: 50.0, default: 100.0, maximum: 150.0 });
     f.axes.edit().push(Axis { name: "Width".into(), tag: "wdth".into(), range, ..Axis::default() });
-    Arc::make_mut(&mut f.masters).iter_mut().for_each(|m| m.location.push(100.0));
+    Arc::make_mut(&mut f.masters).iter_mut().for_each(|m| m.location.set(f.axes[1].id, 100.0));
     let v = build(&f, None);
     assert_eq!(ends(&v), [(400.0, 400.0, 700.0), (50.0, 100.0, 150.0)]);
     assert_eq!([50.0, 150.0].map(|w| at(&v, "a", &[("wght", 700.0), ("wdth", w)]).1), [300.0, 300.0]);
     let warned = |v: &VariableFont| v.compiled.warnings.iter().any(|w| w.contains("nothing changes on the"));
     assert!(!warned(&v), "{:?}", v.compiled.warnings);
-    Arc::make_mut(&mut f.masters)[1].location[1] = 150.0;
+    Arc::make_mut(&mut f.masters)[1].location.set(f.axes[1].id, 150.0);
     let v = build(&f, None);
     assert_eq!([100.0, 150.0].map(|w| at(&v, "a", &[("wght", 700.0), ("wdth", w)]).1), [200.0, 300.0]);
     assert!(warned(&v), "{:?}", v.compiled.warnings);

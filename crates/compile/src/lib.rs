@@ -594,18 +594,19 @@ pub(crate) fn sources_with<'a>(
 pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
     let Target::Instance(index) = *target else { return None };
     let inst = font.instances.get(index).filter(|i| i.kind.is_none())?;
-    if font.master_at(&inst.location).is_none()
+    let place = inst.location.in_order(&font.axes);
+    if font.master_at(&place).is_none()
         || glyphcraft_interp::instance::adjusts_interpolation(font, index)
         || glyphcraft_interp::sources::has_inactive(font)
         || glyphcraft_io_ufo::public_info::stated(font, index)
-        || glyphcraft_interp::instance::source_categories(font, &inst.location).is_some()
+        || glyphcraft_interp::instance::source_categories(font, &place).is_some()
     {
         return Some(index);
     }
     // A designspace rule that holds at the instance swaps glyphs, which the instance font does.
     if glyphcraft_model::is_ufo_family(font.source.format)
         && glyphcraft_interp::doc_rules::document_rules(font)
-            .is_some_and(|r| !glyphcraft_interp::doc_rules::swaps_at(&r, &inst.location, |n| font.glyph(n).is_some()).is_empty())
+            .is_some_and(|r| !glyphcraft_interp::doc_rules::swaps_at(&r, &place, |n| font.glyph(n).is_some()).is_empty())
     {
         return Some(index);
     }

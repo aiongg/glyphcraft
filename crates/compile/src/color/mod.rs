@@ -150,7 +150,7 @@ pub fn variable_plan(font: Option<&Font>, master: &str, switches: &Switches, mas
         plan.cpal = None;
     }
     if let Some(colr) = plan.colr.as_mut() {
-        let others: Vec<(String, Vec<f64>)> = masters.iter().filter(|m| m.id != master).map(|m| (m.id.clone(), m.location.clone())).collect();
+        let others: Vec<(String, Vec<f64>)> = masters.iter().filter(|m| m.id != master).map(|m| (m.id.clone(), m.location.in_order(&font.axes).into_owned())).collect();
         let variation = variable::variation(font, colr, master, &others, &mut plan.problems);
         if colr.glyphs.iter().any(|g| variation.varies(&g.glyph, &g.paint)) {
             colr.version = ColrVersion::V1;
@@ -1262,9 +1262,10 @@ mod tests {
         let italic = |id: &str| if id == "m01" { "m03" } else { "m04" };
         let masters = Arc::make_mut(&mut f.masters);
         let mut added: Vec<Master> = masters.clone();
-        masters.iter_mut().for_each(|m| m.location.push(0.0));
+        let slope = f.axes[f.axes.len() - 1].id;
+        masters.iter_mut().for_each(|m| m.location.set(slope, 0.0));
         for m in &mut added {
-            m.location.push(1.0);
+            m.location.set(slope, 1.0);
             m.id = italic(&m.id).into();
             m.name.push_str(" Italic");
         }
