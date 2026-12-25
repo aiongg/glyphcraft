@@ -230,6 +230,9 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
   - For a file that does not exist yet, the links of its nearest existing folder are followed and
     the rest of the path must be plain names: `..` below a missing folder is refused, as is a link
     that leads nowhere (writing through it would create its target).
+  - A path that comes back into a root through `..` from a folder outside (`/work/other/../fonts/A.glyphs`
+    for the root `/work/fonts`) is refused, whether that folder exists or not. `..` from a folder inside,
+    from the working directory and from the folders above either is followed.
   - Such a path and one that leads outside get the same refusal, so it does not tell what stands
     outside the roots.
   - The result is compared with the root by whole folder names: `/work2/x` is not inside `/work`.
