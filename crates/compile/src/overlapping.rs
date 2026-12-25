@@ -16,13 +16,13 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use glyphcraft_geom::{BezPath, Point, Rect, Shape};
-use glyphcraft_model::{Font, MAX_OUTLINE_ELEMENTS, Resolved, ResolvedGlyph, param_flag};
+use glyphcraft_model::{Font, MAX_COMPONENT_DEPTH, Resolved, ResolvedGlyph, param_flag};
 use glyphcraft_pathops::{intersection, run_with_time_limit};
 
 use crate::components_opt::SplitGlyphs;
 use crate::outline::{Flavour, Prepared, decomposed, has_open_contour, merged, points};
 use crate::preflight::transformed;
-use crate::{CompileError, Expansion, Options};
+use crate::{Expansion, Options};
 
 /// The yes-or-no parameter that keeps overlapping components as components.
 pub const KEEP_OVERLAPPING_COMPONENTS: &str = "Keep Overlapping Components";
@@ -32,8 +32,12 @@ const SHARED_AREA: f64 = 1.0;
 /// Most components whose boxes are compared with each other; a composite with more goes to the
 /// test of the outlines.
 const MAX_COMPARED_BOXES: usize = 64;
+/// Most path elements, each use of a component counted as one more, that the components of a
+/// composite may draw for the test. The intersections and the union compare edges in pairs, and a
+/// worker that runs out of time cannot be stopped, so the size has to bound the work.
+const MAX_COMPOSITE_ELEMENTS: usize = 10_000;
 /// Most path elements the test of one composite hands to the intersections, over all of them.
-const MAX_TESTED_ELEMENTS: usize = 2_000_000;
+const MAX_TESTED_ELEMENTS: usize = 200_000;
 
 /// What a build does with a composite whose components overlap.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -72,6 +76,16 @@ pub(crate) fn held(source: &Font, resolved: &Resolved, glyphs: &[ResolvedGlyph],
     out
 }
 
+/// What a glyph draws with its components, found without drawing it.
+#[derive(Clone, Copy)]
+struct Extent {
+    /// Its path elements and uses of components; `usize::MAX` for more than can be counted.
+    size: usize,
+    /// A box round its points: the box of a nested component is turned as a box, so this may be
+    /// larger than the drawing. `None` for a glyph without points.
+    rect: Option<Rect>,
+}
+
 /// Draws the components of composites. Memo and budget are its own, so that no font is refused for
 /// the sake of the test.
 pub(crate) struct Components<'a> {
@@ -79,8 +93,7 @@ pub(crate) struct Components<'a> {
     index: &'a HashMap<&'a str, usize>,
     decompose: &'a [bool],
     memo: HashMap<usize, Vec<BezPath>>,
-    /// The box and the number of path elements of each glyph in `memo`; `None` for one without points.
-    extents: HashMap<usize, Option<(Rect, usize)>>,
+    extents: HashMap<usize, Extent>,
     expansion: Expansion,
 }
 
@@ -89,40 +102,65 @@ impl<'a> Components<'a> {
         Self { glyphs, index, decompose, memo: HashMap::new(), extents: HashMap::new(), expansion: Expansion::new(limit) }
     }
 
-    /// Whether two components of `g` are close enough to overlap, by their boxes. An error: the
-    /// components are too large to be drawn.
-    pub(crate) fn meet(&mut self, g: &ResolvedGlyph) -> Result<bool, CompileError> {
+    /// Whether two components of `g` are close enough to overlap, by their boxes; they are then
+    /// ready for [`Self::drawn`]. `None`: they are, or may be, but are too large to be drawn.
+    pub(crate) fn meet(&mut self, g: &ResolvedGlyph) -> Option<bool> {
         if g.components.len() < 2 {
-            return Ok(false);
+            return Some(false);
         }
         let mut boxes: Vec<Rect> = Vec::new();
-        let (mut close, mut elements) = (false, 0usize);
+        let (mut close, mut size) = (false, 0usize);
         for c in &g.components {
             let Some(&j) = self.index.get(c.base.as_str()) else { continue };
-            let Some((rect, count)) = self.extent(j)? else { continue };
+            let extent = self.extent(j, 0);
+            size = size.saturating_add(extent.size).saturating_add(1);
+            let Some(rect) = extent.rect else { continue };
             let rect = c.transform.transform_rect_bbox(rect);
-            elements = elements.saturating_add(count);
             close = close || boxes.len() >= MAX_COMPARED_BOXES || boxes.iter().any(|b| share(b, &rect));
             boxes.push(rect);
         }
-        if close {
-            // `drawn` makes this many.
-            if elements > MAX_OUTLINE_ELEMENTS {
-                return Err(glyphcraft_model::ModelError::OutlineTooLarge(g.name.clone()).into());
-            }
-            self.expansion.take(elements, &g.name)?;
+        if size == usize::MAX {
+            return None;
         }
-        Ok(close)
+        if !close {
+            return Some(false);
+        }
+        if size > MAX_COMPOSITE_ELEMENTS {
+            return None;
+        }
+        for c in &g.components {
+            if let Some(&j) = self.index.get(c.base.as_str())
+                && !self.memo.contains_key(&j)
+            {
+                decomposed(self.glyphs, self.index, self.decompose, j, 0, &mut self.memo, &mut self.expansion).ok()?;
+            }
+        }
+        // `drawn` makes as many again.
+        self.expansion.take(size, &g.name).ok()?;
+        Some(true)
     }
 
-    fn extent(&mut self, j: usize) -> Result<Option<(Rect, usize)>, CompileError> {
+    fn extent(&mut self, j: usize, depth: usize) -> Extent {
         if let Some(known) = self.extents.get(&j) {
-            return Ok(*known);
+            return *known;
         }
-        let contours = decomposed(self.glyphs, self.index, self.decompose, j, 0, &mut self.memo, &mut self.expansion)?;
-        let extent = bounds(&contours).map(|b| (b, contours.iter().map(|c| c.elements().len()).sum()));
+        let endless = Extent { size: usize::MAX, rect: None };
+        let Some(g) = self.glyphs.get(j).filter(|_| depth <= MAX_COMPONENT_DEPTH) else { return endless };
+        // What a glyph that reaches itself finds.
+        self.extents.insert(j, endless);
+        let mut extent = Extent { size: g.contours.iter().map(|c| c.elements().len()).sum(), rect: bounds(&g.contours) };
+        for c in &g.components {
+            let Some(&k) = self.index.get(c.base.as_str()) else { continue };
+            let part = self.extent(k, depth + 1);
+            extent.size = extent.size.saturating_add(part.size).saturating_add(1);
+            let rect = part.rect.map(|r| c.transform.transform_rect_bbox(r));
+            extent.rect = match (extent.rect, rect) {
+                (Some(a), Some(b)) => Some(a.union(b)),
+                (a, b) => a.or(b),
+            };
+        }
         self.extents.insert(j, extent);
-        Ok(extent)
+        extent
     }
 
     /// The contours of each component of `g`, which [`Self::meet`] was asked about.
@@ -231,7 +269,16 @@ pub(crate) fn marked(outline: &Prepared) -> Prepared {
 /// holds that glyph's overlap.
 pub(crate) fn mark_users(glyphs: &[ResolvedGlyph], index: &HashMap<&str, usize>, outlines: &mut [Prepared]) {
     let marked = |o: &Prepared| matches!(o, Prepared::Composite { overlaps: true, .. });
-    let mut queue: Vec<usize> = outlines.iter().enumerate().filter(|(_, o)| marked(o)).map(|(i, _)| i).collect();
+    let start: Vec<usize> = outlines.iter().enumerate().filter(|(_, o)| marked(o)).map(|(i, _)| i).collect();
+    each_user(glyphs, index, start, |i| match outlines.get_mut(i) {
+        Some(Prepared::Composite { overlaps, .. }) => !std::mem::replace(overlaps, true),
+        _ => false,
+    });
+}
+
+/// Calls `visit` with every glyph that has one of `queue` as a component, and goes on to the
+/// users of each for which it returns true, which it may do once for a glyph.
+pub(crate) fn each_user(glyphs: &[ResolvedGlyph], index: &HashMap<&str, usize>, mut queue: Vec<usize>, mut visit: impl FnMut(usize) -> bool) {
     if queue.is_empty() {
         return;
     }
@@ -245,10 +292,7 @@ pub(crate) fn mark_users(glyphs: &[ResolvedGlyph], index: &HashMap<&str, usize>,
     }
     while let Some(j) = queue.pop() {
         for &i in users.get(&j).into_iter().flatten() {
-            if let Some(Prepared::Composite { overlaps, .. }) = outlines.get_mut(i)
-                && !*overlaps
-            {
-                *overlaps = true;
+            if visit(i) {
                 queue.push(i);
             }
         }
