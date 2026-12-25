@@ -14,7 +14,6 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
-use glyphcraft_compile::automatic::AutomaticCode;
 use glyphcraft_compile::preflight::SharedCode;
 use glyphcraft_compile::{CompileError, Options, information};
 use glyphcraft_features::left_out::one_per_name;
@@ -27,7 +26,7 @@ use serde_json::{Map, Value, json};
 
 use super::compile::{self, Dest, FontSource, Job, Report, Request, Sink};
 use super::features_check::{CheckContext, compile_entries};
-use super::features_compile::{Entries, entry_json, group, positions, snippet_of};
+use super::features_compile::{entry_json, group, positions, snippet_of};
 use super::features_targets::{CheckTarget, check_targets};
 use super::*;
 use crate::EngineError;
@@ -349,7 +348,6 @@ impl Subject<'_> {
             include_texts: self.include_texts.clone(),
             // Nothing of an export's checks is kept.
             includes_key: 0,
-            automatic: AutomaticCode::default(),
         }
     }
 
@@ -436,8 +434,7 @@ impl Subject<'_> {
         let Ok(p) = Params::new("file.exportCheck", &raw) else { return };
         let Ok(values) = glyphcraft_compile::token_values(font, &self.data, &master.id) else { return };
         let cx = self.check_context();
-        let entries = Entries::exported(font, &Target::Master(master.id.clone()), &self.data, &cx.automatic);
-        if let Ok(list) = compile_entries(font, &entries, &master.id, &cx, &values, &p) {
+        if let Ok(list) = compile_entries(font, &font.features, &master.id, &cx, &values, &p) {
             features(found, font, None, &list);
         }
     }

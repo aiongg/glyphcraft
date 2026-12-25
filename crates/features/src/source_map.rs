@@ -10,7 +10,6 @@
 use std::ops::Range;
 
 use glyphcraft_fea::{Diagnostic, Severity};
-use glyphcraft_model::{Features, Snippet};
 
 /// Which list of `Font::features` an entry is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -51,35 +50,6 @@ impl EntryDiagnostic {
     pub fn message(&self) -> &str {
         &self.diagnostic.message
     }
-}
-
-fn list(features: &Features, kind: EntryKind) -> &[Snippet] {
-    match kind {
-        EntryKind::Prefix => &features.prefixes,
-        EntryKind::Class => &features.classes,
-        EntryKind::Feature => &features.features,
-    }
-}
-
-/// `d`, placed in `made` (the entries as an export compiles them: automatic code written anew, an instance's parameters
-/// applied), placed in the entries the font stores: in the one of the same name and code. A diagnostic in code the font
-/// does not store has no place there; its message names the entry.
-pub fn stored_place(stored: &Features, made: &Features, mut d: EntryDiagnostic) -> EntryDiagnostic {
-    let Some(place) = &mut d.place else { return d };
-    let Some(entry) = list(made, place.entry.kind).get(place.entry.index) else { return EntryDiagnostic { place: None, ..d } };
-    let list = list(stored, place.entry.kind);
-    let is_it = |e: &Snippet| e.name == entry.name && e.code == entry.code && e.disabled == entry.disabled;
-    let at = if list.get(place.entry.index).is_some_and(is_it) { Some(place.entry.index) } else { list.iter().position(is_it) };
-    match at {
-        Some(index) => place.entry.index = index,
-        None => {
-            if !entry.name.is_empty() {
-                d.diagnostic.message = format!("{}: {}", entry.name, d.diagnostic.message);
-            }
-            d.place = None;
-        }
-    }
-    d
 }
 
 /// One line for the user about a list of diagnostics: the count and the first message.

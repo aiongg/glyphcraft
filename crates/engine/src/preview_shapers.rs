@@ -50,7 +50,6 @@ pub fn build_options(s: &Session) -> Result<Options> {
         feature_dir: cx.include_dir,
         include_check: crate::file_access::include_check(),
         include_texts: cx.include_texts,
-        automatic: cx.automatic,
         ..Options::default()
     })
 }

@@ -41,7 +41,6 @@
 #![forbid(unsafe_code)]
 
 pub mod arabic_forms;
-pub mod automatic;
 mod build;
 pub mod cff;
 pub mod cff_hints;
@@ -249,9 +248,6 @@ pub struct Options {
     pub include_check: Option<glyphcraft_fea::IncludeCheck>,
     /// Texts that stand for included files on disk: changed in the open document and not written.
     pub include_texts: glyphcraft_fea::IncludeTexts,
-    /// The automatic feature code last written for a preview font, which the next one takes while it still holds
-    /// ([`automatic`]). An export writes its own.
-    pub automatic: automatic::AutomaticCode,
     /// Append `;GlyphCraft <version>` to a generated version string (name ID 5), as the reference
     /// app appends its own name; a versionString parameter is written as it is
     /// (`fontInfo.version.headAndNameId5`). Exports turn it on; the default leaves it off.
@@ -450,7 +446,6 @@ impl Default for Options {
             feature_dir: None,
             include_check: None,
             include_texts: glyphcraft_fea::IncludeTexts::default(),
-            automatic: automatic::AutomaticCode::default(),
             version_stamp: false,
             feature_axes: None,
             subroutinize: None,

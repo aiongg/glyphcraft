@@ -22,7 +22,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use glyphcraft_compile::automatic::AutomaticCode;
 use glyphcraft_compile::preview::{PreviewBuild, PreviewFont};
 use glyphcraft_compile::{CompileError, Options};
 use glyphcraft_fea::FeatureSummary;
@@ -200,8 +199,6 @@ struct FeaturesSlot {
     /// The last compile done ahead of `font.features.compile`.
     ahead: Option<Arc<AheadCompile>>,
     preview_builds: PreviewBuilds,
-    /// The automatic code last written, which the builds and the checks share.
-    automatic: AutomaticCode,
     /// [`FeatureState::is_current`]'s answers, kept through `&Session`.
     answers: Answers,
 }
@@ -216,10 +213,6 @@ pub(crate) fn slot_init() -> SlotInit {
 pub trait SessionFeaturesExt {
     /// The store of preview builds that `font.features.compile` and Text Preview share.
     fn preview_builds(&self) -> PreviewBuilds;
-
-    /// The store of the automatic code last written as an export writes it, which every build and check of the feature
-    /// code reads.
-    fn automatic_code(&self) -> AutomaticCode;
 
     /// The active document's last feature compile, if it has one.
     fn feature_state(&self) -> Option<Arc<FeatureState>>;
@@ -251,20 +244,9 @@ pub trait SessionFeaturesExt {
     fn target_check(&self) -> Option<Arc<TargetCheck>>;
 }
 
-impl Session {
-    /// [`targets_key`] of the document as it is now.
-    fn targets_key(&self, doc: &DocState) -> Option<u64> {
-        targets_key(&doc.font, &self.glyph_data_of(doc).ok()?, &self.automatic_code())
-    }
-}
-
 impl SessionFeaturesExt for Session {
     fn preview_builds(&self) -> PreviewBuilds {
         self.slot::<FeaturesSlot>().map(|f| f.preview_builds.clone()).unwrap_or_default()
-    }
-
-    fn automatic_code(&self) -> AutomaticCode {
-        self.slot::<FeaturesSlot>().map(|f| f.automatic.clone()).unwrap_or_default()
     }
 
     fn feature_state(&self) -> Option<Arc<FeatureState>> {
@@ -311,7 +293,7 @@ impl SessionFeaturesExt for Session {
     fn keep_target_check(&mut self, check: Arc<TargetCheck>) {
         let Some(doc) = self.active() else { return };
         let includes = self.includes_seen(doc).key;
-        let (id, kept) = (doc.id, KeptTargets { revision: doc.revision, key: self.targets_key(doc), includes, check });
+        let (id, kept) = (doc.id, KeptTargets { revision: doc.revision, key: targets_key(&doc.font), includes, check });
         let open: Vec<u64> = self.documents().iter().map(|d| d.id).collect();
         let slot = self.slot_mut::<FeaturesSlot>();
         slot.targets.retain(|id, _| open.contains(id));
@@ -337,7 +319,7 @@ impl SessionFeaturesExt for Session {
         let same = match known {
             Some(same) => same,
             None => {
-                let same = self.targets_key(doc) == Some(wanted);
+                let same = targets_key(&doc.font) == Some(wanted);
                 if let Ok(mut answers) = slot.target_answers.lock() {
                     answers.insert(doc.id, (asked, same));
                 }

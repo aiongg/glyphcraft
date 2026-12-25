@@ -16,8 +16,7 @@
 //! Files the feature code includes are the caller's to read ([`Included`]): a base goes with their state.
 //!
 //! Every doubt is answered with a full build: `accepts` says no and `font_for` gives `None` where the new font could be
-//! written differently. The automatic feature code is an export's ([`crate::automatic`]), and a base is no good once an
-//! export writes another. What a base cannot follow at all, so that every edit of a glyph or of the kerning takes a build:
+//! written differently. What a base cannot follow at all, so that every edit of a glyph or of the kerning takes a build:
 //! code with tokens, which read the drawings, contextual marks and optical bounds, the glyph lists of the export
 //! parameters, and the source filters that change drawings.
 
@@ -37,7 +36,6 @@ use glyphcraft_model::{
 };
 use glyphcraft_spacing::kerning::KernIndex;
 
-use crate::automatic::Written;
 use crate::layout::{LayoutOptions, LiveInputs};
 use crate::live_gpos::{Gpos, Subtables, kind_of, subtables};
 use crate::preview::{Prepared, PreviewFont, PreviewKind, Stages};
@@ -79,8 +77,6 @@ pub struct LiveBase {
     other_places: bool,
     /// The designspace's rules, which swap glyphs in an instance.
     rules: Option<DocRules>,
-    /// The automatic feature code of the build and the glyphs it was written for; `None`: the code is as stored.
-    automatic: Option<(Vec<String>, Arc<Written>)>,
 }
 
 #[derive(Debug)]
@@ -119,7 +115,7 @@ fn target_at(font: &mut Font, place: &LivePlace) -> Target {
     }
 }
 
-pub(crate) fn same<T: PartialEq>(a: &Arc<T>, b: &Arc<T>) -> bool {
+fn same<T: PartialEq>(a: &Arc<T>, b: &Arc<T>) -> bool {
     Arc::ptr_eq(a, b) || a == b
 }
 
@@ -129,7 +125,7 @@ impl LiveBase {
     pub fn build(font: &Font, place: &LivePlace, options: &Options, included: Option<Included>) -> Result<LiveBase, CompileError> {
         let mut at_place = font.clone();
         let target = target_at(&mut at_place, place);
-        let layout = LayoutOptions { debug_lookups: true, keep_inputs: true, ..LayoutOptions::default() };
+        let layout = LayoutOptions { regenerate_automatic: false, debug_lookups: true, keep_inputs: true, ..LayoutOptions::default() };
         let mut stages = Stages::run_with(&at_place, &target, options, layout)?;
         let inputs = stages.layout.inputs.take();
         let master = match &target {
@@ -138,9 +134,7 @@ impl LiveBase {
         };
         let full = stages.font(master, PreviewKind::Full)?;
         let parts = inputs.zip(included.as_ref()).and_then(|(inputs, included)| Parts::of(font, &stages, *inputs, &full, included));
-        // Code that goes by the drawings may be another one at another place.
-        let measured = stages.automatic.as_ref().is_some_and(|(_, written)| written.measured());
-        let other_places = parts.is_some() && !measured && one_base(font, included.as_ref());
+        let other_places = parts.is_some() && one_base(font, included.as_ref());
         let rules = is_ufo_family(font.source.format).then(|| document_rules(font)).flatten();
         Ok(LiveBase {
             font: font.clone(),
@@ -151,7 +145,6 @@ impl LiveBase {
             parts,
             other_places,
             rules,
-            automatic: stages.automatic.take(),
         })
     }
 
@@ -183,25 +176,10 @@ impl LiveBase {
         if before.len() != now.len() || !before.iter().zip(now).all(|(a, b)| Arc::ptr_eq(a, b) || same_structure(a, b)) {
             return false;
         }
-        let follows_kerning = same(&self.font.kerning, &font.kerning)
-            || (parts.inputs.kern_scripts.is_some() && new_pairs(&self.font.kerning, &font.kerning).is_some_and(|added| self.has_room(font, &added)));
-        follows_kerning && self.writes_the_same(font, options)
-    }
-
-    /// Whether an export of `font`, whose structure is the base's, writes the automatic feature code as it stands in the
-    /// base. The code is written again only when something its generators read is another: a pair was added beside a
-    /// Languagesystems prefix, or a drawing changed that the code goes by.
-    fn writes_the_same(&self, font: &Font, options: &Options) -> bool {
-        let Some((names, written)) = &self.automatic else { return true };
-        if written.holds(&self.font, font) {
+        if same(&self.font.kerning, &font.kerning) {
             return true;
         }
-        // An instance's code is written from its interpolated font, which takes a build.
-        if !matches!(self.place, LivePlace::Target(Target::Master(_))) {
-            return false;
-        }
-        let Some(data) = crate::compile_glyph_data(options) else { return false };
-        options.automatic.written(font, &data, Some(names)).is_some_and(|now| now.features == written.features)
+        parts.inputs.kern_scripts.is_some() && new_pairs(&self.font.kerning, &font.kerning).is_some_and(|added| self.has_room(font, &added))
     }
 
     /// Whether [`LiveBase::font_for`] can be asked for `place`, the base's own or another: nothing in the font says that
@@ -538,7 +516,7 @@ fn kerning_among(font: &Font, names: &[&str]) -> Kerning {
 
 /// The pairs `now` has and `before` has not, first and second side; `None` when it lacks one of `before`'s, or has too
 /// many new ones. A pair of two groups with the value 0 is no pair: the kern writer leaves it out.
-pub(crate) fn new_pairs(before: &Kerning, now: &Kerning) -> Option<Vec<(String, String)>> {
+fn new_pairs(before: &Kerning, now: &Kerning) -> Option<Vec<(String, String)>> {
     if before.context != now.context {
         return None;
     }
@@ -592,7 +570,7 @@ fn changed_pairs(old: &MasterKerning, new: &MasterKerning, added: &mut Vec<(Stri
 }
 
 /// Whether everything outside the glyphs and the kerning that a preview font is made from is the same.
-pub(crate) fn same_settings(a: &Font, b: &Font) -> bool {
+fn same_settings(a: &Font, b: &Font) -> bool {
     a.units_per_em == b.units_per_em
         && a.family_name == b.family_name
         && a.source == b.source
@@ -615,7 +593,7 @@ fn same_glyphs(a: &Font, b: &Font) -> bool {
 }
 
 /// Whether two states of a glyph give it the same place in every table but for its advance and its anchors' places.
-pub(crate) fn same_structure(a: &Glyph, b: &Glyph) -> bool {
+fn same_structure(a: &Glyph, b: &Glyph) -> bool {
     let info = |g: &Glyph| {
         let i = &g.info;
         [&i.production, &i.category, &i.sub_category, &i.script, &i.case, &i.direction, &i.opentype_category].map(Clone::clone)
