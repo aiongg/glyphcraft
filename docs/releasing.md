@@ -64,6 +64,8 @@ that, so each replaces the one before it, and also a newer one.
 A script started without keys builds an unsigned package and warns. The shared workflow is stricter: on
 `release` its macOS and Windows jobs stop when one of their secrets is empty, and then there is no draft.
 Only `LINUX_SIGNING_KEY` may be missing there.
+They stop before they build. The Linux, Flatpak and FreeBSD jobs run beside them and finish, so their
+packages stay as artifacts of that workflow run, not in a release.
 
 | Package | Secrets | What the script makes without them |
 |---|---|---|
@@ -132,14 +134,16 @@ AppStream metadata and the id, without a build. `actionlint` checks the workflow
 
 ## Tried
 
-On Linux x86_64, in Ubuntu 26.04 containers, with packages built on Ubuntu 26.04:
+On Linux x86_64, in containers, with packages built on Ubuntu 26.04:
 
 - `packaging/linux/package.sh` makes the `.deb`, `.rpm`, `.tar.gz`, `.AppImage` and `.zsync`.
-- The `.deb` installs, replaces an older version and is removed. The settings stay. No file type stays registered.
-- The app opens a `.glyphcraft` file from the `.deb`, the `.tar.gz` and the `.AppImage`. The command line runs from
+- On a bare Ubuntu 26.04 the `.deb` and on a bare Fedora 45 the `.rpm` install, and the app starts on X11. Every
+  library it loaded came with the package. It was not started on Wayland.
+- The `.deb` replaces an older version. Removing the `.deb` or the `.rpm` leaves the settings, and no file type of the
+  `.deb` stays registered.
+- The app opens a `.glyphcraft` file from the `.deb`, the `.rpm`, the `.tar.gz` and the `.AppImage`. The command line runs from
   each, in the `.AppImage` through `--cli` and through a link.
 - Each file type is recognised by its name. A `.ttf` keeps another default app; without one GlyphCraft opens it.
-- Of the `.rpm`, only what it contains and requires was read. It was not installed.
 
 These packages need the glibc of Ubuntu 26.04. That those of the shared workflow, built on Ubuntu 22.04, start with
 glibc 2.35 is not shown by this.
@@ -166,7 +170,8 @@ Each needs the platform. Do them on the first draft.
 | Windows: a start that fails says why | In a terminal, run `glyphcraft.exe --control x`: a message box names the wrong port |
 | macOS: a double-click without the Start Window | Turn "Show window on startup" off, quit, double-click a `.glyphcraft` file. Expected from the code: the font opens beside an empty new one |
 | Linux: glibc 2.35 | Install the `.deb` of the draft on Ubuntu 22.04 and start GlyphCraft |
-| Linux: `.rpm` | On Fedora, `sudo dnf install` the file and start GlyphCraft |
+| Linux: Wayland, a real graphics card | Start GlyphCraft in such a session: the window opens and its icon shows in the dock |
+| Linux: openSUSE | `sudo zypper install` the `.rpm` and start GlyphCraft |
 | Flatpak | Install the bundle, open a designspace file in the home folder: its UFO sources load |
 | Linux aarch64, FreeBSD | Unpack the `.tar.gz`, run `bin/glyphcraft-cli --version` and `bin/glyphcraft` |
 | FreeBSD `.pkg` | `pkg add` it on a machine with a desktop and start GlyphCraft. Libraries loaded only at run time are not declared; the shared workflow takes them from `packaging/freebsd/runtime-deps`, which does not exist yet |
