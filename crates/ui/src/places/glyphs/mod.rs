@@ -1504,6 +1504,7 @@ pub(super) fn take_menus(app: &mut GlyphCraftApp, master: Option<&str>) {
         }
         app.view_changed();
     }
+    crate::places::frame::old_window::note(app);
 }
 
 #[cfg(test)]

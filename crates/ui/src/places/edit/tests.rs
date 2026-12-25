@@ -2356,18 +2356,24 @@ fn all_masters_stand_over_the_word_which_stays() {
     show(&mut t, "view.showInfo");
     go(&mut t, json!({"place": "edit", "glyph": "o", "fit": false}));
     t.frames(4);
-    let named = |t: &TestApp| ["Regular", "Bold"].map(|name| t.frames.texts().iter().filter(|run| run.text == name).count());
-    let (before, had) = (steps(&t), named(&t));
+    let paper = |t: &TestApp| t.app.view.canvas.rect;
+    let named = |t: &TestApp| {
+        let texts = t.frames.texts();
+        ["Regular", "Bold"].map(|name| texts.iter().filter(|run| run.text == name && paper(t).contains(run.rect.center())).count())
+    };
+    let before = steps(&t);
+    assert_eq!(named(&t), [1, 0], "the label of the word");
     t.ok("engine.execute", json!({"command": "edit.showAllMasters", "params": {}}));
     t.frames(8);
     assert_eq!((written(&t), held(&t), steps(&t)), (vec!["noh".to_string()], "o".to_string(), before));
     let weight = t.app.places.as_ref().unwrap().view_of(false).unwrap().weight;
-    assert_eq!(named(&t), had.map(|count| count + 1), "each line has its name");
+    // The two lines fill the paper, and their label has no name for two weights.
+    assert_eq!(named(&t), [1, 1], "each line has its name");
     assert_eq!((held(&t).as_str(), weight), ("o", 0));
 
     // The numbers of the held letter end above the line of the next weight.
     let numbers = rect(&mut t, "Width 490");
-    let paper = t.app.view.canvas.rect;
+    let paper = paper(&t);
     let bold = t.frames.texts().iter().find(|run| run.text == "Bold" && paper.contains(run.rect.center())).unwrap().rect;
     let up = |t: &TestApp, y: f64| on_screen(t, 0.0, 0.0).y - on_screen(t, 0.0, y).y;
     let ascender = t.app.models.canvas.glyph.as_ref().unwrap().ascender;

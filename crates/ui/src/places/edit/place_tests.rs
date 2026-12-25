@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::asked::Wish;
 use super::axes_tests::{PLACES, at_labels, canvas, fields, first, here, lines, of, opened, pass, rows, three, window};
+use super::texts::Spot;
 use super::{Edit, Hit, Lead, Phase, Place, PlaceCx, Pointer};
 use crate::places::frame::arrange::Beside;
 use crate::places::shared::stand::Stand;
@@ -309,6 +310,48 @@ fn a_press_on_a_line_ends_the_wait_for_a_word() {
             assert_eq!((here(cx).0, edit.canvas.stack.strip().is_some()), (stands.to_vec(), !presses), "presses: {presses}");
         });
         assert_eq!(of(&edit.canvas)[..3], PLACES.map(|at| at.to_vec()));
+    }
+}
+
+/// While the lines are being shaped, the letters the linked side goes to and those one holds here come in any order: the last one is
+/// held once the lines are there.
+#[test]
+fn the_last_letter_counts_after_a_wait() {
+    // The items of the word n o h. A step of the linked side goes by the name, one here by the item.
+    let (linked, here): (fn(usize) -> (bool, usize), fn(usize) -> (bool, usize)) = (|item| (true, item), |item| (false, item));
+    let cases = [
+        vec![linked(1)],
+        vec![linked(1), linked(0)],
+        vec![linked(1), linked(2)],
+        vec![linked(1), here(2)],
+        vec![here(2), linked(1)],
+        vec![linked(1), here(2), linked(0)],
+        vec![linked(2), linked(1), linked(0)],
+        vec![linked(0), here(1), here(0)],
+    ];
+    for steps in cases {
+        let texts = json!({"texts": [line("noh", &PLACES[0])]});
+        let mut t = opened(optical(), &texts, json!({"glyph": "n"}));
+        let mut edit = Edit::default();
+        pass(&mut t, |cx| {
+            edit.begin(cx);
+            edit.canvas.go_on(false, cx);
+            let text = edit.canvas.stack.mine()[0].id;
+            edit.canvas.hold(first(text), cx);
+            assert!(edit.canvas.whole);
+            // Not yet shaped again.
+            edit.canvas.whole = false;
+            for (follows, item) in &steps {
+                if *follows {
+                    edit.canvas.follow(Arc::from(["n", "o", "h"][*item]), cx);
+                } else {
+                    edit.canvas.hold(Spot { item: *item, ..first(text) }, cx);
+                }
+            }
+            edit.canvas.go_on(false, cx);
+            let last = steps.last().map(|(_, item)| ["n", "o", "h"][*item]);
+            assert_eq!(edit.canvas.held().map(|(_, letter)| &*letter.name), last, "{steps:?}");
+        });
     }
 }
 

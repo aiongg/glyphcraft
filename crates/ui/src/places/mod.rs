@@ -401,6 +401,12 @@ pub trait Place {
         false
     }
 
+    /// One draws here on the canvas of the old window: a letter or a master a command goes to there is gone to here
+    /// ([`frame::old_window`]).
+    fn follows_canvas(&self) -> bool {
+        false
+    }
+
     /// The place shows parts of the old window, which read the app's view models.
     fn uses_old_models(&self) -> bool {
         false

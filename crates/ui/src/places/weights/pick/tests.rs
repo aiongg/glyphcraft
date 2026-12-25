@@ -361,6 +361,10 @@ fn what_is_marked_written_opened_and_deleted_is_one_thing_after_every_step() {
         // A master that goes and comes back.
         &[(Picture("m06"), "m06"), (DropMaster("m06"), ANY), (Undo, ANY), (Go(100.0, 18.0), "m01")],
         &[(Picture("m06"), "m06"), (DropMaster("m05"), "m06"), (Undo, "m06"), (DropMaster("m03"), "m06")],
+        // The picked master itself is taken out: one stands between masters then, or at the last one that is left.
+        &[(Master("m02"), "m02"), (Trash, NONE), (Undo, "m02"), (Redo, NONE), (Master("m01"), "m01")],
+        &[(Picture("m06"), "m06"), (Trash, "m01"), (Undo, "m01")],
+        &[(DropMaster("m04"), ANY), (DropMaster("m06"), ANY), (Master("m02"), "m02"), (Trash, "m01"), (Undo, ANY)],
         // The views of a glyph and of a word.
         &[
             (Mode(super::super::Mode::Letter), "m01"),
@@ -439,6 +443,8 @@ fn any_order_of_steps_leaves_one_thing_selected() {
         Add,
         Drop("Light"),
         Drop("Thin"),
+        DropMaster("m02"),
+        Trash,
         MoveAll,
         Undo,
         Undo,

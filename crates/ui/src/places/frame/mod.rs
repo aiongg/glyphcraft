@@ -29,6 +29,7 @@ pub mod finds;
 pub mod font_menu;
 pub mod menu_bar;
 pub mod notes;
+pub(crate) mod old_window;
 pub mod other_words;
 pub mod own_print;
 pub mod pane_switches;
@@ -59,6 +60,7 @@ use egui::{Event, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
+use self::old_window::Shown;
 use self::sides::Side;
 use super::edit::asked::Wish;
 use super::edit::checks::repairs::Repairs;
@@ -1492,9 +1494,9 @@ pub fn outside_command(app: &mut GlyphCraftApp) {
 /// What the places have under way goes on, and Edit beside the place that has the keys gets the old window back.
 pub(crate) fn at_held<R>(app: &mut GlyphCraftApp, read: impl FnOnce(&GlyphCraftApp) -> R) -> R {
     let Some(mut places) = app.places.take() else { return read(app) };
-    let before = old_window(app);
+    let before = Shown::of(app);
     places.point(app);
-    let now = old_window(app);
+    let now = Shown::of(app);
     let moved = now != before;
     places.old_models_due |= moved;
     let beside = edit_beside(&places);
@@ -1521,13 +1523,6 @@ pub fn menus_read(app: &mut GlyphCraftApp) {
     app.drain();
 }
 
-/// What the old window shows: whether Font View is in front, the glyph and the master.
-type Shown = (bool, Option<String>, Option<String>);
-
-fn old_window(app: &GlyphCraftApp) -> Shown {
-    (app.view.tabs.font_view_shows(), app.view.glyph.clone(), app.view.layers.master.clone())
-}
-
 /// Commands are about to run. While Edit shows beside the place that has the keys, the old window shows Edit's letter;
 /// for the commands it shows what that other place has chosen. What it shows then, when that took a change.
 pub(crate) fn take_old_window(app: &mut GlyphCraftApp) -> Option<Shown> {
@@ -1535,19 +1530,19 @@ pub(crate) fn take_old_window(app: &mut GlyphCraftApp) -> Option<Shown> {
         return None;
     }
     let places = app.places.take()?;
-    let before = old_window(app);
+    let before = Shown::of(app);
     if edit_beside(&places) {
         places.point(app);
     }
     app.places = Some(places);
-    let now = old_window(app);
+    let now = Shown::of(app);
     (now != before).then_some(now)
 }
 
-/// Hands the old window back to Edit after [`take_old_window`]. When a command went elsewhere in it, Edit finds that in
-/// its next pass and goes along.
+/// Hands the old window back to Edit after [`take_old_window`]. When a command went elsewhere in it, Edit went along by itself
+/// ([`old_window`]).
 pub(crate) fn give_back(app: &mut GlyphCraftApp, taken: Option<Shown>) {
-    if taken.is_none_or(|taken| taken != old_window(app)) {
+    if taken.is_none_or(|taken| taken != Shown::of(app)) {
         return;
     }
     let Some(places) = app.places.take() else { return };
@@ -1621,6 +1616,7 @@ pub(super) fn point(app: &mut GlyphCraftApp, glyph: &str, master: Option<&str>) 
         log::warn!("{error}");
     }
     app.view_changed();
+    old_window::note(app);
 }
 
 /// Fires `command` the way a click in the window does.

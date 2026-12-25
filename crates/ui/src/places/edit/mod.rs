@@ -738,6 +738,8 @@ impl Canvas {
         let another = self.held != Some(spot);
         if another {
             self.finish_drag(cx);
+            // The linked side goes along with this letter; the one it showed before is no longer waited for.
+            self.follows = None;
         }
         let before = self.letter.clone();
         (self.held, self.was, self.chosen) = (Some(spot), Some(spot), None);
@@ -808,6 +810,8 @@ impl Canvas {
 
     /// The linked side went over to the letter `name`: it is held where a line has it, and else nothing changes here.
     fn follow(&mut self, name: Arc<str>, cx: &mut PlaceCx<'_>) {
+        // Of several letters that came during a wait the last one counts, also when it is the held one.
+        self.follows = None;
         if self.held().is_some_and(|(_, letter)| letter.name == name) {
             return;
         }
@@ -2995,6 +2999,10 @@ impl Place for Edit {
     }
 
     /// Today's panels and menus act on the letter the drawing tools point the old window at.
+    fn follows_canvas(&self) -> bool {
+        self.draws_letters()
+    }
+
     fn uses_old_models(&self) -> bool {
         true
     }
