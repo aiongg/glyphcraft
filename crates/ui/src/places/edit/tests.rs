@@ -283,6 +283,13 @@ fn two_canvases_join_their_texts_in_the_font() {
         ("noted, then taken out", "a", &[("a b", "a c"), ("a", "a c")], "a c"),
         ("noted, then changed again", "a", &[("a b", "a"), ("a b2", "a")], "a b2"),
         ("taken out and brought back", "a b", &[("b", "a b"), ("a b", "a b")], "a b"),
+        ("a copy on one", "a", &[("a a", "a")], "a a"),
+        ("a copy on one, then the other changes", "a", &[("a a", "a"), ("a a", "a1")], "a a1"),
+        ("a copy on both", "a", &[("a a", "a a")], "a a"),
+        ("one of two taken out", "a a", &[("a", "a a")], "a"),
+        ("one of two taken out on both", "a a", &[("a", "a")], "a"),
+        ("one of two taken out, then the other", "a a b", &[("a b", "a a b"), ("b", "a a b")], "b"),
+        ("one of two changed", "a a", &[("a a1", "a a")], "a a1"),
         ("taken out, then the other changes something else", "a b", &[("b", "a b"), ("b", "a b1")], "b1"),
     ];
     for (what, font, steps, expected) in rows {
@@ -297,11 +304,11 @@ fn two_canvases_join_their_texts_in_the_font() {
                 let mine = [step.0, step.1].map(|names| names.split_whitespace().map(look).collect::<Vec<_>>());
                 let order: [usize; 4] = if left_first { [0, 1, 0, 1] } else { [1, 0, 1, 0] };
                 for side in order {
-                    let now = joined(&doc.font, &known[side], &mine[side], &held);
+                    let note = joined(&doc.font, &known[side], &mine[side], &held);
                     for (known, mine) in known.iter_mut().zip(&mine) {
-                        follow(&doc.font, known, mine, &held, &now);
+                        follow(&doc.font, known, mine, &note);
                     }
-                    held = now;
+                    held = note.now;
                 }
             }
             let mut words: Vec<&str> = held["texts"].as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap()).collect();
@@ -317,7 +324,7 @@ fn two_canvases_join_their_texts_in_the_font() {
 fn a_text_the_font_lost_by_itself_is_noted_again() {
     let doc = Doc::none();
     let stack = read_by(&named_all("a b"), &doc, false);
-    let texts = stack.joined(&doc.font, &named_all("c"));
+    let texts = stack.joined(&doc.font, &named_all("c")).now;
     let words: Vec<&str> = texts["texts"].as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap()).collect();
     assert_eq!(words, ["a", "b", "c"]);
 }
@@ -327,8 +334,8 @@ fn a_word_nobody_wrote_goes_when_the_other_canvas_has_a_text() {
     let doc = Doc::none();
     let alone = json!({"texts": [{"text": "Thursday", "given": true}]});
     let stack = read_by(&alone, &doc, false);
-    assert_eq!(stack.joined(&doc.font, &named_all("a")), named_all("a"));
-    assert_eq!(stack.joined(&doc.font, &Value::Null), alone);
+    assert_eq!(stack.joined(&doc.font, &named_all("a")).now, named_all("a"));
+    assert_eq!(stack.joined(&doc.font, &Value::Null).now, alone);
 }
 
 /// The window with Edit on one side and Weights on the other, over [`font`] in a file in `dir`, and with

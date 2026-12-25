@@ -5,12 +5,11 @@ use std::sync::Arc;
 
 use glyphcraft_model::Font;
 use glyphcraft_textlayout::Item;
-use serde_json::Value;
 
 use crate::names::Names;
 use crate::part::{Part, PartAt};
 use crate::stand::Stand;
-use crate::texts::{Look, Offer, RowId, Spot, Stack, Text, TextId, With, followed};
+use crate::texts::{Look, Note, Offer, RowId, Spot, Stack, Text, TextId, With, followed};
 
 /// A letter that comes once the texts are shaped, for then alone it can be told which letters they have. There is one at a time,
 /// and whatever the person does next ends it.
@@ -165,11 +164,8 @@ pub enum EditAct {
     ForLetterShaped {
         plain: bool,
     },
-    /// A side noted its texts in the font, whose record was `before` and is `now`.
-    Noted {
-        before: Value,
-        now: Value,
-    },
+    /// A side noted its texts in the font.
+    Noted(Note),
 }
 
 impl EditAct {
@@ -187,7 +183,7 @@ impl EditAct {
                 | WaitAgain
                 | ForLetter(_)
                 | ForLetterShaped { .. }
-                | Noted { .. }
+                | Noted(_)
         )
     }
 }
@@ -557,7 +553,7 @@ impl Edit {
                     self.texts.look(with, text, &Look::Plain(true));
                 }
             }
-            EditAct::Noted { before, now } => self.texts.follow_record(with.font, before, now),
+            EditAct::Noted(note) => self.texts.follow_record(with.font, note),
         }
     }
 

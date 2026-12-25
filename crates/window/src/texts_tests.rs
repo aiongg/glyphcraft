@@ -212,11 +212,11 @@ fn saved(window: &mut Window, there: &Value) -> Value {
     let mut there = there.clone();
     for second in [false, true] {
         let texts = window.desk(second).edit().map(|edit| edit.texts()).filter(|texts| texts.is_changed());
-        let Some(now) = texts.map(|texts| texts.joined(&window.font, &there)) else { continue };
+        let Some(note) = texts.map(|texts| texts.joined(&window.font, &there)) else { continue };
         for second in [false, true] {
-            window.act(&Action::Edit { doc: DOC, second, act: EditAct::Noted { before: there.clone(), now: now.clone() } });
+            window.act(&Action::Edit { doc: DOC, second, act: EditAct::Noted(note.clone()) });
         }
-        there = now;
+        there = note.now;
     }
     there
 }
@@ -284,6 +284,71 @@ fn a_line_changed_on_one_side_is_not_brought_back_by_the_other() {
                 assert_eq!(sorted(&now).len(), sorted(&there).len() - 1, "{what}, and the other line goes");
                 assert!(!sorted(&now).contains(&line.to_string()), "{what}, and the other line goes");
                 assert_eq!(sorted(&saved(&mut window, &now)), sorted(&now), "{what}, and stays away");
+            }
+        }
+    }
+}
+
+/// Lines that are the same are counted: a copy made on one side stays beside its original, and one of two that is taken out is gone,
+/// though the other side has as many as before and notes its texts as well. So it is where the letters got other names in between,
+/// also names that were exchanged.
+#[test]
+fn lines_that_are_the_same_are_counted() {
+    let none: &[(&str, &str)] = &[];
+    let glyphs = |names: [&str; 3]| Arc::new(with_glyphs(&font(&["wght"], &[&[100.0], &[900.0]]), &names.map(|name| (name, none))));
+    let before = glyphs(["A", "B", "C"]);
+    let renamed = glyphs(["D", "B", "C"]);
+    let words = |texts: &Value| {
+        let mut all: Vec<String> = texts["texts"].as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap().trim().to_string()).collect();
+        all.sort_unstable();
+        all.join(" ")
+    };
+    type Does = fn(&mut Window, bool);
+    let act = |window: &mut Window, second, act| window.act(&Action::Edit { doc: DOC, second, act });
+    let first = |window: &Window, second| window.desk(second).edit().unwrap().texts().mine()[0].id;
+    let copy: Does = |window, second| {
+        let text = window.desk(second).edit().unwrap().texts().mine()[0].id;
+        window.act(&Action::Edit { doc: DOC, second, act: EditAct::Twice(text) });
+    };
+    let remove: Does = |window, second| {
+        let text = window.desk(second).edit().unwrap().texts().mine()[0].id;
+        window.act(&Action::Edit { doc: DOC, second, act: EditAct::Remove(text) });
+    };
+    let cases: [(&str, &str, &[(Does, bool)], &str, &str, &str); 6] = [
+        ("a copy on one side", "AB", &[(copy, true)], "/A /A /B", "/B /D /D", "/A /B /B"),
+        ("a copy on both", "AB", &[(copy, true), (copy, false)], "/A /A /B", "/B /D /D", "/A /B /B"),
+        ("one of two is taken out", "AAB", &[(remove, true)], "/A /B", "/B /D", "/A /B"),
+        ("one of two is taken out on both", "AAB", &[(remove, true), (remove, false)], "/A /B", "/B /D", "/A /B"),
+        ("both are taken out", "AAB", &[(remove, true), (remove, true)], "/B", "/B", "/A"),
+        ("the only one is taken out", "AB", &[(remove, true)], "/B", "/B", "/A"),
+    ];
+    for (what, lines, does, same, other, exchanged) in cases {
+        let changes: [(&Arc<Font>, &[(&str, &str)], &str); 3] =
+            [(&before, &[], same), (&renamed, &[("A", "D")], other), (&before, &[("A", "B"), ("B", "A")], exchanged)];
+        for (after, renames, expected) in changes {
+            for turned in [false, true] {
+                let what = format!("{what}, {renames:?}, by the first side: {turned}");
+                let mut window = Window::new(&before);
+                window.layout = Layout { first: Shown::Edit, second: Some(Shown::Edit), linked: false };
+                let texts: Vec<Text> = lines.chars().map(|c| Text::new(letters(&c.to_string()), at(&[400.0]), 80.0)).collect();
+                window.texts(texts.clone());
+                let own = window.stack().kept(&before);
+                for second in [false, true] {
+                    window.act(&Action::Texts { doc: DOC, second, texts: texts.clone(), own: Some(own.clone()), given: false });
+                    // It notes its texts, for something was changed in it and changed back.
+                    let top = first(&window, second);
+                    act(&mut window, second, EditAct::Shift { text: top, by: 1 });
+                    act(&mut window, second, EditAct::Shift { text: top, by: -1 });
+                }
+                for (does, second) in does {
+                    does(&mut window, *second != turned);
+                }
+                if !renames.is_empty() {
+                    window.tell(&before, after, renames, false);
+                }
+                let there = saved(&mut window, &own);
+                assert_eq!(words(&there), expected, "{what}");
+                assert_eq!(words(&saved(&mut window, &there)), expected, "{what}, saved again");
             }
         }
     }

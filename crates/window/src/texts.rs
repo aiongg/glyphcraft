@@ -630,65 +630,200 @@ fn list(value: &Value) -> &[Value] {
     value.get("texts").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
 }
 
-/// The texts for `font` to hold that holds `there`, from a canvas that has `mine` ([`Stack::kept`]) and knew `known`:
+/// What a canvas notes in a font ([`joined`]), as every canvas of the font is told of it ([`follow`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Note {
+    /// What the font held.
+    pub before: Value,
+    /// What it holds from now on.
+    pub now: Value,
+    /// For each text of `now` the one of `before` that it is, `None` for one that comes in.
+    from: Vec<Option<usize>>,
+}
+
+/// For each of `mine` the one of `known` that it is, which `here` has as they are saved. None is two of them, and those that are gone
+/// come last.
+fn met(known: &[Known], here: &[Value], mine: &[(Value, &Shared<Text>)]) -> Vec<Option<usize>> {
+    let mut free: Vec<(usize, &Known, &Value)> = known.iter().zip(here).enumerate().map(|(at, (known, here))| (at, known, here)).collect();
+    let find = mine.iter().map(|(saved, text)| {
+        let same = free.iter().enumerate().filter(|(_, (_, _, here))| *here == saved);
+        let (nth, _) = same.min_by_key(|(_, (_, known, _))| (known.gone, known.here.id != text.id))?;
+        Some(free.remove(nth).0)
+    });
+    find.collect()
+}
+
+/// For each of `there` the one of `known` that stands there in the font. None is two of them.
+fn stood(known: &[Known], there: &[Value]) -> Vec<Option<usize>> {
+    let mut free: Vec<(usize, &Known)> = known.iter().enumerate().filter(|(_, known)| !known.gone).collect();
+    let find = there.iter().map(|text| {
+        let nth = free.iter().position(|(_, known)| *known.there == *text)?;
+        Some(free.remove(nth).0)
+    });
+    find.collect()
+}
+
+/// The texts for `font` to hold that holds `there`, from a canvas that has `mine` ([`Stack::kept`]) and knew `known`. Of texts that are
+/// the same the font gets as many more or fewer as there are here than this canvas knew:
 ///
-/// - what is new or changed here;
-/// - what is as it was here, unless another canvas took it out or changed it;
-/// - what the font has besides, which another canvas noted.
+/// - what is new or changed here comes in, also beside another one like it;
+/// - what is as it was here stays, unless another canvas took it out or changed it;
+/// - what the font has besides, which another canvas noted, stays too.
 ///
 /// So a text that was changed on two canvases is there twice, and one that was taken out on one of them and left alone on
 /// the other is gone. The order is the one here. A word nobody wrote goes beside a text somebody did.
-pub fn joined(font: &Font, known: &[Known], mine: &[Shared<Text>], there: &Value) -> Value {
-    let known: Vec<(Value, Value, &Known)> = known.iter().map(|known| (known.here.saved(font), known.held(font), known)).collect();
-    let given = |text: &Shared<Text>| {
-        let text = text.saved(font);
-        match known.iter().find(|(here, ..)| *here == text) {
-            Some((_, held, known)) => (!known.gone).then(|| held.clone()),
-            None => Some(text),
+pub fn joined(font: &Font, known: &[Known], mine: &[Shared<Text>], there: &Value) -> Note {
+    let mine: Vec<(Value, &Shared<Text>)> = mine.iter().map(|text| (text.saved(font), text)).collect();
+    let here: Vec<Value> = known.iter().map(|known| known.here.saved(font)).collect();
+    let held: Vec<Value> = known.iter().map(|known| known.held(font)).collect();
+    let mut texts: Vec<(Value, Option<usize>)> = Vec::new();
+    for ((saved, _), at) in mine.iter().zip(met(known, &here, &mine)) {
+        // A copy of a known text is written as that one is.
+        let like = at.or_else(|| here.iter().position(|here| here == saved));
+        if at.and_then(|at| known.get(at)).is_none_or(|known| !known.gone) {
+            texts.push((like.and_then(|at| held.get(at)).unwrap_or(saved).clone(), None));
         }
-    };
-    let mut texts: Vec<Value> = mine.iter().filter_map(given).collect();
-    for text in list(there) {
-        if !known.iter().any(|(_, held, known)| *known.there == *text || held == text) && !texts.contains(text) {
-            texts.push(text.clone());
+    }
+    let own = texts.len();
+    for (nth, (text, at)) in list(there).iter().zip(stood(known, list(there))).enumerate() {
+        if let Some(held) = at.and_then(|at| held.get(at)) {
+            // It is among those from here, or was taken out here.
+            if let Some((_, from)) = texts.iter_mut().take(own).find(|(text, from)| from.is_none() && text == held) {
+                *from = Some(nth);
+            }
+        } else {
+            let like = known.iter().zip(&held).find(|(known, _)| !known.gone && *known.there == *text);
+            texts.push((like.map_or(text, |(_, held)| held).clone(), Some(nth)));
         }
     }
     let written = |text: &Value| text.get("given").and_then(Value::as_bool) != Some(true);
-    if texts.iter().any(written) {
-        texts.retain(written);
+    if texts.iter().any(|(text, _)| written(text)) {
+        texts.retain(|(text, _)| written(text));
     }
-    json!({ "texts": texts })
+    let (now, from): (Vec<Value>, Vec<Option<usize>>) = texts.into_iter().unzip();
+    Note { before: there.clone(), now: json!({ "texts": now }), from }
 }
 
-/// Brings `known` up to date for a canvas that has `mine`, after a canvas noted `now` in `font`, which held `before`.
-pub fn follow(font: &Font, known: &mut Vec<Known>, mine: &[Shared<Text>], before: &Value, now: &Value) {
-    let (before, now) = (list(before), list(now));
+/// Where a known text is in the font while [`follow`] goes through a note.
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    /// It stood there before.
+    Stood,
+    /// It did not, though no canvas took it out.
+    Absent,
+    /// Another canvas had taken it out.
+    Away,
+    /// The note is worked in.
+    Told,
+}
+
+struct Entry {
+    known: Known,
+    held: Value,
+    /// A text here is this one. Else it was taken out here.
+    shows: bool,
+    place: Place,
+}
+
+impl Entry {
+    fn stood_as(&self, text: &Value) -> bool {
+        self.place == Place::Stood && *self.known.there == *text
+    }
+
+    /// The font has it, as `text`.
+    fn stands(&mut self, text: &Value) {
+        self.known.carried = *text != self.held;
+        self.known.there = Shared::new(text.clone());
+        (self.known.gone, self.place) = (false, Place::Told);
+    }
+
+    /// The font has it no longer. While it shows here it is known as one that is gone, so that no save brings it back.
+    fn goes(&mut self) {
+        (self.known.gone, self.place) = (true, Place::Told);
+    }
+}
+
+/// Brings `known` up to date for a canvas that has `mine`, after a canvas noted `note` in `font`. A canvas that notes its texts once more
+/// then changes nothing.
+pub fn follow(font: &Font, known: &mut Vec<Known>, mine: &[Shared<Text>], note: &Note) {
+    let (before, now) = (list(&note.before), list(&note.now));
     let mine: Vec<(Value, &Shared<Text>)> = mine.iter().map(|text| (text.saved(font), text)).collect();
-    for text in known.iter_mut() {
-        let held = text.held(font);
-        if now.contains(&held) {
-            (text.there, text.carried, text.gone) = (Shared::new(held), false, false);
-        } else if now.contains(&text.there) {
-            text.gone = false;
-        } else if before.contains(&held) || before.contains(&text.there) {
-            text.gone = true;
+    let here: Vec<Value> = known.iter().map(|known| known.here.saved(font)).collect();
+    let (met, stood) = (met(known, &here, &mine), stood(known, before));
+
+    // The texts here that are none of the known ones. Each as the font gets it, and with what it is written as.
+    let mut new: Vec<(Value, &Shared<Text>, Shared<Text>)> = Vec::new();
+    for ((saved, text), _) in mine.iter().zip(&met).filter(|(_, at)| at.is_none()) {
+        let like = here.iter().position(|here| here == saved).and_then(|at| known.get(at));
+        let was = like.map_or(*text, |like| &like.was);
+        new.push((like.map_or_else(|| saved.clone(), |like| like.held(font)), *text, Shared::clone(was)));
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    for (at, known) in std::mem::take(known).into_iter().enumerate() {
+        let place = match (known.gone, stood.contains(&Some(at))) {
+            (true, _) => Place::Away,
+            (false, true) => Place::Stood,
+            (false, false) => Place::Absent,
+        };
+        let mut entry = Entry { held: known.held(font), known, shows: met.contains(&Some(at)), place };
+        if !entry.shows
+            && !entry.known.gone
+            && let Some(nth) = new.iter().position(|(text, ..)| *text == entry.held)
+        {
+            // It was taken out and written again.
+            entry.known.here = Shared::clone(new.remove(nth).1);
+            entry.shows = true;
+        }
+        // Of one that is neither here nor in the font there is nothing left to say.
+        if entry.shows || place == Place::Stood {
+            entries.push(entry);
         }
     }
-    let mut here: Vec<Value> = Vec::new();
-    known.retain(|text| {
-        let saved = text.here.saved(font);
-        let stays = !text.gone || mine.iter().any(|(mine, _)| *mine == saved);
-        if stays {
-            here.push(saved);
-        }
-        stays
-    });
-    for (saved, text) in mine {
-        if now.contains(&saved) && !here.contains(&saved) {
-            known.push(Known::new(&saved, text));
-            here.push(saved);
+
+    // Texts of the font that are the same can't be told from each other: of those, one goes that was taken out here too, else one that
+    // this canvas never had, else one that shows here.
+    let mut same: Vec<Value> = Vec::new();
+    for entry in entries.iter().filter(|entry| entry.place == Place::Stood) {
+        if !same.contains(&entry.known.there) {
+            same.push(Value::clone(&entry.known.there));
         }
     }
+    for text in &same {
+        let from = now.iter().zip(&note.from).filter(|(_, from)| from.and_then(|nth| before.get(nth)) == Some(text));
+        let mut stay: Vec<&Value> = from.map(|(now, _)| now).collect();
+        let had = before.iter().filter(|before| *before == text).count();
+        let own = entries.iter().filter(|entry| entry.stood_as(text)).count();
+        let taken = entries.iter().filter(|entry| entry.stood_as(text) && !entry.shows).count();
+        let lost = had.saturating_sub(stay.len());
+        entries.iter_mut().filter(|entry| entry.stood_as(text) && !entry.shows).take(lost).for_each(Entry::goes);
+        let lost = lost.saturating_sub(taken).saturating_sub(had.saturating_sub(own));
+        entries.iter_mut().rev().filter(|entry| entry.stood_as(text)).take(lost).for_each(Entry::goes);
+        // The canvas that noted them wrote those it knew as they are now, and left the others as they stood.
+        for now in [true, false] {
+            for entry in entries.iter_mut().filter(|entry| entry.stood_as(text)) {
+                let wanted = if now { &entry.held } else { text };
+                if let Some(nth) = stay.iter().position(|text| *text == wanted) {
+                    entry.stands(stay.swap_remove(nth));
+                }
+            }
+        }
+        entries.iter_mut().filter(|entry| entry.stood_as(text)).for_each(Entry::goes);
+    }
+
+    // What comes in is what the font had lost, else what is new here, else one that another canvas had taken out.
+    let mut added: Vec<Known> = Vec::new();
+    for (text, _) in now.iter().zip(&note.from).filter(|(_, from)| from.is_none()) {
+        if let Some(entry) = entries.iter_mut().find(|entry| entry.place == Place::Absent && entry.held == *text) {
+            entry.stands(text);
+        } else if let Some(nth) = new.iter().position(|(new, ..)| new == text) {
+            let (_, here, was) = new.remove(nth);
+            added.push(Known { here: Shared::clone(here), ..Known::new(text, &was) });
+        } else if let Some(entry) = entries.iter_mut().find(|entry| entry.place == Place::Away && entry.held == *text) {
+            entry.stands(text);
+        }
+    }
+    known.extend(entries.into_iter().filter(|entry| entry.shows || !entry.known.gone).map(|entry| entry.known));
+    known.append(&mut added);
 }
 
 /// The person's texts before a step, and the number of the font's newest undo step then.
@@ -1452,8 +1587,8 @@ impl Stack {
         self.changed.then(|| self.kept(font))
     }
 
-    /// What the font, which holds `there`, is to hold together with the texts of this canvas ([`joined`]).
-    pub fn joined(&self, font: &Font, there: &Value) -> Value {
+    /// What to note in the font, which holds `there`, so that it has the texts of this canvas as well ([`joined`]).
+    pub fn joined(&self, font: &Font, there: &Value) -> Note {
         joined(font, &self.known, &self.kept_texts(), there)
     }
 
@@ -1531,10 +1666,10 @@ impl Stack {
         stack
     }
 
-    /// A canvas noted `now` in the font, which held `before` ([`follow`]).
-    pub(crate) fn follow_record(&mut self, font: &Font, before: &Value, now: &Value) {
+    /// A canvas noted `note` in the font ([`follow`]).
+    pub(crate) fn follow_record(&mut self, font: &Font, note: &Note) {
         let mine = self.kept_texts();
-        follow(font, Shared::make_mut(&mut self.known), &mine, before, now);
+        follow(font, Shared::make_mut(&mut self.known), &mine, note);
     }
 }
 

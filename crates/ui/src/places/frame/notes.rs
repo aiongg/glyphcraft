@@ -134,12 +134,11 @@ fn give_texts(app: &mut GlyphCraftApp, id: u64, second: bool) -> Option<Told> {
     let doc = app.session.documents().iter().find(|doc| doc.id == id)?;
     let texts = app.view.state.doc(id)?.desk(second).edit().map(Edit::texts).filter(|texts| texts.is_changed())?;
     let before = font_record::get(&doc.font, RECORD).map(|(_, value)| value).unwrap_or_default();
-    let now = texts.joined(&doc.font, &before);
-    let refused = note(app, id, RECORD, &now);
+    let noted = texts.joined(&doc.font, &before);
+    let refused = note(app, id, RECORD, &noted.now);
     if refused.is_none() {
         for second in [false, true] {
-            let act = EditAct::Noted { before: before.clone(), now: now.clone() };
-            app.act(&Action::Edit { doc: id, second, act });
+            app.act(&Action::Edit { doc: id, second, act: EditAct::Noted(noted.clone()) });
         }
     }
     refused
