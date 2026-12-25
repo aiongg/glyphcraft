@@ -15,13 +15,15 @@ pub mod icon;
 pub mod panel;
 pub mod sign;
 pub mod text;
+pub mod way;
 
 pub use chip::{Chip, chip, chips, chips_out};
 pub use controls::{button, dot, icon_button, nav_button, pick, pick_width, row, segments, size_slider, switch, switch_told, tip, title};
 pub use field::{Typed, after_tab, end_typing, find, menu_left, picked, typed, typed_number, typing_ended};
 pub use icon::Icon;
 pub use sign::{badge, badge_size, mark, mark_width, sign};
-pub use text::{lay, lay_line, number, say, tell_cut, write_line};
+pub use text::{lay, lay_line, lay_lines, number, say, tell_cut, write_line};
+pub use way::{Way, from_end, from_start};
 
 use egui::{Id, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo};
 
@@ -41,9 +43,10 @@ pub fn press_on(ui: &Ui, rect: Rect, id: Id, name: &str, enabled: bool, on: bool
     if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
 }
 
-/// A part of the window with a layout of its own: what `add` draws stays inside `rect`.
+/// A part of the window with a layout of its own: what `add` draws stays inside `rect`. `layout` is written for a window
+/// that reads from the left; in one that reads from the right it is turned ([`way::layout`]).
 pub fn part<R>(ui: &mut Ui, rect: Rect, name: impl std::hash::Hash + std::fmt::Debug, layout: egui::Layout, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(layout).id_salt(name));
+    let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(way::layout(layout)).id_salt(name));
     child.set_clip_rect(ui.clip_rect().intersect(rect));
     child.spacing_mut().item_spacing = egui::Vec2::ZERO;
     add(&mut child)

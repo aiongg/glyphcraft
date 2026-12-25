@@ -345,7 +345,7 @@ icons! {
 impl Icon {
     /// The icon for craft's rows and buttons.
     pub fn spec(self) -> IconSpec<'static> {
-        IconSpec::svg(icons::id(self.name()))
+        IconSpec::svg(icons::id_as_read(self.name()))
     }
 }
 

@@ -1,0 +1,164 @@
+//! The way the window reads: from the left, or from the right in Arabic and Hebrew (docs/decisions/0011-interface-languages.md,
+//! "From the right").
+//!
+//! A part that places things by hand counts from the left in every language and takes each rect, point and anchor through
+//! [`Way`] where it draws it or lets it be pressed. The rects a part is given, and those it gives back, are always where
+//! things stand on the screen. What must not turn (letters, the canvas, sidebearings, axes) does not use it.
+
+use std::cell::Cell;
+
+use craft::i18n::Direction;
+use egui::{Align, Align2, Direction as Main, Key, Layout, Pos2, Rect, Ui};
+
+thread_local! {
+    /// Whether the window reads from the right, on its thread.
+    static FROM_RIGHT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Draws for a window that reads in `direction` from now on. The app calls it before each pass.
+pub fn set(direction: Direction) {
+    FROM_RIGHT.set(direction == Direction::Rtl);
+}
+
+/// Whether the window reads from the right.
+pub fn from_right() -> bool {
+    FROM_RIGHT.get()
+}
+
+/// Draws `add` from the left in every language: a part whose left and right are those of a letter or of code.
+pub fn as_it_is<R>(add: impl FnOnce() -> R) -> R {
+    /// Puts the way back, also when `add` does not come to its end.
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            FROM_RIGHT.set(self.0);
+        }
+    }
+    let _back = Back(FROM_RIGHT.replace(false));
+    add()
+}
+
+/// The way a room reads. Counted from the left, a place in it turns around the middle of the room when the window reads
+/// from the right, and stays as it is otherwise. Turned twice it is where it was, so the same calls lead from the screen
+/// back to what was counted: for the pointer, and for a rect another part gave.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Way {
+    /// The left and the right of the room added up, when it turns.
+    ends: Option<f32>,
+}
+
+impl Way {
+    /// The way of `room`, or of the row or the part one counts in.
+    pub fn of(room: Rect) -> Way {
+        Way { ends: from_right().then(|| room.left() + room.right()) }
+    }
+
+    /// Whether it turns.
+    pub fn turns(self) -> bool {
+        self.ends.is_some()
+    }
+
+    pub fn x(self, x: f32) -> f32 {
+        self.ends.map_or(x, |ends| ends - x)
+    }
+
+    pub fn pos(self, at: Pos2) -> Pos2 {
+        Pos2::new(self.x(at.x), at.y)
+    }
+
+    pub fn rect(self, rect: Rect) -> Rect {
+        match self.ends {
+            Some(ends) => Rect::from_min_max(Pos2::new(ends - rect.right(), rect.top()), Pos2::new(ends - rect.left(), rect.bottom())),
+            None => rect,
+        }
+    }
+
+    /// The side of a text that stands at its place: its left end becomes its right one.
+    pub fn anchor(self, anchor: Align2) -> Align2 {
+        if self.turns() { Align2([opposite(anchor.x()), anchor.y()]) } else { anchor }
+    }
+}
+
+fn opposite(align: Align) -> Align {
+    match align {
+        Align::Min => Align::Max,
+        Align::Center => Align::Center,
+        Align::Max => Align::Min,
+    }
+}
+
+/// `layout`, which is written for a window that reads from the left, for this one.
+pub fn layout(mut layout: Layout) -> Layout {
+    if from_right() {
+        match layout.main_dir {
+            Main::LeftToRight => layout.main_dir = Main::RightToLeft,
+            Main::RightToLeft => layout.main_dir = Main::LeftToRight,
+            Main::TopDown | Main::BottomUp => layout.cross_align = opposite(layout.cross_align),
+        }
+    }
+    layout
+}
+
+/// A row beside each other from where one begins to read, for `Ui::with_layout`. [`super::part`] turns its layout itself.
+pub fn from_start(align: Align) -> Layout {
+    layout(Layout::left_to_right(align))
+}
+
+/// The same from the other end.
+pub fn from_end(align: Align) -> Layout {
+    layout(Layout::right_to_left(align))
+}
+
+/// The corner the next thing in the flow of `ui` begins at, counted as in a window that reads from the left: the left of
+/// the room the flow has left. egui's own cursor has no left end in a line from the right.
+pub fn next(ui: &Ui) -> Pos2 {
+    ui.available_rect_before_wrap().min
+}
+
+/// `key` in a list or a row of choices whose next one stands to the right in English: Left and Right change places where the
+/// next one stands to the left.
+pub fn key(key: Key) -> Key {
+    match key {
+        Key::ArrowLeft if from_right() => Key::ArrowRight,
+        Key::ArrowRight if from_right() => Key::ArrowLeft,
+        key => key,
+    }
+}
+
+/// Whether a line of `text` is set from the right: the window reads that way and the text has words that do. A name out of the
+/// font, a number or code keeps its signs where they are written.
+pub fn line_from_right(text: &str) -> bool {
+    from_right() && text.chars().any(reads_from_right)
+}
+
+/// Whether `c` belongs to a script that is written from the right: the blocks Unicode keeps for them.
+fn reads_from_right(c: char) -> bool {
+    matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}' | '\u{10800}'..='\u{10fff}' | '\u{1e800}'..='\u{1efff}')
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{pos2, vec2};
+
+    use super::*;
+
+    #[test]
+    fn a_room_turns_around_its_middle_and_twice_is_as_before() {
+        let room = Rect::from_min_size(pos2(100.0, 10.0), vec2(200.0, 30.0));
+        let sign = Rect::from_min_size(pos2(108.0, 12.0), vec2(16.0, 16.0));
+        assert_eq!((Way::of(room).rect(sign), Way::of(room).anchor(Align2::LEFT_CENTER)), (sign, Align2::LEFT_CENTER));
+        set(Direction::Rtl);
+        let way = Way::of(room);
+        let turned = way.rect(sign);
+        assert_eq!(turned, Rect::from_min_size(pos2(276.0, 12.0), vec2(16.0, 16.0)));
+        assert_eq!(way.rect(turned), sign);
+        assert_eq!(way.pos(way.pos(pos2(130.0, 3.0))), pos2(130.0, 3.0));
+        assert_eq!((way.anchor(Align2::LEFT_CENTER), way.anchor(Align2::CENTER_TOP)), (Align2::RIGHT_CENTER, Align2::CENTER_TOP));
+        assert_eq!((key(Key::ArrowLeft), key(Key::ArrowUp)), (Key::ArrowRight, Key::ArrowUp));
+        assert!(as_it_is(|| !Way::of(room).turns() && key(Key::ArrowLeft) == Key::ArrowLeft));
+        assert!(Way::of(room).turns());
+        assert!(line_from_right("حرف A") && !line_from_right("\u{2212}12") && !line_from_right("A.alt"));
+        set(Direction::Ltr);
+        assert!(!line_from_right("حرف"));
+    }
+}

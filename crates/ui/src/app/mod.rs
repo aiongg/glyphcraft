@@ -1291,6 +1291,7 @@ impl ShellApp for GlyphCraftApp {
         let root = self.root.clone().tooltips(self.tooltips.show).pointer_scoped_field_wheel(self.places.is_some());
         let mut input = FrameInput::new(root).host(Arc::clone(&self.host)).commands(self.command_input());
         self.follow_theme(&mut input);
+        crate::places::kit::way::set(input.root.direction);
         input
     }
 

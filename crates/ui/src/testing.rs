@@ -108,6 +108,7 @@ impl TestApp {
         input.root.tooltips = true;
         if self.right_to_left {
             input.root.direction = craft::i18n::Direction::Rtl;
+            crate::places::kit::way::set(input.root.direction);
         }
         self.frames.root(input.root);
         self.frames.commands(input.commands);

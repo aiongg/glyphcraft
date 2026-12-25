@@ -104,6 +104,70 @@ catalog in a test language, in which every row is longer, accented and in bracke
 is not translatable yet, and a message without them has no template. (craft's own `pseudo` language marks every message,
 also one without a template.)
 
+## From the right
+
+In Arabic and Hebrew the window mirrors: the first pane, the start of every row and the first button stand on the right.
+craft's own parts do that by themselves (`Env::view().direction()`). The places lay their parts out by hand, about 800
+lines that count from the left.
+
+### Decision
+
+**Each part turns where it is laid out.** `places/kit/way.rs` holds the direction of the window. A part counts from the left in
+every language, as before, and takes a rect, a point or an anchor through `Way::of(room)` where it draws it or lets it
+be pressed. In a window from the left `Way` gives back what it was given, to the bit.
+
+- The rects a part is given, and those it gives back, are where things stand on the screen. So a part that fills its whole
+  room needs no change, and most parts of the kit are called as before.
+- `kit::part` turns its layout, `kit::from_start` and `kit::from_end` are the layouts for `Ui::with_layout`, and
+  `lay_line` begins at the end of its room where one begins to read.
+- A line is set from the right when it has words that are written so. A number, a name out of the font and code are set from
+  the left, or a minus sign would come to stand after its number.
+- `way::key` changes Left and Right in lists and rows of choices, where the next one stands to the left.
+- `icons::TURN` names the icons that point along the way one reads or show the window: the closed fold, "becomes", the
+  panes, lists. Every other icon stays as it is: undo and redo, tools, sidebearings, alignment.
+- `way::as_it_is` draws a part from the left in every language.
+
+### What never mirrors
+
+| Part | Why |
+|---|---|
+| The canvas of Edit with its rulers, handles, scroll bars and what is written on it | It shows coordinates; x grows to the right in every font |
+| Letters, words and lines of the font everywhere: lists, chips, Proof, previews | They are the work. A text runs as its script does |
+| Left and right sidebearing: their fields, icons and order. The two sides of a kerning pair and of a group | Left is the left of the letter |
+| The row of weights and the tracks of the axes, the map of Masters, curves, histograms | They are axes of a drawing, as x is. Light stays left of Bold as on the map and in the preview |
+| The reference point, alignment, arrows that move something, flip and rotate | They name a side of the drawing |
+| Numbers, code, tags, paths, shortcuts | They are written from the left in both languages |
+
+A slider that sets an amount (a size, an opacity) mirrors, as craft's do. The order of glyphs in the grid of Glyphs mirrors, since
+it is a list; the letter in each cell does not. The arrow keys follow what one sees: on the canvas and along an axis they
+stay, in lists they lead to the neighbour on that side.
+
+### The other way: mirror the drawn window and the pointer
+
+The window would be laid out from the left, and its shapes and the pointer turned as a whole. No place would change. Compared
+in the places Release and Glyphs, this is what it needs:
+
+| Question | Mirror the whole | Turn each part |
+|---|---|---|
+| Text | Every galley must be found among the shapes and moved instead of turned; its alignment in its box is not known there | The part that writes it knows the room |
+| What stays (canvas, letters, icons, text fields) | A list of exceptions in the drawn shapes, and another pointer in each. egui finds what is under the pointer before the pass, with one pointer for all of a layer | Nothing to do |
+| craft's parts, which mirror themselves | Turned twice, so each call needs an exception | As they are |
+| Menus, popovers, tooltips | They open at the rect of their button, which is the one before turning, and craft keeps them in the window by it | Right by themselves |
+| Dragging the edge of a pane | Right by the turned pointer | One line per edge |
+| `ui.elements`, `ui.click`, screen readers | Every rect must be turned once more on its way out | True by themselves |
+| Keys | The same work | The same work |
+| Windows of their own | Each needs its own turning | Right by themselves |
+| Cost per frame | A walk over all shapes of the window | One subtraction per rect |
+| A mistake | A control that cannot be pressed where it is drawn | Something stands on the wrong side, and works: what is drawn and what is pressed come from one rect |
+
+egui has no layer that mirrors (`TSTransform` moves and scales by a positive factor), so the first column would be code of our
+own under every place. The second is more edits, each of them small.
+
+### What it costs
+
+A new part that counts from the left and forgets `Way` stands wrong in two languages. The tests of the places run the window from the
+right too and look for controls that leave their pane or lie on each other.
+
 ## Why
 
 - The engine has about 6,000 places that format a message, in 30 crates. Giving each an id and typed values changes the
