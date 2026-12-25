@@ -190,9 +190,9 @@ impl Coordinates {
     }
 }
 
-/// The global guides of the target's master whose filter leaves the edited glyph out.
-pub fn out_of_scope(session: &Session, font: &Font, target: &Target) -> Vec<usize> {
-    let Some(glyph) = font.glyph(&target.glyph) else { return Vec::new() };
+/// The global guides of the target's master whose filter leaves out the edited glyph, or the letter `root` it is open inside.
+pub fn out_of_scope(session: &Session, font: &Font, target: &Target, root: Option<&str>) -> Vec<usize> {
+    let Some(glyph) = font.glyph(root.unwrap_or(&target.glyph)) else { return Vec::new() };
     let Some(master) = target.layer_in(font).and_then(|l| font.masters.iter().find(|m| m.id == l.master)) else { return Vec::new() };
     let Ok(data) = session.glyph_data() else { return Vec::new() };
     glyphcraft_engine::cmd::guide::out_of_scope(font, &data, glyph, master)
@@ -390,6 +390,8 @@ pub fn guide_shapes(cx: &PaintCx<'_>) -> Drawn {
     }
     let t = cx.tokens.overlays;
     let data = cx.overlays.data;
+    // The global guides are in the units of the letter in the line, also while a glyph is open inside it.
+    let letter = cx.of_letter();
     let local = glyph.layer.info.guides.iter().enumerate().map(|(index, g)| (GuideRef { scope: GuideScope::Local, index }, g));
     let global = data
         .global_guides
@@ -409,7 +411,8 @@ pub fn guide_shapes(cx: &PaintCx<'_>) -> Drawn {
             })
             .gamma_multiply(cx.tokens.guide_opacity);
         colors.insert(r, color);
-        let Some((left, right, knob)) = guide_line(cx, g, r.scope.into(), glyph.layer.width) else { continue };
+        let on = if r.scope == GuideScope::Global { &letter } else { cx };
+        let Some((left, right, knob)) = guide_line(on, g, r.scope.into(), glyph.layer.width) else { continue };
         let picked = cx.tools.selection.guides.contains(&r);
         let stroke = if picked && cx.tokens.hollow.is_some() {
             Stroke::new(t.guide_width * 1.5, cx.tokens.tools.selection)

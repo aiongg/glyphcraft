@@ -37,6 +37,13 @@ pub struct PaintCx<'a> {
     pub compatibility: &'a Tracked<CompatibilityModel>,
 }
 
+impl<'a> PaintCx<'a> {
+    /// This one for what is in the units of the letter in the line: the same while no glyph is open inside that one.
+    pub fn of_letter(&self) -> PaintCx<'a> {
+        PaintCx { camera: self.camera.letter(), ..*self }
+    }
+}
+
 impl PaintCx<'_> {
     /// The edited glyph, when there is one.
     pub fn glyph(&self) -> Option<&EditedGlyph> {

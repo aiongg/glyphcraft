@@ -186,8 +186,8 @@ impl Draw {
         let em = cx.view.em();
         let app = cx.old_window();
         let free = peeks::selects(app.view.tool);
-        let top = app.models.canvas.glyph.as_ref().map(|g| g.ascender)?;
-        let camera = Camera::new(app.view.canvas, top);
+        app.models.canvas.glyph.as_ref()?;
+        let camera = canvas::tools::apply::camera(app);
         let edited = Edited::of(app, em)?;
         // Measure Stems is about them, whether they show with other tools or not.
         let measures = app.view.tool == "measurement" && app.tools.options.measure == Measures::Stems;
@@ -307,8 +307,10 @@ impl Draw {
                 ..display
             };
         }
+        let placed = view.place();
         let mut props = canvas::CanvasProps {
             view: &mut view.canvas,
+            placed,
             model: &models.canvas,
             tokens: &tokens,
             display,

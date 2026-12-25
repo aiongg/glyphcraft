@@ -61,7 +61,7 @@ use std::sync::Arc;
 
 use craft::behavior::CanvasView;
 use craft::behavior::dock::Workspace;
-use craft::behavior::kurbo::Point;
+use craft::behavior::kurbo::{Affine, Point};
 use craft::host::{AppInfo, Host};
 use craft::ui::contract::Tracked;
 use craft::ui::rails::{LastUsed, RailTool, ToolSlot};
@@ -71,6 +71,7 @@ use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::app::ShellApp;
 use craft::ui::shell::embed::CloseDecision;
 use glyphcraft_engine::cmd::every_master::Open;
+use glyphcraft_engine::components::placed::has_inverse;
 use glyphcraft_engine::{Session, file_access};
 use serde_json::{Map, Value, json};
 
@@ -79,6 +80,7 @@ use self::files::Picks;
 use self::models::{Models, ProjectCx, Stamp};
 pub use self::msg::{Msg, Preview, ViewMsg};
 use self::notices::Told;
+use crate::canvas::camera::{Camera, Placed};
 use crate::shell::dock::{self, PanelId};
 use crate::shell::every_weight;
 
@@ -116,6 +118,9 @@ pub struct ViewState {
     pub lent: crate::places::frame::panels::Lent,
     /// The document canvas's view.
     pub canvas: CanvasView,
+    /// Where in the letter of the line the glyph is edited, while it is open there and not as a letter of its own. Read it
+    /// with [`ViewState::stands`]: it may still be about the glyph from before.
+    pub placed: Option<Placed>,
     /// The canvas's display toggles (View menu).
     pub display: crate::canvas::Display,
     /// The canvas edits the background of the layer (`path.editBackground`).
@@ -216,6 +221,21 @@ impl ViewState {
         let [light, dark_look] = &self.looks;
         if dark { dark_look } else { light }
     }
+
+    /// Where the edited glyph stands in the letter of the line, while it is open there.
+    pub fn stands(&self) -> Option<&Placed> {
+        self.placed.as_ref().filter(|placed| self.glyph.as_ref() == Some(&placed.glyph) && has_inverse(placed.by))
+    }
+
+    /// The edited glyph's units to those of the letter in the line, while it is open there.
+    pub fn place(&self) -> Option<Affine> {
+        self.stands().map(|placed| placed.by)
+    }
+
+    /// Screen points per unit of the edited glyph.
+    pub fn scale(&self) -> f64 {
+        Camera::new(self.canvas, 0.0).placed(self.place()).scale()
+    }
 }
 
 impl Default for ViewState {
@@ -229,6 +249,7 @@ impl Default for ViewState {
             workspace: dock::default_workspace(),
             lent: Default::default(),
             canvas: CanvasView::new(egui::Rect::NOTHING, Point::ZERO, 1.0),
+            placed: None,
             display: crate::canvas::Display::default(),
             edit_background: false,
             unchecked_masters: Default::default(),

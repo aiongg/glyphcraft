@@ -15,7 +15,7 @@ use super::numbers::Edited;
 use super::{Draw, DrawWords};
 use crate::canvas::camera::Camera;
 use crate::canvas::tools::tokens::ToolTokens;
-use crate::canvas::tools::{Over, across_guide};
+use crate::canvas::tools::{Over, across_guide, apply};
 use crate::places::shared::rulers as shared;
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, kit};
@@ -55,8 +55,10 @@ impl Draw {
             return false;
         }
         let app = cx.old_window();
-        let camera = Camera::new(app.view.canvas, app.models.canvas.glyph.as_ref().map_or(0.0, |g| g.ascender));
-        let rulers = shared::Rulers::new(room, camera.affine() * KPoint::ZERO, camera.scale());
+        let camera = apply::camera(app);
+        // They measure the letter in the line, also while a glyph is open inside it.
+        let letter = camera.letter();
+        let rulers = shared::Rulers::new(room, letter.affine() * KPoint::ZERO, letter.scale());
         rulers.paint(ui);
         let part = |rect: Rect, name: &str| ui.interact(rect, cx.slot.with(name), Sense::click_and_drag());
         let (corner, across, down) = (part(rulers.corner, "ruler corner"), part(rulers.top, "ruler top"), part(rulers.left, "ruler left"));

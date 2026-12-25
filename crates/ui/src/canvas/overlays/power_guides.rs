@@ -64,13 +64,15 @@ pub fn power_guide_shapes(cx: &PaintCx<'_>) -> Drawn {
         guide(cx, &t, layer, (Holder::Layer, g), color, |l| l.glyph.is_none(), &mut out);
     }
     let data = cx.overlays.data;
-    let own = !cx.edit_background && layer.is_master_layer();
+    // As in `guides`: the global ones are those of the letter in the line, which hold no node of a glyph open inside it.
+    let letter = cx.of_letter();
+    let own = !cx.edit_background && layer.is_master_layer() && cx.camera.by.is_none();
     for (i, g) in data.global_guides.iter().enumerate() {
         if data.out_of_scope.contains(&i) {
             continue;
         }
         let color = g.color.as_deref().and_then(parse_color).unwrap_or(t.guide_global).gamma_multiply(cx.tokens.guide_opacity);
-        guide(cx, &t, layer, (Holder::Master, g), color, |l| own && l.glyph.as_deref() == Some(glyph.name.as_str()), &mut out);
+        guide(&letter, &t, layer, (Holder::Master, g), color, |l| own && l.glyph.as_deref() == Some(glyph.name.as_str()), &mut out);
     }
     out
 }
