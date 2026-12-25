@@ -89,7 +89,7 @@ use glyphcraft_engine::{DocState, font_record};
 use glyphcraft_model::{Font, metric};
 use glyphcraft_textlayout::Item;
 use glyphcraft_tools::{Selection, ViewChange};
-use glyphcraft_window::edit::{Edit as EditState, EditAct, Waits as Awaited};
+use glyphcraft_window::edit::{Crop, Edit as EditState, EditAct, Waits as Awaited};
 use glyphcraft_window::shared::Shared;
 use glyphcraft_window::{Action, State};
 use serde_json::{Map, Value, json};
@@ -434,6 +434,35 @@ impl Canvas {
             self.turns.retain(|what| !what.names_place());
         }
         changed
+    }
+
+    /// The frame of Crop Picture, while one places it.
+    pub fn crop(&self) -> Option<&Crop> {
+        self.mine.crop()
+    }
+
+    /// The frame of Crop Picture comes. Show Image goes on, for the picture has to be in sight.
+    pub fn start_crop(&mut self, crop: Crop, cx: &mut PlaceCx<'_>) {
+        if self.crop().is_some_and(|now| now.glyph == crop.glyph && now.layer == crop.layer) {
+            return;
+        }
+        if !cx.old_window().view.display.image {
+            cx.run("view.showImage", json!({ "on": true }));
+        }
+        self.act(cx, EditAct::Crop(Some(crop)));
+    }
+
+    /// The frame goes. With `keep` the picture is cropped to it: one undo step, and none where that is the part that shows.
+    pub fn end_crop(&mut self, keep: bool, cx: &mut PlaceCx<'_>) {
+        let Some(crop) = self.crop().cloned() else { return };
+        self.act(cx, EditAct::Crop(None));
+        if !keep {
+            return;
+        }
+        let info = cx.query("image.getInfo", &json!({ "glyph": &*crop.glyph, "layer": crop.layer })).unwrap_or_default();
+        if info.get("image").and_then(drawing::crop::frame_of).is_some_and(|stored| stored != crop.rect) {
+            cx.run("image.setCrop", json!({ "glyph": &*crop.glyph, "layer": crop.layer, "rect": crop.rect }));
+        }
     }
 
     /// [`Canvas::act`] for the answer to what waited: the view commands go on to wait for the letter that comes.
@@ -2460,6 +2489,10 @@ impl Edit {
             self.canvas.leave_part(cx);
         }
         self.on = at;
+        // The frame of Crop Picture is drawn and held with the drawing tools.
+        if !self.draws_letters() {
+            self.canvas.end_crop(false, cx);
+        }
         self.turn_to(button);
         self.tell_types(cx);
         if self.needs_lines() {
@@ -2844,6 +2877,11 @@ impl Edit {
 
     /// [`Place::key`].
     fn takes_key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        // While the canvas has the keyboard these come to the frame by its tool.
+        if self.canvas.crop().is_some() && press.mods == Modifiers::NONE && !press.repeat && matches!(press.key, Key::Enter | Key::Escape) {
+            self.canvas.end_crop(press.key == Key::Enter, cx);
+            return true;
+        }
         if press.key == Key::Escape && self.canvas.give_up_drag(cx) {
             return true;
         }
@@ -3001,6 +3039,10 @@ impl Place for Edit {
             let aside = self.canvas.set_aside(cx);
             self.choose("text", cx);
             self.canvas.wait_again(aside, cx);
+        }
+        // The frame of Crop Picture is drawn and held with the drawing tools.
+        if self.canvas.crop().is_some() && !self.draws_letters() {
+            self.choose("select", cx);
         }
         if self.batch_view(ui, cx) {
             self.drag_goes_on(ui, cx);

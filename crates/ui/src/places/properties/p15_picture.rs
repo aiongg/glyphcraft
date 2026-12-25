@@ -15,8 +15,10 @@ pub struct Form {}
 impl Form {
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
         let _ = of.thing;
-        if let Some(canvas) = of.canvas.as_deref_mut() {
-            canvas.layers.picture_form(ui, cx);
+        if let Some(canvas) = of.canvas.as_deref_mut()
+            && let Some(crop) = canvas.layers.picture_form(ui, cx)
+        {
+            canvas.start_crop(crop, cx);
         }
     }
 }

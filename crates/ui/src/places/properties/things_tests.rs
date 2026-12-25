@@ -540,3 +540,46 @@ fn a_corner_shape_gets_a_smart_property_from_properties() {
     let font = t.app.session.font().unwrap();
     assert_eq!(font.glyph("_corner.foot").unwrap().info.parts.len(), 1, "{}", t.app.status);
 }
+
+/// Crop Picture puts a frame with knobs on the picture: Enter keeps it as one undo step, Escape leaves the picture as it was.
+#[test]
+fn crop_picture_keeps_the_frame_on_enter_and_drops_it_on_escape() {
+    use glyphcraft_engine::imagery::{Rgba8, to_png};
+    let file = std::env::temp_dir().join(format!("glyphcraft-crop-{}.png", std::process::id()));
+    std::fs::write(&file, to_png(&Rgba8 { width: 400, height: 300, pixels: vec![0x80; 480_000] }).unwrap()).unwrap();
+    let mut t = edit("n");
+    let master = masters(&t.app.session)[0].clone();
+    run(&mut t, "glyph.addImage", json!({"files": [file.to_string_lossy()], "glyphs": ["n"], "layer": master}));
+    t.app.view.display.image = true;
+    hold(&mut t, []);
+    t.app.select_image(true);
+    for _ in 0..200 {
+        t.frames(1);
+        if crate::canvas::images::current(&t.app).is_some_and(|(_, picture, _)| picture.size.is_some()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let crop = |t: &mut TestApp| t.app.session.query("image.getInfo", &json!({"glyph": "n", "layer": master})).unwrap()["image"]["crop"].clone();
+    // The picture lies at the origin, one pixel to a unit: its top right knob is at (400, 300).
+    let knob = |t: &mut TestApp, from: (f64, f64), to: (f64, f64)| {
+        let camera = crate::canvas::tools::apply::camera(&t.app);
+        let at = |(x, y): (f64, f64)| camera.to_screen(glyphcraft_geom::Point::new(x, y));
+        drag(t, egui::PointerButton::Primary, at(from), at(to));
+    };
+
+    let before = steps(&t);
+    tap(&mut t, "Crop Picture");
+    knob(&mut t, (400.0, 300.0), (200.0, 150.0));
+    assert_eq!((crop(&mut t), steps(&t)), (Value::Null, before), "only the frame moved so far");
+    key(&mut t, "Return", json!({}));
+    t.frames(4);
+    assert_eq!((crop(&mut t), steps(&t)), (json!([0.0, 0.0, 200.0, 150.0]), before + 1));
+
+    tap(&mut t, "Crop Picture");
+    knob(&mut t, (200.0, 150.0), (100.0, 100.0));
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert_eq!((crop(&mut t), steps(&t)), (json!([0.0, 0.0, 200.0, 150.0]), before + 1));
+    let _ = std::fs::remove_file(&file);
+}

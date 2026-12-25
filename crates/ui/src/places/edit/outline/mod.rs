@@ -11,6 +11,7 @@ use std::sync::Arc;
 use craft::ui::runtime::env::{Env, Label};
 use egui::{Align, Key, Layout, Modifiers, Order, Painter, PointerButton, Pos2, Rect, Ui, pos2, vec2};
 use glyphcraft_tools::{Held, PointerKind, Selection};
+use glyphcraft_window::edit::{Crop, EditAct};
 use serde_json::{Value, json};
 
 use self::bars::Pick;
@@ -25,7 +26,7 @@ use crate::app::catalog::SELECT_TOOL;
 use crate::canvas::hinting::INSTRUCTOR;
 use crate::canvas::tools::ToolInput;
 use crate::canvas::tools::tokens::ToolTokens;
-use crate::places::edit::drawing::{Draw, is_select, on_image, select_tool, selects, takes_press};
+use crate::places::edit::drawing::{Cropped, Draw, is_select, on_image, select_tool, selects, takes_press};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::store::WeightKey;
 use crate::places::shared::weights::Weight;
@@ -466,7 +467,17 @@ impl Tool for Outline {
         canvas.layers.color.black = canvas.text().is_some_and(|text| text.black);
         canvas.layers.below = canvas.lift(ui.ctx());
         let (clean, covered) = (canvas.clean, canvas.covered);
-        self.draw.drawing(ui, paper_id, (clean, covered), cx, &mut canvas.layers);
+        let crop = canvas.crop().cloned();
+        match self.draw.drawing(ui, paper_id, (clean, covered), crop.as_ref(), cx, &mut canvas.layers) {
+            Some(Cropped::Frame(rect)) => {
+                let frame = crop.map(|crop| Crop { rect, ..crop });
+                canvas.act(cx, EditAct::Crop(frame));
+                ui.ctx().request_repaint();
+            }
+            Some(Cropped::Keep) => canvas.end_crop(true, cx),
+            Some(Cropped::Leave) => canvas.end_crop(false, cx),
+            None => {}
+        }
         let after = cx.old_window().view.canvas;
         if after.zoom != lent.zoom || after.center != lent.center {
             let before = canvas.eye;

@@ -15,6 +15,7 @@
 //! | [`pane`] | what Properties shows of a glyph |
 
 pub(crate) mod build;
+pub(crate) mod crop;
 mod look;
 mod numbers;
 pub mod pane;
@@ -25,6 +26,7 @@ mod stays;
 pub(crate) mod stems;
 mod unlike;
 
+pub use self::crop::Cropped;
 pub use self::look::drawn;
 pub use self::peeks::{change_every, is_select, select_tool, selects, several};
 pub use self::sight::{on_image, takes_press, touches};
@@ -38,6 +40,7 @@ use egui::{Event, Id, Key, Layout, Modifiers, Painter, Rect, Ui};
 use glyphcraft_textlayout::Text;
 use glyphcraft_tools::options::Measures;
 use glyphcraft_tools::{KeyEvent, Selection};
+use glyphcraft_window::edit::Crop;
 use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
@@ -141,6 +144,10 @@ pub struct Draw {
     tabbed: Option<(Typing, bool)>,
     /// The pointer is on something that stands on the paper.
     over: bool,
+    /// The frame of Crop Picture stood here in the last pass.
+    cropped: bool,
+    /// A drag inside that frame: the frame and the point of the picture, both as they were at the press.
+    crop_press: Option<([f64; 4], (f64, f64))>,
     /// A guide is pulled out of a ruler.
     guide: Option<rules::Pull>,
     /// This drag was told that the guide or the part under it stays.
@@ -209,7 +216,17 @@ impl Draw {
     /// The canvas of today with its tools, and over it the numbers, the stems and the rulers, inside a text of Edit. The
     /// canvas is opaque: what Edit painted (the other letters, the height lines) comes in [`Layers::below`]. While Space is
     /// held (`clean`) only the letters show. The numbers stay over what is `covered` of the lower part of the paper.
-    pub fn drawing(&mut self, ui: &mut Ui, paper: Id, (clean, covered): (bool, f32), cx: &mut PlaceCx<'_>, layers: &mut Layers) {
+    ///
+    /// `crop`: the frame of Crop Picture that stands on the letter. Returns what was done to it.
+    pub fn drawing(
+        &mut self,
+        ui: &mut Ui,
+        paper: Id,
+        (clean, covered): (bool, f32),
+        crop: Option<&Crop>,
+        cx: &mut PlaceCx<'_>,
+        layers: &mut Layers,
+    ) -> Option<Cropped> {
         let look = Look::of(ui);
         self.over = false;
         let room = ui.max_rect();
@@ -335,6 +352,7 @@ impl Draw {
             under: &under,
         };
         let layout = Layout::top_down(egui::Align::Min);
+        props.tool.set_cropping(crop.is_some());
         let id = way::as_it_is(|| kit::part(ui, room, "canvas", layout, |ui| time("canvas", || canvas::show(ui, &mut props, sent))));
         self.canvas = Some(id);
         used::reads_keys(ui.ctx(), cx.slot, id);
@@ -368,6 +386,18 @@ impl Draw {
         if !(self.clean || self.types) {
             self.tell_locked(ui, room, cx);
             self.over |= self.part_stays(ui, room, cx);
+        }
+        let started = !std::mem::replace(&mut self.cropped, crop.is_some()) && crop.is_some();
+        if started {
+            // A button that keeps the keyboard would keep Enter.
+            let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
+        }
+        let end = cx.old_window().active_tool.take_crop_end();
+        let framed = crop.and_then(|crop| self.cropping(ui, room, crop, cx));
+        match end {
+            Some(true) => Some(Cropped::Keep),
+            Some(false) => Some(Cropped::Leave),
+            None => framed,
         }
     }
 

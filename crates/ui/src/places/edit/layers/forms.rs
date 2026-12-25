@@ -7,6 +7,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_engine::color::layers::ColorLayerKind;
+use glyphcraft_window::edit::Crop;
 use serde_json::{Value, json};
 
 use super::behind::{self, Edge, Source};
@@ -16,6 +17,7 @@ use crate::canvas::color::swatch;
 use crate::canvas::images::DEFAULT_ALPHA;
 use crate::places::PlaceCx;
 use crate::places::edit::color::{Here, Paint, gaps};
+use crate::places::edit::drawing::crop::frame_of;
 use crate::places::kit::panel::{self, Button, Choice, HeadIcon, IconButton, Kind, List, Number, Section, Segment, Slider, Text, Turn, follow, what};
 use crate::places::kit::{Icon, way};
 use crate::places::tokens::{Look, part};
@@ -87,17 +89,19 @@ const THICKEST: f64 = 10_000.0;
 
 impl Layers {
     /// Card P15.
-    pub(crate) fn picture_form(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    ///
+    /// Returns the frame that Crop Picture begins with, when it is pressed.
+    pub(crate) fn picture_form(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) -> Option<Crop> {
         let words = Env::of(ui).words::<FormWords>();
         let steps = StepWords::english();
         let font = Arc::clone(&cx.view.doc.font);
         let held = Arc::clone(&cx.glyph);
-        let Some(glyph) = font.glyph(&held) else { return };
-        let Some(layer) = shown(&font, cx, glyph) else { return };
+        let glyph = font.glyph(&held)?;
+        let layer = shown(&font, cx, glyph)?;
         what(ui, Kind::Icon(Icon::Picture), words.picture.as_str(), "", vec![]);
         let on = json!({ "glyph": &*held, "layer": layer });
         let info = cx.query("image.getInfo", &on).unwrap_or_default();
-        let Some(image) = info.get("image").filter(|i| !i.is_null()) else { return };
+        let image = info.get("image").filter(|i| !i.is_null())?;
         let number = |key: &str| image.get(key).and_then(Value::as_f64);
         let locked = image.get("locked").and_then(Value::as_bool).unwrap_or(false);
         let scale = image.pointer("/scale/0").and_then(Value::as_f64).filter(|s| *s > 0.0);
@@ -161,12 +165,16 @@ impl Layers {
         if let Some(picture) = glyph.layers.iter().find(|l| l.id == layer).and_then(|l| l.info.image.as_ref()) {
             self.trace.section(ui, cx, &layer, picture, glyph.info.locked, &words);
         }
+        // The frame stands on a picture that can change and is in sight.
+        let frame = frame_of(image).filter(|_| !locked && self.picture_shows() && !cx.old_window().view.edits_background());
         let pressed = Section::bare(ui, "picture.do", |ui| {
-            panel::buttons(ui, &[Button::new(words.crop.as_str()).off(true), Button::new(words.replace.as_str())])
+            panel::buttons(ui, &[Button::new(words.crop.as_str()).off(frame.is_none()), Button::new(words.replace.as_str())])
         });
         if pressed == Some(1) {
             cx.fire(CommandRef::with_params("glyph.addImage", json!({ "glyphs": [&*held], "layer": layer })));
         }
+        let rect = frame.filter(|_| pressed == Some(0))?;
+        Some(Crop { glyph: held, layer, rect })
     }
 
     /// Card P16, for the row `key`: the place of a glyph or style in the list of what stands behind.
