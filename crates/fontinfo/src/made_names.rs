@@ -42,6 +42,8 @@ const REGULAR: &str = "Regular";
 const FILE_NAME: &str = "fileName";
 /// Most bytes of a file name made here: file systems take 255, with the extension.
 const MAX_FILE_NAME: usize = 200;
+/// Bytes that hold the ending of any copy's name.
+const ENDING_ROOM: usize = 32;
 
 /// The names an export builds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -168,24 +170,38 @@ impl Distinct {
         }
     }
 
-    /// `text` with ` copy` or ` copy 2` at its end, cut to have room for it.
-    fn with_ending(self, text: &str, ending: &str) -> String {
-        let (ending, most) = match self {
-            Distinct::Full => (ending.to_string(), MAX_FIELD_BYTES),
-            Distinct::PostScript => (ending.replace(' ', ""), MAX_POSTSCRIPT_NAME),
-            Distinct::File => (ending.replace(' ', ""), MAX_FILE_NAME),
-        };
-        let mut end = text.len().min(most.saturating_sub(ending.len()));
+    /// Most bytes of a new name.
+    fn most(self) -> usize {
+        match self {
+            Distinct::Full => MAX_FIELD_BYTES,
+            Distinct::PostScript => MAX_POSTSCRIPT_NAME,
+            Distinct::File => MAX_FILE_NAME,
+        }
+    }
+
+    /// The start of `text` that leaves `room` bytes free.
+    fn cut(self, text: &str, room: usize) -> &str {
+        let mut end = text.len().min(self.most().saturating_sub(room));
         while !text.is_char_boundary(end) {
             end = end.saturating_sub(1);
         }
-        format!("{}{ending}", text.get(..end).unwrap_or(text))
+        text.get(..end).unwrap_or(text)
+    }
+
+    /// `text` with ` copy` or ` copy 2` at its end, cut to have room for it.
+    fn with_ending(self, text: &str, ending: &str) -> String {
+        let ending = if self == Distinct::Full { ending.to_string() } else { ending.replace(' ', "") };
+        format!("{}{ending}", self.cut(text, ending.len()))
     }
 }
 
 /// The names stated by the export entries of a font that have to tell one font from another.
 #[derive(Debug)]
-pub struct FontNames(HashSet<(Distinct, String)>);
+pub struct FontNames {
+    used: HashSet<(Distinct, String)>,
+    /// The number to go on with for the names that begin alike.
+    next: HashMap<(Distinct, String), usize>,
+}
 
 impl FontNames {
     pub fn of(font: &Font) -> Self {
@@ -197,19 +213,19 @@ impl FontNames {
             let files = entry.params.0.iter().filter(|p| p.name == FILE_NAME).filter_map(|p| p.value.as_str());
             names.extend(files.map(|file| (Distinct::File, file.to_string())));
         }
-        FontNames(names)
+        FontNames { used: names, next: HashMap::new() }
     }
 
     /// Gives `copy`, a copy of the export entry `original` under a name of its own, new names in place of the chosen ones that
     /// have to tell one font from another: the old text with the ending of the copy's name. `followed` is the copy after
     /// [`follow`], where the names an export builds are new already; a name that it still shares with `original` was chosen.
-    /// A name with text tokens says itself what it is made from and stays. Returns whether a name changed.
+    /// A name with text tokens says itself what it is made from and stays; a file name is exported as it is written, tokens
+    /// too. Returns whether a name changed.
     pub fn part(&mut self, original: &Instance, followed: &Instance, copy: &mut Instance) -> bool {
-        let chosen = |text: &str| !text.trim().is_empty() && !text.contains("{{{");
         let ids = |entry: &Instance| {
             let mut ids = HashSet::new();
             look_at(&entry.properties, &entry.params, &entry.user_data, &mut |name| {
-                if Distinct::of(name).is_some() && chosen(&name.text) {
+                if Distinct::of(name).is_some() && !name.text.trim().is_empty() && !name.text.contains("{{{") {
                     ids.insert(id_of(name));
                 }
             });
@@ -225,9 +241,21 @@ impl FontNames {
             if let Some(text) = new.get(&key) {
                 return Some(text.clone());
             }
-            let endings = std::iter::once(ending.to_string()).chain((2..=self.0.len().saturating_add(2)).map(|n| format!(" copy {n}")));
-            let text = endings.map(|ending| kind.with_ending(text, &ending)).find(|text| !self.0.contains(&(kind, text.clone())))?;
-            self.0.insert((kind, text.clone()));
+            let first = kind.with_ending(text, ending);
+            let text = if self.used.contains(&(kind, first.clone())) {
+                let next = self.next.entry((kind, kind.cut(text, ENDING_ROOM).to_string())).or_insert(2);
+                // One more number than there are names: one of them is free.
+                let mut numbers = *next..=next.saturating_add(self.used.len());
+                let (n, text) = numbers.find_map(|n| {
+                    let text = kind.with_ending(text, &format!(" copy {n}"));
+                    (!self.used.contains(&(kind, text.clone()))).then_some((n, text))
+                })?;
+                *next = n.saturating_add(1);
+                text
+            } else {
+                first
+            };
+            self.used.insert((kind, text.clone()));
             new.insert(key, text.clone());
             Some(text)
         };
@@ -239,7 +267,7 @@ impl FontNames {
             text
         });
         for p in copy.params.0.iter_mut().filter(|p| p.name == FILE_NAME) {
-            if let Some(text) = p.value.as_str().filter(|text| chosen(text)).and_then(|text| parted(Distinct::File, text)) {
+            if let Some(text) = p.value.as_str().filter(|text| !text.trim().is_empty()).and_then(|text| parted(Distinct::File, text)) {
                 p.set_value(Value::String(Str::new(text)));
                 any = true;
             }
