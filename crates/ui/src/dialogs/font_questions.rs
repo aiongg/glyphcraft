@@ -79,15 +79,15 @@ craft::ui::words! {
         no_versions: "glyphcraftQuestions.noVersions" = "Browse Versions: no earlier version of this file is kept. Turn on Use Versions in the General section of the settings, and each save keeps one.";
         /// The name a stored selection is offered, before a number.
         selection: "glyphcraftQuestions.selection" = "Selection";
-        left_groups: count "glyphcraftQuestions.leftGroups" = "{n} left groups" | "{n} left groups";
-        right_groups: count "glyphcraftQuestions.rightGroups" = "{n} right groups" | "{n} right groups";
+        left_groups: count "glyphcraftQuestions.leftGroups" = "{n} left group" | "{n} left groups";
+        right_groups: count "glyphcraftQuestions.rightGroups" = "{n} right group" | "{n} right groups";
         /// How many groups of left and of right sides.
         groups: template "glyphcraftQuestions.groups" = "{left}, {right}";
         no_groups: "glyphcraftQuestions.noGroups" = "no two glyphs without a group are alike enough";
         /// How many glyphs were built and skipped, and how many rules could not be used.
         built: count "glyphcraftQuestions.built" = "{n} built" | "{n} built";
         skipped: count "glyphcraftQuestions.skipped" = "{n} skipped" | "{n} skipped";
-        unusable: count "glyphcraftQuestions.unusable" = "{n} rules not used" | "{n} rules not used";
+        unusable: count "glyphcraftQuestions.unusable" = "{n} rule not used" | "{n} rules not used";
         /// `rules` is how many could not be used, and `why` what is wrong with the first.
         first_unusable: template "glyphcraftQuestions.firstUnusable" = "{rules} (line {line}: {why})";
     }
@@ -242,7 +242,7 @@ fn rule_params(v: &Map<String, Value>) -> Map<String, Value> {
 // ── The status line ────────────────────────────────────────────────────────────────────────────
 
 /// What Build Kerning Groups and Build Glyphs from Constructions did: `… : 5 left groups, 4 right groups`,
-/// `… : 12 built, 1 rules not used (line 3: …)`. `None` for any other command.
+/// `… : 12 built, 1 rule not used (line 3: …)`. `None` for any other command.
 pub fn notice(id: &str, reply: &Value) -> Option<String> {
     written(&Tongue::default(), id, reply).map(notices::plain)
 }

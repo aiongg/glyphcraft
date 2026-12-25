@@ -1,4 +1,5 @@
-// Changed for GlyphCraft: building a topology from paths fails at a step limit instead of running on. See VENDORED.md.
+// Changed for GlyphCraft: building a topology from paths fails at a step limit instead of running on, and only the two
+// sides of one split are merged. See VENDORED.md.
 //! Utilities for computing topological properties of closed paths.
 //!
 //! This consumes the output of the sweep-line algorithm and does things
@@ -1174,6 +1175,27 @@ impl<W: WindingNumber> Topology<W> {
         self.point_neighbors[idx].clockwise == self.point_neighbors[idx].counter_clockwise
     }
 
+    /// Are this output segment and its neighbor the two sides of one split of an input segment?
+    ///
+    /// Two input segments with their extrema at the same point also meet there, for example a
+    /// side that two contours share, drawn in opposite directions. Their parameters have nothing
+    /// to do with each other, so they can't be merged. Input segments are compared by value: of two
+    /// identical ones, `merge_coincident` can keep one piece of each, and those do merge.
+    fn is_split_point(&self, idx: HalfOutputSegIdx) -> bool {
+        // The input segment, the parameter of `idx` in it, and whether the monotonic piece
+        // starts (rather than ends) there.
+        let side = |idx: HalfOutputSegIdx| {
+            let orig_idx = self.orig_seg[idx.idx];
+            let (start_t, end_t) = self.segments.split_from_predecessor[orig_idx];
+            let starts = idx.is_first_half() == self.segments.positively_oriented(orig_idx);
+            let t = if starts { start_t } else { end_t };
+            (self.segments.input_segs[orig_idx], t, starts)
+        };
+        let (input, t, starts) = side(idx);
+        let (nbr_input, nbr_t, nbr_starts) = side(self.point_neighbors[idx].clockwise);
+        input == nbr_input && t == nbr_t && starts != nbr_starts
+    }
+
     /// Checks whether this output segment can merge with its neighbor.
     ///
     /// Imagine you have a single input segment that looks like this:
@@ -1287,7 +1309,7 @@ impl<W: WindingNumber> Topology<W> {
                 None
             }
         };
-        if self.is_simple_point(seg) {
+        if self.is_simple_point(seg) && self.is_split_point(seg) {
             can_merge
         } else {
             None

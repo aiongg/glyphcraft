@@ -347,6 +347,12 @@ impl ThicknessTool {
                 if !threshold(start) || cx.scene.locked {
                     return Output::handled();
                 }
+                // An undo or a script may have changed the widths since the press: what is grabbed is read again, with
+                // the widths the drag starts from.
+                let Some(grab) = control_points(cx.scene).into_iter().find(|p| p.cp == grab.cp) else {
+                    self.state = State::Idle;
+                    return Output::handled();
+                };
                 if !self.picked.contains(&grab.cp) {
                     self.picked = vec![grab.cp];
                 }
@@ -615,6 +621,18 @@ mod tests {
                 (1, Side::Right, Point::new(100.0, -5.0)),
             ]
         );
+    }
+
+    #[test]
+    fn a_drag_starts_from_the_widths_the_node_has_then_not_at_the_press() {
+        let (before, after) = (layer(Some([30.0, 5.0])), layer(Some([10.0, 5.0])));
+        let mut tool = ThicknessTool::default();
+        event(&mut tool, &before, PointerKind::Down, 100.0, 30.0, Modifiers::NONE);
+        // Undone while the button is held.
+        event(&mut tool, &after, PointerKind::Drag, 100.0, 40.0, Modifiers::NONE);
+        let undone = committed(&event(&mut tool, &after, PointerKind::Up, 100.0, 40.0, Modifiers::NONE).actions);
+        let fresh = committed(&drag(&mut ThicknessTool::default(), &after, (100.0, 10.0), (100.0, 40.0), Modifiers::NONE));
+        assert_eq!(undone, fresh, "the edge lands under the pointer");
     }
 
     #[test]

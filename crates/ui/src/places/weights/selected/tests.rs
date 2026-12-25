@@ -1,6 +1,7 @@
 //! What is marked, what one acts on and what opens are the same drawing, whatever was selected and whatever happened since.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use glyphcraft_model::PerAxis;
 use serde_json::json;
 
 use super::super::columns::Source;
@@ -24,7 +25,7 @@ fn window(linked: bool) -> TestApp {
             for at in [500.0, 650.0] {
                 let mut own = bold.clone();
                 own.id = format!("own {at}");
-                own.info.attrs.coordinates = vec![Some(at)];
+                own.info.attrs.coordinates = PerAxis::as_read(vec![Some(at)]);
                 n.layers.push(own);
             }
             n.layer_mut("m06").unwrap().shapes.clear();
@@ -144,7 +145,7 @@ fn lists_window(linked: bool) -> (TestApp, Screen) {
     let styles = |font: &mut glyphcraft_model::Font| {
         let one = font.instances.first().unwrap().clone();
         for (name, wght) in [("Light", 100.0), ("Bold", 900.0)] {
-            let style = glyphcraft_model::Instance { name: name.into(), location: vec![wght, 18.0], ..one.clone() };
+            let style = glyphcraft_model::Instance { name: name.into(), location: PerAxis::as_read(vec![wght, 18.0]), ..one.clone() };
             std::sync::Arc::make_mut(&mut font.instances).push(style);
         }
         Ok(())
@@ -156,7 +157,8 @@ fn lists_window(linked: bool) -> (TestApp, Screen) {
 }
 
 fn style(t: &TestApp, at: &[f64]) -> usize {
-    t.app.session.font().unwrap().instances.iter().position(|style| style.location == at).unwrap()
+    let font = t.app.session.font().unwrap();
+    font.instances.iter().position(|style| *style.location.in_order(&font.axes) == *at).unwrap()
 }
 
 fn pick(view: &Screen, t: &mut TestApp, pick: &Pick) {
@@ -347,7 +349,10 @@ fn properties_shows_the_master_that_is_selected() {
     t.app.places.as_mut().unwrap().beside(Some(("edit", Beside::Right)));
     t.app.places.as_mut().unwrap().link(true);
     go(&mut t, json!({"place": "edit", "second": true, "glyph": "n", "axes": {"wght": 100, "opsz": 18}}));
-    let at = |t: &TestApp, id: &str| t.app.session.font().unwrap().master(id).unwrap().location.clone();
+    let at = |t: &TestApp, id: &str| {
+        let font = t.app.session.font().unwrap();
+        font.master(id).unwrap().location.in_order(&font.axes).into_owned()
+    };
     go(&mut t, json!({"place": "weights", "view": "masters", "master": "m06"}));
     t.frames(4);
     let places = t.app.places.as_ref().unwrap();

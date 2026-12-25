@@ -101,6 +101,7 @@ impl Default for Headless {
 
 impl Backend for Headless {
     fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        self.0.look_again();
         self.0.execute(command, params).map_err(|e| match e {
             // Commands that only change the window live in the app, not in the engine.
             glyphcraft_engine::EngineError::UnknownCommand(_) => {
@@ -112,6 +113,7 @@ impl Backend for Headless {
         })
     }
     fn query(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        self.0.look_again();
         self.0.query(command, params).map_err(|e| e.to_string())
     }
     fn commands(&mut self, pattern: Option<&str>) -> Result<Value, String> {

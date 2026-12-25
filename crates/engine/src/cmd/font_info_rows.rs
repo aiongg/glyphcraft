@@ -464,15 +464,15 @@ fn axes(font: &Font, scope: Scope, targets: &[usize]) -> Value {
         }
     };
     let location = |at: usize| match scope {
-        Scope::Master => font.masters.get(at).map(|m| m.location.as_slice()),
-        _ => font.instances.get(at).map(|i| i.location.as_slice()),
+        Scope::Master => font.masters.get(at).map(|m| &m.location),
+        _ => font.instances.get(at).map(|i| &i.location),
     };
     font.axes
         .iter()
         .take(MAX_SHOWN)
         .enumerate()
         .map(|(i, a)| {
-            let value = shared(over.iter().filter_map(|t| location(*t)).map(|l| design_value(l, i)));
+            let value = shared(over.iter().filter_map(|t| location(*t)).map(|l| l.design(&font.axes, i)));
             json!({"name": a.name, "tag": a.tag, "value": value, "mixed": value.is_none() && !over.is_empty()})
         })
         .collect()

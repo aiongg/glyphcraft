@@ -115,6 +115,22 @@ fn the_documents_own_edits_are_not_listed_and_survive_taking_every_change() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The document has a sequence of its own for a glyph the file lost. A new glyph with that name would take it over.
+#[test]
+fn a_glyph_removed_on_disk_takes_the_documents_sequences_for_it_along() {
+    let (dir, path, mut s) = saved("forget");
+    for (selector, glyph) in [("FE00", "B"), ("FE01", "Z")] {
+        run(&mut s, "font.variationSequences.add", json!({ "base": "0041", "selector": selector, "glyph": glyph }));
+    }
+    other_program(&path, &[("glyph.removeGlyph", json!({ "glyphs": ["B"], "confirm": false }))]);
+    run(&mut s, "file.reviewExternalChanges", json!({ "accept": [{ "glyph": "B" }] }));
+    let font = s.font().unwrap();
+    assert!(font.glyph("B").is_none());
+    let left: Vec<&str> = font.info.variation_sequences.iter().map(|v| v.glyph.as_str()).collect();
+    assert_eq!(left, ["Z"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The file puts Y into the group N, whose pair with A comes before the one Y has with the group of A. The document has only
 /// another pair of its own.
 #[test]
@@ -175,6 +191,21 @@ fn taking_every_change_leaves_a_locked_glyph_as_it_is_and_lists_it() {
     assert_eq!(r["skipped"], json!([{ "glyph": "A", "reason": "the glyph is locked" }]));
     assert!(r["rejected"].as_u64().unwrap() >= 1, "{r}");
     assert_eq!(r["saveNeedsForce"], true, "a save would overwrite the file's A");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A locked glyph takes what the file changed beside its drawing, and stays locked.
+#[test]
+fn a_lock_set_here_outlasts_the_attributes_of_the_file() {
+    let (dir, path, mut s) = saved("lock-stays");
+    run(&mut s, "glyph.toggleLocked", json!({ "glyphs": ["A"], "locked": true }));
+    other_program(&path, &[("kerning.setLeftGroup", json!({ "glyphs": ["A"], "group": "N" }))]);
+
+    let r = run(&mut s, "file.reviewExternalChanges", json!({ "accept": [{ "glyph": "A", "attributes": true }] }));
+    let a = s.font().unwrap().glyph("A").unwrap().clone();
+    assert_eq!((a.kern_groups.left.as_deref(), a.info.locked), (Some("N"), true), "{r}");
+    assert!(r["warnings"].to_string().contains("`A` stays locked"), "{r}");
+    assert_eq!(r["skipped"], json!([]), "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

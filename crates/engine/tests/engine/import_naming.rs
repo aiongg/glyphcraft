@@ -128,6 +128,49 @@ fn a_compiled_font_opens_with_nice_names() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The tables kept for the drawing belong to the renamed font too, where a component names its glyph anew, and stay
+/// with it in its own file; a redrawn glyph ends that.
+#[test]
+fn device_tables_of_a_compiled_font_survive_the_nice_names_and_a_save() {
+    let dir = temp("device-tables");
+    let mut source = Session::with_document();
+    add_cyrillic(&mut source, ["uni0410", "uni0411", "uni04D2"], false);
+    // Use Custom Naming writes the source names into the font.
+    run(&mut source, "font.settings.set", json!({ "useCustomNaming": true }));
+    let built = dir.join("built.ttf");
+    run(&mut source, "font.compile", json!({"destination": built, "timestamp": 0}));
+    let mut sfnt = glyphcraft_tables::sfnt::read(&std::fs::read(&built).unwrap(), 0).unwrap();
+    // Nothing in the build reads the table's contents.
+    let hdmx = vec![0, 0, 0, 0, 0, 0, 0, 4];
+    sfnt.insert(*b"hdmx", hdmx.clone());
+    let legacy = dir.join("legacy.ttf");
+    std::fs::write(&legacy, glyphcraft_tables::sfnt::write(&sfnt, &Default::default()).unwrap()).unwrap();
+    let kept = |s: &mut Session, name: &str| {
+        let out = dir.join(name);
+        run(s, "font.compile", json!({"destination": out, "timestamp": 0, "passThroughTables": true}));
+        glyphcraft_tables::sfnt::read(&std::fs::read(&out).unwrap(), 0).unwrap().get(*b"hdmx").map(<[u8]>::to_vec)
+    };
+
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": legacy }));
+    assert_eq!(component_of(&s, "Adieresis-cy"), "A-cy", "the font was renamed");
+    assert_eq!(kept(&mut s, "opened.ttf"), Some(hdmx.clone()));
+
+    let project = dir.join("Kept.glyphcraft");
+    run(&mut s, "file.saveAs", json!({ "path": project }));
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": project }));
+    assert_eq!(kept(&mut s, "reopened.ttf"), Some(hdmx));
+
+    s.edit("redrawn", |f| {
+        f.glyph_mut("A-cy").unwrap().layers[0].width += 20.0;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(kept(&mut s, "redrawn.ttf"), None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The text of the glif `name` in the UFO at `ufo`, found through its `contents.plist`.
 fn glif(ufo: &Path, name: &str) -> Option<String> {
     let contents = std::fs::read_to_string(ufo.join("glyphs/contents.plist")).unwrap();

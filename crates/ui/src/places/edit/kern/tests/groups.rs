@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use egui::{PointerButton, Rect, pos2};
+use glyphcraft_model::{Component, Shape};
 use serde_json::json;
 
 use super::{group_of, kern, run, started, turned};
@@ -196,7 +197,8 @@ fn two_groups_are_joined_with_the_value_that_was_chosen() {
     assert_eq!(steps(&t), before + 1);
 }
 
-/// All four glyphs are rectangles, so the lower case ones have the same left side. o is left out of the group.
+/// All four glyphs are rectangles, so the lower case ones are alike on both sides. o is left out of the group on the left,
+/// and none is made on the right. What is left out of one side stays so while the other one shows.
 #[test]
 fn of_the_groups_from_shapes_one_takes_a_part() {
     let mut t = started(font(), "n", "o");
@@ -206,6 +208,8 @@ fn of_the_groups_from_shapes_one_takes_a_part() {
     assert!(reads(&t, "3 glyphs"));
     let before = steps(&t);
     answer(&mut t, "o");
+    answer(&mut t, "Right side");
+    answer(&mut t, "Create Group");
     assert!(reads(&t, "2 glyphs"));
     answer(&mut t, "Create 1 Group");
     let left = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().kern_groups.left.clone();
@@ -213,16 +217,43 @@ fn of_the_groups_from_shapes_one_takes_a_part() {
     assert_eq!((left(&t, "n"), steps(&t)), (left(&t, "h"), before + 1));
 }
 
+/// The Cyrillic о is the Latin one as a component. The groups of both sides are made at once, as one undo step.
+#[test]
+fn groups_from_shapes_take_a_copy_along_with_its_letter_on_both_sides() {
+    let mut s = font();
+    s.edit("a copy", |font| {
+        font.add_glyph("o-cy", vec![0x43E], 490.0)?;
+        for layer in &mut font.glyph_mut("o-cy")?.layers {
+            layer.shapes = vec![Shape::Component(Component::new("o", 0.0, 0.0))];
+        }
+        Ok(())
+    })
+    .unwrap();
+    let mut t = started(s, "n", "o");
+    let before = steps(&t);
+    key(&mut t, "G", json!({}));
+    press(&mut t, "Groups from Shapes…");
+    t.frames(4);
+    assert!(reads(&t, "4 glyphs"));
+    answer(&mut t, "Create 2 Groups");
+    let groups = |name: &str| t.app.session.font().unwrap().glyph(name).unwrap().kern_groups.clone();
+    let [letter, copy] = ["o", "o-cy"].map(groups);
+    assert!(letter.left.is_some() && letter.right.is_some());
+    assert_eq!((copy.left, copy.right), (letter.left, letter.right));
+    assert_eq!(steps(&t), before + 1);
+}
+
 /// All glyphs are boxes that begin at the same place, so each script has one group on the left. beh joins the next letter
-/// there at the beginning of a word, so that form is in none; the forms that end a word are free there.
+/// there at the beginning of a word, so that form is in none; the forms that end a word are free there. On the right those
+/// are joined, and have a group beside the one of the free letters.
 #[test]
 fn groups_from_shapes_offer_hebrew_and_arabic_with_the_forms_that_are_free_there() {
     let mut t = turned("n", "o");
     key(&mut t, "G", json!({}));
     press(&mut t, "Groups from Shapes…");
     t.frames(4);
-    assert!(reads(&t, "11 glyphs"));
-    answer(&mut t, "Create 3 Groups");
+    assert!(reads(&t, "12 glyphs"));
+    answer(&mut t, "Create 7 Groups");
     let left = |name: &str| t.app.session.font().unwrap().glyph(name).unwrap().kern_groups.left.clone();
     let scripts =
         [vec!["n", "o"], vec!["alef-hb", "dalet-hb", "resh-hb"], vec!["alef-ar", "beh-ar", "reh-ar", "reh-ar.fina", "waw-ar", "waw-ar.fina"]];
@@ -233,6 +264,16 @@ fn groups_from_shapes_offer_hebrew_and_arabic_with_the_forms_that_are_free_there
     });
     assert!(groups[0] != groups[1] && groups[1] != groups[2] && groups[0] != groups[2], "{groups:?}");
     assert_eq!((left("beh-ar.init"), left("one")), (None, None));
+}
+
+/// The large view covers the canvas: a view of a glyph is refused with that reason, and Zoom In is for the large view.
+#[test]
+fn a_view_of_a_glyph_is_refused_under_the_large_view() {
+    let mut t = grouped();
+    large(&mut t, "Pairs");
+    let why = t.error("engine.execute", json!({"command": "view.setZoom", "params": {"size": 500}}));
+    assert!(why.contains("large view"), "{why}");
+    run(&mut t, "view.zoomIn", json!({}));
 }
 
 /// h gets a foot at its right side, by which it differs from n. A press on it selects it for the bottom row.
@@ -269,6 +310,24 @@ fn delete_takes_the_selected_glyph_out_of_the_group_and_leaves_the_pair_on_the_c
     key(&mut t, "Delete", json!({}));
     assert_eq!((group_of(&t, "h"), group_of(&t, "n")), (None, Some("n".to_string())));
     assert_eq!(kern(&t, "n", "o", 0), Some(-30.0));
+}
+
+/// n shares its group with h. The popover names that group, which shows in the list, and takes another glyph.
+#[test]
+fn new_group_opens_the_group_of_a_glyph_that_has_one_and_changes_nothing() {
+    let mut t = grouped();
+    let before = steps(&t);
+    press(&mut t, "New Group");
+    let mut take = |name: &str| {
+        t.ok("ui.text", json!({ "text": name }));
+        t.frames(2);
+        key(&mut t, "Return", json!({}));
+        t.frames(3);
+        (["n", "h", "o"].map(|name| group_of(&t, name)), steps(&t) - before, reads(&t, "n, Group n"))
+    };
+    let n = Some("n".to_string());
+    assert_eq!(take("n"), ([n.clone(), n.clone(), None], 0, true));
+    assert_eq!(take("o"), ([n.clone(), n, Some("o".to_string())], 1, false));
 }
 
 #[test]

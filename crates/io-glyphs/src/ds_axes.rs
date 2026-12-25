@@ -309,7 +309,7 @@ fn take_location_labels(font: &mut Font) {
 fn take_axes(font: &mut Font) {
     let Some(at) = font.info.user_data.0.entries.iter().position(|(k, _)| k.as_str() == KEY) else { return };
     let Some(entries) = font.info.user_data.0.entries.get(at).and_then(|(_, v)| matched(font, v)) else { return };
-    let axes = std::sync::Arc::make_mut(&mut font.axes);
+    let mut axes = font.axes.edit();
     for (i, e) in entries {
         let Some(a) = axes.get_mut(i) else { continue };
         a.values = e.values;
@@ -320,5 +320,6 @@ fn take_axes(font: &mut Font) {
             a.range = e.range;
         }
     }
+    drop(axes);
     std::sync::Arc::make_mut(&mut font.info).user_data.0.remove_at(at);
 }

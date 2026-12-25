@@ -45,6 +45,7 @@ pub mod overlays;
 pub mod palette;
 pub mod palette_modules;
 pub mod params;
+pub mod picked;
 pub mod preview;
 pub mod project;
 pub mod rail;

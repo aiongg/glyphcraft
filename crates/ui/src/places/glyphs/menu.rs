@@ -14,7 +14,7 @@ use glyphcraft_model::{Font, Glyph, Shape};
 use serde_json::json;
 
 use super::data::{Set, Shown, width_of};
-use super::{Glyphs, GlyphsWords, fill};
+use super::{Glyphs, GlyphsWords};
 use crate::app::appearance::in_window;
 use crate::app::notices::counted;
 use crate::app::tongue::Tongue;
@@ -164,7 +164,7 @@ impl Glyphs {
         let names = like(cx, name, how);
         let letter = cx.view.doc.show(name);
         if names.len() < 2 {
-            cx.say(fill(words.like_none.as_str(), "letter", &letter));
+            cx.say(words.like_none.as_str());
             return;
         }
         let title = {

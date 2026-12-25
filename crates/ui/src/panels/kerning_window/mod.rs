@@ -98,9 +98,9 @@ craft::ui::words! {
         values_tip: "glyphcraftKerningWindow.valuesTip" = "A number sets every selected pair; +10, -10 or *0.9 changes each; =-10 sets a negative value";
         clean_up: "glyphcraftKerningWindow.cleanUp" = "Clean Up";
         compress: "glyphcraftKerningWindow.compress" = "Compress";
-        count: count "glyphcraftKerningWindow.count" = "{n} pairs" | "{n} pairs";
+        count: count "glyphcraftKerningWindow.count" = "{n} pair" | "{n} pairs";
         /// While a search leaves pairs out.
-        of: count "glyphcraftKerningWindow.of" = "{listed} of {n} pairs" | "{listed} of {n} pairs";
+        of: count "glyphcraftKerningWindow.of" = "{listed} of {n} pair" | "{listed} of {n} pairs";
         /// The counts before it, then the selected pairs.
         selected: count "glyphcraftKerningWindow.selected" = "{pairs}, {n} selected" | "{pairs}, {n} selected";
         /// The counts of a master that takes its kerning from another.

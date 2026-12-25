@@ -111,7 +111,7 @@ fn draw_bitmap(painter: &Painter, bitmap: &Bitmap, to_screen: Affine, tint: Colo
         return;
     }
     let size = [image.width as usize, image.height as usize];
-    let key = ("glyphcraftColorBitmap", std::sync::Arc::as_ptr(image) as usize, image.width, image.height);
+    let key = ("glyphcraftColorBitmap", bitmap.serial);
     let texture = TextureCache::texture_with(painter.ctx(), key, TextureOptions::LINEAR, || ColorImage::from_rgba_unmultiplied(size, &image.pixels));
     painter.add(textured_quad(texture, corners, tint));
 }

@@ -3,7 +3,7 @@
 use glyphcraft_compile::var::VarAxis;
 use glyphcraft_compile::var::stat::StatAxis;
 use glyphcraft_compile::{Flavour, Options, compile};
-use glyphcraft_model::{Component, Font, Path, Shape};
+use glyphcraft_model::{Component, Font, Path, PerAxis, Shape};
 use read_fonts::{FontData, FontRead};
 use write_fonts::from_obj::ToOwnedTable;
 use write_fonts::tables::gdef::{CaretValue, Gdef, LigCaretList, LigGlyph};
@@ -49,7 +49,7 @@ fn font(boxes: &[(&str, f64, f64)]) -> SfntFont {
 }
 
 fn master(name: &str, font: SfntFont, at: f64) -> Master {
-    Master { name: name.into(), font, location: vec![at] }
+    Master { name: name.into(), font, location: PerAxis::as_read(vec![at]) }
 }
 
 fn wght() -> VarAxes {

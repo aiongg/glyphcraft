@@ -401,7 +401,7 @@ fn a_master_added_from_another_font_takes_its_images_along() {
     glyphs(&mut s);
     let made = add(&mut s, 0);
     assert_eq!(last(&s), None);
-    assert!(made["warnings"].to_string().contains("1 image files"), "{made}");
+    assert!(made["warnings"].to_string().contains("1 image file"), "{made}");
 }
 
 #[test]

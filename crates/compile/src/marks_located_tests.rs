@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, PerAxis, Shape};
 use skrifa::raw::tables::gpos::{AnchorTable, PositionSubtables};
 use skrifa::raw::tables::layout::DeviceOrVariationIndex;
 use skrifa::raw::tables::variations::DeltaSetIndex;
@@ -27,7 +27,7 @@ fn layer(master: &str, shapes: Vec<Shape>, anchors: Anchors) -> Layer {
 fn brace(shapes: Vec<Shape>, anchors: Anchors) -> Layer {
     let mut l = layer("light", shapes, anchors);
     l.id = "brace".into();
-    l.info.attrs.coordinates = vec![Some(650.0)];
+    l.info.attrs.coordinates = PerAxis::as_read(vec![Some(650.0)]);
     l
 }
 
@@ -53,10 +53,10 @@ fn comp(base: &str, x: f64, y: f64) -> Shape {
 /// - `eogonek.alt` takes both from `eogonek`, moved up by 10 and 30.
 fn font() -> Font {
     let mut f = Font::new("Brace Marks");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "light".into(), name: "Light".into(), location: vec![400.0], ..Master::default() },
-        Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "light".into(), name: "Light".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() },
+        Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let glyphs = vec![
         glyph(

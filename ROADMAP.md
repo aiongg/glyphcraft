@@ -351,7 +351,7 @@ unchanged, and so are the instances (169/41/0/24).
 Left: alternate layers whose bounds are all empty (the handbook disagrees with both oracles; 3
 sources), designspace `<rules>` (3 sources), fontc's combinatorial bracket kerning and its tables
 for decreasing axes, brace sources for composites of non-exported brace glyphs, vertical
-phantom points and `VVAR`, the `OVERLAP_COMPOUND` flag, hints, subroutines and specialisation in CFF2, the variation of TrueType composites with intermediate layers, variable values in table
+phantom points and `VVAR`, hints, subroutines and specialisation in CFF2, the variation of TrueType composites with intermediate layers, variable values in table
 blocks (`fea.var.tableValues`: `BASE`, `GDEF` carets, `hhea`, `OS/2`; fea-rs rejects them), the
 axis, special-layer, instance and master commands and the UI.
 
@@ -1229,7 +1229,14 @@ on, so the engine track, where oracles prove correctness, goes first.
 - **One shape added to many glyphs** (ENG.1, engine only; no window for it yet): `glyph.shapePlaces` finds the ends of straight stems
   at a height, in every master, and says of each glyph why it has none; `glyph.addShape` hangs a corner or cap glyph there in one undo
   step, mirrored where the corner needs it. `cornerComponent.add` mirrors by itself with `mirrored: "auto"`, as the window does. A
-  serif that is only drawn is not replaced, and a corner glyph drawn for the right foot is not mirrored.
+  corner glyph drawn for the right foot is not mirrored.
+- **A shared shape made of what is drawn** (ENG.2, engine only, not built or tested yet): `cornerComponent.fromSelection` and
+  `capComponent.fromSelection` turn a drawn serif or stroke end into a corner or cap glyph in every master. The glyph looks the same,
+  which the command checks, and equal drawings of the glyph are linked in the same step. A mirrored stroke end is not.
+  `glyph.componentFromSelection` links equal drawings too, and makes an accent of the stroke that is drawn over a letter. A serif
+  that other letters only have drawn gives way to the shape with `replace` in `glyph.addShape`; `glyph.shapePlaces` names its
+  nodes (`drawings`). A drawn accent gives way to the mark with `replace` in `glyph.addMark`, where the rest of the letter is drawn
+  as its base is.
 - **Planning:** charter, clean-room policy, reference index with licences, six decision records,
   architecture, execution plan, testing plan, UI design frame, control-protocol and MCP documents.
 - **Specification:** 24 inventory files (1,009 commands, 33 tools, 182 panels, 47 settings, 241

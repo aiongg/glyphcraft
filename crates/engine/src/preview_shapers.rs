@@ -4,7 +4,8 @@
 //! A master's shaper comes from the document's last feature compile while that describes the font (`GSUB` only), else
 //! from the preview build kept for the revision, else from a build made here and kept for the other readers. An
 //! instance's comes from a build of the instance, whose parameters change its features and, in the full font, whose
-//! kerning and marks are the instance's. The last [`MAX_SHAPERS`] are kept by document revision.
+//! kerning and marks are the instance's. The last [`MAX_SHAPERS`] are kept by document revision and
+//! state of the included files ([`crate::kept_files`]).
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -26,8 +27,8 @@ pub enum PreviewPlace {
     Instance(usize),
 }
 
-/// A document, its revision, the place and whether the font is the full one.
-type Key = (u64, u64, PreviewPlace, bool);
+/// A document, its revision, its included files, the place and whether the font is the full one.
+type Key = (u64, u64, u64, PreviewPlace, bool);
 
 #[derive(Default)]
 struct Shapers(VecDeque<(Key, std::result::Result<Arc<PreviewShaper>, String>)>);
@@ -65,7 +66,7 @@ pub fn full_shaper(s: &mut Session, place: &PreviewPlace) -> Result<std::result:
 
 fn kept_or_built(s: &mut Session, place: &PreviewPlace, full: bool) -> Result<std::result::Result<Arc<PreviewShaper>, String>> {
     let doc = s.doc()?;
-    let key: Key = (doc.id, doc.revision, place.clone(), full);
+    let key: Key = (doc.id, doc.revision, s.includes_seen(doc).key, place.clone(), full);
     if let Some((_, kept)) = s.slot_mut::<Shapers>().0.iter().find(|(k, _)| *k == key) {
         return Ok(kept.clone());
     }
@@ -101,15 +102,15 @@ fn build(s: &Session, place: &PreviewPlace, full: bool) -> Result<std::result::R
     {
         return Ok(shaper_of(preview));
     }
-    let builds = s.preview_builds();
-    let result = match builds.get(doc.id, doc.revision, master) {
+    let (builds, includes) = (s.preview_builds(), s.includes_seen(doc).key);
+    let result = match builds.get(doc.id, doc.revision, master, includes) {
         Some(kept) => kept.result.clone(),
         None => {
             let result = build_previews(&doc.font, master, &options).map(Arc::new).map_err(Arc::new);
             if crate::work::cancelled() || result.as_ref().is_err_and(|e| matches!(**e, CompileError::Cancelled)) {
                 return Err(EngineError::Cancelled);
             }
-            builds.put(SharedBuild { doc: doc.id, revision: doc.revision, master: master.clone(), source_hash: None, result: result.clone() });
+            builds.put(SharedBuild { doc: doc.id, revision: doc.revision, master: master.clone(), includes, result: result.clone() });
             result
         }
     };

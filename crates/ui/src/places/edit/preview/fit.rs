@@ -111,7 +111,7 @@ fn target(font: &Font, weight: &Weight) -> Option<Target> {
         return Some(Target::Master(master.clone()));
     }
     let there = |location: &[f64]| weight.location.iter().enumerate().all(|(i, v)| (axes::design_value(location, i) - v).abs() < 1e-6);
-    font.instances.iter().position(|i| i.kind.is_none() && there(&i.location)).map(Target::Instance)
+    font.instances.iter().position(|i| i.kind.is_none() && there(&i.location.in_order(&font.axes))).map(Target::Instance)
 }
 
 fn is_hinted(glyph: &Glyph) -> bool {

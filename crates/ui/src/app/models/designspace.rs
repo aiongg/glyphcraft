@@ -5,10 +5,7 @@ use craft::ui::contract::PlainData;
 use glyphcraft_engine::fontinfo::target::instance_name;
 use glyphcraft_engine::interp::problems::{self, problems};
 use glyphcraft_engine::interp::{Designspace, Location};
-use glyphcraft_engine::model::Font;
-use glyphcraft_engine::model::axes::design_value;
-
-use crate::shell::font_info_masters::MastersTabView;
+use glyphcraft_engine::model::{Font, PerAxis};
 
 /// Most axes shown.
 pub const MAX_AXES_SHOWN: usize = 16;
@@ -66,7 +63,7 @@ pub struct MapProblem {
     pub message: String,
 }
 
-pub fn project(font: &Font, view: &MastersTabView, selected: &[usize], selected_instances: &[usize]) -> DesignspaceModel {
+pub fn project(font: &Font, (across, up): (usize, usize), selected: &[usize], selected_instances: &[usize]) -> DesignspaceModel {
     let count = font.axes.len().min(MAX_AXES_SHOWN);
     if count == 0 {
         return DesignspaceModel::default();
@@ -76,7 +73,7 @@ pub fn project(font: &Font, view: &MastersTabView, selected: &[usize], selected_
     let places = [problems::SHARED_LOCATION, problems::INSTANCE_EXTRAPOLATED];
     let placed = || found.iter().filter(|p| places.contains(&p.code));
     let ds = Designspace::new(font).ok();
-    let place = |location: &[f64]| -> Vec<f64> { (0..font.axes.len()).map(|i| design_value(location, i)).collect() };
+    let place = |location: &PerAxis<f64>| -> Vec<f64> { (0..font.axes.len()).map(|i| location.design(&font.axes, i)).collect() };
     let external = |location: &[f64]| -> Vec<f64> {
         ds.as_ref().and_then(|d| d.to_external(&Location(location.to_vec())).ok()).map_or_else(Vec::new, |u| u.0.into_iter().take(count).collect())
     };
@@ -126,7 +123,6 @@ pub fn project(font: &Font, view: &MastersTabView, selected: &[usize], selected_
         })
         .collect();
     let last = count.saturating_sub(1);
-    let (across, up) = view.map_axes.unwrap_or((0, 1));
     DesignspaceModel {
         axes,
         shown: Some((across.min(last), up.min(last))),

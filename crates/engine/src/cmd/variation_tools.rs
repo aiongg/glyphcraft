@@ -39,8 +39,8 @@ use glyphcraft_interp::places::Places;
 use glyphcraft_model::axes::{self, Mapping};
 use glyphcraft_model::plist::{Num, Str, Value as PValue};
 use glyphcraft_model::{
-    Axis, Family, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master, MasterKerning, MetricDef,
-    NumberDef, Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys, guide_data,
+    Axis, AxisId, AxisRule, Family, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master,
+    MasterKerning, MetricDef, NumberDef, Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys, guide_data,
 };
 use serde_json::{Map, Value, json};
 
@@ -103,7 +103,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Fonts to Masters",
             ["Font"],
             None,
-            "{fonts: [document title | path] (2 to 256), family?: string} open a new font with one master for each font given. Each font needs one master and the same units per em. Each is placed by its weight class (the `weightClass` parameter of its master or font, else its first static instance's class; 400 when it has none) on a `wght` axis and by its width class (as a percentage: 100 is normal) on a `wdth` axis; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font is a copy of the first one with every font's master (metric, stem and number values matched by definition), glyph layers (background and special layers included; an intermediate or alternate layer on an axis the new font does not have, or has at another place for its font, becomes a backup layer), kerning and one static instance at its master; a glyph some fonts lack has no layer for their masters. A glyph is in the kerning groups it has in the first font that has it: where another font groups it differently, that font's group kerning becomes pairs of glyphs with the same values. Images name the same files on disk. The rules and location labels of a designspace and every Axis Location are left out → {title, axes: [tag], masters: [{id, name, location: {tag: number}}], instances: number, glyphs: number, warnings: [string]}",
+            "{fonts: [document title, path or reference] (2 to 256), family?: string} open a new font with one master for each font given. Each font needs one master and the same units per em. Each is placed by its weight class (the `weightClass` parameter of its master or font, else its first static instance's class; 400 when it has none) on a `wght` axis and by its width class (as a percentage: 100 is normal) on a `wdth` axis; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font is a copy of the first one with every font's master (metric, stem and number values matched by definition), glyph layers (background and special layers included; an intermediate or alternate layer on an axis the new font does not have, or has at another place for its font, becomes a backup layer), kerning and one static instance at its master; a glyph some fonts lack has no layer for their masters. A glyph is in the kerning groups it has in the first font that has it: where another font groups it differently, that font's group kerning becomes pairs of glyphs with the same values. Images name the same files on disk. The rules and location labels of a designspace and every Axis Location are left out → {title, axes: [tag], masters: [{id, name, location: {tag: number}}], instances: number, glyphs: number, warnings: [string]}",
             always,
             merge_fonts_to_masters
         )
@@ -263,10 +263,10 @@ fn move_value(p: &Params, map: &CoordinateMap, v: f64, what: impl FnOnce() -> St
     if in_range(out) { Ok(out) } else { Err(p.bad(format!("{}: coordinate {v} would become {out}, beyond ±{MAX_COORDINATE}", what()))) }
 }
 
-/// Whether a layer has a coordinate or a range on axis `axis`.
-fn layer_on_axis(layer: &Layer, axis: usize) -> bool {
+/// Whether a layer has a coordinate or a range on `axis`.
+fn layer_on_axis(layer: &Layer, axis: AxisId) -> bool {
     let a = &layer.info.attrs;
-    a.coordinates.get(axis).is_some_and(Option::is_some) || a.axis_rules.get(axis).is_some_and(|r| r.min.is_some() || r.max.is_some())
+    a.coordinates.on(axis).is_some_and(Option::is_some) || a.axis_rules.on(axis).is_some_and(|r| r.min.is_some() || r.max.is_some())
 }
 
 /// Whether a component of the layer or its background is drawn at a location that names axis `tag`.
@@ -376,8 +376,8 @@ fn set_master_locations(s: &mut Session, v: &Value) -> Result<Value> {
         for &i in &masters {
             let Some(m) = list.get_mut(i) else { continue };
             let label = if m.name.is_empty() { m.id.clone() } else { m.name.clone() };
-            if let Some(slot) = m.location.get_mut(axis) {
-                *slot = move_value(&p, &map, *slot, || format!("master `{label}`"))?;
+            if let Some((id, old)) = font.axes.get(axis).and_then(|a| Some((a.id, *m.location.on(a.id)?))) {
+                m.location.set(id, move_value(&p, &map, old, || format!("master `{label}`"))?);
             }
             master_ids.push(m.id.clone());
         }
@@ -385,8 +385,8 @@ fn set_master_locations(s: &mut Session, v: &Value) -> Result<Value> {
         for &i in &instances {
             let Some(inst) = list.get_mut(i) else { continue };
             let label = if inst.name.is_empty() { format!("#{i}") } else { inst.name.clone() };
-            if let Some(slot) = inst.location.get_mut(axis) {
-                *slot = move_value(&p, &map, *slot, || format!("instance `{label}`"))?;
+            if let Some((id, old)) = font.axes.get(axis).and_then(|a| Some((a.id, *inst.location.on(a.id)?))) {
+                inst.location.set(id, move_value(&p, &map, old, || format!("instance `{label}`"))?);
             }
         }
         let (mut virtual_masters, mut layers, mut mapped) = (0usize, 0usize, false);
@@ -430,24 +430,25 @@ fn set_master_locations(s: &mut Session, v: &Value) -> Result<Value> {
             move_value(&p, &map, v, || "a condition of a designspace rule".to_string())
         })?;
 
+        let Some(on) = font.axes.get(axis).map(|a| a.id) else { return Ok((master_ids, virtual_masters, layers, mapped)) };
         for gi in 0..font.glyphs.len() {
-            let touched =
-                font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| layer_on_axis(l, axis) || component_on_axis(l, &tag)));
+            let touched = font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| layer_on_axis(l, on) || component_on_axis(l, &tag)));
             if !touched {
                 continue;
             }
             let Some(mut g) = font.glyphs.get_mut_at(gi) else { continue };
             let glyph = g.name.clone();
-            for layer in g.layers.iter_mut().filter(|l| layer_on_axis(l, axis)) {
+            for layer in g.layers.iter_mut().filter(|l| layer_on_axis(l, on)) {
                 let what = || format!("a special layer of glyph `{glyph}`");
                 let attrs = &mut layer.info.attrs;
-                if let Some(Some(value)) = attrs.coordinates.get_mut(axis) {
-                    *value = move_value(&p, &map, *value, what)?;
+                if let Some(Some(value)) = attrs.coordinates.on(on).copied() {
+                    attrs.coordinates.set(on, Some(move_value(&p, &map, value, what)?));
                 }
-                if let Some(rule) = attrs.axis_rules.get_mut(axis) {
+                if let Some(rule) = attrs.axis_rules.on(on).copied() {
                     let min = rule.min.map(|v| move_value(&p, &map, v, what)).transpose()?;
                     let max = rule.max.map(|v| move_value(&p, &map, v, what)).transpose()?;
-                    (rule.min, rule.max) = if reverses { (max, min) } else { (min, max) };
+                    let (min, max) = if reverses { (max, min) } else { (min, max) };
+                    attrs.axis_rules.set(on, AxisRule { min, max });
                 }
                 layers += 1;
             }
@@ -641,19 +642,23 @@ fn add_styles(s: &mut Session, copy: &str, original: &str, tag: &str) -> Result<
     let place = |location: &[f64]| (0..count).map(|i| axes::design_value(location, i)).collect::<Vec<f64>>();
     let fixed = || font.instances.iter().filter(|i| i.kind.is_none());
     let alone = fixed().next().is_none();
-    let like = font.masters.iter().find(|m| m.id == original).and_then(|m| fixed().find(|i| place(&i.location) == place(&m.location)));
+    let like = font
+        .masters
+        .iter()
+        .find(|m| m.id == original)
+        .and_then(|m| fixed().find(|i| place(&i.location.in_order(&font.axes)) == place(&m.location.in_order(&font.axes))));
     let mut steps = Vec::new();
     for m in font.masters.iter().filter(|m| alone || m.id == copy) {
         // The class a master's place on the axis `of` stands for; the one of the instance beside it, on another axis.
         let class = |of: &str, usual: f64| {
             let known = like.map(|i| axes::instance_class_value(i, of)).filter(|_| tag != of);
-            let there = || font.axes.iter().position(|a| a.tag == of).map(|i| axes::mapping(font, i).to_user(axes::design_value(&m.location, i)));
+            let there = || font.axes.iter().position(|a| a.tag == of).map(|i| axes::mapping(font, i).to_user(m.location.design(&font.axes, i)));
             known.or_else(there).filter(|v| v.is_finite()).unwrap_or(usual)
         };
         let name = if m.name.trim().is_empty() { &m.id } else { &m.name };
         steps.push(json!({
             "styleName": name,
-            "axes": location_json(font, &place(&m.location)),
+            "axes": location_json(font, &place(&m.location.in_order(&font.axes))),
             "weightClass": class("wght", 400.0).round().clamp(1.0, 1000.0),
             "widthClass": width_class(class("wdth", 100.0)),
         }));
@@ -744,7 +749,7 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("the font's axis `{tag}` is called `{}`, not `{n}`", axis.name)));
     }
     let start = match existing {
-        Some(i) => original.location.get(i).copied().unwrap_or(0.0),
+        Some(i) => original.location.in_order(&font.axes).get(i).copied().unwrap_or(0.0),
         None => given_start,
     };
     if start == location {
@@ -791,12 +796,14 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
                 if m.id == id {
                     state_location(&p, m, &axis_label, external)?;
                 } else if existing.is_none() {
-                    let own = axes::design_value(&m.location, at);
+                    let own = m.location.design(&font.axes, at);
                     state_location(&p, m, &axis_label, own)?;
                 }
             }
             Ok(())
         })?;
+        // The steps' edits of the copy are followed from here: the font before the command has no layers for it.
+        s.keep_hints(p.command())?;
         let mut results = Vec::with_capacity(steps.len());
         for (i, step) in steps.iter().enumerate() {
             let command = step.get("command").and_then(Value::as_str).unwrap_or_default();
@@ -808,10 +815,12 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
                     .map_err(|e| p.bad(format!("`commands[{i}]` (`{command}`) failed: {e}")))?;
             }
             let failed = |e: String| p.bad(format!("`commands[{i}]` (`{command}`) failed: {e}"));
+            super::host_steps::refuse(s, command, &params).map_err(|e| failed(e.to_string()))?;
             let value = s.execute(command, &params).map_err(|e| match e {
                 EngineError::Cancelled => e,
                 e => failed(e.to_string()),
             })?;
+            s.keep_hints(command).map_err(|e| failed(e.to_string()))?;
             crate::macros::hold_result(s.extensions_mut(), &value).map_err(failed)?;
             results.push(value);
         }
@@ -836,11 +845,11 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
 
 // ── font.mergeFontsToMasters ────────────────────────────────────────────────────────────────────
 
-/// The font of an open document named by title or path, else of the font file `r`, for a document
+/// The font of the open document `r`, the parameter `what`, names, else of the font file `r`, for a document
 /// that was never saved: its images name their files on disk. The second is how many image files
 /// have no place on disk.
-fn font_ref(s: &Session, r: &str) -> Result<(Arc<Font>, usize)> {
-    if let Some(d) = s.documents().iter().find(|d| d.title == r || d.path.as_deref().is_some_and(|p| p == std::path::Path::new(r))) {
+fn font_ref(s: &Session, p: &Params, what: &str, r: &str) -> Result<(Arc<Font>, usize)> {
+    if let Some(d) = super::shared::open_document(s, p, what, r)? {
         return Ok(with_images_on_disk(&d.font, ImageBase::of(d)));
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -876,13 +885,19 @@ fn merge_fonts_to_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let mut fonts = Vec::with_capacity(refs.len());
     let mut warnings = Vec::new();
     for r in &refs {
-        let (font, unfiled) = font_ref(s, r)?;
+        let (font, unfiled) = font_ref(s, &p, "fonts", r)?;
+        let label = crate::doc_ref::spoken(s, r);
         if unfiled > 0 {
             warnings.push(format!(
-                "`{r}`: {unfiled} image files are in a compressed or unsaved UFO, so its images of them name no file here; save that font as a .ufo folder or a .designspace first"
+                "`{label}`: {unfiled} {files} no file here; save that font as a .ufo folder or a .designspace first",
+                files = glyphcraft_model::noun(
+                    unfiled,
+                    "image file is in a compressed or unsaved UFO, so its images of it name",
+                    "image files are in a compressed or unsaved UFO, so its images of them name"
+                )
             ));
         }
-        fonts.push((r.to_string(), font));
+        fonts.push((label, font));
     }
     let (mut merged, notes) = merge_with_notes(&fonts).map_err(|e| p.bad(e))?;
     warnings.extend(notes);
@@ -892,8 +907,11 @@ fn merge_fonts_to_masters(s: &mut Session, v: &Value) -> Result<Value> {
         warnings.extend(super::made_names::follow(&before, &mut merged));
     }
     let axes: Vec<&str> = merged.axes.iter().map(|a| a.tag.as_str()).collect();
-    let masters: Vec<Value> =
-        merged.masters.iter().map(|m| json!({"id": m.id, "name": m.name, "location": location_json(&merged, &m.location)})).collect();
+    let masters: Vec<Value> = merged
+        .masters
+        .iter()
+        .map(|m| json!({"id": m.id, "name": m.name, "location": location_json(&merged, &m.location.in_order(&merged.axes))}))
+        .collect();
     let mut out = json!({"axes": axes, "masters": masters, "instances": merged.instances.len(), "glyphs": merged.glyphs.len(), "warnings": warnings});
     s.add_document(merged, None)?;
     let title = s.doc()?.title.clone();
@@ -1034,7 +1052,13 @@ fn merge_sources(fonts: &[(String, Arc<Font>)]) -> std::result::Result<(&Font, V
     for (label, font) in fonts {
         let master = match font.masters.as_slice() {
             [m] => m,
-            list => return Err(format!("`{label}` has {} masters: each font to merge needs exactly one", list.len())),
+            list => {
+                return Err(format!(
+                    "`{label}` has {} {masters}: each font to merge needs exactly one",
+                    list.len(),
+                    masters = glyphcraft_model::noun(list.len(), "master", "masters")
+                ));
+            }
         };
         if font.units_per_em != base.units_per_em {
             return Err(format!("`{label}` has {} units per em and the first font {}", font.units_per_em, base.units_per_em));
@@ -1080,14 +1104,21 @@ fn merge_by_style(base: &Font, sources: Vec<MergeSource<'_>>) -> std::result::Re
         let own = super::merged_layers::fit(s.font, &axes, &location(s));
         if own.set_aside > 0 {
             notes.push(format!(
-                "`{label}`: {} intermediate and alternate layers are on an axis the merged font does not have, or has at another place for this font; they are backup layers now",
-                own.set_aside
+                "`{label}`: {} {layers} on an axis the merged font does not have, or has at another place for this font; {layers_word}",
+                own.set_aside,
+                layers = glyphcraft_model::noun(own.set_aside, "intermediate or alternate layer is", "intermediate and alternate layers are"),
+                layers_word = glyphcraft_model::noun(own.set_aside, "it is a backup layer now", "they are backup layers now")
             ));
         }
         if own.moved_components > 0 {
             notes.push(format!(
-                "`{label}`: components of {} layers were drawn at a location on such an axis; they are drawn at the master now",
-                own.moved_components
+                "`{label}`: components of {} {layers} drawn at the master now",
+                own.moved_components,
+                layers = glyphcraft_model::noun(
+                    own.moved_components,
+                    "layer were drawn at a location on such an axis; they are",
+                    "layers were drawn at a location on such an axis; they are"
+                )
             ));
         }
         if glyphcraft_interp::doc_rules::document_rules(s.font).is_some() {
@@ -1114,7 +1145,12 @@ fn merge_by_style(base: &Font, sources: Vec<MergeSource<'_>>) -> std::result::Re
     }
     if crowded > 0 {
         notes.push(format!(
-            "{crowded} intermediate layers stand where a master or an intermediate layer of another font does; they are backup layers now"
+            "{crowded} {layers}",
+            layers = glyphcraft_model::noun(
+                crowded,
+                "intermediate layer stands where a master or an intermediate layer of another font does; it is a backup layer now",
+                "intermediate layers stand where a master or an intermediate layer of another font does; they are backup layers now"
+            )
         ));
     }
     leave_designspaces(&mut out);
@@ -1182,6 +1218,7 @@ fn assemble(
     location: impl Fn(&MergeSource<'_>) -> Vec<f64>,
     names: Option<&[String]>,
 ) -> std::result::Result<(Font, Vec<String>), String> {
+    let axes = Axes::from(axes);
     let metrics = merged_defs(sources, |f| f.metrics.as_slice(), same_metric);
     let stems = merged_defs(sources, |f| f.stems.as_slice(), same_stem);
     let numbers = merged_defs(sources, |f| f.numbers.as_slice(), same_number);
@@ -1216,7 +1253,7 @@ fn assemble(
         if names.is_some() {
             m.name = id.clone();
         }
-        m.location = location(src);
+        m.location = axes.at(location(src));
         m.metric_values = values_for(metrics.as_slice(), src.font.metrics.as_slice(), src.master.metric_values.as_slice(), same_metric);
         guide_data::renumber_lines(&mut m, |i| src.font.metrics.get(i).and_then(|d| metrics.iter().position(|o| same_metric(o, d))));
         m.stem_values = values_for(stems.as_slice(), src.font.stems.as_slice(), src.master.stem_values.as_slice(), same_stem);
@@ -1327,7 +1364,7 @@ fn assemble(
     let mut out = Font::clone(base);
     // A font with several masters that no single input file describes.
     out.source = Source::default();
-    out.axes = Arc::new(axes);
+    out.axes = axes;
     out.metrics = Arc::new(metrics);
     out.stems = Arc::new(stems);
     out.numbers = Arc::new(numbers);

@@ -9,10 +9,14 @@ use egui::{Rect, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::app::APP;
+use crate::places::change::plan::uses;
 use crate::places::change::recipe::{Make, Recipe};
 use crate::places::change::steps::{Kind, Step};
-use crate::places::testing::{chord, go, masters, sides, started, steps};
+use crate::places::testing::{chord, go, key, masters, parts, sides, started, started_with, steps};
 use crate::testing::TestApp;
+
+/// What is said when something would change the glyph under the view.
+const WHY: &str = "Close the view of Batch Edit first";
 
 /// Edit at n with n and o selected, and the panel open.
 fn panel() -> TestApp {
@@ -20,9 +24,13 @@ fn panel() -> TestApp {
     t.frames.screen(vec2(1440.0, 1600.0));
     go(&mut t, json!({"place": "edit", "glyph": "n"}));
     t.app.view.font_view.selected = vec!["n".into(), "o".into()];
-    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.batch", "show": true}}));
-    t.frames(6);
+    shows_panel(&mut t, true);
     t
+}
+
+fn shows_panel(t: &mut TestApp, on: bool) {
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.batch", "show": on}}));
+    t.frames(6);
 }
 
 /// The elements called exactly `name`, with where they stand.
@@ -205,7 +213,7 @@ fn copies_get_the_suffix_and_one_that_is_there_stays() {
     assert!(font.glyph("n.ss01").is_some() && font.glyph("o.ss01").is_some());
     assert_eq!((width(&t, "n", 0), steps(&t)), (n, before + 1));
     t.app.view.font_view.selected = vec!["n".into(), "h".into()];
-    t.frames(3);
+    shows_panel(&mut t, true);
     assert!(control(&mut t, "Add 1 Glyph").is_some());
 }
 
@@ -222,6 +230,29 @@ fn superscripts_and_subscripts_are_made_in_every_master() {
     for name in ["n.sups", "n.subs"] {
         let glyph = font.glyph(name).unwrap();
         assert!(masters(&t.app.session).iter().all(|m| glyph.layer(m).is_some()), "{name}");
+    }
+}
+
+#[test]
+fn numerators_of_the_panel_stand_at_the_top_of_the_figures() {
+    let mut t = panel();
+    t.app.session.execute("glyph.newGlyph", &json!({"name": "one", "unicodes": ["0031"]})).unwrap();
+    for master in masters(&t.app.session) {
+        let low = json!({"glyph": "one", "layer": master, "x": 40, "y": 0, "width": 300, "height": 500});
+        t.app.session.execute("path.addRectangle", &low).unwrap();
+    }
+    t.app.view.font_view.selected = vec!["one".into()];
+    t.frames(3);
+    press(&mut t, "New glyphs");
+    press(&mut t, "Kind");
+    let row = called(&mut t, "Subscripts / Superscripts").pop().unwrap().0;
+    click(&mut t, &row);
+    press(&mut t, "numr");
+    run(&mut t, "Add 3 Glyphs");
+    let font = t.app.session.font().unwrap();
+    for master in masters(&t.app.session) {
+        let top = font.outline("one.numr", &master).unwrap().bounding_box().y1;
+        assert!((top - 500.0).abs() <= 3.0, "{top}");
     }
 }
 
@@ -275,20 +306,511 @@ fn the_recipe_is_kept_with_the_work() {
     assert_eq!(kept(&place)["steps"][0]["kind"], json!("slant"));
 }
 
-/// The menu of a glyph in Glyphs leads here with what is selected there.
+/// The menu of a glyph in Glyphs leads here with what is selected there, and to the view once there is a step, also when the
+/// panel was open before.
 #[test]
 fn glyphs_opens_the_panel_for_its_selection() {
     let mut t = started();
     t.frames.screen(vec2(1440.0, 1600.0));
-    go(&mut t, json!({"place": "glyphs", "glyph": "n"}));
-    t.app.view.font_view.selected = vec!["n".into(), "o".into()];
-    t.app.view_changed();
+    let come = |t: &mut TestApp| {
+        go(t, json!({"place": "glyphs", "glyph": "n"}));
+        t.app.view.font_view.selected = vec!["n".into(), "o".into()];
+        t.app.view_changed();
+        t.frames(6);
+        let cell = called(t, "n").pop().expect("n stands in the grid").0;
+        t.ok("ui.click", json!({"element": cell, "button": "right"}));
+        t.frames(4);
+        crate::places::testing::press(t, "Batch Edit…");
+        t.frames(6);
+        assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("edit"));
+        assert!(control(t, "Change 2 Glyphs").is_some());
+    };
+    come(&mut t);
+    assert!(!view_shows(&mut t));
+    add(&mut t, "Slant");
+    go(&mut t, json!({"place": "edit", "glyph": "n", "tool": "kern"}));
+    assert!(!view_shows(&mut t) && control(&mut t, "Add Step").is_some());
+    come(&mut t);
+    assert!(view_shows(&mut t));
+}
+
+/// What this computer would keep of the recipe.
+fn kept(t: &mut TestApp) -> Value {
+    let mut places = t.app.places.take().unwrap();
+    let work = places.with(&mut t.app, false, |place, _| place.work()).unwrap();
+    t.app.places = Some(places);
+    work.into_iter().find(|(part, _)| *part == super::WORK).unwrap().1
+}
+
+/// A step a command brings stands alone, for all glyphs, and lands as one step that one undo takes back, the letters it made
+/// too. One's own recipe is what is kept meanwhile and is back once the panel closed. A step that is refused changes nothing.
+#[test]
+fn a_step_from_a_command_leaves_the_recipe_as_it_was() {
+    let mut t = started_with(parts());
+    t.frames.screen(vec2(1440.0, 1600.0));
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    t.app.view.font_view.selected = vec!["n".into(), "h".into()];
+    shows_panel(&mut t, true);
+    add(&mut t, "Slant");
+    shows_panel(&mut t, false);
+    let own = kept(&mut t);
+    assert_eq!(own["steps"][0]["kind"], json!("slant"));
+
+    for bad in [
+        json!({"kind": "melt", "part": "acutecomb"}),
+        json!({"kind": "accent"}),
+        json!({"kind": "accent", "part": "gravecomb.gone"}),
+        json!({"kind": "shape", "part": "acutecomb"}),
+        json!({"kind": "replace", "from": "acutecomb", "part": "acutecomb"}),
+        json!({"kind": "replace", "from": "acutecomb", "part": "_corner.foot"}),
+    ] {
+        let reply = t.call("engine.execute", json!({"command": "places.go", "params": {"place": "change", "step": bad}}));
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        t.frames(6);
+        assert!(!view_shows(&mut t) && called(&mut t, "Add Step").is_empty());
+        assert_eq!(kept(&mut t), own);
+    }
+    // The new part of a replacement may still be open: there is nothing to do yet.
+    go(&mut t, json!({"place": "change", "step": {"kind": "replace", "from": "acutecomb"}}));
     t.frames(6);
-    let cell = called(&mut t, "n").pop().expect("n stands in the grid").0;
-    t.ok("ui.click", json!({"element": cell, "button": "right"}));
-    t.frames(4);
-    crate::places::testing::press(&mut t, "Batch Edit…");
+    assert!(view_shows(&mut t) && control(&mut t, "Change 0 Glyphs").is_some());
+
+    let found = t.app.session.execute("glyph.markPlaces", &json!({"mark": "acutecomb"})).unwrap();
+    let on = found["letters"].as_array().unwrap().iter().filter(|l| l["group"] == "lacks" || l["group"] == "missing").count();
+    go(&mut t, json!({"place": "change", "step": {"kind": "accent", "part": "acutecomb"}}));
     t.frames(6);
-    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("edit"));
+    assert_eq!(kept(&mut t), own);
+    let button = format!("Change {on} Glyphs");
+    for _ in 0..600 {
+        if control(&mut t, &button).is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        t.frames(2);
+    }
+    let (font, before) = (t.app.session.font().unwrap().clone(), steps(&t));
+    run(&mut t, &button);
+    t.frames(6);
+    let after = t.app.session.font().unwrap().clone();
+    assert!(after.glyph("aacute").is_some() && after.glyph("nacute") == font.glyph("nacute"));
+    assert_eq!(steps(&t), before + 1);
+    assert!(!view_shows(&mut t) && called(&mut t, "Add Step").is_empty());
+    chord(&mut t, "z");
+    assert!(*t.app.session.font().unwrap() == font);
+
+    // Transform is for one's own recipe and glyphs, also while a step from a command is there.
+    go(&mut t, json!({"place": "change", "step": {"kind": "accent", "part": "acutecomb"}}));
+    go(&mut t, json!({"place": "edit", "transform": "batch"}));
+    t.frames(6);
     assert!(control(&mut t, "Change 2 Glyphs").is_some());
+    shows_panel(&mut t, false);
+
+    shows_panel(&mut t, true);
+    assert!(control(&mut t, "Change 2 Glyphs").is_some(), "the glyphs that were chosen are back too");
+    assert_eq!(kept(&mut t), own);
+}
+
+/// Whether the view lies over the canvas.
+fn view_shows(t: &mut TestApp) -> bool {
+    !called(t, "Show Changes").is_empty()
+}
+
+/// The glyph, or the control of the bar, called `name` in the view: its element, where it stands, and whether it is on.
+fn in_view(t: &mut TestApp, name: &str) -> (String, Rect, bool) {
+    let paper = t.app.view.canvas.rect;
+    let (id, at) = called(t, name).into_iter().find(|(_, at)| paper.contains(at.center())).unwrap_or_else(|| panic!("no `{name}` in the view"));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let one = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == id.as_str()).unwrap().clone();
+    (id, at, one["toggled"] == json!(true))
+}
+
+/// Whether the panel is open beside its icon, and whether the icon is there.
+fn panel_stands(t: &TestApp) -> (bool, bool) {
+    let layout = t.app.view.workspace.layout();
+    (t.app.places.as_ref().unwrap().dock.is_open(super::DEF.panel()), layout.opens_in_flyout(&super::DEF.panel()))
+}
+
+/// Presses it.
+fn turn(t: &mut TestApp, name: &str) {
+    let id = in_view(t, name).0;
+    click(t, &id);
+}
+
+/// The view opens with the first step and closes without a change: by Escape with the panel, whose icon stays, by a tool alone.
+#[test]
+fn the_view_opens_with_a_step_and_escape_or_a_tool_closes_it() {
+    let mut t = panel();
+    let (font, before) = (t.app.session.font().unwrap().clone(), steps(&t));
+    assert!(!view_shows(&mut t), "without a step there is nothing to see");
+    add(&mut t, "Slant");
+    assert!(view_shows(&mut t));
+    turn(&mut t, "o");
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert!(!view_shows(&mut t) && called(&mut t, "Add Step").is_empty());
+    assert_eq!(panel_stands(&t), (false, true));
+
+    shows_panel(&mut t, true);
+    assert!(view_shows(&mut t), "the step is still there");
+    assert!(control(&mut t, "Change 2 Glyphs").is_some(), "a glyph that was left out takes part again");
+    go(&mut t, json!({"place": "edit", "glyph": "n", "tool": "kern"}));
+    t.frames(4);
+    assert!(!view_shows(&mut t) && control(&mut t, "Add Step").is_some());
+    // Another place and back is not opening the panel.
+    go(&mut t, json!({"place": "proof"}));
+    go(&mut t, json!({"place": "edit"}));
+    t.frames(6);
+    assert!(!view_shows(&mut t) && control(&mut t, "Add Step").is_some());
+    // Choosing it there is, also when it stood open as one left.
+    go(&mut t, json!({"place": "proof"}));
+    shows_panel(&mut t, true);
+    assert!(view_shows(&mut t));
+    go(&mut t, json!({"place": "proof"}));
+    go(&mut t, json!({"place": "change"}));
+    t.frames(6);
+    assert!(view_shows(&mut t));
+
+    // The Text tool comes by a command of the older window.
+    shows_panel(&mut t, false);
+    shows_panel(&mut t, true);
+    assert!(view_shows(&mut t));
+    t.app.view.tool = crate::canvas::text::TEXT_TOOL;
+    t.frames(4);
+    assert!(!view_shows(&mut t) && control(&mut t, "Add Step").is_some());
+    assert!(*t.app.session.font().unwrap() == font && steps(&t) == before);
+}
+
+/// Drops an image on the canvas and gives what came of it: how many commands, and what was said.
+fn drop_image(t: &mut TestApp) -> (usize, String) {
+    t.app.sent.clear();
+    t.app.status.clear();
+    crate::canvas::images::drop::place(&mut t.app, &[std::env::temp_dir().join("n.png")]);
+    (std::mem::take(&mut t.app.sent).len(), t.app.status.clone())
+}
+
+/// A dropped image goes into the glyph of Edit also while Glyphs beside it has the keys, so the view keeps it out then too.
+#[test]
+fn a_dropped_image_waits_also_when_the_place_beside_has_the_keys() {
+    let mut t = panel();
+    go(&mut t, json!({"place": "glyphs", "second": true}));
+    let drop = |t: &mut TestApp| {
+        t.app.places.as_mut().unwrap().on_second = true;
+        t.frames(4);
+        drop_image(t)
+    };
+    assert_eq!(drop(&mut t).0, 1, "without the view it goes into the glyph");
+    add(&mut t, "Slant");
+    assert!(view_shows(&mut t));
+    assert_eq!(drop(&mut t), (0, WHY.to_string()));
+}
+
+/// With Edit on both sides the panel is the first one's, and so is the view: a recipe of the second side covers nothing. A
+/// dropped image waits whichever side has the keys: a tool that doesn't draw leaves the covered glyph the one it goes into.
+#[test]
+fn only_the_side_with_the_panel_has_the_view() {
+    let mut t = panel();
+    go(&mut t, json!({"place": "edit", "glyph": "o", "fit": false, "tool": "kern", "second": true}));
+    shows_panel(&mut t, false);
+    let kept = json!({"steps": [{"kind": "slant", "a": 10}]});
+    let mut places = t.app.places.take().unwrap();
+    for second in [false, true] {
+        places.with(&mut t.app, second, |place, _| place.take_work(super::WORK, &kept)).unwrap();
+    }
+    t.app.places = Some(places);
+    t.frames(4);
+    shows_panel(&mut t, true);
+    assert_eq!(called(&mut t, "Show Changes").len(), 1);
+    for second in [false, true] {
+        t.app.places.as_mut().unwrap().on_second = second;
+        t.frames(4);
+        assert_eq!(drop_image(&mut t), (0, WHY.to_string()), "second: {second}");
+    }
+}
+
+/// The canvas is out of sight: what is selected there can be neither deleted nor cut, moved or replaced, and no key takes
+/// another tool. Search and a dropped image don't reach it either, and say why.
+#[test]
+fn no_key_reaches_the_canvas_under_the_view() {
+    let mut t = panel();
+    // Something is selected on the canvas, and it is what was used last.
+    shows_panel(&mut t, false);
+    chord(&mut t, "a");
+    assert!(!t.app.tools.selection.is_empty());
+    shows_panel(&mut t, true);
+    add(&mut t, "Slant");
+    turn(&mut t, "o");
+    turn(&mut t, "o");
+    let (font, before) = (t.app.session.font().unwrap().clone(), steps(&t));
+    let selected = t.app.tools.selection.clone();
+    for name in ["Delete", "Backspace", "ArrowRight", "k", "t"] {
+        key(&mut t, name, json!({}));
+        assert!(view_shows(&mut t), "{name}");
+    }
+    for name in ["x", "c", "v", "d", "Backspace"] {
+        chord(&mut t, name);
+    }
+    t.frames(4);
+    assert!(*t.app.session.font().unwrap() == font && steps(&t) == before);
+    assert!(t.app.tools.selection == selected && view_shows(&mut t));
+
+    chord(&mut t, "k");
+    t.ok("ui.text", json!({"text": "Invert Selection"}));
+    t.frames(3);
+    key(&mut t, "Return", json!({}));
+    assert_eq!(crate::places::testing::said(&mut t), json!(WHY));
+    assert!(t.app.tools.selection == selected && view_shows(&mut t));
+
+    assert_eq!(drop_image(&mut t), (0, WHY.to_string()));
+}
+
+/// A glyph that was left out stays as it is and the button counts the others. The run that was shown is the one that lands:
+/// as one step, after which view and panel close over the same glyph with the same selection.
+#[test]
+fn what_the_view_shows_is_what_lands() {
+    let mut t = panel();
+    shows_panel(&mut t, false);
+    chord(&mut t, "a");
+    let selected = t.app.tools.selection.clone();
+    shows_panel(&mut t, true);
+    let (n, o, before) = (width(&t, "n", 0), width(&t, "o", 0), steps(&t));
+    add(&mut t, "Set Width");
+    enter(&mut t, "Width", "700");
+    // This step changes the spacing, so the view began with the line in use, where o need not stand.
+    turn(&mut t, "Grid");
+    turn(&mut t, "o");
+    assert!(!in_view(&mut t, "o").2 && in_view(&mut t, "n").2);
+    turn(&mut t, "Text");
+    let mut shown = 0.0;
+    for _ in 0..600 {
+        shown = f64::from(in_view(&mut t, "n").1.width()) * 1000.0 / 72.0;
+        if (shown - 700.0).abs() < 1.0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        t.frames(2);
+    }
+    assert!((shown - 700.0).abs() < 1.0, "n is {shown} wide in the view, {n} in the font");
+    assert_eq!((width(&t, "n", 0), steps(&t)), (n, before), "the view changes nothing");
+
+    run(&mut t, "Change 1 Glyph");
+    t.frames(4);
+    assert_eq!((width(&t, "n", 0), width(&t, "o", 0), steps(&t)), (700.0, o, before + 1));
+    assert!(!view_shows(&mut t) && called(&mut t, "Add Step").is_empty());
+    assert_eq!(panel_stands(&t), (false, true));
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"], json!("n"));
+    assert!(t.app.tools.selection == selected);
+    chord(&mut t, "z");
+    assert_eq!(width(&t, "n", 0), n);
+}
+
+/// Undo under the view takes back the font's step, not one of a text.
+#[test]
+fn undo_with_the_view_open_is_the_font_s() {
+    let mut t = panel();
+    let n = width(&t, "n", 0);
+    t.app.session.execute("spacing.setWidth", &json!({"glyphs": ["n"], "value": 555})).unwrap();
+    t.app.view_changed();
+    add(&mut t, "Slant");
+    turn(&mut t, "o");
+    chord(&mut t, "z");
+    t.frames(4);
+    assert!(view_shows(&mut t));
+    assert_eq!(width(&t, "n", 0), n);
+}
+
+/// A recipe that was kept does not cover the canvas by itself: neither when it is read nor in the passes after, only once
+/// somebody changes it or opens the panel.
+#[test]
+fn a_kept_recipe_waits_for_somebody_to_look_at_it() {
+    let mut t = panel();
+    keeps(&mut t, &json!({"steps": [{"kind": "slant", "a": 10}]}));
+    assert!(control(&mut t, "Change 2 Glyphs").is_some());
+    assert!(!view_shows(&mut t));
+    shows_panel(&mut t, false);
+    shows_panel(&mut t, true);
+    assert!(view_shows(&mut t));
+}
+
+/// Edit at the first of `selected` in the font of [`parts`], with those glyphs selected and the panel open.
+fn panel_with_parts(selected: &[&str]) -> TestApp {
+    let mut t = started_with(parts());
+    t.frames.screen(vec2(1440.0, 1600.0));
+    go(&mut t, json!({"place": "edit", "glyph": selected[0]}));
+    t.app.view.font_view.selected = selected.iter().map(|name| (*name).into()).collect();
+    shows_panel(&mut t, true);
+    t
+}
+
+/// Opens the list `field` of the panel and takes `value`.
+fn pick(t: &mut TestApp, field: &str, value: &str) {
+    press(t, field);
+    let row = called(t, value).pop().unwrap_or_else(|| panic!("no `{value}` in `{field}`")).0;
+    click(t, &row);
+}
+
+/// What `ui.elements` tells of the control of the panel called `name`.
+fn state(t: &mut TestApp, name: &str) -> Value {
+    let id = control(t, name).unwrap_or_else(|| panic!("no `{name}` in the panel"));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().find(|e| e["id"] == id.as_str()).unwrap().clone()
+}
+
+/// Whether a list called `name` stands in the panel; the bar of the window has some of the same names.
+fn has_list(t: &mut TestApp, name: &str) -> bool {
+    control(t, name).is_some() && state(t, name)["role"] == "comboBox"
+}
+
+/// Waits until the glyphs of the steps are known and the main button is called `name`.
+fn settles(t: &mut TestApp, name: &str) {
+    for _ in 0..600 {
+        if control(t, name).is_some() && state(t, name)["enabled"] == true {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        t.frames(2);
+    }
+    panic!("the button is not `{name}`");
+}
+
+/// An accent is chosen in the panel. The letters with another form of it are off until the check over them is pressed, and
+/// the number in the button follows. They change with the others in one step; a drawn accent stays.
+#[test]
+fn the_check_of_a_group_takes_its_glyphs_in() {
+    let mut t = panel_with_parts(&["cacute", "Eacute", "nacute"]);
+    assert!(has_list(&mut t, "Masters"));
+    add(&mut t, "Add Accent");
+    assert_eq!(state(&mut t, "Change 0 Glyphs")["enabled"], json!(false), "the font has two accents, and none is chosen");
+    assert!(!has_list(&mut t, "Masters"), "an accent goes into every master");
+    assert_eq!(state(&mut t, "New glyphs")["enabled"], json!(false));
+
+    pick(&mut t, "Accent", "acutecomb");
+    settles(&mut t, "Change 1 Glyph");
+    assert!(in_view(&mut t, "cacute").2 && !in_view(&mut t, "Eacute").2 && !in_view(&mut t, "Other Accent").2);
+    turn(&mut t, "Other Accent");
+    assert!(in_view(&mut t, "Eacute").2 && in_view(&mut t, "Other Accent").2);
+    let (font, before) = (t.app.session.font().unwrap().clone(), steps(&t));
+    run(&mut t, "Change 2 Glyphs");
+    let after = t.app.session.font().unwrap().clone();
+    let has = |name: &str, part: &str| uses(after.glyph(name).unwrap(), part);
+    assert!(has("cacute", "acutecomb") && has("Eacute", "acutecomb") && !has("Eacute", "acutecomb.001"));
+    assert_eq!(after.glyph("nacute"), font.glyph("nacute"));
+    assert_eq!(steps(&t), before + 1);
+    chord(&mut t, "z");
+    assert!(*t.app.session.font().unwrap() == font);
+}
+
+/// The side goes with the height until somebody chooses one, and is there only for a corner shape. Another shape gives way
+/// once its group is switched on.
+#[test]
+fn a_shape_is_added_with_its_height_and_side() {
+    let mut t = panel_with_parts(&["n", "h", "H"]);
+    add(&mut t, "Add Shape");
+    assert!(has_list(&mut t, "Masters") && control(&mut t, "Both").is_none());
+    pick(&mut t, "Shape", "_corner.foot");
+    assert_eq!(state(&mut t, "Both")["toggled"], json!(true));
+    pick(&mut t, "Height", "x-height");
+    assert_eq!(state(&mut t, "Left")["toggled"], json!(true));
+    pick(&mut t, "Height", "Baseline");
+    assert_eq!(state(&mut t, "Both")["toggled"], json!(true));
+    press(&mut t, "Right");
+    pick(&mut t, "Height", "x-height");
+    assert_eq!(state(&mut t, "Right")["toggled"], json!(true), "somebody chose it");
+    press(&mut t, "Both");
+    pick(&mut t, "Height", "Baseline");
+
+    settles(&mut t, "Change 2 Glyphs");
+    turn(&mut t, "Other Shape");
+    let (font, before) = (t.app.session.font().unwrap().clone(), steps(&t));
+    run(&mut t, "Change 3 Glyphs");
+    let after = t.app.session.font().unwrap().clone();
+    for name in ["n", "h", "H"] {
+        let glyph = after.glyph(name).unwrap();
+        assert!(uses(glyph, "_corner.foot") && !uses(glyph, "_corner.slab"), "{name}");
+    }
+    assert_eq!(steps(&t), before + 1);
+    chord(&mut t, "z");
+    assert!(*t.app.session.font().unwrap() == font);
+}
+
+/// A part takes only the place of one of its sort: another From clears a To that does not fit. The step works in every
+/// master, also where one alone was chosen before.
+#[test]
+fn another_part_to_replace_clears_the_new_one_of_another_sort() {
+    let mut t = panel_with_parts(&["h", "Eacute"]);
+    let id = t.app.session.font().unwrap().masters[0].clone();
+    let master = t.app.session.font().unwrap().master_name(&id).to_string();
+    pick(&mut t, "Masters", &master);
+    assert_eq!(kept(&mut t)["one_weight"], json!(true));
+    add(&mut t, "Replace Component");
+    assert!(!has_list(&mut t, "Masters"));
+    assert_eq!(state(&mut t, "To")["enabled"], json!(false), "nothing is chosen to replace");
+    pick(&mut t, "From", "acutecomb.001");
+    pick(&mut t, "To", "acutecomb");
+    settles(&mut t, "Change 1 Glyph");
+
+    pick(&mut t, "From", "_corner.slab");
+    let step = kept(&mut t)["steps"][0].clone();
+    assert_eq!((&step["from"], &step["part"]), (&json!("_corner.slab"), &Value::Null));
+    assert!(control(&mut t, "Replace Shape").is_some() && control(&mut t, "Change 0 Glyphs").is_some());
+    // The panel Glyphs has all of them too.
+    let stand = |t: &mut TestApp| ["_corner.foot", "_corner.slab", "acutecomb"].map(|name| called(t, name).len());
+    let [foot, slab, acute] = stand(&mut t);
+    press(&mut t, "To");
+    assert_eq!(stand(&mut t), [foot + 1, slab, acute], "only what fits is offered");
+    let row = called(&mut t, "_corner.foot").pop().unwrap().0;
+    click(&mut t, &row);
+    settles(&mut t, "Change 1 Glyph");
+    let before = steps(&t);
+    run(&mut t, "Change 1 Glyph");
+    let after = t.app.session.font().unwrap().clone();
+    let h = after.glyph("h").unwrap();
+    assert!(uses(h, "_corner.foot") && !uses(h, "_corner.slab"), "no master has the old one");
+    assert_eq!(steps(&t), before + 1);
+}
+
+/// Escape in an open list closes the list alone, in as many presses as its search needs.
+#[test]
+fn escape_in_a_list_leaves_the_view_open() {
+    let mut t = panel_with_parts(&["n", "h"]);
+    add(&mut t, "Add Shape");
+    press(&mut t, "Shape");
+    assert!(view_shows(&mut t) && !called(&mut t, "Find Shape").is_empty());
+    for _ in 0..3 {
+        if called(&mut t, "Find Shape").is_empty() {
+            break;
+        }
+        key(&mut t, "Escape", json!({}));
+        t.frames(4);
+        assert!(view_shows(&mut t) && control(&mut t, "Add Step").is_some());
+    }
+    assert!(called(&mut t, "Find Shape").is_empty(), "the list is still open");
+}
+
+/// Gives the panel `recipe` as this computer kept it.
+fn keeps(t: &mut TestApp, recipe: &Value) {
+    let mut places = t.app.places.take().unwrap();
+    places.with(&mut t.app, false, |place, _| place.take_work(super::WORK, recipe)).unwrap();
+    t.app.places = Some(places);
+    t.frames(6);
+}
+
+/// A recipe can name a glyph this font lacks: the panel says which, and the button does nothing. So it is with a glyph of
+/// another sort, also where every glyph gets a copy. Copies can't be given an accent.
+#[test]
+fn a_step_that_does_not_fit_the_font_or_the_result_does_nothing() {
+    let mut t = panel_with_parts(&["n"]);
+    keeps(&mut t, &json!({"steps": [{"kind": "shape", "a": 0, "part": "acutecomb"}]}));
+    assert_eq!(state(&mut t, "Change 0 Glyphs")["enabled"], json!(false));
+    press(&mut t, "New glyphs");
+    assert_eq!(state(&mut t, "Add 1 Glyph")["enabled"], json!(false));
+
+    keeps(&mut t, &json!({"steps": [{"kind": "shape", "a": 0, "part": "_corner.gone"}]}));
+    assert!(t.frames.texts().iter().any(|run| run.text == "Not in the font: _corner.gone"));
+    assert_eq!(state(&mut t, "Change 0 Glyphs")["enabled"], json!(false));
+
+    press(&mut t, "New glyphs");
+    press(&mut t, "Add Step");
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let rows: Vec<&Value> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Add Accent").collect();
+    assert!(!rows.is_empty() && rows.iter().all(|row| row["enabled"] == false));
 }

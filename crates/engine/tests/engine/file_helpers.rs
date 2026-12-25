@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Component, Layer, Path, Shape};
+use glyphcraft_engine::model::{Component, Image, Layer, Path, Shape};
 use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
@@ -77,6 +77,34 @@ fn revert_glyph_restores_one_glyph_and_keeps_other_unsaved_edits() {
     assert_eq!(snapshot(&s), before);
 }
 
+/// Deleted glyphs come back to their neighbours of the saved file, in whatever order they are named, and whatever was deleted
+/// or added in front of them since.
+#[test]
+fn deleted_glyphs_go_back_between_their_saved_neighbours() {
+    let order = |s: &Session| s.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect::<Vec<String>>();
+    let mut s = Session::with_document();
+    let saved = order(&s);
+    s.edit("delete", |font| {
+        for name in [".notdef", "B", "C", "E"] {
+            font.remove_glyph(name)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let deleted = order(&s);
+
+    run(&mut s, "file.revertGlyph", json!({"glyphs": ["E"]}));
+    let without: Vec<String> = saved.iter().filter(|n| ![".notdef", "B", "C"].contains(&n.as_str())).cloned().collect();
+    assert_eq!(order(&s), without, "alone, behind D");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(order(&s), deleted);
+
+    run(&mut s, "file.revertGlyph", json!({"glyphs": ["E", "C", ".notdef", "B"]}));
+    assert_eq!(order(&s), saved);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(order(&s), deleted, "one undo step");
+}
+
 /// Some points alone go back, from another layer or from the saved file, as long as the shape has the same points there.
 #[test]
 fn chosen_points_go_back_and_the_others_stay() {
@@ -139,6 +167,45 @@ fn copy_layer_to_layer_replaces_or_appends() {
     assert!(s.execute("edit.copyLayerToLayer", &json!({"glyphs": ["B"], "from": "m01", "to": "bk"})).is_err(), "no glyph has both layers");
     assert!(s.execute("edit.copyLayerToLayer", &json!({"from": "m01", "to": "bk", "mode": "merge"})).is_err());
     assert_eq!(snapshot(&s), before);
+}
+
+/// A layer in which nothing is drawn takes the width with the drawing. One with a drawing keeps its own, and the reply and
+/// the message name its glyph, also when the copy is a step of a batch.
+#[test]
+fn copy_layer_to_layer_brings_the_width_where_nothing_is_drawn() {
+    let mut s = Session::with_document();
+    let square = || vec![Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0))];
+    s.edit("draw", |font| {
+        // Nothing is drawn in E, so there is no drawing for its width to come with.
+        font.glyph_mut("E")?.layer_mut("m01").unwrap().width = 250.0;
+        for (name, width) in [("A", 321.0), ("B", 432.0), ("C", 543.0), ("D", 600.0)] {
+            let mut g = font.glyph_mut(name)?;
+            let l = g.layer_mut("m01").unwrap();
+            (l.shapes, l.width) = (square(), width);
+        }
+        Ok(())
+    })
+    .unwrap();
+    // The layer bk is 600 wide. That of C has only an image to draw over, that of D is as wide as the drawing.
+    let image = Image { path: Some("sketch.png".into()), ..Image::default() };
+    for (name, shapes) in [("A", vec![]), ("B", square()), ("C", vec![Shape::Image(Box::new(image))]), ("D", square()), ("E", vec![])] {
+        add_backup(&mut s, name, shapes);
+    }
+    let widths = |s: &Session| ["A", "B", "C", "D", "E"].map(|name| layer(s, name, "bk").width);
+
+    let copy = json!({"glyphs": ["A", "B", "C", "D", "E"], "from": "m01", "to": "bk"});
+    let reply = run(&mut s, "edit.copyLayerToLayer", copy.clone());
+    assert_eq!(widths(&s), [321.0, 600.0, 543.0, 600.0, 600.0]);
+    assert_eq!(reply["widthKept"], json!(["B"]));
+    let said = run(&mut s, "commands.describeResult", json!({"command": "edit.copyLayerToLayer", "params": copy, "reply": reply}));
+    assert_eq!(said["notice"]["text"], "Width left as it was: B");
+
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(widths(&s), [600.0; 5], "the drawing and the width are one step");
+    let steps = json!({"steps": [{"command": "edit.copyLayerToLayer", "params": copy}]});
+    let reply = run(&mut s, "command.batch", steps.clone());
+    let said = run(&mut s, "commands.describeResult", json!({"command": "command.batch", "params": steps, "reply": reply}));
+    assert_eq!(said["notice"]["text"], "Width left as it was: B");
 }
 
 #[test]

@@ -514,9 +514,16 @@ fn in_font(font: &Font) -> Vec<OwnSet> {
 /// Every own set, the font's first, those that fill themselves without their letters. One on this computer stands back for one of the font with the same name.
 pub fn own_of(session: &Session, font: &Font) -> Vec<OwnSet> {
     let mut own = in_font(font);
-    let named: HashSet<String> = own.iter().filter(|o| !o.folder).map(|o| o.name.clone()).collect();
-    own.extend(all_on_computer(session).into_iter().filter(|o| o.folder || !named.contains(&o.name)));
+    let (_, shown) = stand_back(&own, all_on_computer(session));
+    own.extend(shown);
     own
+}
+
+/// The sets of the computer that stand back for those of the font, and those that show: a list stands back for a set of
+/// the font with its name, a list or a folder.
+fn stand_back(font: &[OwnSet], computer: Vec<OwnSet>) -> (Vec<OwnSet>, Vec<OwnSet>) {
+    let named: HashSet<&str> = font.iter().map(|o| o.name.as_str()).collect();
+    computer.into_iter().partition(|o| !o.folder && named.contains(o.name.as_str()))
 }
 
 /// Whether a rule of the tree, whose depth its reader caps, asks for letters that blend: that takes a look at every letter.
@@ -931,8 +938,7 @@ impl Known {
         let stored = cx.old_window().session.settings().reserved::<Vec<Filter>>(Reserved::Filters).ok().flatten().unwrap_or_default();
         let mut own = in_font(&font);
         let computer = all_on_computer(&cx.old_window().session);
-        let named: HashSet<String> = own.iter().map(|o| o.name.clone()).collect();
-        let (hidden, shown): (Vec<OwnSet>, Vec<OwnSet>) = computer.into_iter().partition(|o| !o.folder && named.contains(&o.name));
+        let (hidden, shown) = stand_back(&own, computer);
         own.extend(shown);
         self.fill(&mut own, cx);
         self.hidden = hidden;

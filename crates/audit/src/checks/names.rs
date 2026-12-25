@@ -178,7 +178,7 @@ pub(crate) fn required_records(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
             Some(_) => {}
         }
     }
-    for (id, what) in [(0, "copyright"), (5, "version string"), (7, "trademark"), (8, "manufacturer"), (14, "licence URL")] {
+    for (id, what) in [(0, "copyright"), (5, "version string"), (7, "trademark"), (8, "manufacturer"), (14, "license URL")] {
         if names.get(id, names.win).is_none_or(|r| r.text.as_deref().is_some_and(|t| t.trim().is_empty())) {
             sink.push(
                 Hit::new("missing-recommended", format!("The Windows English {what} (name ID {id}) is missing or empty."))

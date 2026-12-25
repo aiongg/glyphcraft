@@ -237,6 +237,8 @@ pub struct Run {
     pub doc: u64,
     /// Its revision when the run finished.
     pub revision: u64,
+    /// The files its feature code included when the run began (`glyphcraft_engine::kept_files::IncludesSeen::key`).
+    pub includes: u64,
     /// One of [`TARGETS`].
     pub target: String,
     /// The `audit.run` parameters, for a run again.
@@ -261,7 +263,7 @@ pub struct Run {
 }
 
 impl Run {
-    pub fn read(mut report: Value, doc: (u64, u64), target: String, params: Value, kept: bool, checks: HashMap<String, CheckInfo>) -> Run {
+    pub fn read(mut report: Value, doc: (u64, u64, u64), target: String, params: Value, kept: bool, checks: HashMap<String, CheckInfo>) -> Run {
         let items: Vec<Item> = match report.get_mut("results").map(Value::take) {
             Some(Value::Array(list)) => list.into_iter().take(MAX_ITEMS).filter_map(Item::from_result).collect(),
             _ => Vec::new(),
@@ -289,6 +291,7 @@ impl Run {
         Run {
             doc: doc.0,
             revision: doc.1,
+            includes: doc.2,
             target,
             params,
             kept: kept && !partial,

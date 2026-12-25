@@ -276,3 +276,36 @@ fn the_window_dialog_types_previews_and_confirms() {
     assert_eq!(undo_steps(&app.borrow()), steps + 1);
     assert!(!host.borrow().is_open::<super::host::SpecDialog>(), "the window's dialog closed with the app's");
 }
+
+/// A dialog that runs on OK shows what OK will change. Where the font or a file it was read from has changed since, OK
+/// changes nothing and shows the new list; OK again runs it.
+#[test]
+fn ok_runs_only_the_list_that_is_shown() {
+    let glyphs = |app: &GlyphCraftApp| font(app).glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
+    // The font: another glyph takes up the one to be removed.
+    let mut app = square_app();
+    super::form::open_command(&mut app, &json!({"dialog": "dialog.removeGlyph", "params": {"glyphs": ["A"]}})).unwrap();
+    app.session.execute("glyph.addComponent", &json!({"glyph": "B", "component": "A"})).unwrap();
+    let before = font(&app);
+    let refused = fails(&mut app, "ui.dialog.confirm", json!({}));
+    assert!(refused.contains("has changed"), "{refused}");
+    assert_eq!(font(&app), before, "a refused OK changes nothing");
+    let shown = call(&mut app, "ui.dialog.inspect", json!({}));
+    assert!(shown["fields"].as_array().unwrap().iter().any(|f| f["key"] == "components"), "the new question is asked: {shown}");
+    call(&mut app, "ui.dialog.confirm", json!({}));
+    assert!(!glyphs(&app).contains(&"A".to_string()), "OK again removes it");
+
+    // A file: the name list is edited on disk.
+    let file = std::env::temp_dir().join(format!("glyphcraft-moved-{}.nam", std::process::id()));
+    std::fs::write(&file, "0x0041 Alpha\n").unwrap();
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    super::form::open_command(&mut app, &json!({"command": "font.renameGlyphsByNamelist", "params": {"namelist": file}})).unwrap();
+    std::fs::write(&file, "0x0041 Beta\n").unwrap();
+    let before = glyphs(&app);
+    let refused = fails(&mut app, "ui.dialog.confirm", json!({}));
+    assert!(refused.contains("has changed"), "{refused}");
+    assert_eq!(glyphs(&app), before);
+    call(&mut app, "ui.dialog.confirm", json!({}));
+    assert!(glyphs(&app).contains(&"Beta".to_string()));
+    std::fs::remove_file(&file).ok();
+}

@@ -30,7 +30,7 @@ pub const MODULE: Module = Module { commands: COMMANDS, run };
 
 const COMMANDS: &[UiCommand] = &[];
 
-/// Which fixed point the Transformations buttons use.
+/// Which fixed point the Transformations buttons and the Rotate and Scale tools use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OriginMode {
     /// One of the nine points of the selection's box.
@@ -78,7 +78,7 @@ impl Default for TransformSettings {
 }
 
 impl TransformSettings {
-    /// The `origin` parameter of the engine's transform commands. The reference mode without a placed point falls
+    /// The `origin` parameter of the engine's transform commands, which is what the Rotate and Scale tools go about as well. The reference mode without a placed point falls
     /// back to the box centre.
     pub fn origin_param(&self) -> Value {
         match (self.mode, self.point) {
@@ -88,6 +88,11 @@ impl TransformSettings {
             (OriginMode::Metrics, _) => json!({"mode": "metrics", "metric": self.metric}),
             (OriginMode::Layer, _) => json!({"mode": "layer"}),
         }
+    }
+
+    /// The point of the box the transformations go about; `None` with any other origin.
+    pub fn at_box_point(&self) -> Option<&str> {
+        (self.mode == OriginMode::Box).then_some(self.box_point.as_str())
     }
 
     /// The horizontal and vertical percentages a Scale button applies: with the lock closed, the horizontal field for
@@ -101,7 +106,8 @@ impl TransformSettings {
 /// The Info box's and the Palette sections' view state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaletteView {
-    /// The point of the selection's box the Info box reports and edits.
+    /// The point of the selection's box the Info box and Properties report and edit. Transform has its own
+    /// ([`TransformSettings`]).
     pub reference_point: String,
     /// Editing the Info box width or height scales both.
     pub size_locked: bool,
@@ -208,6 +214,7 @@ pub fn set_origin(t: &TransformSettings, p: &Value) -> Result<TransformSettings,
     let placed = point(p, "point")?;
     if let Some(placed) = placed {
         s.point = Some(placed);
+        s.mode = OriginMode::Reference;
     }
     let cleared = p.get("point").is_some_and(Value::is_null);
     if cleared {
@@ -284,6 +291,7 @@ mod tests {
         assert_eq!(placed.origin_param(), json!({"mode": "reference", "point": [10.0, 20.0]}));
         let cleared = set_origin(&placed, &json!({"point": null})).expect("cleared");
         assert_eq!((cleared.mode, cleared.point), (OriginMode::Box, None));
+        assert_eq!((t.at_box_point(), placed.at_box_point(), cleared.at_box_point()), (Some("center"), None, Some("center")));
         assert!(set_origin(&placed, &json!({"mode": "reference", "point": null})).is_err());
         assert!(set_origin(&t, &json!({"boxPoint": "middle"})).is_err());
         assert!(set_settings(&t, &json!({"scaleX": 0})).is_err());

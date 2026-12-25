@@ -95,6 +95,10 @@ impl Held {
         egui::Id::unique("settings.strings.held")
     }
 
+    fn has_keyboard(&self, ctx: &egui::Context) -> bool {
+        [self.field, self.name_field].into_iter().flatten().any(|id| ctx.memory(|m| m.has_focus(id)) || focus::has(ctx, id))
+    }
+
     /// Where the held group stands now. It keeps its place while what stands there has its name or its strings and the
     /// list is as long as it was, as one change by this field or another writer alters only one of the two. Otherwise it
     /// is the group that reads the same, the nearest to that place.
@@ -124,7 +128,7 @@ pub(super) fn strings_field(
     sent: &mut Vec<Msg>,
 ) -> Option<usize> {
     let mut held: Held = ui.ctx().data(|data| data.get_temp(Held::memo())).unwrap_or_default();
-    let typing = [held.field, held.name_field].into_iter().flatten().any(|id| ui.memory(|m| m.has_focus(id)) || focus::has(ui.ctx(), id));
+    let typing = held.has_keyboard(ui.ctx());
     let place = held.place(groups);
     let followed = place.filter(|_| typing);
     let shown = followed.unwrap_or(selected.min(groups.len().saturating_sub(1)));
@@ -145,7 +149,7 @@ pub(super) fn strings_field(
         if let Some([name, _]) = &captions {
             let mut out = None;
             Field::new(name.clone()).layout(FieldLayout::Above).show(ui, |ui, _| {
-                let field = TextField::new(name.clone(), Bind::given(group.name.clone())).limit(MAX_NAME_CHARS);
+                let field = TextField::new(name.clone(), Bind::given(group.name.clone())).select_on_focus().limit(MAX_NAME_CHARS);
                 out = Some(field.id_salt("settings.strings.name").edit_target(serial).sizing(Sizing::FillWidth).show(ui));
             });
             if let Some(out) = out {
@@ -185,6 +189,29 @@ pub(super) fn strings_field(
 /// The group the field holds is removed or replaced: what comes into its place is another one, also when it reads alike.
 pub(super) fn forget_held(ctx: &egui::Context) {
     ctx.data_mut(|data| data.get_temp_mut_or_default::<Held>(Held::memo()).group = None);
+}
+
+/// Whether one types in a field of [`strings_field`]. The page then stays with that field's group.
+pub(super) fn typing(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<Held>(Held::memo())).is_some_and(|held| held.has_keyboard(ctx))
+}
+
+/// What was clicked acts now. While `busy`, as when one types in a field, the keyboard is taken from there first and the
+/// click acts in the next pass: the field gives what was typed to what it was typed in, and the page is free to go on.
+pub(super) fn when_free<T: Copy + Send + Sync + 'static>(ui: &Ui, salt: &str, busy: bool, clicked: Option<T>) -> Option<T> {
+    let (waiting, pass) = (egui::Id::unique((salt, "waiting")), ui.ctx().cumulative_pass_nr());
+    let waited = ui.data(|data| data.get_temp::<(T, u64)>(waiting));
+    ui.data_mut(|data| data.remove::<(T, u64)>(waiting));
+    let Some(what) = clicked else {
+        // One left over from a window that closed in between is dropped.
+        return waited.filter(|(_, then)| pass.checked_sub(*then).is_some_and(|passed| passed <= 2)).map(|(what, _)| what);
+    };
+    if !busy {
+        return Some(what);
+    }
+    focus::release_keyboard(ui.ctx());
+    ui.data_mut(|data| data.insert_temp(waiting, (what, pass)));
+    None
 }
 
 /// Every string of every group, in order, with its group's name.

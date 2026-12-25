@@ -102,7 +102,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "HOI Axis",
             [],
             None,
-            "{axis: tag} the axis along which the Higher-Order Interpolation tool finds the neighbouring layers and edits their curves; the first axis until one is chosen → {axis}",
+            "{axis: tag} the axis along which the Higher-Order Interpolation tool finds the neighboring layers and edits their curves; the first axis until one is chosen → {axis}",
             has_doc,
             select_axis
         ),

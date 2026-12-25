@@ -49,7 +49,7 @@ craft::ui::words! {
         previous: "glyphcraftExpandedCode.previous" = "Previous";
         next: "glyphcraftExpandedCode.next" = "Next";
         /// Which match is chosen, and how many there are.
-        matches: count "glyphcraftExpandedCode.matches" = "{at}/{n} matches" | "{at}/{n} matches";
+        matches: count "glyphcraftExpandedCode.matches" = "{at}/{n} match" | "{at}/{n} matches";
         /// When the search stopped at its limit.
         more_matches: template "glyphcraftExpandedCode.moreMatches" = "{at}/{n}+ matches";
         no_matches: "glyphcraftExpandedCode.noMatches" = "No matches";

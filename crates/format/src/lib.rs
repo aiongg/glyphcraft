@@ -120,6 +120,7 @@ pub fn write_to(font: &Font, to: &mut dyn Write) -> Result<u64, FormatError> {
     if least > MAX_BYTES {
         return Err(FormatError::TooLarge(least));
     }
+    let font = &*font.as_file();
     let mut value = glyph_parts::rest(font)?;
     let header = unknown::take_header(&mut value);
     let mut out = TextOut::begin(to, font.source.compressed)?;
@@ -318,14 +319,12 @@ fn read_font(mut file: FileIn<'_>, version: u32) -> Result<(Font, Vec<String>), 
 /// outside, 0.5 centred, 1 inside. An expression that is not a plain number is kept.
 fn upgrade_stroke_positions(font: &mut Font) {
     use glyphcraft_model::{Dimension, Shape};
-    let convert = |d: &mut Option<Dimension>| match d {
-        Some(Dimension::Number(p)) => *p = 1.0 - 2.0 * *p,
-        Some(Dimension::Expression(e)) => {
-            if let Some(p) = e.trim().parse::<f64>().ok().filter(|p| p.is_finite()) {
-                *e = format!("{}", 1.0 - 2.0 * p);
-            }
+    let convert = |d: &mut Option<Dimension>| {
+        if let Some(d) = d
+            && let Some(p) = d.number()
+        {
+            d.set_number(1.0 - 2.0 * p);
         }
-        None => {}
     };
     let has = |s: &Shape| match s {
         Shape::Path(p) => p.info.attrs.stroke_pos.is_some(),
@@ -560,11 +559,11 @@ mod tests {
 
     #[test]
     fn designspace_axis_fields_round_trip() {
-        use glyphcraft_model::{Axis, AxisLabel, AxisRange, LangName};
+        use glyphcraft_model::{Axis, AxisLabel, AxisRange, LangName, PerAxis};
         use std::sync::Arc;
         let mut font = Font::new("Axes");
         let de = |n: &str| LangName { language: "de".into(), name: n.into() };
-        font.axes = Arc::new(vec![
+        font.axes = vec![
             Axis {
                 name: "Weight".into(),
                 tag: "wght".into(),
@@ -584,8 +583,9 @@ mod tests {
                 ..Default::default()
             },
             Axis { name: "Italic".into(), tag: "ital".into(), hidden: true, values: vec![0.0, 1.0], ..Default::default() },
-        ]);
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0, 0.0];
+        ]
+        .into();
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0, 0.0]);
         let bytes = save(&font).unwrap();
         assert_eq!(load(&bytes).unwrap(), font);
         assert_eq!(save(&load(&bytes).unwrap()).unwrap(), bytes);
@@ -673,8 +673,8 @@ mod tests {
             backup.id = "L2".into();
             let i = &mut *backup.info;
             i.name = Some("{550}".into());
-            i.attrs.coordinates = vec![Some(550.0), None];
-            i.attrs.axis_rules = vec![AxisRule { min: Some(100.0), max: None }];
+            i.attrs.coordinates = PerAxis::as_read(vec![Some(550.0), None]);
+            i.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(100.0), max: None }]);
             i.attrs.color_palette = Some(PaletteEntry::Foreground);
             i.attrs.smart_poles = vec![SmartPole { property: "Width".into(), top: true }];
             i.vert_width = Some(1000.0);

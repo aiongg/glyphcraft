@@ -275,6 +275,20 @@ fn near_misses_are_not_reported() {
 }
 
 #[test]
+fn a_glyph_that_leans_by_its_script_may_have_slightly_slanted_lines() {
+    let id = "check.outlines.almostOrthogonalLine";
+    let (_, mut g) = fixtures().into_iter().find(|(check, _)| *check == id).unwrap();
+    let mut font = Font::new("Test");
+    Arc::make_mut(&mut font.info).params.set("italicAngle", glyphcraft_model::plist::Value::String("cyrillic: 9".into()));
+    let check = [find(id).unwrap()];
+    for (script, reported) in [("latin", true), ("cyrillic", false)] {
+        g.info.script = Some(script.into());
+        let report = run_with(&font, &g, &check, &Config::default());
+        assert_eq!((report.findings.is_empty(), report.skipped.is_empty()), (!reported, reported), "{script}");
+    }
+}
+
+#[test]
 fn path_direction_reads_implied_points_and_overlapping_shapes() {
     // A counter of off-curve nodes only, as TrueType outlines draw small rings.
     let ring = |reverse: bool| {

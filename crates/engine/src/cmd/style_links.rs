@@ -220,7 +220,7 @@ fn write(font: &mut Font, read: &mut Font, changes: BTreeMap<usize, String>) -> 
             } else {
                 "another setting states its family"
             };
-            warnings.push(format!("`{}` no longer exports in one style-linked family with the styles it was linked to: {why}", name_of(&found)));
+            warnings.push(format!("`{}` no longer exports in one style-linked family with the instances it was linked to: {why}", name_of(&found)));
         }
         if let Some(inst) = Arc::make_mut(&mut font.instances).get_mut(i) {
             inst.link_style = found.link_style;

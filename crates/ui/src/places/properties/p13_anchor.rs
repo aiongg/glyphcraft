@@ -169,7 +169,9 @@ impl Form {
         // What the anchor is called goes to every master the switch reaches, but not where the name is taken.
         let layers = hand.drawings(|layer| has(layer, now) && !has(layer, &name));
         cx.edit(hand.each(AnchorWords::english().rename.as_str(), &layers, "anchor.rename", &json!({ "anchor": now, "name": name })));
-        self.renamed = Some((now.to_string(), name));
+        // A name the drawing has already is refused: the selection stays.
+        let taken = hand.layer().is_some_and(|layer| layer.parts(hand.side).anchor(&name).is_some());
+        self.renamed = (!taken).then(|| (now.to_string(), name));
     }
 
     /// The marks that attach there: the one that is on stands at the anchor on the canvas.

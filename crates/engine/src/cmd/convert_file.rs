@@ -185,7 +185,7 @@ fn convert_fonts(s: &mut Session, v: &Value) -> Result<Value> {
         if target != *source && known.contains(&target) {
             return Err(p.bad(format!("the output {} would replace another input", output.display())));
         }
-        if !targets.insert(target) {
+        if !targets.insert(file_io::output_key(output, request.in_place)) {
             return Err(p.bad(format!("two inputs would both be written to {}", output.display())));
         }
     }
@@ -942,56 +942,12 @@ struct Staging {
 struct StagedOutput {
     temp: PathBuf,
     target: PathBuf,
-    /// Whether the target existed before.
-    existed: bool,
-    /// A UFO folder, swapped in for an existing one.
+    /// A UFO folder.
     folder: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl StagedOutput {
-    /// Puts the temporary in place. An existing folder is set aside first, and the path it was
-    /// moved to is returned: [`Staging::commit`] removes it once every output is in place, or
-    /// puts it back when a later output fails.
-    fn move_in(&self) -> std::result::Result<Option<PathBuf>, String> {
-        if output::diverted(&self.target) {
-            return Ok(None);
-        }
-        if !(self.folder && self.existed) {
-            return std::fs::rename(&self.temp, &self.target).map(|()| None).map_err(|e| e.to_string());
-        }
-        let aside = self.beside("old");
-        std::fs::rename(&self.target, &aside).map_err(|e| e.to_string())?;
-        if let Err(e) = std::fs::rename(&self.temp, &self.target) {
-            if let Err(back) = std::fs::rename(&aside, &self.target) {
-                return Err(format!("{e}; the existing UFO could not be put back ({back}) and is at {}", aside.display()));
-            }
-            return Err(e.to_string());
-        }
-        Ok(Some(aside))
-    }
-
-    /// Puts the folder set aside at `aside` back in place of the new one; false when it cannot,
-    /// and then the new folder stays and the old one stays at `aside`.
-    fn restore(&self, aside: &Path) -> bool {
-        let new = self.beside("new");
-        if std::fs::rename(&self.target, &new).is_err() {
-            return false;
-        }
-        if std::fs::rename(aside, &self.target).is_err() {
-            let _ = std::fs::rename(&new, &self.target);
-            return false;
-        }
-        let _ = std::fs::remove_dir_all(&new);
-        true
-    }
-
-    /// A hidden path beside the target, for a folder moved out of the way.
-    fn beside(&self, what: &str) -> PathBuf {
-        let name = self.target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "font.ufo".into());
-        self.target.with_file_name(format!(".{name}.{}.{what}", std::process::id()))
-    }
-
     fn remove(path: &Path, folder: bool) {
         if folder {
             let _ = std::fs::remove_dir_all(path);
@@ -1020,7 +976,6 @@ impl Staging {
                 (temp, target, true)
             }
         };
-        let existed = target.exists();
         output::check_clobber(&target).inspect_err(|_| {
             if output::diverted(&target) {
                 output::unplan(&target);
@@ -1028,53 +983,18 @@ impl Staging {
                 StagedOutput::remove(&temp, folder);
             }
         })?;
-        self.staged.push(StagedOutput { temp, target, existed, folder });
+        self.staged.push(StagedOutput { temp, target, folder });
         Ok(())
     }
 
-    /// Moves every temporary into place. When a move fails, the outputs already moved that
-    /// replaced nothing are removed again, and an existing UFO already replaced gets its old
-    /// folder back; an existing file already replaced keeps its new content, and the message
-    /// says how many there are.
+    /// Moves every temporary into place, or none ([`file_io::write_together`]).
     fn commit(mut self) -> Result<()> {
-        // The existing folders set aside so far, by output index.
-        let mut asides: Vec<(usize, PathBuf)> = Vec::new();
-        for (i, s) in self.staged.iter().enumerate() {
-            let e = match s.move_in() {
-                Ok(aside) => {
-                    asides.extend(aside.map(|a| (i, a)));
-                    continue;
-                }
-                Err(e) => e,
-            };
-            let mut replaced = 0;
-            let mut kept_aside = Vec::new();
-            for (j, moved) in self.staged.iter().enumerate().take(i) {
-                if !moved.existed {
-                    StagedOutput::remove(&moved.target, moved.folder);
-                    continue;
-                }
-                if let Some((_, aside)) = asides.iter().find(|(k, _)| *k == j) {
-                    if moved.restore(aside) {
-                        continue;
-                    }
-                    kept_aside.push(format!("{} is at {}", moved.target.display(), aside.display()));
-                }
-                replaced += 1;
+        file_io::write_together(|| {
+            for s in self.staged.iter().filter(|s| !output::diverted(&s.target)) {
+                output::put(&s.temp, &s.target).map_err(|e| EngineError::Io(format!("cannot write {}: {e}", s.target.display())))?;
             }
-            let mut kept = if replaced == 0 {
-                "nothing was written".to_string()
-            } else {
-                format!("{replaced} existing outputs before it were already replaced; the new files were removed")
-            };
-            if !kept_aside.is_empty() {
-                kept.push_str(&format!("; the previous content of {}", kept_aside.join(", of ")));
-            }
-            return Err(EngineError::Io(format!("cannot write {}: {e}; {kept}", s.target.display())));
-        }
-        for (_, aside) in asides {
-            let _ = std::fs::remove_dir_all(aside);
-        }
+            Ok(())
+        })?;
         self.staged.iter().for_each(|s| glyphcraft_format::written::record(&s.target));
         self.staged.clear();
         self.created.clear();
@@ -1184,6 +1104,33 @@ fn stage_folder(out: &Path, files: &glyphcraft_io_ufo::Files, n: usize) -> Resul
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+
+    /// The last output cannot be moved into place: a file and a UFO replaced before it come back, and a new one goes.
+    #[test]
+    fn outputs_moved_before_one_that_fails_are_put_back() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-convert-staging-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Old.ufo")).unwrap();
+        for name in ["Old.ttf", "Old.ufo/metainfo.plist", "Old.ufo/marker.txt"] {
+            std::fs::write(dir.join(name), "old").unwrap();
+        }
+        let file = || Output::File(b"new".to_vec());
+        let ufo = Output::Folder([("metainfo.plist".to_string(), b"new".to_vec())].into_iter().collect());
+        let mut staging = Staging::open(&OutputRequest::default()).unwrap();
+        for (n, (name, output)) in [("Old.ttf", file()), ("Old.ufo", ufo), ("New.ttf", file()), ("Last.ttf", file())].iter().enumerate() {
+            staging.stage(&dir.join(name), output, n).unwrap();
+        }
+        std::fs::remove_file(&staging.staged[3].temp).unwrap();
+        let e = staging.commit().unwrap_err().to_string();
+        assert!(e.contains("Last.ttf"), "{e}");
+        for name in ["Old.ttf", "Old.ufo/metainfo.plist", "Old.ufo/marker.txt"] {
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"old", "{name}");
+        }
+        let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["Old.ttf", "Old.ufo"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_goadb_over_the_limit_is_refused_not_cut() {

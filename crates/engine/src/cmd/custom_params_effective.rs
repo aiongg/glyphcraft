@@ -39,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Show Effective Custom Parameters",
             [],
             None,
-            "{scope: \"font\"|\"master\"|\"instance\", target?: id|name|index (needed when the font has more than one master or instance)} what the custom parameters do in one export: the static font of an instance, the variable font of a variable font setting, the static font of a master, or with scope font the variable font of the whole designspace. Linked fonts are read as an export reads them. Values are as they stand before Scale to UPM → {scope, target?: {index, id, name}, export: \"static\"|\"variable\"|\"master\", master: {index, id, name} (the master whose parameters count: the origin master when the masters are interpolated and for a variable font), interpolated: bool (the masters are interpolated for this export), parameters: [{name (the catalogue's spelling), spelling? (the row's own, when it differs), value, from: \"font\"|\"master\"|\"instance\"|\"masters\" (worked out from several masters, no one row)|\"default\" (the export's own value where no level sets one), row? (its place in that level's list), effect, reason?, when? (the files it counts in), interpolated?: true (the value was worked out between the masters and is not the row's own), replaces?: [{from, row, value}] (the rows of less specific levels it stands in for)}], warnings?: [text] (of the linked fonts)}. effect: \"applies\" (this export reads the value; one it cannot use is reported when the font is exported), \"switchedOff\", \"repeated\" (another row of the same level counts), \"unknown\" (not in the catalogue), \"noEffect\" (this export does not read it from here; reason says why) or \"unsupported\" (no export does what it asks for yet; reason says what is missing). Names kept in the General fields are no rows and are not listed; font.customParameters.list gives the rows as stored",
+            "{scope: \"font\"|\"master\"|\"instance\", target?: id|name|index (needed when the font has more than one master or instance)} what the custom parameters do in one export: the static font of an instance, the variable font of a variable font setting, the static font of a master, or with scope font the variable font of the whole designspace. Linked fonts are read as an export reads them. Values are as they stand before Scale to UPM → {scope, target?: {index, id, name}, export: \"static\"|\"variable\"|\"master\", master: {index, id, name} (the master whose parameters count: the origin master when the masters are interpolated and for a variable font), interpolated: bool (the masters are interpolated for this export), parameters: [{name (the catalog's spelling), spelling? (the row's own, when it differs), value, from: \"font\"|\"master\"|\"instance\"|\"masters\" (worked out from several masters, no one row)|\"default\" (the export's own value where no level sets one), row? (its place in that level's list), effect, reason?, when? (the files it counts in), interpolated?: true (the value was worked out between the masters and is not the row's own), replaces?: [{from, row, value}] (the rows of less specific levels it stands in for)}], warnings?: [text] (of the linked fonts)}. effect: \"applies\" (this export reads the value; one it cannot use is reported when the font is exported), \"switchedOff\", \"repeated\" (another row of the same level counts), \"unknown\" (not in the catalog), \"noEffect\" (this export does not read it from here; reason says why) or \"unsupported\" (no export does what it asks for yet; reason says what is missing). Names kept in the General fields are no rows and are not listed; font.customParameters.list gives the rows as stored",
             has_doc,
             effective_command
         ),
@@ -188,7 +188,7 @@ fn levels_text(levels: Scopes, variable: bool) -> String {
             Scope::Font => "the font",
             Scope::Master => "the master",
             Scope::Instance if variable => "its variable font setting",
-            Scope::Instance => "the export itself",
+            Scope::Instance => "the instance itself",
         })
         .collect();
     names.join(" or ")
@@ -484,7 +484,14 @@ pub(super) fn warnings(font: &Font, builds: &[Build]) -> Result<Vec<String>> {
     if out.len() > MAX_WARNINGS {
         let more = out.len() - MAX_WARNINGS;
         out.truncate(MAX_WARNINGS);
-        out.push(format!("{more} more custom parameters have no effect; font.customParameters.effective lists them"));
+        out.push(format!(
+            "{more} {parameters}",
+            parameters = glyphcraft_model::noun(
+                more,
+                "more custom parameter has no effect; font.customParameters.effective lists it",
+                "more custom parameters have no effect; font.customParameters.effective lists them"
+            )
+        ));
     }
     Ok(out)
 }
@@ -502,9 +509,10 @@ fn one_target(p: &Args, font: &Font, scope: Scope) -> Result<usize> {
 fn effective_command(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Args::new("font.customParameters.effective", p)?;
     let scope = scope(&p)?;
+    let data = s.glyph_data()?;
     let doc = s.doc()?;
     let mut notes = Vec::new();
-    let font = crate::export_steps::linked(&doc.font, doc.path.as_deref(), &mut notes)?;
+    let font = crate::export_steps::linked(&doc.font, doc.path.as_deref(), &data, &mut notes)?;
     let font: &Font = &font;
     let i = one_target(&p, font, scope)?;
     let (build, kind) = match scope {
@@ -579,7 +587,10 @@ fn move_row(s: &mut Session, p: &Value) -> Result<Value> {
         let rows = params.0.len();
         for (key, n) in [("row", from), ("toIndex", to)] {
             if n >= rows {
-                return Err(p.bad(format!("{at} has {rows} custom parameter row(s), counted from 0; `{key}` {n} is past them")));
+                return Err(p.bad(format!(
+                    "{at} has {rows} {custom}, counted from 0; `{key}` {n} is past the last one",
+                    custom = glyphcraft_model::noun(rows, "custom parameter row", "custom parameter rows")
+                )));
             }
         }
         let param = params.0.remove(from);

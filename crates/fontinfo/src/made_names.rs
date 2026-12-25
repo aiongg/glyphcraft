@@ -609,7 +609,7 @@ fn follow_masters(before: &Font, font: &mut Font, build: Build<'_>, said: &mut S
 fn above_entry(font: &Font, now: &Font, i: usize) -> Stated {
     let mut out = Stated::of(&font.info.properties, &font.info.params);
     let (ufo, lone) = (is_ufo_family(font.source.format), font.masters.len() == 1);
-    let place = now.instances.get(i).and_then(|entry| now.master_at(&entry.location));
+    let place = now.instances.get(i).and_then(|entry| now.master_at(&entry.location.in_order(&now.axes)));
     if (lone || !ufo)
         && let Some(master) = place.and_then(|place| font.masters.iter().find(|m| m.id == place.id))
     {
@@ -697,7 +697,7 @@ fn follow_entries(before: &Font, edited: &Font, font: &mut Font, build: Build<'_
             continue;
         }
         let Some(was) = Made::of(before, Of::Entry(i), build) else { continue };
-        let of = format!("the export entry `{}`", crate::target::instance_name(now));
+        let of = format!("the instance `{}`", crate::target::instance_name(now));
         for basis in [true, false] {
             let (Some(made), Some(now)) = (Made::of(font, Of::Entry(i), build), font.instances.get(i)) else { continue };
             let edit = Edit { before: &was, after: &made, family: (&from, &to), of: &of };

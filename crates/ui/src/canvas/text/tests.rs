@@ -124,6 +124,20 @@ fn text_commands_edit_the_text_and_the_shown_glyph_follows_the_cursor() {
     assert_eq!(items(&app)[1], json!("x"));
 }
 
+#[test]
+fn a_refused_text_command_keeps_the_text_while_another_glyph_is_shown() {
+    let mut app = text_app();
+    shell(&mut app, "editView.setText", json!({"text": "AV"}));
+    app.sent.push(Msg::View(ViewMsg::SelectGlyph("Q".into())));
+    app.drain();
+    assert!(try_shell(&mut app, "editView.setCursor", json!({"index": 9})).is_err());
+    assert_eq!(items(&app), json!(["A", "V"]));
+
+    // One that succeeds starts from the shown glyph.
+    shell(&mut app, "editView.insertText", json!({"glyphs": ["V"]}));
+    assert_eq!(items(&app), json!(["V", "Q"]));
+}
+
 /// Without the claim the window's keymap runs the command with no pair and no layer.
 #[test]
 fn the_text_tool_takes_the_home_and_end_shortcuts_from_the_keymap() {

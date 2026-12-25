@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Font;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -87,4 +88,27 @@ fn export_feature_error_targets_the_entry() {
     assert_eq!(row["target"]["line"], 3);
     assert_eq!(row["target"]["column"], 5);
     assert!(out.get("notice").is_none());
+}
+
+/// A glyph named in the reply of an export of two fonts with one title is shown in the font the reply means; without
+/// the document's id the row shows nothing, since the title means either.
+#[test]
+fn export_rows_of_two_fonts_of_one_title_show_the_glyph_in_the_right_one() {
+    let mut s = Session::new();
+    for folder in ["a", "b"] {
+        s.add_document(Font::new(folder), Some(format!("/fonts/{folder}/Brand.glyphcraft").into())).unwrap();
+    }
+    run(&mut s, "document.activate", json!({"index": 0}));
+    let second = s.documents()[1].id;
+    let rows = |s: &mut Session, id: Value| {
+        let mut document = json!({"title": "Brand", "fonts": [{"instance": "Regular", "warnings": ["glyph `A` has no outline"], "files": []}]});
+        if !id.is_null() {
+            document["documentId"] = id;
+        }
+        let out = run(s, "export.resultRows", json!({"reply": {"written": 0, "documents": [document]}, "command": "file.exportAll"}));
+        assert_eq!(out["rows"].as_array().unwrap().len(), 1, "{out}");
+        out["rows"][0]["target"].clone()
+    };
+    assert_eq!((&rows(&mut s, json!(second))["document"], &rows(&mut s, json!(second))["glyph"]), (&json!(second), &json!("A")));
+    assert_eq!(rows(&mut s, Value::Null), Value::Null);
 }

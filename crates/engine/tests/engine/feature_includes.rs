@@ -57,6 +57,15 @@ fn a_changed_text_is_compiled_undone_and_written_with_its_line_ends() {
 }
 
 #[test]
+fn the_code_of_a_feature_is_its_shared_blocks_and_then_its_entry() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.features.addPrefix", json!({"code": "feature liga { sub a by b; } liga;"}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "sub f i by f_i;"}));
+    let r = run(&mut s, "font.features.rules", json!({"feature": "liga", "included": true}));
+    assert_eq!(r["code"], "feature liga { sub a by b; } liga;\n\nfeature liga {\nsub f i by f_i;\n} liga;");
+}
+
+#[test]
 fn the_rules_of_a_file_are_those_of_its_changed_text() {
     let (mut s, dir) = including("includes-rules", "rules.fea");
     run(&mut s, "font.features.setIncluded", json!({"include": "rules.fea", "code": "sub b by a;\nsub a by b;\n"}));
