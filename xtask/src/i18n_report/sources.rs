@@ -533,8 +533,11 @@ pub fn is_message(text: &str, role: Role) -> bool {
     let bare = bare(text);
     let words = bare.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’' || c == '-'));
     let own = words.filter(|word| word.len() >= 2 && word.chars().all(|c| c.is_ascii_lowercase() || matches!(c, '\'' | '’' | '-'))).count();
+    // `{a} and {b}` would fit the names of files and styles.
+    let says = glyphcraft_ui::app::tongue::own_words(text) > 0;
     match role {
         Role::Never => false,
+        _ if !says => false,
         Role::Message => has_word(text, 3) && !is_markup(text) && !is_parameters(text),
         _ => own >= 2 && text.contains(' ') && !is_code(text) && !is_parameters(text),
     }
@@ -956,7 +959,16 @@ mod tests {
         for text in ["the file is empty", "{name} has no nodes", "Choose a glyph first."] {
             assert!(is_message(text, Role::Unsaid), "{text}");
         }
-        for text in ["Save As", "sub {a} by {b};", "<path d=\"{d}\"/>", "layer.getById", "{x}: {y}", "{layer?: id} the first of them", "a = b or c"] {
+        for text in [
+            "Save As",
+            "as {what} in {names}",
+            "sub {a} by {b};",
+            "<path d=\"{d}\"/>",
+            "layer.getById",
+            "{x}: {y}",
+            "{layer?: id} the first of them",
+            "a = b or c",
+        ] {
             assert!(!is_message(text, Role::Unsaid), "{text}");
         }
         assert!(!is_message("{a}: {b}", Role::Message));

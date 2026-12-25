@@ -94,7 +94,7 @@ pub fn stamp_changed(next: &mut Font, before: &Font, stamp: &str) {
 }
 
 /// Whether two glyphs are equal apart from their last-change times.
-fn same_but_last_change(a: &Glyph, b: &Glyph) -> bool {
+pub fn same_but_last_change(a: &Glyph, b: &Glyph) -> bool {
     // Destructured, so a new glyph field cannot be forgotten here.
     let Glyph { name, unicodes, export, kern_groups, info, layers, file_name, extra } = a;
     let info_same = if info.last_change == b.info.last_change {

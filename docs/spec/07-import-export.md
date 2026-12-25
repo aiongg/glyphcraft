@@ -334,7 +334,8 @@ Edit › Paste (Cmd+V) onto the current glyph accepts outlines from common vecto
 
 - Scale: 1 pt = 1 font unit; there is no automatic scaling to the em
   (`paste.onePointIsOneUnit`).
-- Coordinates are rounded to the grid unless the font's grid spacing is 0 (`paste.roundsToGrid`).
+- Coordinates are rounded to the grid unless the font's grid spacing is 0 (`paste.roundsToGrid`). What GlyphCraft copied and a
+  master gets back as its own, neither moved nor scaled, keeps its coordinates.
 - If the result lies far outside the glyph box, the editor offers to correct its bounds
   (`paste.outOfBoundsCorrection`, `dialog.pastedOutlineBounds`).
 - Affinity Designer: both its standard clipboard data and its SVG clipboard mode are accepted;
@@ -364,7 +365,8 @@ GlyphCraft's clipboard (`edit.copy`, `edit.cut`, `edit.paste`):
   ascender). The suggested correction moves the pasted box's bottom left to the origin. Both
   are our choices; the dialog (`dialog.pastedOutlineBounds`) offers that move as `selection.move`
   on the pasted things, with the move in two fields the person can change.
-- A pasted anchor replaces the layer's anchor of the same name. Global guides go to the master.
+- A pasted anchor replaces the layer's anchor of the same name. Of a glyph that was copied whole, pasted as its drawing
+  (`intoGlyph`), a layer gets only the anchors it lacks. Global guides go to the master.
 
 ## 6. Projects
 
