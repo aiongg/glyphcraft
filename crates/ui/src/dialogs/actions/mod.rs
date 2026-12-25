@@ -260,7 +260,10 @@ pub struct ActionsState {
     pub set_title: String,
     /// Whose set it is: its steps can come from a file.
     set_reader: Reader,
-    /// Who opened the set that `scope`, `category` and `layers` came with, until they are chosen in the window again.
+    /// Who set the command and its parameters: the preview reads the files these name for them, whoever has it made again.
+    params_reader: Reader,
+    /// Who opened the set that `scope`, `category` and `layers` came with. They are told and used together: a request that may
+    /// not be told them starts from the default ones ([`ActionsState::own_scope`]).
     scope_reader: Option<Reader>,
     /// The arguments and modules of the macro last opened into the set, kept when it is saved.
     pub set_args: Map<String, Value>,
@@ -278,6 +281,18 @@ impl ActionsState {
     /// Whether this thread may be told of the action set.
     pub fn tells_set(&self) -> bool {
         self.set_reader.tells_here()
+    }
+
+    fn tells_scope(&self) -> bool {
+        self.scope_reader.as_ref().is_none_or(Reader::tells_here)
+    }
+
+    /// Puts the default scope in the place of one that this thread may not be told.
+    fn own_scope(&mut self) {
+        if !self.tells_scope() {
+            (self.scope, self.category, self.layers) = Default::default();
+            self.scope_reader = None;
+        }
     }
 
     fn say(&mut self, status: String) {
@@ -646,8 +661,11 @@ fn set_steps(app: &mut GlyphCraftApp, st: &ActionsState) -> Result<Vec<Step>, St
     Ok(steps)
 }
 
-/// The window's choice of glyphs and layers, as a saved set keeps it.
+/// The window's choice of glyphs and layers, as a saved set keeps it: the default one where this thread may not be told it.
 fn scope_of(st: &ActionsState) -> Scope {
+    if !st.tells_scope() {
+        return scope_of(&ActionsState::default());
+    }
     let glyphs = match st.scope {
         GlyphScope::Glyph => macros::GlyphScope::Shown,
         GlyphScope::Selected => macros::GlyphScope::Selection,
@@ -787,15 +805,23 @@ pub fn refresh(app: &mut GlyphCraftApp) {
         return;
     }
     let st = app.view.actions.clone();
-    let mut shown = Shown::default();
-    match plan(app, &st) {
+    let mut shown = st.params_reader.scope().run(|| shown_for(app, &st));
+    shown.key = Some(key);
+    app.view.actions.shown = shown;
+    app.view.actions.generation += 1;
+}
+
+/// The status line and the preview of `st`, for whom this thread works for.
+fn shown_for(app: &mut GlyphCraftApp, st: &ActionsState) -> Shown {
+    let mut shown = Shown { reader: Reader::here(), ..Shown::default() };
+    match plan(app, st) {
         Ok(plan) => {
             shown.glyphs = plan.glyphs.len();
             shown.steps = plan.steps(&plan.glyphs, st.layers).len();
             shown.summary = notices::plain(summary(app, &Tongue::default(), &plan, shown.steps));
             shown.summary_shown = summary(app, &app.tongue, &plan, shown.steps);
             if st.preview {
-                compute_preview(app, &st, &plan, &mut shown);
+                compute_preview(app, st, &plan, &mut shown);
             }
             shown.layer_ids = plan.layers;
         }
@@ -808,10 +834,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
             }
         }
     }
-    shown.key = Some(key);
-    shown.reader = Reader::here();
-    app.view.actions.shown = shown;
-    app.view.actions.generation += 1;
+    shown
 }
 
 /// The status line: `Round Corners: 2 glyphs, layers Regular and Bold (1 step)`.
@@ -908,7 +931,7 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
         st.set.clear();
         st.set_title.clear();
     }
-    if held.scope_reader.as_ref().is_some_and(|reader| !reader.tells_here()) {
+    if !held.tells_scope() {
         let st = held.to_mut();
         (st.scope, st.category, st.layers) = Default::default();
         st.shown = Shown { summary: TO_THE_PERSON.into(), ..Shown::default() };
@@ -1028,15 +1051,19 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         }
         st.json = text.to_string();
     }
+    let was = &app.view.actions;
+    if (&st.command, &st.form, &st.json) != (&was.command, &was.form, &was.json) && st.params_reader != Reader::here() {
+        // The preview of the same parameters for somebody else is another one.
+        (st.params_reader, st.shown) = (Reader::here(), Shown::default());
+    }
+    if ["scope", "category", "layers", "run", "add", "runSet", "save", "savePath"].into_iter().any(|key| asked(params, key)) {
+        st.own_scope();
+    }
     if let Some(word) = string(params, "scope", MAX_SEARCH_CHARS)? {
         st.scope = GlyphScope::parse(word).ok_or_else(|| format!("`scope` is \"glyph\", \"selected\", \"category\" or \"font\", not {word:?}"))?;
-        if st.scope != GlyphScope::Category {
-            st.scope_reader = None;
-        }
     }
     if let Some(category) = string(params, "category", MAX_SEARCH_CHARS)? {
         st.category = category.to_string();
-        st.scope_reader = None;
     }
     if let Some(word) = string(params, "layers", MAX_SEARCH_CHARS)? {
         st.layers = LayerScope::parse(word).ok_or_else(|| format!("`layers` is \"active\", \"visible\" or \"masters\", not {word:?}"))?;

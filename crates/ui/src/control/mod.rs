@@ -193,6 +193,8 @@ pub struct Control {
     presses: bool,
     /// What the person chose in the Mac's menu bar since the last frame.
     pub(crate) chosen: Vec<CommandRef>,
+    /// What the person pressed in Settings while a request acted last ([`post_pressed`]).
+    pub(crate) pressed: Vec<crate::app::Msg>,
     by: By,
     /// When a request and the person last acted.
     request_at: Option<Moment>,
@@ -570,6 +572,7 @@ fn person_acts(app: &mut GlyphCraftApp) {
 /// the person's own keys or of the Mac's menu bar runs as theirs at once, also while something of a request settles.
 pub(crate) fn fired(app: &mut GlyphCraftApp, fired: Vec<Fired>, take: fn(&mut GlyphCraftApp, Vec<Fired>)) {
     note(app);
+    run_pressed(app);
     let chosen = std::mem::take(&mut app.control.chosen);
     if app.control.roots.is_none() || !app.control.scope().is_request() {
         // The menu bar takes some keys before the window sees them, so they are not among `gate::acts`.
@@ -636,6 +639,7 @@ fn may_answer(app: &mut GlyphCraftApp) -> bool {
 /// The drain of each frame, in the scope of whoever acted last.
 pub fn drain(app: &mut GlyphCraftApp) {
     note(app);
+    run_pressed(app);
     if !app.control.scope().is_request() {
         app.drain_frame();
         return;
@@ -668,18 +672,52 @@ pub fn act<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) 
 /// Runs `f`, what was pressed or entered in a dialog of the window, for whoever did it: for the request that acted last only
 /// while window input of its may still be at work, else for the person. A request that ran a command pressed nothing.
 pub(crate) fn pressed<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
-    note(app);
-    let scope = app.control.scope();
-    if scope.is_request() && app.control.input == Input::Idle && !app.control.presses {
+    if persons_press(app) {
         return persons(app, f);
     }
+    let scope = app.control.scope();
     within(app, &scope, f)
+}
+
+/// Whether what is pressed in the window is the person's although a request acted last.
+fn persons_press(app: &mut GlyphCraftApp) -> bool {
+    note(app);
+    app.control.scope().is_request() && app.control.input == Input::Idle && !app.control.presses
+}
+
+/// Posts `msgs`, what was pressed or entered in a dialog that acts by messages, for whoever did it, as [`pressed`] has it. They
+/// are for the window, whichever font is in front.
+pub(crate) fn post_pressed(app: &mut GlyphCraftApp, msgs: Vec<crate::app::Msg>) {
+    if msgs.is_empty() {
+        return;
+    }
+    if persons_press(app) {
+        person_acts(app);
+        app.control.pressed.extend(msgs);
+    } else {
+        app.sent.extend(msgs);
+    }
+}
+
+/// Runs what [`post_pressed`] kept as the person's, after what the request posted before it.
+fn run_pressed(app: &mut GlyphCraftApp) {
+    let msgs = std::mem::take(&mut app.control.pressed);
+    if msgs.is_empty() {
+        return;
+    }
+    let scope = app.control.scope();
+    // What is left of the request's would run as the person's.
+    let persons = !scope.is_request() || run_sent(app, &scope);
+    app.sent.extend(msgs);
+    if persons {
+        run_sent(app, &Scope::PERSON);
+    }
 }
 
 /// Has window input of the request that acted last be at work.
 #[cfg(test)]
-pub(crate) fn pressing(app: &mut GlyphCraftApp) {
-    app.control.presses = true;
+pub(crate) fn pressing(app: &mut GlyphCraftApp, at_work: bool) {
+    app.control.presses = at_work;
 }
 
 /// Runs `f`, which the person did, as theirs, whoever acted last.

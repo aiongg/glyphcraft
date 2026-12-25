@@ -255,6 +255,23 @@ fn a_save_of_the_persons_is_theirs_before_a_request_that_reads() {
     assert!(holds(&file, "listed"), "{}", t.app.status);
 }
 
+/// What is pressed in Settings is the person's right after a request ran a command, and the request's while its clicks may be
+/// at work.
+#[test]
+fn what_is_pressed_in_settings_is_the_persons_beside_a_busy_agent() {
+    let folders = Folders::new("pressed");
+    let mut t = started();
+    folders.confine(&mut t);
+    for clicks in [false, true] {
+        let file = folders.outside(if clicks { "Clicks.glyphcraft" } else { "Busy.glyphcraft" });
+        assert_eq!(execute(&mut t, "glyph.newGlyph", json!({"name": format!("busy{clicks}")}))["ok"], true);
+        super::pressing(&mut t.app, clicks);
+        super::post_pressed(&mut t.app, vec![Msg::run("file.saveAs", json!({"path": file}))]);
+        t.frames(12);
+        assert_eq!(file.exists(), !clicks, "{}", t.app.status);
+    }
+}
+
 /// The address the app of `t` listens at.
 fn listens(t: &mut TestApp) -> std::net::SocketAddr {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();

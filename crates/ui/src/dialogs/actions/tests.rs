@@ -154,10 +154,11 @@ fn the_persons_set_is_not_told_to_a_request() {
         state["actions"].clone()
     };
     let file = base.join("zzsecret.fcmacro");
-    let build = json!({"command": "path.removeOverlap", "scope": "category", "category": "Letter", "add": true, "title": "zzsecret"});
+    let build =
+        json!({"command": "path.removeOverlap", "scope": "category", "category": "Letter", "layers": "masters", "add": true, "title": "zzsecret"});
     drive(&mut app, &Scope::PERSON, build).unwrap();
     drive(&mut app, &Scope::PERSON, json!({"savePath": file})).unwrap();
-    drive(&mut app, &Scope::PERSON, json!({"clear": true, "scope": "font"})).unwrap();
+    drive(&mut app, &Scope::PERSON, json!({"clear": true, "scope": "font", "layers": "active"})).unwrap();
     drive(&mut app, &Scope::PERSON, json!({"openSet": file})).unwrap();
 
     let whole = shown(&app, &Scope::PERSON);
@@ -177,6 +178,45 @@ fn the_persons_set_is_not_told_to_a_request() {
     drive(&mut app, &request, json!({"command": "path.removeOverlap", "add": true})).unwrap();
     let own = shown(&app, &request);
     assert_eq!((own["set"]["steps"].as_array().map(Vec::len), &own["set"]["title"]), (Some(1), &json!("Action Set")), "{own}");
+    drive(&mut app, &request, json!({"savePath": copy})).unwrap();
+    assert!(!std::fs::read_to_string(&copy).unwrap().contains("Letter"), "the scope of the person's file");
+
+    // The parts of a scope came from one file: none is told once another was chosen.
+    for (part, other) in [(json!({"scope": "font"}), "category"), (json!({"category": "x"}), "layers"), (json!({"layers": "visible"}), "scope")] {
+        drive(&mut app, &Scope::PERSON, json!({"openSet": file})).unwrap();
+        let before = shown(&app, &Scope::PERSON);
+        drive(&mut app, &request, part.clone()).unwrap();
+        let told = shown(&app, &request);
+        assert_ne!(told[other], before[other], "{part}: {told}");
+        assert!(!told.to_string().contains("Letter"), "{part}: {told}");
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// The preview of what a request chose reads no file for it that it may not read, also when the person has it made again: the
+/// window shows how that went.
+#[test]
+fn the_preview_of_a_request_reads_as_the_request() {
+    use glyphcraft_engine::file_access::{AutomationRoots, Scope};
+    let base = std::env::temp_dir().join(format!("glyphcraft-ui-actions-preview-{}", std::process::id()));
+    let inside = base.join("in");
+    std::fs::create_dir_all(&inside).unwrap();
+    let request = Scope::request(AutomationRoots::new(Some(&inside), Some(&inside)).unwrap());
+    let list = base.join("list.nam");
+    let choice = json!({"command": "font.renameGlyphsByNamelist", "params": {"namelist": list}, "scope": "font", "preview": true});
+    for (who, tells) in [(&request, false), (&Scope::PERSON, true)] {
+        let mut app = app_with_outlines();
+        who.run(|| crate::shell::commands::run(&mut app, &CommandRef::with_params("dialog.actions", choice.clone()))).unwrap();
+        let mut look = |scope: &str| {
+            exec(&mut app, json!({"scope": scope}));
+            app.view.actions.shown.error.clone()
+        };
+        std::fs::write(&list, "0x0041 A\n").unwrap();
+        let there = look("selected");
+        std::fs::remove_file(&list).unwrap();
+        let gone = look("font");
+        assert_eq!((there != gone, there.is_none()), (tells, tells), "{there:?}, {gone:?}");
+    }
     let _ = std::fs::remove_dir_all(&base);
 }
 

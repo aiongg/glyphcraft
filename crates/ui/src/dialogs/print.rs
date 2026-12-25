@@ -676,7 +676,7 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
             "error": st.error,
         })
     } else {
-        json!({"making": null, "pages": null, "font": null, "error": crate::control::TO_THE_PERSON})
+        json!({"making": null, "pages": null, "font": null, "error": glyphcraft_engine::file_access::TO_THE_PERSON})
     };
     if let (Value::Object(value), Value::Object(made)) = (&mut value, made) {
         value.extend(made);

@@ -563,6 +563,14 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     device_notice(host, app);
 }
 
+/// [`run`], whose messages are what was pressed in Settings.
+pub fn run_pressed(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    let waited = app.sent.len();
+    run(host, app);
+    let pressed = app.sent.split_off(waited.min(app.sent.len()));
+    crate::control::post_pressed(app, pressed);
+}
+
 fn device_notice(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let id = device_prompt(String::new()).id();
     if let Some(mut answer) = host.take_by_id::<StandardPrompt>(id).and_then(DialogResult::ok)
