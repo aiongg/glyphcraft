@@ -214,7 +214,8 @@ fn joined_glyphs_that_lose_the_instructions_of_their_components_are_named() {
     f.glyph_mut("K").unwrap().layers[0].shapes = vec![at("D", 0.0, 0.0), at("A", 350.0, 50.0)];
     let out = compile_ttf(&f, &Options::default()).unwrap();
     assert!(matches!(held(&out, "K"), Simple(_)));
-    assert!(lost(&out).iter().all(|w| w.contains("`G`") && !w.contains("`K`")), "{:?}", out.warnings);
+    let named = lost(&out);
+    assert!(named.len() == 1 && named[0].contains("`G`") && !named[0].contains("`K`"), "{:?}", out.warnings);
     keep(&mut Arc::make_mut(&mut f.info).params, 1);
     assert!(lost(&compile_ttf(&f, &Options::default()).unwrap()).is_empty());
 }
@@ -241,6 +242,10 @@ fn a_variable_font_has_no_joined_glyphs_to_name() {
     f.glyph_mut("E").unwrap().layers[1].shapes[1] = placed("A", [0.5, 0.0, 0.0, 0.5, 300.0, 0.0]);
     let out = crate::var::compile_variable(&f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap().compiled;
     assert!(matches!(held(&out, "E"), Simple(_)));
+    let built = FontRef::new(&out.bytes).unwrap();
+    let a = GlyphId::new(out.glyph_order.iter().position(|n| n == "A").unwrap() as u32);
+    let Some(RawGlyph::Simple(a)) = built.loca(None).unwrap().get_glyf(a, &built.glyf().unwrap()).unwrap() else { panic!("A is a square") };
+    assert!(!a.instructions().is_empty(), "A keeps its program");
     assert!(!out.warnings.iter().any(|w| w.contains("were joined into one outline")), "{:?}", out.warnings);
 }
 
