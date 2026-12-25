@@ -263,7 +263,7 @@ impl VariableNames {
     /// file's own, as fontTools' `varLib` sets them (`set_default_weight_width_slant`, MIT).
     ///
     /// The text tokens of every other name are expanded for the setting of `font` at `setting`. Those
-    /// that name nothing stay, for the compile to warn of. In the PostScript names of variable fonts they are gone, and
+    /// that name nothing stay, for the compile to warn of. In the PostScript names of variable fonts (their default language) they are gone, and
     /// [`Self::warnings`] has them.
     pub(crate) fn apply(&self, font: &Font, setting: Option<usize>, designspace: &Designspace, resolved: &mut Resolved) {
         for (key, read) in [(VARIABLE_POSTSCRIPT_NAME, &self.postscript_name), (VARIATIONS_POSTSCRIPT_PREFIX, &self.postscript_prefix)] {
