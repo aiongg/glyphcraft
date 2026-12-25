@@ -144,6 +144,10 @@ impl Proof {
         });
         Section::new("proof.text", words.text.as_str()).show(ui, cx, |ui, cx| self.text_form(ui, cx, words));
         Section::new("proof.page", words.page.as_str()).show(ui, cx, |ui, cx| self.page_form(ui, cx, words));
+        // The head shows "Update All Features" also while the section is folded.
+        if let Some(wait) = self.due.step(cx) {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(wait.clamp(0.05, 5.0)));
+        }
         let names = Env::of(ui).words::<FeatureWords>();
         let section = Section::new("proof.features", words.features.as_str()).shut();
         let section = features::head(section, &names, !self.features.is_empty(), !self.due.list().is_empty());
@@ -318,9 +322,6 @@ impl Proof {
 
     /// The features a reader switches: first those that change something on this page.
     fn switches(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
-        if let Some(wait) = self.due.step(cx) {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(wait.clamp(0.05, 5.0)));
-        }
         let t = Tongue::of(ui);
         let weight = cx.view.weight;
         let setting = self.shapers.of(cx, weight);

@@ -8,7 +8,6 @@ use std::time::Duration;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_model::axes;
-use serde_json::Value;
 
 use super::{Of, Thing};
 use crate::places::PlaceCx;

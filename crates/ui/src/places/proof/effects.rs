@@ -71,7 +71,7 @@ pub fn name_in<'a>(t: &'a Tongue, tag: &'a str) -> Cow<'a, str> {
 
 /// The name `tag` was given in this font.
 pub fn own_name<'a>(doc: &'a Doc, tag: &str) -> Option<&'a str> {
-    let own = doc.font.features.features.iter().filter(|entry| entry.name == tag).filter_map(|entry| entry.labels.first());
+    let own = doc.font.features.features.iter().filter(|entry| entry.name.trim() == tag).filter_map(|entry| entry.labels.first());
     own.map(|label| label.value.trim()).find(|name| !name.is_empty())
 }
 
