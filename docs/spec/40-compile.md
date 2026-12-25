@@ -112,7 +112,9 @@ Input: the source model plus export options. Output: a list of errors and warnin
   glyphsLib does. A smart component that cannot be interpolated passes on its glyph's layer
   anchors instead, with a warning. A glyph
   whose anchors cannot be worked out keeps its own, with a warning; the rest of the master
-  propagates.
+  propagates. For a static instance between masters the anchors of glyphs with smart or
+  pinned components are worked out in each master and then interpolated, so marks stand on the
+  part that is drawn.
 
 ### 1.3 Outline preparation
 
