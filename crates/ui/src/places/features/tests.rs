@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::app::{Msg, ViewMsg};
 use crate::places::testing::{drag, element, enter, font, go, key, masters, press, rect, started, steps, typed_at_the_start};
-use crate::shell::font_info_tabs::FeatureDraft;
+use crate::shell::font_info_tabs::{EntryKey, EntryKind, FeatureDraft};
 use crate::testing::TestApp;
 
 /// The field of the line, and those of a rule.
@@ -890,6 +890,29 @@ fn an_open_rule_is_there_again_when_its_font_comes_back() {
         t.frames(6);
         assert_eq!(slot(&mut t, FROM).as_deref(), Some("h"), "{opens}: back in its own");
     }
+}
+
+/// What is chosen in the other font, a class, is nothing in this one: the feature of the rule is shown, not the first one.
+#[test]
+fn an_open_rule_comes_back_with_its_feature_after_a_choice_its_font_has_not() {
+    let mut t = feature("ss01", "sub n by o;");
+    run(&mut t, "font.features.addFeature", json!({"tag": "ss02", "code": "sub n by o;"}));
+    let key = |kind: EntryKind, name: &str, index: usize| EntryKey { kind, name: name.into(), index };
+    t.app.view.font_info.features.selected = vec![key(EntryKind::Feature, "ss02", 1)];
+    t.frames(4);
+    press(&mut t, "Edit Rule: n → o");
+    set(&mut t, FROM, "h");
+    t.app.sent.push(Msg::run("file.new", json!({})));
+    t.frames(4);
+    run(&mut t, "font.features.addClass", json!({"name": "Low", "code": "n o"}));
+    go(&mut t, json!({"place": "features"}));
+    t.app.view.font_info.features.selected = vec![key(EntryKind::Class, "Low", 0)];
+    t.frames(4);
+    assert_eq!(slot(&mut t, FROM), None, "in the other font");
+    run(&mut t, "document.activate", json!({"index": 0}));
+    t.frames(6);
+    assert_eq!(t.app.view.font_info.features.selected, [key(EntryKind::Feature, "ss02", 1)]);
+    assert_eq!(slot(&mut t, FROM).as_deref(), Some("h"), "back in its own");
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! Undo and Redo show what they change: a letter that changed out of sight comes into view and is held.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::Point;
@@ -23,9 +24,17 @@ pub struct Undone {
 impl Undone {
     /// The step gave glyphs other names, which changes no drawing: the font from before gets them too.
     pub fn rename(&mut self, renames: &[Renamed]) {
-        let pairs: Vec<(String, String)> = renames.iter().map(|renamed| (renamed.from.clone(), renamed.to.clone())).collect();
+        // One step can also add a glyph and rename it, or remove one whose name another takes.
+        let known = renames.iter().filter(|renamed| self.font.glyphs.get(&renamed.from).is_some());
+        let pairs: Vec<(String, String)> = known.map(|renamed| (renamed.from.clone(), renamed.to.clone())).collect();
+        if pairs.is_empty() {
+            return;
+        }
+        let from: HashSet<&str> = pairs.iter().map(|(from, _)| from.as_str()).collect();
+        let to: HashSet<&str> = pairs.iter().map(|(_, to)| to.as_str()).collect();
         let mut font = Font::clone(&self.font);
-        if !pairs.is_empty() && rename_glyphs(&mut font, &pairs).is_ok() {
+        font.glyphs.retain(|glyph| from.contains(glyph.name.as_str()) || !to.contains(glyph.name.as_str()));
+        if rename_glyphs(&mut font, &pairs).is_ok() {
             self.font = Arc::new(font);
         }
     }
@@ -150,5 +159,18 @@ mod tests {
         }
         let changed = changes(&undone.font, &s.doc().unwrap().font);
         assert_eq!(changed.iter().map(|change| &*change.name).collect::<Vec<_>>(), ["c"]);
+    }
+
+    /// Steps taken together: one glyph goes and another takes its name, and one is new and gets a name at once.
+    #[test]
+    fn a_name_that_was_taken_or_is_new_keeps_no_other_from_its_glyph() {
+        let mut s = Session::with_document();
+        let before = Arc::clone(&s.doc().unwrap().font);
+        s.execute("glyph.removeGlyph", &json!({"glyphs": ["o"], "confirm": true})).unwrap();
+        s.execute("glyph.rename", &json!({"glyph": "l", "newName": "o"})).unwrap();
+        let mut undone = Undone { font: before, waits: 0 };
+        let renamed = |from: &str, to: &str| Renamed { from: from.into(), to: to.into() };
+        undone.rename(&[renamed("l", "o"), renamed("added", "added.x")]);
+        assert!(changes(&undone.font, &s.doc().unwrap().font).is_empty());
     }
 }
