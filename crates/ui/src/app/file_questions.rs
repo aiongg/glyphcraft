@@ -152,6 +152,9 @@ pub enum Question {
 pub struct FileQuestions {
     waiting: Vec<(u64, Question)>,
     last: u64,
+    /// The questions about a command whose parameters an agent gave, and which one: their answers run it with the agent's rights,
+    /// whoever answers.
+    lent: Vec<(u64, Reader)>,
 }
 
 impl FileQuestions {
@@ -186,6 +189,14 @@ impl FileQuestions {
             let file = Waiting { name: "kern.fea".into(), conflict: false, taken: false, elsewhere: false };
             Question::Includes(IncludesQuestion { command, doc, title: String::new(), files: vec![file] })
         });
+    }
+
+    /// The question asked last is about what the one this thread works for gave.
+    pub(crate) fn lend(&mut self) {
+        let reader = Reader::here();
+        if !reader.is_free() {
+            self.lent.push((self.last, reader));
+        }
     }
 
     fn push(&mut self, question: Question) {
@@ -413,7 +424,11 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             return Err(format!("the collection has no font number {unknown}"));
         }
     }
-    let (_, question) = app.view.file_questions.waiting.remove(0);
+    let (number, question) = app.view.file_questions.waiting.remove(0);
+    let questions = &mut app.view.file_questions;
+    let lent = questions.lent.iter().find(|(of, _)| *of == number).map(|(_, reader)| reader.clone());
+    let open: Vec<u64> = questions.waiting.iter().map(|(of, _)| *of).collect();
+    questions.lent.retain(|(of, _)| open.contains(of));
     app.view_changed();
     if !proceed {
         if matches!(question, Question::Typed(_)) {
@@ -426,12 +441,19 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         };
         return Ok(());
     }
-    match question {
+    let go = |app: &mut GlyphCraftApp| match question {
         Question::Typed(q) => go_on(app, q),
         Question::Includes(q) => save_includes(app, &q, font_only),
         Question::Losses(q) => save(app, q, smart),
         Question::Members(q) => open_members(app, &q, &faces),
-    }
+    };
+    let Some(reader) = lent.filter(|_| Reader::here().is_free()) else { return go(app) };
+    let asked = app.view.file_questions.last;
+    let done = crate::control::for_reader(app, &reader.scope(), go);
+    // It may ask what else there is to ask.
+    let questions = &mut app.view.file_questions;
+    questions.lent.extend(questions.waiting.iter().filter(|(number, _)| *number > asked).map(|(number, _)| (*number, reader.clone())));
+    done
 }
 
 /// The command's parameters as a map.

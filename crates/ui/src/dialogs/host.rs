@@ -409,13 +409,14 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         }
         let field = if let Event::Set(key, _) = &event { Some(key.clone()) } else { None };
         // The status line is set in there: it says it to whoever pressed.
-        let done = crate::control::pressed(app, |app| {
+        let run = |app: &mut GlyphCraftApp| {
             let done = apply(app, event).map_err(|e| if e == form::NOT_YOURS { NOT_TAKEN.to_string() } else { e });
             if let Err(e) = &done {
                 app.status.clone_from(e);
             }
             done
-        });
+        };
+        let done = if field.is_some() { crate::control::pressed(app, run) } else { crate::control::pressed_beside(app, run) };
         match (done, field, shown.as_mut()) {
             (Err(e), _, _) if e == NOT_TAKEN => {
                 refused = Some(e);

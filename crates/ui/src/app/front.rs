@@ -142,7 +142,7 @@ fn command_reach(command: &CommandRef) -> Reach {
 
 /// The messages that wait, in the order they run.
 pub(crate) fn waiting(app: &GlyphCraftApp) -> impl Iterator<Item = &Msg> {
-    app.posted.iter().map(|posted| &posted.msg).chain(&app.sent).chain(&app.control.pressed)
+    app.posted.iter().map(|posted| &posted.msg).chain(&app.sent).chain(app.control.given()).chain(&app.control.pressed)
 }
 
 /// Whether no message waits.
