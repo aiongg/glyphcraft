@@ -231,6 +231,8 @@ const GOES_ON: f64 = 1.0;
 /// How many passes the own sets are read again for after something may have changed them: the command that changes them
 /// runs after the pass that sent it.
 const OWN_DUE: u8 = 3;
+/// Most earlier choices kept for Undo to go back to.
+const MAX_PAST: usize = 32;
 /// The line that says what Enter adds: its height, and the size of its letters.
 const ADDS: f32 = 48.0;
 const ADDS_TEXT: f32 = 18.0;
@@ -257,6 +259,10 @@ pub struct Glyphs {
     lead_at: usize,
     /// Where a range starts.
     anchor: Arc<str>,
+    /// What was chosen before, the latest last: an Undo or Redo that takes the chosen letters goes back to it.
+    past: Vec<(Vec<Arc<str>>, Arc<str>)>,
+    /// Undo or Redo was asked for: the chosen letters the font had when it was.
+    stepped: Option<Vec<Arc<str>>>,
     /// What was chosen before the drag over the letters that is going on.
     band: Option<Vec<Arc<str>>>,
     /// The window's letter as last seen: another one came from outside.
@@ -318,6 +324,8 @@ impl Default for Glyphs {
             lead: "".into(),
             lead_at: 0,
             anchor: "".into(),
+            past: Vec::new(),
+            stepped: None,
             band: None,
             held: "".into(),
             told: Vec::new(),
@@ -404,6 +412,13 @@ impl Glyphs {
     }
 
     fn mark(&mut self, names: Vec<Arc<str>>, lead: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        if !self.lead.is_empty() && self.lead != *lead {
+            if self.past.len() >= MAX_PAST {
+                self.past.remove(0);
+            }
+            let before = if self.picked.is_empty() { vec![Arc::clone(&self.lead)] } else { self.picked.clone() };
+            self.past.push((before, Arc::clone(&self.lead)));
+        }
         self.on = names.iter().cloned().collect();
         self.picked = names;
         self.lead = Arc::clone(lead);
@@ -656,6 +671,8 @@ impl Glyphs {
         self.lead = "".into();
         self.picked.clear();
         self.on.clear();
+        self.past.clear();
+        self.stepped = None;
         self.show.find.clear();
         self.show.also.clear();
         if !self.sent && !matches!(self.show.set, Set::All | Set::Kind(_) | Set::Missing) {
@@ -697,8 +714,34 @@ impl Glyphs {
         self.grid.reveal = Some(Arc::clone(name));
     }
 
+    /// After an Undo or Redo that took chosen letters out of the font: chooses those of them that are left, or what
+    /// was chosen before. `false` when the step took none, or nothing chosen before is left.
+    fn step_back(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) -> bool {
+        let Some(had) = self.stepped.take() else { return false };
+        let font = Arc::clone(&cx.view.doc.font);
+        let there = |n: &Arc<str>| font.glyph(n).is_some();
+        if had.iter().all(there) {
+            return false;
+        }
+        let mut names: Vec<Arc<str>> = had.into_iter().filter(|n| there(n)).collect();
+        let mut lead = names.first().cloned();
+        while names.is_empty() {
+            let Some((before, led)) = self.past.pop() else { return false };
+            names = before.into_iter().filter(|n| there(n)).collect();
+            lead = if names.contains(&led) { Some(led) } else { names.first().cloned() };
+        }
+        let Some(lead) = lead else { return false };
+        self.reveal(&lead, width, cx, words, kinds);
+        self.anchor = Arc::clone(&lead);
+        self.choose(names, &lead, cx);
+        true
+    }
+
     /// Takes over what was chosen elsewhere: the letter of the window, or the selection a command made.
     fn follow(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) {
+        if self.step_back(width, cx, words, kinds) {
+            return;
+        }
         let arrived = std::mem::take(&mut self.arrived);
         if let Some(first) = arrived.first().cloned() {
             // Laid for the font as it is now, so that only a set that hides the glyph is cleared.
@@ -1359,6 +1402,17 @@ impl Place for Glyphs {
             ui.ctx().request_repaint();
         }
         finds
+    }
+
+    /// The step is the font's: Glyphs only notes what was chosen before it is taken.
+    fn undo(&mut self, _: bool, cx: &mut PlaceCx<'_>) -> bool {
+        let font = Arc::clone(&cx.view.doc.font);
+        let chosen = self.picked.iter().chain([&self.lead, &self.held]).filter(|n| font.glyph(n).is_some());
+        let mut had: Vec<Arc<str>> = Vec::new();
+        let mut seen = HashSet::new();
+        had.extend(chosen.filter(|n| seen.insert(Arc::clone(n))).cloned());
+        self.stepped = Some(had);
+        false
     }
 
     fn open(&mut self, at: &Value, _: &mut PlaceCx<'_>) {
