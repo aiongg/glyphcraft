@@ -1,9 +1,9 @@
 //! What a tool sees of the document: one layer and what is drawn around it.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
-use glyphcraft_components::align::{AlignMode, component_alignment};
+use glyphcraft_components::align::{AlignMode, aligned_components};
 use glyphcraft_components::default_anchors::EMPTY_MARK;
 use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
 use glyphcraft_model::glyphdata::GlyphData;
@@ -192,12 +192,14 @@ impl<'a> Scene<'a> {
             scene.metric_lines = lines;
         }
         let mut components = Vec::new();
+        // Alignment reads the foreground layer; background components are not aligned.
+        let modes: HashMap<usize, AlignMode> =
+            if side == LayerSide::Foreground { aligned_components(font, layer).into_iter().collect() } else { HashMap::new() };
         for (i, shape) in scene.layer.shapes.iter().enumerate() {
             let Shape::Component(c) = shape else { continue };
             let outline = font.component_outline(c, &layer.master).ok().filter(|o| !o.elements().is_empty());
             let drawn = outline.ok_or_else(|| placeholder_box(font, c, &layer.master));
-            // Alignment reads the foreground layer; background components are not aligned.
-            let aligned = (side == LayerSide::Foreground).then(|| component_alignment(font, layer, i)).flatten();
+            let aligned = modes.get(&i).copied();
             components.push((i, drawn, c.info.locked || aligned == Some(AlignMode::Full), aligned == Some(AlignMode::Horizontal)));
         }
         for (i, drawn, locked, x_fixed) in components {

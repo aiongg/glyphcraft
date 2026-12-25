@@ -225,3 +225,47 @@ fn enabling_alignment_beside_a_component_placed_by_hand_forces_it() {
     assert_eq!(alignments(&s), [Alignment::Default; 2], "nothing is left placed by hand");
     assert_eq!(placed(&s, "A.circled"), (1600.0, 0.0, 1000.0));
 }
+
+/// A copied layer looks as the first one did, also where a forced letter alone would give it another width, and a letter
+/// one placed by hand released does not come to give the width in the copy.
+#[test]
+fn a_copied_layer_keeps_the_width_of_a_mixed_composite() {
+    use Alignment::{Default as Rule, Disabled as Hand, Forced};
+    let mut s = mixed();
+    s.edit("fixture", |f| {
+        // The two letters stand closer than their widths, as a kerned pair does.
+        for (name, width, parts) in [
+            ("pair", 1180.0, vec![("A", 0.0, 0.0, Forced), ("A", 580.0, 0.0, Rule)]),
+            ("raised", 600.0, vec![("A", 0.0, 0.0, Rule), ("ring", 0.0, 0.0, Hand), ("acutecomb", 300.0, 260.0, Rule)]),
+        ] {
+            let mut l = Layer::new("m01", width);
+            if name == "raised" {
+                // The mark stands on the ring, the letter placed by hand before it.
+                f.glyph_mut("ring").unwrap().layers[0].anchors.push(Anchor::new("top", 300.0, 700.0));
+            }
+            for (glyph, x, y, alignment) in parts {
+                let mut c = Component::new(glyph, x, y);
+                c.info.alignment = alignment;
+                l.shapes.push(Shape::Component(c));
+            }
+            let mut g = Glyph::new(name);
+            g.layers.push(l);
+            f.glyphs.push(g);
+        }
+        Ok(())
+    })
+    .unwrap();
+    for (glyph, width, want) in [("pair", 1180.0, vec![Hand, Hand]), ("raised", 600.0, vec![Rule, Hand, Alignment::Horizontal])] {
+        let first = s.font().unwrap().glyph(glyph).unwrap().layers[0].clone();
+        let r = run(&mut s, "layers.addBackupLayer", json!({"glyphs": [glyph]}));
+        let g = s.font().unwrap().glyph(glyph).unwrap();
+        let copy = g.layers.iter().find(|l| json!(l.id) == r["layer"]).unwrap();
+        let places = |l: &Layer| {
+            let of = |shape: &Shape| if let Shape::Component(c) = shape { c.affine().as_coeffs() } else { panic!("not a component") };
+            l.shapes.iter().map(of).collect::<Vec<_>>()
+        };
+        assert_eq!((copy.width, places(copy)), (width, places(&first)), "{glyph}");
+        let of = |shape: &Shape| if let Shape::Component(c) = shape { c.info.alignment } else { panic!("not a component") };
+        assert_eq!(copy.shapes.iter().map(of).collect::<Vec<_>>(), want, "{glyph}");
+    }
+}

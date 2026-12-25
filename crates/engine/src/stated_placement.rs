@@ -2,24 +2,26 @@
 //! (`open.alignsCompositeMetrics`).
 //!
 //! Opening a file moves nothing. A composite alignment agrees with follows its bases from then on.
-//! On a layer it would change, the components are aligned horizontally only where that keeps the
-//! layer as drawn (an accent at a height of its own still follows the width of its letter), and
-//! not at all elsewhere. A UFO has said nothing of that, so the layer notes what was worked out
+//! On a layer it would change, the components that follow the usual rules are aligned horizontally
+//! only where that keeps the layer as drawn (an accent at a height of its own still follows the
+//! width of its letter), and not at all elsewhere; where a forced one beside them would still give
+//! the layer another width, none is aligned. A UFO has said nothing of that, so the layer notes what was worked out
 //! ([`PLACED`]) and a save leaves it out ([`as_stated`]) where reading the new file would work out
 //! the same. The user setting that switches
 //! alignment off for imported files is left out too ([`SWITCHED_OFF`]).
 //!
 //! A copy of a layer keeps its components in place the same way ([`Copies`]).
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use glyphcraft_components::align::align_layer_cached;
+use glyphcraft_components::align::{align_layer_cached, aligned_components};
 use glyphcraft_components::{AnchorCache, ComponentsError};
 use glyphcraft_model::plist::{Array, Str, Value};
 use glyphcraft_model::{Alignment, Family, Font, Glyph, Layer, Shape, SourceFormat, is_ufo_family};
 
-/// In a layer's UFO records: the indices of the shapes whose alignment opening worked out.
+/// In a layer's UFO records: the shapes whose alignment opening worked out, each an index, with `:` and the number of the
+/// file format after it where the alignment in its place was not the usual one.
 const PLACED: &str = "placedByFile";
 
 /// In the font's UFO records: its Disable Automatic Alignment option comes from the user setting.
@@ -46,9 +48,9 @@ pub(crate) fn keep(off: bool, mut font: Font) -> (Font, usize) {
     let stated = font.info.settings.disables_automatic_alignment;
     set_option(&mut font, None);
     let mut cache = AnchorCache::new();
-    let mut found: Vec<(usize, Vec<(usize, Alignment)>)> = Vec::new();
+    let mut found: Vec<(usize, Vec<(usize, Limits)>)> = Vec::new();
     for (i, g) in font.glyphs.as_arcs().iter().enumerate() {
-        let layers: Vec<(usize, Alignment)> =
+        let layers: Vec<(usize, Limits)> =
             g.layers.iter().enumerate().filter_map(|(k, l)| worked_out(&font, g, l, &mut cache).map(|a| (k, a))).collect();
         if !layers.is_empty() {
             found.push((i, layers));
@@ -57,9 +59,9 @@ pub(crate) fn keep(off: bool, mut font: Font) -> (Font, usize) {
     let count = found.len();
     for (i, layers) in found {
         let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
-        for (k, alignment) in layers {
+        for (k, limits) in layers {
             if let Some(l) = g.layers.get_mut(k) {
-                let shapes = limit(l, alignment);
+                let shapes = limit(l, &limits);
                 if ufo {
                     note(l, &shapes);
                 }
@@ -81,16 +83,36 @@ fn set_option(font: &mut Font, to: Option<bool>) {
     }
 }
 
-/// The alignment that keeps `layer` as drawn, for its components that follow the usual rules;
-/// `None` when those rules change nothing.
-fn worked_out(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> Option<Alignment> {
-    let usual = |s: &Shape| matches!(s, Shape::Component(c) if c.info.alignment == Alignment::Default);
-    if !layer.shapes.iter().any(usual) || !would_change(font, glyph, layer, cache) {
+/// The alignment that components of a layer get, by shape index.
+type Limits = Vec<(usize, Alignment)>;
+
+/// The alignment that keeps `layer` as drawn, for its components that follow the usual rules, and where that is not enough
+/// for all of them; `None` when those rules change nothing.
+fn worked_out(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> Option<Limits> {
+    let having = |wanted: fn(Alignment) -> bool| -> Vec<usize> {
+        let is = |s: &Shape| matches!(s, Shape::Component(c) if wanted(c.info.alignment));
+        layer.shapes.iter().enumerate().filter(|(_, s)| is(s)).map(|(i, _)| i).collect()
+    };
+    let usual = having(|a| a == Alignment::Default);
+    if usual.is_empty() || !would_change(font, glyph, layer, cache) {
         return None;
     }
-    let mut level = layer.clone();
-    limit(&mut level, Alignment::Horizontal);
-    Some(if would_change(font, glyph, &level, cache) { Alignment::Disabled } else { Alignment::Horizontal })
+    // A letter that a component placed by hand keeps out of the row would come into it, and give the layer its width.
+    let aligned: BTreeMap<usize, _> = aligned_components(font, layer).into_iter().collect();
+    let level: Limits = usual.iter().filter(|i| aligned.contains_key(i)).map(|&i| (i, Alignment::Horizontal)).collect();
+    let free: Limits = usual.iter().map(|&i| (i, Alignment::Disabled)).collect();
+    let mut keeps = |limits: &[(usize, Alignment)]| {
+        let mut limited = layer.clone();
+        limit(&mut limited, limits);
+        !would_change(font, glyph, &limited, cache)
+    };
+    if keeps(&level) {
+        return Some(level);
+    }
+    if keeps(&free) {
+        return Some(free);
+    }
+    Some(having(|a| a != Alignment::Disabled).into_iter().map(|i| (i, Alignment::Disabled)).collect())
 }
 
 /// Whether alignment moves a component of `layer` or changes its width. A layer it cannot lay out
@@ -122,15 +144,13 @@ fn would_change(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCac
     }
 }
 
-/// Gives the components of `layer` that follow the usual rules `alignment`; returns their indices.
-fn limit(layer: &mut Layer, alignment: Alignment) -> Vec<usize> {
-    let mut out = Vec::new();
-    for (i, s) in layer.shapes.iter_mut().enumerate() {
-        if let Shape::Component(c) = s
-            && c.info.alignment == Alignment::Default
-        {
+/// Gives the components of `layer` the alignment `limits` say; returns the one each had.
+fn limit(layer: &mut Layer, limits: &[(usize, Alignment)]) -> BTreeMap<usize, Alignment> {
+    let mut out = BTreeMap::new();
+    for &(i, alignment) in limits {
+        if let Some(Shape::Component(c)) = layer.shapes.get_mut(i) {
+            out.insert(i, c.info.alignment);
             c.info.alignment = alignment;
-            out.push(i);
         }
     }
     out
@@ -161,19 +181,19 @@ impl Copies {
             return;
         }
         let Some(glyph) = self.font.glyph(name).cloned() else { return };
-        let mut placed = BTreeSet::new();
+        let mut placed = BTreeMap::new();
         for layer in of {
             let mut own = layer.clone();
-            if let Some(alignment) = worked_out(&self.font, &glyph, layer, &mut self.cache) {
-                limit(&mut own, alignment);
+            if let Some(limits) = worked_out(&self.font, &glyph, layer, &mut self.cache) {
+                limit(&mut own, &limits);
             }
             for (i, pair) in copy.shapes.iter_mut().zip(&own.shapes).enumerate() {
                 if let (Shape::Component(c), Shape::Component(from)) = pair
                     && c.glyph == from.glyph
                     && held(from.info.alignment) > held(c.info.alignment)
                 {
+                    placed.entry(i).or_insert(c.info.alignment);
                     c.info.alignment = from.info.alignment;
-                    placed.insert(i);
                 }
             }
         }
@@ -191,23 +211,23 @@ impl Copies {
     pub(crate) fn hold(&mut self, name: &str, layer: &Layer, mine: &mut Layer) {
         let mut copy = layer.clone();
         self.place(name, [layer], &mut copy);
-        let mut placed = BTreeSet::new();
+        let mut placed = BTreeMap::new();
         for (i, pair) in mine.shapes.iter_mut().zip(&copy.shapes).enumerate() {
             if let (Shape::Component(c), Shape::Component(from)) = pair
                 && held(from.info.alignment) > held(c.info.alignment)
             {
+                placed.insert(i, c.info.alignment);
                 c.info.alignment = from.info.alignment;
-                placed.insert(i);
             }
         }
         self.note(mine, placed);
     }
 
     /// Notes on `layer`, for a UFO, that the alignment of the shapes `placed` was worked out.
-    fn note(&self, layer: &mut Layer, mut placed: BTreeSet<usize>) {
+    fn note(&self, layer: &mut Layer, mut placed: BTreeMap<usize, Alignment>) {
         if self.noted && !placed.is_empty() {
             placed.extend(noted(layer).into_iter().flatten());
-            note(layer, &placed.into_iter().collect::<Vec<_>>());
+            note(layer, &placed);
         }
     }
 }
@@ -223,36 +243,54 @@ fn held(alignment: Alignment) -> u8 {
 
 /// Whether a copy of `layer` keeps its width and its components where they are ([`Copies`]), whatever their bases do.
 pub(crate) fn stays(font: &Font, glyph: &Glyph, layer: &Layer) -> bool {
-    worked_out(font, glyph, layer, &mut AnchorCache::new()) == Some(Alignment::Disabled)
+    worked_out(font, glyph, layer, &mut AnchorCache::new()).is_some_and(|limits| {
+        let mut copy = layer.clone();
+        limit(&mut copy, &limits);
+        aligned_components(font, &copy).is_empty()
+    })
 }
 
-/// The shapes [`note`] noted on `layer`; `None` without a note.
-fn noted(layer: &Layer) -> Option<Vec<usize>> {
+/// The shapes [`note`] noted on `layer`, each with the alignment it had before; `None` without a note.
+fn noted(layer: &Layer) -> Option<BTreeMap<usize, Alignment>> {
     let note = layer.extra.get(Family::Ufo, PLACED).and_then(Value::as_array)?;
-    Some(note.items.iter().filter_map(|t| t.as_str()?.parse::<usize>().ok()).collect())
+    let read = |item: &str| {
+        let (shape, before) = match item.split_once(':') {
+            Some((shape, "1")) => (shape, Alignment::Forced),
+            Some((shape, "3")) => (shape, Alignment::Horizontal),
+            Some(_) => return None,
+            None => (item, Alignment::Default),
+        };
+        Some((shape.parse::<usize>().ok()?, before))
+    };
+    Some(note.items.iter().filter_map(|t| read(t.as_str()?)).collect())
 }
 
-fn note(layer: &mut Layer, shapes: &[usize]) {
-    let items = shapes.iter().map(|i| Value::String(Str::new(i.to_string()))).collect();
+fn note(layer: &mut Layer, shapes: &BTreeMap<usize, Alignment>) {
+    let written = |(i, before): (&usize, &Alignment)| match before {
+        Alignment::Forced => format!("{i}:1"),
+        Alignment::Horizontal => format!("{i}:3"),
+        Alignment::Default | Alignment::Disabled => i.to_string(),
+    };
+    let items = shapes.iter().map(|shape| Value::String(Str::new(written(shape)))).collect();
     layer.extra.insert(Family::Ufo, PLACED, Value::Array(Array { items, ..Array::default() }));
 }
 
-/// `layer` with the usual rules for the shapes whose alignment opening worked out, when reading
+/// `layer` with the alignment the shapes had before opening worked out another, when reading
 /// that from a file works out the alignment they have. `font` has its alignment option off.
 fn stated(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> Option<Layer> {
     let shapes = noted(layer)?;
     let mut out = layer.clone();
-    for i in shapes {
+    for (i, before) in shapes {
         if let Some(Shape::Component(c)) = out.shapes.get_mut(i)
-            && c.info.alignment != Alignment::Default
+            && c.info.alignment != before
         {
-            c.info.alignment = Alignment::Default;
+            c.info.alignment = before;
             c.info.tidy();
         }
     }
     let mut again = out.clone();
-    if let Some(alignment) = worked_out(font, glyph, &out, cache) {
-        limit(&mut again, alignment);
+    if let Some(limits) = worked_out(font, glyph, &out, cache) {
+        limit(&mut again, &limits);
     }
     (again.shapes == layer.shapes).then_some(out)
 }

@@ -45,12 +45,12 @@ fn layer_display_reports_component_states_and_placeholders() {
         let mut l = Layer::new("m01", 600.0);
         l.id = "m01".into();
         for (name, x, y, alignment) in [
-            ("base", 0.0, 0.0, Alignment::Default),
-            ("base", 50.0, 20.0, Alignment::Disabled),
+            ("base", 0.0, 0.0, Alignment::Forced),
+            ("base", 600.0, 40.0, Alignment::Horizontal),
             ("nowhere", 0.0, 0.0, Alignment::Default),
             ("blank", 0.0, 0.0, Alignment::Default),
             ("loopy", 0.0, 0.0, Alignment::Default),
-            ("base", 0.0, 40.0, Alignment::Horizontal),
+            ("base", 50.0, 20.0, Alignment::Disabled),
         ] {
             let mut c = Component::new(name, x, y);
             c.info.alignment = alignment;
@@ -63,11 +63,11 @@ fn layer_display_reports_component_states_and_placeholders() {
     .unwrap();
     let r = display(&mut s, "host");
     assert_eq!(state_of(&r, 0).0, json!("aligned"));
-    assert_eq!(state_of(&r, 1).0, json!("manual"));
+    assert_eq!(state_of(&r, 1).0, json!("horizontal"));
     assert_eq!(state_of(&r, 2), (json!("placeholder"), json!("missing")));
     assert_eq!(state_of(&r, 3), (json!("placeholder"), json!("empty")));
     assert_eq!(state_of(&r, 4), (json!("placeholder"), json!("circular")));
-    assert_eq!(state_of(&r, 5).0, json!("horizontal"));
+    assert_eq!(state_of(&r, 5).0, json!("manual"));
     let missing = r["components"].as_array().unwrap().iter().find(|c| c["shape"] == 2).unwrap();
     assert_eq!(missing["box"].as_array().unwrap().len(), 4);
     assert_eq!(missing["outline"], json!(""));

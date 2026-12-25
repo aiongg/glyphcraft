@@ -6,8 +6,7 @@ use std::sync::Arc;
 use glyphcraft_model::{Alignment, Anchor, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphTable, Layer, Path, Shape, Transform};
 
 use crate::align::{
-    AlignMode, Standing, align_layer, aligned_components, aligned_placement, anchored_place, component_alignment, is_aligned, layer_alignment,
-    standing,
+    AlignMode, Standing, align_layer, aligned_components, aligned_placement, anchored_place, component_alignment, layer_alignment, standing,
 };
 use crate::propagate::AnchorCache;
 
@@ -188,13 +187,14 @@ fn what_holds_a_component_is_known_by_name() {
     let stem = drawn("stem", 120.0, (20.0, 0.0, 100.0, 500.0), &[("#exit", 100.0, 400.0)]);
     let arch = drawn("arch", 300.0, (0.0, 300.0, 300.0, 500.0), &[("#entry", 0.0, 400.0)]);
     let free = with_info(part("A"), ComponentInfo { alignment: Alignment::Disabled, ..ComponentInfo::default() });
+    let forced = with_info(part("A"), ComponentInfo { alignment: Alignment::Forced, ..ComponentInfo::default() });
     let viet = with_info(part("acute"), ComponentInfo { anchor: Some("top_viet".into()), ..ComponentInfo::default() });
     let f = font(vec![
         letter_a(),
         top_mark("acute"),
         stem,
         arch,
-        composite("AAacute", vec![part("A"), free, part("acute"), viet, part("A")]),
+        composite("AAacute", vec![forced, free, part("acute"), viet, part("A")]),
         composite("m", vec![part("stem"), part("arch")]),
         composite("Alpha", vec![part("A")]),
     ]);
@@ -203,7 +203,7 @@ fn what_holds_a_component_is_known_by_name() {
         standing(&f, g, g.layer(M).unwrap()).unwrap()
     };
     let held = |name: &str| Standing::Held(name.to_string());
-    assert_eq!(of("AAacute"), [(0, Standing::Beside), (2, held("top")), (3, held("top_viet")), (4, Standing::Beside)]);
+    assert_eq!(of("AAacute"), [(0, Standing::Beside), (2, held("top")), (3, held("top_viet"))], "the last letter is released");
     assert_eq!(of("m"), [(0, Standing::Beside), (1, held("exit"))]);
     assert_eq!(of("Alpha"), [(0, Standing::Alone)]);
     assert!(of("A").is_empty());
@@ -394,8 +394,8 @@ fn each_stored_alignment_value_decides_the_component() {
     let layer = |g: &str| f.glyph(g).unwrap().layers[0].clone();
 
     assert_eq!(aligned_components(&f, &layer("plain")), vec![(0, AlignMode::Full), (1, AlignMode::Full)], "default on a layer of components");
-    assert_eq!(aligned_components(&f, &layer("off")), vec![(0, AlignMode::Full)]);
-    assert_eq!(align_layer(&f, "off", M).unwrap(), None, "a component placed by hand releases the letter beside it");
+    assert_eq!(aligned_components(&f, &layer("off")), vec![], "a component placed by hand releases the letter beside it");
+    assert_eq!(align_layer(&f, "off", M).unwrap(), None);
     assert_eq!(pos(&aligned(&f, "horizontal"), 1), (300.0, 5.0), "horizontal only: the height is kept");
 
     // A path turns default components off; a forced one is still placed, and the width stays.
@@ -438,7 +438,7 @@ fn the_font_setting_turns_every_component_off() {
     let mut f = font(vec![letter_a(), top_mark("acutecomb"), composite("Aacute", vec![part_at("A", 9.0, 0.0), forced])]);
     Arc::make_mut(&mut f.info).settings.disables_automatic_alignment = Some(true);
     let l = f.glyph("Aacute").unwrap().layers[0].clone();
-    assert!(!is_aligned(&f, &l), "the font setting wins over forced components");
+    assert_eq!(aligned_components(&f, &l), vec![], "the font setting wins over forced components");
     assert_eq!(align_layer(&f, "Aacute", M).unwrap(), None);
     assert!(aligned_placement(&f, "Aacute", M).unwrap().is_empty());
 }
@@ -560,4 +560,29 @@ fn components_placed_by_hand_end_the_row_and_add_nothing_to_the_width() {
         assert_eq!(derived_metrics(&f, "mixed", M).unwrap().map(|m| m.width), (width != 777.0).then_some(width), "{case}");
         assert_settled(&f, "mixed", &l);
     }
+}
+
+/// Only what alignment places counts as aligned: a letter that one placed by hand keeps out of the row does not, a mark on
+/// its anchor and one that waits for an anchor do.
+#[test]
+fn a_letter_released_by_one_placed_by_hand_is_not_aligned() {
+    let at = |c: Component, alignment| with_info(c, ComponentInfo { alignment, ..Default::default() });
+    let parts = vec![
+        at(part("A"), Alignment::Forced),
+        part("acutecomb"),
+        part_at("A", 650.0, 0.0),
+        at(part_at("ring", 0.0, 0.0), Alignment::Disabled),
+        at(part_at("A", 900.0, 0.0), Alignment::Forced),
+        part_at("acutecomb", 5.0, 5.0),
+        part_at("lost", 5.0, 5.0),
+    ];
+    let lost = drawn("lost", 0.0, (0.0, 0.0, 10.0, 10.0), &[("_ogonek", 0.0, 0.0)]);
+    let ring = drawn("ring", 1000.0, (10.0, 0.0, 990.0, 900.0), &[]);
+    let f = font(vec![letter_a(), ring, top_mark("acutecomb"), lost, composite("mixed", parts)]);
+    let g = f.glyph("mixed").unwrap();
+    let l = &g.layers[0];
+    assert_eq!(aligned_components(&f, l).into_iter().map(|(i, _)| i).collect::<Vec<_>>(), [0, 1, 5, 6]);
+    assert_eq!((component_alignment(&f, l, 2), component_alignment(&f, l, 1)), (None, Some(AlignMode::Full)));
+    let found = layer_alignment(&f, g, l, &mut AnchorCache::new()).unwrap();
+    assert_eq!((found.aligned, found.width, found.unattached), (vec![0, 1, 5, 6], Some(600.0), vec![6]));
 }
