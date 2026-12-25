@@ -162,8 +162,12 @@ Click the glyph name in the component Info box and choose another glyph
   Spacing Combining one, which has a width of its own in the text) and a glyph that is neither
   exported nor encoded open in place, over the letter that has the component and where it stands.
   A spacing accent (Mark, Spacing) opens in place too. A component scaled to nothing has no place
-  to draw in, so its base joins the text. Corner shapes, stroke ends, segments and brushes open in
-  the text (`cornerComponent.editGlyph`, `segmentComponent.editGlyph`, `brush.editGlyph`).
+  to draw in, so its base joins the text.
+- Corner shapes, stroke ends, segments and brushes open in place too (`cornerComponent.editGlyph`,
+  `segmentComponent.editGlyph`, `brush.editGlyph`), over the letter they are attached to. The test is
+  the same for the four: every node of the copy lies within a unit of where moving, scaling, turning
+  and mirroring alone would put it. One that is cut or stretched to a leaning or curved stem, bent
+  along a curve or calculated for its size joins the text.
 - Context menu "Show all glyphs that use this glyph as a component"
   (`glyph.showGlyphsUsingAsComponent`); headless query `glyph.listComposites`, which with
   `attachments` also lists the glyphs that use the glyph as a corner, cap, segment component or
@@ -429,7 +433,7 @@ neither cannot be resized by its bounding box.
 | Control | Command | Notes |
 |---|---|---|
 | name | `cornerComponent.setGlyph` | click to choose another corner glyph |
-| arrow button | `cornerComponent.editGlyph` | opens the corner glyph in the tab |
+| arrow button | `cornerComponent.editGlyph` | opens the corner glyph in the tab; in Edit of the window with places over the letter, where it stands there (section 3) |
 | horizontal / vertical scale | `cornerComponent.setScale` | negative flips (−100 mirrors); Palette mirror buttons do the same (`corner.mirrorViaPalette`), for caps too; with Fit on a horizontal flip leaves a cap's outline as it is (ours) |
 | alignment mode | `cornerComponent.setAlignment` | see below |
 

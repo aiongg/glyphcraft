@@ -188,7 +188,7 @@ pub(crate) enum Way {
 }
 
 impl Way {
-    /// The glyphs that use `name` as a component.
+    /// The glyphs that use `name`, as a component or attached to their outline.
     pub fn users(doc: &Doc, name: &Arc<str>) -> Way {
         Way::Grid(
             craft::i18n::fmt_plain(GlyphFormWords::english().using.as_str(), &[("glyph", &doc.show(name))]),

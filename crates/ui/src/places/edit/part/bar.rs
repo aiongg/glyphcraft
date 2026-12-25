@@ -33,7 +33,7 @@ craft::ui::words! {
 pub(super) type Users = (Arc<Font>, Arc<str>, usize);
 
 impl PartView {
-    /// How many glyphs have `name` as a component. During a change it stays: it reads every glyph of the font.
+    /// How many glyphs have `name` as a component or attached to their outline. During a change it stays: it reads every glyph of the font.
     fn count(&mut self, name: &Arc<str>, cx: &PlaceCx<'_>) -> usize {
         let font = &cx.view.doc.font;
         let kept = self.users.as_ref().filter(|(of, for_name, _)| for_name == name && (Arc::ptr_eq(of, font) || cx.changing()));

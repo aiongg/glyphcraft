@@ -214,7 +214,7 @@ impl Outline {
         if !is_drawn(ui, &letter.name, cx) || canvas.points(line) < AIM {
             return false;
         }
-        if canvas.has_part() && canvas.placed(&cx.view.doc.font).is_none() {
+        if canvas.has_part() && !canvas.has_place(cx) {
             return false;
         }
         let shows = cx.old_window().models.canvas.glyph.as_ref().is_some_and(|g| g.name == **open);

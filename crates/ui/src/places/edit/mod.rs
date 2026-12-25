@@ -1917,7 +1917,8 @@ impl Canvas {
                 self.agree(types, cx);
             }
             // The line may stand at another weight now.
-            self.tend_part(&cx.view.doc.font, None);
+            let drags = cx.old_window().tools.changes();
+            self.tend_part(&cx.view.doc, None, drags);
             self.note_use();
             self.tell(cx);
         }
@@ -3229,7 +3230,8 @@ impl Place for Edit {
             // At once, for a command that follows. What a change shows on its way says nothing yet.
             if !open {
                 let before = self.canvas.from.as_ref().map(|from| Arc::clone(&from.font));
-                self.canvas.tend_part(&doc.font, before.as_deref());
+                // Whether a tool drags is known in the next pass.
+                self.canvas.tend_part(doc, before.as_deref(), true);
             }
         }
     }
@@ -3674,6 +3676,8 @@ mod alone_tests;
 mod axes_tests;
 #[cfg(test)]
 mod between_tests;
+#[cfg(test)]
+mod part_shape_tests;
 #[cfg(test)]
 mod part_tests;
 #[cfg(test)]

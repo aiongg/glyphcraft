@@ -50,6 +50,15 @@ impl AttachmentKind {
             AttachmentKind::Brush => "brushes",
         }
     }
+
+    /// The command that edits the glyph of one of this kind, and its parameter that takes the hint's index.
+    pub fn edits(self) -> (&'static str, &'static str) {
+        match self {
+            AttachmentKind::Corner | AttachmentKind::Cap => ("cornerComponent.editGlyph", "corner"),
+            AttachmentKind::Segment => ("segmentComponent.editGlyph", "segmentComponent"),
+            AttachmentKind::Brush => ("brush.editGlyph", "brush"),
+        }
+    }
 }
 
 /// The kind of attachment `hint` is; `None` for any other hint (PostScript and TrueType hints).

@@ -1,5 +1,6 @@
-//! The letter around what is open in it: pale and without the copy that is open, in color where it has colors. And coming near to
-//! what was opened.
+//! The letter around what is open in it: pale, in color where it has colors. A component that is open is left out of it. A serif, a cap,
+//! a segment or a brush stays: it is a piece of the outline, without which a bare corner would lie under it. And coming near to what
+//! was opened.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -36,7 +37,7 @@ struct Key {
     black: bool,
 }
 
-/// The letter, and each glyph on the way to what is open, without the copy in it that is open.
+/// The letter, and each glyph on the way to what is open, without the component in it that is open.
 pub(super) struct Around {
     key: Key,
     /// Those without colors, in one outline in the units of the letter.
@@ -50,8 +51,7 @@ fn is_copy_of(shape: &Shape, base: &str) -> bool {
 }
 
 /// `glyph` without the copy at `at`, out of every drawing of it: a color layer has one of its own, and a font made of layers shows
-/// several masters at once. An empty path takes its place, since hints name the shapes by their numbers. A copy on a node is a piece
-/// of the outline there and stays.
+/// several masters at once. An empty path takes its place, since hints name the shapes by their numbers. An attachment stays.
 fn without(host: &Host<'_>) -> Glyph {
     let mut glyph = host.glyph.clone();
     let At::Shape(shape) = host.at else { return glyph };
@@ -82,7 +82,7 @@ fn outline(font: &Font, host: &Host<'_>, changed: &Glyph) -> BezPath {
 }
 
 impl Canvas {
-    /// Finds the letter without what is open in it, while the canvas draws that (`draws`). Else the letter shows whole. The colors
+    /// Finds the letter around what is open in it, while the canvas draws that (`draws`). Else the letter shows whole. The colors
     /// of the pass are to be found before ([`Canvas::find_colors`]).
     pub(in crate::places::edit) fn find_around(&mut self, draws: bool, cx: &mut PlaceCx<'_>) {
         let before = self.part_view.around.take();
@@ -105,9 +105,10 @@ impl Canvas {
         }
         let font = Arc::clone(&cx.view.doc.font);
         let assets: Arc<dyn AssetStore> = cx.old_window().session.files_seen();
-        let way = walk(&key.part, &font, &key.root, &key.master, None);
+        let way = walk(&key.part, &font, &key.root, &key.master, None, &self.part_view.fits);
         if way.steps.len() != key.part.steps.len() {
-            return None;
+            // Halfway through a drag a serif may fit nowhere.
+            return before.filter(|_| cx.old_window().tools.changes());
         }
         let (mut plain, mut colors) = (BezPath::new(), Vec::new());
         for host in &way.hosts {
@@ -118,13 +119,17 @@ impl Canvas {
                 Some(found) => colors.push((host.by, found)),
                 None => plain.extend(outline(&font, host, &changed)),
             }
+            if matches!(host.at, At::Hint(_)) {
+                // It shows the attachment, and with it all that is open further in.
+                break;
+            }
         }
         // While one draws in it the letter around stays as it is, and so does its mesh ([`Ink`]).
         let same = before.map(|before| before.plain).filter(|before| before.outline == plain && before.width == width);
         Some(Around { key, plain: same.unwrap_or_else(|| Rc::new(Drawn::new(plain, width))), colors })
     }
 
-    /// Paints the held letter without what is open in it, with its origin at `at`, `scale` points to a unit: pale, and in full while
+    /// Paints the held letter around what is open in it, with its origin at `at`, `scale` points to a unit: pale, and in full while
     /// only the letters show. `false` where nothing is open in it that the canvas draws.
     pub(in crate::places::edit) fn paint_around(&self, painter: &Painter, look: &Look, ink: &Ink, (at, scale): (Pos2, f32)) -> bool {
         let Some(around) = &self.part_view.around else { return false };

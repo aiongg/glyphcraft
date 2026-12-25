@@ -68,11 +68,16 @@ fn built(base: &str, by: [f64; 6]) -> Session {
 
 /// Edit at [`LETTER`] in the line néo, in a window high enough for the whole of Properties.
 fn opened(base: &str, by: [f64; 6]) -> TestApp {
-    let mut t = TestApp::with(built(base, by));
+    opened_in(built(base, by), LETTER)
+}
+
+/// Edit at `letter`, which stands in the line that `session` has noted.
+pub(super) fn opened_in(session: Session, letter: &str) -> TestApp {
+    let mut t = TestApp::with(session);
     t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
     t.frames(2);
     t.frames.screen(egui::vec2(1440.0, 2400.0));
-    go(&mut t, json!({"place": "edit", "glyph": LETTER}));
+    go(&mut t, json!({"place": "edit", "glyph": letter}));
     t.frames(6);
     t
 }
@@ -85,7 +90,7 @@ fn accent() -> TestApp {
     t
 }
 
-fn run(t: &mut TestApp, command: &str, params: Value) {
+pub(super) fn run(t: &mut TestApp, command: &str, params: Value) {
     t.ok("engine.execute", json!({"command": command, "params": params}));
     t.frames(6);
 }
@@ -95,7 +100,7 @@ fn open(t: &mut TestApp, params: Value) {
 }
 
 /// The letter in the line of a side, the glyph that is edited there, the one on today's canvas, and whether it stands in the letter.
-type Now = (String, String, String, bool);
+pub(super) type Now = (String, String, String, bool);
 
 fn now_on(t: &TestApp, second: bool) -> Now {
     let line = t.app.places.as_ref().unwrap().in_use(second).unwrap();
@@ -103,7 +108,7 @@ fn now_on(t: &TestApp, second: bool) -> Now {
     (line.letter.unwrap().to_string(), line.glyph.unwrap().to_string(), canvas, t.app.view.stands().is_some())
 }
 
-fn now(t: &TestApp) -> Now {
+pub(super) fn now(t: &TestApp) -> Now {
     now_on(t, false)
 }
 
@@ -111,22 +116,22 @@ fn inside(glyph: &str) -> Now {
     (LETTER.into(), glyph.into(), glyph.into(), true)
 }
 
-fn itself(glyph: &str) -> Now {
+pub(super) fn itself(glyph: &str) -> Now {
     (glyph.into(), glyph.into(), glyph.into(), false)
 }
 
 /// Where a point of the edited glyph is on the screen.
-fn on_screen(t: &TestApp, x: f64, y: f64) -> Pos2 {
+pub(super) fn on_screen(t: &TestApp, x: f64, y: f64) -> Pos2 {
     apply::camera(&t.app).to_screen(Point::new(x, y))
 }
 
-fn select(t: &mut TestApp, item: Item) {
+pub(super) fn select(t: &mut TestApp, item: Item) {
     t.app.tools.selection = Selection::from_items([item]);
     t.frames(4);
 }
 
 /// Presses the control `name` that is the `nth` from the top of those in the panels at the right.
-fn tap(t: &mut TestApp, name: &str, nth: usize) {
+pub(super) fn tap(t: &mut TestApp, name: &str, nth: usize) {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let side = |e: &Value, side: usize| e["rect"][side].as_f64().unwrap_or(f64::MIN);
     let fits = |e: &&Value| e["label"] == name && side(e, 0) > 1100.0 && e["role"] != "label";
@@ -393,7 +398,7 @@ fn another_font_in_front_closes_it() {
     assert_eq!(now(&t), itself(LETTER));
 }
 
-fn to_weight(t: &mut TestApp, at: f64) {
+pub(super) fn to_weight(t: &mut TestApp, at: f64) {
     go(t, json!({"place": "edit", "axes": {"wght": at}}));
     t.frames(6);
 }
@@ -468,7 +473,7 @@ fn another_letter_closes_it() {
 }
 
 /// Where the pale letters are painted, with the canvas over what the texts painted.
-fn pale(t: &mut TestApp) -> Vec<Rect> {
+pub(super) fn pale(t: &mut TestApp) -> Vec<Rect> {
     t.frames.record_paint();
     t.frame();
     let mut paint = t.frames.take_paint().unwrap();

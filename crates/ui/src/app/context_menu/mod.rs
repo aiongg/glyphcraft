@@ -167,6 +167,9 @@ const UI_CONTEXT: &[(&str, &[&str])] = &[
     ("glyph.showGlyphsUsingAsComponent", &[CANVAS]),
     (SMART_GLYPH_SETTINGS, &[COMPONENT]),
     (EDIT_ANCHOR_NAME, &[ANCHOR]),
+    ("cornerComponent.editGlyph", &[NODE]),
+    ("segmentComponent.editGlyph", &[NODE]),
+    ("brush.editGlyph", &[NODE]),
 ];
 
 /// Engine commands the object sections show, whose registry entries list no context.
