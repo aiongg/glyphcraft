@@ -254,7 +254,10 @@ fn a_master_whose_nodes_no_longer_pair_up_is_named() {
         let rough = json!({"glyphs": ["n"], "layer": "m01", "segmentLength": 60, "horizontal": 5, "vertical": 5, "seed": 1});
         run(&mut t, CommandRef::with_params("filter.roughen", rough));
         let words = said(&mut t);
-        assert!(words.ends_with(&format!("{first} The nodes in Bold no longer match, so weights in between are distorted.")), "{words}");
+        assert!(
+            words.as_str().is_some_and(|w| w.ends_with(&format!("{first} The nodes in Bold no longer match, so weights in between are distorted."))),
+            "{words}"
+        );
         crate::places::testing::press(&mut t, "Undo");
         assert!(changed(&before, &n(&t)).is_empty());
     }
