@@ -323,7 +323,7 @@ impl Glyphs {
             Source::Sets => {
                 let listing = cx.language_list();
                 let usual = |at: usize, _: &ReadySet| have.get(at).is_some_and(|set| set.usual);
-                let rows = ready_sets::rows(&Tongue::of(ui), &ready, find, true, listing.scripts(), usual);
+                let rows = ready_sets::rows(&cx.app.tongue, &ready, find, true, listing.scripts(), usual);
                 rows.into_iter().filter_map(|row| if let SetRow::Set(at) = row { Some(at) } else { None }).collect()
             }
         };
