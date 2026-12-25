@@ -671,7 +671,7 @@ fn follow_entries(before: &Font, edited: &Font, font: &mut Font, build: Build<'_
             continue;
         }
         let Some(was) = Made::of(before, Of::Entry(i), build) else { continue };
-        let of = format!("the export entry `{}`", crate::target::instance_name(now));
+        let of = format!("the instance `{}`", crate::target::instance_name(now));
         for basis in [true, false] {
             let (Some(made), Some(now)) = (Made::of(font, Of::Entry(i), build), font.instances.get(i)) else { continue };
             let edit = Edit { before: &was, after: &made, family: (&from, &to), of: &of };

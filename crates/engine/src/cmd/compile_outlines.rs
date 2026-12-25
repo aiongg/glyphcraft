@@ -223,7 +223,7 @@ impl OutputRequest {
         }
         if (variable || masters) && self.no_compatibility_check {
             return Err(EngineError::Unsupported(
-                "`checkCompatibility: false` with a variable or interpolatable format: such fonts cannot be built from incompatible glyphs".into(),
+                "`checkCompatibility: false` with a variable or interpolatable format: such fonts cannot be built from glyphs whose masters do not match".into(),
             ));
         }
         if collection && rewrites {

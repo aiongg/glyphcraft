@@ -703,7 +703,7 @@ fn export_variable_writes_one_variable_font_with_the_masters_as_its_extremes() {
     let broken = TWO_MASTERS.replacen("(80,0,l),", "", 1);
     let mut s = two_masters(&temp("variable-broken"), &broken);
     let err = s.execute("file.exportVariable", &json!({})).unwrap_err().to_string();
-    assert!(err.contains("not compatible") && err.contains('A'), "{err}");
+    assert!(err.contains("do not match") && err.contains('A'), "{err}");
 }
 
 /// Layers to draw on, alone or in a group, are in no font, and the masters blend as they do without them.

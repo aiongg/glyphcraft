@@ -57,13 +57,13 @@ pub fn specs() -> Vec<CommandSpec> {
             "Propose Even Weight Steps",
             [],
             None,
-            "{glyph: name, by: \"units\" | \"ratio\", axis?: tag (default `wght`, else the first axis), location?: {tag: number} (where the other axes stand; default the origin master's place)} places for the static instances between each two neighbouring masters of the line at which the glyph's strokes grow by equal units, or by an equal ratio, from one master over the instances to the next. Instances at a master, and beyond the outermost ones, stay. Nothing is changed: `font.instance.setPlaces` takes `moves` → {glyph, axis, strokes, by, steps: [{instances: [index], names: [string], from, to: number | null (no such place, or `font.instance.setPlaces` would refuse the move), was: units | null, wanted: units, reached?: units}], moves: [{from, to}]}",
+            "{glyph: name, by: \"units\" | \"ratio\", axis?: tag (default `wght`, else the first axis), location?: {tag: number} (where the other axes stand; default the origin master's place)} places for the static instances between each two neighboring masters of the line at which the glyph's strokes grow by equal units, or by an equal ratio, from one master over the instances to the next. Instances at a master, and beyond the outermost ones, stay. Nothing is changed: `font.instance.setPlaces` takes `moves` → {glyph, axis, strokes, by, steps: [{instances: [index], names: [string], from, to: number | null (no such place, or `font.instance.setPlaces` would refuse the move), was: units | null, wanted: units, reached?: units}], moves: [{from, to}]}",
             has_doc,
             even_stems
         ),
         cmd!(
             "font.instance.setPlaces",
-            "Move Styles along Axis",
+            "Move Instances along Axis",
             [],
             None,
             "{axis: tag, moves: [{from: number, to: number}] (at most 256, internal coordinates)} moves every static instance that lies at `from` on the axis to `to`, whatever its place on the other axes, in one undo step. A point of the axis's Axis Mappings at `from` moves along, the font's and those of the variable font settings, so the instance keeps its external number. Masters stay: a place where one lies is refused, and so is a move that takes an instance past another place of the axis, or leaves a map with a moved point neither rising nor falling throughout → {axis, instances: [index], mapping: bool}",
@@ -427,7 +427,7 @@ impl AxisPlaces {
         let holds = |places: &[f64], place: f64| places.iter().any(|v| (v - place).abs() < APART);
         for (from, _) in moves {
             let why = if holds(&self.masters, *from) {
-                format!("a master lies at {from} on `{tag}`: only calculated styles move")
+                format!("a master lies at {from} on `{tag}`: an instance at a master does not move")
             } else if !holds(&self.styles, *from) {
                 format!("no static instance lies at {from} on `{tag}`")
             } else {
@@ -512,7 +512,7 @@ fn set_places(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let mapping = !mapped.is_empty();
     let count = font.axes.len();
-    let changed = s.edit("Move Styles along Axis", |font| {
+    let changed = s.edit("Move Instances along Axis", |font| {
         let instances = Arc::make_mut(&mut font.instances);
         for (of, params) in mapped {
             match of {

@@ -24,19 +24,19 @@ pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "audit.glyphsWithIssue",
-            "Glyphs with This Issue",
+            "Glyphs with This Problem",
             [],
             None,
-            "{check: checkId (a layer, glyph or source check; compiled-font checks have no glyphs), masters?: [ids] (only results of those masters)} the names of the glyphs of the open document that have a result of the check, in font order, as audit.run would find them with the document's profile thresholds and without the result cap; results on the ignore list are left out. The names are what a selection of glyphs with this issue holds; nothing is kept or changed → {check, glyphs: [names], count}",
+            "{check: checkId (a layer, glyph or source check; compiled-font checks have no glyphs), masters?: [ids] (only results of those masters)} the names of the glyphs of the open document that have a result of the check, in font order, as audit.run would find them with the document's profile thresholds and without the result cap; results on the ignore list are left out. The names are what a selection of glyphs with this problem holds; nothing is kept or changed → {check, glyphs: [names], count}",
             has_doc,
             glyphs_with_issue
         ),
         cmd!(
             query "audit.quickOutlineErrors",
-            "Quick Outline Errors",
+            "Quick Outline Problems",
             [],
             None,
-            "{glyph: name, layer?: id (default: the default master's layer), maxAngle?: degrees = 0.5} the two faults the quick error display marks, without running the audit: points of the layer that lie on one another (on-curve nodes with the same coordinates) and straight segments within maxAngle of horizontal, vertical or the master's italic angle without being exactly so. Addresses are [shape, node] as the path commands take them → {glyph, layer, italicAngle, overlappingPoints: [{point: [x, y], points: [[shape, node]]}], nearSegments: [{kind: \"horizontal\" | \"vertical\" | \"italic\", segment: [shape, node] (the node that ends it), points: [[shape, node], [shape, node]], angle: degrees off}], count, truncated?: bool}",
+            "{glyph: name, layer?: id (default: the default master's layer), maxAngle?: degrees = 0.5} the two problems the quick display marks, without running the audit: points of the layer that lie on one another (on-curve nodes with the same coordinates) and straight segments within maxAngle of horizontal, vertical or the master's italic angle without being exactly so. Addresses are [shape, node] as the path commands take them → {glyph, layer, italicAngle, overlappingPoints: [{point: [x, y], points: [[shape, node]]}], nearSegments: [{kind: \"horizontal\" | \"vertical\" | \"italic\", segment: [shape, node] (the node that ends it), points: [[shape, node], [shape, node]], angle: degrees off}], count, truncated?: bool}",
             has_doc,
             quick_outline_errors
         ),
