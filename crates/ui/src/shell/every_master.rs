@@ -88,8 +88,8 @@ craft::ui::words! {
     pub struct EveryMasterWords {
         /// The submenu of the commands for the master in use; `{master}` is its name.
         only: "glyphcraftEveryMaster.only" = "In {master} Only";
-        /// Cut or Paste for one master where no drawing has the keys.
-        no_drawing: "glyphcraftEveryMaster.noDrawing" = "Cut and Paste in one master need a drawing. Open a glyph in Edit first.";
+        /// Cut or Paste for one master where no drawing has the keys; `{master}` is its name.
+        no_drawing: "glyphcraftEveryMaster.noDrawing" = "Open a glyph in Edit to cut or paste in {master} only.";
         /// Paste for one master, when more than one glyph was copied.
         several_glyphs: "glyphcraftEveryMaster.severalGlyphs" = "Several glyphs were copied. They can’t be pasted into one master.";
         /// After the name of a command.
@@ -98,8 +98,8 @@ craft::ui::words! {
         nothing: "glyphcraftEveryMaster.nothing" = "The copy has nothing for {master}.";
         nothing_in: "glyphcraftEveryMaster.nothingIn" = "The copy has nothing for {master}: {names}.";
         /// The masters for which the copy had nothing, and which got what `{master}` got; `{names}` are masters.
-        filled: "glyphcraftEveryMaster.filled" = "{names} got the same as {master}.";
-        filled_many: "glyphcraftEveryMaster.filledMany" = "{count} masters got the same as {master}.";
+        filled: "glyphcraftEveryMaster.filled" = "{names} got the same drawing as {master}.";
+        filled_many: "glyphcraftEveryMaster.filledMany" = "{count} masters got the same drawing as {master}.";
         /// After what was done, as in "Glyph decomposed in 3 masters".
         all: "glyphcraftEveryMaster.all" = "{done} in {count} masters";
         some: "glyphcraftEveryMaster.some" = "{done} in {count} of {total} masters.";
@@ -143,8 +143,8 @@ craft::ui::words! {
         /// It matches, but the command can't be done with its own drawing.
         refused: "glyphcraftEveryMaster.refused" = "It can’t be done in {master}.";
         /// It was put back, since it isn't sure that its nodes would pair up after the command; `{master}` may be several names.
-        unsure: "glyphcraftEveryMaster.unsure" = "Unchanged in {master}, because the nodes might no longer pair up.";
-        unsure_in: "glyphcraftEveryMaster.unsureIn" = "Unchanged in {master}, because the nodes might no longer pair up: {names}.";
+        unsure: "glyphcraftEveryMaster.unsure" = "Unchanged in {master}, because the nodes might no longer match.";
+        unsure_in: "glyphcraftEveryMaster.unsureIn" = "Unchanged in {master}, because the nodes might no longer match: {names}.";
         show: "glyphcraftEveryMaster.show" = "Show {master}";
         in_all: "glyphcraftEveryMaster.inAll" = "{command} in All Masters";
         undo: "glyphcraftEveryMaster.undo" = "Undo";
@@ -163,8 +163,8 @@ craft::ui::words! {
         /// After the first sentence, when a master was drawn in another way before; `{master}` may be several names.
         redrawn: "glyphcraftEveryMaster.redrawn" = "The drawing in {master} was replaced.";
         /// The same number of nodes, but not the same ones; `{master}` may be several names.
-        twisted: "glyphcraftEveryMaster.twisted" = "The nodes in {master} no longer pair up, so weights in between are distorted.";
-        twisted_in: "glyphcraftEveryMaster.twistedIn" = "The nodes in {master} no longer pair up, so weights in between are distorted: {names}.";
+        twisted: "glyphcraftEveryMaster.twisted" = "The nodes in {master} no longer match, so weights in between are distorted.";
+        twisted_in: "glyphcraftEveryMaster.twistedIn" = "The nodes in {master} no longer match, so weights in between are distorted: {names}.";
         /// The last two of several names.
         and: "glyphcraftEveryMaster.and" = "{a} and {b}";
         started: "glyphcraftEveryMaster.started" = "Start node set";
@@ -266,10 +266,11 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if !offered(id, &given) {
         return Err(format!("`{id}` is no command that changes how a glyph is built"));
     }
-    if [CUT, PASTE].contains(&id) && (app.font_view_shows() || crate::places::commands::has_caret(app)) {
-        return Err(EveryMasterWords::english().no_drawing.as_str().to_string());
-    }
     let master = in_use(app);
+    if [CUT, PASTE].contains(&id) && (app.font_view_shows() || crate::places::commands::has_caret(app)) {
+        let name = master.map(|(_, name)| name).unwrap_or_default();
+        return Err(EveryMasterWords::english().no_drawing.as_str().replace("{master}", &name));
+    }
     let was_open = app.dialogs.open.is_some();
     match app.fired(CommandRef::with_params(id.to_string(), given))? {
         Some(crate::app::Msg::Run(mut run)) => {
@@ -719,7 +720,7 @@ fn done_in((before, font): (&Font, &Font), doc: Option<&Doc>, open: &Open, asked
 }
 
 /// Which layers a paste, whose batch answered `reply`, gave the same as the layer `own`, since the copy had nothing for them:
-/// "Bold and Black got the same as Regular." `None` when there are none.
+/// "Bold and Black got the same drawing as Regular." `None` when there are none.
 fn filled(words: &EveryMasterWords, font: &Font, own: &str, reply: &Value) -> Option<String> {
     let results = reply.get("results").and_then(Value::as_array).into_iter().flatten();
     let matched = results.filter_map(|result| result.get("matched")?.as_array()).flatten();

@@ -346,7 +346,7 @@ mod tests {
         notes.take("path.removeOverlap", &reply, font, &testing::masters(&session), None);
         let (_, why) = notes.left["n"].first().unwrap();
         assert_eq!(*why, Why::Unsure);
-        assert_eq!(Skipped::new(&"n".into(), why.clone()).brief(&BatchWords::english()), "Nodes might not pair up");
+        assert_eq!(Skipped::new(&"n".into(), why.clone()).brief(&BatchWords::default()), "Nodes might not match");
     }
 
     #[test]
