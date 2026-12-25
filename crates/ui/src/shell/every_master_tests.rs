@@ -934,13 +934,14 @@ fn a_paste_goes_by_what_was_copied() {
     let own = clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
     let kept = json!({"text": own, "matchLayers": false});
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50"><path d="M0 0H50V50H0Z"/></svg>"#;
-    let last = |t: &TestApp| -> Vec<String> { n(t).layers.iter().map(|layer| format!("{:?}", layer.shapes.last())).collect() };
+    // What is pasted is something new, with ids of its own: shapes are equal whatever their ids.
+    let last = |t: &TestApp| -> Vec<Option<Shape>> { n(t).layers.iter().map(|layer| layer.shapes.last().cloned()).collect() };
     for on in [false, true] {
         let mut t = opened();
         t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
         let before = n(&t);
         clip(&mut t, "edit.paste", &json!({"text": own}));
-        let there: Vec<String> = before.layers.iter().map(|layer| format!("{:?}", Some(&layer.shapes[1]))).collect();
+        let there: Vec<Option<Shape>> = before.layers.iter().map(|layer| Some(layer.shapes[1].clone())).collect();
         assert_eq!(last(&t), there, "the switch {on}");
         run(&mut t, CommandRef::new("edit.undo"));
         clip(&mut t, "edit.paste", &kept);
