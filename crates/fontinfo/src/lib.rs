@@ -33,6 +33,7 @@ pub mod catalog;
 mod catalog_data;
 pub mod editor;
 pub mod error;
+pub mod family_names;
 pub mod fields;
 pub mod glyphset;
 pub mod names;
