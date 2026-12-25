@@ -25,7 +25,7 @@ fn ensure_run(app: &mut GlyphCraftApp) -> Result<Arc<Run>, String> {
     if let Some(run) = &app.view.font_audit.run {
         return Ok(Arc::clone(run));
     }
-    let doc = app.session.active().map(|d| (d.id, d.revision)).ok_or("no font is open")?;
+    let doc = app.session.active().map(|d| (d.id, d.revision, app.session.includes_seen(d).key)).ok_or("no font is open")?;
     let report = app
         .session
         .query("audit.results", &json!({"includeIgnored": true}))
@@ -87,6 +87,9 @@ fn reveal_glyph(app: &mut GlyphCraftApp, index: usize, item: &Item, glyph: &str)
     let doc_id = app.session.documents().get(index).map(|d| d.id).ok_or("the font of this result is no longer open")?;
     if app.session.active().map(|d| d.id) != Some(doc_id) {
         run(app, "document.activate", json!({"index": index}))?;
+        // The tabs of that font show before anything is opened in them.
+        crate::shell::tabs::follow_document(app);
+        crate::canvas::text::sync_layer(app);
     }
     let font = app.session.font().map_err(|e| e.to_string())?;
     let g = font.glyph(glyph).ok_or_else(|| format!("the font has no glyph `{}` any more", quoted(glyph)))?;
@@ -96,7 +99,11 @@ fn reveal_glyph(app: &mut GlyphCraftApp, index: usize, item: &Item, glyph: &str)
     });
     let layer_id = layer.map(|l| l.id.clone());
     let picked = layer.filter(|_| !item.stale).and_then(|l| selection(l, item));
-    run(app, "view.editSelectedGlyphs", json!({"glyphs": [glyph]}))?;
+    if app.places.is_some() {
+        crate::places::frame::open_drawing(app, glyph, layer_id.as_deref());
+    } else {
+        run(app, "view.editSelectedGlyphs", json!({"glyphs": [glyph]}))?;
+    }
     if let Some(layer) = &layer_id {
         run(app, "layers.select", json!({"glyphs": [glyph], "layer": layer}))?;
         if let Some((points, shapes)) = &picked {
@@ -104,8 +111,10 @@ fn reveal_glyph(app: &mut GlyphCraftApp, index: usize, item: &Item, glyph: &str)
         }
         if !item.stale
             && let Some(rect) = reveal_rect(item)
+            && let Err(why) = run(app, "view.zoomToRect", json!({"rect": rect}))
         {
-            run(app, "view.zoomToRect", json!({"rect": rect}))?;
+            // The glyph is open all the same, and Next goes on from this result.
+            log::info!("the view stays: {why}");
         }
     }
     Ok(json!({"revealed": "glyph", "glyph": glyph, "layer": layer_id}))

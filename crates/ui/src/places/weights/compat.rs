@@ -44,10 +44,10 @@ craft::ui::words! {
         anchors: "glyphcraftCompatibility.anchors" = "Different anchors";
         kink: "glyphcraftCompatibility.kink" = "Kink between masters";
         crosses: "glyphcraftCompatibility.crosses" = "Path crosses itself";
-        closed: "glyphcraftCompatibility.closed" = "Path closed up";
+        closed: "glyphcraftCompatibility.closed" = "Path nearly collapsed";
         handle: "glyphcraftCompatibility.handle" = "Handle points back";
         /// The sign at a glyph that keeps variable fonts and calculated styles from being made.
-        stops: "glyphcraftCompatibility.stops" = "Not compatible";
+        stops: "glyphcraftCompatibility.stops" = "Doesn’t match";
         /// The sign at a glyph that is calculated and comes out wrong, where no style is named.
         distorts: "glyphcraftCompatibility.distorts" = "Distorted";
         /// The row over those of the glyphs that another place asked for: it brings back the others.
@@ -57,14 +57,20 @@ craft::ui::words! {
         beyond: "glyphcraftCompatibility.beyond" = "Beyond the last master";
         extrapolated: "glyphcraftCompatibility.extrapolated" = "Beyond the last master, shapes are extrapolated";
         goes_past: "glyphcraftCompatibility.goesPast" = "Goes past the last master";
-        map_turns: "glyphcraftCompatibility.mapTurns" = "Axis map turns back";
+        map_turns: "glyphcraftCompatibility.mapTurns" = "Axis map goes backwards";
         end_at_last: "glyphcraftCompatibility.endAtLast" = "End at Last Master";
         looking: "glyphcraftCompatibility.looking" = "Checking…";
         fix: "glyphcraftCompatibility.fix" = "Fix";
         fix_all: "glyphcraftCompatibility.fixAll" = "Fix All";
         /// Why the repair of a glyph is off.
         alone: "glyphcraftCompatibility.alone" = "No drawing to redraw from";
-        apart: "glyphcraftCompatibility.apart" = "Other masters don't blend";
+        apart: "glyphcraftCompatibility.apart" = "Other masters don’t match";
+        /// Of two weights that are drawn, and of one that would be made from the others.
+        in_order: template "glyphcraftCompatibility.inOrder" = "{heavy} is no bolder than {light}";
+        part_in_order: template "glyphcraftCompatibility.partInOrder" = "In {part}, {heavy} is no bolder than {light}";
+        would_be: template "glyphcraftCompatibility.wouldBe" = "{heavy} would be no bolder than {light}";
+        unlike: "glyphcraftCompatibility.unlike" = "No letter shows how it should change";
+        no_part: template "glyphcraftCompatibility.noPart" = "{part} is not drawn in {weight}";
         check: "glyphcraftCompatibility.check" = "Check Again";
         grid: "glyphcraftCompatibility.grid" = "Show in Grid";
         next: "glyphcraftCompatibility.next" = "Next Problem";
@@ -118,6 +124,28 @@ enum Turn {
     Do(&'static str, usize),
     /// A picture, and whether it opens.
     Picture(String, bool),
+}
+
+/// Why a drawing cannot begin again, in the words of the window; `name` gives the name of a drawing.
+fn reason(why: &Why, words: &CompatWords, name: impl Fn(&str) -> String) -> String {
+    let two = |light: &str, heavy: &str| [name(light), name(heavy)];
+    match why {
+        Why::Alone => words.alone.as_str().to_string(),
+        Why::Apart => words.apart.as_str().to_string(),
+        Why::Unlike => words.unlike.as_str().to_string(),
+        Why::Order { light, heavy, part } => {
+            let [light, heavy] = two(light, heavy);
+            match part {
+                Some(part) => words.part_in_order.fill(&[("part", part), ("light", &light), ("heavy", &heavy)]),
+                None => words.in_order.fill(&[("light", &light), ("heavy", &heavy)]),
+            }
+        }
+        Why::Would { light, heavy } => {
+            let [light, heavy] = two(light, heavy);
+            words.would_be.fill(&[("light", &light), ("heavy", &heavy)])
+        }
+        Why::Part { part, weight } => words.no_part.fill(&[("part", part), ("weight", &name(weight))]),
+    }
 }
 
 fn label(t: &Tongue, fault: &Fault, words: &CompatWords) -> String {
@@ -428,7 +456,7 @@ impl Weights {
         }
         if !turned.is_empty() {
             let checks = ["check.variations.contourOrder", "check.variations.wrongStartPoint"];
-            calls.push(json!({ "checks": checks, "glyphs": turned, "safeOnly": false, "keepOriginal": "none" }));
+            calls.push(json!({ "checks": checks, "glyphs": turned, "safeOnly": false, "keepOriginal": "none", "maxResults": blending::ALL_RESULTS }));
         }
         calls
     }
@@ -484,6 +512,14 @@ impl Weights {
         let redraw = shared.repair_again.as_str();
         // The row over the others takes the first place where only some glyphs are shown.
         let part_only = self.only.is_some() && !problems.is_empty();
+        // Why it cannot be drawn again.
+        let why = match &mend {
+            Some(Mend::Again(how)) => match &**how {
+                Again::Not(why) => reason(why, &words, |id| named(&shared, &doc, id)),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        };
         // The icon of a row; a drawing that is lost by its repair has the repair in a menu, which says what comes instead.
         let icons = |nth: usize, fault: &Fault| -> Vec<HeadIcon<'_>> {
             let fix = || HeadIcon::new("fix", Icon::Fix, words.fix.as_str());
@@ -492,13 +528,7 @@ impl Weights {
                 (Some(Mend::Now(_)), _) => vec![fix().off(!ready)],
                 (Some(Mend::Again(how)), row) => match (&**how, row) {
                     // It says why instead of what it would do.
-                    (Again::Not(why), _) => {
-                        let why = match why {
-                            Why::Alone => words.alone.as_str(),
-                            Why::Apart => words.apart.as_str(),
-                        };
-                        vec![HeadIcon::new("redraw", Icon::Fix, why).off(true)]
-                    }
+                    (Again::Not(_), _) => vec![HeadIcon::new("redraw", Icon::Fix, &why).off(true)],
                     _ if fault.what == What::Undrawn => vec![HeadIcon::new("redraw", Icon::Fix, redraw).off(!ready)],
                     (_, Some(row)) => vec![fix().rows(vec![row.clone()])],
                     _ => Vec::new(),

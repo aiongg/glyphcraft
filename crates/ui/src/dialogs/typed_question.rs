@@ -1,5 +1,6 @@
 //! The question before a save or a close that typed text can't go along with (`app/file_questions.rs`, `app/typed.rs`): each
-//! text with the reason, Go On Without It and Cancel. An answer posts `window.fileQuestion`.
+//! text with the reason, the unsaved scripts quitting loses, Go On Without It and Cancel. An answer posts
+//! `window.fileQuestion`.
 
 use craft::theme::variant::Tone;
 use craft::ui::contract::{Bind, Show as _};
@@ -18,6 +19,7 @@ use crate::app::notices::counted;
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::panels::font_info::code_editor::{CodeEditorWords, unnamed};
+use crate::places::edit::panels::scripts::{ScriptWords, title};
 
 craft::ui::words! {
     /// The words of the question about typed text.
@@ -28,10 +30,15 @@ craft::ui::words! {
         /// How many texts are not named.
         more: count "glyphcraftTypedQuestion.more" = "and {n} more" | "and {n} more";
         go_on: "glyphcraftTypedQuestion.goOn" = "Go On Without It";
+        /// The title and the button when it is about scripts alone.
+        quit_title: "glyphcraftTypedQuestion.quitTitle" = "Quit Without These Scripts?";
+        quit: "glyphcraftTypedQuestion.quit" = "Quit Anyway";
+        /// Before the names.
+        scripts: "glyphcraftTypedQuestion.scripts" = "These scripts are not saved, and there is no room to keep them for the next start. If you quit, the text typed in them is lost:";
     }
 }
 
-/// Most texts the question names.
+/// Most texts, and most scripts, the question names.
 const NAMED: usize = 12;
 
 /// The question, with the number `app/file_questions.rs` gave it.
@@ -71,22 +78,37 @@ impl StackDialog for TypedDialog {
         let (words, t) = (Env::of(ui).words::<TypedQuestionWords>(), Tongue::of(ui));
         let TypedDialog { question, open, .. } = self;
         let kinds = Env::of(ui).words::<CodeEditorWords>();
-        let texts = &question.texts;
+        let names = Env::of(ui).words::<ScriptWords>();
+        let (texts, scripts) = (&question.texts, &question.scripts);
+        let quits = texts.is_empty() && !scripts.is_empty();
+        let (heading, go_on) = if quits { (&words.quit_title, &words.quit) } else { (&words.title, &words.go_on) };
+        let more = |ui: &mut Ui, all: usize| {
+            let more = all.saturating_sub(NAMED);
+            if more > 0 {
+                Text::new(counted(&t, &words.more, more)).show(ui);
+            }
+        };
         let mut value = false;
-        let shown = FormDialog::new(words.title.clone(), Bind::bound(&mut value))
+        let shown = FormDialog::new(heading.clone(), Bind::bound(&mut value))
             .shaped(windows::question(ui))
             .opened(Bind::bound(open))
-            .ok_label(words.go_on.clone())
+            .ok_label(go_on.clone())
             .show(ui, |ui, _, _| {
-                Text::new(words.message.clone()).show(ui);
+                if !quits {
+                    Text::new(words.message.clone()).show(ui);
+                }
                 for text in texts.iter().take(NAMED) {
                     let name = text.named(|kind| unnamed(&kinds, kind));
                     Text::new(format!("{name}: {}", plain_text::refusal(&t, &text.why, None))).tone(Tone::Bad).show(ui);
                 }
-                let more = texts.len().saturating_sub(NAMED);
-                if more > 0 {
-                    Text::new(counted(&t, &words.more, more)).show(ui);
+                more(ui, texts.len());
+                if !scripts.is_empty() {
+                    Text::new(words.scripts.clone()).show(ui);
                 }
+                for script in scripts.iter().take(NAMED) {
+                    Text::new(title(&script.which, &script.header, &names)).tone(Tone::Bad).show(ui);
+                }
+                more(ui, scripts.len());
                 true
             });
         if shown.accepted.is_some() { Some(DialogResult::Ok(json!({ "answer": "proceed" }))) } else { shown.closed.map(|_| DialogResult::Cancel) }

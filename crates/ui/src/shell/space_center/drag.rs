@@ -229,6 +229,15 @@ impl Default for SpacePreview {
     }
 }
 
+impl SpacePreview {
+    /// A drag ends with its window: hidden, the preview never gets the release.
+    pub fn end_if_hidden(&mut self, shown: bool) {
+        if !shown {
+            self.tool.dragging = None;
+        }
+    }
+}
+
 /// The preview canvas's tool.
 #[derive(Clone, Debug, Default)]
 pub struct SpaceTool {
@@ -342,6 +351,17 @@ mod tests {
 
     fn mods(shift: bool, alt: bool, cmd: bool, ctrl: bool) -> Modifiers {
         Modifiers { shift, alt, cmd, ctrl }
+    }
+
+    /// Hiding the window ends a drag, without a change.
+    #[test]
+    fn a_drag_ends_with_its_window() {
+        let mut preview = SpacePreview::default();
+        preview.tool.dragging = Some(Dragging { drag: Drag::Left, column: 0, scale: 1.0, start: Point::ZERO, at: Pos2::ZERO });
+        preview.end_if_hidden(true);
+        assert!(preview.tool.drag_at().is_some());
+        preview.end_if_hidden(false);
+        assert!(preview.tool.drag_at().is_none() && preview.tool.take_edits().is_empty());
     }
 
     /// The arrows pick the margin by their modifiers and step by 1, 10 or 100.

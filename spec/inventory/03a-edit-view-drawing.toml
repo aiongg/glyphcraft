@@ -713,7 +713,7 @@ label = "Add Path"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, closed?: bool, curve?: cubic|quadratic, nodes: [{x, y, type?: line|curve|qcurve|offcurve, smooth?: bool}], holes?: bool} → {glyph, layer, shape: index, nodes: count, selection: {glyph, layer, shapes: [index]}}"
+params = "{glyph: name, layer?: id, side?: foreground|background, closed?: bool, curve?: cubic|quadratic, nodes: [{x, y, type?: line|curve|qcurve|offcurve, smooth?: bool, superSmooth?: bool}], holes?: bool} → {glyph, layer, shape: index, nodes: count, selection: {glyph, layer, shapes: [index]}}"
 area = "drawing"
 milestone = "M3"
 summary = "Headless equivalent of drawing with the Draw tool: appends a path given as an ordered point list in path direction. Its nodes are rounded to the font's grid, like every point a command creates (Addressing, decision 0004). On a layer that draws quadratic its `curve` nodes become quadratic splines. Our own command."
@@ -730,7 +730,7 @@ label = "Set Nodes"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, shapes: [index] (one path), nodes: [{x, y, type?, smooth?}], curve?: cubic|quadratic} → {glyph, layer, shape: index, nodes: count, selection}"
+params = "{glyph: name, layer?: id, side?: foreground|background, shapes: [index] (one path), nodes: [{x, y, type?, smooth?, superSmooth?}], curve?: cubic|quadratic} → {glyph, layer, shape: index, nodes: count, selection}"
 area = "drawing"
 milestone = "M3"
 summary = "Gives one path other nodes and leaves its stroke, its colors, and whether it is open or closed; a closed path runs in the direction it had. What Smoothing in the options bar of the Pencil does to the line just drawn. Our own command."
@@ -744,7 +744,7 @@ label = "Inspect Layer"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background} → {glyph, layer, master, side, locked, width, shapes: [{index, kind: path|component|image|other, closed?, locked?, nodes?: [{index, x, y, type, smooth}], component?: name, transform?: [xx, xy, yx, yy, dx, dy]}], anchors: [{name, x, y}], guides: [{scope: local|global, index, x, y, angle, locked}], annotations: [{index, type: text|arrow|circle|plus|minus (another type as stored), x, y, text?}]}"
+params = "{glyph: name, layer?: id, side?: foreground|background} → {glyph, layer, master, side, locked, width, shapes: [{index, kind: path|component|image|other, closed?, locked?, nodes?: [{index, x, y, type, smooth, superSmooth}], component?: name, transform?: [xx, xy, yx, yy, dx, dy]}], anchors: [{name, x, y}], guides: [{scope: local|global, index, x, y, angle, locked}], annotations: [{index, type: text|arrow|circle|plus|minus (another type as stored), x, y, text?}]}"
 area = "drawing"
 milestone = "M3"
 summary = "Query that returns one layer's outline with the address of every shape, node, anchor, guide and annotation, in the form the target parameters of the editing commands use. Agents and tests read outlines with it. Our own command."
@@ -1294,16 +1294,17 @@ status = "handbook"
 id = "path.toggleSuperSmooth"
 label = "Toggle Super Smooth"
 menu = []
+context = ["canvas.node"]
 shortcut = "Alt+Shift+Return"
 when = "editView"
 kind = "engine"
-params = "{glyph: name, layer?: id, points: [[shape, node]], on?: bool}"
+params = "{glyph: name, layer?: id, side?, points: [[shape, node]], on?: bool, matchLayers?: bool} → {selection, refused?: [{point, why}], ordinary?: [{point, why}]}"
 area = "drawing"
 milestone = "fidelity"
 summary = "Turns the selected nodes into super-smooth nodes, or back into ordinary ones (also run by Shift+double-click on a node)."
 ref = "Edit View › Super-smooth Nodes"
 status = "handbook"
-notes = "Deferred to the interaction-fidelity pass: the handbook gives no construction for the G2 join or for the points export emits (03a open question 12), and a guess would change exported outlines."
+notes = "Works on nodes between two curves (nodes.superSmoothBetweenCurves). A node beside a straight line is refused with the reason, since the construction for it is unknown (nodes.superSmoothBetweenLineAndCurve). `ordinary` lists marked nodes that are drawn as ordinary ones for want of a solution. `crates/engine/src/cmd/node/super_smooth.rs`."
 
 [[command]]
 id = "path.convertSegmentToCurve"
@@ -1385,7 +1386,16 @@ milestone = "fidelity"
 summary = "A super-smooth node between two curve segments is drawn with a star icon and gives curvature (G2) continuity: both segments share tangent and curvature radius at the join. To achieve this the effective node position is shifted; the path as drawn is shown in grey behind the smoothed result and a small grey dot marks where the effective node is."
 ref = "Edit View › Super-smooth Nodes"
 status = "handbook"
-notes = "Deferred to the interaction-fidelity pass: the handbook gives no construction for the G2 join or for the points export emits (03a open question 12), and a guess would change exported outlines."
+notes = "Built from the public description: equal tangent and equal curvature at the join, and the effective node moves. GlyphCraft: the node keeps the place it was drawn at, and the place the outline takes is worked out from the handles each time (`crates/model/src/super_smooth.rs`, `crates/geom/src/joint.rs`), in each master before interpolation. Where there is no such place (a handle without length, curves that bend to opposite sides at the node, a curve straight there or nearly so beside one that is not) the node is drawn as the ordinary one it is and keeps its state."
+guesses = [
+  "A node at which the two curves bend to opposite sides is drawn as an ordinary one, since no place on the line between its handles gives both sides one curvature.",
+  "A place nearer to a handle than a tenth of the line between the two handles counts as no solution.",
+  "The reference slides the node along the line between its two handles, which stay put, to where both curvatures are equal; the public description says only that the node moves and that both sides then share tangent and curvature radius.",
+]
+observe = [
+  "Mark a node super-smooth at which the two curves bend to opposite sides, and note whether the outline moves and which icon shows.",
+  "Open our own test font with a super-smooth node between two curves of unequal handles, note the coordinates of the small gray dot and of the node in the exported font, and compare them with GlyphCraft's; check that the handles did not move.",
+]
 
 [[behavior]]
 id = "nodes.superSmoothBetweenLineAndCurve"
@@ -1394,7 +1404,7 @@ milestone = "fidelity"
 summary = "A super-smooth node between a straight and a curved segment is drawn with a half-square/half-circle (raindrop) icon and blends the line into the curve without a curvature jump (squircle-like corners). It needs a long enough straight segment; small grey dots on the line show the length it consumes and grey dots near the curve show the points that will be generated at export."
 ref = "Edit View › Super-smooth Nodes"
 status = "handbook"
-notes = "Deferred to the interaction-fidelity pass: the handbook gives no construction for the G2 join or for the points export emits (03a open question 12), and a guess would change exported outlines."
+notes = "Not built: how much of the straight segment the blend uses and which points export makes are unknown (03a open question 12), and a guess would change exported outlines. path.toggleSuperSmooth refuses such a node."
 
 [[behavior]]
 id = "nodes.superSmoothResolvedAtExport"
@@ -1403,7 +1413,7 @@ milestone = "fidelity"
 summary = "Super-smooth nodes are a source-level construct: the exported outline contains ordinary points computed from them (the grey preview dots), not the nodes as drawn."
 ref = "Edit View › Super-smooth Nodes"
 status = "handbook"
-notes = "Deferred to the interaction-fidelity pass: the handbook gives no construction for the G2 join or for the points export emits (03a open question 12), and a guess would change exported outlines."
+notes = "Built for nodes between two curves: the font gets the same points, with the node at its effective place, in static instances and variable fonts alike. Files of other formats get an ordinary smooth node there, with the state and the drawn place in GlyphCraft's own data of the node; the reference's key for the state is unknown."
 
 [[behavior]]
 id = "nodes.metricLineHighlight"
@@ -1443,7 +1453,7 @@ milestone = "M3"
 summary = "Rotates the current selection freehand about an origin the user places with a click."
 ref = "Edit View › Scaling & Rotating"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 12:25–12:30: with the Rotate tool, a drag rotates the selected rectangle about a pivot at the selection's centre, with a line drawn from the pivot to the pointer. Not shown: setting the origin with a click, Shift. Built in M3.5: a click sends transform.setOrigin {point}, which places the reference point and keeps the Palette's origin mode; a drag runs transform.rotateCounterclockwise in one interaction about the reference point, or about the centre of the selection's box while none is placed (as the video shows). With nothing selected the drag turns the whole layer, as the Palette does. Setting the origin with a click and Shift follow the handbook and are not yet observed. M3.20: the drag shows the angle beside the pointer (`15°`)."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 12:25–12:30: with the Rotate tool, a drag rotates the selected rectangle about a pivot at the selection's centre, with a line drawn from the pivot to the pointer. Not shown: setting the origin with a click, Shift. Built in M3.5: a click sends transform.setOrigin with mode reference and the point, which places the reference point and makes it the origin of the other transformations; a drag runs transform.rotateCounterclockwise in one interaction about that origin: the placed point, or a point of the selection's box, its centre at first (as the video shows). With nothing selected the drag turns the whole layer, as the Palette does. Setting the origin with a click and Shift follow the handbook and are not yet observed. M3.20: the drag shows the angle beside the pointer (`15°`)."
 guesses = [
   "The rotation badge shows the counter-clockwise angle in whole degrees.",
 ]
@@ -1466,7 +1476,7 @@ milestone = "M3"
 summary = "Scales the current selection freehand about an origin the user places with a click."
 ref = "Edit View › Scaling & Rotating"
 status = "handbook"
-notes = "Built in M3.5: a click places the reference point as for the Rotate tool; a drag runs transform.scale about it (or about the centre of the selection's box while none is placed). Each axis scales by the pointer's distance from the origin over the press's; an axis on which the press lies within the drag threshold of the origin keeps its size. Shift gives both axes the factor that differs more from 1. With nothing selected, the whole layer. Documented in the handbook, not yet observed. M3.20: the drag shows both percentages beside the pointer (`120.0%/80.0%`)."
+notes = "Built in M3.5: a click places the reference point as for the Rotate tool; a drag runs transform.scale about the origin, as the Rotate tool. Each axis scales by the pointer's distance from the origin over the press's; an axis on which the press lies within the drag threshold of the origin keeps its size. Shift gives both axes the factor that differs more from 1. With nothing selected, the whole layer. Documented in the handbook, not yet observed. M3.20: the drag shows both percentages beside the pointer (`120.0%/80.0%`)."
 guesses = [
   "The Scale tool's badge shows the horizontal and vertical percentages, without the new size.",
 ]
@@ -1927,14 +1937,14 @@ kind = "engine"
 params = "{glyph: name, layer?: id (whose addresses are given), side?, from: [x, y], to: [x, y], shapes?: [index] (default every path)} → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}"
 area = "drawing"
 milestone = "M3"
-summary = "The Knife on every compatible layer of the glyph: each is cut at the places on its paths where the line cuts the edited one. A master or intermediate layer whose shapes or node types differ is left alone and named."
+summary = "The Knife on every compatible layer of the glyph: each is cut on the segments the line cuts in the edited one. A level or upright cut stays so in each, and where one has no such place nothing is cut. A master or intermediate layer whose shapes or node types differ is left alone and named."
 ref = "Release notes 4.1 (4100), build 4002"
 status = "docs"
 notes = "Release notes of the reference app (updates.glyphsapp.com/Glyphs4.1-4100.html), build 4002; build 3821: forms for all masters act on compatible layers only. The same edit by the same addresses on every other master, intermediate and alternate layer with the edited layer's shapes and node types, in one undo step (`crates/engine/src/cmd/node/matching.rs`, shared with `matchLayers`); an edit that one layer cannot take, or that would leave one incompatible, is refused whole. It is the Alt alternate of `path.cutWithLine` in the menus and the Knife tool."
 guesses = [
   "The release note's word is Cut; it is read as the Knife's cut.",
   "Holding Alt at the end of a Knife drag cuts all masters.",
-  "The other layers are cut at the same places of the same segments, not along the same line.",
+  "The other layers are cut on the same segments, not along the same line: at the same share of each, or where a level or upright line crosses them when the cut is level or upright.",
 ]
 observe = [
   "Cut a stem with the Knife holding Option at the release, and note whether the other masters are cut, and along which line.",
@@ -2881,7 +2891,7 @@ notes = "Our own headless form of moving an anchor. Coordinates are rounded to t
 
 [[command]]
 id = "anchor.remove"
-label = "Remove"
+label = "Delete"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2892,9 +2902,9 @@ summary = "Removes the named anchors from a layer, the headless form of selectin
 ref = "Edit View › Adding, Editing, & Removing Anchors"
 status = "inferred"
 own = true
-notes = "Our own headless form of selecting anchors and pressing Delete. A locked anchor refuses it. The canvas context menu of an anchor offers it for the selected anchors, as Remove Anchor or Remove Anchors."
+notes = "Our own headless form of selecting anchors and pressing Delete. A locked anchor refuses it. The canvas context menu of an anchor offers it for the selected anchors, as Delete Anchor or Delete Anchors."
 guesses = [
-  "The anchor's context menu holds Edit Anchor Name and Remove Anchor; a secondary click on an anchor in the reference app settles it.",
+  "The anchor's context menu holds Edit Anchor Name and Delete Anchor; a secondary click on an anchor in the reference app settles it.",
 ]
 
 [[command]]
@@ -3327,7 +3337,7 @@ status = "handbook"
 
 [[command]]
 id = "guide.lock"
-label = "Lock Guides"
+label = "Lock Guide"
 menu = []
 context = ["canvas.guide"]
 shortcut = ""
@@ -3403,7 +3413,7 @@ guesses = [
 
 [[command]]
 id = "guide.remove"
-label = "Remove"
+label = "Delete"
 menu = []
 context = ["canvas.guide"]
 shortcut = ""
@@ -3411,7 +3421,7 @@ kind = "engine"
 params = "{glyph: name, layer?: id, side?: foreground|background, guides: [{scope: local|global, index}]} → {removed: count, selection}"
 area = "guides-metrics"
 milestone = "M3"
-summary = "Removes guides. Our own command; the chapter does not say how a guide is deleted (presumably the Delete key on a selected guide)."
+summary = "Deletes guides. Our own command; the chapter does not say how a guide is deleted (presumably the Delete key on a selected guide)."
 ref = "Edit View › Local & Global Guides"
 status = "inferred"
 guesses = [

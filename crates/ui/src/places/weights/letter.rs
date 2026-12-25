@@ -17,6 +17,7 @@ use super::{Change, Drag, THICKER, Typing, Weights, WeightsWords, What, step_nam
 use crate::canvas::tokens::metric_line;
 use crate::places::edit::space::links::{self, Entered};
 use crate::places::kit::{self, Way, lay, number, press, say};
+use crate::places::shared::doc::Doc;
 use crate::places::shared::line::{Side, Stage};
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::{Drawn, View};
@@ -77,9 +78,10 @@ fn line_of(cx: &PlaceCx<'_>) -> (&'static str, f64) {
 }
 
 /// Whether the layer takes its width and sides from the letters it is made of.
-fn made_of_parts(font: &Font, glyph: &str, layer: &str) -> bool {
-    let layer = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == layer));
-    layer.is_some_and(|l| glyphcraft_spacing::derives_metrics(font, l))
+fn made_of_parts(doc: &Doc, glyph: &str, layer: &str) -> bool {
+    let Some(glyph) = doc.font.glyph(glyph) else { return false };
+    let layer = glyph.layers.iter().find(|l| l.id == layer);
+    layer.is_some_and(|l| glyphcraft_spacing::derives_metrics_with(&doc.font, doc.data.as_deref(), glyph, l))
 }
 
 impl Weights {
@@ -121,7 +123,8 @@ impl Weights {
             };
             let marked = self.marked.as_ref().and_then(|marked| marked.on(cx.view.doc.font.glyph(&name)?, &cell.column.weight));
             let told = fault.as_ref().filter(|f| here(f)).and_then(|fault| fault.at);
-            if let Some((x, y)) = marked.or(told) {
+            // A letter that does not blend has no outline and no width, so its node has no place in the column.
+            if let Some((x, y)) = marked.or(told).filter(|_| cell.letter.bounds.is_some()) {
                 ui.painter().with_clip_rect(ui.clip_rect().intersect(cell.rect)).circle_stroke(
                     cell.stage.point(x, y),
                     13.0,
@@ -219,7 +222,7 @@ impl Weights {
         let Cell { column, letter, rect, .. } = cell;
         let glyph = Arc::clone(&cx.glyph);
         let stem = self.stems.of(letter, cx.view.em());
-        let derived = column.layer().is_some_and(|l| made_of_parts(&cx.view.doc.font, &glyph, l));
+        let derived = column.layer().is_some_and(|l| made_of_parts(&cx.view.doc, &glyph, l));
         let empty = letter.bounds.is_none();
         let list = [
             (What::Stem, words.stem.as_str(), stem, stem.is_some() && !derived),
@@ -293,7 +296,7 @@ impl Weights {
             return;
         }
         let glyph = Arc::clone(&cx.glyph);
-        let links = self.links(cx);
+        let links = self.links(cx, column.weight.nearest());
         let label = step_name(WeightsWords::english().change_of.as_str(), "letter", &cx.view.doc.show(&glyph));
         let doc = Rc::clone(&cx.view.doc);
         let edit = Edit { doc: &doc, links: &links, column, all: self.all, glyph: &glyph, label: &label };
@@ -360,7 +363,7 @@ impl Weights {
 
     fn move_side(&mut self, cx: &mut PlaceCx<'_>, drag: &Drag, delta: f64) {
         let glyph = Arc::clone(&cx.glyph);
-        let links = self.links(cx);
+        let links = self.links(cx, drag.column.weight.nearest());
         let label = step_name(WeightsWords::english().change_of.as_str(), "letter", &cx.view.doc.show(&glyph));
         let doc = Rc::clone(&cx.view.doc);
         let edit = Edit { doc: &doc, links: &links, column: &drag.column, all: self.all, glyph: &glyph, label: &label };
@@ -412,9 +415,10 @@ fn place(cx: &PlaceCx<'_>, name: &str, list: Vec<Column>, held: Option<usize>, p
     cells.collect()
 }
 
-/// The points of a drawing with their handles.
+/// The points of the outline of a drawing with their handles.
 fn points(painter: &egui::Painter, look: &Look, font: &Font, glyph: &str, layer: &str, stage: &Stage) {
     let Some(layer) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == layer)) else { return };
+    let layer = layer.resolved();
     let paths = || layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None });
     if paths().map(|p| p.nodes.len()).sum::<usize>() > MAX_POINTS {
         return;

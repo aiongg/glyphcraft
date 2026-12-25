@@ -116,7 +116,8 @@ Data that applies to every exported file. Panel `fontInfo.font`; optional fields
 - Added through `fontInfo.customParameterPicker`: search or scroll, click a name for its
   description, Add inserts the selected parameters (`font.customParameters.add`).
 - The same UI and commands serve the Masters and Exports tabs with `scope` set accordingly.
-- Precedence: export over master over font (`fontInfo.customParameters.precedence`).
+- Precedence: export over master over font (`fontInfo.customParameters.precedence`). The code pages of a master are a
+  whole list; in a UFO or designspace so are its selection bits and name records, which add up in a `.glyphs` font.
 - A parameter set on every master is interpolated for instances
   (`fontInfo.customParameters.masterInterpolation`).
 

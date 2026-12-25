@@ -219,6 +219,16 @@ fn a_run_on_ok_dialog_opens_the_question_its_result_asks() {
     let replaced = run(&mut s, "dialog.confirm", json!({"session": next, "button": "replace"}));
     assert_eq!(replaced["params"]["onExisting"], "replace", "{replaced}");
     assert_eq!((size(&s), undo_steps(&s)), (None, steps + 1), "`A` is a new empty glyph");
+
+    // Opened by one who says what becomes of names the font has, it asks nothing.
+    let mut s = drawn();
+    let before = size(&s);
+    let open = run(&mut s, "dialog.open", json!({"dialog": "dialog.addGlyphs", "params": {"onExisting": "keep"}}));
+    let session = open["session"].as_u64().unwrap();
+    set(&mut s, session, "text", json!("A zz.one"));
+    let kept = run(&mut s, "dialog.confirm", json!({"session": session}));
+    assert!(kept["next"].is_null(), "{kept}");
+    assert_eq!((&kept["result"]["added"], size(&s)), (&json!(["zz.one"]), before), "{kept}");
 }
 
 #[test]

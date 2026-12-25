@@ -338,7 +338,7 @@ fn a_huge_class_table_is_skipped_with_a_warning() {
     let bytes = write_fonts::FontBuilder::new().add_raw(WTag::new(b"GPOS"), gpos).copy_missing_tables(base).build();
     let d = decompile(&bytes, None).unwrap();
     assert!(d.font.kerning.is_empty());
-    assert!(d.warnings.iter().any(|w| w.contains("class pairs were skipped")), "{:?}", d.warnings);
+    assert!(d.warnings.iter().any(|w| w.contains("1 kerning class table was skipped")), "{:?}", d.warnings);
 }
 
 /// A script list whose 6,000 records all lead to one Script, whose 6,000 language systems all

@@ -168,6 +168,13 @@ impl<'a> MasterValues<'a> {
         self
     }
 
+    /// [`MasterValues::for_variable_font`] of the variable font whose masters `layout` holds, so that the code is read
+    /// against the axes `crate::var_info::VariableFeatures::new` compiles it with.
+    pub fn for_layout(self, layout: &crate::var_layout::VarLayout) -> Self {
+        let (axes, location) = (FeatureAxes::of_layout(self.font, layout), self.location());
+        self.with_feature_axes(axes, location).for_variable_font()
+    }
+
     /// Reads anchors from `source` (propagated anchors) before the layers' stored ones.
     pub fn with_anchors(mut self, source: AnchorSource<'a>) -> Self {
         self.anchors = Some(source);
@@ -237,9 +244,9 @@ impl TargetValues for MasterValues<'_> {
     }
 
     fn number_value(&self, name: &str) -> Option<f64> {
-        let index = self.font.numbers.iter().position(|n| n.name == name)?;
+        let number = self.font.numbers.iter().find(|n| n.name == name)?;
         // A master that stores fewer values than the font has names reads zero for the others.
-        let value = self.master.number_values.get(index).copied().unwrap_or(0.0);
+        let value = self.master.number_values.on(number.id).copied().unwrap_or(0.0);
         Some(if value.is_finite() { value } else { 0.0 })
     }
 
@@ -297,7 +304,7 @@ impl TargetValues for MasterValues<'_> {
         if let Some((_, location)) = &self.feature_axes {
             return location.clone();
         }
-        (0..self.font.axes.len()).map(|i| glyphcraft_model::axes::design_value(&self.master.location, i)).collect()
+        (0..self.font.axes.len()).map(|i| self.master.location.design(&self.font.axes, i)).collect()
     }
 }
 

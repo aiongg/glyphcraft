@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use super::part::PartAt;
 use super::texts::{RowId, TextId};
 use crate::places::shared::stand::Stand;
 
@@ -17,8 +18,11 @@ pub type LineRow = (TextId, RowId);
 pub struct InUse {
     pub line: LineRow,
     pub at: Stand,
-    /// The held letter, else the one held last. `None` where the line has none that the font has.
+    /// What is edited: the glyph that is open inside the held letter, else that letter, else the one held last. `None` where the
+    /// line has none that the font has.
     pub glyph: Option<Arc<str>>,
+    /// The letter that stands in the line, also while another glyph is open inside it.
+    pub letter: Option<Arc<str>>,
 }
 
 /// What a panel, the strip, a command or the linked side asks of Edit. It is done as soon as the call that asked is over, before
@@ -39,4 +43,8 @@ pub enum Wish {
     Bring { name: Arc<str>, at: Option<Stand> },
     /// The linked side shows this letter: hold it where a line has it. Nothing is offered.
     Follow(Arc<str>),
+    /// Open the original of a copy where the copy stands. The letter that has it is brought first, as for `Bring`.
+    Part(PartAt),
+    /// Close what is open inside the held letter: the letter itself is edited.
+    Leave,
 }

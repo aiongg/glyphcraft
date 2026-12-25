@@ -6,14 +6,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_engine::cmd::pair_list::{PairListRow, char_map, row_pair};
-use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, Side as Stored, facing};
+use glyphcraft_spacing::kerning::{Direction, Position, Side as Stored, facing};
 
 use super::near::Near;
 use super::reading::{self, Reading, Script, joined, leader, plain, to_left};
 use super::values::{Pair, group_side};
+use crate::places::properties::p28_groups::{lead_of, rank};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
-use crate::places::shared::order::{Flow, Order};
+use crate::places::shared::order::Flow;
 use crate::places::shared::scripts::main_of;
 use crate::places::shared::store::{View, WeightKey};
 
@@ -170,17 +171,14 @@ impl Pairs {
     }
 }
 
-/// The pairs of the rows of a pair list whose letters the font has. A group stands there with its first letter.
+/// The pairs of the rows of a pair list whose letters the font has. A group stands there with the letter it goes by.
 fn listed(rows: &[PairListRow], doc: &Doc) -> Vec<Pair> {
     let map = char_map(&doc.font);
     let order = &doc.order;
     let letter = |word: &str, at: Side| -> Option<Arc<str>> {
         let nth = match Stored::parse(word).ok()? {
             Stored::Glyph(name) => order.at.get(name.as_str()).copied(),
-            Stored::Group(group) => {
-                let index = doc.kerning.as_ref()?;
-                index.members(group_side(at), &group).filter_map(|n| order.at.get(n).copied()).min()
-            }
+            Stored::Group(group) => lead_of(doc, group_side(at), &group).and_then(|n| order.at.get(&n).copied()),
         };
         order.entries.get(nth?).map(|e| Arc::clone(&e.name))
     };
@@ -294,8 +292,8 @@ fn stored_in(view: &View, direction: Direction) -> Vec<Pair> {
             if found.len() >= MAX_PAIRS {
                 break;
             }
-            let first = head(index, order, &mut heads, first, first_at);
-            let second = head(index, order, &mut heads, second, second_at);
+            let first = head(&view.doc, &mut heads, first, first_at);
+            let second = head(&view.doc, &mut heads, second, second_at);
             if let (Some(first), Some(second)) = (first, second) {
                 found.insert((first, second));
             }
@@ -310,7 +308,7 @@ fn stored_in(view: &View, direction: Direction) -> Vec<Pair> {
 }
 
 /// The pairs of the drawings of the row in which a letter with a group stands by its own name. A group on the other side
-/// stands there with a letter that this very pair applies to; a pair that applies to none is left out.
+/// stands there with the first of its letters that this very pair applies to, the one it goes by before the others; a pair that applies to none is left out.
 fn exceptions(view: &View) -> Vec<Pair> {
     let Some(index) = &view.doc.kerning else { return Vec::new() };
     let order = &view.doc.order;
@@ -320,13 +318,15 @@ fn exceptions(view: &View) -> Vec<Pair> {
         let own = |side: &Stored, at: Position| !side.is_group() && index.group(side.name(), facing(direction, at)).is_some();
         let letters = |side: &Stored, at: Position| -> Vec<(usize, usize)> {
             let of = |name: &str| order.at.get(name).copied().zip(index.glyph_id(name));
-            let mut all: Vec<(usize, usize)> = match side {
-                Stored::Glyph(name) => of(name).into_iter().collect(),
-                Stored::Group(group) => index.members(facing(direction, at), group).filter_map(of).collect(),
+            let group = match side {
+                Stored::Glyph(name) => return of(name).into_iter().collect(),
+                Stored::Group(group) => group,
             };
+            let mut all: Vec<_> =
+                index.members(facing(direction, at), group).filter_map(|name| Some((rank(&view.doc, group, name), of(name)?))).collect();
             all.sort_unstable();
             all.truncate(TRIED);
-            all
+            all.into_iter().map(|(_, places)| places).collect()
         };
         let mut found: HashSet<(usize, usize)> = HashSet::new();
         for master in view.doc.weights.iter().filter_map(|w| w.drawn.as_deref()) {
@@ -357,17 +357,13 @@ fn exceptions(view: &View) -> Vec<Pair> {
     out
 }
 
-/// The place of the letter that stands for a stored side: the letter, or the one its group is named after, or the
-/// group's first.
-fn head(index: &KernIndex, order: &Order, heads: &mut HashMap<(bool, String), Option<usize>>, stored: &str, side: Side) -> Option<usize> {
+/// The place of the letter that stands for a stored side: the letter, or the one its group goes by.
+fn head(doc: &Doc, heads: &mut HashMap<(bool, String), Option<usize>>, stored: &str, side: Side) -> Option<usize> {
+    let place = |name: &str| doc.order.at.get(name).copied();
     let group = match Stored::from_stored(stored) {
-        Stored::Glyph(name) => return order.at.get(name.as_str()).copied(),
+        Stored::Glyph(name) => return place(&name),
         Stored::Group(group) => group,
     };
-    let make = || {
-        let members = || index.members(group_side(side), &group);
-        let named = members().find(|n| *n == group.as_str()).and_then(|n| order.at.get(n).copied());
-        named.or_else(|| members().filter_map(|n| order.at.get(n).copied()).min())
-    };
+    let make = || lead_of(doc, group_side(side), &group).and_then(|name| place(&name));
     *heads.entry((side == Side::Left, group.clone())).or_insert_with(make)
 }

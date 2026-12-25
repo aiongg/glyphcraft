@@ -32,13 +32,13 @@ craft::ui::words! {
         find: "glyphcraftTables.find" = "Find field";
         open: "glyphcraftTables.open" = "Open Font File…";
         none: "glyphcraftTables.none" = "No font file";
-        bytes: template "glyphcraftTables.bytes" = "{n} bytes";
+        bytes: count "glyphcraftTables.bytes" = "{n} byte" | "{n} bytes";
         /// Where a field stands in its table: its first byte and the one after its last.
         range: template "glyphcraftTables.range" = "Bytes {start} to {end}";
         compared: template "glyphcraftTables.compared" = "Compared with {file}";
         same: template "glyphcraftTables.same" = "Same as {file}";
         /// Under the last of the fields that show.
-        left_out: template "glyphcraftTables.leftOut" = "Some records are left out; the viewer holds up to {n}";
+        left_out: template "glyphcraftTables.leftOut" = "Only the first {n} records";
     }
 }
 
@@ -255,7 +255,7 @@ fn content(ui: &mut Ui, words: &TableWords, viewer: &TableViewerWords, model: &T
 /// How large the table is, and its checksum.
 fn head(ui: &mut Ui, words: &TableWords, table: &TableItem) {
     if table.in_font {
-        let bytes = words.bytes.fill(&[("n", table.length.to_string().as_str())]);
+        let bytes = words.bytes.text(table.length, &table.length.to_string());
         inset(ui, part::SIDE, |ui| over_list(ui, &bytes, &table.checksum));
     }
 }

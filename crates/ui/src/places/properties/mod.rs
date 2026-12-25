@@ -196,6 +196,8 @@ macro_rules! forms {
         #[derive(Default)]
         pub struct Properties {
             $($file: $file::Form,)*
+            /// The rows of the drawing and the parts that are selected, in the form of nodes or paths.
+            dots: shapes::Dots,
         }
 
         impl Properties {
@@ -204,6 +206,7 @@ macro_rules! forms {
                 match thing {
                     $(Thing::$thing { .. } => self.$file.show(ui, of, cx),)*
                 }
+                self.dots = shapes::rows(of, cx, ui);
                 after(ui, of, cx);
             }
         }
@@ -287,14 +290,15 @@ impl Properties {
         match thing {
             Thing::Component => self.p11_component.menu.rows(ui),
             Thing::Smart => self.p12_smart.menu.rows(ui),
-            _ => Vec::new(),
+            _ => self.dots.rows.clone(),
         }
     }
 
     /// One of the rows of [`Properties::menu`] was picked.
     pub fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
-        if matches!(of.thing, Thing::Component | Thing::Smart) {
-            p11_component::picked(id, of, cx);
+        match of.thing {
+            Thing::Component | Thing::Smart => p11_component::picked(id, of, cx),
+            _ => shapes::picked(id, of, cx),
         }
     }
 

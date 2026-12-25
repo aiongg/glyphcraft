@@ -175,13 +175,13 @@ impl GlyphSources {
                 continue;
             }
             let Some(m) = designspace.master(&layer.master) else { continue };
-            if !designspace.admits(|i| a.coordinates.get(i).copied().flatten()) {
+            if !designspace.admits(|i| a.coordinates.at_place(&font.axes, i)) {
                 continue;
             }
             let list = if is_inactive(layer) { &mut out.inactive } else { &mut out.main };
             push_limited(
                 list,
-                Source { layer_id: layer.id.clone(), master: m.id.clone(), location: own_location(designspace, m, layer)?, is_master: false },
+                Source { layer_id: layer.id.clone(), master: m.id.clone(), location: own_location(font, designspace, m, layer)?, is_master: false },
             )?;
         }
         check_distinct(font, g, &out.main)?;
@@ -194,14 +194,18 @@ impl GlyphSources {
             }
             let Some(m) = designspace.master(&layer.master) else { continue };
             let attrs = &layer.info.attrs;
-            if !designspace.admits_rules(&attrs.axis_rules) || !designspace.admits(|i| attrs.coordinates.get(i).copied().flatten()) {
+            let rules = attrs.axis_rules.in_order(&font.axes);
+            if !designspace.admits_rules(&rules) || !designspace.admits(|i| attrs.coordinates.at_place(&font.axes, i)) {
                 continue;
             }
-            let ranges = RangeSet::from_rules(designspace, &layer.info.attrs.axis_rules)?;
+            let ranges = RangeSet::from_rules(designspace, &rules)?;
             let key = range_box(designspace, &ranges);
-            let covers = coverage(&attrs.axis_rules, &spans);
-            let (location, is_master) =
-                if layer.info.attrs.coordinates.is_empty() { (m.location.clone(), true) } else { (own_location(designspace, m, layer)?, false) };
+            let covers = coverage(&rules, &spans);
+            let (location, is_master) = if layer.info.attrs.coordinates.is_empty() {
+                (m.location.clone(), true)
+            } else {
+                (own_location(font, designspace, m, layer)?, false)
+            };
             let source = Source { layer_id: layer.id.clone(), master: m.id.clone(), location, is_master };
             // The origin's main layer stays a source in spite of its mark.
             if is_inactive(layer) && !out.main.iter().any(|s| s.layer_id == source.layer_id) {
@@ -281,7 +285,7 @@ pub(crate) fn is_outline_layer(layer: &Layer) -> bool {
 
 /// An intermediate layer's location: its coordinates matched to the designspace's axes, a
 /// missing one taking its master's value.
-pub(crate) fn own_location(designspace: &Designspace, master: &MasterInfo, layer: &Layer) -> Result<Location, InterpError> {
+pub(crate) fn own_location(font: &Font, designspace: &Designspace, master: &MasterInfo, layer: &Layer) -> Result<Location, InterpError> {
     let coords = &layer.info.attrs.coordinates;
     if coords.len() > MAX_AXES {
         return Err(InterpError::LimitExceeded { what: "coordinates on one layer", limit: MAX_AXES });
@@ -289,7 +293,7 @@ pub(crate) fn own_location(designspace: &Designspace, master: &MasterInfo, layer
     let mut out = Vec::with_capacity(designspace.axes().len());
     for (i, axis) in designspace.axes().iter().enumerate() {
         let inherited = master.location.0.get(i).copied().unwrap_or(axis.internal.default);
-        let v = coords.get(axis.font_axis).copied().flatten().unwrap_or(inherited);
+        let v = coords.at_place(&font.axes, axis.font_axis).unwrap_or(inherited);
         if !v.is_finite() || v.abs() > MAX_COORDINATE {
             return Err(InterpError::BadNumber { what: format!("the {} coordinate of a layer of `{}`", axis.tag, master.label) });
         }
@@ -341,13 +345,13 @@ fn check_distinct(font: &Font, glyph: &Glyph, sources: &[Source]) -> Result<(), 
 pub(crate) mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
+    use glyphcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, PerAxis, Shape};
 
     use super::*;
     use crate::instance::interpolate_layer;
 
     pub(crate) fn master(id: &str, name: &str, at: &[f64]) -> Master {
-        Master { id: id.into(), name: name.into(), location: at.to_vec(), ..Master::default() }
+        Master { id: id.into(), name: name.into(), location: PerAxis::as_read(at.to_vec()), ..Master::default() }
     }
 
     fn axis(name: &str, tag: &str) -> Axis {
@@ -358,7 +362,7 @@ pub(crate) mod tests {
     /// instance at `instance`, and `glyphs`.
     pub(crate) fn font_with(axes: &[(&str, &str)], masters: Vec<Master>, instances: Vec<Instance>, glyphs: Vec<Glyph>) -> Font {
         let mut f = Font::new("Test");
-        f.axes = Arc::new(axes.iter().map(|(n, t)| axis(n, t)).collect());
+        f.axes = axes.iter().map(|(n, t)| axis(n, t)).collect();
         f.masters = Arc::new(masters);
         f.instances = Arc::new(instances);
         f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
@@ -367,7 +371,7 @@ pub(crate) mod tests {
 
     /// Thin (wght 100) and Black (900) with an instance at 400.
     pub(crate) fn two_masters(glyphs: Vec<Glyph>) -> Font {
-        let regular = Instance { name: "Regular".into(), location: vec![400.0], ..Instance::default() };
+        let regular = Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() };
         font_with(&[("Weight", "wght")], vec![master("thin", "Thin", &[100.0]), master("black", "Black", &[900.0])], vec![regular], glyphs)
     }
 
@@ -389,12 +393,12 @@ pub(crate) mod tests {
     }
 
     fn ranged(mut l: Layer, rules: &[(Option<f64>, Option<f64>)]) -> Layer {
-        l.info.attrs.axis_rules = rules.iter().map(|&(min, max)| AxisRule { min, max }).collect();
+        l.info.attrs.axis_rules = PerAxis::as_read(rules.iter().map(|&(min, max)| AxisRule { min, max }).collect());
         l
     }
 
     fn at(mut l: Layer, coordinates: &[Option<f64>]) -> Layer {
-        l.info.attrs.coordinates = coordinates.to_vec();
+        l.info.attrs.coordinates = PerAxis::as_read(coordinates.to_vec());
         l
     }
 

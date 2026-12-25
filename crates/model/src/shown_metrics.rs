@@ -214,7 +214,7 @@ pub fn shown_metrics(font: &Font, master: &Master, glyph: &Glyph, data: Option<&
         if def.kind == metric::ITALIC_ANGLE {
             continue;
         }
-        let value = master.metric_values.get(i).copied().unwrap_or_default();
+        let value = master.metric_values.on(def.id).copied().unwrap_or_default();
         let plain = def.name.is_none() && def.filter.is_none();
         let mut kind = def.kind.as_str();
         let replaced = match kind {
@@ -340,8 +340,8 @@ mod tests {
         // Without an x-height metric the line comes on its own.
         master.params.set("shoulderHeight", Value::String("620".into()));
         let at = font.metrics.iter().position(|d| d.kind == metric::X_HEIGHT).unwrap();
-        std::sync::Arc::make_mut(&mut font.metrics).remove(at);
-        master.metric_values.remove(at);
+        let gone = font.metrics.edit().remove(at);
+        master.metric_values.take(gone.id);
         assert_eq!(lines(&font, &master, "beh-ar"), [(SHOULDER_HEIGHT.to_string(), 620.0, 0.0)]);
         assert!(lines(&font, &master, "a").is_empty());
     }

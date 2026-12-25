@@ -278,7 +278,9 @@ craft::ui::words! {
     /// The status notices the app layer writes after a command.
     pub struct NoticeWords {
         /// After Tidy up Paths or Round Coordinates: the glyphs whose masters no longer interpolate.
-        incompatible: template "glyphcraftNotice.incompatible" = "No longer compatible across masters: {names}";
+        incompatible: template "glyphcraftNotice.incompatible" = "Masters no longer match: {names}";
+        /// The glyphs whose layer took a drawing of another layer and kept its own width.
+        width_kept: template "glyphcraftNotice.widthKept" = "Width left as it was: {names}";
         /// The locked glyphs a command on several glyphs left out.
         locked: template "glyphcraftNotice.locked" = "Locked, left as they were: {names}";
         /// After a command that added glyphs.
@@ -340,8 +342,23 @@ fn incompatible_after(t: &Tongue, command: &CommandRef, reply: &Value) -> Option
     (!names.is_empty()).then(|| t.words::<NoticeWords>().incompatible.fill(&[("names", listed(&names).as_str())]))
 }
 
+/// The status message for `reply` of a command that copied drawings: the glyphs it, or a step of a batch, lists under
+/// `widthKept`.
+pub(crate) fn width_kept_notice(t: &Tongue, reply: &Value) -> Option<String> {
+    let batched = reply.get("results").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let mut seen = HashSet::new();
+    let names: Vec<&str> = std::iter::once(reply)
+        .chain(batched)
+        .filter_map(|r| r.get("widthKept").and_then(Value::as_array))
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|name| seen.insert(*name))
+        .collect();
+    (!names.is_empty()).then(|| t.words::<NoticeWords>().width_kept.fill(&[("names", listed(&names).as_str())]))
+}
+
 /// `A, B`, with at most [`MAX_NOTICE_NAMES`] names.
-fn listed(names: &[&str]) -> String {
+pub(crate) fn listed(names: &[&str]) -> String {
     let mut list = names.iter().take(MAX_NOTICE_NAMES).copied().collect::<Vec<_>>().join(", ");
     if names.len() > MAX_NOTICE_NAMES {
         list.push_str(", …");
@@ -482,7 +499,7 @@ impl GlyphCraftApp {
                 None => added,
             })
         };
-        Told::of(&self.tongue, |t| incompatible_after(t, command, reply).or_else(|| added(t)))
+        Told::of(&self.tongue, |t| incompatible_after(t, command, reply).or_else(|| width_kept_notice(t, reply)).or_else(|| added(t)))
     }
 
     /// What follows an engine command that failed: the List View value it was to set stays in its cell with `error`.

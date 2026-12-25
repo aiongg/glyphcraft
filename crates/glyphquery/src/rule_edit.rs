@@ -163,10 +163,18 @@ fn starter_rule() -> Value {
     json!({"property": "glyphName", "op": "contains", "value": ""})
 }
 
-fn insert(tree: &mut Value, count: usize, path: &[usize], at: Option<usize>, node: Value) -> Result<(), String> {
-    if count >= MAX_RULES {
-        return Err(format!("a rule tree holds at most {MAX_RULES} rules and groups"));
+fn check_size(tree: &Value) -> Result<(), String> {
+    let bytes = serde_json::to_string(tree).map_or(usize::MAX, |s| s.len());
+    if bytes > MAX_TREE_BYTES {
+        return Err(format!("the rule tree is {bytes} bytes long; at most {MAX_TREE_BYTES} are allowed"));
     }
+    Ok(())
+}
+
+/// Puts `node` into the group at `path` of `tree`, which holds `count` rules and groups.
+fn insert(tree: &mut Value, mut count: usize, path: &[usize], at: Option<usize>, node: Value) -> Result<(), String> {
+    // A group counts with the rules it brings.
+    check(&json!({"all": [&node]}), 1, &mut count)?;
     let nodes = list_mut(group_at(tree, path)?).ok_or("a rule group holds a list")?;
     nodes.insert(at.unwrap_or(nodes.len()).min(nodes.len()), node);
     Ok(())
@@ -175,10 +183,7 @@ fn insert(tree: &mut Value, count: usize, path: &[usize], at: Option<usize>, nod
 /// `tree` with `edit` made. Fails with the reason when the tree is no rule tree within the limits, the path leads
 /// nowhere or to the wrong kind of node, or the edit would pass a limit; nothing is changed then.
 pub fn apply_rule_edit(tree: &Value, edit: &RuleEdit) -> Result<Value, String> {
-    let bytes = serde_json::to_string(tree).map_or(usize::MAX, |s| s.len());
-    if bytes > MAX_TREE_BYTES {
-        return Err(format!("the rule tree is {bytes} bytes long; at most {MAX_TREE_BYTES} are allowed"));
-    }
+    check_size(tree)?;
     let mut count = 0;
     check(tree, 1, &mut count)?;
     let mut t = tree.clone();
@@ -246,6 +251,8 @@ pub fn apply_rule_edit(tree: &Value, edit: &RuleEdit) -> Result<Value, String> {
             insert(&mut t, count, path, *at, json!({"any": [starter_rule()]}))?;
         }
     }
+    // A tree past the limit would take no further edit, not even one that makes it smaller.
+    check_size(&t)?;
     Ok(t)
 }
 
@@ -332,6 +339,32 @@ mod tests {
         }
         let flat = json!({"all": (0..MAX_RULES).map(|_| starter_rule()).collect::<Vec<_>>()});
         assert!(apply_rule_edit(&flat, &RuleEdit::AddRule { path: vec![], at: None }).unwrap_err().contains("at most"));
+    }
+
+    /// What an edit makes can be edited again, so an edit never leaves a tree past a limit.
+    #[test]
+    fn an_edit_that_would_pass_a_limit_is_refused() {
+        let rules = |n: usize| json!({"all": (0..n).map(|_| starter_rule()).collect::<Vec<_>>()});
+        let add_group = RuleEdit::AddGroup { path: vec![], at: None };
+        // A new group comes with one rule: two nodes.
+        assert!(apply_rule_edit(&rules(MAX_RULES - 1), &add_group).unwrap_err().contains("at most"));
+        let full = apply_rule_edit(&rules(MAX_RULES - 2), &add_group).unwrap();
+        assert!(apply_rule_edit(&full, &RuleEdit::Remove { path: vec![0] }).is_ok());
+        let full = apply_rule_edit(&rules(MAX_RULES - 1), &RuleEdit::AddRule { path: vec![], at: None }).unwrap();
+        assert!(apply_rule_edit(&full, &RuleEdit::Remove { path: vec![0] }).is_ok());
+
+        // Control characters take six bytes each in the tree's text.
+        let mut t = rules(200);
+        let long = json!("\u{1}".repeat(MAX_VALUE_BYTES));
+        let refused = (0..200).find_map(|i| match apply_rule_edit(&t, &RuleEdit::SetValue { path: vec![i], value: Some(long.clone()) }) {
+            Ok(next) => {
+                t = next;
+                None
+            }
+            Err(e) => Some(e),
+        });
+        assert!(refused.is_some_and(|e| e.contains("bytes long")));
+        assert!(apply_rule_edit(&t, &RuleEdit::Remove { path: vec![0] }).is_ok());
     }
 
     #[test]

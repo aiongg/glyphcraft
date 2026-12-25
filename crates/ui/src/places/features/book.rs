@@ -423,7 +423,12 @@ impl Book {
 
 /// `rule` with every glyph of its sets.
 pub fn whole(cx: &mut PlaceCx<'_>, rule: &Rule) -> Option<Rule> {
-    let reply = cx.query(RULES, &json!({ "ids": [rule.id], "glyphs": WHOLE, "included": rule.included })).ok()?;
+    by_id(cx, &rule.id, rule.included)
+}
+
+/// The rule of the font with `id`, its sets whole.
+pub fn by_id(cx: &mut PlaceCx<'_>, id: &str, included: bool) -> Option<Rule> {
+    let reply = cx.query(RULES, &json!({ "ids": [id], "glyphs": WHOLE, "included": included })).ok()?;
     list(&reply, "rules").first().and_then(Rule::read)
 }
 

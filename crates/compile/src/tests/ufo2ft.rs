@@ -183,17 +183,18 @@ fn zones_and_stems_set_since_replace_the_lists_kept_from_a_ufo() {
     // The four lists of a font with these zones and stem widths (horizontal, vertical).
     let lists = |kept: bool, zones: &[(f64, f64)], overshoot: f64, stems: [f64; 2]| -> Vec<Vec<f64>> {
         let mut f = ufo();
-        f.stems = Arc::new(vec![
+        f.stems = vec![
             glyphcraft_model::StemDef { horizontal: true, ..Default::default() },
             glyphcraft_model::StemDef { horizontal: false, ..Default::default() },
-        ]);
+        ]
+        .into();
         let m = &mut Arc::make_mut(&mut f.masters)[0];
-        for v in &mut m.metric_values {
+        for v in m.metric_values.values_mut() {
             v.over = 0.0;
         }
-        m.metric_values[0].over = overshoot;
+        m.metric_values.on_mut(f.metrics[0].id).unwrap().over = overshoot;
         m.zones = zones.iter().map(|&(pos, size)| glyphcraft_model::AlignmentZone { pos, size }).collect();
-        m.stem_values = stems.to_vec();
+        m.stem_values = glyphcraft_model::Keyed::as_read(stems.to_vec());
         for (name, values) in [
             ("postscriptBlueValues", [-11.0, 0.0]),
             ("postscriptOtherBlues", [-222.0, -205.0]),
@@ -206,7 +207,7 @@ fn zones_and_stems_set_since_replace_the_lists_kept_from_a_ufo() {
             }
             m.params.0.push(p);
         }
-        let top = m.metric_values[0].pos;
+        let top = m.metric_values.on(f.metrics[0].id).unwrap().pos;
         let written = crate::cff::private_dict_entries(&f, &f.default_target().unwrap(), &mut Vec::new()).unwrap();
         // The overshoot's zone is told by its size, whatever the metric's position.
         let shown = |v: f64| if overshoot != 0.0 && v >= top { v - top } else { v };
@@ -367,11 +368,11 @@ fn a_kept_list_the_user_set_comes_before_the_masters_zones_and_stems() {
     let of_master = [vec![500.0, 513.0], vec![-309.0, -300.0], vec![52.0], vec![91.0]];
     for set in 0..names.len() {
         let mut f = ufo();
-        f.stems = Arc::new([true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec());
+        f.stems = [true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec().into();
         let m = &mut Arc::make_mut(&mut f.masters)[0];
-        m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        m.metric_values.values_mut().for_each(|v| v.over = 0.0);
         m.zones = [(500.0, 13.0), (-300.0, -9.0)].map(|(pos, size)| glyphcraft_model::AlignmentZone { pos, size }).to_vec();
-        m.stem_values = vec![52.0, 91.0];
+        m.stem_values = glyphcraft_model::Keyed::as_read(vec![52.0, 91.0]);
         for (i, name) in names.iter().enumerate() {
             let mut p = glyphcraft_model::Param::new(*name, numbers(&of_file[i]));
             p.extra.push(Family::Ufo, glyphcraft_model::AS_WRITTEN, Value::Number(Number::int(1)));
@@ -405,11 +406,11 @@ fn a_list_that_is_no_list_of_pairs_or_numbers_gives_way_to_the_zones_and_stems()
     ];
     for (name, key, value, want, warns) in cases {
         let mut f = ufo();
-        f.stems = Arc::new([true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec());
+        f.stems = [true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec().into();
         let m = &mut Arc::make_mut(&mut f.masters)[0];
-        m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        m.metric_values.values_mut().for_each(|v| v.over = 0.0);
         m.zones = [(500.0, 13.0), (-300.0, -9.0)].map(|(pos, size)| glyphcraft_model::AlignmentZone { pos, size }).to_vec();
-        m.stem_values = vec![52.0, 91.0];
+        m.stem_values = glyphcraft_model::Keyed::as_read(vec![52.0, 91.0]);
         m.params.0.push(glyphcraft_model::Param::new(name, value.clone()));
         let mut warnings = Vec::new();
         let written = crate::cff::private_dict_entries(&f, &f.default_target().unwrap(), &mut warnings).unwrap();

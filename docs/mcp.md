@@ -174,7 +174,7 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
     parameter must lie inside the read root, a `write` parameter inside the write root.
   - Form `path`: a path or a list of paths. Form `tables`: `"TAG"`, `"TAG=FILE"` (several
     comma-separated in one string) or `{tag, file?, from?: {font}}`; the file parts are checked.
-    Form `document`: an open document's title or path is left as it is; anything else is checked
+    Form `document`: an open document's title, path or reference (`document:<id>`) is left as it is; anything else is checked
     as a path. Form `pathOrInline`: a path, or the data inline as a list of objects, which hold
     no path and are left as they are. `keywords` are values that are not paths (`"nice"` for a
     list of names).
@@ -284,7 +284,7 @@ the task, in order; when the server refuses some of them, the text says which.
 | `glyphcraft://document` | the open documents, as `inspect_document` returns them |
 | `glyphcraft://font/info` | the active font's Font Info (`font.info.get`) |
 | `glyphcraft://masters` | the masters in list order (`font.master.list`) |
-| `glyphcraft://instances` | the export entries in list order (`font.instance.list`) |
+| `glyphcraft://instances` | the instances and variable font settings in list order (`font.instance.list`) |
 | `glyphcraft://glyphs` | the glyphs in glyph order (`font.listGlyphs`) |
 | `glyphcraft://features` | the prefixes, classes and features in order (`font.features.list`) |
 | `glyphcraft://kerning/{master}` | the stored pairs of the master, named by its id or name (`kerning.listPairs`), at most 10,000; `truncated` is true when the master has more |

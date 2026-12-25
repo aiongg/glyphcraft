@@ -79,7 +79,7 @@ own = true
 
 [[command]]
 id = "glyph.addFormForCapitals"
-label = "Add Form for Capitals"
+label = "Add Uppercase Form"
 menu = []
 shortcut = ""
 kind = "engine"

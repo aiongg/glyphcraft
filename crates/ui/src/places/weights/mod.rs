@@ -28,6 +28,7 @@
 
 pub mod add;
 pub mod again;
+mod aim;
 pub mod axis;
 pub mod between;
 pub mod columns;
@@ -69,12 +70,14 @@ use self::stem::Stems;
 use self::steps::Proposal;
 use self::styles::ADDED;
 use super::edit::space::links::Links;
+use super::follow::{Made, Then};
 use super::kit::{self, panel};
 use super::properties::{Of, Properties};
 use super::shared::doc::Doc;
 use super::shared::letters::Letters;
 use super::shared::line::Side;
-use super::shared::pan::{self, Move, Pan, Sizes};
+use super::shared::pan::{self, Move, Off, Pan, Sizes};
+use super::shared::stand::Stand;
 use super::shared::weights::{APART, Weight};
 use super::shared::words::{Words, typed};
 use super::tokens::{gap, size};
@@ -88,19 +91,19 @@ craft::ui::words! {
         letter: "glyphcraftWeights.letter" = "One glyph";
         word: "glyphcraftWeights.word" = "A word";
         text: "glyphcraftWeights.text" = "Word";
-        drawings: "glyphcraftWeights.drawings" = "Drawings";
-        drawings_tip: "glyphcraftWeights.drawingsTip" = "What is drawn, and the weight you hold";
-        every: "glyphcraftWeights.every" = "All weights";
-        every_weight_tip: "glyphcraftWeights.allTip" = "The calculated weights too";
-        between: "glyphcraftWeights.between" = "Any place";
-        between_tip: "glyphcraftWeights.betweenTip" = "A place between the drawings, also between two styles";
-        place: "glyphcraftWeights.place" = "Place between the drawings";
-        place_number: "glyphcraftWeights.placeNumber" = "Weight of this place";
-        make_style: "glyphcraftWeights.makeStyle" = "Make it a style";
+        drawings: "glyphcraftWeights.drawings" = "Masters only";
+        drawings_tip: "glyphcraftWeights.drawingsTip" = "The masters and the current position";
+        every: "glyphcraftWeights.every" = "All instances";
+        every_weight_tip: "glyphcraftWeights.allTip" = "The calculated instances too";
+        between: "glyphcraftWeights.between" = "Any position";
+        between_tip: "glyphcraftWeights.betweenTip" = "A position between the masters, also between two instances";
+        place: "glyphcraftWeights.place" = "Position between the masters";
+        place_number: "glyphcraftWeights.placeNumber" = "Position on the axis";
+        make_style: "glyphcraftWeights.makeStyle" = "Make Instance";
         only: "glyphcraftWeights.only" = "only this glyph";
         calculated: "glyphcraftWeights.calculated" = "calculated";
         drawn: "glyphcraftWeights.drawn" = "drawn";
-        draw_here: "glyphcraftWeights.drawHere" = "Draw it here";
+        draw_here: "glyphcraftWeights.drawHere" = "Draw Here";
         stem: "glyphcraftWeights.stem" = "Stem";
         left: "glyphcraftWeights.left" = "Left";
         width: "glyphcraftWeights.width" = "Width";
@@ -110,20 +113,20 @@ craft::ui::words! {
         no_number: "glyphcraftWeights.noNumber" = "Type a number";
         no_letters: "glyphcraftWeights.noLetters" = "No glyphs yet";
         /// The undo step of a change to one letter.
-        change_of: "glyphcraftWeights.changeOf" = "Weights of {letter}";
-        goes_to: "glyphcraftWeights.goesTo" = "A change goes to";
-        this_weight: "glyphcraftWeights.thisWeight" = "This weight";
-        every_weight: "glyphcraftWeights.everyWeight" = "Every weight";
-        every_tip: "glyphcraftWeights.everyTip" = "Every drawing changes by as much";
+        change_of: "glyphcraftWeights.changeOf" = "Masters of {letter}";
+        goes_to: "glyphcraftWeights.goesTo" = "Changes apply to";
+        this_weight: "glyphcraftWeights.thisWeight" = "This master";
+        every_weight: "glyphcraftWeights.everyWeight" = "All masters";
+        every_tip: "glyphcraftWeights.everyTip" = "All masters change by the same amount";
         this_letter: "glyphcraftWeights.thisLetter" = "This glyph";
         draw_only: "glyphcraftWeights.drawOnly" = "Draw only this glyph in {weight}";
-        calculate: "glyphcraftWeights.calculate" = "Calculate it again in {weight}";
+        calculate: "glyphcraftWeights.calculate" = "Calculate Again in {weight}";
         same_width: "glyphcraftWeights.sameWidth" = "Same width as in {weight}";
-        same_already: "glyphcraftWeights.sameAlready" = "It has this width in every drawing";
+        same_already: "glyphcraftWeights.sameAlready" = "Same width in every master already";
         thickness: "glyphcraftWeights.thickness" = "Thickness";
-        fault: "glyphcraftWeights.fault" = "Does not blend";
+        fault: "glyphcraftWeights.fault" = "Doesn’t match";
         /// Instead of a weight's name, for a drawing of one letter between the weights.
-        single: "glyphcraftWeights.single" = "The drawing in between";
+        single: "glyphcraftWeights.single" = "Intermediate layer";
         fault_points: "glyphcraftWeights.faultPoints" = "{weight} has other nodes than {other}.";
         fault_undrawn: "glyphcraftWeights.faultUndrawn" = "{weight} is not drawn yet.";
         fault_shapes: "glyphcraftWeights.faultShapes" = "Shapes in {weight}: {count}, in {other}: {others}.";
@@ -131,12 +134,12 @@ craft::ui::words! {
         fault_order: "glyphcraftWeights.faultOrder" = "The shapes of {weight} stand in another order than in {other}.";
         fault_start: "glyphcraftWeights.faultStart" = "An outline of {weight} begins at another node than in {other}.";
         fault_reverse: "glyphcraftWeights.faultReverse" = "An outline of {weight} runs the other way than in {other}.";
-        fault_anchor: "glyphcraftWeights.faultAnchor" = "Not every drawing has the anchor {anchor}.";
+        fault_anchor: "glyphcraftWeights.faultAnchor" = "Not every master has the anchor {anchor}.";
         fault_anchors: "glyphcraftWeights.faultAnchors" = "{weight} has other anchors than {other}.";
-        fault_kink: "glyphcraftWeights.faultKink" = "A node is smooth in {weight} and in {other}, and turns by {angle}° between them.";
+        fault_kink: "glyphcraftWeights.faultKink" = "A node is smooth in {weight} and in {other}, and has a kink of {angle}° between them.";
         /// The drawings blend, and one of them has a flaw that the others do not have.
         fault_crosses: "glyphcraftWeights.faultCrosses" = "A path crosses itself in {weight}, and not in {other}.";
-        fault_closed: "glyphcraftWeights.faultClosed" = "A path has hardly any room inside in {weight}.";
+        fault_closed: "glyphcraftWeights.faultClosed" = "A path in {weight} is nearly collapsed.";
         fault_handle: "glyphcraftWeights.faultHandle" = "A handle points back into its curve in {weight}, and not in {other}.";
         /// Why the drawings don't match, or a flaw of one, and the styles that come out distorted by it.
         and_distorts: template "glyphcraftWeights.andDistorts" = "{why}. {styles}";
@@ -153,36 +156,42 @@ craft::ui::words! {
         limited_many: count "glyphcraftWeights.limitedMany" =
             "{n} glyph had no room for the whole change. Look at it." | "{n} glyphs had no room for the whole change. Look at them.";
         /// Said once a drawing began again as more than a copy.
-        began_again: "glyphcraftWeights.beganAgain" = "{weight} is made from the other weights now.";
+        began_again: "glyphcraftWeights.beganAgain" = "{weight} is made from the other masters now.";
+        /// Said once a style of the font got a master, where a new weight was asked for.
+        drawn_now: "glyphcraftWeights.drawnNow" = "{name} was a calculated instance. It has its own master now.";
         heavier: "glyphcraftWeights.heavier" = "Heavier: {name}";
         lighter: "glyphcraftWeights.lighter" = "Lighter: {name}";
         /// Behind either of them, in a menu.
-        with_sides: "glyphcraftWeights.withSides" = "{weight}, with the same side spaces";
+        with_widths: "glyphcraftWeights.withWidths" = "{weight}, every letter as wide as before";
         in_between: "glyphcraftWeights.inBetween" = "In between: {name}";
         /// The undo step of a weight that is added.
         add_step: "glyphcraftWeights.addStep" = "Add {name}";
         too_many: count "glyphcraftWeights.tooMany" =
-            "A second weight can be begun here for up to {n} glyph" | "A second weight can be begun here for up to {n} glyphs";
-        place_taken: "glyphcraftWeights.placeTaken" = "Another style is at this place";
+            "Too many glyphs: a second master can be started here for up to {n} glyph" | "Too many glyphs: a second master can be started here for up to {n} glyphs";
+        place_taken: "glyphcraftWeights.placeTaken" = "Another instance is at this position";
         stem_of: "glyphcraftWeights.stemOf" = "Stem of {letter}";
         /// In the row of a style whose place is proposed: its stem now and there.
         stem_goes: "glyphcraftWeights.stemGoes" = "Stem {now} → {then}";
-        stem_nowhere: "glyphcraftWeights.stemNowhere" = "The stem is nowhere {stem} units between the drawings";
+        stem_nowhere: "glyphcraftWeights.stemNowhere" = "No position has a stem of {stem} units";
         even_steps: "glyphcraftWeights.evenSteps" = "Even steps for {letter}";
         by_units: "glyphcraftWeights.byUnits" = "Same units";
-        by_units_tip: "glyphcraftWeights.byUnitsTip" = "From style to style the stem grows by as many units";
+        by_units_tip: "glyphcraftWeights.byUnitsTip" = "From instance to instance the stem grows by as many units";
         by_ratio: "glyphcraftWeights.byRatio" = "Same ratio";
-        by_ratio_tip: "glyphcraftWeights.byRatioTip" = "From style to style the stem grows by the same part of itself";
-        steps_even: "glyphcraftWeights.stepsEven" = "The steps are even already";
-        steps_none: "glyphcraftWeights.stepsNone" = "This glyph has no even steps between the drawings";
-        take_places: "glyphcraftWeights.takePlaces" = "Take these places";
-        leave_places: "glyphcraftWeights.leavePlaces" = "Leave them as they are";
-        start_stays: "glyphcraftWeights.startStays" = "The font starts from this drawing, so it stays";
+        by_ratio_tip: "glyphcraftWeights.byRatioTip" = "From instance to instance the stem grows by the same ratio";
+        steps_even: "glyphcraftWeights.stepsEven" = "Steps already even";
+        steps_none: "glyphcraftWeights.stepsNone" =
+            "The instances stay: there is no position for even steps, or something on the axis is in the way";
+        /// Said when the other styles go to even steps.
+        steps_some: "glyphcraftWeights.stepsSome" =
+            "Some instances stay: there is no position for an even step, or something on the axis is in the way";
+        take_places: "glyphcraftWeights.takePlaces" = "Use These Positions";
+        leave_places: "glyphcraftWeights.leavePlaces" = "Keep Current Positions";
+        start_stays: "glyphcraftWeights.startStays" = "The font starts from this master, so it stays";
         /// Said when drawings went with a style or an axis, or a style is calculated from now on.
         gone: count "glyphcraftWeights.gone" =
-            "{n} drawing of {weight} is gone. Undo brings it back." | "{n} drawings of {weight} are gone. Undo brings them back.";
+            "{n} drawing of {weight} deleted. Press Undo to restore." | "{n} drawings of {weight} deleted. Press Undo to restore.";
         /// Instead of the names of more weights than fit there.
-        gone_weights: count "glyphcraftWeights.goneWeights" = "{n} weight" | "{n} weights";
+        gone_weights: count "glyphcraftWeights.goneWeights" = "{n} master" | "{n} masters";
         /// Said when an axis ends elsewhere, because a master went or somebody typed another end.
         deleted: "glyphcraftWeights.deleted" = "{weight} deleted.";
         ends_at: "glyphcraftWeights.endsAt" = "{axis} now ends at {value}.";
@@ -193,7 +202,7 @@ craft::ui::words! {
         /// Said when a new master reaches styles that are off for export, with a button that switches them on.
         reached_again: "glyphcraftWeights.reachedAgain" = "Within the masters again, but off for export: {styles}.";
         export_again: "glyphcraftWeights.exportAgain" = "Export Them";
-        dont_export: "glyphcraftWeights.dontExport" = "Don't Export";
+        dont_export: "glyphcraftWeights.dontExport" = "Don’t Export";
     }
 }
 
@@ -314,14 +323,12 @@ pub struct Weights {
     pub at: usize,
     /// The place between the drawings one looks at, on the design axis.
     pub place: Option<f64>,
-    /// A place to hold as soon as the row has a weight there.
-    hold_next: Option<f64>,
     letters: Letters,
     typing: Option<Typing>,
     drag: Option<Drag>,
     chosen: Chosen,
     change: Option<Change>,
-    links: Option<(Arc<Font>, Rc<Links>)>,
+    links: Option<(Arc<Font>, Option<String>, Rc<Links>)>,
     family: Kept,
     /// Places for styles that wait to be taken.
     proposal: Option<Proposal>,
@@ -334,7 +341,7 @@ pub struct Weights {
     again: Option<Begun>,
     /// The words for what a command answers, which comes without a window.
     says: Option<Arc<WeightsWords>>,
-    /// What to say once the drawing that begins again is there.
+    /// What to say once the drawing that begins again is there, or the master of a style.
     begun: Option<String>,
     /// The row of the held glyph in the compatibility of the masters is closed.
     shut: bool,
@@ -362,7 +369,6 @@ impl Default for Weights {
             words: Words::default(),
             at: 0,
             place: None,
-            hold_next: None,
             letters: Letters::default(),
             typing: None,
             drag: None,
@@ -419,8 +425,17 @@ impl Weights {
         let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == canvas.id);
         let space = here && cx.active && self.typing.is_none() && pan::space(ui.ctx());
         let was = self.zoom;
-        self.pan.read(ui, canvas, space, &mut self.zoom, &Sizes { range: ZOOM, usual: 1.0, actual });
+        self.pan.read(ui, canvas, space, &mut self.zoom, &Sizes { range: ZOOM, actual });
         (was, self.zoom)
+    }
+
+    /// A mode that comes up shows its letters in the usual view.
+    fn begin_view(&mut self) {
+        if self.zoom_of != self.mode {
+            self.zoom_of = self.mode;
+            self.zoom = 1.0;
+            self.pan.begin();
+        }
     }
 
     /// The word the person typed, else one the font has.
@@ -434,13 +449,13 @@ impl Weights {
         self.settle();
     }
 
-    fn links(&mut self, cx: &PlaceCx<'_>) -> Rc<Links> {
+    fn links(&mut self, cx: &PlaceCx<'_>, master: Option<&str>) -> Rc<Links> {
         let font = &cx.view.doc.font;
         match &self.links {
-            Some((seen, links)) if Arc::ptr_eq(seen, font) => Rc::clone(links),
+            Some((seen, of, links)) if Arc::ptr_eq(seen, font) && of.as_deref() == master => Rc::clone(links),
             _ => {
-                let links = Rc::new(Links::read(font));
-                self.links = Some((Arc::clone(font), Rc::clone(&links)));
+                let links = Rc::new(Links::read_at(font, cx.view.doc.data.as_deref(), master));
+                self.links = Some((Arc::clone(font), master.map(str::to_string), Rc::clone(&links)));
                 links
             }
         }
@@ -477,6 +492,12 @@ impl Weights {
 }
 
 impl Place for Weights {
+    fn another_font(&mut self) {
+        self.properties = Properties::default();
+        self.typing = None;
+        self.only = None;
+    }
+
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {
         // The screen has the axes on its map.
         let views = self.mode != Mode::Masters;
@@ -545,15 +566,10 @@ impl Place for Weights {
         let words = Env::of(ui).words::<WeightsWords>();
         self.ends.offer(cx, &words);
         self.says = Some(words);
-        self.hold_asked(cx);
         if self.faults.work(cx) {
             ui.ctx().request_repaint();
         }
-        if self.zoom_of != self.mode {
-            self.zoom_of = self.mode;
-            self.zoom = 1.0;
-            self.pan.back();
-        }
+        self.begin_view();
         match self.mode {
             Mode::Letter => self.one_letter(ui, canvas, cx),
             Mode::Word => self.one_word(ui, canvas, cx),
@@ -679,12 +695,16 @@ impl Place for Weights {
         }
     }
 
-    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
-        let letters = self.mode != Mode::Masters;
-        if letters {
-            self.pan.ask(what);
+    fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> Result<(), Off> {
+        if self.mode == Mode::Masters || matches!(what, Move::To(_)) {
+            return Err(Off::NoView);
         }
-        letters
+        if cx.view.doc.font.glyph(&cx.glyph).is_none() {
+            return Err(Off::NoLetter);
+        }
+        self.begin_view();
+        self.pan.go(what, &mut self.zoom, &ZOOM, 1.0);
+        Ok(())
     }
 
     /// Places that are only proposed go first; the font is as it was before them.
@@ -707,10 +727,7 @@ impl Place for Weights {
     }
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
-        if tag == ADDED && out.is_err() {
-            self.hold_next = None;
-        }
-        let begun = if tag == AGAIN { self.begun.take() } else { None };
+        let begun = if [ADDED, AGAIN].contains(&tag) { self.begun.take() } else { None };
         let (Ok(reply), Some(words)) = (out, &self.says) else { return };
         let names = if [ADDED, AGAIN, THICKER].contains(&tag) { limited(reply) } else { Vec::new() };
         let no_room = match names.as_slice() {
@@ -724,6 +741,30 @@ impl Place for Weights {
             (None, Some(no_room)) => cx.say_open(no_room, names.into_iter().take(MAX_OPENED).collect()),
             (None, None) => {}
         }
+    }
+
+    fn follow(&mut self, then: Then, made: &Made, _: &Value, cx: &mut PlaceCx<'_>) {
+        if matches!(then, Then::Hold(_)) {
+            let font = &cx.view.doc.font;
+            // The row of weights may be too long to have it.
+            let location = match made {
+                Made::Style(i) => font.instances.get(*i).map(|style| &style.location),
+                Made::Master(id) => font.master(id).ok().map(|master| &master.location),
+                _ => None,
+            };
+            let Some(to) = location.map(|location| Stand::new(family::full(font, location), None)) else { return };
+            self.lists.follow = true;
+            cx.move_to(to);
+            return;
+        }
+        let row = match made {
+            Made::Master(id) => Pick::Master(id.clone()),
+            Made::Style(i) => Pick::Style(*i),
+            Made::Axis(i) => Pick::Axis(*i),
+            Made::Rule(_) | Made::Feature(_) | Made::Glyph(_) | Made::Glyphs(_) => return,
+        };
+        let listing = self.read_lists(cx);
+        self.pick_row(&row, cx, &listing);
     }
 
     fn save(&self) -> Value {

@@ -493,7 +493,7 @@ fn ellipses_and_sweep_knobs_of_listed_gradients_come_back() {
         .map(|(k, kind)| full(&m, k, painted(if k % 2 == 0 { "a.color0" } else { "a.color1" }, Transform::default(), gradient(*kind, Extend::Pad))))
         .collect();
     font.glyph_mut("a").unwrap().layers.extend(layers.clone());
-    assert!(!losses(&font).iter().any(|l| l.contains("other than a fill colour or gradient")), "{:?}", losses(&font));
+    assert!(!losses(&font).iter().any(|l| l.contains("other than a fill color or gradient")), "{:?}", losses(&font));
 
     let out = crate::ufo::write(&font).unwrap();
     let text = String::from_utf8(out["lib.plist"].clone()).unwrap();

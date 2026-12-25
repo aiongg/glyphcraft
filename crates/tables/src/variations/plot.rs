@@ -116,7 +116,7 @@ pub fn avar_plot(font: &SfntFont, options: &AvarPlotOptions) -> Result<String> {
         let points =
             xs.iter().zip(&values).map(|(&x, &v)| format!("{:.2},{:.2}", px(x), scale(v, y_range, (bottom, MARGIN)))).collect::<Vec<_>>().join(" ");
         let _ = writeln!(out, "<polyline points=\"{points}\" fill=\"none\" stroke=\"#1f77b4\" stroke-width=\"1.5\"/>");
-        frame(&mut out, MARGIN, x_range, y_range, &format!("{} input (user)", name(x_tag)), &format!("{} output (normalised)", name(output_tag)));
+        frame(&mut out, MARGIN, x_range, y_range, &format!("{} input (user)", name(x_tag)), &format!("{} output (normalized)", name(output_tag)));
         out.push_str("</svg>\n");
         return Ok(out);
     };
@@ -210,7 +210,7 @@ pub fn avar_plot(font: &SfntFont, options: &AvarPlotOptions) -> Result<String> {
         }
     }
     let up_tag = model.axes.get(up).map_or(*b"    ", |a| a.tag);
-    frame(&mut out, left, u_range, v_range, &format!("{} output (normalised)", name(x_tag)), &format!("{} output (normalised)", name(up_tag)));
+    frame(&mut out, left, u_range, v_range, &format!("{} output (normalized)", name(x_tag)), &format!("{} output (normalized)", name(up_tag)));
     out.push_str("</svg>\n");
     Ok(out)
 }

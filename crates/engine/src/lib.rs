@@ -15,8 +15,9 @@
 //! outer command decides what its transaction is.
 //!
 //! A locked glyph refuses every edit of its drawing (decision 0004 item 7): [`Session::edit`]
-//! rejects a change to the layers or metrics keys of a glyph that was locked, whichever command
-//! makes it, and [`check_unlocked`] lets a command refuse early with the same message.
+//! rejects a change to the layers or metrics keys of a glyph that was locked, and taking its lock
+//! off, whichever command makes it (`locks`); [`check_unlocked`] lets a command refuse early with
+//! the same message.
 //!
 //! A drag or a dialog preview is one *interaction* ([`Session::begin`], [`Session::preview`],
 //! [`Session::commit`], [`Session::cancel`]): previews run on the snapshot taken at the start
@@ -26,6 +27,7 @@
 pub mod assets;
 pub(crate) mod astray;
 pub mod audit_grade;
+mod base_groups;
 mod carried_on;
 pub mod changes;
 pub mod cmd;
@@ -33,6 +35,7 @@ pub mod color_drawing;
 pub mod crash_reports;
 mod detached;
 pub mod dialog;
+pub mod doc_ref;
 pub mod edit_tabs;
 pub mod events;
 pub(crate) mod export_steps;
@@ -53,8 +56,10 @@ pub mod include_files;
 pub mod interp_cache;
 pub mod io;
 pub mod joined_letters;
+pub mod kept_files;
 pub(crate) mod linked;
 pub mod live_lines;
+pub(crate) mod locks;
 pub mod log;
 pub mod macros;
 pub mod menu_layout;
@@ -77,11 +82,13 @@ pub mod slots;
 pub mod spacing_state;
 pub(crate) mod stated_placement;
 pub mod stem_width;
+pub mod step_names;
 pub mod tabs;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 mod tabs_tests;
 pub mod text_session;
+pub mod undo_steps;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod versions;
 pub mod view_state;
@@ -109,14 +116,17 @@ pub use glyphcraft_features as features;
 pub use glyphcraft_fontinfo as fontinfo;
 pub use glyphcraft_format as format;
 pub use glyphcraft_hinting as hinting;
+use glyphcraft_hinting::{RemapReport, Renumbered, Upkeep};
 pub use glyphcraft_imagery as imagery;
 pub use glyphcraft_interp as interp;
 pub use glyphcraft_model as model;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, PropsCache, Renamed};
+use glyphcraft_model::{Font, LayerSide, PropsCache, Renamed};
 pub use glyphcraft_pathops as pathops;
 pub use glyphcraft_plugins as plugins;
+use locks::Lock;
 use serde_json::{Value, json};
+use undo_steps::StepChange;
 
 /// The registered name of the language a name's language tag (`model::LANGUAGES`) stands for: `DEU` is German.
 pub fn language_name(tag: &str) -> Option<&'static str> {
@@ -177,17 +187,28 @@ const MAX_DEPTH: u32 = 16;
 /// `new` with the automatic layers, anchor expressions and composites that follow its changes
 /// since `old` brought up to date (`glyphcraft_components::expressions::follow_changes`, which
 /// ends in `glyphcraft_components::metrics::realign`), checked as every edit is; `None` when nothing
-/// moves. `what` names the command or interaction in the error. The glyphs re-aligned get
-/// `stamp` as their last change, as edited glyphs do.
-fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, stamp: Option<&str>) -> Result<Option<Arc<Font>>> {
+/// moves. `what` names the command or interaction in the error; `data` is the document's glyph data. The glyphs re-aligned get
+/// `stamp` as their last change, as edited glyphs do, and what is made anew in them its numbers from `ids`. What names nodes
+/// follows them ([`follow_nodes`]).
+fn realigned(
+    what: &str,
+    old: &Arc<Font>,
+    new: &Arc<Font>,
+    data: &GlyphData,
+    ids: &mut glyphcraft_model::Ids,
+    stamp: Option<&str>,
+    upkeep: &mut Upkeep,
+) -> Result<Option<Arc<Font>>> {
     if Arc::ptr_eq(old, new) {
         return Ok(None);
     }
-    let mut next = glyphcraft_components::expressions::follow_changes(old, Font::clone(new))
+    let mut next = glyphcraft_components::expressions::follow_changes(old, Font::clone(new), data)
         .map_err(|e| EngineError::Disabled(what.to_string(), format!("the composites that follow this change cannot be aligned: {e}")))?;
     if next.same_as(new) {
         return Ok(None);
     }
+    ids.number(&mut next, new, &[]);
+    follow_nodes(new, &mut next, &Renumbered::default(), true, upkeep);
     if let Some(stamp) = stamp
         && clock::writes_last_change(&next)
     {
@@ -212,7 +233,7 @@ fn with_first_anchors(old: &Font, new: &Font, data: &GlyphData) -> Option<Font> 
 /// change ([`Session::realign_after`] does the same). [`Session::edit`] also has color layers follow their master layer.
 pub(crate) fn followed(old: &Font, new: &Font, data: &GlyphData) -> std::result::Result<Font, glyphcraft_components::ComponentsError> {
     let new = with_first_anchors(old, new, data).unwrap_or_else(|| new.clone());
-    glyphcraft_components::expressions::follow_changes(old, new)
+    glyphcraft_components::expressions::follow_changes(old, new, data)
 }
 
 /// A document's font before a save and after it, as the format written reads it; or before the document went back to a
@@ -248,43 +269,49 @@ fn since_saves(old: &Arc<Font>, doc: u64, saves: &[SavedFont]) -> Arc<Font> {
     from
 }
 
-/// `new` with the hint node references and power-guide links of each layer whose nodes changed
-/// since `old` kept on the same nodes (`glyphcraft_hinting::remap`); `None` when none needs to
-/// change. Remove Overlap moves TrueType instructions on removed nodes to the nearest node it created.
-fn hint_upkeep(
-    what: &str,
-    old: &Arc<Font>,
-    new: &Arc<Font>,
-    skip: &glyphcraft_hinting::Renumbered,
-    report: &mut glyphcraft_hinting::RemapReport,
-) -> Result<Option<Arc<Font>>> {
-    if Arc::ptr_eq(old, new) {
-        return Ok(None);
+/// What an edit says of itself besides the font it leaves ([`Session::edit_told`]).
+#[derive(Default)]
+pub(crate) struct Told {
+    /// Every rename the edit made.
+    pub renames: Vec<Renamed>,
+    /// The hints it kept on their nodes itself, the layers it put back, and whether it removes overlaps.
+    pub done: Renumbered,
+    /// What it removed or unlinked of the hints it kept itself.
+    pub upkeep: Upkeep,
+    /// The whole font is another state of the document: whatever names a node in it names the right one.
+    pub stands: bool,
+    /// Whether it may take the lock off a glyph.
+    pub lock: Lock,
+}
+
+impl Told {
+    /// Says that the edit kept the hints of the outline of `layer` on their nodes itself, with what `report` says it removed.
+    pub fn hints_kept(&mut self, glyph: &str, layer: &str, report: RemapReport) {
+        self.done.insert(glyph, layer, LayerSide::Foreground);
+        self.upkeep.add(glyph, layer, report);
     }
-    let mode = match what {
-        "path.removeOverlap" | "path.removeOverlapForAllMasters" => glyphcraft_hinting::RemapMode::OverlapRemoval,
-        _ => glyphcraft_hinting::RemapMode::Edit,
-    };
-    let (next, found) = glyphcraft_hinting::remap_after_edit(old, Font::clone(new), mode, skip)
-        .map_err(|e| EngineError::Disabled(what.to_string(), format!("the hints on the changed nodes cannot be kept: {e}")))?;
-    // The masters hold the global guides, whose links follow the nodes too.
-    if found.is_empty()
-        && Arc::ptr_eq(&next.masters, &new.masters)
-        && next.glyphs.as_arcs().iter().zip(new.glyphs.as_arcs()).all(|(a, b)| Arc::ptr_eq(a, b))
-    {
-        return Ok(None);
+}
+
+/// Keeps what names shapes and nodes by number in `next`, which an edit made of `old`, on the same ones
+/// (`glyphcraft_hinting::remap`): the hints and guide links of the layers and, with `outside`, what lies outside of them
+/// ([`follow_outside`]). Both are numbered states of one document. What was removed or unlinked goes into `upkeep`.
+fn follow_nodes(old: &Font, next: &mut Font, done: &Renumbered, outside: bool, upkeep: &mut Upkeep) {
+    glyphcraft_hinting::follow_layers(old, next, done, upkeep);
+    if outside {
+        follow_outside(old, next, done, upkeep);
     }
-    next.check_changed(new)?;
-    report.removed.extend(found.removed);
-    report.unlinked += found.unlinked;
-    report.moved += found.moved;
-    Ok(Some(Arc::new(next)))
+}
+
+/// [`follow_nodes`] for the global guides and metric lines of the masters and for the stored selections of the glyphs.
+fn follow_outside(old: &Font, next: &mut Font, done: &Renumbered, upkeep: &mut Upkeep) {
+    glyphcraft_hinting::follow_masters(old, next, done, upkeep);
+    cmd::selections::follow(old, next, done);
 }
 
 /// A command's result with what the hint upkeep did added as `hintUpkeep` (`removed`: one
 /// message per removed TrueType instruction, corner, cap, segment, brush or set of power-guide
 /// links; `unlinked`: PostScript ends turned into numbers;
-/// `moved`: TrueType points moved to a node Remove Overlap created). A `null` result becomes an
+/// `moved`: TrueType points moved to a node that combining paths created). A `null` result becomes an
 /// object holding only the report. An array or scalar result is returned as it is and the report
 /// is dropped: wrapping it in an object would change the result type its callers parse, and the
 /// upkeep itself is already done and in the undo step.
@@ -314,9 +341,23 @@ pub(crate) fn push_undo(
     renames: Arc<[Renamed]>,
     budget: usize,
 ) -> Option<String> {
+    push_numbered(doc, undo_steps::next_number(), label, before, revision, renames, budget)
+}
+
+/// [`push_undo`] for a step that has its number `step` already.
+fn push_numbered(
+    doc: &mut DocState,
+    step: u64,
+    label: Arc<str>,
+    before: Arc<Font>,
+    revision: u64,
+    renames: Arc<[Renamed]>,
+    budget: usize,
+) -> Option<String> {
     let approx_bytes = unshared_bytes(&before, &doc.font).saturating_add(glyph_renames::approx_bytes(&renames));
     let includes = include_files::IncludeTexts::default();
-    doc.history.undo.push(HistoryEntry { label, font: before, path: doc.path.clone(), revision, renames, includes, approx_bytes });
+    doc.history.undo.push(HistoryEntry { step, label, font: before, path: doc.path.clone(), revision, renames, includes, approx_bytes });
+    doc.steps.note(StepChange::Made(step));
     if doc.history.undo.len() > UNDO_LIMIT {
         let extra = doc.history.undo.len() - UNDO_LIMIT;
         doc.history.undo.drain(..extra);
@@ -334,31 +375,6 @@ pub(crate) fn push_undo(
             steps(r, "redo")
         )),
     }
-}
-
-/// The first glyph that was locked in `before` and whose drawing (layers or metrics keys)
-/// differs in `next`. Unlocking, renaming, re-encoding or removing a locked glyph is allowed;
-/// kerning is font data. Only glyphs `next` no longer shares with `before` are looked into.
-fn locked_glyph_changed(next: &Font, before: &Font) -> Option<String> {
-    let (new, old) = (next.glyphs.as_arcs(), before.glyphs.as_arcs());
-    if std::ptr::eq(new, old) {
-        return None;
-    }
-    for (i, g) in new.iter().enumerate() {
-        let was = match old.get(i) {
-            Some(b) if Arc::ptr_eq(b, g) => continue,
-            Some(b) if b.name == g.name => b,
-            _ => match before.glyph(&g.name) {
-                Some(b) if Arc::ptr_eq(b, g) => continue,
-                Some(b) => b,
-                None => continue,
-            },
-        };
-        if was.info.locked && (was.layers != g.layers || was.info.metrics_keys != g.info.metrics_keys) {
-            return Some(was.name.clone());
-        }
-    }
-    None
 }
 
 /// Most labels of each history list `document.inspect` shows; `edit.history` lists more.
@@ -414,6 +430,8 @@ pub(crate) fn unshared_bytes(old: &Font, new: &Font) -> usize {
 /// One undo step: the font as it was before the change.
 #[derive(Clone, Debug)]
 pub struct HistoryEntry {
+    /// The step's number: it keeps it when it is undone and redone, and no other step gets it ([`undo_steps`]).
+    pub step: u64,
     pub label: Arc<str>,
     pub font: Arc<Font>,
     /// Where the document was saved while `font` was current. Its relative image paths start
@@ -481,6 +499,8 @@ pub struct DocState {
     pub id: u64,
     pub font: Arc<Font>,
     pub history: History,
+    /// What happened to the steps of `history` ([`DocState::step_changes`]).
+    pub(crate) steps: undo_steps::StepLog,
     /// Where the document is saved (`None`: never saved).
     pub path: Option<PathBuf>,
     pub title: String,
@@ -491,6 +511,8 @@ pub struct DocState {
     /// The font as it is on disk (for a new document: as it was created). Undoing back to it
     /// makes the document unmodified again.
     pub saved: Arc<Font>,
+    /// The numbers its axes and styles and what is in its layers got so far. Undo leaves the count as it is.
+    pub(crate) ids: glyphcraft_model::Ids,
     /// The glyphs renamed since `saved`.
     pub(crate) since_saved: Arc<SinceSaved>,
     /// What the file on disk looked like when it was last read or written, so a save notices a
@@ -685,6 +707,10 @@ pub struct OpenedThrough {
     pub sha256: String,
 }
 
+/// Whether the host runs the command of this id with these parameters itself, on state of its own that the engine does not
+/// have ([`Session::set_host_steps`]).
+pub type HostSteps = fn(&str, &Value) -> bool;
+
 /// The open documents and everything commands act on.
 #[derive(Default)]
 pub struct Session {
@@ -692,12 +718,12 @@ pub struct Session {
     active: Option<usize>,
     journal: Vec<(String, Value)>,
     depth: u32,
-    /// The layer sides the running command renumbered the hints of itself
-    /// ([`Session::hints_renumbered`]); the hint upkeep leaves them alone.
-    renumbered: glyphcraft_hinting::Renumbered,
-    /// The glyphs the running command renamed so far, by document id; the hint upkeep compares each with the one
-    /// it was.
-    renamed: HashMap<u64, GlyphRenames>,
+    /// What the edits of the running command removed or unlinked of the hints and links on nodes that went.
+    pub(crate) upkeep: Upkeep,
+    /// While a step of several edits runs that may put layers back as they were: the document's id and its font before the step.
+    /// What names nodes from outside their layer follows them once from there ([`Session::with_hold`]), since a layer that is
+    /// put back can't bring back the link that a guide lost to it.
+    hold: Option<(u64, Arc<Font>)>,
     /// What the running command wrote to files or took back from them ([`Session::note_file`]).
     saves: Vec<SavedFont>,
     untitled: u32,
@@ -752,6 +778,8 @@ pub struct Session {
     tool_state: view_state::ToolState,
     /// The window's commands that can have a keyboard shortcut ([`shortcuts`]).
     window_commands: Vec<shortcuts::WindowCommand>,
+    /// The steps the host runs itself ([`Session::set_host_steps`]).
+    host_steps: Option<HostSteps>,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
     events: events::EventLog,
     /// The undo memory budget of each document, in bytes; `None` is [`UNDO_BYTES`].
@@ -780,10 +808,17 @@ impl Default for TablesInstalled {
 /// A running interaction (see [`Session::begin`]).
 struct Interaction {
     label: Arc<str>,
+    /// The number the undo step gets that a commit makes.
+    step: u64,
     /// The document it edits.
     doc: u64,
     /// The font when it began; every preview starts from it.
     before: Arc<Font>,
+    /// The numbers the document had given then. Every preview counts on from there, so that a new axis or path has the same
+    /// number in each of them.
+    ids: glyphcraft_model::Ids,
+    /// How far any of the previews counted.
+    furthest: glyphcraft_model::Ids,
     /// The document's revision then.
     revision: u64,
     /// The last preview that succeeded: what the commit journals.
@@ -891,7 +926,13 @@ impl Session {
     }
 
     /// [`Session::add_document`] for a font already known to be valid.
-    pub(crate) fn push_document(&mut self, font: Font, path: Option<PathBuf>) {
+    pub(crate) fn push_document(&mut self, mut font: Font, path: Option<PathBuf>) {
+        let ids = glyphcraft_model::Ids::of_opened(&mut font, self.docs.is_empty());
+        self.push_numbered_document(font, ids, path);
+    }
+
+    /// [`Session::push_document`] for the font of a document that has given the numbers `ids`.
+    pub(crate) fn push_numbered_document(&mut self, font: Font, ids: glyphcraft_model::Ids, path: Option<PathBuf>) {
         let title = match &path {
             Some(p) => p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
             None => {
@@ -907,7 +948,9 @@ impl Session {
             saved: font.clone(),
             since_saved: Arc::default(),
             font,
+            ids,
             history: History::default(),
+            steps: undo_steps::StepLog::default(),
             path,
             title,
             revision: 0,
@@ -939,7 +982,11 @@ impl Session {
         doc.recovered = true;
         doc.set_ext(SavedAs(format));
         (doc.saved, doc.stamp) = match original {
-            Some((font, stamp)) => (Arc::new(font), Some(stamp)),
+            Some((font, stamp)) => {
+                let mut font = doc.ids.of_document(&font, &[&doc.font]).into_owned();
+                doc.ids.number_state(&mut font, &doc.font);
+                (Arc::new(font), Some(stamp))
+            }
             None => (Arc::new(Font::clone(&doc.font)), None),
         };
         if let Some(title) = title {
@@ -972,6 +1019,21 @@ impl Session {
     /// text sessions show renamed glyphs under their new names and lose removed ones, and undo goes by the list too;
     /// a rename missing from it counts as a glyph removed and another added.
     pub(crate) fn edit_renaming<T>(&mut self, label: &str, f: impl FnOnce(&mut Font, &mut Vec<Renamed>) -> Result<T>) -> Result<T> {
+        self.edit_with(label, Lock::Stays, f)
+    }
+
+    /// [`Session::edit_renaming`] that says whether the edit may take the lock off a glyph ([`locks`]).
+    pub(crate) fn edit_with<T>(&mut self, label: &str, lock: Lock, f: impl FnOnce(&mut Font, &mut Vec<Renamed>) -> Result<T>) -> Result<T> {
+        self.edit_told(label, |font, told| {
+            told.lock = lock;
+            f(font, &mut told.renames)
+        })
+    }
+
+    /// [`Session::edit`] for an edit that has more to say of what it did ([`Told`]). Every edit numbers what it made, and then the
+    /// hints, guide links and stored selections go with the nodes they are on, so the next edit of the same command finds them
+    /// right.
+    pub(crate) fn edit_told<T>(&mut self, label: &str, f: impl FnOnce(&mut Font, &mut Told) -> Result<T>) -> Result<T> {
         let i = self.active.filter(|i| *i < self.docs.len()).ok_or(EngineError::NoDocument)?;
         let stamp = self.stamp();
         let budget = self.undo_budget();
@@ -979,15 +1041,22 @@ impl Session {
         let previewing = self.interaction.is_some();
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         let mut next = Font::clone(&doc.font);
-        let mut renames = Vec::new();
-        let out = f(&mut next, &mut renames)?;
+        let mut told = Told::default();
+        let out = f(&mut next, &mut told)?;
+        let Told { renames, mut done, mut upkeep, stands, lock } = told;
         cmd::color_layers_follow_master(&mut next, &doc.font);
         glyphcraft_interp::reach::go_on_to_masters(&mut next, &doc.font);
         glyphcraft_model::axes::widen_stated_ranges(&mut next, &doc.font);
         if next.same_as(&doc.font) {
             return Ok(out);
         }
-        if let Some(name) = locked_glyph_changed(&next, &doc.font) {
+        doc.ids.number_with(&mut next, &doc.font, &renames, &done.states);
+        if !stands {
+            done.set_renames(&renames);
+            let outside = self.hold.as_ref().is_none_or(|(held, _)| *held != doc.id);
+            follow_nodes(&doc.font, &mut next, &done, outside, &mut upkeep);
+        }
+        if let Some(name) = locks::broken(&next, &doc.font, &renames, lock) {
             return Err(EngineError::Locked(name));
         }
         if let Some(stamp) = stamp
@@ -1006,10 +1075,7 @@ impl Session {
                 doc.note_renames(&renames);
             }
         }
-        if !renames.is_empty() {
-            self.renumbered.rename_sides(&renames);
-            self.renamed.entry(doc.id).or_default().add(&renames);
-        }
+        self.upkeep.extend(upkeep);
         match &mut self.batch {
             Some(batch) => batch.changed(doc.id, before, revision, &renames),
             None => {
@@ -1019,6 +1085,56 @@ impl Session {
             }
         }
         Ok(out)
+    }
+
+    /// Begins a step that is taken back as a whole when it fails or does harm, and returns what the steps before it removed or
+    /// unlinked of the hints, for [`Session::end_step`].
+    pub(crate) fn begin_step(&mut self) -> Upkeep {
+        std::mem::take(&mut self.upkeep)
+    }
+
+    /// Ends the step that began with `earlier`. What it removed or unlinked is reported only when it `holds`.
+    pub(crate) fn end_step(&mut self, earlier: Upkeep, holds: bool) {
+        let own = std::mem::replace(&mut self.upkeep, earlier);
+        if holds {
+            self.upkeep.extend(own);
+        }
+    }
+
+    /// Runs `step`, which may put layers back as they were before it, and has what names nodes from outside their layer follow them
+    /// once it is over. The step begins with an empty [`Session::upkeep`], so that what it takes back of its own is not that of an
+    /// earlier one.
+    pub(crate) fn with_hold<T>(&mut self, step: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
+        let doc = self.doc()?;
+        let first = self.hold.is_none();
+        if first {
+            self.hold = Some((doc.id, Arc::clone(&doc.font)));
+        }
+        let earlier = self.begin_step();
+        let out = step(self);
+        self.end_step(earlier, true);
+        let held = if first { self.hold.take() } else { None };
+        // Also after a failure: the caller may go on with the edits that succeeded.
+        let followed = held.map_or(Ok(()), |(doc, from)| self.follow_from(doc, &from));
+        let out = out?;
+        followed.map(|()| out)
+    }
+
+    /// Has what names nodes of document `doc` from outside their layer follow them from the font `from` to the one it has, in place.
+    fn follow_from(&mut self, doc: u64, from: &Arc<Font>) -> Result<()> {
+        let Some(doc) = self.docs.iter_mut().find(|open| open.id == doc) else { return Ok(()) };
+        if Arc::ptr_eq(&doc.font, from) {
+            return Ok(());
+        }
+        let mut next = Font::clone(&doc.font);
+        follow_outside(from, &mut next, &Renumbered::default(), &mut self.upkeep);
+        if next.same_as(&doc.font) {
+            return Ok(());
+        }
+        next.check_changed(&doc.font)?;
+        doc.font = Arc::new(next);
+        doc.bump_revision();
+        Ok(())
     }
 
     /// The active document's newest undo step, when it is the last thing that happened: no batch is running and no
@@ -1075,6 +1191,7 @@ impl Session {
         let steps: Vec<HistoryEntry> = doc.history.undo.drain(keep..).collect();
         for step in steps.iter().rev() {
             doc.includes.swap(&step.includes);
+            doc.steps.note(StepChange::Withdrawn(step.step));
             doc.undo_renames(&step.renames);
         }
         let Some(first) = steps.into_iter().next() else { return Ok(()) };
@@ -1099,6 +1216,7 @@ impl Session {
         if let Some(step) = doc.history.undo.last_mut() {
             step.renames = renames.pairs();
             step.includes = includes;
+            doc.steps.note(StepChange::FoldedInto(step.step));
         }
         Ok(())
     }
@@ -1223,6 +1341,15 @@ impl Session {
         self.window_commands = commands;
     }
 
+    /// Tells the session which commands its host runs itself, in place of the engine's. Sent by itself, such a command goes
+    /// to the host; as a step of a batch, macro or script it would run here, and the host would not follow. So a run with
+    /// such a step is refused: before anything runs where the step can be seen by then, else (an earlier step gives it or
+    /// writes its macro, or a script module works it out) when its turn comes, and the run is undone. Without a host that
+    /// says so, every step runs here. The tabs that show are such a host's own: a command on them needs [`Session::lend_tab`].
+    pub fn set_host_steps(&mut self, runs: HostSteps) {
+        self.host_steps = Some(runs);
+    }
+
     /// The user's settings, for the app (loading) and for the commands that own reserved ids.
     /// A command that fails after changing them is rolled back with the rest of the session.
     pub fn settings_mut(&mut self) -> &mut settings::UserSettings {
@@ -1336,12 +1463,23 @@ impl Session {
     }
 
     /// The position of the document with this id.
-    pub(crate) fn position_of(&self, id: u64) -> Option<usize> {
+    pub fn position_of(&self, id: u64) -> Option<usize> {
         self.docs.iter().position(|d| d.id == id)
     }
 
     pub(crate) fn docs_mut(&mut self) -> &mut [DocState] {
         &mut self.docs
+    }
+
+    /// Makes the open document `id` the active one, for a host that lets a part of its window read that one while another
+    /// is in front, and returns the id of the one that was active. It is no `document.activate`: nothing is journaled or
+    /// logged, so the host puts the other one back before a command runs. `None`, changing nothing, when `id` is not open
+    /// or no document is active.
+    pub fn lend(&mut self, id: u64) -> Option<u64> {
+        let at = self.position_of(id)?;
+        let was = self.active().map(|doc| doc.id)?;
+        self.active = Some(at);
+        Some(was)
     }
 
     pub(crate) fn set_active(&mut self, i: usize) -> Result<()> {
@@ -1495,29 +1633,47 @@ impl Session {
             // modules are read again, so a step sees what an earlier step installed or removed.
             let _modules = extensions::ModuleScope::enter(&self.extensions);
             self.depth += 1;
+            let files = glyphcraft_format::written::mark();
             let r = (spec.run)(self, params);
             self.depth -= 1;
+            // The next step may read what this one wrote.
+            if glyphcraft_format::written::mark() != files {
+                self.wrote_files();
+            }
             return r;
         }
         self.docs.iter_mut().for_each(|doc| doc.includes.begin_command());
         // Read before the command runs: it may rename or remove what is chosen.
         let marked = (record && spec.journal).then(|| cmd::macro_chosen::mark(self.font().ok()?, &self.extensions, id, params)).flatten();
+        // Named before the command runs too: it may close a font or save it under another name.
+        let named = doc_ref::lasting(&self.docs, id, params);
+        let marked = marked.map(|m| doc_ref::lasting(&self.docs, id, &m).into_owned());
         // Snapshot for rollback. It copies pointers and labels, no glyph data, but it does walk
         // each document's history, so queries (which change nothing) skip it.
         let snapshot = spec.journal.then(|| {
             let view = (self.view_switches, self.tool_state.clone());
             (self.docs.clone(), self.active, self.untitled, self.settings.clone(), self.projects.clone(), view)
         });
+        let macros = self.extensions.macros_revision;
         let _modules = extensions::ModuleScope::enter(&self.extensions);
         self.depth = 1;
-        self.renumbered = glyphcraft_hinting::Renumbered::default();
-        self.renamed.clear();
+        self.upkeep = Upkeep::default();
+        self.hold = None;
         self.saves.clear();
         self.dropped_steps.clear();
         self.elsewhere = false;
         self.note_target(id, params);
-        let (outcome, written) = glyphcraft_format::written::collect(|| guard::catch_panic_in(id, || (spec.run)(self, params)));
+        let files = glyphcraft_format::written::mark();
+        let (outcome, written) = glyphcraft_format::written::collect(|| {
+            guard::catch_panic_in(id, || {
+                cmd::host_steps::look_ahead(self, id, params)?;
+                (spec.run)(self, params)
+            })
+        });
         self.depth = 0;
+        if glyphcraft_format::written::mark() != files {
+            self.wrote_files();
+        }
         let result = match outcome {
             Ok(r) => r
                 .and_then(|v| self.realign_after(id, snapshot.as_ref().map(|s| s.0.as_slice())).map(|upkeep| with_hint_upkeep(v, upkeep)))
@@ -1540,7 +1696,9 @@ impl Session {
             Ok(v)
         });
         if record {
-            let run = extensions::Ran { command: id, params, marked, journal: spec.journal, elsewhere: self.elsewhere };
+            let window = self.host_steps.is_some();
+            let (journal, elsewhere) = (spec.journal, self.elsewhere);
+            let run = extensions::Ran { command: id, params: &named, docs: &self.docs, marked, journal, elsewhere, window };
             if let Some(left_out) = self.extensions.after_command(run, &result) {
                 self.events.error(&left_out);
             }
@@ -1555,11 +1713,7 @@ impl Session {
                     self.events.error(&message);
                 }
                 if spec.journal && record {
-                    self.journal.push((id.to_string(), params.clone()));
-                    if self.journal.len() > JOURNAL_LIMIT {
-                        let extra = self.journal.len() - JOURNAL_LIMIT;
-                        self.journal.drain(..extra);
-                    }
+                    self.keep_in_journal(id, params);
                 }
                 Ok(value)
             }
@@ -1571,8 +1725,21 @@ impl Session {
                     (self.docs, self.active, self.untitled, self.settings, self.projects) = (docs, active, untitled, settings, projects);
                     (self.view_switches, self.tool_state) = view;
                 }
+                if self.extensions.macros_revision != macros {
+                    crate::macros::read_again(&mut self.extensions);
+                }
                 Err(e)
             }
+        }
+    }
+
+    /// The journal holds no tab of the window, whose ids are good for one command.
+    fn keep_in_journal(&mut self, id: &str, params: &Value) {
+        let params = if self.host_steps.is_some() { text_session::without_window_tabs(params).into_owned() } else { params.clone() };
+        self.journal.push((id.to_string(), params));
+        if self.journal.len() > JOURNAL_LIMIT {
+            let extra = self.journal.len() - JOURNAL_LIMIT;
+            self.journal.drain(..extra);
         }
     }
 
@@ -1583,30 +1750,25 @@ impl Session {
     /// [`Session::run_command`], so each preview is aligned too. What a save made of the font to
     /// write it, and a version of the file put back, is no change to follow ([`since_saves`]).
     ///
-    /// Then the hint node references of every layer whose nodes the command changed are kept on
-    /// the same nodes ([`hint_upkeep`]); what that removed or unlinked is returned.
+    /// Returned is what all edits of the command removed or unlinked of the hints and links on nodes that went.
     fn realign_after(&mut self, id: &str, before: Option<&[DocState]>) -> Result<glyphcraft_hinting::RemapReport> {
-        let mut skip = std::mem::take(&mut self.renumbered);
-        let renamed = std::mem::take(&mut self.renamed);
+        let mut upkeep = std::mem::take(&mut self.upkeep);
         let saves = std::mem::take(&mut self.saves);
-        let mut upkeep = skip.report.clone();
-        let Some(before) = before else { return Ok(upkeep) };
+        let Some(before) = before else { return Ok(upkeep.total()) };
         if matches!(id, "edit.undo" | "edit.redo") {
-            return Ok(upkeep);
+            return Ok(upkeep.total());
         }
         self.follow_first_drawings(before);
         let stamp = self.stamp();
-        for doc in &mut self.docs {
+        let data = self.docs.iter().map(|doc| self.glyph_data_of(doc)).collect::<Result<Vec<_>>>()?;
+        for (doc, data) in self.docs.iter_mut().zip(&data) {
             let Some(old) = before.iter().find(|d| d.id == doc.id) else { continue };
-            if let Some(font) = realigned(id, &since_saves(&old.font, doc.id, &saves), &doc.font, stamp.as_deref())? {
-                doc.font = font;
-            }
-            skip.set_renames(&renamed.get(&doc.id).map(GlyphRenames::pairs).unwrap_or_default());
-            if let Some(font) = hint_upkeep(id, &old.font, &doc.font, &skip, &mut upkeep)? {
+            let from = since_saves(&old.font, doc.id, &saves);
+            if let Some(font) = realigned(id, &from, &doc.font, data, &mut doc.ids, stamp.as_deref(), &mut upkeep)? {
                 doc.font = font;
             }
         }
-        Ok(upkeep)
+        Ok(upkeep.total())
     }
 
     /// Gives the parts of built letters that command `id` drew first their default anchors
@@ -1635,13 +1797,6 @@ impl Session {
         self.saves.push(SavedFont { doc, before, after });
     }
 
-    /// Tells the session that the running command renumbered the hints of the layer sides in
-    /// `done` itself, for the edit it made: the hint upkeep after the command leaves them alone,
-    /// and `done.report` is returned with its own. Steps of a command add to the same list.
-    pub(crate) fn hints_renumbered(&mut self, done: glyphcraft_hinting::Renumbered) {
-        self.renumbered.extend(done);
-    }
-
     /// Starts an interaction on the active document: a drag, or a dialog with a live preview.
     /// The font as it is now is the snapshot every [`Session::preview`] starts from. One
     /// interaction runs at a time, outside commands and batches, and none begins while a dialog is open
@@ -1668,8 +1823,11 @@ impl Session {
         let id = doc.id;
         self.interaction = Some(Interaction {
             label: label.into(),
+            step: undo_steps::next_number(),
             doc: id,
             before: doc.font.clone(),
+            ids: doc.ids,
+            furthest: doc.ids,
             revision: doc.revision,
             last: None,
             renames: Arc::default(),
@@ -1682,6 +1840,12 @@ impl Session {
     /// The label of the running interaction, if one runs.
     pub fn interaction(&self) -> Option<&str> {
         self.interaction.as_ref().map(|i| i.label.as_ref())
+    }
+
+    /// The number of the undo step a commit of the running interaction makes, if one runs. What happens while it is open
+    /// comes after that step.
+    pub fn interaction_step(&self) -> Option<u64> {
+        self.interaction.as_ref().map(|i| i.step)
     }
 
     /// The font the running interaction began from, which cancelling it gives back.
@@ -1701,8 +1865,8 @@ impl Session {
 
     /// [`Session::preview`], for the open dialog too.
     pub(crate) fn preview_now(&mut self, id: &str, params: &Value) -> Result<Value> {
-        let (doc_id, before, label) = match &self.interaction {
-            Some(i) => (i.doc, i.before.clone(), i.label.clone()),
+        let (doc_id, before, ids, label) = match &self.interaction {
+            Some(i) => (i.doc, i.before.clone(), i.ids, i.label.clone()),
             None => return Err(EngineError::Interaction("no interaction is running: begin one first".into())),
         };
         let spec = cmd::registry::lookup(id)?;
@@ -1717,6 +1881,7 @@ impl Session {
         let views = self.docs.get(i).map(DocState::kept_views);
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         let (shown, shown_revision) = (std::mem::replace(&mut doc.font, before.clone()), doc.revision);
+        doc.ids = ids;
         let count = self.docs.len();
         // The batch state keeps `edit` from recording undo steps; it is discarded afterwards.
         self.batch = Some(Batch { label: "".into(), before: Vec::new() });
@@ -1732,6 +1897,9 @@ impl Session {
         });
         let renames = self.batch.take().and_then(|b| b.before.into_iter().find(|b| b.doc == doc_id)).map(|b| b.renames.pairs());
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
+        if let Some(it) = &mut self.interaction {
+            it.furthest.go_on_from(doc.ids);
+        }
         match result {
             Ok(value) => {
                 doc.revision = if Arc::ptr_eq(&doc.font, &shown) { shown_revision } else { next_revision() };
@@ -1798,14 +1966,18 @@ impl Session {
         let Some(i) = self.position_of(it.doc) else { return Ok(false) };
         let stamp = self.stamp();
         let budget = self.undo_budget();
+        let data = self.glyph_data_of(self.docs.get(i).ok_or(EngineError::NoDocument)?)?;
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
+        doc.ids.go_on_from(it.furthest);
         if Arc::ptr_eq(&doc.font, &it.before) || doc.font.same_as(&it.before) {
             doc.font = it.before;
             return Ok(false);
         }
         // Each preview was aligned as it ran (`run_command`); this catches a font changed by
         // other means meanwhile. A failure ends the interaction as a cancel would.
-        match realigned(&it.label, &it.before, &doc.font, stamp.as_deref()) {
+        // What it would unlink has nobody to be told to: the reply of the preview is out.
+        let mut upkeep = Upkeep::default();
+        match realigned(&it.label, &it.before, &doc.font, &data, &mut doc.ids, stamp.as_deref(), &mut upkeep) {
             Ok(Some(font)) => {
                 doc.font = font;
                 doc.bump_revision();
@@ -1820,21 +1992,24 @@ impl Session {
         text_session::follow_glyphs(doc, &it.before, &it.renames);
         doc.note_renames(&it.renames);
         let marked = it.last.as_ref().and_then(|(id, params)| cmd::macro_chosen::mark(&it.before, &self.extensions, id, params));
-        if let Some(dropped) = push_undo(doc, it.label, it.before, it.revision, it.renames, budget) {
+        // The numbers grow along the undo list, also when something else made a step meanwhile.
+        let later = doc.history.undo.last().is_some_and(|newest| newest.step > it.step);
+        let step = if later { undo_steps::next_number() } else { it.step };
+        if let Some(dropped) = push_numbered(doc, step, it.label, it.before, it.revision, it.renames, budget) {
             self.note_dropped(dropped);
         }
         if let Some(entry) = it.last {
             // The interaction counts as one top-level command, its last preview's: the command
             // log and a running macro recording see it once.
-            let run = extensions::Ran { command: &entry.0, params: &entry.1, marked, journal: true, elsewhere: it.elsewhere };
+            let (command, params) = (&entry.0, &entry.1);
+            let named = doc_ref::lasting(&self.docs, command, params);
+            let marked = marked.map(|m| doc_ref::lasting(&self.docs, command, &m).into_owned());
+            let (elsewhere, window) = (it.elsewhere, self.host_steps.is_some());
+            let run = extensions::Ran { command, params: &named, docs: &self.docs, marked, journal: true, elsewhere, window };
             if let Some(left_out) = self.extensions.after_command(run, &Ok(Value::Null)) {
                 self.events.error(&left_out);
             }
-            self.journal.push(entry);
-            if self.journal.len() > JOURNAL_LIMIT {
-                let extra = self.journal.len() - JOURNAL_LIMIT;
-                self.journal.drain(..extra);
-            }
+            self.keep_in_journal(command, params);
         }
         Ok(true)
     }
@@ -1853,11 +2028,12 @@ impl Session {
     pub(crate) fn cancel_now(&mut self) -> Result<()> {
         let it = self.interaction.take().ok_or_else(|| EngineError::Interaction("no interaction is running".into()))?;
         self.events.interaction("cancelled", &it.label, it.doc, serde_json::Map::new());
-        if let Some(doc) = self.position_of(it.doc).and_then(|i| self.docs.get_mut(i))
-            && !Arc::ptr_eq(&doc.font, &it.before)
-        {
-            doc.font = it.before;
-            doc.bump_revision();
+        if let Some(doc) = self.position_of(it.doc).and_then(|i| self.docs.get_mut(i)) {
+            doc.ids.go_on_from(it.furthest);
+            if !Arc::ptr_eq(&doc.font, &it.before) {
+                doc.font = it.before;
+                doc.bump_revision();
+            }
         }
         Ok(())
     }

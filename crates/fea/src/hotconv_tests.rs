@@ -337,6 +337,8 @@ fn a_rule_that_loses_to_another_is_a_warning_at_the_rule() {
         ("feature test { sub a from [b c]; sub a from [c b]; } test;", "replaced by another rule", "sub a from [c"),
         ("@X = [a b]; @Y = [c d]; feature test { sub @X by @Y; sub b by c; } test;", "`b` is replaced", "sub b by c"),
         ("feature test { sub a by NULL; sub a by b; } test;", "replaced by another rule", "sub a by b"),
+        // A single and a multiple substitution share their lookup.
+        ("feature test { sub a by b; sub a by c d; } test;", "replaced by another rule", "sub a by c d"),
         ("lookup L { pos a 10; pos [a b] 20; } L;", "`a` has another position", "pos [a b]"),
         ("feature test { pos a b 10; pos a b 20; } test;", "pair `a` `b`", "pos a b 20"),
         ("feature test { enum pos a [b c] 10; pos a c 20; } test;", "pair `a` `c`", "pos a c 20"),
@@ -498,7 +500,7 @@ fn a_counting_range_has_its_last_member() {
     }
     // A member the font lacks is left out of a range with spaces as of one without.
     let c = compile_text("feature test { sub [x.7 - x.9] by a; } test;", &order).unwrap();
-    assert!(c.warnings.iter().any(|d| d.message.contains("leaves out 1 glyph")), "{:#?}", c.warnings);
+    assert!(c.warnings.iter().any(|d| d.message.contains("leaves out glyphs the font does not have (1)")), "{:#?}", c.warnings);
     assert_eq!(substitutions(&c)[0].len(), 2);
     // Ends that name one glyph are no range.
     assert!(compile_text("@A = [h1 - h1];", &order).is_err());

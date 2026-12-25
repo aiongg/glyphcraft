@@ -214,8 +214,8 @@ fn an_axis_or_stem_that_cannot_be_read_keeps_its_place() {
     assert_eq!(font.stems.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["", "stem"]);
     assert_eq!(write(&font).unwrap(), text);
 
-    Arc::make_mut(&mut font.axes).push(Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() });
-    Arc::make_mut(&mut font.stems)[1].name = "renamed".into();
+    font.axes.edit().push(Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() });
+    font.stems.edit()[1].name = "renamed".into();
     assert!(!info_losses(&font).iter().any(|l| l.contains("could not be read")), "{:?}", info_losses(&font));
     let out = write(&font).unwrap();
     assert!(out.contains("},\nOdd,\n{\nhidden = 2;\nname = Slant;\n},\n{\nname = Width;"), "{out}");
@@ -224,7 +224,7 @@ fn an_axis_or_stem_that_cannot_be_read_keeps_its_place() {
     assert_eq!((back.axes.len(), back.stems.len()), (4, 2));
 
     // A name in place of the item replaces it, and the save says so.
-    Arc::make_mut(&mut font.stems)[0].name = "new".into();
+    font.stems.edit()[0].name = "new".into();
     assert!(info_losses(&font).iter().any(|l| l.contains("number 1 in the list `stems`")), "{:?}", info_losses(&font));
 }
 
@@ -235,7 +235,7 @@ fn a_value_list_that_cannot_be_read_is_named_before_values_replace_it() {
     assert!(warnings.len() == 1 && warnings[0].contains("master `Regular`: `stemValues`"), "{warnings:?}");
     assert!(!info_losses(&font).iter().any(|l| l.contains("could not be read")), "{:?}", info_losses(&font));
     assert_eq!(write(&font).unwrap(), text);
-    Arc::make_mut(&mut font.masters)[0].stem_values = vec![1.0, 2.0];
+    Arc::make_mut(&mut font.masters)[0].stem_values = Keyed::as_read(vec![1.0, 2.0]);
     assert!(info_losses(&font).iter().any(|l| l.contains("master `Regular`: `stemValues`")), "{:?}", info_losses(&font));
 }
 
@@ -294,7 +294,7 @@ fn a_value_list_that_cannot_be_read_is_named_once_a_definition_is_removed() {
     assert_eq!(write(&font).unwrap(), text);
     let named = |f: &Font| info_losses(f).iter().filter(|l| l.contains("which value of `stemValues`")).count();
     assert_eq!(named(&font), 0);
-    Arc::make_mut(&mut font.stems).remove(0);
+    font.stems.edit().remove(0);
     assert_eq!(named(&font), 1, "{:?}", info_losses(&font));
 }
 
@@ -333,8 +333,9 @@ fn a_package_gives_each_feature_file_to_its_own_feature() {
 fn a_version_2_axis_left_at_its_defaults_is_there_when_the_file_is_read_again() {
     let axes = |f: &Font| f.axes.iter().map(|a| format!("{} {}", a.name, a.tag)).collect::<Vec<_>>();
     let add = |f: &mut Font, name: &str, tag: &str, value: f64| {
-        Arc::make_mut(&mut f.axes).push(Axis { name: name.into(), tag: tag.into(), ..Default::default() });
-        Arc::make_mut(&mut f.masters)[0].location.push(value);
+        f.axes.edit().push(Axis { name: name.into(), tag: tag.into(), ..Default::default() });
+        let id = f.axes.last().unwrap().id;
+        Arc::make_mut(&mut f.masters)[0].location.set(id, value);
     };
     let two = replaced(V2, "weightValue = 180;\n", "weightValue = 180;\nwidthValue = 120;\n");
     // (the file, the axis added, its default value)
@@ -348,8 +349,8 @@ fn a_version_2_axis_left_at_its_defaults_is_there_when_the_file_is_read_again() 
         assert_eq!(back.masters[0].location, font.masters[0].location);
         assert_eq!(write(&back).unwrap(), out, "a second save");
         // A value of its own names the axis without the parameter.
-        Arc::make_mut(&mut font.masters)[0].location.pop();
-        Arc::make_mut(&mut font.masters)[0].location.push(value + 12.0);
+        let id = font.axes.last().unwrap().id;
+        Arc::make_mut(&mut font.masters)[0].location.set(id, value + 12.0);
         let out = write(&font).unwrap();
         assert!(!out.contains("name = Axes;"), "{out}");
         assert_eq!(axes(&read(&out).unwrap()), axes(&font));
@@ -361,7 +362,7 @@ fn a_version_2_axes_parameter_keeps_an_item_that_cannot_be_read() {
     let param = "customParameters = (\n{\nname = Axes;\nvalue = (\n{\nName = Optical;\nTag = opsz;\n},\nOdd\n);\n}\n);\n";
     let mut font = read(&replaced(V2, "familyName", &format!("{param}familyName"))).unwrap();
     assert_eq!(font.axes.len(), 2);
-    Arc::make_mut(&mut font.axes)[0].tag = "OPTI".into();
+    font.axes.edit()[0].tag = "OPTI".into();
     let out = write(&font).unwrap();
     assert!(out.contains("Name = Optical;\nTag = OPTI;\n},\nOdd\n"), "{out}");
 }

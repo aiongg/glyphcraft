@@ -3,6 +3,7 @@
 //! layout, and clearing a source's hints.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_engine::model::PerAxis;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -196,9 +197,9 @@ fn autohint_takes_the_overlap_options_for_a_variable_cff2_font() {
     let mut s = Session::new();
     s.execute("file.open", &json!({"path": source})).unwrap();
     s.edit("axis", |font| {
-        font.axes = std::sync::Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         for (master, wght) in std::sync::Arc::make_mut(&mut font.masters).iter_mut().zip([400.0, 700.0]) {
-            master.location = vec![wght];
+            master.location = PerAxis::as_read(vec![wght]);
         }
         // The other glyphs draw the same in both masters.
         for i in 0..font.glyphs.len() {

@@ -22,7 +22,7 @@ use crate::places::weights::{family, names};
 craft::ui::words! {
     /// The words of the form of a style.
     pub struct StyleWords {
-        style: "glyphcraftStyleForm.style" = "Style";
+        style: "glyphcraftStyleForm.style" = "Instance";
         name: "glyphcraftStyleForm.name" = "Name";
         export: "glyphcraftStyleForm.export" = "Export";
         location: "glyphcraftStyleForm.location" = "Location";
@@ -41,9 +41,10 @@ craft::ui::words! {
         extra_expanded: "glyphcraftStyleForm.extraExpanded" = "ExtraExpanded";
         ultra_expanded: "glyphcraftStyleForm.ultraExpanded" = "UltraExpanded";
         /// The undo steps.
-        rename: "glyphcraftStyleForm.rename" = "Rename Style";
-        move_style: "glyphcraftStyleForm.move" = "Move Style";
+        rename: "glyphcraftStyleForm.rename" = "Rename Instance";
+        move_style: "glyphcraftStyleForm.move" = "Move Instance";
         link: "glyphcraftStyleForm.link" = "Set Bold Style";
+        unlink: "glyphcraftStyleForm.unlink" = "Remove Bold Style";
     }
 }
 
@@ -72,7 +73,7 @@ impl Form {
 
         let drawn = font.masters.iter().find(|m| !font.axes.is_empty() && family::same(&family::full(font, &m.location), &location));
         let drawn = drawn.map(|m| m.id.clone());
-        let blend = if drawn.is_none() && !font.axes.is_empty() { cx.blend(&location) } else { Vec::new() };
+        let blend = if drawn.is_none() && !font.axes.is_empty() { cx.style_blend(style, &location) } else { Vec::new() };
         let weight = Weight { name: name.to_string(), location: location.clone(), drawn, along: 0.0, blend };
         // Without axes the style shows as the master in use.
         let shown = |n: Arc<str>| if font.axes.is_empty() { (cx.view.get(&n), None) } else { cx.view.shown_at(&weight, &n) };
@@ -115,9 +116,9 @@ fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, place: &[
     location::head(ui, font);
     for (i, axis) in font.axes.iter().enumerate() {
         let now = axes::design_value(place, i);
-        let drawn = font.masters.iter().map(|m| axes::design_value(&m.location, i)).filter(|v| v.is_finite());
+        let drawn = font.masters.iter().map(|m| m.location.design(&font.axes, i)).filter(|v| v.is_finite());
         let (low, high) = drawn.fold((now, now), |(low, high), v| (low.min(v), high.max(v)));
-        let mut common: Vec<f64> = others().map(|other| axes::design_value(&other.location, i)).chain([now, low, high]).collect();
+        let mut common: Vec<f64> = others().map(|other| other.location.design(&font.axes, i)).chain([now, low, high]).collect();
         common.retain(|v| v.is_finite());
         common.sort_by(f64::total_cmp);
         common.dedup();
@@ -172,9 +173,11 @@ fn apps(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, words: &St
     choices.extend(offers.iter().map(|i| Choice::new(Some(*i), named(*i))));
     let rect = row(ui, words.bold_of.as_str());
     let list = List::new(words.bold_of.as_str(), Some(&of), &choices).off(choices.len() < 2);
-    if let Some(to) = list.show(ui, rect).filter(|to| *to != of)
-        && let Some(command) = family::set_base(font, index, to, StyleWords::english().link.as_str())
-    {
-        cx.edit(command);
+    if let Some(to) = list.show(ui, rect).filter(|to| *to != of) {
+        let steps = StyleWords::english();
+        let label = if to.is_some() { &steps.link } else { &steps.unlink };
+        if let Some(command) = family::set_base(font, index, to, label.as_str()) {
+            cx.edit(command);
+        }
     }
 }

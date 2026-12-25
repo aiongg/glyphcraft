@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use craft::ui::runtime::commands::CommandRef;
 use egui::{Align, Align2, Id, Key, Layout, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_textlayout::shaping::FeatureSetting;
 use glyphcraft_textlayout::strings::{self, Reach, Shown};
@@ -19,6 +20,7 @@ use super::trial::Want;
 use super::words::{KINDS, RuleWords};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
+use crate::places::follow::Then;
 use crate::places::kit::panel::{Button, Choice, List};
 use crate::places::kit::{self, Icon, Way, lay_line, press, say, way};
 use crate::places::proof::set::Setting;
@@ -238,7 +240,7 @@ impl Rules {
             Act::Language(language) => draft.language = language,
             Act::Keep => {
                 if let Some(want) = &self.want {
-                    cx.ask("rule kept", want.command, want.params.clone());
+                    cx.run_then("rule kept", CommandRef::with_params(want.command, want.params.clone()), Then::Rule);
                 }
             }
             Act::Cancel => self.cancel(),
@@ -247,8 +249,10 @@ impl Rules {
 
     /// Keeps the rule, when nothing is missing; whether there was one to keep.
     pub fn keep(&mut self, cx: &mut PlaceCx<'_>) -> bool {
-        let Some(want) = self.draft.as_ref().and(self.want.as_ref()) else { return false };
-        cx.ask("rule kept", want.command, want.params.clone());
+        // Only as it was tried with the font as it is: the rule's editor may not have shown since.
+        let now = (cx.view.doc.id, cx.view.doc.revision, cx.view.doc.includes);
+        let Some(want) = self.want.as_ref().filter(|want| self.draft.is_some() && want.doc == now) else { return false };
+        cx.run_then("rule kept", CommandRef::with_params(want.command, want.params.clone()), Then::Rule);
         true
     }
 
@@ -465,7 +469,7 @@ impl Rules {
         let mut act = None;
         let command = draft.command(doc, tag);
         self.want = command.as_ref().ok().map(|(name, params)| Want {
-            doc: (doc.id, doc.revision),
+            doc: (doc.id, doc.revision, doc.includes),
             weight: cx.view.at(cx.view.weight).key(),
             command: name,
             params: params.clone(),

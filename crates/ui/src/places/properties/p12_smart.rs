@@ -41,7 +41,7 @@ pub struct Form {
 impl Form {
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
         let Some(parts) = Parts::of(of, cx) else { return };
-        self.menu = Menu::of(&parts);
+        self.menu = Menu::of(&parts, cx);
         let (shared, words) = (Env::of(ui).words::<ComponentWords>(), Env::of(ui).words::<SmartWords>());
         parts.head(ui, cx, &shared, Some(Icon::Part));
         let model = SmartModel::clone(&cx.old_window().models.palette.smart);

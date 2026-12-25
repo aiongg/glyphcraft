@@ -13,6 +13,7 @@ use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDi
 use craft::ui::display::{Shade, Text};
 use craft::ui::list::{ListRow, RowInk};
 use craft::ui::patterns::form_dialogs::FormDialog;
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::table::Table;
 use craft::ui::text::TextField;
@@ -24,6 +25,7 @@ use super::windows;
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
+use crate::places::Question;
 use crate::shell::font_info::InfoDialog;
 
 craft::ui::words! {
@@ -36,7 +38,7 @@ craft::ui::words! {
         tag: "glyphcraftFeaturePicker.tag" = "Tag";
         name: "glyphcraftFeaturePicker.name" = "Name";
         in_font: "glyphcraftFeaturePicker.inFont" = "In the font";
-        none: "glyphcraftFeaturePicker.none" = "No registered feature matches.";
+        none: "glyphcraftFeaturePicker.none" = "No matching features";
         loading: "glyphcraftFeaturePicker.loading" = "Loading…";
     }
 }
@@ -77,6 +79,8 @@ pub struct FeaturePicker {
     /// A double-click or Return on a row: it adds that row.
     activated: Option<usize>,
     open: bool,
+    /// The place that opened it and waits for the reply of the command that adds the feature.
+    asked: Option<Question>,
 }
 
 impl Default for FeaturePicker {
@@ -91,6 +95,7 @@ impl Default for FeaturePicker {
             selection: Selection::default(),
             activated: None,
             open: true,
+            asked: None,
         }
     }
 }
@@ -143,7 +148,11 @@ impl FeaturePicker {
     /// `None` for a tag the font has.
     pub fn command(&self, at: usize) -> Option<Msg> {
         let c = self.choices.get(at).filter(|c| !c.in_font)?;
-        Some(Msg::run("font.features.addFeature", json!({ "tag": c.tag, "automatic": c.can_generate })))
+        let command = CommandRef::with_params("font.features.addFeature", json!({ "tag": c.tag, "automatic": c.can_generate }));
+        Some(match &self.asked {
+            Some(question) => Msg::Ask(Question { command, ..question.clone() }),
+            None => Msg::Run(command),
+        })
     }
 
     /// What Return on the row `at` runs. Text typed in the pass of Return has a list of its own, whose first feature is the
@@ -241,9 +250,10 @@ pub(super) fn with_translated(t: &Tongue, found: &mut Value, every: &Value, list
 
 /// Opens the picker the Features tab asked for, fills its list for the search text, and posts what Add picked.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    let asked = app.dialogs.picking.take();
     if app.view.font_info.request == Some(InfoDialog::FeaturePicker) {
         app.view.font_info.request = None;
-        host.open(FeaturePicker::default());
+        host.open(FeaturePicker { asked, ..FeaturePicker::default() });
     }
     if let Some(picker) = host.get_mut::<FeaturePicker>()
         && picker.language != app.tongue.generation()

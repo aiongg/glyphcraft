@@ -325,8 +325,9 @@ const GROUPS: &[(&[&str], Reach)] = &[
         both(EDITOR),
     ),
     (&["Use Line Breaks", "Write DisplayStrings", "Write lastChange"], both(SAVING)),
+    (&["Keep Overlapping Components"], when(split(Use::Merged, Use::NoEffect("a variable font keeps such components without it")), TRUETYPE)),
     (
-        &["Keep Overlapping Components", "Keep Transformed Components"],
+        &["Keep Transformed Components"],
         both(Use::NoEffect("such components stay components in TrueType outlines without it, and PostScript outlines have none")),
     ),
     (&["Keep UI-Font Bounding Box"], both(Use::NoEffect("the generated conjuncts never stack, so there is nothing for it to change"))),
@@ -357,7 +358,7 @@ mod tests {
         let missing: Vec<&str> = catalog::all().iter().map(|p| p.name).filter(|n| !listed.contains_key(n)).collect();
         assert!(missing.is_empty(), "state in GROUPS what the exports do with {missing:?}");
         let wrong: Vec<_> = listed.iter().filter(|(name, count)| **count > 1 || catalog::lookup(name).is_none_or(|p| p.name != **name)).collect();
-        assert!(wrong.is_empty(), "listed twice, or no name of the catalogue: {wrong:?}");
+        assert!(wrong.is_empty(), "listed twice, or no name of the catalog: {wrong:?}");
     }
 
     /// A parameter that states where it may be set is read from one of those levels, unless

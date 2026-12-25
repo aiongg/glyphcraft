@@ -496,7 +496,12 @@ pub(crate) fn style_linked_group_shape(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink
             sink.push(
                 Hit::new(
                     "base-not-regular",
-                    format!("Group '{name}' has {} fonts but no upright regular one: its base would be the bold font {}.", group.len(), base.label),
+                    format!(
+                        "Group '{name}' has {} {fonts} but no upright regular one: its base would be the bold font {}.",
+                        group.len(),
+                        base.label,
+                        fonts = glyphcraft_model::noun(group.len(), "font", "fonts")
+                    ),
                 )
                 .place(among(&group)),
             );
@@ -1003,8 +1008,16 @@ pub(crate) fn superfamily_vertical_metrics(ctx: &FamilyCtx<'_>, _: &Params<'_>, 
         return;
     }
     sink.push(
-        Hit::new("families", format!("{} sibling families: {}.", families.len(), list(families.iter().map(|(n, _)| format!("'{n}'")))))
-            .data("families", families.len() as f64),
+        Hit::new(
+            "families",
+            format!(
+                "{} {families}: {}.",
+                families.len(),
+                list(families.iter().map(|(n, _)| format!("'{n}'"))),
+                families = glyphcraft_model::noun(families.len(), "sibling family", "sibling families")
+            ),
+        )
+        .data("families", families.len() as f64),
     );
     let all: Vec<&Face<'_>> = faces.iter().collect();
     for (table, field, values) in metric_differences(&all) {
@@ -1267,10 +1280,11 @@ pub(crate) fn codepoint_coverage(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink: &mut
                     Hit::new(
                         "glyphset-diverges",
                         format!(
-                            "{} encodes {} characters that other fonts of family '{name}' lack: {}.",
+                            "{} encodes {} {characters} that other fonts of family '{name}' lack: {}.",
                             face.label,
                             extra.len(),
-                            list(extra.iter().map(|c| format!("U+{c:04X}")))
+                            list(extra.iter().map(|c| format!("U+{c:04X}"))),
+                            characters = glyphcraft_model::noun(extra.len(), "character", "characters")
                         ),
                     )
                     .data("count", extra.len() as f64)
@@ -1600,7 +1614,11 @@ pub(crate) fn size_feature_groups(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink: &mu
                 sink.push(
                     Hit::new(
                         "group-sizes-differ",
-                        format!("In family '{name}', size group {id} has {} fonts but size group {prev_id} has {prev_len}.", members.len()),
+                        format!(
+                            "In family '{name}', size group {id} has {} {fonts} but size group {prev_id} has {prev_len}.",
+                            members.len(),
+                            fonts = glyphcraft_model::noun(members.len(), "font", "fonts")
+                        ),
                     )
                     .place(among(&members.iter().filter_map(|i| at(i).map(|s| s.0)).collect::<Vec<_>>())),
                 );
@@ -1775,13 +1793,14 @@ pub(crate) fn blue_value_array_sizes(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink: 
                             Hit::new(
                                 code,
                                 format!(
-                                    "In group '{name}', {} has {} {field} values {} but {} has {} {}.",
+                                    "In group '{name}', {} has {} {field} {values} {} but {} has {} {}.",
                                     face.label,
                                     b.len(),
                                     numbers(b),
                                     first.label,
                                     a.len(),
-                                    numbers(a)
+                                    numbers(a),
+                                    values = glyphcraft_model::noun(b.len(), "value", "values")
                                 ),
                             )
                             .data("count", b.len() as f64)

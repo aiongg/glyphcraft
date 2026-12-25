@@ -308,6 +308,21 @@ fn preview(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         pv.selected = s;
     }
     pv.jump = jump;
+    note_values(app)
+}
+
+/// Another font is in front: the preview that is open shows the changes of that one, since it showed it first.
+pub(super) fn follow_document(app: &mut GlyphCraftApp) {
+    if !app.view.panel_shows(PanelId::KerningPairsPreview) {
+        app.view.kerning_tools.preview.opened_with = None;
+    } else if app.view.kerning_tools.preview.opened_with.is_none() {
+        // Without a font there is nothing to note.
+        let _ = note_values(app);
+    }
+}
+
+/// Notes the values of the master the preview shows, which it compares with, unless it has them.
+fn note_values(app: &mut GlyphCraftApp) -> Result<(), String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
     let shown = preview_master(font, &app.view).unwrap_or_default();
     if app.view.kerning_tools.preview.opened_with.as_ref().is_none_or(|(m, _)| *m != shown) {

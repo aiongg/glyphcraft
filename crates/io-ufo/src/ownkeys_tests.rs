@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glyphcraft_model::{
-    AlignmentZone, Axis, AxisLabel, AxisRange, Features, KernContext, Localized, NumberDef, Params, PropertyValue, Snippet, StyleClass, blue_values,
-    metric,
+    AlignmentZone, Axis, AxisLabel, AxisRange, Features, KernContext, Localized, NumberDef, Params, PerAxis, PropertyValue, Snippet, StyleClass,
+    blue_values, metric,
 };
 use glyphcraft_plist::{openstep, xmlplist};
 
@@ -77,19 +77,18 @@ fn full() -> Font {
     filtered.filter = Some("case == 3".into());
     filtered.extra.push(Family::Glyphs, "future", text("kept"));
     let named = MetricDef { name: Some("small".into()), ..MetricDef::new(metric::CAP_HEIGHT) };
-    let metrics = Arc::make_mut(&mut f.metrics);
-    metrics.insert(1, filtered);
-    metrics.extend([named, MetricDef::new("depth"), MetricDef::new(metric::ITALIC_ANGLE)]);
-    f.stems = Arc::new(vec![stem("bar", false, None), stem("cross", true, Some("script == \"latin\"")), stem("", false, None)]);
-    f.numbers = Arc::new(vec![NumberDef { name: "gap".into(), ..Default::default() }, NumberDef { name: "rise".into(), ..Default::default() }]);
+    f.metrics.edit().insert(1, filtered);
+    f.metrics.edit().extend([named, MetricDef::new("depth"), MetricDef::new(metric::ITALIC_ANGLE)]);
+    f.stems = vec![stem("bar", false, None), stem("cross", true, Some("script == \"latin\"")), stem("", false, None)].into();
+    f.numbers = vec![NumberDef { name: "gap".into(), ..Default::default() }, NumberDef { name: "rise".into(), ..Default::default() }].into();
     {
         let m = &mut Arc::make_mut(&mut f.masters)[0];
-        let value = |pos: f64, over: f64| MetricValue { pos, over };
-        m.metric_values.insert(1, value(510.0, 9.0));
-        m.metric_values.extend([value(560.0, 11.0), value(-90.0, -7.0), value(6.5, 2.0)]);
+        for (place, pos, over) in [(1, 510.0, 9.0), (6, 560.0, 11.0), (7, -90.0, -7.0), (8, 6.5, 2.0)] {
+            m.metric_values.set(f.metrics[place].id, MetricValue { pos, over });
+        }
         m.zones = vec![AlignmentZone { pos: 300.0, size: 6.0 }, AlignmentZone { pos: 700.0, size: 3.0 }];
-        m.stem_values = vec![82.0, 64.5, 90.0];
-        m.number_values = vec![12.25, -3.0];
+        m.stem_values = glyphcraft_model::Keyed::as_read(vec![82.0, 64.5, 90.0]);
+        m.number_values = glyphcraft_model::Keyed::as_read(vec![12.25, -3.0]);
         m.visible = true;
         m.icon = Some(String::new());
         m.name_parts.weight = Some("Regular".into());
@@ -119,14 +118,15 @@ fn full() -> Font {
         classes: vec![Snippet { name: "Caps".into(), code: "A B".into(), notes: "of\nmine".into(), ..Default::default() }],
         ..Default::default()
     });
-    f
+    // Numbered as a file read again is, for the fonts to be compared.
+    f.as_file().into_owned()
 }
 
 /// [`full`] with axes and instances, as one UFO holds a family of one master.
 fn family() -> Font {
     let mut f = full();
     let label = AxisLabel { name: "Bold".into(), user_value: 700.0, user_minimum: Some(650.0), elidable: true, ..Default::default() };
-    f.axes = Arc::new(vec![
+    f.axes = vec![
         Axis {
             name: "Weight".into(),
             tag: "wght".into(),
@@ -136,8 +136,9 @@ fn family() -> Font {
             ..Default::default()
         },
         Axis { name: "Italic".into(), tag: "ital".into(), hidden: true, values: vec![0.0, 1.0], ..Default::default() },
-    ]);
-    Arc::make_mut(&mut f.masters)[0].location = vec![90.0, 0.0];
+    ]
+    .into();
+    Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![90.0, 0.0]);
     f.instances = Arc::new(instances());
     f
 }
@@ -149,7 +150,7 @@ fn instances() -> Vec<Instance> {
         Instance { name: "VF".into(), kind: Some("variable".into()), id: Some("I-3".into()), ..Default::default() },
         Instance {
             name: "Bold".into(),
-            location: vec![700.0, 0.0],
+            location: PerAxis::as_read(vec![700.0, 0.0]),
             id: Some("I-1".into()),
             visible: false,
             exports: false,
@@ -165,7 +166,7 @@ fn instances() -> Vec<Instance> {
             user_data: glyphcraft_model::UserData(data),
             ..Default::default()
         },
-        Instance { name: "Icons".into(), location: vec![400.0, 1.0], kind: Some("iconSet".into()), ..Default::default() },
+        Instance { name: "Icons".into(), location: PerAxis::as_read(vec![400.0, 1.0]), kind: Some("iconSet".into()), ..Default::default() },
     ]
 }
 
@@ -190,7 +191,7 @@ fn assert_same(back: &Font, font: &Font) {
     }
     assert_eq!(back.instances.len(), font.instances.len());
     for (b, i) in back.instances.iter().zip(font.instances.iter()) {
-        assert_eq!(instance_fields(b, font.axes.len()).0, instance_fields(i, font.axes.len()).0, "instance `{}`", i.name);
+        assert_eq!(instance_fields(b, &font.axes, true).0, instance_fields(i, &font.axes, true).0, "instance `{}`", i.name);
         assert_eq!((params(&b.params), &b.properties), (params(&i.params), &i.properties), "instance `{}`", i.name);
     }
     assert_eq!(back.kerning, font.kerning);
@@ -221,23 +222,25 @@ fn a_ufo_saved_and_opened_again_is_the_document() {
 /// Two masters with different values, one of them the other source of a designspace.
 fn two_masters() -> Font {
     let mut f = full();
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     f.instances = Arc::new(instances());
     for i in Arc::make_mut(&mut f.instances) {
-        i.location.truncate(1);
+        i.location = PerAxis::as_read(i.location.in_order(&f.axes)[..1].to_vec());
     }
-    Arc::make_mut(&mut f.masters)[0].location = vec![400.0];
+    Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![400.0]);
     let mut bold = f.masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Dark".into();
     // A designspace writes six decimals.
-    bold.location = vec![700.123_456_789];
+    bold.location = PerAxis::as_read(vec![700.123_456_789]);
     bold.visible = false;
-    bold.metric_values[1].pos = 530.0;
-    bold.metric_values.truncate(7);
+    bold.metric_values.on_mut(f.metrics[1].id).unwrap().pos = 530.0;
+    for def in &f.metrics[7..] {
+        bold.metric_values.take(def.id);
+    }
     bold.zones = vec![AlignmentZone { pos: 310.0, size: 5.0 }];
-    bold.stem_values = vec![140.0, 100.0, 150.0];
-    bold.number_values = vec![8.0];
+    bold.stem_values = glyphcraft_model::Keyed::as_read(vec![140.0, 100.0, 150.0]);
+    bold.number_values = glyphcraft_model::Keyed::as_read(vec![8.0]);
     bold.params.0 = vec![param("typoAscender", "801"), off(param("typoAscender", "802"))];
     Arc::make_mut(&mut f.masters).push(bold);
     for name in f.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
@@ -279,11 +282,11 @@ fn the_axes_extra_data_comes_back_from_a_designspace() {
     let mut font = two_masters();
     let mut odd = Axis::default();
     odd.extra.push(Family::Glyphs, "com.glyphcraft.glyphsUnreadItem", text("Odd"));
-    let axes = Arc::make_mut(&mut font.axes);
-    axes[0].extra.push(Family::Glyphs, "hidden", plist("2"));
-    axes.push(odd);
+    font.axes.edit()[0].extra.push(Family::Glyphs, "hidden", plist("2"));
+    font.axes.edit().push(odd);
+    let odd = font.axes.last().unwrap().id;
     for m in Arc::make_mut(&mut font.masters) {
-        m.location.push(50.0);
+        m.location.set(odd, 50.0);
     }
     let extras = |f: &Font| f.axes.iter().map(|a| (a.name.clone(), a.extra.clone())).collect::<Vec<_>>();
     let out = designspace::write(&font).unwrap();
@@ -312,12 +315,12 @@ fn the_older_origin_parameter_comes_back_from_a_designspace_and_is_no_loss() {
 /// Two masters, Regular at 400 and Dark at 700, and the older origin parameter naming `origin`.
 fn with_older_origin_at(origin: &str) -> Font {
     let mut f = Font::new("Duo");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = Arc::make_mut(&mut f.masters);
     masters.push(Master { id: "m02".into(), ..masters[0].clone() });
     for (m, (name, at)) in masters.iter_mut().zip([("Regular", 400.0), ("Dark", 700.0)]) {
         m.name = name.into();
-        m.location = vec![at];
+        m.location = PerAxis::as_read(vec![at]);
     }
     for i in 0..f.glyphs.len() {
         f.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("m02", 500.0));
@@ -532,8 +535,8 @@ fn what_another_tool_changed_wins_and_the_rest_stays() {
     assert_eq!(back.info.params.get("typoAscender"), Some(&number(810.0)));
     assert_eq!(back.metric_pos(m, metric::DESCENDER, 0.0), -210.0);
     assert_eq!(back.metrics, font.metrics, "the names and filters stay");
-    assert_eq!(m.metric_values[1], MetricValue { pos: 510.0, over: 9.0 });
-    assert_eq!(m.stem_values, [82.0, 65.0, 90.0]);
+    assert_eq!(m.metric_values.on(back.metrics[1].id), Some(&MetricValue { pos: 510.0, over: 9.0 }));
+    assert_eq!(*m.stem_values.in_order(&back.stems), [82.0, 65.0, 90.0]);
     assert!(
         m.zones.contains(&AlignmentZone { pos: 300.0, size: 8.0 }) && !m.zones.contains(&AlignmentZone { pos: 300.0, size: 6.0 }),
         "{:?}",
@@ -568,7 +571,7 @@ fn damaged_and_unknown_entries_are_reported_and_stay() {
         assert!(said.contains(part), "{part}: {said}");
     }
     assert_eq!((back.info.settings.grid_length, back.info.settings.keyboard_increment_big), (None, Some(12.5)), "the sound parts are read");
-    assert_eq!(back.masters[0].stem_values, [64.5, 82.0, 90.0], "the file's own stems, horizontal ones first");
+    assert_eq!(*back.masters[0].stem_values.in_order(&back.stems), [64.5, 82.0, 90.0], "the file's own stems, horizontal ones first");
     assert_eq!(ufo::write(&back).unwrap(), damaged, "an unedited save leaves them as they are");
     // An edit replaces the damaged part it is about, and leaves the unknown one.
     Arc::make_mut(&mut back.info).settings.grid_length = Some(5.0);
@@ -641,13 +644,12 @@ fn a_metric_another_tool_took_out_does_not_come_back() {
     let (back, warnings) = ufo::read_reporting(&edited).unwrap();
     assert_eq!(warnings, Vec::<String>::new());
     // Only the metric the file held goes: the cap height with a name is in our key alone.
-    let mut want = (*font.metrics).clone();
-    let at = want.iter().position(|d| d.is_plain(metric::CAP_HEIGHT)).unwrap();
-    want.remove(at);
-    assert_eq!(*back.metrics, want);
-    let mut values = font.masters[0].metric_values.clone();
-    values.remove(at);
-    assert_eq!(back.masters[0].metric_values, values);
+    let mut want = font.clone();
+    let at = want.metrics.iter().position(|d| d.is_plain(metric::CAP_HEIGHT)).unwrap();
+    let gone = want.metrics.edit().remove(at).id;
+    want.forget(gone);
+    let (want, read) = (want.as_file(), back.as_file());
+    assert_eq!((&read.metrics, &read.masters[0].metric_values), (&want.metrics, &want.masters[0].metric_values));
     assert!(!s(&ufo::write(&back).unwrap(), "fontinfo.plist").contains("capHeight"));
 }
 
@@ -700,16 +702,18 @@ fn a_master_has_the_files_zones_whatever_another_tool_did_to_its_metrics() {
     ];
     for (over, zones, named) in starts {
         let mut font = Font::new("Zones");
+        if named.is_some() {
+            font.metrics.edit().push(MetricDef { name: Some("small".into()), ..MetricDef::new(metric::CAP_HEIGHT) });
+        }
         {
             let m = &mut Arc::make_mut(&mut font.masters)[0];
             // Below the format's limit of seven zones.
-            m.metric_values[0].over = 0.0;
-            m.metric_values[1].over = over;
+            m.metric_values.on_mut(font.metrics[0].id).unwrap().over = 0.0;
+            m.metric_values.on_mut(font.metrics[1].id).unwrap().over = over;
             m.zones = zones.clone();
-            m.metric_values.extend(named.map(|(pos, over)| MetricValue { pos, over }));
-        }
-        if named.is_some() {
-            Arc::make_mut(&mut font.metrics).push(MetricDef { name: Some("small".into()), ..MetricDef::new(metric::CAP_HEIGHT) });
+            if let Some((pos, over)) = named {
+                m.metric_values.set(font.metrics.last().unwrap().id, MetricValue { pos, over });
+            }
         }
         let files = ufo::write(&font).unwrap();
         let (blues, other) = blues_of(&files);
@@ -740,7 +744,7 @@ fn a_master_has_the_files_zones_whatever_another_tool_did_to_its_metrics() {
                 }
                 if let Some((pos, _)) = named {
                     let i = back.metrics.iter().position(|d| d.name.is_some()).unwrap();
-                    assert_eq!(m.metric_values[i].pos, pos, "{at}");
+                    assert_eq!(m.metric_values.on(back.metrics[i].id).unwrap().pos, pos, "{at}");
                 }
                 // An edit elsewhere leaves them alone.
                 Arc::make_mut(&mut back.info).settings.grid_length = Some(5.0);
@@ -757,7 +761,7 @@ fn lists_another_tool_wrote_out_of_order_take_the_place_of_zones_beyond_the_form
     let mut font = Font::new("Many");
     {
         let m = &mut Arc::make_mut(&mut font.masters)[0];
-        m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        m.metric_values.values_mut().for_each(|v| v.over = 0.0);
         m.zones = (1..=8).map(|i| AlignmentZone { pos: 100.0 * f64::from(i) + 5.0, size: 10.0 }).collect();
     }
     let files = ufo::write(&font).unwrap();
@@ -778,7 +782,7 @@ fn a_metric_another_tool_moved_moves_with_its_overshoot_and_in_the_layers_of_the
         let mut a = font.glyph_mut("A").unwrap();
         let mut l = glyphcraft_model::Layer::new("m01", 610.0);
         l.id = "brace-a".into();
-        l.info.attrs.coordinates = vec![Some(550.0)];
+        l.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
         a.layers.push(l);
     }
     let out = designspace::write(&font).unwrap();
@@ -796,10 +800,10 @@ fn a_metric_another_tool_moved_moves_with_its_overshoot_and_in_the_layers_of_the
     let back = designspace::read(&document, &ufos).unwrap();
     let values = |id: &str| back.masters.iter().find(|m| m.id == id).unwrap().metric_values.clone();
     let cap = back.metrics.iter().position(|d| d.is_plain(metric::CAP_HEIGHT)).unwrap();
-    assert_eq!(values("m01")[cap], MetricValue { pos: 710.0, over: 16.0 });
+    assert_eq!(values("m01").on(back.metrics[cap].id), Some(&MetricValue { pos: 710.0, over: 16.0 }));
     assert!(back.masters.iter().any(|m| m.id == "m01" && m.zones.contains(&AlignmentZone { pos: 700.0, size: 3.0 })));
     assert_eq!(values("mid"), values("m01"));
-    assert_eq!(values("m02")[cap], font.masters[1].metric_values[cap]);
+    assert_eq!(values("m02").on(back.metrics[cap].id), font.masters[1].metric_values.on(font.metrics[cap].id));
 }
 
 #[test]
@@ -818,7 +822,7 @@ fn stems_another_tool_took_out_of_one_source_or_gave_it_are_taken() {
         ufos
     };
     let back = designspace::read(&out.document, &with(&bare)).unwrap();
-    assert_eq!(back.masters[1].stem_values, Vec::<f64>::new());
+    assert!(back.masters[1].stem_values.is_empty(), "{:?}", back.masters[1].stem_values);
     assert_eq!((&back.stems, &back.masters[0].stem_values), (&font.stems, &font.masters[0].stem_values), "the other source keeps its own");
 
     // Saved without them, and another tool adds them.
@@ -888,14 +892,14 @@ fn right_to_left_pairs_use_the_group_names_of_the_file() {
 #[test]
 fn zones_and_stems_beyond_what_the_format_allows_come_back() {
     let mut font = Font::new("Many");
-    font.stems = Arc::new((0..13).map(|_| stem("", false, None)).collect());
+    font.stems = (0..13).map(|_| stem("", false, None)).collect();
     {
         let m = &mut Arc::make_mut(&mut font.masters)[0];
         m.zones = (0..6)
             .flat_map(|i| [(510.0 + 20.0 * f64::from(i), 5.0), (-90.0 + 20.0 * f64::from(i), -5.0)])
             .map(|(pos, size)| AlignmentZone { pos, size })
             .collect();
-        m.stem_values = (0..13).map(|i| 80.0 + f64::from(i)).collect();
+        m.stem_values = glyphcraft_model::Keyed::as_read((0..13).map(|i| 80.0 + f64::from(i)).collect());
     }
     let files = ufo::write(&font).unwrap();
     let info = s(&files, "fontinfo.plist");
@@ -943,16 +947,25 @@ fn an_instance_changed_by_another_tool_keeps_what_the_document_cannot_say() {
 fn drawn() -> Font {
     use glyphcraft_model::{Annotation, AxisRule, Background, ColorLabel, Guide, Hint, Image, Layer, PartProperty, Path, Shape, SmartPole};
     let mut f = Font::new("Layers");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
-    Arc::make_mut(&mut f.masters)[0].location = vec![400.0];
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
+    Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![400.0]);
     let mut future = glyphcraft_model::Extra::new();
     future.push(Family::Glyphs, "future", plist("(1, two)"));
     let guide = |x: f64| Guide { x, angle: 90.0, ..Default::default() };
     let right = Guide { orientation: Some("right".into()), filter: Some("case == 3".into()), show_measurement: true, ..guide(-74.0) };
     let locked = Guide { angle_locked: true, extra: future.clone(), ..guide(20.0) };
     Arc::make_mut(&mut f.masters)[0].guides = vec![guide(5.0), right.clone()];
-    let hint = Hint { family: Family::Glyphs, value: plist("{origin = (0, 1); settings = {a = 1;}; type = Corner; name = _corner.x;}") };
-    let note = |width: f64| Annotation { kind: "Text".into(), x: 3.0, y: 4.5, angle: 0.0, text: Some("look".into()), width, extra: future.clone() };
+    let hint = Hint::new(Family::Glyphs, plist("{origin = (0, 1); settings = {a = 1;}; type = Corner; name = _corner.x;}"));
+    let note = |width: f64| Annotation {
+        id: Default::default(),
+        kind: "Text".into(),
+        x: 3.0,
+        y: 4.5,
+        angle: 0.0,
+        text: Some("look".into()),
+        width,
+        extra: future.clone(),
+    };
     let rect = |w: f64| Shape::Path(Path::rect(0.0, 0.0, w, 100.0));
     let mut a = f.glyph_mut("A").unwrap();
     {
@@ -1009,9 +1022,9 @@ fn drawn() -> Font {
         l
     };
     let mut brace = other("L3", Some("Apr 1 24"), 3.0);
-    brace.info.attrs.coordinates = vec![Some(550.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
     let mut bracket = other("L4", Some("Backup"), 4.0);
-    bracket.info.attrs.axis_rules = vec![AxisRule { min: Some(500.0), max: None }];
+    bracket.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(500.0), max: None }]);
     let mut picture = other("L6", Some("Picture"), 6.0);
     picture.info.attrs.svg = true;
     picture.info.attrs.sbix_size = Some(128);
@@ -1267,9 +1280,9 @@ fn users(name: &str, list: &str) -> Param {
 #[test]
 fn stem_lists_another_tool_changed_replace_the_users_list_and_the_stems() {
     let mut font = Font::new("Lists");
-    font.stems = Arc::new(vec![stem("", true, None), stem("", false, None)]);
+    font.stems = vec![stem("", true, None), stem("", false, None)].into();
     let m = &mut Arc::make_mut(&mut font.masters)[0];
-    m.stem_values = vec![52.0, 91.0];
+    m.stem_values = glyphcraft_model::Keyed::as_read(vec![52.0, 91.0]);
     m.params.0.push(users("postscriptStemSnapH", "(35, 46)"));
     let files = ufo::write(&font).unwrap();
     let keys = ["postscriptStemSnapH", "postscriptStemSnapV"];
@@ -1343,10 +1356,10 @@ fn lists_the_user_set_on_one_source_of_a_designspace_come_back_and_survive_edits
 fn lists_of_the_font_and_unmarked_ones_reach_a_ufo_and_give_way_to_edits() {
     let list = |name: &str, value: &str| Param::new(name, plist(value).without_spellings());
     let mut font = Font::new("Lists");
-    font.stems = Arc::new(vec![stem("", true, None), stem("", false, None)]);
+    font.stems = vec![stem("", true, None), stem("", false, None)].into();
     Arc::make_mut(&mut font.info).params.0.push(list("postscriptBlueValues", "(-20, 0, 480, 495)"));
     let m = &mut Arc::make_mut(&mut font.masters)[0];
-    m.stem_values = vec![52.0, 91.0];
+    m.stem_values = glyphcraft_model::Keyed::as_read(vec![52.0, 91.0]);
     m.zones = vec![AlignmentZone { pos: 650.0, size: 12.0 }, AlignmentZone { pos: -300.0, size: -9.0 }];
     m.params.0.push(list("postscriptStemSnapH", "(35, 46)"));
     let files = ufo::write(&font).unwrap();

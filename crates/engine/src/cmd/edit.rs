@@ -10,6 +10,7 @@ use glyphcraft_model::Font;
 use crate::changes;
 use crate::params::Params;
 use crate::text_session::follow_glyphs;
+use crate::undo_steps::StepChange;
 use crate::{DocState, EngineError, HistoryEntry, glyph_renames};
 
 /// Most steps one `edit.undo`, `edit.redo` or `edit.history` call takes or lists.
@@ -127,6 +128,7 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
             .saturating_add(glyph_renames::approx_bytes(&step.renames))
             .saturating_add(crate::include_files::bytes(&includes));
         let entry = HistoryEntry {
+            step: step.step,
             label: step.label.clone(),
             font: current,
             path: doc.path.clone(),
@@ -137,8 +139,10 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
         };
         if redoing {
             doc.history.undo.push(entry);
+            doc.steps.note(StepChange::Redone(step.step));
         } else {
             doc.history.redo.push(entry);
+            doc.steps.note(StepChange::Undone(step.step));
         }
         // While further steps are taken, the font put back keeps the revision it had, so the entry
         // that replaces it records that number.
@@ -161,7 +165,10 @@ fn step_through(s: &mut Session, p: &Value, redoing: bool) -> Result<Value> {
         return Err(EngineError::Disabled(id.into(), format!("nothing to {list}")));
     }
     if kept < n {
-        return Err(EngineError::Disabled(id.into(), format!("only {kept} {list} steps are kept, not {n}")));
+        return Err(EngineError::Disabled(
+            id.into(),
+            format!("only {kept} {list} {steps} kept, not {n}", steps = glyphcraft_model::noun(kept, "step is", "steps are")),
+        ));
     }
     let labels = travel(doc, n, redoing);
     let mut out = serde_json::Map::new();

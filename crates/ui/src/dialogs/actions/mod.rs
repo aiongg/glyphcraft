@@ -593,7 +593,10 @@ fn run_steps(app: &mut GlyphCraftApp, label: &str, steps: &[Step]) -> Result<Val
     match steps {
         [] => Err(format!("{label}: the layer scope names no layer")),
         [one] => app.session.execute(&one.command, &one.params).map_err(|e| e.to_string()),
-        many => app.session.execute("command.batch", &json!({"label": label, "steps": many})).map_err(|e| e.to_string()),
+        [first, ..] => {
+            let label = glyphcraft_engine::step_names::label(&first.command, &first.params).unwrap_or(label);
+            app.session.execute("command.batch", &json!({"label": label, "steps": steps})).map_err(|e| e.to_string())
+        }
     }
 }
 

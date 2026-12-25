@@ -108,7 +108,7 @@ fn every_corpus_metrics_key_parses_and_evaluates() {
                 for field in Field::ALL {
                     let Some((_, text)) = effective_key(g, l, field) else { continue };
                     let sample = || format!("{short}: {} {} {field:?} `{text}`", g.name, l.id);
-                    let value = match evaluate(&font, &g.name, &l.id, field) {
+                    let value = match evaluate(&font, &glyphcraft_model::glyphdata::GlyphData::new().unwrap(), &g.name, &l.id, field) {
                         Ok(Some(v)) => v,
                         Ok(None) => continue,
                         Err(EvalError::Unlinked(n)) => {
@@ -152,18 +152,19 @@ fn every_corpus_metrics_key_parses_and_evaluates() {
         }
         if tally.counts.get("key").copied().unwrap_or(0) > before {
             with_keys += 1;
+            let data = glyphcraft_model::glyphdata::GlyphData::new().unwrap();
             let shared = std::sync::Arc::new(font.clone());
             let t = std::time::Instant::now();
-            let found = glyphcraft_spacing::scan(&shared);
+            let found = glyphcraft_spacing::scan(&shared, &data);
             let full = t.elapsed();
             let mut cache = glyphcraft_spacing::SyncCache::default();
-            cache.update(&shared);
+            cache.update(&shared, &data);
             let mut edited = shared.clone();
             if let Some(name) = shared.glyphs.as_arcs().iter().find(|g| g.name == "n").map(|g| g.name.clone()) {
                 std::sync::Arc::make_mut(&mut edited).glyph_mut(&name).unwrap().layers[0].width += 1.0;
             }
             let t = std::time::Instant::now();
-            cache.update(&edited);
+            cache.update(&edited, &data);
             let one = t.elapsed();
             eprintln!("{short}: {} glyphs, {} findings, scan {full:?}, after an edit to `n` {one:?}", shared.glyphs.len(), found.len());
         }

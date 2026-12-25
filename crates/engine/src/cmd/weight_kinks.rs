@@ -20,10 +20,11 @@ use std::sync::Arc;
 use glyphcraft_geom::segment::{Segment, segment_ending_at};
 use glyphcraft_geom::{NodePoint, NodeType, Point, Vec2, round_point};
 use glyphcraft_interp::{Designspace, GlyphSources};
-use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, Node, Shape};
 use serde_json::{Map, Value, json};
 
 use super::common::{grid, in_range};
+use super::keep_marks::follow;
 use super::*;
 use crate::params::Params;
 
@@ -66,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Kinks between Masters",
             [],
             None,
-            "{glyphs?: [name] (default all), repair?: bool (default false: say of each kink whether `interpolation.repairKinks` can put it right, which takes longer), limit?: units (how far a repair may move an outline; default 0.2% of the em, at most 5%)} the nodes that are smooth in every master and intermediate layer of a glyph and turn into a corner between two neighbouring ones, each at the place where it is worst: `x` and `y` there, how far it turns in degrees, how far it stands out in units, the place in internal coordinates and the two layers. Glyphs without a kink are left out, and so are those whose layers do not match, or whose nodes move along curves → {limit, glyphs: [{glyph, kinks: [{shape, node, x, y, angle, deviation, location: {tag: number}, layers: [id, id], repair?: {moved: units} | null}]}]}",
+            "{glyphs?: [name] (default all), repair?: bool (default false: say of each kink whether `interpolation.repairKinks` can put it right, which takes longer), limit?: units (how far a repair may move an outline; default 0.2% of the em, at most 5%)} the nodes that are smooth in every master and intermediate layer of a glyph and turn into a corner between two neighboring ones, each at the place where it is worst: `x` and `y` there, how far it turns in degrees, how far it stands out in units, the place in internal coordinates and the two layers. Glyphs without a kink are left out, and so are those whose layers do not match, or whose nodes move along curves → {limit, glyphs: [{glyph, kinks: [{shape, node, x, y, angle, deviation, location: {tag: number}, layers: [id, id], repair?: {moved: units} | null}]}]}",
             has_doc,
             kinks
         ),
@@ -300,7 +301,8 @@ fn contour(layers: &[&Layer], shape: usize) -> Option<Contour> {
     let Some(Shape::Path(lead)) = layers.first()?.shapes.get(shape) else { return None };
     for layer in layers {
         let Some(Shape::Path(path)) = layer.shapes.get(shape) else { return None };
-        let mut path = path.clone();
+        // What lies between the layers is made from their outlines.
+        let mut path = path.resolved().into_owned();
         path.list_like(lead);
         // Points that move along curves are beyond this.
         if path.nodes.iter().any(|n| !n.info.hoi.0.is_empty()) {
@@ -503,6 +505,7 @@ fn repair_kinks(s: &mut Session, v: &Value) -> Result<Value> {
     }
     if !changed.is_empty() {
         let lead = drawings.layers.first().and_then(|id| glyph.layers.iter().find(|l| l.id == *id)).ok_or_else(none)?;
+        let step = grid(&font);
         s.edit("Smooth between Masters", |font| {
             let mut glyph = font.glyph_mut(name)?;
             for (drawing, id) in drawings.layers.iter().enumerate() {
@@ -513,8 +516,9 @@ fn repair_kinks(s: &mut Session, v: &Value) -> Result<Value> {
                     };
                     let Some(Shape::Path(listed)) = lead.shapes.get(contour.shape) else { continue };
                     let places: Vec<Point> = listed.indices_from_start().filter_map(|i| points.get(i).copied()).collect();
-                    for (node, to) in path.from_start_mut().zip(places) {
-                        (node.x, node.y) = (to.x, to.y);
+                    let were: Vec<Point> = path.resolved().from_start().map(Node::point).collect();
+                    for ((node, from), to) in path.from_start_mut().zip(were).zip(places) {
+                        follow(node, from, to, step);
                     }
                 }
             }

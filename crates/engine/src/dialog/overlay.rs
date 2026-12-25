@@ -28,7 +28,7 @@ const NAMES: Custom = Custom { name: "glyphNames", check: names };
 fn fields(session: &mut Session, _: &Map<String, Value>) -> Result<Made, String> {
     let defaults = session.query("font.overlayDefaults", &json!({})).map_err(|e| e.to_string())?;
     let row = json!({
-        "font": "an open document: its position, title or path (required)",
+        "font": "an open document: its position, title, path or reference (required)",
         "master": "id, name or index (default: the first master)",
         "color": "#RRGGBB or #RRGGBBAA (default: opaque black)",
         "opacity": "0 to 1 (default 1)",

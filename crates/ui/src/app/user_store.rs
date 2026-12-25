@@ -16,6 +16,7 @@ use glyphcraft_engine::Session;
 use serde_json::Value;
 
 use super::GlyphCraftApp;
+use super::script_texts::Waiting;
 use crate::places::frame::arrange::{MAX_PANELS, Setups};
 use crate::places::frame::work;
 use crate::shell::dock::{self, PanelId};
@@ -106,6 +107,12 @@ pub fn flush(app: &mut GlyphCraftApp) {
     report(app, problem);
 }
 
+/// The unsaved scripts for which [`flush`] has no room: a restart loses them.
+/// Without a settings store nothing is kept, and only what is over the limit is named.
+pub fn lost_scripts(app: &GlyphCraftApp) -> Vec<Waiting> {
+    app.view.commands.console.lost_texts(work::scripts_fitting)
+}
+
 /// Hands the store the settings and the layout when they changed; `None` without a store.
 fn take_changes(app: &mut GlyphCraftApp) -> Option<()> {
     let texts = app.view.commands.console.note_texts();
@@ -121,7 +128,7 @@ fn take_changes(app: &mut GlyphCraftApp) -> Option<()> {
             let mut setups = app.kept_places.as_ref().map(Setups::read).unwrap_or_default();
             setups.work.keep(work::SCRIPTS, texts);
             if setups.work.tells() {
-                app.status = "The Macro Panel holds more than this computer keeps. Some of it will be missing after a restart.".into();
+                app.status = "The Macro Panel has more texts than can be remembered. Some will be gone after a restart.".into();
             }
             Some(setups.write())
         }

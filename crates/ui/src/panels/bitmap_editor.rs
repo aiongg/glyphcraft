@@ -265,11 +265,15 @@ pub fn pixels(
     let fitted = if fit.is_finite() { fit.floor().clamp(least, most) } else { least };
     let cell = model.pixel_size.map_or(fitted, |size| f64::from(size).clamp(least, most));
     let size = (cols * cell, rows * cell);
-    // A new glyph, strike or room size shows the whole box in the middle of the view; a pixel size the person set keeps
+    // A new font, glyph, strike or room size shows the whole box in the middle of the view; a pixel size the person set keeps
     // the pixel it was set on there, else the one that was there.
-    let key = (size.0 as u32, size.1 as u32);
-    if !view.rect.is_positive() || *centred != Some(key) {
-        let kept = focus.take().or_else(|| tool.frame().and_then(|f| f.to_pixels(room.center()))).filter(|_| model.pixel_size.is_some());
+    let of = (model.document, model.glyph.clone(), (strike.ppem, strike.depth));
+    let key = (of, (size.0 as u32, size.1 as u32));
+    if !view.rect.is_positive() || centred.as_ref() != Some(&key) {
+        // The pixel that was in the middle means nothing in another glyph's box.
+        let same = centred.as_ref().is_some_and(|c| c.0 == key.0);
+        let middle = || tool.frame().filter(|_| same).and_then(|f| f.to_pixels(room.center()));
+        let kept = focus.take().or_else(middle).filter(|_| model.pixel_size.is_some());
         let centre =
             kept.map_or(Point::new(size.0 / 2.0, size.1 / 2.0), |[x, y]| Point::new((x - f64::from(left)) * cell, (f64::from(top) - y) * cell));
         *view = CanvasView::new(room, centre, 1.0);

@@ -195,6 +195,9 @@ const GLYPH: &[Entry] = &[
     Row("glyph.addComponentAllMasters"),
     Row("glyph.componentFromSelection"),
     Row("glyph.decomposeGlyph"),
+    Row("places.makeShape"),
+    Row("places.addToOthers"),
+    Row("places.replacePart"),
     Line,
     Row("glyph.createComposite"),
     Row("glyph.createCompositeAllMasters"),
@@ -358,6 +361,7 @@ const VIEW: &[Entry] = &[
         ],
     ),
     Row("view.showMetrics"),
+    Row("view.showAlignmentZones"),
     Row("view.showGuides"),
     Row("view.showRulers"),
     Row("view.showAnchors"),
@@ -407,6 +411,10 @@ const VIEW: &[Entry] = &[
     Line,
     Row("view.leftPane"),
     Row("view.rightPane"),
+    Row("view.splitWindow"),
+    Row("view.oneGlyph"),
+    Row("view.previousGlyphInLine"),
+    Row("view.nextGlyphInLine"),
     Row("view.resetWindow"),
 ];
 

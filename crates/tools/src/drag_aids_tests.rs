@@ -295,6 +295,26 @@ fn sliding_a_node_keeps_the_curve() {
     assert_eq!(h.selection, Selection::from_items([Item::Point(0, 3)]));
 }
 
+/// A super-smooth node drawn beside the outline goes as far as its place in the outline, which slides along the curve.
+#[test]
+fn a_super_smooth_node_slides_from_where_the_outline_passes_it() {
+    let (from, to) = (whole().eval(0.5), whole().eval(0.75));
+    let along = Vec2::new(12.0, 12.0);
+    let mut layer = split_layer();
+    let Shape::Path(path) = &mut layer.shapes[0] else { panic!("a path") };
+    let drawn = path.nodes[3].point() + along;
+    path.nodes[3].move_to(drawn);
+    path.nodes[3].set_super_smooth(true);
+    assert!(close(path.effective_place(3).unwrap(), from));
+    let mut h = Harness::new(layer);
+    let end = drawn + (to - from);
+    h.drag((drawn.x, drawn.y), (end.x, end.y), SHIFT_ALT);
+    let p = moved_points(&h);
+    assert!(close(p[3], end), "{:?}", p[3]);
+    let (first, second) = (CubicBez::new(p[0], p[1], p[2], to), CubicBez::new(to, p[4], p[5], p[6]));
+    assert!(close(first.eval(0.5), whole().eval(0.375)) && close(second.eval(0.5), whole().eval(0.875)), "the curve stays");
+}
+
 #[test]
 fn sliding_an_open_end_past_the_end_extends_the_curve() {
     let mut layer = Layer::new("m01", 600.0);

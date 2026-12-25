@@ -3,6 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
@@ -127,6 +128,7 @@ fn source() -> Font {
     f.glyph_mut("A").unwrap().layers[0].shapes =
         [Path::rect(0.0, 0.0, 300.0, 300.0), Path::rect(200.0, 200.0, 500.0, 500.0), curved].into_iter().map(Shape::Path).collect();
     f.glyph_mut("B").unwrap().layers[0].shapes = vec![Shape::Component(Component {
+        id: Default::default(),
         glyph: "A".into(),
         transform: Transform::Matrix([-1.0, 0.0, 0.0, 1.0, 900.0, 0.0]),
         info: Default::default(),
@@ -147,13 +149,13 @@ fn source() -> Font {
 /// `source()` with a second master, at weight 200 against 100, whose `A` is wider.
 fn two_masters() -> Font {
     let mut f = source();
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = Arc::make_mut(&mut f.masters);
-    masters[0].location = vec![100.0];
+    masters[0].location = PerAxis::as_read(vec![100.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![200.0];
+    bold.location = PerAxis::as_read(vec![200.0]);
     masters.push(bold);
     for i in 0..f.glyphs.len() {
         let mut g = f.glyphs.get_mut_at(i).unwrap();

@@ -86,6 +86,11 @@ fn append_mode_writes_the_generated_kerning_after_the_hand_written_kern_feature(
     let appended = with_code(Some("({class = KernFeatureWriter; options = {mode = append;};})"));
     assert_eq!(pair_lookups(&appended), 2, "hand-written lookup, then the generated ones: {:?}", appended.warnings);
     assert_eq!((kern(&appended, "T", "V"), kern(&appended, "A", "V")), (Some(-30), Some(-54)));
+    // An entry the kern writer does not take leaves the one before it in force, its mode included.
+    for dropped in ["{class = KernFeatureWriter; module = example.writers;}", "{class = KernFeatureWriter; options = {features = (nope);};}"] {
+        let out = with_code(Some(&format!("({{class = KernFeatureWriter; options = {{mode = append;}};}}, {dropped})")));
+        assert_eq!((pair_lookups(&out), kern(&out, "A", "V")), (2, Some(-54)), "{dropped}: {:?}", out.warnings);
+    }
     // The hand-written lookup is first in the lookup list.
     let font = FontRef::new(&appended.bytes).unwrap();
     let lookups = font.gpos().unwrap().lookup_list().unwrap();

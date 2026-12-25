@@ -57,7 +57,7 @@ craft::ui::words! {
         wrote: count "glyphcraftExportStatus.wrote" = "wrote {n} file" | "wrote {n} files";
         /// After the files: how many fonts were skipped, and how many warnings there are.
         skipped: count "glyphcraftExportStatus.skipped" = "{n} skipped" | "{n} skipped";
-        warnings: count "glyphcraftExportStatus.warnings" = "{n} warnings" | "{n} warnings";
+        warnings: count "glyphcraftExportStatus.warnings" = "{n} warning" | "{n} warnings";
         /// `{written}`: the files, as in "wrote 3 files".
         into: template "glyphcraftExportStatus.into" = "{written} in {folder}";
         stopped: count "glyphcraftExportStatus.stopped" =
@@ -177,7 +177,11 @@ impl Reader<'_> {
 
     /// The document `v` names by its id, or by the title under `key`; else `doc`.
     fn document(&self, v: &Value, key: &str, doc: Option<u64>) -> Option<u64> {
-        let find = |is: &dyn Fn(&DocState) -> bool| self.app.session.documents().iter().find(|d| is(d)).map(|d| d.id);
+        // A title two fonts have tells neither.
+        let find = |is: &dyn Fn(&DocState) -> bool| {
+            let mut found = self.app.session.documents().iter().filter(|d| is(d));
+            found.next().filter(|_| found.next().is_none()).map(|d| d.id)
+        };
         match (v.get("documentId").and_then(Value::as_u64), v.get(key).and_then(Value::as_str)) {
             (Some(id), _) => find(&|d| d.id == id),
             (None, Some(title)) => find(&|d| d.title == title),

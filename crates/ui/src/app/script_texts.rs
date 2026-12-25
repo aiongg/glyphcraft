@@ -133,8 +133,14 @@ impl ConsoleState {
     }
 
     /// Every text that would be lost, that of the editor first.
-    fn unkept(&self) -> impl Iterator<Item = Parts<'_>> {
+    fn every_text(&self) -> impl Iterator<Item = Parts<'_>> {
         self.in_editor().into_iter().chain(self.scripts.waiting.iter().map(Waiting::parts))
+    }
+
+    /// The texts of [`ConsoleState::every_text`] in the order they are kept in: first those no file has, so that one a
+    /// file has never takes their room.
+    fn unkept(&self) -> impl Iterator<Item = Parts<'_>> {
+        self.every_text().filter(|(.., filed)| !filed).chain(self.every_text().filter(|(.., filed)| *filed))
     }
 
     /// Has the text in the editor wait, when something would be lost with it. What is in the editor then is to be replaced.
@@ -220,9 +226,21 @@ impl ConsoleState {
             return None;
         }
         let noted: Vec<Waiting> = self.unkept().map(own).collect();
-        let written = noted.iter().map(|text| text.write(text.which == self.scripts.on)).collect();
+        let written = self.written(&noted);
         self.scripts.noted = noted;
         Some(Value::Array(written))
+    }
+
+    fn written(&self, texts: &[Waiting]) -> Vec<Value> {
+        texts.iter().map(|text| text.write(text.which == self.scripts.on)).collect()
+    }
+
+    /// The texts a restart loses, where `fitting` says which of all the texts [`ConsoleState::note_texts`] gives are kept. One
+    /// that a file has is not lost.
+    pub fn lost_texts(&self, fitting: impl FnOnce(&[Value]) -> Vec<bool>) -> Vec<Waiting> {
+        let all: Vec<Waiting> = self.unkept().map(own).collect();
+        let stays = fitting(&self.written(&all));
+        all.into_iter().zip(stays).filter(|(text, stays)| !stays && !text.filed).map(|(text, _)| text).collect()
     }
 
     /// Takes the texts of the last run back, as the window opens: a loose text that was in the editor stands there again,
@@ -261,6 +279,7 @@ fn full() -> String {
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
+    use crate::places::frame::work::scripts_fitting;
 
     /// What was kept comes from a file: each entry that has a text gives it, whatever else is wrong with it.
     #[test]
@@ -307,5 +326,15 @@ mod tests {
         assert_eq!(console.editor, format!("text {MAX_WAITING}"));
         assert!(console.choose(&Which::Script("x.fcmacro".into()), Default::default()).is_err());
         assert_eq!((console.editor, console.scripts.waiting.len()), (format!("text {MAX_WAITING}"), MAX_WAITING));
+    }
+
+    /// The text in the editor is in a file, so the one that is nowhere else gets the room first.
+    #[test]
+    fn a_text_a_file_has_takes_no_room_from_one_that_none_has() {
+        let mut console = ConsoleState { editor: "a".repeat(100 * 1024), ..Default::default() };
+        console.open_text("b".repeat(200 * 1024), Macro::default()).unwrap();
+        assert!(console.lost_texts(scripts_fitting).is_empty());
+        let kept = console.note_texts().unwrap();
+        assert_eq!(kept[0]["text"].as_str().map(str::len), Some(100 * 1024));
     }
 }

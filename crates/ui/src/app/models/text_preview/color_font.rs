@@ -26,8 +26,9 @@ pub const BUILD_POLL: f64 = 0.03;
 /// Most colour warnings kept for one set of drawings, each glyph and reason once.
 pub const MAX_WARNINGS: usize = 64;
 
-/// What a colour font is built for: the document's id and revision, and the style compiled.
-pub type ColorKey = (u64, u64, String);
+/// What a colour font is built for: the document's id and revision, the style compiled, and the state of the image and
+/// SVG files (`glyphcraft_engine::kept_files`).
+pub type ColorKey = (u64, u64, String, u64);
 
 /// A compiled colour font.
 struct Built {
@@ -83,9 +84,10 @@ pub fn target_of(font: &Font, style: Option<&str>, master: &str) -> (String, Tar
 /// no overlap removal, which a colour drawing does not need.
 fn colour_options(session: &Session) -> Options {
     let mut options = build_options(session);
-    options.assets = AssetsRef(Some(session.assets()));
+    options.assets = AssetsRef(Some(session.files_seen()));
     options.skip_features = true;
     options.remove_overlap = false;
+    options.components.leave_overlapping = true;
     options
 }
 
@@ -131,7 +133,7 @@ impl ColorFont {
             return None;
         }
         let (label, target) = target_of(font, style, master);
-        let key: ColorKey = (doc.0, doc.1, label);
+        let key: ColorKey = (doc.0, doc.1, label, session.files_seen().number());
         self.current = Some(key.clone());
         self.collect();
         let mut wake = None;

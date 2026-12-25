@@ -31,7 +31,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "About GlyphCraft",
         menu: &["Help"],
         shortcut: None,
-        params: "{} show the version, the graphics backend and the licences of GlyphCraft and of what it ships",
+        params: "{} show the version, the graphics backend and the licenses of GlyphCraft and of what it ships",
     },
 ];
 

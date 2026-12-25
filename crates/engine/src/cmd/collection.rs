@@ -218,8 +218,13 @@ fn pack(_: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     for (tag, index) in &forced {
-        let source =
-            fonts.get(*index).ok_or_else(|| p.bad(format!("`shareTables` names font {index}, but the inputs hold {} fonts", fonts.len())))?;
+        let source = fonts.get(*index).ok_or_else(|| {
+            p.bad(format!(
+                "`shareTables` names font {index}, but the inputs hold {} {fonts}",
+                fonts.len(),
+                fonts = glyphcraft_model::noun(fonts.len(), "font", "fonts")
+            ))
+        })?;
         let data = source.get(*tag).map(<[u8]>::to_vec).ok_or_else(|| p.bad(format!("font {index} has no '{}' table to share", tag_text(*tag))))?;
         // Every member gets its own copy of the table before the packer stores it once.
         total = fonts.iter().filter_map(|f| f.get(*tag)).fold(total, |sum, old| sum.saturating_add(data.len()).saturating_sub(old.len()));
@@ -292,7 +297,11 @@ fn unpack(_: &mut Session, p: &Value) -> Result<Value> {
         Some(v) => {
             let face = v.as_u64().and_then(|f| usize::try_from(f).ok()).ok_or_else(|| p.bad("`face` must be a member index or a PostScript name"))?;
             if face >= fonts.len() {
-                return Err(p.bad(format!("the file holds {} fonts; face {face} does not exist", fonts.len())));
+                return Err(p.bad(format!(
+                    "the file holds {} {fonts}; face {face} does not exist",
+                    fonts.len(),
+                    fonts = glyphcraft_model::noun(fonts.len(), "font", "fonts")
+                )));
             }
             vec![face]
         }
@@ -311,7 +320,7 @@ fn unpack(_: &mut Session, p: &Value) -> Result<Value> {
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "collection".into());
     let source = resolved(&path);
     let mut planned: Vec<(usize, PathBuf, Vec<u8>, Option<String>)> = Vec::with_capacity(chosen.len());
-    // The targets planned so far, resolved, so two spellings of one file count as one.
+    // The targets planned so far.
     let mut taken: HashSet<PathBuf> = HashSet::new();
     for i in chosen {
         let (Some(font), Some(member)) = (fonts.get(i), members.get(i)) else { continue };
@@ -323,21 +332,20 @@ fn unpack(_: &mut Session, p: &Value) -> Result<Value> {
             (None, Some(name)) => dir.join(format!("{name}.{ext}")),
             (None, None) => numbered(i),
         };
-        if output.is_none() && taken.contains(&resolved(&target)) {
+        if output.is_none() && taken.contains(&file_io::output_key(&target, false)) {
             // The member's own number first, then the next one no other member has.
             target = (0..=taken.len())
                 .map(|k| numbered(i.saturating_add(k)))
-                .find(|t| !taken.contains(&resolved(t)))
+                .find(|t| !taken.contains(&file_io::output_key(t, false)))
                 .ok_or_else(|| EngineError::Internal("no free name for an unpacked member".into()))?;
         }
-        let key = resolved(&target);
-        if key == source {
+        if resolved(&target) == source {
             return Err(p.bad(format!("member {i} would replace the collection {}", path.display())));
         }
         if req.no_clobber && glyphcraft_format::output::exists(&target) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", target.display())));
         }
-        taken.insert(key);
+        taken.insert(file_io::output_key(&target, false));
         planned.push((i, target, sfnt::write(font, &WriteOptions::default())?, member.postscript_name.clone()));
     }
     let files: Vec<(&Path, &[u8])> = planned.iter().map(|(_, target, bytes, _)| (target.as_path(), bytes.as_slice())).collect();
@@ -362,43 +370,12 @@ pub(super) fn resolved(path: &Path) -> PathBuf {
     }
 }
 
-/// Writes every file, in order. When one fails, the files this call created before it are
-/// removed again, as are the output folders it created, and the error says so and names the
-/// files it had replaced.
+/// Writes every file or, when one cannot be written, none ([`file_io::write_together`]).
 pub(super) fn write_all(files: &[(&Path, &[u8])], req: &OutputRequest) -> Result<()> {
     for &(target, _) in files {
-        file_io::check_write(target)?;
+        file_io::check_output(target, req)?;
     }
-    let created = file_io::create_output_dir(req)?;
-    let mut written: Vec<(&Path, bool)> = Vec::with_capacity(files.len());
-    for &(target, bytes) in files {
-        // A file held in memory is replaced like one on disk, so a failure must not remove it.
-        let existed = glyphcraft_format::output::exists(target) || glyphcraft_format::output::held(target).is_some();
-        if let Err(e) = file_io::write_output(target, bytes, req) {
-            let mut message = e.to_string();
-            let mut removed = 0usize;
-            let mut kept: Vec<String> = Vec::new();
-            for (done, existed) in written {
-                if existed {
-                    kept.push(done.display().to_string());
-                } else if glyphcraft_format::output::remove_file(done).is_ok() {
-                    removed = removed.saturating_add(1);
-                } else {
-                    kept.push(done.display().to_string());
-                }
-            }
-            if removed > 0 {
-                message.push_str(&format!("; the {removed} files written before it were removed"));
-            }
-            if !kept.is_empty() {
-                message.push_str(&format!("; these were written and remain: {}", kept.join(", ")));
-            }
-            file_io::remove_created(&created);
-            return Err(EngineError::Io(message));
-        }
-        written.push((target, existed));
-    }
-    Ok(())
+    file_io::write_together(|| files.iter().try_for_each(|&(target, bytes)| file_io::write_output(target, bytes, req)))
 }
 
 /// A PostScript name that can be a file name as it is.
@@ -505,11 +482,11 @@ fn decompress(_: &mut Session, p: &Value) -> Result<Value> {
     let mut taken: Vec<(String, PathBuf)> = vec![("the input".into(), resolved(&input.path))];
     let named = std::iter::once(("the output".to_string(), &out)).chain(blocks.iter().map(|b| (format!("`{}`", b.0), &b.1)));
     for (what, target) in named {
-        let here = resolved(target);
-        if let Some((other, _)) = taken.iter().find(|(_, t)| *t == here) {
+        let (here, key) = (resolved(target), file_io::output_key(target, false));
+        if let Some((other, _)) = taken.iter().find(|(_, t)| *t == here || *t == key) {
             return Err(p.bad(format!("{what} {} is the same file as {other}", target.display())));
         }
-        taken.push((what, here));
+        taken.push((what, key));
     }
     if req.no_clobber {
         for target in std::iter::once(&out).chain(blocks.iter().map(|b| &b.1)) {
@@ -698,6 +675,19 @@ mod tests {
         assert!(write_all(&files, &OutputRequest::default()).is_err());
         assert!(glyphcraft_format::output::held(&first).is_some());
         glyphcraft_format::output::release(&mem);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A write that fails takes back the files before it: a new one goes, a replaced one is what it was.
+    #[test]
+    fn a_failed_write_puts_back_the_files_before_it() {
+        let dir = scratch("together");
+        let (old, new, blocked) = (dir.join("Old.ttf"), dir.join("New.ttf"), dir.join("missing").join("C.ttf"));
+        std::fs::write(&old, b"old").unwrap();
+        let files = [&old, &new, &blocked].map(|path| (path.as_path(), b"bytes".as_slice()));
+        assert!(write_all(&files, &OutputRequest::default()).is_err());
+        assert_eq!(std::fs::read(&old).unwrap(), b"old");
+        assert!(!new.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,5 +1,5 @@
 //! Read-only getters for agents (`editView.getText`, `editView.getFeatures`, `fontView.getState`,
-//! `transform.getSettings`, `tool.list`), what the window adds to the engine's `view.getDisplayOptions`, and the
+//! `transform.getSettings`, `tool.list`), what the window puts into the engine's replies ([`COMPLETED`]), and the
 //! `ui.inspect` keys that report the same state (`display`, `switches`, `selectedGlyphs`, `editing`, `interaction`,
 //! `dialog`, `transform`, `fontView`).
 //!
@@ -57,6 +57,18 @@ pub fn find(id: &str) -> Option<Getter> {
     GETTERS.iter().find(|(g, _)| *g == id).map(|(_, getter)| *getter)
 }
 
+/// Puts what the window keeps into the engine's reply.
+pub type Complete = fn(&GlyphCraftApp, Value) -> Value;
+
+/// The engine's queries whose reply lacks the window's part. As a step of a batch or macro, where no window has its turn, they
+/// are refused ([`super::commands::runs_itself`]).
+pub const COMPLETED: &[(&str, Complete)] = &[("view.getDisplayOptions", display_options), ("tabs.list", |app, _| tabs(app))];
+
+/// The window's part in the reply of the engine command `id`, if it has one.
+pub fn completed(id: &str) -> Option<Complete> {
+    COMPLETED.iter().find(|(query, _)| *query == id).map(|(_, complete)| *complete)
+}
+
 /// A getter fired from a key or the command palette shows nothing: its reply is for agents.
 pub(crate) fn run(_: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     find(&command.id).map(|_| ()).ok_or_else(|| format!("no getter `{}`", command.id))
@@ -81,6 +93,7 @@ fn display(app: &GlyphCraftApp) -> Map<String, Value> {
         ("pathDirection", d.path_direction),
         ("metrics", d.metrics),
         ("metricsNames", d.metrics_names),
+        ("alignmentZones", d.alignment_zones),
         ("info", d.info),
         ("background", d.background),
         ("guides", d.guides),

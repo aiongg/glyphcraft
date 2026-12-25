@@ -89,7 +89,7 @@ impl VariableFeatures {
     /// layout the font does not have, a master the font does not have.
     pub fn new(font: &Font, layout: &VarLayout) -> Result<Self, FeatureError> {
         let bad = |m: String| FeatureError::Unsupported(format!("the variable feature code cannot be compiled: {m}"));
-        let feature_axes = FeatureAxes::from_font(font);
+        let feature_axes = FeatureAxes::of_layout(font, layout);
         let axes = layout
             .axes()
             .iter()
@@ -117,8 +117,7 @@ impl VariableFeatures {
             numbers.push(
                 font.numbers
                     .iter()
-                    .enumerate()
-                    .map(|(i, n)| (n.name.clone(), master.number_values.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0)))
+                    .map(|n| (n.name.clone(), master.number_values.on(n.id).copied().filter(|v| v.is_finite()).unwrap_or(0.0)))
                     .collect(),
             );
         }

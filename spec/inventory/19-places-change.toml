@@ -40,3 +40,51 @@ milestone = "M5"
 summary = "After a run Batch Edit shows how many glyphs changed or were made and how many were skipped, and lists the skipped ones with the reason: locked, already there, no drawing in a master, no outline, automatic alignment, nothing to change, or what the command said. A press on one holds it. Before the run it counts the ones nothing will come of, by their reason."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.change.view"
+area = "ui-chrome"
+milestone = "M5"
+summary = "While Batch Edit has a step, a view over the canvas shows every glyph as the button would leave it: in a grid, or in the line in use or a sample text with the text before the change over it. What is added and what is gone have colors, which can be turned off. A press on a glyph leaves it out. The glyphs nothing can come of stand under the others with the reason. No key, no menu row, no answer of Search and no dropped image changes the canvas under it."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.change.shape"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The step Add Shape of Batch Edit hangs a corner shape or a cap at the ends of stems at one height, on the left, the right or both sides. It finds its glyphs among those the recipe is for: letters with a flat stem end that lacks the shape are on. Glyphs with another shape there and glyphs of another kind than the one the shape comes from are off at first; switched on, the other shape gives way. It works in every master or in the held one. The panel has lists for the shape, with a search, and the height, and for a corner shape the side: both at first, the left one at the x-height and the ascender until somebody chooses another."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.change.accent"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The step Add Accent of Batch Edit gives an accent to the letters that are known to carry it, in every master. Those that lack it are on, and so are those the font lacks, which are made. Letters with another form of the accent are off at first. It goes with changed glyphs, not with copies: with it New glyphs is off, and with New glyphs it is off in the menu. The panel has a list of the font's marks with a search, and no choice of masters."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.change.replace"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The step Replace Component of Batch Edit puts one part in the place of another in every glyph that uses it and every master: a component, a corner shape or a cap. A glyph that cannot take the new part stays as it is, with the reason. The panel has a list of the parts in use, with how many glyphs use each, and one of what can take their place: a corner shape for a corner shape, a cap for a cap, otherwise a glyph, never the part itself. Another part to replace clears a new one of another sort. There is no choice of masters."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.change.groups"
+area = "ui-chrome"
+milestone = "M5"
+summary = "While a recipe has a step that finds its glyphs, every other step works on the same ones. They stand in groups: those that change, those that are made, Other Shape, Other Accent and Other Glyphs, which are off at first with one check for each group and each glyph, and those that are not possible, with the reason. A serif or an accent that is drawn is not possible. With two such steps a glyph is on when it is on for one of them. Another shape, accent, height or set of glyphs switches every glyph back to what it was at first. The button waits until the glyphs of the font as it is are known; meanwhile the panel says that it searches. It also says why the engine refused, and at which glyph the search ended where it was too much work for one run."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.change.led"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A command can open Batch Edit with a step of its own (`step` of places.go): it stands alone, for all glyphs and every master. One's own recipe and choice of glyphs are set aside, are what this computer keeps, and come back when the panel closes."
+ref = "docs/ui-canvas.md"
+status = "inferred"

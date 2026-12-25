@@ -171,8 +171,11 @@ fn check_directory(ctx: &BinaryCtx<'_>, sink: &mut Sink) -> bool {
     let stated = (u32::from(dir.search_range()), u32::from(dir.entry_selector()), u32::from(dir.range_shift()));
     if stated != (search, selector, shift) {
         let message = format!(
-            "The table directory's search fields are {}, {} and {}; for {count} tables they should be {search}, {selector} and {shift}.",
-            stated.0, stated.1, stated.2
+            "The table directory's search fields are {}, {} and {}; for {count} {tables} they should be {search}, {selector} and {shift}.",
+            stated.0,
+            stated.1,
+            stated.2,
+            tables = glyphcraft_model::noun(count, "table", "tables")
         );
         sink.push(Hit::new("bad-search-fields", message).data("tables", f64::from(count)));
     }

@@ -623,7 +623,7 @@ pub fn read(text: &str) -> Result<FeaKern, ReadError> {
     }
     let mut skips: Vec<(&str, usize)> = r.skips.iter().map(|(k, v)| (*k, *v)).collect();
     skips.sort();
-    r.out.skipped = skips.into_iter().map(|(what, n)| format!("{n} {what} were not read")).collect();
+    r.out.skipped = skips.into_iter().map(|(what, n)| format!("not read: {what} ({n})")).collect();
     Ok(r.out)
 }
 
@@ -738,7 +738,7 @@ feature kern useExtension {
         assert_eq!(doc.ltr, vec![pair(group("T"), group("o"), -60.0), pair(glyph("A"), glyph("V"), -20.0), pair(glyph("A"), glyph("W"), -30.0)]);
         let groups: Vec<_> = doc.groups.iter().map(|g| (g.side, g.name.as_str(), g.members.len())).collect();
         assert_eq!(groups, vec![(GroupSide::Right, "T", 2), (GroupSide::Left, "o", 2)]);
-        assert_eq!(doc.skipped, ["1 features other than kern, dist and vkrn were not read"]);
+        assert_eq!(doc.skipped, ["not read: features other than kern, dist and vkrn (1)"]);
     }
 
     /// Rules that are not plain pairs are counted, never read as pairs of other glyphs or values,

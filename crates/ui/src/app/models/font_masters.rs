@@ -7,8 +7,7 @@
 use craft::ui::contract::PlainData;
 use glyphcraft_engine::fontinfo::rows::RowKind;
 use glyphcraft_engine::fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, Scope};
-use glyphcraft_engine::model::axes::design_value;
-use glyphcraft_engine::model::{Font, metric};
+use glyphcraft_engine::model::{Font, MetricId, metric};
 
 use super::font_info::{MAX_SHOWN, RowModel, builtin, rows};
 use super::layers::{MasterIcon, icon};
@@ -101,20 +100,20 @@ fn shared(mut values: impl Iterator<Item = f64>) -> Option<f64> {
 }
 
 /// `exports`: the selected entries of the Exports list; `None` while another tab shows, which leaves the designspace out.
-pub fn project(font: &Font, view: &MastersTabView, exports: Option<&[usize]>) -> MastersTabModel {
+pub fn project(font: &Font, doc: u64, view: &MastersTabView, exports: Option<&[usize]>) -> MastersTabModel {
     let count = font.masters.len().min(MAX_MASTERS);
     if count == 0 {
         return MastersTabModel::default();
     }
-    let mut selected: Vec<usize> = view.selected.iter().copied().filter(|i| *i < count).collect();
+    let mut selected = view.selected.places(doc, font.masters.iter().take(count).map(|m| m.id.clone()));
     if selected.is_empty() {
         selected.push(0);
     }
     let target = Target { scope: Scope::Master, indices: selected.clone() };
     let chosen: Vec<_> = selected.iter().filter_map(|i| font.masters.get(*i)).collect();
     let first = chosen.first().copied();
-    let metric_value = |at: usize| {
-        let value = |m: &&glyphcraft_engine::model::Master| m.metric_values.get(at).copied().unwrap_or_default();
+    let metric_value = |id: MetricId| {
+        let value = |m: &&glyphcraft_engine::model::Master| m.metric_values.on(id).copied().unwrap_or_default();
         (shared(chosen.iter().map(|m| value(m).pos)), shared(chosen.iter().map(|m| value(m).over)))
     };
     MastersTabModel {
@@ -127,15 +126,14 @@ pub fn project(font: &Font, view: &MastersTabView, exports: Option<&[usize]>) ->
             .iter()
             .take(MAX_SHOWN)
             .enumerate()
-            .map(|(at, a)| (a.name.clone(), shared(chosen.iter().map(|m| design_value(&m.location, at)))))
+            .map(|(at, a)| (a.name.clone(), shared(chosen.iter().map(|m| m.location.design(&font.axes, at)))))
             .collect(),
         metrics: font
             .metrics
             .iter()
             .take(MAX_METRIC_DEFS)
-            .enumerate()
-            .map(|(at, def)| {
-                let (position, zone) = metric_value(at);
+            .map(|def| {
+                let (position, zone) = metric_value(def.id);
                 MetricItem {
                     label: def.name.clone().unwrap_or_else(|| category_label(&def.kind).to_string()),
                     ours: def.name.is_none(),
@@ -150,12 +148,11 @@ pub fn project(font: &Font, view: &MastersTabView, exports: Option<&[usize]>) ->
             .stems
             .iter()
             .take(MAX_STEM_DEFS)
-            .enumerate()
-            .map(|(at, def)| StemItem {
+            .map(|def| StemItem {
                 name: def.name.clone(),
                 horizontal: def.horizontal,
                 scope: def.filter.clone().unwrap_or_default(),
-                value: shared(chosen.iter().map(|m| m.stem_values.get(at).copied().unwrap_or_default())),
+                value: shared(chosen.iter().map(|m| m.stem_values.on(def.id).copied().unwrap_or_default())),
             })
             .collect(),
         params: rows(font, &target, RowKind::Param),
@@ -163,10 +160,9 @@ pub fn project(font: &Font, view: &MastersTabView, exports: Option<&[usize]>) ->
             .numbers
             .iter()
             .take(MAX_SHOWN)
-            .enumerate()
-            .map(|(at, n)| (n.name.clone(), shared(chosen.iter().map(|m| m.number_values.get(at).copied().unwrap_or_default()))))
+            .map(|n| (n.name.clone(), shared(chosen.iter().map(|m| m.number_values.on(n.id).copied().unwrap_or_default()))))
             .collect(),
-        designspace: exports.map(|exports| super::designspace::project(font, view, &selected, exports)).unwrap_or_default(),
+        designspace: exports.map(|exports| super::designspace::project(font, view.shown_axes(doc, font), &selected, exports)).unwrap_or_default(),
         selected,
     }
 }

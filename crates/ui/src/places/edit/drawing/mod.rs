@@ -67,21 +67,21 @@ craft::ui::words! {
         first_stem: "glyphcraftDraw.firstStem" = "First stem";
         last_stem: "glyphcraftDraw.lastStem" = "Last stem";
         /// `{width}` is the thickness the other letters have.
-        make: template "glyphcraftDraw.make" = "make {width}";
-        no_stem: "glyphcraftDraw.noStem" = "No nodes on both sides";
+        make: template "glyphcraftDraw.make" = "Set to {width}";
+        no_stem: "glyphcraftDraw.noStem" = "No stem here";
         no_number: "glyphcraftDraw.noNumber" = "Not a number";
-        loops: "glyphcraftDraw.loops" = "It follows this one already";
+        loops: "glyphcraftDraw.loops" = "Already follows this glyph";
         /// Said of a sum with letters in it that no side can follow.
-        kept: template "glyphcraftDraw.kept" = "Kept as a number: {value}";
+        kept: template "glyphcraftDraw.kept" = "Not linked, set to {value}";
         /// A letter made of components has the room of its first one, `{base}`.
         aligned: template "glyphcraftDraw.aligned" = "Space comes from {base}";
         space_of: template "glyphcraftDraw.spaceOf" = "Space of {letter}";
-        add_guide: "glyphcraftDraw.addGuide" = "Add a guide";
-        guide_locked: "glyphcraftDraw.guideLocked" = "This guide is locked";
+        add_guide: "glyphcraftDraw.addGuide" = "Add Guide";
+        guide_locked: "glyphcraftDraw.guideLocked" = "Guide locked";
         /// At the pointer, when a drag does not move a component: `{name}` is an anchor.
-        held_by: template "glyphcraftDraw.heldBy" = "Held by {name}.";
-        placed: "glyphcraftDraw.placed" = "Placed for you.";
-        move_freely: "glyphcraftDraw.moveFreely" = "Move it freely";
+        held_by: template "glyphcraftDraw.heldBy" = "Placed by anchor {name}";
+        placed: "glyphcraftDraw.placed" = "Placed automatically";
+        move_freely: "glyphcraftDraw.moveFreely" = "Disable Automatic Alignment";
         beside: template "glyphcraftDraw.beside" = "{name}";
         between: "glyphcraftDraw.between" = "In-between";
         back_to: template "glyphcraftDraw.backTo" = "Back to {weight}";
@@ -90,24 +90,24 @@ craft::ui::words! {
         anchor_tip: "glyphcraftDraw.anchorTip" = "Point where a mark attaches to a base glyph";
         parts: "glyphcraftDraw.parts" = "Components";
         add_part: "glyphcraftDraw.addPart" = "Add Component\u{2026}";
-        build: "glyphcraftDraw.build" = "Build from components";
-        build_from: template "glyphcraftDraw.buildFrom" = "Build from {name}";
-        build_missing: template "glyphcraftDraw.buildMissing" = "Add {name} and build";
-        build_one: "glyphcraftDraw.buildOne" = "Add the component and build";
-        build_many: count "glyphcraftDraw.buildMany" = "Add {n} component and build" | "Add {n} components and build";
+        build: "glyphcraftDraw.build" = "Create Composite";
+        build_from: template "glyphcraftDraw.buildFrom" = "Create from {name}";
+        build_missing: template "glyphcraftDraw.buildMissing" = "Add {name} and Create Composite";
+        build_one: "glyphcraftDraw.buildOne" = "Add Glyph and Create Composite";
+        build_many: count "glyphcraftDraw.buildMany" = "Add {n} Glyph and Create Composite" | "Add {n} Glyphs and Create Composite";
         build_lacks: template "glyphcraftDraw.buildLacks" = "Still to draw: {names}";
-        build_unknown: "glyphcraftDraw.buildUnknown" = "Nothing is known to build it from. Add its components yourself.";
-        now_draw: template "glyphcraftDraw.nowDraw" = "Now draw {names}: it shows here at once";
+        build_unknown: "glyphcraftDraw.buildUnknown" = "No known components";
+        now_draw: template "glyphcraftDraw.nowDraw" = "Draw {names} next. Changes show here.";
         open_part: template "glyphcraftDraw.openPart" = "Draw {name}";
-        other_part: "glyphcraftDraw.otherPart" = "Change base glyph\u{2026}";
-        dissolve: "glyphcraftDraw.dissolve" = "Turn into nodes";
+        other_part: "glyphcraftDraw.otherPart" = "Replace Base Glyph\u{2026}";
+        dissolve: "glyphcraftDraw.dissolve" = "Decompose Component";
         anchors: "glyphcraftDraw.anchors" = "Anchors";
-        usual_anchors: "glyphcraftDraw.usualAnchors" = "Add usual anchors";
-        changes_with: "glyphcraftDraw.changesWith" = "Changes with it";
-        clean_up: "glyphcraftDraw.cleanUp" = "Clean up";
+        usual_anchors: "glyphcraftDraw.usualAnchors" = "Set Default Anchors";
+        changes_with: "glyphcraftDraw.changesWith" = "Also changes";
+        clean_up: "glyphcraftDraw.cleanUp" = "Clean Up";
         doubled: "glyphcraftDraw.doubled" = "Doubled nodes";
         slanted: "glyphcraftDraw.slanted" = "Almost straight lines";
-        tidy: "glyphcraftDraw.tidy" = "Tidy outline";
+        tidy: "glyphcraftDraw.tidy" = "Tidy Outline";
         extremes: "glyphcraftDraw.extremes" = "Add Extremes";
         merge: "glyphcraftDraw.merge" = "Remove Overlap";
     }
@@ -181,20 +181,21 @@ impl Draw {
 
 impl Draw {
     /// What stands at the letter over the canvas: the numbers and the thickness of the strokes. They can be pressed while a
-    /// Select tool is on; the other tools draw there. Returns what they say.
+    /// Select tool is on; the other tools draw there. Returns what they say. A glyph that is open inside the letter has no numbers
+    /// under it, where the letter stands, and none at its strokes where its place turns it.
     fn on_top(&mut self, ui: &mut Ui, room: Rect, cx: &mut PlaceCx<'_>) -> Option<Edited> {
         let em = cx.view.em();
         let app = cx.old_window();
         let free = peeks::selects(app.view.tool);
-        let top = app.models.canvas.glyph.as_ref().map(|g| g.ascender)?;
-        let camera = Camera::new(app.view.canvas, top);
+        app.models.canvas.glyph.as_ref()?;
+        let camera = canvas::tools::apply::camera(app);
         let edited = Edited::of(app, em)?;
         // Measure Stems is about them, whether they show with other tools or not.
         let measures = app.view.tool == "measurement" && app.tools.options.measure == Measures::Stems;
-        if self.stems || measures {
+        if (self.stems || measures) && camera.along().is_some() {
             self.stems(ui, cx, &edited, &camera, free);
         }
-        if cx.old_window().view.display.info {
+        if cx.old_window().view.display.info && camera.by.is_none() {
             // They are typed in whatever tool is on.
             self.numbers(ui, room, cx, &edited, &camera, !edited.beside);
         }
@@ -238,8 +239,11 @@ impl Draw {
         let glyph = layers.glyph_under(cx, look);
         let under = |painter: &Painter, camera: &Camera| {
             painter.extend(below.take());
-            layers::paint(glyph.as_slice(), ink, painter, camera);
-            layers::paint(&chosen, ink, painter, camera);
+            // These are painted upright: at a glyph that is open inside a letter where it is turned they would lie elsewhere.
+            if camera.is_upright() {
+                layers::paint(glyph.as_slice(), ink, painter, camera);
+                layers::paint(&chosen, ink, painter, camera);
+            }
             if let Some(colors) = &colors {
                 colors.paint(painter, camera);
             }
@@ -307,8 +311,10 @@ impl Draw {
                 ..display
             };
         }
+        let placed = view.place();
         let mut props = canvas::CanvasProps {
             view: &mut view.canvas,
+            placed,
             model: &models.canvas,
             tokens: &tokens,
             display,
@@ -385,6 +391,11 @@ impl Draw {
     /// stands on the paper.
     pub fn takes_click(&self, app: &GlyphCraftApp, at: egui::Pos2) -> bool {
         self.over || app.models.canvas.glyph.as_ref().is_some_and(|glyph| sight::touches(glyph, app, at))
+    }
+
+    /// Whether the pointer is on something that stands on the paper, and a click is for that.
+    pub fn is_over(&self) -> bool {
+        self.over
     }
 
     /// Gives the tool a key the canvas did not hear, as if it had come there: an arrow or Delete from the window of a panel, and
@@ -475,7 +486,7 @@ fn shows_held(cx: &mut PlaceCx<'_>) -> bool {
 }
 
 /// Puts the letter `held` alone on the canvas, without the text the old window had.
-fn show_alone(cx: &mut PlaceCx<'_>, held: &str) {
+pub(super) fn show_alone(cx: &mut PlaceCx<'_>, held: &str) {
     let item = text::commands::glyph_item(&cx.view.doc.font, held);
     let app = cx.old_window();
     let mut alone = Text::new();

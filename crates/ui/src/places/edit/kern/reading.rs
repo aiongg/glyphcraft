@@ -15,10 +15,12 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use glyphcraft_engine::cmd::copy_of;
 pub(super) use glyphcraft_engine::joined_letters::joined_form as form;
 use glyphcraft_spacing::kerning::{Direction, GroupSide};
 use glyphcraft_textlayout::{Item, KerningMode, Layout, Options, Text, layout};
 
+use super::groups::base_of;
 use super::values::Pair;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::{Entry, Flow, Kind, Reads};
@@ -92,6 +94,13 @@ pub fn plain(name: &str) -> &str {
     name.split_once('.').map_or(name, |(plain, _)| plain)
 }
 
+/// How the letter `name` is put into a text: a joining form as its letter, where the font has that one, so that the text
+/// joins it.
+pub(crate) fn typed_as(doc: &Doc, name: &Arc<str>) -> Arc<str> {
+    let plain = plain(name);
+    if form(name).is_some() && doc.font.glyph(plain).is_some() { plain.into() } else { Arc::clone(name) }
+}
+
 /// The character of a letter, or of the letter it is a form of.
 fn char_of(doc: &Doc, name: &str) -> Option<char> {
     let code = |n: &str| doc.order.entry(n).and_then(|e| e.code);
@@ -116,20 +125,24 @@ fn letter_of(doc: &Doc, name: &str) -> (String, (bool, bool)) {
     of(name).map_or_else(|| (name.to_string(), (false, false)), |(letter, joined)| (letter, joined.unwrap_or_default()))
 }
 
+/// The letter whose form `name` is, one read from right to left whose side at a gap is free: such forms are kerned alike.
+pub fn free_letter(doc: &Doc, name: &str, side: GroupSide) -> Option<String> {
+    if doc.order.flow(name) != Flow::ToLeft {
+        return None;
+    }
+    let (letter, (before, after)) = letter_of(doc, name);
+    (!(if side == GroupSide::Right { before } else { after })).then_some(letter)
+}
+
 /// The other forms of the letters `names` whose side at a gap is free, as theirs is: what is kerned at that side as they
 /// are. One that is made of another one of them, as a letter with dots is, is left out.
 pub fn free_forms(doc: &Doc, names: &[Arc<str>], side: GroupSide) -> Vec<Arc<str>> {
-    let to_left = |n: &str| doc.order.flow(n) == Flow::ToLeft;
-    let free = |name: &str| {
-        let (letter, (before, after)) = letter_of(doc, name);
-        (!(if side == GroupSide::Right { before } else { after })).then_some(letter)
-    };
-    let letters: HashSet<String> = names.iter().filter(|n| to_left(n)).filter_map(|n| free(n)).collect();
+    let letters: HashSet<String> = names.iter().filter_map(|n| free_letter(doc, n, side)).collect();
     if letters.is_empty() {
         return Vec::new();
     }
     let others = doc.order.entries.iter().filter(|e| e.kind != Kind::Mark && e.flow == Flow::ToLeft && !names.contains(&e.name));
-    let found: Vec<_> = others.filter(|e| free(&e.name).is_some_and(|letter| letters.contains(&letter))).collect();
+    let found: Vec<_> = others.filter(|e| free_letter(doc, &e.name, side).is_some_and(|letter| letters.contains(&letter))).collect();
     let alone = |e: &&&Entry| e.base == e.name || !found.iter().any(|other| other.name == e.base);
     found.iter().filter(alone).map(|e| Arc::clone(&e.name)).collect()
 }
@@ -327,11 +340,17 @@ pub fn around(doc: &Doc, reads: &Reads<'_>) -> (Beside, Beside) {
 }
 
 /// Whether a glyph is compared by shape with others when groups are looked for: a letter or a figure, or a joined form of a
-/// letter, that is not made of another glyph. One that is goes along with that glyph.
-pub fn has_own_shape(entry: &Entry) -> bool {
+/// letter, that is not made of another glyph. One that is goes along with that glyph if it is a form of it, as é is of e.
+/// Else it is a letter of its own, and is compared: ø made of o and a stroke, or А as a copy of A.
+pub fn has_own_shape(doc: &Doc, entry: &Entry) -> bool {
     let plain = matches!(entry.kind, Kind::Upper | Kind::Lower | Kind::Letter | Kind::Figure);
-    let joined = entry.kind == Kind::Alternate && entry.flow == Flow::ToLeft && form(&entry.name).is_some();
-    entry.base == entry.name && (plain || joined)
+    if entry.base == entry.name {
+        return plain || (entry.kind == Kind::Alternate && entry.flow == Flow::ToLeft && form(&entry.name).is_some());
+    }
+    // The stroke of an ø can be a mark, which makes it an accented letter in the lists.
+    let cased = entry.code.is_some() && matches!(entry.kind.plain(), Kind::Upper | Kind::Lower);
+    let is_copy = || doc.font.glyph(&entry.name).is_some_and(|glyph| copy_of(&doc.font, glyph).is_some());
+    base_of(doc, &entry.name).is_none() && (cased || (plain && is_copy()))
 }
 
 /// Whether the font has letters of `script`.

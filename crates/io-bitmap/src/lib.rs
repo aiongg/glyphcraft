@@ -64,7 +64,7 @@ pub use pk::{read_pk, write_pk};
 /// alone, and holds each code once.
 pub fn pk_losses(font: &BitmapFont) -> Vec<String> {
     let none = names(font, |g| g.encoding.is_none());
-    let lines = [(none, "have no code and were left out"), (repeated_codes(font), "have a code an earlier glyph has and were left out")];
+    let lines = [(none, "glyphs without a code were left out"), (repeated_codes(font), "glyphs with a code an earlier glyph has were left out")];
     lines.into_iter().filter_map(|(names, what)| loss(&names, what)).collect()
 }
 
@@ -73,8 +73,8 @@ pub fn pk_losses(font: &BitmapFont) -> Vec<String> {
 pub fn pcf_losses(font: &BitmapFont) -> Vec<String> {
     let beyond = names(font, |g| g.encoding.is_some_and(|c| c > u32::from(u16::MAX)));
     let lines = [
-        (beyond, "have a code above U+FFFF, which PCF does not hold, and were written without it"),
-        (repeated_codes(font), "have a code an earlier glyph has and were written without it"),
+        (beyond, "glyphs with a code above U+FFFF, which PCF does not hold, were written without it"),
+        (repeated_codes(font), "glyphs with a code an earlier glyph has were written without it"),
     ];
     lines.into_iter().filter_map(|(names, what)| loss(&names, what)).collect()
 }
@@ -94,7 +94,7 @@ fn loss(names: &[&str], what: &str) -> Option<String> {
     const SHOWN: usize = 10;
     let more = if names.len() > SHOWN { "…" } else { "" };
     let shown: Vec<&str> = names.iter().take(SHOWN).copied().collect();
-    (!names.is_empty()).then(|| format!("{} glyphs {what}: {}{more}", names.len(), shown.join(", ")))
+    (!names.is_empty()).then(|| format!("{what} ({}): {}{more}", names.len(), shown.join(", ")))
 }
 
 /// Largest file either reader accepts.
@@ -378,7 +378,7 @@ pub fn read(bytes: &[u8]) -> Result<Import> {
             let mut first = fonts.next().ok_or_else(|| BitmapError::Fon("it holds no font resources".into()))?;
             let more = fonts.len();
             if more > 0 && first.warnings.len() < MAX_WARNINGS {
-                first.warnings.push(format!("the file holds {more} more fonts, which were left out"));
+                first.warnings.push(format!("the file's other fonts were left out ({more})"));
             }
             Ok(first)
         }
@@ -387,7 +387,7 @@ pub fn read(bytes: &[u8]) -> Result<Import> {
             let mut first = strikes.next().ok_or_else(|| BitmapError::Malformed { format: "Mac font", message: "it holds no strike".into() })?;
             let more = strikes.len();
             if more > 0 && first.warnings.len() < MAX_WARNINGS {
-                first.warnings.push(format!("the file holds {more} more strikes, which were left out"));
+                first.warnings.push(format!("the file's other strikes were left out ({more})"));
             }
             Ok(first)
         }
@@ -441,7 +441,7 @@ impl Warnings {
 
     fn finish(mut self) -> Vec<String> {
         if self.dropped > 0 {
-            self.list.push(format!("{} more warnings", self.dropped));
+            self.list.push(format!("more warnings, not listed: {}", self.dropped));
         }
         self.list
     }
@@ -463,7 +463,7 @@ impl ScalableWidths {
 
     fn warn(&self, warnings: &mut Warnings) {
         if self.left_out > 0 {
-            warnings.push(format!("{} scalable widths beyond ±{MAX_COORDINATE} were left out", self.left_out));
+            warnings.push(format!("scalable widths beyond ±{MAX_COORDINATE} were left out ({})", self.left_out));
         }
     }
 }

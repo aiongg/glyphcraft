@@ -20,7 +20,7 @@ use glyphcraft_geom::{Affine, BezPath};
 use glyphcraft_model::{Font, Glyph, Layer, Master, Shape, ShapeAttrs};
 use glyphcraft_render::color::artwork::{self, Drawable, Item, Leaf};
 
-pub use self::files::{Bitmap, ColorFiles, Held};
+pub use self::files::{Bitmap, ColorFiles, Held, next_serial};
 use crate::cmd::stroke::{drawn_outline, drawn_shapes};
 
 /// The Master Color parameter's dark-appearance counterpart.
@@ -67,10 +67,10 @@ impl ColorArt {
                 0u8.hash(&mut h);
                 for item in items {
                     match item {
-                        // A pattern's pixels are shared and never change once decoded: its pointer and size stand for them.
+                        // A pattern's pixels never change once decoded: its serial number stands for them.
                         Item::Pattern { outline, pattern } => {
                             format!("{outline:?}").hash(&mut h);
-                            (Arc::as_ptr(&pattern.image) as usize, pattern.image.width, pattern.image.height, pattern.unit.to_bits()).hash(&mut h);
+                            (pattern.serial, pattern.unit.to_bits()).hash(&mut h);
                         }
                         other => format!("{other:?}").hash(&mut h),
                     }
@@ -78,7 +78,7 @@ impl ColorArt {
             }
             Content::Bitmap { bitmap, place } => {
                 1u8.hash(&mut h);
-                (Arc::as_ptr(&bitmap.image) as usize, bitmap.image.width, bitmap.image.height).hash(&mut h);
+                bitmap.serial.hash(&mut h);
                 place.as_coeffs().map(f64::to_bits).hash(&mut h);
             }
         }
@@ -191,11 +191,6 @@ fn bitmap(layer: &Layer, src: &mut Sources<'_>) -> Option<Content> {
     Some(Content::Bitmap { bitmap, place })
 }
 
-/// The colour layers of `glyph` in `master` that are not intermediate layers, in file order.
-fn static_layers<'g>(glyph: &'g Glyph, master: &str) -> Vec<(&'g Layer, ColorLayerKind)> {
-    kinds::color_layers(glyph, master).into_iter().filter(|(l, _)| l.info.attrs.coordinates.is_empty()).collect()
-}
-
 /// What a colour drawing is made from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -238,10 +233,14 @@ pub fn content_from(font: &Font, glyph: &Glyph, mode: &Mode, exact: Option<&Laye
     }
     let paint = |src: &mut Sources<'_>| vector(font, glyph, master, src).map(tag(Source::Paint));
     let svg_layer = |src: &mut Sources<'_>| {
-        static_layers(glyph, master).into_iter().filter(|(_, k)| *k == ColorLayerKind::Svg).find_map(|(l, _)| svg(l, src)).map(tag(Source::Svg))
+        kinds::static_color_layers(glyph, master)
+            .into_iter()
+            .filter(|(_, k)| *k == ColorLayerKind::Svg)
+            .find_map(|(l, _)| svg(l, src))
+            .map(tag(Source::Svg))
     };
     let icolor = |src: &mut Sources<'_>| {
-        let sized: Vec<(&Layer, u16)> = static_layers(glyph, master)
+        let sized: Vec<(&Layer, u16)> = kinds::static_color_layers(glyph, master)
             .into_iter()
             .filter(|(l, _)| l.info.image.as_ref().is_some_and(|i| i.path.is_some()))
             .filter_map(|(l, k)| if let ColorLayerKind::IColor(size) = k { Some((l, size)) } else { None })
@@ -260,7 +259,7 @@ pub fn content_from(font: &Font, glyph: &Glyph, mode: &Mode, exact: Option<&Laye
 }
 
 /// A key of a drawing that is the same in every call and process of one build while the drawing is the same, unlike
-/// [`ColorArt::key`], which stands for decoded images by their place in memory.
+/// [`ColorArt::key`], which stands for decoded images by their serial numbers.
 pub fn data_key(content: &Content) -> String {
     let mut h = DefaultHasher::new();
     match content {

@@ -61,11 +61,13 @@ use std::sync::Arc;
 
 use glyphcraft_geom::parallel;
 use glyphcraft_geom::variation::{VariationError, VariationModel};
+use glyphcraft_model::link::{LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source, with_linked_metrics};
+use glyphcraft_model::master_lists::is_list_part;
 use glyphcraft_model::param_names::{STYLE_FLAGS, by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
-    Anchor, Family, Font, Glyph, GlyphTable, HINT_LISTS, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params,
-    Path, Shape, Transform, blue_values, hint_list, replaces_as_written, ufo_classes, ufo_kept,
+    Anchor, Family, Font, Glyph, GlyphTable, HINT_LISTS, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, MetricId, Param,
+    Params, Path, Shape, Transform, blue_values, hint_list, replaces_as_written, ufo_classes, ufo_kept,
 };
 
 use crate::InterpError;
@@ -83,8 +85,8 @@ use crate::{MAX_CACHED_MODELS, MAX_COORDINATE, MAX_GLYPHS, MAX_KERN_PAIRS, MAX_L
 /// The most glyphs one note of the export report names.
 const MAX_NAMED_GLYPHS: usize = 20;
 
-/// Which variation model static instances use (the Font Type setting; a guess on
-/// `fontInfo.fontType`).
+/// Which variation model static instances use (the Font Type setting). Both kinds give the same
+/// result, since no source says how the reference's differ (the guess on `fontInfo.fontType`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ModelKind {
     /// The model anchored at the origin master, as variable fonts use it.
@@ -124,8 +126,9 @@ const WEIGHT_EPSILON: f64 = 1e-12;
 
 const WEIGHT_Y: &str = "InterpolationWeightY";
 const LOCAL_INTERPOLATION: &str = "Local Interpolation";
-/// Master parameters that name another master; the instance font has one master.
-const MASTER_LINKS: [&str; 2] = ["Link Metrics With Master", "Link Metrics With First Master"];
+/// Master parameters that name another master; the instance font has one master, whose widths and
+/// kerning already follow them.
+const MASTER_LINKS: [&str; 2] = [LINK_WITH_MASTER, LINK_WITH_FIRST_MASTER];
 pub(crate) const UFO_GROUPS: &str = "groups.plist";
 const UFO_LIB: &str = "lib.plist";
 
@@ -170,6 +173,20 @@ pub fn adjusts_interpolation(font: &Font, instance: usize) -> bool {
 /// variation model of the masters.
 pub fn master_weights(designspace: &Designspace, location: &Location, options: &InterpOptions) -> Result<Vec<(String, f64)>, InterpError> {
     master_weights_cached(designspace, location, options, &mut ModelCache::new())
+}
+
+/// The weight of each master for what a static instance at `location` takes from them: the ones `style`, the instance that
+/// stands there, states itself, as [`instance_font`] takes them, else [`master_weights`].
+pub fn style_weights(
+    designspace: &Designspace,
+    style: Option<&glyphcraft_model::Instance>,
+    location: &Location,
+    options: &InterpOptions,
+) -> Result<Vec<(String, f64)>, InterpError> {
+    match style.and_then(manual_weights) {
+        Some(manual) => Ok(stated_weights(designspace, &manual)),
+        None => master_weights(designspace, location, options),
+    }
 }
 
 /// [`master_weights`] for the values the masters have beside their glyphs: metrics, font information
@@ -259,7 +276,7 @@ pub fn interpolate_layer_in(
     let at = At { x: location.clone(), y: y_location(designspace, location, options) };
     let mut cache = ModelCache::new();
     let (layers, locations, weights) = glyph_inputs(designspace, glyph, sources, &at, None, options, &mut cache)?;
-    let filled = with_smart_defaults(font, with_vertical_defaults(font, layers.clone()));
+    let filled = with_smart_defaults(font, with_vertical_defaults(font, linked(font, glyph, &layers)));
     let filled: Vec<&Layer> = filled.iter().map(|l| l.as_ref()).collect();
     match combine(&filled, &weights, false, &mut stroke::Issues::default())? {
         Some(mut layer) => {
@@ -395,6 +412,8 @@ pub struct StandIn {
     /// The glyph of the instance font that holds the drawing: the name after a designspace's rules
     /// swapped glyphs.
     pub glyph: String,
+    /// The glyph of the source font that could not be interpolated: its name before the swaps.
+    pub source: String,
     pub error: InterpError,
 }
 
@@ -403,12 +422,15 @@ pub struct StandIn {
 /// looked at, whatever its export flag. A glyph that cannot be interpolated has none.
 pub fn astray_paths(font: &Font, instance: usize, options: &InterpOptions) -> Result<Vec<AstrayPath>, InterpError> {
     let inst = font.instances.get(instance).ok_or(InterpError::UnknownInstance(instance))?;
-    let (designspace, declared) =
-        if options.keep_origin { (Designspace::for_discrete(font, &inst.location)?, None) } else { Designspace::for_static(font, &inst.location)? };
+    let (designspace, declared) = if options.keep_origin {
+        (Designspace::for_discrete(font, &inst.location.in_order(&font.axes))?, None)
+    } else {
+        Designspace::for_static(font, &inst.location.in_order(&font.axes))?
+    };
     let space = Space::new(font, instance, inst, designspace, options)?;
     let anchor = space.designspace.origin().map(|m| m.id.clone()).ok_or_else(|| InterpError::BadMasterSetup("the font has no masters".into()))?;
     let declared_space = match &declared {
-        Some(_) => Some(Space::new(font, instance, inst, Designspace::for_discrete(font, &inst.location)?, options)?),
+        Some(_) => Some(Space::new(font, instance, inst, Designspace::for_discrete(font, &inst.location.in_order(&font.axes))?, options)?),
         None => None,
     };
     let manual = manual_weights(inst);
@@ -455,7 +477,7 @@ pub fn astray_paths(font: &Font, instance: usize, options: &InterpOptions) -> Re
         let mut glyphs: Vec<Arc<Glyph>> =
             all.iter().filter(|g| g.layer(origin).is_some() || !g.layers.iter().any(Layer::is_master_layer)).cloned().collect();
         let names: HashSet<String> = glyphs.iter().map(|g| g.name.clone()).collect();
-        let swaps = crate::doc_rules::swaps_at(&rules, &inst.location, |n| names.contains(n));
+        let swaps = crate::doc_rules::swaps_at(&rules, &inst.location.in_order(&font.axes), |n| names.contains(n));
         let renamed = crate::doc_rules::apply_swaps(&mut glyphs, &swaps).renamed;
         for path in &mut found {
             if let Some(holder) = renamed.get(&path.glyph) {
@@ -470,6 +492,11 @@ pub fn astray_paths(font: &Font, instance: usize, options: &InterpOptions) -> Re
 fn manual_weights(inst: &glyphcraft_model::Instance) -> Option<HashMap<&str, f64>> {
     (inst.manual_interpolation && !inst.interpolation.is_empty())
         .then(|| inst.interpolation.iter().filter(|(_, w)| w.is_finite()).map(|(id, w)| (id.as_str(), *w)).collect())
+}
+
+/// Those weights for every master, in the designspace's order: 0 for one the instance does not name.
+fn stated_weights(designspace: &Designspace, manual: &HashMap<&str, f64>) -> Vec<(String, f64)> {
+    designspace.masters().iter().map(|d| (d.id.clone(), manual.get(d.id.as_str()).copied().unwrap_or(0.0))).collect()
 }
 
 fn parallel_error(glyphs: &[Arc<Glyph>], failure: parallel::Failure<InterpError>) -> InterpError {
@@ -535,8 +562,11 @@ fn build_instance(
 ) -> Result<(Font, Vec<String>, Vec<StandIn>), InterpError> {
     let inst = font.instances.get(instance).ok_or(InterpError::UnknownInstance(instance))?;
     let label = if inst.name.is_empty() { format!("#{instance}") } else { inst.name.clone() };
-    let (designspace, declared) =
-        if options.keep_origin { (Designspace::for_discrete(font, &inst.location)?, None) } else { Designspace::for_static(font, &inst.location)? };
+    let (designspace, declared) = if options.keep_origin {
+        (Designspace::for_discrete(font, &inst.location.in_order(&font.axes))?, None)
+    } else {
+        Designspace::for_static(font, &inst.location.in_order(&font.axes))?
+    };
     let space = Space::new(font, instance, inst, designspace, options)?;
     let Space { designspace, location, at, .. } = &space;
     // `anchor` is the origin of the model; `origin` the declared one, which everything that does
@@ -549,7 +579,7 @@ fn build_instance(
     }
     // The declared origin's own, for the glyphs the anchor does not have.
     let declared_space = match &declared {
-        Some(_) => Some(Space::new(font, instance, inst, Designspace::for_discrete(font, &inst.location)?, options)?),
+        Some(_) => Some(Space::new(font, instance, inst, Designspace::for_discrete(font, &inst.location.in_order(&font.axes))?, options)?),
         None => None,
     };
     let mut notes = Vec::new();
@@ -574,8 +604,7 @@ fn build_instance(
         Part::Whole => {
             let weights = match &manual {
                 Some(m) => {
-                    let w: Vec<(String, f64)> =
-                        designspace.masters().iter().map(|d| (d.id.clone(), m.get(d.id.as_str()).copied().unwrap_or(0.0))).collect();
+                    let w = stated_weights(designspace, m);
                     MasterWeights { y: w.clone(), x: w }
                 }
                 None => {
@@ -588,7 +617,7 @@ fn build_instance(
                     MasterWeights { x, y }
                 }
             };
-            let master = interpolate_master(font, origin, &weights, &inst.location, Some(inst), &mut notes)?;
+            let master = interpolate_master(font, origin, &weights, &inst.location.in_order(&font.axes), Some(inst), &mut notes)?;
             Some((weights, master))
         }
     };
@@ -637,21 +666,24 @@ fn build_instance(
         let mut issues = stroke::Issues::default();
         let layer = match glyph_inputs(designspace, g, &sources, &at, manual.as_ref(), options, cache).and_then(|(layers, locations, w)| {
             let heaviest = w.x.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(0, |(i, _)| i);
-            let filled = with_smart_defaults(font, with_vertical_defaults(font, layers.clone()));
+            let linked = linked(font, g, &layers);
+            // As fontmake's instancer: the vertical origin is the origin master's, not interpolated.
+            let vert_origin = linked.iter().find(|l| l.master == origin.id && l.is_master_layer()).map(|l| l.info.vert_origin);
+            let fallback = linked.get(heaviest).map(|l| Layer::clone(l));
+            let filled = with_smart_defaults(font, with_vertical_defaults(font, linked));
             let filled: Vec<&Layer> = filled.iter().map(|l| l.as_ref()).collect();
             let mut combined = combine(&filled, &w, false, &mut issues)?;
-            // As fontmake's instancer: the vertical origin is the origin master's, not interpolated.
             if let Some(layer) = combined.as_mut()
-                && let Some(o) = layers.iter().find(|l| l.master == origin.id && l.is_master_layer())
+                && let Some(vert_origin) = vert_origin
             {
-                layer.info.vert_origin = o.info.vert_origin;
+                layer.info.vert_origin = vert_origin;
             }
             if let Some(layer) = combined.as_mut()
                 && options.hoi
             {
                 apply_hoi(designspace, &layers, &locations, &w, layer)?;
             }
-            Ok((combined, layers.get(heaviest).map(|l| Layer::clone(l))))
+            Ok((combined, fallback))
         }) {
             Ok((Some(layer), _)) => layer,
             Ok((None, fallback)) => {
@@ -662,7 +694,7 @@ fn build_instance(
                     failed = Some(incompatible(font, &sources));
                 }
                 if !g.export {
-                    notes.push(format!("glyph `{}` does not export and its layers are not compatible; the instance takes its nearest layer", g.name));
+                    notes.push(format!("glyph `{}` does not export and its layers do not match; the instance takes its nearest layer", g.name));
                 }
                 fallback.ok_or_else(|| incompatible(font, &sources))?
             }
@@ -705,7 +737,7 @@ fn build_instance(
             }
         }
         glyphs.extend(made.glyph);
-        stand_ins.extend(made.failed.map(|error| StandIn { glyph: g.name.clone(), error }));
+        stand_ins.extend(made.failed.map(|error| StandIn { glyph: g.name.clone(), source: g.name.clone(), error }));
     }
     for (names, what) in [
         (
@@ -739,7 +771,7 @@ fn build_instance(
             notes.push(crate::doc_rules::cut_note());
         }
         let names: HashSet<String> = glyphs.iter().map(|g| g.name.clone()).collect();
-        let swaps = crate::doc_rules::swaps_at(rules, &inst.location, |n| names.contains(n));
+        let swaps = crate::doc_rules::swaps_at(rules, &inst.location.in_order(&font.axes), |n| names.contains(n));
         let swapped = crate::doc_rules::apply_swaps(&mut glyphs, &swaps);
         for (old, new) in swapped.failed {
             notes
@@ -754,7 +786,7 @@ fn build_instance(
     }
 
     // As fontmake's instancer: a source that states classes gives them to the instance on it.
-    let categories = source_categories(font, &inst.location);
+    let categories = source_categories(font, &inst.location.in_order(&font.axes));
     if let Some(categories) = categories {
         let read_from = ufo_classes::read_source(font);
         take_categories(categories, read_from.as_deref().unwrap_or(origin), &mut glyphs);
@@ -766,7 +798,7 @@ fn build_instance(
         return Ok((out, notes, stand_ins));
     };
     if glyphcraft_model::is_ufo_family(font.source.format) {
-        ufo_instance_info(font, &inst.location, &weights.x, &mut out, &mut master);
+        ufo_instance_info(font, &inst.location.in_order(&font.axes), &weights.x, &mut out, &mut master);
     }
     let mut kerning = interpolate_kerning(font, &weights.x, &origin.id, options.round_kerning)?;
     if let Some(categories) = categories {
@@ -903,7 +935,7 @@ pub fn instances_beyond_masters(font: &Font, instances: &[usize]) -> Vec<Vec<usi
         .iter()
         .map(|&i| {
             let Some(inst) = font.instances.get(i).filter(|inst| inst.kind.as_deref() != Some("variable")) else { return Vec::new() };
-            let own = regions::has_discrete_axes(font).then(|| Designspace::for_discrete(font, &inst.location).ok()).flatten();
+            let own = regions::has_discrete_axes(font).then(|| Designspace::for_discrete(font, &inst.location.in_order(&font.axes)).ok()).flatten();
             let modelled = own.as_ref().or(designspace.as_ref()).and_then(|ds| {
                 let location = ds.instance_location(font, i).ok()?;
                 Some(axes_beyond_masters(ds, &location).into_iter().filter_map(|k| ds.axes().get(k).map(|a| a.font_axis)).collect())
@@ -911,8 +943,8 @@ pub fn instances_beyond_masters(font: &Font, instances: &[usize]) -> Vec<Vec<usi
             modelled.unwrap_or_else(|| {
                 (0..font.axes.len())
                     .filter(|&k| {
-                        let (lo, hi) = span(font.masters.iter().map(|m| glyphcraft_model::axes::design_value(&m.location, k)));
-                        let v = glyphcraft_model::axes::design_value(&inst.location, k);
+                        let (lo, hi) = span(font.masters.iter().map(|m| m.location.design(&font.axes, k)));
+                        let v = inst.location.design(&font.axes, k);
                         lo <= hi && (v < lo || v > hi)
                     })
                     .collect()
@@ -1115,14 +1147,17 @@ fn share_out(weights: &mut [f64], total: f64, origin: usize) {
 
 /// `out`, the linear interpolation of `layers` (at `locations`, internal coordinates) with
 /// `weights`, with its nodes bent along the layers' higher-order interpolation curves
-/// ([`crate::hoi::apply`]). Layers without curves leave it untouched.
+/// ([`crate::hoi::apply`]), the layers as [`combine`] reads them. Layers without curves leave it
+/// untouched.
 fn apply_hoi(designspace: &Designspace, layers: &[&Layer], locations: &[Location], weights: &Weights, out: &mut Layer) -> Result<(), InterpError> {
     if !layers.iter().any(|l| hoi::has_curves(l)) {
         return Ok(());
     }
+    let resolved: Vec<Cow<Layer>> = layers.iter().map(|l| l.resolved()).collect();
+    let layers: Vec<&Layer> = resolved.iter().map(|l| &**l).collect();
     let normalized = locations.iter().map(|l| designspace.to_normalized(l).map(|n| n.0)).collect::<Result<Vec<_>, _>>()?;
     let tags: Vec<&str> = designspace.axes().iter().map(|a| a.tag.as_str()).collect();
-    hoi::apply(out, layers, &normalized, &weights.x, &weights.y, &tags)
+    hoi::apply(out, &layers, &normalized, &weights.x, &weights.y, &tags)
 }
 
 fn incompatible(font: &Font, sources: &GlyphSources) -> InterpError {
@@ -1230,25 +1265,24 @@ fn plan(layers: &[&Layer]) -> Option<Plan> {
     })
 }
 
+/// `layers` of `glyph` with the widths of the masters they follow ([`with_linked_metrics`]).
+fn linked<'l>(font: &Font, glyph: &'l Glyph, layers: &[&'l Layer]) -> Vec<std::borrow::Cow<'l, Layer>> {
+    layers.iter().copied().map(|l| with_linked_metrics(font, glyph, l)).collect()
+}
+
 /// `layers` with the vertical advance a layer leaves unstated made explicit when another layer
 /// states one: the typographic ascender minus descender of the layer's master. The UFO reader
 /// drops a stated value that equals the default, so a master at the default would otherwise stop
 /// the others' from interpolating.
-fn with_vertical_defaults<'l>(font: &Font, layers: Vec<&'l Layer>) -> Vec<std::borrow::Cow<'l, Layer>> {
-    use std::borrow::Cow;
+fn with_vertical_defaults<'l>(font: &Font, layers: Vec<std::borrow::Cow<'l, Layer>>) -> Vec<std::borrow::Cow<'l, Layer>> {
     let any_width = layers.iter().any(|l| l.info.vert_width.is_some());
     layers
         .into_iter()
-        .map(|l| {
-            let need_width = any_width && l.info.vert_width.is_none();
-            if !need_width {
-                return Cow::Borrowed(l);
+        .map(|mut l| {
+            if any_width && l.info.vert_width.is_none() {
+                l.to_mut().info.vert_width = Some(default_vertical_advance(font, &l.master));
             }
-            let mut layer = l.clone();
-            if need_width {
-                layer.info.vert_width = Some(default_vertical_advance(font, &l.master));
-            }
-            Cow::Owned(layer)
+            l
         })
         .collect()
 }
@@ -1367,7 +1401,8 @@ fn is_one(w: f64) -> bool {
 }
 
 /// `layers` combined with `weights`; `None` when they are not compatible. A source with weight
-/// one and all others zero is copied. With `round`, the width, coordinates, component positions
+/// one and all others zero is copied. The others are combined as the outline has them
+/// ([`Layer::resolved`]). With `round`, the width, coordinates, component positions
 /// and anchors are rounded as fontmake rounds an instance's glyphs; scales, angles, smart
 /// values and stroke values ([`stroke::blend`]) are not.
 fn combine(layers: &[&Layer], weights: &Weights, round: bool, issues: &mut stroke::Issues) -> Result<Option<Layer>, InterpError> {
@@ -1391,6 +1426,9 @@ fn combine(layers: &[&Layer], weights: &Weights, round: bool, issues: &mut strok
     let (used, used_weights) =
         (kept.iter().filter_map(|&k| layers.get(k).copied()).collect::<Vec<&Layer>>(), Weights { x: pick(&weights.x), y: pick(&weights.y) });
     let (layers, weights) = if used.is_empty() { (layers, weights) } else { (used.as_slice(), &used_weights) };
+    let resolved: Vec<Cow<Layer>> = layers.iter().map(|l| l.resolved()).collect();
+    let layers: Vec<&Layer> = resolved.iter().map(|l| &**l).collect();
+    let layers = layers.as_slice();
     let Some(plan) = plan(layers) else { return Ok(None) };
     let heaviest = weights.x.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(0, |(i, _)| i);
     let Some(template) = layers.get(heaviest) else { return Ok(None) };
@@ -1674,29 +1712,31 @@ fn interpolate_master(
     let masters: HashMap<&str, &Master> = font.masters.iter().map(|m| (m.id.as_str(), m)).collect();
     let get = |id: &str| masters.get(id).copied();
     let mut out = origin.clone();
-    out.location = location.to_vec();
-    let metric_count = font.metrics.len().max(origin.metric_values.len());
-    out.metric_values.resize(metric_count, Default::default());
-    for (i, mv) in out.metric_values.iter_mut().enumerate() {
-        let value = |id: &str| get(id).map(|m| m.metric_values.get(i).copied().unwrap_or_default());
+    out.location = font.axes.at(location.iter().copied());
+    let beyond = origin.metric_values.keys().copied().filter(|metric| font.metrics.place(*metric).is_none());
+    let metrics: Vec<MetricId> = font.metrics.iter().map(|def| def.id).chain(beyond).collect();
+    for metric in metrics {
+        let value = |id: &str| get(id).map(|m| m.metric_values.on(metric).copied().unwrap_or_default());
+        let mut mv = origin.metric_values.on(metric).copied().unwrap_or_default();
         if let Some(pos) = weighted(&weights.y, |id| value(id).map(|v| v.pos)) {
             mv.pos = pos;
         }
         if let Some(over) = weighted(&weights.y, |id| value(id).map(|v| v.over)) {
             mv.over = over;
         }
+        out.metric_values.set(metric, mv);
     }
-    for (i, v) in out.stem_values.iter_mut().enumerate() {
+    for stem in origin.stem_values.keys().copied() {
         // A horizontal stem is measured vertically.
-        let horizontal = font.stems.get(i).is_some_and(|s| s.horizontal);
+        let horizontal = font.stems.iter().any(|s| s.id == stem && s.horizontal);
         let w = if horizontal { &weights.y } else { &weights.x };
-        if let Some(sum) = weighted(w, |id| get(id).and_then(|m| m.stem_values.get(i).copied())) {
-            *v = sum;
+        if let Some(sum) = weighted(w, |id| get(id).and_then(|m| m.stem_values.on(stem).copied())) {
+            out.stem_values.set(stem, sum);
         }
     }
-    for (i, v) in out.number_values.iter_mut().enumerate() {
-        if let Some(sum) = weighted(&weights.x, |id| get(id).and_then(|m| m.number_values.get(i).copied())) {
-            *v = sum;
+    for number in origin.number_values.keys().copied() {
+        if let Some(sum) = weighted(&weights.x, |id| get(id).and_then(|m| m.number_values.on(number).copied())) {
+            out.number_values.set(number, sum);
         }
     }
     let zone_count = origin.zones.len();
@@ -1958,6 +1998,12 @@ fn interpolate_hint_lists<'a>(
 const NOT_INTERPOLATED: [&str; 7] =
     ["postscriptWindowsCharacterSet", "year", "postscriptUniqueID", "macintoshFONDFamilyID", "woffMajorVersion", "woffMinorVersion", "Scale to UPM"];
 
+/// Whether [`ufo_instance_info`] interpolates the number `name`: not one of [`NOT_INTERPOLATED`], nor a flag of
+/// `openTypeOS2Selection`, a list of bits that ufo2ft copies from the default source as well.
+fn is_interpolated(name: &str) -> bool {
+    !NOT_INTERPOLATED.contains(&name) && !is_list_part(name)
+}
+
 /// The font information of a UFO-family source's instance (`out`, whose one master is `master`):
 /// each number of the font's information that a master does not set itself is interpolated over
 /// the masters, each master taking the font's value where it has none (a designspace's masters
@@ -1971,7 +2017,7 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
     let own_names = by_name(&font.info.params);
     // What the master states, by catalogue name.
     let mut stated: HashSet<String> = by_name(&master.params).into_keys().map(Cow::into_owned).collect();
-    for p in font.info.params.0.iter().filter(|p| !p.disabled && !NOT_INTERPOLATED.contains(&p.name.as_str())) {
+    for p in font.info.params.0.iter().filter(|p| !p.disabled && is_interpolated(&p.name)) {
         let Value::Number(own) = &p.value else { continue };
         let name = catalogue_name(&p.name);
         // The font's short name wins over another spelling beside it.
@@ -2008,7 +2054,7 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
     let mut replaced: HashSet<&str> = HashSet::new();
     let mut interpolated: Vec<Param> = Vec::new();
     for name in names.iter().map(|n| &**n) {
-        if NOT_INTERPOLATED.contains(&name) || MASTER_LINKS.contains(&name) || own_names.contains_key(name) {
+        if !is_interpolated(name) || MASTER_LINKS.contains(&name) || own_names.contains_key(name) {
             continue;
         }
         let mut whole = true;
@@ -2046,15 +2092,15 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
 }
 
 /// `params` with each parameter that is a number, or a list of numbers of one length, on every
-/// weighted master interpolated; the rest as they are. Parameters linking to another master are
-/// dropped.
+/// weighted master interpolated; the rest as they are, the code pages and the bits of `fsSelection` too, which are
+/// lists of what a font has. Parameters linking to another master are dropped.
 fn interpolate_params<'a>(params: &Params, weights: &[(String, f64)], of: impl Fn(&str) -> Option<&'a Params>) -> Params {
     let lists: HashMap<&str, HashMap<Cow<'_, str>, &Param>> =
         weights.iter().filter(|(_, w)| *w != 0.0).filter_map(|(id, _)| Some((id.as_str(), by_name(of(id)?)))).collect();
     let find = |id: &str, name: &str| lists.get(id).and_then(|l| l.get(&*catalogue_name(name))).map(|p| &p.value);
     let mut out = params.clone();
     out.0.retain(|p| !MASTER_LINKS.contains(&p.name.as_str()));
-    for p in out.0.iter_mut().filter(|p| !p.disabled) {
+    for p in out.0.iter_mut().filter(|p| !p.disabled && !is_list_part(&catalogue_name(&p.name))) {
         match &mut p.value {
             Value::Number(n) => {
                 // Whole numbers on every master stay whole, rounded as fontmake rounds them.
@@ -2074,7 +2120,7 @@ fn interpolate_params<'a>(params: &Params, weights: &[(String, f64)], of: impl F
             }
             Value::Array(Array { items, .. }) if !items.is_empty() && items.iter().all(|v| v.as_num().is_some()) => {
                 let len = items.len();
-                // As above: a list of whole numbers (code pages, zones) stays one.
+                // As above: a list of whole numbers (zones) stays one.
                 let whole = weights.iter().filter(|(_, w)| *w != 0.0).all(|(id, _)| {
                     let list = find(id, &p.name).and_then(Value::as_array);
                     list.is_some_and(|a| a.items.iter().all(|v| matches!(v.as_num(), Some(glyphcraft_model::plist::Num::Int(_)))))
@@ -2187,10 +2233,14 @@ fn groups_of(font: &Font, master: Option<&Master>) -> KernGroups {
 /// math: the pair itself, then the second side's group, the first side's group, and both groups;
 /// otherwise zero. The order is the compiled kern lookup's (`compile.kernValueLookup`); fontMath
 /// tries the first side's group before the second. A kerning context a master lacks counts as
-/// zero there. With `round`, the values are rounded half up.
+/// zero there. A master whose metrics are linked counts with the pairs, groups and contexts of the
+/// master it follows ([`metrics_source`]), as in a compiled master and a variable font; its weight
+/// stays its own. With `round`, the values are rounded half up.
 fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str, round: bool) -> Result<Kerning, InterpError> {
     let stored = |v: f64| if round { ot_round(v) } else { v };
-    let weighted_masters: Vec<(&str, f64)> = weights.iter().filter(|(_, w)| *w != 0.0).map(|(id, w)| (id.as_str(), *w)).collect();
+    let source = |id: &str| metrics_source(font, id).map_or_else(|| id.to_string(), |m| m.id.clone());
+    let sources: Vec<(String, f64)> = weights.iter().map(|(id, w)| (source(id), *w)).collect();
+    let weighted_masters: Vec<(&str, f64)> = sources.iter().filter(|(_, w)| *w != 0.0).map(|(id, w)| (id.as_str(), *w)).collect();
     let table = |t: &KernTable, direction: PairDirection| -> Result<KernTable, InterpError> {
         if t.0.is_empty() {
             return Ok(KernTable::default());
@@ -2269,7 +2319,7 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str, rou
             let value = |id: &str| c.values.iter().find(|(m, _)| m == id).map(|(_, v)| *v);
             // A context no weighted master kerns is not in the instance.
             weighted_masters.iter().find_map(|(id, _)| value(id))?;
-            let v = weighted(weights, |id| Some(value(id).unwrap_or(0.0)))?;
+            let v = weighted(&sources, |id| Some(value(id).unwrap_or(0.0)))?;
             Some(KernContext { values: vec![(target.to_string(), stored(v))], ..c.clone() })
         })
         .collect();
@@ -2329,7 +2379,7 @@ mod tests {
     use glyphcraft_model::plist::{Str, Value};
     use glyphcraft_model::{
         AxisRule, Font, Glyph, Hoi, HoiAxis, HoiCurve, Instance, KernFirst, KernTable, Layer, MasterKerning, MetricValue, Node, NodeKind, Param,
-        Path, Rare, Shape,
+        Path, PerAxis, Rare, Shape,
     };
 
     use super::*;
@@ -2349,11 +2399,11 @@ mod tests {
     }
 
     fn instance(name: &str, at: f64) -> Instance {
-        Instance { name: name.into(), location: vec![at], ..Instance::default() }
+        Instance { name: name.into(), location: PerAxis::as_read(vec![at]), ..Instance::default() }
     }
 
     fn with_rules(mut l: Layer, min: Option<f64>, max: Option<f64>) -> Layer {
-        l.info.attrs.axis_rules = vec![AxisRule { min, max }];
+        l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min, max }]);
         l
     }
 
@@ -2372,9 +2422,9 @@ mod tests {
         let mut glyphs = vec![glyph("n", vec![layer("thin", "thin", vec![rect(100.0)]), black])];
         glyphs.extend(extra);
         let mut thin = master("thin", "Thin", &[100.0]);
-        thin.metric_values = vec![MetricValue { pos: 500.0, over: 10.0 }];
+        thin.metric_values = glyphcraft_model::Keyed::as_read(vec![MetricValue { pos: 500.0, over: 10.0 }]);
         let mut bold = master("black", "Black", &[900.0]);
-        bold.metric_values = vec![MetricValue { pos: 540.0, over: 20.0 }];
+        bold.metric_values = glyphcraft_model::Keyed::as_read(vec![MetricValue { pos: 540.0, over: 20.0 }]);
         let instances = at.iter().map(|&v| instance(&format!("I{v}"), v)).collect();
         font_with(&[("Weight", "wght")], vec![thin, bold], instances, glyphs)
     }
@@ -2396,7 +2446,7 @@ mod tests {
         };
         let masters = ids.iter().map(|id| master(id, at(id).0, &at(id).1)).collect();
         let n = glyph("n", ids.iter().map(|id| layer(id, id, vec![rect(width(id))])).collect());
-        let narrow = Instance { name: "Narrow".into(), location: vec![650.0, 60.0], ..Instance::default() };
+        let narrow = Instance { name: "Narrow".into(), location: PerAxis::as_read(vec![650.0, 60.0]), ..Instance::default() };
         font_with(&[("Weight", "wght"), ("Width", "wdth")], masters, vec![narrow], vec![n])
     }
 
@@ -2488,8 +2538,8 @@ mod tests {
         let (regular, notes) = instance_font_with_notes(&font, 0, &InterpOptions::default()).unwrap();
         assert!(notes.is_empty(), "{notes:?}");
         assert_eq!(regular.masters.len(), 1);
-        assert_eq!(regular.masters[0].location, [400.0], "the master sits at the instance");
-        assert_eq!(regular.masters[0].metric_values[0], MetricValue { pos: 515.0, over: 13.75 });
+        assert_eq!(regular.masters[0].location, PerAxis::as_read(vec![400.0]), "the master sits at the instance");
+        assert_eq!(regular.masters[0].metric_values.on(regular.metrics[0].id), Some(&MetricValue { pos: 515.0, over: 13.75 }));
         assert_eq!(rect_width(&regular, "n"), 175.0);
         assert_eq!(regular.glyph("n").unwrap().layers[0].width, 575.0);
         assert_eq!(regular.glyph("n").unwrap().layers[0].id, "thin", "the origin master's layer");
@@ -2576,7 +2626,7 @@ mod tests {
     #[test]
     fn an_intermediate_layer_adds_a_source_and_a_third_master_narrows_the_span() {
         let mut brace = layer("thin", "brace", vec![rect(600.0)]);
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         let e = glyph("e", vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0)]), brace]);
         let font = two(&[500.0, 300.0], vec![e]);
         let at = |i: usize| rect_width(&instance_font(&font, i, &InterpOptions::default()).unwrap(), "e");
@@ -2597,6 +2647,29 @@ mod tests {
             )],
         );
         assert_eq!(rect_width(&instance_font(&three, 0, &InterpOptions::default()).unwrap(), "n"), 250.0, "Regular and Black only");
+    }
+
+    #[test]
+    fn a_linked_master_counts_with_the_vertical_metrics_and_contexts_it_follows() {
+        let mut font = two(&[500.0], Vec::new());
+        let link = Param::new(LINK_WITH_FIRST_MASTER, Value::Number(Number::int(1)));
+        Arc::make_mut(&mut font.masters)[1].params.0.push(link);
+        {
+            let mut n = font.glyph_mut("n").unwrap();
+            (n.layers[0].info.vert_width, n.layers[0].info.vert_origin) = (Some(900.0), Some(40.0));
+            (n.layers[1].info.vert_width, n.layers[1].info.vert_origin) = (Some(1100.0), Some(60.0));
+        }
+        let context = KernContext { values: vec![("thin".into(), -30.0), ("black".into(), -90.0)], ..KernContext::default() };
+        Arc::make_mut(&mut font.kerning).context.push(context);
+        let vertical = |font: &Font| {
+            let out = instance_font(font, 0, &InterpOptions::default()).unwrap();
+            let layer = out.glyph("n").unwrap().layers[0].clone();
+            (layer.width, layer.info.vert_width, out.kerning.context[0].values[0].1)
+        };
+        assert_eq!(vertical(&font), (500.0, Some(900.0), -30.0));
+        font.glyph_mut("n").unwrap().layers[0].info.vert_width = None;
+        let default = default_vertical_advance(&font, "thin");
+        assert_eq!(vertical(&font).1, Some((default + 1100.0) / 2.0), "a height it does not state stays its own");
     }
 
     #[test]
@@ -2709,10 +2782,10 @@ mod tests {
         // The normal shape has an intermediate layer at 700, inside the alternate range; the alternate shape, of two
         // paths, has one of its own at 800.
         let mut brace = layer("thin", "brace", vec![rect(5.0)]);
-        brace.info.attrs.coordinates = vec![Some(700.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(700.0)]);
         let pair = |w: f64| vec![rect(w), rect(10.0)];
         let mut both = with_rules(layer("thin", "both", pair(2000.0)), Some(600.0), None);
-        both.info.attrs.coordinates = vec![Some(800.0)];
+        both.info.attrs.coordinates = PerAxis::as_read(vec![Some(800.0)]);
         let g = glyph(
             "a",
             vec![
@@ -2734,7 +2807,7 @@ mod tests {
     #[test]
     fn a_glyph_that_does_not_export_never_fails_the_instance() {
         let mut brace = layer("thin", "brace", vec![rect(5.0)]);
-        brace.info.attrs.coordinates = vec![Some(900.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(900.0)]);
         let mut part = glyph("_part", vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0)]), brace]);
         part.export = false;
         let (out, notes) = instance_font_with_notes(&two(&[500.0], vec![part.clone()]), 0, &InterpOptions::default()).unwrap();
@@ -2942,7 +3015,7 @@ mod tests {
             master("tw", "Thin Wide", &[100.0, 100.0]),
             master("bw", "Black Wide", &[900.0, 100.0]),
         ];
-        let at = |wdth: f64| Instance { name: format!("W{wdth}"), location: vec![500.0, wdth], ..Instance::default() };
+        let at = |wdth: f64| Instance { name: format!("W{wdth}"), location: PerAxis::as_read(vec![500.0, wdth]), ..Instance::default() };
         let font = font_with(&[("Weight", "wght"), ("Width", "wdth")], masters, vec![at(50.0), at(75.0), at(100.0)], vec![o]);
         let node = |i: usize| nodes_of(&instance_font(&font, i, &InterpOptions::default()).unwrap(), "o")[1];
         assert!(close(node(0), (200.0, 100.0)), "on the curve's span: {:?}", node(0));
@@ -2958,7 +3031,7 @@ mod tests {
             "place",
             Value::Array(Array { items: vec![Value::Number(Number::int(pos)), Value::Number(Number::int(width))], ..Default::default() }),
         );
-        glyphcraft_model::Hint { family: Family::Glyphs, value: Value::Dict(d) }
+        glyphcraft_model::Hint::new(Family::Glyphs, Value::Dict(d))
     }
 
     fn guide(name: Option<&str>, y: f64) -> glyphcraft_model::Guide {
@@ -2966,7 +3039,16 @@ mod tests {
     }
 
     fn circle(at: f64, width: f64) -> glyphcraft_model::Annotation {
-        glyphcraft_model::Annotation { kind: "Circle".into(), x: at, y: at, angle: 0.0, text: None, width, extra: glyphcraft_model::Extra::new() }
+        glyphcraft_model::Annotation {
+            id: Default::default(),
+            kind: "Circle".into(),
+            x: at,
+            y: at,
+            angle: 0.0,
+            text: None,
+            width,
+            extra: glyphcraft_model::Extra::new(),
+        }
     }
 
     fn place(layer: &Layer, i: usize) -> Vec<f64> {
@@ -3109,12 +3191,12 @@ mod tests {
         for (name, set, want, noted) in cases {
             let mut font = two(&[100.0, 500.0, 900.0], Vec::new());
             font.source.format = glyphcraft_model::SourceFormat::Designspace;
-            font.stems = Arc::new([true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec());
+            font.stems = [true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec().into();
             let own = [((500.0, 10.0), [40.0, 50.0]), ((540.0, 20.0), [60.0, 90.0])];
             for ((m, values), ((pos, size), stems)) in Arc::make_mut(&mut font.masters).iter_mut().zip(set).zip(own) {
-                m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+                m.metric_values.values_mut().for_each(|v| v.over = 0.0);
                 m.zones = vec![glyphcraft_model::AlignmentZone { pos, size }];
-                m.stem_values = stems.to_vec();
+                m.stem_values = glyphcraft_model::Keyed::as_read(stems.to_vec());
                 if let Some(values) = values {
                     let mut p = Param::new(name, list(values));
                     p.mark_hint_list();
@@ -3139,7 +3221,7 @@ mod tests {
         let mut font = two(&[100.0, 500.0, 900.0], Vec::new());
         font.source.format = glyphcraft_model::SourceFormat::Designspace;
         for (m, values) in Arc::make_mut(&mut font.masters).iter_mut().zip([[480, 496], [520, 540]]) {
-            m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+            m.metric_values.values_mut().for_each(|v| v.over = 0.0);
             let mut p = Param::new(name, list(values));
             p.extra.push(glyphcraft_model::Family::Ufo, glyphcraft_model::AS_WRITTEN, Value::Number(Number::int(1)));
             m.params.0.push(p);
@@ -3152,7 +3234,7 @@ mod tests {
         // A layer of the thin source's UFO at 500 has the list of that UFO.
         let masters = Arc::make_mut(&mut font.masters);
         let mut medium = Master { params: Params::default(), ..masters[0].clone() };
-        (medium.id, medium.name, medium.location) = ("medium".into(), "Medium".into(), vec![500.0]);
+        (medium.id, medium.name, medium.location) = ("medium".into(), "Medium".into(), PerAxis::as_read(vec![500.0]));
         for m in [&mut masters[0], &mut medium] {
             m.extra.insert(glyphcraft_model::Family::Designspace, "filename", Value::String("Thin.ufo".into()));
         }
@@ -3170,13 +3252,13 @@ mod tests {
     #[test]
     fn stem_values_interpolate() {
         let mut font = two(&[100.0, 500.0, 700.0, 900.0], Vec::new());
-        font.stems = Arc::new([true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec());
+        font.stems = [true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec().into();
         for (m, stems) in Arc::make_mut(&mut font.masters).iter_mut().zip([[40.0, 50.0], [60.0, 90.0]]) {
-            m.stem_values = stems.to_vec();
+            m.stem_values = glyphcraft_model::Keyed::as_read(stems.to_vec());
         }
         for (i, want) in [[40.0, 50.0], [50.0, 70.0], [55.0, 80.0], [60.0, 90.0]].into_iter().enumerate() {
             let out = instance_font_with_notes(&font, i, &InterpOptions::default()).unwrap().0;
-            assert_eq!(out.masters[0].stem_values, want, "#{i}");
+            assert_eq!(*out.masters[0].stem_values.in_order(&out.stems), want, "#{i}");
         }
     }
 }

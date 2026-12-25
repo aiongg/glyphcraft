@@ -557,7 +557,7 @@ pub(crate) fn fold(font: &mut Font) -> Option<String> {
     }
     (!apart.is_empty()).then(|| {
         format!(
-            "GlyphCraft's record of the fills of full-colour master layers no longer fits the colour layer list or the outlines and was dropped; the master layers open without colour, their paints as the list has them: {}",
+            "GlyphCraft's record of the fills of full-color master layers no longer fits the color layer list or the outlines and was dropped; the master layers open without color, their paints as the list has them: {}",
             crate::ufo::listed(&apart)
         )
     })
@@ -1192,24 +1192,24 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
     let mut out = Vec::new();
     if attrs > 0 {
         out.push(format!(
-            "the paint attributes of shapes on full-colour layers other than a fill colour or gradient, which the colour layer list does not hold ({attrs})"
+            "the paint attributes of shapes on full-color layers other than a fill color or gradient, which the color layer list does not hold ({attrs})"
         ));
     }
     if layers > 0 {
-        out.push(format!("the names, widths and other layer data of full-colour layers in the colour layer list ({layers})"));
+        out.push(format!("the names, widths and other layer data of full-color layers in the color layer list ({layers})"));
     }
     if pairs > 0 {
-        out.push(format!("the names, widths and other layer data of colour palette layers in the colour layer list ({pairs})"));
+        out.push(format!("the names, widths and other layer data of color palette layers in the color layer list ({pairs})"));
     }
     if masters > 0 {
-        out.push(format!("the full colour of master layers whose paints the reader could not tell from the glyph's other colour layers; they open as full-colour layers of their own ({masters})"));
+        out.push(format!("the full color of master layers whose paints the reader could not tell from the glyph's other color layers; they open as full-color layers of their own ({masters})"));
     }
     if split > 0 {
-        out.push(format!("full-colour layers of several fills, each fill of which opens as a full-colour layer of its own ({split})"));
+        out.push(format!("full-color layers of several fills, each fill of which opens as a full-color layer of its own ({split})"));
     }
     if settled.unlisted > 0 {
         out.push(format!(
-            "colour palette layers of the colour layer list written as UFO layers, because the list cannot hold every palette layer of their glyph ({})",
+            "color palette layers of the color layer list written as UFO layers, because the list cannot hold every palette layer of their glyph ({})",
             settled.unlisted
         ));
     }

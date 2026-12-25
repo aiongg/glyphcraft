@@ -13,6 +13,7 @@ use glyphcraft_model::{Layer, Node, NodeKind, Path, Shape};
 use glyphcraft_pathops::OrderRule;
 
 use super::super::contour_order;
+use super::super::keep_marks::Marks;
 
 /// A segment whose end lies closer than this to the point before it is dropped.
 const MERGE_DISTANCE: f64 = 1.0;
@@ -36,7 +37,17 @@ pub(super) fn clean_up(layer: &mut Layer, original: Option<&Layer>, decimal: boo
             node.x = round(node.x, decimal);
             node.y = round(node.y, decimal);
         }
-        merged += merge_short_segments(path);
+        if !path.has_super_smooth() {
+            merged += merge_short_segments(path);
+            continue;
+        }
+        let settled = path.settled().into_owned();
+        let mut whole = settled.clone();
+        merged += merge_short_segments(&mut whole);
+        if whole != settled {
+            Marks::of([&*path]).put(&mut whole, if decimal { 0.001 } else { 1.0 });
+            *path = whole;
+        }
     }
     if keep_order && let Some(original) = original {
         let old: Vec<&Path> = original
@@ -182,6 +193,32 @@ mod tests {
         let original = [&top, &a, &b, &low];
         let fixed = restore_order(vec![top.clone(), union.clone(), low.clone()], &original);
         assert_eq!(fixed.iter().map(xy).collect::<Vec<_>>(), [xy(&low), xy(&top), xy(&union)]);
+    }
+
+    /// A closed path whose list begins with handles starts at its first node after the clean-up, and a closing curve shorter than
+    /// a unit goes, though neither counts as a merged node; with a super-smooth node as without.
+    #[test]
+    fn what_the_clean_up_changes_without_merging_stays_changed() {
+        let node = |&(x, y, kind): &(f64, f64, NodeKind)| Node::new(x, y, kind);
+        let (off, on, line) = (NodeKind::OffCurve, NodeKind::Curve, NodeKind::Line);
+        let bowl = [(0.0, 0.0, on), (250.0, 0.0, off), (400.0, 150.0, off), (400.0, 400.0, on), (-300.0, 400.0, line)];
+        let turned: Vec<Node> = [(-300.0, 120.0, off), (-100.0, 0.0, off)].iter().chain(&bowl).map(node).collect();
+        let closing = [(0.0, 0.5, line), (0.1, 0.4, off), (0.1, 0.2, off)];
+        let short: Vec<Node> = bowl.iter().chain(&closing).map(node).collect();
+        for (nodes, first, count) in [(turned, (0.0, 0.0, on), 7), (short, (0.0, 0.0, line), 6)] {
+            for marked in [false, true] {
+                let mut path = Path::new(true, nodes.clone());
+                if marked {
+                    path.nodes.iter_mut().filter(|n| n.on_curve()).for_each(|n| n.set_super_smooth(true));
+                }
+                let mut layer = Layer::new("m01", 600.0);
+                layer.shapes = vec![Shape::Path(path)];
+                assert_eq!(clean_up(&mut layer, None, true, true), 0);
+                let Some(Shape::Path(path)) = layer.shapes.first() else { panic!("a path") };
+                let start = path.nodes.first().map(|n| (n.x, n.y, n.kind));
+                assert_eq!((start, path.nodes.len()), (Some(first), count), "marked: {marked}");
+            }
+        }
     }
 
     /// Contours whose node count matches no original contour fall back to the top-point match;

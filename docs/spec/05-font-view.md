@@ -194,6 +194,10 @@ generated again; one written by hand gets a rule. An alternate of `O.ss01` is `O
 `edit.copy` / `edit.paste` in Font View transfer whole glyphs.
 
 - Name clash on paste: the incoming glyph is renamed with the first free `.001`, `.002`, … suffix.
+- Each layer goes to the master at the same place on the same axes with the same name, else to the one of a name each
+  font has once, else to the one at the same place, else to the one of the same name.
+  Ids decide only in the document the glyphs were copied in, since every new font begins at `m01`.
+  Where the fonts have no master in common, their masters go together by their order (ours).
 - Glyphs copied in a font of other units per em are scaled to the target's, in Paste Special and
   Paste After too, unless `scale` is false (`docs/spec/07-import-export.md`, GlyphCraft's
   clipboard).
@@ -244,7 +248,8 @@ Headless parameters `components` and `metricsKeys` pick the other answers; witho
 refuses when either situation arises.
 
 Kerning pairs that name a doomed glyph stay. They are obsolete pairs until Clean Up
-(`kerning.obsoletePairs`).
+(`kerning.obsoletePairs`). Its entries in the audit's ignore list go with it, so a new glyph of that
+name is checked like any other.
 
 ## 4. Glyph data
 

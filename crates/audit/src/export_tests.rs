@@ -396,7 +396,7 @@ fn reports_render_one_line_per_result_and_group_by_check() {
     let doc = sample_doc();
     let text = render(&doc, ExportFormat::Text);
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines, ["FAIL check.outlines.openPath [Test] A/m01: Path 1 is open <b>", "1 failed, 0 warnings, 0 notes; 3 checks passed, 1 skipped"]);
+    assert_eq!(lines, ["FAIL check.outlines.openPath [Test] A/m01: Path 1 is open <b>", "failed: 1, warnings: 0, notes: 0; passed: 3, skipped: 1"]);
 
     let md = render(&doc, ExportFormat::Markdown);
     let open = crate::find("check.outlines.openPath").unwrap();

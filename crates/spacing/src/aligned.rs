@@ -3,11 +3,10 @@
 //! Rows: `metricsKey.autoAlignedDisplay`, `metricsKey.autoAlignedOffset`,
 //! `components.autoAlignMetricsOffsetKeys`, `components.autoAlignMetricsFromBase`.
 //!
-//! A layer that holds only components, at least one of them aligned automatically, takes its
-//! width and its left and right sidebearings from its base components. The alignment itself
-//! lives in `glyphcraft_components` (`align`, `metrics`), which this crate does not depend on;
-//! [`derives_metrics`] repeats its rule for when a layer's width is derived, and an engine test
-//! keeps the two in step.
+//! A layer that holds only components, the first of them set in the row of automatic alignment, takes
+//! its width and its left and right sidebearings from the components in that row. The alignment lives in
+//! `glyphcraft_components` (`align`, `metrics`), which says when a layer's width is derived: the categories
+//! and the anchors of the components have a say in it.
 //!
 //! On such a layer the left, right and width keys do not set the metric:
 //! - a left or right offset key (`=+18`, `=-12`) is applied by alignment itself, so it is in
@@ -16,8 +15,14 @@
 //!   the out-of-sync scan does not list it, and Update Metrics leaves the metric alone.
 //!
 //! The top and bottom sidebearings are not derived; their keys work as on any layer.
+//!
+//! Where the alignment of the first component is on but leaves it in its place, as a period, the metrics are the
+//! designer's and keys apply, except an offset key: there is no derived value to add to, so it gives none. On a
+//! layer whose first component has its alignment off `=+18` is the number 18.
 
-use glyphcraft_model::{Alignment, Font, Layer, Shape};
+use glyphcraft_components::align;
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Glyph, Layer};
 
 use crate::Field;
 use crate::keys::{Body, Key};
@@ -27,22 +32,16 @@ pub fn alignment_off(font: &Font) -> bool {
     font.info.settings.disables_automatic_alignment == Some(true)
 }
 
-/// Whether `layer`'s width and left and right sidebearings come from automatic alignment: the
-/// font option is off, the layer holds no path (nor a drawn shape kept raw), and at least one of
-/// its components is not set to Disabled.
-pub fn derives_metrics(font: &Font, layer: &Layer) -> bool {
-    if alignment_off(font) {
-        return false;
-    }
-    let mut aligned = false;
-    for shape in &layer.shapes {
-        match shape {
-            Shape::Path(_) | Shape::Raw(_) => return false,
-            Shape::Component(c) => aligned |= c.info.alignment != Alignment::Disabled,
-            Shape::Image(_) => {}
-        }
-    }
-    aligned
+/// Whether the width and the left and right sidebearings of `glyph`'s layer `layer` come from automatic
+/// alignment: the font option is off, the layer holds no path (nor a drawn shape kept raw), and its first
+/// component stands in the row ([`align::derives_width`]). `data` is the document's glyph data.
+pub fn derives_metrics(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> bool {
+    align::derives_width(font, data, glyph, layer)
+}
+
+/// [`derives_metrics`] by the built-in glyph data where the caller has none of a document.
+pub fn derives_metrics_with(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, layer: &Layer) -> bool {
+    align::derives_width_with(font, data, glyph, layer)
 }
 
 /// The fields automatic alignment derives: left, right and width.
@@ -50,9 +49,9 @@ pub fn is_derived_field(field: Field) -> bool {
     matches!(field, Field::Left | Field::Right | Field::Width)
 }
 
-/// Whether `field` of `layer` is set by automatic alignment rather than by a key or a number.
-pub fn derived_field(font: &Font, layer: &Layer, field: Field) -> bool {
-    is_derived_field(field) && derives_metrics(font, layer)
+/// Whether `field` of `glyph`'s layer `layer` is set by automatic alignment rather than by a key or a number.
+pub fn derived_field(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, field: Field) -> bool {
+    is_derived_field(field) && derives_metrics(font, data, glyph, layer)
 }
 
 /// Whether `key` is an offset that alignment applies in `field`: `=+N` or `=-N` (layer-local or

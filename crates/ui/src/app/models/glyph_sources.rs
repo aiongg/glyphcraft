@@ -109,7 +109,7 @@ fn build(cx: &mut ProjectCx<'_>) -> Option<GlyphSourcesModel> {
             tag: a.tag.clone(),
             name: a.name.clone(),
             value: *v,
-            external: a.map.to_user(*v),
+            external: a.to_external(*v),
             min: a.external.minimum.min(a.external.maximum),
             max: a.external.minimum.max(a.external.maximum),
             at_origin: near(*v, a.internal.default),

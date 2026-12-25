@@ -58,8 +58,8 @@ craft::ui::words! {
         list: "glyphcraftActions.list" = "Actions";
         action: "glyphcraftActions.action" = "Action";
         menu: "glyphcraftActions.menu" = "Menu";
-        none_found: "glyphcraftActions.noneFound" = "No action matches the search.";
-        choose: "glyphcraftActions.choose" = "Choose an action from the list.";
+        none_found: "glyphcraftActions.noneFound" = "No matching actions";
+        choose: "glyphcraftActions.choose" = "No action selected";
         parameters: "glyphcraftActions.parameters" = "Parameters (JSON)";
         scope: "glyphcraftActions.scope" = "Scope";
         current_glyph: "glyphcraftActions.currentGlyph" = "Current Glyph";
@@ -82,7 +82,7 @@ craft::ui::words! {
         set_title: "glyphcraftActions.setTitle" = "Title";
         steps: "glyphcraftActions.steps" = "Steps";
         step: "glyphcraftActions.step" = "Step";
-        empty_set: "glyphcraftActions.emptySet" = "Add actions to build a set.";
+        empty_set: "glyphcraftActions.emptySet" = "No actions in the set";
         remove: "glyphcraftActions.remove" = "Remove";
         clear: "glyphcraftActions.clear" = "Clear";
         name: "glyphcraftActions.name" = "Name or path";
@@ -474,7 +474,7 @@ fn paint_art(cx: &ContentPainterCx<'_>, rect: Rect, art: &CellArt, wireframe: bo
 /// The action set: its title, its steps, and the buttons that edit, save, open and run it.
 fn sidebar(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, local: &mut Local, sent: &mut Vec<Msg>) {
     Section::new(words.set.clone()).show(ui, |ui, _| {
-        let title = TextField::new(words.set_title.clone(), Bind::given(m.set_title.clone())).id(control_id("setTitle")).show(ui);
+        let title = TextField::new(words.set_title.clone(), Bind::given(m.set_title.clone())).select_on_focus().id(control_id("setTitle")).show(ui);
         if let Some(text) = title.events.committed().filter(|t| **t != m.set_title) {
             sent.push(post(json!({"title": text})));
         }
@@ -509,7 +509,7 @@ fn sidebar(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, local: &mut Loca
                 sent.push(post(json!({"clear": true})));
             }
         });
-        let _ = TextField::new(words.name.clone(), Bind::bound(&mut local.name)).id(control_id("name")).show(ui);
+        let _ = TextField::new(words.name.clone(), Bind::bound(&mut local.name)).select_on_focus().id(control_id("name")).show(ui);
         let typed = local.name.trim().to_string();
         let is_path = typed.contains(['/', '\\']);
         Row::new().wrap(true).show(ui, |ui, _| {

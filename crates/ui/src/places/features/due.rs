@@ -7,10 +7,12 @@ use std::sync::{Arc, Mutex};
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::{Features, Font};
+use glyphcraft_spacing::kerning::KernIndex;
 use serde_json::{Value, json};
 
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
+use crate::places::shared::order::Order;
 use crate::shell::font_info_tabs::EntryKind;
 
 /// The command that brings them up to date, as one undo step.
@@ -27,28 +29,27 @@ const LOOK: f64 = 0.1;
 /// Most entries listed.
 const MOST: usize = 1_000;
 
-/// What the entries are written from. The letters count by their order, which stays the same while one is drawn.
+/// What the entries are written from. The letters count by their order, which stays the same while one is drawn on; both
+/// are held, so that no other can come to their address.
 #[derive(Clone)]
 struct Of {
     document: u64,
     features: Arc<Features>,
-    order: usize,
-    kerning: usize,
+    order: Rc<Order>,
+    kerning: Option<Arc<KernIndex>>,
 }
 
 impl Of {
     fn new(doc: &Doc) -> Of {
-        Of {
-            document: doc.id,
-            features: Arc::clone(&doc.font.features),
-            order: Rc::as_ptr(&doc.order) as *const () as usize,
-            kerning: doc.kerning.as_ref().map_or(0, |k| Arc::as_ptr(k) as *const () as usize),
-        }
+        Of { document: doc.id, features: Arc::clone(&doc.font.features), order: Rc::clone(&doc.order), kerning: doc.kerning.clone() }
     }
 
     fn same(&self, other: &Of) -> bool {
-        let made = |of: &Of| (of.document, of.order, of.kerning);
-        made(self) == made(other) && Arc::ptr_eq(&self.features, &other.features)
+        let kerning = match (&self.kerning, &other.kerning) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        self.document == other.document && Rc::ptr_eq(&self.order, &other.order) && kerning && Arc::ptr_eq(&self.features, &other.features)
     }
 }
 
@@ -114,6 +115,11 @@ impl Due {
     /// What is out of date, as of the last look.
     pub fn list(&self) -> &[(EntryKind, String)] {
         self.done.as_ref().map(|(_, list)| list.as_slice()).unwrap_or_default()
+    }
+
+    /// Whether the code of the feature `tag` is one of those.
+    pub fn feature(&self, tag: &str) -> bool {
+        self.list().iter().any(|(kind, name)| *kind == EntryKind::Feature && name.trim() == tag)
     }
 }
 

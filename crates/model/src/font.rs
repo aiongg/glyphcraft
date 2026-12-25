@@ -10,12 +10,15 @@ use std::sync::Arc;
 use glyphcraft_geom::{BezPath, Point};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::axis_list::{Axes, Defs};
 use crate::features::{Features, Group};
 use crate::glyph::{Component, Glyph, Layer, Path, Shape};
 use crate::glyph_info::check_glyph_info;
+use crate::ids::{AxisId, MetricId, NumberId, ShapeId, StemId, StyleId};
 use crate::info::{Params, Properties, UserData};
 use crate::kerning::Kerning;
 use crate::layer_info::check_layer_info;
+use crate::per_axis::{Keyed, PerAxis};
 use crate::strike::BitmapStrike;
 use crate::{
     Extra, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_GLYPHS, MAX_OUTLINE_ELEMENTS, MAX_UNICODES, ModelError, UPM_RANGE, check_name, in_range,
@@ -88,10 +91,14 @@ pub enum SourceFormat {
     Binary,
 }
 
-/// A font-level metric definition. The masters carry the values, in the same order
-/// ([`Master::metric_values`]).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// A font-level metric definition. The masters carry the values ([`Master::metric_values`]).
+///
+/// Two are equal when they say the same, whichever metrics of their documents they are.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MetricDef {
+    /// Which metric of its document this is, whatever it says and wherever it stands ([`crate::ids`]).
+    #[serde(skip)]
+    pub id: MetricId,
     /// The kind, spelled as the format spells it: [`metric::ASCENDER`] and its neighbours, or any
     /// other text a file uses.
     pub kind: String,
@@ -107,12 +114,19 @@ pub struct MetricDef {
 
 impl MetricDef {
     pub fn new(kind: &str) -> Self {
-        Self { kind: kind.to_string(), name: None, filter: None, extra: Extra::new() }
+        Self { id: MetricId::default(), kind: kind.to_string(), name: None, filter: None, extra: Extra::new() }
     }
 
     /// A plain definition of this kind: no name and no filter.
     pub fn is_plain(&self, kind: &str) -> bool {
         self.kind == kind && self.name.is_none() && self.filter.is_none()
+    }
+}
+
+impl PartialEq for MetricDef {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { id: _, kind, name, filter, extra } = self;
+        *kind == other.kind && *name == other.name && *filter == other.filter && *extra == other.extra
     }
 }
 
@@ -135,9 +149,14 @@ pub struct MetricValue {
     pub over: f64,
 }
 
-/// A stem definition. The masters carry the widths, in the same order ([`Master::stem_values`]).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// A stem definition. The masters carry the widths ([`Master::stem_values`]).
+///
+/// Two are equal when they say the same, whichever stems of their documents they are.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct StemDef {
+    /// Which stem of its document this is, whatever it says and wherever it stands ([`crate::ids`]).
+    #[serde(skip)]
+    pub id: StemId,
     /// May be empty: format version 2 stems have no names.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
@@ -151,19 +170,41 @@ pub struct StemDef {
     pub extra: Extra,
 }
 
-/// A named number, usable in feature code and metrics keys. The masters carry the values, in the
-/// same order ([`Master::number_values`]).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+impl PartialEq for StemDef {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { id: _, name, horizontal, filter, extra } = self;
+        *name == other.name && *horizontal == other.horizontal && *filter == other.filter && *extra == other.extra
+    }
+}
+
+/// A named number, usable in feature code and metrics keys. The masters carry the values
+/// ([`Master::number_values`]).
+///
+/// Two are equal when they say the same, whichever numbers of their documents they are.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct NumberDef {
+    /// Which number of its document this is, whatever it says and wherever it stands ([`crate::ids`]).
+    #[serde(skip)]
+    pub id: NumberId,
     pub name: String,
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
     pub extra: Extra,
 }
 
+impl PartialEq for NumberDef {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { id: _, name, extra } = self;
+        *name == other.name && *extra == other.extra
+    }
+}
+
 /// A guideline: a line through a point at an angle in degrees, stored as the source states it
 /// (`docs/spec/30-source-formats.md` § 2.9 has the open question on its direction).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Guide {
+    /// Which one of the open document this is. It is in no file and no part of what two guides are compared by.
+    #[serde(skip)]
+    pub id: ShapeId,
     /// As stored: for a guide referenced to the right, the distance from the right sidebearing.
     #[serde(default)]
     pub x: f64,
@@ -196,6 +237,24 @@ pub struct Guide {
     pub identifier: Option<String>,
     #[serde(default, skip_serializing_if = "crate::guide_follow::no_unknown_data", serialize_with = "crate::guide_follow::serialize_unknown_data")]
     pub extra: Extra,
+}
+
+impl PartialEq for Guide {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { id: _, x, y, angle, name, locked, angle_locked, show_measurement, filter, orientation, color, identifier, extra } = self;
+        *x == other.x
+            && *y == other.y
+            && *angle == other.angle
+            && *name == other.name
+            && *locked == other.locked
+            && *angle_locked == other.angle_locked
+            && *show_measurement == other.show_measurement
+            && *filter == other.filter
+            && *orientation == other.orientation
+            && *color == other.color
+            && *identifier == other.identifier
+            && *extra == other.extra
+    }
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -271,8 +330,14 @@ pub enum StyleClass {
 ///
 /// The user-to-design map of the axes is the font's `Axis Mappings` parameter, as in the
 /// reference's format; [`crate::axes`] derives what a source does not state.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+///
+/// Two are equal when they say the same, whichever axes of their documents they are.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Axis {
+    /// Which axis of its document this is, whatever it is called and wherever it stands
+    /// ([`crate::ids`]).
+    #[serde(skip)]
+    pub id: AxisId,
     pub name: String,
     /// The OpenType axis tag. A source may write a longer one, whose first four characters are
     /// the exported tag.
@@ -297,6 +362,21 @@ pub struct Axis {
     pub ordering: Option<u32>,
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
     pub extra: Extra,
+}
+
+impl PartialEq for Axis {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { id: _, name, tag, hidden, range, values, label_names, labels, ordering, extra } = self;
+        *name == other.name
+            && *tag == other.tag
+            && *hidden == other.hidden
+            && *range == other.range
+            && *values == other.values
+            && *label_names == other.label_names
+            && *labels == other.labels
+            && *ordering == other.ordering
+            && *extra == other.extra
+    }
 }
 
 /// An axis's minimum, default and maximum in user coordinates.
@@ -338,14 +418,20 @@ pub struct AxisLabel {
 }
 
 /// A named instance: a static font to export, or another export setting.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+///
+/// Two are equal when they say the same, whichever entries of their documents they are.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Instance {
+    /// Which entry of its document this is, whatever it is called and wherever it stands
+    /// ([`crate::ids`]).
+    #[serde(skip)]
+    pub style_id: StyleId,
     /// The style name (may be empty: format version 4 keeps it among the instance's properties).
     #[serde(default)]
     pub name: String,
-    /// Design-space coordinates, parallel to [`Font::axes`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub location: Vec<f64>,
+    /// Design-space coordinates.
+    #[serde(default, skip_serializing_if = "PerAxis::is_empty", serialize_with = "crate::per_axis::write")]
+    pub location: PerAxis<f64>,
     /// Whether the instance is exported.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub exports: bool,
@@ -355,7 +441,8 @@ pub struct Instance {
     pub params: Params,
     #[serde(default, skip_serializing_if = "UserData::is_empty")]
     pub user_data: UserData,
-    /// The instance's id (format version 4).
+    /// The name the file gives the entry (format version 4), which is data. Which entry this is
+    /// says [`Instance::style_id`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     /// What the instance makes, as the reference names it (`variable` for a variable font's
@@ -389,6 +476,50 @@ pub struct Instance {
     pub extra: Extra,
 }
 
+impl PartialEq for Instance {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            style_id: _,
+            name,
+            location,
+            exports,
+            properties,
+            params,
+            user_data,
+            id,
+            kind,
+            visible,
+            weight_class,
+            width_class,
+            is_bold,
+            is_italic,
+            link_style,
+            interpolation,
+            manual_interpolation,
+            style_map_stated,
+            extra,
+        } = self;
+        *name == other.name
+            && *location == other.location
+            && *exports == other.exports
+            && *properties == other.properties
+            && *params == other.params
+            && *user_data == other.user_data
+            && *id == other.id
+            && *kind == other.kind
+            && *visible == other.visible
+            && *weight_class == other.weight_class
+            && *width_class == other.width_class
+            && *is_bold == other.is_bold
+            && *is_italic == other.is_italic
+            && *link_style == other.link_style
+            && *interpolation == other.interpolation
+            && *manual_interpolation == other.manual_interpolation
+            && *style_map_stated == other.style_map_stated
+            && *extra == other.extra
+    }
+}
+
 /// Which of the two style-map names (family, style) a source states. The others are computed:
 /// compilers derive them from the style name, and a UFO leaves them out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -402,8 +533,9 @@ pub struct StyleMapStated {
 impl Default for Instance {
     fn default() -> Self {
         Self {
+            style_id: StyleId::default(),
             name: String::new(),
-            location: Vec::new(),
+            location: PerAxis::default(),
             exports: true,
             properties: Properties::default(),
             params: Params::default(),
@@ -436,12 +568,12 @@ fn is_true(b: &bool) -> bool {
 pub struct Master {
     pub id: String,
     pub name: String,
-    /// Design-space coordinates, parallel to [`Font::axes`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub location: Vec<f64>,
-    /// Parallel to [`Font::metrics`]; may be shorter, and a missing value is zero.
-    #[serde(default, rename = "metricValues", skip_serializing_if = "Vec::is_empty")]
-    pub metric_values: Vec<MetricValue>,
+    /// Design-space coordinates.
+    #[serde(default, skip_serializing_if = "PerAxis::is_empty", serialize_with = "crate::per_axis::write")]
+    pub location: PerAxis<f64>,
+    /// For the metrics in [`Font::metrics`]; a missing value is zero.
+    #[serde(default, rename = "metricValues", skip_serializing_if = "Keyed::is_empty", serialize_with = "crate::per_axis::write")]
+    pub metric_values: Keyed<MetricId, MetricValue>,
     /// The icon the master is shown with (the reference's icon names, such as `Light`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
@@ -451,12 +583,12 @@ pub struct Master {
     /// Format version 2's name parts, from which the reference derives the name.
     #[serde(default, skip_serializing_if = "NameParts::is_empty")]
     pub name_parts: NameParts,
-    /// Parallel to [`Font::stems`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub stem_values: Vec<f64>,
-    /// Parallel to [`Font::numbers`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub number_values: Vec<f64>,
+    /// For the stems in [`Font::stems`]; a missing value is zero.
+    #[serde(default, skip_serializing_if = "Keyed::is_empty", serialize_with = "crate::per_axis::write")]
+    pub stem_values: Keyed<StemId, f64>,
+    /// For the numbers in [`Font::numbers`]; a missing value is zero.
+    #[serde(default, skip_serializing_if = "Keyed::is_empty", serialize_with = "crate::per_axis::write")]
+    pub number_values: Keyed<NumberId, f64>,
     /// Alignment zones beyond the metrics' overshoots ([`MetricValue::over`]), which hold most.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub zones: Vec<AlignmentZone>,
@@ -573,6 +705,7 @@ impl Settings {
 /// The parts are behind [`Arc`]s, so cloning a font (an undo snapshot, a background save) copies a
 /// handful of pointers, and an edit copies only what it changes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Font {
     #[serde(default)]
     pub source: Source,
@@ -582,14 +715,14 @@ pub struct Font {
     pub version_major: u16,
     #[serde(default)]
     pub version_minor: u16,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub axes: Arc<Vec<Axis>>,
+    #[serde(default, skip_serializing_if = "Axes::is_empty")]
+    pub axes: Axes,
     #[serde(default)]
-    pub metrics: Arc<Vec<MetricDef>>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub stems: Arc<Vec<StemDef>>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub numbers: Arc<Vec<NumberDef>>,
+    pub metrics: Defs<MetricDef>,
+    #[serde(default, skip_serializing_if = "Defs::is_empty")]
+    pub stems: Defs<StemDef>,
+    #[serde(default, skip_serializing_if = "Defs::is_empty")]
+    pub numbers: Defs<NumberDef>,
     pub masters: Arc<Vec<Master>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instances: Arc<Vec<Instance>>,
@@ -620,6 +753,20 @@ pub struct Font {
     pub bitmap_strikes: Arc<Vec<BitmapStrike>>,
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
     pub extra: Arc<Extra>,
+}
+
+/// A font is written as a file has it ([`Font::as_file`]), whatever happened to its axes and other definitions since it was read.
+impl Serialize for Font {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        // The derived function, which writes the fields as they are.
+        Font::serialize(&*self.as_file(), s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Font {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Font, D::Error> {
+        Font::deserialize(d)
+    }
 }
 
 /// Relative path (with `/`) → contents. In the native file each file is base64 text.
@@ -751,6 +898,19 @@ impl GlyphTable {
         self.get_mut_at(i)
     }
 
+    /// Puts `glyph` at `i`, in the place of one with the same name.
+    pub(crate) fn share_at(&mut self, i: usize, glyph: Arc<Glyph>) {
+        if let Some(slot) = Arc::make_mut(&mut self.order).get_mut(i) {
+            debug_assert_eq!(slot.name, glyph.name);
+            *slot = glyph;
+        }
+    }
+
+    /// Whether another font has this very list, and so all of its glyphs.
+    pub(crate) fn is_shared(&self) -> bool {
+        Arc::strong_count(&self.order) > 1
+    }
+
     /// The glyph pointers themselves, for code that compares snapshots.
     pub fn as_arcs(&self) -> &[Arc<Glyph>] {
         &self.order
@@ -833,7 +993,7 @@ impl Font {
         if !master.name.is_empty() || crate::is_ufo_family(self.source.format) {
             return &master.name;
         }
-        let angle = self.metrics.iter().position(|d| d.is_plain(metric::ITALIC_ANGLE)).and_then(|i| master.metric_values.get(i));
+        let angle = self.metrics.iter().find(|d| d.is_plain(metric::ITALIC_ANGLE)).and_then(|d| master.metric_values.on(d.id));
         if angle.is_some_and(|v| v.pos != 0.0) { "Italic" } else { "Regular" }
     }
 
@@ -855,7 +1015,7 @@ impl Font {
         let master = Master {
             id: master_id.clone(),
             name: "Regular".into(),
-            metric_values: values.iter().zip(overs).map(|(&pos, over)| MetricValue { pos, over }).collect(),
+            metric_values: Keyed::as_read(values.iter().zip(overs).map(|(&pos, over)| MetricValue { pos, over }).collect()),
             ..Default::default()
         };
         let mut glyphs = Vec::new();
@@ -884,10 +1044,10 @@ impl Font {
             units_per_em: 1000,
             version_major: 1,
             version_minor: 0,
-            axes: Arc::default(),
-            metrics: Arc::new(defs.iter().map(|k| MetricDef::new(k)).collect()),
-            stems: Arc::default(),
-            numbers: Arc::default(),
+            axes: Default::default(),
+            metrics: defs.iter().map(|k| MetricDef::new(k)).collect(),
+            stems: Defs::default(),
+            numbers: Defs::default(),
             masters: Arc::new(vec![master]),
             instances: Arc::default(),
             info: Arc::default(),
@@ -914,8 +1074,8 @@ impl Font {
     /// The value of the plain metric `kind` (no name, no filter) for `master`, if the font
     /// defines one. A master without a value for it has zero.
     pub fn metric(&self, master: &Master, kind: &str) -> Option<MetricValue> {
-        let i = self.metrics.iter().position(|d| d.is_plain(kind))?;
-        Some(master.metric_values.get(i).copied().unwrap_or_default())
+        let def = self.metrics.iter().find(|d| d.is_plain(kind))?;
+        Some(master.metric_values.on(def.id).copied().unwrap_or_default())
     }
 
     /// The position of the plain metric `kind` for `master`, or `default` when the font has none.
@@ -929,18 +1089,12 @@ impl Font {
         if !self.masters.iter().any(|m| m.id == master_id) {
             return Err(ModelError::NoSuchMaster(master_id.to_string()));
         }
-        let i = match self.metrics.iter().position(|d| d.is_plain(kind)) {
-            Some(i) => i,
-            None => {
-                Arc::make_mut(&mut self.metrics).push(MetricDef::new(kind));
-                self.metrics.len() - 1
-            }
-        };
+        if !self.metrics.iter().any(|d| d.is_plain(kind)) {
+            self.metrics.edit().push(MetricDef::new(kind));
+        }
+        let Some(id) = self.metrics.iter().find(|d| d.is_plain(kind)).map(|d| d.id) else { return Ok(()) };
         for m in Arc::make_mut(&mut self.masters).iter_mut().filter(|m| m.id == master_id) {
-            if m.metric_values.len() <= i {
-                m.metric_values.resize(i + 1, MetricValue::default());
-            }
-            if let Some(v) = m.metric_values.get_mut(i) {
+            if let Some(v) = m.metric_values.entry(&self.metrics, id) {
                 v.pos = pos;
             }
         }
@@ -950,6 +1104,27 @@ impl Font {
     /// The glyph called `name`.
     pub fn glyph(&self, name: &str) -> Option<&Arc<Glyph>> {
         self.glyphs.get(name)
+    }
+
+    /// The glyph that a character shows: the first exported one with the code point, which is the one a font file maps it to;
+    /// the first one with it where none is exported, so that a draft can still be typed.
+    pub fn encoded_glyph(&self, code: u32) -> Option<&Arc<Glyph>> {
+        self.exported_first().find(|g| g.unicodes.contains(&code))
+    }
+
+    /// Every code point of the font with its [`Font::encoded_glyph`].
+    pub fn encoded_glyphs(&self) -> HashMap<u32, &Arc<Glyph>> {
+        let mut out = HashMap::new();
+        for glyph in self.exported_first() {
+            for code in &glyph.unicodes {
+                out.entry(*code).or_insert(glyph);
+            }
+        }
+        out
+    }
+
+    fn exported_first(&self) -> impl Iterator<Item = &Arc<Glyph>> {
+        self.glyphs.iter().filter(|g| g.export).chain(self.glyphs.iter().filter(|g| !g.export))
     }
 
     /// The glyph for editing. Only this glyph is copied if a snapshot still shares it.
@@ -981,19 +1156,31 @@ impl Font {
         Ok(())
     }
 
-    /// Removes the first glyph called `name`, and its bitmaps and the references to them from the
-    /// strikes when no other glyph has that name.
+    /// Removes the first glyph called `name`, and what [`Font::forget_glyphs`] takes out when no other glyph has that name.
     pub fn remove_glyph(&mut self, name: &str) -> Result<(), ModelError> {
         self.glyphs.remove(name).ok_or_else(|| ModelError::NoSuchGlyph(name.to_string()))?;
-        if self.glyph(name).is_none() && self.bitmap_strikes.iter().any(|s| s.glyph(name).is_some()) {
+        if self.glyph(name).is_none() {
+            self.forget_glyphs(|n| n == name);
+        }
+        Ok(())
+    }
+
+    /// Takes out what belongs to glyphs that are gone, by name: their variation sequences, their bitmaps, and the references
+    /// to them in the bitmaps of other glyphs. A new glyph with one of the names would take these over. Whatever removes
+    /// glyphs from a document calls it.
+    pub fn forget_glyphs(&mut self, gone: impl Fn(&str) -> bool) {
+        if self.info.variation_sequences.iter().any(|s| gone(&s.glyph)) {
+            Arc::make_mut(&mut self.info).variation_sequences.retain(|s| !gone(&s.glyph));
+        }
+        let named = |s: &BitmapStrike| s.glyphs.iter().any(|g| gone(&g.glyph) || g.references.iter().any(|r| gone(&r.glyph)));
+        if self.bitmap_strikes.iter().any(named) {
             for s in Arc::make_mut(&mut self.bitmap_strikes).iter_mut() {
-                s.glyphs.retain(|g| g.glyph != name);
+                s.glyphs.retain(|g| !gone(&g.glyph));
                 for g in s.glyphs.iter_mut() {
-                    g.references.retain(|r| r.glyph != name);
+                    g.references.retain(|r| !gone(&r.glyph));
                 }
             }
         }
-        Ok(())
     }
 
     /// The outline of `glyph` on `master` with its components resolved, in font units.
@@ -1187,7 +1374,7 @@ impl Font {
             if !ids.insert(m.id.as_str()) {
                 return Err(ModelError::DuplicateMaster(m.id.clone()));
             }
-            if !m.metric_values.iter().all(|v| in_range(v.pos) && in_range(v.over)) {
+            if !m.metric_values.values().all(|v| in_range(v.pos) && in_range(v.over)) {
                 return Err(ModelError::BadMetric(if m.name.is_empty() { m.id.clone() } else { m.name.clone() }));
             }
         }
@@ -1244,7 +1431,7 @@ impl Font {
         let label = |what: &str, name: &str| ModelError::NotFinite(format!("{what} `{name}`"));
         if changed(&self.masters, before.map(|b| &b.masters)) {
             for m in self.masters.iter() {
-                let lists = m.location.iter().chain(&m.stem_values).chain(&m.number_values).copied();
+                let lists = m.location.values().chain(m.stem_values.values()).chain(m.number_values.values()).copied();
                 let zones = m.zones.iter().flat_map(|z| [z.pos, z.size]);
                 let guides = m.guides.iter().flat_map(|g| [g.x, g.y, g.angle]);
                 if !finite(lists.chain(zones).chain(guides)) {
@@ -1252,7 +1439,7 @@ impl Font {
                 }
             }
         }
-        if changed(&self.axes, before.map(|b| &b.axes)) {
+        if before.is_none_or(|b| !self.axes.shares(&b.axes)) {
             for a in self.axes.iter() {
                 let range = a.range.iter().flat_map(|r| [r.minimum, r.default, r.maximum]);
                 let labels = a.labels.iter().flat_map(|l| [Some(l.user_value), l.user_minimum, l.user_maximum, l.linked_user_value]).flatten();
@@ -1265,7 +1452,7 @@ impl Font {
             let class = |c: &Option<StyleClass>| if let Some(StyleClass::Number(n)) = c { Some(*n) } else { None };
             for i in self.instances.iter() {
                 let classes = [class(&i.weight_class), class(&i.width_class)].into_iter().flatten();
-                if !finite(i.location.iter().copied().chain(i.interpolation.iter().map(|(_, w)| *w)).chain(classes)) {
+                if !finite(i.location.values().copied().chain(i.interpolation.iter().map(|(_, w)| *w)).chain(classes)) {
                     return Err(label("instance", &i.name));
                 }
             }
@@ -1342,9 +1529,9 @@ impl Font {
             && self.units_per_em == before.units_per_em
             && self.version_major == before.version_major
             && self.version_minor == before.version_minor
-            && arc_eq(&self.metrics, &before.metrics)
-            && arc_eq(&self.stems, &before.stems)
-            && arc_eq(&self.numbers, &before.numbers)
+            && self.metrics == before.metrics
+            && self.stems == before.stems
+            && self.numbers == before.numbers
             && arc_eq(&self.masters, &before.masters)
             && arc_eq(&self.extra, &before.extra)
             && arc_eq(&self.files, &before.files)
@@ -1354,7 +1541,7 @@ impl Font {
             && arc_eq(&self.groups, &before.groups)
             && arc_eq(&self.display_strings, &before.display_strings)
             && self.note == before.note
-            && arc_eq(&self.axes, &before.axes)
+            && self.axes == before.axes
             && arc_eq(&self.instances, &before.instances)
             && arc_eq(&self.info, &before.info)
             && (Arc::ptr_eq(&self.glyphs.order, &before.glyphs.order)

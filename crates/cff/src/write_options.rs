@@ -167,7 +167,7 @@ pub fn apply(table: &[u8], cff2: bool, o: &CffWriteOptions) -> Result<WriteRepor
     };
     if o.optimize_widths == Some(true) {
         if cff2 {
-            report.notes.push("CFF2 charstrings hold no widths: there are none to optimise".into());
+            report.notes.push("CFF2 charstrings hold no widths: there are none to optimize".into());
         } else {
             let (optimised, widths) = optimize_widths_table(&bytes)?;
             report.notes.extend(widths.kept);
@@ -318,7 +318,7 @@ fn flush(pending: &mut Vec<Pending>, form: CharstringForm, max_stack: usize, out
                 for &a in &c.args {
                     encode_t2_number_exact(a, what, out).map_err(encode)?;
                 }
-                out.push(crate::charstring::opcode(c.op).ok_or_else(|| SubrError::Invalid("the specialiser left an unknown operator".into()))?);
+                out.push(crate::charstring::opcode(c.op).ok_or_else(|| SubrError::Invalid("the specializer left an unknown operator".into()))?);
             }
         }
         CharstringForm::General => {

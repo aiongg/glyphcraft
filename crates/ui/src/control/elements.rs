@@ -17,7 +17,7 @@ use craft::behavior::PointerButton;
 use craft::keymap::{Key, Mods};
 use craft::ui::runtime::windows::{Released, WindowHost};
 use egui::accesskit::{Action, Node, NodeId, Role, Toggled};
-use egui::{Context, IdMap, Plugin, Pos2, Rect, Ui, Vec2, ViewportId, WidgetRects, pos2, vec2};
+use egui::{Context, IdMap, Plugin, Pos2, Rect, Ui, Vec2, ViewportId, ViewportIdMap, WidgetRects, pos2, vec2};
 use serde_json::{Map, Value, json};
 
 use super::window_input::{focus_on_press, queued, window, window_name};
@@ -74,6 +74,16 @@ pub fn activate(ctx: &Context) {
 /// Whether a request turned the trees on ([`activate`]): then they say nothing about a screen reader.
 pub fn activated(ctx: &Context) -> bool {
     ctx.plugin_opt::<Tree>().is_some()
+}
+
+/// See [`super::known_as`]. Holds for this pass; while no list is asked for it does nothing.
+pub fn known_as(ctx: &Context, shown: egui::Id, known: egui::Id) {
+    let Some(tree) = ctx.plugin_opt::<Tree>() else { return };
+    let viewport = ctx.viewport_id();
+    let mut tree = tree.lock();
+    if tree.wanted > 0 {
+        tree.known.entry(viewport).or_default().insert(shown.accesskit_id(), known.accesskit_id());
+    }
 }
 
 /// One element of a window, as its last pass showed it. Rectangles are in the window's points.
@@ -259,6 +269,8 @@ struct Tree {
     wanted: u32,
     pass: u64,
     windows: Vec<Window>,
+    /// The nodes of the passes that run now which are listed by the id of another one ([`known_as`]).
+    known: ViewportIdMap<HashMap<NodeId, NodeId>>,
 }
 
 impl Plugin for Tree {
@@ -271,15 +283,17 @@ impl Plugin for Tree {
             return;
         }
         let ctx = ui.ctx().clone();
+        let viewport = ctx.viewport_id();
+        // A pass that is discarded takes its names with it.
+        let known = self.known.remove(&viewport).unwrap_or_default();
         if ctx.will_discard() {
             return;
         }
-        let viewport = ctx.viewport_id();
         let focus = ctx.memory(|memory| memory.focused());
         let read = ctx.viewport(|state| {
             let nodes = state.this_pass.accesskit_state.as_ref()?;
             let focus = nodes.focus_override.or(focus).map(|id| id.accesskit_id());
-            Some(read(&nodes.nodes, &state.this_pass.widgets, egui::accesskit_root_id().accesskit_id(), focus))
+            Some(read(&nodes.nodes, &state.this_pass.widgets, egui::accesskit_root_id().accesskit_id(), focus, &known))
         });
         if let Some((elements, truncated)) = read {
             self.windows.retain(|w| w.viewport != viewport);
@@ -307,8 +321,9 @@ struct Visit {
 }
 
 /// The elements of a tree in reading order, and whether some were left out by the limits. Hidden nodes and what is
-/// below them are left out, and so are the text runs of a field and nameless containers.
-fn read(nodes: &IdMap<Node>, widgets: &WidgetRects, root: NodeId, focus: Option<NodeId>) -> (Vec<Element>, bool) {
+/// below them are left out, and so are the text runs of a field and nameless containers. A node in `known` has the id it is
+/// known by.
+fn read(nodes: &IdMap<Node>, widgets: &WidgetRects, root: NodeId, focus: Option<NodeId>, known: &HashMap<NodeId, NodeId>) -> (Vec<Element>, bool) {
     let by_node: HashMap<NodeId, (egui::Id, &Node)> = nodes.iter().map(|(id, node)| (id.accesskit_id(), (*id, node))).collect();
     let mut elements = Vec::new();
     let mut seen: HashSet<NodeId> = HashSet::new();
@@ -335,7 +350,7 @@ fn read(nodes: &IdMap<Node>, widgets: &WidgetRects, root: NodeId, focus: Option<
         let container = matches!(node.role(), Role::Unknown | Role::GenericContainer);
         if visit.node != root && (!container || acts || !label.is_empty()) {
             elements.push(Element {
-                id: visit.node.0,
+                id: known.get(&visit.node).unwrap_or(&visit.node).0,
                 role: node.role(),
                 label: label.clone(),
                 value: node.value().map(cut),

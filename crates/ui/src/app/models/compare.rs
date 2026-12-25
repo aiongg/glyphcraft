@@ -2,6 +2,7 @@
 //! only while it shows.
 
 use craft::ui::contract::{PlainData, Tracked};
+use glyphcraft_engine::{DocState, doc_ref};
 use serde_json::{Map, Value, json};
 
 use super::ProjectCx;
@@ -96,6 +97,9 @@ pub(crate) fn number_text(v: &Value) -> String {
 /// An open document as the side pickers list it.
 #[derive(PlainData, Clone, Debug, Default, PartialEq)]
 pub struct DocChoice {
+    /// The document's id.
+    pub id: u64,
+    /// Its title, or what tells it from another of that title.
     pub title: String,
     /// `(id, name)` of each master.
     pub masters: Vec<(String, String)>,
@@ -129,9 +133,9 @@ pub enum DiffLine {
 #[derive(PlainData, Clone, Debug, Default, PartialEq)]
 pub struct CompareFontsModel {
     pub documents: Vec<DocChoice>,
-    /// Each side's document position and master id (empty: the first master).
-    pub left: Option<(usize, String)>,
-    pub right: Option<(usize, String)>,
+    /// Each side's document, by id, and master id (empty: the first master); `None` once the document was closed.
+    pub left: Option<(u64, String)>,
+    pub right: Option<(u64, String)>,
     pub rows: Vec<DiffRow>,
     /// The headings and the rows of the expanded categories, in list order.
     pub lines: Vec<DiffLine>,
@@ -226,8 +230,11 @@ fn stamp(cx: &ProjectCx<'_>, side: &CompareSide) -> (u64, u64, String) {
     (side.document, revision, side.master.clone())
 }
 
-fn position(cx: &ProjectCx<'_>, document: u64) -> Option<usize> {
-    cx.session.documents().iter().position(|d| d.id == document)
+/// The open documents, for the side pickers.
+fn doc_choices(cx: &ProjectCx<'_>) -> Vec<DocChoice> {
+    let labels = doc_ref::choices(cx.session, |_| true).into_iter().map(|(_, label)| label);
+    let masters = |d: &DocState| d.font.masters.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
+    cx.session.documents().iter().zip(labels).map(|(d, title)| DocChoice { id: d.id, title, masters: masters(d) }).collect()
 }
 
 /// Asks `compareFonts.diff` again while the panel shows and a side or one of its documents moved. Runs on every
@@ -245,20 +252,16 @@ pub fn project_fonts(model: &mut Tracked<CompareFontsModel>, cx: &mut ProjectCx<
     };
     let asked = Some([stamp(cx, &left), stamp(cx, &right)]);
     let mut next = (**model).clone();
+    // Any font may be opened, closed or renamed while the two compared ones stay as they are.
+    next.documents = doc_choices(cx);
     if next.asked != asked {
         next.asked = asked;
-        next.documents = cx
-            .session
-            .documents()
-            .iter()
-            .map(|d| DocChoice { title: d.title.clone(), masters: d.font.masters.iter().map(|m| (m.id.clone(), m.name.clone())).collect() })
-            .collect();
-        let (l, r) = (position(cx, left.document), position(cx, right.document));
-        next.left = l.map(|i| (i, left.master.clone()));
-        next.right = r.map(|i| (i, right.master.clone()));
-        match (l, r) {
-            (Some(l), Some(r)) => {
-                let params = json!({ "left": side_value(l, &left.master), "right": side_value(r, &right.master) });
+        let open = |side: &CompareSide| cx.session.position_of(side.document).map(|_| (side.document, side.master.clone()));
+        next.left = open(&left);
+        next.right = open(&right);
+        match (&next.left, &next.right) {
+            (Some(_), Some(_)) => {
+                let params = json!({ "left": side_value(left.document, &left.master), "right": side_value(right.document, &right.master) });
                 match cx.session.query("compareFonts.diff", &params) {
                     Ok(out) => {
                         let listed = out.get("rows").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
@@ -290,8 +293,8 @@ pub fn project_fonts(model: &mut Tracked<CompareFontsModel>, cx: &mut ProjectCx<
 /// One column: the document it was read from.
 #[derive(PlainData, Clone, Debug, Default, PartialEq)]
 pub struct FamilyColumn {
-    /// The document's position when the table was read.
-    pub document: usize,
+    /// The document's id.
+    pub document: u64,
     pub title: String,
     pub master: String,
 }
@@ -368,7 +371,7 @@ pub fn project_family(model: &mut Tracked<CompareFamilyModel>, cx: &mut ProjectC
                                 let document = usize::try_from(c.get("document")?.as_u64()?).ok()?;
                                 let doc = docs.get(document)?;
                                 let master = c.get("master").and_then(Value::as_str).unwrap_or_default().to_string();
-                                Some(FamilyColumn { document, title: doc.title.clone(), master })
+                                Some(FamilyColumn { document: doc.id, title: doc.title.clone(), master })
                             })
                             .collect()
                     })

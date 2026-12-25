@@ -5,7 +5,7 @@ use egui::{Modifiers, PointerButton, vec2};
 use glyphcraft_model::{Component, Shape};
 use serde_json::{Value, json};
 
-use crate::places::testing::{drag, found, go, key, masters, press, rect, steps, two_axes, wheel, window};
+use crate::places::testing::{choose, drag, element, found, go, key, masters, press, rect, said, steps, two_axes, type_into, wheel, window};
 use crate::testing::TestApp;
 
 fn run(t: &mut TestApp, command: &str, params: Value) {
@@ -168,14 +168,14 @@ fn with_edit_all_masters_an_anchor_moves_in_every_master() {
     }
 }
 
-/// Opens the menu of the row of `mark` and gives its row Add Form for Capitals.
+/// Opens the menu of the row of `mark` and gives its row Add Uppercase Form.
 fn case_row(t: &mut TestApp, mark: &str) -> Value {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let row = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == mark).unwrap()["id"].clone();
     t.ok("ui.click", json!({"element": row, "button": "right"}));
     t.frames(3);
     let all = t.ok("ui.elements", json!({"limit": 2000}));
-    all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Add Form for Capitals").unwrap().clone()
+    all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Add Uppercase Form").unwrap().clone()
 }
 
 #[test]
@@ -227,6 +227,11 @@ fn capitals_that_are_built_with_the_mark_take_the_form_for_capitals() {
     assert_eq!(steps(&t), before + 1);
     assert_eq!(parts(&t, "Hcircumflex"), vec![vec!["H", "acutecomb.case"]; 2]);
     assert_eq!(parts(&t, "hcircumflex"), vec![vec!["h", "acutecomb"]; 2]);
+    // The new form is open in Edit, and the window says what took it.
+    let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
+    assert_eq!((&first["place"], &first["glyph"]), (&json!("edit"), &json!("acutecomb.case")));
+    let said = said(&mut t).to_string();
+    assert!(said.contains("1 glyph uses acutecomb.case"), "{said}");
 }
 
 /// A mark far over its glyph makes the row higher, so that nothing of it is cut off.
@@ -290,4 +295,114 @@ fn a_mark_stands_on_its_glyph_at_the_stops_of_a_further_axis() {
         let near = 2.0 / unit;
         assert!((units - (x - 50.0)).abs() < near && near < 100.0, "{stop}: {units}, {near}");
     }
+}
+
+/// The row of `mark` in the list at the left.
+fn row(t: &mut TestApp, mark: &str) -> Value {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let row = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == mark && !e["toggled"].is_null());
+    row.unwrap_or_else(|| panic!("no row `{mark}` in {all}")).clone()
+}
+
+/// Whether the row of `mark` is the chosen one, and whether it shows.
+fn chosen(t: &mut TestApp, mark: &str) -> (bool, bool) {
+    let row = row(t, mark);
+    (row["toggled"] == true, row["visible"] == true)
+}
+
+/// Types `text` in the dialog of Add Mark, and leaves it by `end`.
+fn add(t: &mut TestApp, text: &str, end: &str) {
+    press(t, "Add Mark");
+    t.ok("ui.dialog.set", json!({"field": "text", "value": text}));
+    t.ok(end, json!({}));
+    t.frames(4);
+}
+
+const OK: &str = "ui.dialog.confirm";
+const CANCEL: &str = "ui.dialog.cancel";
+
+/// The glyph of the character `code`.
+fn named(t: &TestApp, code: u32) -> String {
+    t.app.session.font().unwrap().glyphs.iter().find(|g| g.unicodes.contains(&code)).unwrap().name.clone()
+}
+
+#[test]
+fn a_new_mark_is_chosen_and_in_view_and_pressed_twice_it_opens_in_edit() {
+    let mut t = started();
+    // More marks than the list shows at once. They stand by script and name: zigzagbelowcomb goes behind all of them, then
+    // Gcomb before them.
+    let ends = [0x1DCF, 0x1DDB];
+    let many: Vec<String> = (0x1DC4..=0x1DF5).filter(|code| !ends.contains(code)).map(|code| format!("uni{code:04X}")).collect();
+    run(&mut t, "glyph.addGlyphs", json!({"text": many.join(" ")}));
+    t.frames(3);
+    let ends = ends.map(|code| {
+        add(&mut t, &format!("uni{code:04X}"), OK);
+        let name = named(&t, code);
+        assert_eq!(chosen(&mut t, &name), (true, true), "{name}");
+        name
+    });
+    assert_eq!(chosen(&mut t, &ends[0]), (false, false), "the list is longer than its room");
+
+    let id = row(&mut t, &ends[1])["id"].clone();
+    t.ok("ui.click", json!({"element": id, "count": 2}));
+    t.frames(4);
+    let shown = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
+    assert_eq!((&shown["place"], &shown["glyph"]), (&json!("edit"), &json!(ends[1])));
+}
+
+/// What is chosen after Add Mark, by what was typed and how the dialog was left. Before it the acute is chosen and stands on
+/// the selected o.
+#[test]
+fn add_mark_chooses_the_first_mark_that_was_asked_for() {
+    let rows = [
+        ("a new one", "gravecomb", OK, "gravecomb"),
+        ("the first of several", "eacute tildecomb gravecomb", OK, "tildecomb"),
+        ("a new one before one the font has", "dieresiscomb gravecomb", OK, "gravecomb"),
+        ("one the font has", "dieresiscomb", OK, "dieresiscomb"),
+        ("a letter", "x", OK, "acutecomb"),
+        ("the dialog cancelled", "gravecomb", CANCEL, "acutecomb"),
+    ];
+    for (name, text, end, wanted) in rows {
+        let mut t = started();
+        mark(&mut t, "dieresiscomb", "_top");
+        press(&mut t, "acutecomb on o");
+        assert_eq!(chosen(&mut t, "acutecomb"), (true, true), "{name}");
+        add(&mut t, text, end);
+        assert_eq!(t.ok("ui.dialog.inspect", json!({}))["open"], false, "{name}: nothing is asked");
+        assert_eq!(chosen(&mut t, wanted), (true, true), "{name}");
+        let drawn = t.app.session.font().unwrap().glyph("dieresiscomb").unwrap().layers[0].shapes.len();
+        assert_eq!(drawn, 1, "{name}: a mark the font has stays as it is");
+        // What was cancelled does not come back with the next glyph that is added.
+        if end == CANCEL {
+            run(&mut t, "glyph.addGlyphs", json!({"text": "gravecomb"}));
+            t.frames(3);
+            assert_eq!(chosen(&mut t, "acutecomb"), (true, true), "{name}, added later");
+        }
+    }
+}
+
+/// A list that would not have the new mark gives way to one that has it.
+#[test]
+fn a_new_mark_is_chosen_from_a_search_and_from_the_base_glyphs() {
+    let mut t = started();
+    let field = element(&mut t, "Find mark");
+    type_into(&mut t, &field, "acute");
+    add(&mut t, "gravecomb", OK);
+    assert_eq!(chosen(&mut t, "gravecomb"), (true, true), "the search did not find it");
+    press(&mut t, "Base glyphs");
+    add(&mut t, "tildecomb", OK);
+    assert_eq!(chosen(&mut t, "tildecomb"), (true, true), "the base glyphs were listed");
+}
+
+#[test]
+fn of_the_missing_marks_that_are_added_the_first_is_chosen() {
+    let mut t = started();
+    choose(&mut t, "Panel Menu", "Add Missing Marks…");
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let label = |e: &Value| e["label"].as_str().unwrap_or_default().to_string();
+    let counted = |e: &Value| label(e).strip_prefix("Add ").is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+    let add = all["elements"].as_array().unwrap().iter().find(|e| counted(e)).unwrap();
+    t.ok("ui.click", json!({"element": add["id"]}));
+    t.frames(4);
+    assert_eq!(chosen(&mut t, "gravecomb"), (true, true));
 }

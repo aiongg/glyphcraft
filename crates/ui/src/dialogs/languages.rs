@@ -60,7 +60,7 @@ craft::ui::words! {
         note: "glyphcraftLanguages.note" = "Glyphs, Marks and Export use these letters to tell what a font still lacks. What you change here holds for every font on this computer.";
         search: "glyphcraftLanguages.search" = "Search by name or code";
         languages: "glyphcraftLanguages.languages" = "Languages";
-        nothing: "glyphcraftLanguages.nothing" = "No language has this name. Add Language adds it.";
+        nothing: "glyphcraftLanguages.nothing" = "No matching languages";
         added: template "glyphcraftLanguages.added" = "{script}, added by you";
         changed: template "glyphcraftLanguages.changed" = "{script}, changed";
         more: template "glyphcraftLanguages.more" = "More Languages ({count})";
@@ -410,7 +410,7 @@ fn field<'a>(label: &Label, above: bool) -> Field<'a> {
 fn line(ui: &mut Ui, label: &Label, held: &str, salt: (&str, &str), above: bool) -> Option<String> {
     let mut typed = None;
     field(label, above).show(ui, |ui, _| {
-        let field = TextField::new(label.clone(), Bind::given(held.to_string())).limit(MAX_NAME_CHARS).id_salt(salt);
+        let field = TextField::new(label.clone(), Bind::given(held.to_string())).select_on_focus().limit(MAX_NAME_CHARS).id_salt(salt);
         let field = if above { field.sizing(Sizing::FillWidth) } else { field };
         typed = field.show(ui).events.committed().cloned();
     });

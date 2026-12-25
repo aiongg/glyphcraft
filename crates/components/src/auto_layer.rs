@@ -14,19 +14,23 @@
 //! - [`rebuild_auto_layers`] runs after every font-changing command, before re-alignment. An
 //!   automatic layer whose components all exist holds exactly one component per recipe part, in
 //!   order; until every part exists it holds nothing (pending), and it fills in once the missing
-//!   glyph is added. Positions and width come from automatic alignment, which runs next.
+//!   glyph is added. Positions and width come from automatic alignment, which runs next; the
+//!   alignment of the components is forced, so it places those of every category. One in a file whose
+//!   alignment is left to the layer counts as forced there too. It holds
+//!   nothing either while a part leads back to its glyph (a cycle), and fills in once none does.
 //! - A layer is only rewritten when its shapes differ from what the recipe gives, so a layer
 //!   that is already built keeps its components (and the positions alignment gave them).
-//! - Locked glyphs, recipes that cannot be read and recipes whose parts lead back to the glyph
-//!   (a cycle) are left as they are.
+//! - Locked glyphs and recipes that cannot be read are left as they are. So is a layer of a file that does not hold what its
+//!   recipe gives, until its glyph changes or the recipe gives something else.
 //! - [`stops_anchor_inheritance`] is read by anchor propagation ([`crate::propagate`]).
 
 use std::collections::HashSet;
 
 use glyphcraft_model::fc_keys::AUTO_LAYER_RECIPE;
 use glyphcraft_model::plist::{Str, Value};
-use glyphcraft_model::{Component, Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, Shape};
 
+use crate::metrics::component_names;
 use crate::recipe::parse_recipe;
 use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_BYTES};
 
@@ -165,6 +169,14 @@ fn holds(layer: &Layer, parts: &[String]) -> bool {
     layer.shapes.len() == parts.len() && layer.shapes.iter().zip(parts).all(|(s, p)| matches!(s, Shape::Component(c) if c.glyph == *p))
 }
 
+/// The component an automatic layer gets for `part`. Its alignment is forced: the recipe is all that says where it stands,
+/// so a period of it stands in the row too, which the usual rules leave where it is.
+fn recipe_part(part: &str) -> Component {
+    let mut c = Component::new(part, 0.0, 0.0);
+    c.info.alignment = Alignment::Forced;
+    c
+}
+
 /// `glyph`'s automatic layers rebuilt in `font` where they differ from their recipes; whether
 /// anything changed.
 pub fn rebuild_glyph(font: &mut Font, glyph: &str) -> bool {
@@ -186,15 +198,21 @@ pub fn rebuild_glyph(font: &mut Font, glyph: &str) -> bool {
     let Ok(mut g) = font.glyph_mut(glyph) else { return false };
     for (i, parts) in plans {
         if let Some(layer) = g.layers.get_mut(i) {
-            layer.shapes = parts.iter().map(|p| Shape::Component(Component::new(p.as_str(), 0.0, 0.0))).collect();
+            layer.shapes = parts.iter().map(|p| Shape::Component(recipe_part(p))).collect();
         }
     }
     true
 }
 
+/// What the recipe of each automatic layer of `glyph` gives in `font` ([`wanted_parts`]).
+fn wanted_layers(font: &Font, glyph: &str) -> Vec<Option<Vec<String>>> {
+    font.glyph(glyph).into_iter().flat_map(|g| g.layers.iter()).filter_map(layer_recipe).map(|text| wanted_parts(font, glyph, text)).collect()
+}
+
 /// `new` with the automatic layers that follow its changes since `old` rebuilt: those of the
-/// glyphs that changed, and, when glyphs were added, removed or renamed, those whose recipes
-/// name one of them. Pointer-equal to `new` when nothing is rebuilt. Never fails: a layer that
+/// glyphs that changed, when glyphs were added, removed or renamed, those whose recipes
+/// name one of them, and, when a glyph has other components, those whose recipes give something
+/// else than in `old`: a cycle that is gone or new can close anywhere below a part. Pointer-equal to `new` when nothing is rebuilt. Never fails: a layer that
 /// cannot be rebuilt keeps what it has.
 pub fn rebuild_auto_layers(old: &Font, new: Font) -> Font {
     let changed = crate::metrics::changed_glyphs(old, &new);
@@ -202,7 +220,7 @@ pub fn rebuild_auto_layers(old: &Font, new: Font) -> Font {
 }
 
 /// [`rebuild_auto_layers`] with the glyphs that changed since `old` already known; also returns
-/// the glyphs whose automatic layers it tried to rebuild.
+/// the glyphs whose automatic layers it rebuilt or tried to.
 pub(crate) fn rebuild_auto_layers_for(old: &Font, mut new: Font, changed: &[String]) -> (Font, Vec<String>) {
     if changed.is_empty() {
         return (new, Vec::new());
@@ -226,8 +244,30 @@ pub(crate) fn rebuild_auto_layers_for(old: &Font, mut new: Font, changed: &[Stri
             }
         }
     }
+    let parts = |font: &Font, name: &str| font.glyph(name).map(|g| component_names(g).map(str::to_string).collect::<Vec<_>>());
+    let mut other_parts = changed.iter().any(|n| parts(old, n) != parts(&new, n));
     for name in &targets {
-        rebuild_glyph(&mut new, name);
+        other_parts |= rebuild_glyph(&mut new, name);
+    }
+    if !other_parts {
+        return (new, targets);
+    }
+    let mut known: HashSet<String> = targets.iter().cloned().collect();
+    let automatic: Vec<String> = new.glyphs.iter().filter(|g| has_auto_layer(g) && !known.contains(&g.name)).map(|g| g.name.clone()).collect();
+    // A layer that is rebuilt can end or close a cycle for one looked at before it.
+    for _ in 0..MAX_COMPONENT_DEPTH {
+        let mut rebuilt = false;
+        for name in &automatic {
+            if wanted_layers(old, name) != wanted_layers(&new, name) && rebuild_glyph(&mut new, name) {
+                rebuilt = true;
+                if known.insert(name.clone()) {
+                    targets.push(name.clone());
+                }
+            }
+        }
+        if !rebuilt {
+            break;
+        }
     }
     (new, targets)
 }

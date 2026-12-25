@@ -79,25 +79,26 @@
 //! sidebearings_at_height(font: &Font, layer: &Layer, y: f64) -> Result<Option<(f64, f64)>, EvalError>
 //! measure::measured_outline(font: &Font, layer: &Layer) -> Result<BezPath, EvalError>
 //! glyph_metric / glyph_sidebearings_at_height / measure::glyph_measured_outline: the same, given the layer's glyph too
+//! outline_sidebearings(font: &Font, glyph: &Glyph, layer: &Layer, path: &BezPath) -> Result<Option<(f64, f64)>, EvalError>
 //! measure::crossings(path: &BezPath, y: f64) -> Option<(f64, f64)>;  measure::slant_at(font: &Font, glyph: &Glyph, layer: &Layer, y: f64) -> f64
 //! optical::white(profile: &SideProfile, line: f64, slope: f64) -> Option<Vec<f64>>;  optical::gap(right: &[f64], left: &[f64], rows: Range<usize>, least: f64, most: f64) -> Option<f64>
 //! profile::profiles(outline: &BezPath, band: Band, step: f64) -> Result<(SideProfile, SideProfile), ProfileError>
 //! effective_key<'a>(glyph: &'a Glyph, layer: &'a Layer, field: Field) -> Option<(Scope, &'a str)>
 //! centres_in_width(font: &Font, glyph: &Glyph, layer: &Layer, field: Field) -> bool;  key_centres_in_width(glyph, layer, field, key: &Key) -> bool
-//! evaluate(font: &Font, glyph: &str, layer: &str, field: Field) -> Result<Option<f64>, EvalError>
-//! evaluate_key(font: &Font, glyph: &str, layer: &str, field: Field, key: &Key) -> Result<f64, EvalError>
+//! evaluate(font: &Font, data: &GlyphData, glyph: &str, layer: &str, field: Field) -> Result<Option<f64>, EvalError>
+//! evaluate_key(font: &Font, data: &GlyphData, glyph: &str, layer: &str, field: Field, key: &Key) -> Result<f64, EvalError>
 //! evaluate_with / evaluate_key_with / scan_with / scan_glyph_with / update_order_with: the same, with interp: Option<&dyn LayerAt>
-//! SyncCache::update_with(&mut self, font: &Arc<Font>, interp: Option<&dyn LayerAt>)
+//! SyncCache::update_with(&mut self, font: &Arc<Font>, data: &GlyphData, interp: Option<&dyn LayerAt>)
 //! reference<'a>(font: &Font, glyph: &'a Glyph, from: &Layer, interpolating: bool) -> Option<Referenced<'a>>
 //! layer_location(font: &Font, layer: &Layer) -> Option<Vec<f64>>
-//! scan(font: &Font) -> Vec<Finding>;  scan_glyph(font: &Font, glyph: &Glyph) -> Vec<Finding>
-//! SyncCache::update(&mut self, font: &Arc<Font>);  SyncCache::glyph(&self, name: &str) -> &[Finding]
+//! scan(font: &Font, data: &GlyphData) -> Vec<Finding>;  scan_glyph(font: &Font, data: &GlyphData, glyph: &Glyph) -> Vec<Finding>
+//! SyncCache::update(&mut self, font: &Arc<Font>, data: &GlyphData);  SyncCache::glyph(&self, name: &str) -> &[Finding]
 //! SyncCache::all<'a>(&'a self, font: &'a Font) -> impl Iterator<Item = &'a Finding>
-//! update_order(font: &Font, slots: &[Slot]) -> Vec<Slot>
-//! update_batches_with(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>) -> Vec<Vec<Slot>>
-//! in_sync_with(font, interp, glyph: &Glyph, layer: &Layer, field: Field) -> Option<bool>
+//! update_order(font: &Font, data: &GlyphData, slots: &[Slot]) -> Vec<Slot>
+//! update_batches_with(font: &Font, data: &GlyphData, slots: &[Slot], interp: Option<&dyn LayerAt>) -> Vec<Vec<Slot>>
+//! in_sync_with(font, data, interp, glyph: &Glyph, layer: &Layer, field: Field) -> Option<bool>
 //! metrics_source<'a>(font: &'a Font, master: &str) -> Option<&'a Master>
-//! derives_metrics(font: &Font, layer: &Layer) -> bool;  derived_field(font, layer, field) -> bool
+//! derives_metrics(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> bool;  derived_field(font, data, glyph, layer, field) -> bool
 //! is_offset(key: &Key, field: Field) -> bool
 //! kerning_text::read(text: &str) -> Result<KerningText, ReadError>
 //! kerning_text::write(doc: &KerningText) -> Result<String, WriteError>
@@ -113,7 +114,6 @@ pub mod fea_kern;
 pub mod kerning;
 pub mod kerning_text;
 pub mod keys;
-pub mod link;
 pub mod measure;
 pub mod optical;
 pub mod pfm;
@@ -124,14 +124,14 @@ pub mod sync;
 #[cfg(test)]
 mod tests;
 
-pub use aligned::{derived_field, derives_metrics, is_offset};
+pub use aligned::{derived_field, derives_metrics, derives_metrics_with, is_offset};
 pub use eval::{
     EXTRA_SYNC_THRESHOLD, EvalError, MAX_EXTRA_SYNC_THRESHOLD, SYNC_TOLERANCE, SYNC_TOLERANCE_WIDTH_AND_SIDE, centres_in_width, effective_key,
     evaluate, evaluate_key, evaluate_key_with, evaluate_with, key_centres_in_width,
 };
+pub use glyphcraft_model::link::{self, LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source};
 pub use keys::{Body, Entry, Key, KeyError, KeyErrorKind, Op, Operation, Scope, parse_field, parse_stored};
-pub use link::{LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source};
-pub use measure::{glyph_metric, glyph_sidebearings_at_height, metric, sidebearings_at_height};
+pub use measure::{glyph_metric, glyph_sidebearings_at_height, metric, outline_sidebearings, sidebearings_at_height};
 pub use sync::{
     Finding, Problem, Slot, SyncCache, in_sync_with, scan, scan_glyph, scan_glyph_with, scan_with, update_batches_with, update_order,
     update_order_with,
@@ -257,7 +257,9 @@ pub fn layer_location(font: &Font, layer: &Layer) -> Option<Vec<f64>> {
         return None;
     }
     let master = font.masters.iter().find(|m| m.id == layer.master);
-    (0..font.axes.len()).map(|i| coords.get(i).copied().flatten().or_else(|| master.and_then(|m| m.location.get(i).copied()))).collect()
+    (0..font.axes.len())
+        .map(|i| coords.at_place(&font.axes, i).or_else(|| master.and_then(|m| m.location.in_order(&font.axes).get(i).copied())))
+        .collect()
 }
 
 /// What a key on one layer reads of a referenced glyph.

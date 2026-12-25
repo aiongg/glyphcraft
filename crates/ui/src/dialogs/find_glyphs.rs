@@ -45,7 +45,7 @@ craft::ui::words! {
         results: "glyphcraftFindGlyphs.results" = "Results";
         glyph: "glyphcraftFindGlyphs.glyph" = "Glyph";
         code: "glyphcraftFindGlyphs.code" = "Unicode";
-        nothing: "glyphcraftFindGlyphs.nothing" = "No glyph matches.";
+        nothing: "glyphcraftFindGlyphs.nothing" = "No glyph matches";
     }
 }
 

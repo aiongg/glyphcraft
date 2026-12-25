@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, Master};
+use glyphcraft_model::{Axis, Master, PerAxis};
 use serde_json::{Value, json};
 
 const KEY: &str = "com.glyphcraft.record";
@@ -33,13 +33,13 @@ fn value(s: &mut Session, name: &str) -> Value {
 fn two_masters() -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         let bold = Master {
             id: "m02".into(),
             name: "Bold".into(),
-            location: vec![900.0],
+            location: PerAxis::as_read(vec![900.0]),
             metric_values: masters[0].metric_values.clone(),
             ..Master::default()
         };

@@ -433,7 +433,7 @@ fn each<'a>(font: &'a Font, version: u32, visit: &mut dyn FnMut(Place<'a>, &'a E
     for m in font.masters.iter() {
         let mut keys = vec![(guides, !m.guides.is_empty()), ("customParameters", !m.params.is_empty())];
         if v2 {
-            let stems = |horizontal: bool| font.stems.iter().zip(&m.stem_values).any(|(s, _)| s.horizontal == horizontal);
+            let stems = |horizontal: bool| font.stems.iter().zip(&*m.stem_values.in_order(&font.stems)).any(|(s, _)| s.horizontal == horizontal);
             keys.extend([("horizontalStems", stems(true)), ("verticalStems", stems(false))]);
         } else {
             keys.extend([
@@ -638,7 +638,7 @@ pub(crate) fn losses(font: &Font, version: u32) -> Vec<String> {
         add("the font: the custom parameter `Axes` as the file had it, which could not be read and which the font's axes replace".into());
     }
     if more > 0 {
-        out.push(format!("{more} more values the file had that could not be read"));
+        out.push(format!("{more} more {values} the file had that could not be read", values = glyphcraft_model::noun(more, "value", "values")));
     }
     out
 }
@@ -674,7 +674,11 @@ pub(crate) fn not_read(font: &Font, from: u32, to: u32) -> Vec<String> {
         found.name("the font", "the custom parameter `Axes`");
     }
     if found.more > 0 {
-        found.out.push(format!("{} more values of the version {from} file, kept unread, which version {to} may not read", found.more));
+        found.out.push(format!(
+            "{} more {values} of the version {from} file, kept unread, which version {to} may not read",
+            found.more,
+            values = glyphcraft_model::noun(found.more, "value", "values")
+        ));
     }
     found.out
 }

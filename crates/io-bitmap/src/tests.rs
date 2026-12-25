@@ -62,12 +62,12 @@ fn sample() -> BitmapFont {
 fn glyphs_a_format_cannot_code_are_named() {
     let mut font = sample();
     assert_eq!(pcf_losses(&font), Vec::<String>::new(), "PCF keeps a glyph without a code by its name");
-    assert_eq!(pk_losses(&font), ["1 glyphs have no code and were left out: odd"]);
+    assert_eq!(pk_losses(&font), ["glyphs without a code were left out (1): odd"]);
     font.glyphs[1].encoding = Some(0x1_F600);
     font.glyphs[2].encoding = Some(65);
     let pcf = pcf_losses(&font);
     assert!(matches!(pcf.as_slice(), [a, b] if a.contains("above U+FFFF") && a.ends_with(": wide") && b.ends_with(": odd")), "{pcf:?}");
-    assert_eq!(pk_losses(&font), ["1 glyphs have a code an earlier glyph has and were left out: odd"]);
+    assert_eq!(pk_losses(&font), ["glyphs with a code an earlier glyph has were left out (1): odd"]);
     // What is reported is what the file holds.
     let back = read_pcf(&write_pcf(&font, PcfLayout::default()).unwrap()).unwrap().font;
     assert_eq!(back.glyphs.iter().map(|g| g.encoding).collect::<Vec<_>>(), [Some(65), None, None]);
@@ -167,7 +167,7 @@ fn scalable_widths_beyond_the_limit_are_left_out() {
     for import in [bdf, pcf] {
         assert_eq!(import.font.glyphs, font.glyphs);
         assert_eq!(import.warnings.len(), 1, "{:?}", import.warnings);
-        assert!(import.warnings[0].contains("1 scalable widths"), "{:?}", import.warnings);
+        assert!(import.warnings[0].contains("were left out (1)"), "{:?}", import.warnings);
     }
 }
 

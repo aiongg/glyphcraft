@@ -2,8 +2,8 @@
 //! Instructions dialog, the TrueType Debugger and the Preview Address dialog; and the shell commands that open them and set the Hinting Preview's
 //! scale.
 //!
-//! A shell command records what to open in [`TtState`] (app state); [`run`] opens the dialog on the window's host on
-//! the next pass, copies what it shows into it when the document or the state moved, and posts the commands its
+//! A shell command records what to open in [`TtState`] (app state); the dialog's run function opens it on the window's
+//! host on the next pass, copies what it shows into it when the document or the state moved, and posts the commands its
 //! controls queued.
 
 pub mod debugger;
@@ -33,14 +33,16 @@ pub struct TtState {
     pub debugger: DebuggerState,
     /// The Preview Address dialog (`hint.tt.showPreviewAddress`).
     pub preview_address: preview_address::PreviewAddressState,
-    /// What a shell command asked to open or close, taken by [`run`].
+    /// What a shell command asked to open or close, taken by [`run`] and [`run_definitions`].
     pub asks: Vec<Ask>,
     /// The programs one types and has not parsed yet.
     drafts: Drafts,
     /// The fonts that were taken back to their file since [`run`].
     reverted: Vec<u64>,
-    /// The document revision the open dialogs last read.
+    /// The document revision the Instructions dialog last read.
     read_at: Option<(u64, u64)>,
+    /// The same for the zones or stems editor.
+    list_read_at: Option<(u64, u64)>,
 }
 
 impl TtState {
@@ -56,7 +58,7 @@ impl TtState {
     }
 }
 
-/// A request to [`run`].
+/// A request to [`run`] or [`run_definitions`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
     Instructions(Request),
@@ -164,9 +166,12 @@ fn shown_glyph(app: &GlyphCraftApp) -> Option<String> {
     crate::shell::masters::shown_glyph(app.session.font().ok()?, &app.view).map(|g| g.name.clone())
 }
 
-/// Opens what was asked for, refreshes the open dialogs and posts what they queued.
+/// Opens and closes the Instructions dialog as asked, refreshes it and posts what it queued. It shows the program of the
+/// font in front, and keeps what was typed for each font ([`InstructionsDialog::go_to`]).
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
-    for ask in std::mem::take(&mut app.tt.asks) {
+    let (mine, rest): (Vec<Ask>, Vec<Ask>) = std::mem::take(&mut app.tt.asks).into_iter().partition(|ask| !is_definitions(ask));
+    app.tt.asks = rest;
+    for ask in mine {
         match ask {
             Ask::Instructions(request) => {
                 let doc = app.session.active().map_or(0, |doc| doc.id);
@@ -177,20 +182,13 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
                     dialog.closing = true;
                 }
             }
-            Ask::Definitions(kind, place) => _ = host.open(DefinitionsDialog::new(kind, place)),
+            Ask::Definitions(..) => {}
         }
         app.tt.read_at = None;
     }
-    if host.take::<DebuggerDialog>().is_some() {
-        app.tt.debugger.open = false;
-    }
     let _ = host.take::<InstructionsDialog>();
-    let _ = host.take::<DefinitionsDialog>();
-    debugger_window(host, app);
-    preview_address::run(host, app);
     let revision = app.session.active().map(|d| (d.id, d.revision));
     let moved = app.tt.read_at != revision;
-    let other = app.tt.read_at.is_some_and(|(doc, _)| Some(doc) != revision.map(|(doc, _)| doc));
     app.tt.read_at = revision;
     let reverted = std::mem::take(&mut app.tt.reverted);
     if let Some(dialog) = host.get_mut::<InstructionsDialog>() {
@@ -204,20 +202,40 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         }
         app.sent.append(&mut dialog.outbox);
     }
+}
+
+/// Whether `ask` is for the editor of zones or stems.
+pub fn is_definitions(ask: &Ask) -> bool {
+    matches!(ask, Ask::Definitions(..))
+}
+
+/// Opens the editor of a master's TT zones or TT stems that was asked for, refreshes it and posts what it queued.
+pub fn run_definitions(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    let (mine, rest): (Vec<Ask>, Vec<Ask>) = std::mem::take(&mut app.tt.asks).into_iter().partition(is_definitions);
+    app.tt.asks = rest;
+    for ask in mine {
+        if let Ask::Definitions(kind, place) = ask {
+            host.open(DefinitionsDialog::new(kind, place));
+            app.tt.list_read_at = None;
+        }
+    }
+    let _ = host.take::<DefinitionsDialog>();
+    let revision = app.session.active().map(|d| (d.id, d.revision));
+    let moved = app.tt.list_read_at != revision;
+    app.tt.list_read_at = revision;
     if let Some(dialog) = host.get_mut::<DefinitionsDialog>() {
         if moved {
             dialog.list = app.session.font().ok().and_then(|font| List::at(font, dialog.kind, &dialog.place).ok());
-        }
-        if other {
-            // What was pressed in the last pass was for the font that was in front then.
-            dialog.outbox.clear();
         }
         app.sent.append(&mut dialog.outbox);
     }
 }
 
 /// Opens, refreshes or closes the debugger window to match [`DebuggerState`].
-fn debugger_window(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+pub fn run_debugger(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    if host.take::<DebuggerDialog>().is_some() {
+        app.tt.debugger.open = false;
+    }
     let st = &app.tt.debugger;
     match host.get_mut::<DebuggerDialog>() {
         Some(dialog) => {

@@ -13,12 +13,13 @@ use serde_json::Value;
 
 /// Commands with a name of their own here, without the "…" of a row that asks.
 pub const NAMES: &[(&str, &str)] = &[
-    ("audit.fix", "Fix Faults"),
+    ("audit.fix", "Fix Problems"),
     ("audit.toggleLiveAudit", "Check While Working"),
     ("audit.toggleMarkers", "Show Check Markers"),
     ("dialog.auditKerningExceptions", "Check Kerning Exceptions"),
     ("file.listVersions", "Earlier Versions of the File"),
     ("font.info.set", "Font Info"),
+    ("glyph.componentFromSelection", "Make Component"),
     ("kerning.auditExceptions", "Check Kerning Exceptions"),
     ("layers.addBackupLayer", "New Version"),
     ("layers.setAlternate", "Alternate for Some Weights"),
@@ -36,7 +37,7 @@ pub const NAMES: &[(&str, &str)] = &[
 pub const WORDS: &[(&str, &str)] = &[
     ("Font View", "Glyphs"),
     ("Font Audit", "Checks"),
-    ("Audit Results", "Faults"),
+    ("Audit Results", "Problems"),
     ("Audit Report", "Check Report"),
     ("Audit", "Checks"),
     ("Backup Layer", "Version"),
