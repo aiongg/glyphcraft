@@ -38,6 +38,7 @@ fn script(app: &mut GlyphCraftApp, msg: Msg) {
 }
 
 /// Who brings a font to the front, or closes one.
+#[allow(clippy::type_complexity)]
 const WAYS: [(&str, fn(&mut GlyphCraftApp, Msg)); 2] = [("the person", person), ("a script", script)];
 
 fn activate(index: usize) -> Msg {

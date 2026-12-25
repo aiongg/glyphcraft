@@ -807,6 +807,7 @@ fn within(t: &Transform) -> bool {
 
 /// What `edit` makes of the components of `glyph`'s layer `layer` when it gives those of `edited` the transforms `next`; or why one of
 /// them cannot take it.
+#[allow(clippy::too_many_arguments)]
 fn matching_transforms(
     font: &Font,
     data: &GlyphData,

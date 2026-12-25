@@ -203,7 +203,10 @@ struct Before {
     features: Vec<String>,
 }
 
-/// A ligature the last step made.
+/// Most ligatures whose undo gives a line its letters back.
+const MAX_MADE: usize = 100;
+
+/// A ligature a step made.
 struct Made {
     font: u64,
     span: Span,
@@ -230,7 +233,8 @@ impl Made {
 #[derive(Default)]
 pub struct Ligatures {
     asked: Option<Asked>,
-    made: Option<Made>,
+    /// The last ones, oldest first.
+    made: Vec<Made>,
 }
 
 impl Canvas {
@@ -411,7 +415,7 @@ impl Edit {
         let selected = text.items.selection();
         let caret = text.items.cursor();
         let range = (!selected.is_empty() && self.tool_on().is_some_and(|tool| tool.types()))
-            .then(|| (caret, if caret == selected.start { selected.end } else { selected.start }));
+            .then_some((caret, if caret == selected.start { selected.end } else { selected.start }));
         let before =
             Before { step: font_step(cx), button: self.button, held: self.canvas.held_spot(), range, features: text.features_of(span.row).to_vec() };
         let letters: Vec<&str> = span.letters.iter().map(|name| &**name).collect();
@@ -451,7 +455,15 @@ impl Edit {
         }
         self.show_ligature(&made, cx);
         // Without a step of the font there is nothing to take back: the feature is switched off in Properties.
-        self.ligatures.made = (made.step != made.before.step).then_some(made);
+        if made.step != made.before.step {
+            // What was undone before a new step does not come back.
+            let kept = &mut self.ligatures.made;
+            kept.retain(|other| other.font != made.font || !other.undone);
+            if kept.len() >= MAX_MADE {
+                kept.remove(0);
+            }
+            kept.push(made);
+        }
     }
 
     /// The feature of a ligature changed: that one goes on in the line, so that the glyph stays in view.
@@ -474,29 +486,35 @@ impl Edit {
     /// Undo of the step that made a ligature gives back the selected letters, the tool and the features of the line; redo shows
     /// the ligature again.
     pub(super) fn follow_ligature(&mut self, cx: &mut PlaceCx<'_>) {
-        let Some(made) = &self.ligatures.made else { return };
-        if made.font != cx.view.doc.id || cx.changing() {
+        if self.ligatures.made.is_empty() || cx.changing() {
             return;
         }
-        let now = font_step(cx);
-        let back = !made.undone && now == made.before.step;
-        let again = made.undone && now == made.step;
-        if !(back || again) {
-            return;
+        let (font, now) = (cx.view.doc.id, font_step(cx));
+        let turned = |made: &Made| made.font == font && if made.undone { now == made.step } else { now < made.step };
+        // Of several steps that were taken back at once, the last one first.
+        while let Some(at) = self.ligatures.made.iter().rposition(turned) {
+            let mut made = self.ligatures.made.remove(at);
+            made.undone = !made.undone;
+            if self.turn_ligature(&made, cx) {
+                self.ligatures.made.insert(at, made);
+            }
         }
-        let Some(mut made) = self.ligatures.made.take() else { return };
-        made.undone = back;
+    }
+
+    /// Puts the line of `made` as it is with the ligature, or as it was before it once its step is undone. `false` where the line
+    /// was written in since.
+    fn turn_ligature(&mut self, made: &Made, cx: &mut PlaceCx<'_>) -> bool {
         let (id, row, start) = (made.span.text, made.span.row, made.span.items.start);
         // A line that was written in since has other letters there.
-        let (now, then) = if again { (&*made.items, made.shown()) } else { (made.shown(), &*made.items) };
+        let (now, then) = if made.undone { (made.shown(), &*made.items) } else { (&*made.items, made.shown()) };
         if !self.canvas.stands((id, row), start, now) {
-            return;
+            return false;
         }
         if made.instead.is_some() {
             self.canvas.put_instead(id, start..start.saturating_add(now.len()), then.to_vec());
         }
-        if again {
-            self.show_ligature(&made, cx);
+        if !made.undone {
+            self.show_ligature(made, cx);
         } else {
             let features = self.canvas.stack.get(id).map(|text| text.features_of(row).to_vec());
             if features.as_ref() == Some(&made.features) {
@@ -514,6 +532,6 @@ impl Edit {
                 _ => {}
             }
         }
-        self.ligatures.made = Some(made);
+        true
     }
 }

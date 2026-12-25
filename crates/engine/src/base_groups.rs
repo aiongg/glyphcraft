@@ -245,6 +245,7 @@ mod tests {
         let (at, next, caron) = (place(0.0, 0.0), place(600.0, 0.0), ("caroncomb", place(0.0, 0.0)));
         let mirrored = Transform::Matrix([-1.0, 0.0, 0.0, 1.0, 600.0, 0.0]);
         let small = Transform::Matrix([0.5, 0.0, 0.0, 0.5, 600.0, 0.0]);
+        #[allow(clippy::type_complexity)]
         let cases: [(&[(&str, Transform)], [&str; 4], &str); 11] = [
             (&[("d", at), ("z", next), caron], ["d.left", "z.right", "", ""], "side by side"),
             (&[("d", next), ("z", at)], ["z.left", "d.right", "", ""], "the first on the right, as letters written from right to left"),
