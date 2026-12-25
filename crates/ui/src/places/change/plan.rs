@@ -83,6 +83,8 @@ pub struct Answer {
     pub found: Vec<Found>,
     /// The glyph at which the search was more work than one run may take.
     pub stopped: Option<String>,
+    /// Glyphs somebody chose that have no answer of their own: a letter the step makes of each is found in their place.
+    pub become_letters: HashSet<Arc<str>>,
 }
 
 /// Where the glyphs of a question come from.
@@ -163,13 +165,19 @@ pub fn ask(session: &mut Session, desk: &Desk, question: &Question) -> Result<Ve
     for (nth, (at, step)) in question.steps.iter().enumerate() {
         desk.begin(nth, question.steps.len());
         let mut asked = Asked { session: &mut *session, desk, font: &font, question };
-        let (found, stopped) = match step.kind {
-            Kind::Shape => asked.shape(step)?,
-            Kind::Accent => (asked.accent(step)?, None),
-            Kind::Replace => (asked.replace(step)?, None),
+        let answer = match step.kind {
+            Kind::Shape => {
+                let (found, stopped) = asked.shape(step)?;
+                Answer { step: *at, found, stopped, ..Answer::default() }
+            }
+            Kind::Accent => {
+                let (found, become_letters) = asked.accent(step)?;
+                Answer { step: *at, found, become_letters, ..Answer::default() }
+            }
+            Kind::Replace => Answer { step: *at, found: asked.replace(step)?, ..Answer::default() },
             _ => continue,
         };
-        out.push(Answer { step: *at, found, stopped });
+        out.push(answer);
     }
     Ok(out)
 }
@@ -234,19 +242,29 @@ impl Asked<'_> {
         Ok((found, stopped))
     }
 
-    fn accent(&mut self, step: &Step) -> Result<Vec<Found>, String> {
+    /// What the accent does to each letter, and which of the chosen glyphs become a letter the font lacks. Such a letter counts
+    /// as chosen with the glyph the accent goes onto, since nobody can choose it itself. One that is there has to be chosen.
+    fn accent(&mut self, step: &Step) -> Result<(Vec<Found>, HashSet<Arc<str>>), String> {
         let reply = self.desk.run(self.session, "glyph.markPlaces", &json!({ "mark": step.part }))?;
         let data = self.session.glyph_data().map_err(|e| e.to_string())?;
         let named: HashSet<&str> = self.question.names.iter().map(|name| &**name).collect();
-        let mut found = Vec::new();
+        let mut found: Vec<Found> = Vec::new();
+        let (mut makes, mut made): (HashSet<&str>, HashSet<&str>) = (HashSet::new(), HashSet::new());
         for entry in list(&reply, "letters") {
             let Some(name) = text(entry, "glyph") else { continue };
             let there = self.font.glyph(name).is_some();
+            let onto = list(entry, "onto").filter_map(Value::as_str).filter(|base| self.chosen() && named.contains(base));
+            let bases: Vec<&str> = onto.collect();
             let asked = match self.question.scope {
                 Scope::All => true,
                 Scope::Kind(kind) if !there => accented(name, &data) == Some(kind),
-                Scope::Kind(_) | Scope::Chosen => named.contains(name),
+                Scope::Kind(_) | Scope::Chosen => named.contains(name) || (!there && !bases.is_empty()),
             };
+            if there {
+                made.extend(bases)
+            } else {
+                makes.extend(bases)
+            }
             if !asked {
                 continue;
             }
@@ -264,7 +282,13 @@ impl Asked<'_> {
             };
             found.push(Found { glyph: name.into(), does });
         }
-        Ok(found)
+        let answered: HashSet<Arc<str>> = found.iter().map(|found| Arc::clone(&found.glyph)).collect();
+        let bases = self.question.names.iter().filter(|name| !answered.contains(*name));
+        let (new, others): (Vec<&Arc<str>>, Vec<&Arc<str>>) = bases.partition(|name| makes.contains(&***name));
+        // The letters of these are in the font.
+        let done = others.into_iter().filter(|name| made.contains(&***name));
+        found.extend(done.map(|name| Found { glyph: Arc::clone(name), does: Does::No(Why::NoChange) }));
+        Ok((found, new.into_iter().map(Arc::clone).collect()))
     }
 
     /// The command itself says it, on a copy: it has no question of its own.
@@ -311,7 +335,8 @@ fn accented(name: &str, data: &GlyphData) -> Option<Letter> {
 
 /// Puts the `answers` together. `names` are the glyphs that were asked about, in the order they stand; what an answer names
 /// beside them comes after. `turned` are the glyphs somebody switched, and whether they are on. `unnamed`
-/// says why a glyph no answer names is not possible, or nothing for one that is not worth a word.
+/// says why a glyph no answer names is not possible, or nothing for one that is not worth a word; it is not asked about one
+/// that becomes a letter an answer names.
 pub fn together(answers: &[Answer], names: &[Arc<str>], turned: &BTreeMap<Arc<str>, bool>, unnamed: impl Fn(&Arc<str>) -> Option<Why>) -> Planned {
     let known: Vec<HashMap<&str, &Does>> =
         answers.iter().map(|answer| answer.found.iter().map(|found| (&*found.glyph, &found.does)).collect()).collect();
@@ -329,8 +354,12 @@ pub fn together(answers: &[Answer], names: &[Arc<str>], turned: &BTreeMap<Arc<st
             listed.push((*group, Arc::clone(name)));
             continue;
         }
-        let why = says.iter().find_map(|does| if let Does::No(why) = does { Some(why.clone()) } else { None });
-        out.skipped.extend(why.or_else(|| unnamed(name)).map(|why| Skipped::new(name, why)));
+        let whys = || says.iter().filter_map(|does| if let Does::No(why) = does { Some(why) } else { None });
+        // What another step says of it tells more than that one has nothing to do.
+        let why = whys().find(|why| **why != Why::NoChange).or_else(|| whys().next()).cloned();
+        let becomes = || answers.iter().any(|answer| answer.become_letters.contains(name));
+        let why = why.or_else(|| if becomes() { None } else { unnamed(name) });
+        out.skipped.extend(why.map(|why| Skipped::new(name, why)));
     }
     listed.sort_by_key(|(group, _)| *group);
 
@@ -409,7 +438,7 @@ mod tests {
         for (nth, (says, group, first, then)) in cases.into_iter().enumerate() {
             let answer = |(step, does): (usize, &&Option<Does>)| {
                 let found = does.iter().map(|does| Found { glyph: "x".into(), does: does.clone() }).collect();
-                Answer { step, found, stopped: None }
+                Answer { step, found, ..Answer::default() }
             };
             let answers: Vec<Answer> = says.iter().enumerate().map(answer).collect();
             let switched = group.map(|group| (Arc::from("x"), !group.on())).into_iter().collect();
@@ -436,7 +465,7 @@ mod tests {
             of("locked", Does::No(Why::Locked)),
             of("b", Does::In(Group::On)),
         ];
-        let answers = [Answer { step: 0, found, stopped: None }];
+        let answers = [Answer { step: 0, found, ..Answer::default() }];
         let turned = names(&["t", "a", "b"]).into_iter().zip([true, false, false]).collect();
         let out = together(&answers, &names(&["b", "a", "s", "t", "none"]), &turned, |_| Some(Why::Components));
         let all: Vec<&str> = out.all.iter().map(|pair| &*pair.to).collect();
@@ -500,7 +529,7 @@ mod tests {
         assert_eq!(groups(&planned, &list), [Some(Group::Missing), Some(Group::On), None, Some(Group::OtherAccent), None]);
         let words = BatchWords::default();
         let why: Vec<(&str, String)> = planned.skipped.iter().map(|one| (&*one.glyph, one.brief(&words))).collect();
-        assert_eq!(why, [("nacute", "Own Drawing".to_string()), ("n", "Not used with this accent".to_string())]);
+        assert_eq!(why, [("nacute", "Own Drawing".to_string()), ("n", "Nothing to change".to_string())]);
         assert_eq!((out.changed, out.skipped.as_slice()), (2, &[][..]));
         for (glyph, letter) in [("aacute", "a"), ("cacute", "c")] {
             let with = |x: f64| vec![(letter.to_string(), 0.0), ("acutecomb".to_string(), x)];
@@ -508,6 +537,42 @@ mod tests {
         }
         for glyph in ["nacute", "Eacute", "n"] {
             assert_eq!(out.font.glyph(glyph), before.glyph(glyph), "{glyph}");
+        }
+    }
+
+    /// Of two steps the one that has a reason is heard, whichever comes first.
+    #[test]
+    fn nothing_to_change_gives_way_to_a_reason() {
+        for whys in [[Why::NoChange, Why::Locked], [Why::Locked, Why::NoChange]] {
+            let answers = whys.map(|why| Answer { found: vec![Found { glyph: "x".into(), does: Does::No(why) }], ..Answer::default() });
+            let out = together(&answers, &names(&["x"]), &BTreeMap::new(), |_| None);
+            assert_eq!(out.skipped, [Skipped::new(&"x".into(), Why::Locked)]);
+        }
+    }
+
+    /// The letter the font lacks comes with the glyph the accent goes onto; one that is there has to be chosen itself.
+    #[test]
+    fn a_chosen_glyph_gives_the_letter_the_font_lacks() {
+        let acute = Step { part: "acutecomb".into(), ..Step::new(Kind::Accent, 0.0) };
+        let cases = [
+            // There is no aacute; cacute lacks its accent, but nobody chose it; nothing takes an acute on a corner shape.
+            ("a", &["aacute"][..], None),
+            ("c", &[][..], Some("Nothing to change")),
+            ("_corner.foot", &[][..], Some("Not used with this accent")),
+        ];
+        for (chosen, makes, says) in cases {
+            let mut session = testing::parts();
+            let before = session.font().unwrap().clone();
+            let (planned, out) = run(&mut session, acute.clone(), &[chosen], &[]);
+            let all: Vec<&str> = planned.all.iter().map(|pair| &*pair.to).collect();
+            assert_eq!(all, makes, "{chosen}");
+            assert!(makes.iter().all(|name| planned.groups.get(*name) == Some(&Group::Missing)), "{chosen}");
+            let words = BatchWords::default();
+            let why: Vec<(&str, String)> = planned.skipped.iter().map(|one| (&*one.glyph, one.brief(&words))).collect();
+            assert_eq!(why, says.map(|says| (chosen, says.to_string())).into_iter().collect::<Vec<_>>(), "{chosen}");
+            assert_eq!(out.changed, makes.len(), "{chosen}");
+            assert_eq!(out.font.glyph(chosen), before.glyph(chosen), "{chosen}");
+            assert_eq!(out.font.glyph("cacute"), before.glyph("cacute"), "{chosen}");
         }
     }
 }
