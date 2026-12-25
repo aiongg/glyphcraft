@@ -418,7 +418,9 @@ impl Canvas {
         });
         let letter = self.letter.clone();
         let past = stack.past();
-        Left { font, texts, kept: stack.kept(), known: stack.known.clone(), past, changed, made, eye, fitted: self.fitted, held, used, letter }
+        let (ids, alone) = (stack.texts().map(|text| text.id).collect(), self.alone.clone().map(|alone| (alone, self.eye)));
+        let (kept, known, fitted) = (stack.kept(), stack.known.clone(), self.fitted);
+        Left { font, texts, ids, kept, known, past, changed, made, eye, alone, fitted, held, used, letter }
     }
 
     /// Glyphs of the font have other names: the texts and the held letter keep theirs.
@@ -2205,6 +2207,8 @@ fn no_picture(line: &Line, letter: &Letter) -> bool {
 struct Left {
     font: u64,
     texts: Value,
+    /// The numbers the texts had. They get others when they come back.
+    ids: Vec<TextId>,
     /// Those of them for the font to keep ([`Stack::kept`]), what it is known to hold, and whether the person changed
     /// something ([`Stack::noted`]).
     kept: Value,
@@ -2214,7 +2218,10 @@ struct Left {
     changed: bool,
     /// They are somebody's ([`Stack::made`]).
     made: bool,
+    /// The view of the lines.
     eye: Eye,
+    /// The held letter where it showed alone, and the view of it.
+    alone: Option<(alone::Alone, Eye)>,
     fitted: Option<Fitted>,
     /// The letter one held, with the number of its text among the person's.
     held: Option<(usize, Spot)>,
@@ -2593,6 +2600,10 @@ impl Edit {
         if let Some(left) = left {
             self.canvas.frame(left.eye);
             self.canvas.fitted = left.fitted;
+            // A tool that was chosen over the other font may need the lines.
+            if let Some((alone, eye)) = left.alone.filter(|_| !self.needs_lines() && self.canvas.fresh.is_none()) {
+                self.canvas.alone_again(alone, eye, &left.ids);
+            }
         }
     }
 
