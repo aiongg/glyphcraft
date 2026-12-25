@@ -1002,7 +1002,11 @@ fn parse_private(
                 }
                 charstrings = read;
                 if !whole {
-                    warnings.push(format!("the CharStrings dictionary breaks off after {} glyphs; the rest were not read", charstrings.len()));
+                    warnings.push(format!(
+                        "the CharStrings dictionary breaks off after {} {glyphs}; the rest were not read",
+                        charstrings.len(),
+                        glyphs = glyphcraft_model::noun(charstrings.len(), "glyph", "glyphs")
+                    ));
                 }
                 break;
             }
@@ -2416,7 +2420,7 @@ mod tests {
         let text = two_glyphs("");
         let (ps, warnings) = read_text(text.split("100 0 rlineto").next().unwrap());
         assert_eq!(ps.glyphs.len(), 1);
-        assert!(warnings.iter().any(|w| w.contains("breaks off after 1 glyphs")), "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("breaks off after 1 glyph;")), "{warnings:?}");
     }
 
     #[test]

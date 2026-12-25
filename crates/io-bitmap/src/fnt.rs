@@ -446,7 +446,7 @@ pub(crate) fn build(font: &BitmapFont, warnings: &mut Warnings) -> Result<(Vec<u
     let short = i64::from(font.pixel_size) - (ascent + descent);
     if short > 0 && font.pixel_size <= MAX_BITMAP_SIDE {
         warnings.push(format!(
-            "the ascent and descent add up to {} pixels, less than the strike's {} pixels per em; {short} blank rows were added below the descent",
+            "the ascent and descent add up to {} pixels, less than the strike's {} pixels per em; blank rows were added below the descent ({short})",
             ascent + descent,
             font.pixel_size
         ));

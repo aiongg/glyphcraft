@@ -274,7 +274,7 @@ fn fea_glyph_range_missing_members() {
     let files = files("feature smcp { sub [a c] by [a.sc-c.sc]; } smcp; feature ss01 { sub [g01-g03] by [h01-h03]; } ss01;");
     let c = compile(&CompileRequest::new(&files, &order)).unwrap_or_else(|d| panic!("{d:#?}"));
     assert_eq!(gsub(&c), [1, 1]);
-    assert!(warns(&c, "leaves out 1 glyph"));
+    assert!(warns(&c, "leaves out glyphs the font does not have (1)"));
     // The members that are left must still pair up.
     let files = self::files("feature ss01 { sub [i01-i02] by [g01 g03 h01]; } ss01;");
     let d = compile(&CompileRequest::new(&files, &order)).unwrap_err();
@@ -283,7 +283,7 @@ fn fea_glyph_range_missing_members() {
     assert!(!warns(&ok("feature case { sub [a-c] by [A-C]; sub x-y by a; } case;"), "leaves out"));
     let files = self::files("feature smcp { sub [a c] by [a.sc - c.sc]; } smcp;");
     let c = compile(&CompileRequest::new(&files, &order)).unwrap_or_else(|d| panic!("{d:#?}"));
-    assert!(warns(&c, "the range a.sc - c.sc leaves out 1 glyph"));
+    assert!(warns(&c, "the range a.sc - c.sc leaves out glyphs the font does not have (1)"));
 }
 
 #[test]

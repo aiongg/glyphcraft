@@ -983,7 +983,7 @@ mod tests {
         f.glyph_mut("C").unwrap().layers.clear();
         let r = f.resolve(&f.default_target().unwrap()).unwrap();
         assert!(r.notes.iter().any(|n| n.contains("alternate layers")), "{:?}", r.notes);
-        assert!(r.notes.iter().any(|n| n.contains("no layer") && n.contains('C')), "{:?}", r.notes);
+        assert!(r.notes.iter().any(|n| n.contains("without a layer") && n.contains('C')), "{:?}", r.notes);
         let a = r.glyphs.iter().find(|g| g.name == "A").unwrap();
         assert_eq!(a.contours.len(), 1, "the master layer, not the alternate");
     }

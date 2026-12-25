@@ -250,7 +250,7 @@ fn a_strike_lower_than_its_pixel_size_keeps_the_size() {
     let mut deep = strike(12);
     deep.glyphs.push(glyph("comma", Some(0x2C), 3, 0, -4, &["#", "#", "#", "#"]));
     let written = write_fnt(&deep).unwrap();
-    assert!(written.warnings[0].contains("add up to 11 pixels") && written.warnings[0].contains("1 blank rows"), "{:?}", written.warnings);
+    assert!(written.warnings[0].contains("add up to 11 pixels") && written.warnings[0].contains("below the descent (1)"), "{:?}", written.warnings);
     assert_eq!(read_fnt(&written.bytes).unwrap().font.pixel_size, 12);
 
     // Taller than the pixel size: no padding, whatever the internal leading.

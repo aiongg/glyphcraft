@@ -699,7 +699,7 @@ fn kerning_that_peaks_between_the_masters_is_warned_about() {
     let code = "pos A V (-50 wght=500:-20 wght=900:-100);";
     Arc::make_mut(&mut f.features).features.push(glyphcraft_model::Snippet { name: "kern".into(), code: code.into(), ..Default::default() });
     let d = decompile(&compiled(&f), None).unwrap();
-    let warned = d.warnings.iter().any(|w| w.starts_with(crate::peaks::KERNING_BETWEEN) && w.contains("(1 values)"));
+    let warned = d.warnings.iter().any(|w| w.starts_with(crate::peaks::KERNING_BETWEEN) && w.contains("(1 value)"));
     // Read as kerning it is warned about; kept as feature code it holds the value.
     assert_eq!(warned, !d.font.kerning.is_empty(), "{:?}", d.warnings);
     assert!(warned || d.font.features.features.iter().any(|s| s.code.contains("wght=0.5n:-20")), "{:?}", d.font.features);

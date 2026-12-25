@@ -94,11 +94,11 @@ fn read_table(bytes: &[u8], warnings: &mut Vec<String>) -> Vec<Value> {
         entry.insert("data", Value::String(Str::new(text.as_str())));
         entries.push(Value::Dict(entry));
     }
-    let too_long = format!("holds more than {MAX_DATA} bytes");
-    for (n, what) in [(outside, "points outside the table"), (long, too_long.as_str()), (unreadable, "has a tag or text that cannot be read")] {
+    let too_long = format!("more than {MAX_DATA} bytes");
+    for (n, what) in [(outside, "data outside the table"), (long, too_long.as_str()), (unreadable, "a tag or text that cannot be read")] {
         if n > 0 {
             warnings.push(format!(
-                "{n} {records} left out: each {what}",
+                "{n} {records} left out: {what}",
                 records = glyphcraft_model::noun(n, "record of the `meta` table was", "records of the `meta` table were")
             ));
         }

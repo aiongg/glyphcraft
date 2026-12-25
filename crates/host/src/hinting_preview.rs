@@ -130,7 +130,10 @@ pub fn sample_text(font: &Font, shown: &Text) -> Result<(String, usize), String>
 /// What the page shows, in one line for the person.
 pub fn summary(instance: &str, text: &str, left_out: usize) -> String {
     let chars = text.chars().filter(|c| !c.is_whitespace()).count();
-    let mut s = format!("{instance}: {chars} characters at {MIN_SIZE} to {MAX_SIZE} pixels per em.");
+    let mut s = format!(
+        "{instance}: {chars} {characters} at {MIN_SIZE} to {MAX_SIZE} pixels per em.",
+        characters = glyphcraft_engine::model::noun(chars, "character", "characters")
+    );
     if left_out > 0 {
         let _ = write!(
             s,

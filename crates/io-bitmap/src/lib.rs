@@ -463,7 +463,7 @@ impl ScalableWidths {
 
     fn warn(&self, warnings: &mut Warnings) {
         if self.left_out > 0 {
-            warnings.push(format!("{} scalable widths beyond ±{MAX_COORDINATE} were left out", self.left_out));
+            warnings.push(format!("scalable widths beyond ±{MAX_COORDINATE} were left out ({})", self.left_out));
         }
     }
 }

@@ -167,7 +167,7 @@ fn scalable_widths_beyond_the_limit_are_left_out() {
     for import in [bdf, pcf] {
         assert_eq!(import.font.glyphs, font.glyphs);
         assert_eq!(import.warnings.len(), 1, "{:?}", import.warnings);
-        assert!(import.warnings[0].contains("1 scalable widths"), "{:?}", import.warnings);
+        assert!(import.warnings[0].contains("were left out (1)"), "{:?}", import.warnings);
     }
 }
 

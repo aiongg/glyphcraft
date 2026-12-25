@@ -143,7 +143,7 @@ impl Wanted {
                 b"GDEF" => w.gdef = true,
                 other => {
                     return Err(TablesError::BadOptions(format!(
-                        "the layout normaliser prints GPOS, GSUB and GDEF; '{}' is none of them",
+                        "the layout normalizer prints GPOS, GSUB and GDEF; '{}' is none of them",
                         crate::sfnt::tag_str(*other)
                     )));
                 }
@@ -249,7 +249,7 @@ impl Budget {
                 self.left = left;
                 Ok(())
             }
-            None => Err(TablesError::TooLarge { what: "the layout normalisation work", limit: MAX_WORK }),
+            None => Err(TablesError::TooLarge { what: "the layout normalization work", limit: MAX_WORK }),
         }
     }
 }

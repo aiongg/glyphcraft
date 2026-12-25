@@ -241,18 +241,28 @@ fn optimize_glyf_gvar(out: &mut SfntFont, options: &OptimizeOptions, steps: &mut
     }
     if result.hinted_kept > 0 {
         notes.push(format!(
-            "glyf: {} glyphs keep their implied on-curve points: instructions, composites, anchors or carets number them",
-            result.hinted_kept
+            "glyf: {} {glyphs} implied on-curve points: instructions, composites, anchors or carets number them",
+            result.hinted_kept,
+            glyphs = glyphcraft_model::noun(result.hinted_kept, "glyph keeps its", "glyphs keep their")
         ));
     }
     if result.implied_skipped > 0 {
         notes.push(format!(
-            "glyf: {} glyphs keep their implied on-curve points: testing them at every location needs too much work",
-            result.implied_skipped
+            "glyf: {} {glyphs} implied on-curve points: testing them at every location needs too much work",
+            result.implied_skipped,
+            glyphs = glyphcraft_model::noun(result.implied_skipped, "glyph keeps its", "glyphs keep their")
         ));
     }
     if result.iup_skipped > 0 {
-        notes.push(format!("gvar: the deltas of {} glyphs were kept as they were: their contours are too long to optimize", result.iup_skipped));
+        notes.push(format!(
+            "gvar: the deltas of {} {glyphs} too long to optimize",
+            result.iup_skipped,
+            glyphs = glyphcraft_model::noun(
+                result.iup_skipped,
+                "glyph were kept as they were: its contours are",
+                "glyphs were kept as they were: their contours are"
+            )
+        ));
     }
     for (tag, bytes) in result.tables {
         if &tag == b"gvar" {
