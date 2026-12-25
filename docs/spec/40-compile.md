@@ -52,8 +52,9 @@ Input: the source model plus export options. Output: a list of errors and warnin
 - An anchor that stands twice in one drawing: the last counts, in a static font, an instance between
   masters, a variable font and what a component passes on, with a warning that names each such glyph
   once and its masters. **Difference from fontmake:** it refuses a variable font whose masters differ in that.
-- Refuse more than 65535 glyphs (`compile.glyphCountLimit`), a codepoint mapped to two glyphs
-  (`compile.cmapConflict`), and report advisory items: name lengths (`compile.nameLengthAdvice`),
+- Refuse more than 65535 glyphs (`compile.glyphCountLimit`) and a codepoint mapped to two glyphs
+  (`compile.cmapConflict`): of an export of several fonts, those that hold both glyphs are not written and
+  the others are; a collection that would hold one is not written. Report advisory items: name lengths (`compile.nameLengthAdvice`),
   weight classes below 250 (`compile.os2WeightAdvice`).
 - Resolve feature `include()` paths against the source location (`compile.expandFeatureIncludes`).
 

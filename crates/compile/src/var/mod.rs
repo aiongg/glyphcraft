@@ -1019,6 +1019,16 @@ pub fn turned_axes(font: &Font, setting: Option<usize>) -> Result<Vec<glyphcraft
     Ok(variable_designspace(&font, setting)?.axis_faults(&font))
 }
 
+/// The code points two glyphs of the variable font of `setting` share ([`crate::left_out::shared_codes`]):
+/// [`compile_variable`] refuses the font while there is one. Refused where no designspace can be built.
+pub fn shared_codes(font: &Font, setting: Option<usize>, options: &Options) -> Result<Vec<crate::preflight::SharedCode>, CompileError> {
+    font.check()?;
+    let font = setting_font(font, setting);
+    let designspace = variable_designspace(&font, setting)?;
+    let origin = designspace.origin().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
+    crate::left_out::shared_codes(&font, font.resolve(&Target::Master(origin.id.clone()))?, options)
+}
+
 /// The paths that go astray between the drawings of the variable font of `setting`
 /// ([`glyphcraft_interp::astray`]), of the glyphs it draws, in glyph order, with what
 /// [`crate::prepare_source`] draws into them.
