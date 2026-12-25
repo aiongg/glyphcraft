@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::{Ids, NodeId, ShapeId};
-use crate::{Annotation, Font, Glyph, Guide, Hint, Layer, Node, NodeKind, Path, Renamed, Shape};
+use crate::{Annotation, Font, Glyph, Guide, Hint, Layer, LayerSide, Node, NodeKind, Path, Renamed, Shape};
 
 /// Places closer than this are the same place.
 const SAME: f64 = 1e-6;
@@ -58,6 +58,14 @@ impl Layer {
     pub fn forget_ids(&mut self) {
         let numbers = Numbers::none(&sides(self));
         numbers.write(self);
+    }
+}
+
+impl Shape {
+    /// The shape as one that is none of those before it ([`ShapeId::ANEW`]).
+    pub fn anew(mut self) -> Shape {
+        self.set_id(ShapeId::ANEW);
+        self
     }
 }
 
@@ -315,7 +323,8 @@ impl Ids {
     /// Numbers what an edit that began with `before` and renamed `renames` made, moved or replaced in the layers and among the guides
     /// of `font`. A glyph both fonts share costs one comparison, a layer where nothing came, went or changed places one look at each
     /// of its ids.
-    pub(super) fn number_shapes(&mut self, font: &mut Font, before: &Font, renames: &[Renamed]) {
+    /// `states` are the layers it put back ([`Ids::number_with`]).
+    pub(super) fn number_shapes(&mut self, font: &mut Font, before: &Font, renames: &[Renamed], states: &HashSet<(String, String)>) {
         self.number_guides(font, before);
         if std::ptr::eq(font.glyphs.as_arcs(), before.glyphs.as_arcs()) {
             return;
@@ -336,7 +345,10 @@ impl Ids {
             if was.is_some_and(|was| Arc::ptr_eq(was, glyph)) {
                 continue;
             }
-            let found = self.number_glyph(glyph, was.map(|was| &**was), &mut highest, |_| false);
+            let document = Some(self.document);
+            let is_state =
+                |layer: &Layer| !states.is_empty() && states.contains(&(glyph.name.clone(), layer.id.clone())) && is_numbered(layer, document);
+            let found = self.number_glyph(glyph, was.map(|was| &**was), &mut highest, is_state);
             write_to(font, i, found);
         }
         self.node = highest;
@@ -511,6 +523,8 @@ fn stay<T: Marked>(now: Both<&[T]>, was: Both<&[T]>, known: &[(ShapeId, Place)])
 /// A node of a layer and where it is.
 struct Spot<'a> {
     node: &'a Node,
+    /// Whether its path is none of those before ([`ShapeId::ANEW`]).
+    anew: bool,
     side: usize,
     shape: usize,
     nth: usize,
@@ -531,7 +545,8 @@ impl<'a> Nodes<'a> {
             for (shape, of) in one.shapes.iter().enumerate() {
                 starts.push(list.len());
                 if let Shape::Path(path) = of {
-                    list.extend(path.nodes.iter().enumerate().map(|(nth, node)| Spot { node, side, shape, nth }));
+                    let anew = path.id == ShapeId::ANEW;
+                    list.extend(path.nodes.iter().enumerate().map(|(nth, node)| Spot { node, anew, side, shape, nth }));
                 }
             }
             starts.push(list.len());
@@ -569,13 +584,9 @@ fn number_layer(now: &Layer, was: Option<&Layer>, count: &mut Count<'_>) -> Numb
     let name = &now.id;
     let (now, was) = (sides(now), was.map(sides).unwrap_or_default());
     let (shapes, old_shapes) = (now.map(|side| side.shapes), was.map(|side| side.shapes));
-    let ids = known(old_shapes);
     let (nodes, old_nodes) = (Nodes::of(&now), Nodes::of(&was));
-    let mut found = Found::of(&nodes, &old_nodes);
-    let mut stay = stay(shapes, old_shapes, &ids);
-    let doubt = found.own_nodes(shapes, old_shapes, &ids, &stay);
+    let (found, stay, doubt) = Found::by_rules(&nodes, &old_nodes, shapes, old_shapes);
     debug_assert!(doubt.is_none(), "layer {name}: {}", doubt.unwrap_or_default());
-    found.look_for(shapes, old_shapes, &mut stay);
 
     let mut numbers = Numbers::none(&now);
     for ((list, stay), out) in shapes.iter().zip(&stay).zip(&mut numbers.shapes) {
@@ -623,12 +634,28 @@ impl<'n, 'a> Found<'n, 'a> {
         Found { now, was, ids, stay: vec![None; now.list.len()], gone: vec![true; was.list.len()] }
     }
 
+    /// The nodes and the shapes by rules 1 and 2, and what [`Found::own_nodes`] doubts.
+    fn by_rules(
+        now: &'n Nodes<'a>,
+        was: &'n Nodes<'a>,
+        shapes: Both<&[Shape]>,
+        old_shapes: Both<&[Shape]>,
+    ) -> (Self, Both<Vec<Option<Place>>>, Option<String>) {
+        let ids = known(old_shapes);
+        let mut found = Found::of(now, was);
+        let mut stay = stay(shapes, old_shapes, &ids);
+        let doubt = found.own_nodes(shapes, old_shapes, &ids, &stay);
+        found.look_for(shapes, old_shapes, &mut stay);
+        (found, stay, doubt)
+    }
+
     fn is_gone(&self, old: usize) -> bool {
         self.gone.get(old).copied().unwrap_or(false)
     }
 
+    /// Whether node `new` can still be one of those before.
     fn is_open(&self, new: usize) -> bool {
-        self.stay.get(new).is_some_and(Option::is_none)
+        self.stay.get(new).is_some_and(Option::is_none) && self.now.list.get(new).is_some_and(|spot| !spot.anew)
     }
 
     fn take(&mut self, old: usize, new: usize) {
@@ -723,7 +750,7 @@ impl<'n, 'a> Found<'n, 'a> {
             }
             if gone.contains(&true) && now.len() == was.len() {
                 for (i, (new, old)) in now.iter().zip(*was).enumerate() {
-                    let open = gone.get(i) == Some(&true) && stay.get(i).is_some_and(Option::is_none);
+                    let open = gone.get(i) == Some(&true) && stay.get(i).is_some_and(Option::is_none) && new.id() != ShapeId::ANEW;
                     if !open {
                         continue;
                     }
@@ -785,6 +812,133 @@ impl<'n, 'a> Found<'n, 'a> {
             if let (Some(new), Some(Some(old))) = (new, gone.get(&place)) {
                 self.take(*old, new);
             }
+        }
+    }
+}
+
+/// Where the shapes and nodes of a layer are after an edit, on either side of it.
+pub struct Kept<'a> {
+    now: Nodes<'a>,
+    was: Nodes<'a>,
+    /// For each node of `was`, its index in `now`.
+    nodes: Vec<Option<usize>>,
+    /// For each node of `now`, whether it is one of `was`.
+    old: Vec<bool>,
+    /// For each shape of a side before, where it is.
+    shapes: Both<Vec<Option<Place>>>,
+}
+
+impl<'a> Kept<'a> {
+    /// From `was` to `now`, two states of a layer in one document, both of which [`Ids`] has numbered.
+    pub fn numbered(was: &'a Layer, now: &'a Layer) -> Kept<'a> {
+        let (now, was) = (sides(now), sides(was));
+        let (shapes, old_shapes) = (now.map(|side| side.shapes), was.map(|side| side.shapes));
+        let stay = stay(shapes, old_shapes, &known(old_shapes));
+        let (now, was) = (Nodes::of(&now), Nodes::of(&was));
+        let ids = Found::of(&now, &was).ids;
+        let found: Vec<Option<usize>> = now.list.iter().map(|spot| find(&ids, &spot.node.id).map(|(_, there)| there)).collect();
+        Kept::of(now, was, &found, &stay, old_shapes)
+    }
+
+    /// From `was` to `now`, a layer on its way through an edit: by the rules that number it at the end of that.
+    pub fn worked_out(was: &'a Layer, now: &'a Layer) -> Kept<'a> {
+        let (now, was) = (sides(now), sides(was));
+        let (shapes, old_shapes) = (now.map(|side| side.shapes), was.map(|side| side.shapes));
+        let (now, was) = (Nodes::of(&now), Nodes::of(&was));
+        let (found, stay) = {
+            let (found, stay, _) = Found::by_rules(&now, &was, shapes, old_shapes);
+            (found.stay, stay)
+        };
+        Kept::of(now, was, &found, &stay, old_shapes)
+    }
+
+    fn of(now: Nodes<'a>, was: Nodes<'a>, found: &[Option<usize>], stay: &Both<Vec<Option<Place>>>, old_shapes: Both<&[Shape]>) -> Kept<'a> {
+        let mut nodes = vec![None; was.list.len()];
+        for (new, old) in found.iter().enumerate() {
+            if let Some(slot) = old.and_then(|old| nodes.get_mut(old)) {
+                *slot = Some(new);
+            }
+        }
+        let mut shapes = old_shapes.map(|list| vec![None; list.len()]);
+        for (side, list) in stay.iter().enumerate() {
+            for (new, old) in list.iter().enumerate() {
+                if let Some(slot) = old.and_then(|(side, old)| shapes.get_mut(side)?.get_mut(old)) {
+                    *slot = Some((side, new));
+                }
+            }
+        }
+        Kept { now, was, nodes, old: found.iter().map(Option::is_some).collect(), shapes }
+    }
+
+    /// Where the node `node` of the shape `shape` of `side` is, `None` when it is gone or never was.
+    pub fn node(&self, side: LayerSide, shape: usize, node: usize) -> Option<(LayerSide, usize, usize)> {
+        let old = self.was.of_shape((nth(side), shape)).nth(node)?;
+        let spot = self.now.list.get(self.nodes.get(old).copied().flatten()?)?;
+        Some((side_of(spot.side), spot.shape, spot.nth))
+    }
+
+    /// Where the shape `shape` of `side` is, `None` when it is gone or never was.
+    pub fn shape(&self, side: LayerSide, shape: usize) -> Option<(LayerSide, usize)> {
+        let (side, shape) = self.shapes.get(nth(side))?.get(shape).copied().flatten()?;
+        Some((side_of(side), shape))
+    }
+
+    /// Whether the node `node` of the shape `shape`, which `side` has now, is none of those before.
+    pub fn is_new(&self, side: LayerSide, shape: usize, node: usize) -> bool {
+        self.now.of_shape((nth(side), shape)).nth(node).and_then(|new| self.old.get(new)).is_some_and(|old| !old)
+    }
+
+    /// Whether every number that names a shape or node of `was` names the same one in `now`: nothing came, went or changed places,
+    /// and no path was opened or closed, which counts its nodes in a file from another one on.
+    pub fn is_all(was: &Layer, now: &Layer) -> bool {
+        let (was, now) = (sides(was), sides(now));
+        let shapes = was
+            .iter()
+            .zip(&now)
+            .all(|(a, b)| a.shapes.len() == b.shapes.len() && a.shapes.iter().zip(b.shapes).all(|(a, b)| a.id() == b.id() && !a.id().is_none()));
+        let same = |a: &Node, b: &Node| a.id == b.id && !a.id.is_none() && a.on_curve() == b.on_curve();
+        let nodes = |a: &Path, b: &Path| a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(a, b)| same(a, b));
+        shapes && paths(&was).zip(paths(&now)).all(|(a, b)| a.closed == b.closed && nodes(a, b))
+    }
+}
+
+fn nth(side: LayerSide) -> usize {
+    match side {
+        LayerSide::Foreground => 0,
+        LayerSide::Background => 1,
+    }
+}
+
+fn side_of(nth: usize) -> LayerSide {
+    if nth == 0 { LayerSide::Foreground } else { LayerSide::Background }
+}
+
+impl Layer {
+    /// Gives the shapes and nodes that have no id one that nothing in `was` has, the layer as the edit found it. For a layer that is
+    /// changed again before the edit is over: [`Kept::worked_out`] then knows them from one change to the next. The end of the edit
+    /// takes them for new ones, as it does those without an id.
+    pub fn fill_ids(&mut self, was: &Layer) {
+        let mut node = highest_node(self).max(highest_node(was));
+        let shapes = [&*self, was].into_iter().flat_map(|layer| sides(layer)).flat_map(|side| side.shapes).map(Shape::id);
+        let mut number = shapes.filter(|id| id.document == ShapeId::ANEW.document).map(|id| id.number).max().unwrap_or(0);
+        let mut fill = |shapes: &mut [Shape]| {
+            for shape in shapes.iter_mut() {
+                if shape.id().is_none() || shape.id() == ShapeId::ANEW {
+                    number = number.saturating_add(1);
+                    shape.set_id(ShapeId { document: ShapeId::ANEW.document, number });
+                }
+                let Shape::Path(path) = shape else { continue };
+                for one in path.nodes.iter_mut().filter(|one| one.id.is_none()) {
+                    node = node.saturating_add(1);
+                    one.id = NodeId::of(node);
+                }
+            }
+        };
+        fill(&mut self.shapes);
+        if self.info.background.is_some()
+            && let Some(background) = &mut self.info.background
+        {
+            fill(&mut background.shapes);
         }
     }
 }
@@ -857,7 +1011,7 @@ impl<'a> Look<'a> {
 fn unchanged(was: &[Shape], gone: &[bool], now: &[Shape], stay: &[Option<Place>]) -> Vec<(usize, usize)> {
     let left = was.iter().zip(gone).enumerate().filter(|(_, (_, gone))| **gone);
     let left = only(left.filter_map(|(i, (shape, _))| Some((Look::of(shape)?, i))));
-    let open = now.iter().zip(stay).enumerate().filter(|(_, (_, stays))| stays.is_none());
+    let open = now.iter().zip(stay).enumerate().filter(|(_, (shape, stays))| stays.is_none() && shape.id() != ShapeId::ANEW);
     let open = only(open.filter_map(|(i, (shape, _))| Some((Look::of(shape)?, i))));
     let mut pairs: Vec<(usize, usize)> = open.into_iter().filter_map(|(look, new)| Some(((*left.get(&look)?)?, new?))).collect();
     pairs.sort_unstable();

@@ -50,6 +50,7 @@ pub mod remap;
 mod remap_guides;
 pub mod replay;
 pub mod settings;
+pub mod shape_refs;
 pub mod stem_choice;
 pub mod tt;
 pub mod tt_auto;
