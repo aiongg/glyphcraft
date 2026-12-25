@@ -900,7 +900,7 @@ guesses = [
   "A piece of the result narrower than one grid unit is rounded away rather than kept as a sliver.",
   "The result keeps the earlier contour order and start points by default (keepContourOrder): unchanged paths keep their place exactly, merged ones are placed by their top point as AFDKO's checkoutlinesufo places them.",
   "A glyph in which Remove Overlap or a boolean would change a locked path is left alone in every master the command runs on, with the reason; a locked path that would come through unchanged is not mentioned. Filters, the outline check's repairs, commands on files and an export merge locked paths.",
-  "A merge that turns a locked path round has its whole result turned, so that the locked path keeps its direction and a counter stays open; when it would turn only some of the locked paths round, the glyph stays as it is. Where there was nothing to unite, each path keeps its direction instead.",
+  "A merge that turns a locked path round has its whole result turned, so that the locked path keeps its direction and a counter stays open; when it would turn only some of the locked paths round, the glyph stays as it is. Where there was nothing to unite and a locked path would be turned, all paths stay as they are instead.",
 ]
 observe = [
   "Draw an H of three overlapping rectangles, one of them with an extra node on a straight side, and run Remove Overlap: which points on straight sides are left, and where does the result start?",

@@ -379,6 +379,31 @@ fn a_counter_stays_open_beside_a_locked_path_that_a_merge_turns_round() {
     }
 }
 
+/// An o in TrueType direction, whole in one master and in two parts in the other: a lock in the first one alone keeps both running
+/// the same way.
+#[test]
+fn a_clean_master_with_a_locked_counter_gives_the_others_its_direction() {
+    for (id, params) in [
+        ("path.removeOverlapForAllMasters", json!({"glyphs": ["o"]})),
+        ("path.removeOverlap", json!({"glyphs": ["o"], "layers": ["m01", "m02"]})),
+        ("transform.booleanUnion", json!({"glyphs": ["o"], "layers": ["m01", "m02"]})),
+    ] {
+        let mut s = session();
+        add(&mut s, "o", "m01", turned(rect(0.0, 0.0, 300.0, 300.0)));
+        add(&mut s, "o", "m01", rect(50.0, 100.0, 120.0, 200.0));
+        run(&mut s, "path.lockPath", json!({"glyph": "o", "layer": "m01", "shapes": [1]}));
+        add(&mut s, "o", "m02", turned(rect(0.0, 0.0, 200.0, 300.0)));
+        add(&mut s, "o", "m02", rect(50.0, 100.0, 120.0, 200.0));
+        add(&mut s, "o", "m02", turned(rect(150.0, 0.0, 300.0, 300.0)));
+        let clean = paths(&s, "o", "m01");
+        let r = run(&mut s, id, params);
+        assert_eq!(paths(&s, "o", "m01"), clean, "{id}: {r}");
+        let mut areas: Vec<f64> = paths(&s, "o", "m02").iter().map(|path| area(path).round()).collect();
+        areas.sort_by(f64::total_cmp);
+        assert_eq!(areas, [-90_000.0, 7_000.0], "{id}: {r}");
+    }
+}
+
 /// One of two paths that lie exactly on each other goes in a merge: never a locked one.
 #[test]
 fn two_locked_paths_on_each_other_are_not_made_one() {

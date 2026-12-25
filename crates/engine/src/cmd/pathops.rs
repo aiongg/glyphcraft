@@ -810,7 +810,7 @@ fn path_at(shapes: &[Shape], at: usize) -> Option<&Path> {
 struct Through {
     /// Each of them, by its place among the shapes before and its place now.
     pairs: Vec<(usize, usize)>,
-    /// Whether the merge turned them round; `None` when nothing says so, as when none is locked.
+    /// Whether the merge turned the locked ones round; `None` when nothing says so, as when none is locked.
     turned: Option<bool>,
 }
 
@@ -853,7 +853,8 @@ fn came_through(merge: &Merge<'_>, was: &[Shape], now: &[Shape], locked: &BTreeS
     }
     let count = first.len().saturating_add(rest.len());
     if merge.unites && made.len() == count && rest.iter().all(|at| find(*at).is_some()) {
-        return Some(Through { pairs, turned: None });
+        // Every path is among the pairs, so none is turned here, but the other layers have to match them as they are.
+        return Some(Through { pairs, turned: turned.then_some(true) });
     }
     pairs.truncate(first.len());
     turned.then_some(Through { pairs, turned: Some(true) })
