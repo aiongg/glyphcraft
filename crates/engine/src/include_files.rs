@@ -886,8 +886,9 @@ fn next_folder(s: &Session, p: &Params) -> Option<(IncludeFolder, IncludeFolder)
     let text = |key: &str| p.opt_str(key).ok().flatten();
     let doc = s.active()?;
     let (path, target) = (doc.path.as_deref()?, Path::new(text("path")?));
-    // In place, and the disk may not be asked for the folder.
-    if file_access::check_read(path).is_err() && glyphcraft_format::output::absolute(target).is_ok_and(|target| target == path) {
+    // In place, and the disk may not be asked for the folder. `masterDir` and `normalize` can move the sources all the same.
+    let moves = text("masterDir").is_some() || p.get("normalize") == Some(&Value::Bool(true));
+    if !moves && file_access::check_read(path).is_err() && glyphcraft_format::output::absolute(target).is_ok_and(|target| target == path) {
         return None;
     }
     // Also a folder that may not be read: the code included files from there, and each says that it was not read. The source
