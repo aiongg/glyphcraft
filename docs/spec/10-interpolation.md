@@ -554,6 +554,28 @@ axis between the selected point and the next, on the current line).
 Precedence used by fontc when reading Glyphs sources, worth matching: Axis Mappings, else Axis
 Location (only if every master has it), else locations of instances, else external = internal.
 
+#### Where an axis ends (GlyphCraft's own rules)
+
+A variable font has no drawing to go on to past its last master: the outlines turn back to the default
+towards the end of the axis, and a static instance there is extrapolated. So an axis ends at its last
+master (`crates/interp/src/reach.rs`):
+
+- **Removing a master** (`font.master.remove`): where the masters that stay reach less far on an axis,
+  its mapping points beyond the last one go, and a stated range gets smaller. The end keeps the external
+  value the map gave its place. An axis without a map of its own gets one where the map that follows from
+  the exported instances would give the places that stay other external values. An axis goes on to a
+  virtual master.
+- **Typing an end** (`font.axes.setEnds`): up to the point beside it the end keeps its internal
+  coordinate and only gets the new number. At that point or inside it, and anywhere inside it where the
+  axis goes past the last master, the axis is cut at the number.
+- In both cases the exported static instances that lie beyond now are switched off for export, in the
+  same undo step. None is deleted, and one that lay beyond before stays as it was.
+- **A master placed further out** later has the axis go on to it, by the external values the instances up
+  to there state, else on the line of the last two points. The instances stay switched off; the window
+  offers to export them again.
+- An axis or an exported instance past the last master is a row in Compatibility and in Checks, also in a
+  font that was opened so. No variable font is written with such an axis.
+
 ### 10.4 Style attributes
 
 - Names positions on each axis so any setting gets a style name (`stat.purpose`).
