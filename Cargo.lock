@@ -3218,7 +3218,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "clipboard-win",
  "craft",
@@ -3229,6 +3229,7 @@ dependencies = [
  "glyphcraft-ui",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "rfd",
  "serde",
  "serde_json",
  "toml",
@@ -3237,7 +3238,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-audit"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-cff",
  "glyphcraft-geom",
@@ -3252,7 +3253,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-autohint"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-geom",
  "thiserror 2.0.21",
@@ -3260,7 +3261,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-cff"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "read-fonts 0.45.0",
  "serde_json",
@@ -3268,7 +3269,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-cli"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-decompile",
  "glyphcraft-engine",
@@ -3286,7 +3287,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-color"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-geom",
  "glyphcraft-imagery",
@@ -3297,7 +3298,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-compile"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-autohint",
  "glyphcraft-cff",
@@ -3324,7 +3325,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-components"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-geom",
  "glyphcraft-glyphdata",
@@ -3335,7 +3336,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-container"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "brotli 8.0.4",
  "miniz_oxide 0.8.9",
@@ -3345,7 +3346,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-craft-ext"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "craft",
  "eframe",
@@ -3355,7 +3356,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-decompile"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-color",
  "glyphcraft-compile",
@@ -3375,7 +3376,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-editing"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-engine",
  "glyphcraft-geom",
@@ -3387,7 +3388,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-engine"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
  "craft-atomic",
@@ -3442,7 +3443,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-engine-core"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-compile",
  "glyphcraft-decompile",
@@ -3461,7 +3462,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-fea"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "fea-rs",
  "fontdrasil",
@@ -3472,7 +3473,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-features"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-fea",
  "glyphcraft-geom",
@@ -3491,7 +3492,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-fontinfo"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-geom",
  "glyphcraft-model",
@@ -3503,7 +3504,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-format"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "craft-atomic",
  "glyphcraft-model",
@@ -3516,21 +3517,21 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-geom"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "kurbo",
 ]
 
 [[package]]
 name = "glyphcraft-glyphdata"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "miniz_oxide 0.8.9",
 ]
 
 [[package]]
 name = "glyphcraft-glyphquery"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-cff",
  "glyphcraft-geom",
@@ -3544,7 +3545,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-hinting"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-autohint",
  "glyphcraft-geom",
@@ -3558,7 +3559,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-host"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
  "glyphcraft-engine",
@@ -3568,7 +3569,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-imagery"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "image",
  "thiserror 2.0.21",
@@ -3576,7 +3577,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-interp"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-geom",
  "glyphcraft-model",
@@ -3585,7 +3586,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-io-bitmap"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-container",
  "thiserror 2.0.21",
@@ -3593,7 +3594,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-io-glyphs"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-geom",
  "glyphcraft-model",
@@ -3605,7 +3606,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-io-pdf"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-imagery",
  "glyphcraft-model",
@@ -3615,7 +3616,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-io-sfd"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-model",
  "thiserror 2.0.21",
@@ -3623,7 +3624,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-io-svg"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-geom",
  "glyphcraft-model",
@@ -3635,7 +3636,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-io-ufo"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-hinting",
  "glyphcraft-model",
@@ -3649,8 +3650,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "glyphcraft-licenses"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "glyphcraft-mcp"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-editing",
  "glyphcraft-engine",
@@ -3660,7 +3668,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-model"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
  "glyphcraft-geom",
@@ -3673,14 +3681,14 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-net"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "ureq",
 ]
 
 [[package]]
 name = "glyphcraft-oracle"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-cff",
  "glyphcraft-compile",
@@ -3701,7 +3709,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-pathops"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-geom",
  "kurbo",
@@ -3710,11 +3718,11 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-plist"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 
 [[package]]
 name = "glyphcraft-plugins"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-geom",
  "glyphcraft-model",
@@ -3727,7 +3735,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-proof"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-compile",
  "glyphcraft-decompile",
@@ -3745,7 +3753,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-render"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
  "glyphcraft-color",
@@ -3760,7 +3768,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-shaping"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "harfrust 0.14.0",
  "icu_properties",
@@ -3771,7 +3779,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-spacing"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-geom",
  "glyphcraft-model",
@@ -3780,7 +3788,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-tables"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-cff",
  "glyphcraft-compile",
@@ -3799,7 +3807,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-testkit"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-engine",
  "glyphcraft-model",
@@ -3808,7 +3816,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-textlayout"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-geom",
  "glyphcraft-io-glyphs",
@@ -3821,7 +3829,7 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-tools"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-components",
  "glyphcraft-geom",
@@ -3833,14 +3841,14 @@ dependencies = [
 
 [[package]]
 name = "glyphcraft-ttasm"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "glyphcraft-ui"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
  "craft",

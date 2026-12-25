@@ -140,6 +140,11 @@ printf '%s\n' '{"id":1,"method":"engine.execute","params":{"command":"glyph.newG
 Without a display (CI, a container), the app runs on a virtual one:
 `xvfb-run -a cargo run -p glyphcraft -- --control 7985`. The control channel works the same.
 
+## Packaging
+
+[`releasing.md`](releasing.md). `packaging/linux/package.sh` builds the Linux packages into
+`dist/release/`; `packaging/lint.sh` checks the packaging files without a build.
+
 ## Parallel agents
 
 `docs/execution-plan.md` § 5. In short: your own `CARGO_TARGET_DIR`, your own crates and inventory
@@ -147,6 +152,5 @@ files, new commands in new modules, atomic manifest writes, clean up your target
 
 ## Not here yet
 
-Listed so nobody looks for them: the web app crate and its `trunk` build, packaging and release
-scripts, localisation catalogues, the performance suite, property-test dependencies, a CI workflow
+Listed so nobody looks for them: the web app crate and its `trunk` build, localisation catalogues, the performance suite, property-test dependencies, a CI workflow
 file (the gate is one command; wire it to whichever CI the repository's home provides).

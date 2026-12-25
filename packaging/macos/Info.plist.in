@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: packaging/macos/package.sh substitutes @VERSION@ (full, e.g. 0.2.0-rc.1),
+     @SHORT_VERSION@ (numeric X.Y.Z) and @BUILD_SHA@. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>GlyphCraft</string>
+  <key>CFBundleName</key>
+  <string>GlyphCraft</string>
+  <key>CFBundleExecutable</key>
+  <string>GlyphCraft</string>
+  <key>CFBundleIdentifier</key>
+  <string>ai.storyteller.glyphcraft</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleSignature</key>
+  <string>????</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@SHORT_VERSION@</string>
+  <key>CFBundleVersion</key>
+  <string>@SHORT_VERSION@</string>
+  <key>GlyphCraftVersion</key>
+  <string>@VERSION@</string>
+  <key>GlyphCraftBuildCommit</key>
+  <string>@BUILD_SHA@</string>
+  <key>CFBundleIconFile</key>
+  <string>GlyphCraft</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.graphics-design</string>
+  <!-- Must match MACOSX_DEPLOYMENT_TARGET in package.sh. Big Sur is the first release on
+       Apple silicon and has the Metal feature set wgpu targets. -->
+  <key>LSMinimumSystemVersion</key>
+  <string>11.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSSupportsAutomaticGraphicsSwitching</key>
+  <true/>
+  <key>NSRequiresAquaSystemAppearance</key>
+  <false/>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright © the GlyphCraft authors. MIT OR Apache-2.0.</string>
+
+  <!-- macOS asks for access to these when the app first reads them; the text says why. -->
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>GlyphCraft reads and saves the font files you open or export in this folder.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>GlyphCraft reads and saves the font files you open or export in this folder.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>GlyphCraft reads and saves the font files you open or export in this folder.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>GlyphCraft reads and saves the font files you open or export on this volume.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>GlyphCraft shows your font on other devices of your network while External Preview is on.</string>
+
+  <!-- What GlyphCraft opens. Its own two types are its to open ("Owner"). Font sources and compiled fonts are
+       offered under Open With, without taking over from the app that opens them now ("Alternate"). The sources
+       are declared by extension, because other apps define their types; every font format conforms to
+       public.font. -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>GlyphCraft Document</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+      <key>CFBundleTypeIconFile</key>
+      <string>GlyphCraft</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>ai.storyteller.glyphcraft.document</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>GlyphCraft Project</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+      <key>CFBundleTypeIconFile</key>
+      <string>GlyphCraft</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>ai.storyteller.glyphcraft.project</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Font Source</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>glyphs</string>
+        <string>glyphspackage</string>
+        <string>ufo</string>
+        <string>ufoz</string>
+        <string>designspace</string>
+        <string>sfd</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Font</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.font</string>
+        <string>public.truetype-font</string>
+        <string>public.opentype-font</string>
+        <string>public.truetype-ttc-font</string>
+        <string>org.w3.woff</string>
+        <string>org.w3.woff2</string>
+      </array>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>ai.storyteller.glyphcraft.document</string>
+      <key>UTTypeDescription</key>
+      <string>GlyphCraft Document</string>
+      <key>UTTypeIconFile</key>
+      <string>GlyphCraft</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+        <string>public.content</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>glyphcraft</string>
+        </array>
+        <key>public.mime-type</key>
+        <array>
+          <string>application/x-glyphcraft</string>
+        </array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>ai.storyteller.glyphcraft.project</string>
+      <key>UTTypeDescription</key>
+      <string>GlyphCraft Project</string>
+      <key>UTTypeIconFile</key>
+      <string>GlyphCraft</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+        <string>public.content</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>glyphcraftproject</string>
+        </array>
+        <key>public.mime-type</key>
+        <array>
+          <string>application/x-glyphcraft-project</string>
+        </array>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>
