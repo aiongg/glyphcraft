@@ -144,8 +144,11 @@ mod tests {
         assert_eq!(bracket_label(&f, &l), None);
         l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(90.0), max: None }]);
         assert_eq!(bracket_label(&f, &l).as_deref(), Some("[90‹wg]"));
-        l.info.attrs.axis_rules =
-            vec![AxisRule { min: Some(80.0), max: None }, AxisRule { min: Some(25.0), max: Some(50.0) }, AxisRule { min: None, max: Some(500.0) }];
+        l.info.attrs.axis_rules = PerAxis::as_read(vec![
+            AxisRule { min: Some(80.0), max: None },
+            AxisRule { min: Some(25.0), max: Some(50.0) },
+            AxisRule { min: None, max: Some(500.0) },
+        ]);
         assert_eq!(bracket_label(&f, &l).as_deref(), Some("[80‹wg, 25‹wd‹50, XHGT‹500]"));
         l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule::default(); 3]);
         assert_eq!(bracket_label(&f, &l).as_deref(), Some("[]"), "the partner of a master layer with a range");
