@@ -153,7 +153,7 @@ impl IncludeState {
     pub(crate) fn keep_writes(&mut self, failed: &IncludeState, here: bool) {
         for (i, write) in failed.writes.iter().enumerate() {
             let last = !failed.writes.iter().skip(i.saturating_add(1)).any(|w| w.path == write.path);
-            if !last || !std::fs::read(&write.path).is_ok_and(|bytes| version(&bytes) == write.now) {
+            if !last || !file_access::read(&write.path).is_ok_and(|bytes| version(&bytes) == write.now) {
                 continue;
             }
             // The document read an unchanged file from the disk, so its text was the one the first write replaced.
@@ -350,13 +350,14 @@ fn writable(path: &Path, folder: bool) -> bool {
 }
 
 /// Whether writing `text` into the file at `path` would replace what was not read here (rule 2 of the module). A file that
-/// is gone counts as such; `Err` says why it cannot be read.
+/// is gone counts as such; `Err` says why it cannot be read. A text can wait for a file that may not be read any more, so
+/// that is asked before anything is told of the file.
 fn moved_on(doc: &DocState, path: &Path, text: &str) -> std::result::Result<bool, String> {
-    let now = match std::fs::read(path) {
-        Ok(bytes) => version(&bytes),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(true),
-        Err(e) => return Err(format!("{} could not be read: {e}", path.display())),
-    };
+    file_access::check_read(path)?;
+    if !path.exists() {
+        return Ok(true);
+    }
+    let now = version(&io::read_file(path).map_err(|e| e.to_string())?);
     let seen = doc.includes.disk.get(path) == Some(&OnDisk::known(now));
     Ok(!seen && now != version(text.as_bytes()))
 }
@@ -584,7 +585,7 @@ fn put(s: &mut Session, texts: Vec<Unwritten>) -> Result<(Vec<String>, Vec<Strin
     let doc = s.doc_mut()?;
     let (mut written, mut failed) = (Vec::new(), Vec::new());
     for (name, path, text) in texts {
-        let before = std::fs::read(&path).ok().and_then(|bytes| String::from_utf8(bytes).ok()).map(Arc::from);
+        let before = io::read_file(&path).ok().and_then(|bytes| String::from_utf8(bytes).ok()).map(Arc::from);
         match glyphcraft_format::write_atomic(&path, text.as_bytes()) {
             Ok(()) => {
                 doc.includes.written(path, &text, before);
@@ -854,7 +855,7 @@ fn fate(file: &IncludedFile, to: &IncludeFolder, up: usize) -> std::result::Resu
     let place = to.dir.join(name);
     let (Some(from), Ok(text)) = (&file.path, &file.text) else {
         let why = file.text.as_ref().err().cloned().unwrap_or_else(|| format!("`{name}` was not read"));
-        return if place.is_file() { Ok(Fate::Found) } else { Err(why) };
+        return if file_access::check_read(&place).is_ok() && place.is_file() { Ok(Fate::Found) } else { Err(why) };
     };
     if place.canonicalize().is_ok_and(|there| there == *from) {
         return Ok(Fate::Found);
