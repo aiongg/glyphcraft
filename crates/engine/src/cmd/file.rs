@@ -1051,7 +1051,7 @@ fn keep_references(font: &Font, mut drawn: Font) -> Result<(Font, Vec<String>)> 
             *slot = layer;
         }
     }
-    let (drawn, rest) = remap_after_edit(font, drawn, RemapMode::Edit, &Default::default())
+    let (drawn, rest) = remap_after_edit(font, drawn, &Default::default())
         .map_err(|e| EngineError::Disabled("file.exportUfo".into(), format!("the hints on the drawn outlines cannot be kept: {e}")))?;
     let mut removed = report.removed;
     removed.extend(rest.removed);
@@ -1100,7 +1100,7 @@ fn without_stray_handles(font: &Font) -> Result<(Option<Font>, Option<Value>)> {
             }
         }
     }
-    let (out, report) = glyphcraft_hinting::remap_after_edit(font, out, glyphcraft_hinting::RemapMode::Edit, &Default::default())
+    let (out, report) = glyphcraft_hinting::remap_after_edit(font, out, &Default::default())
         .map_err(|e| EngineError::Disabled("file.exportUfo".into(), format!("the hints on paths with stray off-curve nodes cannot be kept: {e}")))?;
     let mut items: Vec<String> = found.iter().map(|(_, name)| format!("glyph `{name}`")).collect();
     let entries = items.len();
