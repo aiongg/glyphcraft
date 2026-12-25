@@ -102,7 +102,10 @@ fn values(cx: &ProjectCx<'_>, rows: &[PairListRow]) -> Vec<Option<f64>> {
     let chars = char_map(font);
     rows.iter()
         .map(|r| {
-            let (left, right) = row_pair(font, &chars, r).filter(|_| r.is_pair())?.ok()?;
+            if !r.is_pair() {
+                return None;
+            }
+            let (left, right) = row_pair(font, &chars, r)?.ok()?;
             table.value(&Side::parse(&left).ok()?, &Side::parse(&right).ok()?)
         })
         .collect()

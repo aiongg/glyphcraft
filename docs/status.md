@@ -822,7 +822,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   | Colour drawing in Edit View (M11.14), measure profile | steady frame 0.53 ms, scrolling frame 0.53 ms; first frame 27.2 ms before the paint budget |
   | Text Preview (M8.20, M8.20b), release | preview font build 169 ms; layout of 100,000 characters with bidi 30.9 ms, the bidi analysis within its 30 ms target; a shaped 30-line page 0.38 ms (target 8 ms); layout on shaped widths with an empty cache 29.0 ms; a million characters 286 ms, 319 ms on shaped widths at a load of 17 (limit 500 ms). Re-measured in this batch at a load of 19 to 20, with vertical text: a million characters 290 to 325 ms (323 to 404 ms on shaped widths), a page 0.377 ms, a colour frame 0.419 ms, the preview font build 276 to 383 ms, and 170 to 173 ms at a load of 8 |
   | Feature compile shared with the previews (X.edit1) | an edit to compile state and preview fonts on Inter: 200 ms (was 374 ms) |
-  | Auto-kerning sign agreement (X.tune1) | 85.7% to 99.2% in every master (target 80%) |
+  | Auto-kerning against the stored kerning of 13 fonts (R21.K) | `docs/plans/M13.md` § "R21.K" |
   | Auto-spacing median error (X.tune1) | Oswald 5% to 12.5%, Inter 30% to 75% (target 10%) |
   | Space Center, 200-glyph frame (M13.23b) | 1.30 ms plain, 1.44 ms with every display option, in release |
   | Subset against pyftsubset, layout (M12.18) | 909 runs: `GSUB`, `GPOS` and `GDEF` equal wherever both tools run |
@@ -932,8 +932,8 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
     exported.
   - `path.setShapeOrder` is removed as a duplicate of `glyph.setShapeOrder`, which renumbers hints.
   - Auto-spacing clips at 10% of the x-height and weights the mean clipped depth with a fitted factor
-    (least squares on n, o and v; H, O and V for capitals). Auto-kerning clips at 30% of the x-height and takes the
-    power mean of order -2 of the row distances as the gap. Build Kerning Groups keeps 15%.
+    (least squares on n, o and v; H, O and V for capitals). Auto-kerning has a
+    measure of its own (`docs/plans/M13.md` § "R21.K"). Build Kerning Groups keeps 15%.
   - Instancing is capped at 1,024 instances per run with staged outputs; split TTX parts stay inside the dump's
     folder and are read-checked; the TTX tree has a memory budget; an anchor context that names an unknown glyph
     or class is left out with a warning (X.fix29).
