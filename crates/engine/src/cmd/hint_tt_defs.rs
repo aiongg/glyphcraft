@@ -47,7 +47,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, family_tt_zones, main_master};
+use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, entry_name, family_tt_zones, main_master};
 use glyphcraft_hinting::{
     DeltaDir, Deltas, Direction, HintSettings, MAX_DELTA_COLUMNS, MAX_DELTA_PPM, MAX_TT_STEMS, MAX_TT_ZONES, StemRef, TtInstruction, TtKind, TtStem,
     TtZone, ZoneRef, set_tt_instructions, tt_instructions,
@@ -425,10 +425,7 @@ fn hint_settings(p: &Params, font: &Font, master: &str) -> Result<HintSettings> 
 
 /// The name an entry is read under (the hinting crate's rule).
 fn stored_name(d: &Dict, index: usize, what: &str) -> String {
-    match d.get("name") {
-        Some(v) => v.as_str().map(|n| n.chars().take(MAX_NAME_LEN).collect()).unwrap_or_default(),
-        None => format!("{what} {}", index.saturating_add(1)),
-    }
+    entry_name(d, index, what).unwrap_or_default()
 }
 
 fn load<T: Def>(p: &Params, font: &Font, master: &str) -> Result<List<T>> {
