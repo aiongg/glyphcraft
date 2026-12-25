@@ -161,7 +161,7 @@ pub enum CompileError {
     #[error("U+{codepoint:04X} is mapped to both `{first}` and `{second}`")]
     DuplicateCodepoint { codepoint: u32, first: String, second: String },
     #[error(
-        "the font would have {0} glyphs, `.notdef` included; a font holds at most 65,535: leave some out with the Remove Glyphs parameter, or divide them over two exports"
+        "the font would have {0} glyphs, `.notdef` included; a font holds at most 65,535: leave some out with the Remove Glyphs parameter, or divide them over two instances"
     )]
     TooManyGlyphs(usize),
     #[error("cannot build the `{table}` table: {message}")]
@@ -182,7 +182,7 @@ pub enum CompileError {
     ColorRefused(String),
     /// Glyphs whose layers are not compatible, so no variable font can be made
     /// (`compatibility.exportBlocked`); the text names them.
-    #[error("the layers of these glyphs are not compatible, so the variable font cannot be made: {0}")]
+    #[error("the layers of these glyphs do not match, so the variable font cannot be made: {0}")]
     Incompatible(String),
     /// Axes that turn back ([`glyphcraft_interp::Designspace::axis_faults`]), so that the variable font would show wrong
     /// drawings; never empty.

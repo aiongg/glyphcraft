@@ -38,7 +38,8 @@ fn session() -> Session {
         Axis { name: "Width".into(), tag: "wdth".into(), ..Axis::default() },
     ]
     .into();
-    let master = |id: &str, location: [f64; 2]| Master { id: id.into(), name: id.into(), location: location.to_vec(), ..Master::default() };
+    let master =
+        |id: &str, location: [f64; 2]| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(location.to_vec()), ..Master::default() };
     f.masters = Arc::new(vec![master("thin", [100.0, 100.0]), master("black", [900.0, 100.0]), master("wide", [100.0, 200.0])]);
     f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0, 100.0]), ..Instance::default() }]);
     let mut brace = layer("thin", "brace", 280.0);

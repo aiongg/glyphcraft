@@ -14,7 +14,6 @@ use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target, v
 use glyphcraft_interp::places::Places;
 use glyphcraft_interp::reach;
 use glyphcraft_interp::sources::set_inactive;
-use glyphcraft_model::axes::design_value;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, metric};
@@ -112,10 +111,10 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "font.master.remove",
-            "Remove Master",
+            "Delete Master",
             [],
             None,
-            "{masters: [id|name|index]} delete the masters with their layers in every glyph and their kerning; the last master is refused. Parameters that name a removed master and components pinned to one are kept and listed. An axis the masters left do not reach to the end of ends at the last of them: mapping points beyond it go, and the static instances that lie beyond it now stay in the list but are switched off for export. `axes` has the new ends in user coordinates (one value where a single place is left), `off` the instances switched off, `start` the master the font starts from where that is another one, and `warnings` says it in words → {removed: [id], axes: [{axis: tag, minimum?: number, maximum?: number}], off: [{index, name}], start: id|null, warnings: [string]}",
+            "{masters: [id|name|index]} delete the masters with their layers in every glyph and their kerning; the last master is refused. Parameters that name a deleted master and components pinned to one are kept and listed. An axis the masters left do not reach to the end of ends at the last of them: mapping points beyond it go, and the static instances that lie beyond it now stay in the list but are switched off for export. `axes` has the new ends in user coordinates (one value where a single place is left), `off` the instances switched off, `start` the master the font starts from where that is another one, and `warnings` says it in words → {removed: [id], axes: [{axis: tag, minimum?: number, maximum?: number}], off: [{index, name}], start: id|null, warnings: [string]}",
             has_doc,
             remove
         ),
@@ -184,7 +183,7 @@ fn stem_key(name: &str, i: usize) -> String {
 
 fn axes_json(font: &Font, m: &Master) -> Value {
     let mut out = Map::new();
-    for (i, a) in font.axes.iter().enumerate() {
+    for a in font.axes.iter() {
         out.insert(a.tag.clone(), json!(m.location.on(a.id).copied().unwrap_or(0.0)));
     }
     Value::Object(out)
@@ -803,13 +802,13 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     let font = s.font()?;
     let indices = targets(&p, font, None)?;
     if indices.len() >= font.masters.len() {
-        return Err(p.bad("a font needs at least one master: the last master cannot be removed"));
+        return Err(p.bad("a font needs at least one master: the last master cannot be deleted"));
     }
     let gone: Vec<&Master> = indices.iter().filter_map(|i| font.masters.get(*i)).collect();
     let ids: BTreeSet<String> = gone.iter().map(|m| m.id.clone()).collect();
     let mut warnings = super::master_refs::naming_removed(font, &gone);
     let ordered: Vec<String> = gone.iter().map(|m| m.id.clone()).collect();
-    let reach = s.edit("Remove Master", |font| {
+    let reach = s.edit("Delete Master", |font| {
         let before = font.clone();
         let hints = HintLists::of(font);
         glyphcraft_io_ufo::designspace::release_masters(font, &ids);

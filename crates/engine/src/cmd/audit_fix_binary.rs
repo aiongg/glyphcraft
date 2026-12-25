@@ -66,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Recompile CFF",
             [],
             None,
-            "{font: path, face?: number|name, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} rewrites the CFF table without what the CFF specification marks obsolete: an accented glyph drawn with endchar's seac form gets its base and accent charstrings drawn in (the accent moved by its offset, without its hints), dotsection goes, and so do the UniqueID and XUID keys (and UIDBase in a name-keyed font) and ForceBold; every charstring is then subroutinised again. Outlines, hints and widths stay as they were, checked by expanding every output charstring (default output: FONT.fixed.EXT) → {output, glyphs: count of charstrings changed, seacGlyphs: count, removedKeys: [key], bytesBefore, bytesAfter}",
+            "{font: path, face?: number|name, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} rewrites the CFF table without what the CFF specification marks obsolete: an accented glyph drawn with endchar's seac form gets its base and accent charstrings drawn in (the accent moved by its offset, without its hints), dotsection goes, and so do the UniqueID and XUID keys (and UIDBase in a name-keyed font) and ForceBold; every charstring is then subroutinized again. Outlines, hints and widths stay as they were, checked by expanding every output charstring (default output: FONT.fixed.EXT) → {output, glyphs: count of charstrings changed, seacGlyphs: count, removedKeys: [key], bytesBefore, bytesAfter}",
             always,
             tables_recompile_cff
         )

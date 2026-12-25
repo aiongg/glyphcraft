@@ -39,7 +39,7 @@ pub(crate) const COLLINEAR_TOLERANCE: Threshold = Threshold {
     default: 0.0,
     min: 0.0,
     max: 100.0,
-    doc: "How far, in units, the middle node may lie from the line through its neighbours.",
+    doc: "How far, in units, the middle node may lie from the line through its neighbors.",
 };
 
 pub(crate) const COLLINEAR_MAX_ANGLE: Threshold = Threshold {
@@ -213,7 +213,7 @@ pub(crate) fn collinear_lines(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut
             };
             if let Some((code, verb)) = hit {
                 sink.push(
-                    Hit::new(code, format!("Node {node} of path {} {verb} on the line between its neighbours.", Nth(c.shape), node = Nth(node)))
+                    Hit::new(code, format!("Node {node} of path {} {verb} on the line between its neighbors.", Nth(c.shape), node = Nth(node)))
                         .points(vec![[c.shape, node]])
                         .at(mid)
                         .data("angle", angle_between(mid - prev, next - mid)),

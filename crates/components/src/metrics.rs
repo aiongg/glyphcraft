@@ -43,7 +43,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_glyphdata::GlyphData;
-use glyphcraft_model::{Alignment, Component, Font, Glyph, GlyphTable, Layer, Master, Shape, Transform};
+use glyphcraft_model::{Alignment, Component, Font, Glyph, GlyphTable, Layer, Master, PerAxis, Shape, Transform};
 
 use crate::ComponentsError;
 use crate::align::{Before, align_layer_after, align_layer_cached, alignment_off, find_layer, freed_number, lone_lean, plan_layer_after};
@@ -230,7 +230,7 @@ fn reach(old: &Font, new: &Font) -> Reach {
     if settings {
         return Reach::Everything;
     }
-    let places = |f: &Font| f.masters.iter().map(place).map(|(id, at)| (id.to_string(), at.to_vec())).collect::<BTreeMap<String, Vec<f64>>>();
+    let places = |f: &Font| f.masters.iter().map(place).map(|(id, at)| (id.to_string(), at.clone())).collect::<BTreeMap<String, PerAxis<f64>>>();
     let masters = !Arc::ptr_eq(&old.masters, &new.masters) && places(old) != places(new);
     let axes = !old.axes.shares(&new.axes) && !old.axes.iter().map(|a| &a.tag).eq(new.axes.iter().map(|a| &a.tag));
     if masters || axes { Reach::Intermediate } else { Reach::Nothing }
@@ -242,7 +242,7 @@ fn reach(old: &Font, new: &Font) -> Reach {
 /// place anchors that have expressions over them ([`crate::expressions`]), and what stands on such an anchor follows
 /// because the anchor's glyph changes. The other fields, and the order of the masters, move nothing. A new field is
 /// sorted into one of these groups here.
-fn place(master: &Master) -> (&str, &[f64]) {
+fn place(master: &Master) -> (&str, &PerAxis<f64>) {
     let Master {
         id,
         location,
@@ -260,7 +260,7 @@ fn place(master: &Master) -> (&str, &[f64]) {
         user_data: _,
         extra: _,
     } = master;
-    (id.as_str(), location.as_slice())
+    (id.as_str(), location)
 }
 
 fn differing_glyphs(old: &Font, new: &Font) -> Vec<String> {

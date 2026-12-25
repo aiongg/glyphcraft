@@ -137,8 +137,8 @@ pub(super) fn instantiate(p: &Params<'_>, input: &Path, req: &OutputRequest) -> 
     }
     let left_out = if strict { Vec::new() } else { set_aside_incompatible(p, &mut font, &designspace, &jobs, kind)? };
     warnings.extend(left_out.iter().map(|g| match &g.draws {
-        None => format!("glyph `{}` cannot be interpolated: its layers are not compatible, so the instances leave it out", g.name),
-        Some(base) => format!("glyph `{}` draws `{base}`, whose layers are not compatible, so the instances leave it out", g.name),
+        None => format!("glyph `{}` cannot be interpolated: its layers do not match, so the instances leave it out", g.name),
+        Some(base) => format!("glyph `{}` draws `{base}`, whose layers do not match, so the instances leave it out", g.name),
     }));
     let skipped: Vec<String> = left_out.into_iter().map(|g| g.name).collect();
     let results = match kind {
