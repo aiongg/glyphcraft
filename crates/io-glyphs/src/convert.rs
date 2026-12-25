@@ -64,6 +64,7 @@ const WIDTHS: [(&str, f64); 11] = [
 /// for each value the file had that no field holds, and one per kind of value left out.
 pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
     let to = font.source.glyphs_version.unwrap_or(3);
+    font.source.glyphs_kept_version = None;
     if from == to {
         return Vec::new();
     }

@@ -1269,7 +1269,7 @@ fn settings_set(s: &mut Session, raw: &Value) -> Result<Value> {
         {
             // A mask's value reads differently in version 4.
             glyphcraft_io_glyphs::keep_mask_modes(font, from, v);
-            font.source.glyphs_version = Some(v);
+            font.source.set_glyphs_version(v);
         }
         if alignment.is_some() {
             crate::stated_placement::option_chosen(font);
