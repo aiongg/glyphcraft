@@ -420,8 +420,8 @@ impl Mapping {
         piecewise_linear_map(user, &self.pairs)
     }
 
-    /// The user value of a design value: the lowest of those that share it, as in fontc's and
-    /// fontmake's variable fonts.
+    /// The user value of a design value. Of several that share it, the lowest where the map rises, as in fontc's and
+    /// fontmake's variable fonts, and the highest where it falls ([`read_backwards`]).
     pub fn to_user(&self, design: f64) -> f64 {
         piecewise_linear_map(design, &self.inverse)
     }
@@ -1126,7 +1126,8 @@ mod tests {
         assert_eq!(m.to_user(20.0), 150.0);
     }
 
-    /// A map with a flat piece in it, read backwards. The values are those of fontTools' `AxisDescriptor.map_backward`.
+    /// A map with a flat piece in it, read backwards. Where it rises the values are those of fontTools'
+    /// `AxisDescriptor.map_backward`.
     #[test]
     fn a_flat_piece_read_backwards_keeps_both_its_ends() {
         let points = vec![(100.0, 10.0), (200.0, 30.0), (300.0, 30.0), (400.0, 40.0)];

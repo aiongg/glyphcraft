@@ -495,17 +495,21 @@ impl Designspace {
     ///
     /// Map points outside the external range are left out. An end of the range without a point
     /// of its own gets the map's value there, read through the map (which extrapolates past its
-    /// own ends), so an axis range wider than the map keeps the map's slope at its ends.
+    /// own ends), so an axis range wider than the map keeps the map's slope at its ends. On a side of
+    /// the default where every external value stands for the origin, nothing varies, and the end keeps
+    /// its identity point, which the format requires.
     pub fn avar_map(&self, axis: usize) -> Option<Vec<(f64, f64)>> {
         let a = self.axes.get(axis)?;
         let ext = a.external;
+        let still =
+            |end: f64| (end == -1.0 && same(a.internal.minimum, a.internal.default)) || (end == 1.0 && same(a.internal.maximum, a.internal.default));
         let mut points: Vec<(f64, f64)> = Vec::new();
         for &(user, design) in a.map.pairs() {
             if user < ext.minimum || user > ext.maximum {
                 continue;
             }
             let key = normalize_value(user, ext.minimum, ext.default, ext.maximum, false)?;
-            let value = a.normalize(design, false)?;
+            let value = if still(key) { key } else { a.normalize(design, false)? };
             match points.iter_mut().find(|p| p.0 == key) {
                 Some(p) => p.1 = value,
                 None => points.push((key, value)),
@@ -513,8 +517,8 @@ impl Designspace {
         }
         for (end, user) in [(-1.0, ext.minimum), (0.0, ext.default), (1.0, ext.maximum)] {
             if !points.iter().any(|p| p.0 == end) {
-                // A range that stops at the default on one side keeps that end's identity point.
-                let value = if end == 0.0 || user == ext.default { end } else { a.normalize(a.map.to_design(user), false)? };
+                // A range that stops at the default on one side keeps that end's identity point too.
+                let value = if end == 0.0 || user == ext.default || still(end) { end } else { a.normalize(a.map.to_design(user), false)? };
                 points.push((end, value));
             }
         }
@@ -871,7 +875,10 @@ fn axis_info(
     }
     usable(emin, || format!("the external minimum of axis {}", axis.name))?;
     usable(emax, || format!("the external maximum of axis {}", axis.name))?;
-    let edefault = map.to_user(origin).max(emin).min(emax);
+    // The default the source states holds where it leads to the origin: where several user values do, reading the map
+    // backwards gives another of them. A setting's own map or origin can leave it leading elsewhere.
+    let stated = axis.range.map(|r| r.default).filter(|user| same(map.to_design(*user), origin));
+    let edefault = stated.unwrap_or_else(|| map.to_user(origin)).max(emin).min(emax);
     map.default = edefault;
     Ok(AxisInfo {
         tag: tag.to_string(),
