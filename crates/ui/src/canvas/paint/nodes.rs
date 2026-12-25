@@ -155,7 +155,7 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics, unlike: 
                 handles.push(Shape::circle_filled(place, t.handle_radius * PLACE, t.hollow.map_or(t.node_handle, |mark| mark.handle)));
             }
             if placeless(path, i) {
-                nodes.push(Shape::closed_line(star_corners(at, BEHIND, t), Stroke::new(t.handle_line_width, t.handle_line)));
+                lines.push(Shape::closed_line(star_corners(at, BEHIND, t), Stroke::new(t.handle_line_width, t.handle_line)));
             }
             if let Some(mark) = &t.hollow {
                 let (list, shape) = if node.on_curve() {
@@ -242,7 +242,7 @@ const STAR_OUT: f32 = 1.65;
 const STAR_IN: f32 = 0.8;
 const STAR_TIPS: u8 = 5;
 /// The size of the star outline behind a super-smooth node that is drawn as an ordinary one: its tips stand out beside a
-/// circle and a square, selected or not.
+/// circle and a square.
 const BEHIND: f32 = 1.25;
 
 /// The corners of a star at `at`, `scale` times the size of the nodes, from the tip above on.
