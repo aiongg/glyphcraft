@@ -494,7 +494,7 @@ fn a_copy_of_an_export_entry_keeps_chosen_names() {
         let copy = &font(&s).instances[1];
         let now = if is_param { copy.params.get(key).and_then(Plist::as_str) } else { copy.properties.value(key) };
         assert_eq!(now, Some(expected), "{what}");
-        assert_eq!(said.iter().any(|w| w.contains(STAYS) && w.contains("of the export entry `Light copy`")), stays, "{what}: {said:?}");
+        assert_eq!(said.iter().any(|w| w.contains(STAYS) && w.contains("of the instance `Light copy`")), stays, "{what}: {said:?}");
         assert_eq!(said.iter().any(|w| w.contains("`Light copy` keeps the PostScript name")), shared, "{what}: {said:?}");
     }
 }

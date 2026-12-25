@@ -1166,11 +1166,11 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
         set(&mut out, &mut lost, CODE_PAGES, bits_as_read(mine, CODE_PAGES, &bits), "parameter `codePageRanges`");
     }
     if !records.is_empty() {
-        let items = records.iter().map(record_value).collect();
         // A list of none as written says that the font's records are not the master's; the names have some.
         if out.get(RECORDS).and_then(Value::as_array).is_some_and(|a| a.items.is_empty()) {
             out.remove(RECORDS);
         }
+        let items = records.iter().map(record_value).collect();
         set(&mut out, &mut lost, RECORDS, Value::Array(Array { items, ..Default::default() }), "localised names");
     }
     // Guides added beside a list the reader could not take follow it.
