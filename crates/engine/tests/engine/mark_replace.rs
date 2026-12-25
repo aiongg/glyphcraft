@@ -194,6 +194,27 @@ fn a_letter_that_cannot_have_the_mark_keeps_its_drawing() {
     }
 }
 
+/// A small hole in a stem: where it runs the other way it is filled, although every point of the outline is in its place.
+#[test]
+fn a_hole_that_is_filled_is_another_drawing() {
+    for is_hole in [true, false] {
+        let hole = bar(90.0, 200.0, 70.0, 220.0);
+        let own = if is_hole { hole.clone() } else { bar(70.0, 200.0, 90.0, 220.0) };
+        let (mut s, _) = session(|i| [drawn(i), vec![own.clone()]].concat());
+        s.edit("hole", |f| {
+            f.glyph_mut("n")?.layers.iter_mut().for_each(|l| l.shapes.push(hole.clone()));
+            Ok(())
+        })
+        .unwrap();
+        let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["nacute"], "replace": true}));
+        if is_hole {
+            assert_eq!(out["replaced"], json!(["nacute"]), "{out}");
+        } else {
+            assert!(why(&out).contains("not drawn as `n` is"), "{out}");
+        }
+    }
+}
+
 /// The drawing never gives way to nothing.
 #[test]
 fn a_mark_that_draws_nothing_in_a_master_replaces_no_drawing() {
@@ -207,7 +228,7 @@ fn a_mark_that_draws_nothing_in_a_master_replaces_no_drawing() {
         .unwrap();
         let before = snapshot(&s)["fonts"].clone();
         let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["nacute"], "replace": true}));
-        assert!(why(&out).contains("`acutecomb` has no drawing there"), "{empty:?}: {out}");
+        assert!(why(&out).contains("`acutecomb` draws nothing there"), "{empty:?}: {out}");
         assert_eq!(snapshot(&s)["fonts"], before, "{empty:?}");
     }
 }

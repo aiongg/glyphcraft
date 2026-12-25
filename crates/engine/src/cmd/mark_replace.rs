@@ -1,10 +1,11 @@
 //! `glyph.addMark` with `replace`: a letter whose accent is only drawn gets the mark as a component in its place.
 //!
-//! The drawing is taken out in a copy of the font ([`without_accent`]), and the letter is then given the mark like any other that
-//! lacks it ([`super::mark_decision`]). What is the accent is told by what is not: on every layer the letter below has to be there,
-//! as a component or as paths that draw what a component of it would, within [`LIMIT`]. Closed paths beside it, each on the side
-//! of the letter where the mark goes, are the accent. The mark has to draw something there in its place. Where that is not so on one layer, or where the mark cannot be given
-//! afterwards, the letter keeps its drawing ([`give_in_place`]).
+//! The drawing is taken out in a copy of the font ([`without_accent`]), and the letter is then given the mark like any
+//! other that lacks it ([`super::mark_decision`]). What is the accent is told by what is not: on every layer the letter
+//! below has to be there, as a component or as paths that draw what a component of it would, within [`LIMIT`]. Closed paths
+//! beside it, each on the side of the letter where the mark goes, are the accent. The mark has to draw something there in
+//! its place, and one that goes across the letter replaces nothing, since it could be a part of the letter. Where that is
+//! not so on one layer, or where the mark cannot be given afterwards, the letter keeps its drawing ([`give_in_place`]).
 //!
 //! What was beside the accent is compared once more in the font that follows ([`changed`]): replacing the accent changes the
 //! accent and nothing else.
@@ -12,12 +13,12 @@
 use glyphcraft_components::compose::{is_mark, path_to};
 use glyphcraft_components::first_places::side_of;
 use glyphcraft_components::propagate::{BaseRead, base_read};
-use glyphcraft_geom::{BezPath, PathEl, Point, Shape as _};
+use glyphcraft_geom::{BezPath, PathEl, Point, Rect, Shape as _};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::attach::{fit_layer, fitting_cost};
 use glyphcraft_model::{Component, Font, Glyph, Layer, LayerSide, Shape};
 
-use super::drawn_shape::{farthest, has_length};
+use super::drawn_shape::farthest;
 use super::holds::layer_name;
 use super::make_component::{MEASURED, is_beside, is_locked};
 use super::make_shape::CLOSE;
@@ -105,26 +106,56 @@ fn last_letter<'s>(look: &Look, letter: &Letter, layer: &'s Layer) -> Option<&'s
     layer.shapes.iter().rev().find(|s| matches!(s, Shape::Component(c) if c.glyph == *on))
 }
 
-/// Whether the closed paths of two drawings that lie within [`LIMIT`] of each other fill the same: a counter that runs the other
-/// way, or a path that is there twice, adds to the area instead. All paths may run the other way.
-fn same_area(a: &BezPath, b: &BezPath) -> bool {
-    let measure = |path: &BezPath| {
-        let (mut area, mut length) = (0.0, 0.0);
-        let mut one = BezPath::new();
-        for element in path.elements() {
-            if matches!(element, PathEl::MoveTo(_)) {
-                one = BezPath::new();
-            }
-            one.push(*element);
-            if matches!(element, PathEl::ClosePath) {
-                area += one.area();
-                length += one.perimeter(1.0);
-            }
+/// A closed path as drawn.
+struct Contour {
+    bounds: Rect,
+    /// Below zero where the path runs clockwise.
+    area: f64,
+    length: f64,
+}
+
+/// The closed paths of a drawing, without those that have no length.
+fn contours(path: &BezPath) -> Vec<Contour> {
+    let mut out = Vec::new();
+    let mut one = BezPath::new();
+    for element in path.elements() {
+        if matches!(element, PathEl::MoveTo(_)) {
+            one = BezPath::new();
         }
-        (area.abs(), length)
-    };
-    let ((a, along), (b, _)) = (measure(a), measure(b));
-    (a - b).abs() <= along * LIMIT + 1.0
+        one.push(*element);
+        if matches!(element, PathEl::ClosePath) {
+            out.push(Contour { bounds: one.bounding_box(), area: one.area(), length: one.perimeter(1.0) });
+        }
+    }
+    out.retain(|c| c.length > 0.0);
+    out
+}
+
+/// Whether two drawings that lie within [`LIMIT`] of each other fill the same: they have the same closed paths, each once, that run
+/// the same way, or all of them the other way. `None` when `work` is spent.
+fn fills_alike(a: &BezPath, b: &BezPath, work: &mut usize) -> Option<bool> {
+    let (own, mut left) = (contours(a), contours(b));
+    spend(work, own.len().saturating_mul(left.len()).saturating_add(1)).then_some(())?;
+    if own.len() != left.len() {
+        return Some(false);
+    }
+    let mut way: Option<bool> = None;
+    for c in own {
+        let may_differ = c.length * LIMIT;
+        let is_it = |other: &Contour| {
+            let (p, q) = (c.bounds, other.bounds);
+            let sides = [p.x0 - q.x0, p.y0 - q.y0, p.x1 - q.x1, p.y1 - q.y1];
+            sides.iter().all(|d| d.abs() <= LIMIT) && (c.area.abs() - other.area.abs()).abs() <= may_differ + 1.0
+        };
+        let Some(at) = left.iter().position(is_it) else { return Some(false) };
+        let other = left.swap_remove(at);
+        // A path thinner than the limit fills nothing to speak of.
+        let same = (c.area > 0.0) == (other.area > 0.0);
+        if c.area.abs() > may_differ && *way.get_or_insert(same) != same {
+            return Some(false);
+        }
+    }
+    Some(true)
 }
 
 /// `layer`, which has a drawn accent, as the letter below and the other parts alone, all as components, and what it drew beside
@@ -159,8 +190,8 @@ fn strip(look: &Look, letter: &Letter, glyph: &Glyph, layer: &Layer, hints: &mut
 
     let mark = Shape::Component(Component::new(letter.form(), 0.0, 0.0));
     let new = drawing(font, glyph, &with(vec![mark]), work).ok_or(MUCH)?;
-    if !new.lost.is_empty() || !pieces(&new.outline).iter().any(has_length) {
-        return Err(format!("`{}` has no drawing there to take the place of the drawn one", letter.form()));
+    if !new.lost.is_empty() || !contours(&new.outline).iter().any(|c| c.area.abs() > 0.0) {
+        return Err(format!("`{}` draws nothing there, or not all of it can be drawn, to take the place of the drawn one", letter.form()));
     }
 
     // The paths as they are drawn, with the shapes that hang on them.
@@ -187,7 +218,7 @@ fn strip(look: &Look, letter: &Letter, glyph: &Glyph, layer: &Layer, hints: &mut
             return Err("it has an open path that is no part of the letter".into());
         }
     }
-    if is_drawn && (farthest(&wanted, &pieces(&own), |_| true, work).ok_or(MUCH)? > LIMIT || !same_area(&own, &below.outline)) {
+    if is_drawn && (farthest(&wanted, &pieces(&own), |_| true, work).ok_or(MUCH)? > LIMIT || !fills_alike(&own, &below.outline, work).ok_or(MUCH)?) {
         return Err(format!("the letter on it is not drawn as `{base}` is"));
     }
     if !accent.is_empty() {
@@ -198,7 +229,10 @@ fn strip(look: &Look, letter: &Letter, glyph: &Glyph, layer: &Layer, hints: &mut
         };
         let beside: Option<Vec<bool>> = accent.iter().map(|middle| is_beside(&side, *middle, bounds)).collect();
         let Some(beside) = beside else {
-            return Err(format!("`{}` goes on the letter itself, where a drawn one cannot be told from it", letter.form()));
+            return Err(format!(
+                "it is not known beside which side of the letter `{}` goes, so a drawn one cannot be told from the letter",
+                letter.form()
+            ));
         };
         if beside.contains(&false) {
             return Err(format!("what is drawn beside the letter does not stand where `{}` goes", letter.form()));
@@ -236,7 +270,8 @@ pub(super) struct Replaced {
 }
 
 /// Gives the mark of `look` to those of `letters` that can have it. `plain` are those among them whose drawn accent gives way; one
-/// that cannot be given the mark keeps it, and the others are given theirs in a font where it has it.
+/// that cannot be given the mark keeps it, and the others are given theirs in a font where it has it. Where [`give`] fails as a whole,
+/// which does not say by which letter, all of `plain` keep it.
 pub(super) fn give_in_place(look: &Look, letters: &[&Letter], mut plain: Vec<Plain>, budget: &mut usize) -> Result<Replaced> {
     let mut kept: Vec<(String, String)> = Vec::new();
     for round in 0..=MAX_ROUNDS {
