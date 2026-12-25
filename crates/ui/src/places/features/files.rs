@@ -1,5 +1,5 @@
 //! Features that are no entry of the font: those in files its code includes, and those written in its shared code. The
-//! rules of a file are not read here, so these features are listed and shown at work, and changed where they are written.
+//! rules of both show like those of an entry; the text of a whole file is in [`super::included`].
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -55,6 +55,8 @@ pub struct Files {
     pub list: Vec<Filed>,
     pub known: Known,
     pub chosen: Option<String>,
+    /// The features that are off in the lines over the rules.
+    pub off: HashSet<String>,
 }
 
 impl Files {
@@ -79,6 +81,10 @@ impl Files {
             self.list = listed(features, self.includes.as_ref(), &self.shared, working.as_deref().unwrap_or_default());
         } else {
             self.list.retain(|f| !is_entry(features, &f.tag));
+        }
+        if settled {
+            let list = &self.list;
+            self.off.retain(|tag| list.iter().any(|f| f.tag == *tag));
         }
         if self.chosen.as_ref().is_some_and(|tag| self.of(tag).is_none()) {
             self.chosen = None;
@@ -158,8 +164,8 @@ pub struct Made {
 }
 
 impl FeaturesPlace {
-    /// The glyphs that come out of the font's characters with the feature `tag` and not without it. Its rules are not read
-    /// here: what follows a language, or glyphs no character has, is not among them. Nothing while there is no preview font.
+    /// The glyphs that come out of the font's characters with the feature `tag` and not without it: what
+    /// follows a language, or glyphs no character has, is not among them. Nothing while there is no preview font.
     pub(super) fn made(&mut self, cx: &mut PlaceCx<'_>, tag: &str) -> Rc<Vec<Arc<str>>> {
         let weight = cx.focus.weight;
         let setting = self.shapers.of(cx, weight);

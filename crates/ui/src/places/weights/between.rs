@@ -67,7 +67,7 @@ impl Weights {
             let class = axis.shown(now).round().clamp(1.0, 1000.0);
             let name = names::suggest(&doc.font, class);
             let mut steps = add::of_drawings(&doc.font);
-            steps.push(add::style(&doc.font, &name, add::places(&doc.font, &axis.weight(now).location), class));
+            steps.extend(add::named_style(&doc.font, &name, add::places(&doc.font, &axis.weight(now).location), class));
             self.finish(cx);
             self.hold_next = Some(now);
             cx.edit(batch(&fill(words.add_step.as_str(), "name", &name), steps));

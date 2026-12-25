@@ -75,6 +75,7 @@ use crate::canvas::hinting::SelectedInstructions;
 use crate::canvas::tools::{self, apply};
 use crate::places::commands::COLOR_SHAPE;
 use crate::places::frame::Places;
+use crate::shell::every_master;
 
 pub const CANVAS: &str = "canvas";
 pub const NODE: &str = "canvas.node";
@@ -85,6 +86,8 @@ pub const COMPONENT: &str = "canvas.component";
 pub const GUIDE: &str = "canvas.guide";
 /// The edited side's placed image.
 pub const IMAGE: &str = "canvas.image";
+/// Something locked, which the click leaves unselected: the command that unlocks it.
+pub const LOCKED: &str = "canvas.locked";
 /// The image section's items: Unlock Image shows on a locked image, the others on an unlocked one.
 const IMAGE_ITEMS: &[&str] = &["image.unlock", "image.setCropToLayerBounds", "image.resetCrop"];
 /// A PostScript hint's badge or marker, while the hints show.
@@ -193,6 +196,10 @@ const PICKS: &[(&str, &str)] = &[
     ("segmentComponent.add", "addSegment"),
     ("brush.add", "addBrush"),
 ];
+
+/// The last section, in the window with places: the submenu of the commands above it that build the glyph, for the master in
+/// use alone (`shell::every_master`).
+const MASTER: &str = "canvas.master";
 
 /// Engine commands the glyph section shows, whose registry entries list no context.
 const GLYPH_ITEMS: &[&str] = &["glyph.setExport"];
@@ -429,7 +436,8 @@ pub fn scene_glyph(app: &GlyphCraftApp) -> Option<String> {
 }
 
 /// Opens the canvas context menu for a click at `at`: selects the clicked object when it is not selected, then lists
-/// the commands for it. Does nothing while a tool is dragging or a dialog is open.
+/// the commands for it. Something locked is not selected; the menu unlocks it. Does nothing while a tool is dragging or
+/// a dialog is open.
 pub fn open_canvas(app: &mut GlyphCraftApp, at: Point, space: Space) -> Result<(), String> {
     if !(at.x.is_finite() && at.y.is_finite()) || at.x.abs() > MAX_COORDINATE || at.y.abs() > MAX_COORDINATE {
         return Err(format!("the point must be finite and within {MAX_COORDINATE} either way"));
@@ -467,11 +475,12 @@ pub fn open_canvas(app: &mut GlyphCraftApp, at: Point, space: Space) -> Result<(
         return open_on_instruction(app, index, screen, pos);
     }
     let tolerance = f64::from(crate::canvas::tools::tokens::ToolTokens::standard().hit_tolerance);
-    let (hint, hit) = {
+    let (hint, hit, locked) = {
         let (scene, _) = scene_of(app).ok_or("no glyph is being edited")?;
         let hint = scene.ps_hints.hit(&view, pos, tolerance).map(|h| h.index);
         let hit = if hint.is_some() { None } else { hit_test_with_corners(&scene, &view, pos, tolerance) };
-        (hint, hit)
+        let locked = hit.as_ref().is_some_and(|h: &HitResult| h.items().iter().any(|item| scene.item_locked(item)));
+        (hint, hit, locked)
     };
     // The image lies under every other object.
     let on_image = hint.is_none() && hit.is_none() && image_hit(app, pos);
@@ -480,6 +489,7 @@ pub fn open_canvas(app: &mut GlyphCraftApp, at: Point, space: Space) -> Result<(
             app.tools.selection = Selection::from_items([Item::Hint(index)]);
         }
     } else if let Some(h) = &hit
+        && !locked
         && !h.selected_in(&app.tools.selection)
     {
         app.tools.selection = Selection::from_items(h.items());
@@ -491,12 +501,14 @@ pub fn open_canvas(app: &mut GlyphCraftApp, at: Point, space: Space) -> Result<(
             vec![HINT, CANVAS]
         } else if on_image {
             vec![IMAGE, CANVAS]
+        } else if locked {
+            vec![LOCKED, CANVAS]
         } else {
             kinds(&scene, selection, hit.as_ref())
         };
         (scene.glyph.clone(), kinds)
     };
-    let sections = sections(app, &with_instructor(app, kinds));
+    let sections = sections_on(app, &with_instructor(app, kinds), hit.as_ref());
     let target = tools::target(&app.session, &app.view);
     app.context_menus.canvas = Some(CanvasMenu { glyph, screen, at: [pos.x, pos.y], hit, sections, alt: false, target, glyphs: Vec::new() });
     Ok(())
@@ -733,6 +745,7 @@ pub fn sections(app: &GlyphCraftApp, kinds: &[&'static str]) -> Vec<Section> {
         _ if id == COLOR_SHAPE && !app.places.as_ref().is_some_and(Places::docks) => false,
         _ if on_guide && matches!(id, "guide.add" | "guide.addGlobal") => false,
         _ if HIDDEN.contains(&id) => false,
+        _ if app.places.is_some() && every_master::left_out(id) => false,
         _ if IMAGE_ITEMS.contains(&id) => image_item_visible(app, id),
         Some((scene, selection)) => {
             item_state::component_targets(app.session.font().ok(), scene, selection, id).is_none_or(|list| !list.is_empty())
@@ -745,6 +758,9 @@ pub fn sections(app: &GlyphCraftApp, kinds: &[&'static str]) -> Vec<Section> {
     for &kind in kinds {
         if kind == HOI {
             out.extend(hoi_section(app));
+            continue;
+        }
+        if kind == MASTER {
             continue;
         }
         if kind == TT_INSTRUCTOR {
@@ -763,7 +779,73 @@ pub fn sections(app: &GlyphCraftApp, kinds: &[&'static str]) -> Vec<Section> {
             out.push(Section { context: kind, items });
         }
     }
+    out.extend(master_section(app, &out));
     out
+}
+
+/// [`sections`] of a menu opened on `hit`. What is locked cannot be selected, so its section has the command that unlocks
+/// it, and that one takes it from the click ([`unlock_params`]).
+fn sections_on(app: &GlyphCraftApp, kinds: &[&'static str], hit: Option<&HitResult>) -> Vec<Section> {
+    let mut out = sections(app, kinds);
+    if kinds.contains(&LOCKED)
+        && let Some((scene, _)) = scene_of(app)
+        && let Some(spec) = hit.and_then(|h| unlocks(&scene, &h.hit)).and_then(find_command)
+    {
+        let candidate = Candidate { id: spec.id, label: spec.label, context: &[LOCKED], spec: None };
+        let mut unlock = item(app, None, &candidate);
+        let check = (spec.enabled)(&app.session);
+        (unlock.enabled, unlock.disabled_reason) = (check.is_ok(), check.err());
+        out.insert(0, Section { context: LOCKED, items: vec![unlock] });
+    }
+    out
+}
+
+/// The command that unlocks what is at `hit`. An anchor has none.
+fn unlocks(scene: &Scene, hit: &Hit) -> Option<&'static str> {
+    match hit {
+        // The commands of components know the foreground only.
+        Hit::Component { .. } if scene.side == LayerSide::Background => Some("path.unlockPath"),
+        Hit::Node { .. } | Hit::Handle { .. } | Hit::Implied { .. } | Hit::Segment { .. } => Some("path.unlockPath"),
+        Hit::Component { .. } => Some("component.unlock"),
+        Hit::Guide { .. } => Some("guide.unlock"),
+        Hit::Anchor { .. } | Hit::Attachment { .. } | Hit::ExtraNode { .. } => None,
+    }
+}
+
+/// The parameters of `id` in a menu opened on something locked, when it is the command that unlocks that.
+fn unlock_params(app: &GlyphCraftApp, menu: &CanvasMenu, id: &str) -> Option<Value> {
+    let (scene, _) = scene_of(app)?;
+    let hit = &menu.hit.as_ref().filter(|_| menu.sections.iter().any(|s| s.context == LOCKED))?.hit;
+    if unlocks(&scene, hit) != Some(id) {
+        return None;
+    }
+    let mut m = scene.target();
+    match hit {
+        Hit::Guide { guide } => m.insert("guides".into(), json!([guide])),
+        Hit::Component { shape } if id == "component.unlock" => m.insert("components".into(), json!([shape])),
+        Hit::Node { shape, .. } | Hit::Handle { shape, .. } | Hit::Implied { shape, .. } | Hit::Segment { shape, .. } | Hit::Component { shape } => {
+            m.insert("shapes".into(), json!([shape]))
+        }
+        Hit::Anchor { .. } | Hit::Attachment { .. } | Hit::ExtraNode { .. } => return None,
+    };
+    Some(Value::Object(m))
+}
+
+/// The submenu "In Regular Only" for what `sections` offer now.
+fn master_section(app: &GlyphCraftApp, sections: &[Section]) -> Option<Section> {
+    let (_, name) = every_master::in_use(app)?;
+    let items = sections.iter().flat_map(|s| &s.items).filter(|i| i.enabled && every_master::offered(i.command, &Value::Null));
+    let choices: Vec<ItemChoice> = items.map(|i| ItemChoice { value: i.command.to_string(), label: i.label.to_string(), checked: false }).collect();
+    let item = ContextItem {
+        command: every_master::ONLY,
+        label: every_master::only_name(&name).into(),
+        enabled: true,
+        disabled_reason: None,
+        checked: None,
+        alternate: false,
+        choices,
+    };
+    (!item.choices.is_empty()).then(|| Section { context: MASTER, items: vec![item] })
 }
 
 fn item(app: &GlyphCraftApp, at: Option<&(Scene<'_>, &Selection)>, c: &Candidate) -> ContextItem {
@@ -963,6 +1045,9 @@ fn ui_enabled(app: &GlyphCraftApp, id: &str) -> Result<(), String> {
 pub fn params_for(app: &mut GlyphCraftApp, menu: &CanvasMenu, id: &str) -> Value {
     if id == GUIDE_PROPERTIES {
         return guide_properties(app).unwrap_or(Value::Null);
+    }
+    if let Some(params) = unlock_params(app, menu, id) {
+        return params;
     }
     if let Some(params) = scene_of(app).and_then(|(scene, selection)| hint_drag::menu_params(&scene, selection, id)) {
         return params;
@@ -1184,7 +1269,7 @@ pub fn invoke_choice(
         return Err("the question about unsaved changes is open".into());
     }
     let kinds: Vec<&'static str> = menu.sections.iter().map(|s| s.context).collect();
-    let item = sections(app, &kinds).into_iter().flat_map(|s| s.items).find(|i| i.command == id);
+    let item = sections_on(app, &kinds, menu.hit.as_ref()).into_iter().flat_map(|s| s.items).find(|i| i.command == id);
     let item = item.ok_or_else(|| format!("`{id}` is not in the context menu"))?;
     if !item.enabled {
         return Err(item.disabled_reason.unwrap_or_else(|| format!("`{id}` is not available now")));
@@ -1245,6 +1330,25 @@ pub fn still(app: &GlyphCraftApp, menu: &CanvasMenu) -> bool {
 /// The messages a submenu item posts for `value`: its command with the value under the key the submenu chooses. The
 /// Interpolation submenu's command runs once per side of the layer the picked knobs are on.
 fn choice_steps(app: &mut GlyphCraftApp, menu: &CanvasMenu, id: &str, value: &str) -> Vec<Msg> {
+    if id == every_master::ONLY {
+        let master = every_master::in_use(app).map(|(id, _)| id);
+        let mut steps = steps_for(app, menu, value);
+        for step in &mut steps {
+            match step {
+                Msg::Run(command) => every_master::keep(command, master.as_deref()),
+                // The picker keeps its pick to the layer when it is told so as it opens.
+                Msg::Shell(command) if command.id == crate::dialogs::glyph_picker::COMMAND => every_master::keep(command, master.as_deref()),
+                // So does the dialog.
+                Msg::Shell(command) if command.id == crate::dialogs::form::OPEN => {
+                    if let Some(params) = command.params.as_object_mut() {
+                        params.insert("only".into(), json!(true));
+                    }
+                }
+                _ => {}
+            }
+        }
+        return steps;
+    }
     if id == INTERPOLATION {
         let picks = app.tools.toolbox.hoi_picks();
         let runs = scene_of(app)

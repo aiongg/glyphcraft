@@ -65,8 +65,14 @@ pub enum ViewMsg {
     SidebarMenu(Option<Vec<String>>),
     /// The feature code editor asks completions for its code and caret; `None` drops the question.
     FeatureCompletion(Option<crate::shell::font_info_tabs::CompletionAsk>),
-    /// The code as typed in the Features tab's editor, or `None` once it is the stored code again.
-    FeatureDraft(Option<crate::shell::font_info_tabs::FeatureDraft>),
+    /// The code as typed in the feature code editor; it says `was` once the person came back to that.
+    FeatureDraft(crate::shell::font_info_tabs::FeatureDraft),
+    /// The feature code editor ended its typing with this code, which goes into the font.
+    FeatureLeft(crate::shell::font_info_tabs::FeatureDraft),
+    /// The person puts the typed code with this id into its entry, over the code that came there meanwhile.
+    FeaturePut(u64),
+    /// The person throws the typed code with this id away.
+    FeatureDiscard(u64),
     /// The feature code editor placed the caret a snippet left.
     FeatureCaretPlaced,
     /// The feature code editor selected the place of the error the sidebar's error icon jumped to.

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::font_view::{FONT_FILTERS, font_filters};
+use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::joined_letters;
 use glyphcraft_engine::language_list::Entry;
 use glyphcraft_engine::ready_letters::{self, Letter};
@@ -20,6 +21,7 @@ use serde_json::{Value, json};
 use super::GlyphsWords;
 use super::forms::Forms;
 use super::joins::{Names, Split, splits};
+use crate::app::models::incompatibility::WORK_PER_PASS;
 use crate::app::sidebar::{path_value, unique_name};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
@@ -176,20 +178,22 @@ pub enum Set {
     Shown(Rc<Shown>),
     /// A side no longer agrees with what it follows.
     Stale,
+    /// The masters don't match, so weights between them can't be calculated.
+    Unmatched,
     Tag(String),
 }
 
 impl Set {
     /// Whether the list changes with facts of the letters, not only with the letters there are.
     pub fn follows_facts(&self) -> bool {
-        matches!(self, Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Empty | Set::Stale | Set::Tag(_))
+        matches!(self, Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Empty | Set::Stale | Set::Unmatched | Set::Tag(_))
     }
 
     /// Sets of one group add up when they show together; those of several groups narrow each other.
     fn group(&self) -> u8 {
         match self {
             Set::All | Set::Kind(_) | Set::Shown(_) => 0,
-            Set::Missing | Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Empty | Set::Stale => 1,
+            Set::Missing | Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Empty | Set::Stale | Set::Unmatched => 1,
             Set::Tag(_) => 2,
             Set::Ready(_) | Set::Own(_) => 3,
             Set::Language(_) => 4,
@@ -423,6 +427,8 @@ pub struct OwnSet {
     pub names: Vec<String>,
     /// The set fills itself by these.
     pub rules: Option<RuleTree>,
+    /// It holds other sets, and `names` has the letters of its lists.
+    pub folder: bool,
 }
 
 /// The shelf of the own set at `path`.
@@ -441,9 +447,20 @@ fn own_sets(filters: &[Filter], given: &[Filter], path: &[String], depth: usize,
         let mut here = path.to_vec();
         here.push(filter.name().to_string());
         match filter {
-            Filter::List { name, glyphs } => out.push(OwnSet { name: name.clone(), path: here, names: glyphs.clone(), rules: None }),
-            Filter::Folder { children, .. } => own_sets(children, given, &here, depth + 1, out),
-            Filter::Smart { name, rules } => out.push(OwnSet { name: name.clone(), path: here, names: Vec::new(), rules: Some(rules.clone()) }),
+            Filter::List { name, glyphs } => out.push(OwnSet { name: name.clone(), path: here, names: glyphs.clone(), rules: None, folder: false }),
+            Filter::Folder { name, children } => {
+                let at = out.len();
+                out.push(OwnSet { name: name.clone(), path: here.clone(), names: Vec::new(), rules: None, folder: true });
+                own_sets(children, given, &here, depth + 1, out);
+                let mut seen = HashSet::new();
+                let under = out.iter().skip(at + 1).flat_map(|o| &o.names).filter(|n| seen.insert((*n).clone())).cloned().collect();
+                if let Some(folder) = out.get_mut(at) {
+                    folder.names = under;
+                }
+            }
+            Filter::Smart { name, rules } => {
+                out.push(OwnSet { name: name.clone(), path: here, names: Vec::new(), rules: Some(rules.clone()), folder: false })
+            }
         }
     }
 }
@@ -466,8 +483,8 @@ fn in_font(font: &Font) -> Vec<OwnSet> {
 /// Every own set, the font's first, those that fill themselves without their letters. One on this computer stands back for one of the font with the same name.
 pub fn own_of(session: &Session, font: &Font) -> Vec<OwnSet> {
     let mut own = in_font(font);
-    let named: HashSet<String> = own.iter().map(|o| o.name.clone()).collect();
-    own.extend(all_on_computer(session).into_iter().filter(|o| !named.contains(&o.name)));
+    let named: HashSet<String> = own.iter().filter(|o| !o.folder).map(|o| o.name.clone()).collect();
+    own.extend(all_on_computer(session).into_iter().filter(|o| o.folder || !named.contains(&o.name)));
     own
 }
 
@@ -640,6 +657,9 @@ pub struct Known {
     pub stale: Rc<HashSet<Arc<str>>>,
     /// The font they were looked up in.
     linked: Option<Arc<Font>>,
+    /// The letters whose masters don't match, and the font of which all were compared.
+    pub unmatched: Rc<HashSet<Arc<str>>>,
+    compared: Option<Arc<Font>>,
     /// What the rules of the own sets found, and in which font.
     filled: Vec<(RuleTree, Vec<String>)>,
     filled_in: Option<Arc<Font>>,
@@ -775,6 +795,29 @@ impl Known {
         }
     }
 
+    /// Compares the masters of the letters that changed, a part of them in each pass; the answer changes once all are done.
+    /// Returns whether some still wait.
+    pub fn check_masters(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        let font = Arc::clone(&cx.view.doc.font);
+        if self.compared.as_ref().is_some_and(|f| Arc::ptr_eq(f, &font)) {
+            return false;
+        }
+        let session = &mut cx.old_window().session;
+        let mut unmatched: HashSet<Arc<str>> = HashSet::new();
+        if font.masters.len() > 1 && session.compat_indicators() {
+            if session.check_some_compat(&[], true, WORK_PER_PASS) {
+                return true;
+            }
+            unmatched = session.known_unmatched().into_iter().map(Arc::from).collect();
+        }
+        self.compared = Some(font);
+        if *self.unmatched != unmatched {
+            self.unmatched = Rc::new(unmatched);
+            self.epoch += 1;
+        }
+        false
+    }
+
     /// The ready-made sets.
     pub fn ready_sets(&mut self) -> Rc<Vec<ReadySet>> {
         self.data.as_ref().map(|data| self.ready.sets(data)).unwrap_or_default()
@@ -858,7 +901,7 @@ impl Known {
         let mut own = in_font(&font);
         let computer = all_on_computer(&cx.old_window().session);
         let named: HashSet<String> = own.iter().map(|o| o.name.clone()).collect();
-        let (hidden, shown): (Vec<OwnSet>, Vec<OwnSet>) = computer.into_iter().partition(|o| named.contains(&o.name));
+        let (hidden, shown): (Vec<OwnSet>, Vec<OwnSet>) = computer.into_iter().partition(|o| !o.folder && named.contains(&o.name));
         own.extend(shown);
         self.fill(&mut own, cx);
         self.hidden = hidden;
@@ -897,7 +940,9 @@ impl Known {
             return (steps, vec![FONT_FILTERS.to_string(), own.name.clone()]);
         }
         let remove = json!({ "command": "fontView.removeFilter", "params": { "filter": path_value(path) } });
-        if let Some(same) = self.hidden.iter().find(|h| h.name == own.name && h.rules == own.rules && (own.rules.is_some() || h.names == own.names)) {
+        if let Some(same) =
+            self.hidden.iter().find(|h| !h.folder && h.name == own.name && h.rules == own.rules && (own.rules.is_some() || h.names == own.names))
+        {
             return (json!([remove]), same.path.clone());
         }
         let name = unique_name(&self.taken, &own.name);
@@ -1138,6 +1183,10 @@ impl Known {
             Set::Stale => {
                 let stale = Rc::clone(&self.stale);
                 one(words.stale.as_str(), has(&|g| stale.contains(g.name.as_str())))
+            }
+            Set::Unmatched => {
+                let unmatched = Rc::clone(&self.unmatched);
+                one(words.unmatched.as_str(), has(&|g| unmatched.contains(g.name.as_str())))
             }
             Set::Tag(tag) => one(tag, has(&|g| g.info.tags.iter().any(|t| t.as_str() == tag))),
             Set::Changed => {

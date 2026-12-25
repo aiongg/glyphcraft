@@ -27,6 +27,7 @@ edit.cut
 edit.copy
 edit.paste
 file.importOutlines
+file.importPlan
 edit.classifyClipboard
 edit.pasteTarget
 edit.copyAttributes
@@ -55,6 +56,7 @@ edit.pasteSpecial
 glyph.makeAlternate
 glyph.swapUnicodes
 path.addPath
+path.setNodes
 spacing.setLeftSidebearing
 spacing.setRightSidebearing
 spacing.setWidth
@@ -183,6 +185,7 @@ transform.slantLeft
 transform.slantRight
 transform.slantDown
 transform.slantUp
+transform.again
 transform.alignLeft
 transform.alignCenterHorizontal
 transform.alignRight
@@ -289,9 +292,11 @@ path.forceExtremes
 path.addInflections
 path.tidyUpPaths
 path.tidyUpPathsForAllMasters
+path.simplify
 path.openCorner
 path.reconnectNodes
 path.cutWithLine
+path.erase
 path.convertToCubic
 path.convertToQuadratic
 path.roundCoordinates
@@ -549,6 +554,9 @@ font.features.evaluateToken
 font.features.complete
 font.features.previewName
 font.features.check
+font.features.includedFiles
+font.features.setIncluded
+font.features.writeIncluded
 smartGlyph.addProperty
 smartGlyph.setProperty
 smartGlyph.removeProperty
@@ -581,11 +589,14 @@ font.features.addRule
 font.features.setRule
 font.features.moveRule
 font.features.removeRules
+font.features.holdException
 font.features.softDotted
 font.features.takeDotsOff
+glyph.addFormForCapitals
 font.axes.list
 font.axes.add
 font.axes.set
+font.axes.setEnds
 font.axes.remove
 font.axes.reorder
 font.axes.listPredefined
@@ -753,6 +764,7 @@ glyph.addImage
 image.setTransform
 image.lock
 image.unlock
+image.setOpacity
 image.setCrop
 image.setCropToLayerBounds
 image.resetCrop
@@ -934,6 +946,7 @@ path.replaceWithCorner
 path.alignToMask
 path.collapsePoints
 path.scaleToSameSize
+path.setCorner
 path.findIntersections
 path.makeParallel
 path.spacePoints
@@ -979,6 +992,7 @@ view.showNodes
 view.showNodesInForeground
 view.showNodesInBackground
 view.showExtraNodes
+view.showPathDirection
 view.showMetrics
 view.showMetricsNames
 view.showInfo

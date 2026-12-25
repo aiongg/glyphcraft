@@ -11,7 +11,9 @@ use glyphcraft_spacing::LINK_WITH_FIRST_MASTER;
 use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex};
 use serde_json::{Value, json};
 
+mod between;
 mod form;
+mod further_axis;
 mod groups;
 mod list;
 mod sheet;
@@ -26,7 +28,7 @@ use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
 use crate::places::testing::{
-    clashes, drag, font, font_of, found, go, hover, kept, key, masters, numbers, press, rect, said, steps, two_axes, type_into,
+    chord, clashes, drag, font, font_of, found, go, hover, kept, key, masters, numbers, press, rect, said, steps, two_axes, type_into,
 };
 use crate::testing::TestApp;
 
@@ -99,11 +101,11 @@ fn arrows_kern_the_gap_in_the_weight_of_its_line_as_one_step() {
 }
 
 #[test]
-fn a_value_typed_in_the_options_bar_kerns_and_0_takes_it_away() {
+fn a_value_typed_in_the_options_bar_kerns_and_delete_takes_it_away() {
     let mut t = started(font(), "n", "o");
     kern_by(&mut t, "-40");
     assert_eq!(kern(&t, "n", "o", 0), Some(-40.0));
-    key(&mut t, "0", json!({}));
+    key(&mut t, "Delete", json!({}));
     assert_eq!(kern(&t, "n", "o", 0), None);
 }
 
@@ -137,7 +139,7 @@ fn a_change_between_the_drawings_names_those_it_goes_to() {
     let mut t = started(two_axes(), "n", "o");
     key(&mut t, "ArrowLeft", json!({}));
     assert!(!said(&mut t).to_string().contains("Changed in"), "at a drawn weight");
-    key(&mut t, "0", json!({}));
+    key(&mut t, "Delete", json!({}));
     assert!(found(&mut t, "Weights that change").is_none());
     go(&mut t, json!({"place": "edit", "axes": {"wdth": 88}, "weight": 0}));
     t.frames(4);
@@ -147,7 +149,7 @@ fn a_change_between_the_drawings_names_those_it_goes_to() {
         match how {
             "arrow" => key(&mut t, "ArrowLeft", json!({"shift": true})),
             "typed" => kern_by(&mut t, "-50"),
-            _ => key(&mut t, "0", json!({})),
+            _ => key(&mut t, "Delete", json!({})),
         }
         assert_eq!(said(&mut t), "Changed in Regular, Narrow Regular", "{how}");
         // Long enough for a run of presses to end.
@@ -291,12 +293,12 @@ fn kerning_of_another_weight_is_locked() {
     let at = pos2(gap.x, gap.y - 40.0);
     assert_eq!(hover(&mut t, at), CursorIcon::ResizeHorizontal);
     let before = steps(&t);
-    key(&mut t, "3", json!({}));
+    chord(&mut t, "2");
     let gap = rect(&mut t, "0 at the gap").center();
     assert_eq!(hover(&mut t, pos2(gap.x, gap.y - 40.0)), CursorIcon::Default);
     assert!(found(&mut t, "Kerning of ").is_some());
     key(&mut t, "ArrowLeft", json!({}));
-    key(&mut t, "0", json!({}));
+    key(&mut t, "Delete", json!({}));
     assert_eq!(steps(&t), before);
 }
 
@@ -563,9 +565,10 @@ fn fresh(t: &TestApp, pair: &Pair) -> State {
     seen.state(&view, pair)
 }
 
-/// The pairs one looked at are the font's: they are there under another arrangement of the window, and a save writes them.
+/// The pairs one checked are the font's: they are there under another arrangement of the window, and a save writes them. The
+/// pair Return goes to is not checked.
 #[test]
-fn the_pairs_looked_at_stay_with_the_font() {
+fn the_checked_pairs_stay_with_the_font() {
     let dir = std::env::temp_dir().join(format!("glyphcraft-ui-kern-seen-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Seen.glyphcraft");
@@ -573,7 +576,7 @@ fn the_pairs_looked_at_stay_with_the_font() {
     let mut t = started(font(), "n", "o");
     run(&mut t, "file.saveAs", json!({"path": path}));
     let before = steps(&t);
-    key(&mut t, "ArrowUp", json!({}));
+    key(&mut t, "Return", json!({}));
     run(&mut t, "places.arrange", json!({"window": {}}));
     assert!(kept(&t, NOTE).as_str().is_some_and(|note| !note.is_empty()), "another arrangement");
     run(&mut t, "file.save", json!({}));
@@ -585,4 +588,120 @@ fn the_pairs_looked_at_stay_with_the_font() {
     run(&mut other, "kerning.setPair", json!({"left": "n", "right": "o", "value": -30}));
     assert_eq!(fresh(&other, &no), State::Changed);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The Text tool in `text`, with the caret where the arrow `on` brings it from the beginning of the line.
+fn typing(mut session: Session, text: &str, on: &str) -> TestApp {
+    session.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": text, "size": 200.0}]}})).unwrap();
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = session;
+    t.frames(2);
+    go(&mut t, json!({"place": "edit", "tool": "text"}));
+    key(&mut t, "Home", json!({}));
+    key(&mut t, on, json!({}));
+    t
+}
+
+/// Long enough for a run of presses to end.
+const RUN_OVER: usize = 60;
+
+/// Alt with an arrow kerns the pair at the caret, as one step; the caret stays, and the value stands under the gap for a
+/// while. Undo goes back through what was kerned and what was typed in the order it was done, also before the run is over.
+#[test]
+fn the_text_tool_kerns_the_pair_at_the_caret() {
+    let mut t = typing(font(), "noh", "ArrowRight");
+    let before = steps(&t);
+    for _ in 0..10 {
+        key(&mut t, "ArrowLeft", json!({"alt": true}));
+    }
+    key(&mut t, "ArrowLeft", json!({"alt": true, "shift": true}));
+    let values = |t: &TestApp| t.frames.texts().iter().filter(|run| run.text == "\u{2212}20").count();
+    let shown = values(&t);
+    // The run is over after 0.7 s, and the value goes after 1.5.
+    t.frames(100);
+    assert_eq!((kern(&t, "n", "o", 0), steps(&t), values(&t) + 1), (Some(-20.0), before + 1, shown));
+    t.ok("ui.text", json!({"text": "h"}));
+    key(&mut t, "ArrowRight", json!({"alt": true}));
+    let mut undo = || {
+        t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+        t.frames(4);
+        (kern(&t, "h", "o", 0), kern(&t, "n", "o", 0), lines(&t).remove(0))
+    };
+    assert_eq!(undo(), (None, Some(-20.0), "nhoh".to_string()), "the h stands where the caret was");
+    assert_eq!(undo(), (None, Some(-20.0), "noh".to_string()));
+    assert_eq!(undo(), (None, None, "noh".to_string()));
+}
+
+/// Without a pair at the caret, at the ends of a line and with letters selected, Alt with an arrow does nothing.
+#[test]
+fn a_caret_without_a_pair_kerns_nothing_and_stays() {
+    for (name, mods, left) in [("Home", json!({}), "hnoh"), ("End", json!({}), "nohh"), ("End", json!({"shift": true}), "nh")] {
+        let mut t = typing(font(), "noh", "ArrowRight");
+        let before = steps(&t);
+        key(&mut t, name, mods);
+        for arrow in ["ArrowLeft", "ArrowRight"] {
+            key(&mut t, arrow, json!({"alt": true}));
+        }
+        t.ok("ui.text", json!({"text": "h"}));
+        t.frames(RUN_OVER);
+        assert_eq!((steps(&t), lines(&t)), (before, vec![left.to_string()]), "{name}");
+    }
+}
+
+/// In a line from right to left the letter after the caret goes where the arrow points, too.
+#[test]
+fn the_caret_kerns_a_line_from_right_to_left() {
+    let mut t = typing(font_of(&[0x5E8, 0x5D0], &[]), "רא", "ArrowLeft");
+    key(&mut t, "ArrowLeft", json!({"alt": true}));
+    t.frames(RUN_OVER);
+    assert_eq!(kern_in(&t.app.session, Direction::Rtl, "uni05E8", "uni05D0", 0), Some(1.0), "to the left, so wider");
+}
+
+/// The keys of the engine's kerning commands do at the caret what their commands say: the left pair is the one at the caret,
+/// the right one that of the letter after it. A key of one's own counts before the built-in ones.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn the_keys_of_the_kerning_commands_work_at_the_caret() {
+    let mut t = typing(font(), "noh", "ArrowRight");
+    let mods = || json!({"cmd": true, "alt": true});
+    key(&mut t, "ArrowLeft", mods());
+    key(&mut t, "Home", mods());
+    t.frames(RUN_OVER);
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "o", "h", 0)), (Some(1.0), Some(-1.0)));
+    let own = json!({"command": "kerning.decreaseLeftBy10", "shortcut": "Cmd+Alt+Left", "replace": true});
+    t.ok("engine.execute", json!({"command": "settings.setShortcut", "params": own}));
+    t.frames(2);
+    key(&mut t, "ArrowLeft", mods());
+    t.frames(RUN_OVER);
+    assert_eq!(kern(&t, "n", "o", 0), Some(-9.0));
+}
+
+/// The four kerning chords as a keyboard off the Mac sends them, with Ctrl and Cmd both held: the Text tool keeps them from
+/// whatever else has those keys.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn the_text_tool_claims_the_chords_of_the_kerning_commands() {
+    let mut t = typing(font(), "noh", "ArrowRight");
+    let pairs = |t: &TestApp| (kern(t, "n", "o", 0).unwrap_or(0.0), kern(t, "o", "h", 0).unwrap_or(0.0));
+    for (name, shift, after) in
+        [("ArrowLeft", false, (1.0, 0.0)), ("ArrowRight", true, (-9.0, 0.0)), ("End", false, (-9.0, 1.0)), ("Home", true, (-9.0, -9.0))]
+    {
+        key(&mut t, name, json!({"cmd": true, "ctrl": true, "alt": true, "shift": shift}));
+        t.frames(RUN_OVER);
+        assert_eq!(pairs(&t), after, "{name}");
+    }
+}
+
+#[test]
+fn the_walk_through_a_line_of_members_steps_over_the_pairs_turned_round() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
+    press(&mut t, "Add Line with Group Members");
+    // The line reads h o n o. To its last gap, then one back, over the pair turned round.
+    for _ in 0..40 {
+        key(&mut t, "ArrowDown", json!({}));
+    }
+    assert_eq!(held(&mut t), "no");
+    key(&mut t, "ArrowUp", json!({}));
+    assert_eq!(held(&mut t), "ho");
 }

@@ -1,12 +1,18 @@
 //! Features, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use std::path::PathBuf;
+
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::shell::embed::CloseDecision;
 use egui::{PointerButton, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Snippet;
 use serde_json::{Value, json};
 
+use crate::app::{Msg, ViewMsg};
 use crate::places::testing::{drag, element, enter, font, go, key, masters, press, rect, started, steps, typed_at_the_start};
+use crate::shell::font_info_tabs::FeatureDraft;
 use crate::testing::TestApp;
 
 /// The field of the line, and those of a rule.
@@ -110,6 +116,35 @@ fn make(t: &mut TestApp, kind: &str) {
     press(t, kind);
 }
 
+/// An exception before a plain rule does nothing by itself: the window says so and mends it with one press.
+#[test]
+fn an_exception_without_effect_is_said_and_mended_with_one_press() {
+    let mut t = feature("calt", "ignore sub n' o;\nsub n by h;\n");
+    set(&mut t, TEXT, "nonh");
+    assert!(comes(&mut t, "On: h o h h"));
+    assert_eq!(count(&mut t, "Apply to These Rules"), 0, "the row alone only marks it");
+    select(&mut t, "(n) o =");
+    assert!(comes(&mut t, "No effect: other rules still replace these glyphs"));
+    let before = steps(&t);
+    press(&mut t, "Apply to These Rules");
+    assert_eq!((code(&t), steps(&t)), ("ignore sub n' o;\nsub n' by h;\n".to_string(), before + 1));
+    assert!(comes(&mut t, "On: n o h h"));
+    assert_eq!(count(&mut t, "Apply to These Rules"), 0);
+
+    // The same two rules made here need no repair.
+    let mut t = feature("calt", "");
+    set(&mut t, TEXT, "nonh");
+    make(&mut t, "Keep in Context");
+    set(&mut t, "Unchanged", "n");
+    set(&mut t, "After", "o");
+    press(&mut t, "Add Rule");
+    make(&mut t, "Replace Glyph");
+    set(&mut t, FROM, "n");
+    set(&mut t, TO, "h");
+    press(&mut t, "Add Rule");
+    assert!(comes(&mut t, "On: n o h h"), "{}", code(&t));
+}
+
 /// Job 96: the shapes are drawn, one press makes the feature, another switches it off.
 #[test]
 fn a_set_the_font_has_shapes_for_is_added_and_switched_with_one_press_each() {
@@ -165,6 +200,60 @@ fn the_first_press_in_the_code_puts_the_caret_there() {
     let mut t = feature("ss01", "sub n by o;\nsub h by o;");
     click(&mut t, "Code");
     assert_eq!(typed_at_the_start(&mut t, "Feature Code"), "~sub n by o;\nsub h by o;");
+}
+
+/// What the code field shows while one types.
+fn typed(t: &mut TestApp, text: &str) -> String {
+    t.ok("ui.text", json!({"text": text}));
+    t.frames(6);
+    code_field(t)
+}
+
+fn code_field(t: &mut TestApp) -> String {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let field = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Feature Code");
+    field.unwrap_or_else(|| panic!("no code in {all}"))["value"].as_str().unwrap().to_string()
+}
+
+/// The row of the completion list that offers `name`: its left and right end and its middle.
+fn offered(t: &mut TestApp, name: &str) -> Option<[f64; 3]> {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let is = |e: &&Value| e["label"] == name && e["role"].as_str().is_some_and(|role| role.to_lowercase().contains("option"));
+    let rect = all["elements"].as_array().unwrap().iter().find(is)?["rect"].clone();
+    let side = |i: usize| rect[i].as_f64().unwrap();
+    Some([side(0), side(2), (side(1) + side(3)) / 2.0])
+}
+
+/// Return behind a whole name begins a new line, although other names begin like it.
+#[test]
+fn return_after_a_whole_name_begins_a_new_line() {
+    let mut t = feature("ss01", "");
+    add_letter(&mut t.app.session, "o.alt", None);
+    click(&mut t, "Code");
+    let field = element(&mut t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    assert_eq!(typed(&mut t, "sub n by o"), "sub n by o");
+    assert!(offered(&mut t, "o.alt").is_none(), "the name is there");
+    key(&mut t, "Return", json!({}));
+    assert_eq!(typed(&mut t, "x"), "sub n by o\nx");
+}
+
+/// The list is as wide as the field. A press beside its names is one that wants it gone.
+#[test]
+fn a_press_beside_the_names_of_the_list_leaves_the_code_alone() {
+    let mut t = feature("ss01", "");
+    add_letter(&mut t.app.session, "o.alt", None);
+    click(&mut t, "Code");
+    let field = element(&mut t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    typed(&mut t, "sub n by o.");
+    let [_, right, y] = offered(&mut t, "o.alt").expect("the list");
+    t.ok("ui.click", json!({"x": right - 12.0, "y": y}));
+    t.frames(4);
+    assert_eq!(code_field(&mut t), "sub n by o.");
+    assert!(offered(&mut t, "o.alt").is_none(), "the list is closed");
 }
 
 #[test]
@@ -345,12 +434,11 @@ fn a_set_gets_the_name_apps_show() {
     assert_eq!(t.app.session.font().unwrap().features.features[0].labels[0].value, "Round n");
 }
 
-/// The code of many UFOs is a list of files.
-#[test]
-fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
-    let folder = std::env::temp_dir().join(format!("glyphcraft-included-{}", std::process::id()));
+/// Features over a font whose code is one line that includes `caps.fea`, which holds `code`, in a folder of its own.
+fn including(name: &str, code: &str) -> (TestApp, PathBuf) {
+    let folder = std::env::temp_dir().join(format!("glyphcraft-included-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("caps.fea"), "feature smcp { sub n by n.sc; } smcp;").unwrap();
+    std::fs::write(folder.join("caps.fea"), code).unwrap();
     let mut s = font();
     add_letter(&mut s, "n.sc", None);
     s.edit("an included file", |font| {
@@ -365,17 +453,815 @@ fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
     t.frames(2);
     go(&mut t, json!({"place": "features", "glyph": "n"}));
     assert!(comes(&mut t, "Small Capitals"));
+    (t, folder)
+}
+
+/// The code of many UFOs is a list of files.
+#[test]
+fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
+    let (mut t, folder) = including("listed", "feature smcp { sub n by n.sc; } smcp;");
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Small Capitals").count();
     assert_eq!(named, 1, "it is not offered as well");
     assert_eq!(count(&mut t, "Included files"), 1, "the shared code without a name has one to read");
     // The first feature is chosen when the screen opens, and Properties has the glyphs it makes.
-    assert!(comes(&mut t, "Show Shared Code"));
+    assert!(comes(&mut t, "Show File"));
     assert!(comes(&mut t, "n.sc"));
     set(&mut t, TEXT, "noh");
     assert!(comes(&mut t, "On: n.sc o h"));
-    press(&mut t, "Show Shared Code");
-    element(&mut t, "Feature Code");
+    // Its rules and its code are there to read, not to change.
+    select(&mut t, "n → n.sc");
+    assert!(comes(&mut t, "Editable only in its file"));
+    assert_eq!((count(&mut t, "Delete Rule"), count(&mut t, "Edit Rule"), count(&mut t, "Add Rule")), (0, 0, 0));
+    let before = steps(&t);
+    key(&mut t, "Delete", json!({}));
+    click(&mut t, "Code");
+    assert!(comes(&mut t, "feature smcp { sub n by n.sc; } smcp;"));
+    assert_eq!(steps(&t), before);
+    assert_eq!(std::fs::read_to_string(folder.join("caps.fea")).unwrap(), "feature smcp { sub n by n.sc; } smcp;");
+    // The whole file, at the place of the feature.
+    press(&mut t, "Show File");
+    assert_eq!(in_field(&mut t), "feature smcp { sub n by n.sc; } smcp;");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Faults 4, 5 and 7 of the first hour with a font whose code is ten files.
+#[test]
+fn the_text_of_an_included_file_is_changed_seen_at_work_and_written_when_the_answer_says_so() {
+    let was = "# By hand\r\nfeature smcp { sub n by n.sc; } smcp;\r\n";
+    let (mut t, folder) = including("changed", was);
+    let file = folder.join("caps.fea");
+    let on_disk = || std::fs::read_to_string(&file).unwrap();
+    t.app.view.typed_files.edits = true;
+    set(&mut t, TEXT, "noh");
+    press(&mut t, "Small Capitals");
+    press(&mut t, "Show File");
+    let field = element(&mut t, "Feature Code");
+    t.ok("ui.set", json!({"element": field, "value": "# By hand\nfeature smcp { sub [n o] by [n.sc n.sc]; } smcp;\n"}));
+    t.frames(3);
+    assert_eq!((t.app.session.active().unwrap().modified(), on_disk()), (true, was.to_string()));
+    element(&mut t, "caps.fea, not written");
+    press(&mut t, "Small Capitals");
+    assert!(comes(&mut t, "On: n.sc n.sc h"), "the letters follow the text before it is written");
+
+    for (answer, changed) in [("Font Only", true), ("Write", false)] {
+        t.app.sent.push(Msg::run("file.save", json!({})));
+        t.frames(4);
+        assert_eq!(on_disk(), was, "nothing is written before the answer");
+        let button = exact(&mut t, answer);
+        t.ok("ui.click", json!({"element": button}));
+        t.frames(4);
+        assert_eq!(t.app.session.active().unwrap().modified(), changed, "{answer}");
+    }
+    assert_eq!(on_disk(), "# By hand\r\nfeature smcp { sub [n o] by [n.sc n.sc]; } smcp;\r\n");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Types `words` into the text of `caps.fea` and stays in the field, so only the window has them. The window takes typing
+/// in files from then on (`included::EDITS_FILES`).
+fn type_in_file(t: &mut TestApp, words: &str) {
+    t.app.view.typed_files.edits = true;
+    press(t, "Small Capitals");
+    press(t, "Show File");
+    let field = element(t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": words}));
+    t.frames(4);
+    assert!(!t.app.view.typed_files.is_empty());
+    assert!(t.app.session.documents().iter().all(|doc| !doc.modified()), "the document has no word of it yet");
+}
+
+/// What the code field shows.
+fn in_field(t: &mut TestApp) -> String {
+    let field = element(t, "Feature Code");
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let shown = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(field));
+    shown.unwrap()["value"].as_str().unwrap_or_default().to_string()
+}
+
+#[test]
+fn the_rules_of_a_feature_in_a_file_follow_the_text_of_the_file() {
+    let (mut t, folder) = including("rules", "feature smcp { sub n by n.sc; } smcp;");
+    press(&mut t, "Small Capitals");
+    assert!(comes(&mut t, "n → n.sc"));
+    run(&mut t, "font.features.setIncluded", json!({"include": "caps.fea", "code": "feature smcp { sub o by n.sc; } smcp;"}));
+    assert!(comes(&mut t, "o → n.sc"));
+    run(&mut t, "edit.undo", json!({}));
+    assert!(comes(&mut t, "n → n.sc"));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// `included::EDITS_FILES` is off: one reads a file here and changes it in another program.
+#[test]
+fn an_included_file_takes_no_typing_and_shows_what_another_program_wrote() {
+    let was = "# By hand\nfeature smcp { sub n by n.sc; } smcp;\n";
+    let (mut t, folder) = including("read-only", was);
+    press(&mut t, "Small Capitals");
+    press(&mut t, "Show File");
+    let field = element(&mut t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": "# typed"}));
+    t.frame_with(vec![egui::Event::Paste("# pasted".into())]);
+    t.frames(4);
+    assert_eq!(in_field(&mut t), was);
+    assert!(t.app.view.typed_files.is_empty() && !t.app.session.active().unwrap().modified());
+    assert_eq!(std::fs::read_to_string(folder.join("caps.fea")).unwrap(), was);
+
+    let now = "# From elsewhere\nfeature smcp { sub n by n.sc; } smcp;\n";
+    std::fs::write(folder.join("caps.fea"), now).unwrap();
+    t.frame_with(vec![egui::Event::WindowFocused(false)]);
+    t.frame_with(vec![egui::Event::WindowFocused(true)]);
+    t.frames(4);
+    assert_eq!(in_field(&mut t), now);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Cmd+S while one types: the question comes, and Write writes what stands in the field.
+#[test]
+fn a_save_while_one_types_in_an_included_file_has_what_is_typed() {
+    let was = "# By hand\nfeature smcp { sub n by n.sc; } smcp;\n";
+    let (mut t, folder) = including("typing", was);
+    let on_disk = || std::fs::read_to_string(folder.join("caps.fea")).unwrap();
+    type_in_file(&mut t, "# typed");
+    t.app.sent.push(Msg::run("file.save", json!({})));
+    t.frames(4);
+    assert_eq!(on_disk(), was, "nothing is written before the answer");
+    let button = exact(&mut t, "Write");
+    t.ok("ui.click", json!({"element": button}));
+    t.frames(4);
+    assert!(on_disk().contains("# typed"), "{}", on_disk());
+    assert!(!t.app.session.active().unwrap().modified());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn what_is_typed_in_an_included_file_goes_to_its_own_document_when_another_one_shows() {
+    let (mut t, folder) = including("typing-new", "# By hand\nfeature smcp { sub n by n.sc; } smcp;\n");
+    let first = t.app.session.active().unwrap().id;
+    type_in_file(&mut t, "# typed");
+    t.app.sent.push(Msg::run("file.new", json!({})));
+    t.frames(4);
+    go(&mut t, json!({"place": "features"}));
+    assert_ne!(t.app.session.active().unwrap().id, first);
+    for doc in t.app.session.documents() {
+        let typed = doc.changed_includes().iter().any(|(_, text)| text.contains("# typed"));
+        assert_eq!(typed, doc.id == first, "{}", doc.title);
+    }
+    assert!(t.app.view.typed_files.is_empty());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The question that is open, as `ui.inspect` reports it.
+fn question(t: &TestApp) -> Value {
+    crate::app::file_questions::state(&t.app)
+}
+
+fn answer(t: &mut TestApp, answer: &str) {
+    t.app.run_now(Msg::Shell(CommandRef::with_params("window.fileQuestion", json!({"answer": answer}))), false).unwrap();
+    t.frames(4);
+}
+
+/// Runs `command` as a person does, without waiting for a frame.
+fn fire(t: &mut TestApp, command: &str, params: Value) {
+    t.app.sent.push(Msg::run(command, params));
+    t.app.drain();
+}
+
+#[test]
+fn a_text_its_file_refuses_stops_save_close_and_quit_until_one_goes_on_without_it() {
+    let (mut t, folder) = including("refused", "# By hand\nfeature smcp { sub n by n.sc; } smcp;\n");
+    let id = t.app.session.active().unwrap().id;
+    type_in_file(&mut t, "# typed");
+    std::fs::remove_file(folder.join("caps.fea")).unwrap();
+    let saved = folder.join("Test.glyphcraft");
+    for command in ["file.save", "file.close", "app.quit"] {
+        match command {
+            "file.save" => fire(&mut t, command, json!({})),
+            "file.close" => assert!(crate::app::close::fired(&mut t.app, &CommandRef::with_params(command, json!({})))),
+            _ => assert!(matches!(crate::app::close::close_requested(&mut t.app), CloseDecision::Hold)),
+        }
+        let asked = question(&t);
+        assert_eq!((&asked["kind"], &asked["command"], &asked["texts"][0]["name"]), (&json!("typed"), &json!(command), &json!("caps.fea")));
+        assert!(asked["texts"][0]["why"].as_str().is_some_and(|why| !why.is_empty()), "{asked}");
+        answer(&mut t, "cancel");
+        assert!(t.app.view.typed_files.holds(id, "caps.fea"), "{command}");
+        assert!(!saved.exists() && t.app.session.documents().len() == 1, "{command}");
+    }
+    fire(&mut t, "file.save", json!({}));
+    answer(&mut t, "proceed");
+    assert!(t.app.view.typed_files.is_empty() && saved.exists());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_refused_text_is_taken_once_its_file_can_be_changed_again() {
+    let was = "# By hand\nfeature smcp { sub n by n.sc; } smcp;\n";
+    let (mut t, folder) = including("taken", was);
+    type_in_file(&mut t, "# typed");
+    std::fs::remove_file(folder.join("caps.fea")).unwrap();
+    fire(&mut t, "file.save", json!({}));
+    answer(&mut t, "cancel");
+    std::fs::write(folder.join("caps.fea"), was).unwrap();
+    fire(&mut t, "file.save", json!({}));
+    assert_eq!(question(&t)["kind"], "includes", "the document has it, and asks before it is written");
+    assert!(t.app.view.typed_files.is_empty());
+    answer(&mut t, "proceed");
+    assert!(std::fs::read_to_string(folder.join("caps.fea")).unwrap().contains("# typed"));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_text_whose_file_the_code_stops_including_shows_until_it_is_discarded() {
+    let (mut t, folder) = including("gone", "feature smcp { sub n by n.sc; } smcp;\n");
+    let id = t.app.session.active().unwrap().id;
+    type_in_file(&mut t, "# typed");
+    run(&mut t, "font.features.setCode", json!({"kind": "prefix", "name": "", "index": 0, "code": "# none"}));
+    assert!(comes(&mut t, "caps.fea, not kept"));
+    assert!(t.app.view.typed_files.holds(id, "caps.fea"));
+    let discard = exact(&mut t, "Discard");
+    t.ok("ui.click", json!({"element": discard}));
+    t.frames(4);
+    assert!(t.app.view.typed_files.is_empty());
+    assert_eq!(count(&mut t, "caps.fea"), 0);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Types `words` into the code of the chosen entry and stays in the field, so only the window has them.
+fn type_in_code(t: &mut TestApp, words: &str) {
+    let button = exact(t, "Code");
+    t.ok("ui.click", json!({"element": button}));
+    t.frames(3);
+    let field = element(t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": words}));
+    t.frames(4);
+    assert!(!t.app.view.font_info.features.drafts.is_empty());
+    assert!(!code(t).contains(words), "the font has no word of it yet");
+}
+
+/// Where a test saves a font.
+fn saved_as(name: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("glyphcraft-{name}-{}.glyphcraft", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    path
+}
+
+/// Changes the code of the feature `tag` as a script does while one types.
+fn from_elsewhere(t: &mut TestApp, tag: &str, code: &str) {
+    t.app.session.execute("font.features.setCode", &json!({"kind": "feature", "name": tag, "code": code})).unwrap();
+    t.frames(4);
+}
+
+/// Over code that came from elsewhere while one typed it asks; Use Mine puts the typed code there, and undo brings the
+/// other back.
+#[test]
+fn a_save_while_one_types_in_an_entry_has_what_is_typed() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed");
+    from_elsewhere(&mut t, "ss01", "sub h by o;");
+    let path = saved_as("typed-entry");
+    fire(&mut t, "file.saveAs", json!({"path": path}));
+    let asked = question(&t);
+    assert_eq!((&asked["kind"], &asked["texts"][0]["name"]), (&json!("typed"), &json!("ss01")), "{asked}");
+    answer(&mut t, "cancel");
+    assert!(!path.exists());
+    assert_eq!((code(&t), in_field(&mut t)), ("sub h by o;".to_string(), "sub n by o;# typed".to_string()));
+    press(&mut t, "Use Mine");
+    assert_eq!(code(&t), "sub n by o;# typed");
+    assert!(t.app.view.font_info.features.drafts.is_empty());
+    fire(&mut t, "file.saveAs", json!({"path": path}));
+    assert_eq!(question(&t)["open"], false);
+    let mut saved = Session::new();
+    saved.execute("file.open", &json!({"path": path})).unwrap();
+    assert!(saved.font().unwrap().features.features[0].code.contains("# typed"));
+    run(&mut t, "edit.undo", json!({}));
+    assert_eq!(code(&t), "sub h by o;");
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn what_is_typed_in_an_entry_goes_to_its_own_document_and_not_to_the_same_entry_of_another() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed");
+    t.app.sent.push(Msg::run("file.new", json!({})));
+    t.frames(4);
+    run(&mut t, "font.features.addFeature", json!({"tag": "ss01", "code": "sub h by o;"}));
+    go(&mut t, json!({"place": "features"}));
+    t.frames(4);
+    let codes: Vec<String> = t.app.session.documents().iter().map(|doc| doc.font.features.features[0].code.to_string()).collect();
+    assert!(codes[0].contains("# typed"), "{codes:?}");
+    assert_eq!(codes[1], "sub h by o;");
+    assert!(t.app.view.font_info.features.drafts.is_empty());
+}
+
+#[test]
+fn what_is_typed_in_an_entry_that_went_away_is_asked_about_before_a_save() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed");
+    t.app.session.execute("font.features.remove", &json!({"entries": [{"kind": "feature", "name": "ss01"}]})).unwrap();
+    let path = saved_as("typed-gone");
+    for go_on in ["cancel", "proceed"] {
+        fire(&mut t, "file.saveAs", json!({"path": path}));
+        let asked = question(&t);
+        assert_eq!((&asked["kind"], &asked["texts"][0]["name"]), (&json!("typed"), &json!("ss01")), "{asked}");
+        assert!(!path.exists());
+        answer(&mut t, go_on);
+    }
+    assert!(path.exists());
+    assert!(t.app.view.font_info.features.drafts.is_empty());
+    let _ = std::fs::remove_file(&path);
+}
+
+/// The codes the window holds, each with the place of its entry and whether the font refused it.
+fn held(t: &TestApp) -> Vec<(String, usize, bool)> {
+    t.app.view.font_info.features.drafts.iter().map(|d| (d.code.clone(), d.key.index, d.refused.is_some())).collect()
+}
+
+#[test]
+fn a_text_whose_entry_went_away_is_listed_until_it_is_discarded() {
+    let mut t = feature("ss01", "sub n by o;");
+    run(&mut t, "font.features.addFeature", json!({"tag": "calt", "code": "sub n by o;"}));
+    press(&mut t, "Stylistic Set 1");
+    type_in_code(&mut t, "# typed");
+    t.app.session.execute("font.features.remove", &json!({"entries": [{"kind": "feature", "name": "ss01"}]})).unwrap();
+    t.frames(4);
+    assert_eq!(held(&t), [("sub n by o;# typed".to_string(), 0, true)]);
+    assert_eq!((code(&t).as_str(), count(&mut t, "Discard"), count(&mut t, "Use Mine")), ("sub n by o;", 1, 0));
+    press(&mut t, "Discard");
+    assert_eq!((held(&t).len(), count(&mut t, "Discard")), (0, 0));
+}
+
+#[test]
+fn a_refused_text_follows_its_entry_to_another_place() {
+    let mut t = feature("ss01", "sub n by o;");
+    run(&mut t, "font.features.addFeature", json!({"tag": "calt", "code": "sub o by n;"}));
+    press(&mut t, "Stylistic Set 1");
+    type_in_code(&mut t, "# typed");
+    from_elsewhere(&mut t, "ss01", "sub h by o;");
+    let line = exact(&mut t, TEXT);
+    t.ok("ui.click", json!({"element": line}));
+    t.frames(4);
+    run(&mut t, "font.features.reorder", json!({"kind": "feature", "order": [1, 0]}));
+    t.frames(4);
+    assert_eq!(held(&t), [("sub n by o;# typed".to_string(), 1, true)]);
+    press(&mut t, "Stylistic Set 1");
+    assert_eq!(in_field(&mut t), "sub n by o;# typed");
+    press(&mut t, "Use Mine");
+    let codes: Vec<String> = t.app.session.font().unwrap().features.features.iter().map(|f| f.code.clone()).collect();
+    assert_eq!((codes, held(&t).len()), (vec!["sub o by n;".to_string(), "sub n by o;# typed".to_string()], 0));
+}
+
+/// Escape leaves the field, and the font gets what was typed; over code from elsewhere the text stays, all of it.
+#[test]
+fn escape_gives_what_was_typed_and_keeps_a_refused_text() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed;");
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert_eq!((held(&t).len(), code(&t)), (0, "sub n by o;# typed;".to_string()));
+
+    for (nth, word) in ["# first;", "# second;"].into_iter().enumerate() {
+        let field = element(&mut t, "Feature Code");
+        t.ok("ui.click", json!({"element": field}));
+        t.frames(4);
+        t.ok("ui.text", json!({"text": word}));
+        t.frames(4);
+        if nth == 0 {
+            from_elsewhere(&mut t, "ss01", "sub h by o;");
+        }
+        key(&mut t, "Escape", json!({}));
+        t.frames(4);
+        let held = held(&t);
+        assert!(held.len() == 1 && held[0].2 && held[0].0.contains("# first;") && held[0].0.contains(word), "{held:?}");
+        assert_eq!((code(&t), in_field(&mut t)), ("sub h by o;".to_string(), held[0].0.clone()));
+    }
+}
+
+/// While a save waits, what the field reports waits behind it and still names the code from before. It goes on from the
+/// text the save gave: only code that came from elsewhere is one.
+#[test]
+fn what_is_typed_behind_a_save_goes_on_from_the_text_the_save_gave() {
+    let (was, saved) = ("sub n by o;", "sub n by o;# typed;");
+    let more = ["sub n by o;# typed; on", "sub n by o;# typed; on and on"];
+    // The texts reported behind the save, whether the field was left then, and code that came from elsewhere before them.
+    let cases: [(&[&str], bool, Option<&str>); 7] = [
+        (&more[..1], true, None),
+        (&more, true, None),
+        (&more[..1], false, None),
+        (&[saved], false, None),
+        (&[saved, more[0]], true, None),
+        (&[was], false, None),
+        (&more[..1], true, Some("sub h by o;")),
+    ];
+    for (texts, leaves, elsewhere) in cases {
+        let mut t = feature("ss01", was);
+        type_in_code(&mut t, "# typed;");
+        let draft = t.app.view.font_info.features.drafts[0].clone();
+        let path = saved_as("typed-behind");
+        let app = &mut t.app;
+        let report =
+            |code: &str| FeatureDraft { document: draft.document, key: draft.key.clone(), code: code.into(), was: was.into(), ..Default::default() };
+        app.sent.push(Msg::run("file.saveAs", json!({"path": path})));
+        if let Some(code) = elsewhere {
+            app.sent.push(Msg::run("font.features.setCode", json!({"kind": "feature", "name": "ss01", "code": code})));
+        }
+        app.sent.extend(texts.iter().map(|text| Msg::View(ViewMsg::FeatureDraft(report(text)))));
+        let last = *texts.last().unwrap();
+        if leaves {
+            app.sent.push(Msg::View(ViewMsg::FeatureLeft(report(last))));
+        }
+        app.drain();
+        // Nothing is asked by the save, and one that is left as it was is given in the next pass.
+        app.drain();
+        let refused: Vec<bool> = app.view.font_info.features.drafts.iter().map(|d| d.refused.is_some()).collect();
+        assert_eq!(question(&t)["open"], false, "{texts:?}");
+        let mut first = Session::new();
+        first.execute("file.open", &json!({"path": path})).unwrap();
+        assert_eq!(first.font().unwrap().features.features[0].code, saved, "{texts:?}");
+        match elsewhere {
+            Some(elsewhere) => assert_eq!((code(&t).as_str(), refused), (elsewhere, vec![true])),
+            None if leaves || last != more[0] => assert_eq!((code(&t).as_str(), refused), (last, vec![]), "{}", t.app.status),
+            None => assert_eq!((code(&t).as_str(), refused), (saved, vec![false]), "{}", t.app.status),
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// The field may speak of the code from before the save once more in the pass after it, and the entry may have moved.
+#[test]
+fn what_is_typed_behind_a_save_finds_its_entry_a_pass_later_and_at_another_place() {
+    let was = "sub n by o;";
+    for moves in [false, true] {
+        let mut t = feature("ss01", was);
+        run(&mut t, "font.features.addFeature", json!({"tag": "calt", "code": "sub o by n;"}));
+        press(&mut t, "Stylistic Set 1");
+        type_in_code(&mut t, "# typed;");
+        let draft = t.app.view.font_info.features.drafts[0].clone();
+        let path = saved_as("typed-later");
+        let app = &mut t.app;
+        app.sent.push(Msg::run("file.saveAs", json!({"path": path})));
+        if moves {
+            app.sent.push(Msg::run("font.features.reorder", json!({"kind": "feature", "order": [1, 0]})));
+        }
+        app.drain();
+        let typed = "sub n by o;# typed; on";
+        let left = FeatureDraft { document: draft.document, key: draft.key, code: typed.into(), was: was.into(), ..Default::default() };
+        app.sent.push(Msg::View(ViewMsg::FeatureLeft(left)));
+        app.drain();
+        let codes: Vec<&str> = app.session.font().unwrap().features.features.iter().map(|f| f.code.as_str()).collect();
+        assert_eq!(codes, if moves { ["sub o by n;", typed] } else { [typed, "sub o by n;"] }, "{}", app.status);
+        assert!(app.view.font_info.features.drafts.is_empty());
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// What can happen after one typed in an entry.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    Type,
+    /// Another code comes into the entry, as from a script.
+    Elsewhere,
+    Undo,
+    /// Another code comes, and a save finds the typed text refused.
+    Refused,
+    Blur,
+    Save,
+    Close,
+    Quit,
+    OtherDocument,
+    OtherEntry,
+    /// The app writes the entry, and it is by hand again.
+    Automatic,
+    ByHand,
+}
+
+/// Those the table runs through; an entry whose code no rule writes can't be automatic.
+const STEPS: [Step; 10] =
+    [Step::Type, Step::Elsewhere, Step::Undo, Step::Refused, Step::Blur, Step::Save, Step::Close, Step::Quit, Step::OtherDocument, Step::OtherEntry];
+
+/// Two documents of one name with the same entries, and what was typed in the entry `tag` of the first.
+struct Bench {
+    t: TestApp,
+    first: u64,
+    second: u64,
+    tag: &'static str,
+    /// The words typed, and whether the document has had each: from then on its undo and other commands may take it out.
+    typed: Vec<(String, bool)>,
+    /// The code that came from elsewhere last, which nothing writes over.
+    stored: Option<String>,
+    count: usize,
+    folder: PathBuf,
+}
+
+impl Bench {
+    fn new(tag: &'static str) -> Bench {
+        static LAST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let number = LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let folder = std::env::temp_dir().join(format!("glyphcraft-typed-{}-{number}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut s = font();
+        add_letter(&mut s, "n.sc", None);
+        for tag in ["ss01", "smcp", "calt"] {
+            s.execute("font.features.addFeature", &json!({"tag": tag, "code": "sub n by o;"})).unwrap();
+        }
+        let of = s.font().unwrap().clone();
+        let mut t = started();
+        t.app.session = Session::new();
+        for _ in 0..2 {
+            // Without steps to undo.
+            t.app.session.add_document(of.clone(), None).unwrap();
+        }
+        let ids: Vec<u64> = t.app.session.documents().iter().map(|doc| doc.id).collect();
+        let mut bench = Bench { t, first: ids[0], second: ids[1], tag, typed: Vec::new(), stored: None, count: 0, folder };
+        bench.activate(bench.first);
+        bench
+    }
+
+    fn active(&self) -> u64 {
+        self.t.app.session.active().unwrap().id
+    }
+
+    fn activate(&mut self, document: u64) {
+        let index = self.t.app.session.documents().iter().position(|doc| doc.id == document).unwrap();
+        run(&mut self.t, "document.activate", json!({"index": index}));
+        self.t.frames(2);
+        go(&mut self.t, json!({"place": "features"}));
+    }
+
+    /// Whether the code of the entry one types in shows.
+    fn shows(&mut self) -> bool {
+        let chosen = self.t.app.view.font_info.features.selected.last().is_some_and(|key| key.name == self.tag);
+        chosen && self.active() == self.first && count(&mut self.t, "Feature Code") == 1
+    }
+
+    fn show(&mut self) {
+        if self.active() != self.first {
+            self.activate(self.first);
+        }
+        if !self.shows() {
+            press(&mut self.t, if self.tag == "smcp" { "Small Capitals" } else { "Stylistic Set 1" });
+        }
+        if !self.shows() {
+            let button = exact(&mut self.t, "Code");
+            self.t.ok("ui.click", json!({"element": button}));
+            self.t.frames(3);
+        }
+    }
+
+    /// Runs a command on the entry, as a script does. `setCode` finds its document also when the other one shows.
+    fn script(&mut self, command: &str, name: &str, value: Value) {
+        let mut params = json!({"kind": "feature", "name": self.tag});
+        if command == "font.features.setCode" {
+            params["document"] = json!(self.first);
+        }
+        params[name] = value;
+        self.t.app.session.execute(command, &params).unwrap();
+    }
+
+    /// Looks at the question that came, if one did, and does nothing.
+    fn cancel(&mut self) {
+        self.t.frames(2);
+        if question(&self.t)["open"] == true {
+            answer(&mut self.t, "cancel");
+        }
+        if self.t.app.closing.is_open() {
+            let cancel = CommandRef::with_params("window.closePrompt", json!({"answer": "cancel"}));
+            self.t.app.run_now(Msg::Shell(cancel), false).unwrap();
+        }
+    }
+
+    fn step(&mut self, step: Step) {
+        self.count += 1;
+        match step {
+            Step::Type => {
+                self.show();
+                let field = element(&mut self.t, "Feature Code");
+                self.t.ok("ui.click", json!({"element": field}));
+                self.t.frames(3);
+                let word = format!("# typed {};", self.count);
+                self.t.ok("ui.text", json!({"text": word}));
+                self.typed.push((word, false));
+            }
+            Step::Elsewhere => {
+                let code = format!("sub h by o; # elsewhere {};", self.count);
+                self.script("font.features.setCode", "code", json!(code));
+                self.stored = Some(code);
+            }
+            Step::Undo => {
+                // It may have nothing to undo.
+                let _ = self.t.app.session.execute("edit.undo", &json!({}));
+                self.stored = None;
+            }
+            Step::Refused => {
+                self.step(Step::Elsewhere);
+                self.t.frames(3);
+                self.step(Step::Save);
+            }
+            Step::Blur => {
+                let line = exact(&mut self.t, TEXT);
+                self.t.ok("ui.click", json!({"element": line}));
+            }
+            Step::Save => {
+                let path = self.folder.join(format!("{}.glyphcraft", self.active()));
+                fire(&mut self.t, "file.saveAs", json!({"path": path}));
+                self.cancel();
+            }
+            Step::Close => {
+                crate::app::close::fired(&mut self.t.app, &CommandRef::with_params("file.close", json!({})));
+                self.cancel();
+            }
+            Step::Quit => {
+                let _ = crate::app::close::close_requested(&mut self.t.app);
+                self.cancel();
+            }
+            Step::OtherDocument => self.activate(self.second),
+            Step::OtherEntry => press(&mut self.t, "Contextual Alternates"),
+            Step::Automatic | Step::ByHand => {
+                self.script("font.features.setAutomatic", "automatic", json!(step == Step::Automatic));
+                self.stored = None;
+            }
+        }
+        self.t.frames(4);
+    }
+
+    /// The rule of `app/typed.rs`: a typed text is in its field, in the list or in its own document, and nowhere else.
+    fn check(&mut self, after: &[Step]) {
+        for doc in self.t.app.session.documents() {
+            for entry in &doc.font.features.features {
+                let own = doc.id == self.first && entry.name == self.tag;
+                for (word, had) in self.typed.iter_mut().filter(|(word, _)| entry.code.contains(word.as_str())) {
+                    assert!(own, "{word} is in {} of document {} after {after:?}", entry.name, doc.id);
+                    *had = true;
+                }
+                if let Some(code) = self.stored.as_ref().filter(|_| own) {
+                    assert!(entry.code.contains(code), "`{code}` was written over with `{}` after {after:?}", entry.code);
+                }
+            }
+        }
+        let drafts = self.t.app.view.font_info.features.drafts.clone();
+        assert!(drafts.len() <= 1, "{drafts:?} after {after:?}");
+        assert!(drafts.iter().all(|d| d.document == self.first && d.key.name == self.tag), "{drafts:?} after {after:?}");
+        for (word, had) in &self.typed {
+            assert!(*had || drafts.iter().any(|d| d.code.contains(word.as_str())), "{word} is lost after {after:?}");
+        }
+        let Some(draft) = drafts.first() else { return };
+        if self.shows() {
+            assert_eq!(in_field(&mut self.t), draft.code, "after {after:?}");
+        } else {
+            assert!(draft.refused.is_some(), "no field has {draft:?} after {after:?}");
+        }
+        if draft.refused.is_some() && self.active() == self.first {
+            assert_eq!(count(&mut self.t, "Discard"), 1, "{draft:?} after {after:?}");
+        }
+    }
+
+    /// Types in the entry `tag` and goes through `steps`.
+    fn through(tag: &'static str, steps: &[Step]) {
+        let mut bench = Bench::new(tag);
+        bench.step(Step::Type);
+        assert!(!bench.t.app.view.font_info.features.drafts.is_empty(), "the window alone has the text");
+        bench.check(&[]);
+        for (at, step) in steps.iter().enumerate() {
+            bench.step(*step);
+            bench.check(&steps[..=at]);
+        }
+        let _ = std::fs::remove_dir_all(&bench.folder);
+    }
+}
+
+/// Every sequence of `length` steps after `first`.
+fn sequences(first: Step, length: usize) -> Vec<Vec<Step>> {
+    let mut all = vec![vec![first]];
+    for _ in 0..length {
+        all = all.iter().flat_map(|done: &Vec<Step>| STEPS.map(|step| [done.as_slice(), &[step]].concat())).collect();
+    }
+    all
+}
+
+/// What is typed in an entry is never lost, whatever happens after it: a test for each first step, so that they run beside
+/// each other. Each sequence is checked after every step, so the shorter ones are among them.
+macro_rules! never_lost_after {
+    ($($name:ident: $first:ident,)+) => {$(
+        mod $name {
+            use super::{Bench, Step, sequences};
+
+            #[test]
+            fn and_one_more_step_no_typed_text_is_lost() {
+                sequences(Step::$first, 1).iter().for_each(|steps| Bench::through("ss01", steps));
+            }
+
+            #[test]
+            #[ignore = "a hundred windows: run it when the rule in app/typed.rs or the code field changes"]
+            fn and_two_more_steps_no_typed_text_is_lost() {
+                sequences(Step::$first, 2).iter().for_each(|steps| Bench::through("ss01", steps));
+            }
+        }
+    )+};
+}
+
+never_lost_after! {
+    after_more_typing: Type,
+    after_a_change_from_elsewhere: Elsewhere,
+    after_undo: Undo,
+    after_a_refusal: Refused,
+    after_leaving_the_field: Blur,
+    after_save: Save,
+    after_close: Close,
+    after_quit: Quit,
+    after_another_document: OtherDocument,
+    after_another_entry: OtherEntry,
+}
+
+/// The sequences of three that a review found a text lost in, or that lean on one text being refused twice.
+#[test]
+fn what_is_typed_in_an_entry_is_never_lost_in_the_sequences_that_lost_it() {
+    use Step::{Blur, Close, Elsewhere, OtherDocument, OtherEntry, Quit, Refused, Save, Type, Undo};
+    for steps in [
+        [Elsewhere, Blur, Type],
+        [Elsewhere, Undo, Blur],
+        [Elsewhere, OtherDocument, Type],
+        [Refused, Type, Blur],
+        [Refused, Type, Save],
+        [Refused, OtherEntry, Type],
+        [Refused, OtherDocument, Quit],
+        [Refused, Undo, Save],
+        [Refused, Refused, Close],
+        [Save, Undo, Type],
+    ] {
+        Bench::through("ss01", &steps);
+    }
+}
+
+#[test]
+fn what_is_typed_in_an_entry_is_never_lost_when_the_app_writes_it_and_stops() {
+    use Step::{Automatic, Blur, ByHand, OtherEntry, Save, Type};
+    for steps in [[Automatic, ByHand, Blur], [Automatic, Blur, ByHand], [Automatic, Save, Type], [Automatic, OtherEntry, ByHand]] {
+        Bench::through("smcp", &steps);
+    }
+}
+
+/// A text that is refused in one entry stays when another one is refused in the next.
+#[test]
+fn each_entry_keeps_its_own_refused_text() {
+    let mut bench = Bench::new("ss01");
+    for tag in ["ss01", "smcp"] {
+        bench.tag = tag;
+        bench.step(Step::Type);
+        bench.step(Step::Refused);
+    }
+    let held = held(&bench.t);
+    assert_eq!(held.len(), 2, "{held:?}");
+    for ((code, _, refused), (word, _)) in held.iter().zip(&bench.typed) {
+        assert!(*refused && code.contains(word.as_str()), "{held:?}");
+    }
+    let _ = std::fs::remove_dir_all(&bench.folder);
+}
+
+/// Save in the close question, then Font Only: the font is saved, and the message says what still keeps it open.
+#[test]
+fn a_font_whose_included_files_were_not_written_stays_open_and_the_message_names_them() {
+    let (mut t, folder) = including("close", "feature smcp { sub n by n.sc; } smcp;\n");
+    run(&mut t, "font.features.setIncluded", json!({"include": "caps.fea", "code": "feature smcp { sub o by n.sc; } smcp;\n"}));
+    let app = &mut t.app;
+    assert!(crate::app::close::fired(app, &CommandRef::with_params("file.close", json!({}))));
+    app.closing.from_window = true;
+    app.sent.push(Msg::Shell(CommandRef::with_params("window.closePrompt", json!({"answer": "save"}))));
+    app.drain();
+    app.run_now(Msg::Shell(CommandRef::with_params("window.fileQuestion", json!({"answer": "fontOnly"}))), false).unwrap();
+    assert!(app.status.starts_with("changes in the files that `"), "{}", app.status);
+    assert!(!app.closing.is_open() && app.session.active().unwrap().modified());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Two features of a file change one letter: the one that is off leaves the lines of the other alone.
+#[test]
+fn a_feature_of_a_file_is_switched_off_in_the_lines() {
+    let folder = std::env::temp_dir().join(format!("glyphcraft-preview-off-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("all.fea"), "feature liga { sub n by h; } liga;\nfeature ss01 { sub o by h; } ss01;").unwrap();
+    let mut s = font();
+    s.edit("an included file", |font| {
+        std::sync::Arc::make_mut(&mut font.features).prefixes.push(Snippet { code: "include(all.fea);".into(), ..Snippet::default() });
+        Ok(())
+    })
+    .unwrap();
+    let with_file = s.font().unwrap().clone();
+    let mut t = started();
+    t.app.session = Session::new();
+    t.app.session.add_document(with_file, Some(folder.join("Test.glyphcraft"))).unwrap();
+    t.frames(2);
+    go(&mut t, json!({"place": "features"}));
+    set(&mut t, TEXT, "no");
+    assert!(comes(&mut t, "Standard Ligatures"));
+    press(&mut t, "Stylistic Set 1");
+    assert!(comes(&mut t, "On: h h"));
+    press(&mut t, "Standard Ligatures");
+    press(&mut t, "Preview");
+    press(&mut t, "Stylistic Set 1");
+    assert!(comes(&mut t, "On: n h"));
     let _ = std::fs::remove_dir_all(&folder);
 }
 

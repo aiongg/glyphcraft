@@ -8,10 +8,12 @@ use std::collections::{BTreeMap, HashSet};
 
 use glyphcraft_geom::{Point, Vec2};
 use glyphcraft_model::{Font, Glyph, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path};
+use glyphcraft_pathops::filters::round_corners::corner_fit;
 use glyphcraft_pathops::{self as po, corner_helpers as ch};
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range, master_metrics};
+use super::corner_made::{CornerKind, drop_gone, fitting, remember};
 use super::node::group;
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
@@ -118,7 +120,7 @@ pub(super) fn to_contour(path: &Path) -> po::Contour {
 
 /// A contour back as a path: a node with a tag keeps the data of the node it was (its
 /// identifier only once), new nodes are plain, and the path keeps its own data.
-fn to_path(c: &po::Contour, old: &Path) -> Path {
+pub(super) fn to_path(c: &po::Contour, old: &Path) -> Path {
     let mut used = HashSet::new();
     let nodes = c
         .nodes
@@ -193,14 +195,15 @@ fn em_share(font: &Font, share: f64) -> f64 {
     f64::from(font.units_per_em) * share
 }
 
-/// Runs `f` on the on-curve nodes among `points`, path by path, and returns the nodes it
-/// selects. Fails when no path took the operation.
+/// Runs `f`, which cuts corners as `made` says, on the on-curve nodes among `points`, path by path, and returns the nodes
+/// it selects. Fails when no path took the operation.
 fn per_path(
     s: &mut Session,
     p: &Params,
     t: &Targets,
     label: &str,
     nothing: &str,
+    made: (CornerKind, f64),
     f: impl Fn(&po::Contour, &[usize]) -> std::result::Result<ch::Changed, po::PathOpError>,
 ) -> Result<Vec<(usize, usize)>> {
     s.edit(label, |font| {
@@ -213,11 +216,15 @@ fn per_path(
                 if nodes.is_empty() {
                     continue;
                 }
-                let changed = f(&to_contour(path), &nodes).map_err(|e| op_err(p, e))?;
+                let contour = to_contour(path);
+                let changed = f(&contour, &nodes).map_err(|e| op_err(p, e))?;
                 if changed.nodes.is_empty() {
                     continue;
                 }
-                *path = to_path(&changed.contour, path);
+                let mut cut = to_path(&changed.contour, path);
+                let corners: Vec<usize> = nodes.into_iter().filter(|n| corner_fit(&contour, *n).is_some()).collect();
+                remember(path, &mut cut, &corners, made.0, |corner| fitting(path, corner, made.0, made.1));
+                *path = cut;
                 out.extend(changed.nodes.iter().map(|&n| (shape, n)));
             }
             if out.is_empty() {
@@ -244,9 +251,10 @@ fn make_ink_trap(s: &mut Session, v: &Value) -> Result<Value> {
             default_ink_trap_width(font, r.master)
         }
     };
-    let picked = per_path(s, &p, &t, "Make Ink Trap", "none of the nodes is a corner that can take an ink trap", |c, nodes| {
-        ch::make_ink_traps(c, nodes, width, step)
-    })?;
+    let picked =
+        per_path(s, &p, &t, "Make Ink Trap", "none of the nodes is a corner that can take an ink trap", (CornerKind::InkTrap, width), |c, nodes| {
+            ch::make_ink_traps(c, nodes, width, step)
+        })?;
     Ok(json!({ "selection": selection(&p, &t, picked) }))
 }
 
@@ -276,8 +284,9 @@ fn loop_corner(s: &mut Session, v: &Value) -> Result<Value> {
         Some(v) => v,
         None => default_loop_size(font, t.resolve(font)?.master),
     };
-    let picked =
-        per_path(s, &p, &t, "Loop Corner", "none of the nodes is a corner that can take a loop", |c, nodes| ch::loop_corners(c, nodes, size, step))?;
+    let picked = per_path(s, &p, &t, "Loop Corner", "none of the nodes is a corner that can take a loop", (CornerKind::Loop, size), |c, nodes| {
+        ch::loop_corners(c, nodes, size, step)
+    })?;
     Ok(json!({ "selection": selection(&p, &t, picked) }))
 }
 
@@ -317,6 +326,7 @@ fn replace_with_corner(s: &mut Session, v: &Value) -> Result<Value> {
                     p.bad(if jobs.len() > 1 { format!("path {shape}: {e}") } else { e.to_string() })
                 })?;
                 *path = to_path(&changed.contour, path);
+                drop_gone(path, &changed.nodes);
                 out.extend(changed.nodes.iter().map(|&n| (shape, n)));
             }
             Ok(out)

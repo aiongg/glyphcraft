@@ -16,6 +16,7 @@ use serde_json::Value;
 use crate::app::models::text_preview::shaping::build_options;
 use crate::places::PlaceCx;
 use crate::places::proof::set::Setting;
+use crate::places::shared::store::WeightKey;
 
 /// How long the rule must stay as it is before it is tried, and how often to look for the end, in seconds.
 const PAUSE: f64 = 0.25;
@@ -28,7 +29,7 @@ const MAX_MASTERS: usize = 8;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Want {
     pub doc: (u64, u64),
-    pub weight: usize,
+    pub weight: WeightKey,
     pub command: &'static str,
     pub params: Value,
 }
@@ -113,7 +114,7 @@ impl Tried {
 }
 
 fn begin(want: Want, landing: Landing, cx: &mut PlaceCx<'_>) -> Option<()> {
-    let weight = cx.view.doc.weights.get(want.weight)?;
+    let weight = cx.view.doc.weights.iter().find(|weight| WeightKey::of(weight) == want.weight)?;
     let masters: Vec<(String, f64)> = weight.blend.iter().filter(|(_, part)| part.abs() > LEAST).take(MAX_MASTERS).cloned().collect();
     let font = Arc::clone(&cx.view.doc.font);
     let app = cx.old_window();

@@ -29,7 +29,7 @@ use super::{Kern, KernToolWords, has_value, locked, show, signed, value};
 use crate::places::kit::panel::{self, Button, Choice, IconButton, List as Picker, MenuRow, Number, Section, Turn};
 use crate::places::kit::{self, Icon, press_on};
 use crate::places::shared::line::Side;
-use crate::places::shared::store::View;
+use crate::places::shared::store::{View, WeightKey};
 use crate::places::tokens::{Look, part};
 use crate::places::used::{self, Thing};
 use crate::places::{PlaceCx, put};
@@ -42,13 +42,13 @@ const FIELD: f32 = 62.0;
 /// keep a pair in four ways.
 const PICKED: usize = 5_000;
 /// How long a pair may take to stand on the canvas after its row was pressed, in seconds.
-const COMING: f64 = 0.5;
+pub(super) const COMING: f64 = 0.5;
 
 /// What a list in an order of the panel's own was made from.
-type MadeFrom = (Rc<Vec<Pair>>, Arc<Font>, usize);
+type MadeFrom = (Rc<Vec<Pair>>, Arc<Font>, WeightKey);
 
-/// A count of checked rows and what it was made for: the list, a number of its state, the font and the count.
-type Counted = (Rc<Vec<Pair>>, u64, Arc<Font>, usize);
+/// A count of checked rows and what it was made for: the list, a number of its state, the font, the drawn place and the count.
+type Counted = (Rc<Vec<Pair>>, u64, Arc<Font>, WeightKey, usize);
 
 /// What the tab holds beside [`super::pairs::Pairs`].
 #[derive(Default)]
@@ -61,6 +61,8 @@ pub struct List {
     pub(super) held: Option<Pair>,
     /// The pair of a pressed row on its way to the canvas, and since when.
     pub(super) going: Option<(Pair, f64)>,
+    /// The pair that was chosen in the list last. While it is the held one, one goes on from it in the order of the list.
+    pub(super) led: Option<Pair>,
     pub(super) chosen: Chosen<Pair>,
     pub(super) keys: Keys,
     /// The pairs as the panel showed them last.
@@ -70,7 +72,7 @@ pub struct List {
     /// What is typed under Add Pair, and whether its field had the keyboard.
     adding: (String, bool),
     pub(super) part: Option<Part>,
-    weight: usize,
+    weight: WeightKey,
     pub(super) idle: Chosen<IdlePair>,
     pub(super) idle_found: Option<Found>,
 }
@@ -120,7 +122,7 @@ impl Kern {
         let font = &cx.view.doc.font;
         if let Some(((from, was, weight), ordered)) = &self.list.ordered
             && Rc::ptr_eq(from, &list)
-            && *weight == cx.view.weight
+            && *weight == cx.view.key()
             && (Arc::ptr_eq(was, font) || self.changing())
         {
             return Rc::clone(ordered);
@@ -128,7 +130,7 @@ impl Kern {
         let mut valued: Vec<(f64, &Pair)> = list.iter().map(|p| (cx.view.kern(&p.0, &p.1), p)).collect();
         valued.sort_by(|a, b| a.0.total_cmp(&b.0));
         let ordered = Rc::new(valued.into_iter().map(|(_, p)| p.clone()).collect::<Vec<_>>());
-        self.list.ordered = Some(((list, Arc::clone(font), cx.view.weight), Rc::clone(&ordered)));
+        self.list.ordered = Some(((list, Arc::clone(font), cx.view.key()), Rc::clone(&ordered)));
         ordered
     }
 
@@ -229,8 +231,9 @@ impl Kern {
     /// The list as one widget with the keyboard, the Edit commands it was given, and Delete with Alt.
     fn keyboard(&mut self, ui: &Ui, cx: &PlaceCx<'_>, words: &KernToolWords) -> (Vec<EditCommand>, Option<Act>) {
         // A press on another weight took the keyboard; the chosen pairs are for that weight too.
-        if self.list.weight != cx.view.weight {
-            self.list.weight = cx.view.weight;
+        let weight = cx.view.key();
+        if self.list.weight != weight {
+            self.list.weight = weight;
             if self.list.chosen.several() {
                 self.list.keys.take();
             }
@@ -309,6 +312,11 @@ impl Kern {
             Hand::Menu(row) => {
                 self.list.keys.take();
                 return match row {
+                    "check" => {
+                        self.check_rows(canvas, cx);
+                        used::picks(ui.ctx(), self.marked(cx));
+                        None
+                    }
                     "copy" => Some(Act::Copy),
                     "paste" => Some(Act::Paste),
                     "delete" => Some(Act::Delete),
@@ -513,15 +521,17 @@ impl Kern {
     fn count_checked(&mut self, cx: &PlaceCx<'_>, list: &Rc<Vec<Pair>>) -> usize {
         let version = self.seen.version();
         let font_now = Arc::clone(&cx.view.doc.font);
-        if let Some((from, was, font, count)) = &self.list.counted
+        let weight = cx.view.key();
+        if let Some((from, was, font, at, count)) = &self.list.counted
             && Rc::ptr_eq(from, list)
             && *was == version
+            && *at == weight
             && (Arc::ptr_eq(font, &font_now) || self.changing())
         {
             return *count;
         }
         let count = list.iter().filter(|p| self.seen.state(&cx.view, p) == State::Seen).count();
-        self.list.counted = Some((Rc::clone(list), version, font_now, count));
+        self.list.counted = Some((Rc::clone(list), version, font_now, weight, count));
         count
     }
 
@@ -632,7 +642,8 @@ impl Kern {
         let check = Rect::from_min_size(pos2(rect.right() - part::S - side, rect.center().y - side / 2.0), vec2(side, side));
         let field = Rect::from_center_size(pos2(check.left() - part::XS - FIELD / 2.0, rect.center().y), vec2(FIELD, part::field()));
         let letters = Rect::from_min_max(pos2(rect.left() + part::SIDE, rect.top()), pos2(field.left() - part::M, rect.bottom()));
-        draw_pair(ui, view, cx.ink, pair, (letters, LETTERS, false), look.ink);
+        let checked = self.seen.state(view, pair) == State::Seen;
+        draw_pair(ui, view, cx.ink, pair, (letters, LETTERS, false), if checked { look.quiet } else { look.ink });
 
         if types {
             // The field opens for typing once it has the keyboard: its name is that of [`Number`].
@@ -641,13 +652,8 @@ impl Kern {
         }
         let number = Number::new(words.kerning.as_str(), now).range(-LARGEST..=LARGEST).off(off || !kerned);
         let (turn, text) = number.show_text(ui, field);
-        let checked = self.seen.state(view, pair) == State::Seen;
-        if checked || over || chosen {
-            let name = if checked { &words.uncheck } else { &words.check };
-            if IconButton::new(Icon::Checks, name.as_str()).quiet().show(ui, check).clicked() {
-                hands.push(Hand::Check(pair.clone(), !checked));
-            }
-        }
+        let name = if checked { &words.uncheck } else { &words.check };
+        hands.extend(panel::check_in_row(ui, check, name.as_str(), checked).map(|on| Hand::Check(pair.clone(), on)));
         if response.double_clicked() && kerned {
             hands.push(Hand::Open(pair.clone()));
         } else if response.clicked() {
@@ -659,6 +665,8 @@ impl Kern {
         hands.extend(text.map(|text| Hand::Typed(pair.clone(), text)));
         let [left, right] = [Side::Left, Side::Right].map(|side| values::renames(view, pair, side));
         let rows = [
+            MenuRow::new("check", words.check_next.as_str()).key("Enter"),
+            MenuRow::Line,
             MenuRow::new("copy", words.copy_pairs.as_str()).key("Ctrl C"),
             MenuRow::new("paste", words.paste_pairs.as_str()).key("Ctrl V"),
             MenuRow::Line,

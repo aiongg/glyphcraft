@@ -1,9 +1,10 @@
 //! SVG drawings as glyph paths.
 
-use glyphcraft_model::{MAX_COORDINATE, Node, NodeKind, Path};
+use glyphcraft_geom::{BezPath, ParamCurve as _, Point, Shape as _};
+use glyphcraft_model::{Dimension, MAX_COORDINATE, Node, NodeKind, Path};
 use usvg::tiny_skia_path::{self, PathSegment};
 
-use crate::sanitize::{Sanitized, sanitize};
+use crate::sanitize::{Keep, Sanitized, sanitize};
 use crate::{Dropped, MAX_SVG_BYTES, MAX_SVG_DEPTH, MAX_SVG_NODES, MAX_SVG_PATHS, SvgError};
 
 /// Where a drawing lands in glyph coordinates. SVG's y axis points down and a glyph's points up,
@@ -30,9 +31,19 @@ pub struct SvgOutlines {
     pub view_box: Option<[f64; 4]>,
     /// The box of the drawing as `[x, y, width, height]`: the `viewBox`, or else its width and height from (0, 0).
     pub frame: [f64; 4],
+    /// The document states that box. Without a `viewBox` or a size of its own `frame` is only the usual size of a
+    /// drawing.
+    pub artboard: bool,
     /// What was left out because it is not geometry.
     pub dropped: Dropped,
 }
+
+/// The parts of a colour from which on it counts as white.
+const WHITE: u8 = 245;
+/// The mask that takes a path away from those before it (`ShapeAttrs::mask`).
+const SUBTRACT: u8 = 1;
+/// Most contours, and most nodes, of one path whose nesting is worked out.
+const MAX_NESTED: (usize, usize) = (400, 20_000);
 
 /// The geometry of an SVG document (UTF-8 text) as glyph paths, placed by `placement`.
 ///
@@ -43,6 +54,25 @@ pub struct SvgOutlines {
 /// everything that is not geometry is left out and reported in [`SvgOutlines::dropped`]. A
 /// stroked path gives its centre line, not the stroke's outline.
 pub fn read_svg(data: &[u8], placement: Placement) -> Result<SvgOutlines, SvgError> {
+    read(data, placement, Keep::Geometry)
+}
+
+/// [`read_svg`] of a drawing as it looks in the one colour of a font.
+///
+/// - What is filled is closed, as SVG fills it. Outer contours run counter-clockwise and holes clockwise, whichever fill rule
+///   the drawing has and however it is drawn, so that shapes which overlap don't make a hole.
+/// - A line has its thickness, caps and joins, as a stroke of the path.
+/// - What is painted white takes away from what lies below it, as a mask of the path. White with nothing below it is not
+///   there; a drawing that is all white is read as black.
+/// - What has no paint is not read, such as the empty square many icons begin with.
+///
+/// Paint comes from attributes, `style` and the rules of a style sheet for classes. Any other colour, a gradient and a pattern
+/// are black.
+pub fn read_svg_painted(data: &[u8], placement: Placement) -> Result<SvgOutlines, SvgError> {
+    read(data, placement, Keep::Paint)
+}
+
+fn read(data: &[u8], placement: Placement, keep: Keep) -> Result<SvgOutlines, SvgError> {
     if data.len() > MAX_SVG_BYTES {
         return Err(SvgError::TooLarge { size: data.len() });
     }
@@ -51,7 +81,7 @@ pub fn read_svg(data: &[u8], placement: Placement) -> Result<SvgOutlines, SvgErr
     }
     let text = std::str::from_utf8(data).map_err(|_| SvgError::NotUtf8)?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let Sanitized { text: clean, view_box, dropped } = sanitize(text)?;
+    let Sanitized { text: clean, view_box, artboard, dropped } = sanitize(text, keep)?;
 
     let options = usvg::Options {
         // Nothing is loaded from outside the document. The sanitized document has no images;
@@ -66,9 +96,144 @@ pub fn read_svg(data: &[u8], placement: Placement) -> Result<SvgOutlines, SvgErr
         None => [0.0, 0.0, f64::from(size.width()), f64::from(size.height())],
     };
     let mapping = Mapping::new(placement, frame)?;
-    let mut out = Collected { paths: Vec::new(), nodes: 0 };
-    collect_group(tree.root(), &mapping, &mut out, 0)?;
-    Ok(SvgOutlines { paths: out.paths, view_box, frame, dropped })
+    let paths = match keep {
+        Keep::Geometry => {
+            let mut out = Collected::default();
+            each_path(tree.root(), 0, &mut |path| collect_path(path, &mapping, false, &mut out))?;
+            out.paths
+        }
+        Keep::Paint => {
+            let mut out = Painted::default();
+            each_path(tree.root(), 0, &mut |path| out.add(path, &mapping))?;
+            out.in_one_colour()
+        }
+    };
+    Ok(SvgOutlines { paths, view_box, frame, artboard, dropped })
+}
+
+/// What a contour of a painted drawing is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    Ink,
+    White,
+    /// A hole in something white, through which one sees what is below.
+    WhiteHole,
+}
+
+/// The contours of a drawing with their paint, from the bottom up.
+#[derive(Default)]
+struct Painted {
+    parts: Vec<(Path, Part)>,
+    nodes: usize,
+}
+
+impl Painted {
+    fn add(&mut self, path: &usvg::Path, mapping: &Mapping) -> Result<(), SvgError> {
+        if let Some(fill) = path.fill()
+            && let Some(white) = tone(fill.paint(), fill.opacity())
+        {
+            let mut paths = self.collect(path, mapping, true)?;
+            // Two points enclose nothing.
+            paths.retain(|path| path.nodes.len() > 2);
+            let holes = turn(&mut paths, fill.rule());
+            let part = |hole: bool| match (white, hole) {
+                (false, _) => Part::Ink,
+                (true, false) => Part::White,
+                (true, true) => Part::WhiteHole,
+            };
+            self.parts.extend(paths.into_iter().zip(holes).map(|(path, hole)| (path, part(hole))));
+        }
+        if let Some(stroke) = path.stroke()
+            && let Some(white) = tone(stroke.paint(), stroke.opacity())
+        {
+            let t = path.abs_transform();
+            let stretch = (f64::from(t.sx) * f64::from(t.sy) - f64::from(t.kx) * f64::from(t.ky)).abs().sqrt();
+            let width = round(f64::from(stroke.width().get()) * stretch * mapping.scale);
+            if !(width.is_finite() && width <= MAX_COORDINATE) {
+                return Err(SvgError::CoordinateOutOfRange);
+            }
+            if width > 0.0 {
+                let cap = match stroke.linecap() {
+                    usvg::LineCap::Butt => 0,
+                    usvg::LineCap::Round => 1,
+                    usvg::LineCap::Square => 2,
+                };
+                let join = match stroke.linejoin() {
+                    usvg::LineJoin::Miter | usvg::LineJoin::MiterClip => 0,
+                    usvg::LineJoin::Round => 1,
+                    usvg::LineJoin::Bevel => 2,
+                };
+                for mut path in self.collect(path, mapping, false)? {
+                    let attrs = &mut path.info.attrs;
+                    attrs.stroke_width = Some(Dimension::Number(width));
+                    (attrs.line_cap_start, attrs.line_cap_end, attrs.line_join) = (Some(cap), Some(cap), Some(join));
+                    self.parts.push((path, if white { Part::White } else { Part::Ink }));
+                }
+            }
+        }
+        if self.parts.len() > MAX_SVG_PATHS { Err(SvgError::TooManyPaths) } else { Ok(()) }
+    }
+
+    /// The contours of `path`; `filled`: each closed.
+    fn collect(&mut self, path: &usvg::Path, mapping: &Mapping, filled: bool) -> Result<Vec<Path>, SvgError> {
+        let mut out = Collected { paths: Vec::new(), nodes: self.nodes };
+        collect_path(path, mapping, filled, &mut out)?;
+        self.nodes = out.nodes;
+        Ok(out.paths)
+    }
+
+    fn in_one_colour(self) -> Vec<Path> {
+        // Nothing lies below what comes before the first ink.
+        let Some(first) = self.parts.iter().position(|(_, part)| *part == Part::Ink) else {
+            return self.parts.into_iter().map(|(path, _)| path).collect();
+        };
+        let paths = self.parts.into_iter().skip(first).map(|(mut path, part)| {
+            match part {
+                Part::Ink => {}
+                Part::White => path.info.attrs.mask = Some(SUBTRACT),
+                // What it was cut out of comes back.
+                Part::WhiteHole => path.reverse(),
+            }
+            path
+        });
+        paths.collect()
+    }
+}
+
+/// Whether `paint` is white; `None` for one that can't be seen.
+fn tone(paint: &usvg::Paint, opacity: usvg::Opacity) -> Option<bool> {
+    let white = matches!(paint, usvg::Paint::Color(c) if c.red >= WHITE && c.green >= WHITE && c.blue >= WHITE);
+    (opacity.get() > 0.0).then_some(white)
+}
+
+/// Makes the contours of one filled path run counter-clockwise, and clockwise where they are holes by `rule`, and says which
+/// are. More of them than [`MAX_NESTED`] stay as they are.
+fn turn(paths: &mut [Path], rule: usvg::FillRule) -> Vec<bool> {
+    if paths.len() > MAX_NESTED.0 || paths.iter().map(|path| path.nodes.len()).sum::<usize>() > MAX_NESTED.1 {
+        return vec![false; paths.len()];
+    }
+    let measure = |path: &Path| -> Option<(BezPath, Point, f64)> {
+        let curve = path.to_bez().ok()?;
+        let first = curve.segments().next()?.start();
+        let area = curve.area();
+        Some((curve, first, area))
+    };
+    let all: Vec<_> = paths.iter().map(measure).collect();
+    let is_hole = |at: usize, first: Point, area: f64| {
+        let around = all.iter().enumerate().filter(|(other, _)| *other != at).filter_map(|(_, one)| one.as_ref());
+        let around = around.filter(|(curve, _, size)| size.abs() > area.abs() && curve.winding(first) != 0);
+        match rule {
+            usvg::FillRule::EvenOdd => around.count() % 2 == 1,
+            usvg::FillRule::NonZero => around.map(|(.., size)| size.signum()).sum::<f64>() + area.signum() == 0.0,
+        }
+    };
+    let holes: Vec<bool> = all.iter().enumerate().map(|(at, one)| one.as_ref().is_some_and(|(_, first, area)| is_hole(at, *first, *area))).collect();
+    for ((path, one), hole) in paths.iter_mut().zip(&all).zip(&holes) {
+        if one.as_ref().is_some_and(|(.., area)| (*area > 0.0) == *hole) {
+            path.reverse();
+        }
+    }
+    holes
 }
 
 /// SVG user space to glyph coordinates: `x' = (x - x0) * scale`, `y' = top - (y - y0) * scale`.
@@ -131,14 +296,15 @@ pub(crate) struct Collected {
 /// somewhat deeper than the source.
 const MAX_TREE_DEPTH: usize = 2 * MAX_SVG_DEPTH + 8;
 
-fn collect_group(group: &usvg::Group, mapping: &Mapping, out: &mut Collected, depth: usize) -> Result<(), SvgError> {
+/// Hands each path of `group` that is not hidden to `visit`, in document order.
+fn each_path(group: &usvg::Group, depth: usize, visit: &mut dyn FnMut(&usvg::Path) -> Result<(), SvgError>) -> Result<(), SvgError> {
     if depth > MAX_TREE_DEPTH {
         return Err(SvgError::TooDeep);
     }
     for child in group.children() {
         match child {
-            usvg::Node::Group(g) => collect_group(g, mapping, out, depth + 1)?,
-            usvg::Node::Path(p) if p.is_visible() => collect_path(p, mapping, out)?,
+            usvg::Node::Group(g) => each_path(g, depth + 1, visit)?,
+            usvg::Node::Path(p) if p.is_visible() => visit(p)?,
             // Hidden paths; images and text never reach here: the sanitized document has neither.
             _ => {}
         }
@@ -146,7 +312,8 @@ fn collect_group(group: &usvg::Group, mapping: &Mapping, out: &mut Collected, de
     Ok(())
 }
 
-fn collect_path(path: &usvg::Path, mapping: &Mapping, out: &mut Collected) -> Result<(), SvgError> {
+/// Adds the contours of `path` to `out`; `filled`: each closed, as a fill closes them.
+fn collect_path(path: &usvg::Path, mapping: &Mapping, filled: bool, out: &mut Collected) -> Result<(), SvgError> {
     let t = path.abs_transform();
     let (sx, kx, tx, ky, sy, ty) = (f64::from(t.sx), f64::from(t.kx), f64::from(t.tx), f64::from(t.ky), f64::from(t.sy), f64::from(t.ty));
     let place = |p: tiny_skia_path::Point| {
@@ -157,6 +324,9 @@ fn collect_path(path: &usvg::Path, mapping: &Mapping, out: &mut Collected) -> Re
     for segment in path.data().segments() {
         match segment {
             PathSegment::MoveTo(p) => {
+                if filled {
+                    contour.close();
+                }
                 contour.finish(out)?;
                 contour.start(place(p)?);
             }
@@ -171,6 +341,9 @@ fn collect_path(path: &usvg::Path, mapping: &Mapping, out: &mut Collected) -> Re
         if out.nodes.saturating_add(contour.nodes.len()) > MAX_SVG_NODES {
             return Err(SvgError::TooManyNodes);
         }
+    }
+    if filled {
+        contour.close();
     }
     contour.finish(out)
 }

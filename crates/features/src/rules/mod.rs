@@ -6,7 +6,8 @@
 //! the places an edit needs, the `$…` tokens, the `condition` statements and the syntax extensions,
 //! all of which are gone from what fea-rs reads. Whether the code is right is the compiler's to say;
 //! the reader takes any text. [`sets::Sets`] gives the glyphs that stand behind a name, a class or a
-//! list. [`edit`] changes one rule and leaves the rest of the text as it is.
+//! list. [`edit`] changes one rule and leaves the rest of the text as it is, and [`holds`] sees to it that
+//! exceptions keep letters from the rules they are for.
 //!
 //! What a rule is ([`RuleKind`]):
 //!
@@ -40,6 +41,7 @@
 //! Limits: an entry of at most [`MAX_ENTRY_BYTES`], [`MAX_RULES`] rules in one reading.
 
 pub mod edit;
+pub mod holds;
 pub mod sets;
 #[cfg(test)]
 mod tests;

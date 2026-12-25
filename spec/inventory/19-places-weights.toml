@@ -80,7 +80,7 @@ notes = "`crates/engine/src/cmd/weight_kinks.rs`. The limit is 0.2% of the em wh
 id = "places.weights.lists"
 area = "interpolation"
 milestone = "M5"
-summary = "The screen Masters has three lists at the left, Masters, Styles and Axes. A row of the first two shows a letter, the name and the place in design units; a style has the sign for its export and an axis its tag and an eye for whether apps show it. What is selected is held, and Properties shows its values. The bottom row adds, copies a master, spreads the styles evenly by the stem of the font's plain letter, and deletes; styles and axes are ordered by dragging. The menus add a style at every usual weight between the masters, a master from another font, and open the cross-axis mappings. Everything is one undo step."
+summary = "The screen Masters has three lists at the left, Masters, Styles and Axes. A row of the first two shows a letter, the name and the place as the value a user of the font sees; a style has the sign for its export and an axis its tag and an eye for whether apps show it. What is selected is held, and Properties shows its values. The bottom row adds, copies a master, spreads the styles evenly by the stem of the font's plain letter, and deletes; styles and axes are ordered by dragging. The menus add a style at every usual weight between the masters, a master from another font, and open the cross-axis mappings. Everything is one undo step. A new style is called after the usual weight nearest to its value, never after its number, and has the weight class of that name. When strokes made heavier or lighter, or a drawing made again, had no room for the whole change in some glyphs, the message names or counts them."
 ref = "docs/ui-places.md"
 status = "inferred"
 own = true
@@ -88,6 +88,8 @@ guesses = [
     "A copy of a master goes one design unit beside its master on the weight axis, towards the other masters when it is the last one, because two masters at one place leave no weights between them.",
     "Distribute Weights Evenly makes the stem grow by as many units from style to style, not by the same ratio.",
     "Deleting a master leaves a style at its place, which is calculated from then on.",
+    "Halfway between two usual weights the heavier name is taken. A name another style or master has gets a number behind it, as in Medium 2.",
+    "A second master made from the only one has level strokes change by 0.7 of what upright ones do, and strokes take at most 0.4 of the counter of the font's plain letter, but never less than half the step.",
 ]
 
 [[behavior]]
@@ -103,13 +105,13 @@ own = true
 id = "places.weights.forms"
 area = "interpolation"
 milestone = "M5"
-summary = "Properties of a style has its name, whether it is exported, its place on every axis in design units, its weight and width class and the style it is the bold of. A place goes no further than the outermost masters, and a place where another style lies has a red edge. Properties of an axis has its name, its tag, whether apps show it, the minimum, default and maximum in the numbers a user of the font sees, and the axis map as a line whose points are dragged, added, typed and deleted. Reset takes the axis's own map out, so that it follows from the masters and styles again."
+summary = "Properties of a style has its name, whether it is exported, its place on every axis, its weight and width class and the style it is the bold of. On an axis with a map a place has two fields, the value a user of the font sees and the source value beside it. A place goes no further than the outermost masters, and a place where another style lies has a red edge. Properties of an axis has its name, its tag, whether apps show it, the minimum, default and maximum in the numbers a user of the font sees, and the axis map as a line whose points are dragged, added, typed and deleted. Reset takes the axis's own map out, so that it follows from the masters and styles again."
 ref = "docs/ui-places.md"
 status = "inferred"
 own = true
 guesses = [
-    "Minimum, default and maximum are the user numbers of the first point of the axis map, the origin master and the last point; the masters stay where they are.",
-    "A range that the source file states cannot be changed here.",
+    "Minimum, default and maximum are the user numbers of the first point of the axis map, the origin master and the last point; the masters stay where they are. An end typed inside the last point cuts the axis there (font.axes.setEnds).",
+    "The default of a range that the source file states cannot be changed here; its ends can.",
     "The ends of the axis map keep their design value while they are dragged.",
     "A tag typed here has exactly four characters.",
 ]

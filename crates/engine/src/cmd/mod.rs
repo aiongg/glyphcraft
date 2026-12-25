@@ -26,12 +26,14 @@ mod autohint_tt;
 mod autohint_tt_font;
 mod availability;
 mod axes;
+mod axis_ends;
 mod axis_refs;
 pub mod background;
 pub mod bitmap_edit;
 mod bitmap_region;
 pub(crate) mod bitmap_strikes;
 mod bitmap_view;
+mod capital_marks;
 mod cell_marks;
 mod clipboard;
 mod clipboard_route;
@@ -77,7 +79,8 @@ mod features_entries;
 pub mod features_expand;
 mod features_find;
 mod features_highlight;
-mod features_io;
+mod features_included;
+pub mod features_io;
 mod features_rules;
 mod features_rules_edit;
 pub mod features_targets;
@@ -122,6 +125,7 @@ mod hoi_describe;
 mod hold_parts;
 mod holes;
 mod image;
+pub mod import_drawings;
 mod import_naming;
 mod info_edit_row;
 mod inspect;
@@ -151,6 +155,7 @@ mod loss_report;
 mod master_refs;
 mod master_set;
 pub mod masters;
+mod match_causes;
 mod match_masters;
 mod measure;
 mod measure_line;
@@ -254,6 +259,7 @@ mod sources;
 mod subset;
 #[cfg(not(target_arch = "wasm32"))]
 mod subset_source;
+mod subset_source_fea;
 mod table_tree;
 mod tables_file;
 mod tables_import;
@@ -281,6 +287,7 @@ mod context_menu;
 mod context_menu_rules;
 mod corner;
 pub mod corner_helpers;
+pub mod corner_made;
 pub mod corner_sizes;
 pub mod cross_axis;
 mod derived_glyphs;
@@ -289,6 +296,7 @@ mod display_aids;
 mod display_strings;
 mod drag_aids;
 pub mod encodings;
+pub mod every_master;
 mod export_check;
 pub mod export_profiles;
 mod export_results;
@@ -327,7 +335,7 @@ mod segment_reshape;
 mod selections;
 mod stat_labels;
 pub mod status;
-mod stem_filters;
+pub(crate) mod stem_filters;
 mod tab_previews;
 mod tabs;
 pub mod tension;
@@ -344,11 +352,13 @@ mod view_switches;
 use serde::Serialize;
 use serde_json::Value;
 
-pub use self::autokern::{GROUP_DEPTH_SHARE, GROUP_DIFFERENCE};
-pub(crate) use self::file::keep_file_notes;
+pub use self::autokern::{GROUP_DEPTH_SHARE, GROUP_DIFFERENCE, default_round as autokern_default_round};
+pub(crate) use self::edit::in_document;
+pub(crate) use self::file::{keep_file_notes, of_active};
 pub use self::file_params::{FileAccess, FileForm, FileParam};
 pub use self::image::file_pixel_size;
 pub use self::registry::{CommandTable, Hooks, Install, SlotInit};
+pub(crate) use self::shared::source_feature_dir;
 pub(crate) use self::text_preview_fonts::note_export;
 use crate::params::TargetKind;
 use crate::{Result, Session};
@@ -563,6 +573,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     export_results::specs,
     edit::specs,
     clipboard::specs,
+    import_drawings::specs,
     clipboard_route::specs,
     attributes_clipboard::specs,
     context_menu::specs,
@@ -670,6 +681,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     variation_sequences::specs,
     features_compile::specs,
     features_check::specs,
+    features_included::specs,
     smart::specs,
     rules_schema::specs,
     actions_plan::specs,
@@ -680,6 +692,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_rules::specs,
     features_rules_edit::specs,
     features_dots::specs,
+    capital_marks::specs,
     axes::specs,
     shape_order_view::specs,
     menus::specs,
@@ -783,6 +796,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     tension::specs,
     thickness::specs,
     corner_helpers::specs,
+    corner_made::specs,
     geometry_helpers::specs,
     find_outline::specs,
     nonlinear::specs,

@@ -47,6 +47,9 @@ pub const NOT_COMPILED: &str = "could not be compiled";
 /// The `format` of an instance compiled as CFF.
 pub(super) const CFF_FORMAT: &str = "otf";
 
+/// A font's glyphs, with the names of the anchors read from them.
+type LastOwnNames = (GlyphTable, Arc<OwnNames>);
+
 /// The services the engine gives the audit.
 #[derive(Clone, Default)]
 pub struct EngineServices {
@@ -55,7 +58,7 @@ pub struct EngineServices {
     /// The folder a relative shaping test path starts from.
     base: Option<std::path::PathBuf>,
     /// The names of the anchors in the font examined last, with its glyphs as they were.
-    own_names: Arc<Mutex<Option<(GlyphTable, Arc<OwnNames>)>>>,
+    own_names: Arc<Mutex<Option<LastOwnNames>>>,
 }
 
 fn unavailable(e: impl std::fmt::Display) -> Unavailable {
@@ -64,7 +67,7 @@ fn unavailable(e: impl std::fmt::Display) -> Unavailable {
 
 impl AuditServices for EngineServices {
     fn compile_instances(&self, font: &Font) -> std::result::Result<Vec<CompiledInstance>, Unavailable> {
-        let (instances, notes) = self.compile_all(font, None, &[Flavour::TrueType]);
+        let (instances, notes) = self.compile_all(font, &super::compile::source_options(None, &Default::default()), &[Flavour::TrueType]);
         if instances.is_empty() {
             return Err(Unavailable::new(notes.first().cloned().unwrap_or_else(|| "the source has nothing to compile".into())));
         }
@@ -148,15 +151,7 @@ impl AuditServices for EngineServices {
         }
         Ok(found
             .into_iter()
-            .map(|u| UndefinedFeatureGlyph {
-                glyph: u.name,
-                kind: u.kind,
-                entry: u.entry,
-                index: u.index,
-                line: u.line,
-                span: u.span,
-                not_exported: u.not_exported,
-            })
+            .map(|u| UndefinedFeatureGlyph { glyph: u.name, kind: u.kind, entry: u.entry, index: u.index, line: u.line, span: u.span })
             .collect())
     }
 
@@ -424,12 +419,11 @@ impl EngineServices {
         own
     }
 
-    /// Compiles each exporting static instance of `font`, the source at `path` (the default master when it has none),
+    /// Compiles each exporting static instance of `font` with `options` (the default master when it has none),
     /// at most [`MAX_SOURCE_INSTANCES`], in each of `flavours`, and with TrueType also the variable
     /// font when the source has several masters. Returns what compiled, one flavour after the
     /// other, and one note per thing that did not.
-    pub fn compile_all(&self, font: &Font, path: Option<&Path>, flavours: &[Flavour]) -> (Vec<CompiledInstance>, Vec<String>) {
-        let options = super::compile::source_options(path);
+    pub fn compile_all(&self, font: &Font, options: &glyphcraft_compile::Options, flavours: &[Flavour]) -> (Vec<CompiledInstance>, Vec<String>) {
         let mut out = Vec::new();
         let mut notes = Vec::new();
         let mut targets: Vec<(String, Target)> = font
@@ -458,7 +452,7 @@ impl EngineServices {
                     Target::Instance(n) => font.instances.get(*n).map(|i| &i.params),
                     Target::Master(_) => None,
                 };
-                match glyphcraft_compile::compile(font, target, flavour, &options) {
+                match glyphcraft_compile::compile(font, target, flavour, options) {
                     Ok(c) => out.push(CompiledInstance {
                         name: name.clone(),
                         format,
@@ -472,7 +466,7 @@ impl EngineServices {
             if flavour != Flavour::TrueType || font.masters.len() < 2 {
                 continue;
             }
-            match glyphcraft_compile::var::compile_variable(font, None, &options, &VariableOptions::default()) {
+            match glyphcraft_compile::var::compile_variable(font, None, options, &VariableOptions::default()) {
                 Ok(v) => out.push(CompiledInstance {
                     name: v.file_stem.clone(),
                     format: TRUETYPE_FORMAT,

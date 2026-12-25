@@ -21,6 +21,7 @@ use crate::places::tokens::{Look, gap, size};
 use crate::places::weights::WeightsWords;
 use crate::places::weights::again::{self, Again};
 use crate::places::weights::faults::{self, Fault};
+use crate::places::weights::pane::Telling;
 use crate::places::{Place, PlaceCx, edit, weights};
 
 /// A drawing that does not blend.
@@ -111,12 +112,13 @@ pub fn sign(ui: &mut Ui, cell: Rect, id: Id, bad: &Bad, made: &dyn Place, cx: &m
             cx.fire(CommandRef::with_params(view, json!({ "on": true })));
         }
     }
+    let telling = Telling::of(ui);
     // A drawing that would only be a copy is asked about in Weights.
-    let follows = || bad.again.as_ref().filter(|a| matches!(a, Again::Follows(_))).and_then(|a| a.command(bad.fault.label(&words)));
-    let repair = bad.fault.repair(&cx.focus.glyph, &words).or_else(follows);
+    let follows = || bad.again.as_ref().filter(|a| matches!(a, Again::Follows(_))).and_then(|a| a.command(&bad.fault.label(&telling)));
+    let repair = bad.fault.repair(&telling).or_else(follows);
     let mut choices: Vec<Entry<Do>> = Vec::new();
     if repair.is_some() {
-        choices.push(Entry::new(Do::Repair, bad.fault.label(&words).to_string()));
+        choices.push(Entry::new(Do::Repair, bad.fault.label(&telling)));
     }
     choices.push(Entry::new(Do::Hide, frame.hide_points.as_str().to_string()));
     choices.push(Entry::new(Do::Weights, frame.in_masters.as_str().to_string()));

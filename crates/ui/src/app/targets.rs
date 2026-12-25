@@ -21,7 +21,7 @@ use super::font_view::MAX_BATCH_GLYPHS;
 use super::{GlyphCraftApp, ViewState, select_glyph_first};
 use crate::app::context_menu::item_state;
 use crate::canvas::tools::targets::{LayerParam, layer_param, with_targets};
-use crate::canvas::{hinting, text};
+use crate::canvas::{hinting, images, text};
 use crate::shell::masters;
 
 /// What runs several commands as one undo step.
@@ -208,6 +208,20 @@ pub(crate) fn on_glyphs(command: CommandRef, font: &glyphcraft_engine::model::Fo
     }
 }
 
+/// `groups` with each glyph once, in the layer that comes first: for the command `id` when it goes to every master of a
+/// glyph, which would otherwise get it once for each master the text shows the glyph in.
+pub(crate) fn once_each(app: &GlyphCraftApp, id: &str, mut groups: Vec<GlyphLayers>) -> Vec<GlyphLayers> {
+    if app.places.is_none() || !crate::shell::every_master::offered(id, &Value::Null) {
+        return groups;
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    for group in &mut groups {
+        group.glyphs.retain(|glyph| seen.insert(glyph.clone()));
+    }
+    groups.retain(|group| !group.glyphs.is_empty());
+    groups
+}
+
 /// `command`, one of [`hinting::GLYPH_COMMANDS`], on the glyphs of `groups`, each once, with [`hinting::glyphs_layer`].
 fn hint_command(command: CommandRef, font: &glyphcraft_engine::model::Font, groups: &[GlyphLayers]) -> CommandRef {
     let mut seen = HashSet::new();
@@ -275,7 +289,55 @@ pub(crate) fn target_sets(command: &CommandRef, id: &str) -> Vec<Map<String, Val
     steps.iter().filter(|s| s.get("command").and_then(Value::as_str) == Some(id)).filter_map(|s| s.get("params").and_then(object)).collect()
 }
 
+/// Whether `spec`, fired without targets, changes the drawing that shows: its targets are a layer or things in one, or glyphs
+/// in the layer that shows. What takes no such target (of the file, the font as a whole, a script, a view) changes none, and
+/// what writes files changes no font. A command for all masters changes no single one, unless it wants something selected in
+/// the drawing.
+fn changes_shown_drawing(app: &GlyphCraftApp, spec: &CommandSpec) -> bool {
+    if !spec.journal || spec.writes_files {
+        return false;
+    }
+    if spec.id.ends_with("AllMasters") && item_state::objects_wanted(spec).is_none() {
+        return false;
+    }
+    let takes = |kind: &TargetKind| *kind != TargetKind::Glyphs || layer_param(spec).is_some();
+    spec.targets.iter().any(takes) || images::drop::takes_layer(spec.id) || hinting::takes_layer(app, spec.id)
+}
+
+/// Why `spec`, fired without targets, does not run at the weight one holds: that is calculated from masters, and the change
+/// would go into the drawing that showed last.
+pub(super) fn off_between(app: &GlyphCraftApp, spec: &CommandSpec) -> Option<String> {
+    let weight = app.between()?;
+    changes_shown_drawing(app, spec).then(|| no_drawing(&weight))
+}
+
+/// What to say where something would change a drawing and none is open at `weight`. That is so also when the glyph has a
+/// drawing at just that place, until it is opened.
+pub(crate) fn no_drawing(weight: &str) -> String {
+    format!("no drawing is open at {weight}: choose a master, or draw {weight} in Edit first")
+}
+
+/// [`off_between`] for a command as it was fired. One that names its glyph or master itself says what it changes, and runs.
+pub(crate) fn between_masters(app: &GlyphCraftApp, fired: &CommandRef) -> Option<String> {
+    let names = |key: &&str| fired.params.get(*key).is_some_and(|value| !value.is_null());
+    if ["glyph", "glyphs", "layer", "layers", "master"].iter().any(|key| names(key)) || text::text_mode(&app.view) {
+        return None;
+    }
+    // What is pasted is decided once the clipboard is read ([`super::clipboard::paste_msg`]).
+    if super::clipboard::waits(fired) {
+        return None;
+    }
+    let spec = glyphcraft_engine::find_command(&fired.id)?;
+    off_between(app, spec).map(|why| format!("{}: {why}", spec.label))
+}
+
 impl GlyphCraftApp {
+    /// The name of the weight one holds when it lies between masters, asked of the window with places. While that is lent out
+    /// for a pass or a command, it is what [`ViewState::between`] was given then.
+    pub(crate) fn between(&self) -> Option<String> {
+        self.places.as_ref().map_or_else(|| self.view.between.clone(), |places| places.between())
+    }
+
     /// `command` with the targets it acts on filled in (module doc), when it takes targets and was given none. While
     /// Font View is in front with nothing selected, it stays as it is.
     pub(crate) fn with_targets(&mut self, command: CommandRef) -> CommandRef {
@@ -285,7 +347,7 @@ impl GlyphCraftApp {
         if glyphcraft_engine::find_command(&command.id).is_some_and(takes_glyphs)
             && let Ok(font) = self.session.font()
         {
-            let groups = text_selection(font, &self.view);
+            let groups = once_each(self, &command.id, text_selection(font, &self.view));
             if !groups.is_empty() {
                 return on_glyphs(command, font, &groups);
             }

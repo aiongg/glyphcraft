@@ -7,14 +7,16 @@
 //! ([`glyphcraft_compile::plan`]), with its feature code, and writes nothing.
 //!
 //! A problem is `{kind, message, glyph?, layer?, character?, position?, codepoint?, glyphs?,
-//! entry?, line?, column?, instances?, document?}`; `kind` is `glyphName`, `codepoint`,
-//! `incompatible`, `features`, `glyph` or `font`.
+//! entry?, line?, column?, axis?, instances?, document?}`; `kind` is `glyphName`, `codepoint`,
+//! `incompatible`, `features`, `glyph`, `axis` or `font`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
+use glyphcraft_compile::preflight::SharedCode;
 use glyphcraft_compile::{CompileError, Options, information};
+use glyphcraft_features::left_out::one_per_name;
 use glyphcraft_features::params::apply_instance_params;
 use glyphcraft_features::{EntryDiagnostic, EntryKind};
 use glyphcraft_interp::{InterpError, Mismatch};
@@ -22,7 +24,7 @@ use glyphcraft_model::glyphdata::{GlyphData, validate};
 use glyphcraft_model::{Features, Font, Target};
 use serde_json::{Map, Value, json};
 
-use super::compile::{self, Dest, Job, Report, Request, Sink};
+use super::compile::{self, Dest, FontSource, Job, Report, Request, Sink};
 use super::features_check::{CheckContext, compile_entries};
 use super::features_compile::{entry_json, group, positions, snippet_of};
 use super::features_targets::{CheckTarget, check_targets};
@@ -48,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Check Export",
         [],
         None,
-        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf; with strict, its default, an instance that cannot be interpolated is an error, and with strict false it is listed in skipped) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. At most 64 fonts are checked; a warning says when there are more. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text] (also each custom parameter that has no effect in this kind of export or is not supported), files: how many font files it would write for the fonts checked (otf)}",
+        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf; with strict, its default, an instance that cannot be interpolated is an error, and with strict false it is listed in skipped) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible, axes that turn back in a variable font, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. At most 64 fonts are checked; a warning says when there are more. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"axis\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, axis?: tag (axis: it turns back in this variable font), instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text] (also each custom parameter that has no effect in this kind of export or is not supported), rulesLeftOut?: [text] (those of the warnings that say which rules of the feature code are left out because they need glyphs that aren't exported: a line with the count, then a line for each rule), files: how many font files it would write for the fonts checked (otf)}",
         has_doc,
         export_check
     )]
@@ -161,28 +163,12 @@ pub(super) fn glyph_names_ok(font: &Font) -> bool {
     font.glyphs.iter().filter(|g| g.export).all(|g| validate(&g.name, true).is_ok())
 }
 
-fn codepoint(found: &mut Problems, codepoint: u32, first: &str, second: &str) {
-    found.add(
-        "codepoint",
-        CompileError::DuplicateCodepoint { codepoint, first: first.to_string(), second: second.to_string() }.to_string(),
-        None,
-        json!({ "codepoint": codepoint, "glyph": second, "glyphs": [first, second] }),
-    );
-}
-
-/// The code points two exported glyphs share.
-fn codepoints(font: &Font, found: &mut Problems) {
-    let mut owners: BTreeMap<u32, &str> = BTreeMap::new();
-    for g in font.glyphs.iter().filter(|g| g.export) {
-        for &cp in &g.unicodes {
-            match owners.get(&cp) {
-                Some(first) if *first != g.name => codepoint(found, cp, first, &g.name),
-                Some(_) => {}
-                None => {
-                    owners.insert(cp, &g.name);
-                }
-            }
-        }
+/// The code points `shared` that two glyphs of the font `instance` have.
+pub(super) fn add_shared(found: &mut Problems, instance: Option<&str>, shared: &[SharedCode]) {
+    for shared in shared {
+        let SharedCode { codepoint, first, second } = shared;
+        let message = CompileError::from(shared.clone()).to_string();
+        found.add("codepoint", message, instance, json!({ "codepoint": codepoint, "glyph": second, "glyphs": [first, second] }));
     }
 }
 
@@ -249,7 +235,7 @@ fn features_at(found: &mut Problems, font: &Font, job: Option<&Job>, list: &[Ent
     });
     let edited = params.and_then(|p| apply_instance_params(&font.features, p).ok());
     let code: &Features = edited.as_ref().unwrap_or(&font.features);
-    for d in list.iter().filter(|d| d.diagnostic.is_error()) {
+    for d in one_per_name(list.to_vec()).iter().filter(|d| d.diagnostic.is_error()) {
         let place = d.place.as_ref().and_then(|place| Some((place, snippet_of(code, place.entry)?)));
         let Some((place, snippet)) = place else {
             found.add("features", format!("feature code: {}", d.message()), job.map(|j| j.label.as_str()), json!({ "masters": masters }));
@@ -298,8 +284,7 @@ pub(super) fn add_error(found: &mut Problems, font: &Font, job: Option<&Job>, e:
     match e {
         EngineError::Compile(CompileError::Features(list)) => features(found, font, job, list),
         EngineError::Compile(CompileError::DuplicateCodepoint { codepoint: cp, first, second }) => {
-            codepoint(found, *cp, first, second);
-            codepoints(font, found);
+            add_shared(found, instance, &[SharedCode { codepoint: *cp, first: first.clone(), second: second.clone() }]);
         }
         EngineError::Compile(CompileError::Interp(InterpError::Incompatible { glyph, mismatches })) => {
             incompatible(found, instance, glyph, mismatches);
@@ -332,6 +317,8 @@ pub(super) struct Subject<'a> {
     pub path: Option<&'a Path>,
     pub font: &'a Font,
     pub data: Arc<GlyphData>,
+    /// The included files changed in the document and not written yet.
+    pub include_texts: glyphcraft_fea::IncludeTexts,
     pub build: Build<'a>,
     /// Files may land outside the destination ([`Session::export_outside`]).
     pub outside: bool,
@@ -353,6 +340,15 @@ struct Checked {
 }
 
 impl Subject<'_> {
+    /// What the checks of the feature code read besides the font.
+    fn check_context(&self) -> CheckContext {
+        CheckContext {
+            glyph_data: self.data.clone(),
+            include_dir: self.path.and_then(super::shared::source_feature_dir),
+            include_texts: self.include_texts.clone(),
+        }
+    }
+
     /// Adds everything that stops this export, of at most `limit` of its jobs.
     fn check(&self, found: &mut Problems, limit: usize) -> Result<Checked> {
         glyph_names(self.font, found);
@@ -362,7 +358,8 @@ impl Subject<'_> {
                 let sink = Sink::new(&req.dest, false, self.outside)?;
                 let all = jobs.len();
                 let jobs = jobs.get(..limit).unwrap_or(jobs);
-                compile::check(self.font, self.title, self.path, &self.data, jobs, req, sink, &mut report, found)?;
+                let source = FontSource { title: self.title, path: self.path, include_texts: &self.include_texts };
+                compile::check(self.font, source, &self.data, jobs, req, sink, &mut report, found)?;
                 // A font refused for its glyphs never reached its feature code.
                 if !found.is_empty() && !found.has("features") {
                     let font = crate::export_steps::linked(self.font, self.path, &mut report.warnings)?;
@@ -384,6 +381,10 @@ impl Subject<'_> {
                 let font = crate::export_steps::linked(self.font, self.path, &mut warnings)?;
                 let own = glyphcraft_compile::var::with_subspace_settings(&font)?;
                 let font = own.as_ref().unwrap_or(&font);
+                let options = Options {
+                    glyph_data: glyphcraft_compile::DataRef(Some(self.data.clone())),
+                    ..compile::source_options(self.path, &self.include_texts)
+                };
                 for &setting in settings.iter().take(limit) {
                     crate::work::check()?;
                     let label = setting.and_then(|i| font.instances.get(i)).map(|i| i.name.as_str());
@@ -398,10 +399,21 @@ impl Subject<'_> {
                         Ok(list) => list.iter().for_each(|(glyph, mismatches)| incompatible(found, label, glyph, mismatches)),
                         Err(e) => found.add("font", e.to_string(), label, Value::Null),
                     }
+                    // Where no designspace can be built, that is said above.
+                    for fault in glyphcraft_compile::var::turned_axes(font, setting).unwrap_or_default() {
+                        let tag = font.axes.get(fault.axis).map(|axis| axis.tag.as_str());
+                        found.add("axis", fault.message, label, json!({ "axis": tag }));
+                    }
+                    add_shared(found, label, &glyphcraft_compile::var::shared_codes(font, setting, &Options::default()).unwrap_or_default());
                     folds.add_variable(font, setting);
+                    // Nor where the code does not compile.
+                    if let Ok(Some(warning)) = glyphcraft_compile::var::rules_left_out(font, setting, &options)
+                        && !warnings.contains(&warning)
+                    {
+                        warnings.push(warning);
+                    }
                 }
                 folds.before(&mut warnings);
-                codepoints(font, found);
                 self.variable_feature_code(font, found)?;
                 if limit < settings.len() {
                     warnings.push(not_all_checked(limit, settings.len()));
@@ -419,7 +431,7 @@ impl Subject<'_> {
         let raw = json!({});
         let Ok(p) = Params::new("file.exportCheck", &raw) else { return };
         let Ok(values) = glyphcraft_compile::token_values(font, &self.data, &master.id) else { return };
-        let cx = CheckContext { glyph_data: self.data.clone(), include_dir: self.path.and_then(super::shared::source_feature_dir) };
+        let cx = self.check_context();
         if let Ok(list) = compile_entries(font, &font.features, &master.id, &cx, &values, &p) {
             features(found, font, None, &list);
         }
@@ -437,7 +449,7 @@ impl Subject<'_> {
         if glyphcraft_compile::var::feature_layout(font).is_err() {
             return Ok(());
         }
-        let cx = CheckContext { glyph_data: self.data.clone(), include_dir: self.path.and_then(super::shared::source_feature_dir) };
+        let cx = self.check_context();
         let mut targets = vec![CheckTarget::Variable];
         targets.extend(font.masters.iter().map(|m| CheckTarget::Master(m.id.clone())));
         let check = check_targets(font, &font.features, &cx, targets)?;
@@ -450,7 +462,12 @@ impl Subject<'_> {
             })
             .collect();
         let place = |d: &EntryDiagnostic| d.place.as_ref().map(|p| (p.entry, p.range.start));
+        let mut unknown: BTreeSet<&str> = BTreeSet::new();
         for d in check.found.iter().filter(|d| d.targets.first() == Some(&0)) {
+            // A name no glyph has is one error, however often the code uses it.
+            if d.found.diagnostic.glyph.as_deref().is_some_and(|name| !unknown.insert(name)) {
+                continue;
+            }
             // A token read at every master names in its message the first one it fails at; the
             // masters' own code gives the message without the name.
             let message = d.found.message();
@@ -482,6 +499,7 @@ pub(super) fn subject<'a>(s: &Session, doc: &'a crate::DocState, build: Build<'a
         path: doc.path.as_deref(),
         font: &doc.font,
         data: s.glyph_data_of(doc)?,
+        include_texts: doc.changed_includes().clone(),
         build,
         outside: s.export_outside(),
     })
@@ -538,7 +556,30 @@ pub(super) fn nothing_built(skipped: &[Value]) -> EngineError {
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or("?").to_string();
     let reasons: Vec<String> = skipped.iter().map(|v| format!("{}: {}", text(v, "instance"), text(v, "reason"))).collect();
     let message = format!("nothing could be built ({})", reasons.join("; "));
-    EngineError::Problems { message, data: Box::new(json!({ "errors": [], "skipped": skipped })) }
+    let mut found = Problems::default();
+    for entry in skipped {
+        let name = |v: &Value| v.as_str().map(str::to_string);
+        let shared = entry.get("codepoints").and_then(Value::as_array).into_iter().flatten().filter_map(|shared| {
+            let codepoint = shared.get("codepoint").and_then(Value::as_u64).and_then(|c| u32::try_from(c).ok())?;
+            let glyphs = shared.get("glyphs")?.as_array()?;
+            Some(SharedCode { codepoint, first: name(glyphs.first()?)?, second: name(glyphs.get(1)?)? })
+        });
+        add_shared(&mut found, entry.get("instance").and_then(Value::as_str), &shared.collect::<Vec<_>>());
+    }
+    EngineError::Problems { message, data: Box::new(json!({ "errors": found.list, "skipped": skipped })) }
+}
+
+/// The error of an export of `subjects` that wrote nothing. Where a code point on two glyphs kept fonts from being made, it
+/// lists everything that stops the export, as [`refusal`] does; else why each font was skipped.
+pub(super) fn nothing_written(subjects: &[Subject<'_>], skipped: &[Value]) -> EngineError {
+    if !skipped.iter().any(compile::shares_a_code) {
+        return nothing_built(skipped);
+    }
+    match refusal(subjects, None) {
+        // The check looks at the first fonts only.
+        EngineError::Problems { message, .. } if message.is_empty() => nothing_built(skipped),
+        e => e,
+    }
 }
 
 // ── file.exportCheck ────────────────────────────────────────────────────────────────────────────
@@ -596,6 +637,10 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
     out.insert("ok".into(), json!(found.is_empty() && checked.files > 0));
     out.insert("skipped".into(), json!(checked.skipped));
     out.insert("warnings".into(), json!(checked.warnings));
+    let rules: Vec<&String> = checked.warnings.iter().filter(|w| glyphcraft_compile::layout::tells_rules_left_out(w)).collect();
+    if !rules.is_empty() {
+        out.insert("rulesLeftOut".into(), json!(rules));
+    }
     if tab == "otf" {
         out.insert("files".into(), json!(checked.files));
     }

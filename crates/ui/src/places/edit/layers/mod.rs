@@ -26,8 +26,9 @@ mod special;
 mod take;
 mod tree;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
@@ -40,10 +41,10 @@ use serde_json::{Value, json};
 pub(crate) use self::act::{menu_picked, menu_rows};
 pub use self::behind::{Thing, paint};
 pub use self::peek::{Peek, differs_from_saved};
-pub use self::special::TAG;
+pub use self::special::{TAG, place_shown, show_own};
 use self::tree::Key;
-use super::Canvas;
 use super::color::Colors;
+use super::{Canvas, again};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::Turn;
 use crate::places::kit::{Icon, panel};
@@ -80,6 +81,10 @@ craft::ui::words! {
         use_point: "glyphcraftCanvasLayers.usePoint" = "Use 1 Node";
         saved: "glyphcraftCanvasLayers.saved" = "Last Saved";
         as_opened: "glyphcraftCanvasLayers.asOpened" = "As Opened";
+        other_fonts: "glyphcraftCanvasLayers.otherFonts" = "Other fonts";
+        font_file: "glyphcraftCanvasLayers.fontFile" = "Font File\u{2026}";
+        fonts: "glyphcraftCanvasLayers.fonts" = "Fonts";
+        no_window: "glyphcraftCanvasLayers.noWindow" = "No file window here";
         full: "glyphcraftCanvasLayers.full" = "Background is full";
         unreadable: "glyphcraftCanvasLayers.unreadable" = "cannot be read";
         same_as_saved: "glyphcraftCanvasLayers.sameAsSaved" = "Same as saved";
@@ -106,7 +111,7 @@ pub struct Layers {
     new: Option<special::New>,
     /// The rows that are selected, the one pressed first at the start. Empty: the drawing on the canvas is.
     rows: Vec<Key>,
-    /// The shape whose row was pressed last. The canvas selects it, so it is not among the rows.
+    /// The shape whose row was pressed last. The canvas selects it unless it is locked, so it is not among the rows.
     shape: Option<Key>,
     /// The rows that are folded otherwise than they begin.
     turned: HashSet<Key>,
@@ -116,10 +121,14 @@ pub struct Layers {
     users: Option<Arc<str>>,
     /// The glyph can have a range or an intermediate drawing: the masters of the font blend.
     blends: bool,
+    /// The name of the intermediate drawing that stands where a new one would go: it is shown, and none is added.
+    stands: Option<String>,
     /// What the menu of the panel was asked for, done when the panel shows.
     asked: Option<&'static str>,
     /// What is to be shown or hidden behind the glyph in the next pass.
     wanted: Vec<Peek>,
+    /// The font file one chose for the background, put there in the next pass.
+    chosen: Option<Arc<str>>,
     /// For the menu of the panel ([`Layers::peeks`]).
     peeks: [(bool, bool); 3],
     /// The list of the styles one can put behind opens when the panel shows.
@@ -131,6 +140,8 @@ pub struct Layers {
     pub selected: Option<Chosen>,
     /// The glyph as it was when the drag of a number in Properties began.
     before: Option<Arc<Glyph>>,
+    /// The glyph as it was before a color layer was made paler ([`fills::Fills::fade`]).
+    strong: Option<Arc<Glyph>>,
     /// What is kept about colors.
     pub color: Colors,
     /// What Edit painted in this pass that stands under the drawing.
@@ -154,14 +165,17 @@ impl Default for Layers {
             dragged: None,
             users: None,
             blends: false,
+            stands: None,
             asked: None,
             wanted: Vec::new(),
+            chosen: None,
             peeks: [(false, false); 3],
             lists_styles: false,
             find: String::new(),
             pictures: tree::Pictures::default(),
             selected: None,
             before: None,
+            strong: None,
             color: Colors::default(),
             below: Vec::new(),
         }
@@ -169,9 +183,13 @@ impl Default for Layers {
 }
 
 impl Layers {
-    /// What belongs to the glyph one left goes.
+    /// What belongs to the glyph or the font one left goes.
     fn follow(&mut self, cx: &mut PlaceCx<'_>) {
-        if self.held == cx.focus.glyph {
+        let id = cx.view.doc.id;
+        let fonts = cx.old_window().session.documents();
+        let file = fonts.iter().find(|font| font.id == id).and_then(|font| font.path.as_deref()).map(Path::to_string_lossy);
+        let other = self.behind.show_font(id, file.as_deref(), || fonts.iter().map(|font| font.id).collect());
+        if self.held == cx.focus.glyph && !other {
             return;
         }
         let first = self.held.is_empty();
@@ -190,8 +208,12 @@ impl Layers {
     pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.follow(cx);
         self.show_wanted(ui, cx);
+        self.put_chosen(ui, cx);
+        if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
+            self.behind.reread();
+        }
         // What is selected on the canvas shows in Properties instead of a row.
-        if cx.old_window().tools.selection.len() > 0 {
+        if !cx.old_window().tools.selection.is_empty() {
             self.selected = None;
         }
         if self.selected.as_ref().is_some_and(|row| !self.stands(cx, row)) {
@@ -203,6 +225,11 @@ impl Layers {
         if let Some((glyph, master)) = font.glyph(&cx.focus.glyph).zip(cx.view.weight().and_then(|w| w.drawn.as_deref())) {
             let there = |id: &str| id == master || glyph.layers.iter().any(|l| l.id == id && l.master == master);
             self.rows.retain(|row| act::layer_of(row, master).is_none_or(there));
+            // A locked shape, which only its row shows as selected, gives way to what is selected on the canvas.
+            let locked = |row: &Key| matches!(row, Key::Shape(..)) && act::is_locked(glyph, master, "", row);
+            if self.shape.as_ref().is_some_and(locked) && !cx.old_window().tools.selection.is_empty() {
+                self.shape = None;
+            }
         }
         if self.new.is_some()
             && let Some(glyph) = cx.view.doc.font.glyph(&cx.focus.glyph).cloned()
@@ -212,8 +239,13 @@ impl Layers {
     }
 
     /// Whether the row Properties shows is still there: an undo or another weight takes it away.
-    fn stands(&self, cx: &PlaceCx<'_>, row: &Chosen) -> bool {
-        let Some(glyph) = cx.view.doc.font.glyph(&cx.focus.glyph) else { return false };
+    fn stands(&self, cx: &mut PlaceCx<'_>, row: &Chosen) -> bool {
+        let font = Arc::clone(&cx.view.doc.font);
+        let Some(glyph) = font.glyph(&cx.focus.glyph) else { return false };
+        if *row == Chosen::Picture {
+            let on = shown(&font, cx, glyph);
+            return glyph.layers.iter().any(|l| Some(&l.id) == on.as_ref() && l.info.image.is_some());
+        }
         let master = cx.view.weight().and_then(|w| w.drawn.as_deref());
         let layer = |id: &str| glyph.layers.iter().find(|l| l.id == id && Some(l.master.as_str()) == master);
         match row {
@@ -286,7 +318,8 @@ impl Layers {
         }
     }
 
-    fn ui(&mut self, ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) {
+    /// Whether one wants the glyph back that was selected last.
+    fn ui(&mut self, ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) -> bool {
         self.follow(cx);
         let words = Env::of(ui).words::<PaneWords>();
         let font = Arc::clone(&cx.view.doc.font);
@@ -296,6 +329,8 @@ impl Layers {
         let reaches = special::reaches(&font);
         self.blends = glyph.is_some() && !reaches.is_empty();
         let between = self.blends && master.is_none();
+        let standing = glyph.as_deref().and_then(|glyph| special::standing(&font, glyph, cx, &reaches));
+        self.stands = standing.map(|layer| special::name(&font, &reaches, layer, &words));
         let here = glyph.zip(master).filter(|(g, m)| g.layer(m).is_some());
         match (self.asked.take(), &here) {
             (Some(asked), Some((glyph, master))) => self.act_menu(ui, cx, asked, glyph, master, &words),
@@ -303,6 +338,8 @@ impl Layers {
             _ => {}
         }
         self.peeks = self.peeks(cx);
+        let last = canvas.last_glyph(cx);
+        let back = Cell::new(false);
         // The tree and the row under it take turns with the panel.
         let both = RefCell::new((self, cx));
         panel::body_and_foot(
@@ -310,8 +347,13 @@ impl Layers {
             "layers",
             |ui| {
                 let (layers, cx) = &mut *both.borrow_mut();
-                if between && panel::Section::bare(ui, "layers.between", |ui| wide(ui, Icon::Plus, words.add_between.as_str())) {
+                let stands = layers.stands.clone();
+                let (icon, name) = stands.as_deref().map_or((Icon::Plus, words.add_between.as_str()), |name| (Icon::Axis, name));
+                if between && panel::Section::bare(ui, "layers.between", |ui| wide(ui, icon, name)) {
                     layers.add_special(ui, cx, "between", &words);
+                }
+                if let Some(last) = &last {
+                    back.set(again::panel(ui, last, cx));
                 }
                 let Some((glyph, master)) = &here else { return };
                 layers.tree(ui, cx, &font, glyph, master, &reaches, &words);
@@ -322,14 +364,18 @@ impl Layers {
                 layers.foot(ui, cx, here.as_ref().map(|(g, m)| (&**g, m.as_str())), &words);
             },
         );
+        back.get()
     }
 }
 
 /// The content of the panel.
 pub fn show(ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
     let mut layers = std::mem::take(&mut canvas.layers);
-    layers.ui(ui, canvas, cx);
+    let back = layers.ui(ui, canvas, cx);
     canvas.layers = layers;
+    if back {
+        canvas.select_again(cx);
+    }
 }
 
 /// A kept copy of a drawing.

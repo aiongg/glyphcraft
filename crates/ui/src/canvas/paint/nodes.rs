@@ -12,8 +12,11 @@
 //! | two neighbouring nodes at one place | circle around them, `duplicate_node` |
 //! | where paths cross (Show Nodes › Extra Nodes) | small hollow circle, `extra_node` |
 //!
-//! Under `Tokens::hollow` nodes and handles are marks with an edge instead, and the start of a path and the metric lines
-//! under a node have no mark. With `Hollow::apart` only the handles of selected nodes show.
+//! Under `Tokens::hollow` nodes and handles are marks with an edge instead, and the metric lines under a node have no mark.
+//! The first node of a path, open or closed, is an arrowhead in path direction in place of its square or circle: a triangle
+//! for a corner, a drop for a smooth node. Its edge is `Hollow::warn` where the other masters begin the path elsewhere
+//! (`Unlike::Start`), and a dashed ring in that color stands at the node where they begin. With `Hollow::apart` only the
+//! handles of selected nodes show. The strokes across the ends of an open path lie under its nodes.
 //!
 //! Node, handle and mark sizes follow `appearance.handleSize` through the tokens.
 
@@ -21,10 +24,12 @@ use std::collections::BTreeSet;
 
 use egui::epaint::{CircleShape, RectShape};
 use egui::{Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
-use glyphcraft_engine::model::{Layer, Path, Shape as ModelShape};
+use glyphcraft_engine::model::{Layer, Node, Path, Shape as ModelShape};
 use glyphcraft_geom::{NodeType, segments};
 use glyphcraft_tools::apart::hidden_handles;
 
+use super::super::Unlike;
+use super::super::camera::Camera;
 use super::super::layers::PaintCx;
 use super::super::tokens::{Hollow, Tokens};
 use super::screen;
@@ -58,7 +63,7 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     let Some(glyph) = cx.glyph() else { return Vec::new() };
     let mut out = Vec::new();
     if cx.display.nodes {
-        out.extend(layer_shapes(cx, &glyph.layer, &Metrics::of(glyph)));
+        out.extend(layer_shapes(cx, &glyph.layer, &Metrics::of(glyph), cx.display.unlike));
     }
     if cx.display.extra_nodes {
         let t = cx.tokens;
@@ -68,8 +73,8 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     out
 }
 
-/// The shapes for every path of `layer`, back to front.
-pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics) -> Vec<Shape> {
+/// The shapes for every path of `layer`, back to front. `unlike`: the path that keeps the masters from matching.
+pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics, unlike: Option<Unlike>) -> Vec<Shape> {
     let t = cx.tokens;
     let apart = t.hollow.as_ref().is_some_and(|mark| mark.apart);
     let hidden = if apart { hidden_handles(layer, &cx.tools.selection) } else { BTreeSet::new() };
@@ -86,6 +91,10 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics) -> Vec<S
         let on_curve: Vec<usize> = path.nodes.iter().enumerate().filter(|(_, n)| n.on_curve()).map(|(i, _)| i).collect();
         let first = on_curve.first().copied();
         let last = on_curve.last().copied();
+        let elsewhere = match unlike {
+            Some(Unlike::Start { shape, begin }) if shape == number => Some(begin),
+            _ => None,
+        };
         for (i, (node, at)) in path.nodes.iter().zip(&screen).enumerate() {
             let at = *at;
             if !(at.x.is_finite() && at.y.is_finite()) || hides(i) {
@@ -93,7 +102,17 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics) -> Vec<S
             }
             if let Some(mark) = &t.hollow {
                 let (list, shape) = if node.on_curve() {
-                    (&mut nodes, hollow_node(at, node.smooth, 1.0, t, mark))
+                    let begins = if Some(i) == first { direction_from(path, &screen, i, true) } else { None };
+                    let warns = Hollow { node: mark.warn, ..*mark };
+                    let mark = if begins.is_some() && elsewhere.is_some() { &warns } else { mark };
+                    let ends = !path.closed && (Some(i) == first || Some(i) == last);
+                    if let Some(d) = direction_from(path, &screen, i, Some(i) == first).filter(|_| ends) {
+                        lines.push(end_bar(at, d, t));
+                    }
+                    if elsewhere == Some(Some(i)) {
+                        marks.extend(ring(at, t, mark.warn));
+                    }
+                    (&mut nodes, hollow_node(at, node.smooth, begins, 1.0, t, mark))
                 } else {
                     (&mut handles, hollow_handle(at, t, mark))
                 };
@@ -118,8 +137,7 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics) -> Vec<S
             if !path.closed && (Some(i) == first || Some(i) == last) {
                 let along = if Some(i) == first { direction } else { direction_from(path, &screen, i, false).map(|d| -d) };
                 if let Some(d) = along {
-                    let across = Vec2::new(-d.y, d.x) * (t.open_end_length / 2.0);
-                    marks.push(Shape::line_segment([at - across, at + across], Stroke::new(t.handle_line_width * 2.0, t.open_end)));
+                    marks.push(end_bar(at, d, t));
                     if Some(i) == first {
                         let tip = at + d * (t.node_size + t.start_arrow_size);
                         marks.push(arrow(tip, d, t.start_arrow_size, t.open_end_start));
@@ -145,6 +163,12 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics) -> Vec<S
     back
 }
 
+/// The stroke across the end of an open path at `at`, where the path runs along `d`, a unit vector.
+fn end_bar(at: Pos2, d: Vec2, t: &Tokens) -> Shape {
+    let across = Vec2::new(-d.y, d.x) * (t.open_end_length / 2.0);
+    Shape::line_segment([at - across, at + across], Stroke::new(t.handle_line_width * 2.0, t.open_end))
+}
+
 fn node_mark(at: Pos2, smooth: bool, t: &Tokens) -> Shape {
     if smooth {
         Shape::circle_filled(at, t.smooth_node_radius, t.node_smooth)
@@ -153,9 +177,12 @@ fn node_mark(at: Pos2, smooth: bool, t: &Tokens) -> Shape {
     }
 }
 
-/// A node as a mark with an edge, `scale` times its size.
-fn hollow_node(at: Pos2, smooth: bool, scale: f32, t: &Tokens, mark: &Hollow) -> Shape {
+/// A node as a mark with an edge, `scale` times its size; an arrowhead along `begins`, a unit vector, at the start of a path.
+fn hollow_node(at: Pos2, smooth: bool, begins: Option<Vec2>, scale: f32, t: &Tokens, mark: &Hollow) -> Shape {
     let edge = Stroke::new(mark.node_width, mark.node);
+    if let Some(d) = begins {
+        return Shape::convex_polygon(start_mark(at, d, smooth, scale * t.start_arrow_size / START_SIZE), mark.inside, edge);
+    }
     if smooth {
         CircleShape { center: at, radius: t.smooth_node_radius * scale, fill: mark.inside, stroke: edge }.into()
     } else {
@@ -168,13 +195,65 @@ fn hollow_handle(at: Pos2, t: &Tokens, mark: &Hollow) -> Shape {
     CircleShape { center: at, radius: t.handle_radius, fill: mark.inside, stroke }.into()
 }
 
-/// The mark of a selected node or handle where marks have an edge.
-pub fn selected(at: Pos2, on_curve: bool, smooth: bool, t: &Tokens, mark: &Hollow) -> Shape {
+/// The size of the arrow in `Tokens::start_arrow_size` at which the start mark has the measures below, in points from the
+/// node: the tip, the back of the triangle and half its height, and the radius of the round back of the drop.
+const START_SIZE: f32 = 11.0;
+const START_TIP: f32 = 6.5;
+const START_BACK: f32 = 3.5;
+const START_HALF: f32 = 4.8;
+const START_ROUND: f32 = 4.4;
+/// The pieces of the round back.
+const ROUND_STEPS: u8 = 16;
+
+/// The corners of the arrowhead at `at` along `d`: a triangle, or for a `smooth` node a drop.
+pub fn start_mark(at: Pos2, d: Vec2, smooth: bool, scale: f32) -> Vec<Pos2> {
+    let side = Vec2::new(-d.y, d.x);
+    let to = |along: f32, across: f32| at + (d * along + side * across) * scale;
+    let mut out = vec![to(START_TIP, 0.0)];
+    if smooth {
+        // The sides of the drop touch the round back.
+        let from = (START_ROUND / START_TIP).acos();
+        let step = (std::f32::consts::TAU - 2.0 * from) / f32::from(ROUND_STEPS);
+        out.extend((0..=ROUND_STEPS).map(|n| from + step * f32::from(n)).map(|a| to(START_ROUND * a.cos(), START_ROUND * a.sin())));
+    } else {
+        out.extend([to(-START_BACK, START_HALF), to(-START_BACK, -START_HALF)]);
+    }
+    out
+}
+
+/// The radius of the ring at the node where the other masters begin the path, and its dashes.
+const RING: f32 = 8.0;
+const RING_DASH: f32 = 2.0;
+
+fn ring(at: Pos2, t: &Tokens, color: Color32) -> Vec<Shape> {
+    dashed_ring(at, RING, Stroke::new(t.hollow.map_or(t.handle_line_width, |mark| mark.node_width), color))
+}
+
+/// A ring of dashes at the node where the other masters begin a path.
+pub fn dashed_ring(at: Pos2, radius: f32, stroke: Stroke) -> Vec<Shape> {
+    const STEPS: u8 = 48;
+    let angle = |n: u8| f32::from(n) * std::f32::consts::TAU / f32::from(STEPS);
+    let line: Vec<Pos2> = (0..=STEPS).map(|n| at + Vec2::angled(angle(n)) * radius).collect();
+    Shape::dashed_line(&line, stroke, RING_DASH, RING_DASH)
+}
+
+/// The screen direction in which `path` leaves node `i`, when that is its start; `None` for any other node and for a path
+/// that goes nowhere.
+pub fn start_direction(path: &Path, i: usize, camera: &Camera) -> Option<Vec2> {
+    if path.nodes.iter().position(Node::on_curve) != Some(i) {
+        return None;
+    }
+    let screen: Vec<Pos2> = path.nodes.iter().map(|n| camera.to_screen(n.point())).collect();
+    direction_from(path, &screen, i, true)
+}
+
+/// The mark of the selected `node` where marks have an edge; `begins` as [`start_direction`] gives it.
+pub fn selected(at: Pos2, node: &Node, begins: Option<Vec2>, t: &Tokens, mark: &Hollow) -> Shape {
     let full = Hollow { inside: t.tools.selection, node: t.tools.selection, handle: t.tools.selection, ..*mark };
-    if !on_curve {
+    if !node.on_curve() {
         return hollow_handle(at, t, &full);
     }
-    hollow_node(at, smooth, mark.selected_scale, t, &full)
+    hollow_node(at, node.smooth, begins, mark.selected_scale, t, &full)
 }
 
 /// A filled triangle pointing along `d` (a unit vector), centred on `at`.

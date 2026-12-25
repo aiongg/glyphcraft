@@ -185,6 +185,7 @@ impl FeaturesPlace {
                 acts.push(Act::New(kind));
             }
         }
+        found |= self.file_group(ui, cx, acts);
         if !found && searching {
             Section::bare(ui, "features.nothing", |ui| panel::empty(ui, pane_words.nothing.as_str()));
         }
@@ -368,7 +369,8 @@ impl FeaturesPlace {
             let name = effects::name(&filed.tag);
             let tag = if name == filed.tag { "" } else { filed.tag.as_str() };
             let sample = self.effects.of(&filed.tag);
-            let paint = |ui: &Ui, rect: Rect| example(ui, right_of(rect), sample, cx, look.ink);
+            let ink = if self.files.off.contains(&filed.tag) { look.quiet } else { look.ink };
+            let paint = |ui: &Ui, rect: Rect| example(ui, right_of(rect), sample, cx, ink);
             let on = self.files.chosen.as_ref() == Some(&filed.tag);
             let row = Row::new(("filed", &filed.tag), name).quiet(tag).paint(GRIP + PICTURE, &paint).on(on);
             if row.show(ui).1.is_some() {
@@ -420,7 +422,7 @@ fn example(ui: &Ui, rect: Rect, sample: Option<&Sample>, cx: &PlaceCx<'_>, colou
 
 /// `rows` under the head `title` of the section `id`, whose plus is called `plus`; whether that was pressed. What a search
 /// finds shows also where the section is folded.
-fn under(
+pub(super) fn under(
     ui: &mut Ui,
     cx: &mut PlaceCx<'_>,
     (id, title): (&'static str, &str),

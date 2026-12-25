@@ -27,7 +27,7 @@ use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 use glyphcraft_glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, GlyphProps, Layer, PropsCache, glyph_props, keeps_alternates};
+use glyphcraft_model::{Font, Glyph, GlyphProps, Layer, PropsCache, glyph_props, keeps_alternates, side_group};
 
 pub use classes::{ClassMembers, ClassResolver, MAX_CLASS_BYTES, MAX_CLASS_DEPTH, MAX_CLASS_GLYPH_TESTS, MAX_CLASS_MEMBERS, feature_classes};
 pub use filter_file::{FileFilter, FileRule, FilterFile, MAX_FILTER_FILE_BYTES, parse_filter_file};
@@ -127,6 +127,8 @@ pub struct Env<'a> {
     /// classes, read when a predicate first asks.
     classes: Option<ClassMembers>,
     font_classes: OnceLock<ClassMembers>,
+    /// The sides of the kerning pairs, read when a predicate first asks.
+    kerned: OnceLock<Kerned<'a>>,
     props: Option<&'a PropsCache>,
     out_of_sync: Option<&'a HashSet<String>>,
     invalid_keys: Option<&'a HashSet<String>>,
@@ -136,6 +138,38 @@ pub struct Env<'a> {
 
 /// The anchors of the shown master's glyphs, by glyph name: `(name, x, y)`.
 pub type ShownAnchors = std::collections::HashMap<String, Vec<(String, f64, f64)>>;
+
+/// What the horizontal kerning names: glyphs, and groups by the side of the glyph that faces the pair.
+#[derive(Default)]
+struct Kerned<'a> {
+    glyphs: HashSet<&'a str>,
+    right_groups: HashSet<&'a str>,
+    left_groups: HashSet<&'a str>,
+}
+
+impl<'a> Kerned<'a> {
+    fn of(font: &'a Font) -> Kerned<'a> {
+        let mut out = Kerned::default();
+        for (table, rtl) in [(&font.kerning.ltr, false), (&font.kerning.rtl, true)] {
+            for first in table.0.iter().flat_map(|master| &master.firsts).filter(|f| !f.seconds.is_empty()) {
+                // The first glyph of a right-to-left pair stands on the right, so its left side faces the pair.
+                let (firsts, seconds) =
+                    if rtl { (&mut out.left_groups, &mut out.right_groups) } else { (&mut out.right_groups, &mut out.left_groups) };
+                match side_group(&first.first) {
+                    Some(group) => firsts.insert(group),
+                    None => out.glyphs.insert(first.first.as_str()),
+                };
+                for (second, _) in &first.seconds {
+                    match side_group(second) {
+                        Some(group) => seconds.insert(group),
+                        None => out.glyphs.insert(second.as_str()),
+                    };
+                }
+            }
+        }
+        out
+    }
+}
 
 impl<'a> Env<'a> {
     /// `master` is the shown master's id; `None` means the first master.
@@ -156,6 +190,7 @@ impl<'a> Env<'a> {
             keep_alternates: keeps_alternates(font),
             classes: None,
             font_classes: OnceLock::new(),
+            kerned: OnceLock::new(),
             props: None,
             out_of_sync: None,
             invalid_keys: None,
@@ -221,6 +256,13 @@ impl<'a> Env<'a> {
 
     pub(crate) fn anchors_of(&self, glyph: &str) -> Option<&'a [(String, f64, f64)]> {
         self.anchors.and_then(|map| map.get(glyph)).map(Vec::as_slice)
+    }
+
+    pub(crate) fn is_kerned(&self, glyph: &Glyph) -> bool {
+        let kerned = self.kerned.get_or_init(|| Kerned::of(self.font));
+        let groups = &glyph.kern_groups;
+        let has = |set: &HashSet<&str>, group: &Option<String>| group.as_deref().is_some_and(|g| set.contains(g));
+        kerned.glyphs.contains(glyph.name.as_str()) || has(&kerned.right_groups, &groups.right) || has(&kerned.left_groups, &groups.left)
     }
 
     pub(crate) fn is_incompatible(&self, glyph: &str) -> bool {

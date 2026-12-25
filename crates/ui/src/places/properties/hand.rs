@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::places::PlaceCx;
 use crate::places::edit::Canvas;
+use crate::places::edit::outline::is_between;
 use crate::places::shared::doc::Doc;
 use crate::shell::{every_weight, masters};
 
@@ -25,8 +26,12 @@ pub struct Hand {
 }
 
 impl Hand {
+    /// `None` at a weight between two drawings: no drawing is open there, and a change would go to one that doesn't show.
     pub fn of(canvas: Option<&Canvas>, cx: &mut PlaceCx<'_>) -> Option<Hand> {
         let (_, letter) = canvas?.held()?;
+        if is_between(cx) {
+            return None;
+        }
         let name = letter.name.to_string();
         let doc = Rc::clone(&cx.view.doc);
         let app = cx.old_window();

@@ -456,6 +456,24 @@ status = "inferred"
 own = true
 
 [[command]]
+id = "path.setCorner"
+label = "Set Corner"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph, layer?, side?, points: [[shape, node]], kind: sharp | round | inkTrap | open | loop, size?: number}"
+area = "path-ops"
+milestone = "M13"
+summary = "Makes a corner sharp, round, open, or one with an ink trap or a loop, of a size. A corner that was cut earlier changes as a whole, by any of its nodes, also after the font was saved and opened."
+ref = "FontLab 8 What's new › Edit & refine › Scissors tool; Ink traps and rounded corners"
+status = "inferred"
+origin = "fontlab"
+notes = "Our own command: the section Corner of Properties runs it. Another kind goes to every master that matches, since it changes the number of nodes; the size to the master in use, or to all with Edit All Masters. The first node of a cut corner keeps a record in its user data (`com.glyphcraft.corner`)."
+guesses = [
+  "A corner that was cut counts as one while its points stand to each other as they did after the cut; the curves beside it come back exactly when they have not changed since, else as they go on. A rounding or open corner without a record counts when cutting it again gives the same nodes within two units.",
+]
+
+[[command]]
 id = "path.makeInkTrap"
 label = "Make Ink Trap"
 menu = ["Path", "Nodes"]
@@ -1973,16 +1991,17 @@ summary = "Proposes kerning values for the given pairs from the optical gap betw
 ref = "FontLab 8 What's new › Metrics & kerning › Kerning (autokerning); FontLab 7 manual › Pairs and Phrases panel; FontForge dialogs › Lookups (pair kerning subtable: Default Separation, Min Kern, Touching, Only kern closer)"
 status = "docs"
 origin = "fontlab"
-notes = "Moved from M5 to M13 by the M5 plan, which the owner accepted (docs/plans/M5.md § 7 question 5): it goes beyond the primary reference, like the secondary drawing aids the M3 pass moved (docs/plans/M5.md § 2). Built in M13.21 on the side profiles of `glyphcraft_spacing::profile`, with the bands and clipping of `spacing.autoSpace`. Documented, not yet observed. The corpus measure (docs/plans/M13.md § 5) compares the proposals with Inter's and Oswald's stored kerning. FontLab VI's autokerning stores no positive values and leaves out small ones (FontLab VI help › Pairs and Phrases panel, help.fontlab.com/fontlab-vi/Pairs-and-Phrases-panel/), which is our `onlyCloser` with a `minKern`."
+notes = "Moved from M5 to M13 by the M5 plan, which the owner accepted (docs/plans/M5.md § 7 question 5): it goes beyond the primary reference, like the secondary drawing aids the M3 pass moved (docs/plans/M5.md § 2). Built in M13.21 on the side profiles of `glyphcraft_spacing::profile`; the measure is `glyphcraft_spacing::optical`. Documented, not yet observed. The corpus measure (docs/plans/M13.md § 5) compares the proposals with Inter's and Oswald's stored kerning. FontLab VI's autokerning stores no positive values and leaves out small ones (FontLab VI help › Pairs and Phrases panel, help.fontlab.com/fontlab-vi/Pairs-and-Phrases-panel/), which is our `onlyCloser` with a `minKern`."
 guesses = [
   "Progress and cancel: one unit per pair measured, per master; a cancel stops before anything is stored. Our choice.",
-  "The proposed value is the target separation minus the pair's optical gap, rounded to the nearest 5 units by default; the target separation defaults to the optical gap of a reference pair (n n for lowercase, H H for capitals) without kerning. The optical gap is taken between the left glyph's right profile and the right glyph's left profile over auto-spacing's bands, each clipped to `depth`, or to `depthShare` of the x-height (default 0.2), inward from its extreme, as the power mean of order −2 of the row distances (each at least 1 unit), so the rows where the glyphs come closest count most. On the corpus measure (docs/plans/M13.md § \"M13.21c\") 20% is the smallest share (of 10%, 15%, 18%, 20%, 22%, 25%, 30%) that agrees in sign with the sources in at least 80% of the pairs of every master; smaller shares come closer in size and lose the sign, and the power mean of the rows adds one to two points over a plain mean. FontLab documents neither K1 nor K2 (open decision D11).",
-  "A pair mixing a capital or figure with any other glyph is measured over the x-height band, and its target is the mean of the two glyphs' reference gaps (n n and H H); comparing proposals for To, Av and the like with a font kerned in the reference app would settle it.",
-  "A group side is measured on one member: the glyph named like the group, else the group's first member in glyph order; FontLab's page does not say how class pairs are measured.",
-  "With `touching`, the gap and the reference gap are both measured at the outlines' closest approach, as Kern to Distance measures them; FontForge's Lookups page names the Touching option without describing its measure in detail.",
-  "A value of 0, a value smaller in size than `minKern`, or a positive value with `onlyCloser` stores nothing; when `keepExisting` is false such a value also removes the stored pair. `minKern` defaults to 0. FontLab's older algorithm stores no positive and no small value at all (notes); the limit and what the newer one does are not documented.",
-  "`keepExisting` (default true) leaves every pair whose sides are stored already in that master, whatever its value; pairs that apply through groups do not count as stored.",
+  "The proposed value goes 45% of the way from the pair's gap to its target, half as far when it loosens, rounded to 5 units (to 1/200 of the em below 1000 units per em). The gap is the harmonic mean, over the heights from the baseline to the cap height, of the white between the two outlines; ink also limits the white at the heights around it, 2 units further away per unit of height, and one height counts at most one x-height (`depth`, `depthShare`). The target is the mean of the two glyphs' reference gaps (n n for lowercase, H H for capitals and figures, the like letters in Cyrillic, Greek, Hebrew and Arabic). A value stops, but for the rounding, where two glyphs come as close as 70% of what n n have between them at their closest. The numbers were set on the stored kerning of five open fonts and checked on others (docs/plans/M13.md § \"R21.K\"). FontLab documents neither K1 nor K2 (open decision D11).",
+  "The target of a punctuation mark or symbol is the reference of its neighbour, moved 75% of the way to the white the mark has itself beside that reference glyph, as its sidebearings are drawn for it. Comparing proposals for To, Av, P. and the like with a font kerned in the reference app would settle it.",
+  "A group side is measured on one member: the glyph named like the group, else the group's first member in glyph order, or the first that takes kerning when that one is a mark that takes none; FontLab's page does not say how class pairs are measured.",
+  "With `touching`, the gap and the reference gaps are both measured at the closest approach under the same slope, and the value goes 30% of the way; FontForge's Lookups page names the Touching option without describing its measure in detail.",
+  "A value of 0, a value smaller in size than `minKern`, or a positive value with `onlyCloser` stores nothing; when `keepExisting` is false such a value also removes the stored pair, and sets an exception to 0, so that its groups' value does not come back. `minKern` defaults to 0. FontLab's older algorithm stores no positive and no small value at all (notes); the limit and what the newer one does are not documented.",
+  "`keepExisting` (default true) leaves every pair that has a value in that master, of its own or through its groups. Otherwise a new value replaces the one that applies where it is stored, and a pair without one is stored for the groups of its two glyphs.",
   "`apply: false` returns the proposals without storing them, for the pair review windows.",
+  "Non-spacing and enclosing marks and letters whose names end in joining forms (`.init` or `.medi` before `.medi` or `.fina`) are skipped with the reason.",
 ]
 observe = [
   "FontLab: auto-kern AV, LT, nn and HH of a font of our own with K2 and with K1 and write down the values; compare with ours.",
@@ -2224,7 +2243,7 @@ notes = "Moved from M5 to M13 by the M5 plan, which the owner accepted (docs/pla
 guesses = [
   "Automatic mode shows the pairs list while the showing tab is in text mode and the phrases list otherwise; the reference switches by its kerning tool, which GlyphCraft does not have.",
   "A loaded list lasts for the session and is not stored with the window state.",
-  "Pair rows show the value stored for exactly that pair in the showing tab's master, not the value that applies through groups.",
+  "Pair rows show the value the pair has in the showing tab's master, of its own or through its groups.",
 ]
 observe = [
   "FontLab: set the panel to Auto, switch between the Metrics, Kerning and Contour tools and write down the list shown.",
@@ -3596,10 +3615,10 @@ label = "Change Weight…"
 menu = ["Filter"]
 shortcut = ""
 kind = "engine"
-params = "{glyph | glyphs, layer? | layers?: [id], amount: number, method?: 'auto' | 'cjk' | 'lcg' | 'custom', zones?: {bottom: number, top: number, serifHeight?: number}, counters?: 'auto' | 'squish' | 'retain', cleanup?: bool, glyph: name, glyphs: [names]}"
+params = "{glyph | glyphs, layer? | layers?: [id], amount: number, horizontal?: number, method?: 'auto' | 'cjk' | 'lcg' | 'custom', zones?: {bottom: number, top: number, serifHeight?: number}, counters?: 'auto' | 'squish' | 'retain', cleanup?: bool, glyph: name, glyphs: [names]}"
 area = "path-ops"
 milestone = "M13"
-summary = "Thickens or thins stems by the given amount. The lcg method then pulls the glyph back between its bottom and top zones so letter heights do not grow, keeping serifs near the zones fixed; the cjk method only expands. Counters are either allowed to shrink or kept by widening the glyph."
+summary = "Thickens or thins stems by the given amount, and level strokes by an amount of their own where one is given. The lcg method then pulls the glyph back between its bottom and top zones so letter heights do not grow, keeping serifs near the zones fixed; the cjk method only expands. Counters are either allowed to shrink or kept by widening the glyph. A drawing without room for the whole change gets a part of it, or none, and is named."
 ref = "FontForge dialogs › Stylistic Transformations › Change Weight"
 status = "docs"
 origin = "fontforge"
@@ -3612,6 +3631,8 @@ guesses = [
   "Counters auto means retain with lcg and squish with cjk; retain moves each vertical stem right by the amount times its index so the counters keep their widths, and the advance width grows by the amount times (stems − 1).",
   "Squish keeps the advance width, so the outline grows into both sidebearings by half the amount each.",
   "Cleanup (Remove Overlap after the change) is off by default.",
+  "No edge takes more than a part of the counter or the stroke in front of it, so a small counter gets smaller and stays open. The secondary reference on a letter with a small counter and a large amount would show whether it closes there.",
+  "A drawing that would still cross itself or close up gets three, two or one quarter of the change, else none; the reply names it with that share.",
   "One work budget covers the whole command across all glyphs and layers; past it the command fails, names the glyph where it stopped and changes nothing. Our own limit; the secondary reference on a very large selection would show whether it stops or runs on.",
 ]
 
@@ -3693,6 +3714,18 @@ summary = "Options dialog of Condense / Extend, previewed live."
 ref = "FontForge dialogs › Stylistic Transformations › Condense/Extend"
 status = "inferred"
 origin = "fontforge"
+
+[[panel]]
+id = "dialog.simplifyPath"
+label = "Simplify Path"
+location = "dialog"
+controls = ["Smoothing slider"]
+area = "path-ops"
+milestone = "M3"
+summary = "Options dialog of Simplify Path, previewed live, opened from the Path menu and from the panel Transform. Our own."
+ref = "Edit View › Pencil Tool"
+status = "inferred"
+own = true
 
 [[panel]]
 id = "dialog.filterChangeXHeight"
@@ -5015,8 +5048,8 @@ guesses = [
   "The menu item's dialog stores the groups at once, as one undo step, for two or more glyphs selected in Font View, else for every letter and figure; the Kerning Groups Editor shows a proposal first.",
   "Progress and cancel: per side, one unit per glyph profile read and one per glyph grouped; a cancel stops and changes nothing. Our choice.",
   "Two glyphs fall in one group while the root mean square of their side profiles' differences over the band stays under maxDifference (by default 1.5% of the em, our choice); FontForge does not describe its grouping rule.",
-  "Each profile is compared as its depth inward from the side's extreme, clipped to `depth`, or to `depthShare` of the x-height (default 0.4: past the serifs, which cover most of a depth of 0.2, where H and X count as alike; on the corpus measure, docs/plans/M13.md § \"M13.21c\", shares from 10% to 50% agree with the sources' groups about equally well); rows inside the x-height (cap height) where only one glyph has ink count as the full clipping depth, rows in the overshoot zones where only one has ink are left out. Over several masters the largest difference counts.",
-  "Glyphs are taken in glyph order; each joins the group whose members all lie within maxDifference (the closest such group), else starts one, and lowercase never shares a group with capitals and figures.",
+  "Each profile is compared as its depth inward from the side's extreme, clipped to `depth`, or to `depthShare` of the x-height (default 0.4: past the serifs, which cover most of a depth of 0.2, where H and X count as alike; on the corpus measure, docs/plans/M13.md § \"M13.21c\", shares from 10% to 50% agree with the sources' groups about equally well); rows inside the x-height (cap height) where only one glyph has ink count as the full clipping depth, rows in the overshoot zones where only one has ink are left out. Glyphs of a script other than Latin, Greek, Cyrillic, Armenian and Coptic, glyphs the glyph data does not know, and all glyphs of a master whose x-height or cap height is missing or 0 are compared over their whole height, each script for itself, where a row with ink in only one counts from 2% of the em beyond the other's ink; the depth is then a share of half the em if there is no x-height. Over several masters the largest difference counts. No group is made where the depth is at most 1.41 times maxDifference, as sides that differ in half of their rows would count as alike.",
+  "Glyphs are taken in glyph order; each joins the group whose members all lie within maxDifference (the closest such group), else starts one, and lowercase never shares a group with capitals and figures, nor a side where an Arabic form joins the next letter with a free one.",
   "A group of two or more glyphs is named after its first member (`.2`, `.3`… when another glyph keeps that name); a glyph left alone gets no group and keeps what it has.",
   "Without `replaceExisting`, glyphs that have a group on a side keep it and are left out of that side; `apply` defaults to false, so the call proposes until told to apply.",
 ]
@@ -6358,7 +6391,7 @@ kind = "engine"
 params = '{master?: id, direction?: "ltr" | "rtl" | "vertical", list?: "pairs" | "phrases", text?: string, path?: path, propose?: bool | object, rows?: [number]}'
 area = "spacing-kerning"
 milestone = "M13"
-summary = "The rows of a Pairs & Phrases work list with each pair row's sides and the value stored for exactly that pair, and with `propose` the auto-kerning proposal for the pair rows, computed without storing."
+summary = "The rows of a Pairs & Phrases work list with each pair row's sides and the value the pair has, of its own or through its groups, and with `propose` the auto-kerning proposal for the pair rows, computed without storing."
 ref = "FontLab 7 manual › Pairs and Phrases panel; FontLab 8 What's new › Metrics & kerning"
 status = "docs"
 origin = "fontlab"

@@ -74,8 +74,17 @@ craft::ui::words! {
         with_condition: "glyphcraftRules.withCondition" = "Part of an axis";
         with_flags: "glyphcraftRules.withFlags" = "Skips glyphs";
 
+        /// The rules that change the letters of this exception stand where it does not reach them.
+        idle_mend: "glyphcraftRules.idleMend" = "No effect: other rules still replace these glyphs";
+        mend: "glyphcraftRules.mend" = "Apply to These Rules";
+        /// No rule that the exception could keep letters from changes them.
+        idle: "glyphcraftRules.idle" = "No effect: no rule here changes these glyphs";
+        /// The same beside the row.
+        no_effect: "glyphcraftRules.noEffect" = "No effect";
+
         /// Why a rule can't be changed here.
         stuck: "glyphcraftRules.stuck" = "Editable only in the code";
+        stuck_file: "glyphcraftRules.stuckFile" = "Editable only in its file";
         stuck_set: "glyphcraftRules.stuckSet" = "Glyph list not readable";
         /// Keeping the rule does this to a feature the app writes.
         generated: "glyphcraftRules.generated" = "Turns off automatic update";

@@ -16,6 +16,8 @@
 //! | [`languages`] | the languages the person chose for each font, and the ones used last |
 //! | [`letters`] | the list of letters of the left pane, which draws only what is in view |
 //! | [`pan`] | moving and zooming the letters on the paper by hand |
+//! | [`missing`] | the styles a glyph has no picture for since its masters don't match, why, and what puts it right |
+//! | [`part_names`] | what the parts of a glyph are called in a sentence: the accent, the letter, the hole |
 //! | [`mine`] | what a person made, in this font or on this computer: reading, changing, and the choice between the two |
 //! | [`ready_sets`] | the ready-made sets of letters by script, for the lists of Start and Glyphs |
 //! | [`rulers`] | the rulers at the top and the left of a paper, in font units |
@@ -32,8 +34,10 @@ pub mod languages;
 pub mod letters;
 pub mod line;
 pub mod mine;
+pub mod missing;
 pub mod order;
 pub mod pan;
+pub mod part_names;
 pub mod ready_sets;
 pub mod rulers;
 pub mod scripts;

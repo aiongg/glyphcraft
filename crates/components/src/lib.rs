@@ -44,6 +44,7 @@ pub mod own_names;
 pub mod propagate;
 pub mod recipe;
 
+pub use align::{PIXEL_GLYPH, is_painted_pixel};
 pub use error::{
     ComponentsError, MAX_ALIGN_WORK, MAX_ANCHOR_NAME_LEN, MAX_COMPONENT_DEPTH, MAX_COMPOSE_GLYPHS, MAX_LAYER_ANCHORS, MAX_LAYER_COMPONENTS,
     MAX_RECIPE_BYTES, MAX_RECIPE_PARTS,

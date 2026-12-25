@@ -1,8 +1,9 @@
 //! The label over each line of the canvas. Its parts are fields that change where they stand: size, weight, the place on
 //! every other axis, line spacing. At its left is the grip that moves the line, at its right what copies and deletes it. The
-//! lower edge of the line in use is dragged for its line spacing, and under the last line stands Add Line.
+//! handle at the lower edge of the line in use is dragged for its line spacing, and under the last line stands Add Line.
 //!
-//! What one changes about a line brings it into use. A click on its label beside the fields selects the line as a whole.
+//! What one changes about a line brings it into use. A click on its label beside the fields selects the line as a whole; a drag there is
+//! that of the canvas under it.
 //! Size and line spacing are undo steps, a whole drag one.
 
 use std::rc::Rc;
@@ -12,22 +13,26 @@ use craft::ui::menu::Menu;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Align, Align2, Color32, CursorIcon, Id, Layout, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
+use glyphcraft_model::axes;
 
 use super::lay::Block;
 use super::texts::{At, LEADS, SIZES, TextId};
-use super::{Edit, EditWords, Waits, typing};
-use crate::places::PlaceCx;
+use super::{EDGE, Edit, EditWords, Waits, typing};
 use crate::places::kit::panel::Number;
 use crate::places::kit::text::{beside, lay_in};
 use crate::places::kit::{self, Icon, icon, number};
+use crate::places::shared::weights::APART;
 use crate::places::shared::{axis_names, turned};
 use crate::places::tokens::{Look, font, gap, part, size};
+use crate::places::{Place, PlaceCx};
 
 /// The sizes and line spacings to choose from.
 const COMMON_SIZES: [f64; 10] = [12.0, 18.0, 24.0, 36.0, 48.0, 72.0, 96.0, 128.0, 200.0, 400.0];
 const COMMON_LEADS: [f64; 6] = [100.0, 110.0, 120.0, 130.0, 150.0, 200.0];
 /// The height of a field.
 const HEIGHT: f32 = 24.0;
+/// How far the ground of a label goes over and under its fields.
+const AROUND: f32 = 3.0;
 /// The widest name of a weight.
 const WEIGHT: f32 = 130.0;
 /// The room a number needs at least.
@@ -89,10 +94,10 @@ fn told(response: &Response, role: Role, name: &str, value: &str) {
     });
 }
 
-/// The weight: a list. `now` is `None` where the rows of the line have different ones.
-fn weight_field(ui: &mut Ui, name: &str, now: Option<usize>, names: &[String], stand: &Stand) -> (f32, Option<usize>) {
+/// The weight: a list. `now` is `None` where the rows of the line have different ones; `called` goes before its name.
+fn weight_field(ui: &mut Ui, name: &str, (now, called): (Option<usize>, Option<&str>), names: &[String], stand: &Stand) -> (f32, Option<usize>) {
     let look = Look::of(ui);
-    let words = now.and_then(|at| names.get(at)).map_or("–", String::as_str);
+    let words = called.or(now.and_then(|at| names.get(at)).map(String::as_str)).unwrap_or("–");
     let laid = lay_in(ui.painter(), words, font(part::TEXT), stand.color, size::line(WEIGHT));
     let height = size::line(HEIGHT);
     let rect = Rect::from_min_size(pos2(stand.at.x, stand.at.y - height / 2.0), vec2(part::INSET + laid.size().x + part::CHEVRON_ROOM, height));
@@ -153,17 +158,17 @@ impl Edit {
         let height = size::line(HEIGHT);
         let row = Rect::from_x_y_ranges(desk.x_range(), y - height / 2.0..=y + height / 2.0);
         let words = Env::of(ui).words::<EditWords>();
-        // Where it stands over the letters of its line, on a view that is zoomed in, a press between the fields is theirs.
-        let first = self.canvas.laid.lines.get(block.lines.start).map(|line| self.canvas.eye.to_screen((0.0, line.top).into()).y);
         let mut act = None;
-        let clear = first.is_some_and(|first| row.bottom() <= first + 1.0);
-        if clear {
-            self.canvas.labelled.push(row);
-            let response = ui.interact(row, cx.slot.with(("label row", id)), Sense::click());
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, words.line.as_str()));
-            act = response.clicked().then_some(Act::Choose(id));
-        }
+        // It takes no press, only a click: a drag that begins between the fields draws the selection box of the canvas.
+        self.canvas.labelled.push(row);
+        let response = ui.interact(row, cx.slot.with(("label row", id)), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, words.line.as_str()));
         let used = self.canvas.in_use() == Some(id);
+        // On a view that is zoomed in it lies over the letters of its line.
+        if used {
+            let ground = Rect::from_min_max(pos2(desk.left() + EDGE, row.top() - AROUND), pos2(desk.right(), row.bottom() + AROUND));
+            ui.painter().rect_filled(ground, 0.0, look.pane);
+        }
         let screen = |y: f64| self.canvas.eye.to_screen((0.0, y).into()).y;
         let (top, bottom) = (screen(self.canvas.top_of(block)), screen(block.bottom));
         let pointed = ui.input(|i| i.pointer.hover_pos()).is_some_and(|at| desk.contains(at) && at.y >= top && at.y < bottom);
@@ -174,6 +179,15 @@ impl Edit {
         let text = self.canvas.stack.get(id)?;
         let own = text.own.values().any(|own| own.at.is_some());
         let weight = text.at.find(&doc.weights).filter(|_| !own);
+        // While a drawing between the weights is open in this line, its name says so.
+        let holds = self.canvas.held_spot().is_some_and(|spot| spot.text == id);
+        let between = if holds { self.drawn_at(cx) } else { None };
+        let between = between.and_then(|at| {
+            let (weight, name) = (doc.weights.get(cx.focus.weight)?, doc.names.get(cx.focus.weight)?);
+            let away = at.iter().zip(&weight.location).enumerate().filter(|(_, (a, b))| (*a - *b).abs() >= APART);
+            let place: Vec<String> = away.map(|(axis, (v, _))| number(axes::mapping(&doc.font, axis).to_user(*v))).collect();
+            Some(words.layer_at.fill(&[("weight", name.as_str()), ("place", place.join(" \u{00B7} ").as_str())]))
+        });
         let (points, lead) = (f64::from(text.size), f64::from(text.lead) * 100.0);
         let mut numbers: Vec<(Part, f64, Number<'_>)> = Vec::with_capacity(doc.scales.len() + 2);
         let sizes = f64::from(*SIZES.start())..=f64::from(*SIZES.end());
@@ -200,7 +214,7 @@ impl Edit {
             if x + TYPING > end {
                 break;
             }
-            let number = number.quiet(color);
+            let number = number.quiet(color).still();
             // The room of the chevron stays where it does not show, so that nothing moves under the pointer.
             let rect = Rect::from_min_size(pos2(x, y - height / 2.0), vec2(number.width(ui), height));
             let number = if arrow { number } else { number.common(&[]) };
@@ -215,7 +229,7 @@ impl Edit {
             x = rect.right() + gap::S;
             if at == 0 && doc.weights.len() > 1 && x + TYPING <= end {
                 let stand = Stand { at: pos2(x, y), id: slot.with("weight"), color, arrow };
-                let (right, new) = weight_field(ui, words.weight.as_str(), weight, &doc.names, &stand);
+                let (right, new) = weight_field(ui, words.weight.as_str(), (weight, between.as_deref()), &doc.names, &stand);
                 act = new.map(|weight| Act::Weight(id, weight)).or(act);
                 x = right + gap::S;
             }
@@ -226,12 +240,16 @@ impl Edit {
         if !used && ui.input(|i| i.pointer.press_origin().filter(|_| i.pointer.primary_pressed())).as_ref().is_some_and(on_field) {
             act = act.or(Some(Act::Use(id)));
         }
-        if !clear {
-            self.canvas.labelled.push(Rect::from_min_max(row.min, pos2(x, row.bottom())));
+        let clicked = ui.input(|i| {
+            let from = i.pointer.press_origin().filter(|_| i.pointer.primary_clicked() && i.modifiers.is_none());
+            from.or_else(|| i.pointer.interact_pos().filter(|_| i.pointer.primary_clicked() && i.modifiers.is_none()))
+        });
+        let free = Rect::from_min_max(pos2(x, row.top()), pos2(end, row.bottom()));
+        if clicked.is_some_and(|at| free.contains(at) && ui.ctx().layer_id_at(at) == Some(ui.layer_id())) {
+            act = act.or(Some(Act::Choose(id)));
         }
         if arrow {
             let buttons = Rect::from_min_max(pos2(end, row.top()), pos2(desk.right() - gap::S, row.bottom()));
-            self.canvas.labelled.push(buttons);
             kit::part(ui, buttons, ("line buttons", id), Layout::left_to_right(Align::Center), |ui| {
                 if kit::icon_button(ui, Icon::Copy, words.duplicate_line.as_str(), "", None, true).clicked() {
                     act = Some(Act::Double(id));
@@ -268,7 +286,7 @@ impl Edit {
         if dropped {
             let to = if to > at { to - 1 } else { to };
             let by = isize::try_from(to).ok()? - isize::try_from(at).ok()?;
-            return Some(Act::Move(block.text, by)).filter(|_| by != 0);
+            return (by != 0).then_some(Act::Move(block.text, by));
         }
         let edge = blocks.get(to).map(|other| other.top).or_else(|| blocks.last().map(|last| last.bottom))?;
         ui.painter().hline(desk.x_range(), self.canvas.eye.to_screen((0.0, edge).into()).y, Stroke::new(2.0, look.hold));
@@ -288,7 +306,7 @@ impl Edit {
         // How far the edge goes on the screen for the line spacing of the font once more.
         let lines = self.canvas.laid.lines.get(block.lines.clone())?;
         let whole = lines.iter().map(|line| line.bottom - line.top).sum::<f64>() * self.canvas.eye.zoom / lead.max(0.01);
-        let rect = Rect::from_center_size(pos2(desk.center().x, y), vec2(3.0 * BAR.x, 2.0 * NEAR));
+        let rect = Rect::from_center_size(pos2(desk.center().x, y), vec2(BAR.x, 2.0 * NEAR));
         self.canvas.labelled.push(rect);
         let key = cx.slot.with(("lower edge", id));
         let response = ui.interact(rect, key, Sense::drag()).on_hover_cursor(CursorIcon::ResizeVertical);
@@ -305,7 +323,7 @@ impl Edit {
         let new = ((from + f64::from(response.total_drag_delta()?.y) / whole) * 100.0 / LEAD_STEP).round() * LEAD_STEP;
         // A press alone leaves a line spacing between two steps as it is.
         let moved = response.total_drag_delta()?.y != 0.0;
-        Some(Act::Number(id, Part::Lead, new)).filter(|_| moved && new.is_finite())
+        (moved && new.is_finite()).then_some(Act::Number(id, Part::Lead, new))
     }
 
     /// Add Line, under the last line.
@@ -316,7 +334,8 @@ impl Edit {
         if rect.top() < desk.top() || rect.bottom() > desk.bottom() {
             return None;
         }
-        let rect = beside(ui.ctx(), cx.slot, rect);
+        let top = self.canvas.uncovered(rect.top(), rect.height() + gap::XS);
+        let rect = beside(ui.ctx(), cx.slot, rect.translate(vec2(0.0, top - rect.top())));
         self.canvas.labelled.push(rect);
         let words = Env::of(ui).words::<EditWords>();
         let pressed = kit::part(ui, rect, "add line", Layout::left_to_right(Align::Center), |ui| {
@@ -364,7 +383,7 @@ impl Edit {
                     text.at = at;
                     text.own.values_mut().for_each(|own| own.at = None);
                 });
-                cx.hold_weight(weight);
+                cx.choose_weight(weight);
                 self.canvas.tell(cx);
             }
             Act::Double(id) => {

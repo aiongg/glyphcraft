@@ -1,5 +1,7 @@
 //! Dialogs and panels in windows of the operating system, over the stand-in for the window system.
 
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::overlay;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, ViewportId, WindowLevel, pos2, vec2};
 use serde_json::{Value, json};
 
@@ -66,6 +68,16 @@ fn a_form_is_a_window_that_escape_and_close_leave() {
             assert_eq!(fonts(&t), 1);
         }
     }
+}
+
+/// craft measures the rows of this dialog too low before they show. Its window gets what it lacks, and its last row is whole.
+#[test]
+fn a_window_that_opened_too_low_gets_the_height_it_lacks() {
+    let mut t = NativeApp::on_a_screen();
+    let window = opened(&mut t, "dialog.open", json!({"dialog": "dialog.statusDefinitions"}));
+    t.frames(30);
+    let (last, ok) = (bounds(&t, window, "Add Status"), bounds(&t, window, "OK"));
+    assert!(last.bottom() + 4.0 <= ok.top(), "{last} over {ok}");
 }
 
 /// Close pressed in the main window while a form waits in its own does not close the font behind it.
@@ -146,6 +158,61 @@ fn escape_and_the_key_of_the_search_in_a_field_of_a_window_beside_the_font() {
         t.press(window, Key::Escape, Modifiers::NONE);
         assert!(t.windows().is_empty(), "{command}: the second one closes the window");
     }
+}
+
+/// The middle of the control `name`. Its label beside it has the same name and is not as wide.
+fn control(t: &NativeApp, id: ViewportId, name: &str) -> Pos2 {
+    t.window(id, |window| {
+        let tree = window.tree.as_ref().unwrap();
+        let named = tree.keys().into_iter().filter(|key| tree.name_of(*key) == Some(name)).filter_map(|key| tree.bounds_of(key));
+        named.max_by(|a, b| a.width().total_cmp(&b.width())).unwrap_or_else(|| panic!("no `{name}`")).center()
+    })
+}
+
+/// Save and Quit are the font's also while Font Info has the keyboard, and take with them what is typed there and not entered.
+/// While a dialog waits for an answer Save does nothing.
+#[test]
+fn save_and_quit_in_font_info_take_what_is_typed() {
+    let file = std::env::temp_dir().join(format!("glyphcraft-ui-save-beside-{}.glyphcraft", std::process::id()));
+    let mut t = NativeApp::places();
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": file, "strict": false}}));
+    t.frames(4);
+    let state = |t: &NativeApp| (t.app.session.font().unwrap().family_name.clone(), t.app.session.active().unwrap().modified());
+    let before = state(&t).0;
+    assert_eq!(state(&t), (before.clone(), false));
+
+    let window = opened(&mut t, "font.info", json!({"page": "names"}));
+    let write = |t: &mut NativeApp, text: &str| {
+        let at = control(t, window, "Family name");
+        click(t, window, at);
+        t.press(window, Key::A, COMMAND);
+        t.window_frame(window, vec![Event::Text(text.into())]);
+        t.frames(2);
+    };
+    write(&mut t, "Harbor");
+    assert_eq!(state(&t), (before, false), "nothing is entered yet");
+    t.press(window, Key::S, COMMAND);
+    t.frames(4);
+    assert_eq!(state(&t), ("Harbor".into(), false), "entered, then saved");
+    let mut saved = glyphcraft_engine::Session::new();
+    saved.execute("file.open", &json!({"path": file})).unwrap();
+    assert_eq!(saved.font().unwrap().family_name, "Harbor");
+
+    write(&mut t, "Haven");
+    t.press(window, Key::Q, COMMAND);
+    t.frames(2);
+    assert!(t.app.closing.is_open(), "Quit asks about the name");
+    assert_eq!(state(&t), ("Haven".into(), true));
+    t.ok("engine.execute", json!({"command": "window.closePrompt", "params": {"answer": "cancel"}}));
+    t.press(window, Key::W, COMMAND);
+    assert!(t.windows().is_empty(), "Close is for the window");
+    assert_eq!(fonts(&t), 1);
+
+    let settings = opened(&mut t, "app.settings", json!({}));
+    t.press(settings, Key::S, COMMAND);
+    t.frames(4);
+    assert_eq!(state(&t), ("Haven".into(), true), "Settings waits, so nothing is saved");
+    std::fs::remove_file(&file).unwrap();
 }
 
 /// Cut and Cmd+Delete in the window of an opened panel act on its selected rows and not on the glyphs chosen in the main
@@ -247,6 +314,19 @@ fn long_texts_wrap_in_export_results() {
             assert!(inside.contains_rect(bounds(&t, window, button)), "{button} is in view for {subject}: {text}");
         }
     }
+}
+
+/// The window of Simplify Path is as small as its one slider asks.
+#[test]
+fn simplify_path_opens_small() {
+    let mut t = NativeApp::on_a_screen();
+    let nodes = json!([{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 50, "y": 90}]);
+    t.app.session.execute("glyph.newGlyph", &json!({"name": "n"})).ok();
+    t.app.session.execute("path.addPath", &json!({"glyph": "n", "nodes": nodes})).unwrap();
+    let window = opened(&mut t, "dialog.open", json!({"dialog": "dialog.simplifyPath", "params": {"glyph": "n"}}));
+    t.frames(20);
+    let size = t.place(window).size();
+    assert!(size.x < 400.0 && size.y < 200.0, "{size}");
 }
 
 /// The labels of a row of fields stand beside them, also the longest one.
@@ -361,6 +441,132 @@ fn what_is_typed_while_a_window_opens_goes_into_its_field() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The middle of the control `name` of the main window whose role begins with `role`.
+fn in_main(t: &mut NativeApp, name: &str, role: &str) -> Pos2 {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let is = |e: &&Value| e["label"] == name && e["role"].as_str().is_some_and(|r| r.starts_with(role)) && e["rect"].is_array();
+    let found = all["elements"].as_array().unwrap().iter().find(is).unwrap_or_else(|| panic!("no `{name}`"));
+    let at: Vec<f32> = found["rect"].as_array().unwrap().iter().map(|n| n.as_f64().unwrap() as f32).collect();
+    Rect::from_min_max(pos2(at[0], at[1]), pos2(at[2], at[3])).center()
+}
+
+/// A window chosen from a menu opens once the menu has faded: craft would lift the fading menu over it and then give the
+/// keyboard to the main window.
+#[test]
+fn a_window_chosen_from_a_menu_opens_after_the_menu_has_faded() {
+    let mut t = NativeApp::places();
+    let file = in_main(&mut t, "File", "menuItem");
+    click(&mut t, ViewportId::ROOT, file);
+    t.frames(20);
+    let row = in_main(&mut t, "Font Info…", "menuItem");
+    let menu: Vec<egui::Id> = overlay::open_popups(&t.ctx).into_iter().map(|(id, ..)| id).collect();
+    assert!(!menu.is_empty(), "the menu is open");
+    t.take_commands();
+    let button = |pressed| Event::PointerButton { pos: row, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.window_frame(ViewportId::ROOT, vec![Event::PointerMoved(row), button(true)]);
+    t.window_frame(ViewportId::ROOT, vec![button(false)]);
+    let mut faded = 0;
+    for _ in 0..60 {
+        if menu.iter().any(|id| overlay::entry(&t.ctx, *id).is_some_and(|entry| entry.exiting)) {
+            faded += 1;
+            assert!(t.windows().is_empty(), "nothing opens over the menu that fades");
+        }
+        t.frame();
+    }
+    assert!(faded > 0, "the menu fades");
+    assert_eq!(t.windows().len(), 1, "the window opens");
+    let taken = t.take_commands().iter().any(|(id, command)| *id == ViewportId::ROOT && matches!(command, egui::ViewportCommand::Focus));
+    assert!(!taken, "the main window does not take the keyboard back");
+}
+
+/// What the control `name` of the window `id` holds.
+fn value(t: &NativeApp, id: ViewportId, name: &str) -> Option<String> {
+    t.window(id, |window| {
+        let tree = window.tree.as_ref()?;
+        tree.keys().into_iter().filter(|key| tree.name_of(*key) == Some(name)).find_map(|key| tree.value_of(key).map(str::to_string))
+    })
+}
+
+/// The list of rules opens with a search, which finds the rules that have no room in the small window.
+#[test]
+fn the_search_in_the_list_of_rules_finds_one() {
+    let mut t = NativeApp::on_a_screen();
+    t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
+    t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "glyphs"}}));
+    t.frames(4);
+    let new = in_main(&mut t, "New Smart Set…", "");
+    click(&mut t, ViewportId::ROOT, new);
+    t.frames(20);
+    let window = *t.windows().first().expect("New Smart Set opens in a window");
+    t.focus(window);
+    let at = middle(&t, window, "Property");
+    click(&mut t, window, at);
+    t.frames(20);
+    assert!(names(&t, window, "Find Property"));
+    t.window_frame(window, typed("pairs"));
+    t.frames(4);
+    t.press(window, Key::Enter, Modifiers::NONE);
+    assert_eq!(value(&t, window, "Property").as_deref(), Some("Kerning pairs"));
+}
+
+/// The list of layers stays inside the window of Smart Glyph Settings, which is high enough for several of them.
+#[test]
+fn several_layers_show_in_smart_glyph_settings() {
+    const LAYERS: usize = 12;
+    let mut t = NativeApp::on_a_screen();
+    for nth in 0..LAYERS {
+        let params = json!({"glyphs": ["A"], "name": format!("Version {nth}")});
+        t.ok("engine.execute", json!({"command": "layers.addBackupLayer", "params": params}));
+    }
+    let window = opened(&mut t, "smartGlyph.showSettings", json!({"glyph": "A", "tab": "layers"}));
+    t.frames(30);
+    let at = middle(&t, window, "Layer");
+    click(&mut t, window, at);
+    t.frames(20);
+    let inside = Rect::from_min_size(Pos2::ZERO, t.place(window).size());
+    let whole = |name: &str| names(&t, window, name) && inside.contains_rect(bounds(&t, window, name));
+    let shown = (0..LAYERS).filter(|nth| whole(&format!("Version {nth}"))).count();
+    assert!(shown >= 5, "{shown} of {LAYERS} layers show");
+}
+
+/// The list Source of Assign Background shows every source inside the low window of that dialog.
+#[test]
+fn every_source_shows_in_assign_background() {
+    let mut t = NativeApp::on_a_screen();
+    let window = opened(&mut t, "dialog.open", json!({"command": "path.assignBackground", "params": {"glyphs": ["A"]}}));
+    t.frames(20);
+    let list = t.window(window, |window| {
+        let tree = window.tree.as_ref().unwrap();
+        let is = |key: &_| tree.name_of(*key) == Some("Source") && tree.value_of(*key).is_some();
+        let key = tree.keys().into_iter().find(is).expect("a list called Source");
+        tree.bounds_of(key).unwrap().center()
+    });
+    click(&mut t, window, list);
+    t.frames(20);
+    let inside = Rect::from_min_size(Pos2::ZERO, t.place(window).size());
+    for source in ["This Font", "The File Below"] {
+        let at = bounds(&t, window, source);
+        assert!(inside.contains_rect(at), "{source}: {at} in {inside}");
+    }
+    let file = middle(&t, window, "The File Below");
+    click(&mut t, window, file);
+    t.frames(8);
+    assert_eq!(t.ok("ui.dialog.inspect", json!({}))["fields"][0]["value"], "file");
+}
+
+/// The Layers tab opens at the layer the glyph shows and not at its first one.
+#[test]
+fn smart_glyph_settings_open_at_the_layer_that_shows() {
+    let mut t = NativeApp::places();
+    t.ok("engine.execute", json!({"command": "layers.addBackupLayer", "params": {"glyphs": ["A"]}}));
+    let layer = t.app.session.font().unwrap().glyph("A").unwrap().layers.last().unwrap().id.clone();
+    t.app.view.layers.layers.insert("A".into(), layer.clone());
+    t.app.view.layers.item = None;
+    let open = CommandRef::with_params("smartGlyph.showSettings", json!({"glyph": "A"}));
+    crate::shell::commands::run(&mut t.app, &open).unwrap();
+    assert_eq!(t.app.view.components.smart_glyph.as_ref().and_then(|view| view.layer.clone()), Some(layer));
 }
 
 /// Under X11 a tooltip in a window beside the font would take the keyboard, close, and open again without end.

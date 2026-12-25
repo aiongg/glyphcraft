@@ -189,6 +189,7 @@ impl Stages {
         let data = crate::compile_glyph_data(&options);
         let input = LayoutInput {
             font: Some(&*source),
+            whole: None,
             data: data.as_deref(),
             resolved: &resolved,
             order: &glyphs,
@@ -196,6 +197,7 @@ impl Stages {
             first_name_id: if source.features.is_empty() { 256 } else { crate::info::first_free_name_id(&resolved, &options.style_name) },
             include_dir: options.feature_dir.as_deref(),
             include_check: options.include_check.as_ref(),
+            include_texts: &options.include_texts,
             variable: None,
             feature_axes: options.feature_axes.as_ref(),
         };

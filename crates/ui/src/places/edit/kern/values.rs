@@ -2,7 +2,8 @@
 //!
 //! A pair has one value per drawing. It belongs to the groups of both letters, or to one letter alone on the side where
 //! the font has a pair of its own for it (the engine's locks). A weight between two drawings changes every drawing it
-//! is made of by as much.
+//! is made of by as much. A letter that is on its own in one of those drawings is so at the weight: the change gives it a
+//! pair of its own in all of them, and the pair of its group stays.
 //!
 //! A pair goes by its places on the paper, the engine by the order of reading: a pair read from right to left has its
 //! right letter first there.
@@ -90,14 +91,17 @@ fn turn<T>(direction: Direction, (first, second): (T, T)) -> (T, T) {
     if direction == Direction::Rtl { (second, first) } else { (first, second) }
 }
 
-/// The sides on which the font has a value of its own for the letter, at the held weight.
+/// The sides on which the font has a value of its own for the letter, in any of the drawings a change at the held weight
+/// goes to.
 pub fn alone(view: &View, pair: &Pair) -> Alone {
-    let Some(reads) = reads(view, pair) else { return Alone::default() };
-    let locks = view.doc.kerning.as_ref().zip(view.weight().and_then(|w| w.nearest())).and_then(|(index, m)| locks_at(index, m, &reads));
-    locks.map_or(Alone::default(), |l| {
-        let (left, right) = turn(reads.direction, (l.first == Lock::Open, l.second == Lock::Open));
-        Alone { left, right }
-    })
+    let (Some(index), Some(weight), Some(reads)) = (&view.doc.kerning, view.weight(), reads(view, pair)) else { return Alone::default() };
+    let (mut first, mut second) = (false, false);
+    for locks in weight.sources().filter_map(|master| locks_at(index, master, &reads)) {
+        first |= locks.first == Lock::Open;
+        second |= locks.second == Lock::Open;
+    }
+    let (left, right) = turn(reads.direction, (first, second));
+    Alone { left, right }
 }
 
 /// What a change writes in one drawing: the two letters or groups as commands spell them, the one read first as `left`,
@@ -109,10 +113,6 @@ pub struct Held {
     left: String,
     right: String,
     value: f64,
-    /// A pair applies there now.
-    stored: bool,
-    /// Neither side is on its own: without this pair nothing applies.
-    whole: bool,
 }
 
 impl Held {
@@ -131,11 +131,12 @@ pub fn hold(view: &View, pair: &Pair) -> Vec<Held> {
     opened(view, pair, Alone::default())
 }
 
-/// The same with the sides `only` kerned alone.
+/// The same with the sides `only` kerned alone, beside those that are so already.
 fn opened(view: &View, pair: &Pair, only: Alone) -> Vec<Held> {
     let (Some(index), Some(weight), Some(reads)) = (&view.doc.kerning, view.weight(), reads(view, pair)) else { return Vec::new() };
     let direction = reads.direction;
-    let (first, second) = turn(direction, (only.left, only.right));
+    let own = alone(view, pair);
+    let (first, second) = turn(direction, (only.left || own.left, only.right || own.right));
     let of = |master: &str| {
         let mut locks = locks_at(index, master, &reads)?;
         for (lock, on) in [(&mut locks.first, first), (&mut locks.second, second)] {
@@ -151,8 +152,6 @@ fn opened(view: &View, pair: &Pair, only: Alone) -> Vec<Held> {
             left: left.command(),
             right: right.command(),
             value: applied.as_ref().map_or(0.0, |a| a.value),
-            stored: applied.is_some(),
-            whole: locks.first != Lock::Open && locks.second != Lock::Open,
         })
     };
     weight.sources().filter_map(of).collect()
@@ -173,22 +172,6 @@ pub fn change(held: &[Held], delta: f64, label: &str) -> CommandRef {
         step("kerning.setPair", json!({ "left": h.left, "right": h.right, "value": value, "master": h.master, "direction": h.direction.name() }))
     };
     batch(label, held.iter().map(set).collect())
-}
-
-/// The pair without a value: it goes, and a letter on its own gets 0. `None` when there is nothing to take away.
-pub fn clear(held: &[Held], label: &str) -> Option<CommandRef> {
-    let one = |h: &Held| {
-        let mut params = json!({ "left": h.left, "right": h.right, "master": h.master, "direction": h.direction.name() });
-        if h.whole {
-            return h.stored.then(|| step("kerning.removePair", params));
-        }
-        if let Some(params) = params.as_object_mut() {
-            params.insert("value".into(), json!(0));
-        }
-        Some(step("kerning.setPair", params))
-    };
-    let steps: Vec<Value> = held.iter().filter_map(one).collect();
-    (!steps.is_empty()).then(|| batch(label, steps))
 }
 
 /// Where a change of several pairs goes at the held weight. Two pairs that share their value give one place.
@@ -223,15 +206,6 @@ pub fn set_all<'h>(held: impl IntoIterator<Item = &'h Held>, label: &str, to: im
     (!steps.is_empty()).then(|| batch(label, steps))
 }
 
-/// As [`clear`] for several pairs.
-pub fn clear_all(held: &[Held], label: &str) -> Option<CommandRef> {
-    let gone = held.iter().filter(|h| h.whole && h.stored).map(|h| (h.master.clone(), h.direction, json!({ "left": h.left, "right": h.right })));
-    let nought = held.iter().filter(|h| !h.whole).map(|h| (h.master.clone(), h.direction, json!({ "left": h.left, "right": h.right, "value": 0 })));
-    let mut steps = by_table("kerning.deletePairs", gone);
-    steps.extend(by_table("kerning.setPairs", nought));
-    (!steps.is_empty()).then(|| batch(label, steps))
-}
-
 /// The pair the font keeps for each of `pairs` in the drawings `masters`, as commands spell it, each once.
 pub fn stored_for(view: &View, pairs: &[Pair], masters: &[String]) -> Vec<(String, Direction, Value)> {
     let Some(index) = &view.doc.kerning else { return Vec::new() };
@@ -246,6 +220,22 @@ pub fn stored_for(view: &View, pairs: &[Pair], masters: &[String]) -> Vec<(Strin
                 out.push((master.clone(), reads.direction, json!({ "left": left, "right": right })));
             }
         }
+    }
+    out
+}
+
+/// What goes when `pairs` are deleted in the drawings `masters`. A pair that is an exception in some of them goes only there:
+/// where its group applies, the value is that of the other glyphs too.
+pub fn deleted_for(view: &View, pairs: &[Pair], masters: &[String]) -> Vec<(String, Direction, Value)> {
+    let Some(index) = &view.doc.kerning else { return Vec::new() };
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for pair in pairs {
+        let Some(reads) = reads(view, pair) else { continue };
+        let open = |master: &&String| locks_at(index, master, &reads).is_some_and(|l| l.first == Lock::Open || l.second == Lock::Open);
+        let own: Vec<String> = masters.iter().filter(open).cloned().collect();
+        let stored = stored_for(view, std::slice::from_ref(pair), if own.is_empty() { masters } else { &own });
+        out.extend(stored.into_iter().filter(|(master, direction, sides)| seen.insert((master.clone(), *direction, sides.to_string()))));
     }
     out
 }

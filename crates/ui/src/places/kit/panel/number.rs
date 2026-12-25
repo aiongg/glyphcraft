@@ -1,8 +1,8 @@
 //! The field for a number, and the slider with its field.
 //!
 //! At rest a field is a face one drags to change the number, everywhere the same way. A click or Tab opens it for typing:
-//! then it is craft's own field, with its caret, selection, input method and edit menu. Enter, Tab or a press elsewhere
-//! enter what is typed, Escape gives it up.
+//! then it is craft's own field, with its caret, selection, input method and edit menu. Enter, Tab, a press
+//! elsewhere with either button and going on in another window of the app enter what is typed, Escape gives it up.
 
 use std::ops::RangeInclusive;
 
@@ -12,7 +12,7 @@ use craft_ext::ui::runtime::shown::passes;
 use egui::{Align2, Color32, CursorIcon, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use super::super::controls::shortcut;
-use super::super::field::{Shape, picked, typed_number_in};
+use super::super::field::{Shape, picked, taken_since, typed_number_in};
 use super::super::icon::{self, Icon};
 use super::super::press;
 use super::super::text::{lay_in, say};
@@ -60,9 +60,14 @@ pub struct Number<'a> {
     step: f64,
     decimals: usize,
     from: &'a str,
+    note: &'a str,
     off: bool,
     bad: bool,
     quiet: Option<Color32>,
+    relative: bool,
+    how: &'a str,
+    still: bool,
+    more: &'a [&'a str],
 }
 
 impl<'a> Number<'a> {
@@ -80,9 +85,14 @@ impl<'a> Number<'a> {
             step: 1.0,
             decimals: 1,
             from: "",
+            note: "",
             off: false,
             bad: false,
             quiet: None,
+            relative: false,
+            how: "",
+            still: false,
+            more: &[],
         }
     }
 
@@ -138,6 +148,17 @@ impl<'a> Number<'a> {
         Number { from, ..self }
     }
 
+    /// What one should know of its value: a line under its name in the tooltip, and a dot at the corner of the field.
+    #[must_use]
+    pub fn note(self, note: &'a str) -> Self {
+        Number { note, ..self }
+    }
+
+    /// The first words of the tooltip.
+    fn told(&self) -> std::borrow::Cow<'a, str> {
+        if self.note.is_empty() { self.name.into() } else { format!("{}\n{}", self.name, self.note).into() }
+    }
+
     #[must_use]
     pub fn off(self, off: bool) -> Self {
         Number { off, ..self }
@@ -153,6 +174,47 @@ impl<'a> Number<'a> {
     #[must_use]
     pub fn quiet(self, colour: Color32) -> Self {
         Number { quiet: Some(colour), ..self }
+    }
+
+    /// One can also type how the number changes: `+10`, `+-10`, `+5%`, `105%`, and `-10` where no number is below zero.
+    /// `how` says so under the name when the pointer rests on the field.
+    #[must_use]
+    pub fn relative(self, how: &'a str) -> Self {
+        Number { relative: true, how, ..self }
+    }
+
+    /// The number that `text` stands for.
+    fn read(&self, text: &str) -> Option<f64> {
+        let plain = |text: &str| text.trim().replace('\u{2212}', "-").replace(',', ".");
+        let number = |text: &str| plain(text).parse::<f64>().ok().filter(|v| v.is_finite());
+        if self.relative {
+            let (by, part) = text.trim().strip_suffix('%').map_or((text, false), |by| (by, true));
+            let by = plain(by);
+            let more = by.strip_prefix('+');
+            let change = more.is_some() || (by.starts_with('-') && (part || self.range.0 >= 0.0));
+            if part || change {
+                let (by, now) = (number(more.unwrap_or(&by))?, self.value?);
+                let to = match (part, change) {
+                    (true, true) => now * (1.0 + by / 100.0),
+                    (true, false) => now * by / 100.0,
+                    (false, _) => now + by,
+                };
+                return Some(to).filter(|to| to.is_finite());
+            }
+        }
+        number(text.trim().strip_suffix(self.unit).unwrap_or(text).trim().trim_end_matches(['%', '°']))
+    }
+
+    /// For a field that lies over something one drags on: a drag does not change the number.
+    #[must_use]
+    pub fn still(self) -> Self {
+        Number { still: true, ..self }
+    }
+
+    /// Rows at the end of the list of common values ([`Number::show_more`]).
+    #[must_use]
+    pub fn more(self, more: &'a [&'a str]) -> Self {
+        Number { more, ..self }
     }
 
     fn checked(&self, value: f64) -> f64 {
@@ -184,15 +246,26 @@ impl<'a> Number<'a> {
         self.show_text(ui, rect).0
     }
 
+    /// [`Number::show`], and which row of [`Number::more`] was picked.
+    pub fn show_more(self, ui: &mut Ui, rect: Rect) -> (Option<Turn<f64>>, Option<usize>) {
+        let id = ui.scope_id().with(("panel.number", self.name)).with("more");
+        let turn = self.show(ui, rect);
+        (turn, ui.data_mut(|d| d.remove_temp::<usize>(id)))
+    }
+
     /// [`Number::show`], and what was entered when it is not a number: a formula such as `= n + 10`.
     pub fn show_text(self, ui: &mut Ui, rect: Rect) -> (Option<Turn<f64>>, Option<String>) {
         let id = ui.scope_id().with(("panel.number", self.name));
         let phase = ui.data(|d| d.get_temp::<Phase>(id));
+        let phase = phase.filter(|phase| match phase {
+            Phase::Types { since, held: false } => !taken_since(ui.ctx(), id.with("typed"), since + 1),
+            _ => true,
+        });
         if self.off {
             ui.data_mut(|d| d.remove::<Phase>(id));
             let response = ui.interact(rect, id, Sense::hover());
             self.face(ui, rect, &response, self.value, (false, None));
-            super::tip(ui, response, self.name, self.key);
+            super::tip(ui, response, &self.told(), self.key);
             return (None, None);
         }
         if let Some(Phase::Types { since, held }) = phase {
@@ -242,7 +315,7 @@ impl<'a> Number<'a> {
             self.sign(ui, rect);
         }
         let typed = bare_field(ui, self.inside(rect, signed), left, id.with("clip"), |ui, at| {
-            typed_number_in(ui, at, id.with("typed"), (self.name, &text, dash), !held, Shape::PANEL)
+            typed_number_in(ui, at, id.with("typed"), (self.name, &text, dash), !held, Shape { relative: self.relative, ..Shape::PANEL })
         });
         let pass = passes(ui.ctx());
         let next = match (typed.has_focus, held) {
@@ -263,8 +336,7 @@ impl<'a> Number<'a> {
         }
         let Some(entered) = typed.entered else { return (None, None) };
         let text = entered.trim();
-        let number = text.strip_suffix(self.unit).unwrap_or(text).trim().trim_end_matches(['%', '°']).trim();
-        match number.replace('\u{2212}', "-").replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()) {
+        match self.read(text) {
             Some(value) => (Some(self.checked(value)).filter(|v| Some(*v) != self.value).map(Turn::Put), None),
             None if text.is_empty() => (None, None),
             None => (None, Some(entered)),
@@ -272,7 +344,7 @@ impl<'a> Number<'a> {
     }
 
     fn resting(&self, ui: &mut Ui, rect: Rect, id: Id, phase: Option<Phase>) -> Option<Turn<f64>> {
-        let response = ui.interact(rect, id, Sense::click_and_drag());
+        let response = ui.interact(rect, id, if self.still { Sense::click() } else { Sense::click_and_drag() });
         let mut shown = self.value;
         let mut turn = None;
         let mut next = phase;
@@ -297,7 +369,7 @@ impl<'a> Number<'a> {
                 let begun = ui.input(|i| i.pointer.press_origin()).map(|at| at.x).or(x).unwrap_or(rect.center().x);
                 (turn, next) = (Some(Turn::Begin), Some(Phase::Drags { from: value, x: begun, at: value }));
             }
-            _ if response.clicked() || response.has_focus() => {
+            _ if response.clicked() || (response.has_focus() && !taken_since(ui.ctx(), id.with("typed"), passes(ui.ctx()))) => {
                 next = Some(Phase::Types { since: passes(ui.ctx()), held: false });
                 ui.ctx().request_repaint();
             }
@@ -316,7 +388,7 @@ impl<'a> Number<'a> {
         let arrows = if over && !dragging { self.arrows_at(ui, rect) } else { None };
         self.face(ui, rect, &response, shown, (over, arrows));
         if over {
-            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+            ui.ctx().set_cursor_icon(if self.still { CursorIcon::Text } else { CursorIcon::ResizeHorizontal });
         }
         if let Some(at) = arrows {
             turn = self.arrows(ui, at, id).map(Turn::Put).or(turn);
@@ -325,7 +397,10 @@ impl<'a> Number<'a> {
             turn = self.common_values(ui, rect, id).map(Turn::Put).or(turn);
         }
         if !dragging {
-            super::tip(ui, response, self.name, self.key);
+            let response = super::tip(ui, response, &self.told(), self.key);
+            if !self.how.is_empty() {
+                let _ = response.on_hover_text(self.how);
+            }
         }
         turn
     }
@@ -349,6 +424,9 @@ impl<'a> Number<'a> {
         let Seat { sign, left, mut right, .. } = self.seat(ui, rect, text.as_deref().unwrap_or(MIXED));
         if sign {
             self.sign(ui, rect);
+        }
+        if !self.note.is_empty() {
+            ui.painter().circle_filled(pos2(rect.right() - part::XS, rect.top() + part::XS), part::DOT, faded(look.hold, self.off));
         }
         if !self.from.is_empty() && arrows.is_none() {
             right = say(ui, pos2(right, rect.center().y), Align2::RIGHT_CENTER, self.from, font(part::TEXT), faded(look.hold, self.off)).left()
@@ -429,8 +507,12 @@ impl<'a> Number<'a> {
             let words = if self.unit.is_empty() { self.written(*v) } else { format!("{} {}", self.written(*v), self.unit) };
             Entry::new(nth, words).checked(self.value == Some(*v))
         };
-        let entries: Vec<Entry<usize>> = self.common.iter().enumerate().map(entry).collect();
+        let mut entries: Vec<Entry<usize>> = self.common.iter().enumerate().map(entry).collect();
+        entries.extend(self.more.iter().enumerate().map(|(nth, words)| Entry::new(self.common.len() + nth, words.to_string())));
         let nth = picked(Menu::new(self.name.to_string()).opened_by(&response, Trigger::Click).pick(ui, &entries).picked, ui)?;
+        if let Some(more) = nth.checked_sub(self.common.len()) {
+            ui.data_mut(|d| d.insert_temp(id.with("more"), more));
+        }
         self.common.get(nth).copied().filter(|v| Some(*v) != self.value)
     }
 }
@@ -473,7 +555,7 @@ impl<'a> Slider<'a> {
     fn share(&self, value: f64) -> f64 {
         let (low, high) = self.number.range;
         let share = if self.log && low > 0.0 { (value / low).ln() / (high / low).ln() } else { (value - low) / (high - low) };
-        if share.is_finite() { share.max(0.0).min(1.0) } else { 0.0 }
+        if share.is_finite() { share.clamp(0.0, 1.0) } else { 0.0 }
     }
 
     /// The value at `share` of the track.
@@ -521,7 +603,7 @@ impl<'a> Slider<'a> {
         let mut shown = number.value;
         let mut turn = None;
         let at = response.interact_pointer_pos().filter(|_| to > from);
-        let there = at.map(|at| self.at(f64::from((at.x - from) / (to - from)).max(0.0).min(1.0)));
+        let there = at.map(|at| self.at(f64::from((at.x - from) / (to - from)).clamp(0.0, 1.0)));
         if response.dragged() && ui.input(|i| i.key_pressed(Key::Escape)) {
             ui.ctx().stop_dragging();
             turn = Some(Turn::Back);

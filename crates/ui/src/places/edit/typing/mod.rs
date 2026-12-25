@@ -1,5 +1,6 @@
 //! Text: typing in any line, the caret and the selection. With no line in use, what one types begins a new one. Enter breaks a
-//! line in two, Backspace at its beginning joins it to the one over it.
+//! line in two, Backspace at its beginning joins it to the one over it. Alt with an arrow kerns the pair at the caret, which
+//! the Kerning tool does ([`super::kern::caret`]).
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -42,9 +43,14 @@ pub const DEF: ToolDef = ToolDef {
 
 const ALT_SHIFT: Mods = Mods { shift: true, ..Mods::ALT };
 const CMD_SHIFT: Mods = Mods { shift: true, ..Mods::CMD };
+/// The kerning commands' keys: Ctrl and Cmd are two on the Mac and one elsewhere.
+const CMD_ALT: Mods = Mods { alt: true, ..Mods::CMD };
+const CTRL_ALT: Mods = Mods { alt: true, ..Mods::CTRL };
+const CMD_ALT_SHIFT: Mods = Mods { shift: true, ..CMD_ALT };
+const CTRL_ALT_SHIFT: Mods = Mods { shift: true, ..CTRL_ALT };
 
-/// What moves the caret and has a command elsewhere, for spacing or for the letter shown. Cmd+Down is not among them: it
-/// has a row in a menu, which would do nothing.
+/// What moves the caret or kerns there and has a command elsewhere, for spacing or for the letter shown. Cmd+Down is not
+/// among them: it has a row in a menu, which would do nothing.
 const CARET_KEYS: &[Chord] = &[
     Chord::new(Mods::SHIFT, CKey::Home),
     Chord::new(Mods::SHIFT, CKey::End),
@@ -60,6 +66,18 @@ const CARET_KEYS: &[Chord] = &[
     Chord::new(Mods::ALT, CKey::Right),
     Chord::new(ALT_SHIFT, CKey::Left),
     Chord::new(ALT_SHIFT, CKey::Right),
+    Chord::new(CMD_ALT, CKey::Left),
+    Chord::new(CMD_ALT, CKey::Right),
+    Chord::new(CMD_ALT, CKey::Home),
+    Chord::new(CMD_ALT, CKey::End),
+    Chord::new(CTRL_ALT, CKey::Left),
+    Chord::new(CTRL_ALT, CKey::Right),
+    Chord::new(CMD_ALT_SHIFT, CKey::Left),
+    Chord::new(CMD_ALT_SHIFT, CKey::Right),
+    Chord::new(CMD_ALT_SHIFT, CKey::Home),
+    Chord::new(CMD_ALT_SHIFT, CKey::End),
+    Chord::new(CTRL_ALT_SHIFT, CKey::Left),
+    Chord::new(CTRL_ALT_SHIFT, CKey::Right),
     // Duplicate Line, which the place does.
     Chord::new(Mods::CMD, CKey::D),
 ];
@@ -184,7 +202,7 @@ fn word(text: &Text, at: usize) -> Range<usize> {
 }
 
 /// The line the caret of a text stands in, by its place in the layout.
-fn caret_line(canvas: &Canvas, id: TextId, caret: usize) -> Option<usize> {
+pub(super) fn caret_line(canvas: &Canvas, id: TextId, caret: usize) -> Option<usize> {
     canvas.laid.lines.iter().position(|l| l.text == id && l.items.start <= caret && caret <= l.items.end)
 }
 
@@ -421,6 +439,10 @@ impl Tool for Typing {
         if press.key == Key::Escape {
             return false;
         }
+        // The arrows with Alt are keys of the kerning ([`super::kern::caret`]), also where they have none to change.
+        if mods.alt && matches!(press.key, Key::ArrowLeft | Key::ArrowRight) {
+            return true;
+        }
         let Some(id) = here(canvas) else { return !chord };
         let Some(text) = canvas.stack.get(id) else { return !chord };
         let (caret, selection, len) = (text.items.cursor(), text.items.selection(), text.items.len());
@@ -450,7 +472,7 @@ impl Tool for Typing {
                 }
                 if far && mac {
                     Some(if forward { row.end } else { row.start })
-                } else if mods.alt || far {
+                } else if far {
                     let range = word(text, if forward { (caret + 1).min(len) } else { caret.saturating_sub(1) });
                     Some(if forward { range.end.max(caret + 1).min(len) } else { range.start.min(caret.saturating_sub(1)) })
                 } else if !mods.shift && !selection.is_empty() {

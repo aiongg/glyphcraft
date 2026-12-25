@@ -45,7 +45,7 @@ use serde_json::json;
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
 use crate::extra_nodes::{ExtraNode, extra_node_at, extra_nodes, shape_path};
 use crate::geometry::{dist, finite, point_in_polygon, rect_corners};
-use crate::hit::{Hit, hit_test};
+use crate::hit::{Hit, pick_test};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
 use crate::scene::Scene;
 use crate::selection::{Item, Selection, in_region};
@@ -182,7 +182,10 @@ pub fn selected_points(scene: &Scene, selection: &Selection) -> Vec<HintPoint> {
 /// The extra nodes the Instructor offers in `scene`: those whose two paths can be selected.
 pub fn offered_extra_nodes(scene: &Scene) -> Vec<ExtraNode> {
     let mut list = extra_nodes(&scene.layer);
-    list.retain(|e| scene.shape_editable(e.a.0) && scene.shape_editable(e.b.0));
+    list.retain(|e| {
+        let free = !scene.item_locked(&Item::Intersection(e.key()));
+        free && scene.shape_editable(e.a.0) && scene.shape_editable(e.b.0)
+    });
     list
 }
 
@@ -221,7 +224,7 @@ impl TtInstructorTool {
         let before = cx.selection.clone();
         let shift = ev.mods.shift;
         let extra = offered_extra_nodes(cx.scene);
-        let on = match hit_test(cx.scene, &cx.view, ev.pos, cx.settings.hit_tolerance) {
+        let on = match pick_test(cx.scene, &cx.view, ev.pos, cx.settings.hit_tolerance, false) {
             Some(h) => match h.hit {
                 Hit::Node { shape, node } | Hit::Handle { shape, node } => Some(Item::Point(shape, node)),
                 _ => None,

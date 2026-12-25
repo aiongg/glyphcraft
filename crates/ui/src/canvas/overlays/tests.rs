@@ -133,6 +133,31 @@ fn guides_draw_with_their_measurement_crossings() {
     assert!(drawn(&app, super::guides::guide_shapes).shapes.is_empty(), "Show Guides off hides them");
 }
 
+/// The guides of the master show on a layer that is no master layer, as they can be hit there.
+#[test]
+fn the_guides_of_the_master_show_on_its_other_layers() {
+    let mut app = edit_app();
+    app.session
+        .edit("guide", |font| {
+            for master in Arc::make_mut(&mut font.masters) {
+                master.guides.push(glyphcraft_engine::model::Guide { y: 300.0, ..Default::default() });
+            }
+            Ok(())
+        })
+        .unwrap();
+    let made = run(&mut app, "layers.addBackupLayer", json!({"glyphs": ["A"]}));
+    let backup = made["layer"].as_str().unwrap().to_string();
+    shell(&mut app, "layers.select", json!({"layer": backup}));
+    assert_eq!(crate::canvas::tools::target(&app.session, &app.view).unwrap().layer, backup);
+    assert_eq!(app.overlays.data.global_guides.len(), 1);
+    let color = OverlayTokens::standard().guide_global;
+    let lines = |app: &GlyphCraftApp| {
+        let shapes = drawn(app, super::guides::guide_shapes).shapes;
+        shapes.iter().filter(|s| matches!(s, egui::Shape::LineSegment { stroke, .. } if stroke.color == color)).count()
+    };
+    assert_eq!(lines(&app), 1);
+}
+
 /// The display aids follow their switches: indexes label every node, curve length is off for straight segments,
 /// the beam measures the sidebearings and Lock Outline shows its badge.
 #[test]

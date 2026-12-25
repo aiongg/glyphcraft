@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::components::metrics::side_sources;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_spacing::aligned::offset_amount;
 use glyphcraft_spacing::keys::{Body, Op};
@@ -416,11 +417,16 @@ pub fn offset(font: &Font, weight: &Weight, name: &str, side: Side) -> Option<f6
     parts.filter_map(|(master, part)| Some(part * offset_in(font, name, master, side)?)).reduce(|sum, more| sum + more)
 }
 
-/// The letter whose room a letter made of parts has at `weight`: its first part.
-pub fn base(font: &Font, weight: &Weight, name: &str) -> Option<String> {
+/// The letters whose room the left and the right side of a letter made of parts have at `weight`.
+pub fn bases(font: &Font, weight: &Weight, name: &str) -> Option<[String; 2]> {
     let glyph = font.glyph(name)?;
     let layer = weight.sources().filter_map(|master| glyph.layer(master)).find(|layer| derives_metrics(font, layer))?;
-    layer.shapes.iter().find_map(|shape| if let Shape::Component(part) = shape { Some(part.glyph.clone()) } else { None })
+    side_sources(font, name, &layer.id).ok().flatten()
+}
+
+/// The letter whose room `side` of a letter made of parts has at `weight`.
+pub fn base(font: &Font, weight: &Weight, name: &str, side: Side) -> Option<String> {
+    bases(font, weight, name).map(|[left, right]| if side == Side::Left { left } else { right })
 }
 
 /// The letters made of parts that have the room of `name`, their first part.

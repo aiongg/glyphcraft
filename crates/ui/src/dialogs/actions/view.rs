@@ -234,7 +234,7 @@ impl StackDialog for ActionsDialog {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
-        if windows::waits(ui) {
+        if windows::waits(ui, "actions") {
             return None;
         }
         let words = Env::of(ui).words::<ActionsWords>();
@@ -329,7 +329,7 @@ fn action_form(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, sent: &mut V
             }
         });
         scope_controls(ui, words, m, sent);
-        Row::new().show(ui, |ui, _| {
+        Row::new().wrap(true).show(ui, |ui, _| {
             let preview = Checkbox::new(Bind::given(m.preview)).label(words.preview.clone()).id(control_id("preview")).show(ui);
             if let Some(on) = preview.events.committed() {
                 sent.push(post(json!({"preview": on})));
@@ -345,7 +345,7 @@ fn action_form(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, sent: &mut V
                 let _ = Notice::new(Tone::Bad, Label::from(error.clone())).show(ui);
             }
         }
-        Row::new().show(ui, |ui, _| {
+        Row::new().wrap(true).show(ui, |ui, _| {
             if Button::new(words.run.clone()).id(control_id("run")).show(ui).clicked() {
                 sent.push(post(json!({"run": true})));
             }
@@ -486,7 +486,7 @@ fn sidebar(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, local: &mut Loca
                 });
         }
         let selected = local.selected.items.last().copied();
-        Row::new().show(ui, |ui, _| {
+        Row::new().wrap(true).show(ui, |ui, _| {
             if Button::new(words.remove.clone()).enabled(selected.is_some()).id(control_id("remove")).show(ui).clicked()
                 && let Some(i) = selected
             {

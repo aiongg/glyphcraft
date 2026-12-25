@@ -194,7 +194,7 @@ label = "Save"
 menu = ["File"]
 shortcut = "Cmd+S"
 kind = "engine"
-params = "{path?: string, force?: bool|path|changed, document?: number, smartComponents?: components|outlines, strict?: bool, layer?: string, dropNewer?: bool}"
+params = "{path?: string, force?: bool|path|changed, document?: number, smartComponents?: components|outlines, strict?: bool, layer?: string, dropNewer?: bool, includedFiles?: write|leave, replaceIncluded?: [string]}"
 area = "import-export"
 milestone = "M1"
 summary = "Writes the document to disk. The first save asks for a name, a folder and one of three source file formats (the default being the native single-file format)."
@@ -211,7 +211,7 @@ label = "Save As…"
 menu = ["File"]
 shortcut = "Cmd+Shift+S"
 kind = "engine"
-params = "{path: string, format?: string, version?: 2, compress?: bool, dropNewer?: bool, masterDir?: string, instanceDir?: string, familyName?: string, normalize?: bool, force?: bool|path|changed, smartComponents?: components|outlines, strict?: bool, layer?: string}"
+params = "{path: string, format?: string, version?: 2, compress?: bool, dropNewer?: bool, masterDir?: string, instanceDir?: string, familyName?: string, normalize?: bool, force?: bool|path|changed, smartComponents?: components|outlines, strict?: bool, layer?: string, includedFiles?: write|leave, replaceIncluded?: [string]}"
 area = "import-export"
 milestone = "M1"
 summary = "Saves the document under a new name or location, and is the way to switch an existing document to another of the source file formats at any time. GlyphCraft: smartComponents chooses whether a UFO or designspace holds smart components as components (default) or drawn as outlines (export.ufoSmartComponentsAsOutlines)."
@@ -721,6 +721,20 @@ guesses = [
   "A shape added to a layer that draws quadratic (its own curves, else the font's) gets its cubic curves fitted as quadratic splines within one unit; the reference's behaviour on TrueType-curve glyphs is not documented. `path.addPath`, `path.addRectangle` and `path.addEllipse` take `curve: cubic|quadratic` to override."
 ]
 ref = "Edit View › Draw Tool"
+status = "inferred"
+own = true
+
+[[command]]
+id = "path.setNodes"
+label = "Set Nodes"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?: foreground|background, shapes: [index] (one path), nodes: [{x, y, type?, smooth?}], curve?: cubic|quadratic} → {glyph, layer, shape: index, nodes: count, selection}"
+area = "drawing"
+milestone = "M3"
+summary = "Gives one path other nodes and leaves its stroke, its colors, and whether it is open or closed; a closed path runs in the direction it had. What Smoothing in the options bar of the Pencil does to the line just drawn. Our own command."
+ref = "Edit View › Pencil Tool"
 status = "inferred"
 own = true
 
@@ -1458,6 +1472,23 @@ guesses = [
 ]
 
 [[command]]
+id = "path.simplify"
+label = "Simplify Path…"
+menu = ["Path"]
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?, shapes?: [index]} | {glyphs: [names], layer?: id | layers?: [ids]}, smoothing?: 0 to 100 = 25, tolerance?: units → {glyphs, skipped, incompatible, selection?}"
+area = "path-ops"
+milestone = "M3"
+summary = "Draws the curves of a path again with as few nodes as stay near them. Corners, straight segments, the ends of an open path and the first node of a closed one stay. For a line drawn with the Pencil and for any other path. Our own command."
+ref = "Edit View › Pencil Tool"
+status = "inferred"
+own = true
+guesses = [
+  "Smoothing goes from half a thousandth of the em to eight thousandths, by equal factors.",
+]
+
+[[command]]
 id = "view.showBoundingBox"
 label = "Show Bounding Box"
 menu = ["View"]
@@ -1646,7 +1677,7 @@ kind = "engine"
 params = "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index], hints?: [hint index], image?: bool, matchLayers?: bool} → {selection}"
 area = "drawing"
 milestone = "M3"
-summary = "Removes the selection. A deleted node is taken out without opening the path, and the neighbouring handles are refitted so the remaining segment follows the old shape as closely as possible. The same key removes selected anchors and pen points."
+summary = "Removes the selection. A deleted node is taken out without opening the path, and the neighbouring handles are refitted so the remaining segment follows the old shape as closely as possible. The same key removes selected anchors and pen points. In the window the masters that match lose the same nodes, shapes, anchors (by name) and corner, cap and segment components (by node); deleting all that is drawn empties the master in use only."
 ref = "Edit View › Deleting Nodes"
 status = "handbook"
 guesses = [
@@ -1978,19 +2009,19 @@ label = "Erase"
 shortcut = "E"
 group = "erase"
 gestures = [
-  "click a node: delete it as Delete does; the path stays closed and the segment is rebuilt without the node",
-  "Alt+click a segment: delete that segment alone, which opens the path there",
+  "click: take away the area under the eraser",
+  "drag: take away the area the eraser passes over; closed paths stay closed, open ones are cut",
+  "Shift+drag: a horizontal or vertical way",
   "Shift+E or click-and-hold on the toolbar icon › Erase: switch between Knife and Erase",
 ]
 area = "path-ops"
 milestone = "M3"
-summary = "Takes single nodes and segments off an outline by clicking them. Shares the toolbar button and the E key with the Knife tool."
+summary = "Takes the area it covers out of the paths. Shares the toolbar button and the E key with the Knife tool."
 ref = "Edit View › Deleting Nodes (PDF edition, § 3.2.10); Edit View › Cutting Paths"
 status = "handbook"
-notes = "The gestures are in the PDF edition of the handbook (August 2026), § 3.2.10; the web page on deleting nodes leaves the tool out. GlyphCraft (`crates/tools/src/erase.rs`): on release a click runs `edit.delete` on the point, or with Alt `path.deleteAndBreak` on the segment, each one undo step. Locked glyphs, paths and points, and paths outside the path focus, are left alone."
+notes = "The gestures are in the PDF edition of the handbook (August 2026), § 3.2.10; the web page on deleting nodes leaves the tool out. There a click deletes a node and Option-click a segment. GlyphCraft (`crates/tools/src/erase.rs`) erases an area instead: on release one `path.erase`, one undo step. With paths selected only those change. Locked glyphs and paths, and paths outside the path focus, are left alone."
 guesses = [
-  "The eraser is a circle or a square in font units; a click or a drag deletes the on-curve nodes it touches, in one undo step. Handles, anchors, components and guides stay.",
-  "Alt+click on a handle deletes its segment; Alt+click on a node, and a drag with Alt, do nothing.",
+  "The eraser is a circle or a square in font units, and takes away what it covers. Anchors, components and guides stay.",
   "Erase comes before Knife on the shared button, so E chooses it until Knife has been used: the PDF names E for Erase, and E or Shift+E for Knife.",
 ]
 observe = [
@@ -2016,6 +2047,23 @@ guesses = [
 ]
 observe = [
   "Draw two rectangles that overlap at a corner, drag the Knife through both across the overlap, and move the pieces apart: do they lie on either side of the cut, and which pieces are one path?",
+]
+
+[[command]]
+id = "path.erase"
+label = "Erase"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?, way: [[x, y]], size: number, square?: bool, tolerance?: number, shapes?: [index], matchLayers?: bool} → {changed, selection}"
+area = "path-ops"
+milestone = "M3"
+summary = "What the Eraser does, without a pointer: takes the area a round or square eraser covers on its way out of the paths. A closed path stays closed, a piece cut off becomes a path of its own, a path wholly covered goes, and an open path loses the part the eraser passes over."
+ref = "Edit View › Deleting Nodes (PDF edition, § 3.2.10)"
+status = "inferred"
+own = true
+guesses = [
+  "Paths that only overlap stay paths of their own; a path is cut together with its holes.",
 ]
 
 # ───────────────────────────── Re-segmenting (open corners) ─────────────────────────────
@@ -2490,8 +2538,9 @@ milestone = "M3"
 summary = "Context-menu command that replaces a stroked path by ordinary closed outlines of its stroke and drops the stroke attributes."
 ref = "Edit View › Creating Strokes"
 status = "handbook"
-notes = "Built in M3.11: the new paths have no overlaps, outer paths run counter-clockwise, points are on the grid, and they keep the mask flag and colour label of the stroked path. With `glyphs` (Font View) every stroked path of each layer is expanded. M3.36: hints, instructions and corner components on the other paths are renumbered so they stay on the same nodes (node references count paths only, corner components count shapes), in the foreground or background that was expanded. On an expanded path a PostScript hint end becomes a number at its node's last position, and a TrueType instruction or corner component is removed and reported under `hintUpkeep.removed`, as docs/plans/M10.md § Node references says for every edit that removes a linked node; documented, not yet observed for Expand Outline. H2.path.2: on a layer drawn with quadratic curves (a quadratic segment among its paths, or no curve in a font drawn with quadratic curves) the new paths are quadratic splines within 0.25 units of the stroke, caps and joins included (test expand_outline_keeps_a_quadratic_layer_quadratic). P12.outlines.4: with `keepCompatible` the outlines are built together with the glyph's master layers (docs/spec/03a § 17 › Compatible strokes); masters whose stroked paths differ in place or structure, and mask paths, are refused."
+notes = "Built in M3.11: the new paths have no overlaps, outer paths run counter-clockwise, points are on the grid, and they keep the mask flag and colour label of the stroked path. With `glyphs` (Font View) every stroked path of each layer is expanded. M3.36: hints, instructions and corner components on the other paths are renumbered so they stay on the same nodes (node references count paths only, corner components count shapes), in the foreground or background that was expanded. On an expanded path a PostScript hint end becomes a number at its node's last position, and a TrueType instruction or corner component is removed and reported under `hintUpkeep.removed`, as docs/plans/M10.md § Node references says for every edit that removes a linked node; documented, not yet observed for Expand Outline. H2.path.2: on a layer drawn with quadratic curves (a quadratic segment among its paths, or no curve in a font drawn with quadratic curves) the new paths are quadratic splines within 0.25 units of the stroke, caps and joins included (test expand_outline_keeps_a_quadratic_layer_quadratic). P12.outlines.4: with `keepCompatible` the outlines are built together with the glyph's master layers (docs/spec/03a § 17 › Compatible strokes); masters whose stroked paths differ in place or structure, and mask paths, are refused. R21: the outline is drawn with few nodes, across from those of the path, and without slivers (test a_line_with_changing_widths_gets_few_nodes_and_one_contour)."
 guesses = [
+  "Expand Outline leaves nodes across from those of the path, at round cap tips and at corners, and moves an edge by up to about half a unit to need no others; no source says which nodes the reference writes.",
   "Expanding with compatible points writes one overlapping path for each segment, corner, cap and fill; no source says what the reference writes.",
   "Expand Outline gives a quadratic layer quadratic outlines, converted from our cubic stroke within 0.25 units.",
   "Expand Outline treats a hint on an expanded path as any edit treats a hint on a removed node (a PostScript end becomes a number, an instruction or corner component is removed); the running app would show whether it moves them to the new outline instead.",

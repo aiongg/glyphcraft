@@ -20,10 +20,55 @@ const AROUND: usize = 3;
 /// Most profiles kept; past it they are made anew.
 const KEPT: usize = 20_000;
 
-/// The room beside the ink at each height: left of it, and right of it up to the letter's width.
-struct Rooms {
+/// The room beside the ink of a letter at each height: left of it, and right of it up to the letter's width.
+pub struct Rooms {
     left: Vec<Option<f64>>,
     right: Vec<Option<f64>>,
+    /// The least of each; without ink there is no end to it.
+    least_left: f64,
+    least_right: f64,
+}
+
+/// How far two heights lie apart.
+fn step(em: f64) -> f64 {
+    ((HIGH - LOW) * em / ROWS).max(1.0)
+}
+
+impl Rooms {
+    /// Measures a letter, further down when it is `deep`.
+    pub fn of(letter: &Drawn, em: f64, deep: bool) -> Rooms {
+        let low = if deep { DEEP } else { LOW };
+        let band = Band { bottom: low * em, top: HIGH * em };
+        let (left, right): (Vec<Option<f64>>, Vec<Option<f64>>) = match profiles(&letter.outline, band, step(em)) {
+            Ok((left, right)) => (left.samples, right.samples.iter().map(|x| x.map(|x| letter.width - x)).collect()),
+            Err(_) => (Vec::new(), Vec::new()),
+        };
+        let least = |rooms: &[Option<f64>]| rooms.iter().flatten().copied().fold(f64::INFINITY, f64::min);
+        let (least_left, least_right) = (least(&left), least(&right));
+        Rooms { left, right, least_left, least_right }
+    }
+
+    /// [`Near::gap`] between this letter and `next` at its right.
+    pub fn gap(&self, next: &Rooms, kern: f64, em: f64) -> Option<f64> {
+        let step = step(em);
+        let mut least: Option<f64> = None;
+        for (i, room) in self.right.iter().enumerate() {
+            let Some(room) = room else { continue };
+            let from = i.saturating_sub(AROUND);
+            for (j, other) in next.left.iter().enumerate().skip(from).take(i + AROUND + 1 - from) {
+                let Some(other) = other else { continue };
+                let across = room + other + kern;
+                let far = if i == j { across } else { across.max(0.0).hypot(i.abs_diff(j) as f64 * step) };
+                least = Some(least.map_or(far, |l| l.min(far)));
+            }
+        }
+        least
+    }
+
+    /// The gap to `next` is no smaller than this, which costs much less to say.
+    pub fn at_least(&self, next: &Rooms, kern: f64) -> f64 {
+        self.least_right + next.least_left + kern
+    }
 }
 
 /// The measured letters.
@@ -39,35 +84,12 @@ impl Near {
         if kept.len() > KEPT {
             kept.clear();
         }
-        let make = || {
-            let step = ((HIGH - LOW) * em / ROWS).max(1.0);
-            let low = if deep { DEEP } else { LOW };
-            let band = Band { bottom: low * em, top: HIGH * em };
-            let (left, right) = match profiles(&letter.outline, band, step) {
-                Ok((left, right)) => (left.samples, right.samples.iter().map(|x| x.map(|x| letter.width - x)).collect()),
-                Err(_) => (Vec::new(), Vec::new()),
-            };
-            Rc::new(Rooms { left, right })
-        };
-        Rc::clone(kept.entry((letter.id, deep)).or_insert_with(make))
+        Rc::clone(kept.entry((letter.id, deep)).or_insert_with(|| Rc::new(Rooms::of(letter, em, deep))))
     }
 
     /// The distance between two letters that stand `kern` units wider than their widths say; 0 or less when they touch.
     /// `None` when one has no ink or they pass at different heights. `deep` measures further down.
     pub fn gap(&self, left: &Drawn, right: &Drawn, kern: f64, em: f64, deep: bool) -> Option<f64> {
-        let (a, b) = (self.rooms(left, em, deep), self.rooms(right, em, deep));
-        let step = ((HIGH - LOW) * em / ROWS).max(1.0);
-        let mut least: Option<f64> = None;
-        for (i, room) in a.right.iter().enumerate() {
-            let Some(room) = room else { continue };
-            let from = i.saturating_sub(AROUND);
-            for (j, other) in b.left.iter().enumerate().skip(from).take(i + AROUND + 1 - from) {
-                let Some(other) = other else { continue };
-                let across = room + other + kern;
-                let far = if i == j { across } else { across.max(0.0).hypot(i.abs_diff(j) as f64 * step) };
-                least = Some(least.map_or(far, |l| l.min(far)));
-            }
-        }
-        least
+        self.rooms(left, em, deep).gap(&self.rooms(right, em, deep), kern, em)
     }
 }

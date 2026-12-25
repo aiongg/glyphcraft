@@ -7,7 +7,7 @@ use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 use craft_ext::ui::runtime::shown::passes;
 use craft_ext::ui::text::ClickCaret;
-use egui::{Context, Event, Id, Key, Rect, Response, Ui, vec2};
+use egui::{Context, Event, Id, Key, PointerButton, Rect, Response, Ui, vec2};
 
 use super::part;
 use crate::places::tokens::part as panel_part;
@@ -109,6 +109,81 @@ fn keeps(ctx: &Context, has_focus: bool, take: bool) -> bool {
     has_focus && !(take && leaves())
 }
 
+/// A field that had the keyboard in its last pass.
+#[derive(Clone, Copy)]
+struct Held {
+    pass: u64,
+    /// The system gave the keyboard to its window at some time since the field has it: it may have been in another app since.
+    front: bool,
+}
+
+/// Whether the system says that the window of `ui` has the keyboard, and whether it says so of another window of the app.
+fn fronts(ui: &Ui) -> (bool, bool) {
+    let own = ui.ctx().viewport_id();
+    ui.input(|i| {
+        let mut fronts = (false, false);
+        for (window, info) in &i.raw.viewports {
+            if info.focused == Some(true) {
+                if *window == own { fronts.0 = true } else { fronts.1 = true }
+            }
+        }
+        fronts
+    })
+}
+
+/// Where the pass is kept in which [`enter_typed`] was called.
+fn asked() -> Id {
+    Id::unique("places.field.asked")
+}
+
+/// Has the field that has the keyboard, in whatever window, enter what is typed in its next pass and let go of the keyboard. For
+/// a command of the person's that comes past the window, from the menu bar of the Mac: the framework does it for a shortcut. A
+/// command fired beside this call reaches the app at the end of that pass, after what was typed.
+pub fn enter_typed(ctx: &Context) {
+    let pass = passes(ctx);
+    ctx.data_mut(|d| d.insert_temp(asked(), pass));
+    ctx.request_repaint();
+}
+
+/// Ends the typing in the field in `at` where the framework does not: at a right click beside it, once the person goes on in
+/// another window of the app, and for [`enter_typed`]. The thing chosen in such a way shows its own value in the same field, and
+/// what was typed would be entered there. `key` is where [`Held`] of the field is kept; call it before the field, which then
+/// enters its text in this pass. The framework holds a release back to the frame after its press, in every window and for every
+/// button, so no row is chosen yet. Going to another app ends nothing. Gives [`Held::front`] as it is from now on, `None` when
+/// the typing ends.
+fn leave(ui: &Ui, key: Id, at: Rect) -> Option<bool> {
+    let pass = passes(ui.ctx());
+    let Some(held) = ui.data(|d| d.get_temp::<Held>(key)).filter(|held| pass.saturating_sub(held.pass) <= 1) else { return Some(fronts(ui).0) };
+    let beside = ui.input(|i| i.pointer.button_pressed(PointerButton::Secondary) && i.pointer.interact_pos().is_some_and(|to| !at.contains(to)));
+    let (front, other) = fronts(ui);
+    let asked = ui.data_mut(|d| d.remove_temp::<u64>(asked())).is_some_and(|at| pass.saturating_sub(at) <= 1);
+    if asked || beside || (held.front && !front && other) {
+        focus::release_keyboard(ui.ctx());
+        return None;
+    }
+    Some(held.front || front)
+}
+
+/// Where it is kept which field of the window asked for the keyboard last, and in which pass.
+fn taker(ctx: &Context) -> Id {
+    Id::unique(("places.field.taker", ctx.viewport_id()))
+}
+
+/// `field`, which asks for the keyboard.
+fn taking<'a>(field: TextField<'a>, ctx: &Context, id: Id) -> TextField<'a> {
+    let (key, pass) = (taker(ctx), passes(ctx));
+    ctx.data_mut(|d| d.insert_temp(key, (id, pass)));
+    ctx.request_repaint();
+    field.request_focus(FocusRequest::Take)
+}
+
+/// Whether a field other than `id` asked for the keyboard in the pass `since` or later. Tab moves the keyboard to the next
+/// control before a row of numbers says where the typing goes on ([`after_tab`]): what opened there for typing gives way.
+pub fn taken_since(ctx: &Context, id: Id, since: u64) -> bool {
+    let key = taker(ctx);
+    ctx.data(|d| d.get_temp::<(Id, u64)>(key)).is_some_and(|(by, pass)| by != id && pass >= since)
+}
+
 /// How much text a field takes and how it stands in it.
 #[derive(Clone, Copy, Debug)]
 pub struct Shape {
@@ -120,17 +195,20 @@ pub struct Shape {
     pub mono: bool,
     /// Its words are as large as those of a panel, not as those of the window.
     pub panel: bool,
+    /// A number with a plus or a percent sign says how the one before changes. Up and Down leave it as it is: they enter
+    /// what they make, and it would change again with each press.
+    pub relative: bool,
 }
 
 impl Default for Shape {
     fn default() -> Shape {
-        Shape { lines: 1, limit: LIMIT, mono: false, panel: false }
+        Shape { lines: 1, limit: LIMIT, mono: false, panel: false, relative: false }
     }
 }
 
 impl Shape {
     /// A field of one line in a panel.
-    pub const PANEL: Shape = Shape { lines: 1, limit: LIMIT, mono: false, panel: true };
+    pub const PANEL: Shape = Shape { lines: 1, limit: LIMIT, mono: false, panel: true, relative: false };
 
     fn long(self) -> bool {
         self.lines > 1
@@ -200,7 +278,8 @@ pub fn typed_number_in(ui: &mut Ui, rect: Rect, id: Id, (name, text, placeholder
     let open = ui.data(|d| d.get_temp::<Open>(key)).filter(|open| pass.saturating_sub(open.pass) <= 1);
     let draft = open.as_ref().and_then(|open| open.draft.clone());
     let now = draft.as_deref().unwrap_or(text);
-    let by = if open.is_some() && moved(now, 0.0).is_some() { take_steps(ui) } else { 0.0 };
+    let change = shape.relative && (now.trim_start().starts_with('+') || now.contains('%'));
+    let by = if open.is_some() && !change && moved(now, 0.0).is_some() { take_steps(ui) } else { 0.0 };
     let next = if by == 0.0 { None } else { moved(now, by) };
     // The new number takes the place of what is typed. A field in which nothing was typed shows it once it is `text`.
     let over = next.clone().filter(|_| draft.is_some());
@@ -287,8 +366,7 @@ fn show(
         let field = TextField::new(name.to_string(), Bind::given(text.to_string()));
         let mut field = shape.of(field.placeholder(placeholder.to_string()).id_salt(id));
         if take {
-            field = field.request_focus(FocusRequest::Take);
-            ui.ctx().request_repaint();
+            field = taking(field, ui.ctx(), id);
         }
         if steps.is_some() {
             field = field.up_down_reports();
@@ -297,11 +375,22 @@ fn show(
             field = field.select_all(true).replace_selection(over);
         }
         let enter = !shape.long() && ui.input(|i| i.key_pressed(Key::Enter));
+        let held = id.with("places.field.held");
+        let front = leave(ui, held, at);
         let out = field.show_at(ui, at);
         let committed = out.events.committed();
         let proposed = Proposed { text: out.events.value().cloned(), ended: committed.is_some() || out.escaped };
         let entered = committed.filter(|t| *t != text).cloned();
         let has_focus = holds(ui, &out.response);
+        let pass = passes(ui.ctx());
+        ui.data_mut(|d| match front.filter(|_| has_focus) {
+            Some(front) => {
+                d.insert_temp(held, Held { pass, front });
+            }
+            None => {
+                d.remove::<Held>(held);
+            }
+        });
         let leaves = escape(ui) && !out.escaped;
         if leaves {
             let_go(ui, has_focus);
@@ -325,8 +414,7 @@ pub fn typed_live(ui: &mut Ui, rect: Rect, id: Id, (name, placeholder): (&str, &
             field = field.caret(Bind::bound(at));
         }
         if take {
-            field = field.request_focus(FocusRequest::Take);
-            ui.ctx().request_repaint();
+            field = taking(field, ui.ctx(), id);
         }
         let enter = !shape.long() && ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show_at(ui, at);
@@ -363,8 +451,7 @@ pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take
             field = field.caret(Bind::bound(at));
         }
         if take {
-            field = field.request_focus(FocusRequest::Take);
-            ui.ctx().request_repaint();
+            field = taking(field, ui.ctx(), id);
         }
         let leaves = before.is_empty() && escape(ui);
         let ends = leaves || ui.input(|i| i.key_pressed(Key::Enter));

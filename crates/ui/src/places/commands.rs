@@ -32,7 +32,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",
@@ -61,6 +61,13 @@ const COMMANDS: &[UiCommand] = &[
         menu: &["View"],
         shortcut: None,
         params: "{} put the panes, the folded sections, the places in the bar and the panels back to how they start, and stay in the place that shows; refused while the window with panels shows",
+    },
+    UiCommand {
+        id: TRANSFORM,
+        label: "Transform",
+        menu: &["Path", "Transform"],
+        shortcut: None,
+        params: "{} bring the panel Transform to the front, with its tab Transform; with several glyphs selected in Glyphs, the panel Batch Edit with a step that scales them; refused while the window with panels shows",
     },
     UiCommand {
         id: COLOR_SHAPE,
@@ -95,8 +102,11 @@ const COMMANDS: &[UiCommand] = &[
 /// Colors the selected shapes, on the right click of a shape in Edit.
 pub const COLOR_SHAPE: &str = "places.colorShape";
 
+/// Shows the panel Transform.
+pub const TRANSFORM: &str = "transform.show";
+
 /// The menu rows that only the window with places has.
-pub const ROWS: &[&str] = &["view.leftPane", "view.rightPane", "view.resetWindow", "view.showMarkCloud"];
+pub const ROWS: &[&str] = &["view.leftPane", "view.rightPane", "view.resetWindow", "view.showMarkCloud", TRANSFORM];
 /// The menu row that only the window with panels has: Reset Window does its work here.
 pub const PANELS_ROW: &str = "window.resetLayout";
 
@@ -116,6 +126,7 @@ pub fn switch(app: &mut GlyphCraftApp, on: bool) {
             frame::panels::leave(&places, &mut app.view);
             app.kept_places = Some(places.stored_value());
         }
+        app.view.between = None;
     }
     app.dress(on);
     app.view_changed();
@@ -207,6 +218,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             }
             Ok(())
         }),
+        TRANSFORM => transform(app),
         "view.leftPane" | "view.rightPane" => {
             let on = flag(p, "on")?;
             with(app, |places, _| places.show_pane(command.id == "view.leftPane", on))
@@ -303,11 +315,34 @@ const COMPARE: &str = "document.compareWithFile";
 
 /// Whether `command`, fired without parameters, leads to the panel Compare in the window with places.
 pub fn compares(command: &CommandRef) -> bool {
-    command.id == COMPARE && (command.params.is_null() || command.params.as_object().is_some_and(serde_json::Map::is_empty))
+    command.id == COMPARE && bare(command)
+}
+
+fn bare(command: &CommandRef) -> bool {
+    command.params.is_null() || command.params.as_object().is_some_and(serde_json::Map::is_empty)
+}
+
+/// Moves, scales and slants whole glyphs, for scripts. Fired without parameters it leads to the panel Transform.
+const TRANSFORMATIONS: &str = "path.transformations";
+
+/// Shows the panel Transform, which is about the glyph on the canvas; for several glyphs of Glyphs, Batch Edit.
+fn transform(app: &mut GlyphCraftApp) -> Result<(), String> {
+    // Who is drawing already keeps the view.
+    let comes = app.font_view_shows();
+    let several = comes && app.view.font_view.selected.len() > 1;
+    let (def, what) = if several { (super::edit::panels::batch::DEF, "batch") } else { (super::edit::panels::transform::DEF, "panel") };
+    with(app, |places, app| {
+        places.read(app);
+        let glyph = places.doc.as_ref().map(|_| places.active().focus.glyph.to_string()).ok_or("open a font first")?;
+        let second = places.on_second && places.second.is_some();
+        places.go(app, second, super::edit::DEF.id, &serde_json::json!({ "glyph": glyph, "fit": comes, "transform": what }));
+        super::edit::frame::show_panel(places, app, def.panel(), Some(true))
+    })
 }
 
 const DELETE: &str = "edit.delete";
 const SELECT_ALL: &str = "edit.selectAll";
+const SELECT_MASTER: &str = "view.selectMaster";
 
 /// Runs `f` with the place that has the keys. `None` where there is none.
 fn at_keys<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut dyn super::Place, &mut super::PlaceCx<'_>) -> R) -> Option<R> {
@@ -382,7 +417,7 @@ pub fn deletes_aside(app: &GlyphCraftApp, command: &CommandRef) -> bool {
     used::DELETES.contains(&command.id.as_str()) && used::delete_came(ctx) && !used::is_middle(ctx, slot.id, slot.place)
 }
 
-/// Hands Select All and Delete to the place that has the keys. `false` when the command is still to run.
+/// Hands Select All, Delete and another master to the place that has the keys. `false` when the command is still to run.
 pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     let ctx = app.window.clone();
     if command.id == SELECT_ALL {
@@ -392,10 +427,35 @@ pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &C
         let second = places.on_second && places.second.is_some();
         return places.with(app, second, |place, cx| place.select_all(cx)).unwrap_or(false);
     }
+    // Fired without a name, New Glyph asks for one. The control channel runs the command as it is.
+    if command.id == "glyph.newGlyph" && command.params.as_object().is_none_or(|p| p.is_empty()) && places.doc.is_some() {
+        places.new_glyph = Some(Default::default());
+        return true;
+    }
+    if command.id == SELECT_MASTER
+        && let Some(master) = asked_master(app, command)
+    {
+        let second = places.on_second && places.second.is_some();
+        let choose = |cx: &mut super::PlaceCx<'_>| {
+            super::edit::layers::show_own(cx, &master);
+            cx.hold_drawing(&master);
+        };
+        return places.with(app, second, |_, cx| choose(cx)).is_some();
+    }
     ctx.is_some_and(|ctx| deletes_elsewhere(&ctx, places, command))
 }
 
-/// Hands Undo, Redo, Select All, Delete and what is about a text to the place that has the keys, and shows Compare for its menu
+/// The id of the master `view.selectMaster` names, by its place in the font, its id or its name.
+fn asked_master(app: &GlyphCraftApp, command: &CommandRef) -> Option<String> {
+    let font = app.session.font().ok()?;
+    let master = match command.params.get("master")? {
+        Value::String(name) => font.masters.iter().find(|m| m.id == *name).or_else(|| font.masters.iter().find(|m| m.name == *name)),
+        place => font.masters.get(usize::try_from(place.as_u64()?).ok()?),
+    };
+    master.map(|m| m.id.clone())
+}
+
+/// Hands Undo, Redo, Select All, Delete, another master and what is about a text to the place that has the keys, and shows Compare for its menu
 /// row. `false` when the command is still to run.
 pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     if matches!(command.id.as_str(), "edit.undo" | "edit.redo") && app.places.is_some() {
@@ -408,6 +468,12 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
         Ok(())
     });
     if done || (app.places.is_some() && edits_text(app, command)) {
+        return true;
+    }
+    if command.id == TRANSFORMATIONS && bare(command) && app.places.is_some() {
+        if let Err(error) = transform(app) {
+            app.status = error;
+        }
         return true;
     }
     if !compares(command) || app.places.is_none() {

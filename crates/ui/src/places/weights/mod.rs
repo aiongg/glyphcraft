@@ -31,6 +31,7 @@ pub mod between;
 pub mod columns;
 pub mod compat;
 pub mod edit;
+pub mod ends;
 pub mod family;
 pub mod faults;
 pub mod letter;
@@ -44,12 +45,13 @@ pub mod steps;
 pub mod styles;
 pub mod word;
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui, vec2};
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, Glyph, axes};
 use serde_json::{Value, json};
 
 use self::again::{AGAIN, Again};
@@ -66,7 +68,8 @@ use super::kit::{self, panel};
 use super::properties::{Of, Properties, Thing};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
-use super::shared::pan::{Move, Pan, Sizes};
+use super::shared::pan::{self, Move, Pan, Sizes};
+use super::shared::weights::{APART, Weight};
 use super::shared::words::{Words, typed};
 use super::tokens::{gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, used};
@@ -123,15 +126,21 @@ craft::ui::words! {
         fault_anchor: "glyphcraftWeights.faultAnchor" = "Not every drawing has the anchor {anchor}.";
         fault_anchors: "glyphcraftWeights.faultAnchors" = "{weight} has other anchors than {other}.";
         fault_kink: "glyphcraftWeights.faultKink" = "A node is smooth in {weight} and in {other}, and turns by {angle}° between them.";
+        /// The drawings blend, and one of them has a flaw that the others do not have.
+        fault_crosses: "glyphcraftWeights.faultCrosses" = "A path crosses itself in {weight}, and not in {other}.";
+        fault_closed: "glyphcraftWeights.faultClosed" = "A path has hardly any room inside in {weight}.";
+        fault_handle: "glyphcraftWeights.faultHandle" = "A handle points back into its curve in {weight}, and not in {other}.";
         smooth: "glyphcraftWeights.smooth" = "Smooth Node between Masters";
-        repair_start: "glyphcraftWeights.repairStart" = "Match Start Node";
-        repair_order: "glyphcraftWeights.repairOrder" = "Match Path Order";
+        repair_order: "glyphcraftWeights.repairOrder" = "Fix Order";
         repair_again: "glyphcraftWeights.repairAgain" = "Redraw from Other Masters";
         /// Said once a drawing began again as a copy.
         copied_lighter: "glyphcraftWeights.copiedLighter" = "Copied from {other}: make it lighter now.";
         copied_bolder: "glyphcraftWeights.copiedBolder" = "Copied from {other}: make it bolder now.";
         /// Where the two differ in more than their weight, or one holds another weight than the one that was filled.
         copied: "glyphcraftWeights.copied" = "Copied from {other}: draw {weight} now.";
+        /// Said of glyphs whose strokes and counters left no room for all of a change of weight.
+        limited_one: "glyphcraftWeights.limitedOne" = "{letter} had no room for the whole change. Look at it.";
+        limited_many: "glyphcraftWeights.limitedMany" = "{count} glyphs had no room for the whole change. Look at them.";
         /// Said once a drawing began again as more than a copy.
         began_again: "glyphcraftWeights.beganAgain" = "{weight} is made from the other weights now.";
         heavier: "glyphcraftWeights.heavier" = "Heavier: {name}";
@@ -162,6 +171,17 @@ craft::ui::words! {
         gone_many: "glyphcraftWeights.goneMany" = "{count} drawings of {weight} are gone. Undo brings them back.";
         /// Instead of the names of more weights than fit there.
         gone_weights: "glyphcraftWeights.goneWeights" = "{count} weights";
+        /// Said when an axis ends elsewhere, because a master went or somebody typed another end.
+        deleted: "glyphcraftWeights.deleted" = "{weight} deleted.";
+        ends_at: "glyphcraftWeights.endsAt" = "{axis} now ends at {value}.";
+        begins_at: "glyphcraftWeights.beginsAt" = "{axis} now begins at {value}.";
+        one_place: "glyphcraftWeights.onePlace" = "{axis} now has one place, {value}.";
+        starts_from: "glyphcraftWeights.startsFrom" = "The font now starts from {name}.";
+        off_for_export: "glyphcraftWeights.offForExport" = "Off for export: {styles}.";
+        /// Said when a new master reaches styles that are off for export, with a button that switches them on.
+        reached_again: "glyphcraftWeights.reachedAgain" = "Within the masters again, but off for export: {styles}.";
+        export_again: "glyphcraftWeights.exportAgain" = "Export Them";
+        dont_export: "glyphcraftWeights.dontExport" = "Don't Export";
     }
 }
 
@@ -173,6 +193,14 @@ pub const DEF: PlaceDef = PlaceDef {
     shows: true,
     make: || Box::new(Weights::default()),
 };
+
+/// What the question that gives a letter another thickness is called.
+const THICKER: &str = "thicker";
+/// Most glyphs that another place asks for at once, and that a message opens in Edit.
+const MAX_ASKED: usize = 5_000;
+const MAX_OPENED: usize = 50;
+/// How deep the replies of commands within commands are read.
+const MAX_WITHIN: usize = 6;
 
 /// How many times the usual size the letters can have.
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=20.0;
@@ -230,6 +258,31 @@ struct Change {
 /// The font and the letter it was made for, the layer, and how the drawing begins again.
 type Begun = (Arc<Font>, Arc<str>, String, Rc<Again>);
 
+/// A node to look at, where another place found it: its glyph, the place on every axis, and where it is there.
+struct Marked {
+    glyph: Arc<Glyph>,
+    location: Vec<f64>,
+    at: (f64, f64),
+}
+
+impl Marked {
+    /// What `node` of [`Place::open`] says of the held glyph.
+    fn read(node: &Value, cx: &PlaceCx<'_>) -> Option<Marked> {
+        let numbers = |key: &str| -> Option<Vec<f64>> {
+            let list = node.get(key)?.as_array()?.iter().map(Value::as_f64).collect::<Option<Vec<f64>>>()?;
+            list.iter().all(|v| v.is_finite()).then_some(list)
+        };
+        let [x, y] = numbers("at")?.try_into().ok()?;
+        Some(Marked { glyph: Arc::clone(cx.view.doc.font.glyph(&cx.focus.glyph)?), location: numbers("location")?, at: (x, y) })
+    }
+
+    /// Where it is on `glyph` at `weight`; `None` at any other place, and once the glyph changed.
+    fn on(&self, glyph: &Arc<Glyph>, weight: &Weight) -> Option<(f64, f64)> {
+        let here = |(i, v): (usize, &f64)| (axes::design_value(&weight.location, i) - v).abs() < APART;
+        (Arc::ptr_eq(glyph, &self.glyph) && self.location.iter().enumerate().all(here)).then_some(self.at)
+    }
+}
+
 /// The state of one instance of Weights.
 pub struct Weights {
     properties: Properties,
@@ -260,15 +313,22 @@ pub struct Weights {
     /// Places for styles that wait to be taken.
     proposal: Option<Proposal>,
     faults: Faults,
+    marked: Option<Marked>,
+    /// What goes past the last master.
+    ends: ends::Ends,
     stems: Stems,
     /// How the drawing that doesn't blend begins again, for one state of the font, and its layer.
     again: Option<Begun>,
+    /// The words for what a command answers, which comes without a window.
+    says: Option<Arc<WeightsWords>>,
     /// What to say once the drawing that begins again is there.
     begun: Option<String>,
     /// The row of the held glyph in the compatibility of the masters is closed.
     shut: bool,
     /// That list scrolls to the row in the next pass.
     reveal: bool,
+    /// The glyphs another place asked for: the list has only their rows.
+    only: Option<HashSet<Arc<str>>>,
     /// The plain letters shown beside the held one.
     beside: Option<(Arc<Font>, Arc<str>, Vec<char>)>,
 }
@@ -298,14 +358,34 @@ impl Default for Weights {
             family: Kept::default(),
             proposal: None,
             faults: Faults::default(),
+            marked: None,
+            ends: ends::Ends::default(),
             stems: Stems::default(),
             again: None,
+            says: None,
             begun: None,
             shut: false,
             reveal: false,
+            only: None,
             beside: None,
         }
     }
+}
+
+/// The glyphs that `reply`, or the reply of a command within it, calls `limited`: they got a smaller part of a change of weight
+/// than was asked for, or none. Each once, in the order of the reply.
+fn limited(reply: &Value) -> Vec<String> {
+    fn read(reply: &Value, depth: usize, out: &mut Vec<String>) {
+        let list = |key: &str| reply.get(key).and_then(Value::as_array).into_iter().flatten();
+        out.extend(list("limited").filter_map(|one| one.get("glyph")?.as_str()).map(str::to_string));
+        if depth > 0 {
+            list("results").for_each(|within| read(within, depth - 1, out));
+        }
+    }
+    let (mut out, mut seen) = (Vec::new(), HashSet::new());
+    read(reply, MAX_WITHIN, &mut out);
+    out.retain(|name| seen.insert(name.clone()));
+    out
 }
 
 /// `text` with `{name}` filled in.
@@ -318,7 +398,7 @@ impl Weights {
     /// before and after it.
     fn read_view(&mut self, ui: &Ui, canvas: &Response, cx: &PlaceCx<'_>, actual: f32) -> (f32, f32) {
         let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == canvas.id);
-        let space = here && cx.active && self.typing.is_none() && ui.input(|i| i.key_down(Key::Space));
+        let space = here && cx.active && self.typing.is_none() && pan::space(ui.ctx());
         let was = self.zoom;
         self.pan.read(ui, canvas, space, &mut self.zoom, &Sizes { range: ZOOM, usual: 1.0, actual });
         (was, self.zoom)
@@ -347,10 +427,15 @@ impl Weights {
         }
     }
 
-    /// Goes to the place between the drawings where `name` may turn or breaks. One that does not blend has no picture
-    /// there.
-    fn show_fault(&mut self, cx: &PlaceCx<'_>, name: &str) {
+    /// Goes to the drawing of `name` that has a flaw, or to the place between the drawings where it may turn or breaks. One
+    /// that does not blend has no picture there.
+    fn show_fault(&mut self, cx: &mut PlaceCx<'_>, name: &str) {
         let Some((fault, glyph)) = self.faults.of(name).zip(cx.view.doc.font.glyph(name)) else { return };
+        if let Some(layer) = fault.flawed() {
+            (self.mode, self.show) = (Mode::Letter, Show::Drawings);
+            cx.hold_drawing(layer);
+            return;
+        }
         if self.faults.blends(&fault)
             && let Some(at) = fault.place(&cx.view.doc, glyph)
         {
@@ -448,6 +533,9 @@ impl Place for Weights {
     }
 
     fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<WeightsWords>();
+        self.ends.offer(cx, &words);
+        self.says = Some(words);
         self.hold_asked(cx);
         if self.faults.work(cx) {
             ui.ctx().request_repaint();
@@ -533,7 +621,10 @@ impl Place for Weights {
         true
     }
 
-    fn open(&mut self, at: &Value, _: &mut PlaceCx<'_>) {
+    /// `view`: a list, or the view of one glyph or of a word. `problems`: the names of glyphs, for a list of problems with only
+    /// their rows. `master`: the layer id of the drawing to hold. `node`: a node of the glyph that gets a ring, by its place
+    /// `at` where every axis stands at `location`.
+    fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         match at.get("view").and_then(Value::as_str) {
             Some("letter") => self.mode = Mode::Letter,
             Some("word") => self.mode = Mode::Word,
@@ -545,6 +636,19 @@ impl Place for Weights {
             None => {}
         }
         self.typing = None;
+        self.marked = at.get("node").and_then(|node| Marked::read(node, cx));
+        if let Some(names) = at.get("problems").and_then(Value::as_array) {
+            self.only = Some(names.iter().filter_map(Value::as_str).take(MAX_ASKED).map(Arc::from).collect());
+        } else if at.get("glyph").is_some() {
+            self.only = None;
+        }
+        if at.get("glyph").is_some() {
+            (self.shut, self.reveal) = (false, true);
+        }
+        if let Some(layer) = at.get("master").and_then(Value::as_str) {
+            self.lists.follow = true;
+            cx.hold_drawing(layer);
+        }
     }
 
     fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
@@ -574,10 +678,19 @@ impl Place for Weights {
         if tag == ADDED && out.is_err() {
             self.hold_next = None;
         }
-        if tag == AGAIN
-            && let Some(words) = self.begun.take().filter(|_| out.is_ok())
-        {
-            cx.say_undo(words);
+        let begun = if tag == AGAIN { self.begun.take() } else { None };
+        let (Ok(reply), Some(words)) = (out, &self.says) else { return };
+        let names = if [ADDED, AGAIN, THICKER].contains(&tag) { limited(reply) } else { Vec::new() };
+        let no_room = match names.as_slice() {
+            [] => None,
+            [one] => Some(fill(words.limited_one.as_str(), "letter", &cx.view.doc.show(one))),
+            all => Some(fill(words.limited_many.as_str(), "count", &all.len().to_string())),
+        };
+        match (begun, no_room) {
+            (Some(begun), Some(no_room)) => cx.say_undo(format!("{begun} {no_room}")),
+            (Some(begun), None) => cx.say_undo(begun),
+            (None, Some(no_room)) => cx.say_open(no_room, names.into_iter().take(MAX_OPENED).collect()),
+            (None, None) => {}
         }
     }
 

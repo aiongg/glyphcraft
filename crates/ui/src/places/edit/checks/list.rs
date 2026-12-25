@@ -5,13 +5,13 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use craft_ext::ui::runtime::shown::passes;
+use craft_ext::ui::runtime::shown::{is_recent, passes};
 use egui::{Align2, Rect, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_model::Font;
 
 use super::found::{About, Kind, Letter};
 use super::plain::PlainWords;
-use super::{Act, Answer, At, Checks, ChecksWords, Shows, found, now, tint};
+use super::{Act, Answer, At, Checks, ChecksWords, Shows, dents, found, now, tint};
 use crate::places::PlaceCx;
 use crate::places::kit::controls::focus_ring;
 use crate::places::kit::panel::{self, HeadIcon, RowTurn, Section, Segment, Strip, StripPick};
@@ -20,6 +20,9 @@ use crate::places::release::work::Checked;
 use crate::places::shared::cell::{self, Cell};
 use crate::places::tokens::{Look, bold, font, part, size};
 use crate::shell::font_audit::run::Severity;
+
+/// Most kinks the row of theirs shows.
+const DENTS: usize = 40;
 
 /// What a list was made from.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,14 +33,6 @@ pub struct ListKey {
     /// Only this letter.
     pub here: Option<Arc<str>>,
     pub ignored: bool,
-    /// Also what makes no file wrong.
-    pub details: bool,
-}
-
-impl ListKey {
-    fn wants(&self, kind: &Kind) -> bool {
-        self.details || kind.fault()
-    }
 }
 
 /// A kind of fault with the letters that show, and the numbers of those.
@@ -58,12 +53,12 @@ pub struct List {
 impl Row {
     fn of(kind: &Arc<Kind>, key: &ListKey) -> Option<Row> {
         if kind.about == About::Font {
-            let shows = (kind.count > 0 && key.wants(kind)) || (key.ignored && kind.ignored > 0);
+            let shows = kind.count > 0 || (key.ignored && kind.ignored > 0);
             let row = Row { kind: Arc::clone(kind), letters: Vec::new(), count: kind.count, fixable: kind.fixable };
             return (shows && key.here.is_none()).then_some(row);
         }
         // A letter with open faults stands once, although others of its faults are ignored.
-        let open = |letter: &Letter| !letter.ignored && key.wants(kind);
+        let open = |letter: &Letter| !letter.ignored;
         let named: HashSet<&Arc<str>> = if key.ignored { kind.letters.iter().filter(|l| open(l)).map(|l| &l.name).collect() } else { HashSet::new() };
         let mut row = Row { kind: Arc::clone(kind), letters: Vec::new(), count: 0, fixable: 0 };
         for (i, letter) in kind.letters.iter().enumerate() {
@@ -129,6 +124,11 @@ impl Checks {
     /// for, and where it stands outside the dock.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, files: bool) {
         let words = Env::of(ui).words::<ChecksWords>();
+        let opens = !self.shown.is_some_and(|shown| is_recent(ui.ctx(), shown));
+        // Whoever follows the dot at the icon finds what it stands for.
+        if !std::mem::take(&mut self.led) && opens && !files && self.troubles(cx) > 0 {
+            self.shows = Shows::Glyph;
+        }
         self.shown = Some(passes(ui.ctx()));
         self.words = Some(Arc::clone(&words));
         self.plain = Some(Env::of(ui).words::<PlainWords>());
@@ -279,7 +279,9 @@ impl Checks {
         } else {
             line.show(ui)
         };
-        if selected {
+        if selected && row.shown().any(|(_, letter)| !letter.dents.is_empty()) {
+            self.dents(ui, cx, words, row, acts);
+        } else if selected {
             self.strip(ui, cx, row, acts);
         }
         let of = || Arc::clone(kind);
@@ -298,6 +300,32 @@ impl Checks {
         // One letter stands for all: those a button names go together, and a list can have thousands.
         let open = |fixable: bool| row.shown().map(|(_, letter)| letter).find(|letter| !letter.ignored && (!fixable || letter.fixable > 0));
         self.waits(&row.kind, None) || [open(false), open(true)].into_iter().flatten().any(|letter| self.waits(&row.kind, Some(&letter.name)))
+    }
+
+    /// The kinks of the selected row, under its name: a line for each, with its glyph and the two drawings it is between.
+    fn dents(&self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &ChecksWords, row: &Row, acts: &mut Vec<Act>) {
+        let (doc, ink) = (&cx.view.doc, cx.ink);
+        let all = || row.shown().flat_map(|(i, letter)| letter.dents.iter().enumerate().map(move |(nth, dent)| (i, nth, letter, dent)));
+        // The picture stands under the name of the row.
+        let indent = size::icon() + part::S;
+        for (i, nth, letter, dent) in all().take(DENTS) {
+            let glyph = doc.font.glyph(&letter.name).map(|glyph| &**glyph);
+            let [one, other] = dent.between.each_ref().map(|id| dents::called(doc, glyph, id));
+            let between = format!("{one} – {other}");
+            let paint = |ui: &Ui, room: Rect| {
+                let (look, room) = (Look::of(ui), room.with_min_x(room.left() + indent).shrink2(vec2(0.0, part::XS)));
+                cell::fitted(ui.painter(), look, &cx.view, ink, &letter.name, (room, room.height() / cx.view.em() as f32), look.ink);
+            };
+            let line = panel::Row::new(("checks.dent", i, nth), &letter.name).paint(indent + part::PICTURE, &paint).quiet(&between);
+            let (response, turn) = line.show(ui);
+            response.on_hover_text(words.kink.fill(&[("one", one.as_str()), ("other", other.as_str())]));
+            acts.extend(turn.map(|_| Act::Dent(Arc::clone(&row.kind), i, nth)));
+        }
+        let more = all().count().saturating_sub(DENTS);
+        if more > 0 {
+            let (_, turn) = panel::Row::new("checks.dents.more", &format!("+{more}")).paint(indent, &|_, _| ()).show(ui);
+            acts.extend(turn.map(|_| Act::Grid(self.label(&row.kind).to_string(), glyphs([row], &doc.font))));
+        }
     }
 
     /// The glyphs or the pairs of the selected row, under its name.
@@ -336,7 +364,9 @@ fn pairs(ui: &mut Ui, cx: &PlaceCx<'_>, row: &Row) -> Option<Option<usize>> {
     let number_wide =
         |left: usize| (lay(ui.painter(), &number(left), bold(part::OVER_LIST), look.quiet).size().x.ceil() + 2.0 * part::XS).max(part::STRIP_LEAST);
     let kept = number_wide(row.letters.len());
-    let mut stand: Vec<(usize, [&Arc<str>; 2], Option<[f32; 2]>, String, Rect)> = Vec::new();
+    // The place in the list, the two names, their widths as cells, the title and the room.
+    type Stand<'a> = (usize, [&'a Arc<str>; 2], Option<[f32; 2]>, String, Rect);
+    let mut stand: Vec<Stand<'_>> = Vec::new();
     let mut left = area.left();
     for (nth, (i, letter)) in row.shown().enumerate() {
         let Some(second) = &letter.second else { continue };

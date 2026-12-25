@@ -1,7 +1,9 @@
 //! Glyph menu: adding and removing glyphs, code points, locking.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
+use glyphcraft_features::left_out::take_out;
 use glyphcraft_hinting::{RemapMode, RemapReport, Renumbered, remap_layer};
 use glyphcraft_model::attach::{self, used_glyph};
 use glyphcraft_model::corner::{self, CornerHint, CornerTarget};
@@ -16,7 +18,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "glyph.newGlyph",
-            "New Glyph",
+            "New Glyph…",
             ["Glyph"],
             Some("Cmd+Alt+Shift+N"),
             "{name?: string, unicodes?: [hex | number], width?: number} add an empty glyph with a layer for every master, at the place the default sort order gives it among the glyphs already there (the others keep their order). name: at most 255 bytes, no control characters; defaults to newGlyph (newGlyph.001, .002… when taken). unicodes: default the code point the glyph data gives the name. width: 0 to 65535, for every master; by default each master's layer takes the Default Layer Width parameter's entry for the glyph's script, else its entry without a script, else 600 (1000 for a CJK glyph, 200 for a `_corner.` glyph) → {name, index, unicodes}",
@@ -28,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Glyph",
             ["Glyph"],
             Some("Cmd+Delete"),
-            "{glyphs: [names], components?: \"remove\" | \"decompose\", metricsKeys?: \"dissolve\" | \"keep\", confirm?: bool (default true)} removes glyphs from the font. When glyphs that stay use a removed glyph as a component, or as a corner, cap, segment component or brush, `components` must say what happens to those uses: remove deletes them, decompose turns them into outlines first (corners, caps, segment components and brushes are fitted into their paths; one that cannot be fitted refuses the removal). Hints on the changed layers keep their nodes. When metrics keys of glyphs that stay point at a removed glyph, `metricsKeys` must say whether those keys are dissolved or kept. Without a needed answer the command refuses and names it. Kerning pairs and feature code that name a removed glyph stay. confirm: false changes nothing and reports what the answers would cover → {removed: [names], usedAsComponent: [{glyph, layer, component}], usedAsAttachment: [{glyph, layer, kind: \"corner\" | \"cap\" | \"segment\" | \"brush\", name}], metricsKeys: [{glyph, layer?, key, value}], usedInCode?: [{name, place}] (with confirm: false: where prefixes, classes and features written by hand name a removed glyph), needs: [\"components\" | \"metricsKeys\"]}",
+            "{glyphs: [names], components?: \"remove\" | \"decompose\", metricsKeys?: \"dissolve\" | \"keep\", featureCode?: \"remove\" | \"keep\" (default keep), confirm?: bool (default true)} removes glyphs from the font. When glyphs that stay use a removed glyph as a component, or as a corner, cap, segment component or brush, `components` must say what happens to those uses: remove deletes them, decompose turns them into outlines first (corners, caps, segment components and brushes are fitted into their paths; one that cannot be fitted refuses the removal). Hints on the changed layers keep their nodes. When metrics keys of glyphs that stay point at a removed glyph, `metricsKeys` must say whether those keys are dissolved or kept. Without a needed answer the command refuses and names it. featureCode: remove takes the rules that need a removed glyph out of the prefixes, classes and features written by hand, with the lookups and entries left empty and what calls them, and the glyph out of their classes; keep leaves the code, which then does not compile. Kerning pairs that name a removed glyph stay. confirm: false changes nothing and reports what the answers would cover → {removed: [names], rulesRemoved?: [{place, rule}] (with featureCode remove), usedAsComponent: [{glyph, layer, component}], usedAsAttachment: [{glyph, layer, kind: \"corner\" | \"cap\" | \"segment\" | \"brush\", name}], metricsKeys: [{glyph, layer?, key, value}], usedInCode?: [{name, place}] (with confirm: false: where prefixes, classes and features written by hand name a removed glyph), needs: [\"components\" | \"metricsKeys\"]}",
             has_doc,
             remove_glyph
         )
@@ -389,6 +391,11 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         Some("keep") => Some(false),
         Some(other) => return Err(p.bad(format!("`metricsKeys` must be \"dissolve\" or \"keep\", got \"{other}\""))),
     };
+    let clean_code = match p.opt_str("featureCode")? {
+        None | Some("keep") => false,
+        Some("remove") => true,
+        Some(other) => return Err(p.bad(format!("`featureCode` must be \"remove\" or \"keep\", got \"{other}\""))),
+    };
     let confirm = p.bool_or("confirm", true)?;
     let doomed: HashSet<&str> = names.iter().map(String::as_str).collect();
     let References { components: uses, attachments, keys } = references(font, &doomed);
@@ -465,6 +472,13 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
             rewrites.push((glyph.to_string(), id.to_string(), fg, bg));
         }
     }
+    let code = if clean_code {
+        let data = s.glyph_data()?;
+        Some(take_out(font, Some(&data), &doomed).map_err(|e| p.bad(format!("the feature code cannot be read: {e}")))?)
+    } else {
+        None
+    };
+    let (new_features, rules) = code.map(|code| (Some(code.features), code.rules)).unwrap_or_default();
     let dissolving: Vec<&KeyUse> = if dissolve == Some(true) { keys.iter().collect() } else { Vec::new() };
     s.edit("Remove Glyph", |font| {
         for (glyph, layer_id, fg, bg) in rewrites {
@@ -497,10 +511,21 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         for name in &names {
             font.remove_glyph(name)?;
         }
+        if let Some(features) = new_features
+            && *font.features != features
+        {
+            font.features = Arc::new(features);
+        }
         Ok(())
     })?;
     s.hints_renumbered(done);
-    Ok(json!({"removed": names, "usedAsComponent": uses_json, "usedAsAttachment": attachments_json, "metricsKeys": keys_json, "needs": []}))
+    let mut out =
+        json!({"removed": names, "usedAsComponent": uses_json, "usedAsAttachment": attachments_json, "metricsKeys": keys_json, "needs": []});
+    if clean_code && let Some(out) = out.as_object_mut() {
+        let rules: Vec<Value> = rules.iter().map(|r| json!({"place": r.place, "rule": r.rule})).collect();
+        out.insert("rulesRemoved".into(), json!(rules));
+    }
+    Ok(out)
 }
 
 fn set_unicodes(s: &mut Session, p: &Value) -> Result<Value> {

@@ -319,8 +319,8 @@ fn a_file_layer_goes_into_the_font_that_asked() {
     }
 }
 
-/// Artwork from a drawing program goes into the letter that is open in Edit, on the weight shown, whatever its file is called.
-/// In Proof no letter is open, and a file goes by its name.
+/// Artwork from a drawing program shows in the window Import Outlines as a part of the letter that is open in Edit, whatever
+/// its file is called, and goes on the weight shown. In Proof no letter is open, and the file becomes a glyph of its own.
 #[test]
 fn artwork_goes_into_the_open_letter() {
     let dir = std::env::temp_dir().join(format!("glyphcraft-ui-artwork-{}", std::process::id()));
@@ -340,15 +340,24 @@ fn artwork_goes_into_the_open_letter() {
         answering(&mut t, vec![Picked::Paths(vec![file.clone()])]);
         t.ok("ui.menu.invoke", json!({"command": "file.importOutlines"}));
         t.frames(4);
-        go(&mut t, json!({"place": "proof"}));
+        assert_eq!([shapes(&t, "n")[1], shapes(&t, "o")[0]], [before[0][1], before[1][0]], "nothing is added yet");
+        if *file == files[0] {
+            press(&mut t, "Import into n");
+            t.frames(4);
+            go(&mut t, json!({"place": "proof"}));
+        } else {
+            press(&mut t, "Import 1 Glyph");
+            t.frames(4);
+        }
     }
     let [n, o] = before;
-    assert_eq!([shapes(&t, "n"), shapes(&t, "o")], [[n[0] + 1, n[1]], [o[0] + 1, o[1]]]);
+    assert_eq!([shapes(&t, "n"), shapes(&t, "o")], [[n[0] + 1, n[1]], o]);
     let font = font(&t);
+    assert!(font.glyph("o.1").is_some(), "{}", t.app.status);
     let drawn = font.glyph("n").unwrap().layers.iter().find(|l| l.id == font.masters[0].id).unwrap();
     let Some(Shape::Path(path)) = drawn.shapes.last() else { panic!("no path") };
     let ys = path.nodes.iter().map(|n| n.y);
-    assert_eq!((ys.clone().fold(f64::MAX, f64::min), ys.fold(f64::MIN, f64::max)), (0.0, 700.0), "on the baseline");
+    assert_eq!((ys.clone().fold(f64::MAX, f64::min), ys.fold(f64::MIN, f64::max)), (-200.0, 800.0), "from the descender to the ascender");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

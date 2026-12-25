@@ -26,6 +26,15 @@ fn has_text(fixture: &Fixture, text: &str) -> bool {
     fixture.texts().iter().any(|painted| painted.text == text)
 }
 
+/// Whether each run of `text` is cut, in the order they are painted. The fixture knows only the cuts craft makes itself.
+fn cuts(fixture: &mut Fixture, text: &str) -> Vec<bool> {
+    let cut = |shape: &egui::Shape| match shape {
+        egui::Shape::Text(run) if run.galley.job.text == text => Some(run.galley.elided),
+        _ => None,
+    };
+    fixture.frame_shapes().iter().filter_map(cut).collect()
+}
+
 #[test]
 fn a_dragged_number_is_one_step_that_begins_and_ends_and_a_typed_one_is_entered_at_once() {
     let (mut fixture, given) = shown(|ui| {
@@ -47,14 +56,13 @@ fn a_dragged_number_is_one_step_that_begins_and_ends_and_a_typed_one_is_entered_
 #[test]
 fn a_number_in_a_narrow_field_is_not_cut_and_its_sign_gives_way() {
     for (value, words) in [(26.0, "26"), (1032.0, "1032"), (-1032.0, "\u{2212}1032")] {
-        let (fixture, _) = shown(move |ui| {
+        let (mut fixture, _) = shown(move |ui| {
             let mut pane = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_size(ui.max_rect().min, vec2(208.0, 100.0))));
             let [rect, ..] = three(&mut pane);
             assert_eq!(rect.width(), 64.0);
             Number::new("Width", Some(value)).letter("W").show(&mut pane, rect)
         });
-        let number = fixture.texts().iter().find(|painted| painted.text == words).unwrap();
-        assert!(!number.elided, "{words}");
+        assert_eq!(cuts(&mut fixture, words), [false], "{words}");
         assert_eq!(has_text(&fixture, "W"), value > 0.0, "{words}");
     }
 }
@@ -102,6 +110,25 @@ fn the_unit_of_a_number_gives_way_to_its_arrows() {
     assert!(has_text(&fixture, "28") && !has_text(&fixture, "pt"));
 }
 
+/// Two names that begin alike are told apart at the pointer; one that is whole says nothing twice.
+#[test]
+fn a_name_that_is_cut_stands_whole_at_the_pointer() {
+    let long = "uni066E.fina.connected-to-the-following-letter";
+    for (name, painted) in [(long, &[true, false][..]), ("alef", &[false][..])] {
+        let (mut fixture, _) = shown(move |ui| {
+            let rect = one(ui);
+            super::super::lay_line(ui, rect.left_center(), name, crate::places::tokens::font(part::TEXT), Look::of(ui).text, 80.0);
+            Some(rect)
+        });
+        let at = fixture.texts()[0].rect.center();
+        fixture.frame(vec![egui::Event::PointerMoved(at)]);
+        for _ in 0..120 {
+            fixture.frame(Vec::new());
+        }
+        assert_eq!(cuts(&mut fixture, name), painted, "{name}");
+    }
+}
+
 #[test]
 fn an_id_of_its_own_moves_nothing_under_a_control() {
     let (fixture, _) = shown(|ui| {
@@ -120,7 +147,9 @@ fn what_an_empty_list_says_has_a_name() {
         empty(ui, "No problems");
         None::<()>
     });
-    assert!(fixture.by_label("No problems").is_some());
+    // The words of a label are its value, and `by_label` looks for names alone.
+    let tree = fixture.tree();
+    assert!(tree.keys().into_iter().any(|key| tree.value_of(key) == Some("No problems")));
 }
 
 #[test]
@@ -296,4 +325,27 @@ fn a_list_with_a_search_opens_at_its_value_and_enter_takes_the_first_one_found()
     fixture.key(Key::Enter, Modifiers::NONE).settle();
     assert_eq!(*given.borrow(), [7]);
     assert!(fixture.by_label("Find Language").is_none(), "it closed");
+}
+
+#[test]
+fn a_relative_field_takes_a_change_and_a_part() {
+    for (now, low, text, to) in [
+        (400.0, 0.1, "+10", 410.0),
+        (400.0, 0.1, "-10", 390.0),
+        (400.0, 0.1, "+5%", 420.0),
+        (400.0, 0.1, "105%", 420.0),
+        (400.0, 0.1, "250", 250.0),
+        (400.0, f64::NEG_INFINITY, "-10", -10.0),
+        (400.0, f64::NEG_INFINITY, "+-10", 390.0),
+        (400.0, 0.1, "+-5%", 380.0),
+    ] {
+        let (mut fixture, given) = shown(move |ui| {
+            let rect = one(ui);
+            Number::new("Width", Some(now)).relative("").range(low..=f64::INFINITY).show(ui, rect)
+        });
+        let field = fixture.by_label("Width").unwrap();
+        fixture.click(&field).settle();
+        fixture.type_text(text).key(Key::Enter, Modifiers::NONE).settle();
+        assert_eq!(*given.borrow(), [Turn::Put(to)], "{text}");
+    }
 }

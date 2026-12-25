@@ -9,6 +9,7 @@
 //! - Transform Metrics (`dialog.transformMetrics`, Glyph › Transform Metrics): one advance width, or new sidebearings,
 //!   for the selected glyph layers. The Width checkbox chooses the mode: on sends `width` and `onBothSides`; off sends
 //!   `lsb` and `rsb` for the sides whose checkboxes are on, and `relative`. It opens on a change of nothing.
+//! - `dialog.simplifyPath`: Simplify Path, a slider ([`super::simplify`]).
 //! - The stem filters: Adjust Stems, Change Weight, Condense / Extend and Change x-Height, each previewed as its
 //!   `filter.*` command runs it. Adjust Stems shows one rule per direction; the command takes more rules over the
 //!   control channel. Change Weight sends its zone fields only with the custom method. Condense / Extend sends
@@ -59,6 +60,7 @@ pub const SPECS: &[DialogSpec] = &[
         Fields::Shaped(Shaped { fields: condense_fields, given: condense_given, params: condense_params, link: no_link }),
     ),
     DialogSpec::new("dialog.filterChangeXHeight", "Change x-Height", "filter.changeXHeight", Fields::Fixed(x_height_fields)),
+    DialogSpec::new("dialog.simplifyPath", "Simplify Path", "path.simplify", Fields::Fixed(super::simplify::fields)),
     // Edit › Find › Replace Outline….
     DialogSpec::new("dialog.findOutline", "Replace Outline", REPLACE_COMMAND, Fields::Fixed(replace_fields))
         .run_on_ok()

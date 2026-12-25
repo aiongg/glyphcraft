@@ -5,8 +5,8 @@
 //! |---|---|
 //! | Select, Lasso | the bounding box, flips, making one shape of several |
 //! | Convert Node | what a click makes, and whether the handles stay |
-//! | the pens | the kind of curves, and drawing a stroke |
-//! | Pencil | smoothing, thickness |
+//! | the pens | the kind of curves, drawing a stroke, the thickness of the selected stroke or the next |
+//! | Pencil | smoothing of the line just drawn, thickness as with the pens |
 //! | Stroke Thickness | at the node or the whole stroke, and which edges |
 //! | Pixel | the grid of the font |
 //! | Rectangle, Ellipse | which of them, and the size a click makes |
@@ -20,25 +20,34 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
+use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
+use glyphcraft_geom::grid_step;
 use glyphcraft_model::curve_type::quadratic_curves;
 use glyphcraft_tools::options::{Convert, Cut, Edges, Hint, Measures};
+use glyphcraft_tools::pencil::node_json;
 use glyphcraft_tools::rapid::RapidMode;
 use glyphcraft_tools::spiro::Spiro;
 use glyphcraft_tools::tt_instructor::TtDirection;
 use glyphcraft_tools::{Modifiers, ToolOptions};
 use serde_json::{Value, json};
 
+use super::is_between;
 use super::options::{Hints, NOTES};
 use crate::app::Msg;
 use crate::app::catalog::SELECT_TOOL;
-use crate::app::models::palette::TransformModel;
+use crate::app::models::palette::{StrokeModel, TransformModel};
+use crate::app::targets::no_drawing;
 use crate::canvas::{hinting, hoi};
 use crate::places::PlaceCx;
-use crate::places::edit::bar::{self, act, grid, icon, icons, label, line, number, option, set, shown, take};
+use crate::places::edit::Canvas;
+use crate::places::edit::bar::{self, act, build, builder, grid, icon, icons, label, line, number, option, set, shown};
 use crate::places::kit::Icon;
-use crate::places::kit::panel::{Button, Choice, IconButton, List, Number, Segment, Slider, follow};
+use crate::places::kit::panel::{Button, Choice, IconButton, List, Number, Segment, Slider, Turn, follow};
+use crate::places::properties::arrange;
+use crate::places::properties::hand::Hand;
 use crate::places::shared::axis_names;
 use crate::places::shared::turned;
+use crate::shell::every_master;
 
 craft::ui::words! {
     pub struct ToolBarWords {
@@ -132,23 +141,23 @@ pub enum Pick {
     Hints(Hints),
 }
 
-/// The bar of the tool behind `button`; `hints` is the format one hints in.
-pub fn show(ui: &mut Ui, button: &str, hints: Hints, cx: &mut PlaceCx<'_>) -> Option<Pick> {
+/// The bar of the tool behind `button`, which works on `canvas`; `hints` is the format one hints in.
+pub fn show(ui: &mut Ui, button: &str, hints: Hints, canvas: &Canvas, cx: &mut PlaceCx<'_>) -> Option<Pick> {
     let all = Env::of(ui).words::<ToolBarWords>();
     let words = &*all;
     match button {
         "select" | "lasso" => select(ui, cx, words),
         "convert" => convert(ui, cx, words),
-        "pen" => pens(ui, cx, words),
+        "pen" => pens(ui, canvas, cx, words),
         "rapid" => {
             rapid(ui, cx, words);
-            pens(ui, cx, words);
+            pens(ui, canvas, cx, words);
         }
         "spiro" => {
             spiro(ui, cx, words);
-            pens(ui, cx, words);
+            pens(ui, canvas, cx, words);
         }
-        "pencil" => pencil(ui, cx, words),
+        "pencil" => pencil(ui, canvas, cx, words),
         "thickness" => thickness(ui, cx, words),
         "pixel" => pixel(ui, cx, words),
         "shapes" | "oval" => return shapes(ui, button, cx, words),
@@ -165,15 +174,25 @@ pub fn show(ui: &mut Ui, button: &str, hints: Hints, cx: &mut PlaceCx<'_>) -> Op
     None
 }
 
-/// What the command `id` gets to transform what is selected, or the whole layer.
-fn transform(cx: &mut PlaceCx<'_>, id: &str, mut extra: Value) {
+/// Why nothing can be changed here: the weight one holds has no drawing of its own.
+fn why_off(cx: &PlaceCx<'_>) -> Option<String> {
+    is_between(cx).then(|| cx.view.weight().map(|weight| no_drawing(&weight.name))).flatten()
+}
+
+/// Transforms what is selected, or the whole layer, by the command `id`.
+fn transform(cx: &mut PlaceCx<'_>, id: &str, extra: Value) {
+    let message = transformation(cx, id, extra);
+    act(cx, message);
+}
+
+/// The message that does so.
+fn transformation(cx: &mut PlaceCx<'_>, id: &str, mut extra: Value) -> Option<Msg> {
     let model: &TransformModel = &cx.old_window().models.palette.transform;
     let origin: Value = serde_json::from_str(&model.origin).unwrap_or(Value::Null);
     if let Some(extra) = extra.as_object_mut() {
         extra.insert("origin".into(), origin);
     }
-    let message = model.targets.as_ref().map(|targets| targets.run(id, extra));
-    act(cx, message);
+    model.targets.as_ref().map(|targets| targets.run(id, extra))
 }
 
 fn select(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
@@ -182,19 +201,19 @@ fn select(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
         cx.run("view.showBoundingBox", json!({ "on": !on }));
     }
     line(ui);
+    let why = why_off(cx);
     let model = &cx.old_window().models.palette.transform;
     let (none, one) = (model.targets.is_none(), model.boolean.is_none());
+    let only = every_master::at_hand(cx.old_window()).map(|(_, name)| every_master::only_in(&name));
     for (sign, name, id) in [
         (Icon::MirrorAcross, words.flip_across.as_str(), "transform.mirrorHorizontal"),
         (Icon::MirrorDown, words.flip_down.as_str(), "transform.mirrorVertical"),
     ] {
-        if icon(ui, IconButton::new(sign, name).off(none)) {
+        if let Some(reach) = builder(ui, IconButton::new(sign, name).off(none).off_for(why.as_deref()), only.as_deref()) {
             // Selected corner components flip where they are.
             let corners = cx.old_window().models.palette.transform.corners.as_ref().map(|corners| Msg::run(id, corners.with(json!({}))));
-            match corners {
-                Some(message) => act(cx, Some(message)),
-                None => transform(cx, id, json!({})),
-            }
+            let message = corners.or_else(|| transformation(cx, id, json!({})));
+            build(cx, message, reach);
         }
     }
     line(ui);
@@ -204,9 +223,9 @@ fn select(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
         (Icon::Intersect, words.intersect.as_str(), "transform.booleanIntersect"),
         (Icon::Exclude, words.exclude.as_str(), "transform.booleanExclude"),
     ] {
-        if icon(ui, IconButton::new(sign, name).off(one)) {
+        if let Some(reach) = builder(ui, IconButton::new(sign, name).off(one).off_for(why.as_deref()), only.as_deref()) {
             let message = cx.old_window().models.palette.transform.boolean.as_ref().map(|targets| targets.run(id, json!({})));
-            act(cx, message);
+            build(cx, message, reach);
         }
     }
 }
@@ -267,7 +286,7 @@ fn spiro(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     line(ui);
 }
 
-fn pens(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
+fn pens(ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let now = bar::options(cx);
     let quadratic = draws_quadratic(cx, &now);
     let kinds = [Segment::icon(false, Icon::Cubic, words.cubic.as_str()), Segment::icon(true, Icon::Quadratic, words.quadratic.as_str())];
@@ -278,21 +297,125 @@ fn pens(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     if icon(ui, IconButton::new(Icon::AsStroke, words.as_stroke.as_str()).on(now.as_stroke)) {
         set(cx, "asStroke", json!(!now.as_stroke));
     }
-    let field = Number::new(words.thickness.as_str(), Some(now.stroke)).icon(Icon::StrokeWidth).range(ToolOptions::STROKE);
-    option(ui, cx, "stroke", field.off(!now.as_stroke), now.stroke, FIELD);
+    let selected = Line::of(canvas, cx);
+    stroke_width(ui, cx, words, selected.as_ref(), *ToolOptions::STROKE.start(), !now.as_stroke, |options| &mut options.stroke);
 }
 
-fn pencil(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
-    let now = bar::options(cx);
+/// The one path that is selected.
+struct Line {
+    hand: Hand,
+    shape: usize,
+}
+
+impl Line {
+    fn of(canvas: &Canvas, cx: &mut PlaceCx<'_>) -> Option<Line> {
+        let hand = Hand::of(Some(canvas), cx)?;
+        match arrange::paths(&hand)?.as_slice() {
+            [shape] if hand.path(*shape).is_some_and(|path| !path.info.locked) => Some(Line { shape: *shape, hand }),
+            _ => None,
+        }
+    }
+
+    /// The smoothing it was drawn with, while nobody has touched its nodes.
+    fn smoothing(&self, cx: &mut PlaceCx<'_>) -> Option<f64> {
+        let settings = &self.hand.font().info.settings;
+        let step = grid_step(settings.grid_length.unwrap_or(1.0), settings.grid_sub_division.unwrap_or(1.0));
+        cx.old_window().tools.toolbox.drawn()?.smoothing_of(self.hand.path(self.shape)?, step)
+    }
+
+    /// `id` with `extra` for this path.
+    fn command(&self, id: &str, mut extra: Value) -> CommandRef {
+        if let Some(extra) = extra.as_object_mut() {
+            extra.insert("shapes".into(), json!([self.shape]));
+        }
+        CommandRef::with_params(id, self.hand.own(&extra))
+    }
+
+    /// Its nodes with `smoothing`, from the positions of the hand.
+    fn drawn_again(&self, cx: &mut PlaceCx<'_>, smoothing: f64) -> Option<CommandRef> {
+        let app = cx.old_window();
+        let quadratic = app.tools.options.quadratic;
+        let nodes: Vec<Value> = app.tools.toolbox.drawn()?.draw(smoothing)?.iter().map(node_json).collect();
+        let mut extra = json!({ "nodes": nodes });
+        if let (Some(quadratic), Some(extra)) = (quadratic, extra.as_object_mut()) {
+            extra.insert("curve".into(), json!(if quadratic { "quadratic" } else { "cubic" }));
+        }
+        Some(self.command("path.setNodes", extra))
+    }
+}
+
+/// Smoothing changes the line that was just drawn, from the positions of the hand, and holds for the next line too.
+fn pencil(ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
+    let selected = Line::of(canvas, cx);
+    // While a value is dragged, the font shows what the last one gave.
+    let held = cx.slot.with("pencil smooths");
+    let going = cx.changing() && ui.data(|d| d.get_temp::<bool>(held)).unwrap_or(false);
+    let smoothed = selected.as_ref().and_then(|line| line.smoothing(cx));
+    if let Some(smoothing) = smoothed {
+        cx.old_window().tools.options.smoothing = smoothing;
+    }
+    let now = bar::options(cx).smoothing;
     label(ui, words.smoothing.as_str());
-    let field = Number::new(words.smoothing.as_str(), Some(now.smoothing)).unit("%").decimals(0).range(0.0..=100.0);
+    let field = Number::new(words.smoothing.as_str(), Some(now)).unit("%").decimals(0).range(0.0..=100.0);
     let track = bar::room(ui, LONG);
     let slid = Slider::new(field.clone()).track(ui, track);
-    take(ui, cx, "smoothing", now.smoothing, slid);
-    option(ui, cx, "smoothing", field, now.smoothing, FIELD);
+    let turn = number(ui, field, FIELD).or(slid);
+    if let Some(turn) = turn {
+        let value = turned::value(ui, cx.slot.with(("tool option", "smoothing")), now, turn);
+        if let Some(value) = value {
+            cx.old_window().tools.options.smoothing = value;
+        }
+        if let Some(line) = selected.as_ref().filter(|_| smoothed.is_some() || going) {
+            ui.data_mut(|d| d.insert_temp(held, matches!(turn, Turn::Begin | Turn::To(_))));
+            match value.and_then(|value| line.drawn_again(cx, value)) {
+                Some(command) => follow(cx, words.smoothing.as_str(), turn, |_| command.clone()),
+                None if matches!(turn, Turn::Begin) => cx.begin(words.smoothing.as_str()),
+                None if matches!(turn, Turn::Done(_)) => cx.commit(),
+                None => {}
+            }
+        }
+    }
     line(ui);
-    let field = Number::new(words.thickness.as_str(), Some(now.pencil_stroke)).icon(Icon::StrokeWidth);
-    option(ui, cx, "pencilStroke", field.range(0.0..=*ToolOptions::STROKE.end()), now.pencil_stroke, FIELD);
+    stroke_width(ui, cx, words, selected.as_ref(), 0.0, false, |options| &mut options.pencil_stroke);
+}
+
+/// The field for the thickness of a stroke, from `least` on: that of the selected path when it has one, and always `next`, the
+/// one for the next line. Without a stroke there it is `off` when the tool draws none.
+fn stroke_width(
+    ui: &mut Ui,
+    cx: &mut PlaceCx<'_>,
+    words: &ToolBarWords,
+    selected: Option<&Line>,
+    least: f64,
+    off: bool,
+    next: fn(&mut ToolOptions) -> &mut f64,
+) {
+    let name = words.thickness.as_str();
+    let stroke = StrokeModel::clone(&cx.old_window().models.palette.stroke);
+    // In a full-color layer the thickness stands with the color of the stroke.
+    let selected = selected.filter(|line| line.hand.layer().and_then(kinds::kind) != Some(ColorLayerKind::FullColor));
+    let thick = stroke.width.filter(|_| stroke.stroked && selected.is_some());
+    // A value dragged to 0 takes the stroke away until it is dragged on.
+    let held = cx.slot.with("stroke of the selected path");
+    let going = cx.changing() && ui.data(|d| d.get_temp::<bool>(held)).unwrap_or(false);
+    let now = match thick {
+        Some(width) => {
+            *next(&mut cx.old_window().tools.options) = width;
+            width
+        }
+        None => *next(&mut cx.old_window().tools.options),
+    };
+    let on = thick.is_some() || going;
+    let field = Number::new(name, Some(now)).icon(Icon::StrokeWidth).range(least..=*ToolOptions::STROKE.end()).off(off && !on);
+    let Some(turn) = number(ui, field, FIELD) else { return };
+    if let Some(value) = turned::value(ui, cx.slot.with(("tool option", "thickness")), now, turn) {
+        *next(&mut cx.old_window().tools.options) = value;
+    }
+    if let Some(line) = selected.filter(|_| on) {
+        ui.data_mut(|d| d.insert_temp(held, matches!(turn, Turn::Begin | Turn::To(_))));
+        let width = |to: f64| if to > 0.0 { json!(to) } else { Value::Null };
+        follow(cx, name, turn, |to| line.command("path.setStroke", json!({ "width": width(to) })));
+    }
 }
 
 fn thickness(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
@@ -380,6 +503,7 @@ fn copy(ui: &mut Ui, words: &ToolBarWords) {
 }
 
 fn rotate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
+    let why = why_off(cx);
     let model = &cx.old_window().models.palette.transform;
     let (angle, none) = (model.rotate, model.targets.is_none());
     let field = Number::new(words.angle.as_str(), Some(angle)).icon(Icon::Angle).unit("°").range(-MAX_ANGLE..=MAX_ANGLE);
@@ -388,7 +512,7 @@ fn rotate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
         (Icon::RotateCcw, words.turn_left.as_str(), "transform.rotateCounterclockwise"),
         (Icon::RotateCw, words.turn_right.as_str(), "transform.rotateClockwise"),
     ] {
-        if icon(ui, IconButton::new(sign, name).off(none)) {
+        if icon(ui, IconButton::new(sign, name).off(none).off_for(why.as_deref())) {
             transform(cx, id, json!({ "angle": angle }));
         }
     }
@@ -396,6 +520,7 @@ fn rotate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
 }
 
 fn scale(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
+    let why = why_off(cx);
     let model = &cx.old_window().models.palette.transform;
     let ([by, _], none) = (model.scale, model.targets.is_none());
     let field = Number::new(words.scale.as_str(), Some(by)).icon(Icon::Scale).unit("%").range(1.0..=MAX_SCALE);
@@ -403,7 +528,7 @@ fn scale(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     // Below 100 % the factor itself makes things smaller, and its reverse larger.
     let (smaller, larger) = if by < 100.0 { ("transform.scale", "transform.reverseScale") } else { ("transform.reverseScale", "transform.scale") };
     for (sign, name, id) in [(Icon::ScaleDown, words.smaller.as_str(), smaller), (Icon::ScaleUp, words.larger.as_str(), larger)] {
-        if icon(ui, IconButton::new(sign, name).off(none)) {
+        if icon(ui, IconButton::new(sign, name).off(none).off_for(why.as_deref())) {
             transform(cx, id, json!({ "x": by, "y": by }));
         }
     }
@@ -493,7 +618,7 @@ fn instructions(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     if icons(ui, Some(now), &ways).is_some() {
         cx.fire(CommandRef::new("hint.tt.toggleDirection"));
     }
-    let none = cx.old_window().tools.selection.is_empty();
+    let none = is_between(cx) || cx.old_window().tools.selection.is_empty();
     for (name, key, id) in [
         (words.snap.as_str(), "A", "hint.tt.snapPoint"),
         (words.stem.as_str(), "S", "hint.tt.addStemHint"),
@@ -518,7 +643,8 @@ fn interpolate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
         cx.run("hoi.selectAxis", json!({ "axis": tag }));
     }
     line(ui);
-    let point = cx.old_window().models.palette.info_box.hoi.as_ref().map(|curve| {
+    let open = !is_between(cx);
+    let point = cx.old_window().models.palette.info_box.hoi.as_ref().filter(|_| open).map(|curve| {
         let node = json!({ "glyph": curve.glyph, "layer": curve.layer, "points": [[curve.shape, curve.node]], "axis": curve.axis });
         (node, curve.kind == "linear")
     });

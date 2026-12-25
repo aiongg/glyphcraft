@@ -59,6 +59,49 @@ spacing. At the left are a search over every field and the pages; a sign stands 
 - The panel with tabs opens for `tab: masters`, `exports` and `features`, and from Window › More. It alone has the order of
   parameters, copying and pasting of rows, and As Exported.
 
+## Typed feature code
+
+What is typed in the code of an entry stays in the window until the font has it. `app/typed.rs` states the rule and has all of
+it; the editor (`panels/font_info/code_editor.rs`) only says how its typing ended.
+
+- The field is bound to what the text began from, never to newer code of the font. The text goes only when the font has it, its
+  document was closed, or the person threw it away or came back to what it began from.
+- It goes to its own document and entry (`FeaturesView::drafts`), also when the entry moved: when its field is left, when
+  another entry or document shows, and before a person's Save, Save As, Close or Quit.
+- It never goes over code that came meanwhile. Refused, it stays in its field with the reason, Discard and Use Mine. One whose
+  entry is gone or does not show is listed over the code. Save, Save As, Close and Quit then ask: Go On Without It, which
+  throws the text away, or Cancel.
+- What one types on while a save waits goes on from the code that save gave (`typed::Given`).
+- While a text is held, nothing works at a place of the shown text in the code of the font: no snippet, no Replace in this
+  entry, no jump to an error and no mark.
+- Escape leaves the field, and the font gets the text.
+- `file.close` from the control channel asks nothing: it closes a document without unsaved changes together with what is
+  typed for it, and its reply does not mention the text. A request that saves writes the font without the text.
+
+## Included feature files
+
+The section Files at the end of the left pane of Features lists the files the code includes, also those a file includes. A
+press shows the text in the code editor (`features/included.rs`); Show File at a feature that stands in a file opens it there.
+One reads it, selects and copies; the tooltip says that the file is changed in another program. The files are read again when
+one comes back to the window.
+
+- Typing in files is built and switched off: `EDITS_FILES` in `features/included.rs`. With it on, a typed text is kept with its
+  document (`ViewState::typed_files`) by the rule above, and shows with Discard also when its file is gone. A test turns it on
+  for its window with `typed_files.edits`. The rest holds either way.
+- A text changed with `font.features.setIncluded` stays with the document, beside the font (`DocState::changed_includes`).
+  Every compile reads it before the disk, so the letters, Proof, the checks and every export follow it. It is unsaved work,
+  and a change is one step of the font's undo. What is remembered of a file, and the rules for it, stand at the top of
+  `include_files.rs`.
+- Save asks: Write, Font Only (the texts stay unsaved) or Cancel (`app/file_questions.rs`). A file that changed on disk too is
+  named as such, and only Write replaces it. The files are checked before the font is saved and written after it.
+- A save into another folder takes the files along (`include_files::bring_along`): each to the place it has beside the font,
+  with its text as changed here. It asks only about those that stay unwritten and those whose place a different file has. A
+  file outside the font's folder stays where it is; the message after the save names it. A change in a file that stayed is
+  asked about by the next save, which names the file by its whole path.
+- A file that can't be read shows the reason in place of its text. One that is not UTF-8 or
+  can't be written can't be changed by a command either.
+- Texts that are not written are lost in a crash: the recovery copy holds the font alone. Revert to Saved leaves them.
+
 ## Build a place
 
 1. Work in `places/<id>/`. `change/` and `compare/` are no places: they hold what the panels Batch Edit and Compare run.
@@ -78,7 +121,7 @@ spacing. At the left are a search over every field and the pages; a sign stands 
 | `answer` | the reply to a command you gave to `cx.ask` |
 | `save`, `restore` | how this place looks: the page, the tool, sizes, folds. The arrangement of the window and every named workspace keep it |
 | `work`, `take_work` | the work this computer keeps, in named parts: typed texts, marks, recipes, paths. The window keeps it once |
-| `notes`, `noted` | what the place noted about a font by itself, such as the pairs looked at, and what a font took |
+| `notes`, `noted` | what the place noted about a font by itself, such as the kerning pairs one checked, and what a font took |
 
 `features/` is an example of a place of its own, `edit/` and `glyphs/` of today's canvas and panels in the frame.
 
@@ -139,8 +182,16 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   of Edit, also in a window of its own. A press says which one it is. The options row and the tools are the middle's. The
   menus, the row of weights, the edges one drags, popovers and dialogs are no parts. The middle is used too by a command that
   selects on the canvas or pastes there (`used::SELECTS`, `used::PASTES`), and by no other, whatever it leaves selected; the
-  keys of your place that work on the middle, and a press in a panel that goes on there, say so with `cx.uses_middle`. A part
-  that is no longer drawn is forgotten, and the middle has the key. For the middle it comes to `Place::key`.
+  keys of your place that work on the middle, and a press in a panel that goes on there, say so with `cx.uses_middle`; so does
+  Enter in a field of Properties in Edit. A part that is no longer drawn is forgotten, and the middle has the key. For the
+  middle it comes to `Place::key`.
+  - Once the middle is used its canvas asks for the keyboard (`used::canvas_asks`), and so it does when a panel comes out of its
+    icon by a press or a command: the panel is not used yet. A field that is typed in, a menu, a dialog and a list with
+    `kit::keep_keys` keep it. One who opens the panel with a key on its icon goes on in the panel.
+  - Tab, F6 and the arrows use the part they lead to, as a press does. On a control reached in this way Delete never takes
+    anything of the drawing (`used::walked`).
+  - A key from the window of a panel has `Press::handed`: the canvas did not hear it, whatever has the keyboard in the main
+    window. A place that reads keys of its own from the input takes these in `Place::key` and `Place::typed`.
   - In a pane or panel the key deletes only the very thing the person picked there, while the panel shows it as selected. A
     pick is a `used::Thing`: everything that names what the pressed row stands for (the id of a master or a layer, a color
     with its palette; for several rows all of them). Say it with `used::picks(ui.ctx(), thing)` for a press on a row, once or
@@ -156,6 +207,10 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   - With nothing picked, or with a trash can that is off, the key does nothing and never goes on to the canvas; the command
     Delete says so. Don't read Delete in a panel yourself. A command that names what it deletes, as Delete in All Masters,
     always runs on the canvas from a menu or Search.
+- **All masters.** A command that changes how a glyph is built goes to every master that matches by itself: send it for the
+  layer in hand and no more. For one master alone send `matchLayers: false` with it. A button for such a command takes
+  `IconButton::reach` or `HeadIcon::only`, so that Alt and a right click offer the master in use. A new command that builds gets
+  a line in `crates/engine/src/cmd/every_master.rs`.
 - **A panel nobody built into a place** opens in a window of its own from its command (the menu bar, Search, `cx.fire`)
   and closes by its cross, Escape or Close. While your place lends the same panel room, the command opens no second one.
 - **If the engine lacks something, leave the control out** and note it.
@@ -179,9 +234,11 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   `take_work`, outside every arrangement. Taking, saving or deleting a workspace leaves it alone.
   - A new part needs a row in `PARTS` (`frame/work.rs`): its name `<place>.<thing>`, where `ui.inspect` shows it in the
     state of the place, its limit in bytes and its rule. The limits of all parts are added up when the app is compiled:
-    with the arrangements they must fit into the 1 MB of the settings file.
+    with the arrangements they must fit into the 2 MB of the layout file.
   - Settings kept as `change.used`, one for each ready change, are not taken over: Batch Edit keeps one recipe,
     `edit.batch`.
+  - The panel Scripts shows the one editor of the Macro Panel wherever it stands, so no place gives its texts:
+    `app/script_texts.rs` has them, and `user_store` puts those the scripts folder lacks into the part `edit.scripts`.
   - A part that is too large costs only itself. Marks drop the oldest, lists of texts leave out what does not fit, and
     of anything else the last value that fitted stays. The window says so once, except for marks.
   - When both sides of the window have the part, the rule says what is kept: marks and texts are joined, lists of
@@ -202,7 +259,7 @@ Add to them rather than making a second one.
 | `kit/` | buttons, segments, lists, slider, fields, chips, words, and signs (`kit/sign.rs`): an icon with a number where a sentence would stand. The name you give a control is how tests and agents find it |
 | `kit/panel/` | what panels, popovers and dialogs are made of: the body with its bottom row, sections, fields for numbers and text, lists, sliders, segments, switches, chips, rows, the rows of layers, the strip of glyphs, a list with search. Its sizes are in `tokens::part`. The head of `kit/panel/mod.rs` has the rules all of them keep |
 | `properties/` | the values of what is selected, the same in every place: say what it is as a `Thing`, and `Properties` shows its form. One file for each kind of thing; the head of `properties/mod.rs` says how to fill one |
-| `shared/line.rs` | a line of letters with kerning, given as they stand from left to right: draw it, and ask which letter or side a point is on. It does not shape |
+| `shared/line.rs` | a line of letters with kerning, given as they stand from left to right: draw it, and ask which letter or side a point is on. A letter whose masters don’t match stands pale as the nearest master has it (`View::shown_at`), so that it keeps its room. It does not shape |
 | `shared/cell.rs` | a letter in a cell of a list, pale or by its name while it is not drawn: `letter` on a baseline, `fitted` for a mark, `line` for several. Every list of letters draws with it |
 | `shared/order.rs` | the letters by kind; `Order::reads` says which of two letters side by side is read first and which direction kerns them |
 | `shared/letters.rs` | the list of letters on the left |
@@ -261,7 +318,8 @@ the ranking by speakers are the owner's decision; keep them.
   since and Width have no property of the engine and are kept as rules in its rule language. Empty means still to be drawn:
   it leaves out what is meant to be blank (`isBlank` there, `glyphdata::is_blank` for a character), as Checks and Export do.
 - **Sets together** (`Showing::also`): sets of one group of the left pane add up, groups narrow each other (`Set::group`).
-- **What looks at every letter** (sets that fill themselves, letters out of step) waits while a button of the pointer is down.
+- **What looks at every letter** (sets that fill themselves, letters out of step, letters whose masters don't match) waits
+  while a button of the pointer is down. The masters are compared in parts, one in each pass (`Known::check_masters`).
 - **Typing over the grid** finds a letter or a sign: `Press::text` is what a key typed, and `Place::typed` gets a character that
   came without a key the window knows. Figures are the weights; `+ / , .` keep their own work. A sign that comes less than
   a second after another one goes on with it (`Glyphs::sign`): both go into the search field, which has the keyboard from

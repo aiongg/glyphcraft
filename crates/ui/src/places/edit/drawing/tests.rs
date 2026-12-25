@@ -422,6 +422,41 @@ fn a_locked_guide_stays_and_says_so() {
     assert!(said(&mut t).to_string().contains("locked"));
 }
 
+/// Select All, an arrow and Delete leave a locked path alone, also when it was selected before it was locked.
+#[test]
+fn no_key_reaches_a_locked_path() {
+    let mut t = at("n");
+    let layer = masters(&t.app.session)[0].clone();
+    let other = json!({"glyph": "n", "layer": layer, "x": 100, "y": 600, "width": 100, "height": 100});
+    t.ok("engine.execute", json!({"command": "path.addRectangle", "params": other}));
+    t.frames(4);
+    let left = |t: &TestApp| -> Vec<f64> {
+        let font = t.app.session.font().unwrap();
+        let shapes = &font.glyph("n").unwrap().layer(&masters(&t.app.session)[0]).unwrap().shapes;
+        shapes.iter().filter_map(|s| if let Shape::Path(p) = s { p.nodes.iter().map(|n| n.x).reduce(f64::min) } else { None }).collect()
+    };
+    let before = left(&t);
+    hold(&mut t, (0..2).flat_map(|shape| (0..4).map(move |node| Item::Point(shape, node))));
+    let lock = t.app.session.edit("lock", |font| {
+        if let Some(Shape::Path(p)) = font.glyph_mut("n")?.layer_mut(&layer).and_then(|l| l.shapes.get_mut(1)) {
+            p.info.locked = true;
+        }
+        Ok(())
+    });
+    lock.unwrap();
+    t.frames(4);
+    key(&mut t, "ArrowRight", json!({}));
+    assert_eq!(left(&t), [before[0] + 1.0, before[1]], "selected before it was locked");
+    chord(&mut t, "a");
+    key(&mut t, "ArrowRight", json!({}));
+    assert_eq!(left(&t), [before[0] + 2.0, before[1]], "after Select All");
+    hold(&mut t, [Item::Point(1, 0)]);
+    assert!(t.app.tools.selection.is_empty(), "whoever selects it");
+    chord(&mut t, "a");
+    key(&mut t, "Delete", json!({}));
+    assert_eq!(left(&t), [before[1]]);
+}
+
 #[test]
 fn an_anchor_a_box_and_a_shape_are_dragged_on_the_paper() {
     let mut t = at("n");
@@ -477,9 +512,10 @@ fn the_paper_moves_while_a_number_is_typed() {
     chord(&mut t, "a");
     click_in_pane(&mut t, "Horizontal position");
     let corner = on_screen(&t, 50.0, 500.0);
-    swipe(&mut t, corner, egui::vec2(20.0, -30.0));
+    // Down: a line smaller than half the paper stops at its upper edge.
+    swipe(&mut t, corner, egui::vec2(20.0, 30.0));
     let now = on_screen(&t, 50.0, 500.0);
-    assert!((now - corner - egui::vec2(20.0, -30.0)).length() < 1.0, "{corner:?} {now:?}");
+    assert!((now - corner - egui::vec2(20.0, 30.0)).length() < 1.0, "{corner:?} {now:?}");
 }
 
 #[test]
@@ -515,6 +551,9 @@ fn a_small_letter_has_only_the_handles_of_its_selected_node() {
             s.execute("path.addEllipse", &ring).unwrap();
         }
         let mut t = sized(s, "l", size);
+        // A small letter was fitted to the paper as it was opened.
+        t.ok("engine.execute", json!({"command": "view.zoomToActualSize", "params": {}}));
+        t.frames(4);
         let left_out = |t: &TestApp| crate::app::context_menu::scene_of(&t.app).unwrap().0.hidden_handles.len();
         hold(&mut t, []);
         assert_eq!(left_out(&t), if all { 0 } else { 8 }, "{size}: nothing selected");
@@ -687,6 +726,61 @@ fn what_is_cut_out_is_a_hole_wherever_the_letter_shows() {
     }
 }
 
+/// A letter with another form from 600 on shows it in Bold too, where a master lies, in the letter itself and as a part, and
+/// its numbers stay those of the master.
+#[test]
+fn a_form_for_a_range_of_weights_shows_at_the_master_in_it() {
+    let mut t = high("n");
+    let made = t.app.session.execute("layers.setAlternate", &json!({"glyph": "n", "allMasters": true, "ranges": {"wght": {"min": 600}}}));
+    made.unwrap();
+    t.app
+        .session
+        .edit("another form", |font| {
+            for layer in font.glyph_mut("n")?.layers.iter_mut().filter(|l| !l.info.attrs.axis_rules.is_empty()) {
+                layer.shapes = vec![Shape::Path(glyphcraft_model::Path::rect(1000.0, 0.0, 50.0, 100.0))];
+                layer.width = 1234.0;
+            }
+            let around = Shape::Component(glyphcraft_model::Component::new("n", 0.0, 0.0));
+            for layer in &mut font.glyph_mut("h")?.layers {
+                layer.shapes = vec![around.clone()];
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(4);
+    let places = t.app.places.as_ref().unwrap();
+    let view = View { doc: Rc::clone(places.doc.as_ref().unwrap()), weight: 0, store: Rc::clone(&places.store) };
+    let drawn = |name: &str| view.doc.weights.iter().position(|w| w.drawn.as_deref() == Some(name)).unwrap();
+    let ids = masters(&t.app.session);
+    let (light, bold) = (view.at(drawn(&ids[0])), view.at(drawn(&ids[1])));
+    let own = |view: &View, master: &str| {
+        let font = &view.doc.font;
+        crate::places::shared::store::Drawn::of(font, font.glyph("n").unwrap(), master)
+    };
+    for view in [&light, &bold] {
+        for name in ["n", "h"] {
+            view.get(name);
+        }
+    }
+    view.store.fulfil(&mut t.app.session);
+    for name in ["n", "h"] {
+        assert_eq!(bold.get(name).bounds.map(|b| (b.x0, b.x1)), Some((1000.0, 1050.0)), "{name} in Bold");
+        assert!(bold.switches(name) && bold.ready(name));
+        assert_eq!(light.get(name).bounds, own(&light, &ids[0]).bounds, "{name} in Light");
+        assert!(!light.switches(name));
+    }
+    assert_eq!(bold.get("n").width, 1234.0);
+    let master = own(&bold, &ids[1]);
+    assert_eq!((bold.own("n").width, bold.own("n").bounds), (master.width, master.bounds), "what a typed number changes");
+    // The numbers of the master say so where the form that shows has others.
+    let words = crate::places::glyphs::GlyphsWords::default();
+    let note = |view: &View, name: &str| crate::places::glyphs::fields::notes_of(&[name.into()], view, &words);
+    let [left, width, _] = note(&bold, "n");
+    assert!(left.contains("1000") && width.contains("1234"), "{left}; {width}");
+    assert_eq!(note(&light, "n"), <[String; 3]>::default());
+    assert_eq!(note(&bold, "o"), <[String; 3]>::default());
+}
+
 /// A letter that is one open line has its thickness in words, lists and Checks, which draw from one store, and in the small
 /// pictures of Layers.
 #[test]
@@ -811,6 +905,7 @@ fn an_accent_that_is_not_drawn_is_a_small_sign_and_the_message_opens_it() {
 fn the_list_of_components_is_called_as_its_button() {
     let mut t = high("n");
     tap(&mut t, "Add Component");
-    let picker = t.app.view.components.picker.as_ref().unwrap();
-    assert_eq!(picker.title.as_deref(), Some("Add Component"));
+    t.frames(3);
+    let all = t.ok("ui.elements", json!({"prefix": "Add Component"}));
+    assert!(all["elements"].as_array().unwrap().iter().any(|e| e["role"] == "dialog" && e["label"] == "Add Component"), "{all}");
 }

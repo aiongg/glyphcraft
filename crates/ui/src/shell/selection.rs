@@ -137,6 +137,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         }
         "edit.recallSelection" => {
             app.tools.selection = recall(app, params)?;
+            app.tools.recheck();
             Ok(())
         }
         id => {
@@ -150,7 +151,10 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             };
             match change {
                 Change::Select(s) => app.tools.selection = s,
-                Change::Focus(shapes) => app.tools.focus = Some(shapes),
+                Change::Focus(shapes) => {
+                    app.tools.selection.points.retain(|(shape, _)| shapes.contains(shape));
+                    app.tools.focus = Some(shapes);
+                }
             }
             Ok(())
         }
@@ -240,6 +244,18 @@ fn change(id: &str, params: &Value, scene: &Scene, current: &Selection) -> Resul
             if valid != given {
                 let missing: Vec<String> = given.items().into_iter().filter(|i| !valid.contains(i)).take(10).map(|i| format!("{i:?}")).collect();
                 return Err(format!("these addresses are not in the edited layer: {}", missing.join(", ")));
+            }
+            let mut free = given.clone();
+            free.retain_free(scene);
+            if free != given {
+                let locked: Vec<String> = given.items().into_iter().filter(|i| !free.contains(i)).take(10).map(|i| format!("{i:?}")).collect();
+                return Err(format!("these are locked, so they cannot be selected; unlock them first: {}", locked.join(", ")));
+            }
+            let mut shown = given.clone();
+            shown.retain_shown(scene);
+            if shown != given {
+                let hidden: Vec<String> = given.items().into_iter().filter(|i| !shown.contains(i)).take(10).map(|i| format!("{i:?}")).collect();
+                return Err(format!("these are hidden on the canvas; show them first: {}", hidden.join(", ")));
             }
             applied(given)
         }

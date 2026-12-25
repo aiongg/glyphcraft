@@ -52,6 +52,8 @@ pub(super) enum Key {
 pub(super) enum Thumb {
     Icon(Icon),
     Drawn(Rc<Drawn>, Option<Color32>),
+    /// A glyph of another font, and how much it is scaled to this font's em.
+    Scaled(Rc<Drawn>, f64, Color32),
     /// A path in the drawing it belongs to.
     Path {
         path: Rc<Drawn>,
@@ -68,6 +70,8 @@ pub(super) struct Item {
     pub name: String,
     pub value: String,
     pub eye: Option<bool>,
+    /// It stands in something that is hidden.
+    pub hidden: bool,
     pub lock: Option<bool>,
     pub thumb: Thumb,
     pub renames: bool,
@@ -86,11 +90,27 @@ impl Item {
             name: name.into(),
             value: String::new(),
             eye: None,
+            hidden: false,
             lock: None,
             thumb: Thumb::None,
             renames: false,
             key_name: "",
             sign: None,
+        }
+    }
+}
+
+/// Every row under one whose eye is off is hidden with it, whatever it would be by itself. A row that is `drawn` on the canvas
+/// hides nothing: what it holds is to be seen there.
+fn hide_under(rows: &mut [Item], drawn: impl Fn(&Key) -> bool) {
+    let mut under: Option<usize> = None;
+    for row in rows {
+        under = under.filter(|depth| row.depth > *depth);
+        if under.is_some() {
+            row.hidden = true;
+            row.eye = row.eye.map(|_| false);
+        } else if row.eye == Some(false) && !drawn(&row.key) {
+            under = Some(row.depth);
         }
     }
 }
@@ -252,6 +272,8 @@ impl Layers {
 
         self.color_items(ui, cx, &mut out);
         self.background_items(ui, cx, font, glyph, master, words, &mut out);
+        let on_canvas = shown(font, cx, glyph).unwrap_or_default();
+        hide_under(&mut out, |key| super::act::layer_of(key, master) == Some(on_canvas.as_str()));
         out
     }
 
@@ -321,7 +343,7 @@ impl Layers {
                 behind::Source::Open(id) => {
                     cx.old_window().session.documents().iter().find(|d| d.id == *id).map(|d| d.title.clone()).unwrap_or_default()
                 }
-                behind::Source::File(path) => path.rsplit(['/', '\\']).next().unwrap_or_default().to_string(),
+                behind::Source::File(path) => behind::file_name(path).to_string(),
             };
             let letter = entry.letter.as_ref().map(|l| cx.view.doc.show(l));
             let (name, value) = match letter {
@@ -333,7 +355,7 @@ impl Layers {
             item.eye = Some(entry.on);
             item.key_name = self.key_of(i, &kin);
             item.thumb = match self.behind.resolve(cx, entry) {
-                Ok((drawn, _, _)) => Thumb::Drawn(drawn, Some(behind::color(entry.tint, look))),
+                Ok((drawn, ratio, _)) => Thumb::Scaled(drawn, ratio, behind::color(entry.tint, look)),
                 Err(_) => Thumb::Icon(Icon::Warning),
             };
             inside.push((entry.group.as_ref().map(|g| g.to_string()), item));
@@ -342,6 +364,7 @@ impl Layers {
         if own.info.background.as_ref().is_some_and(|b| !b.shapes.is_empty() || !b.anchors.is_empty()) {
             let mut item = Item::new(Key::Outline, 1, words.outline.as_str());
             item.eye = Some(self.sketch);
+            item.thumb = self.behind.sketch(font, &held, master).map_or(Thumb::None, |d| Thumb::Drawn(d, None));
             inside.push((None, item));
         }
         // The picture of the drawing on the canvas.
@@ -409,6 +432,7 @@ impl Layers {
     ) {
         let items = self.items(ui, cx, font, glyph, master, reaches, words);
         let lit = self.lit(cx, font, glyph, master);
+        let on_canvas = shown(font, cx, glyph).unwrap_or_default();
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let released = ui.input(|i| i.pointer.any_released());
         let ink = cx.ink;
@@ -423,16 +447,17 @@ impl Layers {
                 let edge = self.dragged.as_ref().zip(pointer).filter(|(_, at)| rect.contains(*at)).and_then(|(from, at)| {
                     super::act::lands(from, &item.key, Edge::at(rect, at.y, matches!(item.key, Key::Background | Key::Group(_))))
                 });
-                let letter = |ui: &Ui, rect: Rect, drawn: &Drawn, color: Color32| {
-                    let scale = rect.height() / (em.max(1.0) * 1.25);
+                let letter = |ui: &Ui, rect: Rect, drawn: &Drawn, ratio: f64, color: Color32| {
+                    let scale = rect.height() / (em.max(1.0) * 1.25) * ratio as f32;
                     let origin = pos2(rect.center().x - drawn.width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
                     ink.letter(&ui.painter().with_clip_rect(rect), drawn, origin, scale, color);
                 };
                 let paint = |ui: &Ui, rect: Rect| match &item.thumb {
-                    Thumb::Drawn(drawn, color) => letter(ui, rect, drawn, color.unwrap_or_else(|| Look::of(ui).ink)),
+                    Thumb::Drawn(drawn, color) => letter(ui, rect, drawn, 1.0, color.unwrap_or_else(|| Look::of(ui).ink)),
+                    Thumb::Scaled(drawn, ratio, color) => letter(ui, rect, drawn, *ratio, *color),
                     Thumb::Path { path, whole } => {
-                        letter(ui, rect, whole, Look::of(ui).pale);
-                        letter(ui, rect, path, Look::of(ui).ink);
+                        letter(ui, rect, whole, 1.0, Look::of(ui).pale);
+                        letter(ui, rect, path, 1.0, Look::of(ui).ink);
                     }
                     Thumb::Icon(icon) => {
                         crate::places::kit::icon::paint(ui.painter(), rect, *icon, crate::places::tokens::size::icon(), Look::of(ui).icon)
@@ -444,6 +469,8 @@ impl Layers {
                     .value(&item.value)
                     .key(item.key_name)
                     .on(lit.contains(&item.key))
+                    .hidden(item.hidden)
+                    .drawn(super::act::layer_of(&item.key, master) == Some(on_canvas.as_str()))
                     .renaming(self.renaming.as_ref() == Some(&item.key))
                     .drop(edge)
                     .dragged(self.dragged.as_ref() == Some(&item.key))
@@ -458,7 +485,7 @@ impl Layers {
                     row = row.lock(on, if on { "Unlock Layer" } else { "Lock Layer" });
                 }
                 if let Some((id, icon, name)) = &item.sign {
-                    row = row.icons(vec![HeadIcon::new(*id, *icon, name)]);
+                    row = row.icons(vec![HeadIcon::new(id, *icon, name)]);
                 }
                 if item.key == Key::Drawing {
                     row = row.export(true, "Exported");
@@ -536,7 +563,8 @@ impl Layers {
         rows
     }
 
-    /// The rows that show as selected: those pressed, else what is selected on the canvas, else the drawing shown.
+    /// The rows that show as selected: those pressed, else what is selected on the canvas, else the locked shape whose
+    /// row was pressed, which the canvas doesn't select, else the drawing shown.
     pub(super) fn lit(&self, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph, master: &str) -> Vec<Key> {
         let shown = shown(font, cx, glyph).unwrap_or_default();
         let selection = &cx.old_window().tools.selection;
@@ -548,6 +576,12 @@ impl Layers {
         }
         if !shapes.is_empty() {
             return shapes.into_iter().map(|s| Key::Shape(shown.clone(), s)).collect();
+        }
+        if let Some(key) = &self.shape
+            && matches!(key, Key::Shape(on, _) if *on == shown)
+            && super::act::is_locked(glyph, master, &shown, key)
+        {
+            return vec![key.clone()];
         }
         if cx.old_window().view.edit_background {
             return vec![Key::Outline];

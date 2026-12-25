@@ -689,7 +689,7 @@ summary = "Reads a `.fcmacro` file into the Macro Panel's editor in place of its
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "GlyphCraft (M13.74): the file is read as `script.run` reads one (format, version and limits); its title, description, arguments and required modules are kept for Run and Save. Over the control channel the path is required. `path` is a file read."
+notes = "GlyphCraft (M13.74): the file is read as `script.run` reads one (format, version and limits); its title, description, arguments and required modules are kept for Run and Save. A text in the editor that no file has is put aside (`crates/ui/src/app/script_texts.rs`), and the panel Scripts lists it; at most 99 wait, and with one more Open refuses. Over the control channel the path is required. `path` is a file read."
 guesses = [
   "Open replaces the editor's text rather than adding to it or opening a second tab; the reference's panel with several scripts would settle it.",
 ]
@@ -1055,7 +1055,7 @@ kind = "engine"
 params = "{action: \"start\" | \"stop\" | \"cancel\", name?: string, title?: string, description?: string, replace?: bool}"
 area = "extensions"
 milestone = "M13"
-summary = "The reference has no recorder; scripts are written by hand. GlyphCraft: start records every font-changing engine command that succeeds, from any surface, with its parameters; stop writes the steps as a macro in the macros folder and returns it; cancel drops them. Queries, interface commands and undo are not recorded. A letter, layer, weight or part that is what the person has chosen in the window is written as what is chosen, not by name; every other target keeps its name."
+summary = "The reference has no recorder; scripts are written by hand. GlyphCraft: start records every font-changing engine command that succeeds, from any surface, with its parameters except the numbers this session gave open documents and projects; a command for a document or project other than the active one is not recorded, and the person is told; stop writes the steps as a macro in the macros folder and returns it; cancel drops them. Queries, interface commands and undo are not recorded. A letter, layer, weight or part that is what the person has chosen in the window is written as what is chosen, not by name; every other target keeps its name."
 ref = "Extensions › Scripts"
 status = "inferred"
 own = true

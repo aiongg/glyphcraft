@@ -525,7 +525,12 @@ pub(crate) fn fired(app: &mut GlyphCraftApp, fired: Vec<Fired>, take: fn(&mut Gl
         if fired.iter().any(|fired| fired.source == FireSource::Key && fired.phase == FirePhase::Press) {
             person_acts(app);
         }
-        app.control.scope().run(|| take(app, fired));
+        let scope = app.control.scope();
+        // What a field entered in the same frame is in the font before a command asks for the font, as whether it is saved.
+        if fired.iter().any(|fired| fired.phase != FirePhase::Release) {
+            run_sent(app, &scope);
+        }
+        scope.run(|| take(app, fired));
         return;
     }
     let (keys, scope) = (app.control.keys, app.control.scope());

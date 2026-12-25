@@ -11,8 +11,9 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Key, Rect, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::cmd::variation_tools::usual_places;
+use glyphcraft_model::Font;
+use glyphcraft_model::axes::{self, Mapping};
 use glyphcraft_model::pinned::intermediate_location;
-use glyphcraft_model::{Font, axes};
 use serde_json::{Value, json};
 
 use super::add::{self, Sides, Which};
@@ -142,7 +143,9 @@ impl Listing {
     fn read(cx: &mut PlaceCx<'_>) -> Listing {
         let doc = Rc::clone(&cx.view.doc);
         let font = &doc.font;
-        let quiet = |location: &[f64]| location.iter().map(|v| number(*v)).collect::<Vec<_>>().join(" \u{b7} ");
+        // The value of a place, never the coordinate of its drawings.
+        let maps: Vec<Mapping> = (0..font.axes.len()).map(|i| axes::mapping(font, i)).collect();
+        let quiet = |location: &[f64]| location.iter().zip(&maps).map(|(v, map)| number(map.to_user(*v))).collect::<Vec<_>>().join(" \u{b7} ");
         let row = |pick: Pick, name: &str, location: Vec<f64>, drawn: Option<String>, blend: Vec<(String, f64)>, exports: bool| {
             let name = if name.trim().is_empty() { "–" } else { name }.to_string();
             Listed { pick, quiet: quiet(&location), weight: Weight { name, location, drawn, along: 0.0, blend }, exports }
@@ -372,12 +375,13 @@ impl Lists {
                 continue;
             }
             let on = picked.as_ref() == Some(&listed.pick);
-            let drawn = letter.as_ref().map(|name| cx.view.letter_at(&listed.weight, name));
+            let drawn = letter.as_ref().map(|name| cx.view.shown_at(&listed.weight, name));
             let paint = |ui: &Ui, rect: Rect| {
-                let Some(drawn) = &drawn else { return };
+                let Some((drawn, instead)) = &drawn else { return };
+                let colour = if instead.is_some() { look.pale } else { look.ink };
                 let scale = LETTER_SIZE / em;
                 let at = pos2(rect.center().x - drawn.width as f32 * scale / 2.0, rect.center().y + LETTER_SIZE * 0.26);
-                ink.letter(ui.painter(), drawn, at, scale, look.ink);
+                ink.letter(ui.painter(), drawn, at, scale, colour);
             };
             let mut row = Row::new((self.tab.id(), nth), &listed.weight.name).paint(LETTER, &paint).quiet(&listed.quiet).on(on);
             if let Pick::Style(_) = listed.pick {
