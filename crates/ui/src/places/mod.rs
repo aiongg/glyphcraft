@@ -481,9 +481,8 @@ pub struct Reads<'a> {
     pub settings: &'a UserSettings,
     /// The languages the person chose for the font.
     pub languages: Option<&'a [String]>,
-    /// Where the side stands, and the letter it shows: a text begins there that has neither.
+    /// Where the side stands: a text begins there that has no place.
     pub at: &'a Stand,
-    pub glyph: &'a Arc<str>,
     /// The state of the window has texts of the font for this side.
     pub has_texts: bool,
 }

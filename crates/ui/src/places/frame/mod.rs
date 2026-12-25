@@ -1131,11 +1131,10 @@ impl Places {
     fn bring_to(&mut self, app: &mut GlyphCraftApp, second: bool) {
         let Some(doc) = self.doc.clone() else { return };
         let Some(at) = self.stand_of(&app.view.state, second) else { return };
-        let glyph = self.glyph_of(&app.view.state, second);
         let slot = if second { self.second.as_mut() } else { Some(&mut self.first) };
         let Some(place) = slot.and_then(|slot| slot.made.get_mut(slot.place)) else { return };
         let has_texts = app.view.state.doc(doc.id).is_some_and(|state| state.desk(second).edit().is_some());
-        let with = Reads { settings: app.session.settings(), languages: self.languages.now(), at: &at, glyph: &glyph, has_texts };
+        let with = Reads { settings: app.session.settings(), languages: self.languages.now(), at: &at, has_texts };
         if let Some(texts) = place.read(&doc, &with) {
             app.act(&texts.of(doc.id, second));
         }

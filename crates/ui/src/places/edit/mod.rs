@@ -2416,9 +2416,9 @@ impl Edit {
         let open: Vec<u64> = cx.app.session.documents().iter().map(|doc| doc.id).collect();
         // What waits was made for the place and the letter this side had as the font came.
         if !self.arrived.as_ref().is_some_and(|made| made.doc == doc.id && made.is_of(&doc.font)) {
-            let (at, glyph) = (cx.stand(), Arc::clone(&cx.glyph));
+            let at = cx.stand();
             let has_texts = cx.app.view.state.doc(doc.id).is_some_and(|state| state.desk(cx.second).edit().is_some());
-            let with = Reads { settings: cx.app.session.settings(), languages: cx.languages.now(), at: &at, glyph: &glyph, has_texts };
+            let with = Reads { settings: cx.app.session.settings(), languages: cx.languages.now(), at: &at, has_texts };
             if let Some(texts) = self.texts_of(&doc, &with) {
                 cx.app.act(&texts.of(doc.id, cx.second));
             }
