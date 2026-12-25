@@ -3,12 +3,12 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use glyphcraft_components::align::{AlignMode, component_alignment};
+use glyphcraft_components::align::{AlignMode, Standing, component_alignment, standing};
 use glyphcraft_components::default_anchors::EMPTY_MARK;
 use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, shown_metrics};
-use glyphcraft_model::{Anchor, Annotation, Component, Font, Guide, Layer, LayerSide, Node, Path, Shape, metric};
+use glyphcraft_model::{Anchor, Annotation, Component, Font, Glyph, Guide, Layer, LayerSide, Node, Path, Shape, metric};
 
 use crate::geometry::{bounds, usable, winding};
 use crate::selection::{GuideRef, GuideScope, Item};
@@ -113,6 +113,8 @@ pub struct Scene<'a> {
     background_handles: Vec<Point>,
     /// The document's font; `None` for a bare layer.
     font: Option<&'a Font>,
+    /// Its glyph data; `None` for a bare layer, or when the caller gave none.
+    data: Option<GlyphData>,
 }
 
 impl<'a> Scene<'a> {
@@ -150,12 +152,19 @@ impl<'a> Scene<'a> {
             background_nodes: Vec::new(),
             background_handles: Vec::new(),
             font: None,
+            data: None,
         }
     }
 
     /// The document's font, for a scene built from one.
     pub(crate) fn font(&self) -> Option<&'a Font> {
         self.font
+    }
+
+    /// The components of `layer` of `glyph` that alignment places, and why each stands where it does; none without a font.
+    pub(crate) fn standing(&self, glyph: &Glyph, layer: &Layer) -> Option<Vec<(usize, Standing)>> {
+        let built_in = if self.data.is_none() { GlyphData::new().ok() } else { None };
+        standing(self.font?, self.data.as_ref().or(built_in.as_ref())?, glyph, layer).ok()
     }
 
     /// The scene of a glyph's layer in `font`: the layer by id, or the first master's layer when
@@ -175,6 +184,7 @@ impl<'a> Scene<'a> {
         };
         let mut scene = Scene::new(g.name.clone(), layer.id.clone(), layer);
         scene.font = Some(font);
+        scene.data = data.cloned();
         scene.side = side;
         scene.layer = side_view(layer, side);
         scene.locked = g.info.locked;

@@ -204,11 +204,11 @@ fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: 
         let one = n.chars().next().filter(|_| n.chars().count() == 1).and_then(|c| doc.letter(c)).cloned();
         one.or_else(|| doc.font.glyph(n).map(|g| g.name.as_str().into()))
     };
-    let base = Base { font: Arc::clone(&doc.font), links: Rc::new(Links::read(&doc.font)) };
+    let base = Base { font: Arc::clone(&doc.font), data: doc.data.clone(), links: Rc::new(Links::read(&doc.font)) };
     let parts: Vec<String> = match side {
-        Some(side) => links::base(&doc.font, &weight, &held, side).into_iter().collect(),
+        Some(side) => links::base(&doc.font, doc.data.as_deref(), &weight, &held, side).into_iter().collect(),
         None => {
-            let mut both = links::bases(&doc.font, &weight, &held).map_or_else(Vec::new, Vec::from);
+            let mut both = links::bases(&doc.font, doc.data.as_deref(), &weight, &held).map_or_else(Vec::new, Vec::from);
             both.dedup();
             both
         }

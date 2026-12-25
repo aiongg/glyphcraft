@@ -52,7 +52,7 @@ pub(crate) struct Spacing {
 /// The glyphs that the left and the right side of `name` come from: it is made of parts that are aligned by themselves,
 /// at the held weight.
 fn bases_of(cx: &PlaceCx<'_>, name: &str) -> Option<[Arc<str>; 2]> {
-    links::bases(&cx.view.doc.font, cx.view.weight()?, name).map(|bases| bases.map(Arc::from))
+    links::bases(&cx.view.doc.font, cx.view.doc.data.as_deref(), cx.view.weight()?, name).map(|bases| bases.map(Arc::from))
 }
 
 impl Spacing {

@@ -496,6 +496,7 @@ fn run_add_component(s: &mut Session, v: &Value, id: &'static str, all: Option<b
     check_no_cycle(&p, &ComponentIndex::new(&font), &t.glyph, &base)?;
     let addressed = t.resolve(&font)?.layer.id.clone();
     let label = if all_masters { "Add Component (all masters)" } else { "Add Component" };
+    let data = s.glyph_data()?;
     let (layers, shape) = s.edit(label, |f| {
         let mut changed = Vec::new();
         let mut shape = None;
@@ -517,7 +518,7 @@ fn run_add_component(s: &mut Session, v: &Value, id: &'static str, all: Option<b
                 Ok(())
             })?;
         }
-        stand_on_anchors(f, &t.glyph, &changed)?;
+        stand_on_anchors(f, &data, &t.glyph, &changed)?;
         Ok((changed, shape))
     })?;
     Ok(json!({ "glyph": t.glyph, "base": base, "layers": layers, "shape": shape }))
@@ -535,11 +536,11 @@ fn append(p: &Params, layer: &mut Layer, base: &str) -> Result<usize> {
 
 /// Puts the component that stands last on each of `layers` where its anchors belong, on what each layer holds before it. One
 /// that attaches to nothing keeps its place.
-fn stand_on_anchors(f: &mut Font, glyph: &str, layers: &[String]) -> Result<()> {
+fn stand_on_anchors(f: &mut Font, data: &GlyphData, glyph: &str, layers: &[String]) -> Result<()> {
     for id in layers {
         let last = f.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id)).and_then(|l| l.shapes.len().checked_sub(1));
         // What the layer lacks for the layout is said when alignment runs after the edit.
-        let Some((shape, at)) = last.and_then(|i| Some((i, align::anchored_place(f, glyph, id, i).ok()??))) else { continue };
+        let Some((shape, at)) = last.and_then(|i| Some((i, align::anchored_place(f, data, glyph, id, i).ok()??))) else { continue };
         let mut g = f.glyph_mut(glyph)?;
         if let Some(layer) = g.layers.iter_mut().find(|l| l.id == *id)
             && let Some(Shape::Component(c)) = layer.shapes.get_mut(shape)
@@ -763,7 +764,7 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
     let (i, mut transform) = next.iter().next().map(|(i, t)| (*i, *t)).ok_or_else(|| p.bad("the layer has no components"))?;
     // The engine places an aligned component again after an edit of the layer: reply with that place.
     if !std::sync::Arc::ptr_eq(&font, &s.doc()?.font) {
-        let placed = align::aligned_placement(s.font()?, &t.glyph, &r.layer.id).map_err(|e| components_error(&p, e))?;
+        let placed = align::aligned_placement(s.font()?, &s.glyph_data()?, &t.glyph, &r.layer.id).map_err(|e| components_error(&p, e))?;
         if let Some(a) = placed.into_iter().find(|a| a.shape == i) {
             transform = a.transform;
         }
@@ -1027,6 +1028,7 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
     let has_paths = r.layer.shapes.iter().any(|s| matches!(s, Shape::Path(_) | Shape::Raw(_)));
     let enabled = if has_paths { Alignment::Forced } else { Alignment::Default };
     let layer_id = r.layer.id.clone();
+    let data = s.glyph_data()?;
     s.edit(label, |f| {
         t.edit_layer(f, |layer| {
             if let Flag::Align(_) = flag {
@@ -1053,7 +1055,7 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
         // The positions follow at once, also where a component was aligned already but stands
         // elsewhere.
         if let Flag::Align(true) = flag
-            && let Some(aligned) = align::align_layer(f, &t.glyph, &layer_id).map_err(|e| components_error(&p, e))?
+            && let Some(aligned) = align::align_layer(f, &data, &t.glyph, &layer_id).map_err(|e| components_error(&p, e))?
         {
             t.edit_layer(f, |layer| {
                 *layer = aligned;

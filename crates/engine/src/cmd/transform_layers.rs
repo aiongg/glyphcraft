@@ -51,8 +51,10 @@ pub(super) fn leave_where_put(font: &mut Font, t: &Targets, moved: &BTreeSet<usi
     }
     let (layer, freed) = {
         let r = t.resolve(font)?;
+        // The transform commands hand over no session: a mark that only the document's glyph data names is not known here.
+        let data = crate::glyph_data::builtin()?;
         // A layer that cannot be laid out is not placed again either.
-        let placed = aligned_placement(font, &t.glyph, &r.layer.id).unwrap_or_default();
+        let placed = aligned_placement(font, &data, &t.glyph, &r.layer.id).unwrap_or_default();
         let at = |m: Affine| m * Point::ZERO;
         let elsewhere = placed.iter().filter(|a| moved.contains(&a.shape)).any(
             |a| matches!(r.parts.shapes.get(a.shape), Some(Shape::Component(c)) if at(c.affine()).distance(at(a.transform.affine())) > SAME_PLACE),

@@ -41,6 +41,7 @@ use std::sync::Arc;
 use glyphcraft_fontinfo::{MAX_IMPORT_FONT, MAX_IMPORT_MASTER, MAX_MASTERS};
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::fc_keys::LINKED_SOURCE;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Str, Value};
 use glyphcraft_model::{Font, Glyph, Layer, MAX_GLYPHS, UserData};
 
@@ -57,7 +58,7 @@ const MAX_NAMED: usize = 8;
 /// parameter and nothing linked. `path` is the document's file, which relative paths start from.
 /// Glyphs and masters linked earlier are dropped first, so the result holds what the files hold
 /// now.
-pub(crate) fn resolve(font: &Font, path: Option<&Path>, warnings: &mut Vec<String>) -> Result<Option<Font>> {
+pub(crate) fn resolve(font: &Font, path: Option<&Path>, data: &GlyphData, warnings: &mut Vec<String>) -> Result<Option<Font>> {
     let fonts: Vec<&Value> = font.info.params.all(IMPORT_FONT).collect();
     let masters: Vec<&Value> = font.info.params.all(IMPORT_MASTER).collect();
     let base = unlinked(font);
@@ -94,7 +95,7 @@ pub(crate) fn resolve(font: &Font, path: Option<&Path>, warnings: &mut Vec<Strin
         if let Some(mut linked) = files.read(IMPORT_MASTER, rel, path, warnings) {
             check_upm(&out, &linked, IMPORT_MASTER, rel, warnings);
             crate::cmd::paste_scale::keep_masks(&mut linked, &out);
-            link_master(&mut out, &linked, which, rel, warnings);
+            link_master(&mut out, &linked, which, rel, data, warnings);
         }
     }
     // Every glyph was checked as it was added; this catches what only the whole font shows.
@@ -359,7 +360,7 @@ fn fresh_id(font: &Font, id: &str) -> String {
 
 /// Import Master: the master `which` names (else the first) of `linked`, with its layers and
 /// kerning, marked.
-fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str, warnings: &mut Vec<String>) {
+fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str, data: &GlyphData, warnings: &mut Vec<String>) {
     let found = match which {
         Some(w) => linked.masters.iter().find(|m| m.id == w).or_else(|| linked.masters.iter().find(|m| m.name == w)),
         None => linked.masters.first(),
@@ -423,7 +424,7 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
 
     let places = Places::of(font);
     let (mut crowded, mut stopped) = (0usize, 0usize);
-    let mut copies = Copies::new(linked, font);
+    let mut copies = Copies::new(linked, font, data);
     let mut copy = |name: &str, of: &Layer| {
         let mut l = moved(of, &src.id, &id);
         copies.place(name, [of], &mut l);
@@ -489,7 +490,7 @@ mod tests {
         let before = host.clone();
         let mut warnings = Vec::new();
         link_glyphs(&mut host, &other, "Other.glyphs", &mut warnings);
-        link_master(&mut host, &other, Some("Bold"), "Other.glyphs", &mut warnings);
+        link_master(&mut host, &other, Some("Bold"), "Other.glyphs", &GlyphData::new().unwrap(), &mut warnings);
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(host.glyphs.len(), 2, "only B is added: A is the host's own");
         let b = host.glyphs.get("B").unwrap();
@@ -530,11 +531,11 @@ mod tests {
     fn a_font_without_links_is_left_alone() {
         let f = font_with(&["A"]);
         let mut w = Vec::new();
-        assert!(resolve(&f, None, &mut w).unwrap().is_none());
+        assert!(resolve(&f, None, &GlyphData::new().unwrap(), &mut w).unwrap().is_none());
         assert!(matches!(unlinked(&f), Cow::Borrowed(_)));
         let mut g = f.clone();
         Arc::make_mut(&mut g.info).params.0.push(Param::new(IMPORT_FONT, Value::String(Str::new("Missing.glyphs"))));
-        let out = resolve(&g, None, &mut w).unwrap().unwrap();
+        let out = resolve(&g, None, &GlyphData::new().unwrap(), &mut w).unwrap().unwrap();
         assert_eq!(out.glyphs.len(), 1);
         assert!(w.iter().any(|w| w.contains("Missing.glyphs")), "{w:?}");
     }
