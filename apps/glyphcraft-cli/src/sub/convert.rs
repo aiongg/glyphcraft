@@ -278,6 +278,8 @@ fn convert(raw: &[String]) -> Outcome {
     };
     let folder = Path::new(input).parent().unwrap_or(Path::new("."));
     let _inputs = keep_inputs(&parsed, std::iter::once(PathBuf::from(input)).chain(ufos.iter().map(|u| folder.join(u))));
+    // Before the save: what the reader left out can be why one fails.
+    io::warn_of(input, &opened);
     let mut result = match extension.as_str() {
         "ttf" | "otf" | "woff" | "woff2" => execute(&mut session, "file.exportStatic", &json!({"destination": output}))?,
         "glyphcraft" | "glyphs" | "glyphspackage" | "ufo" | "ufoz" | "designspace" => {
@@ -309,7 +311,6 @@ fn convert(raw: &[String]) -> Outcome {
     if let Some(map) = result.as_object_mut() {
         map.entry("outputs").or_insert_with(|| json!([output]));
     }
-    io::warn_of(input, &opened);
     io::add_read_warnings(&mut result, &opened);
     io::with_input(input, || out_json_line(&result))
 }

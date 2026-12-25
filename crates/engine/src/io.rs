@@ -775,7 +775,11 @@ pub const MAX_LOSS_GLYPHS: usize = 256;
 #[derive(Default)]
 pub(crate) struct Lost {
     entries: usize,
+    /// At most [`MAX_LOSS_GLYPHS`] of them.
     glyphs: Vec<String>,
+    /// How many glyphs there are, and the last one counted.
+    in_glyphs: usize,
+    last: Option<String>,
 }
 
 impl Lost {
@@ -783,10 +787,13 @@ impl Lost {
     pub(crate) fn add(&mut self, n: usize, glyph: Option<&str>) {
         self.entries = self.entries.saturating_add(n);
         if let Some(glyph) = glyph
-            && self.glyphs.len() < MAX_LOSS_GLYPHS
-            && self.glyphs.last().is_none_or(|last| last != glyph)
+            && self.last.as_deref() != Some(glyph)
         {
-            self.glyphs.push(glyph.to_string());
+            self.last = Some(glyph.to_string());
+            self.in_glyphs = self.in_glyphs.saturating_add(1);
+            if self.glyphs.len() < MAX_LOSS_GLYPHS {
+                self.glyphs.push(glyph.to_string());
+            }
         }
     }
 
@@ -794,12 +801,16 @@ impl Lost {
         self.entries == 0
     }
 
-    /// The loss report's entry: `glyphs` is there only when glyphs lose something.
+    /// The loss report's entry: `glyphs` is there only when glyphs lose something, and `glyphCount` only when it does
+    /// not name them all.
     pub(crate) fn entry(self, family: &str, what: &str) -> Value {
         let mut entry = json!({ "family": family, "entries": self.entries, "what": what });
         if !self.glyphs.is_empty()
             && let Some(map) = entry.as_object_mut()
         {
+            if self.in_glyphs > self.glyphs.len() {
+                map.insert("glyphCount".into(), json!(self.in_glyphs));
+            }
             map.insert("glyphs".into(), json!(self.glyphs));
         }
         entry
@@ -2033,6 +2044,27 @@ mod tests {
         let (font, _) = open(&path, None).unwrap();
         assert!(font.glyphs.iter().any(|g| g.name == "A"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The list of glyphs is cut, and the entry then says how many there are.
+    #[test]
+    fn a_loss_in_very_many_glyphs_says_in_how_many() {
+        let lost = |glyphs: usize| {
+            let mut lost = Lost::default();
+            for i in 0..glyphs {
+                let name = format!("g{i}");
+                lost.add(1, Some(&name));
+                lost.add(1, Some(&name));
+            }
+            lost.entry("glyphs", "keys")
+        };
+        let entry = lost(MAX_LOSS_GLYPHS);
+        assert_eq!((entry["glyphs"].as_array().unwrap().len(), entry.get("glyphCount")), (MAX_LOSS_GLYPHS, None));
+        let entry = lost(3000);
+        assert_eq!(
+            (entry["glyphs"].as_array().unwrap().len(), &entry["glyphCount"], &entry["entries"]),
+            (MAX_LOSS_GLYPHS, &json!(3000), &json!(6000))
+        );
     }
 
     /// A link inside a folder is not followed, whether it leads to a folder or a file, so a

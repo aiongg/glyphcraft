@@ -74,7 +74,7 @@ fn glyph_files_of_another_version_than_the_package_are_named() {
         let mut mixed = glyphs.clone();
         mixed.insert("fontinfo.plist".into(), info["fontinfo.plist"].clone());
         let (_, warnings) = read_package_reporting(&mixed).unwrap();
-        assert!(warnings.iter().any(|w| w.contains("shapes of another version") && w.contains("`A`")), "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("these glyphs are of another version") && w.contains("`A`")), "{warnings:?}");
     }
     for files in [old_files, new_files, write_package(&new).unwrap()] {
         let (_, warnings) = read_package_reporting(&files).unwrap();
