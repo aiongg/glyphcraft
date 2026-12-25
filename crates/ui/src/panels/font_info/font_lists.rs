@@ -20,6 +20,8 @@ use super::masters_tab::open_dialog;
 use super::rows;
 use crate::app::Msg;
 use crate::app::models::font_lists::FontLists;
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::dialogs::font_info_tools::{AXIS_VALUE_NAME, VARIATION_SEQUENCE};
 use crate::icons;
 
@@ -35,7 +37,7 @@ craft::ui::words! {
         add_sequence: "glyphcraftFontLists.addSequence" = "Add a variation sequence";
         remove_sequence: "glyphcraftFontLists.removeSequence" = "Remove this variation sequence";
         from_name: "glyphcraftFontLists.fromName" = "The glyph's name gives this sequence. Rename the glyph to remove it.";
-        more: "glyphcraftFontLists.more" = "more";
+        more: count "glyphcraftFontLists.more" = "+{n} more" | "+{n} more";
         none: "glyphcraftFontLists.none" = "None";
     }
 }
@@ -91,6 +93,6 @@ fn sequences(ui: &mut Ui, lists: &FontLists, words: &FontListWords, sent: &mut V
         });
     }
     if lists.more_sequences > 0 {
-        Text::new(format!("+{} {}", lists.more_sequences, words.more.as_str())).shade(Shade::Muted).show(ui);
+        Text::new(counted(&Tongue::of(ui), &words.more, lists.more_sequences)).shade(Shade::Muted).show(ui);
     }
 }

@@ -14,6 +14,7 @@
 use std::borrow::Cow;
 
 use craft::behavior::{DisplayOrder, ItemSource, Selection};
+use craft::i18n::fmt;
 use craft::keymap::{Chord, Key, Mods};
 use craft::ui::buttons::Button;
 use craft::ui::choice::Segmented;
@@ -30,6 +31,8 @@ use serde_json::{Value, json};
 
 use crate::app::Msg;
 use crate::app::models::kerning_review::{PairRow, PairsModel};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::shell::kerning_review::ListMode;
 
 craft::ui::words! {
@@ -45,16 +48,16 @@ craft::ui::words! {
         choose_tip: "glyphcraftPairs.chooseTip" = "Choose a list file";
         reset: "glyphcraftPairs.reset" = "Reset";
         reset_tip: "glyphcraftPairs.resetTip" = "Go back to the built-in list";
-        /// Between the row count and where the rows came from.
-        rows_from: "glyphcraftPairs.rowsFrom" = "rows from";
+        /// The row count and where the rows came from.
+        rows_from: count "glyphcraftPairs.rowsFrom" = "{n} rows from {source}" | "{n} rows from {source}";
         builtin: "glyphcraftPairs.builtin" = "built-in list";
         rows: "glyphcraftPairs.rows" = "Rows";
         no_font: "glyphcraftPairs.noFont" = "No font";
         auto_kern: "glyphcraftPairs.autoKern" = "Auto Kern";
         auto_kern_tip: "glyphcraftPairs.autoKernTip" = "Propose kerning for the selected pairs, for review";
         proposed: "glyphcraftPairs.proposed" = "Proposed kerning";
-        /// Before a pair's value before the proposal.
-        was: "glyphcraftPairs.was" = "was";
+        /// A pair's value before the proposal.
+        was: template "glyphcraftPairs.was" = "(was {value})";
         apply: "glyphcraftPairs.apply" = "Apply";
         discard: "glyphcraftPairs.discard" = "Discard";
     }
@@ -135,7 +138,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         }
     });
     let source = model.source.clone().unwrap_or_else(|| words.builtin.as_str().to_string());
-    Text::new(format!("{} {} {source}", model.rows.len(), words.rows_from.as_str())).shade(Shade::Muted).show(ui);
+    Text::new(fmt(&counted(&Tongue::of(ui), &words.rows_from, model.rows.len()), &[("source", &source)])).shade(Shade::Muted).show(ui);
     let lead = model.current.filter(|c| model.selected.contains(c)).or_else(|| model.selected.last().copied());
     let mut selection = Selection::new(model.selected.clone(), lead, lead);
     let out = List::<usize>::new(words.rows.clone()).current(model.current).selection(Bind::bound(&mut selection)).show_items(
@@ -178,7 +181,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     if let Some(lines) = &model.proposal {
         Text::new(words.proposed.clone()).show(ui);
         for l in lines {
-            Text::new(format!("{} {}  {}  ({} {})  {}", l.left, l.right, l.value, words.was.as_str(), l.previous, l.result)).show(ui);
+            Text::new(format!("{} {}  {}  {}  {}", l.left, l.right, l.value, words.was.fill(&[("value", l.previous.as_str())]), l.result)).show(ui);
         }
         let _ = Row::new().show(ui, |ui, _| {
             if Button::new(words.apply.clone()).show(ui).clicked() {

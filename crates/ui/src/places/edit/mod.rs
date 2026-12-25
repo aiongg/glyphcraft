@@ -97,6 +97,7 @@ use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
 use crate::app::catalog::SELECT_TOOL;
+use crate::app::plain_text;
 use crate::app::timing::time;
 use crate::canvas::color::swatch;
 use crate::canvas::text::TEXT_TOOL;
@@ -134,7 +135,7 @@ craft::ui::words! {
         hand: "glyphcraftEdit.hand" = "Hand";
         zoom: "glyphcraftEdit.zoom" = "Zoom";
         /// Gives the held letter a drawing at a weight that lies between two drawings.
-        draw_here: "glyphcraftEdit.drawHere" = "Draw {weight} here";
+        draw_here: template "glyphcraftEdit.drawHere" = "Draw {weight} here";
         this_text: "glyphcraftEdit.thisText" = "This text";
         size: "glyphcraftEdit.size" = "Size";
         line_spacing: "glyphcraftEdit.lineSpacing" = "Line spacing";
@@ -2349,7 +2350,8 @@ impl Place for Edit {
             }
         }
         self.weights_of_lines(ui);
-        self.labels(ui, cx);
+        // They lie on the paper, over the lines they are about.
+        kit::way::as_it_is(|| self.labels(ui, cx));
         self.checks.arrive(ui.ctx(), draws, cx);
         self.panels.compare.over(ui, &self.canvas, cx);
         self.missing_row(ui, space, cx);
@@ -2404,7 +2406,7 @@ impl Place for Edit {
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if let Some(kern) = self.large_groups() {
-            return kern.large_key(ui, press, cx);
+            return kern.large_key(press, cx);
         }
         let chord = press.mods.command || press.mods.ctrl;
         if chord && press.key == Key::Z && self.canvas.undo(press.mods.shift, cx) {
@@ -2819,6 +2821,13 @@ impl Place for Edit {
             texts::follow(&mut left.known, &left.kept, before, now);
         }
     }
+}
+
+/// Why something failed, in the language of the window: `why` is the English of the command or of the file.
+pub(crate) fn refused(cx: &mut PlaceCx<'_>, why: &str) -> String {
+    let font = Arc::clone(&cx.view.doc.font);
+    let tongue = Arc::clone(&cx.old_window().tongue);
+    plain_text::refusal(&tongue, why, Some(&font))
 }
 
 #[cfg(test)]

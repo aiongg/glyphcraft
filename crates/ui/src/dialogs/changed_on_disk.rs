@@ -27,7 +27,7 @@ craft::ui::words! {
     pub struct ChangedOnDiskWords {
         title: "glyphcraftChangedOnDisk.title" = "File Changed";
         /// `{title}` is the document's.
-        message: "glyphcraftChangedOnDisk.message" = "Another program changed “{title}” after it was opened or saved here.";
+        message: template "glyphcraftChangedOnDisk.message" = "Another program changed “{title}” after it was opened or saved here.";
         detail: "glyphcraftChangedOnDisk.detail" = "Review its changes to keep both. Replace writes over them.";
         review: "glyphcraftChangedOnDisk.review" = "Review…";
         replace: "glyphcraftChangedOnDisk.replace" = "Replace";
@@ -122,7 +122,7 @@ impl StackDialog for ChangedOnDiskDialog {
                 FooterButton::new(words.save_as.clone(), DialogRole::Alternative),
             ])
             .show(ui, |ui, _, _| {
-                Text::new(words.message.as_str().replace("{title}", title)).show(ui);
+                Text::new(words.message.fill(&[("title", title)])).show(ui);
                 Text::new(words.detail.clone()).shade(Shade::Muted).show(ui);
                 true
             });

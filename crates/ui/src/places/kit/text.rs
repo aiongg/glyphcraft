@@ -2,9 +2,11 @@
 
 use std::sync::Arc;
 
+use egui::epaint::text::TextDirection;
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Align2, Color32, Context, FontFamily, FontId, Galley, Id, Painter, Pos2, Rect, Ui, Vec2, vec2};
+use egui::{Align2, Color32, Context, FontFamily, FontId, Galley, Id, Painter, Pos2, Rect, Ui, Vec2, pos2, vec2};
 
+use super::way;
 use crate::places::tokens::gap;
 
 /// The semibold face.
@@ -12,18 +14,35 @@ pub fn semibold() -> FontFamily {
     FontFamily::Name(craft::ui::fonts::SEMIBOLD.into())
 }
 
-/// `text` laid out on one line, with figures of one width.
-pub fn lay(painter: &Painter, text: &str, font: FontId, colour: Color32) -> Arc<Galley> {
+/// `text` in one run, with figures of one width.
+fn job(text: &str, font: FontId, colour: Color32) -> LayoutJob {
     let mut format = TextFormat::simple(font, colour);
     format.font_features = egui::epaint::text::FontFeatures::new([(b"tnum", 1)]);
-    painter.layout_job(LayoutJob::single_section(text.to_string(), format))
+    directed(LayoutJob::single_section(text.to_string(), format))
+}
+
+/// `job` for a window that reads from the right: its words are set from there, and a line without any, such as a number
+/// or a name out of the font, from the left, so that its signs stay where they are written.
+pub fn directed(mut job: LayoutJob) -> LayoutJob {
+    if way::from_right() {
+        job.direction = if way::line_from_right(&job.text) { TextDirection::RightToLeft } else { TextDirection::LeftToRight };
+    }
+    job
+}
+
+/// `text` laid out on one line, with figures of one width.
+pub fn lay(painter: &Painter, text: &str, font: FontId, colour: Color32) -> Arc<Galley> {
+    painter.layout_job(job(text, font, colour))
+}
+
+/// `text` in as many lines as it takes in `width`.
+pub fn lay_lines(painter: &Painter, text: &str, font: FontId, colour: Color32, width: f32) -> Arc<Galley> {
+    painter.layout_job(directed(LayoutJob::simple(text.to_string(), font, colour, width)))
 }
 
 /// `text`, cut with … where it is wider than `width`.
 pub fn lay_in(painter: &Painter, text: &str, font: FontId, colour: Color32, width: f32) -> Arc<Galley> {
-    let mut format = TextFormat::simple(font, colour);
-    format.font_features = egui::epaint::text::FontFeatures::new([(b"tnum", 1)]);
-    let mut job = LayoutJob::single_section(text.to_string(), format);
+    let mut job = job(text, font, colour);
     job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.0));
     painter.layout_job(job)
 }
@@ -40,11 +59,21 @@ pub fn say_on(painter: &Painter, at: Pos2, anchor: Align2, text: &str, font: Fon
     rect
 }
 
-/// Writes `text` from `at` (the middle of its left end), cut with … where it is wider than `width`. One that is cut stands
-/// whole at the pointer.
+/// Where a line `size` large stands in the room that begins at `at`, the middle of its left end, and is `width` wide: at the
+/// end one begins to read at.
+fn in_line(at: Pos2, width: f32, size: Vec2) -> Rect {
+    if way::from_right() {
+        Align2::RIGHT_CENTER.anchor_size(pos2(at.x + width.max(0.0), at.y), size)
+    } else {
+        Align2::LEFT_CENTER.anchor_size(at, size)
+    }
+}
+
+/// Writes `text` into the room that begins at `at` (the middle of its left end) and is `width` wide, from where one begins to
+/// read, cut with … where it is wider. One that is cut stands whole at the pointer.
 pub fn lay_line(ui: &Ui, at: Pos2, text: &str, font: FontId, colour: Color32, width: f32) {
     let galley = lay_in(ui.painter(), text, font, colour, width);
-    let rect = Align2::LEFT_CENTER.anchor_size(at, galley.size());
+    let rect = in_line(at, width, galley.size());
     tell_cut(ui, rect, &galley, text);
     ui.painter().galley(rect.min, galley, colour);
 }
@@ -53,7 +82,7 @@ pub fn lay_line(ui: &Ui, at: Pos2, text: &str, font: FontId, colour: Color32, wi
 pub fn write_line(ui: &Ui, at: Pos2, text: &str, font: FontId, colour: Color32, width: f32) -> bool {
     let galley = lay_in(ui.painter(), text, font, colour, width);
     let cut = galley.elided;
-    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(at, galley.size()).min, galley, colour);
+    ui.painter().galley(in_line(at, width, galley.size()).min, galley, colour);
     cut
 }
 

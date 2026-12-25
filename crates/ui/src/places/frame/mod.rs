@@ -61,7 +61,7 @@ use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock};
 use super::edit::kern::groups::GoneWords;
-use super::kit;
+use super::kit::{self, Way};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
 use super::shared::languages::Chosen;
@@ -108,7 +108,7 @@ craft::ui::words! {
         /// `{style}` can't be calculated, since the masters don't match; `{master}` is the one that differs, or a component.
         style_missing: template "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn't match";
         /// `{place}` is a place, or several with commas.
-        too_large: "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
+        too_large: template "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
     }
 }
 
@@ -392,7 +392,7 @@ impl Places {
         let untold = self.kept.borrow_mut().work.untold();
         let names: Vec<String> = untold.into_iter().filter_map(def).map(|d| (d.title)(ui)).collect();
         let words = Env::of(ui).words::<FrameWords>();
-        (!names.is_empty()).then(|| words.too_large.as_str().replace("{place}", &names.join(", ")))
+        (!names.is_empty()).then(|| words.too_large.fill(&[("place", names.join(", ").as_str())]))
     }
 
     /// The window as it was left last.
@@ -721,7 +721,7 @@ impl Places {
         for (question, out) in std::mem::take(&mut self.answers) {
             if let Some(gone) = question.gone {
                 if out.is_ok() {
-                    let words = gone.told(&Env::of(ui).words::<GoneWords>());
+                    let words = gone.told(&Env::of(ui).words::<GoneWords>(), &app.tongue);
                     self.tell(app, said::Said::undoable(words, said::step_of(app), ui.input(|i| i.time)));
                 }
                 continue;
@@ -1153,8 +1153,9 @@ fn after(ui: &Ui, places: &mut Places, app: &mut GlyphCraftApp) {
 fn divide(rect: Rect, beside: Beside, share: f32) -> (Rect, Rect) {
     match beside {
         Beside::Right => {
-            let at = (rect.right() - rect.width() * share).round();
-            (Rect::from_min_max(rect.min, pos2(at, rect.bottom())), Rect::from_min_max(pos2(at, rect.top()), rect.max))
+            let (way, at) = (Way::of(rect), (rect.right() - rect.width() * share).round());
+            let first = Rect::from_min_max(rect.min, pos2(at, rect.bottom()));
+            (way.rect(first), way.rect(Rect::from_min_max(pos2(at, rect.top()), rect.max)))
         }
         Beside::Below => {
             let at = (rect.bottom() - rect.height() * share).round();
@@ -1168,19 +1169,21 @@ fn divider(ui: &mut Ui, rest: Rect, second: Rect, places: &mut Places) {
     let words = Env::of(ui).words::<FrameWords>();
     let look = Look::of(ui);
     let across = places.window.beside == Beside::Right;
+    let way = if across { Way::of(rest) } else { Way::STILL };
+    let second = way.rect(second);
     let edge = if across {
-        ui.painter().vline(second.left() + 0.5, second.y_range(), egui::Stroke::new(1.0, look.split))
+        ui.painter().vline(way.x(second.left() + 0.5), second.y_range(), egui::Stroke::new(1.0, look.split))
     } else {
         ui.painter().hline(second.x_range(), second.top() + 0.5, egui::Stroke::new(1.0, look.split))
     };
     let _ = edge;
     let (grip, cursor) = if across {
-        (Rect::from_x_y_ranges(second.left() - 5.0..=second.left() + 3.0, second.y_range()), egui::CursorIcon::ResizeColumn)
+        (way.rect(Rect::from_x_y_ranges(second.left() - 5.0..=second.left() + 3.0, second.y_range())), egui::CursorIcon::ResizeColumn)
     } else {
         (Rect::from_x_y_ranges(second.x_range(), second.top() - 4.0..=second.top() + 5.0), egui::CursorIcon::ResizeRow)
     };
     if let Some(at) = slot::grip(ui, grip, "second", words.width_second.as_str(), cursor) {
-        let share = if across { (rest.right() - at.x) / rest.width().max(1.0) } else { (rest.bottom() - at.y) / rest.height().max(1.0) };
+        let share = if across { (rest.right() - way.x(at.x)) / rest.width().max(1.0) } else { (rest.bottom() - at.y) / rest.height().max(1.0) };
         places.window.share = share.clamp(0.2, 0.8);
     }
 }

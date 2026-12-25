@@ -16,6 +16,7 @@ use serde_json::json;
 
 use crate::app::Msg;
 use crate::app::models::hinting::{SCALE_COMMAND, SCALES, Waterfall, WaterfallRow};
+use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of the Hinting Preview.
@@ -45,7 +46,7 @@ pub fn show(ui: &mut Ui, mut props: Props<'_>) {
 }
 
 fn view(props: &mut Props<'_>, ui: &mut Ui) {
-    let words = Env::of(ui).words::<WaterfallWords>();
+    let (words, t) = (Env::of(ui).words::<WaterfallWords>(), Tongue::of(ui));
     let model = props.model;
     let scale = model.scale();
     let entries: Vec<Entry<u8>> = SCALES.iter().zip([&words.one, &words.two, &words.four]).map(|(s, label)| Entry::new(*s, label.clone())).collect();
@@ -60,14 +61,14 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
             return;
         }
         if let Some(error) = &model.message {
-            Text::new(words.failed.fill(&[("error", error.as_str())])).show(ui);
+            Text::new(words.failed.fill(&[("error", &t.message(error))])).show(ui);
         }
         Stack::new().scroll(Scroll::both()).fill().show(ui, |ui, _| {
             for row in &model.rows {
                 Row::new().show(ui, |ui, _| {
                     let size = Text::new(row.ppem.to_string()).shade(if row.warning.is_some() { Shade::Normal } else { Shade::Muted });
                     match &row.warning {
-                        Some(why) => size.tooltip(why.clone()).show(ui),
+                        Some(why) => size.tooltip(t.message(why).into_owned()).show(ui),
                         None => size.show(ui),
                     };
                     pixels(ui, model.key, row, scale);

@@ -4,16 +4,18 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Key, Rect, Ui, pos2, vec2};
+use egui::{Key, Rect, Ui, vec2};
 use glyphcraft_glyphquery::Replacement;
 use glyphcraft_model::glyphdata::validate;
 use glyphcraft_model::{Font, MAX_NAME_LEN};
 use serde_json::{Value, json};
 
-use super::{Glyphs, dialog, fill, strings};
+use super::{Glyphs, dialog, strings};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, DialogPress};
-use crate::places::kit::{self, Icon, icon};
+use crate::places::kit::{self, Icon, Way, icon};
 use crate::places::tokens::{Look, font, part, size};
 
 craft::ui::words! {
@@ -27,7 +29,7 @@ craft::ui::words! {
         taken: "glyphcraftRenameGlyphs.taken" = "Name taken";
         bad_name: "glyphcraftRenameGlyphs.badName" = "Invalid name";
         cancel: "glyphcraftRenameGlyphs.cancel" = "Cancel";
-        rename: "glyphcraftRenameGlyphs.rename" = "Rename {count} Glyphs";
+        rename: count "glyphcraftRenameGlyphs.rename" = "Rename {n} Glyphs" | "Rename {n} Glyphs";
     }
 }
 
@@ -140,7 +142,7 @@ impl Glyphs {
         let count = new.unwrap_or_default().iter().filter(|one| *one.from != *one.to).count();
         let wrong = new.is_none_or(|new| new.iter().any(|one| one.wrong.is_some()));
         let off = count == 0 || wrong || renaming.waits;
-        let main = fill(words.rename.as_str(), "count", &count.to_string());
+        let main = counted(&Tongue::of(ui), &words.rename, count);
         let Renaming { find, replace, regex, begun, new, refused, .. } = &mut *renaming;
         let (done, closed) = dialog::show(ui, "glyphs.rename", words.title.as_str(), WIDE, |ui| {
             let mut done = Done::default();
@@ -157,7 +159,7 @@ impl Glyphs {
                 dialog::paper(ui, 1, |ui| match new.as_deref() {
                     None => {
                         let room = ui.allocate_space(vec2(ui.available_width(), part::row())).1;
-                        let at = pos2(room.left() + part::SIDE, room.center().y);
+                        let at = Way::of(room).rect(room.with_min_x(room.left() + part::SIDE)).left_center();
                         kit::lay_line(ui, at, words.bad_regex.as_str(), font(part::TEXT), Look::of(ui).bad, room.width() - part::SIDE);
                     }
                     Some(new) => {
@@ -224,6 +226,9 @@ fn row(ui: &mut Ui, nth: usize, one: &New, words: &RenameWords) {
     let rect = ui.allocate_space(vec2(ui.available_width(), part::row())).1;
     let inner = rect.shrink2(vec2(part::SIDE, 0.0));
     let half = (inner.width() - size::icon()) / 2.0;
+    // Each name begins at the same end of its half, on this side of the arrow and on the other.
+    let way = Way::of(inner);
+    let begins = |x: f32| way.rect(Rect::from_x_y_ranges(x..=x + half - part::S, inner.y_range())).left_center();
     let changes = *one.from != *one.to;
     let ink = if one.wrong.is_some() {
         look.bad
@@ -232,10 +237,10 @@ fn row(ui: &mut Ui, nth: usize, one: &New, words: &RenameWords) {
     } else {
         look.quiet
     };
-    kit::lay_line(ui, inner.left_center(), &one.from, font(part::TEXT), if changes { look.text } else { look.quiet }, half - part::S);
+    kit::lay_line(ui, begins(inner.left()), &one.from, font(part::TEXT), if changes { look.text } else { look.quiet }, half - part::S);
     let arrow = Rect::from_center_size(inner.center(), vec2(size::icon(), size::icon()));
     icon::paint(ui.painter(), arrow, Icon::Becomes, size::icon(), look.quiet);
-    kit::lay_line(ui, pos2(arrow.right() + part::S, inner.center().y), &one.to, font(part::TEXT), ink, half - part::S);
+    kit::lay_line(ui, begins(arrow.right() + part::S), &one.to, font(part::TEXT), ink, half - part::S);
     if let Some(wrong) = one.wrong {
         let why = if wrong == Wrong::Taken { &words.taken } else { &words.bad_name };
         kit::tip(ui, ("rename", nth), rect, why.as_str());

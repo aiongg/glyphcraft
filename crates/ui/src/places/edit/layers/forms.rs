@@ -4,22 +4,72 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_engine::color::layers::ColorLayerKind;
 use serde_json::{Value, json};
 
 use super::behind::{self, Edge, Source};
 use super::fills::{Fills, Way};
-use super::{Layers, batch, shown, step};
+use super::{Layers, PaneWords, StepWords, batch, shown, step};
 use crate::canvas::color::swatch;
 use crate::canvas::images::DEFAULT_ALPHA;
 use crate::places::PlaceCx;
 use crate::places::edit::color::{Here, Paint, gaps};
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, Button, Choice, HeadIcon, IconButton, Kind, List, Number, Section, Segment, Slider, Text, Turn, follow, what};
+use crate::places::kit::{Icon, way};
 use crate::places::tokens::{Look, part};
 
-/// The style list's row for the style one draws in.
+craft::ui::words! {
+    /// The words of the values in Properties of a row of Layers.
+    pub struct FormWords {
+        picture: "glyphcraftLayerForms.picture" = "Picture";
+        across: "glyphcraftLayerForms.across" = "Horizontal position";
+        down: "glyphcraftLayerForms.down" = "Vertical position";
+        unlock_picture: "glyphcraftLayerForms.unlockPicture" = "Unlock Picture";
+        lock_picture: "glyphcraftLayerForms.lockPicture" = "Lock Picture";
+        scale: "glyphcraftLayerForms.scale" = "Scale";
+        rotation: "glyphcraftLayerForms.rotation" = "Rotation";
+        opacity: "glyphcraftLayerForms.opacity" = "Opacity";
+        trace: "glyphcraftLayerForms.trace" = "Trace Image\u{2026}";
+        crop: "glyphcraftLayerForms.crop" = "Crop Picture";
+        replace: "glyphcraftLayerForms.replace" = "Replace Picture\u{2026}";
+        edit_glyph: "glyphcraftLayerForms.editGlyph" = "Edit Glyph";
+        background: "glyphcraftLayerForms.background" = "Background";
+        glyph: "glyphcraftLayerForms.glyph" = "Glyph";
+        style: "glyphcraftLayerForms.style" = "Style";
+        /// The row for the style one draws in, in the list of the styles.
+        current: "glyphcraftLayerForms.current" = "Current Style";
+        align: "glyphcraftLayerForms.align" = "Align";
+        align_left: "glyphcraftLayerForms.alignLeft" = "Align left sides";
+        align_centers: "glyphcraftLayerForms.alignCenters" = "Align centers";
+        align_right: "glyphcraftLayerForms.alignRight" = "Align right sides";
+        offset: "glyphcraftLayerForms.offset" = "Offset";
+        appearance: "glyphcraftLayerForms.appearance" = "Appearance";
+        draw_as: "glyphcraftLayerForms.drawAs" = "Draw as";
+        outline: "glyphcraftLayerForms.outline" = "Outline";
+        color: "glyphcraftLayerForms.color" = "Color";
+        blue: "glyphcraftLayerForms.blue" = "Blue";
+        violet: "glyphcraftLayerForms.violet" = "Violet";
+        green: "glyphcraftLayerForms.green" = "Green";
+        red: "glyphcraftLayerForms.red" = "Red";
+        edit_palettes: "glyphcraftLayerForms.editPalettes" = "Edit Palettes\u{2026}";
+        color_layer: "glyphcraftLayerForms.colorLayer" = "Color layer";
+        fill: "glyphcraftLayerForms.fill" = "Fill";
+        solid: "glyphcraftLayerForms.solid" = "Solid";
+        linear: "glyphcraftLayerForms.linear" = "Linear";
+        radial: "glyphcraftLayerForms.radial" = "Radial";
+        /// A color of the palette by its place.
+        palette_color: template "glyphcraftLayerForms.paletteColor" = "Color {number}";
+        angle: "glyphcraftLayerForms.angle" = "Angle";
+        add_color: "glyphcraftLayerForms.addColor" = "Add Color";
+        reset: "glyphcraftLayerForms.reset" = "Reset";
+        stroke: "glyphcraftLayerForms.stroke" = "Stroke";
+        thickness: "glyphcraftLayerForms.thickness" = "Thickness";
+    }
+}
+
+/// What stands for the style one draws in among the names of the styles.
 const CURRENT: &str = "Current Style";
 /// Most swatches of a palette shown.
 const SWATCHES: usize = 32;
@@ -29,11 +79,13 @@ const THICKEST: f64 = 10_000.0;
 impl Layers {
     /// Card P15.
     pub(crate) fn picture_form(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<FormWords>();
+        let steps = StepWords::english();
         let font = Arc::clone(&cx.view.doc.font);
         let held = Arc::clone(&cx.focus.glyph);
         let Some(glyph) = font.glyph(&held) else { return };
         let Some(layer) = shown(&font, cx, glyph) else { return };
-        what(ui, Kind::Icon(Icon::Picture), "Picture", "", vec![]);
+        what(ui, Kind::Icon(Icon::Picture), words.picture.as_str(), "", vec![]);
         let on = json!({ "glyph": &*held, "layer": layer });
         let info = cx.query("image.getInfo", &on).unwrap_or_default();
         let Some(image) = info.get("image").filter(|i| !i.is_null()) else { return };
@@ -43,15 +95,15 @@ impl Layers {
         let size = number("width").zip(number("height"));
         let turned = Section::bare(ui, "picture.place", |ui| {
             let ([x, y], slot) = panel::pair(ui);
-            let x = Number::new("Horizontal position", number("x")).letter("X").off(locked).show(ui, x);
-            let y = Number::new("Vertical position", number("y")).letter("Y").off(locked).show(ui, y);
-            let name = if locked { "Unlock Picture" } else { "Lock Picture" };
+            let x = Number::new(words.across.as_str(), number("x")).letter("X").off(locked).show(ui, x);
+            let y = Number::new(words.down.as_str(), number("y")).letter("Y").off(locked).show(ui, y);
+            let name = if locked { words.unlock_picture.as_str() } else { words.lock_picture.as_str() };
             let lock = IconButton::new(if locked { Icon::Lock } else { Icon::Unlocked }, name).show(ui, slot).clicked();
             let ([sx, angle], _) = panel::pair(ui);
             let percent = scale.map(|s| s * 100.0);
-            let s = Number::new("Scale", percent).unit("%").range(1.0..=10_000.0).common(&[25.0, 50.0, 100.0, 200.0]);
+            let s = Number::new(words.scale.as_str(), percent).unit("%").range(1.0..=10_000.0).common(&[25.0, 50.0, 100.0, 200.0]);
             let s = s.off(locked || size.is_none()).show(ui, sx);
-            let turn = Number::new("Rotation", number("rotation")).unit("\u{b0}").off(locked).show(ui, angle);
+            let turn = Number::new(words.rotation.as_str(), number("rotation")).unit("\u{b0}").off(locked).show(ui, angle);
             (x, y, s, turn, lock)
         });
         let (x, y, s, turn, lock) = turned;
@@ -63,16 +115,16 @@ impl Layers {
             CommandRef::with_params("image.setTransform", params)
         };
         if let Some(x) = x {
-            follow(cx, "Move Picture", x, |v| set("x", v));
+            follow(cx, steps.move_picture.as_str(), x, |v| set("x", v));
         }
         if let Some(y) = y {
-            follow(cx, "Move Picture", y, |v| set("y", v));
+            follow(cx, steps.move_picture.as_str(), y, |v| set("y", v));
         }
         if let Some(turn) = turn {
-            follow(cx, "Rotate Picture", turn, |v| set("rotation", v));
+            follow(cx, steps.rotate_picture.as_str(), turn, |v| set("rotation", v));
         }
         if let (Some(s), Some(scale), Some((width, height))) = (s, scale, size) {
-            follow(cx, "Scale Picture", s, |v| {
+            follow(cx, steps.scale_picture.as_str(), s, |v| {
                 let by = v / (scale * 100.0);
                 let mut params = on.clone();
                 if let Some(o) = params.as_object_mut() {
@@ -86,19 +138,19 @@ impl Layers {
             cx.run(if locked { "image.unlock" } else { "image.lock" }, on.clone());
         }
         let mut opacity = None;
-        Section::new("picture.opacity", "Opacity").show(ui, cx, |ui, _| {
+        Section::new("picture.opacity", words.opacity.as_str()).show(ui, cx, |ui, _| {
             // The lock is about the place.
-            let number = Number::new("Opacity", Some(number("alpha").unwrap_or(DEFAULT_ALPHA))).unit("%").range(0.0..=100.0).decimals(0);
+            let number = Number::new(words.opacity.as_str(), Some(number("alpha").unwrap_or(DEFAULT_ALPHA))).unit("%").range(0.0..=100.0).decimals(0);
             opacity = Slider::new(number).show(ui);
         });
         if let Some(opacity) = opacity {
-            follow(cx, "Change Opacity", opacity, |v| {
+            follow(cx, steps.change_opacity.as_str(), opacity, |v| {
                 let params = json!({ "glyph": &*held, "layer": layer, "opacity": v });
                 CommandRef::with_params("image.setOpacity", params)
             });
         }
         let pressed = Section::bare(ui, "picture.do", |ui| {
-            panel::buttons(ui, &[Button::new("Trace Image\u{2026}"), Button::new("Crop Picture").off(true), Button::new("Replace Picture\u{2026}")])
+            panel::buttons(ui, &[Button::new(words.trace.as_str()), Button::new(words.crop.as_str()).off(true), Button::new(words.replace.as_str())])
         });
         match pressed {
             Some(0) => cx.run("glyph.autotraceImage", json!({ "glyphs": [&*held], "layer": layer })),
@@ -109,17 +161,19 @@ impl Layers {
 
     /// Card P16, for the row `key`: the place of a glyph or style in the list of what stands behind.
     pub(crate) fn behind_form(&mut self, ui: &mut Ui, key: &str, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<FormWords>();
         let Some(at) = key.parse::<usize>().ok() else { return };
         let Some(mut entry) = self.behind.entries.get(at).cloned() else { return };
         let held = Arc::clone(&cx.focus.glyph);
         let name: Arc<str> = entry.letter.clone().unwrap_or_else(|| Arc::clone(&held));
-        let edit = (entry.from == Source::Here).then(|| HeadIcon::new("edit", Icon::Pen, "Edit Glyph"));
-        if what(ui, Kind::Icon(Icon::Behind), "Background", "", edit.into_iter().collect()).is_some() {
+        let edit = (entry.from == Source::Here).then(|| HeadIcon::new("edit", Icon::Pen, words.edit_glyph.as_str()));
+        if what(ui, Kind::Icon(Icon::Behind), words.background.as_str(), "", edit.into_iter().collect()).is_some() {
             cx.hold(&name);
         }
         let styles: Vec<Choice<String>> = std::iter::once(CURRENT.to_string())
             .chain(cx.view.doc.weights.iter().map(|w| w.name.clone()))
-            .map(|s| Choice::new(s.clone(), s))
+            .enumerate()
+            .map(|(at, s)| Choice::new(s.clone(), if at == 0 { words.current.as_str().to_string() } else { s }))
             .collect();
         let style = match &entry.from {
             Source::Style(s) => s.to_string(),
@@ -128,8 +182,8 @@ impl Layers {
         let shown = cx.view.doc.show(&name);
         let look = Look::of(ui);
         Section::bare(ui, "behind.what", |ui| {
-            let field = panel::row(ui, "Glyph");
-            if let Some(typed) = Text::new("Glyph", Some(&shown)).show(ui, field) {
+            let field = panel::row(ui, words.glyph.as_str());
+            if let Some(typed) = Text::new(words.glyph.as_str(), Some(&shown)).show(ui, field) {
                 let typed = typed.trim();
                 let named = if cx.view.doc.font.glyph(typed).is_some() {
                     Some(typed.into())
@@ -138,48 +192,50 @@ impl Layers {
                 };
                 match named {
                     Some(named) => entry.letter = Some(named),
-                    None => cx.say(format!("Not in font: {typed}")),
+                    None => cx.say(Env::of(ui).words::<PaneWords>().not_in_font.fill(&[("typed", typed)])),
                 }
             }
-            let field = panel::row(ui, "Style");
+            let field = panel::row(ui, words.style.as_str());
             let off = !matches!(entry.from, Source::Here | Source::Style(_));
-            if let Some(picked) = List::new("Style", Some(&style), &styles).off(off).show(ui, field) {
+            if let Some(picked) = List::new(words.style.as_str(), Some(&style), &styles).off(off).show(ui, field) {
                 entry.from = if picked == CURRENT { Source::Here } else { Source::Style(picked.into()) };
                 // A glyph in the style one draws in would hide under the drawing.
                 entry.letter.get_or_insert_with(|| Arc::clone(&held));
             }
-            let field = panel::row(ui, "Align");
+            let field = panel::row(ui, words.align.as_str());
             let sides = [
-                Segment::icon(Edge::Left, Icon::AlignLeft, "Align left sides"),
-                Segment::icon(Edge::Center, Icon::AlignAcross, "Align centers"),
-                Segment::icon(Edge::Right, Icon::AlignRight, "Align right sides"),
+                Segment::icon(Edge::Left, Icon::AlignLeft, words.align_left.as_str()),
+                Segment::icon(Edge::Center, Icon::AlignAcross, words.align_centers.as_str()),
+                Segment::icon(Edge::Right, Icon::AlignRight, words.align_right.as_str()),
             ];
-            if let Some(edge) = panel::segments(ui, field, Some(entry.edge), &sides) {
+            // The left side is the left segment in every language.
+            if let Some(edge) = way::as_it_is(|| panel::segments(ui, field, Some(entry.edge), &sides)) {
                 entry.edge = edge;
             }
-            let field = panel::row(ui, "Offset");
-            if let Some(turn) = Number::new("Offset", Some(entry.offset)).show(ui, field) {
+            let field = panel::row(ui, words.offset.as_str());
+            if let Some(turn) = Number::new(words.offset.as_str(), Some(entry.offset)).show(ui, field) {
                 turn.map(|v| entry.offset = v);
             }
         });
-        Section::new("behind.look", "Appearance").show(ui, cx, |ui, _| {
-            let field = panel::row(ui, "Draw as");
-            let ways = [Segment::words(false, "Outline"), Segment::words(true, "Fill")];
+        Section::new("behind.look", words.appearance.as_str()).show(ui, cx, |ui, _| {
+            let field = panel::row(ui, words.draw_as.as_str());
+            let ways = [Segment::words(false, words.outline.as_str()), Segment::words(true, words.fill.as_str())];
             if let Some(fill) = panel::segments(ui, field, Some(entry.fill), &ways) {
                 entry.fill = fill;
             }
-            let field = panel::row(ui, "Color");
-            for (tint, name) in ["Blue", "Violet", "Green", "Red"].into_iter().enumerate() {
+            let field = panel::row(ui, words.color.as_str());
+            for (tint, name) in [&words.blue, &words.violet, &words.green, &words.red].into_iter().enumerate() {
                 let tint = tint as u8;
                 let cell = Rect::from_min_size(
                     pos2(field.left() + f32::from(tint) * (part::SWATCH + part::M), field.top()),
                     vec2(part::SWATCH, field.height()),
                 );
-                if panel::swatch(ui, cell, name, behind::color(tint, look), entry.tint % 4 == tint).clicked() {
+                let cell = way::Way::of(field).rect(cell);
+                if panel::swatch(ui, cell, name.as_str(), behind::color(tint, look), entry.tint % 4 == tint).clicked() {
                     entry.tint = tint;
                 }
             }
-            let opacity = Number::new("Opacity", Some(entry.opacity)).unit("%").range(0.0..=100.0);
+            let opacity = Number::new(words.opacity.as_str(), Some(entry.opacity)).unit("%").range(0.0..=100.0);
             if let Some(turn) = Slider::new(opacity).show(ui) {
                 turn.map(|v| entry.opacity = v);
             }
@@ -192,12 +248,14 @@ impl Layers {
 
     /// Card P17, for the color layer `id`.
     pub(crate) fn color_form(&mut self, ui: &mut Ui, id: &str, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<FormWords>();
+        let steps = StepWords::english();
         let look = Look::of(ui);
         let Some(here) = self.color.here(cx, look) else { return };
         let layers = here.layers();
         let Some((_, kind)) = layers.iter().find(|(l, _)| l.id == id) else { return };
-        let palettes = HeadIcon::new("palettes", Icon::ColorLayer, "Edit Palettes\u{2026}");
-        if what(ui, Kind::Icon(Icon::ColorLayer), "Color layer", "", vec![palettes]).is_some() {
+        let palettes = HeadIcon::new("palettes", Icon::ColorLayer, words.edit_palettes.as_str());
+        if what(ui, Kind::Icon(Icon::ColorLayer), words.color_layer.as_str(), "", vec![palettes]).is_some() {
             cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": "edit.palettes", "show": true })));
         }
         let paint = Paint::of_layer(kind);
@@ -211,13 +269,13 @@ impl Layers {
         let file = matches!(kind, ColorLayerKind::Svg | ColorLayerKind::IColor(_));
         let (mut to, mut pressed, mut more, mut angle, mut opacity, mut thickness) = (None, None, None, None, None, None);
         if !file {
-            Section::new("color.fill", "Fill").show(ui, cx, |ui, _| {
+            Section::new("color.fill", words.fill.as_str()).show(ui, cx, |ui, _| {
                 // A layer in a color of the palettes has that one color, and gradients belong to paths.
                 let gradients = fills.is_some() && !locked;
                 let ways = [
-                    Segment::words(Way::Solid, "Solid").off(!gradients && paint.is_none()),
-                    Segment::words(Way::Linear, "Linear").off(!gradients),
-                    Segment::words(Way::Radial, "Radial").off(!gradients),
+                    Segment::words(Way::Solid, words.solid.as_str()).off(!gradients && paint.is_none()),
+                    Segment::words(Way::Linear, words.linear.as_str()).off(!gradients),
+                    Segment::words(Way::Radial, words.radial.as_str()).off(!gradients),
                 ];
                 let field = panel::one(ui);
                 to = panel::segments(ui, field, way, &ways);
@@ -227,8 +285,12 @@ impl Layers {
                     fills.paint(ui, bar, look);
                     if way == Some(Way::Linear) {
                         let field = panel::one(ui);
-                        angle =
-                            Number::new("Angle", fills.angle()).icon(Icon::Angle).unit("\u{b0}").range(-360.0..=360.0).off(locked).show(ui, field);
+                        angle = Number::new(words.angle.as_str(), fills.angle())
+                            .icon(Icon::Angle)
+                            .unit("\u{b0}")
+                            .range(-360.0..=360.0)
+                            .off(locked)
+                            .show(ui, field);
                     }
                     return;
                 }
@@ -241,29 +303,31 @@ impl Layers {
                     if at.x + step_by > field.right() {
                         break;
                     }
-                    let cell = Rect::from_min_size(at, vec2(part::SWATCH, field.height()));
-                    if panel::swatch(ui, cell, &format!("Color {}", row + 1), color, now == Some(row)).clicked() {
+                    let cell = way::Way::of(field).rect(Rect::from_min_size(at, vec2(part::SWATCH, field.height())));
+                    if panel::swatch(ui, cell, &words.palette_color.fill(&[("number", (row + 1).to_string().as_str())]), color, now == Some(row))
+                        .clicked()
+                    {
                         pressed = Some(row);
                     }
                     at.x += step_by;
                 }
-                let place = Rect::from_min_size(at, vec2(field.height(), field.height()));
-                more = Some(IconButton::new(Icon::Plus, "Add Color").show(ui, place));
+                let place = way::Way::of(field).rect(Rect::from_min_size(at, vec2(field.height(), field.height())));
+                more = Some(IconButton::new(Icon::Plus, words.add_color.as_str()).show(ui, place));
             });
-            Section::new("color.opacity", "Opacity").show(ui, cx, |ui, _| {
+            Section::new("color.opacity", words.opacity.as_str()).show(ui, cx, |ui, _| {
                 // The opacity of a color of the palettes is that of every layer in this color: the panel Palettes has it.
                 let shared = paint.map(|paint| match paint {
                     Paint::Row(row) => here.scheme.row(row).map_or(1.0, |color| f64::from(color.a) / 255.0),
                     _ => 1.0,
                 });
                 let share = shared.or_else(|| fills.as_ref().map(Fills::opacity));
-                let number = Number::new("Opacity", share.map(|share| (share * 100.0).round())).unit("%").range(0.0..=100.0).decimals(0);
-                opacity = Slider::new(number.off(fills.is_none() || locked)).usual(100.0, "Reset").show(ui);
+                let number = Number::new(words.opacity.as_str(), share.map(|share| (share * 100.0).round())).unit("%").range(0.0..=100.0).decimals(0);
+                opacity = Slider::new(number.off(fills.is_none() || locked)).usual(100.0, words.reset.as_str()).show(ui);
             });
-            Section::new("color.stroke", "Stroke").shut().show(ui, cx, |ui, _| {
-                let field = panel::row(ui, "Thickness");
+            Section::new("color.stroke", words.stroke.as_str()).shut().show(ui, cx, |ui, _| {
+                let field = panel::row(ui, words.thickness.as_str());
                 let now = fills.as_ref().map_or(Some(0.0), Fills::thickness);
-                let number = Number::new("Thickness", now).icon(Icon::StrokeWidth).range(0.0..=THICKEST);
+                let number = Number::new(words.thickness.as_str(), now).icon(Icon::StrokeWidth).range(0.0..=THICKEST);
                 thickness = number.off(fills.is_none() || locked).show(ui, field);
             });
         }
@@ -275,18 +339,18 @@ impl Layers {
         }
         // Masters that lack color layers another one has.
         for gap in gaps(&here.font, &here.glyph) {
-            let words = format!("{}: +{}", gap.weight, gap.missing);
-            let row = panel::Row::new(("gap", &gap.master), &words).icon(Icon::Warning).show(ui);
-            if row.0.on_hover_text("Add Missing Color Layers").clicked() {
-                batch(cx, "Add Missing Color Layers", gap.steps);
+            let lacks = format!("{}: +{}", gap.weight, gap.missing);
+            let row = panel::Row::new(("gap", &gap.master), &lacks).icon(Icon::Warning).show(ui);
+            if row.0.on_hover_text(Env::of(ui).words::<PaneWords>().add_missing.as_str()).clicked() {
+                batch(cx, PaneWords::english().add_missing.as_str(), gap.steps);
             }
         }
         if let Some(fills) = &fills {
             if let Some(to) = to {
-                batch(cx, "Change Fill", fills.turn(to, look));
+                batch(cx, steps.change_fill.as_str(), fills.turn(to, look));
             }
             if let Some(row) = pressed {
-                batch(cx, "Change Color", fills.color(row));
+                batch(cx, steps.change_color.as_str(), fills.color(row));
             }
             // A new color of the palettes, and the paths in it.
             let rows = here.scheme.palettes.rows();
@@ -294,25 +358,25 @@ impl Layers {
                 && let Ok(row) = u16::try_from(rows)
             {
                 let colors = vec![swatch::first(rows).hex(); here.scheme.palettes.palettes().len().max(1)];
-                let mut steps = vec![step("colorPalette.addColor", here.scheme.params(json!({ "colors": colors })))];
-                steps.extend(fills.color(row));
-                batch(cx, "Add Color", steps);
+                let mut all = vec![step("colorPalette.addColor", here.scheme.params(json!({ "colors": colors })))];
+                all.extend(fills.color(row));
+                batch(cx, steps.add_color.as_str(), all);
             }
             if let Some(turn) = angle {
-                self.repaint(&here, id, "Turn Gradient", turn, cx, |fills, to| fills.turn_to(to));
+                self.repaint(&here, id, steps.turn_gradient.as_str(), turn, cx, |fills, to| fills.turn_to(to));
             }
             if let Some(turn) = opacity {
                 self.fade(&here, id, turn, cx);
             }
             if let Some(turn) = thickness {
-                self.repaint(&here, id, "Change Stroke", turn, cx, |fills, to| fills.thicken(to));
+                self.repaint(&here, id, steps.change_stroke.as_str(), turn, cx, |fills, to| fills.thicken(to));
             }
             return;
         }
         if let Some(index) = pressed {
             let kin: Vec<String> = here.kin(id).iter().map(|l| l.id.clone()).collect();
             let one = |layer: &String| step("layer.setColorPaletteIndex", json!({ "glyph": &*here.name, "layer": layer, "index": index }));
-            batch(cx, "Change Color", kin.iter().map(one).collect());
+            batch(cx, steps.change_color.as_str(), kin.iter().map(one).collect());
         }
         if let Some(more) = more {
             if more.clicked() {
@@ -331,7 +395,7 @@ impl Layers {
         let kept = kept.filter(|strong| Fills::of(&before, id).is_some_and(|fills| fills.pales(strong)));
         let strong = kept.unwrap_or(glyph);
         self.strong = Some(Arc::clone(&strong));
-        self.repaint(here, id, "Change Opacity", turn, cx, |fills, to| fills.fade(to / 100.0, &strong));
+        self.repaint(here, id, StepWords::english().change_opacity.as_str(), turn, cx, |fills, to| fills.fade(to / 100.0, &strong));
     }
 
     /// Paints the full-color layer `id` as `steps` says for the number `turn` is at.

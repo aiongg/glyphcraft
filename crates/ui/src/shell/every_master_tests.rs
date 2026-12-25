@@ -375,6 +375,39 @@ fn a_locked_part_is_named_with_its_master() {
     assert!(layers_show(&mut t), "{}", t.app.status);
 }
 
+/// In another language the message is translated as a whole, with the name of the master as it is, and the status line keeps the
+/// English.
+#[test]
+fn the_message_of_a_locked_part_is_drawn_in_the_language_of_the_window() {
+    let mut t = opened();
+    let edit = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+        let mut glyph = font.glyph_mut("n")?;
+        let Some(Shape::Component(o)) = glyph.layers[1].shapes.last_mut() else { panic!("no component") };
+        o.info.locked = true;
+        Ok(())
+    };
+    t.app.session.edit("lock", edit).unwrap();
+    t.ok("engine.execute", json!({"command": "settings.set", "params": {"id": crate::app::tongue::SETTING, "value": "pseudo"}}));
+    t.frames(2);
+    run(&mut t, CommandRef::with_params("transform.mirrorHorizontal", json!({"glyphs": ["n"], "layer": "m01"})));
+    assert_eq!(t.app.status, "Flipped in 3 masters. The letter o is locked in Bold and stays as it is.");
+    let shown = said(&mut t);
+    let shown = shown.as_str().unwrap();
+    // The test language stands in brackets around every translated text.
+    let mut depth = 0_i32;
+    let mut outside = String::new();
+    for c in shown.chars() {
+        match c {
+            '⟦' => depth += 1,
+            '⟧' => depth -= 1,
+            _ if depth == 0 && c.is_alphabetic() => outside.push(c),
+            _ => {}
+        }
+    }
+    assert_eq!(outside, "", "{shown}");
+    assert!(shown.contains("Bold"), "{shown}");
+}
+
 /// Also in a font with one master a command says that all it could change is locked.
 #[test]
 fn a_font_with_one_master_says_that_everything_is_locked() {

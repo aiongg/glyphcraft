@@ -20,6 +20,7 @@ use serde_json::{Map, Value, json};
 use super::fields::{Custom, Field};
 use super::spec::{DialogSpec, Fields, Shaped};
 use crate::app::models::color::{Rgba8, hex, parse_hex};
+use crate::app::tongue::Tongue;
 use crate::canvas::color::MASTER_COLOR_DARK;
 use crate::panels::attributes::color_cell;
 
@@ -150,7 +151,8 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
         Some(FieldValue::Json(Value::String(s))) => parse_hex(s),
         _ => field.default.as_str().and_then(parse_hex),
     };
-    let (picked, response) = color_cell(ui, &Label::from(field.label.clone()), current, ("glyphcraftMasterColor", field.key.as_str()));
+    let label = Label::from(field.shown_label(&Tongue::of(ui)).into_owned());
+    let (picked, response) = color_cell(ui, &label, current, ("glyphcraftMasterColor", field.key.as_str()));
     if let Some(c) = picked {
         rows.set(field.key.clone(), FieldValue::Json(json!(hex(c))));
     }

@@ -47,7 +47,7 @@ craft::ui::words! {
     /// The words of the colour palettes editor.
     pub struct PaletteWords {
         table: "glyphcraftColorPalettes.table" = "Palettes";
-        cell: "glyphcraftColorPalettes.cell" = "Palette {palette}, color {index}";
+        cell: template "glyphcraftColorPalettes.cell" = "Palette {palette}, color {index}";
         color: "glyphcraftColorPalettes.color" = "Color";
         add_color: "glyphcraftColorPalettes.addColor" = "Add Color";
         remove_color: "glyphcraftColorPalettes.removeColor" = "Remove Color";
@@ -262,7 +262,7 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
     for index in 0..colours {
         for palette in 0..count {
             let c = palettes.get(palette, index).unwrap_or(Rgba::BLACK);
-            let name = words.cell.as_str().replace("{palette}", &palette.to_string()).replace("{index}", &index.to_string());
+            let name = words.cell.fill(&[("palette", &palette.to_string()), ("index", &index.to_string())]);
             cells.push((Label::from(name), srgba([c.r, c.g, c.b, c.a])));
         }
     }

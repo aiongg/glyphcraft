@@ -18,6 +18,7 @@ use glyphcraft_model::axes;
 use super::lay::Block;
 use super::texts::{At, LEADS, SIZES, TextId};
 use super::{EDGE, Edit, EditWords, Waits, typing};
+use crate::app::appearance::in_window;
 use crate::places::kit::panel::Number;
 use crate::places::kit::text::{beside, lay_in};
 use crate::places::kit::{self, Icon, icon, number};
@@ -112,7 +113,8 @@ fn weight_field(ui: &mut Ui, name: &str, (now, called): (Option<usize>, Option<&
         icon::paint(ui.painter(), arrow, Icon::Down, part::CHEVRON, stand.color);
     }
     let entries: Vec<Entry<usize>> = names.iter().enumerate().map(|(i, name)| Entry::new(i, name.clone())).collect();
-    let picked = Menu::new(name.to_string()).opened_by(&response, Trigger::Click).pick(ui, &entries).picked;
+    let menu = Menu::new(name.to_string()).opened_by(&response, Trigger::Click);
+    let picked = in_window(ui, response.id.with("menu"), |ui| menu.pick(ui, &entries).picked);
     response.on_hover_text(name);
     (rect.right(), kit::picked(picked, ui))
 }

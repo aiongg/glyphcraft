@@ -9,6 +9,7 @@ use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::{Column, ViewMode, incompatible_notice};
+use crate::app::tongue::Tongue;
 use crate::app::{APP, GlyphCraftApp, Msg};
 
 fn app() -> GlyphCraftApp {
@@ -173,10 +174,10 @@ fn a_new_glyph_is_selected_and_a_removed_one_deselected() {
 #[test]
 fn the_incompatible_notice_names_the_glyphs() {
     let reply = json!({"glyphs": ["A", "B"], "incompatible": ["B"]});
-    let notice = incompatible_notice("path.tidyUpPathsForAllMasters", &reply).expect("a notice");
+    let notice = incompatible_notice(&Tongue::default(), "path.tidyUpPathsForAllMasters", &reply).expect("a notice");
     assert!(notice.ends_with(": B"), "{notice}");
-    assert_eq!(incompatible_notice("path.roundCoordinates", &json!({"incompatible": []})), None);
-    assert_eq!(incompatible_notice("path.removeOverlap", &reply), None);
+    assert_eq!(incompatible_notice(&Tongue::default(), "path.roundCoordinates", &json!({"incompatible": []})), None);
+    assert_eq!(incompatible_notice(&Tongue::default(), "path.removeOverlap", &reply), None);
 }
 
 /// A dialog targets the view in front: the glyph opened in the edit view only while the edit view shows, Font View's
@@ -408,7 +409,7 @@ fn added_glyphs_become_the_selection() {
 fn added_glyphs_and_save_losses_share_the_notice() {
     let mut app = app();
     let reply = json!({"glyphs": ["A"], "warnings": ["smart settings are not saved"]});
-    let notice = app.after_command(&CommandRef::new("glyph.duplicateGlyph"), &reply).expect("a notice");
+    let notice = app.after_command(&CommandRef::new("glyph.duplicateGlyph"), &reply).expect("a notice").english;
     assert!(notice.contains("1 ") && notice.ends_with("smart settings are not saved"), "{notice}");
 }
 

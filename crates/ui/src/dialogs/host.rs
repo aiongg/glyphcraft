@@ -22,11 +22,14 @@ use craft::ui::tabs::{Tab, TabKind, TabStrip};
 use egui::Ui;
 use serde_json::{Map, Value};
 
-use super::fields::Field;
+use super::fields::{Field, shown as in_language};
 use super::form::{self, OpenDialog};
 use super::windows;
 use crate::app::GlyphCraftApp;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::icons;
+use crate::shell::every_master;
 use crate::shell::every_weight::EveryWeightWords;
 
 craft::ui::words! {
@@ -54,7 +57,8 @@ pub enum Event {
     Third,
 }
 
-/// What the dialog shows: a copy of the app's [`OpenDialog`], taken when its revision moves.
+/// What the dialog shows: a copy of the app's [`OpenDialog`], taken when its revision moves. Its texts are English;
+/// [`view`] translates them.
 #[derive(Clone, Debug)]
 pub struct FormView {
     /// The dialog's id, which its place on the screen is kept under.
@@ -62,6 +66,8 @@ pub struct FormView {
     pub serial: u64,
     pub revision: u64,
     pub title: String,
+    /// The master the dialog keeps to, which follows the title.
+    pub only: Option<String>,
     /// The tab labels and the tab showing.
     pub tabs: Option<(Vec<String>, usize)>,
     pub message: String,
@@ -90,13 +96,14 @@ impl FormView {
             id: d.id.clone(),
             serial: d.serial,
             revision: d.revision,
-            title: d.title.clone(),
+            title: d.only.as_ref().map_or(d.title.as_str(), |only| only.title.as_str()).to_string(),
+            only: d.only.as_ref().map(|only| only.master.clone()),
             tabs: d.tabs.as_ref().map(|t| (t.list.iter().map(|tab| tab.label.to_string()).collect(), t.active)),
             message: d.message.to_string(),
             alone: d.alone,
             fields: d.fields.clone(),
             values: d.values.clone(),
-            error: d.error.as_deref().map(|e| crate::app::plain_text::message(e).to_string()),
+            error: d.error.clone(),
             ok: d.ok_caption().to_string(),
             cancel: d.buttons[1].to_string(),
             third: third.map(|t| (t.id.to_string(), d.third_caption().unwrap_or(t.id).to_string())),
@@ -104,6 +111,15 @@ impl FormView {
             actions: d.actions.iter().map(|a| (a.id.to_string(), a.label.to_string())).collect(),
             can_confirm: d.can_confirm(),
             needs_file: d.missing_file().is_some(),
+        }
+    }
+
+    /// The title in the language of `t`.
+    fn titled(&self, t: &Tongue) -> String {
+        let title = in_language(t, &self.title);
+        match &self.only {
+            Some(master) => every_master::only_in_drawn(t, &title, master),
+            None => title.into_owned(),
         }
     }
 
@@ -115,7 +131,7 @@ impl FormView {
     }
 
     /// The rows: a heading before each run of fields under one, without the field the buttons answer ([`Self::question`]).
-    fn params(&self) -> Vec<Param> {
+    fn params(&self, t: &Tongue) -> Vec<Param> {
         let mut params = Vec::with_capacity(self.fields.len() + 1);
         let mut group: Option<&str> = None;
         for field in &self.fields {
@@ -124,11 +140,11 @@ impl FormView {
             }
             if field.group.as_deref() != group {
                 group = field.group.as_deref();
-                if let Some(heading) = group {
-                    params.push(Param::section(Label::from(heading.to_string())));
+                if let Some(heading) = field.shown_group(t) {
+                    params.push(Param::section(Label::from(heading.into_owned())));
                 }
             }
-            params.push(field.param());
+            params.push(field.param(t));
         }
         params
     }
@@ -219,12 +235,14 @@ pub struct Shown {
 /// One pass of the dialog over `rows`, the values its rows hold.
 pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
     let words = Env::of(ui).words::<DialogWords>();
-    let params = v.params();
+    let t = Tongue::of(ui);
+    let text = |english: &str| Label::from(in_language(&t, english).into_owned());
+    let params = v.params(&t);
     let before = rows.clone();
     let mut events = Vec::new();
     let mut action = None;
-    let actions: Vec<Entry<String>> = v.actions.iter().map(|(id, label)| Entry::new(id.clone(), Label::from(label.clone()))).collect();
-    let title = Label::from(v.title.clone());
+    let actions: Vec<Entry<String>> = v.actions.iter().map(|(id, label)| Entry::new(id.clone(), text(label))).collect();
+    let title = Label::from(v.titled(&t));
     let mut dialog = FormDialog::new(title.clone(), Bind::bound(&mut *rows)).accept_stays_open(true).alt_resets(false).ok_enabled(v.can_confirm);
     // The host drops a closed dialog. Craft's own note of it as closed would outlive that for one in a window of its own,
     // and the next form would not show.
@@ -238,13 +256,13 @@ pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
         dialog = dialog.ok_reason(words.choose_file.clone());
     }
     if !v.ok.is_empty() {
-        dialog = dialog.ok_label(Label::from(v.ok.clone()));
+        dialog = dialog.ok_label(text(&v.ok));
     }
     if !v.cancel.is_empty() {
-        dialog = dialog.cancel_label(Label::from(v.cancel.clone()));
+        dialog = dialog.cancel_label(text(&v.cancel));
     }
     if let Some((_, caption)) = &v.third {
-        dialog = dialog.extra_buttons([FooterButton::new(Label::from(caption.clone()), DialogRole::Other).enabled(v.can_confirm)]);
+        dialog = dialog.extra_buttons([FooterButton::new(text(caption), DialogRole::Other).enabled(v.can_confirm)]);
     }
     if !actions.is_empty() {
         let label = words.actions.clone();
@@ -258,10 +276,11 @@ pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
     }
     let shown = dialog.show(ui, |ui, cx, fields| {
         if let Some((labels, active)) = &v.tabs {
+            let labels: Vec<String> = labels.iter().map(|label| in_language(&t, label).into_owned()).collect();
             let strip = TabStrip::new(title.clone())
                 .kind(TabKind::Text)
                 .shown(*active)
-                .show_items(ui, &Labels(labels), &mut |key, _| Tab::new(Label::from(labels.get(*key).cloned().unwrap_or_default())));
+                .show_items(ui, &Labels(&labels), &mut |key, _| Tab::new(Label::from(labels.get(*key).cloned().unwrap_or_default())));
             for event in strip.response.events {
                 if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event
                     && let Some(key) = keys.into_iter().last()
@@ -272,10 +291,10 @@ pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
             }
         }
         if !v.message.is_empty() {
-            let _ = Text::new(Label::from(v.message.clone())).show(ui);
+            let _ = Text::new(text(&v.message)).show(ui);
         }
         if let Some(question) = v.question() {
-            let _ = Text::new(Label::from(question.to_string())).show(ui);
+            let _ = Text::new(text(question)).show(ui);
         }
         if v.alone {
             let said = Env::of(ui).words::<EveryWeightWords>();
@@ -286,7 +305,7 @@ pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
             events.push(Event::Choose(path.key));
         }
         if let Some(error) = &v.error {
-            let _ = Notice::new(Tone::Bad, Label::from(error.clone())).show(ui);
+            let _ = Notice::new(Tone::Bad, Label::from(plain_text::refusal(&t, error, None))).show(ui);
         }
         windows::fits(ui, cx);
         v.can_confirm

@@ -4,6 +4,7 @@
 //! comes out first is the example. A feature that changes neither is tried on the letters its rules take
 //! ([`Effects::by_rules`]). [`Effects`] keeps the examples until the font or the text changes.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -17,6 +18,7 @@ use serde_json::{Value, json};
 
 use super::lacking;
 use super::set::Setting;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::ink::Ink;
@@ -53,11 +55,23 @@ pub fn name(tag: &str) -> &str {
     glyphcraft_engine::features::registry::lookup(tag).map_or(tag, |t| t.name)
 }
 
+/// [`name`] in the language of `t`.
+pub fn name_in<'a>(t: &'a Tongue, tag: &'a str) -> Cow<'a, str> {
+    let name = name(tag);
+    if name == tag { Cow::Borrowed(tag) } else { t.name(name) }
+}
+
 /// What a feature is called in this font: the name it was given there, else [`name`].
 pub fn title(doc: &Doc, tag: &str) -> String {
     let own = doc.font.features.features.iter().filter(|entry| entry.name == tag).filter_map(|entry| entry.labels.first());
     let own = own.map(|label| label.value.trim()).find(|name| !name.is_empty());
     own.unwrap_or_else(|| name(tag)).to_string()
+}
+
+/// [`title`] in the language of `t`: a name the font gives stays.
+pub fn title_in(t: &Tongue, doc: &Doc, tag: &str) -> String {
+    let title = title(doc, tag);
+    if title == name(tag) { name_in(t, tag).into_owned() } else { title }
 }
 
 /// A few letters without a feature and with it, in the order they are read. For kerning the pair it moves most, with nothing after it.

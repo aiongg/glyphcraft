@@ -13,6 +13,7 @@
 use std::borrow::Cow;
 
 use craft::behavior::{ColumnKey, ColumnWidth, keyed};
+use craft::i18n::fmt;
 use craft::ui::contract::{Bind, ColumnSpec, Show as _, ShowCollection as _};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::display::Text;
@@ -26,6 +27,8 @@ use egui::Ui;
 use serde_json::{Map, Value, json};
 
 use super::windows;
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::kerning_window::format_value;
 use crate::shell::kerning_window::{Conflict, Question};
@@ -35,13 +38,15 @@ craft::ui::words! {
     pub struct KerningQuestionWords {
         rename_title: "glyphcraftKerningQuestion.renameTitle" = "Rename Kerning Group";
         rename_message: "glyphcraftKerningQuestion.renameMessage" = "Rename the group in the whole font, or only for the selected pair?";
-        new_name: "glyphcraftKerningQuestion.newName" = "New name for the group";
+        new_name: template "glyphcraftKerningQuestion.newName" = "New name for the group @{group}";
         all_pairs: "glyphcraftKerningQuestion.allPairs" = "All Pairs";
         this_pair: "glyphcraftKerningQuestion.thisPair" = "This Pair";
         paste_title: "glyphcraftKerningQuestion.pasteTitle" = "Paste Kerning: existing pairs";
         paste_message: "glyphcraftKerningQuestion.pasteMessage" = "Some pasted pairs exist in this master with other values.";
         conflicts: "glyphcraftKerningQuestion.conflicts" = "Existing pairs";
-        listed_first: "glyphcraftKerningQuestion.listedFirst" = "pairs exist with other values; listed:";
+        /// `{listed}`: how many of them the list has.
+        listed_first: count "glyphcraftKerningQuestion.listedFirst" =
+            "{n} pairs exist with other values; listed: {listed}" | "{n} pairs exist with other values; listed: {listed}";
         left: "glyphcraftKerningQuestion.left" = "Left";
         right: "glyphcraftKerningQuestion.right" = "Right";
         pasted: "glyphcraftKerningQuestion.pasted" = "Pasted";
@@ -93,7 +98,7 @@ impl StackDialog for RenameGroup {
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Value>> {
         let words = Env::of(ui).words::<KerningQuestionWords>();
-        let label = format!("{} @{}", words.new_name.as_str(), self.from());
+        let label = words.new_name.fill(&[("group", self.from())]);
         let this_pair = FooterButton::new(words.this_pair.clone(), DialogRole::Other);
         let RenameGroup { to, open, .. } = self;
         let shown = FormDialog::new(words.rename_title.clone(), Bind::bound(to))
@@ -165,7 +170,11 @@ impl StackDialog for PasteConflict {
             .show(ui, |ui, _, _| {
                 Text::new(words.paste_message.clone()).show(ui);
                 if count > conflicts.len() {
-                    Text::new(format!("{count} {} {}", words.listed_first.as_str(), conflicts.len())).show(ui);
+                    Text::new({
+                        let t = Tongue::of(ui);
+                        fmt(&counted(&t, &words.listed_first, count), &[("listed", &t.count(conflicts.len()))])
+                    })
+                    .show(ui);
                 }
                 let columns = vec![
                     ColumnSpec::new(LEFT, words.left.clone(), ColumnWidth::Content),

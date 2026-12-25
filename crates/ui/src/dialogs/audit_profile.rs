@@ -36,6 +36,7 @@ use egui::Ui;
 use serde_json::{Value, json};
 
 use super::windows;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::widgets::{self, NumberEdit};
 use crate::shell::font_audit::profile::{self, MAX_ENTRIES, MAX_TEXT, ProfileDraft, base_of, thresholds_of};
@@ -53,20 +54,20 @@ craft::ui::words! {
         project: "glyphcraftAuditProfile.project" = "This Font";
         starts_from: "glyphcraftAuditProfile.startsFrom" = "Starts From";
         checks: "glyphcraftAuditProfile.checks" = "Checks";
-        of: "glyphcraftAuditProfile.of" = "of";
-        run_count: "glyphcraftAuditProfile.runCount" = "run";
+        /// How many of all checks run.
+        checks_run: template "glyphcraftAuditProfile.checksRun" = "Checks ({n} of {total} run)";
         search: "glyphcraftAuditProfile.search" = "Search";
         runs: "glyphcraftAuditProfile.runs" = "Run";
         check: "glyphcraftAuditProfile.check" = "Check";
         group: "glyphcraftAuditProfile.group" = "Group";
         severity: "glyphcraftAuditProfile.severity" = "Severity";
-        default_severity: "glyphcraftAuditProfile.defaultSeverity" = "Default";
+        default_severity: template "glyphcraftAuditProfile.defaultSeverity" = "Default ({severity})";
         fail: "glyphcraftAuditProfile.fail" = "Fail";
         warn: "glyphcraftAuditProfile.warn" = "Warn";
         info: "glyphcraftAuditProfile.info" = "Info";
-        thresholds: "glyphcraftAuditProfile.thresholds" = "Thresholds of";
+        thresholds: template "glyphcraftAuditProfile.thresholds" = "Thresholds of {check}";
         no_thresholds: "glyphcraftAuditProfile.noThresholds" = "This check has no thresholds.";
-        default_value: "glyphcraftAuditProfile.defaultValue" = "default";
+        default_value: template "glyphcraftAuditProfile.defaultValue" = "default {value}";
         values: "glyphcraftAuditProfile.values" = "Project values of this font";
         duplicate: "glyphcraftAuditProfile.duplicate" = "Duplicate";
         delete: "glyphcraftAuditProfile.delete" = "Delete";
@@ -105,7 +106,7 @@ impl ProfileDialog {
 }
 
 /// The checks the table lists for the search, in group order: positions in the catalogue.
-fn listed(d: &ProfileDraft) -> Vec<usize> {
+fn listed(d: &ProfileDraft, t: &Tongue) -> Vec<usize> {
     let needle = d.search.trim().to_lowercase();
     let mut out = Vec::new();
     for group in GROUPS {
@@ -114,7 +115,11 @@ fn listed(d: &ProfileDraft) -> Vec<usize> {
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| c.group == group)
-                .filter(|(_, c)| needle.is_empty() || c.id.to_lowercase().contains(&needle) || c.label.to_lowercase().contains(&needle))
+                .filter(|(_, c)| {
+                    needle.is_empty()
+                        || c.id.to_lowercase().contains(&needle)
+                        || [c.label.as_str(), &*t.name(&c.label)].iter().any(|name| name.to_lowercase().contains(&needle))
+                })
                 .map(|(i, _)| i),
         );
     }
@@ -124,6 +129,7 @@ fn listed(d: &ProfileDraft) -> Vec<usize> {
 struct Checks<'a> {
     draft: &'a ProfileDraft,
     rows: &'a [usize],
+    t: &'a Tongue,
 }
 
 impl DisplayOrder<usize> for Checks<'_> {
@@ -136,7 +142,7 @@ impl DisplayOrder<usize> for Checks<'_> {
     }
 
     fn text(&self, at: usize) -> Option<Cow<'_, str>> {
-        self.rows.get(at).and_then(|&i| self.draft.catalogue.get(i)).map(|c| Cow::Borrowed(c.label.as_str()))
+        self.rows.get(at).and_then(|&i| self.draft.catalogue.get(i)).map(|c| self.t.name(&c.label))
     }
 }
 
@@ -207,13 +213,13 @@ fn include_part(ui: &mut Ui, words: &AuditProfileWords, d: &mut ProfileDraft) {
 }
 
 fn checks_part(ui: &mut Ui, words: &AuditProfileWords, d: &mut ProfileDraft) {
+    let t = Tongue::of(ui);
     let _ = Row::new().fill_width().show(ui, |ui, _| {
-        Text::new(format!("{} ({} {} {} {})", words.checks.as_str(), d.count(), words.of.as_str(), d.catalogue.len(), words.run_count.as_str()))
-            .show(ui);
+        Text::new(words.checks_run.fill(&[("n", &t.count(d.count())), ("total", &t.count(d.catalogue.len()))])).show(ui);
         TextField::search(words.search.clone(), Bind::bound(&mut d.search)).placeholder(words.search.clone()).show(ui);
         d.search = d.search.chars().take(MAX_TEXT).collect();
     });
-    let rows = listed(d);
+    let rows = listed(d, &t);
     let selected = d.selected.as_ref().and_then(|s| d.catalogue.iter().position(|c| c.id == *s));
     let before = Selection::new(selected.into_iter().collect(), selected, selected);
     let mut after = before.clone();
@@ -225,22 +231,22 @@ fn checks_part(ui: &mut Ui, words: &AuditProfileWords, d: &mut ProfileDraft) {
     ];
     let enabled = !d.read_only;
     let draft = &*d;
-    let source = Checks { draft, rows: &rows };
+    let source = Checks { draft, rows: &rows, t: &t };
     let out = Table::<usize>::new(words.checks.clone(), columns).max_rows(LIST_ROWS).selection(Bind::bound(&mut after)).show_items(
         ui,
         &source,
         &mut |at, icx| {
             let Some(c) = draft.catalogue.get(*at) else { return ListRow::new(String::new()) };
-            let name = if c.label.is_empty() { c.id.clone() } else { c.label.clone() };
+            let name = if c.label.is_empty() { c.id.clone() } else { t.name(&c.label).into_owned() };
             let shown = match draft.override_of(&c.id) {
-                "" => format!("{} ({})", words.default_severity.as_str(), severity_word(words, &c.severity).as_str()),
+                "" => words.default_severity.fill(&[("severity", severity_word(words, &c.severity).as_str())]),
                 s => severity_word(words, s).as_str().to_string(),
             };
             ListRow::new(name)
                 .cells(icx.cells())
                 .state(icx.row.clone())
                 .toggle(ToggleCell::check(RUNS, ToggleState::of(draft.runs(&c.id)), words.runs.clone()))
-                .cell(GROUP, c.group.clone())
+                .cell(GROUP, t.name(&c.group).into_owned())
                 .cell(SEVERITY, shown)
         },
     );
@@ -272,7 +278,7 @@ fn selected_part(ui: &mut Ui, words: &AuditProfileWords, d: &mut ProfileDraft) {
     let Some(check) = d.selected.clone() else { return };
     let severity = d.catalogue.iter().find(|c| c.id == check).map(|c| c.severity.clone()).unwrap_or_default();
     let choices = [
-        Entry::new(String::new(), format!("{} ({})", words.default_severity.as_str(), severity_word(words, &severity).as_str())),
+        Entry::new(String::new(), words.default_severity.fill(&[("severity", severity_word(words, &severity).as_str())])),
         Entry::new("fail".to_string(), words.fail.clone()),
         Entry::new("warn".to_string(), words.warn.clone()),
         Entry::new("info".to_string(), words.info.clone()),
@@ -286,7 +292,7 @@ fn selected_part(ui: &mut Ui, words: &AuditProfileWords, d: &mut ProfileDraft) {
             d.set_override(&check, picked);
         }
     });
-    Text::new(format!("{} {check}", words.thresholds.as_str())).show(ui);
+    Text::new(words.thresholds.fill(&[("check", &check)])).show(ui);
     if d.thresholds.is_empty() {
         Text::new(words.no_thresholds.clone()).shade(Shade::Muted).show(ui);
         return;
@@ -306,7 +312,7 @@ fn selected_part(ui: &mut Ui, words: &AuditProfileWords, d: &mut ProfileDraft) {
                     None => {}
                 }
             });
-            Text::new(format!("{} {}", words.default_value.as_str(), widgets::format_number(t.default))).shade(Shade::Muted).show(ui);
+            Text::new(words.default_value.fill(&[("value", &widgets::format_number(t.default))])).shade(Shade::Muted).show(ui);
         });
     }
 }

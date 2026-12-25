@@ -201,6 +201,8 @@ pub struct MetricRow {
     pub index: u64,
     /// The metric's name, else its label; empty when it has neither.
     pub label: String,
+    /// `label` is the app's word for the metric, not a name out of the font.
+    pub ours: bool,
     pub position: Option<f64>,
     pub zone: Option<f64>,
     /// The metric has a zone (the italic angle has none).
@@ -241,6 +243,7 @@ pub fn project_measurements(model: &mut Tracked<MeasurementsModel>, cx: &mut Pro
                 Some(MetricRow {
                     index: m.get("index")?.as_u64()?,
                     label: text(m, "name").or_else(|| text(m, "label")).unwrap_or_default(),
+                    ours: text(m, "name").is_none(),
                     position: number(m, "position"),
                     zone: number(m, "zone"),
                     has_zone: m.get("zone").is_some_and(|z| !z.is_null()),

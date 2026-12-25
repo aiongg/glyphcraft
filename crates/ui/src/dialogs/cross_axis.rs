@@ -42,10 +42,12 @@ craft::ui::words! {
     pub struct CrossAxisWords {
         title: "glyphcraftCrossAxis.title" = "Cross-Axis Mappings";
         description: "glyphcraftCrossAxis.description" = "Description";
-        mapping: "glyphcraftCrossAxis.mapping" = "Mapping";
+        mapping: template "glyphcraftCrossAxis.mapping" = "Mapping {n}";
         axes: "glyphcraftCrossAxis.axes" = "Axes";
         input: "glyphcraftCrossAxis.input" = "Input";
+        input_of: template "glyphcraftCrossAxis.inputOf" = "{axis} Input";
         output: "glyphcraftCrossAxis.output" = "Output";
+        output_of: template "glyphcraftCrossAxis.outputOf" = "{axis} Output";
         remove: "glyphcraftCrossAxis.remove" = "−";
         remove_tip: "glyphcraftCrossAxis.removeTip" = "Remove this mapping";
         add: "glyphcraftCrossAxis.add" = "New Cross-Axis Mapping";
@@ -350,7 +352,7 @@ fn card_view(
                 *every_card = Some(*open);
             }
         }
-        let name = Label::from(format!("{} {number}", words.mapping.as_str()));
+        let name = Label::from(words.mapping.fill(&[("n", &number.to_string())]));
         let typed = TextField::new(name.clone(), Bind::given(card.description.clone()))
             .placeholder(name)
             .limit(MAX_DESCRIPTION)
@@ -367,7 +369,8 @@ fn card_view(
         return;
     }
     Row::new().show(ui, |ui, _| {
-        for (side, cells) in [(&words.input, &mut card.input), (&words.output, &mut card.output)] {
+        let sides = [("input", &words.input, &words.input_of, &mut card.input), ("output", &words.output, &words.output_of, &mut card.output)];
+        for (key, side, side_of, cells) in sides {
             Stack::new().show(ui, |ui, _| {
                 Text::new(side.clone()).show(ui);
                 for (k, (_, axis)) in m.axes.iter().enumerate() {
@@ -375,14 +378,14 @@ fn card_view(
                     Row::new().show(ui, |ui, _| {
                         let tick = Checkbox::new(Bind::given(cell.on))
                             .label(Label::from(axis.clone()))
-                            .id_salt(("glyphcraftCrossAxis.on", i, side.as_str(), k))
+                            .id_salt(("glyphcraftCrossAxis.on", i, key, k))
                             .show(ui);
                         if let Some(on) = tick.events.committed() {
                             cell.on = *on;
                         }
-                        let field = NumberField::new(Label::from(format!("{axis} {}", side.as_str())), Bind::given(Some(cell.value)))
+                        let field = NumberField::new(Label::from(side_of.fill(&[("axis", axis)])), Bind::given(Some(cell.value)))
                             .enabled(cell.on)
-                            .id_salt(("glyphcraftCrossAxis.value", i, side.as_str(), k))
+                            .id_salt(("glyphcraftCrossAxis.value", i, key, k))
                             .show(ui);
                         if let Some(Some(v)) = field.edit.events.committed()
                             && v.is_finite()

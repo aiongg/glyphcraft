@@ -14,15 +14,17 @@ use craft::behavior::dock::{PanelState, Workspace};
 use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
 use craft::ui::dialog::Dialog;
 use craft::ui::layout_components::Stack;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::WordSet as _;
 use craft::ui::runtime::focus::Initial;
 use egui::{Align2, Key, Modifiers, Order, Rect, Ui, Vec2, pos2, vec2};
 
 use super::{Places, menu_bar};
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, ViewState, names};
 use crate::dialogs::windows;
 use crate::places::Press;
 use crate::places::edit::frame::panels::{shows_old, standing};
+use crate::places::kit::Way;
 use crate::places::tokens::size;
 use crate::shell::dock::{self, PanelId, PanelWords};
 
@@ -218,12 +220,12 @@ const AROUND: Vec2 = vec2(24.0, 48.0);
 
 /// One opened panel in its window: where it stands, whether it was closed, and whether its window is one of the system's.
 fn window(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId, nth: usize) -> (Rect, bool, bool) {
-    let words = Env::of(ui).words::<PanelWords>();
+    let title = panel.title(&PanelWords::english());
     let screen = ui.ctx().content_rect();
     let body = first_size(panel).min(screen.size() - vec2(80.0, 160.0)).max(vec2(200.0, 120.0));
     let step = 26.0 * (nth % 6) as f32;
     let mut open = true;
-    let mut dialog = Dialog::new(names::words(panel.title(&words).as_str()).into_owned())
+    let mut dialog = Dialog::new(Tongue::of(ui).name(&names::words(title.as_str())).into_owned())
         .id_salt(("places.panel", panel.id()))
         .opened(Bind::bound(&mut open))
         .modeless()
@@ -235,6 +237,7 @@ fn window(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId, nth: usize) -> (
     } else {
         (screen.center() + Vec2::splat(step), Align2::CENTER_CENTER)
     };
+    let (at, corner) = (Way::of(screen).pos(at), Way::of(screen).anchor(corner));
     dialog = windows::panel(ui, &window_name(panel), dialog.first_place(at, corner), corner.anchor_size(at, body + AROUND));
     let mut apart = false;
     let shown = dialog.show(ui, |ui, cx| {

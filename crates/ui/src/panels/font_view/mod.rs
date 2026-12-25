@@ -56,13 +56,13 @@ craft::ui::words! {
         /// The cell size slider.
         cell_size: "glyphcraftFontView.cellSize" = "Cell Size";
         /// The status row's counts.
-        selected: "glyphcraftFontView.selected" = "selected";
-        shown: "glyphcraftFontView.shown" = "shown";
-        in_font: "glyphcraftFontView.inFont" = "in font";
+        selected: count "glyphcraftFontView.selected" = "{n} selected" | "{n} selected";
+        shown: count "glyphcraftFontView.shown" = "{n} shown" | "{n} shown";
+        in_font: count "glyphcraftFontView.inFont" = "{n} in font" | "{n} in font";
         /// What assistive technology reads after the name of a glyph whose layers cannot interpolate.
         incompatible: "glyphcraftFontView.incompatible" = "incompatible layers";
-        /// After how many selected glyphs the search or the sidebar hides, and the button that shows every glyph.
-        hidden: "glyphcraftFontView.hidden" = "of the selected hidden";
+        /// How many selected glyphs the search or the sidebar hides, and the button that shows every glyph.
+        hidden: count "glyphcraftFontView.hidden" = "{n} of the selected hidden" | "{n} of the selected hidden";
         show_all: "glyphcraftFontView.showAll" = "Show All";
         /// The grid or list of a font with no glyph shown.
         no_glyphs: "glyphcraftFontView.noGlyphs" = "No glyphs";

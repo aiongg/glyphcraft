@@ -891,8 +891,10 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     let fill = p.bool_or("fillOthers", false)?;
     let (mut fragment, flavour, notes) = read?;
     if fragment.is_empty() && of_glyph {
-        let at = shown_in.map_or("on the layer it was copied from".into(), |master| format!("in {master}"));
-        return Err(p.bad(format!("Nothing pasted. The copied glyph has no drawing {at}.")));
+        return Err(match shown_in {
+            Some(master) => p.bad(format!("Nothing pasted. The copied glyph has no drawing in {master}.")),
+            None => p.bad("Nothing pasted. The copied glyph has no drawing on the layer it was copied from."),
+        });
     }
     if fragment.is_empty() {
         return Err(p.bad("nothing to paste: the clipboard text holds no outline, anchor or guide"));

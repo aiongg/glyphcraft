@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use super::os2_bits::{numbers, stored_value};
 use super::windows;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
 
@@ -33,7 +34,7 @@ craft::ui::words! {
         midline: "glyphcraftPanose.midline" = "Midline";
         x_height: "glyphcraftPanose.xHeight" = "X-height";
         /// The label of a digit whose category the family kind does not name: "Digit" and its number.
-        digit: "glyphcraftPanose.digit" = "Digit";
+        digit: template "glyphcraftPanose.digit" = "Digit {n}";
     }
 }
 
@@ -125,7 +126,7 @@ const LATIN_TEXT_NAMES: [&[&str]; DIGITS] = [
 ];
 
 /// The menu entries of digit `at` when the family kind is `kind`.
-fn entries(at: usize, kind: i64) -> Vec<Entry<i64>> {
+fn entries(t: &Tongue, at: usize, kind: i64) -> Vec<Entry<i64>> {
     let named = at == 0 || kind == LATIN_TEXT;
     let names = LATIN_TEXT_NAMES.get(at).copied().unwrap_or_default();
     (0..VALUES)
@@ -135,7 +136,7 @@ fn entries(at: usize, kind: i64) -> Vec<Entry<i64>> {
                 _ if named => usize::try_from(v - 2).ok().and_then(|i| names.get(i)).map(|s| (*s).to_string()),
                 _ => None,
             };
-            Entry::new(v, name.map_or_else(|| v.to_string(), |n| format!("{v} {n}")))
+            Entry::new(v, name.map_or_else(|| v.to_string(), |n| format!("{v} {}", t.name(&n))))
         })
         .collect()
 }
@@ -167,7 +168,7 @@ impl StackDialog for PanoseDialog {
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
-        let w = Env::of(ui).words::<PanoseWords>();
+        let (w, t) = (Env::of(ui).words::<PanoseWords>(), Tongue::of(ui));
         let categories: [&Label; DIGITS] = [
             &w.family_kind,
             &w.serif_style,
@@ -188,9 +189,9 @@ impl StackDialog for PanoseDialog {
                 for at in 0..DIGITS {
                     let label: Label = match categories.get(at) {
                         Some(name) if at == 0 || kind == LATIN_TEXT => (*name).clone(),
-                        _ => format!("{} {}", w.digit.as_str(), at.saturating_add(1)).into(),
+                        _ => w.digit.fill(&[("n", &t.count(at.saturating_add(1)))]).into(),
                     };
-                    let list = entries(at, kind);
+                    let list = entries(&t, at, kind);
                     let current = digits.get(at).copied().unwrap_or(0);
                     Field::new(label.clone()).id_salt(("panose", at)).show(ui, |ui, _| {
                         if let Some(picked) = Select::new(label.clone(), Bind::given(current), &list).show(ui).events.committed()

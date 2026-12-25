@@ -19,6 +19,8 @@
 //! - `off` draws a control at 38 % and lets nobody press it.
 //! - The name of a control is its tooltip and what tests and assistive technology find it by. With a key it is
 //!   `("Remove Overlap", "Ctrl Shift O")`; keys are written as in [`super::controls::shortcut`].
+//! - A `Rect` that goes in or comes out is where the thing stands. Inside, a control counts from the left and turns what it
+//!   draws by [`super::way::Way`], so that it also stands right in a window that reads from the right.
 //! - Every size is in [`crate::places::tokens::part`], every color in [`Look`].
 
 pub mod choose;
@@ -32,7 +34,7 @@ pub mod rows;
 mod tests;
 
 pub use choose::{Choice, List, Segment, Tag, Text, check, check_at, check_in_row, chips, labels, reference, segments, swatch, switch, tags};
-pub use form::{Position, linked, long, long_row, one, pair, position, row, three};
+pub use form::{Position, linked, long, long_row, one, pair, position, row, sides, three};
 pub use frame::{HeadIcon, Kind, Section, banner, body, body_and_foot, flow, foot, tabs, tabs_over, what};
 pub use number::{Number, Slider};
 pub use popover::{DialogPress, FindPick, dialog, dialog_foot, dialog_room, find_list, in_dialog_room, open, popover, shut};
@@ -44,6 +46,7 @@ use egui::{Color32, Response, Ui, UiBuilder};
 
 use super::controls::shortcut;
 use super::field::Typed;
+use super::way::Way;
 use crate::places::PlaceCx;
 use crate::places::tokens::{Look, part};
 
@@ -120,12 +123,12 @@ const PATIENCE: u64 = 8;
 const HELD_EDGE: f32 = 2.0;
 
 /// craft's field, shown by `show`, in the room `rect` of a field here: its own frame is out of sight, and its text begins at
-/// `left`.
-fn bare_field(ui: &mut Ui, rect: egui::Rect, left: f32, id: egui::Id, show: impl FnOnce(&mut Ui, egui::Rect) -> Typed) -> Typed {
+/// `left`. Both are counted from the left and turned by `way`.
+fn bare_field(ui: &mut Ui, way: Way, rect: egui::Rect, left: f32, id: egui::Id, show: impl FnOnce(&mut Ui, egui::Rect) -> Typed) -> Typed {
     let (mut clip, mut at) = (rect.shrink(HELD_EDGE), rect.expand(1.0));
     at.min.x = left - part::field_room();
     clip.min.x = clip.min.x.max(at.min.x + HELD_EDGE + 1.0);
-    super::part(ui, clip, id, egui::Layout::default(), |ui| show(ui, at))
+    super::part(ui, way.rect(clip), id, egui::Layout::default(), |ui| show(ui, way.rect(at)))
 }
 
 /// The ground and the edge of a field in `rect`: the edge is the accent while the field has the keyboard, red while what is

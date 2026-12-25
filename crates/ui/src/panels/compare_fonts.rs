@@ -24,6 +24,8 @@ use serde_json::{Map, Value, json};
 
 use crate::app::Msg;
 use crate::app::models::compare::{CompareFontsModel, DiffLine, DiffRow};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::shell::compare_fonts::{CATEGORIES, side_value};
 
 craft::ui::words! {
@@ -31,8 +33,10 @@ craft::ui::words! {
     pub struct CompareFontsWords {
         left: "glyphcraftCompareFonts.left" = "Left";
         right: "glyphcraftCompareFonts.right" = "Right";
-        document: "glyphcraftCompareFonts.document" = "Document";
-        master: "glyphcraftCompareFonts.master" = "Master";
+        left_document: "glyphcraftCompareFonts.leftDocument" = "Left Document";
+        left_master: "glyphcraftCompareFonts.leftMaster" = "Left Master";
+        right_document: "glyphcraftCompareFonts.rightDocument" = "Right Document";
+        right_master: "glyphcraftCompareFonts.rightMaster" = "Right Master";
         differences: "glyphcraftCompareFonts.differences" = "Differences";
         name: "glyphcraftCompareFonts.name" = "Name";
         font_info: "glyphcraftCompareFonts.fontInfo" = "Font Info";
@@ -41,7 +45,17 @@ craft::ui::words! {
         kerning: "glyphcraftCompareFonts.kerning" = "Kerning Pairs";
         no_value: "glyphcraftCompareFonts.noValue" = "–";
         same: "glyphcraftCompareFonts.same" = "The two masters do not differ.";
-        only_first: "glyphcraftCompareFonts.onlyFirst" = "Only the first differences are listed:";
+        only_first: template "glyphcraftCompareFonts.onlyFirst" = "Only the first differences are listed: {n}";
+        /// A category and how many rows it has.
+        heading: template "glyphcraftCompareFonts.heading" = "{category} ({n})";
+        /// A glyph and what differs in it.
+        differing: template "glyphcraftCompareFonts.differing" = "{glyph} ({differences})";
+        /// The parts of what a glyph is on one side.
+        width: template "glyphcraftCompareFonts.width" = "width {value}";
+        paths: template "glyphcraftCompareFonts.paths" = "paths {value}";
+        nodes: template "glyphcraftCompareFonts.nodes" = "nodes {value}";
+        components: template "glyphcraftCompareFonts.components" = "components {value}";
+        anchors: template "glyphcraftCompareFonts.anchors" = "anchors {value}";
         use_left: "glyphcraftCompareFonts.useLeft" = "Use Left";
         use_right: "glyphcraftCompareFonts.useRight" = "Use Right";
         no_document: "glyphcraftCompareFonts.noDocument" = "Open a document to compare its masters.";
@@ -81,7 +95,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         side_pickers(ui, &words, model, "right", model.right.as_ref(), sent);
         match &model.error {
             Some(error) => {
-                Text::new(error.clone()).show(ui);
+                Text::new(plain_text::refusal(&Tongue::of(ui), error, None)).show(ui);
             }
             None => diff_list(ui, &words, model, sent),
         }
@@ -99,12 +113,15 @@ fn side_pickers(ui: &mut Ui, words: &CompareFontsWords, model: &CompareFontsMode
         .unwrap_or_default();
     let master =
         side.map(|(_, m)| m.clone()).filter(|m| !m.is_empty()).or_else(|| masters.first().and_then(|e| e.value().cloned())).unwrap_or_default();
-    let title = if name == "left" { words.left.clone() } else { words.right.clone() };
+    let (title, document_label, master_label) = if name == "left" {
+        (words.left.clone(), words.left_document.clone(), words.left_master.clone())
+    } else {
+        (words.right.clone(), words.right_document.clone(), words.right_master.clone())
+    };
     let _ = Row::new().fill_width().show(ui, |ui, _| {
         Text::new(title.clone()).show(ui);
         let doc = current.map(|i| i.to_string()).unwrap_or_default();
-        let label = format!("{} {}", title.as_str(), words.document.as_str());
-        if let Some(picked) = Select::new(label, Bind::given(doc.clone()), &docs).show(ui).events.committed()
+        if let Some(picked) = Select::new(document_label.clone(), Bind::given(doc.clone()), &docs).show(ui).events.committed()
             && *picked != doc
             && let Ok(i) = picked.parse::<usize>()
         {
@@ -112,8 +129,7 @@ fn side_pickers(ui: &mut Ui, words: &CompareFontsWords, model: &CompareFontsMode
             p.insert(name.into(), json!({ "document": i }));
             sent.push(shell("edit.compareFonts", Value::Object(p)));
         }
-        let label = format!("{} {}", title.as_str(), words.master.as_str());
-        if let Some(picked) = Select::new(label, Bind::given(master.clone()), &masters).show(ui).events.committed()
+        if let Some(picked) = Select::new(master_label.clone(), Bind::given(master.clone()), &masters).show(ui).events.committed()
             && *picked != master
             && let Some(i) = current
         {
@@ -173,8 +189,40 @@ fn category_title(words: &CompareFontsWords, c: usize) -> String {
     w.as_str().to_string()
 }
 
+/// The name of `row`: a field's in the language of `t`, and a glyph's with what differs in it.
+fn row_label(words: &CompareFontsWords, t: &Tongue, row: &DiffRow) -> String {
+    match row.category.as_str() {
+        "fontInfo" => t.name(&row.label).into_owned(),
+        "glyph" => match row.label.strip_suffix(')').and_then(|label| label.rsplit_once(" (")) {
+            Some((glyph, differences)) => {
+                let differences: Vec<_> = differences.split(", ").map(|what| t.name(what)).collect();
+                words.differing.fill(&[("glyph", glyph), ("differences", &differences.join(", "))])
+            }
+            None => row.label.clone(),
+        },
+        _ => row.label.clone(),
+    }
+}
+
+/// One side of `row`: of a glyph its width, paths, nodes, components and anchors.
+fn side_text(words: &CompareFontsWords, row: &DiffRow, value: &str) -> String {
+    if row.category != "glyph" {
+        return value.to_string();
+    }
+    let part = |part: &str| match part.split_once(' ') {
+        Some(("width", value)) => words.width.fill(&[("value", value)]),
+        Some(("paths", value)) => words.paths.fill(&[("value", value)]),
+        Some(("nodes", value)) => words.nodes.fill(&[("value", value)]),
+        Some(("components", value)) => words.components.fill(&[("value", value)]),
+        Some(("anchors", value)) => words.anchors.fill(&[("value", value)]),
+        _ => part.to_string(),
+    };
+    value.split(", ").map(part).collect::<Vec<_>>().join(", ")
+}
+
 fn diff_list(ui: &mut Ui, words: &CompareFontsWords, model: &CompareFontsModel, sent: &mut Vec<Msg>) {
     let rows: &[DiffRow] = &model.rows;
+    let t = Tongue::of(ui);
     let columns = vec![
         ColumnSpec::new(NAME, words.name.clone(), ColumnWidth::fill(1.0)),
         ColumnSpec::new(LEFT, words.left.clone(), ColumnWidth::fill(1.0)),
@@ -195,15 +243,17 @@ fn diff_list(ui: &mut Ui, words: &CompareFontsWords, model: &CompareFontsModel, 
                     _ => None,
                 });
                 let open = !CATEGORIES.get(c).is_some_and(|id| model.collapsed.iter().any(|x| x == id));
-                let mut item = ListRow::new(format!("{} ({})", category_title(words, c), count.unwrap_or(0))).depth(0).ink(RowInk::Muted);
+                let mut item = ListRow::new(words.heading.fill(&[("category", &category_title(words, c)), ("n", &t.count(count.unwrap_or(0)))]))
+                    .depth(0)
+                    .ink(RowInk::Muted);
                 if count.unwrap_or(0) > 0 {
                     item = item.group(open);
                 }
                 return item;
             }
             let Some(row) = rows.get(*key) else { return ListRow::new("") };
-            let value = |v: &Option<String>| v.clone().unwrap_or_else(|| words.no_value.as_str().to_string());
-            ListRow::new(row.label.clone())
+            let value = |v: &Option<String>| v.as_deref().map_or_else(|| words.no_value.as_str().to_string(), |v| side_text(words, row, v));
+            ListRow::new(row_label(words, &t, row))
                 .cells(icx.cells())
                 .state(icx.row.clone())
                 .depth(1)
@@ -229,7 +279,7 @@ fn diff_list(ui: &mut Ui, words: &CompareFontsWords, model: &CompareFontsModel, 
     if rows.is_empty() {
         Text::new(words.same.clone()).shade(Shade::Muted).show(ui);
     } else if model.truncated {
-        Text::new(format!("{} {}", words.only_first.as_str(), rows.len())).shade(Shade::Muted).show(ui);
+        Text::new(words.only_first.fill(&[("n", &t.count(rows.len()))])).shade(Shade::Muted).show(ui);
     }
 }
 

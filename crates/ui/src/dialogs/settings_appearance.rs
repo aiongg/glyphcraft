@@ -29,6 +29,8 @@ craft::ui::words! {
         colors: "glyphcraftAppearance.colors" = "Colors";
         light: "glyphcraftAppearance.light" = "Light";
         dark: "glyphcraftAppearance.dark" = "Dark";
+        /// A color of one of the two sets: `Canvas (Dark)`.
+        in_set: template "glyphcraftAppearance.inSet" = "{color} ({set})";
         light_in_use: "glyphcraftAppearance.lightInUse" = "The canvas is drawn with the Light colors.";
         dark_in_use: "glyphcraftAppearance.darkInUse" = "The canvas is drawn with the Dark colors.";
         corner_nodes: "glyphcraftAppearance.cornerNodes" = "Corner Nodes";
@@ -104,7 +106,7 @@ const COLOR_COLUMNS: [ColumnWidth; 3] = [ColumnWidth::Content, ColumnWidth::Cont
 /// The colours, under their heading.
 pub fn section(ui: &mut Ui, model: &AppearanceModel, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<AppearanceWords>();
-    group(ui, &words.colors, |ui| {
+    group(ui, "colors", &words.colors, |ui| {
         // One grid, so the wells of every row line up under the Light and Dark headings.
         let _ = Grid::new(&COLOR_COLUMNS).show(ui, |ui, _| {
             empty_cell(ui);
@@ -114,7 +116,7 @@ pub fn section(ui: &mut Ui, model: &AppearanceModel, sent: &mut Vec<Msg>) {
                 let label = label_of(&words);
                 Text::new(label.clone()).show(ui);
                 for (dark, color, set_name) in [(false, row.light, &words.light), (true, row.dark, &words.dark)] {
-                    let well = Label::from(format!("{} ({})", label.as_str(), set_name.as_str()));
+                    let well = Label::from(words.in_set.fill(&[("color", label.as_str()), ("set", set_name.as_str())]));
                     if let Some(picked) = color_field(ui, &well, color, ("glyphcraftAppearance.color", row.item, dark)) {
                         sent.push(set(&color_id(row.item, dark), json!(hex(picked))));
                     }

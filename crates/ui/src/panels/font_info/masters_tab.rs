@@ -54,6 +54,7 @@ use serde_json::{Value, json};
 use super::{param_order, rows, tools_menu};
 use crate::app::Msg;
 use crate::app::models::font_masters::MastersTabModel;
+use crate::app::tongue::Tongue;
 use crate::icons;
 use crate::panels::master_icons::{MasterGlyph, paint_icon};
 use crate::shell::font_info::{InfoDialog, open_params};
@@ -95,7 +96,8 @@ craft::ui::words! {
         remove_number: "glyphcraftMasters.removeNumber" = "Remove this number value from every master";
         none: "glyphcraftMasters.none" = "None";
         multiple: "glyphcraftMasters.multiple" = "Multiple Values";
-        scope: "glyphcraftMasters.scope" = "Scope:";
+        /// What a button does, and the glyphs its metric or stem is limited to.
+        scope: template "glyphcraftMasters.scope" = "{tip} (Scope: {scope})";
     }
 }
 
@@ -293,8 +295,10 @@ fn icon_row(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &m
 /// Metrics & Alignment Zones: per metric its position, zone, edit button and minus.
 fn metrics(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &mut Vec<Msg>) {
     let sel = &model.selected;
+    let t = Tongue::of(ui);
     for (at, m) in model.metrics.iter().enumerate() {
-        Field::new(m.label.clone()).id_salt(("glyphcraftMasters.metric", at)).show(ui, |ui, _| {
+        let label = if m.ours { t.name(&m.label).into_owned() } else { m.label.clone() };
+        Field::new(label).id_salt(("glyphcraftMasters.metric", at)).show(ui, |ui, _| {
             Row::new().show(ui, |ui, _| {
                 if let Some(v) = number(ui, &words.position, m.position) {
                     sent.push(Msg::run("font.master.setMetric", json!({ "masters": sel, "metric": at, "position": v })));
@@ -304,7 +308,7 @@ fn metrics(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &mu
                 {
                     sent.push(Msg::run("font.master.setMetric", json!({ "masters": sel, "metric": at, "zone": v })));
                 }
-                let tip = scoped(&words.edit_metric, &words.scope, &m.scope);
+                let tip = scoped(&words.edit_metric, words, &m.scope);
                 if icons::button("more").label(words.edit_metric.clone()).tooltip(tip).id_salt(("metricEdit", at)).show(ui).clicked() {
                     sent.push(open_dialog("fontInfo.metricEditor", json!({ "metric": at })));
                 }
@@ -333,7 +337,7 @@ fn stems(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &mut 
             if let Some(v) = number(ui, &words.width, s.value) {
                 sent.push(Msg::run("font.master.setStem", json!({ "masters": sel, "stem": at, "value": v })));
             }
-            let tip = scoped(&words.stem_scope, &words.scope, &s.scope);
+            let tip = scoped(&words.stem_scope, words, &s.scope);
             if icons::button("more").label(words.stem_scope.clone()).tooltip(tip).id_salt(("stemScope", at)).show(ui).clicked() {
                 sent.push(open_dialog("fontInfo.stemScope", json!({ "stem": at })));
             }
@@ -371,8 +375,8 @@ fn numbers(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &mu
 }
 
 /// A tooltip with the scope after it, when there is one.
-fn scoped(tip: &Label, word: &Label, scope: &str) -> Label {
-    if scope.is_empty() { tip.clone() } else { Label::from(format!("{} ({} {scope})", tip.as_str(), word.as_str())) }
+fn scoped(tip: &Label, words: &MastersWords, scope: &str) -> Label {
+    if scope.is_empty() { tip.clone() } else { Label::from(words.scope.fill(&[("tip", tip.as_str()), ("scope", scope)])) }
 }
 
 #[cfg(test)]

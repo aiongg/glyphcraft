@@ -13,12 +13,14 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::text::TextField;
-use egui::{Pos2, Ui};
+use egui::{Id, Pos2, Ui};
 use glyphcraft_engine::model::{Anchor, LayerSide};
 use serde_json::{Map, Value, json};
 
 use super::overlays::OverlayWords;
-use crate::app::GlyphCraftApp;
+use crate::app::appearance::in_window;
+use crate::app::tongue::Tongue;
+use crate::app::{GlyphCraftApp, notices};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::params::{quoted, string};
 
@@ -225,14 +227,15 @@ pub struct EditorProps<'a> {
 /// Shows the field at the anchor.
 pub fn show(ui: &mut Ui, props: EditorProps<'_>) {
     let words = Env::of(ui).words::<OverlayWords>();
-    let edit = props.edit;
+    let (edit, t) = (props.edit, Tongue::of(ui));
     let problem = edit.problem.as_ref().map(|p| match p {
         Problem::Empty => words.anchor_empty.as_str().to_string(),
         Problem::Taken => words.anchor_taken.as_str().to_string(),
-        Problem::Other(message) => message.clone(),
+        Problem::Other(message) => notices::why(&t, None, message),
     });
     let (text, open) = (&mut edit.text, &mut edit.open);
-    let out = Popover::new(words.anchor.clone(), Bind::bound(open)).at_point(props.at).show(ui, |ui, _| {
+    let popover = Popover::new(words.anchor.clone(), Bind::bound(open)).at_point(props.at);
+    let mut field = |ui: &mut Ui| {
         let field = TextField::new(words.anchor.clone(), Bind::bound(&mut *text)).select_on_focus().limit(MAX_NAME_CHARS).submits().show(ui);
         if let Some(problem) = &problem {
             Text::new(problem.clone()).shade(Shade::Muted).show(ui);
@@ -244,7 +247,8 @@ pub fn show(ui: &mut Ui, props: EditorProps<'_>) {
         } else {
             None
         }
-    });
+    };
+    let out = in_window(ui, Id::unique("anchor editor"), |ui| popover.show(ui, |ui, _| field(ui)));
     let done = out.inner.flatten().or(match out.output.closed {
         Some(CloseReason::Escape) => Some(false),
         Some(_) => Some(true),

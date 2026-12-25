@@ -68,6 +68,8 @@ pub struct MasterItem {
 pub struct MetricItem {
     /// The metric's name, else its category's label.
     pub label: String,
+    /// `label` is the category's: the window shows it in its own language.
+    pub ours: bool,
     /// The glyph scope, empty for none.
     pub scope: String,
     pub position: Option<f64>,
@@ -136,6 +138,7 @@ pub fn project(font: &Font, view: &MastersTabView, exports: Option<&[usize]>) ->
                 let (position, zone) = metric_value(at);
                 MetricItem {
                     label: def.name.clone().unwrap_or_else(|| category_label(&def.kind).to_string()),
+                    ours: def.name.is_none(),
                     scope: def.filter.clone().unwrap_or_default(),
                     position,
                     zone,

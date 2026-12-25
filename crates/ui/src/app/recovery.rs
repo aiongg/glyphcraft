@@ -50,14 +50,14 @@ fn tick_at(app: &mut GlyphCraftApp, now: f64, focused: bool) -> Option<Duration>
     if let Some(text) = &tick.trouble {
         log::warn!("recovery copies: {text}");
     }
-    if let Some(text) = tick.failure {
-        log::warn!("recovery copies: {text}");
-        app.status = format!("{NOT_COPIED} {text}");
+    if let Some(why) = tick.failure {
+        log::warn!("recovery copies: {why}");
+        app.status = format!("{NOT_COPIED} {why}");
         app.status_failed = true;
     } else if tick.works_again && app.status.starts_with(NOT_COPIED) {
         app.status.clear();
-    } else if let Some(text) = tick.trouble.filter(|_| !std::mem::replace(&mut app.recovery.trouble_shown, true)) {
-        app.status = format!("The folder of safety copies could not be put in order. The reason: {text}");
+    } else if let Some(why) = tick.trouble.filter(|_| !std::mem::replace(&mut app.recovery.trouble_shown, true)) {
+        app.status = format!("The folder of safety copies could not be put in order. The reason: {why}");
     }
     tick.next
 }

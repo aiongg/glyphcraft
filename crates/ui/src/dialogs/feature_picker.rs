@@ -5,6 +5,7 @@
 //! added. Cancel and Escape add nothing.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use craft::behavior::{ColumnKey, ColumnWidth, Selection, keyed};
 use craft::ui::contract::{Bind, CollectionEvent, ColumnSpec, Props as _, SelectMode, Show as _, ShowCollection as _};
@@ -20,6 +21,8 @@ use glyphcraft_engine::features::registry;
 use serde_json::{Value, json};
 
 use super::windows;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::InfoDialog;
 
@@ -66,6 +69,8 @@ pub struct FeaturePicker {
     pub query: String,
     /// The search text the list was made for; `None` before the first listing.
     pub listed: Option<String>,
+    /// The language the list was made in, whose words the search finds too.
+    language: Option<u64>,
     pub choices: Vec<FeatureChoice>,
     pub error: Option<String>,
     pub selection: Selection<usize>,
@@ -80,6 +85,7 @@ impl Default for FeaturePicker {
             id: dialog_id("fontInfo.featurePicker"),
             query: String::new(),
             listed: None,
+            language: None,
             choices: Vec::new(),
             error: None,
             selection: Selection::default(),
@@ -159,7 +165,7 @@ impl StackDialog for FeaturePicker {
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
-        let words = Env::of(ui).words::<FeaturePickerWords>();
+        let (words, t) = (Env::of(ui).words::<FeaturePickerWords>(), Tongue::of(ui));
         let list_id = ui.make_persistent_id("glyphcraftFeaturePicker.list");
         let FeaturePicker { query, listed, choices, error, selection, activated, open, .. } = self;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(selection))
@@ -170,7 +176,7 @@ impl StackDialog for FeaturePicker {
                 TextField::search(words.search.clone(), Bind::bound(query)).limit(MAX_QUERY_CHARS).drives(list_id).show(ui);
                 match (listed.as_ref(), error.as_deref()) {
                     (_, Some(error)) => {
-                        Text::new(error.to_string()).show(ui);
+                        Text::new(plain_text::refusal(&t, error, None)).show(ui);
                     }
                     (None, None) => {
                         Text::new(words.loading.clone()).shade(Shade::Muted).show(ui);
@@ -186,7 +192,7 @@ impl StackDialog for FeaturePicker {
                         ];
                         let positions: Vec<usize> = (0..choices.len()).collect();
                         let source = keyed(&positions, |at| *at)
-                            .with_text(|at| Cow::Owned(choices.get(*at).map_or_else(String::new, |c| format!("{} {}", c.tag, c.name))));
+                            .with_text(|at| Cow::Owned(choices.get(*at).map_or_else(String::new, |c| format!("{} {}", c.tag, t.name(&c.name)))));
                         let out = Table::<usize>::new(words.list.clone(), columns)
                             .id(list_id)
                             .max_rows(LIST_ROWS)
@@ -194,7 +200,7 @@ impl StackDialog for FeaturePicker {
                             .selection(Bind::bound(selection))
                             .show_items(ui, &source, &mut |at, icx| {
                                 let Some(c) = choices.get(*at) else { return ListRow::new("") };
-                                let row = ListRow::new(c.tag.clone()).cells(icx.cells()).cell(NAME, c.name.clone());
+                                let row = ListRow::new(c.tag.clone()).cells(icx.cells()).cell(NAME, t.name(&c.name).into_owned());
                                 if c.in_font { row.cell(IN_FONT, words.in_font.clone()).ink(RowInk::Dimmed) } else { row }
                             });
                         for event in &out.events {
@@ -220,6 +226,19 @@ impl StackDialog for FeaturePicker {
     }
 }
 
+/// Adds to `found`, what a query finds for `typed` by the English texts, the entries of `every` that hold it in the language
+/// of `t`. `list` is the key of the entries in both replies, `key` the one that tells them apart and `texts` those that are
+/// looked through.
+pub(super) fn with_translated(t: &Tongue, found: &mut Value, every: &Value, list: &str, (key, texts): (&str, &[&str]), typed: &str) {
+    let typed = typed.trim().to_lowercase();
+    let Some(entries) = found.get_mut(list).and_then(Value::as_array_mut).filter(|_| !typed.is_empty()) else { return };
+    let known: HashSet<String> = entries.iter().filter_map(|e| Some(e.get(key)?.as_str()?.to_string())).collect();
+    let holds = |entry: &Value| texts.iter().filter_map(|k| entry.get(*k)?.as_str()).any(|text| t.name(text).to_lowercase().contains(&typed));
+    let is_new = |entry: &Value| entry.get(key).and_then(Value::as_str).is_some_and(|id| !known.contains(id));
+    let all = every.get(list).and_then(Value::as_array).into_iter().flatten();
+    entries.extend(all.filter(|entry| is_new(entry) && holds(entry)).cloned());
+}
+
 /// Opens the picker the Features tab asked for, fills its list for the search text, and posts what Add picked.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if app.view.font_info.request == Some(InfoDialog::FeaturePicker) {
@@ -227,10 +246,23 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         host.open(FeaturePicker::default());
     }
     if let Some(picker) = host.get_mut::<FeaturePicker>()
+        && picker.language != app.tongue.generation()
+    {
+        (picker.language, picker.listed) = (app.tongue.generation(), None);
+    }
+    if let Some(picker) = host.get_mut::<FeaturePicker>()
         && picker.needs_listing()
     {
-        match app.session.query("font.features.listAvailable", &picker.query_params()) {
-            Ok(result) => picker.fill(&result),
+        const LIST: &str = "font.features.listAvailable";
+        match app.session.query(LIST, &picker.query_params()) {
+            Ok(mut found) => {
+                if !app.tongue.is_english()
+                    && let Ok(every) = app.session.query(LIST, &json!({}))
+                {
+                    with_translated(&app.tongue, &mut found, &every, "features", ("tag", &["name"]), &picker.query);
+                }
+                picker.fill(&found);
+            }
             Err(e) => picker.fail(e.to_string()),
         }
     }

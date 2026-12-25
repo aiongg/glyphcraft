@@ -11,7 +11,7 @@ use super::corners::Corners;
 use super::hand::Hand;
 use super::nodes::{self, NodeWords};
 use super::p05_smooth::curvature;
-use super::p08_path::{PathWords, align, numbered, pathfinder, place};
+use super::p08_path::{PathWords, align, pathfinder, place};
 use super::{Of, arrange};
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
@@ -106,14 +106,14 @@ impl Form {
         let count: usize = nodes.values().map(BTreeSet::len).sum();
         let held = Held::of(&nodes, |shape| hand.path(shape));
         let mixed = !hand.selection.shapes.is_empty();
-        let (icon, name) = if mixed {
-            (Icon::Shapes, numbered(words.objects.as_str(), arrange::things(&hand, arrange::To::Selection)))
+        let (icon, text, many) = if mixed {
+            (Icon::Shapes, &words.objects, arrange::things(&hand, arrange::To::Selection))
         } else if held.on.is_empty() {
-            (Icon::Handle, numbered(words.handles.as_str(), count))
+            (Icon::Handle, &words.handles, count)
         } else {
-            (Icon::Path, numbered(words.nodes.as_str(), held.on.len()))
+            (Icon::Path, &words.chosen_nodes, held.on.len())
         };
-        what(ui, Kind::Icon(icon), &name, "", Vec::new());
+        what(ui, Kind::Icon(icon), &text.text(many as u64, &cx.app.tongue.count(many)), "", Vec::new());
         if !nodes.is_empty() {
             let locked = hand.glyph().is_none_or(|glyph| glyph.info.locked);
             kinds(ui, &hand, cx, &held, locked || count > MOST);

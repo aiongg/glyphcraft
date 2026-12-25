@@ -301,9 +301,10 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             Typing::Width => fill(words.width_of.as_str(), "letter", &shown),
             Typing::Level(side) => {
                 let of = if side == Side::Left { words.left_at.as_str() } else { words.right_at.as_str() };
-                fill(&fill(of, "height", &height), "letter", &shown)
+                craft::i18n::fmt(of, &[("height", &height), ("letter", &shown)])
             }
         };
+        let key = (what, if matches!(what, Typing::Level(_)) { height.as_str() } else { "" }, &shown);
         // What one types into: a side that follows another says which one.
         let reads = match what {
             Typing::Side(side) if Space::joined(&one, cx, side) => words.joined.as_str().to_string(),
@@ -314,7 +315,7 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         if let Some((_, field)) = field.filter(|(typing, _)| *typing == what) {
             let fresh = tool.typing.is_some_and(|(_, fresh)| fresh);
             kit::text::take_room(ui.ctx(), cx.slot, field);
-            let typed = kit::typed_number(ui, field, cx.slot.with(("edit space typing", &name)), &name, &reads, "", fresh);
+            let typed = kit::typed_number(ui, field, cx.slot.with(("edit space typing", key)), &name, &reads, "", fresh);
             if fresh {
                 tool.typing = Some((what, !typed.has_focus));
             } else if !typed.has_focus {
@@ -336,8 +337,7 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             Typing::Width => kind.has_width(),
         };
         let follows = reads != galley.text();
-        let response =
-            press(ui, around, cx.slot.with(("edit space number", &name)), &format!("{name} {reads}"), can).on_hover_cursor(CursorIcon::Text);
+        let response = press(ui, around, cx.slot.with(("edit space number", key)), &format!("{name} {reads}"), can).on_hover_cursor(CursorIcon::Text);
         let response = if follows { response.on_hover_text(reads.as_str()) } else { response };
         ui.painter().galley(rect.min, galley, colour);
         // The name of a number that cannot change stands there all the same.
@@ -350,7 +350,8 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         }
     }
     if tool.drag.is_some_and(|drag| drag.every) {
-        kit::mark(ui, pos2(own.min + INSIDE, foot + HIGH / 2.0), Icon::Weights, words.every_weight.as_str(), look.hold);
+        let at = pos2(own.min + INSIDE, foot + HIGH / 2.0);
+        kit::way::as_it_is(|| kit::mark(ui, at, Icon::Weights, words.every_weight.as_str(), look.hold));
     }
     let under = widened(own, SIGNS);
     let mut agreed = None;
@@ -365,7 +366,7 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         }
     }
     if let Some(side) = agreed {
-        tool.agree(side, canvas, cx, &words);
+        tool.agree(side, canvas, cx);
     }
     if let Some((from, forward)) = tabbed {
         tool.next_number(from, forward, canvas, cx);

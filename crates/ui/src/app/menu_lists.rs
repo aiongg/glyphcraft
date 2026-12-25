@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 
 use super::GlyphCraftApp;
 use super::menus_dynamic::MAX_ROWS;
+use super::notices::plain;
 
 const RECALL: &str = "edit.recallSelection";
 const STEP: &str = "kerning.stepGroupMember";
@@ -27,6 +28,11 @@ pub const RUN_SET: &str = "script.runActionSet";
 
 /// The commands whose menu row one of these submenus takes.
 pub const LISTED: &[&str] = &[RECALL, STEP, RUN_SET];
+
+/// Whether the rows for `id` are names a person gave: stored selections and macros.
+pub fn names_its_own(id: &str) -> bool {
+    id != STEP
+}
 
 craft::ui::words! {
     /// The words of the list submenus.
@@ -40,7 +46,7 @@ craft::ui::words! {
         no_pair: "glyphcraftListMenus.noPair" = "edit a glyph that has another before it in the edit view first";
         no_sets: "glyphcraftListMenus.noSets" = "no action set is saved: save one with Script › Save Action Set";
         /// Before why a file of the Macros folder cannot be read.
-        unreadable: "glyphcraftListMenus.unreadable" = "This action set cannot be read:";
+        unreadable: template "glyphcraftListMenus.unreadable" = "This action set cannot be read: {error}";
     }
 }
 
@@ -136,7 +142,7 @@ fn set_rows(app: &GlyphCraftApp) -> Vec<Row> {
     for (row, entry) in out.iter_mut().zip(macros.iter()) {
         row.enabled = entry.error.is_none();
         row.tooltip = match &entry.error {
-            Some(error) => Some(format!("{} {error}", words.unreadable.as_str())),
+            Some(error) => Some(plain(words.unreadable.fill(&[("error", error.as_str())]))),
             None => Some(entry.description.clone()).filter(|d| !d.trim().is_empty()),
         };
     }

@@ -4,11 +4,12 @@ use std::sync::Arc;
 
 use egui::{Color32, Rect, Ui};
 
-use super::found::{About, Fact, Kind, Letter, Pair};
+use super::found::{About, EXPORTED, Fact, Kind, Letter, NOT_EXPORTED, Pair};
 use super::kerning::{DOWN, signed};
 use super::{Answer, Compare, CompareWords};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
-use crate::places::kit::number;
+use crate::places::kit::{Way, number};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::store::Drawn;
 use crate::places::shared::weights::Weight;
@@ -88,7 +89,7 @@ impl Compare {
         if let Some(pair) = answer.pair(nth) {
             return Some(self.told_pair(answer, pair, cx, words));
         }
-        answer.fact(nth).map(|fact| told_fact(fact, words))
+        answer.fact(nth).map(|fact| told_fact(fact, words, &cx.app.tongue))
     }
 
     fn told_pair(&self, answer: &Answer, pair: &Pair, cx: &PlaceCx<'_>, words: &CompareWords) -> Told {
@@ -110,7 +111,9 @@ impl Compare {
     /// Draws both glyphs, or both pairs, of the row at `nth` in `room`.
     pub fn draw(&self, ui: &Ui, room: Rect, answer: &Answer, nth: usize, there: Option<&Weight>, cx: &PlaceCx<'_>) {
         let look = Look::of(ui);
+        // The other font stands first, as one reads.
         let (left, right) = room.split_left_right_at_x(room.center().x);
+        let (then, now) = (Way::of(room).rect(left), Way::of(room).rect(right));
         let em = cx.view.em() as f32;
         let painter = ui.painter();
         if let Some(letter) = answer.letter(nth) {
@@ -120,15 +123,15 @@ impl Compare {
                 cx.ink.letter(painter, drawn, at, scale, colour);
             };
             if let Some((name, weight)) = letter.there.as_deref().zip(there) {
-                glyph(&answer.other.letter(weight, name), left, look.between);
+                glyph(&answer.other.letter(weight, name), then, look.between);
             }
             if letter.here {
-                glyph(&cx.view.get(&letter.name), right, look.ink);
+                glyph(&cx.view.get(&letter.name), now, look.ink);
             }
         } else if let Some(pair) = answer.pair(nth) {
-            let [then, now] = self.both_pairs(answer, &cx.view, there, pair);
-            then.draw(painter, cx.ink, (left.shrink(1.0), SIZE / em, em), look.between);
-            now.draw(painter, cx.ink, (right.shrink(1.0), SIZE / em, em), look.ink);
+            let [old, new] = self.both_pairs(answer, &cx.view, there, pair);
+            old.draw(painter, cx.ink, (then.shrink(1.0), SIZE / em, em), look.between);
+            new.draw(painter, cx.ink, (now.shrink(1.0), SIZE / em, em), look.ink);
         }
     }
 
@@ -151,7 +154,7 @@ impl Compare {
                 told.push(words.along.fill(&[("names", list(&mut plan.along.iter().cloned()).as_str())]));
             }
             if !plan.follow.is_empty() {
-                told.push(words.follow.fill(&[("n", plan.follow.len().to_string().as_str())]));
+                told.push(words.follow.fill(&[("n", cx.app.tongue.count(plan.follow.len()).as_str())]));
             }
         }
         if let Some((answer, pair)) = self.answer.as_ref().and_then(|a| Some((a, a.pair(nth)?))) {
@@ -231,12 +234,27 @@ fn told_glyph(answer: &Answer, letter: &Letter, there: Option<&Weight>, cx: &Pla
     Told { name: kinds(letter, words), quiet, tip }
 }
 
-fn told_fact(fact: &Fact, words: &CompareWords) -> Told {
-    let show = |value: &Option<String>| value.clone().unwrap_or_else(|| "–".to_string());
+fn told_fact(fact: &Fact, words: &CompareWords, t: &Tongue) -> Told {
+    let show = |value: &Option<String>| match (fact.about, value.as_deref()) {
+        (_, None) => "–".to_string(),
+        (About::Style, Some(EXPORTED)) => words.exported.as_str().to_string(),
+        (About::Style, Some(NOT_EXPORTED)) => words.not_exported.as_str().to_string(),
+        (_, Some(value)) => value.to_string(),
+    };
     let (then, now) = (show(&fact.then), show(&fact.now));
     let tip = format!("{}  {then} \u{2192} {now}", fact.about.title(words));
     if fact.about == About::Style {
-        return Told { name: words.style.as_str().to_string(), quiet: format!("{}: {}", fact.what, short(&now)), tip };
+        return Told {
+            name: words.style.as_str().to_string(),
+            quiet: words.style_is.fill(&[("style", fact.what.as_str()), ("value", short(&now).as_str())]),
+            tip,
+        };
     }
-    Told { name: fact.what.clone(), quiet: short(&now), tip }
+    // The rest are names out of the font.
+    let name = match (fact.about, &fact.at) {
+        (About::Height, Some(master)) => words.height_at.fill(&[("height", &*t.name(&fact.what)), ("master", master.as_str())]),
+        (About::Name, _) => t.name(&fact.what).into_owned(),
+        _ => fact.what.clone(),
+    };
+    Told { name, quiet: short(&now), tip }
 }

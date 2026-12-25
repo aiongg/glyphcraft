@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{PointerButton, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
 use glyphcraft_engine::interp::reach;
 use glyphcraft_model::{Axis, Font, axes};
@@ -17,6 +17,7 @@ use crate::places::kit::Icon;
 use crate::places::kit::controls::focus_ring;
 use crate::places::kit::lay_line;
 use crate::places::kit::panel::{HeadIcon, IconButton, Kind, Number, Section, Text, Turn, follow, pair, row, switch, three, what};
+use crate::places::kit::way::as_it_is;
 use crate::places::tokens::{Look, font as face, part};
 use crate::places::weights::{WeightsWords, ends};
 
@@ -31,6 +32,8 @@ craft::ui::words! {
         default: "glyphcraftAxisForm.default" = "Default";
         maximum: "glyphcraftAxisForm.maximum" = "Maximum";
         map: "glyphcraftAxisForm.map" = "Axis map";
+        /// A point of the map, for assistive technology.
+        point: template "glyphcraftAxisForm.point" = "Axis map {n}";
         add_point: "glyphcraftAxisForm.addPoint" = "Add Point";
         reset: "glyphcraftAxisForm.reset" = "Reset";
         /// The two numbers of the point that is selected: in the finished font, and on the axis of the masters.
@@ -42,8 +45,8 @@ craft::ui::words! {
         change_map: "glyphcraftAxisForm.changeMap" = "Change Axis Map";
         reset_map: "glyphcraftAxisForm.resetMap" = "Reset Axis Map";
         tag_length: "glyphcraftAxisForm.tagLength" = "A tag has 4 characters";
-        tag_used: "glyphcraftAxisForm.tagUsed" = "Tag in use: {tag}";
-        name_used: "glyphcraftAxisForm.nameUsed" = "Name in use: {name}";
+        tag_used: template "glyphcraftAxisForm.tagUsed" = "Tag in use: {tag}";
+        name_used: template "glyphcraftAxisForm.nameUsed" = "Name in use: {name}";
     }
 }
 
@@ -169,7 +172,7 @@ impl Form {
                 // Without points of its own the axis has the map its masters and styles give.
                 let first = json!({ "command": "axisMappings.removePoint", "params": { "axis": axis.tag, "index": 0 } });
                 let steps = vec![first; all.len()];
-                cx.run("command.batch", json!({ "label": words.reset_map.as_str(), "steps": steps }));
+                cx.run("command.batch", json!({ "label": AxisWords::english().reset_map.as_str(), "steps": steps }));
             }
             _ => {}
         }
@@ -193,7 +196,8 @@ impl Form {
         let range = axes::range(font, index);
         let names = [words.minimum.as_str(), words.default.as_str(), words.maximum.as_str()];
         let over = ui.allocate_space(vec2(ui.available_width(), OVER)).1;
-        let rects = three(ui);
+        // In the order of the map under them.
+        let rects = as_it_is(|| three(ui));
         // The default of a range that a file states does not come from the map, and a list of values has no range.
         let (listed, stated) = (!axis.values.is_empty(), axis.range.is_some());
         let single = range.maximum - range.minimum < APART;
@@ -202,18 +206,20 @@ impl Form {
             let off = listed || if nth == 1 { stated } else { single };
             let Some(turn) = Number::new(name, Some(value)).off(off).show(ui, rect) else { continue };
             let begun = self.begun(turn.map(|_| ()), font);
+            let english = AxisWords::english();
+            let label = english.change_range.as_str();
             if nth == 1 {
                 let all = points(&begun, index, &axis.tag);
                 let Some(start) = axes::origin(&begun).or(begun.masters.first()) else { continue };
                 let design = axes::design_value(&start.location, index);
-                follow(cx, words.change_range.as_str(), turn, |v| stands_for(&all, &axis.tag, design, v));
+                follow(cx, label, turn, |v| stands_for(&all, &axis.tag, design, v));
                 continue;
             }
             // An end stops at the place the font starts from.
             let start = axes::range(&begun, index).default;
             let end = |v: f64| if nth == 0 { v.min(start) } else { v.max(start) };
             let key = if nth == 0 { "minimum" } else { "maximum" };
-            follow(cx, words.change_range.as_str(), turn, |v| CommandRef::with_params("font.axes.setEnds", json!({ "axis": index, key: end(v) })));
+            follow(cx, label, turn, |v| CommandRef::with_params("font.axes.setEnds", json!({ "axis": index, key: end(v) })));
             if let Turn::Done(v) | Turn::Put(v) = turn {
                 let mut next = Font::clone(&begun);
                 let to = Some(end(v));
@@ -253,7 +259,8 @@ impl Form {
             ui.painter().circle(*at, POINT, fill, Stroke::new(1.5, look.hold));
             // What it is, for assistive technology and the control channel; the map takes the presses.
             let named = ui.interact(Rect::from_center_size(*at, Vec2::splat(2.0 * POINT)), id.with(nth), Sense::hover());
-            named.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{} {}", words.map.as_str(), nth + 1)));
+            let name = || words.point.fill(&[("n", &cx.app.tongue.count(nth + 1))]);
+            named.widget_info(|| WidgetInfo::labeled(Role::Label, true, name()));
         }
 
         let near = |p: Pos2| {
@@ -270,7 +277,7 @@ impl Form {
         {
             self.chosen = Some((axis.tag.clone(), nth));
             self.drag = Some(Drag { font: Arc::clone(font), point: Some(nth) });
-            cx.begin(words.change_map.as_str());
+            cx.begin(AxisWords::english().change_map.as_str());
         } else if let Some((nth, font)) = self.drag.as_ref().and_then(|drag| Some((drag.point?, Arc::clone(&drag.font)))) {
             self.drag_on(ui, cx, &response, &ends, index, axis, nth, font);
         }
@@ -316,10 +323,10 @@ impl Form {
         let to_user = Number::new(words.in_apps.as_str(), Some(user)).show(ui, left);
         let to_design = Number::new(words.in_design.as_str(), Some(design)).show(ui, right);
         if let Some(turn) = to_user {
-            follow(cx, words.change_map.as_str(), turn, |v| set_point(&axis.tag, nth, (v, design)));
+            follow(cx, AxisWords::english().change_map.as_str(), turn, |v| set_point(&axis.tag, nth, (v, design)));
         }
         if let Some(turn) = to_design {
-            follow(cx, words.change_map.as_str(), turn, |v| set_point(&axis.tag, nth, (user, v)));
+            follow(cx, AxisWords::english().change_map.as_str(), turn, |v| set_point(&axis.tag, nth, (user, v)));
         }
         if IconButton::new(Icon::Trash, words.delete_point.as_str()).off(all.len() < 3).show(ui, slot).clicked() {
             self.chosen = None;
@@ -382,7 +389,7 @@ fn set_name(cx: &mut PlaceCx<'_>, list: &[Axis], axis: usize, name: &str, words:
         return;
     }
     if list.iter().any(|a| a.name == name) {
-        cx.say(words.name_used.as_str().replace("{name}", name));
+        cx.say(words.name_used.fill(&[("name", name)]));
         return;
     }
     cx.run("font.axes.set", json!({ "axis": axis, "name": name }));
@@ -397,7 +404,7 @@ fn set_tag(cx: &mut PlaceCx<'_>, list: &[Axis], axis: usize, tag: &str, words: &
     }
     // A shorter tag is written with spaces after it.
     if list.iter().enumerate().any(|(i, a)| i != axis && a.tag.trim_end() == tag.trim_end()) {
-        cx.say(words.tag_used.as_str().replace("{tag}", tag));
+        cx.say(words.tag_used.fill(&[("tag", tag)]));
         return;
     }
     cx.run("font.axes.set", json!({ "axis": axis, "tag": tag }));

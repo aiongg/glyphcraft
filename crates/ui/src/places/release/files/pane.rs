@@ -8,8 +8,10 @@ use egui::{Align, Layout, Rect, Ui, Vec2, pos2, vec2};
 use serde_json::json;
 
 use super::{FOLDERS, Files, FilesWords, REMOVED, label, statics, varies};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::places::kit::panel::{self, Button, HeadIcon, IconButton, MenuRow, Row, RowTurn, Section, Text};
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::release::{Others, parts};
 use crate::places::shared::line::Line;
 use crate::places::tokens::{Look, font, part, size};
@@ -49,12 +51,12 @@ impl Files {
             _ => {}
         }
         let (count, all) = self.plan.last().map_or((0, 0), |plan| (plan.written().count(), plan.files.len()));
+        let t = Tongue::of(ui);
         let main = match count {
             _ if !FOLDERS => words.export_dialog.as_str().to_string(),
             0 => words.export_none.as_str().to_string(),
-            _ if count < all => words.export_some.fill(&[("n", count.to_string().as_str()), ("all", all.to_string().as_str())]),
-            1 => words.export_one.as_str().to_string(),
-            _ => words.export.fill(&[("n", count.to_string().as_str())]),
+            _ if count < all => words.export_some.fill(&[("n", t.count(count).as_str()), ("all", t.count(all).as_str())]),
+            _ => counted(&t, &words.export, count),
         };
         let idle = self.running.is_none();
         let ready = !FOLDERS || (idle && count > 0 && self.plan.fresh(&self.question(cx)));
@@ -99,6 +101,7 @@ impl Files {
                 for (id, name, on, has) in two {
                     let at = Rect::from_min_size(pos2(left, line.top()), vec2(half, line.height()));
                     left = at.right() + part::L;
+                    let at = Way::of(line).rect(at);
                     let turned = kit::part(ui, at, *id, Layout::top_down(Align::Min), |ui| panel::check(ui, name, Some(*on && *has), !has));
                     if let Some(turned) = turned
                         && let Some((_, format)) = self.formats.all().into_iter().find(|(of, _)| of == id)
@@ -123,7 +126,8 @@ impl Files {
         let count = styles.len() + usize::from(varies(cx) && !whole.is_empty());
         let family = self.family.of(&doc);
         let plan = self.plan.last();
-        let stops = |style: &str| plan.and_then(|plan| Some(plan.stops(style)?.says(&doc, plan, words)));
+        let t = Tongue::of(ui);
+        let stops = |style: &str| plan.and_then(|plan| Some(plan.stops(style)?.says(&t, &doc, plan, words)));
         let exported = styles.iter().filter(|(index, style)| chosen.contains(index) && stops(&label(*index, style)).is_none()).count();
         let as_the_font = styles.iter().all(|(index, style)| chosen.contains(index) == style.exports);
         let (mut turned, mut settings) = (None, false);
@@ -134,7 +138,7 @@ impl Files {
             let room = part::BOX + part::M - part::S;
             let sign = |ui: &Ui, room: Rect| {
                 let at = Rect::from_center_size(pos2(room.left() + part::BOX / 2.0, room.center().y), Vec2::splat(size::icon()));
-                kit::icon::paint(ui.painter(), at, Icon::Fault, size::icon(), Look::of(ui).bad);
+                kit::icon::paint(ui.painter(), Way::of(room).rect(at), Icon::Fault, size::icon(), Look::of(ui).bad);
             };
             panel::long_list(ui, "export.styles", ROWS * part::row(), count, |ui, nth| {
                 let look = Look::of(ui);
@@ -207,6 +211,7 @@ impl Files {
             let side = part::slot();
             let icon = Rect::from_center_size(pos2(row.right() - side / 2.0, row.center().y), vec2(side, side));
             let field = Rect::from_min_max(row.min, pos2((icon.left() - part::S).max(row.left()), row.bottom()));
+            let (icon, field) = (Way::of(row).rect(icon), Way::of(row).rect(field));
             let known = self.folder.as_ref().map(|folder| folder.to_string_lossy().into_owned());
             let shown = self.not_a_folder.clone().or(known).unwrap_or_default();
             let text = Text::new(words.folder.as_str(), Some(&shown)).bad(self.not_a_folder.is_some()).off(!FOLDERS);
@@ -232,14 +237,14 @@ fn others_row(ui: &mut Ui, cx: &mut PlaceCx<'_>, others: Others, stops: bool, wo
         (Others::Looking, _) => words.checking.as_str().to_string(),
         (_, None) => words.not_checked.as_str().to_string(),
         (_, Some(0)) => words.no_others.as_str().to_string(),
-        (_, Some(1)) => words.other_one.as_str().to_string(),
-        (_, Some(n)) => words.others.fill(&[("n", n.to_string().as_str())]),
+        (_, Some(n)) => counted(&Tongue::of(ui), &words.others, n),
     };
     let rect = ui.allocate_space(vec2(ui.available_width(), part::head())).1;
     ui.painter().rect_filled(rect, 0.0, look.band);
     if stops {
         ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
     }
+    let way = Way::of(rect);
     let left = rect.left() + part::SIDE;
     let mut right = rect.right() - part::S;
     if others != Others::Looking {
@@ -247,7 +252,7 @@ fn others_row(ui: &mut Ui, cx: &mut PlaceCx<'_>, others: Others, stops: bool, wo
         let wide = button.width(ui);
         let at = Rect::from_min_size(pos2(right - wide, rect.center().y - part::field() / 2.0), vec2(wide, part::field()));
         right = at.left();
-        if button.show(ui, at).clicked() {
+        if button.show(ui, way.rect(at)).clicked() {
             if let Others::Found { font, files } = others {
                 let most = if files > font { "files" } else { "font" };
                 cx.go(edit::DEF.id, json!({ "checks": most }));
@@ -255,7 +260,8 @@ fn others_row(ui: &mut Ui, cx: &mut PlaceCx<'_>, others: Others, stops: bool, wo
             show_checks(cx);
         }
     }
-    kit::lay_line(ui, pos2(left, rect.center().y), &says, font(part::TEXT), look.quiet, right - left - part::S);
+    let room = way.rect(Rect::from_min_max(pos2(left, rect.top()), pos2(right - part::S, rect.bottom())));
+    kit::lay_line(ui, room.left_center(), &says, font(part::TEXT), look.quiet, room.width());
 }
 
 /// Opens the panel Checks in Edit.
@@ -266,7 +272,8 @@ pub fn show_checks(cx: &mut PlaceCx<'_>) {
 /// The two buttons of the bottom row, each with its words and whether it can be pressed.
 fn foot(ui: &mut Ui, install: (&str, bool), export: (&str, bool)) -> Option<Foot> {
     let line = ui.available_rect_before_wrap();
-    let at = |left: f32, wide: f32| Rect::from_min_size(pos2(left, line.center().y - part::field() / 2.0), vec2(wide, part::field()));
+    let way = Way::of(line);
+    let at = |left: f32, wide: f32| way.rect(Rect::from_min_size(pos2(left, line.center().y - part::field() / 2.0), vec2(wide, part::field())));
     let main = Button::new(export.0).key("Enter").main().off(!export.1);
     let wide = main.width(ui).min(line.width() - 2.0 * part::S).max(0.0);
     let exports = main.show(ui, at(line.right() - part::S - wide, wide)).clicked();

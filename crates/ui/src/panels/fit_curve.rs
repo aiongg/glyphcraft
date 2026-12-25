@@ -25,15 +25,15 @@ craft::ui::words! {
         balance: "glyphcraftFitCurve.balance" = "Balance Handles";
         decrease: "glyphcraftFitCurve.decrease" = "Decrease Handle Length";
         increase: "glyphcraftFitCurve.increase" = "Increase Handle Length";
-        /// Before a step's percentage in its tooltip.
-        step: "glyphcraftFitCurve.step" = "Fit Curve";
+        /// The tooltip of a step.
+        step: template "glyphcraftFitCurve.step" = "Fit Curve: {percent}%";
         /// The field with the selected handles' mean length.
         current: "glyphcraftFitCurve.current" = "Handles %";
         hint: "glyphcraftFitCurve.hint" = "Select curve segments";
         /// With Font View in front.
         font_view_hint: "glyphcraftFitCurve.fontViewHint" = "Select glyphs whose nodes you selected in Edit View";
-        /// Before how many selected glyphs a step leaves out.
-        skipped: "glyphcraftFitCurve.skipped" = "Glyphs skipped, no nodes selected";
+        /// How many selected glyphs a step leaves out.
+        skipped: template "glyphcraftFitCurve.skipped" = "Glyphs skipped, no nodes selected: {n}";
         harmonize: "glyphcraftFitCurve.harmonize" = "Harmonize";
         harmonize_tip: "glyphcraftFitCurve.harmonizeTip" = "Same Roundness on Both Sides";
         /// The balance button's face.
@@ -89,7 +89,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
             run(sent, "fitCurve.decrease", range.clone());
         }
         for step in 1..=STEPS {
-            let tip = format!("{}: {}%", words.step.as_str(), format_number(percent(step, m.min, m.max)));
+            let tip = words.step.fill(&[("percent", &format_number(percent(step, m.min, m.max)))]);
             if Button::new(step.to_string()).tooltip(tip).enabled(enabled).show(ui).clicked() && enabled {
                 run(sent, "fitCurve.applyStep", json!({"step": step, "min": m.min, "max": m.max}));
             }
@@ -113,7 +113,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         None => {}
     }
     if enabled && m.skipped > 0 {
-        Text::new(format!("{}: {}", words.skipped.as_str(), m.skipped)).shade(Shade::Muted).show(ui);
+        Text::new(words.skipped.fill(&[("n", m.skipped.to_string().as_str())])).shade(Shade::Muted).show(ui);
     }
 }
 

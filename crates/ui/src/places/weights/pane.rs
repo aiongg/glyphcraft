@@ -4,16 +4,17 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
 use super::columns::{self, Source};
 use super::faults::{Fault, Flaw, What};
-use super::{Weights, WeightsWords, edit, fill};
+use super::{Weights, WeightsWords, edit, fill, step_name};
+use crate::app::tongue::Tongue;
 use crate::places::edit::missing::MissingWords;
 use crate::places::kit::controls::shortcut;
-use crate::places::kit::{self, number, press, say};
+use crate::places::kit::{self, Way, number, press, say, way};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::heading;
 use crate::places::shared::order::Kind;
@@ -42,12 +43,19 @@ pub struct Telling {
     pub own: Arc<WeightsWords>,
     pub missing: Arc<MissingWords>,
     pub parts: Arc<PartWords>,
+    pub t: Arc<Tongue>,
 }
 
 impl Telling {
     pub fn of(ui: &Ui) -> Telling {
         let env = Env::of(ui);
-        Telling { own: env.words(), missing: env.words(), parts: env.words() }
+        Telling { own: env.words(), missing: env.words(), parts: env.words(), t: Tongue::of(ui) }
+    }
+
+    /// In English, for the names of undo steps.
+    pub fn english() -> Telling {
+        let (own, missing, parts) = (WeightsWords::english(), MissingWords::english(), PartWords::english());
+        Telling { own: Arc::new(own), missing: Arc::new(missing), parts: Arc::new(parts), t: Arc::default() }
     }
 }
 
@@ -55,20 +63,28 @@ impl Telling {
 pub fn tell(words: &Telling, doc: &Doc, fault: &Fault) -> String {
     let why = match &fault.cause {
         Some(cause) => words.missing.because(&words.parts, cause),
-        None => tell_own(&words.own, doc, fault),
+        None => tell_own(words, doc, fault),
     };
-    if fault.breaks.is_empty() { why } else { format!("{}. {}", why.trim_end_matches('.'), words.missing.distorted(&fault.breaks)) }
+    if fault.breaks.is_empty() {
+        return why;
+    }
+    // The template has the full stop between the two.
+    let why = why.trim_end_matches(['.', '\u{3002}', '\u{964}']);
+    words.own.and_distorts.fill(&[("why", why), ("styles", &words.missing.distorted(&fault.breaks))])
 }
 
 /// A fault that the engine names no cause for.
-fn tell_own(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
+fn tell_own(Telling { own: words, t, .. }: &Telling, doc: &Doc, fault: &Fault) -> String {
     let name = named(words, doc, &fault.layer);
     let other = named(words, doc, &fault.against);
-    let say = |text: &str| fill(&fill(text, "weight", &name), "other", &other);
+    let say = |text: &str| craft::i18n::fmt(text, &[("weight", &name), ("other", &other)]);
     match &fault.what {
         What::Undrawn => say(words.fault_undrawn.as_str()),
         What::Points | What::Types => say(words.fault_points.as_str()),
-        What::Shapes(own, others) => fill(&fill(&say(words.fault_shapes.as_str()), "count", &own.to_string()), "others", &others.to_string()),
+        What::Shapes(own, others) => craft::i18n::fmt(
+            words.fault_shapes.as_str(),
+            &[("weight", &name), ("count", &own.to_string()), ("other", &other), ("others", &others.to_string())],
+        ),
         What::Parts => say(words.fault_parts.as_str()),
         What::Order => say(words.fault_order.as_str()),
         What::Direction => say(words.fault_reverse.as_str()),
@@ -77,13 +93,13 @@ fn tell_own(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
         What::Anchors(None) => say(words.fault_anchors.as_str()),
         What::Kink(kink) => {
             let (a, b) = &kink.between;
-            let text = fill(&fill(words.fault_kink.as_str(), "weight", &named(words, doc, a)), "other", &named(words, doc, b));
-            fill(&text, "angle", &number(kink.angle.round()))
+            let (a, b, angle) = (named(words, doc, a), named(words, doc, b), number(kink.angle.round()));
+            craft::i18n::fmt(words.fault_kink.as_str(), &[("weight", &a), ("other", &b), ("angle", &angle)])
         }
         What::Broken(Flaw::Crosses) => say(words.fault_crosses.as_str()),
         What::Broken(Flaw::Closed) => say(words.fault_closed.as_str()),
         What::Broken(Flaw::Handle) => say(words.fault_handle.as_str()),
-        What::Said(text) => text.clone(),
+        What::Said(text) => t.message(text).into_owned(),
     }
 }
 
@@ -130,7 +146,7 @@ impl Weights {
                     let text = fill(words.draw_only.as_str(), "weight", &weight.name);
                     if kit::row(ui, None, &text, "", false).clicked() {
                         self.finish(cx);
-                        self.draw_here(cx, weight, &text);
+                        self.draw_here(cx, weight, &step_name(WeightsWords::english().draw_only.as_str(), "weight", &weight.name));
                     }
                 }
                 Some((Source::Only(layer), weight)) => {
@@ -138,7 +154,8 @@ impl Weights {
                     if kit::row(ui, None, &text, "", false).clicked() {
                         self.finish(cx);
                         let delete = edit::step("layers.delete", json!({ "glyphs": [&*held], "layers": [layer] }));
-                        cx.edit(edit::batch(&text, vec![delete]));
+                        let label = step_name(WeightsWords::english().calculate.as_str(), "weight", &weight.name);
+                        cx.edit(edit::batch(&label, vec![delete]));
                     }
                 }
                 _ => {}
@@ -147,7 +164,7 @@ impl Weights {
             let text = fill(words.same_width.as_str(), "weight", &name);
             if kit::row(ui, None, &text, "", false).clicked() {
                 self.finish(cx);
-                let label = fill(words.change_of.as_str(), "letter", &cx.view.doc.show(&held));
+                let label = step_name(WeightsWords::english().change_of.as_str(), "letter", &cx.view.doc.show(&held));
                 match edit::same_width(&cx.view, &held, &label) {
                     Some(command) => cx.edit(command),
                     None => cx.say(words.same_already.as_str()),
@@ -201,7 +218,9 @@ impl Weights {
             let look = Look::of(ui);
             let head = ui.allocate_space(vec2(ui.available_width(), 20.0)).1;
             let cell = (head.width() - 40.0) / shown.len() as f32;
-            let right = |rect: Rect, i: usize| rect.left() + 40.0 + (i + 1) as f32 * cell;
+            // The letter stands where one begins to read. The drawings stand along the axis in every language.
+            let before = if way::from_right() { 0.0 } else { 40.0 };
+            let right = |rect: Rect, i: usize| rect.left() + before + (i + 1) as f32 * cell;
             for (i, weight) in shown.iter().filter_map(|i| doc.weights.get(*i)).enumerate() {
                 let galley = kit::text::lay_in(ui.painter(), &weight.name, font(size::SMALL), look.quiet, cell - 6.0);
                 ui.painter().galley(Align2::RIGHT_CENTER.anchor_size(pos2(right(head, i), head.center().y), galley.size()).min, galley, look.quiet);
@@ -216,7 +235,8 @@ impl Weights {
                 let letter = cx.view.get(name);
                 let scale = 26.0 / cx.view.em() as f32;
                 let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
-                cx.ink.letter(&clip, &letter, pos2(rect.left() + 2.0, rect.bottom() - 11.0), scale, look.ink);
+                let x = if way::from_right() { rect.right() - 2.0 - letter.width as f32 * scale } else { rect.left() + 2.0 };
+                cx.ink.letter(&clip, &letter, pos2(x, rect.bottom() - 11.0), scale, look.ink);
                 let own = *name == held;
                 for (i, weight) in shown.iter().enumerate() {
                     let stem = self.stems.of(&cx.view.at(*weight).get(name), cx.view.em());
@@ -240,5 +260,6 @@ impl Weights {
 fn heading(ui: &mut Ui, words: &str) {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
-    say(ui, pos2(rect.left(), rect.top() + 9.0), Align2::LEFT_CENTER, words, bold(size::TEXT), look.text);
+    let way = Way::of(rect);
+    say(ui, way.pos(pos2(rect.left(), rect.top() + 9.0)), way.anchor(Align2::LEFT_CENTER), words, bold(size::TEXT), look.text);
 }

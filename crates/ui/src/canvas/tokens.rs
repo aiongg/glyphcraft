@@ -6,7 +6,7 @@
 //! metric lines and the words of the Kerning window. The set used is the one of the appearance the canvas is drawn in
 //! (`app::appearance`); the colours no setting covers come from the theme too where they are shades of its paper and
 //! ink, and have a fixed value here where they mean something. Node, handle and anchor sizes scale with the handle-size step.
-//! `appearance.guideOpacity` fades metric lines, their names, alignment zones and guides.
+//! `appearance.guideOpacity` fades alignment zones and guides; [`HEIGHT_OPACITY`] fades metric lines and their names.
 
 use egui::Color32;
 use glyphcraft_engine::color::export;
@@ -22,6 +22,9 @@ use super::tools::tokens::ToolTokens;
 /// The master custom parameters that colour the canvas while their master is the active one.
 pub const MASTER_BACKGROUND: &str = "Master Background Color";
 pub const MASTER_BACKGROUND_DARK: &str = "Master Background Color Dark";
+
+/// The setting with the opacity of the metric lines, on top of that of their colour.
+pub const HEIGHT_OPACITY: &str = "appearance.guideOpacity.metricLines";
 
 /// The canvas's colours and sizes for one appearance.
 #[derive(Clone, Debug, PartialEq)]
@@ -82,9 +85,10 @@ pub struct Tokens {
     pub kerning_group_text: Color32,
     /// A glyph's name in the Kerning window (`appearance.color.kerningGlyphText`).
     pub kerning_glyph_text: Color32,
-    /// How opaque guides are drawn, from 0 to 1 (`appearance.guideOpacity`); the metric line and zone colours above
-    /// already carry it.
+    /// How opaque guides are drawn, from 0 to 1 (`appearance.guideOpacity`); the zone colour above already carries it.
     pub guide_opacity: f32,
+    /// That of the lines of the heights and their names, which Guide Opacity does not fade.
+    pub height_opacity: f32,
 
     pub outline_width: f32,
     pub source_outline_width: f32,
@@ -195,8 +199,9 @@ impl Tokens {
         tokens.kerning_glyph_text = color("kerningGlyphText", tokens.kerning_glyph_text);
         let opacity = guide_opacity(settings);
         tokens.guide_opacity = opacity;
-        tokens.metric_line = tokens.metric_line.gamma_multiply(opacity);
-        tokens.metric_name = tokens.metric_name.gamma_multiply(opacity);
+        tokens.height_opacity = height_opacity(settings);
+        tokens.metric_line = tokens.metric_line.gamma_multiply(tokens.height_opacity);
+        tokens.metric_name = tokens.metric_name.gamma_multiply(tokens.height_opacity);
         tokens.zone_fill = tokens.zone_fill.gamma_multiply(opacity);
         tokens.scale_handles(scale);
         tokens
@@ -215,7 +220,7 @@ impl Tokens {
         tokens.component_to_draw = look.pale;
         tokens.component_to_draw_number = look.quiet;
         tokens.metric_line = metric_line(settings, look);
-        tokens.metric_name = look.quiet.gamma_multiply(tokens.guide_opacity);
+        tokens.metric_name = look.quiet.gamma_multiply(tokens.height_opacity);
         tokens.node_handle = look.dot;
         tokens.handle_line = look.dot;
         tokens.component_manual = look.dot;
@@ -299,6 +304,7 @@ impl Tokens {
             kerning_group_text: Color32::from_rgb(0x1c, 0x5f, 0xd0),
             kerning_glyph_text: Color32::from_rgb(0x8f, 0x65, 0x00),
             guide_opacity: 1.0,
+            height_opacity: 1.0,
             outline_width: 1.5,
             source_outline_width: 1.0,
             metric_line_width: 1.0,
@@ -427,14 +433,23 @@ pub fn in_theme(settings: &UserSettings, item: &str, look: &Look) -> Option<Colo
     chosen(settings, item, look.dark).or_else(|| from_theme(item, look))
 }
 
-/// The lines of the heights under the theme that has `look`, faded by Guide Opacity: the same wherever they are drawn.
+/// The lines of the heights under the theme that has `look`, faded by their own opacity: the same wherever they are drawn.
 pub fn metric_line(settings: &UserSettings, look: &Look) -> Color32 {
-    in_theme(settings, "metricLines", look).unwrap_or(look.level).gamma_multiply(guide_opacity(settings))
+    in_theme(settings, "metricLines", look).unwrap_or(look.level).gamma_multiply(height_opacity(settings))
 }
 
 /// `appearance.guideOpacity` as a share of 1.
 fn guide_opacity(settings: &UserSettings) -> f32 {
-    let percent = settings.get("appearance.guideOpacity").ok().and_then(|v| v.as_f64()).filter(|p| p.is_finite()).unwrap_or(100.0);
+    opacity(settings, "appearance.guideOpacity")
+}
+
+/// [`HEIGHT_OPACITY`] as a share of 1.
+fn height_opacity(settings: &UserSettings) -> f32 {
+    opacity(settings, HEIGHT_OPACITY)
+}
+
+fn opacity(settings: &UserSettings, id: &str) -> f32 {
+    let percent = settings.get(id).ok().and_then(|v| v.as_f64()).filter(|p| p.is_finite()).unwrap_or(100.0);
     #[allow(clippy::cast_possible_truncation)]
     let share = (percent.clamp(0.0, 100.0) / 100.0) as f32;
     share
@@ -492,7 +507,7 @@ mod tests {
         assert_eq!(light.kerning_positive, standard.kerning_positive, "the light value is separate");
         assert_eq!(light.kerning_negative, standard.kerning_negative);
         assert_eq!(light.guide_opacity, 0.5);
-        assert!(light.metric_line.a() < standard.metric_line.a() && light.zone_fill.a() < standard.zone_fill.a());
+        assert!(light.metric_line == standard.metric_line && light.zone_fill.a() < standard.zone_fill.a());
         let hints = crate::canvas::hinting::tokens::HintTokens::with_opacity(light.guide_opacity);
         assert!(hints.ps_vertical.a() < crate::canvas::hinting::tokens::HintTokens::standard().ps_vertical.a(), "hint bands fade too");
         assert_eq!(standard.guide_opacity, 1.0);
@@ -517,7 +532,7 @@ mod tests {
     }
 
     /// One colour for the lines of the heights: the theme's until the person chooses one, light and dark apart, under every
-    /// theme, with Guide Opacity on top, and the theme's again after a reset.
+    /// theme, with their own opacity on top, and the theme's again after a reset.
     #[test]
     fn the_metric_lines_have_the_chosen_colour_or_that_of_the_theme() {
         use crate::places::tokens::{DARK, LIGHT};
@@ -532,12 +547,14 @@ mod tests {
         settings.set("appearance.color.metricLines.light", json!("#ff0000")).unwrap();
         assert_eq!([LIGHT, DARK, other].map(|look| metric_line(&settings, &look)), [red, DARK.level, red]);
         assert_eq!(Tokens::in_look(&settings, &other).metric_line, red);
-        settings.set("appearance.guideOpacity", json!(50)).unwrap();
+        settings.set("appearance.guideOpacity", json!(20)).unwrap();
+        assert_eq!(metric_line(&settings, &LIGHT), red, "Guide Opacity leaves them");
+        settings.set("appearance.guideOpacity.metricLines", json!(50)).unwrap();
         assert_eq!(metric_line(&settings, &LIGHT), red.gamma_multiply(0.5));
         assert_eq!(Tokens::in_look(&settings, &DARK).metric_line, DARK.level.gamma_multiply(0.5));
 
         settings.set("appearance.color.metricLines.light", serde_json::Value::Null).unwrap();
-        settings.set("appearance.guideOpacity", serde_json::Value::Null).unwrap();
+        settings.set("appearance.guideOpacity.metricLines", serde_json::Value::Null).unwrap();
         assert_eq!(metric_line(&settings, &other), LIGHT.bad);
     }
 

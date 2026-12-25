@@ -16,7 +16,7 @@ pub(super) fn step(command: &str, params: Value) -> Value {
 }
 
 pub(super) fn batch(label: &str, steps: Vec<Value>) -> CommandRef {
-    CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))
+    CommandRef::with_params("command.batch", json!({ "label": craft::i18n::strip_isolates(label), "steps": steps }))
 }
 
 /// The masters of the row that draw `glyph`.

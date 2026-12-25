@@ -19,7 +19,7 @@ use glyphcraft_engine::cmd::features_io::{MissingGlyph, missing_in_import};
 use serde_json::{Map, Value, json};
 
 use super::export::master_field;
-use super::fields::{Field, Kind, MAX_CHOICES, Needed};
+use super::fields::{Field, Kind, MAX_CHOICES, Names, Needed};
 use super::spec::{After, DialogSpec, Fields, Shaped, Tab};
 
 pub const SPECS: &[DialogSpec] = &[
@@ -126,6 +126,7 @@ fn document_field(session: &Session) -> Field {
         group: None,
         blocks_ok: false,
         same_as: None,
+        names: Names::but(str::is_empty),
     }
 }
 

@@ -32,12 +32,39 @@ use super::layers::PaintCx;
 craft::ui::words! {
     /// The words the canvas paints.
     pub struct CanvasWords {
-        /// A component placeholder's label after the base glyph's name: its base glyph has no outline.
-        empty: "glyphcraftCanvas.empty" = "empty";
+        /// The label of a component placeholder: its base glyph `name` has no outline.
+        empty: template "glyphcraftCanvas.empty" = "{name}: empty";
         /// A component placeholder's label: no glyph has the base glyph's name.
-        missing: "glyphcraftCanvas.missing" = "no such glyph";
+        missing: template "glyphcraftCanvas.missing" = "{name}: no such glyph";
         /// A component placeholder's label: the base glyph contains the glyph the component is in.
-        circular: "glyphcraftCanvas.circular" = "circular reference";
+        circular: template "glyphcraftCanvas.circular" = "{name}: circular reference";
+        /// The names of the heights at their lines.
+        ascender: "glyphcraftCanvas.ascender" = "ascender";
+        cap_height: "glyphcraftCanvas.capHeight" = "cap height";
+        x_height: "glyphcraftCanvas.xHeight" = "x-height";
+        baseline: "glyphcraftCanvas.baseline" = "baseline";
+        descender: "glyphcraftCanvas.descender" = "descender";
+        slant_height: "glyphcraftCanvas.slantHeight" = "slant height";
+        mid_height: "glyphcraftCanvas.midHeight" = "midHeight";
+        body_height: "glyphcraftCanvas.bodyHeight" = "bodyHeight";
+    }
+}
+
+impl CanvasWords {
+    /// What a height is called at its line: in our words for a kind of the engine, and as it is for a name of the font.
+    pub fn height<'a>(&'a self, name: &'a str) -> &'a str {
+        let ours = [
+            &self.ascender,
+            &self.cap_height,
+            &self.x_height,
+            &self.baseline,
+            &self.descender,
+            &self.slant_height,
+            &self.mid_height,
+            &self.body_height,
+        ];
+        let kinds = ["ascender", "cap height", "x-height", "baseline", "descender", "slant height", "midHeight", "bodyHeight"];
+        kinds.iter().zip(ours).find(|(kind, _)| **kind == name).map_or(name, |(_, word)| word.as_str())
     }
 }
 

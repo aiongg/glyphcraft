@@ -6,8 +6,12 @@
 use std::path::{Path, PathBuf};
 
 use craft::theme_store::{Scope, Store, StoreOptions, SuiteDir};
+use craft::ui::contract::ShowContainer as _;
+use craft::ui::layout_components::Stack;
+use craft::ui::testing::Frames;
 
 use super::*;
+use crate::places::tokens::{DARK, LIGHT};
 use crate::testing::TestApp;
 
 const OURS: &str = theme::ID;
@@ -202,4 +206,49 @@ fn ours_stays_here() {
     let view = suite.view();
     assert_eq!(view.shown.theme_dark.as_ref().map(ThemeId::as_str), Some(OURS), "marked while nobody chose");
     assert!(Arc::ptr_eq(&view.snapshot, &suite.view().snapshot));
+}
+
+/// What is drawn light has the theme chosen for light and what is drawn dark the one chosen for dark, whatever mode the
+/// window is in. Where the theme for light has no light side, the window is drawn dark by it, and a paper kept light has
+/// GlyphCraft's own light look. The canvas's colours and the look the places draw with there are always the same.
+#[test]
+fn each_mode_draws_with_its_own_theme() {
+    let dir = folder("slots");
+    let mut t = start(&dir, UserSettings::new());
+    let alone = |t: &mut TestApp, theme: &str, dark: bool| {
+        choose(t, json!({"themeLight": theme, "themeDark": theme, "mode": if dark { "dark" } else { "light" }}));
+        *t.app.view.look(dark)
+    };
+    let (light, dark, both_dark) = (alone(&mut t, BOTH, false), alone(&mut t, DARK_ONLY, true), alone(&mut t, BOTH, true));
+    assert!(!light.dark && dark.dark && light.paper != LIGHT.paper && dark.paper != DARK.paper);
+    run(&mut t, "settings.set", json!({"id": crate::app::appearance::EDIT_VIEW_LIGHT, "value": true}));
+
+    // The themes for light and for dark, the mode, whether the window is then dark, and the look of a paper kept light.
+    for (slots, mode, is_dark, looks) in [
+        ((BOTH, DARK_ONLY), "light", false, [light, dark]),
+        ((BOTH, DARK_ONLY), "dark", true, [light, dark]),
+        ((DARK_ONLY, OURS), "light", true, [LIGHT, dark]),
+        ((DARK_ONLY, OURS), "dark", true, [LIGHT, DARK]),
+        ((OURS, BOTH), "dark", true, [LIGHT, both_dark]),
+    ] {
+        choose(&mut t, json!({"themeLight": slots.0, "themeDark": slots.1, "mode": mode}));
+        let case = format!("{slots:?} in {mode}");
+        let shown = |look: &Look| (look.dark, look.paper, look.ink, look.hold);
+        assert_eq!(t.app.view.looks.each_ref().map(shown), looks.each_ref().map(shown), "{case}");
+        assert_eq!(t.app.view.system_dark, is_dark, "{case}");
+        let paper = t.app.models.canvas_tokens.canvas;
+        assert_eq!(paper, looks[0].paper, "{case}: Edit is kept light");
+        let scope = t.app.models.appearance.edit_view_scope();
+        assert_eq!(scope.is_some(), is_dark, "{case}");
+        if let Some(scope) = scope {
+            let mut frames = Frames::new();
+            frames.root(t.app.root.clone());
+            let mut seen = None;
+            frames.frame(Vec::new(), |ui| {
+                let _ = Stack::new().fill().theme(scope.clone()).show(ui, |ui, _| seen = Some(shown(Look::of(ui))));
+            });
+            assert_eq!(seen, Some(shown(&looks[0])), "{case}: what the places draw with");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

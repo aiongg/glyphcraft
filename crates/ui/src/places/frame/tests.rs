@@ -590,13 +590,53 @@ fn search_finds_everything_by_the_words_people_use() {
         ("fstype", "Embedding"),
         ("vendor url", "Website"),
         ("openTypeOS2TypoAscender", "typoAscender"),
-        ("dark mode", "Appearance"),
+        ("dark mode", "Theme"),
         ("line spacing", "Line spacing"),
     ] {
         let names = answers(&mut t, typed);
         assert!(names.iter().any(|n| n.starts_with(name)), "{typed}: {names:?}");
         key(&mut t, "Escape", json!({}));
         t.frames(3);
+    }
+}
+
+/// Search leads to each setting in the section of Settings that has it now, by the name it has there and by the one it had in
+/// the window with panels, and to none the window no longer has.
+#[test]
+fn search_leads_to_a_setting_where_it_stands_now() {
+    use super::finds::{Typed, all};
+    use super::search::Goal;
+    let mut t = started();
+    let mut things = Vec::new();
+    let app = &t.app;
+    let places = app.places.as_ref().unwrap();
+    t.frames.frame(Vec::new(), |ui| things = all(ui, places, app));
+    let section = |typed: &str| {
+        let typed = Typed::new(typed);
+        let settings = things.iter().filter_map(|thing| match &thing.goal {
+            Goal::Command(command) if command.id.as_str() == "app.settings" => Some((thing.rank(&typed)?, thing, command.params["section"].clone())),
+            _ => None,
+        });
+        settings.min_by_key(|(rank, ..)| *rank).map(|(_, thing, section)| (thing.name.clone(), section.as_str().unwrap_or_default().to_string()))
+    };
+    for (typed, name, id) in [
+        ("theme", "Theme", "theme"),
+        ("canvas", "Canvas", "canvas"),
+        ("mode", "Mode", "theme"),
+        ("node size", "Node size", "canvas"),
+        ("handle size", "Node size", "canvas"),
+        ("height lines", "Height lines", "canvas"),
+        ("metric lines", "Height lines", "canvas"),
+        ("smooth nodes", "Smooth nodes", "canvas"),
+        ("lever ratio", "Slow drag", "editing"),
+        ("sample strings", "Sample Texts", "sampleStrings"),
+        ("enable external preview", "Enable External Preview", "sharing"),
+        ("new window design", "New window design", "userSettings"),
+    ] {
+        assert_eq!(section(typed), Some((name.to_string(), id.to_string())), "{typed}");
+    }
+    for gone in ["power nudge", "text view width", "display unicode value", "kerning group names"] {
+        assert_eq!(section(gone), None, "{gone}");
     }
 }
 
@@ -708,7 +748,7 @@ fn the_font_name_leaves_room_for_the_window_buttons_of_a_mac() {
     let decision = Decision { frame: Frame::Inset(MacInset::default()), overridden: None, desktop };
     let ctx = egui::Context::default();
     assert!(craft::ui::install(&ctx, InstallSpec::new(ShellInfo::default().os(Os::Mac), Arc::new(NoWindows)).frame(decision)).is_ok());
-    let mut app = crate::app::GlyphCraftApp::open(&ctx);
+    let mut app = crate::app::GlyphCraftApp::open(&ctx, crate::app::tongue::only(Vec::new()));
     app.session = crate::places::testing::font();
     app.native_menu = Some(craft::menu::NativeMenu::new(Box::new(Quiet)));
     crate::places::commands::switch(&mut app, true);

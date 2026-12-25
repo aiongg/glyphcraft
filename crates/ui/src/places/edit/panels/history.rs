@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
-use craft::ui::runtime::env::Env;
-use egui::{Id, Rect, Ui, pos2, vec2};
+use craft::ui::runtime::env::{Env, WordSet as _};
+use egui::{Align, Id, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::changes::{self, Changes};
 use glyphcraft_engine::{DocState, HistoryEntry};
 use glyphcraft_model::{Font, KernFirst, Kerning, Shape, side_group};
@@ -15,9 +15,11 @@ use serde_json::{Value, json};
 use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::app::names;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{Button, DialogPress, HeadIcon, Row, RowTurn, Section, body_and_foot, dialog, dialog_foot, foot, list};
+use crate::places::kit::{Icon, way};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::tokens::{Look, part};
 
@@ -34,8 +36,7 @@ craft::ui::words! {
         new_version: "glyphcraftHistory.newVersion" = "New Version";
         clear: "glyphcraftHistory.clear" = "Clear History";
         /// How many steps clearing takes away.
-        steps: "glyphcraftHistory.steps" = "{count} steps";
-        step: "glyphcraftHistory.step" = "1 step";
+        steps: count "glyphcraftHistory.steps" = "{n} step" | "{n} steps";
         cancel: "glyphcraftHistory.cancel" = "Cancel";
         confirm: "glyphcraftHistory.confirm" = "Clear";
     }
@@ -97,7 +98,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     match pressed {
         Some("undo") => go = Some(Go::Back(1)),
         Some("redo") => go = Some(Go::Forward(1)),
-        Some("version") => new_version(cx, words.new_version.as_str()),
+        Some("version") => new_version(cx),
         Some("clear") => state.clearing = true,
         _ => {}
     }
@@ -121,9 +122,10 @@ fn ask(state: &mut State, ui: &Ui, cx: &mut PlaceCx<'_>, words: &HistoryWords, c
     let shown = egui::Modal::new(Id::unique("places.history.clear")).show(ui.ctx(), |ui| {
         ui.set_width(part::LEAST);
         dialog(ui, "history.clear", |ui| {
-            ui.label(egui::RichText::new(words.clear.as_str()).strong());
-            let said = if count == 1 { words.step.as_str().to_string() } else { words.steps.as_str().replace("{count}", &count.to_string()) };
-            ui.label(said);
+            ui.with_layout(way::layout(Layout::top_down(Align::Min)), |ui| {
+                ui.label(egui::RichText::new(words.clear.as_str()).strong());
+                ui.label(words.steps.text(count as u64, &Tongue::of(ui).count(count)));
+            });
         });
         pressed = dialog_foot(ui, None, Button::new(words.cancel.as_str()), Button::new(words.confirm.as_str()));
     });
@@ -198,8 +200,9 @@ fn row(state: &mut State, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &HistoryWord
             x += wide;
         }
     };
-    let name = names::step(&label);
-    let mut row = Row::new(("history", id), &name).icon(step.icon).quiet(&step.count).on(nth == ahead);
+    let tongue = Tongue::of(ui);
+    let shown = plain_text::step_name(&tongue, &label, names::step);
+    let mut row = Row::new(("history", id), &shown).icon(step.icon).quiet(&step.count).on(nth == ahead);
     if !glyphs.is_empty() {
         row = row.end(glyphs.iter().map(|(_, wide)| wide).sum(), &paint);
     }
@@ -354,7 +357,7 @@ fn icon(label: &str, changes: &Changes) -> Icon {
 }
 
 /// Keeps the held glyph as it is drawn in every master, as one step.
-fn new_version(cx: &mut PlaceCx<'_>, label: &str) {
+fn new_version(cx: &mut PlaceCx<'_>) {
     let name = Arc::clone(&cx.focus.glyph);
     let font = &cx.view.doc.font;
     let Some(glyph) = font.glyph(&name) else { return };
@@ -362,7 +365,7 @@ fn new_version(cx: &mut PlaceCx<'_>, label: &str) {
     let steps: Vec<Value> =
         drawn.map(|master| json!({ "command": "layers.addBackupLayer", "params": { "glyphs": [&*name], "master": master.id } })).collect();
     if !steps.is_empty() {
-        cx.run("command.batch", json!({ "label": label, "steps": steps }));
+        cx.run("command.batch", json!({ "label": HistoryWords::english().new_version.as_str(), "steps": steps }));
     }
 }
 

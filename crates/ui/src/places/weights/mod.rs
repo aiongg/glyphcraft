@@ -98,6 +98,8 @@ craft::ui::words! {
         stem: "glyphcraftWeights.stem" = "Stem";
         left: "glyphcraftWeights.left" = "Left";
         width: "glyphcraftWeights.width" = "Width";
+        /// One of the four numbers above or below, and the weight it is of: `Width Bold`.
+        number_of: template "glyphcraftWeights.numberOf" = "{number} {weight}";
         right: "glyphcraftWeights.right" = "Right";
         no_number: "glyphcraftWeights.noNumber" = "Type a number";
         no_letters: "glyphcraftWeights.noLetters" = "No glyphs yet";
@@ -130,6 +132,8 @@ craft::ui::words! {
         fault_crosses: "glyphcraftWeights.faultCrosses" = "A path crosses itself in {weight}, and not in {other}.";
         fault_closed: "glyphcraftWeights.faultClosed" = "A path has hardly any room inside in {weight}.";
         fault_handle: "glyphcraftWeights.faultHandle" = "A handle points back into its curve in {weight}, and not in {other}.";
+        /// Why the drawings don't match, or a flaw of one, and the styles that come out distorted by it.
+        and_distorts: template "glyphcraftWeights.andDistorts" = "{why}. {styles}";
         smooth: "glyphcraftWeights.smooth" = "Smooth Node between Masters";
         repair_order: "glyphcraftWeights.repairOrder" = "Fix Order";
         repair_again: "glyphcraftWeights.repairAgain" = "Redraw from Other Masters";
@@ -140,7 +144,8 @@ craft::ui::words! {
         copied: "glyphcraftWeights.copied" = "Copied from {other}: draw {weight} now.";
         /// Said of glyphs whose strokes and counters left no room for all of a change of weight.
         limited_one: "glyphcraftWeights.limitedOne" = "{letter} had no room for the whole change. Look at it.";
-        limited_many: "glyphcraftWeights.limitedMany" = "{count} glyphs had no room for the whole change. Look at them.";
+        limited_many: count "glyphcraftWeights.limitedMany" =
+            "{n} glyph had no room for the whole change. Look at it." | "{n} glyphs had no room for the whole change. Look at them.";
         /// Said once a drawing began again as more than a copy.
         began_again: "glyphcraftWeights.beganAgain" = "{weight} is made from the other weights now.";
         heavier: "glyphcraftWeights.heavier" = "Heavier: {name}";
@@ -150,7 +155,8 @@ craft::ui::words! {
         in_between: "glyphcraftWeights.inBetween" = "In between: {name}";
         /// The undo step of a weight that is added.
         add_step: "glyphcraftWeights.addStep" = "Add {name}";
-        too_many: "glyphcraftWeights.tooMany" = "A second weight can be begun here for up to {count} glyphs";
+        too_many: count "glyphcraftWeights.tooMany" =
+            "A second weight can be begun here for up to {n} glyph" | "A second weight can be begun here for up to {n} glyphs";
         place_taken: "glyphcraftWeights.placeTaken" = "Another style is at this place";
         stem_of: "glyphcraftWeights.stemOf" = "Stem of {letter}";
         /// In the row of a style whose place is proposed: its stem now and there.
@@ -167,10 +173,10 @@ craft::ui::words! {
         leave_places: "glyphcraftWeights.leavePlaces" = "Leave them as they are";
         start_stays: "glyphcraftWeights.startStays" = "The font starts from this drawing, so it stays";
         /// Said when drawings went with a style or an axis, or a style is calculated from now on.
-        gone_one: "glyphcraftWeights.goneOne" = "1 drawing of {weight} is gone. Undo brings it back.";
-        gone_many: "glyphcraftWeights.goneMany" = "{count} drawings of {weight} are gone. Undo brings them back.";
+        gone: count "glyphcraftWeights.gone" =
+            "{n} drawing of {weight} is gone. Undo brings it back." | "{n} drawings of {weight} are gone. Undo brings them back.";
         /// Instead of the names of more weights than fit there.
-        gone_weights: "glyphcraftWeights.goneWeights" = "{count} weights";
+        gone_weights: count "glyphcraftWeights.goneWeights" = "{n} weight" | "{n} weights";
         /// Said when an axis ends elsewhere, because a master went or somebody typed another end.
         deleted: "glyphcraftWeights.deleted" = "{weight} deleted.";
         ends_at: "glyphcraftWeights.endsAt" = "{axis} now ends at {value}.";
@@ -388,9 +394,14 @@ fn limited(reply: &Value) -> Vec<String> {
     out
 }
 
-/// `text` with `{name}` filled in.
+/// `text` with `{name}` filled in, to be drawn.
 pub fn fill(text: &str, name: &str, value: &str) -> String {
-    text.replace(&format!("{{{name}}}"), value)
+    craft::i18n::fmt(text, &[(name, value)])
+}
+
+/// [`fill`] for the name of an undo step, whose `text` is English.
+fn step_name(text: &str, name: &str, value: &str) -> String {
+    craft::i18n::fmt_plain(text, &[(name, value)])
 }
 
 impl Weights {
@@ -684,7 +695,7 @@ impl Place for Weights {
         let no_room = match names.as_slice() {
             [] => None,
             [one] => Some(fill(words.limited_one.as_str(), "letter", &cx.view.doc.show(one))),
-            all => Some(fill(words.limited_many.as_str(), "count", &all.len().to_string())),
+            all => Some(words.limited_many.text(all.len() as u64, &cx.app.tongue.count(all.len()))),
         };
         match (begun, no_room) {
             (Some(begun), Some(no_room)) => cx.say_undo(format!("{begun} {no_room}")),

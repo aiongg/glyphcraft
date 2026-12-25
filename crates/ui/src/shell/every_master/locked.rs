@@ -3,14 +3,16 @@
 
 use std::collections::BTreeSet;
 
+use craft::i18n::fmt;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::cmd::every_master::{Lock, Locks, locks, respects};
 use glyphcraft_engine::interp::labels::layer_title;
 use glyphcraft_engine::model::{Font, Layer, Shape};
 use serde_json::{Map, Value, json};
 
-use super::{EveryMasterWords, Told, every_name, listed_names};
+use super::{EveryMasterWords, Told, every_name, listed_names, with_sentences};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::part_names::{Outline, Part, PartWords, Sort};
 
@@ -30,14 +32,14 @@ craft::ui::words! {
         shapes: "glyphcraftLocked.shapes" = "All shapes are locked.";
         components_in: template "glyphcraftLocked.componentsIn" = "All components are locked in {master}.";
         shapes_in: template "glyphcraftLocked.shapesIn" = "All shapes are locked in {master}.";
-        some_components_in: template "glyphcraftLocked.someComponentsIn" = "{count} components are locked in {master}.";
-        some_shapes_in: template "glyphcraftLocked.someShapesIn" = "{count} shapes are locked in {master}.";
-        components_stay: template "glyphcraftLocked.componentsStay" = "{count} components are locked in {master} and stay as they are.";
-        shapes_stay: template "glyphcraftLocked.shapesStay" = "{count} shapes are locked in {master} and stay as they are.";
+        some_components_in: count "glyphcraftLocked.someComponentsIn" = "{n} components are locked in {master}." | "{n} components are locked in {master}.";
+        some_shapes_in: count "glyphcraftLocked.someShapesIn" = "{n} shapes are locked in {master}." | "{n} shapes are locked in {master}.";
+        components_stay: count "glyphcraftLocked.componentsStay" = "{n} components are locked in {master} and stay as they are." | "{n} components are locked in {master} and stay as they are.";
+        shapes_stay: count "glyphcraftLocked.shapesStay" = "{n} shapes are locked in {master} and stay as they are." | "{n} shapes are locked in {master} and stay as they are.";
         /// In place of the names of three masters or more.
-        masters: template "glyphcraftLocked.masters" = "{count} masters";
+        masters: count "glyphcraftLocked.masters" = "{n} masters" | "{n} masters";
         /// Several glyphs.
-        everything: template "glyphcraftLocked.everything" = "Everything is locked in all {count} glyphs.";
+        everything: count "glyphcraftLocked.everything" = "Everything is locked in all {n} glyphs." | "Everything is locked in all {n} glyphs.";
         /// `{names}` are glyphs, as in "a, b, c and 14 more".
         glyphs_in: template "glyphcraftLocked.glyphsIn" = "Locked in {master}: {names}.";
         glyphs: template "glyphcraftLocked.glyphs" = "Locked: {names}.";
@@ -112,14 +114,14 @@ impl<'a> Found<'a> {
 
     /// After a command for `glyphs` glyphs that changed nothing, with what it answered. `None` when that is not because of a lock,
     /// and for glyphs that are locked as a whole, of which the window speaks by itself.
-    pub fn nothing(&self, glyphs: usize, replies: &[&Value]) -> Option<Told> {
+    pub fn nothing(&self, t: &Tongue, glyphs: usize, replies: &[&Value]) -> Option<Told> {
         let passed_over = self.passed_over(replies);
-        let words = LockedWords::english();
-        let told = |why: &str, button| Told { words: words.nothing.fill(&[("why", why)]), button };
+        let words = t.words::<LockedWords>();
+        let told = |why: &str, button| Told::new(with_sentences(words.nothing.as_str(), &[("why", why)]), button);
         if glyphs > 1 {
             let all = self.locks.len() == glyphs && self.locks.iter().all(|locks| locks.is_all() || self.whole(&locks.glyph));
             let parts = self.locks.iter().any(|locks| !self.whole(&locks.glyph));
-            return (all && parts && passed_over).then(|| told(&words.everything.fill(&[("count", glyphs.to_string().as_str())]), None));
+            return (all && parts && passed_over).then(|| told(&counted(t, &words.everything, glyphs), None));
         }
         let locks = self.locks.first().filter(|locks| !self.whole(&locks.glyph))?;
         // The engine says when a lock in another master alone has kept the command from what it was to do.
@@ -130,18 +132,18 @@ impl<'a> Found<'a> {
         let paths = self.names_shapes();
         if locks.here.is_empty() || !locks.is_all() {
             let parts = elsewhere(locks);
-            let (count, master) = (parts.len().to_string(), self.masters(locks));
+            let master = self.masters(t, locks);
             let all = if paths { &words.shapes_in } else { &words.components_in };
             let some = if self.lock == Lock::Path { &words.some_shapes_in } else { &words.some_components_in };
-            let why = match self.single(locks, &parts) {
+            let why = match self.single(t, locks, &parts) {
                 Some(part) => words.one_in.fill(&[("part", part.as_str()), ("master", master.as_str())]),
                 None if locks.is_all() => all.fill(&[("master", master.as_str())]),
-                None => some.fill(&[("count", count.as_str()), ("master", master.as_str())]),
+                None => fmt(&counted(t, some, parts.len()), &[("master", master.as_str())]),
             };
-            return Some(told(&why, self.show_master(locks)));
+            return Some(told(&why, self.show_master(t, locks)));
         }
         let all = if paths { &words.shapes } else { &words.components };
-        let why = match self.single(locks, &locks.every()) {
+        let why = match self.single(t, locks, &locks.every()) {
             Some(part) => words.one.fill(&[("part", part.as_str())]),
             None => all.as_str().to_string(),
         };
@@ -150,52 +152,52 @@ impl<'a> Found<'a> {
 
     /// The sentence after what a command did to one glyph, with its button: what stayed as it is everywhere because it is locked
     /// in another master.
-    pub fn stays(&self) -> Option<(String, Option<(String, Vec<CommandRef>)>)> {
+    pub fn stays(&self, t: &Tongue) -> Option<(String, Option<(String, Vec<CommandRef>)>)> {
         let locks = self.locks.first().filter(|locks| self.keeps_part_of(&locks.glyph))?;
-        let words = LockedWords::english();
+        let words = t.words::<LockedWords>();
         let parts = elsewhere(locks);
-        let (count, master) = (parts.len().to_string(), self.masters(locks));
-        let said = match self.single(locks, &parts) {
+        let master = self.masters(t, locks);
+        let said = match self.single(t, locks, &parts) {
             Some(part) => words.one_stays.fill(&[("part", part.as_str()), ("master", master.as_str())]),
             None => {
                 let many = if self.lock == Lock::Path { &words.shapes_stay } else { &words.components_stay };
-                many.fill(&[("count", count.as_str()), ("master", master.as_str())])
+                fmt(&counted(t, many, parts.len()), &[("master", master.as_str())])
             }
         };
-        Some((said, self.show_master(locks)))
+        Some((said, self.show_master(t, locks)))
     }
 
     /// The sentence that names the glyphs among `left`, those that did not change in every master, in which something is locked:
     /// first those with a part that is locked in another master, then those that are all locked in the one in use. With the
     /// master it names.
-    pub fn in_glyphs(&self, left: &BTreeSet<String>) -> Option<(String, Option<String>)> {
+    pub fn in_glyphs(&self, t: &Tongue, left: &BTreeSet<String>) -> Option<(String, Option<String>)> {
         let of = |locks: &&Locks| left.contains(&locks.glyph) && !self.whole(&locks.glyph);
         let elsewhere = self.locks.iter().filter(of).find_map(|locks| locks.elsewhere.first().map(|(layer, _)| layer));
         if let Some(layer) = elsewhere.filter(|_| !AT_A_SPOT.contains(&self.id)) {
             let there = |locks: &&Locks| of(locks) && locks.elsewhere.iter().any(|(id, _)| id == layer);
             let names: Vec<&str> = self.locks.iter().filter(there).map(|locks| locks.glyph.as_str()).collect();
-            return Some((self.named_in(&names, layer), Some(layer.clone())));
+            return Some((self.named_in(t, &names, layer), Some(layer.clone())));
         }
         let here: Vec<&Locks> = self.locks.iter().filter(|locks| of(locks) && locks.is_all()).collect();
         if let Some(first) = here.first() {
             let names: Vec<&str> = here.iter().map(|locks| locks.glyph.as_str()).collect();
-            return Some((self.named_in(&names, &first.own), Some(first.own.clone())));
+            return Some((self.named_in(t, &names, &first.own), Some(first.own.clone())));
         }
         None
     }
 
     /// The sentence that names the glyphs among `left` that are locked as a whole, and no master.
-    pub fn whole_glyphs(font: &Font, left: &BTreeSet<String>) -> Option<(String, Option<String>)> {
+    pub fn whole_glyphs(t: &Tongue, font: &Font, left: &BTreeSet<String>) -> Option<(String, Option<String>)> {
         let locked = |glyph: &&str| font.glyph(glyph).is_some_and(|glyph| glyph.info.locked);
         let names: Vec<&str> = left.iter().map(String::as_str).filter(locked).collect();
-        let names = Some(listed_names(&EveryMasterWords::english(), &names)).filter(|names| !names.is_empty())?;
-        Some((LockedWords::english().glyphs.fill(&[("names", names.as_str())]), None))
+        let names = Some(listed_names(t, &names)).filter(|names| !names.is_empty())?;
+        Some((t.words::<LockedWords>().glyphs.fill(&[("names", names.as_str())]), None))
     }
 
-    fn named_in(&self, glyphs: &[&str], layer: &str) -> String {
-        let names = listed_names(&EveryMasterWords::english(), glyphs);
+    fn named_in(&self, t: &Tongue, glyphs: &[&str], layer: &str) -> String {
+        let names = listed_names(t, glyphs);
         let title = glyphs.first().and_then(|glyph| self.title(glyph, layer)).unwrap_or_default();
-        LockedWords::english().glyphs_in.fill(&[("master", title.as_str()), ("names", names.as_str())])
+        t.words::<LockedWords>().glyphs_in.fill(&[("master", title.as_str()), ("names", names.as_str())])
     }
 
     /// Whether what the command works on is called shapes: paths, or paths and components.
@@ -212,7 +214,7 @@ impl<'a> Found<'a> {
     }
 
     /// The masters in which something is locked and not in the one in use: "Bold", "Light and Bold", "3 masters".
-    fn masters(&self, locks: &Locks) -> String {
+    fn masters(&self, t: &Tongue, locks: &Locks) -> String {
         let mut names: Vec<String> = Vec::new();
         for title in locks.elsewhere.iter().filter_map(|(id, _)| self.title(&locks.glyph, id)) {
             if !names.contains(&title) {
@@ -220,16 +222,16 @@ impl<'a> Found<'a> {
             }
         }
         if names.len() > 2 {
-            return LockedWords::english().masters.fill(&[("count", names.len().to_string().as_str())]);
+            return counted(t, &t.words::<LockedWords>().masters, names.len());
         }
-        every_name(&EveryMasterWords::english(), &names.iter().map(String::as_str).collect::<Vec<_>>())
+        every_name(t, &names.iter().map(String::as_str).collect::<Vec<_>>())
     }
 
     /// What the only one of `parts` is called: "The accent ´ (acutecomb)", "The hole (path 2)". `None` when there are more.
-    fn single(&self, locks: &Locks, parts: &BTreeSet<usize>) -> Option<String> {
+    fn single(&self, t: &Tongue, locks: &Locks, parts: &BTreeSet<usize>) -> Option<String> {
         let at = parts.first().copied().filter(|_| parts.len() == 1)?;
         let layer = self.layer(&locks.glyph, &locks.own)?;
-        let words = PartWords::english();
+        let words = t.words::<PartWords>();
         match layer.shapes.get(at)? {
             Shape::Component(component) => {
                 let name = component.glyph.as_str();
@@ -246,10 +248,10 @@ impl<'a> Found<'a> {
     }
 
     /// The button that shows the first master in which something is locked, with the rows of those parts lit.
-    fn show_master(&self, locks: &Locks) -> Option<(String, Vec<CommandRef>)> {
+    fn show_master(&self, t: &Tongue, locks: &Locks) -> Option<(String, Vec<CommandRef>)> {
         // A layer between the masters is none that can be in use.
         let (id, parts) = locks.elsewhere.iter().find(|(id, _)| self.font.masters.iter().any(|master| master.id == *id))?;
-        let name = EveryMasterWords::english().show.as_str().replace("{master}", &self.title(&locks.glyph, id)?);
+        let name = fmt(t.words::<EveryMasterWords>().show.as_str(), &[("master", self.title(&locks.glyph, id)?.as_str())]);
         Some((name, vec![self.rows(&locks.glyph, id, parts, Some(id)), layers()]))
     }
 

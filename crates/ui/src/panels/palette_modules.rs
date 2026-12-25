@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 use super::widgets;
 use crate::app::Msg;
 use crate::app::models::palette_modules::{ModuleField, ModuleSection, ModulesModel, ParamKind};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of the Modules panel.
@@ -64,7 +66,10 @@ fn form(ui: &mut Ui, words: &ModulesWords, section: &ModuleSection, sent: &mut V
         }
     }
     let enabled = section.blocked.is_none();
-    let tip = section.blocked.clone().unwrap_or_else(|| section.description.clone());
+    let tip = match &section.blocked {
+        Some(why) => plain_text::refusal(&Tongue::of(ui), why, None),
+        None => section.description.clone(),
+    };
     let mut apply = Button::new(words.apply.clone()).enabled(enabled);
     if !tip.trim().is_empty() {
         apply = apply.tooltip(Label::from(tip));

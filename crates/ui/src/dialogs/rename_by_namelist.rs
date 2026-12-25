@@ -32,6 +32,8 @@ use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field, Needed};
 use super::spec::{DialogSpec, Fields, Shaped};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 
 /// The command the dialog runs.
 pub const COMMAND: &str = "font.renameGlyphsByNamelist";
@@ -60,7 +62,7 @@ craft::ui::words! {
         to: "glyphcraftRenameByNamelist.to" = "New Name";
         problem: "glyphcraftRenameByNamelist.problem" = "Problem";
         nothing: "glyphcraftRenameByNamelist.nothing" = "No glyph would be renamed.";
-        count: "glyphcraftRenameByNamelist.count" = "{count} glyphs would be renamed; the first {shown} are listed.";
+        count: template "glyphcraftRenameByNamelist.count" = "{count} glyphs would be renamed; the first {shown} are listed.";
     }
 }
 
@@ -211,9 +213,10 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
         .unwrap_or_default();
     let count = value.get("count").and_then(Value::as_u64).unwrap_or(0);
     let error = value.get("error").and_then(Value::as_str).map(str::to_string);
+    let t = Tongue::of(ui);
     let shown = Stack::new().show(ui, |ui, _| {
         if let Some(e) = &error {
-            let _ = Text::new(Label::from(e.clone())).shade(Shade::Muted).show(ui);
+            let _ = Text::new(Label::from(plain_text::refusal(&t, e, None))).shade(Shade::Muted).show(ui);
             return;
         }
         if renames.is_empty() {
@@ -221,7 +224,7 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
             return;
         }
         if count > renames.len() as u64 {
-            let line = words.count.as_str().replace("{count}", &count.to_string()).replace("{shown}", &renames.len().to_string());
+            let line = words.count.fill(&[("count", &t.count(usize::try_from(count).unwrap_or(usize::MAX))), ("shown", &t.count(renames.len()))]);
             let _ = Text::new(Label::from(line)).shade(Shade::Muted).show(ui);
         }
         let columns = vec![
@@ -232,7 +235,8 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
         let source = keyed(&renames, |r| r.from.clone()).with_text(|r| Cow::Owned(r.from.clone()));
         let _ = Table::<String>::new(words.renames.clone(), columns).max_rows(LIST_ROWS).striped(true).show_items(ui, &source, &mut |from, icx| {
             let Some(r) = renames.iter().find(|r| r.from == *from) else { return ListRow::new(from.clone()) };
-            let mut list_row = ListRow::new(r.from.clone()).cells(icx.cells()).cell(TO, r.to.clone()).cell(PROBLEM, r.problem.clone());
+            let mut list_row =
+                ListRow::new(r.from.clone()).cells(icx.cells()).cell(TO, r.to.clone()).cell(PROBLEM, t.message(&r.problem).into_owned());
             // A rename that cannot be made: its old and new names are muted beside the problem.
             if !r.problem.is_empty() {
                 list_row = list_row.cell_muted(TO);

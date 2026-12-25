@@ -23,6 +23,7 @@ use serde_json::{Map, Value, json};
 use super::window_input::{focus_on_press, queued, window, window_name};
 use super::{Method, object};
 use crate::app::GlyphCraftApp;
+use crate::app::tongue::Tongue;
 
 pub const METHODS: &[(&str, Method)] = &[("ui.elements", list)];
 
@@ -397,6 +398,11 @@ fn offset(host: &WindowHost, viewport: ViewportId) -> Option<Vec2> {
     Some(host.facts(viewport)?.inner.min - host.facts(ViewportId::ROOT)?.inner.min)
 }
 
+/// Whether `fits` holds for `label` or for an English text it is the translation of.
+fn called(t: &Tongue, label: &str, fits: impl Fn(&str) -> bool) -> bool {
+    fits(label) || (!t.is_english() && t.english_of(label).iter().any(|english| fits(english)))
+}
+
 /// `{prefix?, role?, window?, offset?, limit?}` → `{elements, total, truncated}`: the elements of the windows in
 /// reading order, the main window's first; those whose label starts with `prefix` (in any case), with the role `role`
 /// and in the window `window`. `total` counts all of them, `offset` and `limit` pick the ones listed.
@@ -416,18 +422,25 @@ fn list(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     let first = number("offset", 0, u64::from(u32::MAX))?;
     let limit = number("limit", DEFAULT_LIMIT, MAX_LIMIT)?;
     let host = window(app, M)?;
+    let tongue = std::sync::Arc::clone(&app.tongue);
     with_windows(app, M, |windows| {
         let (mut listed, mut total, mut truncated) = (Vec::new(), 0u64, false);
         for w in windows.iter().filter(|w| only.as_ref().is_none_or(|name| *name == window_name(w.viewport))) {
             truncated |= w.truncated;
             let offset = offset(&host, w.viewport);
             for element in &w.elements {
-                let named = prefix.as_ref().is_none_or(|p| element.label.to_lowercase().starts_with(p.as_str()));
+                let named = prefix.as_ref().is_none_or(|p| called(&tongue, &element.label, |label| label.to_lowercase().starts_with(p.as_str())));
                 if !named || role.as_ref().is_some_and(|r| role_name(element.role).to_lowercase() != *r) {
                     continue;
                 }
                 if total >= first && (listed.len() as u64) < limit {
-                    listed.push(element.json(w.viewport, offset));
+                    let mut entry = element.json(w.viewport, offset);
+                    if let (false, Value::Object(entry)) = (tongue.is_english(), &mut entry)
+                        && let Some(english) = tongue.english_of(&element.label).first()
+                    {
+                        entry.insert("english".into(), json!(english));
+                    }
+                    listed.push(entry);
                 }
                 total += 1;
             }
@@ -633,10 +646,13 @@ fn choose(app: &mut GlyphCraftApp, target: &Target, value: &Value, next: Option<
     if want.is_empty() || want.chars().any(char::is_control) {
         return Err(format!("{M}: `{label}` takes the label of one of its options"));
     }
+    let tongue = std::sync::Arc::clone(&app.tongue);
     let open = element.expanded == Some(true);
     let typed = match next {
         Some(Next::Pick { typed }) => typed,
-        _ if !open && element.value.as_deref() == Some(want.as_str()) => return Ok(Round::Done(json!({"changed": false}))),
+        _ if !open && element.value.as_deref().is_some_and(|value| called(&tongue, value, |label| label == want)) => {
+            return Ok(Round::Done(json!({"changed": false})));
+        }
         _ if !open => {
             let steps = target.click(M, element)?;
             queued(app, steps, target.viewport);
@@ -649,8 +665,8 @@ fn choose(app: &mut GlyphCraftApp, target: &Target, value: &Value, next: Option<
     }
     let options = options(app, M, target.viewport, label)?;
     let folded = want.to_lowercase();
-    let mut alike = options.iter().filter(|o| o.label.to_lowercase() == folded);
-    let found = options.iter().find(|o| o.label == want).or_else(|| alike.next().filter(|_| alike.next().is_none()));
+    let mut alike = options.iter().filter(|o| called(&tongue, &o.label, |label| label.to_lowercase() == folded));
+    let found = options.iter().find(|o| called(&tongue, &o.label, |label| label == want)).or_else(|| alike.next().filter(|_| alike.next().is_none()));
     if let Some(option) = found.filter(|o| o.enabled && o.visible.is_some()) {
         let steps = target.click(M, option)?;
         queued(app, steps, target.viewport);
@@ -661,7 +677,7 @@ fn choose(app: &mut GlyphCraftApp, target: &Target, value: &Value, next: Option<
             return Err(format!("{M}: the list of `{label}` does not have the keyboard, so `{want}` was not typed into it"));
         }
         // Typing moves the list to the options that start with the text, and narrows one with a filter field.
-        target.host.inject_text(target.viewport, &want);
+        target.host.inject_text(target.viewport, found.map_or(&want, |option| &option.label));
         queued(app, 1, target.viewport);
         return Ok(Round::More(Next::Pick { typed: true }));
     }

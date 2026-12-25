@@ -1,0 +1,255 @@
+//! How a row of the window stands: the label, the control under one line with all others, and the slot for Reset.
+
+use egui::{Align2, CursorIcon, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use serde_json::{Value, json};
+
+use super::Asked;
+use super::table::{Item, Kind, State, same};
+use super::words::PrefsWords;
+use crate::app::Msg;
+use crate::places::kit::panel::{self, Choice, List, Number, Segment, Slider, Text, Turn};
+use crate::places::kit::{self, Icon, Way};
+use crate::places::tokens::{Look, bold, font, part};
+
+/// The width of the label and the most of the control; the slot for Reset follows.
+pub const LABEL: f32 = 184.0;
+pub const CONTROL: f32 = 300.0;
+pub const SLOT: f32 = 24.0;
+/// The height of a row and of a heading.
+pub const ROW: f32 = 32.0;
+
+/// Where the parts of a row stand.
+#[derive(Clone, Copy, Debug)]
+pub struct Cells {
+    pub row: Rect,
+    pub label: Rect,
+    pub control: Rect,
+    pub slot: Rect,
+}
+
+/// The next row, `high` points high.
+pub fn cells(ui: &mut Ui, high: f32) -> Cells {
+    let row = ui.allocate_space(vec2(ui.available_width(), high)).1;
+    let way = Way::of(row);
+    let label_wide = LABEL.min(row.width() * 0.4);
+    let control_left = row.left() + label_wide + part::M;
+    let control_wide = (row.right() - SLOT - part::S - control_left).clamp(0.0, CONTROL);
+    let line = Rect::from_min_size(row.min, vec2(row.width(), ROW.min(high)));
+    let field = |left: f32, wide: f32| Rect::from_center_size(pos2(left + wide / 2.0, line.center().y), vec2(wide, part::field()));
+    Cells {
+        row,
+        label: way.rect(Rect::from_min_size(row.min, vec2(label_wide, line.height()))),
+        control: way.rect(field(control_left, control_wide)),
+        slot: way.rect(Rect::from_center_size(pos2(control_left + control_wide + part::S + SLOT / 2.0, line.center().y), vec2(SLOT, SLOT))),
+    }
+}
+
+/// The label of a row, with the "i" that explains it.
+pub fn label(ui: &mut Ui, at: Rect, words: &str, help: Option<&str>) {
+    let look = Look::of(ui);
+    let way = Way::of(at);
+    let icon = if help.is_some() { 18.0 } else { 0.0 };
+    let painter = ui.painter();
+    let laid = kit::lay(painter, words, font(part::TEXT), look.text);
+    let wide = laid.size().x.min((at.width() - icon).max(0.0));
+    let start = if way.turns() { at.right() - wide } else { at.left() };
+    kit::lay_line(ui, pos2(start, at.center().y), words, font(part::TEXT), look.text, wide);
+    if let Some(help) = help {
+        let x = if way.turns() { start - 10.0 } else { start + wide + 10.0 };
+        let at = Rect::from_center_size(pos2(x, at.center().y), vec2(16.0, 16.0));
+        let response = ui.interact(at, ui.scope_id().with(("prefs.info", words)), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, help));
+        kit::icon::paint(ui.painter(), at, Icon::Info, 16.0, look.quiet);
+        response.on_hover_text(help);
+    }
+}
+
+/// A line that says something about the row above, under its control.
+pub fn note(ui: &mut Ui, words: &str) {
+    let look = Look::of(ui);
+    let wide = ui.available_width();
+    let left = LABEL.min(wide * 0.4) + part::M;
+    let room = (wide - left).max(1.0);
+    let laid = kit::lay_lines(ui.painter(), words, font(part::TEXT), look.quiet, room);
+    let row = ui.allocate_space(vec2(wide, laid.size().y + part::S)).1;
+    let at = Way::of(row).rect(Rect::from_min_size(pos2(row.left() + left, row.top()), laid.size()));
+    ui.painter().galley(at.min, laid, look.quiet);
+}
+
+/// The heading of a group, with a line above it.
+pub fn heading(ui: &mut Ui, words: &str) {
+    let look = Look::of(ui);
+    let rect = ui.allocate_space(vec2(ui.available_width(), ROW + part::S)).1;
+    ui.painter().hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, look.line));
+    let way = Way::of(rect);
+    let at = way.pos(pos2(rect.left(), rect.bottom() - ROW / 2.0));
+    let shown = kit::say(ui, at, way.anchor(Align2::LEFT_CENTER), words, bold(part::TEXT), look.text);
+    let response = ui.interact(shown, ui.scope_id().with(("prefs.heading", words)), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, words));
+}
+
+/// The button that gives a row its default, where the value differs from it.
+pub fn reset_button(ui: &mut Ui, at: Rect, name: &str) -> bool {
+    panel::salted(ui, ("prefs.reset", name), |ui| panel::IconButton::new(Icon::Reset, name).show(ui, at)).clicked()
+}
+
+/// A switch at the start of `at`.
+pub fn switch(ui: &mut Ui, at: Rect, id: egui::Id, name: &str, on: bool) -> bool {
+    let look = Look::of(ui);
+    let way = Way::of(at);
+    let [wide, high] = part::SWITCH;
+    let left = if way.turns() { at.right() - wide } else { at.left() };
+    let track = Rect::from_min_size(pos2(left, at.center().y - high / 2.0), vec2(wide, high));
+    let response = ui.interact(track, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, ui.is_enabled(), on, name));
+    ui.painter().rect_filled(track, high / 2.0, if on { look.hold } else { look.track });
+    if response.has_focus() {
+        ui.painter().rect_stroke(track.expand(2.0), high / 2.0, Stroke::new(1.0, look.hold), egui::StrokeKind::Outside);
+    }
+    let knob = if on != way.turns() { track.right() - high / 2.0 } else { track.left() + high / 2.0 };
+    ui.painter().circle_filled(pos2(knob, track.center().y), part::KNOB, if on { look.on_hold } else { crate::places::tokens::AS_IT_IS });
+    response.clicked()
+}
+
+/// A drag of the number of a row, from the press until the button comes up.
+#[derive(Clone, Debug)]
+pub struct Drag {
+    item: Item,
+    /// What puts back the settings the row writes as they were stored before the drag.
+    before: Vec<Msg>,
+    /// Escape gave it up: what the control still says until the button comes up counts for nothing.
+    over: bool,
+    /// The value it wrote last: what the window shows may be a pass behind.
+    wrote: Option<f64>,
+}
+
+/// Whether a drag goes on that Escape gives up.
+pub fn drags(drag: Option<&Drag>) -> bool {
+    drag.is_some_and(|drag| !drag.over)
+}
+
+/// Gives up the drag that goes on, if one does: the settings are as they were stored before it.
+pub fn give_up(drag: &mut Option<Drag>, sent: &mut Vec<Msg>) {
+    if let Some(drag) = drag.as_mut().filter(|drag| !drag.over) {
+        drag.over = true;
+        sent.append(&mut drag.before);
+    }
+}
+
+/// The value to write to the row `item`, which shows `now`, after `turn`; `None` where there is nothing to write.
+pub(super) fn follow(turn: Turn<f64>, item: Item, now: Option<f64>, state: &State, drag: &mut Option<Drag>, sent: &mut Vec<Msg>) -> Option<f64> {
+    let begun = || Drag { item, before: item.keep(state), over: false, wrote: None };
+    match turn {
+        Turn::Begin => *drag = Some(begun()),
+        Turn::To(v) => {
+            if drag.as_ref().is_none_or(|drag| drag.item != item) {
+                *drag = Some(begun());
+            }
+            if let Some(drag) = drag.as_mut().filter(|drag| !drag.over)
+                && Some(v) != drag.wrote.or(now)
+            {
+                drag.wrote = Some(v);
+                return Some(v);
+            }
+        }
+        Turn::Done(v) => {
+            let own = drag.take().filter(|drag| drag.item == item);
+            let (over, wrote) = own.map_or((false, None), |drag| (drag.over, drag.wrote));
+            return Some(v).filter(|v| !over && Some(*v) != wrote.or(now));
+        }
+        Turn::Put(v) => return Some(v).filter(|v| Some(*v) != now),
+        Turn::Back => give_up(drag, sent),
+    }
+    None
+}
+
+/// The number of decimals `value` has: it shows as it is stored.
+fn decimals(value: Option<f64>) -> usize {
+    let value = value.unwrap_or_default();
+    let whole = |places: &i32| {
+        let scaled = value * 10_f64.powi(*places);
+        (scaled - scaled.round()).abs() < 1e-9
+    };
+    (0..4).find(whole).and_then(|places| usize::try_from(places).ok()).unwrap_or(4)
+}
+
+/// One row of the table: its label, its control and Reset. Gives the commands for what the hand did.
+pub fn row(ui: &mut Ui, item: Item, state: &State, w: &PrefsWords, drag: &mut Option<Drag>, sent: &mut Vec<Msg>, asked: &mut Vec<Asked>) {
+    if !item.shows(state) {
+        return;
+    }
+    let cells = cells(ui, ROW);
+    let name = item.title(w);
+    label(ui, cells.label, name, item.help(w));
+    let value = item.value(state);
+    let mut picked: Option<Value> = None;
+    let id = ui.scope_id().with(("prefs.row", item));
+    match item.kind() {
+        Kind::Switch => {
+            let on = value.as_bool() == Some(true);
+            if switch(ui, cells.control, id, name, on) {
+                picked = Some(json!(!on));
+            }
+        }
+        Kind::Segments => {
+            let choices = item.choices(state, w);
+            let now = choices.iter().position(|(v, _)| same(v, &value));
+            let segments: Vec<Segment<'_, usize>> = choices.iter().enumerate().map(|(nth, (_, words))| Segment::words(nth, words)).collect();
+            let chosen = panel::salted(ui, id, |ui| panel::segments(ui, cells.control, now, &segments));
+            picked = chosen.filter(|nth| Some(*nth) != now).and_then(|nth| choices.get(nth)).map(|(v, _)| v.clone());
+        }
+        Kind::List => {
+            let choices = item.choices(state, w);
+            let now = choices.iter().position(|(v, _)| same(v, &value));
+            let entries: Vec<Choice<usize>> = choices.iter().enumerate().map(|(nth, (_, words))| Choice::new(nth, words.clone())).collect();
+            let chosen = panel::salted(ui, id, |ui| List::new(name, now.as_ref(), &entries).show(ui, cells.control));
+            picked = chosen.filter(|nth| Some(*nth) != now).and_then(|nth| choices.get(nth)).map(|(v, _)| v.clone());
+        }
+        Kind::Number => {
+            let now = value.as_f64();
+            let (range, unit) = match item {
+                Item::SlowDrag => (1.0..=100.0, if now == Some(1.0) { w.off.as_str() } else { w.times.as_str() }),
+                _ => (-100.0..=100.0, w.percent_em.as_str()),
+            };
+            let common: &[f64] = if item == Item::SlowDrag { &[2.0, 4.0, 6.0, 10.0] } else { &[] };
+            let at = Rect::from_min_size(cells.control.min, vec2(cells.control.width().min(160.0), cells.control.height()));
+            let field = Number::new(name, now).range(range).unit(unit).common(common).decimals(decimals(now));
+            let turn = panel::salted(ui, id, |ui| field.show(ui, at));
+            picked = turn.and_then(|turn| follow(turn, item, now, state, drag, sent)).map(number);
+        }
+        Kind::Slider => {
+            let now = value.as_f64();
+            let field = Number::new(name, now).range(0.0..=100.0).unit(w.percent.as_str()).decimals(decimals(now));
+            let turn = panel::salted(ui, id, |ui| Slider::new(field).show_in(ui, cells.control));
+            picked = turn.and_then(|turn| follow(turn, item, now, state, drag, sent)).map(number);
+        }
+        Kind::Path => {
+            let text = value.as_str().unwrap_or_default();
+            let button = 28.0;
+            let way = Way::of(cells.control);
+            let logical = way.rect(cells.control);
+            let field = Rect::from_min_max(logical.min, pos2(logical.right() - button - part::XS, logical.bottom()));
+            let choose = Rect::from_min_size(pos2(logical.right() - button, logical.top()), vec2(button, logical.height()));
+            let entered = panel::salted(ui, id, |ui| Text::new(name, Some(text)).placeholder(w.no_program.as_str()).show(ui, way.rect(field)));
+            picked = entered.map(|text| json!(text));
+            let open =
+                panel::salted(ui, (id, "choose"), |ui| panel::IconButton::new(Icon::Folder, w.choose_program.as_str()).show(ui, way.rect(choose)));
+            if open.clicked() {
+                asked.push(Asked::ChooseProgram);
+            }
+        }
+        Kind::Own => {}
+    }
+    if let Some(value) = picked {
+        sent.extend(item.write(&value, state));
+    }
+    if item.differs(state) && reset_button(ui, cells.slot, &format!("{}: {}", w.reset.as_str(), name)) {
+        sent.extend(item.reset(state));
+    }
+}
+
+fn number(v: f64) -> Value {
+    let whole = v.round();
+    #[allow(clippy::cast_possible_truncation)]
+    if (v - whole).abs() < 1e-9 && whole.abs() < 1e15 { json!(whole as i64) } else { json!(v) }
+}

@@ -11,6 +11,7 @@
 //!
 //! The code comes from a worker (`crate::shell::feature_work`). The field shows its first megabyte.
 
+use craft::i18n::fmt;
 use craft::theme::Srgba;
 use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
@@ -29,6 +30,7 @@ use egui::{Color32, TextStyle, Ui};
 use super::code_editor::{kept_runs, lines_in, match_chars};
 use super::features_tab::scroll_box;
 use crate::app::models::font_features::{ExpandedModel, MAX_FOUND};
+use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 use crate::shell::font_info_tabs::{ExpandTarget, ExpandedView};
 
@@ -37,8 +39,8 @@ craft::ui::words! {
     pub struct ExpandedWords {
         title: "glyphcraftExpandedCode.title" = "Expanded Code";
         build: "glyphcraftExpandedCode.build" = "Build";
-        master: "glyphcraftExpandedCode.master" = "Master";
-        instance: "glyphcraftExpandedCode.instance" = "Instance";
+        master: template "glyphcraftExpandedCode.master" = "Master {name}";
+        instance: template "glyphcraftExpandedCode.instance" = "Instance {name}";
         variable: "glyphcraftExpandedCode.variable" = "Variable Font";
         generated: "glyphcraftExpandedCode.generated" = "With Generated Features";
         generated_tip: "glyphcraftExpandedCode.generatedTip" =
@@ -46,14 +48,17 @@ craft::ui::words! {
         find: "glyphcraftExpandedCode.find" = "Find";
         previous: "glyphcraftExpandedCode.previous" = "Previous";
         next: "glyphcraftExpandedCode.next" = "Next";
-        matches: "glyphcraftExpandedCode.matches" = "matches";
+        /// Which match is chosen, and how many there are.
+        matches: count "glyphcraftExpandedCode.matches" = "{at}/{n} matches" | "{at}/{n} matches";
+        /// When the search stopped at its limit.
+        more_matches: template "glyphcraftExpandedCode.moreMatches" = "{at}/{n}+ matches";
         no_matches: "glyphcraftExpandedCode.noMatches" = "No matches";
         copy: "glyphcraftExpandedCode.copy" = "Copy";
         close: "glyphcraftExpandedCode.close" = "Close";
         busy: "glyphcraftExpandedCode.busy" = "Expanding the code…";
         cut: "glyphcraftExpandedCode.cut" = "The first megabyte shows; Copy takes all of it.";
         no_code: "glyphcraftExpandedCode.noCode" = "No feature code";
-        refused: "glyphcraftExpandedCode.refused" = "Parameter not applied:";
+        refused: template "glyphcraftExpandedCode.refused" = "Parameter not applied: {why}";
     }
 }
 
@@ -108,10 +113,10 @@ pub fn view(ui: &mut Ui, model: &ExpandedModel, height: f32, sent: &mut Vec<Msg>
         Text::new(words.cut.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
     }
     for refused in &model.refused {
-        Text::new(format!("{} {refused}", words.refused.as_str())).shade(Shade::Muted).show(ui);
+        Text::new(words.refused.fill(&[("why", &Tongue::of(ui).message(refused))])).shade(Shade::Muted).show(ui);
     }
     if let Some(problem) = &model.problem {
-        Text::new(problem.clone()).show(ui);
+        Text::new(Tongue::of(ui).message(problem).into_owned()).show(ui);
     }
     if !model.shown.is_empty() {
         let gap = Env::of(ui).tokens.space.gap.row;
@@ -131,8 +136,8 @@ pub fn view(ui: &mut Ui, model: &ExpandedModel, height: f32, sent: &mut Vec<Msg>
 /// How a build is named in the menu.
 fn label(target: &ExpandTarget, name: &str, words: &ExpandedWords) -> String {
     match target {
-        ExpandTarget::Master(_) => format!("{} {name}", words.master.as_str()),
-        ExpandTarget::Instance(_) => format!("{} {name}", words.instance.as_str()),
+        ExpandTarget::Master(_) => words.master.fill(&[("name", name)]),
+        ExpandTarget::Instance(_) => words.instance.fill(&[("name", name)]),
         ExpandTarget::Variable => words.variable.as_str().to_string(),
     }
 }
@@ -154,7 +159,15 @@ fn find_row(ui: &mut Ui, model: &ExpandedModel, words: &ExpandedWords, at: &mut 
         let text = match count {
             _ if model.state.query.is_empty() => String::new(),
             0 => words.no_matches.as_str().to_string(),
-            _ => format!("{}/{count}{} {}", at.index.min(count - 1) + 1, if count >= MAX_FOUND { "+" } else { "" }, words.matches.as_str()),
+            _ => {
+                let t = Tongue::of(ui);
+                let (all, at) = (t.count(count), t.count(at.index.min(count - 1) + 1));
+                if count >= MAX_FOUND {
+                    words.more_matches.fill(&[("at", &at), ("n", &all)])
+                } else {
+                    fmt(&words.matches.text(count as u64, &all), &[("at", &at)])
+                }
+            }
         };
         Text::new(text).shade(Shade::Muted).show(ui);
         if Button::new(words.previous.clone()).enabled(count > 0).id_salt("glyphcraftExpandedCode.previous").show(ui).clicked() {

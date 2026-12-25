@@ -180,7 +180,7 @@ impl Kern {
         }
         let galley = lay(ui.painter(), &text, bold(size::CAPTION), look.hold);
         let rect = Rect::from_center_size(at, galley.size() + 2.0 * AROUND);
-        let name = format!("{text} at the gap");
+        let name = words.at_gap.fill(&[("value", &text)]);
         let from = locked(&t.view);
         let response = press(ui, rect, cx.slot.with("kern number"), &name, from.is_none());
         let response = match &from {
@@ -220,7 +220,7 @@ impl Kern {
         for (icon, note, colour) in notes {
             let at = pos2(x, at.y + ROW);
             let stands = match icon {
-                Some(icon) => kit::mark(ui, at, icon, &note, colour),
+                Some(icon) => kit::way::as_it_is(|| kit::mark(ui, at, icon, &note, colour)),
                 None => say(ui, at, Align2::LEFT_CENTER, &note, font(size::SMALL), colour),
             };
             x = stands.right() + gap::S;

@@ -10,7 +10,7 @@ use craft::ui::contract::{Bind, Show as _, ShowContainer as _};
 use craft::ui::popover::Popover;
 use craft::ui::runtime::env::Env;
 use craft::ui::text::TextField;
-use egui::{Pos2, Ui};
+use egui::{Id, Pos2, Ui};
 use glyphcraft_engine::model::LayerSide;
 use glyphcraft_geom::Point;
 use glyphcraft_tools::PointerKind;
@@ -18,6 +18,7 @@ use glyphcraft_tools::annotate::{Kind, hits};
 use serde_json::{Value, json};
 
 use super::overlays::OverlayWords;
+use crate::app::appearance::in_window;
 use crate::app::{GlyphCraftApp, Msg};
 
 /// Most lines the field shows at once.
@@ -172,9 +173,11 @@ pub fn show(ui: &mut Ui, props: EditorProps<'_>) {
     let note = props.note;
     let lines = note.text.lines().count().clamp(1, MAX_LINES) + 1;
     let (text, open) = (&mut note.text, &mut note.open);
-    let out = Popover::new(words.note.clone(), Bind::bound(open)).at_point(props.at).show(ui, |ui, _| {
+    let popover = Popover::new(words.note.clone(), Bind::bound(open)).at_point(props.at);
+    let mut field = |ui: &mut Ui| {
         let edit = TextField::new(words.note.clone(), Bind::bound(&mut *text)).lines(lines).limit(MAX_TEXT).submits().keeps_on_escape().show(ui);
         edit.escaped || edit.submitted
-    });
+    };
+    let out = in_window(ui, Id::unique("annotation editor"), |ui| popover.show(ui, |ui, _| field(ui)));
     note.done |= out.inner.unwrap_or_default() || out.output.closed.is_some();
 }

@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Count, Env, WordSet as _, WordTemplate};
 use egui::{Align, Align2, Layout, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_engine::interp::instance::is_drawn;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
@@ -18,6 +18,7 @@ use super::Edit;
 use crate::places::frame::said;
 use crate::places::kit::panel::{Button, IconButton, popover};
 use crate::places::kit::text::lay_in;
+use crate::places::kit::way::{self, Way};
 use crate::places::kit::{self, Icon, icon};
 use crate::places::shared::cell;
 use crate::places::shared::doc::Doc;
@@ -44,12 +45,12 @@ craft::ui::words! {
         one: template "glyphcraftMissing.one" = "{a} is unavailable";
         two: template "glyphcraftMissing.two" = "{a} and {b} are unavailable";
         three: template "glyphcraftMissing.three" = "{a}, {b} and {c} are unavailable";
-        more: template "glyphcraftMissing.more" = "{n} styles are unavailable";
+        more: count "glyphcraftMissing.more" = "{n} style is unavailable" | "{n} styles are unavailable";
         /// The styles can be calculated, but come out broken.
         bad_one: template "glyphcraftMissing.badOne" = "{a} is distorted";
         bad_two: template "glyphcraftMissing.badTwo" = "{a} and {b} are distorted";
         bad_three: template "glyphcraftMissing.badThree" = "{a}, {b} and {c} are distorted";
-        bad_more: template "glyphcraftMissing.badMore" = "{n} styles are distorted";
+        bad_more: count "glyphcraftMissing.badMore" = "{n} style is distorted" | "{n} styles are distorted";
         bad_between: "glyphcraftMissing.badBetween" = "Weights between are distorted";
         bad_style: template "glyphcraftMissing.badStyle" = "{style} is distorted: {cause}";
         /// The font has no styles between its masters.
@@ -65,18 +66,19 @@ craft::ui::words! {
         made_one: template "glyphcraftMissing.madeOne" = "{master} is built from {parts}, {other} is one drawing";
         parts_two: template "glyphcraftMissing.partsTwo" = "{a} and {b}";
         parts_three: template "glyphcraftMissing.partsThree" = "{a}, {b} and {c}";
-        parts_more: template "glyphcraftMissing.partsMore" = "{n} parts";
+        parts_more: count "glyphcraftMissing.partsMore" = "{n} part" | "{n} parts";
         /// `part` is "The accent ´ (acutecomb)" here, and `path` "The hole (path 2)".
         lacks: template "glyphcraftMissing.lacks" = "{part} is missing in {master}";
         extra: template "glyphcraftMissing.extra" = "{part} is in {master} only";
-        paths_rest: template "glyphcraftMissing.pathsRest" = "{master} has {n} shapes (paths), the other masters {m}";
-        paths_one: template "glyphcraftMissing.pathsOne" = "{master} has {n} shapes (paths), {other} {m}";
-        path_rest: template "glyphcraftMissing.pathRest" = "{master} has 1 shape (path), the other masters {m}";
-        path_one: template "glyphcraftMissing.pathOne" = "{master} has 1 shape (path), {other} {m}";
+        /// `{n}` is the number in one master, `{m}` that in others.
+        paths_rest: count "glyphcraftMissing.pathsRest" =
+            "{master} has {n} shape (path), the other masters {m}" | "{master} has {n} shapes (paths), the other masters {m}";
+        paths_one: count "glyphcraftMissing.pathsOne" = "{master} has {n} shape (path), {other} {m}" | "{master} has {n} shapes (paths), {other} {m}";
         order: template "glyphcraftMissing.order" = "The shapes (paths) have another order in {master}";
         order_than: template "glyphcraftMissing.orderThan" = "The shapes (paths) have another order in {master} than in {other}";
-        nodes_rest: template "glyphcraftMissing.nodesRest" = "{path} has {n} nodes in {master}, {m} in the other masters";
-        nodes_one: template "glyphcraftMissing.nodesOne" = "{path} has {n} nodes in {master}, {m} in {other}";
+        nodes_rest: count "glyphcraftMissing.nodesRest" =
+            "{path} has {n} node in {master}, {m} in the other masters" | "{path} has {n} nodes in {master}, {m} in the other masters";
+        nodes_one: count "glyphcraftMissing.nodesOne" = "{path} has {n} node in {master}, {m} in {other}" | "{path} has {n} nodes in {master}, {m} in {other}";
         line_rest: template "glyphcraftMissing.lineRest" = "{path} has a line in {master}, the other masters have a curve";
         line_one: template "glyphcraftMissing.lineOne" = "{path} has a line in {master}, {other} has a curve";
         curve_rest: template "glyphcraftMissing.curveRest" = "{path} has a curve in {master}, the other masters have a line";
@@ -122,8 +124,12 @@ fn begins_with_a_name(told: &Told) -> bool {
     told.cause.as_ref().is_some_and(Cause::begins_with_a_name)
 }
 
-/// `sentence` after a colon: with a small letter, but for the name of a master.
-fn going_on(sentence: String, named: bool) -> String {
+/// `sentence` after the colon of `template`, the row `id`: with a small letter, but for the name of a master. Other
+/// languages have their own rules for that, so a translated `template` is followed by the sentence as it is.
+fn going_on(sentence: String, named: bool, template: &WordTemplate, id: &str) -> String {
+    if MissingWords::word(id).is_none_or(|word| word.english != template.as_str()) {
+        return sentence;
+    }
     let mut letters = sentence.chars();
     match letters.next().filter(|_| !named) {
         Some(first) => first.to_lowercase().chain(letters).collect(),
@@ -155,7 +161,7 @@ impl MissingWords {
         };
         match styles {
             [] => between.to_string(),
-            all if all.len() > NAMED || all.iter().any(String::is_empty) => more.fill(&[("n", all.len().to_string().as_str())]),
+            all if all.len() > NAMED || all.iter().any(String::is_empty) => more.text(all.len() as u64, &all.len().to_string()),
             [a] => one.fill(&[("a", a.as_str())]),
             [a, b] => two.fill(&[("a", a.as_str()), ("b", b.as_str())]),
             [a, b, c, ..] => three.fill(&[("a", a.as_str()), ("b", b.as_str()), ("c", c.as_str())]),
@@ -169,8 +175,12 @@ impl MissingWords {
 
     /// "Medium is unavailable: the accent ´ (acutecomb) is missing in ExtraBold".
     pub fn style(&self, names: &PartWords, style: &str, told: &Told, doc: &Doc) -> String {
-        let (alone, with) = if told.distorts { (&self.bad_one, &self.bad_style) } else { (&self.one, &self.style) };
-        let cause = going_on(self.why(names, told, doc), told.about == told.glyph && begins_with_a_name(told));
+        let (alone, with, id) = if told.distorts {
+            (&self.bad_one, &self.bad_style, "glyphcraftMissing.badStyle")
+        } else {
+            (&self.one, &self.style, "glyphcraftMissing.style")
+        };
+        let cause = going_on(self.why(names, told, doc), told.about == told.glyph && begins_with_a_name(told), with, id);
         if cause.is_empty() { alone.fill(&[("a", style)]) } else { with.fill(&[("style", style), ("cause", cause.as_str())]) }
     }
 
@@ -179,7 +189,7 @@ impl MissingWords {
         if told.about == told.glyph || cause.is_empty() {
             return cause;
         }
-        let cause = going_on(cause, begins_with_a_name(told));
+        let cause = going_on(cause, begins_with_a_name(told), &self.of_part, "glyphcraftMissing.ofPart");
         self.of_part.fill(&[("glyph", doc.show(&told.about).as_str()), ("cause", cause.as_str())])
     }
 
@@ -193,7 +203,7 @@ impl MissingWords {
         let (path, n, m) = (cause.outline.begin(names, cause.path), cause.count.to_string(), cause.others.to_string());
         let parts: Vec<String> = cause.parts.iter().take(NAMED).enumerate().map(|(at, part)| called(at, part)).collect();
         let parts = match parts.as_slice() {
-            _ if cause.parts.len() > NAMED => self.parts_more.fill(&[("n", cause.parts.len().to_string().as_str())]),
+            _ if cause.parts.len() > NAMED => self.parts_more.text(cause.parts.len() as u64, &cause.parts.len().to_string()),
             [a, b] => self.parts_two.fill(&[("a", a.as_str()), ("b", b.as_str())]),
             [a, b, c] => self.parts_three.fill(&[("a", a.as_str()), ("b", b.as_str()), ("c", c.as_str())]),
             all => all.first().cloned().unwrap_or_default(),
@@ -209,6 +219,7 @@ impl MissingWords {
             ("part", part.as_str()),
         ];
         let (rest, either) = (cause.against == Against::Rest, cause.against == Against::Either);
+        let counted = |words: &Count| WordTemplate::new(words.text(cause.count, &n)).fill(&with);
         let words = match cause.kind {
             Kind::Empty => &self.empty,
             Kind::Kinds => match (cause.made, rest) {
@@ -219,14 +230,8 @@ impl MissingWords {
             },
             Kind::Components if cause.lacks.is_some() => &self.lacks,
             Kind::Components if cause.extra.is_some() => &self.extra,
-            Kind::Paths => match (cause.count == 1, rest) {
-                (true, true) => &self.path_rest,
-                (true, false) => &self.path_one,
-                (false, true) => &self.paths_rest,
-                (false, false) => &self.paths_one,
-            },
-            Kind::Nodes if rest => &self.nodes_rest,
-            Kind::Nodes => &self.nodes_one,
+            Kind::Paths => return counted(if rest { &self.paths_rest } else { &self.paths_one }),
+            Kind::Nodes => return counted(if rest { &self.nodes_rest } else { &self.nodes_one }),
             Kind::Line if rest => &self.line_rest,
             Kind::Line => &self.line_one,
             Kind::Curve if rest => &self.curve_rest,
@@ -321,6 +326,7 @@ impl Edit {
         ui.painter().rect_filled(row, 0.0, look.soft);
 
         let mut pressed = None;
+        let way = Way::of(row);
         let left = row.left() + part::SIDE + size::icon() + part::M;
         let right = kit::part(ui, row, (cx.slot, "missing row"), Layout::left_to_right(Align::Center), |ui| {
             let mut right = row.right() - part::M;
@@ -329,7 +335,7 @@ impl Edit {
                 let rect =
                     Rect::from_min_max(pos2(right - wide, row.center().y - part::slot() / 2.0), pos2(right, row.center().y + part::slot() / 2.0));
                 right = rect.left() - part::M;
-                rect
+                way.rect(rect)
             };
             let info = IconButton::new(Icon::Info, words.why.as_str()).show(ui, room(part::slot()));
             popover(ui, &info, words.why.as_str(), WIDE, |ui| pictures(ui, &words, cx));
@@ -349,14 +355,15 @@ impl Edit {
         });
 
         let sign = Rect::from_center_size(pos2(row.left() + part::SIDE + size::icon() / 2.0, row.center().y), vec2(size::icon(), size::icon()));
-        icon::paint(ui.painter(), sign, Icon::Warning, size::icon(), look.warn);
+        icon::paint(ui.painter(), way.rect(sign), Icon::Warning, size::icon(), look.warn);
         // What can't be used is never cut for the cause.
         let first = lay_in(ui.painter(), &missing, bold(part::TEXT), look.text, (right - left).max(0.0));
         let mut cut = first.elided;
         let x = if missing.is_empty() { left } else { left + first.size().x + part::L };
-        ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(left, row.center().y), first.size()).min, first, look.text);
+        let at = way.rect(Align2::LEFT_CENTER.anchor_size(pos2(left, row.center().y), first.size())).min;
+        ui.painter().galley(at, first, look.text);
         if !cause.is_empty() {
-            let room = Rect::from_min_max(pos2(x, row.top()), pos2(right.max(x), row.bottom()));
+            let room = way.rect(Rect::from_min_max(pos2(x, row.top()), pos2(right.max(x), row.bottom())));
             let marked = words.reason(&names, &told, &cx.view.doc, Signs::Marked);
             cut |= room.width() < LEAST || write_cause(ui, room, &marked, &told, cx);
         }
@@ -366,8 +373,10 @@ impl Edit {
 
         match pressed {
             Some(Pressed::Repair) => {
-                if let (Some(cause), Some(label)) = (&told.cause, repair) {
-                    cx.edit(CommandRef::with_params("command.batch", json!({ "label": label, "steps": cause.repair })));
+                // The name of the step is English.
+                let label = MissingWords::english().repair(&PartWords::english(), &told, &cx.view.doc);
+                if let (Some(cause), Some(label)) = (&told.cause, label) {
+                    cx.edit(CommandRef::with_params("command.batch", json!({ "label": craft::i18n::strip_isolates(&label), "steps": cause.repair })));
                 }
             }
             Some(Pressed::Show) => show(&told, cx),
@@ -376,8 +385,8 @@ impl Edit {
     }
 }
 
-/// Writes the cause `text` from the left end of `room`, with the glyphs of its parts, twice as large, where it has a marker
-/// ([`Part::marked`]). Gives whether it was cut.
+/// Writes the cause `text` into `room` from where one begins to read, with the glyphs of its parts, twice as large, where it has
+/// a marker ([`Part::marked`]). Gives whether it was cut.
 fn write_cause(ui: &Ui, room: Rect, text: &str, told: &Told, cx: &PlaceCx<'_>) -> bool {
     let look = Look::of(ui);
     let face = || font(part::TEXT);
@@ -387,12 +396,18 @@ fn write_cause(ui: &Ui, room: Rect, text: &str, told: &Told, cx: &PlaceCx<'_>) -
         None => Vec::new(),
     };
     let of_marker = |c: char| u32::from(c).checked_sub(MARKER).and_then(|at| usize::try_from(at).ok()).and_then(|at| parts.get(at)).copied();
+    // A cause without a translation stands beside its title, as other lines from the left do.
+    if way::from_right() && !way::line_from_right(text) && !text.chars().any(|c| of_marker(c).is_some()) {
+        return kit::write_line(ui, room.left_center(), text, face(), look.text, room.width());
+    }
     let scale = 2.0 * part::TEXT / cx.view.em() as f32;
     let middle = room.center().y;
+    // The pieces follow each other as the sentence is written, which without a translation is from the left.
+    let way = if way::line_from_right(text) { Way::of(room) } else { Way::STILL };
     let mut x = room.left();
     let write = |x: &mut f32, text: &str| {
         let laid = lay_in(ui.painter(), text, face(), look.text, room.right() - *x);
-        let at = Align2::LEFT_CENTER.anchor_size(pos2(*x, middle), laid.size()).min;
+        let at = way.rect(Align2::LEFT_CENTER.anchor_size(pos2(*x, middle), laid.size())).min;
         *x += laid.size().x;
         let cut = laid.elided;
         ui.painter().galley(at, laid, look.text);
@@ -413,7 +428,7 @@ fn write_cause(ui: &Ui, room: Rect, text: &str, told: &Told, cx: &PlaceCx<'_>) -
                     write(&mut x, "\u{2026}");
                     return true;
                 }
-                let place = Rect::from_min_max(pos2(x, room.top()), pos2(x + wide, room.bottom()));
+                let place = way.rect(Rect::from_min_max(pos2(x, room.top()), pos2(x + wide, room.bottom())));
                 cell::fitted(ui.painter(), look, &cx.view, cx.ink, &part.name, (place, scale), look.text);
                 x += wide;
             }
@@ -461,6 +476,7 @@ fn pictures(ui: &mut Ui, words: &MissingWords, cx: &mut PlaceCx<'_>) {
     let letter = SHOWN.into_iter().find(|name| matches(cx, name));
 
     let room = ui.allocate_space(vec2(ui.available_width(), HIGH)).1;
+    // Light stands at the left in every language, as on the axis.
     let column = room.width() / 3.0;
     let base = room.top() + LETTER;
     for (i, weight) in [first, &middle, last].into_iter().enumerate() {

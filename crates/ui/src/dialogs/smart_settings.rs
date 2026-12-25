@@ -39,7 +39,7 @@ use crate::shell::components::{SettingsTab, SmartGlyphView, SmartTargets};
 craft::ui::words! {
     /// The words of the smart settings windows.
     pub struct SmartSettingsWords {
-        glyph_title: "glyphcraftSmartSettings.glyphTitle" = "Smart Glyph Settings";
+        glyph_title: template "glyphcraftSmartSettings.glyphTitle" = "Smart Glyph Settings — {glyph}";
         component_title: "glyphcraftSmartSettings.componentTitle" = "Smart Component Settings";
         close: "glyphcraftSmartSettings.close" = "Close";
         tab: "glyphcraftSmartSettings.tab" = "Tab";
@@ -179,7 +179,7 @@ impl StackDialog for SmartGlyphDialog {
         }
         let SmartGlyphDialog { view, data, outbox, picked, open, .. } = self;
         let mut held = true;
-        let title = format!("{} — {}", words.glyph_title.as_str(), view.glyph);
+        let title = words.glyph_title.fill(&[("glyph", &view.glyph)]);
         let out = FormDialog::new(title, Bind::bound(&mut held))
             .shaped(windows::form(ui, "smartGlyph"))
             .opened(Bind::bound(open))

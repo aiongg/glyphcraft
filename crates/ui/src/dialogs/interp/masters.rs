@@ -17,7 +17,7 @@ use glyphcraft_engine::cmd::masters::MASTER_ICONS;
 use glyphcraft_engine::model::{MAX_NAME_LEN, metric};
 use serde_json::{Map, Value, json};
 
-use super::super::fields::{Field, Kind, MAX_CHOICES};
+use super::super::fields::{Field, Kind, MAX_CHOICES, Names};
 use super::super::spec::{DialogSpec, Fields, Shaped};
 use super::no_link;
 use crate::app::models::font_masters::METRIC_CATEGORIES;
@@ -90,6 +90,7 @@ fn other_font_fields(session: &Session) -> Vec<Field> {
         group: None,
         blocks_ok: false,
         same_as: None,
+        names: Names::CHOICES,
     }]
 }
 
@@ -133,6 +134,7 @@ fn icon_fields(_: &Session) -> Vec<Field> {
             group: None,
             blocks_ok: false,
             same_as: None,
+            names: Names::NONE,
         },
         Field::text("glyph", "Glyph", MAX_NAME_LEN, "A glyph of the font to use as the icon instead; empty uses the built-in icon"),
     ]

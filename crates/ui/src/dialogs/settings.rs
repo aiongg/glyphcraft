@@ -24,6 +24,7 @@
 //! A device that asks to see External Preview while the window is closed gets a notice that asks Accept or Refuse
 //! ([`run`]); Later leaves it waiting in the Sharing section.
 
+use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use craft::ui::buttons::Button;
@@ -37,7 +38,7 @@ use craft::ui::patterns::preferences::{
     Closed, PageSpec, PrefValue, PreferencesDraft, PreferencesMode, PreferencesModel, PreferencesState, PreferencesWindow,
 };
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::{Env, Label, WordSet as _};
+use craft::ui::runtime::env::Env;
 use craft::ui::runtime::overlay::Backdrop;
 use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
@@ -50,10 +51,11 @@ use super::extension_indexes;
 use super::languages::{self, LanguagesModel};
 use super::settings_appearance::{self, AppearanceModel};
 use super::settings_look::LookGroup;
-use super::settings_rows::{self, Values, group, note, set};
+use super::settings_rows::{self, Values, group, named, note, set};
 use super::settings_shortcuts::ShortcutsEditor;
 use super::windows;
 use super::word_lists::{self, WordListsModel};
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::extension_manager::{self, IndexesModel};
 use crate::shell::settings::{self as settings_state, Group};
@@ -82,9 +84,10 @@ craft::ui::words! {
         accept: "glyphcraftSettings.accept" = "Accept";
         refuse: "glyphcraftSettings.refuse" = "Refuse";
         later: "glyphcraftSettings.later" = "Later";
-        trusted: "glyphcraftSettings.trusted" = "Trusted devices";
+        /// `{names}`: the devices, with commas between them.
+        trusted: template "glyphcraftSettings.trusted" = "Trusted devices: {names}";
         reset_devices: "glyphcraftSettings.resetDevices" = "Reset";
-        device_asks: "glyphcraftSettings.deviceAsks" = "A device asks to see External Preview:";
+        device_asks: template "glyphcraftSettings.deviceAsks" = "A device asks to see External Preview: {device}";
         device_note: "glyphcraftSettings.deviceNote" = "Accept only a device you know. Later leaves it waiting in the Sharing section of the settings.";
     }
 }
@@ -120,6 +123,31 @@ static PAGES: LazyLock<Vec<(&'static SectionDef, String)>> = LazyLock::new(|| {
         .collect()
 });
 
+/// A listed section as the list shows it: its name, and the words the search finds it by, in English and as they show.
+#[derive(Clone, Debug, PartialEq)]
+struct Page {
+    title: String,
+    found: String,
+}
+
+/// The listed sections in the language of `t`, by id.
+fn pages_in(t: &Tongue) -> BTreeMap<&'static str, Page> {
+    let page = |(section, found): &(&'static SectionDef, String)| {
+        let mut found = found.clone();
+        if !t.is_english() {
+            let rows = SCREEN.iter().filter(|def| def.section == section.id && def.inert.is_none());
+            for name in std::iter::once(section.label).chain(rows.flat_map(|def| [def.group, def.label])) {
+                found.push(' ');
+                found.push_str(&t.name(name));
+            }
+            found.push(' ');
+            found.push_str(section.label);
+        }
+        (section.id, Page { title: t.name(section.label).into_owned(), found })
+    };
+    PAGES.iter().map(page).collect()
+}
+
 /// External Preview as the Sharing section shows it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SharingModel {
@@ -151,10 +179,23 @@ pub struct SettingsModel {
     pub shortcuts: usize,
 }
 
+impl SharingModel {
+    pub fn of(app: &GlyphCraftApp) -> SharingModel {
+        let settings = app.session.settings();
+        let state = app.session.sharing();
+        SharingModel {
+            enabled: sharing::enabled(settings),
+            address: state.address.clone(),
+            problem: state.problem.clone(),
+            pending: state.pending.clone(),
+            trusted: sharing::trusted_devices(settings),
+        }
+    }
+}
+
 impl SettingsModel {
     pub fn of(app: &GlyphCraftApp) -> SettingsModel {
         let settings = app.session.settings();
-        let state = app.session.sharing();
         SettingsModel {
             section: settings_state::current(&app.view.settings).to_string(),
             has_font: app.session.active().is_some(),
@@ -163,13 +204,7 @@ impl SettingsModel {
             group: app.view.settings.group,
             languages: LanguagesModel::of(app, settings_state::current(&app.view.settings)),
             word_lists: WordListsModel::of(app, settings_state::current(&app.view.settings)),
-            sharing: SharingModel {
-                enabled: sharing::enabled(settings),
-                address: state.address.clone(),
-                problem: state.problem.clone(),
-                pending: state.pending.clone(),
-                trusted: sharing::trusted_devices(settings),
-            },
+            sharing: SharingModel::of(app),
             indexes: extension_manager::indexes_model(app),
             appearance: AppearanceModel::of(app),
             shortcuts: app.catalog.custom().len(),
@@ -198,6 +233,8 @@ fn reset(section: &str, sent: &mut Vec<Msg>) {
 
 /// The sections as craft's window asks for them.
 struct Pages<'a> {
+    /// The sections as they show ([`pages_in`]).
+    listed: &'a BTreeMap<&'static str, Page>,
     model: &'a mut SettingsModel,
     look: &'a mut LookGroup,
     new_index: &'a mut String,
@@ -208,7 +245,8 @@ struct Pages<'a> {
 impl PreferencesModel for Pages<'_> {
     fn pages(&self) -> Vec<PageSpec<'_>> {
         let resettable = |id: &str| SCREEN.iter().any(|def| def.section == id && def.inert.is_none() && resets(def.id));
-        PAGES.iter().map(|(section, found)| PageSpec::custom(section.id, section.label).keywords(found).resettable(resettable(section.id))).collect()
+        let listed = PAGES.iter().filter_map(|(section, _)| Some((section.id, self.listed.get(section.id)?)));
+        listed.map(|(id, page)| PageSpec::custom(id, &page.title).keywords(&page.found).resettable(resettable(id))).collect()
     }
 
     /// Every section draws its own controls, so the window has no rows to report.
@@ -287,7 +325,7 @@ pub fn section(ui: &mut Ui, model: &SettingsModel, new_index: &mut String, sent:
 
 /// The end of General: every setting as text, and what happens to crash reports.
 fn everything(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words: &SettingsWords) {
-    group(ui, &words.all, |ui| {
+    group(ui, "all", &words.all, |ui| {
         let about = if model.has_font { &words.as_text_note } else { &words.as_text_no_font };
         let as_text = Button::new(words.as_text.clone()).tooltip(about.clone()).enabled(model.has_font).show(ui);
         if as_text.clicked() && model.has_font {
@@ -331,12 +369,13 @@ fn sample_strings(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words
     }
 }
 
-fn sharing_section(ui: &mut Ui, model: &SharingModel, sent: &mut Vec<Msg>, words: &SettingsWords) {
+pub(super) fn sharing_section(ui: &mut Ui, model: &SharingModel, sent: &mut Vec<Msg>, words: &SettingsWords) {
+    let t = Tongue::of(ui);
     if let Some(def) = SCREEN.iter().find(|def| def.id == ENABLE_SETTING) {
-        if let Some(on) = Checkbox::new(Bind::given(model.enabled)).label(Label::Static(def.label)).show(ui).events.committed() {
+        if let Some(on) = Checkbox::new(Bind::given(model.enabled)).label(named(&t, def.label)).show(ui).events.committed() {
             sent.push(set(ENABLE_SETTING, json!(on)));
         }
-        note(ui, &Label::Static(def.help));
+        note(ui, &named(&t, def.help));
     }
     if model.enabled {
         Field::new(words.address.clone()).show(ui, |ui, _| match &model.address {
@@ -347,7 +386,7 @@ fn sharing_section(ui: &mut Ui, model: &SharingModel, sent: &mut Vec<Msg>, words
         });
     }
     if let Some(problem) = &model.problem {
-        Text::new(problem.clone()).shade(Shade::Muted).show(ui);
+        Text::new(t.message(problem).into_owned()).shade(Shade::Muted).show(ui);
     }
     if !model.pending.is_empty() {
         Text::new(words.waiting.clone()).role(TypeRole::BodyStrong).show(ui);
@@ -365,7 +404,7 @@ fn sharing_section(ui: &mut Ui, model: &SharingModel, sent: &mut Vec<Msg>, words
     }
     if !model.trusted.is_empty() {
         let _ = Row::new().show(ui, |ui, _| {
-            Text::new(format!("{}: {}", words.trusted.as_str(), model.trusted.join(", "))).show(ui);
+            Text::new(words.trusted.fill(&[("names", &model.trusted.join(", "))])).show(ui);
             if Button::new(words.reset_devices.clone()).show(ui).clicked() {
                 sent.push(Msg::run("settings.resetTrustedDevices", json!({})));
             }
@@ -419,10 +458,11 @@ impl StackDialog for SettingsDialog {
         }
         let words = Env::of(ui).words::<SettingsWords>();
         let title = if cfg!(target_os = "macos") { &words.title } else { &words.title_pc };
+        let listed = pages_in(&Tongue::of(ui));
         let SettingsDialog { model, outbox, state, new_index, look, shortcuts, .. } = self;
         let section = model.section.clone();
         state.selected.clone_from(&section);
-        let mut pages = Pages { model, look, new_index, sent: outbox, shortcuts };
+        let mut pages = Pages { listed: &listed, model, look, new_index, sent: outbox, shortcuts };
         let mut window = PreferencesWindow::new(Bind::bound(state))
             .title(title.clone())
             .mode(PreferencesMode::LiveCancel)
@@ -457,6 +497,20 @@ fn device_prompt(message: String) -> StandardPrompt {
 /// Opens the window while the app asks for it, refreshes it, posts what the person did and closes it when the app
 /// closed it; asks about each new External Preview device while the window is closed.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    // Each window design has its own dialog. One left over from a switch of the design while it was open goes.
+    if app.places.is_some() {
+        if let Some(dialog) = host.get_mut::<SettingsDialog>() {
+            dialog.close = true;
+        }
+        let _ = host.take::<SettingsDialog>();
+        super::prefs::run(host, app);
+        device_notice(host, app);
+        return;
+    }
+    if let Some(dialog) = host.get_mut::<super::prefs::PrefsDialog>() {
+        dialog.close = true;
+    }
+    let _ = host.take::<super::prefs::PrefsDialog>();
     if let Some(answer) = host.take::<SettingsDialog>()
         && app.view.settings.open
     {
@@ -511,8 +565,8 @@ fn device_notice(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     }
     let Some(device) = pending.iter().find(|d| !st.noticed.contains(d)).cloned() else { return };
     st.noticed.push(device.clone());
-    let words = SettingsWords::english();
-    let prompt = device_prompt(format!("{} {device}", words.device_asks.as_str()))
+    let words = app.tongue.words::<SettingsWords>();
+    let prompt = device_prompt(words.device_asks.fill(&[("device", &device)]))
         .paragraph(words.device_note.clone())
         .button(PromptChoice::Proceed, words.accept.clone())
         .button(PromptChoice::Alternate, words.refuse.clone())

@@ -62,7 +62,7 @@ impl Form {
         });
         if let (Some((turn, now, long)), Some((_, own))) = (length.or(angle), node) {
             let turn = self.grip.turned(turn, now, long);
-            nodes::set_handle(cx, &hand, (shape, handle), own.point(), turn, &words);
+            nodes::set_handle(cx, &hand, (shape, handle), own.point(), turn);
         }
         if let (true, Some((node, _)), Some(locked)) = (lock, node, locked) {
             self.nodes.keep_number(&hand, (shape, handle));

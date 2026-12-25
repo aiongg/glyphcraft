@@ -34,6 +34,8 @@ use serde_json::{Value, json};
 
 use crate::app::Msg;
 use crate::app::models::font_audit::{AuditGroup, AuditList, Entry as AuditEntry, FontAuditModel};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::shell::font_audit::run::{GROUP_BY, GROUPS, SEVERITIES, TARGETS};
 use crate::shell::font_audit::{EXPORT_FORMATS, MAX_TEXT};
 
@@ -41,7 +43,7 @@ craft::ui::words! {
     /// The words of the Font Audit panel.
     pub struct FontAuditWords {
         profile: "glyphcraftFontAudit.profile" = "Profile";
-        default_profile: "glyphcraftFontAudit.defaultProfile" = "Default";
+        default_profile: template "glyphcraftFontAudit.defaultProfile" = "Default ({profile})";
         outlines: "glyphcraftFontAudit.outlines" = "Outlines";
         opentype: "glyphcraftFontAudit.opentype" = "OpenType";
         universal: "glyphcraftFontAudit.universal" = "Universal";
@@ -57,7 +59,7 @@ craft::ui::words! {
         cancel: "glyphcraftFontAudit.cancel" = "Cancel";
         cancel_tip: "glyphcraftFontAudit.cancelTip" = "Stop the audit; what it found so far is listed, marked partial";
         progress: "glyphcraftFontAudit.progress" = "Audit progress";
-        of: "glyphcraftFontAudit.of" = "of";
+        done_of: template "glyphcraftFontAudit.doneOf" = "{done} of {total}";
         options: "glyphcraftFontAudit.options" = "Options";
         edit_profiles: "glyphcraftFontAudit.editProfiles" = "Edit Profiles and Thresholds…";
         default_for_font: "glyphcraftFontAudit.defaultForFont" = "Make This Profile the Font's Default";
@@ -77,19 +79,24 @@ craft::ui::words! {
         fail: "glyphcraftFontAudit.fail" = "Fail";
         warn: "glyphcraftFontAudit.warn" = "Warn";
         info: "glyphcraftFontAudit.info" = "Info";
-        passed: "glyphcraftFontAudit.passed" = "Passed";
-        skipped: "glyphcraftFontAudit.skipped" = "Skipped";
-        ignored_count: "glyphcraftFontAudit.ignoredCount" = "Ignored";
-        errors: "glyphcraftFontAudit.errors" = "Errors";
+        /// The counts of a run, in one line.
+        fail_count: template "glyphcraftFontAudit.failCount" = "Fail {n}";
+        warn_count: template "glyphcraftFontAudit.warnCount" = "Warn {n}";
+        info_count: template "glyphcraftFontAudit.infoCount" = "Info {n}";
+        passed_count: template "glyphcraftFontAudit.passedCount" = "Passed {n}";
+        skipped_count: template "glyphcraftFontAudit.skippedCount" = "Skipped {n}";
+        ignored_count: template "glyphcraftFontAudit.ignoredCount" = "Ignored {n}";
+        error_count: template "glyphcraftFontAudit.errorCount" = "Errors {n}";
         partial: "glyphcraftFontAudit.partial" = "Partial results: the run was cancelled.";
-        partial_after: "glyphcraftFontAudit.partialAfter" = "Partial results: the run was cancelled after";
-        steps: "glyphcraftFontAudit.steps" = "steps";
+        partial_after: template "glyphcraftFontAudit.partialAfter" = "Partial results: the run was cancelled after {done} of {total} steps.";
         severity: "glyphcraftFontAudit.severity" = "Severity";
         all: "glyphcraftFontAudit.all" = "All";
         warnings_failures: "glyphcraftFontAudit.warningsFailures" = "Warnings and Failures";
         failures: "glyphcraftFontAudit.failures" = "Failures";
         all_groups: "glyphcraftFontAudit.allGroups" = "All Groups";
         groups: "glyphcraftFontAudit.groups" = "Groups";
+        /// How many groups the list is narrowed to.
+        some_groups: count "glyphcraftFontAudit.someGroups" = "{n} Groups" | "{n} Groups";
         search: "glyphcraftFontAudit.search" = "Search";
         fixable_only: "glyphcraftFontAudit.fixableOnly" = "Fixable Only";
         current_glyph_only: "glyphcraftFontAudit.currentGlyphOnly" = "Current Glyph Only";
@@ -107,24 +114,27 @@ craft::ui::words! {
         font_wide: "glyphcraftFontAudit.fontWide" = "Font-wide results";
         notes: "glyphcraftFontAudit.notes" = "Notes";
         warnings: "glyphcraftFontAudit.warnings" = "Warnings";
-        ignored_mark: "glyphcraftFontAudit.ignoredMark" = "(ignored)";
-        stale_mark: "glyphcraftFontAudit.staleMark" = "(changed since the run)";
-        loc_glyph: "glyphcraftFontAudit.locGlyph" = "glyph";
-        loc_master: "glyphcraftFontAudit.locMaster" = "master";
-        loc_layer: "glyphcraftFontAudit.locLayer" = "layer";
-        loc_table: "glyphcraftFontAudit.locTable" = "table";
-        loc_field: "glyphcraftFontAudit.locField" = "field";
-        loc_instance: "glyphcraftFontAudit.locInstance" = "instance";
-        loc_source_field: "glyphcraftFontAudit.locSourceField" = "Font Info field";
-        loc_fonts: "glyphcraftFontAudit.locFonts" = "fonts";
-        fix_prefix: "glyphcraftFontAudit.fixPrefix" = "Fix:";
+        /// A group and how many results it has.
+        group_heading: template "glyphcraftFontAudit.groupHeading" = "{name} ({n})";
+        ignored_mark: template "glyphcraftFontAudit.ignoredMark" = "{message} (ignored)";
+        stale_mark: template "glyphcraftFontAudit.staleMark" = "{message} (changed since the run)";
+        loc_glyph: template "glyphcraftFontAudit.locGlyph" = "glyph {value}";
+        loc_master: template "glyphcraftFontAudit.locMaster" = "master {value}";
+        loc_layer: template "glyphcraftFontAudit.locLayer" = "layer {value}";
+        loc_table: template "glyphcraftFontAudit.locTable" = "table {value}";
+        loc_field: template "glyphcraftFontAudit.locField" = "field {value}";
+        loc_instance: template "glyphcraftFontAudit.locInstance" = "instance {value}";
+        loc_source_field: template "glyphcraftFontAudit.locSourceField" = "Font Info field {value}";
+        loc_fonts: template "glyphcraftFontAudit.locFonts" = "{value} fonts";
+        /// What a fix does, and whether it is safe.
+        fix_line: template "glyphcraftFontAudit.fixLine" = "Fix: {what} ({kind})";
         automatic_fix: "glyphcraftFontAudit.automaticFix" = "an automatic fix";
         safe: "glyphcraftFontAudit.safe" = "safe";
         changes_design: "glyphcraftFontAudit.changesDesign" = "changes the design";
         no_fix: "glyphcraftFontAudit.noFix" = "No automatic fix.";
-        fix_preview: "glyphcraftFontAudit.fixPreview" = "Fix preview";
+        fix_preview: template "glyphcraftFontAudit.fixPreview" = "Fix preview ({n})";
         nothing_changes: "glyphcraftFontAudit.nothingChanges" = "Nothing would change.";
-        skipped_step: "glyphcraftFontAudit.skippedStep" = "Skipped:";
+        skipped_step: template "glyphcraftFontAudit.skippedStep" = "Skipped: {why}";
         preview_fix: "glyphcraftFontAudit.previewFix" = "Preview Fix";
         preview_fix_tip: "glyphcraftFontAudit.previewFixTip" = "Show what fixing the selected results would change";
         apply: "glyphcraftFontAudit.apply" = "Apply";
@@ -208,8 +218,7 @@ fn profile_name(words: &FontAuditWords, id: &str, label: Option<&String>) -> Lab
 
 fn header(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &mut Vec<Msg>) {
     let default_label = model.profiles.iter().find(|p| p.id == model.default_profile).map(|p| profile_name(words, &p.id, p.label.as_ref()));
-    let default_text =
-        format!("{} ({})", words.default_profile.as_str(), default_label.as_ref().map_or(model.default_profile.as_str(), Label::as_str));
+    let default_text = words.default_profile.fill(&[("profile", default_label.as_ref().map_or(model.default_profile.as_str(), Label::as_str))]);
     let profiles: Vec<Entry<String>> = std::iter::once(Entry::new(String::new(), default_text))
         .chain(model.profiles.iter().map(|p| Entry::new(p.id.clone(), profile_name(words, &p.id, p.label.as_ref()))))
         .collect();
@@ -230,8 +239,9 @@ fn header(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &mu
         }
         match model.progress {
             Some(p) => {
+                let t = Tongue::of(ui);
                 let fraction = if p.total == 0 { 0.0 } else { (p.done as f32 / p.total as f32).clamp(0.0, 1.0) };
-                Progress::new(fraction).label(format!("{} {} {}", p.done, words.of.as_str(), p.total)).show(ui);
+                Progress::new(fraction).label(words.done_of.fill(&[("done", &count(&t, p.done)), ("total", &count(&t, p.total))])).show(ui);
                 if Button::new(words.cancel.clone()).tooltip(words.cancel_tip.clone()).show(ui).clicked() {
                     sent.push(shell("audit.panel.cancel", json!({})));
                 }
@@ -289,41 +299,42 @@ fn export_row(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent:
     });
 }
 
+/// `n` as the region writes it.
+fn count(t: &Tongue, n: u64) -> String {
+    t.count(usize::try_from(n).unwrap_or(usize::MAX))
+}
+
 fn summary(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel) {
+    let t = Tongue::of(ui);
     let c = model.counts;
-    let mut line = format!(
-        "{} {} · {} {} · {} {} · {} {} · {} {}",
-        words.fail.as_str(),
-        c.fail,
-        words.warn.as_str(),
-        c.warn,
-        words.info.as_str(),
-        c.info,
-        words.passed.as_str(),
-        c.passed,
-        words.skipped.as_str(),
-        c.skipped
-    );
+    let mut parts = vec![
+        words.fail_count.fill(&[("n", &count(&t, c.fail))]),
+        words.warn_count.fill(&[("n", &count(&t, c.warn))]),
+        words.info_count.fill(&[("n", &count(&t, c.info))]),
+        words.passed_count.fill(&[("n", &count(&t, c.passed))]),
+        words.skipped_count.fill(&[("n", &count(&t, c.skipped))]),
+    ];
     if c.ignored > 0 {
-        line.push_str(&format!(" · {} {}", words.ignored_count.as_str(), c.ignored));
+        parts.push(words.ignored_count.fill(&[("n", &count(&t, c.ignored))]));
     }
     if c.errors > 0 {
-        line.push_str(&format!(" · {} {}", words.errors.as_str(), c.errors));
+        parts.push(words.error_count.fill(&[("n", &count(&t, c.errors))]));
     }
-    Text::new(line).show(ui);
+    Text::new(parts.join(" · ")).show(ui);
     if model.partial {
         let text = match model.partial_steps {
-            Some(s) => format!("{} {} {} {} {}.", words.partial_after.as_str(), s.done, words.of.as_str(), s.total, words.steps.as_str()),
+            Some(s) => words.partial_after.fill(&[("done", &count(&t, s.done)), ("total", &count(&t, s.total))]),
             None => words.partial.as_str().to_string(),
         };
         Text::new(text).show(ui);
     }
     for w in &model.warnings {
-        Text::new(w.clone()).shade(Shade::Muted).show(ui);
+        Text::new(t.message(w).into_owned()).shade(Shade::Muted).show(ui);
     }
 }
 
 fn filters(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &mut Vec<Msg>) {
+    let t = Tongue::of(ui);
     let f = &model.filter;
     let severity_words = [&words.all, &words.warnings_failures, &words.failures];
     let severities: Vec<Entry<String>> = SEVERITIES.iter().zip(severity_words).map(|(id, label)| Entry::new(id.to_string(), label.clone())).collect();
@@ -337,12 +348,12 @@ fn filters(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &m
         }
         let caption = match f.groups.as_slice() {
             [] => words.all_groups.as_str().to_string(),
-            [one] => one.clone(),
-            more => format!("{} {}", more.len(), words.groups.as_str()),
+            [one] => t.name(one).into_owned(),
+            more => counted(&t, &words.some_groups, more.len()),
         };
         let opener = Button::new(caption).show(ui);
         let mut entries = vec![Entry::new(String::new(), words.all_groups.clone()).checked(f.groups.is_empty())];
-        entries.extend(GROUPS.iter().map(|g| Entry::new(g.to_string(), g.to_string()).checked(f.groups.iter().any(|x| x == g))));
+        entries.extend(GROUPS.iter().map(|g| Entry::new(g.to_string(), t.name(g).into_owned()).checked(f.groups.iter().any(|x| x == g))));
         if let Some(picked) = Menu::new(words.groups.clone()).opened_by(&opener, Trigger::Click).pick(ui, &entries).picked {
             let groups: Vec<&str> = if picked.is_empty() {
                 Vec::new()
@@ -398,7 +409,7 @@ pub mod asked {
 }
 
 /// The result tree: each group's heading, then its results while it is open.
-struct Tree<'a>(&'a AuditList);
+struct Tree<'a>(&'a AuditList, &'a Tongue);
 
 impl Tree<'_> {
     fn entry(&self, at: usize) -> Option<AuditEntry> {
@@ -449,7 +460,8 @@ impl DisplayOrder<String> for Tree<'_> {
 
     fn text(&self, at: usize) -> Option<Cow<'_, str>> {
         let entry = self.entry(at)?;
-        self.0.row(entry).map(|r| r.message.as_str()).or_else(|| self.0.group(entry).map(|g| g.name.as_str())).map(Cow::Borrowed)
+        let message = self.0.row(entry).map(|r| self.1.message(&r.message));
+        message.or_else(|| self.0.group(entry).map(|g| if g.by == "check" { self.1.name(&g.name) } else { Cow::Borrowed(g.name.as_str()) }))
     }
 
     fn revision(&self) -> Option<u64> {
@@ -463,15 +475,16 @@ impl ItemSource<String> for Tree<'_> {
     }
 }
 
-fn group_title(words: &FontAuditWords, g: &AuditGroup) -> String {
+fn group_title(words: &FontAuditWords, t: &Tongue, g: &AuditGroup) -> String {
     let name = match (g.by.as_str(), g.name.as_str()) {
         ("glyph", "") => words.font_wide.as_str().to_string(),
         ("severity", "fail") => words.failures.as_str().to_string(),
         ("severity", "warn") => words.warnings.as_str().to_string(),
         ("severity", _) => words.notes.as_str().to_string(),
+        ("check", name) => t.name(name).into_owned(),
         (_, name) => name.to_string(),
     };
-    format!("{name} ({})", g.rows.len())
+    words.group_heading.fill(&[("name", &name), ("n", &t.count(g.rows.len()))])
 }
 
 fn severity_word(words: &FontAuditWords, severity: &str) -> Label {
@@ -487,7 +500,8 @@ fn results(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &m
         Text::new(if model.no_results { words.no_issues.clone() } else { words.no_match.clone() }).shade(Shade::Muted).show(ui);
         return;
     }
-    let tree = Tree(&model.list);
+    let t = Tongue::of(ui);
+    let tree = Tree(&model.list, &t);
     let keys: Vec<String> = model.selected.iter().map(|id| format!("r:{id}")).collect();
     let lead = model.current.as_ref().map(|c| format!("r:{c}"));
     let before = Selection::new(keys, lead.clone(), lead.clone());
@@ -509,14 +523,14 @@ fn results(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &m
                 return tree
                     .0
                     .group(entry)
-                    .map_or_else(|| ListRow::new(String::new()), |g| ListRow::new(group_title(words, g)).section_heading().group(g.open));
+                    .map_or_else(|| ListRow::new(String::new()), |g| ListRow::new(group_title(words, &t, g)).section_heading().group(g.open));
             };
-            let mut message = r.message.clone();
+            let mut message = t.message(&r.message).into_owned();
             if r.ignored {
-                message = format!("{message} {}", words.ignored_mark.as_str());
+                message = words.ignored_mark.fill(&[("message", &message)]);
             }
             if r.stale {
-                message = format!("{message} {}", words.stale_mark.as_str());
+                message = words.stale_mark.fill(&[("message", &message)]);
             }
             let mut row = ListRow::new(severity_word(words, &r.severity))
                 .depth(1)
@@ -552,36 +566,29 @@ fn results(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &m
     }
 }
 
-fn location_word<'w>(words: &'w FontAuditWords, kind: &str) -> &'w str {
+/// One part of where a result is: `glyph A`.
+fn location_text(words: &FontAuditWords, kind: &str, value: &str) -> String {
+    let value = [("value", value)];
     match kind {
-        "glyph" => words.loc_glyph.as_str(),
-        "master" => words.loc_master.as_str(),
-        "layer" => words.loc_layer.as_str(),
-        "table" => words.loc_table.as_str(),
-        "field" => words.loc_field.as_str(),
-        "instance" => words.loc_instance.as_str(),
-        "sourceField" => words.loc_source_field.as_str(),
-        _ => words.loc_fonts.as_str(),
+        "glyph" => words.loc_glyph.fill(&value),
+        "master" => words.loc_master.fill(&value),
+        "layer" => words.loc_layer.fill(&value),
+        "table" => words.loc_table.fill(&value),
+        "field" => words.loc_field.fill(&value),
+        "instance" => words.loc_instance.fill(&value),
+        "sourceField" => words.loc_source_field.fill(&value),
+        _ => words.loc_fonts.fill(&value),
     }
 }
 
 fn details(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel) {
     let Some(d) = &model.detail else { return };
-    Text::new(d.label.clone()).show(ui);
+    let t = Tongue::of(ui);
+    Text::new(t.name(&d.label).into_owned()).show(ui);
     if !d.description.is_empty() {
-        Text::new(d.description.clone()).shade(Shade::Muted).show(ui);
+        Text::new(t.message(&d.description).into_owned()).shade(Shade::Muted).show(ui);
     }
-    let place: Vec<String> = d
-        .location
-        .iter()
-        .map(|p| {
-            if p.kind == "fonts" {
-                format!("{} {}", p.value, words.loc_fonts.as_str())
-            } else {
-                format!("{} {}", location_word(words, &p.kind), p.value)
-            }
-        })
-        .collect();
+    let place: Vec<String> = d.location.iter().map(|p| location_text(words, &p.kind, &p.value)).collect();
     if !place.is_empty() {
         Text::new(place.join(", ")).show(ui);
     }
@@ -589,23 +596,24 @@ fn details(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel) {
         Text::new(d.data.clone()).shade(Shade::Muted).show(ui);
     }
     let fix = if d.fixable {
-        let what = if d.fix.is_empty() { words.automatic_fix.as_str() } else { d.fix.as_str() };
+        let what = t.message(&d.fix);
+        let what = if d.fix.is_empty() { words.automatic_fix.as_str() } else { &*what };
         let kind = if d.safe { words.safe.as_str() } else { words.changes_design.as_str() };
-        format!("{} {what} ({kind})", words.fix_prefix.as_str())
+        words.fix_line.fill(&[("what", what), ("kind", kind)])
     } else {
         words.no_fix.as_str().to_string()
     };
     Text::new(fix).shade(Shade::Muted).show(ui);
     if d.previewed {
-        Text::new(format!("{} ({})", words.fix_preview.as_str(), d.preview_count)).show(ui);
+        Text::new(words.fix_preview.fill(&[("n", &t.count(d.preview_count))])).show(ui);
         if d.planned.is_empty() {
             Text::new(words.nothing_changes.clone()).shade(Shade::Muted).show(ui);
         }
         for line in &d.planned {
-            Text::new(line.clone()).show(ui);
+            Text::new(t.message(line).into_owned()).show(ui);
         }
         for line in &d.skipped {
-            Text::new(format!("{} {line}", words.skipped_step.as_str())).shade(Shade::Muted).show(ui);
+            Text::new(words.skipped_step.fill(&[("why", &t.message(line))])).shade(Shade::Muted).show(ui);
         }
     }
 }
