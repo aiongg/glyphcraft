@@ -823,7 +823,8 @@ fn came_through(merge: &Merge<'_>, was: &[Shape], now: &[Shape], locked: &BTreeS
         return Some(Through::default());
     }
     let made = merge.made(now);
-    let mut by_points: HashMap<(bool, Vec<Spot>), Vec<(ShapeId, usize)>> = HashMap::new();
+    type ByPoints = HashMap<(bool, Vec<Spot>), Vec<(ShapeId, usize)>>;
+    let mut by_points = ByPoints::new();
     for at in &made {
         if let Some(path) = path_at(now, *at) {
             by_points.entry(points_of(path)).or_default().push((path.id, *at));

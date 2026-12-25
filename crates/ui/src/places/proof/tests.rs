@@ -827,7 +827,8 @@ fn a_slow_file_gives_way_to_what_was_chosen_after_it() {
     let mut t = started();
     go(&mut t, json!({"place": "proof"}));
     let mut places = t.app.places.take().unwrap();
-    let since: [(fn(&mut Proof, &mut PlaceCx<'_>), Wording); 4] = [
+    type Step = fn(&mut Proof, &mut PlaceCx<'_>);
+    let since: [(Step, Wording); 4] = [
         (|_, _| {}, Wording::File),
         (|proof, _| proof.take(Wording::Capitals), Wording::Capitals),
         (|proof, _| proof.take(Wording::Own), Wording::Own),
