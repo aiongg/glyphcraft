@@ -13,7 +13,7 @@ use glyphcraft_engine::components::placed::{At, stands_alone};
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::{Font, Glyph, Node, Path, Shape};
 
-use super::{Asked, Host, Part, walk};
+use super::{Asked, Host, Part, bar, walk};
 use crate::canvas::color::{ColorArt, paint as color_paint, swatch};
 use crate::places::PlaceCx;
 use crate::places::edit::color::UNDER;
@@ -21,7 +21,7 @@ use crate::places::edit::outline::AIM;
 use crate::places::edit::{Canvas, NEAR};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::Drawn;
-use crate::places::tokens::Look;
+use crate::places::tokens::{Look, gap};
 
 /// What is opened comes so near that its longer side has at least this many points on the screen.
 const CLOSE: f64 = 150.0;
@@ -226,7 +226,8 @@ impl Canvas {
     }
 
     /// Comes near to what was opened, around its middle, until its longer side is [`CLOSE`] and points and handles show; larger
-    /// already, it only comes into view. Where nothing is drawn yet one comes near to the letter.
+    /// already, it only comes into view. Either way it goes under the bar with its name. Where nothing is drawn yet one comes near to
+    /// the letter.
     pub(super) fn come_near(&mut self, cx: &PlaceCx<'_>) {
         let area = self.open_area(cx);
         let Some((area, points)) = area.zip(self.held().map(|(line, _)| self.points(line))) else {
@@ -242,6 +243,19 @@ impl Canvas {
             self.zoomed = self.eye.zoom;
         }
         self.reveal(area);
+        self.clear_of_bar(area);
+    }
+
+    /// Moves the view down until the bar covers nothing of `area`, but no further than its lower end stays in view. The glyph that
+    /// shows alone goes along.
+    fn clear_of_bar(&mut self, area: Area) {
+        let (desk, on_screen) = (self.desk(), self.on_screen(area));
+        let over = desk.top() + bar::reach() + gap::S - on_screen.top();
+        let left = desk.bottom() - self.covered - gap::S - on_screen.bottom();
+        let by = f64::from(over.min(left)) / self.eye.zoom;
+        if by.is_finite() && by > 0.0 {
+            self.eye.at.y -= by;
+        }
     }
 }
 

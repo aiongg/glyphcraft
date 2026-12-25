@@ -30,10 +30,11 @@ const SPACE: f32 = 12.0;
 const ROUND: f32 = 5.0;
 
 impl Edit {
-    /// Shows the row, and goes where it was pressed. Not while the panels are hidden: then nothing stands on the paper.
+    /// Shows the row, and goes where it was pressed. Not while the panels are hidden: then nothing stands on the paper. While a part
+    /// is open in the glyph, its bar has this place.
     pub(super) fn glyphs_in_line(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         self.canvas.labelled.clear();
-        if cx.old_window().view.lent.bare {
+        if cx.old_window().view.lent.bare || self.canvas.has_part() || self.canvas.bar_place().is_some() {
             return;
         }
         let laid = Rc::clone(&self.canvas.laid);
