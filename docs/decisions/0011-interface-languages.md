@@ -47,11 +47,15 @@ other's messages.
 | kept | `{name}`, `{glyph}`, `{path}`, `{tag}`, and every one the table does not list | as it is |
 | name | `{command}`, `{label}`, `{what}` | through `Tongue::name` |
 | message | `{why}`, `{error}` | translated in turn |
-| number | `{n}`, `{limit}` | as the region writes numbers |
+| number | `{n}`, `{limit}` | as the region writes numbers; in English as the code writes them |
 | list | `{list}` | each part as a message |
 
 A value in quotes or backticks always stays. A kept value with a `: ` or `; ` in it is a sign of the wrong template: the
 message is then tried in parts. In a right-to-left language each value stands in marks that keep its direction.
+
+**Numbers.** An English window writes `1234` on every computer; every other language writes it as the region of the
+computer does (`tongue::write_numbers`). `Tongue::count` and the count words of `words!` give the same digits. Values one
+works with, such as coordinates and kerning, stay as they are typed.
 
 **Notices** made from a command's reply (`app::notices`) need no comparing: the function that writes the notice takes the
 words, and writes it once in English for the status line and once in the language of the window where it is drawn.
@@ -83,6 +87,9 @@ where the history draws it.
 What the window keeps between frames (what it says, the fault at a field, a note) is the English text or its parts, never
 a translation, so that it follows a change of language. A test runs the window in the test language and looks for its
 brackets in the journal, in undo steps and in parameters.
+
+Three texts are written once and keep the language they were written in: a line a place says itself (`PlaceCx::say`), which
+goes after a few seconds, the message after Match Kerning, and the question about a device in the settings.
 
 ### The control channel
 
