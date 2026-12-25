@@ -698,7 +698,7 @@ notes = "Documented, not yet observed."
 [[command]]
 id = "path.transformations"
 label = "Transformations"
-menu = ["Path"]
+menu = []
 shortcut = ""
 kind = "engine"
 params = "{glyph?: name, glyphs?: [names], layer?: id, layers?: [ids] (with glyphs), side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name] (lists with glyph), translate?: {x: number, y: number}, origin?: \"capHeight\"|\"halfCapHeight\"|\"xHeight\"|\"halfXHeight\"|\"baseline\" | origin object (default baseline), scale?: {x: percent, y?: percent}, slant?: degrees, cursivy?: bool, string?: export-filter string, matchLayers?: bool}"

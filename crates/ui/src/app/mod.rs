@@ -1223,9 +1223,13 @@ impl GlyphCraftApp {
                 continue;
             }
             // A key fires only the commands whose shortcut works where the window is (a tool's keys not in Font View).
-            if by_key && !catalog::shortcut_works(&command.id, self.font_view_shows(), self.view.tool) {
-                continue;
-            }
+            // Another one may have the same key there.
+            let command = if by_key && !catalog::shortcut_works(&command.id, self.font_view_shows(), self.view.tool) {
+                let Some(other) = shortcuts::instead(self, &command) else { continue };
+                other
+            } else {
+                command
+            };
             // A spacing or kerning key pressed while a button has the keyboard acts on the text as it does on the canvas.
             if by_key && let Some(id) = crate::canvas::text::input::side_shortcut(&command.id) {
                 if fired.phase != FirePhase::Release

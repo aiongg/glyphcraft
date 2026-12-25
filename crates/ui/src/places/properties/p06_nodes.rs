@@ -107,7 +107,7 @@ impl Form {
         let held = Held::of(&nodes, |shape| hand.path(shape));
         let mixed = !hand.selection.shapes.is_empty();
         let (icon, name) = if mixed {
-            (Icon::Shapes, numbered(words.objects.as_str(), arrange::things(&hand)))
+            (Icon::Shapes, numbered(words.objects.as_str(), arrange::things(&hand, arrange::To::Selection)))
         } else if held.on.is_empty() {
             (Icon::Handle, numbered(words.handles.as_str(), count))
         } else {

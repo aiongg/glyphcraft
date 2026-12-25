@@ -40,9 +40,9 @@ const TARGET_KEYS: [&str; 12] =
 const LAYER_TARGETS: &[TargetKind] = &[TargetKind::Glyphs, TargetKind::Layer];
 const SELECTION_TARGETS: &[TargetKind] = &[TargetKind::Glyphs, TargetKind::Layer, TargetKind::Points, TargetKind::Segments];
 
-/// Filters that are Path menu commands: export name, command, label, menu.
+/// Filters that are commands of their own: export name, command, label, menu.
 const COMMAND_FILTERS: [(&str, &str, &str, &[&str]); 3] = [
-    ("Transformations", "path.transformations", "Transformations", &["Path"]),
+    ("Transformations", "path.transformations", "Transformations", &[]),
     ("AddExtremes", "path.addExtremes", "Add Extremes", &["Path"]),
     ("RemoveOverlap", "path.removeOverlap", "Remove Overlap", &["Path"]),
 ];

@@ -2251,6 +2251,11 @@ impl Place for Edit {
         if let Some(what) = at.get("checks").and_then(Value::as_str) {
             self.checks.turn_to(what, cx);
         }
+        match at.get("transform").and_then(Value::as_str) {
+            Some("panel") => self.panels.transform.begin_at_front(),
+            Some("batch") => self.panels.batch.offer_transform(),
+            _ => {}
+        }
         if at.get("line").and_then(Value::as_str) == Some(NEW_LINE) {
             self.start_line(cx);
         }
