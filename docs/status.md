@@ -41,7 +41,10 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   window calls them yet. Open: a mark ligature counts only where it is named itself; as a step of a batch, Add Accent judges the
   font at that step, while composites follow the steps before it only when the batch ends; the width of a color layer that follows
   its master layer is not judged; one stale automatic layer can refuse the whole command; the reason for a letter that is left as it was
-  can name another letter of the same glyph; a letter with an empty layer for a master in which its parts have no layer is refused; the
+  can name another letter of the same glyph; a letter with an empty layer for a master in which its parts have no layer is refused; in a
+  very large font the accents take long and a person cannot cancel: `compose::names_in` looks through the font for each part without
+  a usual name (it needs an index by code point), and each letter built copies the list of glyphs; Replace in Glyphs lays out all
+  users of a part again for each glyph it changes; the
   note beside Automatic alignment in Properties speaks of masters, not of intermediate or alternate layers.
 - **UI.22 (cheap edits in UFO and designspace fonts): built.** The warning about what the file cannot hold
   (`crates/engine/src/cmd/format_warnings.rs`) is worked out from the glyphs and the kerning a command changed. In Newsreader
