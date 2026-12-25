@@ -1247,6 +1247,9 @@ on, so the engine track, where oracles prove correctness, goes first.
   writes the rules of the ligatures it adds. In Edit: the right click, the menu Glyph, Search, and the section Ligature of
   Properties, which also switches the feature in the line. Left: caret positions inside the ligature, and components that follow
   a later change of a letter's width where the letters are kerned.
+- **Make Alternate in the line** (ALT.1; written, not built or tested yet): in Edit the new form shows in the place of its letter,
+  with its set on in that line and one that would hide it off. The section Alternate of Properties names the letter and switches the
+  sets; `glyph.alternate` reads both. Left: moving a form to another set.
 - **One shape added to many glyphs** (ENG.1, engine only; no window for it yet): `glyph.shapePlaces` finds the ends of straight stems
   at a height, in every master, and says of each glyph why it has none; `glyph.addShape` hangs a corner or cap glyph there in one undo
   step, mirrored where the corner needs it. `cornerComponent.add` mirrors by itself with `mirrored: "auto"`, as the window does. A

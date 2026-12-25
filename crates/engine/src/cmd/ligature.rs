@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use glyphcraft_components::compose::{composite_glyph, is_mark};
 use glyphcraft_features::auto::{AutoContext, POSITIONAL_SUFFIXES, rule_of_name};
-use glyphcraft_features::registry::default_on;
+use glyphcraft_features::registry::{default_on, optional};
 use glyphcraft_features::rules::sets::Sets as Classes;
 use glyphcraft_features::rules::{self, Build, Item, Place, Rule, RuleKind, edit};
 use glyphcraft_features::{EntryKind, EntryRef};
@@ -241,6 +241,146 @@ impl Read {
             why: self.why.clone(),
         })
     }
+}
+
+/// A glyph that stands in the place of another while a feature is on.
+pub(super) struct Form {
+    pub glyph: String,
+    pub of: String,
+    pub feature: String,
+    /// The features that apply earlier and change `of` into something else: this form shows only where they are off.
+    pub over: Vec<String>,
+}
+
+/// Most forms of a glyph that are named, and most features that hide one.
+const MAX_NAMED: usize = 64;
+
+/// A glyph that is looked for in many sets. Rules that name one class share its set, so each set is read once.
+struct Seek<'r> {
+    name: &'r str,
+    at: HashMap<*const Vec<String>, Option<usize>>,
+}
+
+impl<'r> Seek<'r> {
+    fn new(name: &'r str) -> Seek<'r> {
+        Seek { name, at: HashMap::new() }
+    }
+
+    fn place(&mut self, set: &Set) -> Option<usize> {
+        *self.at.entry(Arc::as_ptr(set)).or_insert_with(|| set.iter().position(|name| name == self.name))
+    }
+
+    /// What `rule` makes of the glyph.
+    fn becomes<'a>(&mut self, rule: &'a Read) -> Option<&'a str> {
+        let ([takes], [gives]) = (rule.input.as_slice(), rule.results.as_slice()) else { return None };
+        let at = self.place(takes)?;
+        gives.get(at).or_else(|| gives.first()).map(String::as_str)
+    }
+
+    /// What `rule` makes the glyph of.
+    fn comes_from<'a>(&mut self, rule: &'a Read) -> Option<&'a str> {
+        let ([takes], [gives]) = (rule.input.as_slice(), rule.results.as_slice()) else { return None };
+        let at = self.place(gives)?;
+        takes.get(at).or_else(|| takes.first()).map(String::as_str)
+    }
+}
+
+/// What shows for `of` while `feature` is on: its lookups apply one after the other, each to what the one before it made.
+fn shown<'r>(rules: &[&'r Read], font: &Font, feature: &str, of: &'r str) -> &'r str {
+    let (mut now, mut done) = (Seek::new(of), 0);
+    for rule in rules.iter().copied().filter(|rule| rule.feature == feature) {
+        if rule.step > done
+            && let Some(made) = now.becomes(rule)
+        {
+            done = rule.step;
+            if made != now.name && font.glyph(made).is_some() {
+                now = Seek::new(made);
+            }
+        }
+    }
+    now.name
+}
+
+/// The glyph a text has where `rule` makes something of `of`: an earlier lookup of its feature may have made `of`.
+fn typed<'r>(rules: &[&'r Read], rule: &Read, of: &'r str) -> &'r str {
+    let (mut now, mut done) = (Seek::new(of), rule.step);
+    for earlier in rules.iter().copied().rev().filter(|earlier| earlier.feature == rule.feature) {
+        if earlier.step < done
+            && let Some(from) = now.comes_from(earlier).filter(|from| *from != now.name)
+        {
+            done = earlier.step;
+            now = Seek::new(from);
+        }
+    }
+    now.name
+}
+
+/// The features that change `of`, each by its first rule for it, with what shows then, in the order they apply.
+fn changing<'r>(rules: &[&'r Read], font: &Font, of: &'r str) -> Vec<(&'r Read, &'r str)> {
+    let (mut seek, mut seen, mut out) = (Seek::new(of), HashSet::new(), Vec::new());
+    for rule in rules.iter().copied() {
+        if seek.becomes(rule).is_some_and(|made| made != of) && seen.insert(rule.feature.as_str()) {
+            let made = shown(rules, font, &rule.feature, of);
+            if made != of {
+                out.push((rule, made));
+            }
+        }
+    }
+    out
+}
+
+/// The form `made` that `rule` makes of `of`, which the rules `all` change.
+fn form_by(rule: &Read, of: &str, made: &str, all: &[(&Read, &str)]) -> Form {
+    let mut over: Vec<String> = Vec::new();
+    for (first, other) in all {
+        if first.step >= rule.step || over.len() >= MAX_NAMED {
+            break;
+        }
+        if *other != made && first.feature != rule.feature && !over.contains(&first.feature) {
+            over.push(first.feature.clone());
+        }
+    }
+    Form { glyph: made.to_string(), of: of.to_string(), feature: rule.feature.clone(), over }
+}
+
+/// What `glyph` is a form of, and the forms it has itself, one for each feature. Only rules a reader switches on count, that
+/// apply to every script and language and wherever the letter stands. Of an alternates rule it is the first glyph, which is the one
+/// that shows when the feature is on.
+pub(super) fn forms(s: &Session, glyph: &str) -> Result<(Option<Form>, Vec<Form>)> {
+    // Lookups are counted among all that change letters.
+    let read = read_rules(s, &CHANGES)?;
+    let font = s.font()?;
+    let kinds = [RuleKind::Single, RuleKind::Alternates];
+    let switched =
+        |rule: &&Read| kinds.contains(&rule.kind) && rule.everywhere && !rule.narrow && !rule.beside && optional(&rule.feature) && off(&rule.feature);
+    let rules: Vec<&Read> = read.iter().filter(switched).collect();
+    // Of several features the one the glyph is named for, and salt last, which repeats a set.
+    let ending = glyph.rsplit_once('.').map(|(_, ending)| ending);
+    let mut maker: Option<((bool, bool), &Read, &str)> = None;
+    let (mut seek, mut tried) = (Seek::new(glyph), 0);
+    for rule in rules.iter().copied() {
+        let rank = (ending != Some(rule.feature.as_str()), rule.feature == "salt");
+        if maker.is_some_and(|(best, ..)| rank >= best) {
+            continue;
+        }
+        let Some(of) = seek.comes_from(rule) else { continue };
+        tried += 1;
+        if tried > MAX_NAMED {
+            break;
+        }
+        let of = typed(&rules, rule, of);
+        if of != glyph && font.glyph(of).is_some() && shown(&rules, font, &rule.feature, of) == glyph {
+            maker = Some((rank, rule, of));
+        }
+    }
+    let is = maker.map(|(_, rule, of)| form_by(rule, of, glyph, &changing(&rules, font, of)));
+    let all = changing(&rules, font, glyph);
+    let mut has: Vec<Form> = all.iter().take(MAX_NAMED).map(|(rule, made)| form_by(rule, glyph, made, &all)).collect();
+    let salt = has.iter().find(|one| one.feature == "salt").map(|one| one.glyph.clone());
+    if salt.is_some_and(|salt| has.iter().any(|one| one.feature != "salt" && one.glyph == salt)) {
+        has.retain(|one| one.feature != "salt");
+    }
+    Ok((is, has))
 }
 
 /// A rule that joins letters into a glyph.
