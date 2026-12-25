@@ -9,7 +9,8 @@ until a maintainer publishes it.
 **State: prepared, no release made.** `.github/workflows/release.yml` calls the shared workflow and has
 never run. It does nothing outside the `storytold` organisation: there its one job runs, elsewhere it is
 skipped. Don't start it before this repository is there and the signing keys below exist.
-None of the package scripts has run yet (see "Not tried yet").
+The Linux x86_64 packages were built and tried (see "Tried"); the others have not been built (see "Not
+tried yet").
 
 ## What gets built
 
@@ -105,6 +106,8 @@ This needs the repository in `storytold`, the secrets above and a branch named `
   offered under Open With and no default is written for them: rank `Alternate` on macOS,
   `OpenWithProgids` on Windows, a `MimeType` entry on Linux. A Linux desktop without a default for a
   format may pick any app that lists it.
+- **On Windows, `glyphcraft.exe` prints nothing in a terminal**, `--version` and `--help` included. A start that
+  fails shows a message box. `glyphcraft-cli` prints as usual.
 - **`glyphcraft://` links** are not registered. The app takes one on its command line.
 - **The Windows portable zip** uses the same settings folder as the installed app, unless
   `GLYPHCRAFT_SETTINGS_DIR` names another.
@@ -127,6 +130,20 @@ GlyphCraft embeds nothing from craft-fonts or craft-i18n, so a build is the same
 `packaging/lint.sh` checks the shell scripts, the XML and property lists, the desktop entry, the
 AppStream metadata and the id, without a build. `actionlint` checks the workflow. It names the tools it did not find.
 
+## Tried
+
+On Linux x86_64, in Ubuntu 26.04 containers, with packages built on Ubuntu 26.04:
+
+- `packaging/linux/package.sh` makes the `.deb`, `.rpm`, `.tar.gz`, `.AppImage` and `.zsync`.
+- The `.deb` installs, replaces an older version and is removed. The settings stay. No file type stays registered.
+- The app opens a `.glyphcraft` file from the `.deb`, the `.tar.gz` and the `.AppImage`. The command line runs from
+  each, in the `.AppImage` through `--cli` and through a link.
+- Each file type is recognised by its name. A `.ttf` keeps another default app; without one GlyphCraft opens it.
+- Of the `.rpm`, only what it contains and requires was read. It was not installed.
+
+These packages need the glibc of Ubuntu 26.04. That those of the shared workflow, built on Ubuntu 22.04, start with
+glibc 2.35 is not shown by this.
+
 ## Not tried yet
 
 Each needs the platform. Do them on the first draft.
@@ -148,6 +165,8 @@ Each needs the platform. Do them on the first draft.
 | Windows arm64 | Install it on such a machine and start it |
 | Windows: a start that fails says why | In a terminal, run `glyphcraft.exe --control x`: a message box names the wrong port |
 | macOS: a double-click without the Start Window | Turn "Show window on startup" off, quit, double-click a `.glyphcraft` file. Expected from the code: the font opens beside an empty new one |
+| Linux: glibc 2.35 | Install the `.deb` of the draft on Ubuntu 22.04 and start GlyphCraft |
+| Linux: `.rpm` | On Fedora, `sudo dnf install` the file and start GlyphCraft |
 | Flatpak | Install the bundle, open a designspace file in the home folder: its UFO sources load |
 | Linux aarch64, FreeBSD | Unpack the `.tar.gz`, run `bin/glyphcraft-cli --version` and `bin/glyphcraft` |
 | FreeBSD `.pkg` | `pkg add` it on a machine with a desktop and start GlyphCraft. Libraries loaded only at run time are not declared; the shared workflow takes them from `packaging/freebsd/runtime-deps`, which does not exist yet |

@@ -16,10 +16,14 @@ maintainer: ${GLYPHCRAFT_MAINTAINER}
 vendor: Learning Machines LLC
 homepage: https://github.com/${REPO}
 license: MIT OR Apache-2.0
+# The first line is the summary that package lists show.
 description: |-
-  Open-source, native font editor and command-line font tools: draw, space and
-  kern glyphs, write feature code, and export static, variable and colour
-  fonts. The command line is glyphcraft-cli.
+  Font editor and command-line font tools
+  Draw, space and kern glyphs, write feature code, and export static, variable
+  and colour fonts. The command line is glyphcraft-cli.
+rpm:
+  # Otherwise the name of the machine that packs it.
+  buildhost: glyphcraft
 
 # The binaries link only glibc and libgcc_s directly. Windowing (X11/Wayland, xkbcommon) and the
 # GPU (Vulkan, EGL/GL) are loaded at runtime, so they are dependencies/recommendations here
