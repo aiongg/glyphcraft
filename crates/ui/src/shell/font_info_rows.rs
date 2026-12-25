@@ -149,12 +149,13 @@ fn gives_way(change: &FontChange, target: &Target) -> bool {
         return true;
     }
     let after = RowsAfter::of(change, target);
-    let same = |list: &[Row], row: &Row| list.iter().filter(|other| other.kind == row.kind && other.key == row.key).count();
-    after.lists.iter().any(|(old, new)| {
-        old.iter().any(|row| {
-            let param = matches!(row.kind, RowKind::Param);
-            let stays = |index: usize| after.row(&RowKey { param, key: row.key.clone(), index }).is_some_and(|now| now.index == index);
-            (0..same(old, row).min(same(new, row))).any(|index| !stays(index))
+    after.lists.iter().filter(|(old, new)| old != new).any(|(old, new)| {
+        old.iter().enumerate().any(|(at, row)| {
+            let same = |other: &&Row| other.kind == row.kind && other.key == row.key;
+            let index = old.iter().take(at).filter(same).count();
+            let key = RowKey { param: matches!(row.kind, RowKind::Param), key: row.key.clone(), index };
+            // One past the end of the new list leaves its field to nobody.
+            index < new.iter().filter(same).count() && after.row(&key).is_none_or(|now| now.index != index)
         })
     })
 }
