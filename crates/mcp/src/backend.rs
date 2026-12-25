@@ -181,7 +181,13 @@ impl Headless {
                 let inner = params.get("params").cloned().filter(|p| !p.is_null()).unwrap_or_else(|| json!({}));
                 json!({"result": session.preview(command, &inner).map_err(error)?})
             }
-            "interaction.commit" => json!({"changed": session.commit().map_err(error)?}),
+            "interaction.commit" => {
+                let changed = session.commit().map_err(error)?;
+                match session.committed() {
+                    Some(result) => json!({"changed": changed, "result": result}),
+                    None => json!({"changed": changed}),
+                }
+            }
             "interaction.cancel" => {
                 session.cancel().map_err(error)?;
                 json!({"cancelled": true})

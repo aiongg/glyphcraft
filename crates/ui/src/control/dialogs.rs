@@ -29,7 +29,8 @@ fn set(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     form::set(app, field, value)
 }
 
-/// `{}` → `{confirmed, changed, command, params}`, or `{confirmed, command, params, result}` for a run-on-OK dialog.
+/// `{}` → `{confirmed, changed, command, params}`, with `result` when OK ran the command once more for a check its previews left out,
+/// or `{confirmed, command, params, result}` for a run-on-OK dialog.
 fn confirm(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
     form::confirm(app)
 }

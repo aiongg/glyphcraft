@@ -386,15 +386,19 @@ says how each goes to the other masters.
 - A command that works out on each drawing how many nodes there are (Remove Overlap, Roughen, Extrude) can leave Bold with as many
   nodes as Regular, but not the same ones. Then the message says after whatever else there is to say: "The nodes in Bold no longer match, so weights in between are
   distorted.", with Undo.
-- When such a command leaves as many nodes and it isn't sure which of them belong together, or there are too many nodes to tell,
-  Bold stays as it was before the command, and the message says so: "Unchanged in Bold, because the nodes might no longer match.",
-  with Undo; with several glyphs "…: a, b.", with the button that shows them. In Batch Edit the row of the glyph has "Nodes might not match". The command can be done in Bold by
-  itself.
-- What this does not catch: two nodes at the ends of one long line can be taken for the same one, so Offset Curve on an I with serifs
-  drawn as five overlapping bars can pair them wrongly without a message. New nodes of Extrude and Hatch may sit elsewhere on the
-  same curve in each master and are not checked. Now and then a master that would have been fine stays as it was, most often after
-  Intersect. A layer with hints whose shapes only stand in another order counts as distorted. Of a path that crosses itself, Erase
-  Open Corners can keep one half in one master and the other half in the next.
+- When such a command leaves as many nodes but the weight halfway between the two masters would be drawn wrong, Bold stays as it was
+  before the command, and the message says so: "Unchanged in Bold, because the nodes might no longer match.", with Undo; with several
+  glyphs "…: a, b.", with the button that shows them. In Batch Edit the row of the glyph has "Nodes might not match". The command can
+  be done in Bold by itself. Offset Curve, Remove Overlap, Subtract, Intersect, Round Corners, Erase Open Corners and Extrude are
+  checked by that drawing halfway. The others go by where their nodes are, and so do these where the drawing halfway can't take the
+  command, or doesn't change by it.
+- The drawing halfway takes the command once more for each master, so the preview of a dialog goes by the nodes (that of Extrude has
+  no check), and OK makes the full one. Its answer counts: Bold can go back to what it was before the dialog, with the message, or
+  change although the preview left it as it was.
+- What this does not catch: Hatch is not checked, since its lines stand elsewhere at each weight. Where the nodes alone are looked
+  at, two at the ends of one long line can be taken for the same one. A small fault, such as a thin side face of Extrude, goes
+  through: the outline halfway may be up to 1.6 units off on the mean. Of a path that crosses
+  itself, Erase Open Corners can keep one half in one master and the other half in the next.
 - In the browser a glyph of the same name in another open font counts as the same glyph when it is pasted.
 - After Correct Path Direction the paths of masters that match run alike, as the drawing in use needs it: a counter that reaches
   over the edge in Bold only stays a counter there. A master that is built differently goes by its own drawing.
