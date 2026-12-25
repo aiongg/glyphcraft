@@ -1659,6 +1659,8 @@ lose data.
 | An embedded image or SVG file is not checked to be the format its table expects | `crates/engine` (assets) | M11.8, M11.10 |
 | After Fix All, "New" leaves out a check with a cap that finds more than 100 results: its one summary is a note | `crates/ui` (`places/edit/checks/digest.rs`) | when it matters |
 | A repair that changes a glyph and settles none of its faults counts in "Fixed in N glyphs"; "Faults left" is told as well | `crates/ui` (`places/edit/checks/digest.rs`), `audit.fix` | when it matters |
+| Each new theme look is leaked (about 200 bytes), also one that was made before once 256 others came between: `Look::of` hands out `&'static Look` | `crates/ui/src/places/looks.rs` | after the batch of GL-1.614 is joined |
+| A font behind a glyph that is a folder (UFO) is read once, and a designspace again only when its own file changes: the look at the disk is of single files (`kept_files`) | `crates/ui/src/places/edit/layers/behind.rs` | when it matters |
 
 ## Waiting on the owner
 
