@@ -822,11 +822,12 @@ impl StackDialog for BatchDialog {
 /// Opens the dialog a shell command asked for and does what its buttons ask.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let _ = host.take::<BatchDialog>();
-    if let Some(kind) = app.view.kerning.batch.take()
-        && host.get_mut::<BatchDialog>().is_none()
-    {
+    if let Some(kind) = app.view.kerning.batch.take() {
         let given = std::mem::take(&mut app.view.kerning.batch_given);
-        host.open(BatchDialog::new(kind, given, app));
+        // A request that names something replaces the open dialog; a bare one keeps what was set in it.
+        if given != Given::default() || host.get_mut::<BatchDialog>().is_none() {
+            host.open(BatchDialog::new(kind, given, app));
+        }
     }
     let Some(dialog) = host.get_mut::<BatchDialog>() else {
         app.view.kerning.batch_open = None;
