@@ -52,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Compare Sources",
             [],
             None,
-            "{a: path, b: path, parts?: [\"glyphs\"|\"info\"|\"masters\"|\"instances\"|\"axes\"|\"kerning\"|\"features\"], glyphs?: [item], tolerance?: number} compare two source files (.glyphs, .glyphspackage, .glyphcraft, UFO, designspace; the two may differ in format) and list every change from A to B. Glyphs match by name, and a glyph only one side has is matched as renamed when its outlines and code points are unchanged; masters and instances match by axis location, then by name; axes by tag. Per glyph: name, code points, export, glyph info, other layers, and per master the width, outlines, components, anchors and layer info; kerning pairs per master and direction, kerning groups (per glyph) and contexts; Font Info fields, custom parameters and properties; each field of masters, instances and axes; feature, class and prefix code and glyph groups; the order of each list. glyphs: only these glyphs, as glyph-list items (names, glyph ids, `U+XXXX`, ranges `A..Z` or `U+0041..U+0043`, `re:PATTERN`, `*`) picked in A and in B (kerning pairs are not filtered); tolerance: widths, outlines, components and anchors closer than this many units count as equal (default 0). Each change has an id that source.merge takes; it changes when either value changes. Nothing is written → {same: bool, changes: [{id, part, kind: \"added\"|\"removed\"|\"renamed\"|\"changed\", glyph?, master?, field?, a?, b?}], summary: {part: count}}",
+            "{a: path, b: path, parts?: [\"glyphs\"|\"info\"|\"masters\"|\"instances\"|\"axes\"|\"kerning\"|\"features\"], glyphs?: [item], tolerance?: number} compare two source files (.glyphs, .glyphspackage, .glyphcraft, UFO, designspace; the two may differ in format) and list every change from A to B. Glyphs match by name, and a glyph only one side has is matched as renamed when its code points, and its outlines at the masters both have, are unchanged; masters and instances match by axis location, then by name; axes by tag. Per glyph: name, code points, export, glyph info, other layers, and per master the width, outlines, components, anchors and layer info; kerning pairs per master and direction, kerning groups (per glyph) and contexts; Font Info fields, custom parameters and properties; each field of masters, instances and axes; feature, class and prefix code and glyph groups; the order of each list. glyphs: only these glyphs, as glyph-list items (names, glyph ids, `U+XXXX`, ranges `A..Z` or `U+0041..U+0043`, `re:PATTERN`, `*`) picked in A and in B (kerning pairs are not filtered); tolerance: widths, outlines, components and anchors closer than this many units count as equal (default 0). Each change has an id that source.merge takes; it changes when either value changes. Nothing is written → {same: bool, changes: [{id, part, kind: \"added\"|\"removed\"|\"renamed\"|\"changed\", glyph?, master?, field?, a?, b?}], summary: {part: count}}",
             always,
             diff
         ).files(const { &[FileParam::read("a"), FileParam::read("b")] }),
@@ -61,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Sources",
             [],
             None,
-            "{base: path, other: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} compare BASE with OTHER as source.diff does (parts, glyphs and tolerance as there) and apply the chosen changes from OTHER to a copy of BASE: the ids source.diff returned, or \"all\". The result is checked and written in BASE's format to output (or BASE.merged in outputDir or beside BASE); BASE itself is replaced only with inPlace, and OTHER never. All or nothing: an id that is not among the changes as the sources are now (one of them changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then nothing is written. A designspace is not written where its UFOs would replace BASE's (unless inPlace) or OTHER's. An intermediate layer the merge puts where another source of its glyph stands is left out of interpolation, as glyph.setSourceActive does it, with a warning, and masters it puts at one place are named in one. The instances that an export puts into one style-linked family stay in one when the merge gives an instance or the family another name, unless everything is taken → {applied: [id], output: path, format, losses, warnings?: [string]}",
+            "{base: path, other: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} compare BASE with OTHER as source.diff does (parts, glyphs and tolerance as there) and apply the chosen changes from OTHER to a copy of BASE: the ids source.diff returned, or \"all\". The result is checked and written in BASE's format to output (or BASE.merged in outputDir or beside BASE); BASE itself is replaced only with inPlace, and OTHER never. All or nothing: an id that is not among the changes as the sources are now (one of them changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then nothing is written. A designspace is not written where its UFOs would replace BASE's (unless inPlace) or OTHER's. An intermediate layer the merge puts where another source of its glyph stands is left out of interpolation, as glyph.setSourceActive does it, with a warning, and masters it puts at one place are named in one. What the changes taken leave under the old name of a glyph they rename (kerning pairs; components, metrics keys and hints of other glyphs) follows the glyph, except what OTHER has under the old name too. The instances that an export puts into one style-linked family stay in one when the merge gives an instance or the family another name, unless everything is taken → {applied: [id], output: path, format, losses, warnings?: [string]}",
             always,
             merge
         ).files(const { &[FileParam::read("base"), FileParam::read("other"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -79,7 +79,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Changes from File",
             [],
             None,
-            "{path: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number} compare the active document with a source file as document.compareWithFile does (with the same parts, glyphs and tolerance) and apply the chosen changes from the file to the document as one undo step: the ids document.compareWithFile returned, or \"all\". All or nothing: an id that is not among the changes as the document and the file are now (either changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then the document is unchanged. A locked glyph whose drawing the changes would alter is left as it is, except that it follows the glyphs it uses to their new names, and listed (with masters or axes among the changes, the merge is refused instead). The document's locks stay on: a glyph the file has unlocked is named in warnings. Intermediate layers and masters that come to one place, and instances or families with a new name, are treated as in source.merge. Nothing is written to disk → {applied: [id], skipped?: [{glyph, reason}], warnings?: [string]}",
+            "{path: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number} compare the active document with a source file as document.compareWithFile does (with the same parts, glyphs and tolerance) and apply the chosen changes from the file to the document as one undo step: the ids document.compareWithFile returned, or \"all\". All or nothing: an id that is not among the changes as the document and the file are now (either changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then the document is unchanged. A locked glyph whose drawing the changes would alter is left as it is, except that it takes the name the file gives it and follows the glyphs it uses to their new names, and is listed (with masters or axes among the changes, the merge is refused instead). The document's locks stay on: a glyph the file has unlocked is named in warnings. Intermediate layers and masters that come to one place, and glyphs, instances or families with a new name, are treated as in source.merge. Nothing is written to disk → {applied: [id], skipped?: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             merge_from_file
         ).files(const { &[FileParam::read("path")] }),
@@ -247,8 +247,9 @@ fn report_warnings(reply: &mut Value, warnings: Vec<String>) {
 }
 
 /// Takes the changes that would alter the drawing of a locked glyph of `base` out of `chosen`,
-/// every change of that glyph's layers and fields with them, and returns the glyphs' `skipped`
-/// entries. A new set of masters or axes needs every glyph, so with either chosen nothing is
+/// every change of that glyph's layers and fields with them but its name, and returns the glyphs'
+/// `skipped` entries, under the names they get. The name stays because the lock does not hold it, and
+/// the other changes, such as those of its kerning and of its composites, use it. A new set of masters or axes needs every glyph, so with either chosen nothing is
 /// taken out, and a locked glyph the file changes refuses the whole merge.
 #[cfg(not(target_arch = "wasm32"))]
 fn leave_locked(base: &Font, other: &Font, chosen: &mut Vec<&Change>) -> Vec<Value> {
@@ -272,10 +273,12 @@ fn leave_locked(base: &Font, other: &Font, chosen: &mut Vec<&Change>) -> Vec<Val
         }
     }
     chosen.retain(|c| match &c.place {
+        Place::GlyphField { field: "name", .. } => true,
         Place::Layer { a, .. } | Place::GlyphField { a, .. } => !held.contains(a),
         _ => true,
     });
-    held.iter().filter_map(|&a| mine.get(a)).map(|g| super::common::locked_entry(&g.name)).collect()
+    let renamed: HashMap<String, String> = apply::renamed(base, other, chosen).into_iter().map(|r| (r.from, r.to)).collect();
+    held.iter().filter_map(|&a| mine.get(a)).map(|g| super::common::locked_entry(renamed.get(&g.name).unwrap_or(&g.name))).collect()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
