@@ -530,8 +530,9 @@ impl Work<'_> {
                 wrong.set(wrong.get() || !fits);
             }
             let kind = kind(found.english, key);
-            // `step {step}: {why}`
-            let is_digits = value.bytes().all(|b| b.is_ascii_digit());
+            // `step {step}: {why}`, but not `Add {name}`: a file can be called Add 2.
+            let alone = found.captures.len() < 2;
+            let is_digits = !alone && value.bytes().all(|b| b.is_ascii_digit());
             let is_name = !is_digits && matches!(kind, ValueKind::Kept | ValueKind::Name | ValueKind::Title);
             wrong.set(wrong.get() || (whose == Whose::Unknown && is_name && own_words(found.english) < 2));
             let shown = match kind {
@@ -547,9 +548,11 @@ impl Work<'_> {
                     if found.english.ends_with(&format!(": {{{key}}}")) {
                         return self.translated(value, Whose::Ours, depth);
                     }
-                    // `Clean Up {count}` is no template for a layer called Clean Up Stems.
-                    let is_number = value.contains(|c: char| c.is_ascii_digit()) && !value.contains(char::is_alphabetic);
-                    wrong.set(wrong.get() || !is_number);
+                    // `Clean Up {count}` is no template for a layer called Clean Up Stems. The engine has `2 links` and quoted keys in
+                    // such places too.
+                    let is_count = value.trim_start_matches(['-', '−', '+']).starts_with(|c: char| c.is_ascii_digit());
+                    let fits = value.starts_with('`') || (is_count && !(alone && value.contains(char::is_alphabetic)));
+                    wrong.set(wrong.get() || !fits || value.contains(": "));
                     None
                 }),
                 ValueKind::List => self.parts(value, if value.contains("; ") { "; " } else { ", " }, depth),
