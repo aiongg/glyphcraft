@@ -1565,7 +1565,13 @@ impl Place for Glyphs {
                 if name != typed
                     && let Some(words) = &self.words
                 {
-                    cx.say(fill(&fill(words.usual_name.as_str(), "name", name), "typed", typed));
+                    let usual = fill(&fill(words.usual_name.as_str(), "name", name), "typed", typed);
+                    // This stands in the place of the command's own notice.
+                    let said = match cx.app.notice("glyph.rename", reply) {
+                        Some(told) => format!("{usual} · {}", told.shown),
+                        None => usual,
+                    };
+                    cx.say(said);
                 }
             }
             "made" => {
