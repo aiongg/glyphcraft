@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::Font;
+use glyphcraft_engine::model::{Component, Font, Glyph, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -179,6 +179,51 @@ fn a_locked_glyph_the_file_renames_is_not_redrawn_or_unlocked() {
     assert!(e.contains("glyph `A` is locked"), "{e}");
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A locked composite stays as it is when the file renames its base, and goes on using it; what else the file did to the
+/// composite is left out.
+#[test]
+fn a_locked_composite_keeps_its_base_when_a_merge_renames_it() {
+    for moved in [false, true] {
+        let d = dir(if moved { "locked-composite-moved" } else { "locked-composite" });
+        let path = d.join("sample.glyphcraft");
+        let mut s = Session::new();
+        s.add_document(Font::new("Sample"), None).unwrap();
+        let triangle = json!([{"x": 0, "y": 0, "type": "line"}, {"x": 90, "y": 0, "type": "line"}, {"x": 0, "y": 70, "type": "line"}]);
+        run(&mut s, "path.addPath", json!({ "glyph": "A", "nodes": triangle }));
+        s.edit("a composite", |f| {
+            f.glyph_mut("B")?.layers[0].shapes.push(Shape::Component(Component::new("A", 40.0, 0.0)));
+            Ok(())
+        })
+        .unwrap();
+        run(&mut s, "glyph.toggleLocked", json!({ "glyphs": ["B"], "locked": true }));
+        run(&mut s, "file.saveAs", json!({ "path": path }));
+        let mut other = Session::new();
+        run(&mut other, "file.open", json!({ "path": path }));
+        run(&mut other, "glyph.rename", json!({ "glyph": "A", "newName": "A.file" }));
+        if moved {
+            run(&mut other, "glyph.toggleLocked", json!({ "glyphs": ["B"], "locked": false }));
+            other
+                .edit("moved", |f| {
+                    f.glyph_mut("B")?.layers[0].shapes = vec![Shape::Component(Component::new("A.file", 70.0, 0.0))];
+                    Ok(())
+                })
+                .unwrap();
+        }
+        run(&mut other, "file.save", json!({}));
+
+        let mut wanted = Glyph::clone(s.font().unwrap().glyph("B").unwrap());
+        for shape in &mut wanted.layers[0].shapes {
+            if let Shape::Component(c) = shape {
+                c.glyph = "A.file".into();
+            }
+        }
+        let r = run(&mut s, "document.mergeFromFile", json!({ "path": path, "take": "all" }));
+        assert!(s.font().unwrap().glyph("A").is_none(), "{r}");
+        assert_eq!(**s.font().unwrap().glyph("B").unwrap(), wanted, "moved in the file: {moved}, {r}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
 
 #[test]

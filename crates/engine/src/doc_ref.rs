@@ -234,7 +234,7 @@ fn name_fonts(docs: &[DocState], command: &str, params: &mut Value, depth: u32) 
         }
         return;
     }
-    let steps = crate::extensions::steps_at(command);
+    let steps = crate::extensions::steps_at(command, params);
     if steps.is_empty() || depth >= crate::MAX_DEPTH {
         return;
     }

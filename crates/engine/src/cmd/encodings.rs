@@ -81,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Glyphs by Name List…",
             ["Font"],
             None,
-            "{namelist?: path | \"nice\" | \"production\", text?: string (a name list's lines, in place of namelist; exactly one of the two), glyphs?: [names] (default every glyph), updateReferences?: bool (default true), updateFeatureCode?: bool (default false), createMissing?: bool (default false)} renames each glyph to the name the name list gives the glyph's first code point (a glyph whose first code point the list does not name keeps its name); an unencoded glyph whose name is a renamed glyph's name plus a suffix follows it (uni0041.sc becomes A.sc). A name list is a text file of lines `0x0041 A`, `U+0041 A`, `A;0041` or a bare name `A`; nice and production are the glyph data's names. updateReferences renames components, metrics keys, kerning, groups and the glyphOrder parameter too; false leaves them all, and stillUsed lists them. updateFeatureCode, whatever updateReferences says, rewrites the glyph names in hand-written feature code as glyph.rename does. Glyphs keep their code points and places. createMissing adds an empty glyph without a code point, in every master, for each bare name of the list that no glyph has after the renaming (all of them, whatever `glyphs` says; a list of bare names only is then accepted); the renames and the new glyphs are one undo step. Refused whole when a new name breaks the naming rules or is taken → {renamed: [{from, to}], created: [names], updated: [{name, place}], stillUsed: [{name, place}]}",
+            "{namelist?: path | \"nice\" | \"production\", text?: string (a name list's lines, in place of namelist; exactly one of the two), glyphs?: [names] (default every glyph), updateReferences?: bool (default true), updateFeatureCode?: bool (default false), createMissing?: bool (default false)} renames each glyph to the name the name list gives the glyph's first code point (a glyph whose first code point the list does not name keeps its name); an unencoded glyph whose name is a renamed glyph's name plus a suffix follows it (uni0041.sc becomes A.sc). A name list is a text file of lines `0x0041 A`, `U+0041 A`, `A;0041` or a bare name `A`; nice and production are the glyph data's names. updateReferences renames components, metrics keys, kerning, groups and the glyphOrder parameter too; false leaves them all, and stillUsed lists them; it is refused when a locked glyph uses a renamed one, since that would change its drawing. updateFeatureCode, whatever updateReferences says, rewrites the glyph names in hand-written feature code as glyph.rename does. Glyphs keep their code points and places. createMissing adds an empty glyph without a code point, in every master, for each bare name of the list that no glyph has after the renaming (all of them, whatever `glyphs` says; a list of bare names only is then accepted); the renames and the new glyphs are one undo step. Refused whole when a new name breaks the naming rules or is taken → {renamed: [{from, to}], created: [names], updated: [{name, place}], stillUsed: [{name, place}]}",
             has_doc,
             rename_by_namelist
         ).files(const { &[FileParam::read("namelist").keywords(&["nice", "production"])] })
@@ -991,7 +991,11 @@ pub fn resolve_documents(s: &Session, refs: Option<&Value>) -> std::result::Resu
     let Some(refs) = refs.filter(|v| !v.is_null()) else {
         return Ok(docs.iter().take(MAX_COMPARE_FONTS).map(|d| d.id).collect());
     };
-    let list = refs.as_array().ok_or("`fonts` must be a list of open documents (positions, titles, paths or references)")?;
+    // One name that stands alone is a list of one, as in `shared::font_list`.
+    let list = match refs {
+        one @ Value::String(_) => std::slice::from_ref(one),
+        refs => refs.as_array().ok_or("`fonts` must be a list of open documents (positions, titles, paths or references)")?.as_slice(),
+    };
     if list.len() > MAX_COMPARE_FONTS {
         return Err(format!("`fonts` holds {} documents; at most {MAX_COMPARE_FONTS} are compared", list.len()));
     }
