@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use super::common::grid;
 use super::corner_helpers::{default_ink_trap_width, default_loop_size, to_contour, to_path};
 use super::corner_sizes::{self, Geometric};
+use super::keep_marks::Marks;
 use super::node::group;
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
@@ -86,7 +87,7 @@ pub struct MadeCorner {
 
 /// The corner of `path` that the on-curve node `node` belongs to.
 pub fn corner_at(font: &Font, path: &Path, node: usize) -> Option<MadeCorner> {
-    corner_on(path, node, grid(font))
+    corner_on(&path.settled(), node, grid(font))
 }
 
 fn corner_on(path: &Path, node: usize, step: f64) -> Option<MadeCorner> {
@@ -110,7 +111,7 @@ fn corner_on(path: &Path, node: usize, step: f64) -> Option<MadeCorner> {
 
 /// Whether the node `node` of `path` is a corner that can be cut.
 pub fn is_corner(path: &Path, node: usize) -> bool {
-    path.nodes.len() <= corner_sizes::MAX_POINTS && corner_fit(&to_contour(path), node).is_some()
+    path.nodes.len() <= corner_sizes::MAX_POINTS && corner_fit(&to_contour(&path.settled()), node).is_some()
 }
 
 /// The nodes that `path.setCorner` selects once it made the corners at `nodes` of `path` into `kind`, sharp without one.
@@ -416,6 +417,9 @@ pub(super) fn remember(
     let mut corners = corners.to_vec();
     corners.sort_unstable();
     corners.dedup();
+    // The places the outline has: a super-smooth node beside the corner may be drawn elsewhere in one of the two.
+    let (sharp, now) = (sharp.settled(), cut.settled().into_owned());
+    let (sharp, cut_nodes) = (&*sharp, &now.nodes);
     let extra = cut.nodes.len().checked_sub(sharp.nodes.len()).filter(|extra| *extra > 0)?;
     if corners.is_empty() || !extra.is_multiple_of(corners.len()) || cut.closed != sharp.closed {
         return None;
@@ -424,9 +428,9 @@ pub(super) fn remember(
     // Where the node `n` is after the cut; of a corner, its first point.
     let after = |n: usize| n + each * corners.partition_point(|c| *c < n);
     let same = sharp.nodes.iter().enumerate().all(|(n, was)| {
-        let Some(now) = cut.nodes.get(after(n)) else { return false };
+        let Some(now) = cut_nodes.get(after(n)) else { return false };
         if corners.binary_search(&n).is_ok() {
-            was.on_curve() && now.on_curve() && cut.nodes.get(after(n) + each).is_some_and(Node::on_curve)
+            was.on_curve() && now.on_curve() && cut_nodes.get(after(n) + each).is_some_and(Node::on_curve)
         } else {
             now.kind == was.kind && (!was.on_curve() || now.point().distance(was.point()) <= SAME)
         }
@@ -437,11 +441,11 @@ pub(super) fn remember(
     let mut records = Vec::with_capacity(corners.len());
     for &corner in &corners {
         let (start, end) = (after(corner), after(corner) + each);
-        let from = cut.nodes.get(start)?.point() - sharp.nodes.get(corner)?.point();
+        let from = cut_nodes.get(start)?.point() - sharp.nodes.get(corner)?.point();
         // The places of the sharp path too count from the first node of the cut corner.
         let was = |of: &[usize]| places(sharp, corner, of).into_iter().map(|p| p - from).collect::<Vec<Vec2>>();
-        let pair = |on: bool| Pair { now: places(cut, start, &arm(cut, if on { end } else { start }, on)), was: was(&arm(sharp, corner, on)) };
-        let own = Pair { now: places(cut, start, &run(cut, start, each + 1)), was: was(&[corner]) };
+        let pair = |on: bool| Pair { now: places(&now, start, &arm(&now, if on { end } else { start }, on)), was: was(&arm(sharp, corner, on)) };
+        let own = Pair { now: places(&now, start, &run(&now, start, each + 1)), was: was(&[corner]) };
         records.push((start, end, Record { kind, size: size(corner), before: pair(false), corner: own, after: pair(true) }));
     }
     for (start, _, record) in &records {
@@ -465,8 +469,23 @@ pub(super) fn fitting(path: &Path, corner: usize, kind: CornerKind, size: f64) -
 // ── The command ─────────────────────────────────────────────────────────────────────────────────
 
 /// `path` with the corners at `nodes` cut into `kind`, sharp without one, and what to select of them; `None` where no node
-/// is of a corner.
+/// is of a corner. The super-smooth nodes that are left stay so.
 fn recut(
+    path: &Path,
+    nodes: Vec<usize>,
+    kind: Option<CornerKind>,
+    size: f64,
+    step: f64,
+) -> std::result::Result<Option<(Path, Vec<usize>)>, po::PathOpError> {
+    let mut made = recut_settled(&path.settled(), nodes, kind, size, step)?;
+    if let Some((made, _)) = &mut made {
+        Marks::of([path]).put(made, step);
+    }
+    Ok(made)
+}
+
+/// [`recut`] of a path in its settled form.
+fn recut_settled(
     path: &Path,
     nodes: Vec<usize>,
     kind: Option<CornerKind>,

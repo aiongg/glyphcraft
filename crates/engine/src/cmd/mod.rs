@@ -140,6 +140,7 @@ mod instance_preview;
 mod instances;
 mod interpolation;
 mod joined_forms;
+pub(crate) mod keep_marks;
 mod kern_carry;
 mod kerning;
 mod kerning_batch_plan;

@@ -517,6 +517,7 @@ fn path_bounds(layer: &Layer) -> Option<Rect> {
     let mut out: Option<Rect> = None;
     for shape in &layer.shapes {
         let Shape::Path(path) = shape else { continue };
+        let path = path.resolved();
         let on_curve = path.nodes.iter().filter(|n| n.kind != NodeKind::OffCurve).map(|n| Point::new(n.x, n.y));
         let mut boxes: Vec<Rect> = glyphcraft_geom::bounds(on_curve).into_iter().collect();
         if let Ok(bez) = path.to_bez() {

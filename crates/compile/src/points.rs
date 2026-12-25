@@ -84,13 +84,14 @@ struct Pt {
     contour: usize,
 }
 
-/// The nodes of `layer`'s paths (paths only, in shape order), as (position, on-curve).
+/// The nodes of `layer`'s paths (paths only, in shape order) where the outline has them, as (position,
+/// on-curve).
 fn source_nodes(layer: &Layer) -> Vec<Vec<(Point, bool)>> {
     layer
         .shapes
         .iter()
         .filter_map(|s| match s {
-            Shape::Path(p) => Some(p.nodes.iter().map(|n| (n.point(), n.on_curve())).collect()),
+            Shape::Path(p) => Some(p.resolved().nodes.iter().map(|n| (n.point(), n.on_curve())).collect()),
             _ => None,
         })
         .collect()

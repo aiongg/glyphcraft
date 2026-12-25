@@ -1476,6 +1476,9 @@ fn order_children(children: &mut Vec<Element>, x: &Extra) {
 fn write_shape(shape: &Shape, style: &Style, glyph: &str, format: u32, ids: &mut HashSet<String>) -> Result<Element> {
     match shape {
         Shape::Path(p) => {
+            // A super-smooth node is an ordinary one where the outline passes it; what gives it back
+            // is in the lib (`shapedata`).
+            let p = &*p.resolved();
             let mut contour = contour_el(p, format);
             if format >= 2 {
                 allow(&mut contour, ids);

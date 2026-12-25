@@ -20,6 +20,7 @@ use super::*;
 mod interpolatable;
 mod locations;
 mod strokes;
+mod super_smooth;
 mod threads;
 
 fn rect(w: f64) -> Shape {
