@@ -452,6 +452,77 @@ fn listed_layers_get_their_directions_right_each_by_its_own_need() {
     assert_eq!(reply["matched"], json!([{"glyph": "n", "layer": "m03"}]));
 }
 
+/// A glyph that lacks one of the named layers, and a kept version among them, take nothing from the masters that match.
+#[test]
+fn listed_layers_are_made_together_where_one_is_missing_or_stands_alone() {
+    let mut s = font(3);
+    for (layer, size) in [("m01", 60), ("m02", 9000), ("m03", 600)] {
+        s.execute("path.addEllipse", &json!({"glyph": "n", "layer": layer, "x": 0, "y": 0, "width": size, "height": size})).unwrap();
+    }
+    s.edit("layers", |font| {
+        let mut glyph = font.glyph_mut("n")?;
+        let mut kept = glyph.layers[2].clone();
+        kept.id = "kept".into();
+        glyph.layers.push(kept);
+        let mut less = glyph.layers.clone();
+        less.remove(0);
+        font.glyph_mut("o")?.layers = less;
+        Ok(())
+    })
+    .unwrap();
+    let steps =
+        json!([{"command": "path.convertToQuadratic", "params": {"glyphs": ["n", "o"], "layers": ["m01", "m02", "m03", "kept"], "tolerance": 0.5}}]);
+    let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": "listed"})).unwrap();
+    assert_eq!(reply["apart"], json!([]), "{reply}");
+    let font = s.font().unwrap();
+    for layer in ["n", "o"].iter().flat_map(|name| &font.glyph(name).unwrap().layers) {
+        let quadratic = |shape: &Shape| matches!(shape, Shape::Path(path) if path.nodes.iter().all(|node| node.kind != NodeKind::Curve));
+        assert!(layer.shapes.iter().all(quadratic), "{}: {reply}", layer.id);
+    }
+}
+
+/// Two masters that come out with as many nodes by chance, but not with the same ones, are named, and no mark stays in the font.
+#[test]
+fn masters_with_other_nodes_at_the_same_places_are_named() {
+    let bar = |w: f64, h: f64| Path::new(true, [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|(x, y)| Node::new(x, y, NodeKind::Line)).into());
+    for (height, twisted) in [(120.0, true), (236.0, false)] {
+        let mut s = with_paths(&[bar(120.0, 240.0), bar(if twisted { 240.0 } else { 118.0 }, height)]);
+        let rough = json!({"glyph": "n", "layer": "m01", "segmentLength": 50, "horizontal": 5, "vertical": 5, "seed": 1});
+        let (changed, _, reply) = every(&mut s, "filter.roughen", rough);
+        assert_eq!(changed, ["m01", "m02"], "{reply}");
+        let count = |layer: &Layer| points(layer).len();
+        assert_eq!(count(&n(&s).layers[0]), count(&n(&s).layers[1]), "{reply}");
+        let named = if twisted { json!([{"glyph": "n", "layer": "m02", "name": "Master 2", "why": "twisted"}]) } else { json!([]) };
+        assert_eq!(reply["apart"], named);
+        assert!(!json!(n(&s).layers).to_string().contains(super::marks::KEY));
+    }
+}
+
+/// A counter that reaches over the edge in one master only runs the same way in both afterwards: the one in hand decides.
+#[test]
+fn a_counter_that_crosses_the_edge_in_one_master_still_matches() {
+    let bar = |x: f64, w: f64| Path::new(true, [(x, x), (x + w, x), (x + w, x + w), (x, x + w)].map(|(x, y)| Node::new(x, y, NodeKind::Line)).into());
+    for hand in ["m01", "m02"] {
+        let mut s = font(2);
+        each(&mut s, |nth, layer| {
+            let mut counter = bar([50.0, 250.0][nth], 100.0);
+            counter.reverse();
+            layer.shapes = vec![Shape::Path(bar(0.0, 300.0)), Shape::Path(counter)];
+        });
+        let (_, _, reply) = every(&mut s, "path.correctPathDirection", json!({"glyph": "n", "layer": hand}));
+        let ways = directions(&s);
+        assert_eq!(ways[0], ways[1], "{hand}: {reply}");
+        assert_eq!(ways[0].iter().filter(|way| **way).count(), if hand == "m01" { 1 } else { 2 }, "{hand}: {reply}");
+        let nodes = |nth: usize| -> Vec<Vec<bool>> {
+            // Each side by whether it runs to the right.
+            let glyph = n(&s);
+            let paths = glyph.layers[nth].shapes.iter().filter_map(|shape| if let Shape::Path(path) = shape { Some(path) } else { None });
+            paths.map(|path| path.nodes.iter().zip(path.nodes.iter().cycle().skip(1)).map(|(a, b)| b.x > a.x).collect()).collect()
+        };
+        assert_eq!(nodes(0), nodes(1), "{hand}: {reply}");
+    }
+}
+
 /// Anchors alone make no drawing: a master the glyph has none for gets no empty one.
 #[test]
 fn anchors_are_not_set_where_nothing_is_drawn() {

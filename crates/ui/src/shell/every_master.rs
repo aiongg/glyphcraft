@@ -135,6 +135,9 @@ craft::ui::words! {
         turned: "glyphcraftEveryMaster.turned" = "Turned";
         /// After the first sentence, when a master was drawn in another way before; `{master}` may be several names.
         redrawn: "glyphcraftEveryMaster.redrawn" = "The drawing in {master} was replaced.";
+        /// The same number of nodes, but not the same ones; `{master}` may be several names.
+        twisted: "glyphcraftEveryMaster.twisted" = "The nodes in {master} no longer pair up, so weights in between are distorted.";
+        twisted_in: "glyphcraftEveryMaster.twistedIn" = "The nodes in {master} no longer pair up, so weights in between are distorted: {names}.";
         /// The last two of several names.
         and: "glyphcraftEveryMaster.and" = "{a} and {b}";
         started: "glyphcraftEveryMaster.started" = "Start node set";
@@ -498,7 +501,8 @@ pub fn message((before, font): (&Font, &Font), doc: Option<&Doc>, asked: &Comman
     let count = if id == FROM_SELECTION { total.saturating_sub(left_alone()) } else { masters.len() };
     let put = |text: &str| text.replace("{done}", &done).replace("{count}", &count.to_string()).replace("{total}", &total.to_string());
     let undo = || Some((words.undo.as_str().to_string(), vec![CommandRef::new("edit.undo")]));
-    let apart = list("apart").next().and_then(|entry| entry.get("glyph")?.as_str());
+    let twisted = |entry: &&Value| entry.get("why").and_then(Value::as_str) == Some("twisted");
+    let apart = list("apart").find(|entry| !twisted(entry)).and_then(|entry| entry.get("glyph")?.as_str());
     let quiet = QUIET.contains(&id);
     let left_out = names.iter().filter(|glyph| !each_way && (same(glyph) || locks.as_ref().is_some_and(|locks| locks.keeps_part_of(glyph))));
     let left_out = left_out.map(|glyph| (*glyph).to_string()).collect();
@@ -566,6 +570,14 @@ pub fn message((before, font): (&Font, &Font), doc: Option<&Doc>, asked: &Comman
     }
     if let Some(apart) = apart {
         return Some(Told { words: format!("{said}. {}", unavailable(font, apart)), button: undo() });
+    }
+    let texts = |key: &str| -> BTreeSet<&str> { list("apart").filter(twisted).filter_map(|entry| entry.get(key)?.as_str()).collect() };
+    let turned = texts("name");
+    if !turned.is_empty() {
+        let who = every_name(&words, &turned.into_iter().collect::<Vec<_>>());
+        let text = if glyphs < 2 { &words.twisted } else { &words.twisted_in };
+        let names = listed_names(&words, &texts("glyph").into_iter().collect::<Vec<_>>());
+        return Some(Told { words: format!("{said}. {}", text.as_str().replace("{master}", &who).replace("{names}", &names)), button: undo() });
     }
     if let Some((stays, button)) = locks.filter(|_| glyphs < 2).and_then(|locks| locks.stays()) {
         return Some(Told { words: format!("{said}. {stays}"), button });
