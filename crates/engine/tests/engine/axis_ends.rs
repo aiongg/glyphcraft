@@ -181,11 +181,12 @@ fn an_axis_with_one_master_left_has_one_place() {
 fn every_axis_ends_where_its_own_masters_do() {
     let mut font = family();
     font.axes.edit().push(Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() });
+    let axis = font.axes[1].id;
     for (m, width) in Arc::make_mut(&mut font.masters).iter_mut().zip([100.0, 100.0, 80.0]) {
-        m.location.push(width);
+        m.location.set(axis, width);
     }
     for i in Arc::make_mut(&mut font.instances) {
-        i.location.push(if i.name == "Bold" { 80.0 } else { 100.0 });
+        i.location.set(axis, if i.name == "Bold" { 80.0 } else { 100.0 });
     }
     let mut s = open(font);
     write_map(&mut s, &STYLES.map(|(_, user, design)| (user, design)));

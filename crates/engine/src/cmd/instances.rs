@@ -184,7 +184,7 @@ fn summary(font: &Font, index: usize, inst: &Instance) -> Value {
         "active": inst.exports,
         "weightClass": class_json(inst.weight_class.as_ref(), DEFAULT_WEIGHT_CLASS),
         "widthClass": class_json(inst.width_class.as_ref(), DEFAULT_WIDTH_CLASS),
-        "axes": axes_json(font, &inst.location),
+        "axes": axes_json(font, &inst.location.in_order(&font.axes)),
         "isBold": inst.is_bold,
         "isItalic": inst.is_italic,
         "linkStyle": inst.link_style,

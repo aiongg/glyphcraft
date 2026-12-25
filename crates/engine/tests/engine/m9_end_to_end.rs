@@ -297,10 +297,10 @@ fn describe_font(out: &mut String, s: &mut Session) {
     }
     let master_name = |id: &str| font.masters.iter().find(|m| m.id == id).map_or_else(|| format!("?{id}"), |m| m.name.clone());
     for (m, p) in font.masters.iter().zip(&master_params) {
-        writeln!(out, "master {} {:?} {p}", m.name, m.location).unwrap();
+        writeln!(out, "master {} {:?} {p}", m.name, m.location.in_order(&font.axes)).unwrap();
     }
     for i in font.instances.iter() {
-        writeln!(out, "instance {} {:?} exports={}", i.name, i.location, i.exports).unwrap();
+        writeln!(out, "instance {} {:?} exports={}", i.name, i.location.in_order(&font.axes), i.exports).unwrap();
     }
     writeln!(out, "font parameters {params}").unwrap();
     for name in GLYPHS {
@@ -556,7 +556,7 @@ fn built(axes: usize, masters: usize, extra: impl FnOnce(&mut Font)) -> Result<S
                 m.id = format!("h{i}");
             }
             m.name = format!("M{i}");
-            m.location = (0..axes).map(|a| if a == 0 { i as f64 * 10.0 } else { 0.0 }).collect();
+            m.location = font.axes.at((0..axes).map(|a| if a == 0 { i as f64 * 10.0 } else { 0.0 }));
             list.push(m);
         }
         let ids: Vec<String> = list.iter().map(|m| m.id.clone()).collect();

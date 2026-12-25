@@ -641,7 +641,11 @@ fn add_styles(s: &mut Session, copy: &str, original: &str, tag: &str) -> Result<
     let place = |location: &[f64]| (0..count).map(|i| axes::design_value(location, i)).collect::<Vec<f64>>();
     let fixed = || font.instances.iter().filter(|i| i.kind.is_none());
     let alone = fixed().next().is_none();
-    let like = font.masters.iter().find(|m| m.id == original).and_then(|m| fixed().find(|i| place(&i.location) == place(&m.location)));
+    let like = font
+        .masters
+        .iter()
+        .find(|m| m.id == original)
+        .and_then(|m| fixed().find(|i| place(&i.location.in_order(&font.axes)) == place(&m.location.in_order(&font.axes))));
     let mut steps = Vec::new();
     for m in font.masters.iter().filter(|m| alone || m.id == copy) {
         // The class a master's place on the axis `of` stands for; the one of the instance beside it, on another axis.
@@ -653,7 +657,7 @@ fn add_styles(s: &mut Session, copy: &str, original: &str, tag: &str) -> Result<
         let name = if m.name.trim().is_empty() { &m.id } else { &m.name };
         steps.push(json!({
             "styleName": name,
-            "axes": location_json(font, &place(&m.location)),
+            "axes": location_json(font, &place(&m.location.in_order(&font.axes))),
             "weightClass": class("wght", 400.0).round().clamp(1.0, 1000.0),
             "widthClass": width_class(class("wdth", 100.0)),
         }));
@@ -890,8 +894,11 @@ fn merge_fonts_to_masters(s: &mut Session, v: &Value) -> Result<Value> {
         merged.family_name = f;
     }
     let axes: Vec<&str> = merged.axes.iter().map(|a| a.tag.as_str()).collect();
-    let masters: Vec<Value> =
-        merged.masters.iter().map(|m| json!({"id": m.id, "name": m.name, "location": location_json(&merged, &m.location)})).collect();
+    let masters: Vec<Value> = merged
+        .masters
+        .iter()
+        .map(|m| json!({"id": m.id, "name": m.name, "location": location_json(&merged, &m.location.in_order(&merged.axes))}))
+        .collect();
     let mut out = json!({"axes": axes, "masters": masters, "instances": merged.instances.len(), "glyphs": merged.glyphs.len(), "warnings": warnings});
     s.add_document(merged, None)?;
     let title = s.doc()?.title.clone();
