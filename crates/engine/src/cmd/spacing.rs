@@ -438,7 +438,7 @@ pub(super) fn get_derived_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let l = g.layers.iter().find(|l| l.id == id).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{id}`")))?;
     let mut out = json!({ "glyph": name, "layer": id, "aligned": false, "width": null, "left": null, "right": null, "offsets": { "left": null, "right": null } });
-    if !spacing::derives_metrics(font, &s.glyph_data()?, g, l) {
+    if !spacing::derives_metrics(font, &*s.glyph_data()?, g, l) {
         return Ok(out);
     }
     let derived = match glyphcraft_components::metrics::derived_metrics(font, &*s.glyph_data()?, name, &id) {
