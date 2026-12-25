@@ -199,10 +199,10 @@ fn a_menu_command_acts_on_the_letter_and_the_weight_one_holds() {
     t.ok("ui.menu.invoke", json!({"command": "glyph.updateMetrics"}));
     let view = &t.app.view;
     let bold = masters(&t.app.session)[1].clone();
-    assert_eq!((view.glyph.as_deref(), view.layers.master.as_ref()), (Some("o"), Some(&bold)));
+    assert_eq!((view.tab().glyph.as_deref(), view.tab().master.as_ref()), (Some("o"), Some(&bold)));
     go(&mut t, json!({"place": "weights", "glyph": "h", "weight": 0}));
     t.ok("ui.menu.invoke", json!({"command": "glyph.updateMetrics"}));
-    assert_eq!(t.app.view.glyph.as_deref(), Some("h"));
+    assert_eq!(t.app.view.tab().glyph.as_deref(), Some("h"));
 }
 
 /// A refusal goes by itself; a file that was not saved is said until somebody closes it. Neither shows the id of a
@@ -1073,7 +1073,7 @@ fn the_scale_of_a_second_axis_leads_to_its_drawings_and_between_them() {
     drag(&mut t, PointerButton::Primary, pos2(right, y), pos2(left, y));
     t.frames(3);
     assert_eq!(held(&t), (Some("m04".into()), vec![900.0, 75.0], "Bold".into(), 2));
-    assert_eq!(t.app.view.layers.master.as_deref(), Some("m04"), "one draws there");
+    assert_eq!(t.app.view.tab().master.as_deref(), Some("m04"), "one draws there");
     let (left, middle, _, y) = ends(&mut t);
     drag(&mut t, PointerButton::Primary, pos2(left, y), pos2(middle, y));
     t.frames(3);

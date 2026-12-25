@@ -24,11 +24,11 @@ fn at(weight: usize) -> TestApp {
     let mut t = started();
     go(&mut t, json!({"place": "edit", "glyph": "n", "weight": 0}));
     t.frames(4);
-    t.app.tools.selection = Selection::from_items([Item::Shape(0)]);
+    t.app.select(Selection::from_items([Item::Shape(0)]));
     t.frames(4);
     go(&mut t, json!({"place": "edit", "glyph": "n", "weight": weight}));
     t.frames(4);
-    t.app.tools.selection = Selection::from_items([Item::Shape(0)]);
+    t.app.select(Selection::from_items([Item::Shape(0)]));
     t.frames(4);
     t
 }
@@ -64,7 +64,7 @@ fn just_the_commands_whose_target_is_a_drawing_are_off_between() {
         let mut t = at(weight);
         let mut off = Vec::new();
         for spec in command_specs() {
-            t.app.tools.selection = Selection::from_items([Item::Shape(0)]);
+            t.app.select(Selection::from_items([Item::Shape(0)]));
             if is_off(&mut t, spec.id) {
                 off.push(spec);
             }
@@ -162,7 +162,7 @@ fn no_command_changes_one_master_from_between() {
             if !spec.journal || !spec.files.is_empty() || spec.writes_files || aside(spec.id) {
                 continue;
             }
-            t.app.tools.selection = Selection::from_items([Item::Shape(0)]);
+            t.app.select(Selection::from_items([Item::Shape(0)]));
             let Ok(Some(Msg::Run(command))) = t.app.fired(CommandRef::new(spec.id)) else { continue };
             let params = if command.params.is_null() { json!({}) } else { command.params.clone() };
             if changes_one(|s| {

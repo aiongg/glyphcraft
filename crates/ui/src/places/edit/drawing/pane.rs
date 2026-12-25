@@ -121,9 +121,10 @@ pub fn wide(ui: &mut Ui, words: &str) -> bool {
 }
 
 fn select(cx: &mut PlaceCx<'_>, selection: Selection) {
-    let app = cx.old_window();
-    app.tools.image = false;
-    app.tools.selection = selection;
+    cx.old_window().edit_selected(|selected| {
+        selected.image = false;
+        selected.selection = selection;
+    });
 }
 
 impl Draw {
@@ -134,7 +135,7 @@ impl Draw {
         let doc = Rc::clone(&cx.view.doc);
         let held = Arc::clone(&cx.glyph);
         let Some(glyph) = doc.font.glyph(&held).filter(|_| !is_between(cx)) else { return };
-        let shown = masters::shown_layer(&doc.font, &cx.old_window().view.layers, glyph);
+        let shown = masters::shown_layer(&doc.font, cx.old_window().view.tab(), glyph);
         let Some(layer) = shown else { return };
         self.way_back(ui, cx, layer, &words);
         time("parts", || self.parts(ui, cx, glyph, layer, &words));
@@ -186,7 +187,7 @@ impl Draw {
             self.recipe = None;
         }
         let recipe = self.recipe.as_ref().map(|kept| &kept.recipe);
-        let chosen = cx.old_window().tools.selection.shapes.clone();
+        let chosen = cx.old_window().view.selected().selection.shapes.clone();
         let title = (words.parts.as_str(), words.part_tip.as_str());
         cx.told_section(ui, "parts", title, (!parts.is_empty()).then_some(parts.len()), |ui, cx| {
             if parts.is_empty() {
@@ -249,7 +250,7 @@ impl Draw {
             return;
         }
         let held = Arc::clone(&cx.glyph);
-        let chosen: BTreeSet<String> = cx.old_window().tools.selection.anchors.clone();
+        let chosen: BTreeSet<String> = cx.old_window().view.selected().selection.anchors.clone();
         let count = (!layer.anchors.is_empty()).then_some(layer.anchors.len());
         cx.told_section(ui, "anchors", (words.anchors.as_str(), words.anchor_tip.as_str()), count, |ui, cx| {
             for anchor in layer.anchors.iter().take(ANCHORS) {

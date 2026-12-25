@@ -236,7 +236,7 @@ impl Outline {
             self.parts = None;
             return;
         };
-        let now = &cx.old_window().tools.selection;
+        let now = &cx.old_window().view.selected().selection;
         let known = self.parts.as_ref().filter(|(spot, _)| *spot == held);
         if known.is_some_and(|(_, before)| before == now) {
             return;

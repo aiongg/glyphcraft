@@ -232,7 +232,7 @@ impl Canvas {
             return false;
         }
         let app = cx.old_window();
-        let free = self.is_alone() && app.tools.selection.is_empty() && !app.tools.image;
+        let free = self.is_alone() && app.view.selected().selection.is_empty() && !app.view.selected().image;
         let mut steps = Vec::new();
         app.sent.retain(|msg| {
             let Msg::Tool(ToolInput::Key(key)) = msg else { return true };

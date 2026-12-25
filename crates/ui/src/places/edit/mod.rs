@@ -534,7 +534,7 @@ impl Canvas {
 
     /// Selects a line as a whole: no letter of it is held.
     fn choose_line(&mut self, id: TextId, cx: &mut PlaceCx<'_>) {
-        cx.old_window().tools.selection = Selection::new();
+        cx.old_window().select(Selection::new());
         self.act(cx, EditAct::Choose(id));
     }
 
@@ -2135,9 +2135,10 @@ fn start_of(line: &Line) -> Point {
 
 /// Lets go of what is selected inside the letter.
 fn drop_inside(cx: &mut PlaceCx<'_>) {
-    let tools = &mut cx.old_window().tools;
-    tools.image = false;
-    tools.selection = Selection::new();
+    cx.old_window().edit_selected(|selected| {
+        selected.image = false;
+        selected.selection = Selection::new();
+    });
 }
 
 /// The glyph `name` as an item of a text: typed where the font has a character for it, so that it joins its neighbours.
@@ -2761,8 +2762,8 @@ impl Edit {
             return true;
         }
         if !types && !ui.input(|i| i.pointer.any_down()) {
-            let tools = &cx.old_window().tools;
-            let free = tools.selection.is_empty() && !tools.image;
+            let selected = cx.old_window().view.selected();
+            let free = selected.selection.is_empty() && !selected.image;
             if let Some(right) = self.canvas.step_key(press, free) {
                 self.canvas.step_in_line(right, cx);
                 cx.uses_middle(ui.ctx());
@@ -3218,11 +3219,11 @@ impl Place for Edit {
             self.choose("select", cx);
             return true;
         }
-        let tools = &mut cx.old_window().tools;
-        if !tools.selection.is_empty() {
-            tools.selection = Selection::new();
+        let app = cx.old_window();
+        if !app.view.selected().selection.is_empty() {
+            app.select(Selection::new());
         } else if !self.canvas.close_part(cx) {
-            if self.canvas.is_alone() && cx.old_window().tools.image {
+            if self.canvas.is_alone() && cx.old_window().view.selected().image {
                 drop_inside(cx);
             } else if self.canvas.is_alone() {
                 self.canvas.among_lines();

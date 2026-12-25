@@ -106,14 +106,15 @@ fn select_layer(cx: &mut PlaceCx<'_>, glyph: &Glyph, id: &str) {
 
 /// Runs `command`, after which nothing is selected: undo brings back what is selected now.
 fn edit_selecting_none(cx: &mut PlaceCx<'_>, command: CommandRef) {
-    cx.old_window().tools.image = false;
+    cx.old_window().select_image(false);
     cx.edit_selecting(command, Selection::new());
 }
 
 pub(super) fn select(cx: &mut PlaceCx<'_>, selection: Selection) {
-    let app = cx.old_window();
-    app.tools.image = false;
-    app.tools.selection = selection;
+    cx.old_window().edit_selected(|selected| {
+        selected.image = false;
+        selected.selection = selection;
+    });
 }
 
 fn shapes_of(glyph: &Glyph, master: &str, side_background: bool) -> Vec<usize> {
@@ -221,7 +222,9 @@ impl Layers {
                 select_layer(cx, glyph, master);
                 edit_sketch(cx, true);
             }
-            Key::Picture => cx.old_window().tools.image = true,
+            Key::Picture => {
+                cx.old_window().select_image(true);
+            }
             Key::Behind(_) | Key::Group(_) | Key::Colors | Key::Background => select(cx, Selection::new()),
         }
     }

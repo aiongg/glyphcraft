@@ -96,7 +96,7 @@ fn properties_has_the_sections_of_what_is_selected() {
     assert!(section(&mut t, "Thickness"));
 
     run(&mut t, "anchor.add", json!({"glyph": "n", "layer": light, "name": "*top", "x": 100, "y": 500}));
-    t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Anchor("*top".into())]);
+    t.app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Anchor("*top".into())]));
     t.frames(4);
     assert!(section(&mut t, "Context") && !section(&mut t, "Thickness"));
 
@@ -105,7 +105,7 @@ fn properties_has_the_sections_of_what_is_selected() {
     run(&mut t, "layer.convertToColor", json!({"glyph": "n", "layer": copy}));
     run(&mut t, "layers.select", json!({"glyphs": ["n"], "layer": copy}));
     // The path alone: with the anchor beside it several things are selected.
-    t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Shape(0)]);
+    t.app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Shape(0)]));
     t.frames(4);
     assert!(section(&mut t, "Attributes"));
 }
@@ -644,7 +644,7 @@ fn every_control_of_properties_has_an_id_of_its_own() {
     let part = t.app.session.font().unwrap().glyph("n").unwrap().layers[0].shapes.len() - 1;
     let path: Vec<Item> = (0..4).map(|node| Item::Point(0, node)).collect();
     for held in [vec![], vec![Item::Point(0, 0)], path, vec![Item::Shape(part)], vec![Item::Anchor("top".into())]] {
-        t.app.tools.selection = Selection::from_items(held.clone());
+        t.app.select(Selection::from_items(held.clone()));
         for _ in 0..5 {
             t.frame();
             assert_eq!(crate::places::testing::clashes(&t), [""; 0], "{held:?}");

@@ -36,7 +36,7 @@ fn stands(t: &TestApp, second: bool) -> (Vec<f64>, String) {
 
 /// The letter and the master of the old window.
 fn canvas(t: &TestApp) -> (Option<String>, Option<String>) {
-    (t.app.view.glyph.clone(), t.app.view.layers.master.clone())
+    (t.app.view.tab().glyph.clone(), t.app.view.tab().master.clone())
 }
 
 /// The letter after `name` in the font.

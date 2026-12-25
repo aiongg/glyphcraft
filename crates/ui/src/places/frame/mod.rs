@@ -1881,8 +1881,8 @@ fn describe(places: &Places, app: &GlyphCraftApp) -> Value {
 
 /// Shows `glyph` in the old window's edit view, in the master `master`.
 pub(super) fn point(app: &mut GlyphCraftApp, glyph: &str, master: Option<&str>) {
-    let shows = !app.view.tabs.font_view_shows() && app.view.glyph.as_deref() == Some(glyph);
-    let drawn = master.is_none() || app.view.layers.master.as_deref() == master;
+    let shows = !app.view.tabs().font_view_shows() && app.view.tab().glyph.as_deref() == Some(glyph);
+    let drawn = master.is_none() || app.view.tab().master.as_deref() == master;
     if shows && drawn {
         return;
     }

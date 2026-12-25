@@ -27,7 +27,7 @@ fn panel(glyph: &str) -> TestApp {
 fn holds(t: &mut TestApp, glyph: &str, when: &str) {
     let texts = texts(t);
     let places = t.app.places.as_ref().unwrap();
-    assert_eq!(&*places.glyph_of(&t.app.view.state, false), glyph, "held {when}; texts {texts}, the old window at {:?}", t.app.view.glyph);
+    assert_eq!(&*places.glyph_of(&t.app.view.state, false), glyph, "held {when}; texts {texts}, the old window at {:?}", t.app.view.tab().glyph);
 }
 
 fn state(t: &mut TestApp) -> Value {

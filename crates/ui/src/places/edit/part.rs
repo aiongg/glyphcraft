@@ -106,7 +106,7 @@ impl Canvas {
         self.place_view(cx);
         let app = cx.old_window();
         apply::take_up(app);
-        app.tools.selection = Selection::new();
+        app.select(Selection::new());
         crate::places::frame::old_window::note(app);
     }
 
@@ -152,10 +152,11 @@ impl Canvas {
         // The copy is no shape of the background, which the canvas may show. What is locked drops out of the selection in the next
         // pass, whoever selects it.
         let app = cx.old_window();
-        app.tools.selection = Selection::from_items(step.filter(|_| !app.view.edit_background).map(|step| match step.at {
+        let step = step.filter(|_| !app.view.edits_background());
+        app.select(Selection::from_items(step.map(|step| match step.at {
             At::Shape(shape) => Item::Shape(shape),
             At::Hint(hint) => Item::Hint(hint),
-        }));
+        })));
         true
     }
 

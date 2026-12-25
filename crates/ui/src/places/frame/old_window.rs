@@ -29,9 +29,9 @@ impl Shown {
     pub(in crate::places) fn of(app: &GlyphCraftApp) -> Shown {
         Shown {
             doc: app.session.active().map(|doc| doc.id),
-            font_view: app.view.tabs.font_view_shows(),
+            font_view: app.view.tabs().font_view_shows(),
             glyph: app.session.font().ok().and_then(|font| masters::shown_glyph(font, &app.view)).map(|glyph| glyph.name.clone()),
-            master: app.view.layers.master.clone(),
+            master: app.view.tab().master.clone(),
         }
     }
 
