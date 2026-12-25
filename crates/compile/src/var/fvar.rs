@@ -14,7 +14,6 @@
 //! ID 0xFFFF.
 
 use glyphcraft_interp::Designspace;
-use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Font, Instance};
 use write_fonts::tables::fvar::{AxisInstanceArrays, Fvar, InstanceRecord, VariationAxisRecord};
 use write_fonts::types::{Fixed, NameId};

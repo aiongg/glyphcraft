@@ -32,7 +32,7 @@ use glyphcraft_model::ORIGIN_ANCHOR;
 use glyphcraft_model::corner::{self, CornerTarget};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{
-    Anchor, Component, Font, Glyph, Hint, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Shape, Transform, smart,
+    Anchor, Component, Font, Hint, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Shape, Transform, smart,
 };
 use serde_json::{Value, json};
 
@@ -737,7 +737,7 @@ fn suggest_part_name(s: &mut Session, value: &Value) -> Result<Value> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-    use glyphcraft_model::Path;
+    use glyphcraft_model::{Glyph, Path};
 
     use super::*;
 
