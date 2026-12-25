@@ -85,7 +85,11 @@ fn values(dir: &Path) -> Option<Map<String, Value>> {
 }
 
 /// What agents with `folders` may open and save, and never the settings folder `dir`: what they may do is saved there.
+/// Each folder has its whole path: a part of one would mean another folder in each program.
 pub fn roots(folders: &AgentFolders, dir: Option<&Path>) -> Result<Arc<AutomationRoots>, String> {
+    if let Some(part) = [&folders.read, &folders.write].into_iter().flatten().find(|folder| !folder.is_absolute()) {
+        return Err(format!("the folder for agents `{}` is not a whole path", part.display()));
+    }
     AutomationRoots::for_agents(folders.read.as_deref(), folders.write.as_deref(), dir)
 }
 
@@ -93,6 +97,19 @@ pub fn roots(folders: &AgentFolders, dir: Option<&Path>) -> Result<Arc<Automatio
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_of_a_path_is_no_folder_for_agents() {
+        let folders = |read: &str, write: &str| {
+            let settings = AgentSettings { read_root: read.into(), write_root: write.into(), ..AgentSettings::default() };
+            settings.folders_with(None)
+        };
+        let whole = std::env::temp_dir().to_string_lossy().into_owned();
+        assert!(roots(&folders(&whole, &whole), None).is_ok());
+        for (read, write) in [(".", whole.as_str()), (whole.as_str(), "fonts"), ("..", "..")] {
+            assert!(roots(&folders(read, write), None).unwrap_err().contains("not a whole path"), "{read} {write}");
+        }
+    }
 
     #[test]
     fn a_damaged_file_never_lets_agents_in() {

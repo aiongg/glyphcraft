@@ -111,7 +111,8 @@ is checked for.
 ## Agents in the open window
 
 An app that was started without `--control` takes requests too once the person turns on Settings › AI Agents › Let AI
-agents use this window. The methods and replies are the same; who may connect, what files they reach and how long calls
+agents use this window. The page is in the window with places (`window.newWindow`); the window with
+panels takes no agents. The methods and replies are the same; who may connect, what files they reach and how long calls
 are made differ. `glyphcraft-cli mcp` ([`mcp.md`](mcp.md)) and `glyphcraft-cli run --connect` do all of this by themselves.
 Started with `--control`, the app keeps that channel, and the page says so.
 
@@ -120,14 +121,18 @@ Started with `--control`, the app keeps that channel, and the page says so.
 a challenge, in which each side proves that it holds the token without sending it. Until then no request is read. A file that
 a crashed window left is recognized, since nothing there can prove it. The protocol is the suite's: use
 `craft_automation::client::ControlClient::connect_challenged`. A port that is taken is shown on the page and tried again every
-five seconds. Turning the switch off, or closing the window, ends every connection.
+five seconds. Turning the switch off, or closing the window, ends every connection. The switch is one for all windows that
+share the settings folder: another one answers nothing more a second after it was turned off. The settings are in
+`agents.json` there.
 
-**Files.** Requests are confined as under [Confining file access](#confining-file-access), to the two folders on the page: files
-are read from both and written to the second. The app's settings folder is never written to, also when it lies inside. The
-folders go on holding for what a request began after the switch is off. `agent.folders` gives them.
+**Files.** Requests are confined as under [Confining file access](#confining-file-access), to the two folders on the page:
+files are read from both and written to the second. Each is a whole path; with a part of a path no file is reached.
+The app's settings folder is never written to, also when it lies inside. The folders go on holding for what a request began
+after the switch is off. `agent.folders` gives them.
 
 **What a request can't do.** No command changes these settings. A request that clicks on the page can turn agents off
-and nothing else.
+and nothing else. A text that a request typed into a field and did not enter is entered as the request's once the person
+presses or types something, so the page refuses it.
 
 **Long calls.** A request gets one reply, within a minute, and `cancelKey` and `progress` are not read. For a command that may
 take longer:
@@ -138,11 +143,13 @@ take longer:
 | `call.wait` | `{call}` | `{done: false, progress}` while it runs, else `{done: true, reply}`, once; `reply` is the whole reply line. It never waits: ask again after a pause |
 | `call.cancel` | `{call}` | `{cancelled}`; `call.wait` still gives the reply |
 
-They are answered while the window is busy. A call that says nothing for a minute, neither progress nor its end, is given up.
+They are answered while the window is busy. Every client that signed in can ask about every call: the token is one for all.
+A call that says nothing for a minute, neither progress nor its end, is given up.
 At most 64 are kept; one nobody asks about for five minutes is forgotten.
 
 **Limits.** 16 connections; 1 MiB a request; 8 MiB a reply, so ask for a large screenshot with `path`. A request that no frame
-takes up within two seconds fails and has not run: the window was busy, so send it again.
+takes up within two seconds fails and has not run: the window was busy, so send it again. What `call.start` names waits up to a
+minute. A connection without a request for 30 seconds is closed: sign in again.
 
 ## Without a window
 
@@ -855,13 +862,17 @@ commands, run through `engine.execute` (or `ui.menu.invoke` for the click with i
 `ui.menu.invoke` on its Quit row asks about unsaved work as a click does, and `engine.execute` of `app.quit`
 refuses it unless `discard` is true.
 
-Feature code a person is typing is in its field only, until they leave it. A request never puts it into the font:
+Feature code a person is typing is in its field only, until they leave it. Saving, closing and quitting by
+`engine.execute` never put it into the font:
 
 - `file.save` and `file.saveAs` write the font without it. The reply names the entries in `stillTyped`.
 - `file.close` and `app.quit` count it as unsaved work: they are refused and name the entries. With `discard` they
   throw it away, and the reply names it in `discardedTyped`.
 
-It is the same when the command is a step of a batch or macro.
+It is the same when the command is a step of a batch or macro. `window.fileQuestion` with `proceed` names in `discardedTyped`
+what that answer throws away, and is refused when the person typed something the question does not name. The font does get the
+text when a request brings another font to the front, and when it presses Close or Quit as a person does (`ui.menu.invoke`): then the
+question about unsaved changes covers it.
 
 Check drawing with `ui.screenshot` on the running app, or with a headless frame test
 (`crates/ui/src/testing.rs`). Without a display the app runs on a virtual one

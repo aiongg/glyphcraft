@@ -4,6 +4,9 @@
 //! (`craft::automation::agents`). Its requests go through `calls.rs` to the same queue as those of `--control`, and run
 //! inside the folders chosen for agents. [`Agents::follow`] runs before the requests of each frame.
 //!
+//! `agents.json` in the settings folder says what agents may do, for every open window: each reads it again while it goes
+//! on, so that turning agents off in one of them turns them off in all.
+//!
 //! Only the person changes what agents may do: no command does it, and a click that a request queued is refused
 //! ([`change`]). Turning agents off is always taken.
 //!
@@ -88,7 +91,8 @@ pub fn closed(app: &mut GlyphCraftApp, cancel: bool) -> Result<(), String> {
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn follow(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     let Some(mut agents) = app.control.agents.take() else { return };
-    agents.follow(&mut app.control, ctx);
+    // The window with panels has no page to turn them off.
+    agents.follow(&mut app.control, ctx, app.places.is_some());
     app.control.agents = Some(agents);
 }
 
@@ -96,8 +100,10 @@ pub(super) fn follow(app: &mut GlyphCraftApp, ctx: &egui::Context) {
 mod link {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
+    use std::time::Duration;
 
     use craft::automation::agents::{AgentLink, AgentLinkStatus, AgentSwitch, LinkProblem};
+    use craft::ui::runtime::motion;
     use craft::ui::runtime::windows::WindowHost;
     use glyphcraft_engine::file_access::{self, AutomationRoots};
     use glyphcraft_host::agents::{self, Saved, suite};
@@ -110,10 +116,51 @@ mod link {
     /// What a request gets that would change what agents may do.
     const PERSON_ONLY: &str = "only the person at the computer changes what agents may do, in Settings › AI Agents";
 
+    /// How long what was read of the file counts. A request wakes the window, which reads before it answers.
+    const READ_AGAIN: Duration = Duration::from_secs(1);
+    /// How long agents are kept out once their folders could not be made sure of.
+    const TRY_AGAIN: Duration = Duration::from_secs(5);
+
     /// `folder` as it is saved. A part of a path would mean another folder with each start of the app.
     fn whole(folder: String) -> Result<String, String> {
         let folder = folder.trim();
         if folder.is_empty() || Path::new(folder).is_absolute() { Ok(folder.to_string()) } else { Err(WHOLE_PATH.into()) }
+    }
+
+    fn apply(saved: &mut Saved, change: Change) {
+        match change {
+            Change::Allow(on) => saved.consent = on,
+            Change::Port(port) => saved.settings.control_port = port,
+            Change::Read(folder) => saved.settings.read_root = folder,
+            Change::Write(folder) => saved.settings.write_root = folder,
+            Change::Closed(choice) => saved.settings.when_app_closed = choice,
+        }
+    }
+
+    /// What Settings began with, and what this window made of it since.
+    struct Opened {
+        before: Saved,
+        left: Saved,
+    }
+
+    impl Opened {
+        /// `now` with the changes of this window taken back. What another one changed after it stays.
+        fn taken_back(self, now: &Saved) -> Saved {
+            fn back<T: PartialEq>(before: T, left: &T, now: &mut T) {
+                if now == left {
+                    *now = before;
+                }
+            }
+            let Opened { before, left } = self;
+            let mut next = now.clone();
+            back(before.consent, &left.consent, &mut next.consent);
+            let (to, was, from) = (&mut next.settings, &left.settings, before.settings);
+            back(from.control_port, &was.control_port, &mut to.control_port);
+            back(from.read_root, &was.read_root, &mut to.read_root);
+            back(from.write_root, &was.write_root, &mut to.write_root);
+            back(from.when_app_closed, &was.when_app_closed, &mut to.when_app_closed);
+            next
+        }
     }
 
     pub struct Agents {
@@ -122,14 +169,20 @@ mod link {
         /// What the page says while `--control` does.
         launched: AgentLinkStatus,
         switch: AgentSwitch,
+        /// What the file says, as of `read_at`.
         saved: Saved,
-        /// What was saved when Settings opened, while they are open.
-        opened: Option<Saved>,
+        read_at: motion::Instant,
+        /// Agents were turned off here and it could not be saved: for this window they are, whatever the file says.
+        off: bool,
+        /// While Settings are open.
+        opened: Option<Opened>,
         /// The settings folder.
         dir: Option<PathBuf>,
         default_folder: Option<PathBuf>,
         /// The folders agents had last. The same ones stay one `Arc`: what is kept for agents is kept by it.
         roots: Option<Arc<AutomationRoots>>,
+        /// Why the folders could not be made sure of, and since when agents are kept out for it.
+        unsure: Option<(String, motion::Instant)>,
     }
 
     impl Agents {
@@ -149,10 +202,13 @@ mod link {
                 launched: status,
                 switch,
                 saved: dir.as_deref().map(Saved::read).unwrap_or_default(),
+                read_at: motion::now(),
+                off: false,
                 opened: None,
                 dir,
                 default_folder: suite::default_folder(agents::APP_NAME),
                 roots: None,
+                unsure: None,
             }
         }
 
@@ -185,18 +241,31 @@ mod link {
             self.switch.allows(self.saved.consent)
         }
 
-        pub(super) fn change(&mut self, change: Change) -> Result<(), String> {
-            let mut next = self.saved.clone();
-            match change {
-                Change::Allow(on) => next.consent = on,
-                Change::Port(port) => next.settings.control_port = port,
-                Change::Read(folder) => next.settings.read_root = whole(folder)?,
-                Change::Write(folder) => next.settings.write_root = whole(folder)?,
-                Change::Closed(choice) => next.settings.when_app_closed = choice,
-            }
-            self.put(next)
+        /// Reads the file, which another window may have written.
+        fn read(&mut self) {
+            self.read_at = motion::now();
+            let Some(dir) = &self.dir else { return };
+            self.saved = Saved::read(dir);
+            self.saved.consent &= !self.off;
         }
 
+        pub(super) fn change(&mut self, change: Change) -> Result<(), String> {
+            let change = match change {
+                Change::Read(folder) => Change::Read(whole(folder)?),
+                Change::Write(folder) => Change::Write(whole(folder)?),
+                other => other,
+            };
+            self.read();
+            let mut next = self.saved.clone();
+            apply(&mut next, change.clone());
+            self.put(next)?;
+            if let Some(opened) = &mut self.opened {
+                apply(&mut opened.left, change);
+            }
+            Ok(())
+        }
+
+        /// Saves `next`, which was made of what [`Self::read`] just read.
         fn put(&mut self, next: Saved) -> Result<(), String> {
             if next == self.saved {
                 return Ok(());
@@ -207,30 +276,46 @@ mod link {
             }
             let dir = self.dir.as_deref().ok_or("the app has no settings folder, so agents can't be let in")?;
             let written = next.write(dir);
-            // Off holds for this run also when it could not be saved.
             if written.is_ok() || only_off {
+                self.off = written.is_err();
                 self.saved = next;
             }
             written.map_err(|e| format!("what agents may do was not saved: {e}"))
         }
 
         pub(super) fn opened(&mut self) {
-            self.opened = Some(self.saved.clone());
+            self.read();
+            self.opened = Some(Opened { before: self.saved.clone(), left: self.saved.clone() });
         }
 
         pub(super) fn closed(&mut self, cancel: bool) -> Result<(), String> {
             match self.opened.take() {
-                Some(before) if cancel => self.put(before),
+                Some(opened) if cancel => {
+                    self.read();
+                    self.put(opened.taken_back(&self.saved))
+                }
                 _ => Ok(()),
             }
         }
 
-        pub(super) fn follow(&mut self, control: &mut Control, ctx: &egui::Context) {
-            let allowed = self.allowed();
+        pub(super) fn follow(&mut self, control: &mut Control, ctx: &egui::Context, has_page: bool) {
+            let now = motion::now();
+            if now.saturating_duration_since(self.read_at) >= READ_AGAIN {
+                self.read();
+            }
+            if self.unsure.as_ref().is_some_and(|(_, since)| now.saturating_duration_since(*since) >= TRY_AGAIN) {
+                self.unsure = None;
+            }
+            let allowed = self.allowed() && has_page && self.unsure.is_none();
             let Some(link) = &mut self.link else { return };
             let update = link.sync(allowed.then_some(&self.saved.settings), &WindowHost::of(ctx));
             if update.stopped {
                 control.close();
+            }
+            if update.changed
+                && let Some((why, _)) = &self.unsure
+            {
+                link.note(LinkProblem::App(why.clone()));
             }
             if link.status().port.is_none() {
                 // What a request began may still go on (a dialog's answer some frames later), and without the folders it
@@ -249,10 +334,12 @@ mod link {
                 match roots {
                     Ok(roots) if self.roots.as_ref().is_some_and(|old| **old == *roots) => {}
                     Ok(roots) => self.roots = Some(roots),
-                    // Not even no folder at all could be made sure of: no request runs.
+                    // Not even no folder at all could be made sure of: no request runs, and the next frame stops the server.
                     Err(why) => {
-                        link.note(LinkProblem::App(why));
                         control.close();
+                        self.unsure = Some((why, now));
+                        ctx.request_repaint();
+                        ctx.request_repaint_after(TRY_AGAIN);
                         return;
                     }
                 }

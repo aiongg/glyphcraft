@@ -191,6 +191,34 @@ fn only_the_person_changes_what_agents_may_do_and_cancel_takes_it_back() {
     assert!(!Saved::read(&settings).consent);
 }
 
+/// Another window with the same settings folder writes the same file.
+#[test]
+fn agents_turned_off_in_another_window_are_off_here() {
+    let folder = Folder::new("two");
+    let settings = folder.at("settings");
+    let mut t = window(&folder, None);
+    let mut client = let_in(&mut t, &settings);
+    super::agents::opened(&mut t.app);
+    Saved { consent: false, ..Saved::read(&settings) }.write(&settings).unwrap();
+    change(&mut t.app, Change::Port(7990)).unwrap();
+    assert_eq!((Saved::read(&settings).consent, Saved::read(&settings).settings.control_port), (false, 7990), "a row changes nothing else");
+    super::agents::closed(&mut t.app, true).unwrap();
+    assert_eq!(Saved::read(&settings), Saved::default(), "Cancel takes back the port alone");
+
+    change(&mut t.app, Change::Allow(true)).unwrap();
+    until(&mut t, "the server starts again", |t| port(t).is_some());
+    Saved::default().write(&settings).unwrap();
+    until(&mut t, "the window sees the file", |t| port(t).is_none());
+    assert!(client.call("agent.folders", json!({})).is_err());
+
+    // The window with panels has no switch for them.
+    change(&mut t.app, Change::Allow(true)).unwrap();
+    until(&mut t, "the server starts again", |t| port(t).is_some());
+    crate::places::commands::switch(&mut t.app, false);
+    t.frame();
+    assert!(port(&t).is_none());
+}
+
 #[test]
 fn with_the_launch_option_the_settings_let_nobody_in() {
     let folder = Folder::new("launched");

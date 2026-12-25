@@ -110,6 +110,33 @@ fn a_request_that_presses_the_page_lets_nobody_in_and_opens_no_folder() {
     assert!(!saved(&t).consent, "and not on");
 }
 
+/// What a request typed and did not enter is the request's, also when the keyboard leaves the field by the person's press.
+#[test]
+fn a_press_of_the_person_does_not_enter_what_a_request_typed() {
+    let folder = Folder::new("left");
+    let mut t = window(&folder, None);
+    settings(&mut t, json!({"section": "agents"}));
+    click(&mut t, SWITCH);
+    until(&mut t, "the server starts", |t| port(t).is_some());
+    let before = saved(&t);
+    for (name, text, other) in [(OPEN_FROM, "/", SAVE_TO), (SAVE_TO, "/", PORT), (PORT, "7990", OPEN_FROM)] {
+        let field = element(&mut t, name);
+        t.ok("ui.click", json!({"element": field}));
+        t.frames(3);
+        t.ok("ui.text", json!({"text": text}));
+        t.frames(8);
+        let at = rect(&mut t, other).center();
+        let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        t.frame_with(vec![Event::PointerMoved(at), button(true)]);
+        t.frame_with(vec![button(false)]);
+        t.frames(8);
+        assert_eq!(saved(&t), before, "{name}");
+    }
+    let fonts = folder.at("outside").to_string_lossy().into_owned();
+    enter(&mut t, SAVE_TO, &fonts);
+    assert_eq!(saved(&t).settings.write_root, fonts, "the person's own typing counts");
+}
+
 /// A name that is wider than its column stands on several lines, whole, and the control beside the first one.
 #[test]
 fn a_long_name_takes_more_lines() {

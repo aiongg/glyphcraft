@@ -65,6 +65,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use craft::ui::runtime::commands::{CommandRef, FirePhase, FireSource, Fired};
+use craft::ui::runtime::focus;
 use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::keys::gate;
@@ -75,6 +76,7 @@ use glyphcraft_tools::Modifiers;
 use serde_json::{Value, json};
 
 use crate::app::GlyphCraftApp;
+use crate::places::kit::field;
 
 pub(crate) use elements::activated as reads_elements;
 pub use inspect::INSPECT;
@@ -196,6 +198,8 @@ pub struct Control {
     input: Input,
     /// The window input of a request that has not settled presses keys.
     keys: bool,
+    /// A request typed since the person last acted: a field may hold a text of it that is not entered yet.
+    typed: bool,
     /// What the person chose in the Mac's menu bar since the last frame.
     pub(crate) chosen: Vec<CommandRef>,
     by: By,
@@ -431,6 +435,7 @@ fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<V
     if app.control.queued > 0 {
         app.control.input = Input::InFlight;
         app.control.keys |= !POINTS.contains(&method) || !window_input::modifiers(method, params).is_ok_and(|mods| mods == Modifiers::NONE);
+        app.control.typed |= !POINTS.contains(&method);
     }
     match result {
         Ok(result) => result,
@@ -567,6 +572,16 @@ fn note(app: &mut GlyphCraftApp) {
     }
     if control.input != Input::Idle || control.window.as_ref().is_some_and(|host| !host.injected_idle()) {
         control.request_at = Some(now);
+    } else if control.person_waits && std::mem::take(&mut control.typed) && control.roots.is_some() {
+        // A field enters its text when the keyboard leaves it, which the person's press may bring about. The text is the
+        // request's, so it is entered before anything counts as the person's.
+        if let Some(host) = control.window.as_ref().filter(|host| host.typing()) {
+            field::enter_typed(&ctx);
+            if host.key_window() == ctx.viewport_id() {
+                focus::release_keyboard(&ctx);
+            }
+            control.request_at = Some(now);
+        }
     }
     if control.request_at.is_none_or(|at| at.settled(now)) {
         control.keys = false;

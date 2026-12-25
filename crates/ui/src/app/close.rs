@@ -185,15 +185,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             // document that has no other change than that; without it the question comes. A text its font can't take is
             // asked about either way: the answer quits.
             if super::typed::hold(app, command, None) {
-                let next = matches!(app.view.file_questions.first(), Some((_, super::file_questions::Question::Typed(_))));
-                if !app.view.file_questions.asks_typed() {
-                    return Err(format!(
-                        "{}. Too many questions are open to ask about it: answer them with window.fileQuestion, then quit again",
-                        app.status
-                    ));
-                }
-                let after = if next { "" } else { ", after the question that is open already" };
-                return Err(format!("{}. The window asks about it{after}: answer with window.fileQuestion", app.status));
+                return Err(asked_first(app));
             }
             let left = if discard { unsaved(&app.session) } else { left };
             app.closing.discarded = left.into_iter().filter_map(|item| Some((item, revision(&app.session, item)?))).collect();
@@ -214,6 +206,17 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     }
 }
 
+/// The error of an `app.quit` that a question about typed texts or unsaved scripts came before.
+fn asked_first(app: &GlyphCraftApp) -> String {
+    let questions = &app.view.file_questions;
+    if !questions.asks_typed() {
+        return format!("{}. Too many questions are open to ask about it: answer them with window.fileQuestion, then quit again", app.status);
+    }
+    let next = matches!(questions.first(), Some((_, super::file_questions::Question::Typed(_))));
+    let after = if next { "" } else { ", after the question that is open already" };
+    format!("{}. The window asks about it{after}: answer with window.fileQuestion", app.status)
+}
+
 /// Before a request's `app.quit`: refuses while a text is only typed, unless the request discards; neither the fonts nor
 /// the fields change then. With `discard` it throws the texts away and returns their names for the reply.
 pub(super) fn without_typed(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<Vec<String>, String> {
@@ -229,9 +232,9 @@ pub(super) fn without_typed(app: &mut GlyphCraftApp, command: &CommandRef) -> Re
         let names = names.join(", ");
         return Err(format!("{changes}text is typed in the window and not in its font yet ({names}): pass discard: true to quit without it"));
     }
-    // Unsaved scripts are asked about, which keeps the window open ([`run`]): no text is lost for a quit that waits.
-    if !scripts_to_ask(app).is_empty() {
-        return Ok(Vec::new());
+    // The question about unsaved scripts keeps the window open. It names the texts too, and its answer throws them away.
+    if !scripts_to_ask(app).is_empty() && super::typed::ask(app, command, None, typed.clone()) {
+        return Err(asked_first(app));
     }
     super::typed::throw(app, &typed);
     Ok(names)

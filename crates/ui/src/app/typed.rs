@@ -255,6 +255,15 @@ impl Unkept {
         }
     }
 
+    /// Whether `other` is a text of the same file or entry.
+    pub(super) fn is_same(&self, other: &Unkept) -> bool {
+        self.document == other.document && self.of == other.of
+    }
+
+    pub(super) fn is_of(&self, document: u64) -> bool {
+        self.document == document
+    }
+
     fn line(&self) -> String {
         format!("{}: {}", self.name, self.why)
     }
@@ -615,7 +624,7 @@ pub(super) fn only_typed(app: &mut GlyphCraftApp) -> Vec<Unkept> {
     let mut texts: Vec<Unkept> = Vec::new();
     for text in files.chain(drafts) {
         // Two fields may hold texts of one file.
-        if !texts.iter().any(|t| t.document == text.document && t.of == text.of) {
+        if !texts.iter().any(|t| t.is_same(&text)) {
             texts.push(text);
         }
     }
@@ -631,6 +640,12 @@ pub(super) fn held(app: &mut GlyphCraftApp) -> Vec<glyphcraft_engine::held_texts
 /// a text was refused, or quitting would lose unsaved scripts; the question that opened runs it again.
 pub(super) fn hold(app: &mut GlyphCraftApp, command: &CommandRef, of: Option<u64>) -> bool {
     let unkept = keep(app, of);
+    ask(app, command, of, unkept)
+}
+
+/// Asks before `command` about the texts `unkept` and, when it quits, about the unsaved scripts. Whether there is anything to
+/// ask.
+pub(super) fn ask(app: &mut GlyphCraftApp, command: &CommandRef, of: Option<u64>, unkept: Vec<Unkept>) -> bool {
     let scripts = if command.id == "app.quit" { super::close::scripts_to_ask(app) } else { Vec::new() };
     if unkept.is_empty() && scripts.is_empty() {
         return false;

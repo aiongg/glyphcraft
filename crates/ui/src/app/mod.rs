@@ -1011,7 +1011,11 @@ impl GlyphCraftApp {
                 }
                 // Shell commands change view state, which the projection reads.
                 self.view_revision += 1;
-                let given_up = if origin == Origin::Control && command.id == "app.quit" { close::without_typed(self, &command)? } else { Vec::new() };
+                let given_up = match command.id.as_str() {
+                    "app.quit" if origin == Origin::Control => close::without_typed(self, &command)?,
+                    "window.fileQuestion" if origin == Origin::Control => file_questions::thrown_by(self, &command)?,
+                    _ => Vec::new(),
+                };
                 crate::shell::commands::run(self, &command)?;
                 Ok(if given_up.is_empty() { Value::Null } else { json!({ "discardedTyped": given_up }) })
             }

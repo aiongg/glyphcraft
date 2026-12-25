@@ -880,6 +880,49 @@ fn a_request_never_loses_what_is_only_typed_without_saying_so() {
     }
 }
 
+/// A request that answers the question about typed text is told what its answer threw away, and throws away nothing that the
+/// question does not name.
+#[test]
+fn a_request_that_goes_on_without_a_text_is_told_its_name() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed");
+    from_elsewhere(&mut t, "ss01", "sub h by o;");
+    let quit = Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true})));
+    t.app.run_now(quit, false).unwrap_err();
+    let go_on = || Msg::Shell(CommandRef::with_params("window.fileQuestion", json!({"answer": "proceed"})));
+
+    let mut more = t.app.view.font_info.features.drafts[0].clone();
+    more.id += 1;
+    more.key.name = "ss02".into();
+    t.app.view.font_info.features.drafts.push(more);
+    let error = t.app.run_request(go_on()).unwrap_err();
+    assert!(error.contains("ss02") && !t.app.closing.quitting() && held(&t).len() == 2, "{error}");
+
+    t.app.view.font_info.features.drafts.pop();
+    let reply = t.app.run_request(go_on()).unwrap();
+    assert_eq!((&reply["discardedTyped"], held(&t).len(), t.app.closing.quitting()), (&json!(["ss01"]), 0, true));
+}
+
+/// Quitting asks about scripts that can't be kept. A request's quit names the typed text beside them, and the font gets none.
+#[test]
+fn a_request_that_quits_over_scripts_names_the_typed_text_too() {
+    let mut t = feature("ss01", "sub n by o;");
+    let path = saved_as("quit-scripts");
+    t.app.session.execute("file.saveAs", &json!({"path": path})).unwrap();
+    type_in_code(&mut t, "# typed");
+    let console = &mut t.app.view.commands.console;
+    console.editor = "a".repeat(200 * 1024);
+    console.open_text("b".repeat(200 * 1024), Default::default()).unwrap();
+    console.editor.push('b');
+    let ask = |command: &str, params: Value| Msg::Shell(CommandRef::with_params(command, params));
+    let error = t.app.run_request(ask("app.quit", json!({"discard": true}))).unwrap_err();
+    assert!(error.contains("ss01") && error.contains("Untitled Script") && error.contains("window.fileQuestion"), "{error}");
+    assert_eq!((held(&t).len(), t.app.closing.quitting(), code(&t).contains("# typed")), (1, false, false));
+    let reply = t.app.run_request(ask("window.fileQuestion", json!({"answer": "proceed"}))).unwrap();
+    assert_eq!((&reply["discardedTyped"], held(&t).len(), t.app.closing.quitting()), (&json!(["ss01"]), 0, true));
+    let _ = std::fs::remove_file(&path);
+}
+
 /// A script may have given the font the very text.
 #[test]
 fn a_typed_text_that_the_font_has_already_is_not_told_as_missing() {

@@ -277,8 +277,12 @@ fn a_run_in_the_window_needs_one_that_takes_agents() {
         assert_eq!((code, stdout.as_str()), (2, ""), "{args:?}: {stderr}");
         assert!(stderr.contains(word), "{args:?}: {stderr}");
     }
-    let (code, stdout, stderr) = run(&["--save"]);
-    assert_eq!((code, stdout.as_str()), (4, ""), "{stderr}");
-    assert!(stderr.contains("no GlyphCraft window takes agents"), "{stderr}");
+    for (consent, word) in [("false", "agents may not use GlyphCraft"), ("true", "no GlyphCraft window takes agents")] {
+        std::fs::create_dir_all(&settings).unwrap();
+        std::fs::write(settings.join("agents.json"), format!("{{\"connectAgents\": {consent}}}")).unwrap();
+        let (code, stdout, stderr) = run(&["--save"]);
+        assert_eq!((code, stdout.as_str()), (4, ""), "{stderr}");
+        assert!(stderr.contains(word), "{stderr}");
+    }
     let _ = std::fs::remove_dir_all(&settings);
 }
