@@ -436,6 +436,7 @@ impl GlyphCraftApp {
         crate::icons::register();
         session.set_export_outside(true);
         session.set_window_commands(shortcuts::window_commands());
+        session.set_host_steps(crate::shell::commands::runs_itself);
         let root = appearance::root();
         let mut app = GlyphCraftApp {
             session,
@@ -743,7 +744,6 @@ impl GlyphCraftApp {
             // The window runs these on its own tabs, whoever asks.
             Msg::Run(command) if crate::shell::commands::own(&command.id).is_some() => self.apply_now(Msg::Shell(command), ask_files, origin),
             Msg::Run(command) => {
-                crate::shell::commands::no_window_steps(&command.id, &command.params)?;
                 // File › Open… of a module or macro installs it, as dropping it on the window does. A request that
                 // names `file.open` gets the engine's answer.
                 if origin == Origin::Person

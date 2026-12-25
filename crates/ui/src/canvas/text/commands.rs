@@ -203,6 +203,12 @@ pub const ENGINE_TEXT: &[&str] = &[
     "kerning.setMode",
 ];
 
+/// Whether `params` of a command of [`ENGINE_TEXT`] name a tab: the command then works on the engine's text of that tab, which
+/// the window does not show, alike by itself and as a step. Else it is on the text of the tab that shows.
+pub fn names_tab(params: &Value) -> bool {
+    params.get("tab").is_some_and(|tab| !tab.is_null())
+}
+
 /// The engine tab id the window gives the text of its tab `tab` (0: no tab is live).
 fn window_tab(tab: Option<u64>) -> String {
     format!("window:{}", tab.unwrap_or(0))
@@ -212,7 +218,7 @@ fn window_tab(tab: Option<u64>) -> String {
 /// engine under the window's tab id, which `params` gets, and Font View's list goes into a visible-glyph step. Returns
 /// that tab id, for [`after_engine`]. A command that names its own `tab` works on the engine's text of that tab alone.
 pub fn before_engine(app: &mut GlyphCraftApp, id: &str, params: &mut Value) -> Option<String> {
-    if !ENGINE_TEXT.contains(&id) || params.get("tab").is_some_and(|t| !t.is_null()) {
+    if !ENGINE_TEXT.contains(&id) || names_tab(params) {
         return None;
     }
     if id != "editView.getText"

@@ -5,6 +5,7 @@
 //! `Msg::Shell` in `drain`.
 
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::cmd::FileParam;
@@ -13,7 +14,6 @@ use serde_json::Value;
 
 use crate::app::GlyphCraftApp;
 use crate::app::catalog::{self, Kind};
-use crate::app::targets::BATCH;
 use crate::places::edit::layers::Peek;
 
 /// One shell command, described as an engine command is.
@@ -135,33 +135,23 @@ pub fn find(id: &str) -> Option<(&'static Module, &'static UiCommand)> {
     MODULES.iter().find_map(|module| module.commands.iter().find(|c| c.id == id).map(|c| (module, c)))
 }
 
-/// Refuses to run `steps` as one batch while one of them is a command of the window: its own, or one of the engine's that it runs
-/// itself ([`own`]). The engine would run that on what it keeps for hosts without this window, and the window would not follow.
-/// Batches among the steps count too, at any depth. The engine tells what else is wrong with a step.
-pub(crate) fn only_engine_steps<'a>(steps: impl IntoIterator<Item = (&'a str, &'a Value)>) -> Result<(), String> {
-    let mut known = HashSet::new();
-    for (at, step) in steps.into_iter().enumerate() {
-        let mut open = vec![step];
-        while let Some((id, params)) = open.pop() {
-            if id == BATCH {
-                open.extend(steps_of(params));
-            } else if known.insert(id) && catalog::kind(id) != Kind::Engine {
-                return Err(format!("step {at} runs `{id}`, a window command: send it by itself, since a batch runs engine commands only"));
-            }
-        }
+/// Whether the window runs the command `id` with `params` itself, or takes part in it: its own commands, the engine's that it
+/// runs on state of its own ([`own`]) and the text commands on the tab that shows. The engine refuses a batch, macro or
+/// script with such a step (`Session::set_host_steps`): it would run the step on what it keeps for hosts without this
+/// window, and the window would not follow.
+pub fn runs_itself(id: &str, params: &Value) -> bool {
+    static SHELL: LazyLock<HashSet<&'static str>> =
+        LazyLock::new(|| MODULES.iter().flat_map(|module| module.commands).map(|command| command.id).collect());
+    if crate::canvas::text::commands::ENGINE_TEXT.contains(&id) {
+        return !crate::canvas::text::commands::names_tab(params);
     }
-    Ok(())
-}
-
-/// [`only_engine_steps`] for the command `id`, when it is a batch.
-pub(crate) fn no_window_steps(id: &str, params: &Value) -> Result<(), String> {
-    if id == BATCH { only_engine_steps(steps_of(params)).map_err(|why| format!("{BATCH}: {why}")) } else { Ok(()) }
-}
-
-/// The steps of a batch with the parameters `params`. One without a command has the id "".
-fn steps_of(params: &Value) -> impl Iterator<Item = (&str, &Value)> {
-    let steps = params.get("steps").and_then(Value::as_array).into_iter().flatten();
-    steps.map(|step| (step.get("command").and_then(Value::as_str).unwrap_or_default(), step.get("params").unwrap_or(&Value::Null)))
+    // The engine runs these though they stand among the window's; the window reads what they changed.
+    let engines = || glyphcraft_engine::view_state::switch_key(id).is_some() || super::settings::ENGINE_SAMPLE_STRINGS.contains(&id);
+    // The window's tabs stand in the reply to `tabs.list`.
+    matches!(id, crate::dialogs::form::OPEN | "tabs.list")
+        || own(id).is_some()
+        || id.starts_with(catalog::TOOL_PREFIX) && catalog::kind(id) != Kind::Engine
+        || SHELL.contains(id) && !engines()
 }
 
 /// The handler of an engine command the window runs on state of its own: its Edit View tabs, with the master, the layers
@@ -262,7 +252,7 @@ pub fn shown_shortcut(command: &UiCommand) -> Option<&'static str> {
 mod tests {
     use serde_json::json;
 
-    use super::{SCOPED_KEYS, find, no_window_steps, own};
+    use super::{SCOPED_KEYS, find, own, runs_itself};
 
     #[test]
     fn scoped_keys_name_commands_the_window_does_not_bind_everywhere() {
@@ -284,26 +274,27 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_with_a_step_of_the_window_is_refused_wherever_it_stands() {
-        let refusal = |steps: serde_json::Value| no_window_steps("command.batch", &json!({ "steps": steps })).err();
-        let engine = json!({"command": "glyph.newGlyph", "params": {"name": "a.alt"}});
-        for id in ["view.selectMaster", "layers.select", "view.newTab", "path.editBackground", "preview.invert", "view.setZoom", "tool.draw"] {
-            let step = json!({ "command": id });
-            let inner = json!({"command": "command.batch", "params": {"steps": [engine, {"command": "command.batch", "params": {"steps": [step]}}]}});
-            for (steps, at) in [(json!([step]), 0), (json!([engine, step, engine]), 1), (json!([{}, 7, null, step]), 3), (json!([engine, inner]), 1)]
-            {
-                let why = refusal(steps).unwrap_or_default();
-                assert!(why.contains(&format!("step {at} runs `{id}`")) && why.contains("by itself"), "{id}: {why}");
-            }
-            assert_eq!(no_window_steps(id, &json!({ "steps": [step] })), Ok(()), "{id} by itself");
+    fn a_step_is_the_windows_when_the_window_runs_it_by_itself() {
+        for id in [
+            "view.selectMaster",
+            "layers.select",
+            "view.newTab",
+            "path.editBackground",
+            "preview.invert",
+            "view.setZoom",
+            "tool.draw",
+            "dialog.open",
+            "tabs.list",
+        ] {
+            assert!(runs_itself(id, &json!({})), "{id}");
         }
-        // The engine says what is wrong with these.
-        let inner = json!({"command": "command.batch"});
-        for steps in
-            [json!([]), json!([engine, engine]), json!(null), json!("view.newTab"), json!([{"command": 7}, {"params": {}}, "view.newTab", inner])]
+        for id in
+            ["glyph.newGlyph", "command.batch", "script.run", "view.showNodes", "view.getDisplayOptions", "settings.setSampleStrings", "no.such"]
         {
-            assert_eq!(refusal(steps.clone()), None, "{steps}");
+            assert!(!runs_itself(id, &json!({})), "{id}");
         }
-        assert_eq!(no_window_steps("command.batch", &json!(null)), Ok(()));
+        for (params, windows) in [(json!(null), true), (json!({"tab": null}), true), (json!({"tab": "1"}), false), (json!({"tab": 1}), false)] {
+            assert_eq!(runs_itself("editView.setText", &params), windows, "{params}");
+        }
     }
 }

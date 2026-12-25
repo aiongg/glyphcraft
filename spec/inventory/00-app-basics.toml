@@ -390,7 +390,7 @@ summary = "Runs several commands as one transaction and one undo step: if any st
 ref = "GlyphCraft design, following the sibling apps"
 status = "inferred"
 own = true
-notes = "In a window a batch with a step that the window runs itself (its tabs, the master and the layers they show, the previews' settings and the like: `own` in crates/ui/src/shell/commands.rs) or a shell command is refused before its first step, also inside a nested batch; the error names the step. Hosts without a window run the engine's own."
+notes = "In a window a batch with a step that the window runs itself (its tabs, the master and the layers they show, their text when the step names no `tab`, the previews' settings, a shell command: `runs_itself` in crates/ui/src/shell/commands.rs) is refused before its first step, also when it stands in a batch, macro or action set among the steps; the error names the step. A step that only shows as the run goes on is refused at its turn, and the batch is undone. Hosts without a window run the engine's own."
 
 [[command]]
 id = "document.activate"

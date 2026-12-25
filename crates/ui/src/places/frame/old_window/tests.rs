@@ -2,6 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::macros::Macro;
+use glyphcraft_engine::prelude::SessionTextExt;
 use serde_json::{Value, json};
 
 use crate::places::frame::arrange::Beside;
@@ -15,6 +17,7 @@ fn window() -> TestApp {
     let mut s = optical();
     s.execute("font.record.note", &json!({"name": "edit.texts", "value": texts})).unwrap();
     let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    s.set_host_steps(crate::shell::commands::runs_itself);
     t.app.session = s;
     t.frames(2);
     go(&mut t, json!({"place": "edit", "glyph": "n", "fit": false}));
@@ -61,28 +64,88 @@ fn a_master_or_a_letter_a_command_goes_to_is_gone_to_before_the_next_pass() {
     assert_eq!((stands(&t, false), canvas(&t)), ((place, next.clone()), (Some(next), Some(ids[0].clone()))));
 }
 
-/// A batch runs in the engine alone: with a step the window runs itself it is refused as a whole, and that step runs by itself.
+/// A batch and a macro run in the engine alone: with a step the window runs itself they are refused as a whole, wherever that
+/// step stands and before the first one runs, and it runs by itself.
 #[test]
-fn a_batch_with_a_step_of_the_window_changes_nothing() {
+fn a_run_with_a_step_of_the_window_changes_nothing() {
     let mut t = window();
     let id = masters(&t.app.session)[4].clone();
-    let step = json!({"command": "view.selectMaster", "params": {"master": id}});
-    let steps = json!([{"command": "glyph.newGlyph", "params": {"name": "n.alt"}}, step]);
-    let nested = json!([{"command": "command.batch", "params": {"steps": steps}}]);
-    let state = |t: &TestApp| {
-        (stands(t, false), canvas(t), t.app.session.active().unwrap().revision, t.app.session.edit_tabs().map(|tabs| format!("{tabs:?}")))
-    };
-    let before = state(&t);
-    for steps in [&steps, &nested] {
-        let why = t.error("engine.execute", json!({"command": "command.batch", "params": {"steps": steps}}));
-        assert!(why.contains("`view.selectMaster`") && why.contains("by itself"), "{why}");
-        t.frames(3);
-        assert_eq!(state(&t), before);
+    let step = |command: &str, params: Value| json!({"command": command, "params": params});
+    let adds = |name: &str| step("glyph.newGlyph", json!({"name": name}));
+    let master = step("view.selectMaster", json!({"master": id}));
+    let goes = json!([adds("m.alt"), master]);
+    let run_macro = |given: Value| step("script.run", json!({"macro": given}));
+    let macros = [
+        ("Goes", json!({"steps": goes})),
+        ("Outer", json!({"steps": [adds("o.alt"), run_macro(json!("Goes"))]})),
+        ("Named", json!({"args": {"which": {"type": "string"}}, "steps": [run_macro(json!({"$arg": "which"}))]})),
+        ("Round", json!({"steps": [adds("r.alt"), run_macro(json!("Back"))]})),
+        ("Back", json!({"steps": [run_macro(json!("Round"))]})),
+        ("RoundGoes", json!({"steps": [run_macro(json!("RoundGoes")), master]})),
+    ];
+    for (name, m) in macros {
+        t.app.session.extensions_mut().put_macro(format!("{name}.fcmacro"), Macro::from_value(&m).unwrap());
     }
+    let state = |t: &mut TestApp| {
+        let text = t.ok("engine.execute", json!({"command": "editView.getText"}));
+        let doc = t.app.session.active().unwrap();
+        let kept = (doc.revision, doc.history.undo.len(), t.app.session.text_tabs(), t.app.session.edit_tabs().map(|tabs| format!("{tabs:?}")));
+        (stands(t, false), canvas(t), text, kept)
+    };
+    let before = state(&mut t);
+
+    let window = "a window command: send it by itself";
+    let set_text = |tab: Value| step("editView.setText", tab);
+    for (last, said) in [
+        (master.clone(), "step 1 runs `view.selectMaster`"),
+        (step("view.setZoom", json!({"zoom": 2})), "step 1 runs `view.setZoom`"),
+        (step("command.batch", json!({"steps": goes})), "in step 1, step 1 runs `view.selectMaster`"),
+        (run_macro(json!({"steps": goes})), "step 2 runs `view.selectMaster`"),
+        (run_macro(json!({"steps": [step("view.setZoom", json!({"zoom": 2}))]})), "step 1 runs `view.setZoom`"),
+        (run_macro(json!("Goes")), "step 2 runs `view.selectMaster`"),
+        (run_macro(json!("Outer")), "in step 2, step 2 runs `view.selectMaster`"),
+        (step("script.run", json!({"macro": "Named", "args": {"which": "Goes"}})), "in step 1, step 2 runs `view.selectMaster`"),
+        (run_macro(json!("RoundGoes")), "step 2 runs `view.selectMaster`"),
+        (step("script.runActionSet", json!({"set": goes})), "step 2 runs `view.selectMaster`"),
+        (step("script.runActionSet", json!({"set": "Goes"})), "step 2 runs `view.selectMaster`"),
+        (step("script.runText", json!({"text": "glyph.newGlyph name=m.alt\n\nview.selectMaster master=0"})), "line 3 runs `view.selectMaster`"),
+        (step("script.runText", json!({"text": "glyph.newGlyph name=m.alt\nview.zoomIn"})), "line 2 runs `view.zoomIn`"),
+        (set_text(json!({"glyphs": ["h", "h"]})), "step 1 runs `editView.setText`"),
+        (set_text(json!({"glyphs": ["h", "h"], "tab": null})), "step 1 runs `editView.setText`"),
+        (run_macro(json!({"steps": [set_text(json!({"glyphs": ["h", "h"]}))]})), "step 1 runs `editView.setText`"),
+    ] {
+        let batch = json!({"steps": [adds("n.alt"), last]});
+        let alone = last["command"].as_str().is_some_and(|id| id.starts_with("script.")).then(|| last.clone());
+        for run in alone.into_iter().chain([step("command.batch", batch)]) {
+            let why = t.error("engine.execute", run.clone());
+            assert!(why.contains(said) && why.contains(window), "{run}: {why}");
+            t.frames(3);
+            assert_eq!(state(&mut t), before, "{run}");
+        }
+    }
+    // What else stops a run is said as ever, and undoes what ran.
+    for (last, said) in [(run_macro(json!("Round")), "runs itself"), (run_macro(json!("Nowhere")), "there is no macro named")] {
+        let why = t.error("engine.execute", step("command.batch", json!({"steps": [adds("n.alt"), last]})));
+        assert!(why.contains(said) && !why.contains(window), "{why}");
+        t.frames(3);
+        assert_eq!(state(&mut t), before, "{said}");
+    }
+
+    // The text of a tab that is named is the engine's: what shows stays. A switch is the engine's too.
+    let named = set_text(json!({"glyphs": ["h", "h"], "tab": "notes"}));
+    let switch = step("view.showNodes", json!({"on": false}));
+    run(&mut t, "command.batch", json!({"steps": [named, switch, run_macro(json!({"steps": [named]}))]}));
+    t.frames(3);
+    let after = state(&mut t);
+    assert_eq!((&after.0, &after.1, &after.2), (&before.0, &before.1, &before.2));
+    assert_eq!(after.3.2, ["notes"]);
+
     run(&mut t, "view.selectMaster", json!({"master": id}));
     assert_eq!(stands(&t, false).0, [100.0, 72.0]);
     // A session without a window has only the engine to follow.
-    assert!(optical().execute("command.batch", &json!({"steps": steps})).is_ok());
+    for (command, params) in [("command.batch", json!({"steps": goes})), ("script.run", json!({"macro": {"steps": goes}}))] {
+        optical().execute(command, &params).unwrap();
+    }
 }
 
 /// What isn't a going somewhere leads nobody: a letter that is taken out, another font in front, a command that changes the font.

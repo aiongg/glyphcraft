@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use super::catalog::{self, Kind};
 use super::script_texts::ScriptTexts;
 use super::{GlyphCraftApp, Msg, ViewMsg};
-use crate::shell::commands::{no_window_steps, only_engine_steps};
+use crate::shell::commands::runs_itself;
 
 /// Longest line the console runs, in bytes.
 pub const MAX_LINE_BYTES: usize = macro_text::MAX_LINE_BYTES;
@@ -326,8 +326,9 @@ pub fn parse_line(line: &str) -> Result<Vec<(String, Value)>, String> {
 
 /// Runs a console line: adds it to the history, then runs its commands. A line naming several commands runs them
 /// as one `command.batch` (one transaction and one undo step: if one fails, none takes effect), so it may name
-/// engine commands only. Outcomes the session's log does not record itself (shell commands, tools, lines that
-/// cannot be read) are logged here, so the pane shows every outcome.
+/// engine commands only; the engine refuses the line otherwise (`Session::set_host_steps`). Outcomes the session's log
+/// does not record itself (shell commands, tools, lines that cannot be read) are logged here, so the pane shows every
+/// outcome.
 pub fn run_line(app: &mut GlyphCraftApp, line: &str) -> Result<Value, String> {
     if line.len() > MAX_LINE_BYTES {
         return Err(format!("a console line has at most {MAX_LINE_BYTES} bytes"));
@@ -335,13 +336,7 @@ pub fn run_line(app: &mut GlyphCraftApp, line: &str) -> Result<Value, String> {
     app.view.commands.console.remember(line);
     let before = app.session.extensions().log.next_seq();
     let first = line.split_whitespace().next().unwrap_or_default().chars().take(MAX_ID_BYTES).collect::<String>();
-    let steps = parse_line(line).and_then(|steps| {
-        match steps.as_slice() {
-            [(id, params)] => no_window_steps(id, params)?,
-            several => only_engine_steps(several.iter().map(|(id, params)| (id.as_str(), params)))?,
-        }
-        Ok(steps)
-    });
+    let steps = parse_line(line);
     let batched = steps.as_ref().is_ok_and(|s| s.len() > 1);
     let (id, params) = match steps {
         Ok(steps) if steps.is_empty() => return Ok(Value::Null),
@@ -358,6 +353,8 @@ pub fn run_line(app: &mut GlyphCraftApp, line: &str) -> Result<Value, String> {
     };
     let result = match catalog::kind(&id) {
         Kind::Engine if id == crate::dialogs::form::OPEN => crate::dialogs::form::open_command(app, &params),
+        // On the tab that shows, as from anywhere else.
+        Kind::Engine if runs_itself(&id, &params) => app.apply_msg_reply(Msg::run(&id, params.clone())),
         Kind::Engine => {
             crate::places::frame::notes::before_command(app, &id, &params);
             app.session.execute(&id, &params).map_err(|e| e.to_string())
@@ -481,6 +478,9 @@ mod tests {
             assert!(app.status.contains("window command"), "{}", app.status);
             assert!(!app.session.font().unwrap().glyphs.iter().any(|g| g.name == "b.alt"));
         }
+        app.sent.push(console(json!({ "line": "editView.setText {\"glyphs\": [\"a.alt\", \"a.alt\"]}" })));
+        app.drain();
+        assert_eq!((app.status.as_str(), app.view.text.text.len()), ("", 2), "the text of the tab that shows");
 
         app.sent.push(console(json!({ "clear": true, "copy": true })));
         app.drain();
