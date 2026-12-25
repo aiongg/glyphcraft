@@ -99,6 +99,7 @@ fn a_master_without_a_drawing_is_filled_from_another() {
     assert!(!says(&mut t, "Nothing is drawn in Bold yet"));
     let o = t.app.session.font().unwrap().glyph("o").unwrap().clone();
     assert_eq!(o.layers[0].shapes, o.layers[1].shapes);
+    assert_eq!(o.layers[0].width, o.layers[1].width, "nothing was drawn, so the width comes along");
 }
 
 /// The weights between can be calculated, but the path turns inside out on the way.

@@ -123,7 +123,7 @@ impl Page {
         }
         let there = all.of(self.side);
         let is_in = |name: &str| there.of(name).and_then(|nth| there.groups.get(nth)).is_some_and(|of: &Group| of.name == group.name);
-        let others = doc.order.entries.iter().filter(|entry| has_own_shape(entry) && !is_in(&entry.name));
+        let others = doc.order.entries.iter().filter(|entry| has_own_shape(&doc, entry) && !is_in(&entry.name));
         let glyphs: Vec<&str> = others.map(|entry| &*entry.name).take(COMPARED).collect();
         let mut names = Vec::new();
         if !glyphs.is_empty() {

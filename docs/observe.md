@@ -3038,7 +3038,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Two layers match when their advance widths, their paths (closed or open, node count, each node's kind and position) and their components (glyph and placement) agree in order; anchors, hints and images are not compared. Watching the secondary reference compare layers with different anchors would settle it.
   - Guess: The tolerance applies on each axis to node positions, advance widths and component offsets, and defaults to 0; component scale, rotation and slant must match exactly. The secondary reference's dialog would settle it.
 - [ ] `edit.copyLayerToLayer` (M13, docs, live): Copy Layer to Layer…
-  - Guess: The mode defaults to replace, and replace keeps the target's images; widths, anchors and the background are not copied. The secondary reference's dialog defaults would settle it.
+  - Guess: The mode defaults to replace, and replace keeps the target's images; anchors and the background are not copied. The width comes along with a drawing into a layer in which nothing is drawn; one with a drawing keeps its width, and the glyphs whose widths differ are named. The secondary reference's dialog defaults would settle it.
   - Guess: A glyph without one of the two layers is skipped and listed rather than refusing the command. The secondary reference has font-wide layers, so nothing there settles it.
   - Guess: The dialog lists the masters and the names of the glyphs' other layers; a name stands for each glyph's first layer of that name that is not a master layer, else for the master called so.
 - [ ] `guide.setAppearance` (M13, docs, live): Guide Color and Magnetism

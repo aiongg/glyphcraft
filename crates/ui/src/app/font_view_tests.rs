@@ -8,7 +8,7 @@ use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
-use super::{Column, ViewMode, incompatible_notice};
+use super::{Column, ViewMode, incompatible_notice, width_kept_notice};
 use crate::app::tongue::Tongue;
 use crate::app::{APP, GlyphCraftApp, Msg};
 
@@ -178,6 +178,16 @@ fn the_incompatible_notice_names_the_glyphs() {
     assert!(notice.ends_with(": B"), "{notice}");
     assert_eq!(incompatible_notice(&Tongue::default(), "path.roundCoordinates", &json!({"incompatible": []})), None);
     assert_eq!(incompatible_notice(&Tongue::default(), "path.removeOverlap", &reply), None);
+}
+
+/// The width a drawing did not bring along is named once for each glyph, also after a batch that copied into several masters.
+#[test]
+fn the_width_notice_names_the_glyphs() {
+    let kept = json!({"copied": ["A"], "skipped": [], "widthKept": ["A"]});
+    let notice = |reply: Value| width_kept_notice(&Tongue::default(), &reply);
+    assert!(notice(kept.clone()).is_some_and(|said| said.ends_with(": A")));
+    assert!(notice(json!({"results": [kept, {"copied": ["A"], "skipped": []}, kept]})).is_some_and(|said| said.ends_with(": A")));
+    assert_eq!(notice(json!({"copied": ["A"], "skipped": []})), None);
 }
 
 /// A dialog targets the view in front: the glyph opened in the edit view only while the edit view shows, Font View's

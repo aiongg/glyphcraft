@@ -185,6 +185,11 @@ impl Text {
         text
     }
 
+    /// The same text with room between its lines for the numbers under the letters.
+    pub fn with_numbers(self) -> Text {
+        Text { lead: (1.0 + super::NUMBERS / self.size).min(*LEADS.end()), ..self }
+    }
+
     /// The same text whose lines have `own` of their own, from top to bottom. For a text that is made to be shown.
     pub fn with_own(mut self, own: impl IntoIterator<Item = Own>) -> Text {
         let rows = self.ids.len();

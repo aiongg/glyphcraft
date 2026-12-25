@@ -515,11 +515,11 @@ impl Canvas {
         }
     }
 
-    /// Where something under a line goes that begins at `y` on the screen and reaches `need` further down: it stays over the
-    /// row that covers the lower part of the paper. What is below the paper stays there.
+    /// Where something under a line goes that begins at `y` on the screen and reaches `need` further down: all of it stays on
+    /// the paper, and over the row that covers its lower part. What begins below the paper stays there.
     fn uncovered(&self, y: f32, need: f32) -> f32 {
         let end = self.eye.paper.bottom();
-        if self.covered <= 0.0 || y >= end { y } else { y.min(end - self.covered - need) }
+        if y >= end { y } else { y.min(end - self.covered - need) }
     }
 
     /// Whether a point of the screen is on a label or on what else stands over the canvas.
@@ -955,6 +955,13 @@ impl Canvas {
         }
     }
 
+    /// How wide a line can be, on the canvas, to stand wholly in view from the gutter on. Without a paper, as before the first
+    /// pass, nothing limits it.
+    fn line_room(&self) -> f64 {
+        let desk = self.desk();
+        if desk.is_positive() { (f64::from(desk.width()) - GUTTER - AHEAD) / self.eye.zoom } else { f64::INFINITY }
+    }
+
     /// The line in use stands wholly in view where the paper is wide enough for it: when a part of it is out of view, it begins
     /// at the gutter again.
     fn keep_line(&mut self) {
@@ -968,7 +975,7 @@ impl Canvas {
         let Some(area) = lines.map(Line::area).reduce(|a, b| a.union(b)).filter(Area::is_finite) else { return };
         let top = self.laid.blocks.iter().find(|block| block.text == id).map_or(area.y0, |block| self.top_of(block));
         let (zoom, paper, edge) = (self.eye.zoom, self.eye.paper, f64::from(self.edge));
-        if area.width() * zoom + GUTTER + AHEAD > f64::from(desk.width()) {
+        if area.width() > self.line_room() {
             return;
         }
         let all = self.on_screen(area);
@@ -1460,12 +1467,17 @@ impl Canvas {
         }
     }
 
+    /// Where the middle of a text's label stands on the screen when it has not left its place over the text.
+    fn head_place(&self, block: &Block) -> f32 {
+        self.eye.to_screen((0.0, self.top_of(block)).into()).y + HEAD_DOWN
+    }
+
     /// Where the middle of a text's label stands on the screen, while it shows. That of the line in use stays under the
     /// ruler as long as the line shows.
     fn head_of(&self, block: &Block) -> Option<f32> {
         let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
         let desk = self.desk();
-        let mut at = y(self.top_of(block)) + HEAD_DOWN;
+        let mut at = self.head_place(block);
         // The label of a line larger than the paper stays in sight.
         if self.in_use() == Some(block.text) {
             at = at.max(desk.top() + HEAD_DOWN).min(y(block.bottom) - HEAD_DOWN);
@@ -1562,9 +1574,7 @@ impl Canvas {
         }
         let _ = text.replace(0..0, items);
         text.plain = true;
-        // The numbers under a letter stand between its line and the next.
-        text.lead = (1.0 + NUMBERS / text.size).min(*LEADS.end());
-        let text = text.with_own(drawn.iter().map(|(_, weight)| Own::new(Some(Stand::of(weight)), None)));
+        let text = text.with_numbers().with_own(drawn.iter().map(|(_, weight)| Own::new(Some(Stand::of(weight)), None)));
         // A line break stands between two letters.
         let hold = drawn.iter().position(|(weight, _)| *weight == view.weight).unwrap_or(0) * 2;
         self.offer(Offer { by: "weights", name: doc.show(name), text, hold: Some(hold) }, cx);
@@ -2297,6 +2307,19 @@ impl Edit {
         self.tool(|tool, canvas| tool.take(button, canvas, cx));
     }
 
+    /// Takes the Kerning tool for a pair that was chosen in the list of pairs. The tool that was on lets go of the canvas first,
+    /// so the pair is held once more.
+    fn hold_listed_pair(&mut self, cx: &mut PlaceCx<'_>) {
+        let Some(pair) = frame::bodies::kern(&mut self.tools).and_then(kern::Kern::wants_tool) else { return };
+        if self.button == kern::DEF.id {
+            return;
+        }
+        self.choose(kern::DEF.id, cx);
+        if let Some(kern) = frame::bodies::kern(&mut self.tools) {
+            kern.go_to(&pair, &mut self.canvas, cx);
+        }
+    }
+
     /// The texts of the font `doc` that was opened: its own, else a word it has, never those of another font. Those of one that
     /// showed before are as they were left. They are made of the font alone and nothing of them is laid out.
     fn bring(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) -> Canvas {
@@ -2670,6 +2693,7 @@ impl Edit {
         }
         let Edit { tools, canvas, .. } = self;
         if tools.iter_mut().any(|tool| tool.panel_key(ui, press, canvas, cx)) {
+            self.hold_listed_pair(cx);
             return true;
         }
         let types = self.tool_on().is_some_and(|tool| tool.types());

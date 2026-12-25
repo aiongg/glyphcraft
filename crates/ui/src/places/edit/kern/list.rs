@@ -1,8 +1,9 @@
 //! The tab Pairs of the panel Kerning (card K1): a search, which pairs and their order, the pairs with a field for the
-//! value of each and whether one has checked them, and the bottom row. It works with any tool.
+//! value of each and whether one has checked them, and the bottom row. It shows whatever tool is on.
 //!
-//! A press holds a pair on the canvas; Cmd and Shift choose more of them. The list then has the keyboard: the arrows, a
-//! typed value, Delete, Copy and Paste act on the chosen pairs ([`super::many`]).
+//! A press holds a pair on the canvas with Kerning on, so that Properties has the groups of the pair and says whether it is an
+//! exception; Cmd and Shift choose more of them. The list then has the keyboard: the arrows, a typed value, Delete, Copy and
+//! Paste act on the chosen pairs ([`super::many`]).
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -64,6 +65,8 @@ pub struct List {
     pub(super) going: Option<(Pair, f64)>,
     /// The pair that was chosen in the list last. While it is the held one, one goes on from it in the order of the list.
     pub(super) led: Option<Pair>,
+    /// The pair the list went to and Kerning is to be on for ([`Kern::wants_tool`]).
+    pub(super) wants: Option<Pair>,
     pub(super) chosen: Chosen<Pair>,
     pub(super) keys: Keys,
     /// The pairs as the panel showed them last.
