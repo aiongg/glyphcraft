@@ -245,7 +245,7 @@ every command a dialog can run when it opens. In the running app `dialog.open` o
 | `switches` | every menu row that turns something on or off, by command id, and whether it is on (the row's check mark) |
 | `selectedGlyphs` | Font View's selection, in the order it was made |
 | `editing` | the edited glyph while an Edit View tab shows, else `null` |
-| `placed` | what is open in place inside a letter: `{in, path, glyph, by}`, the letter, the way to the component as `{shape: index}` or `{hint: index}` for each level, the glyph that is edited, and the affine (6 numbers) from its units to the letter's; else `null` |
+| `placed` | what is open inside a letter, in place or alone: `{in, path, glyph, by}`, the letter, the way to the copy as `{shape: index}` or `{hint: index}` for each level, the glyph that is edited, and the affine (6 numbers) from its units to the letter's, which only moves a glyph that shows alone; else `null` |
 | `interaction` | the label of the interaction in progress (a drag, a previewing dialog), else `null` |
 | `dialog` | the open form dialog's id, else `null`; `ui.dialog.inspect` has its fields |
 | `transform` | the Transformations panel's settings, as `transform.getSettings` returns them |
@@ -538,7 +538,7 @@ without a leading `show`, `set` or `toggle`, first letter lower case.
 | `fillPreview`; `outline` | Fill Preview; `outline: true` is Fill Preview off |
 | `tunniLines`, `curveTension`, `curveLength`, `indexes`, `detailsAcrossGlyphs`, `lockOutline`, `metricsBeam`, `stemWidths`, `counterWidths`, `cornerAngles`, `quickMeasurement`, `measurementLine`, `spacingCutOff` | the editing aids |
 | `suggestHandles`, `suggestLines`, `suggestDistance`, `suggestStems` | the suggestions |
-| `keepLayerSelectionInSync`, `editBackground`, `powerNudge` | Edit and Path switches |
+| `keepLayerSelectionInSync`, `editBackground`, `powerNudge`, `moveAlongSlant` | Edit and Path switches |
 | `palette`, `previewPanel`, `auditPanel` | the Palette, the Preview panel, the Audit panel |
 
 The list follows the menus' switches; an unknown key is an error that lists them all. The

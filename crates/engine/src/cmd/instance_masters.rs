@@ -12,21 +12,19 @@
 //! export is applied by the compiler's export filters (`glyphcraft_compile::export_params`); a
 //! generated document keeps its instance's parameters, so it exports the same way.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_compile::hinted_instance_font;
-use glyphcraft_fontinfo::warnings::family_of;
+use glyphcraft_fontinfo::warnings::own_family;
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, MAX_MASTERS, target};
 use glyphcraft_interp::instance::{master_weights, options_for};
 use glyphcraft_interp::params::set_axis_mappings;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, MAX_GENERATED_INSTANCES};
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_io_ufo::ufo::FilesFrom;
-#[cfg(not(target_arch = "wasm32"))]
-use glyphcraft_model::SourceFormat;
-use glyphcraft_model::axes::{design_for_user, mapping, mapping_parameter};
-use glyphcraft_model::{Family, Font, Instance, Kerning, Layer, Master};
+use glyphcraft_model::axes::{default_source, design_for_user, instance_class_value, mapping, mapping_parameter, master_stated_value};
+use glyphcraft_model::{Family, Font, Instance, Kerning, Layer, MAX_NAME_LEN, Master, PerAxis, SourceFormat};
 use serde_json::json;
 
 use super::*;
@@ -82,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Other Font",
             [],
             None,
-            "{sources: [{font: index|title|path|reference, master: id|name|index}]} copy masters of open documents (font: the document's position in the session, its title, the path it was opened from or its reference) into the active document, each added at the end of the master list as one undo step. A copy keeps its name, metrics (matched by kind and name; a metric the active font lacks is left out, one the other font lacks takes the active font's first master's value), stems and numbers (matched by name), custom parameters, the master layer of every glyph both fonts have (its images name the same files, or a copy of the file in the active font's UFO) and its kerning; the kerning of a group whose glyphs the active font groups differently becomes pairs of glyphs with the same values. Glyphs only the other font has are not added; glyphs it lacks get an empty layer. Coordinates are matched by axis tag, 0 for an axis the other font lacks: the master stands where the active font's axis map gives it the value it has by the map of its own font, and an Axis Mappings parameter that ends before it is taken as far. An intermediate layer a glyph has where a new master stands is left out of interpolation, as glyph.setSourceActive does it, with a warning → {masters: [{index, id, name, from: {document, master}}], warnings: [string]}",
+            "{sources: [{font: index|title|path|reference, master: id|name|index}]} copy masters of open documents (font: the document's position in the session, its title, the path it was opened from or its reference) into the active document, each added at the end of the master list as one undo step. A copy keeps its name (a name the active font has already becomes `name copy`), metrics (matched by kind and name; a metric the active font lacks is left out, one the other font lacks takes the active font's first master's value), stems and numbers (matched by name), custom parameters, the master layer of every glyph both fonts have (its images name the same files, or a copy of the file in the active font's UFO) and its kerning; the kerning of a group whose glyphs the active font groups differently becomes pairs of glyphs with the same values. Glyphs only the other font has are not added; glyphs it lacks get an empty layer. Coordinates are matched by axis tag: the master stands where the active font's axis map gives it the value it has by the map of its own font, and an Axis Mappings parameter that ends before it is taken as far. On an axis the other font lacks that value is the one it states all the same: an Axis Location, or its weight or width class; where it states none, the master takes the place of the active font's default master, with a warning. A master that stands where another one does has a warning too. An intermediate layer a glyph has where a new master stands is left out of interpolation, as glyph.setSourceActive does it, with a warning → {masters: [{index, id, name, from: {document, master}}], warnings: [string]}",
             has_doc,
             add_from_other_font
         ),
@@ -381,9 +379,64 @@ fn map_reaches(font: &mut Font, master: &Master, users: &[(String, f64)]) -> Vec
     left
 }
 
+/// The user value `other` states for its master `m` on the axis `i` of `font`, an axis that `other` lacks: an `Axis Location`, or on
+/// a weight or width axis the class of the master, of the font or of the style at the master. A style without a class is Regular
+/// and normal, and a compiled font is opened without the parameter where its class is that.
+fn stated_by_class(font: &Font, i: usize, other: &Font, m: &Master) -> Option<f64> {
+    let tag = font.axes.get(i)?.tag.as_str();
+    let valid = |v: &f64| v.is_finite() && (tag != "wght" || (1.0..=1000.0).contains(v));
+    let own = master_stated_value(font, i, m).filter(valid);
+    let (keys, normal) = match tag {
+        "wght" => (["weightClass", "openTypeOS2WeightClass"], 400.0),
+        "wdth" => (["widthClass", "openTypeOS2WidthClass"], 100.0),
+        _ => return own,
+    };
+    let by_params = || {
+        let class = |params| keys.iter().find_map(|key| super::variation_tools::class_param(params, key, tag));
+        class(&m.params).or_else(|| class(&other.info.params))
+    };
+    let by_style = || {
+        let place = |of: &PerAxis<f64>| (0..other.axes.len()).map(|k| of.design(&other.axes, k)).collect::<Vec<f64>>();
+        let at = place(&m.location);
+        let style = other.instances.iter().find(|inst| !is_variable_setting(inst) && same_location(&place(&inst.location), &at))?;
+        Some(instance_class_value(style, tag)).filter(valid)
+    };
+    own.or_else(by_params).or_else(by_style).or_else(|| (other.source.format == SourceFormat::Binary).then_some(normal))
+}
+
+/// A master of another font, made into one of the active font.
+struct Imported {
+    master: Master,
+    /// The user values its own font gives it, by the tag of the axis.
+    users: Vec<(String, f64)>,
+    /// The names of the axes on which its own font gives it no place.
+    unstated: Vec<String>,
+}
+
+/// What to tell about the place of the master `id`, just added: that another master stands there, or that its own font gave it no
+/// place on the axes `unstated`.
+fn place_notice(font: &Font, id: &str, unstated: &[String]) -> Option<String> {
+    let name = font.masters.iter().find(|m| m.id == id).map_or(id, |m| font.master_label(m));
+    let there = super::masters::beside(font, id);
+    if font.axes.is_empty() {
+        return there.map(|there| format!("master `{name}` stands where master `{there}` does, since the font has no axes: add an axis in Masters"));
+    }
+    let axes = unstated.iter().map(|axis| format!("`{axis}`")).collect::<Vec<_>>().join(", ");
+    match (there, unstated.is_empty()) {
+        (None, true) => None,
+        (Some(there), true) => Some(format!("master `{name}` stands where master `{there}` does: move one of them in Masters")),
+        (Some(there), false) => {
+            Some(format!("master `{name}` stands where master `{there}` does, since its font gives no place on {axes}: set its place in Masters"))
+        }
+        (None, false) => {
+            Some(format!("master `{name}` has the default master's place on {axes}, since its font gives none: set its place in Masters"))
+        }
+    }
+}
+
 /// A master of `other` made into a master of `font` with id `id`. It stands where it has the same user values there as in its
-/// own font: both may map their axes in ways of their own.
-fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Master> {
+/// own font: both may map their axes in ways of their own. Where its font gives none, it has the place of the default master.
+fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Imported> {
     let first = font.default_master()?;
     let metric_values = font.metrics.at(font.metrics.iter().map(|def| {
         let theirs = other.metrics.iter().find(|o| o.kind == def.kind && o.name == def.name && o.filter == def.filter);
@@ -408,23 +461,30 @@ fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Ma
         };
         value.copied().unwrap_or(0.0)
     }));
-    let location: Vec<f64> = font
-        .axes
-        .iter()
-        .map(|a| match other.axes.iter().position(|o| o.tag == a.tag) {
-            Some(j) => m.location.design(&other.axes, j),
-            None => 0.0,
-        })
-        .collect();
+    let default = default_source(font).unwrap_or(first);
+    let mut users = user_values(other, m);
+    let mut unstated = Vec::new();
+    let mut location: Vec<f64> = Vec::with_capacity(font.axes.len());
+    for (i, axis) in font.axes.iter().enumerate() {
+        if let Some(j) = other.axes.iter().position(|o| o.tag == axis.tag) {
+            location.push(m.location.design(&other.axes, j));
+            continue;
+        }
+        match stated_by_class(font, i, other, m) {
+            Some(user) => users.push((axis.tag.clone(), user)),
+            None => unstated.push(if axis.name.is_empty() { axis.tag.clone() } else { axis.name.clone() }),
+        }
+        location.push(default.location.design(&font.axes, i));
+    }
     let mut out = m.clone();
     out.id = id.to_string();
     out.location = font.axes.at(location);
     out.metric_values = metric_values;
     out.stem_values = stem_values;
     out.number_values = number_values;
-    for (tag, user) in user_values(other, m) {
-        let Some(i) = font.axes.iter().position(|a| a.tag == tag) else { continue };
-        let at = design_for_user(font, i, &out, user);
+    for (tag, user) in &users {
+        let Some(i) = font.axes.iter().position(|a| a.tag == *tag) else { continue };
+        let at = design_for_user(font, i, &out, *user);
         if let Some(axis) = font.axes.get(i) {
             out.location.set(axis.id, at);
         }
@@ -436,7 +496,7 @@ fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Ma
     out.extra.remove(Family::Designspace, glyphcraft_model::OWN_LAYER);
     // The glyphs hold the kerning groups its kerning is made to fit.
     out.extra.remove(Family::Ufo, "groups.plist");
-    Ok(out)
+    Ok(Imported { master: out, users, unstated })
 }
 
 fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
@@ -450,8 +510,10 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("a font has at most {MAX_MASTERS} masters")));
     }
     let mut taken = taken_ids(font);
+    let mut names: HashSet<String> = font.masters.iter().map(|m| font.master_name(m).to_string()).collect();
+    let mut copies_of: HashMap<String, usize> = HashMap::new();
     // (other font, master id there, document index, new master, its kerning under the id there)
-    let mut plan: Vec<(Arc<Font>, String, usize, Master, Kerning)> = Vec::with_capacity(list.len());
+    let mut plan: Vec<(Arc<Font>, String, usize, Imported, Kerning)> = Vec::with_capacity(list.len());
     let mut warnings = Vec::new();
     for (n, entry) in list.iter().enumerate() {
         let obj = entry.as_object().ok_or_else(|| p.bad(format!("`sources[{n}]` must be an object {{font, master}}")))?;
@@ -474,7 +536,15 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         let r = target::parse(master_ref).map_err(|e| p.bad(format!("`sources[{n}].master`: {e}")))?;
         let mi = target::master(&other, &r).map_err(|e| p.bad(format!("`sources[{n}].master`: {e}")))?;
         let m = other.masters.get(mi).ok_or_else(|| p.bad(format!("`sources[{n}].master`: there is no master #{mi}")))?;
-        let label = other.master_label(m);
+        let font = s.font()?;
+        let id = new_master_id(&p, &taken)?;
+        taken.insert(id.clone());
+        let mut imported = imported_master(font, &other, m, &id)?;
+        let name = font.master_name(&imported.master).to_string();
+        if !name.is_empty() && !names.insert(name.clone()) {
+            imported.master.name = super::instances::copy_name(&name, MAX_NAME_LEN, &mut names, &mut copies_of);
+        }
+        let label = font.master_label(&imported.master).to_string();
         if unfiled > 0 {
             warnings.push(format!(
                 "master `{}`: {unfiled} {files} no file here; save that font as a .ufo folder or a .designspace first",
@@ -486,10 +556,6 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
                 )
             ));
         }
-        let font = s.font()?;
-        let id = new_master_id(&p, &taken)?;
-        taken.insert(id.clone());
-        let master = imported_master(font, &other, m, &id)?;
         if other.units_per_em != font.units_per_em {
             warnings.push(format!(
                 "master `{}` comes from a font with {} units per em; this font has {}, and nothing was scaled",
@@ -529,21 +595,23 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
             }
         };
         let other_id = m.id.clone();
-        plan.push((other, other_id, doc, master, kerning));
+        plan.push((other, other_id, doc, imported, kerning));
     }
     let first_id = s.font()?.default_master()?.id.clone();
     let start = s.font()?.masters.len();
     let made: Vec<Value> = plan
         .iter()
         .enumerate()
-        .map(|(n, (_, from, doc, m, _))| json!({"index": start + n, "id": m.id, "name": m.name, "from": {"document": doc, "master": from}}))
+        .map(|(n, (_, from, doc, Imported { master: m, .. }, _))| {
+            json!({"index": start + n, "id": m.id, "name": m.name, "from": {"document": doc, "master": from}})
+        })
         .collect();
     let data = s.glyph_data()?;
-    let left_out = s.edit("Add Other Font", |font| {
-        let mut left_out = Vec::new();
-        for (other, from, _, master, kerning) in plan {
+    // Where a master stands comes first: the window shows one warning.
+    let (mut told, left_out) = s.edit("Add Other Font", |font| {
+        let (mut told, mut left_out) = (Vec::new(), Vec::new());
+        for (other, from, _, Imported { master, users, unstated }, kerning) in plan {
             let id = master.id.clone();
-            let users = other.master(&from).map_or_else(|_| Vec::new(), |m| user_values(&other, m));
             left_out.extend(map_reaches(font, &master, &users));
             let other = other.with_ids_of(&[&*font]);
             let mut copies = Copies::new(&other, font, &data);
@@ -568,11 +636,13 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
             copy_kerning(&kerning, &from, Arc::make_mut(&mut font.kerning), &id);
             crate::image_carry::settle(font, &other.files);
             left_out.extend(super::masters::make_room(font, &id));
+            told.extend(place_notice(font, &id, &unstated));
         }
-        Ok(left_out)
+        Ok((told, left_out))
     })?;
-    warnings.extend(left_out);
-    Ok(json!({"masters": made, "warnings": warnings}))
+    told.extend(warnings);
+    told.extend(left_out);
+    Ok(json!({"masters": made, "warnings": told}))
 }
 
 // ── Generate Instances ──────────────────────────────────────────────────────────────────────────
@@ -597,9 +667,11 @@ pub(super) fn generated_font(p: &Params, font: &Font, index: usize, round_kernin
         }
         crate::linked::unmark(&mut m.user_data);
     }
-    let family = family_of(font, inst).to_string();
-    if !family.is_empty() {
-        out.family_name = family;
+    // A family of the instance's own takes the place of the font's Family Names too.
+    if let Some(family) = own_family(inst).filter(|family| !family.is_empty()) {
+        let mut before = Font { family_name: String::new(), ..out.clone() };
+        out.family_name = family.to_string();
+        glyphcraft_io_glyphs::follow_names(&mut before, &mut out);
     }
     glyphcraft_io_ufo::public_info::apply(font, index, &mut out, None, &mut notes);
     let mut kept = inst.clone();
@@ -614,6 +686,9 @@ pub(super) fn generated_font(p: &Params, font: &Font, index: usize, round_kernin
     if font.info.params.0.iter().any(|prm| MASTER_NAMING_FONT_PARAMS.contains(&prm.name.as_str())) {
         Arc::make_mut(&mut out.info).params.0.retain(|prm| !MASTER_NAMING_FONT_PARAMS.contains(&prm.name.as_str()));
     }
+    // The font can be one read from a file, which no document has joined the names of.
+    let (out, names) = glyphcraft_io_glyphs::names_in(&out, &out);
+    notes.extend(names.into_iter().map(|line| line.text));
     out.check()?;
     Ok((out, notes))
 }

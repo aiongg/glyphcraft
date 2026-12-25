@@ -443,7 +443,7 @@ Annotations are stored on one glyph layer and never exported; `view.showAnnotati
 | Sub-tool | Click | Handle |
 |---|---|---|
 | `annotationSelect` | select; Shift+click adds | |
-| `annotationText` | new note; double-click edits text (multi-line) | right handle sets box width |
+| `annotationText` | new note, a drag sets its width; double-click edits text (multi-line) | right handle sets box width |
 | `annotationArrow` | new red arrow | handle on the stem rotates it |
 | `annotationCircle` | new red circle | bottom handle sets the diameter |
 | `annotationPlus` / `annotationMinus` | stamp a plus / minus sign | |
@@ -457,7 +457,7 @@ How GlyphCraft stores and edits them (our decisions where the handbook is silent
 
 | Type | Stored as | Values | Default from `annotation.add` |
 |---|---|---|---|
-| `text` | `Text` | text (several lines), box width | width 200 units |
+| `text` | `Text` | text (several lines), box width | width a fifth of the units per em |
 | `arrow` | `Arrow` | angle in degrees, kept from 0 to 360 | 45° |
 | `circle` | `Circle` | diameter, stored in the file's `width` key | 100 units |
 | `plus`, `minus` | `Plus`, `Minus` | none | |
@@ -466,7 +466,8 @@ How GlyphCraft stores and edits them (our decisions where the handbook is silent
   other target lists. Deleting an annotation moves the later ones up.
 - A value given for a type that does not use it is an error. An empty text removes the text.
 - Positions are not rounded to the grid: they mark places on the drawing, not outline points.
-- A width or diameter of 0 means the file stores none; the canvas draws the default then.
+- A width or diameter of 0 means the file stores none; the canvas then draws a note 160 points wide on
+  screen and a circle 100 units across.
 - The direction of a positive angle is open, as for every angle in the file format
   (`30-source-formats.md`, open question 1).
 
@@ -479,6 +480,11 @@ gives no sizes):
   Selection.
 - A note's position is the top-left corner of its box; its handle is the box's top-right
   corner. The text wraps to the box width; the box grows with the text.
+- A note's text keeps its size on screen, so its box is never drawn narrower than 96 points; the file
+  keeps the width it has. A click makes a note 160 points wide at the zoom of the click, but at least
+  a fifth of the em and at most one em. A drag over empty canvas gives the note its own width; one
+  shorter than 96 points counts as a click. The field one types in is as wide as the box, within the
+  canvas.
 - While a note is typed, Enter begins a line. Escape, Cmd+Enter and a click elsewhere end it and keep the text; that
   click begins no other note. A note without text goes.
 - An arrow's position is its tip. Its angle runs counter-clockwise from the x axis and points
@@ -489,7 +495,7 @@ gives no sizes):
 - Plus and minus signs are 16 points across on screen. A type GlyphCraft does not know is drawn
   as a dot with its name.
 - A click on empty canvas with a drawing sub-tool runs `annotation.add` with the command's
-  defaults. A click on an existing annotation selects it instead, with any sub-tool. Dragging an
+  defaults, and for a note with the width above. A click on an existing annotation selects it instead, with any sub-tool. Dragging an
   annotation moves the selected ones (`annotation.move`); dragging the handle of a selected one
   runs `annotation.update`. Each drag is one undo step.
 - Handles show and work on selected annotations only. A double-click on a text note with an
@@ -617,9 +623,9 @@ the active Edit View tab and is blank otherwise.
     stays until the next click or tool change.
 11. Keyboard shortcut of the Annotation tool; default width, angle and diameter of new
     annotations; the units and anchor point of each annotation's position.
-    **Answered for M3 (our decision, 2026-10-09):** text width 200 units, circle diameter 100,
-    arrow at 45°. `annotation.add` applies them when the caller gives no value, so a tool click
-    and the command give the same annotation. The Annotation tool's key is `A`, as its row says.
+    **Answered for M3 (our decision, 2026-10-09):** text width a fifth of the units per em, circle
+    diameter 100, arrow at 45°. `annotation.add` applies them when the caller gives no value; a
+    click with the Text sub-tool gives a width that suits the zoom. The Annotation tool's key is `A`, as its row says.
 12. Image crop: coordinate space of the stored rectangle; meaning of "layer bounds"; whether a
     layer can hold more than one image; which formats GlyphCraft decodes natively (PDF, PSD).
     **Answered for M11 (format, ours):** the crop is stored as origin and size, taken in image

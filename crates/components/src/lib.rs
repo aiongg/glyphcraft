@@ -37,6 +37,7 @@ pub mod default_anchors;
 pub mod describe;
 pub mod error;
 pub mod expressions;
+mod figures;
 pub mod first_places;
 pub mod index;
 pub mod marks;

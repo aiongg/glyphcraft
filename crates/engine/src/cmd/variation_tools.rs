@@ -27,7 +27,7 @@
 //! and the kerning of the others is made to fit them ([`super::kern_carry`]).
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target};
@@ -39,8 +39,8 @@ use glyphcraft_interp::places::Places;
 use glyphcraft_model::axes::{self, Mapping};
 use glyphcraft_model::plist::{Num, Str, Value as PValue};
 use glyphcraft_model::{
-    Axes, Axis, AxisId, AxisRule, Defs, Family, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master,
-    MasterKerning, MetricDef, NumberDef, Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys, guide_data,
+    Axes, Axis, AxisId, AxisRule, Defs, Family, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS,
+    MAX_NAME_LEN, Master, MasterKerning, MetricDef, NumberDef, Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys, guide_data,
 };
 use serde_json::{Map, Value, json};
 
@@ -103,7 +103,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Fonts to Masters",
             ["Font"],
             None,
-            "{fonts: [document title, path or reference] (2 to 256), family?: string} open a new font with one master for each font given. Each font needs one master and the same units per em. Each is placed by its weight class (the `weightClass` parameter of its master or font, else its first static instance's class; 400 when it has none) on a `wght` axis and by its width class (as a percentage: 100 is normal) on a `wdth` axis; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font is a copy of the first one with every font's master (metric, stem and number values matched by definition), glyph layers (background and special layers included; an intermediate or alternate layer on an axis the new font does not have, or has at another place for its font, becomes a backup layer), kerning and one static instance at its master; a glyph some fonts lack has no layer for their masters. A glyph is in the kerning groups it has in the first font that has it: where another font groups it differently, that font's group kerning becomes pairs of glyphs with the same values. Images name the same files on disk. The rules and location labels of a designspace and every Axis Location are left out → {title, axes: [tag], masters: [{id, name, location: {tag: number}}], instances: number, glyphs: number, warnings: [string]}",
+            "{fonts: [document title, path or reference] (2 to 256), family?: string} open a new font with one master for each font given. Each font needs one master and the same units per em. Each is placed by its weight class (the `weightClass` parameter of its master or font, else its first static instance's class; 400 when it has none) on a `wght` axis and by its width class (as a percentage: 100 is normal) on a `wdth` axis; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font is a copy of the first one with every font's master (metric, stem and number values matched by definition), glyph layers (background and special layers included; an intermediate or alternate layer on an axis the new font does not have, or has at another place for its font, becomes a backup layer), kerning and one static instance at its master; a master whose name an earlier font's master has is called `name copy`; a glyph some fonts lack has no layer for their masters. A glyph is in the kerning groups it has in the first font that has it: where another font groups it differently, that font's group kerning becomes pairs of glyphs with the same values. Images name the same files on disk. The rules and location labels of a designspace and every Axis Location are left out → {title, axes: [tag], masters: [{id, name, location: {tag: number}}], instances: number, glyphs: number, warnings: [string]}",
             always,
             merge_fonts_to_masters
         )
@@ -901,8 +901,9 @@ fn merge_fonts_to_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let (mut merged, notes) = merge_with_notes(&fonts).map_err(|e| p.bad(e))?;
     warnings.extend(notes);
     if let Some(f) = family {
-        let before = merged.clone();
+        let mut before = merged.clone();
         merged.family_name = f;
+        glyphcraft_io_glyphs::follow_names(&mut before, &mut merged);
         warnings.extend(super::made_names::follow(&before, &mut merged));
     }
     let axes: Vec<&str> = merged.axes.iter().map(|a| a.tag.as_str()).collect();
@@ -929,6 +930,12 @@ fn param_number(v: &PValue) -> Option<f64> {
     n.is_finite().then_some(n)
 }
 
+/// The user value on a weight (`wght`) or width (any other `tag`) axis that the class in the parameter `param` stands for.
+pub(super) fn class_param(params: &ModelParams, param: &str, tag: &str) -> Option<f64> {
+    let class = params.get(param).and_then(param_number)?.trunc();
+    if tag == "wght" { (1.0..=1000.0).contains(&class).then_some(class) } else { axes::width_class_value(class) }
+}
+
 /// Where a single-master font sits on a weight (`wght`: the weight class) or width (`wdth`: the
 /// percentage its width class stands for) axis: the `weightClass` or `widthClass` parameter of
 /// its master, else of the font, else its first static instance's class; 400 and 100 when it
@@ -936,11 +943,7 @@ fn param_number(v: &PValue) -> Option<f64> {
 fn style_position(font: &Font, master: &Master, tag: &str) -> f64 {
     let wght = tag == "wght";
     let param = if wght { "weightClass" } else { "widthClass" };
-    let from_params = |params: &glyphcraft_model::Params| -> Option<f64> {
-        let class = params.get(param).and_then(param_number)?.trunc();
-        if wght { (1.0..=1000.0).contains(&class).then_some(class) } else { glyphcraft_model::axes::width_class_value(class) }
-    };
-    if let Some(v) = from_params(&master.params).or_else(|| from_params(&font.info.params)) {
+    if let Some(v) = class_param(&master.params, param, tag).or_else(|| class_param(&font.info.params, param, tag)) {
         return v;
     }
     match font.instances.iter().find(|i| i.kind.is_none()) {
@@ -1246,11 +1249,15 @@ fn assemble(
     }
 
     let mut masters = Vec::with_capacity(sources.len());
+    let (mut taken, mut numbers_of_copies) = (HashSet::new(), HashMap::new());
     for (src, id) in sources.iter().zip(&ids) {
         let mut m = src.master.clone();
         m.id = id.clone();
+        let own_name = src.font.master_name(src.master);
         if names.is_some() {
             m.name = id.clone();
+        } else if !own_name.is_empty() && !taken.insert(own_name.to_string()) {
+            m.name = super::instances::copy_name(own_name, MAX_NAME_LEN, &mut taken, &mut numbers_of_copies);
         }
         m.location = axes.at(location(src));
         m.metric_values = metrics.at(values_for(&metrics, &src.font.metrics, |d| src.master.metric_values.on(d.id).copied(), same_metric));

@@ -237,6 +237,39 @@ fn a_live_line_is_the_full_builds_line() {
     }
 }
 
+/// Beside automatic feature code too: a value, a pair and an outline take no build, and after a rename that the stored
+/// code does not follow a line is shaped as an export writes the code.
+#[test]
+fn a_line_follows_the_automatic_code_an_export_writes() {
+    let mut f = font();
+    let features = Arc::make_mut(&mut f.features);
+    features.features[0].automatic = true;
+    let systems = Snippet { name: "Languagesystems".into(), code: "languagesystem DFLT dflt;\n".into(), automatic: true, ..Snippet::default() };
+    features.prefixes.push(systems);
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    check(&mut s, "as opened");
+    let opened = builds(&s);
+    for (what, _, edit) in
+        EDITS.iter().filter(|(what, ..)| ["an outline", "a kerning value of groups", "a new pair in a kerned script"].contains(what))
+    {
+        s.edit(what, |f| {
+            edit(f);
+            Ok(())
+        })
+        .unwrap();
+        check(&mut s, what);
+        assert_eq!(builds(&s), opened, "{what}");
+    }
+    s.edit("a rename", |f| {
+        f.glyphs.get_mut("f").unwrap().name = "eff".into();
+        Ok(())
+    })
+    .unwrap();
+    check(&mut s, "a rename");
+    assert!(builds(&s) > opened);
+}
+
 /// While a font is built after an edit, a line stands as the last one shaped it: joined, with its marks, at the widths of
 /// now. A line that font cannot show is left out.
 #[test]
@@ -314,6 +347,8 @@ fn a_build_with_included_files_is_kept_until_one_changes() {
     check(&mut s, "included and a side");
     assert_eq!(builds(&s), 1);
     std::fs::write(dir.join("more.fea"), "sub f i by f_i; sub A V by O;\n").unwrap();
+    // What another program writes counts from the next look at the disk on.
+    s.look_again();
     widen(&mut s);
     check(&mut s, "another file and a side");
     assert_eq!(builds(&s), 2);

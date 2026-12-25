@@ -749,7 +749,7 @@ fn one_bad_corner_leaves_the_others_fitted() {
     for bad in [CornerHint::new("_corner.dot", 0, 0), CornerHint::new("_corner.one", 7, 0)] {
         set_hints(&mut font, "I", vec![bad.to_hint(), CornerHint::new("_corner.one", 0, 2).to_hint()]);
         let layer = font.glyph("I").unwrap().layer("m01").unwrap();
-        let (shapes, failed) = fit_corners(&font, layer).unwrap().unwrap();
+        let (shapes, failed) = fit_corners(&font, layer, None).unwrap().unwrap();
         assert_eq!(shapes, alone, "{bad:?}");
         assert_eq!(failed.iter().map(|f| f.hint).collect::<Vec<_>>(), [0], "{bad:?}");
         assert!(insert_corners(&font, layer).is_err());

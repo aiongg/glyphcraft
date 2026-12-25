@@ -197,7 +197,7 @@ fn chosen_paths(p: &Params, f: &dyn Filter, scope: &Scope, font: &Font) -> Resul
 }
 
 /// A JSON parameter as a filter argument.
-fn input<'a>(p: &Params, key: &str, v: &'a Value) -> Result<Input<'a>> {
+pub(super) fn input<'a>(p: &Params, key: &str, v: &'a Value) -> Result<Input<'a>> {
     match v {
         Value::Bool(b) => Ok(Input::Bool(*b)),
         Value::Number(n) => n.as_f64().map(Input::Number).ok_or_else(|| p.bad(format!("`{key}` is not a number a filter can take"))),

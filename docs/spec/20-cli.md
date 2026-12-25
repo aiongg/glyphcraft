@@ -1023,7 +1023,7 @@ Renames glyphs everywhere they are referenced: outline table, post or CFF names,
 
 In a source's feature code the glyph names are rewritten by their tokens: class members, range ends, rules, `markClass` and
 GDEF statements, and the glyph of a `${glyph:…}` token. A range whose new ends no longer stand for the same glyphs is written
-out. Automatic entries are rewritten too. Comments, tags, lookup names and predicate tokens stay, and `stillUsed` lists the places that may still use an old name. Included feature files are not read.
+out. Automatic entries are rewritten too. Comments, tags, lookup names and predicate tokens stay, and `stillUsed` lists the places that may still use an old name, in included feature files too, which are not rewritten.
 
 ```
 glyphcraft-cli glyphs rename FONT (--goadb FILE | --map FILE | --production-names | OLD=NEW...) [-o OUT | --in-place]
@@ -2048,18 +2048,22 @@ glyphcraft-cli sources merge BASE OTHER (--take ID,... | --take-all) [--parts LI
 - Parts: `glyphs`, `info` (Font Info fields), `masters`, `instances`, `axes`, `kerning` (pairs and
   groups), `features` (feature code, classes, prefixes).
 - Glyphs match by name; masters and instances by axis location, then by name. A glyph whose
-  outlines and code points are unchanged under a new name is reported as renamed.
+  code points, and whose outlines at the masters both sources have, are unchanged under a new name is
+  reported as renamed.
 - Per glyph and master, `diff` reports outlines (with `--tolerance`), components, anchors,
   metrics, code points and glyph properties; for the other parts, each field with both values.
 - Every change has an id. `merge` applies the chosen ids from OTHER to BASE and writes BASE's
   format. A change whose place in BASE no longer matches what `diff` saw refuses the whole merge.
+  Kerning pairs, and components, metrics keys and hints of other glyphs, that the chosen changes leave
+  under the old name of a glyph they rename follow the glyph, except what OTHER has under the old name too.
   The merge is two-way: there is no common ancestor. BASE changes only with `--in-place`, OTHER never;
   a designspace is refused where its UFOs would replace theirs.
 - Exit status of `diff`: 1 when the sources differ.
 
 Engine commands: `source.diff` (the glyph part is `font.compareGlyphs`) and `source.merge`.
 `document.compareWithFile` and `document.mergeFromFile` do the same with the active document as
-A (BASE): the merge changes the document as one undo step and writes nothing. The window over
+A (BASE): the merge changes the document as one undo step and writes nothing. A locked glyph whose drawing
+the changes would alter takes only the name the file gives it. The window over
 them (`window.sourceDiff`) is M13.
 
 `document.takeFrom` takes glyphs and kerning pairs by name instead of by change: from a file (a

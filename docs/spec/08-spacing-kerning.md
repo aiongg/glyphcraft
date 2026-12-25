@@ -28,7 +28,8 @@ the text cursor (`spacing.currentGlyphFollowsCursor`).
   when the layer has none). Setting the origin moves the vertical box and keeps its height, so
   TSB and BSB change in opposite directions; setting the vertical width moves the bottom edge.
   Their keys (`metricVertOrigin` and `metricVertWidth` in format 3; format 2 has only
-  `vertWidthMetricsKey`) take the width's forms: no `|`, no `@`.
+  `vertWidthMetricsKey`) take the width's forms: no `|`, no `@`. `reset` in place of `value` takes
+  the number of the layer and the key away, so the default counts again.
 - Up/Down in a field: ±1. With Shift: ±10. With Cmd+Shift: ±100 (`spacing.infoBoxArrowSteps`).
 - Several glyphs (a text selection in text mode, or several glyphs selected in a tab): the metric
   and Group fields send every glyph in `glyphs`, and each setter changes them all in one undo

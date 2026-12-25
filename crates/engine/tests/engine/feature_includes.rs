@@ -56,6 +56,31 @@ fn a_changed_text_is_compiled_undone_and_written_with_its_line_ends() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A renaming leaves the files the code includes as they are, and says which of them keep the old name, by the text they have
+/// here.
+#[test]
+fn a_rename_names_the_included_files_that_keep_the_old_name() {
+    let (mut s, dir) = including("includes-rename", "rules.fea");
+    let file = dir.join("rules.fea");
+    let was = std::fs::read(&file).unwrap();
+    let ask = |code: bool| json!({"glyph": "a", "newName": "a.x", "updateInfo": false, "updateFeatureCode": code, "dryRun": true});
+    let kept = |r: &Value, place: &str| r["stillUsed"].as_array().unwrap().contains(&json!({"name": "a", "place": place}));
+    for code in [false, true] {
+        let r = run(&mut s, "glyph.rename", ask(code));
+        assert!(kept(&r, "included file `rules.fea`, line 1"), "{r}");
+    }
+    run(&mut s, "font.features.setIncluded", json!({"include": "rules.fea", "code": "sub b by a;\n# a\nsub a by b;\n"}));
+    let mut params = ask(false);
+    params["dryRun"] = json!(false);
+    let r = run(&mut s, "glyph.rename", params.clone());
+    assert!(kept(&r, "included file `rules.fea`, lines 1, 3"), "{r}");
+    assert_eq!(std::fs::read(&file).unwrap(), was);
+    let said = run(&mut s, "commands.describeResult", json!({"command": "glyph.rename", "params": params, "reply": r}));
+    let text = said["notice"]["text"].as_str().unwrap();
+    assert!(text.starts_with("Rename Glyph: old names still in use: ") && text.contains("a (included file `rules.fea`, lines 1, 3)"), "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn the_code_of_a_feature_is_its_shared_blocks_and_then_its_entry() {
     let mut s = Session::with_document();

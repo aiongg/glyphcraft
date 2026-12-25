@@ -100,7 +100,7 @@ stay the only record of what one works on: `Canvas::alone` is a way of looking a
   field, the sign Lines, the same command, Escape after the nodes and the tool, and choosing Text, Spacing or Kerning. The lines come
   back at the zoom and place they had.
 - The view is fitted on the way in. After that the same glyph stays where it is on the screen whatever moves it in its line, and
-  another one comes to the middle at the same zoom (`settle_alone`).
+  another one comes to the middle at the same zoom (`settle_alone`). So does the same one when a smaller paper leaves it out of sight.
 - Alt with an arrow goes along the line, also among the lines; alone, a plain arrow does while no node is selected. An arrow goes
   where it points, over spaces, and stops at the end of the line. Home, End and Backspace leave the line as it is.
 - Glyphs goes to a glyph the line has and puts another one behind the held one, between spaces where the font
@@ -149,13 +149,16 @@ do not move on the screen.
 
 - **What is joined** (`Span`): the range of letters with Text, the pair with Kerning, else the held letter and the next one, or
   the one before it. They stand side by side on one line. A space or an accent alone can't be among them, and the row in a
-  menu says why it is off. Where it is on, it shows the letters it takes.
+  menu says why it is off. Where it is on, it shows the letters it takes; a ligature among them goes by its own letters, and the
+  longer one is built from it as it is drawn.
 - **Four doors**: the right click, the button in Properties of a selected range, the menu Glyph and Search. All fire
-  `places.makeLigature`; `places.makeLigatureWithPrevious` takes the letter before.
+  `places.makeLigature`; `places.makeLigatureWithPrevious` takes the letter before. With a tool that draws, a right click on a
+  letter that is too small to draw, or between two drawings, holds it and offers it with each neighbor (`Edit::letters_menu`).
 - **The ligature stands in the place of its letters** and is held, with Select. Its feature goes on in that line (`with`), because
-  the line belongs to the canvas and not to the font. The view stays where it is.
+  the line belongs to the canvas and not to the font. The line stays where the ligature begins (`Canvas::stay_before`).
 - **A ligature that stands in the line by itself**, put there from a panel, is no letter to a rule. When it is joined with
   others, the letters it is made of take its place (`Made::instead`), and undo puts it back.
+- **Its parts are linked**: Decompose Glyph, in the right click on any glyph with components, turns them into outlines.
 - **Undo brings back** the selected letters, the tool and the features of the line, and redo the ligature
   (`Edit::follow_ligature`). A line that was written in since is left alone.
 - **The section Ligature** is the first one of a ligature: its letters, its feature, and the chip of that feature in the line.
@@ -163,6 +166,21 @@ do not move on the screen.
   in the line.
 - **A ligature that is put into a line** from a panel brings its feature along (`Canvas::brings`),
   where that is one of `liga`, `dlig`, `hlig` and `rlig`. `frac` of a fraction would change the figures of the whole line.
+
+### Alternates
+
+`edit/alternate.rs` shows what Make Alternate (`glyph.makeAlternate`) made, `properties/alternate.rs` is the section of Properties.
+
+- **The new form stands in the place of the held letter** and is held. Its set goes on in that line. A set that applies earlier
+  and changes the same letter goes off there (`Form::over`), else a second form of a letter would never show. The view stays.
+- **Whether the letter became the form** shows once the font with the new glyph is built, which happens beside the window
+  (`shell/line_work.rs`): `Edit::settle_alternate` looks in the first pass that has it. Where another rule has the letter first, the
+  line is put back as it was, and Edit goes to the new glyph. So it does with another tool, and for glyphs of which none is held.
+- **Undo and redo** change the line with the font, by the same list as for ligatures (`ligature::Made`).
+- **The section Alternate** has the letter it is a form of and the chip of its feature in the line. A letter that has forms shows
+  the chips of all their features, so that the place that switched a form off switches it on again. A form that shows while its
+  feature is off, as one put into the line by itself, has the name of the feature and no chip. Features a reader doesn't
+  switch, as `calt`, are not among them.
 
 ### Texts are noted, not made
 
@@ -465,15 +483,35 @@ held one. The run works on a copy of the font on a thread of its own and lands w
 compatible are counted in the message, which opens them. A recipe is kept on this computer, and Save Recipe writes it as
 JSON.
 
-Three steps find their glyphs themselves, among those chosen under Glyphs (`change/plan.rs`): Add Shape, Add Accent and
-Replace Component, which is called Replace Shape once From is a corner shape or a cap. Their fields are lists with a search
+Four steps find their glyphs themselves, among those chosen under Glyphs (`change/plan.rs`): Auto Space, Add Shape, Add Accent and
+Replace Component, which is called Replace Shape once From is a corner shape or a cap. The fields of the last three are lists with a search
 (`edit/panels/batch/lists.rs`), worked out once for each state of the font. Shape has the corner shapes and caps, Accent the
 marks, From the parts in use with the number of glyphs that use each, and To what can take the place of From: a glyph of the
 same sort, never From itself. Another From clears a To that does not fit it. A new step begins with what can only be one
 thing, and otherwise empty. A field says so when the font has nothing for it. A name the font lacks, or of a glyph that does
 not fit, has a red edge, and the button is off. Side is there only for a corner shape: both sides at first, the left one at
-the x-height and the ascender. Add Accent and Replace Component work on every master, so Masters is not there with them. Add
-Accent makes the letters themselves, so it does not go with New glyphs.
+the x-height and the ascender. Add Accent and Replace Component work on every master, so Masters is not there with them, and
+neither can be added while Auto Space is for one of several masters. That holds with New glyphs too, where the choice of masters
+is kept for going back. Add Accent makes the letters themselves, so it does not go with New glyphs.
+
+Auto Space finds its glyphs in the same way: letters and figures are on, and what else has a width stands under Other Glyphs. It
+becomes one `spacing.autoSpace` (`Step::spacing`), in which the method is always named, so a recipe does the same whatever the
+settings are. With Optical the panel shows the glyphs the others follow, n, o, v, H, O and V and those one adds, each with its
+sidebearings in the master in use; a press on one opens it with the tool Spacing. Distance is a difference from what they have,
+and they move along with it; at 0 they stay, on whole units, and the report does not count them as skipped. Where none of the
+masters that change has one of them drawn, the view says Not drawn, or the panel does where the view has glyphs to show, and
+Distance is the white itself, a number of its own in the step (`Step::white`), without which the button is off. A chosen master
+without them beside one that has them stays as it is, with the reason. Another Distance or another glyph to follow leaves out
+what was left out; another method or master asks again.
+
+A glyph that is linked to one that changed is brought in line right after it (`change/linked.rs`, `glyph.updateMetrics`), also
+when it was not chosen: it gets the values of all its keys in that master; a key of another master that reads this one is left.
+A component placed by hand keeps its place in the drawing it is part of (`keepComposites`). With New glyphs every copy is
+spaced, whatever group it would be in, but those of marks; one can be pressed out in the view.
+
+A recipe that begins with this step is for the master in use, so that a finished Regular is not spaced again with the Bold. Auto
+Space… in the menu Glyph opens the view with this step alone (`auto_space` in `places/commands.rs`), for the glyphs selected in
+Glyphs where there are several and the held one is among them, else for all.
 
 The engine looks for the glyphs on a thread of its own. Until it answers, the list of before stays, the bottom row says
 Searching… and the button is off. A line over the sections says why the engine refused, or at which glyph the search ended
@@ -647,13 +685,31 @@ click deselects everything.
 
 **An accent is edited where it stands** (`part.rs`). `component.editBaseGlyph` (a double click on a component, Info,
 Properties, Layers, Search) opens a mark, or a glyph that is neither exported nor encoded, over the letter that has it: é
-stays in its line and the canvas edits `acutecomb`. A component that is a letter, a Spacing Combining mark and a component
-scaled to nothing open as a letter of the text (`placed::opens` in `crates/components`). The letter lies pale around what
+stays in its line and the canvas edits `acutecomb`. A component that is a letter and a Spacing Combining mark open as a
+letter of the text (`placed::opens` in `crates/components`). The letter lies pale around what
 is open (`part/around.rs`). A bar at the top names it, says "In 89 glyphs", which shows them in Glyphs, and has × to close
 (`part/bar.rs`). A component in what is open opens one level deeper. Escape, after the chosen points, the × and a double
-click beside lead back one level, to the view one came from and with the component selected. Text, Spacing, Kerning and
-Hint close all levels; Hand and Zoom keep them. Corner shapes, stroke ends, segments and brushes open as a letter of the
-text.
+click beside lead back one level, to the view one came from and with the component selected. That view goes by where the letter
+stood in it (`Back`), so it finds the letter also when Undo gave the line another line spacing meanwhile. Beside is all but
+what is open and the black of the other letters: one click on that black opens the letter and leaves the view, one in its white
+or on a space does nothing. Text, Spacing, Kerning and Hint close all levels; Hand and Zoom keep them. Whatever closes a level
+goes back to that view (`Canvas::close_to`), also Next Glyph in Line, Undo and Delete Line, and what is held or in use then is in
+sight. Only the click on another letter leaves the view.
+
+**So is a corner shape, a stroke end, a segment or a brush**, by `cornerComponent.editGlyph`, `segmentComponent.editGlyph` and
+`brush.editGlyph` (a double click on its line, Edit Shape in the context menu, Info, Search, for the first two kinds also Edit
+Shape in Properties), when the copy is only moved, scaled, turned or mirrored: no node lies more than a unit from where that
+puts it. The pale letter keeps the copy, which follows while one draws. The place hangs
+on the end node of a corner, so it stands still while a tool drags (`PartView::still`). Finding a place fits the whole layer:
+`Fits` keeps the result as long as the font is the same.
+
+**What can't be drawn on where it stands shows alone**: a shape that is fitted to a leaning stem, bent along a curve or not
+fitted at all, and a component of an accent that is scaled to nothing. It is the same view with another place: the original is
+only moved, so that its origin is at the node its hint names (`placed::stands_alone`). No letter shows and none takes a click
+(`Canvas::shows_shape_alone`); a cross marks the origin, and two short pale lines stand for the stem of a corner or a cap
+(`Foot` in `part/around.rs`). In place or alone is asked on opening and at each other weight, not while one draws
+(`PartView::alone`), so at another weight the view may change from one to the other and what is open stays open. A shape whose
+hint names no node opens as a letter of the text.
 
 **Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
 field, a click selects a letter and a drag moves nothing. A double click, a press of a tool that draws, and a part of it

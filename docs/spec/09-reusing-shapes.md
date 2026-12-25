@@ -66,6 +66,13 @@ blocks A and B), with their suffixed variants.
 - i and j themselves compose as `idotless` / `jdotless` plus `dotaccentcomb`
   (`components.ijBuiltFromDotless`).
 
+- Circled numbers (0 to 50) and ready fractions are composed from the figures, which Unicode decomposes only for
+  compatibility (`components.figureComposites`, ours). `onehalf` is `one.numr`, `fraction`, `two.dnom`;
+  `one_zero.circled` is `_part.circle` with `one.numr` and `zero.numr` scaled into its middle. A numerator takes `.numr`,
+  superior or `.sups` figures, a denominator `.dnom`, inferior, `.sinf` or `.subs` figures, a circled number `.numr`,
+  superior or plain ones. The circle is `_part.circle`, else the glyph of U+25EF or U+25CB. A missing part, and for a circled number a part without a drawing, leaves
+  the glyph empty.
+
 ### 2.2 Create Composite (`glyph.createComposite`, `glyph.createCompositeAllMasters`)
 
 - Glyph › Create Composite, Cmd+Ctrl+C. Deletes every path and component on the current layer and
@@ -164,9 +171,18 @@ Click the glyph name in the component Info box and choose another glyph
 - Our difference from the reference app: in Edit of the window with places, a mark (other than a
   Spacing Combining one, which has a width of its own in the text) and a glyph that is neither
   exported nor encoded open in place, over the letter that has the component and where it stands.
-  A spacing accent (Mark, Spacing) opens in place too. A component scaled to nothing has no place
-  to draw in, so its base joins the text. Corner shapes, stroke ends, segments and brushes open in
-  the text (`cornerComponent.editGlyph`, `segmentComponent.editGlyph`, `brush.editGlyph`).
+  A spacing accent (Mark, Spacing) opens in place too. A component of one that is scaled to nothing
+  has no place to draw in: its base opens alone (below).
+- Corner shapes, stroke ends, segments and brushes open in place too (`cornerComponent.editGlyph`,
+  `segmentComponent.editGlyph`, `brush.editGlyph`), over the letter they are attached to. The test is
+  the same for the four: every node of the copy lies within a unit of where moving, scaling, turning
+  and mirroring alone would put it. One that is cut or stretched to a leaning or curved stem, bent
+  along a curve, calculated for its size or not fitted at all opens alone.
+- Alone means that the shape is edited as it is drawn, unscaled and unturned, with its origin at the
+  node it is attached to. No letter of the text shows; a cross marks the origin, and for corners and
+  caps two short pale lines stand for the stem. The text keeps its letters, and the way back is that
+  of a shape in place. Which of the two it is, is asked on opening and at each other weight. Only a
+  shape whose hint names no node joins the text.
 - Context menu "Show all glyphs that use this glyph as a component"
   (`glyph.showGlyphsUsingAsComponent`); headless query `glyph.listComposites`, which with
   `attachments` also lists the glyphs that use the glyph as a corner, cap, segment component or
@@ -442,7 +458,7 @@ neither cannot be resized by its bounding box.
 | Control | Command | Notes |
 |---|---|---|
 | name | `cornerComponent.setGlyph` | click to choose another corner glyph |
-| arrow button | `cornerComponent.editGlyph` | opens the corner glyph in the tab |
+| arrow button | `cornerComponent.editGlyph` | opens the corner glyph in the tab; in Edit of the window with places over the letter, where it stands there (section 3) |
 | horizontal / vertical scale | `cornerComponent.setScale` | negative flips (−100 mirrors); Palette mirror buttons do the same (`corner.mirrorViaPalette`), for caps too; with Fit on a horizontal flip leaves a cap's outline as it is (ours) |
 | alignment mode | `cornerComponent.setAlignment` | see below |
 

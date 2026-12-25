@@ -14,7 +14,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use glyphcraft_fea::FeatureSummary;
-use glyphcraft_features::EntryDiagnostic;
+use glyphcraft_features::params::apply_instance_params;
+use glyphcraft_features::{EntryDiagnostic, stored_place};
 use glyphcraft_model::{Font, Resolved, ResolvedGlyph, Target};
 use write_fonts::FontBuilder;
 use write_fonts::tables::head::Head;
@@ -24,7 +25,8 @@ use write_fonts::tables::maxp::Maxp;
 use write_fonts::tables::post::Post;
 use write_fonts::types::{GlyphId, Tag, UfWord, Version16Dot16};
 
-use crate::layout::{LayoutInput, LayoutOptions, LayoutTables};
+use crate::automatic::Written;
+use crate::layout::{LayoutInput, LayoutOptions, LayoutTables, writes_anew};
 use crate::{CompileError, Options};
 
 /// First private-use code point of plane 15.
@@ -86,9 +88,10 @@ pub fn layout_font(font: &Font, master: &str, kind: PreviewKind) -> Result<Previ
 ///
 /// The glyphs go through the stages an export runs before its outlines (glyph data, export
 /// parameters, preflight, the final order), so the preview font has the exported glyph set and
-/// order. The feature code is compiled as stored, as `font.features.compile` compiles it, with
-/// the generated kerning and marks for [`PreviewKind::Full`] and their `GDEF` classes for both
-/// kinds (the classes decide which glyphs a lookup skips).
+/// order. The automatic feature code is written anew where an export does ([`crate::automatic`]), and
+/// the diagnostics are placed in the entries as stored. The code is compiled with the generated
+/// kerning and marks for [`PreviewKind::Full`] and their `GDEF` classes for both kinds (the classes
+/// decide which glyphs a lookup skips).
 pub fn layout_font_with(font: &Font, master: &str, kind: PreviewKind, options: &Options) -> Result<PreviewFont, CompileError> {
     font.master(master)?;
     let stages = Stages::run(font, &Target::Master(master.to_string()), options, kind == PreviewKind::Full)?;
@@ -147,6 +150,8 @@ pub(crate) struct Stages {
     pub edits: crate::export_params::ExportEdits,
     /// The source's filters changed its glyphs.
     pub source_filtered: bool,
+    /// The automatic code written anew, with the glyphs it was written for; `None`: the code is as stored.
+    pub automatic: Option<(Vec<String>, Arc<Written>)>,
 }
 
 /// The glyphs of `font` (its source filters applied) at `target` as the export has them before their
@@ -174,10 +179,12 @@ impl<'a> Prepared<'a> {
 
 impl Stages {
     fn run(font: &Font, target: &Target, options: &Options, gpos: bool) -> Result<Self, CompileError> {
-        Self::run_with(font, target, options, LayoutOptions { regenerate_automatic: false, gpos, ..Default::default() })
+        Self::run_with(font, target, options, LayoutOptions { gpos, ..Default::default() })
     }
 
     pub(crate) fn run_with(font: &Font, target: &Target, options: &Options, layout_options: LayoutOptions) -> Result<Self, CompileError> {
+        // The automatic code is written here, where the last one written may still hold.
+        let layout_options = LayoutOptions { regenerate_automatic: false, ..layout_options };
         font.check()?;
         let mut warnings = Vec::new();
         let filtered = crate::source_filters::apply(font, &mut warnings)?;
@@ -186,6 +193,16 @@ impl Stages {
         let glyphs = crate::order::final_order(glyphs, &resolved, crate::Flavour::TrueType, &mut warnings)?;
         crate::preflight::check_cmap(&glyphs)?;
         let data = crate::compile_glyph_data(&options);
+        let automatic = data.as_ref().filter(|_| writes_anew(&source.features, resolved.format, &resolved.params)).and_then(|data| {
+            let names: Vec<String> = glyphs.iter().map(|g| g.name.clone()).collect();
+            let written = options.automatic.written(&source, data, Some(&names))?;
+            Some((names, written))
+        });
+        let stored = Arc::clone(&source.features);
+        let source = match &automatic {
+            Some((_, written)) => Cow::Owned(Font { features: Arc::clone(&written.features), ..source.into_owned() }),
+            None => source,
+        };
         let input = LayoutInput {
             font: Some(&*source),
             whole: None,
@@ -200,10 +217,20 @@ impl Stages {
             variable: None,
             feature_axes: options.feature_axes.as_ref(),
         };
-        let layout = crate::layout::build(&input, &layout_options, &mut warnings)?;
+        let placed = |found: Vec<EntryDiagnostic>| -> Vec<EntryDiagnostic> {
+            let Some((_, written)) = automatic.as_ref().filter(|_| !found.is_empty()) else { return found };
+            let made = apply_instance_params(&written.features, &resolved.params);
+            let made = made.as_ref().unwrap_or(written.features.as_ref());
+            found.into_iter().map(|d| stored_place(&stored, made, d)).collect()
+        };
+        let mut layout = crate::layout::build(&input, &layout_options, &mut warnings).map_err(|e| match e {
+            CompileError::Features(found) => CompileError::Features(placed(found)),
+            e => e,
+        })?;
+        layout.diagnostics = placed(std::mem::take(&mut layout.diagnostics));
         let sources = edits.source_names();
         let glyph_order = glyphs.iter().map(|g| sources.get(g.name.as_str()).map_or_else(|| g.name.clone(), |s| (*s).to_string())).collect();
-        Ok(Self { resolved, glyphs, glyph_order, layout, edits, source_filtered })
+        Ok(Self { resolved, glyphs, glyph_order, layout, edits, source_filtered, automatic })
     }
 
     /// The preview font of `kind`. A `GsubOnly` font lists its `GSUB` features only.

@@ -94,6 +94,19 @@ fn set_servant_node_refuses_bad_targets_without_changing_anything() {
 }
 
 #[test]
+fn move_along_slant_is_off_at_first_and_lasts_in_the_settings() {
+    let mut s = Session::new();
+    assert_eq!(run(&mut s, "settings.get", json!({"id": "editing.moveAlongSlant"}))["value"], json!(false));
+    assert_eq!(run(&mut s, "path.toggleMoveAlongSlant", json!({}))["on"], json!(true));
+    assert_eq!(s.settings().get_bool("editing.moveAlongSlant"), Some(true));
+    assert_eq!(run(&mut s, "path.toggleMoveAlongSlant", json!({"on": true}))["on"], json!(true), "on: true keeps it on");
+    let listed = s.query("commands.availability", &json!({"ids": ["path.toggleMoveAlongSlant"]})).unwrap();
+    let switch = listed["switches"].as_array().unwrap().iter().find(|w| w["id"] == "path.toggleMoveAlongSlant").unwrap();
+    assert_eq!(switch["checked"], true);
+    refused(&mut s, "path.toggleMoveAlongSlant", json!({"on": "yes"}));
+}
+
+#[test]
 fn power_nudge_switches_and_lasts_in_the_settings() {
     let mut s = Session::new();
     assert_eq!(run(&mut s, "settings.get", json!({"id": "editing.powerNudge"}))["value"], json!(false));

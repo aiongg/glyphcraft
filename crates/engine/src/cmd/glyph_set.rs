@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use glyphcraft_components::recipe::{self, Recipe};
 use glyphcraft_components::{compose, first_places};
+use glyphcraft_features::auto;
 use glyphcraft_fontinfo::ScaleError;
 use glyphcraft_geom::variation::MAX_AXES;
 use glyphcraft_geom::{Rect, Shape as _};
@@ -26,6 +27,7 @@ use serde_json::{Value, json};
 
 use super::clipboard_masters::{CopiedFrom, Most};
 use super::common::{locked_entry, skip_locked};
+use super::glyph_alternate::{Letter, write_feature, written};
 use super::kerning_group_edits::{Along, keep_all_own_values};
 use super::merged_layers::{set_aside, set_aside_crowded};
 use super::paste_scale::{self, PasteScale};
@@ -56,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Glyphs…",
             ["Glyph"],
             Some("Cmd+Shift+G"),
-            "{text: string, onExisting?: \"ask\" | \"replace\" | \"keep\" | \"cancel\" (default keep), keepNames?: bool (default false), joins?: bool (default false), ligatures?: bool (default false)} adds a glyph for every item of the text, items separated by spaces, tabs or line breaks: a glyph name (a legacy or production name becomes the nice name, unless the font uses custom naming or `keepNames` is true: then a name, uniXXXX among them, stays as typed and still gets its code point), a single character, uniXXXX or uXXXXX, or a range first:last of two such items (code points Unicode does not assign are left out; at most 65,536 code points per range), or a recipe: component=glyph, base+mark=glyph or base+base=glyph builds the glyph after `=` from the components named before it, marks aligned to their base by anchors (at most 4,096 bytes and 64 components; the components may be glyphs the same text adds). New glyphs get the code points the glyph data gives their names and their place in the default sort order; a new glyph the glyph data describes as a composite is built from its components when the font has all of them, and stays empty otherwise. Names already in the font: keep leaves them; replace makes each a fresh empty glyph in its place, in the kerning groups it was in or in none (a recipe's glyph is rebuilt from the recipe) and skips locked glyphs; ask and cancel change nothing when there are any. Invalid names and recipes that cannot be built are listed in `skipped`. A glyph built from components for the first time joins the kerning groups of its parts, but not on a side where an accent reaches past its letter, and also gets bitmaps referring to its parts' in every strike that has them all, as glyph.createComposite gives them. With `joins`, the features init, medi, med2, fina, fin2 and fin3 lead to the added joined forms of the font's letters (`beh-ar.init`), in the same undo step: a feature the font lacks or generates is generated, one written by hand gets a rule where it does not change the letter yet; a feature that refuses is named in `warnings`. With `ligatures`, the same holds for the added glyphs whose names join letters of the font (`t_t.liga`), in the feature the name says; `offByDefault` names those that programs show only when somebody turns their feature on. Text at most 512 KB, 65,535 items → {added: [names], replaced: [names], existing: [names], skipped: [{item, glyph? (a locked one), reason}], composed: [names built from components], notComposed: [{glyph, reason}], offByDefault?: [names] (with ligatures), warnings?: [string]}",
+            "{text: string, onExisting?: \"ask\" | \"replace\" | \"keep\" | \"cancel\" (default keep), keepNames?: bool (default false), joins?: bool (default false), ligatures?: bool (default false)} adds a glyph for every item of the text, items separated by spaces, tabs or line breaks: a glyph name (a legacy or production name becomes the nice name, unless the font uses custom naming or `keepNames` is true: then a name, uniXXXX among them, stays as typed and still gets its code point), a single character, uniXXXX or uXXXXX, or a range first:last of two such items (code points Unicode does not assign are left out; at most 65,536 code points per range), or a recipe: component=glyph, base+mark=glyph or base+base=glyph builds the glyph after `=` from the components named before it, marks aligned to their base by anchors (at most 4,096 bytes and 64 components; the components may be glyphs the same text adds). New glyphs get the code points the glyph data gives their names and their place in the default sort order; a new glyph the glyph data describes as a composite is built from its components when the font has all of them, and stays empty otherwise. Names already in the font: keep leaves them; replace makes each a fresh empty glyph in its place, in the kerning groups it was in or in none (a recipe's glyph is rebuilt from the recipe) and skips locked glyphs; ask and cancel change nothing when there are any. Invalid names and recipes that cannot be built are listed in `skipped`. A glyph built from components for the first time joins the kerning groups of its parts, but not on a side where an accent reaches past its letter, and also gets bitmaps referring to its parts' in every strike that has them all, as glyph.createComposite gives them. With `joins`, the features init, medi, med2, fina, fin2 and fin3 lead to the added joined forms of the font's letters (`beh-ar.init`), in the same undo step: a feature the font lacks or generates is generated, one written by hand gets a rule where it does not change the letter yet; a feature that refuses is named in `warnings`. With `ligatures`, the same holds for the added glyphs whose names join letters of the font (`t_t.liga`), in the feature the name says, and for an added slashed zero (`zero.zero`, `zero.slash`), in the feature zero; `offByDefault` names those of the ligatures that programs show only when somebody turns their feature on. Text at most 512 KB, 65,535 items → {added: [names], replaced: [names], existing: [names], skipped: [{item, glyph? (a locked one), reason}], composed: [names built from components], notComposed: [{glyph, reason}], offByDefault?: [names] (with ligatures), warnings?: [string]}",
             has_doc,
             add_glyphs
         ),
@@ -260,6 +262,7 @@ fn add_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
             let (off, more) = super::ligature::lead_to(s, &p, &added)?;
             hidden = off;
             refused.extend(more);
+            refused.extend(lead_to_slashed_zeros(s, &added));
         }
         Ok((hidden, refused))
     })?;
@@ -277,6 +280,50 @@ fn add_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     }
     warn(&mut out, warnings);
     Ok(out)
+}
+
+/// Has the feature zero lead to those of the glyphs `added` that are slashed zeros, as `glyph.makeAlternate` does for
+/// an alternate. Returns why the feature took none: the glyphs are there all the same.
+fn lead_to_slashed_zeros(s: &mut Session, added: &[String]) -> Option<String> {
+    let refused = |why: String| Some(format!("Slashed Zero not updated: {why}"));
+    let font = match s.font() {
+        Ok(font) => font,
+        Err(e) => return refused(e.to_string()),
+    };
+    let pair = |form: &String| {
+        let base = auto::slashed_zero_of(form)?;
+        font.glyph(base).is_some_and(|g| g.export).then(|| (base.to_string(), form.clone()))
+    };
+    let pairs: Vec<(String, String)> = added.iter().filter_map(pair).collect();
+    if pairs.is_empty() {
+        return None;
+    }
+    let mut entries = font.features.features.iter().filter(|e| e.name == "zero").peekable();
+    if entries.peek().is_some() && entries.all(|e| e.disabled) {
+        return refused("it is turned off in Features".into());
+    }
+    let before = Arc::clone(&font.features);
+    let why = lead_zero(s, pairs).err()?;
+    // A refusal half way leaves the features as they were.
+    let restored = s.edit("Add Glyphs", |font| {
+        font.features = before;
+        Ok(())
+    });
+    refused(restored.err().unwrap_or(why).to_string())
+}
+
+/// Writes the rules of the feature zero for `pairs` of a zero and its slashed form.
+fn lead_zero(s: &mut Session, mut pairs: Vec<(String, String)>) -> Result<()> {
+    let now = written(s, "zero")?;
+    // What the feature does with a zero already stays as it is, and a zero takes one form.
+    let mut taken = now.changes;
+    pairs.retain(|(base, _)| taken.insert(base.clone()));
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    let letters: Vec<Letter> = pairs.iter().map(|(base, _)| Letter { from: base.clone(), base: base.clone() }).collect();
+    let forms: Vec<String> = pairs.into_iter().map(|(_, form)| form).collect();
+    write_feature(s, "zero", now.in_prefix, &letters, &forms).map(|_| ())
 }
 
 /// Adds `warnings` to a result when there are any.

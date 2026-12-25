@@ -309,8 +309,25 @@ fn names(layer: &Layer) -> Vec<&str> {
     (0..layer.shapes.len()).map(|k| part(layer, k).0).collect()
 }
 
-/// Every fault of a letter that got the mark, by kind; and the layers and shapes where something waits.
-fn faults(before: &Font, after: &Font, data: &GlyphData, letter: usize, mark: &str, found: &mut Found, seed: u64) -> Vec<(String, usize)> {
+/// `after` with the letters `given` the mark as they were in `before`: they say nothing of each other's marks. One that was not there
+/// is empty.
+fn as_asked(before: &Font, after: &Font, given: &[&str]) -> Font {
+    let mut out = after.clone();
+    for name in given {
+        *out.glyph_mut(name).unwrap() = before.glyph(name).map_or_else(|| Glyph::new(*name), |g| Glyph::clone(g));
+    }
+    out
+}
+
+/// Every fault of a letter that got the mark, by kind; and the layers and shapes where something waits. `asked` is [`as_asked`].
+fn faults(
+    (before, after, asked): (&Font, &Font, &Font),
+    data: &GlyphData,
+    letter: usize,
+    mark: &str,
+    found: &mut Found,
+    seed: u64,
+) -> Vec<(String, usize)> {
     let (name, _, recipe) = LETTERS[letter];
     let mut fault = |kind: &'static str, what: String| found.entry(kind).or_default().push(format!("font {seed}, {name} + {mark}: {what}"));
     let new = after.glyph(name).unwrap();
@@ -328,7 +345,7 @@ fn faults(before: &Font, after: &Font, data: &GlyphData, letter: usize, mark: &s
         fault("a master is without the mark", master.id.clone());
     }
     // Where a letter built anew has the mark, when other letters say it.
-    let mut apart = after.clone();
+    let mut apart = asked.clone();
     *apart.glyph_mut(name).unwrap() = Glyph::clone(old);
     let parts: Vec<String> = recipe.iter().map(|p| p.to_string()).collect();
     let slot = recipe.iter().position(|p| *p == mark).unwrap();
@@ -505,9 +522,10 @@ fn check(part: u64) {
             found.entry("nothing was given and the font changed").or_default().push(format!("font {seed}: {out}"));
         }
         other_faults(&font, &after, &given, &mut found, seed);
+        let asked = as_asked(&font, &after, &given);
         for letter in letters.into_iter().filter(|l| given.contains(&LETTERS[*l].0)) {
             let (name, _, recipe) = LETTERS[letter];
-            let waiting = faults(&font, &after, &data, letter, mark, &mut found, seed);
+            let waiting = faults((&font, &after, &asked), &data, letter, mark, &mut found, seed);
             let told = out["waiting"].as_array().unwrap().iter().any(|w| w["glyph"] == name);
             if !told && !waiting.is_empty() {
                 found.entry("what waits is not told").or_default().push(format!("font {seed}, {name} + {mark}: {waiting:?}, {out}"));
