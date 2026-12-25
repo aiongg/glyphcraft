@@ -122,16 +122,6 @@ impl Kern {
         }
     }
 
-    fn clear_many(&mut self, rows: &[Pair], cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        self.finish(cx);
-        if Self::open_here(&cx.view.clone(), cx, words)
-            && let Some(command) = values::clear_all(&values::hold_all(&cx.view, rows), &label(rows.len(), words))
-        {
-            tell_between(&cx.view.clone(), cx, words);
-            cx.edit(command);
-        }
-    }
-
     /// Takes away what the font keeps for `rows`, at the held weight or in every drawing. A letter that was on its own has
     /// the value of its group again, which stays.
     pub(super) fn delete_rows(&mut self, rows: &[Pair], everywhere: bool, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
