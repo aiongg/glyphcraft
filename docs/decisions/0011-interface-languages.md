@@ -107,6 +107,10 @@ where the history draws it. It has no marks of direction either: craft's `fill` 
 English that leaves the drawing code goes through `notices::plain` or is filled with `fmt_plain`. The system's file picker gets its title and the names of its filters translated: it is drawn
 outside the window, and nothing of them comes back.
 
+A control of the kit makes its `Id` from the English behind the name it draws (`kit::key`), so it keeps the keyboard and what is
+typed when the language changes. Two English names with one translation cannot be told apart that way: such a control may get
+another `Id` at the change.
+
 What the window keeps between frames (what it says, the fault at a field, a note) is the English text or its parts, never
 a translation, so that it follows a change of language. A test runs the window in the test language and looks for its
 brackets in the journal, in undo steps and in parameters.
