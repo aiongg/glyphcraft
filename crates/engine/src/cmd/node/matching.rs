@@ -98,7 +98,7 @@ pub(in crate::cmd) fn differs_from(edited: &Layer, by_place: bool) -> impl Fn(&L
 }
 
 /// Whether the command `id` moves what there is, and adds or takes away nothing.
-fn moves(id: &str) -> bool {
+pub fn moves(id: &str) -> bool {
     id.starts_with("selection.") || id.starts_with("transform.") || id == "path.reshapeSegment"
 }
 

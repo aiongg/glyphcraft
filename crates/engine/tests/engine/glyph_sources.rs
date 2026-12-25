@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::instance::{InterpOptions, instance_font};
+use glyphcraft_engine::interp::sources::is_inactive;
 use glyphcraft_engine::model::{Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
 use serde_json::{Value, json};
 
@@ -77,6 +78,39 @@ fn an_inactive_source_leaves_the_instance_and_comes_back_with_undo() {
     refused(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "thin", "active": false}));
     refused(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "backup", "active": false}));
     refused(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "brace"}));
+}
+
+/// A place that another drawing took meanwhile is not taken back, and the refusal says which one has it.
+#[test]
+fn a_source_does_not_come_back_to_a_place_that_is_taken() {
+    let mut s = session();
+    run(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "brace", "active": false}));
+    s.edit("another one there", |font| {
+        let mut e = font.glyph_mut("e")?;
+        let mut other = layer("black", "other", 260.0);
+        other.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0), None]);
+        e.layers.push(other);
+        Ok(())
+    })
+    .unwrap();
+    let why = refused(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "brace", "active": true}));
+    assert!(why.contains("black {500") && why.contains("stands at the same place and is used"), "{why}");
+}
+
+/// Whether a drawing is used belongs to the master: a version that takes its place, or is made of it, brings nothing of it.
+#[test]
+fn a_version_takes_the_place_of_a_source_as_it_is_used() {
+    let mut s = session();
+    let inactive = |s: &Session, name: &str| {
+        let font = s.font().unwrap();
+        font.glyph("e").unwrap().layers.iter().filter(|l| l.info.name.as_deref() == Some(name) || l.id == name).map(is_inactive).collect::<Vec<_>>()
+    };
+    run(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "black", "active": false}));
+    run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["e"], "master": "black", "name": "kept"}));
+    assert_eq!((inactive(&s, "kept"), inactive(&s, "black")), (vec![false], vec![true]));
+    let kept = s.font().unwrap().glyph("e").unwrap().layers.iter().find(|l| l.info.name.as_deref() == Some("kept")).unwrap().id.clone();
+    run(&mut s, "layers.useAsMaster", json!({"glyphs": ["e"], "layer": kept, "name": "was"}));
+    assert_eq!((inactive(&s, "was"), inactive(&s, "black")), (vec![false], vec![true]));
 }
 
 #[test]

@@ -110,6 +110,51 @@ pub fn set_inactive(layer: &mut Layer, inactive: bool) {
     }
 }
 
+/// What a layer is to the interpolation of its glyph ([`source_use`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceUse {
+    /// It takes part.
+    pub active: bool,
+    /// Every interpolation starts from it: it takes part whatever its mark says.
+    pub origin: bool,
+}
+
+/// What `layer` is to the interpolation of `glyph`; `None` for a layer that is no source, or one of a master that a setting
+/// disabled.
+pub fn source_use(designspace: &Designspace, glyph: &Glyph, layer: &Layer) -> Option<SourceUse> {
+    if !layer.is_source_layer() {
+        return None;
+    }
+    let master = designspace.master(&layer.master)?;
+    let main = || glyph.layer(&master.id).map(|own| partner(glyph, &master.id).unwrap_or(own));
+    let origin = designspace.origin().is_some_and(|o| o.id == master.id) && main().is_some_and(|main| main.id == layer.id);
+    Some(SourceUse { active: origin || !is_inactive(layer), origin })
+}
+
+/// The ids of the layers of `glyph` that are left out of its interpolation.
+pub fn left_out<'g>(font: &Font, glyph: &'g Glyph) -> Vec<&'g str> {
+    if !glyph.layers.iter().any(is_inactive) {
+        return Vec::new();
+    }
+    let Ok(space) = Designspace::new(font) else { return Vec::new() };
+    let out = |layer: &&Layer| source_use(&space, glyph, layer).is_some_and(|used| !used.active);
+    glyph.layers.iter().filter(out).map(|layer| layer.id.as_str()).collect()
+}
+
+/// The ids of the sources of `glyph` that take part in its interpolation with the layer `own`, that one too: the layer alone
+/// when it is left out itself. `None` while no layer of the glyph is left out.
+pub fn used_with(font: &Font, glyph: &Glyph, own: &str) -> Option<Vec<String>> {
+    let out = left_out(font, glyph);
+    if out.is_empty() {
+        return None;
+    }
+    if out.contains(&own) {
+        return Some(vec![own.to_string()]);
+    }
+    let used = |layer: &&Layer| layer.is_source_layer() && !out.contains(&layer.id.as_str());
+    Some(glyph.layers.iter().filter(used).map(|layer| layer.id.clone()).collect())
+}
+
 /// Whether any layer of `font` is marked as left out of interpolation.
 pub fn has_inactive(font: &Font) -> bool {
     font.glyphs.iter().any(|g| g.layers.iter().any(is_inactive))
