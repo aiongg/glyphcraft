@@ -451,3 +451,120 @@ fn going_back_to_a_state_from_the_disk_leaves_no_style_without_a_number() {
     assert!(now.len() == 2 && now[0] != now[1] && !now.contains(&StyleId::default()), "{before:?}, {now:?}");
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
+
+/// [`opened`] with the letter in it, and an empty folder for its files.
+fn with_the_letter(name: &str) -> (Session, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ids-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut font = opened().font().unwrap().clone();
+    let letter = letter(&font, Axes::Read);
+    font.glyphs.push(letter);
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    (s, dir)
+}
+
+/// The recovered copy and the file it belongs to each count their axes and styles from one, here in two orders.
+#[test]
+fn a_recovered_document_goes_back_to_its_file_with_the_numbers_it_has() {
+    let (mut work, dir) = with_the_letter("recovered");
+    let write = |name: &str, s: &Session| {
+        let path = dir.join(name);
+        std::fs::write(&path, glyphcraft_engine::recovery::encode(s.font().unwrap()).unwrap()).unwrap();
+        path
+    };
+    let original = write("Original.glyphcraft", &work);
+    run(&mut work, "font.axes.reorder", json!({"order": [1, 0]}));
+    run(&mut work, "font.instance.set", json!({"instances": [1], "styleName": "Heavy"}));
+    run(&mut work, "font.instance.duplicate", json!({"instances": [1], "to": 0}));
+    let copy = write("Copy.glyphcraft", &work);
+
+    let mut s = Session::new();
+    run(&mut s, "file.openRecovered", json!({"path": copy, "original": original}));
+    let before = (axes(&s), styles(&s));
+    run(&mut s, "file.revertToSaved", json!({}));
+    let saved = read(&original);
+    assert_eq!((places(&s), special(&s)), (places(&saved), special(&saved)));
+    assert_eq!(which(&before.0, &axes(&s)), [Some(1), Some(0)]);
+    let now = styles(&s);
+    assert_eq!(which(&before.1, &now), [Some(1), None], "Light is the style it was, and Bold is none of the others");
+    assert!(now[0] != now[1] && !now.contains(&StyleId::default()), "{now:?}");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!((axes(&s), styles(&s)), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Version 2 has the place of a layer in its name alone, in the order of the axes.
+#[test]
+fn a_layer_whose_name_says_its_place_in_the_old_order_is_reported_for_version_2() {
+    let mut font = opened().font().unwrap().clone();
+    let mut between = Layer { id: "between".into(), ..Layer::new(font.masters[0].id.as_str(), 510.0) };
+    between.info.name = Some("{550, 80}".into());
+    between.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0), Some(80.0)]);
+    let mut glyph = Glyph::new(LETTER);
+    glyph.layers.extend([Layer::new(font.masters[0].id.as_str(), 500.0), between]);
+    font.glyphs.push(glyph);
+    font.source.glyphs_version = Some(2);
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    let reported = |s: &Session| {
+        let lost = glyphcraft_io_glyphs::info_losses(s.font().unwrap());
+        lost.iter().any(|line| line.starts_with("layer attributes that the layers' names do not say"))
+    };
+    assert!(!reported(&s), "the name says the place");
+    run(&mut s, "font.axes.reorder", json!({"order": [1, 0]}));
+    assert!(reported(&s), "the name says 550 of the width now");
+}
+
+/// A save into another layer reads the file again, and what it read becomes the saved state of the document.
+#[test]
+fn a_save_into_another_layer_leaves_the_places_in_the_file_and_in_the_saved_state() {
+    let (mut s, dir) = with_the_letter("layer");
+    let path = dir.join("Test.designspace");
+    run(&mut s, "file.saveAs", json!({ "path": path, "force": true }));
+    let on_disk = |path: &std::path::Path| {
+        let s = read(path);
+        (places(&s), special(&s))
+    };
+    // The layer the save adds says nothing of the axes.
+    let but_drafts = |(places, mut layers): (Vec<_>, Vec<(f64, BTreeMap<String, Says>)>)| {
+        layers.retain(|(width, _)| *width != 500.0);
+        (places, layers)
+    };
+    let expected = on_disk(&path);
+    let mut s = read(&path);
+    run(&mut s, "font.axes.reorder", json!({"order": [1, 0]}));
+    let before = (axes(&s), styles(&s));
+    run(&mut s, "file.save", json!({"layer": "drafts"}));
+    assert_eq!((axes(&s), styles(&s)), before);
+    assert_eq!(but_drafts(on_disk(&path)), but_drafts(expected.clone()), "the file");
+    run(&mut s, "file.revertToSaved", json!({}));
+    assert_eq!(but_drafts((places(&s), special(&s))), but_drafts(expected), "the saved state");
+    assert_eq!(which(&before.0, &axes(&s)), [Some(1), Some(0)]);
+    assert_eq!(styles(&s), before.1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Each side of the text of a glyph is what its file holds, with the values in the order of the axes there.
+#[test]
+fn the_text_of_a_glyph_in_a_review_has_the_values_as_a_file_has_them() {
+    let (mut s, dir) = with_the_letter("text");
+    let path = dir.join("Test.glyphcraft");
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    run(&mut s, "font.axes.reorder", json!({"order": [1, 0]}));
+    let review = run(&mut s, "file.reviewExternalChanges", json!({"glyph": LETTER}));
+    let lines = review["text"].as_array().unwrap();
+    let side =
+        |other: &str| lines.iter().filter(|line| line["op"] != other).map(|line| line["text"].as_str().unwrap()).collect::<Vec<_>>().join("\n");
+    let stored = |path: &std::path::Path| {
+        let s = read(path);
+        serde_json::to_string_pretty(s.font().unwrap().glyph(LETTER).unwrap()).unwrap()
+    };
+    assert_eq!(side("-"), stored(&path), "the file");
+    let kept = dir.join("Kept.glyphcraft");
+    run(&mut s, "file.saveAs", json!({ "path": kept }));
+    assert_eq!(side("+"), stored(&kept), "the document");
+    assert_ne!(side("-"), side("+"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
