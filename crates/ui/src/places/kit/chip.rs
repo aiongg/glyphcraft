@@ -101,8 +101,7 @@ pub fn chips_out(
     let mut picked = None;
     let left = ui.max_rect().left() - 5.0;
     let area = Rect::from_min_max(pos2(left, ui.cursor().top()), pos2(ui.max_rect().right() + 5.0, f32::INFINITY));
-    let mut child =
-        ui.new_child(egui::UiBuilder::new().max_rect(area).layout(way::from_start(egui::Align::Min).with_main_wrap(true)).id_salt(name));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(way::from_start(egui::Align::Min).with_main_wrap(true)).id_salt(name));
     child.spacing_mut().item_spacing = vec2(2.0, 2.0);
     for one in list {
         let response = chip(&mut child, view, ink, one, letter);

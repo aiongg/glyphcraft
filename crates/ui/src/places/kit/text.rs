@@ -62,7 +62,11 @@ pub fn say_on(painter: &Painter, at: Pos2, anchor: Align2, text: &str, font: Fon
 /// Where a line `size` large stands in the room that begins at `at`, the middle of its left end, and is `width` wide: at the
 /// end one begins to read at.
 fn in_line(at: Pos2, width: f32, size: Vec2) -> Rect {
-    if way::from_right() { Align2::RIGHT_CENTER.anchor_size(pos2(at.x + width.max(0.0), at.y), size) } else { Align2::LEFT_CENTER.anchor_size(at, size) }
+    if way::from_right() {
+        Align2::RIGHT_CENTER.anchor_size(pos2(at.x + width.max(0.0), at.y), size)
+    } else {
+        Align2::LEFT_CENTER.anchor_size(at, size)
+    }
 }
 
 /// Writes `text` into the room that begins at `at` (the middle of its left end) and is `width` wide, from where one begins to

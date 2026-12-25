@@ -2330,7 +2330,8 @@ impl Place for Edit {
             }
         }
         self.weights_of_lines(ui);
-        self.labels(ui, cx);
+        // They lie on the paper, over the lines they are about.
+        kit::way::as_it_is(|| self.labels(ui, cx));
         self.checks.arrive(ui.ctx(), draws, cx);
         self.panels.compare.over(ui, &self.canvas, cx);
         self.missing_row(ui, space, cx);
