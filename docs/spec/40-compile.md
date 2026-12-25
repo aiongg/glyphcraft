@@ -347,21 +347,42 @@ The feature code in the source stays as it is. Before the compiler reads it, `cr
   fontTools' subsetter.
 - A lookup or feature that loses a rule and does nothing more goes, and so do the calls of the
   lookup and the lines of `aalt` that name the feature. Nothing is generated in place of a feature
-  that goes. Its class and anchor definitions stay, since later code may use them.
+  that goes. Its class and anchor definitions stay, since later code may use them, and so do the
+  `script`, `language` and `lookupflag` statements of a lookup block in a feature, which hold for the
+  rules behind the block.
 - A contextual rule that only called such lookups becomes an `ignore` rule: its context still keeps
-  the later rules of the lookup from applying, as it does in the full font.
+  the later rules of the lookup from applying, as it does in the full font. The patterns of an `except`
+  rule that goes stay for the same reason.
 - `lookupflag` with a mark class or filtering set that has no glyph left becomes `IgnoreMarks`,
   which skips the same marks.
 
+**Every rule that stays acts on the glyphs that stay exactly as in the full font.** What goes would
+otherwise change that in two ways:
+
+- The compiler puts neighboring rules of one type and with one set of flags into one lookup, of which only one
+  rule applies at a place in the text. Rules that a rule or a lookup block between them, or a flag that differed
+  by a missing glyph alone, kept in two lookups stay in two: a lookup block without rules is written between
+  them (`lookup lookup_end_1 { } lookup_end_1;`), or in a lookup block an `ignore` rule of `.notdef`. Single
+  substitutions and deletions (`by NULL`) that a one-to-many rule held in one lookup stay in one behind
+  `sub [] by NULL;`.
+- Where the classes of class kerning overlap, the first subtable that has the first glyph settles the pair.
+  A first glyph that never reached a rule for that reason goes from the rule; the rule goes when none is
+  left, and is not listed, as it never applied. Where two subtables would become one that later rules do not
+  fit in, a pair that adds nothing keeps them apart.
+
 Text is therefore shaped as in the full font whenever every glyph is in the font at every step of the
-shaping. It is not when a missing glyph is only a step on the way (`a` to a missing `a.x` to `b`), nor
-where two subtables of a class kerning lookup overlap and the first loses its last rule for a glyph.
+shaping. It is not when a missing glyph is only a step on the way (`a` to a missing `a.x` to `b`); the
+warning below lists the rules that need such a glyph.
 
 One warning of the export, and of `file.exportCheck` before it, says how many rules went and lists
 them with their places and the glyphs they need. A name that neither the font nor its source has is
-still an error, one for each name, at the first rule that uses it. It stops only the fonts whose code
-uses it: a static export writes the others and lists this one in `skipped` with `error`. A rule that
-goes for a missing glyph does not need its other names.
+still an error, one for each name, at the first rule that uses it, and so are classes of different sizes
+in a substitution that replaces one for one, counted with the missing glyphs. An error stops only the fonts whose
+code has it: a static export writes the others and lists this one in `skipped` with `error`. A rule that
+goes for a missing glyph takes its errors with it.
+
+Classes that hold more glyphs together than the limit, and code that grows larger than the limit when classes
+are written out in its rules, are refused before they are written.
 
 The reference compilers differ from this and from each other:
 

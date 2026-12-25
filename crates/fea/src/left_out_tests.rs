@@ -7,7 +7,7 @@ use crate::*;
 fn order() -> GlyphOrder {
     let names = |list: &str| list.split_whitespace().map(String::from).collect::<Vec<_>>();
     let left_out = names("b.sc f_i grave ka-deva").into_iter().map(|name| LeftOutGlyph { name, ..LeftOutGlyph::default() });
-    GlyphOrder::new(names(".notdef a b c f i a.sc c.sc acute")).unwrap().with_left_out(left_out)
+    GlyphOrder::new(names(".notdef a b c f i a.sc c.sc acute d")).unwrap().with_left_out(left_out)
 }
 
 fn compiled(code: &str) -> Result<Compiled, Vec<Diagnostic>> {
@@ -18,7 +18,7 @@ fn compiled(code: &str) -> Result<Compiled, Vec<Diagnostic>> {
 #[test]
 fn code_loses_what_needs_a_missing_glyph_and_nothing_else() {
     let marks = "markClass acute <anchor 0 0> @TOP;";
-    let cases: [(&str, &str, &[&str]); 12] = [
+    let cases: &[(&str, &str, &[&str])] = &[
         // Classes lose the glyph; those that go in pairs lose the pair.
         ("@lc = [a b c]; @sc = [a.sc b.sc c.sc]; feature smcp { sub @lc by @sc; } smcp;", "feature smcp { sub [a c] by [a.sc c.sc]; } smcp;", &[]),
         ("feature smcp { sub [a-c] by [a.sc-c.sc]; } smcp;", "feature smcp { sub [a c] by [a.sc c.sc]; } smcp;", &[]),
@@ -58,8 +58,16 @@ fn code_loses_what_needs_a_missing_glyph_and_nothing_else() {
             &[],
         ),
         ("feature akhn { sub ka-deva by a; sub a by c; } akhn;", "feature akhn { sub a by c; } akhn;", &["sub ka-deva by a;"]),
+        // Without its rule `except` still keeps the later ones from applying; without its patterns the rule stays one
+        // in context.
+        (
+            "feature calt { except a b sub b by b.sc; sub b' by c; } calt;",
+            "feature calt { ignore sub a' b; sub b' by c; } calt;",
+            &["sub b by b.sc;"],
+        ),
+        ("feature calt { sub c by a; except b.sc a sub a by b; } calt;", "feature calt { sub c by a; sub a' by b; } calt;", &[]),
     ];
-    for (code, same_as, rules) in cases {
+    for &(code, same_as, rules) in cases {
         let got = compiled(code).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
         let want = compiled(same_as).unwrap_or_else(|d| panic!("{same_as}: {d:#?}"));
         assert_eq!((&got.gsub, &got.gpos, &got.gdef), (&want.gsub, &want.gpos, &want.gdef), "{code}");
@@ -68,6 +76,160 @@ fn code_loses_what_needs_a_missing_glyph_and_nothing_else() {
     // Nothing but the class definitions is left of a font's code, which is no error.
     let none = compiled(&format!("{marks} feature liga {{ sub f i by f_i; }} liga;")).unwrap();
     assert_eq!((none.gsub, none.left_out[0].needs.clone()), (None, vec!["f_i".to_string()]));
+}
+
+/// The rules of two lookups stay in two, those of one in one, whatever goes between them.
+#[test]
+fn rules_stay_in_the_lookups_they_were_in() {
+    let cases: &[(&str, &str, &[&str])] = &[
+        // A rule of another type, in both tables.
+        (
+            "feature ccmp { sub f i by a; sub b' c by b.sc; sub a c by c.sc; } ccmp;",
+            "feature ccmp { lookup x { sub f i by a; } x; lookup y { sub a c by c.sc; } y; } ccmp;",
+            &["sub b' c by b.sc;"],
+        ),
+        (
+            "feature kern { pos a 5; pos a b.sc -10; pos a 10; } kern;",
+            "feature kern { lookup x { pos a 5; } x; lookup y { pos a 10; } y; } kern;",
+            &["pos a b.sc -10;"],
+        ),
+        // A lookup block.
+        (
+            "feature ss01 { sub a by b; lookup l { sub f i by f_i; } l; sub b by c; } ss01;",
+            "feature ss01 { lookup x { sub a by b; } x; lookup y { sub b by c; } y; } ss01;",
+            &["sub f i by f_i;"],
+        ),
+        // Other lookup flags, which are the same without the glyph.
+        (
+            "feature ss01 { lookupflag UseMarkFilteringSet [acute grave]; sub a by b; lookupflag UseMarkFilteringSet [acute]; sub b by c; } ss01;",
+            "feature ss01 { lookupflag UseMarkFilteringSet [acute]; lookup x { sub a by b; } x; lookup y { sub b by c; } y; } ss01;",
+            &[],
+        ),
+        // The first of three, which made the second one a ligature lookup's.
+        (
+            "feature ss01 { sub f i by f_i; sub a by b; sub b by c d; } ss01;",
+            "feature ss01 { lookup x { sub a by b; } x; lookup y { sub b by c d; } y; } ss01;",
+            &["sub f i by f_i;"],
+        ),
+        // The one that held the others in a one-to-many lookup.
+        (
+            "feature ss01 { sub a by b; sub f by f_i i; sub b by NULL; } ss01;",
+            "feature ss01 { sub b by NULL; sub a by b; } ss01;",
+            &["sub f by f_i i;"],
+        ),
+        // In a lookup block, which holds no other.
+        (
+            "feature ss01 { lookup l { sub a by f; sub b by b.sc b; sub f i by c; } l; } ss01;",
+            "feature ss01 { lookup x { sub a by f; } x; lookup y { ignore sub .notdef'; } y; lookup z { sub f i by c; } z; } ss01;",
+            &["sub b by b.sc b;"],
+        ),
+        // What a lookup block set holds behind it.
+        (
+            "feature ss01 { lookup l { lookupflag IgnoreMarks; sub f i by f_i; } l; sub a c by c.sc; } ss01;",
+            "feature ss01 { lookupflag IgnoreMarks; sub a c by c.sc; } ss01;",
+            &["sub f i by f_i;"],
+        ),
+        (
+            "languagesystem DFLT dflt; feature ss01 { sub a by b; lookup l { script latn; lookupflag RightToLeft; lookupflag IgnoreMarks; sub f i by f_i; \
+             } l; sub a c by c.sc; } ss01;",
+            "languagesystem DFLT dflt; feature ss01 { sub a by b; script latn; lookupflag IgnoreMarks; sub a c by c.sc; } ss01;",
+            &["sub f i by f_i;"],
+        ),
+    ];
+    for &(code, same_as, rules) in cases {
+        let got = compiled(code).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
+        let want = compiled(same_as).unwrap_or_else(|d| panic!("{same_as}: {d:#?}"));
+        assert_eq!((&got.gsub, &got.gpos, &got.gdef), (&want.gsub, &want.gpos, &want.gdef), "{code}");
+        assert_eq!(got.left_out.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), rules, "{code}");
+    }
+
+    // With a lookup for each type the ligature stood between two single substitutions, without it among them.
+    let files = |code| VirtualFiles::new("features.fea", code).unwrap();
+    let order = order();
+    let gsub = |code: &str, lookup_per_rule_type| {
+        compile(&CompileRequest { lookup_per_rule_type, ..CompileRequest::new(&files(code), &order) }).unwrap().gsub
+    };
+    let code = "feature liga { sub a by b; sub f i by f_i; sub b by c; } liga;";
+    assert_eq!(gsub(code, true), gsub("feature liga { lookup x { sub a by b; } x; lookup y { sub b by c; } y; } liga;", true));
+    assert_eq!(gsub(code, false), gsub("feature liga { sub a by b; sub b by c; } liga;", false));
+}
+
+/// Where kerned classes overlap, a rule kerns the first glyphs it did, and in the same subtable.
+#[test]
+fn kerned_classes_gain_no_pairs() {
+    let cases = [
+        // `a` never reached the second rule: the first settles all its pairs.
+        ("pos [a b.sc] c 10; pos [a] d 5;", "pos [a] c 10;"),
+        ("pos [a b.sc] c 10; pos [a b] d 5;", "pos [a] c 10; pos [b] d 5;"),
+        ("pos [a] [b.sc] 10; pos [a] [b.sc c] 5; pos b c 5;", "pos b c 5;"),
+        // The pairs of glyphs come first, but not before the classes of the subtable before theirs.
+        ("pos [a] [b.sc] 10; pos a c 5;", "pos a c 5;"),
+        ("pos [a] [b.sc] 10; subtable; pos a c 5; enum pos [a b] d 5;", "pos b d 5;"),
+        // One subtable without the glyph, and a rule behind that would not fit in it.
+        ("pos [a b.sc] [c] 10; pos [b a] [d] 5; pos [b a] [c f] 7;", "pos [a] [c] 10; pos [b] [c f] 7; pos [b] [d] 5;"),
+        ("pos [a b.sc] [c] 10; pos [b] [d] 5; pos [i a] [c f] 7;", "pos [a] [c] 10; pos [b] [d] 5; pos [i] [c f] 7;"),
+        // Another lookup begins anew.
+        ("pos [a b.sc] c 10; lookupflag IgnoreMarks; pos [a] d 5;", "pos [a] c 10; lookupflag IgnoreMarks; pos [a] d 5;"),
+    ];
+    for (code, same_as) in cases {
+        let gpos = |code: &str| compiled(&format!("feature kern {{ {code} }} kern;")).unwrap_or_else(|d| panic!("{code}: {d:#?}")).gpos;
+        assert_eq!(gpos(code), gpos(same_as), "{code}");
+    }
+}
+
+/// A rule that stays keeps its errors: names no glyph has, and classes of different sizes.
+#[test]
+fn a_rule_that_stays_keeps_its_errors() {
+    for code in [
+        "feature smcp { sub [a nosuch] by [a.sc b.sc]; } smcp;",
+        "feature smcp { sub [a b nosuch] by [nosuch b.sc a.sc]; } smcp;",
+        "feature calt { ignore sub nosuch b.sc', c a'; sub a' by c; } calt;",
+        "feature kern { pos [a b.sc nosuch] c 10; } kern;",
+    ] {
+        let found = compiled(code).expect_err(code);
+        assert!(found.iter().any(|d| d.glyph.as_deref() == Some("nosuch")), "{code}: {found:#?}");
+        assert!(found.iter().all(|d| d.glyph.as_deref() != Some("b.sc")), "{code}: {found:#?}");
+    }
+    for code in [
+        "feature smcp { sub [a b c] by [a.sc b.sc]; } smcp;",
+        "@x = [a b c]; @y = [a.sc b.sc]; feature smcp { sub @x by @y; } smcp;",
+        "feature smcp { sub [a b c]' f by [a.sc b.sc]; } smcp;",
+        "feature smcp { sub a by [b.sc c]; } smcp;",
+        "feature smcp { sub [a b.sc] by [a.sc b c]; } smcp;",
+    ] {
+        let found = compiled(code).expect_err(code);
+        assert!(found.iter().all(|d| d.glyph.is_none()), "{code}: {found:#?}");
+    }
+}
+
+/// Long named classes in many rules are refused before the rules are written out with them.
+#[test]
+fn what_is_written_stays_within_the_limits() {
+    let names = |letter: char, count: usize| (0..count).map(|n| format!("{letter}{n}")).collect::<Vec<_>>();
+    let all = [vec![".notdef".to_string()], names('x', 100), names('y', 99)].concat();
+    let gone = LeftOutGlyph { name: "y99".into(), ..LeftOutGlyph::default() };
+    let order = GlyphOrder::new(all).unwrap().with_left_out([gone]);
+    let rules = "sub @x by @y;\n".repeat(1_000);
+    let code = format!("@x = [{}];\n@y = [{}];\nfeature ss01 {{\n{rules}}} ss01;", names('x', 100).join(" "), names('y', 100).join(" "));
+    let files = VirtualFiles::new("features.fea", &code).unwrap();
+    let cut = |limits: Limits| {
+        left_out_rules(&files, &order, &limits).map(|cut| cut.edits.iter().flat_map(|(_, edits)| edits).map(|(_, with)| with.len()).sum::<usize>())
+    };
+    let few = cut(Limits { class_members: 1_000, ..Limits::NATIVE }).unwrap_err();
+    assert_eq!(few[0].message, "glyph classes expand to more than 1000 glyphs in all");
+    let small = cut(Limits { text_bytes: 100_000, ..Limits::NATIVE }).unwrap_err();
+    assert_eq!(small[0].message, "the feature code is larger than 100000 bytes");
+    assert!(cut(Limits::NATIVE).unwrap() <= Limits::NATIVE.text_bytes);
+
+    // A class counts once where it is used, as in the check of the whole code.
+    let files = VirtualFiles::new("features.fea", "feature smcp { sub [a b c] by [a.sc b.sc c.sc]; } smcp;").unwrap();
+    let order = self::order();
+    let limited = |class_members| {
+        let limits = Limits { class_members, ..Limits::NATIVE };
+        compile(&CompileRequest { limits, ..CompileRequest::new(&files, &order) })
+    };
+    assert!(limited(6).is_ok());
+    assert!(limited(5).is_err());
 }
 
 /// A name nothing has stays an error with its place, unless its rule goes for another glyph.

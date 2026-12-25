@@ -150,6 +150,63 @@ fn a_font_with_fewer_glyphs_shapes_the_kept_letters_as_the_full_font() {
     assert!(before.is_some_and(|w| variable(&kept).warnings.contains(&w)));
 }
 
+/// Each rule that stays acts on the glyphs that stay as in the full font, whatever stood between, before or around it.
+#[test]
+fn the_rules_left_act_as_in_the_full_font() {
+    let cases = [
+        // Two lookups that a rule kept apart.
+        ("ccmp", "sub f i by a;\nsub b' c by b.alt;\nsub a c by c.alt;"),
+        ("ccmp", "sub f i by f_i;\nsub a by b;\nsub b by c c;"),
+        ("ccmp", "sub a by b;\nlookup l {\n  sub f i by f_i;\n} l;\nsub b by c;"),
+        ("kern", "pos a 5;\npos a b.alt -10;\npos a 10;"),
+        // One lookup that a rule held together.
+        ("ccmp", "sub a by b;\nsub f by f_i i;\nsub b by NULL;"),
+        // Two lookups of one block.
+        ("ccmp", "lookup l {\n  sub a by f;\n  sub b by b.alt b;\n  sub f i by c;\n} l;"),
+        // What a lookup block sets for the rules behind it.
+        ("ccmp", "lookup l {\n  lookupflag IgnoreMarks;\n  sub f i by f_i;\n} l;\nsub a c by c.alt;"),
+        ("ccmp", "lookup l {\n  script latn;\n  sub f i by f_i;\n} l;\nsub a c by c.alt;"),
+        // Patterns that hold later rules off.
+        ("calt", "except a b sub b by b.alt;\nsub b' by c;"),
+        ("calt", "lookup l {\n  sub b by b.alt;\n} l;\nsub a' lookup l b;\nsub a' by c;"),
+        // Kerned classes that overlap.
+        ("kern", "pos [a b.alt] c 10;\npos [a] b 5;"),
+        ("kern", "pos [a] [b.alt] 10;\npos [a] [b.alt c] 5;"),
+        ("kern", "pos [a b.alt] [c] 10;\npos [b a] [i] 5;\npos [b a] [c f] 7;"),
+        ("kern", "pos [a] [b.alt] 10;\nsubtable;\npos a c 5;\npos b c 5;"),
+    ];
+    let gone = HashSet::from(GONE);
+    for (tag, code) in cases {
+        let mut full = font();
+        full.features = Arc::new(Features {
+            prefixes: vec![entry("Start", "languagesystem DFLT dflt;\nlanguagesystem latn dflt;")],
+            features: vec![entry(tag, code)],
+            ..Features::default()
+        });
+        let mut hidden = full.clone();
+        let mut removed = full.clone();
+        removed.features = Arc::new(take_out(&full, None, &gone).unwrap().features);
+        for name in GONE {
+            hidden.glyph_mut(name).unwrap().export = false;
+            removed.remove_glyph(name).unwrap();
+        }
+        let whole = statically(&full);
+        for (way, font) in [("export off", &hidden), ("removed", &removed)] {
+            let fewer = statically(font);
+            let mut compared = 0;
+            for text in texts() {
+                let want = shaped(&whole, 100.0, &text);
+                if want.iter().any(|(name, _)| gone.contains(name.as_str())) {
+                    continue;
+                }
+                assert_eq!(shaped(&fewer, 100.0, &text), want, "{way}, {text:?}: {code}\n{:?}", font.features.features);
+                compared += 1;
+            }
+            assert!(compared > 50, "{way}, {compared}: {code}");
+        }
+    }
+}
+
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
 }

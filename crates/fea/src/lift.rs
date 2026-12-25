@@ -55,7 +55,7 @@ use write_fonts_052::tables::layout::DeviceOrVariationIndex;
 
 use crate::alias::Rewrites;
 use crate::dialect::{System, Systems};
-use crate::left_out::LeftOutRule;
+use crate::left_out::{LeftOutRule, Purpose};
 use crate::resolve::{Loaded, byte_order_mark, skip_comment, skip_string};
 use crate::revision::RevisionRule;
 use crate::splice::{SpliceMap, Spliced};
@@ -189,6 +189,8 @@ pub(crate) struct Scope<'a> {
     /// For a static font: its normalised location, at which each value is taken.
     pub(crate) at: Option<&'a Location>,
     pub(crate) revision: RevisionRule,
+    /// [`crate::CompileRequest::lookup_per_rule_type`]
+    pub(crate) lookup_per_rule_type: bool,
 }
 
 /// Where a variable value of a table block goes.
@@ -508,7 +510,7 @@ fn os2_field<'a>(values: &'a mut Os2Values, keyword: &str) -> Option<&'a mut Opt
 /// variable values read with `scope`. Errors name the files as written.
 pub(crate) fn lift(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
     let Spliced { files, map, warnings } = crate::splice::splice(root, files, order, limits)?;
-    let cut = crate::left_out::cut(root, &files, order, limits);
+    let cut = crate::left_out::cut(root, &files, order, limits, Purpose::Compile { lookup_per_rule_type: scope.lookup_per_rule_type })?;
     let (mut texts, mut cuts) = (BTreeMap::new(), HashMap::new());
     for (path, edits) in cut.edits {
         let Some(text) = files.get(&path) else { continue };
