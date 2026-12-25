@@ -41,9 +41,10 @@
 //!   stays in its place, and its feature block with it.
 //!
 //! A rule that stays keeps its errors: a name neither the font nor its source has, an anchor that is not
-//! defined, and classes whose sizes do not fit each other, which are left as long as they were. A rule that goes
-//! for a missing glyph takes its own with it. One that goes because nothing ever reached it does so only when its
-//! value is a number, else it stays as a rule for no pair. What the pass cannot read stays, and its block with it.
+//! defined, and classes whose sizes do not fit each other or are not known, which are left as long as they
+//! were: in the source with the missing names, which are errors then. A rule that goes for a missing glyph
+//! takes its own with it. One that goes because nothing ever reached it does so only when its value is a
+//! number, else it stays as a rule for no pair. What the pass cannot read stays, and its block with it.
 //!
 //! What the classes hold together and what is written are counted against [`Limits::class_members`] and
 //! [`Limits::text_bytes`], before it is made.
@@ -1624,28 +1625,29 @@ impl<'a> Pass<'a> {
     }
 
     /// Writes `item` as long as it was, so that the compiler finds the error in it: with a glyph of the
-    /// font for each missing one, or in the source with the missing ones.
+    /// font for each missing one, or in the source with the missing ones. A named class that holds something this
+    /// pass cannot read keeps its name, and what its definition loses stands behind it.
     fn hold(&mut self, file: usize, item: &Item) {
         if item.class.gone == 0 {
             return;
         }
         if item.elements.is_empty() {
-            // What cannot be read of a named class would be lost.
-            if item.class.unread {
-                return;
-            }
-            let names = self.held(&item.class);
+            let names = self.held(file, &item.range, &item.class);
             return self.edit(file, item.range.clone(), format!("[{names}]"));
         }
-        for element in item.elements.iter().filter(|e| e.class.gone > 0 && !e.class.unread) {
-            let names = self.held(&element.class);
+        for element in item.elements.iter().filter(|e| e.class.gone > 0) {
+            let names = self.held(file, &element.range, &element.class);
             self.edit(file, element.range.clone(), names);
         }
     }
 
-    fn held(&mut self, class: &Class) -> String {
+    /// The glyphs of `class`, which stands at `range`, for [`Self::hold`].
+    fn held(&mut self, file: usize, range: &Range<usize>, class: &Class) -> String {
         let stand_in = self.order.names().first().map(String::as_str).filter(|_| !self.purpose.source);
-        self.list(class.members.iter().map(move |m| stand_in.filter(|_| m.gone).unwrap_or(&m.name)))
+        let unread = class.unread;
+        let members = class.members.iter().filter(move |m| m.gone || !unread);
+        let names = self.list(members.map(move |m| stand_in.filter(|_| m.gone).unwrap_or(&m.name)));
+        if unread { format!("{} {names}", self.written(file, range.clone())) } else { names }
     }
 
     /// The text of what `joins.rs` asks for, `ends` lookup blocks without rules having been written.

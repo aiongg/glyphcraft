@@ -144,8 +144,12 @@ fn tokens_are_copied_as_they_are_written() {
         (format!("rsub [{alt}]' b by b.sc;\nrsub c' b by i;"), format!("rsub [{alt}]' b by [{alt}];\nrsub c' b by i;"), 1),
         (format!("rsub [c b.sc {alt}]' b by b.sc;\nrsub c' b by i;"), format!("rsub [c {alt}]' b by [c {alt}];\nrsub c' b by i;"), 1),
         ("rsub @Mixed' b by b.sc;\nrsub c' b by i;".to_string(), "rsub @Mixed' b by @Mixed;\nrsub c' b by i;".to_string(), 1),
-        // Classes whose sizes are not known stay.
-        ("sub @Mixed by [a.sc c i];\nsub f by i;".to_string(), "sub @Mixed by [a.sc c i];\nsub f by i;".to_string(), 0),
+        // Classes whose sizes are not known stay as long as they were, with the missing name for an error: the glyphs
+        // behind it would else go with others.
+        ("sub @Mixed by [a.sc c i];\nsub f by i;".to_string(), "sub [@Mixed b.sc] by [a.sc c i];\nsub f by i;".to_string(), 0),
+        ("sub [a c i] by @Mixed;".to_string(), "sub [a c i] by [@Mixed b.sc];".to_string(), 0),
+        ("sub [a @Mixed] by [i @Mixed];".to_string(), "sub [a @Mixed b.sc] by [i @Mixed b.sc];".to_string(), 0),
+        (format!("sub [a b.sc {alt}] by [i c f];"), format!("sub [a b.sc {alt}] by [i c f];"), 0),
     ] {
         let mut font = font();
         let mixed = entry("Mixed", &format!("c b.sc {alt}"));

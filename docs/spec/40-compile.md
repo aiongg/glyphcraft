@@ -413,10 +413,12 @@ There the pass writes what keeps the rules that stay acting as they did:
 - Remove Glyph reads the entries that are on without those that are off, as a compile does. What an entry that is
   off loses is worked out with all of them.
 
-In rewritten text a name that no glyph has and classes of different sizes in a substitution that replaces one for
-one, counted with the missing glyphs, stay errors, and a statement that cannot be read stays with its block. A rule
-that goes takes its own errors with it. Classes that hold more glyphs together than the limit, and code that grows
-larger than the limit when classes are written out in its rules, are refused before they are written.
+In rewritten text a name that no glyph has and classes of different sizes in a substitution that replaces one
+for one, counted with the missing glyphs, stay errors. Where the pass cannot tell the size of a class (a `$[…]`
+token), the classes of the rule keep the missing names, which are errors then. A statement that cannot be read
+stays with its block. A rule that goes takes its own errors with it. Classes that hold more glyphs together than
+the limit, and code that grows larger than the limit when classes are written out in its rules, are refused
+before they are written.
 
 The reference compilers differ from this and from each other:
 
