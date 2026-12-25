@@ -38,8 +38,13 @@ pub const COMMANDS: &[UiCommand] = &[
 ];
 
 /// The sample-string commands are the engine's; the window sends them as shell commands.
-pub const ENGINE_SAMPLE_STRINGS: &[&str] =
-    &["settings.addSampleStringGroup", "settings.removeSampleStringGroup", "settings.setSampleStrings", "settings.resetSampleStrings"];
+pub const ENGINE_SAMPLE_STRINGS: &[&str] = &[
+    "settings.addSampleStringGroup",
+    "settings.removeSampleStringGroup",
+    "settings.renameSampleStringGroup",
+    "settings.setSampleStrings",
+    "settings.resetSampleStrings",
+];
 
 /// The Sample Strings section shows the group the engine's answer names.
 pub fn after_sample_strings(app: &mut GlyphCraftApp, reply: &Value) {
