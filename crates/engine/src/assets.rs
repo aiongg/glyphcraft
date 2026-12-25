@@ -154,8 +154,8 @@ pub fn is_network_or_device(stored: &str) -> bool {
 }
 
 impl FsAssets {
-    /// The file `path` names and its metadata, refused as [`AssetStore::read`] refuses.
-    fn checked(&self, path: &str) -> Result<(PathBuf, std::fs::Metadata), AssetError> {
+    /// The file `path` names and its metadata, whatever its size.
+    fn named(&self, path: &str) -> Result<(PathBuf, std::fs::Metadata), AssetError> {
         let file = self.resolve(path).ok_or_else(|| self.unusable(path))?;
         // An image outside the automation read root shows as missing.
         if crate::file_access::check_read(&file).is_err() {
@@ -165,6 +165,12 @@ impl FsAssets {
         if !meta.is_file() {
             return Err(AssetError::Unreadable { path: path.to_string(), message: "it is not a file".into() });
         }
+        Ok((file, meta))
+    }
+
+    /// [`FsAssets::named`], refused as [`AssetStore::read`] refuses.
+    fn checked(&self, path: &str) -> Result<(PathBuf, std::fs::Metadata), AssetError> {
+        let (file, meta) = self.named(path)?;
         if meta.len() > u64::try_from(MAX_ASSET_BYTES).unwrap_or(u64::MAX) {
             return Err(AssetError::TooLarge { path: path.to_string(), size: meta.len(), limit: MAX_ASSET_BYTES });
         }
@@ -234,7 +240,8 @@ impl AssetStore for FsAssets {
     }
 
     fn version(&self, path: &str) -> Option<u64> {
-        let (_, meta) = self.checked(path).ok()?;
+        // Also of a file that is too large to read, which is refused until it is another one.
+        let (_, meta) = self.named(path).ok()?;
         stamp(&meta)
     }
 }
