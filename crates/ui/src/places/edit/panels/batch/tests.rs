@@ -13,7 +13,7 @@ use crate::app::APP;
 use crate::places::change::plan::uses;
 use crate::places::change::recipe::{Make, Recipe};
 use crate::places::change::steps::{Kind, Step};
-use crate::places::testing::{chord, go, key, masters, parts, sides, started, started_with, steps};
+use crate::places::testing::{chord, go, key, masters, parts, pick_row, sides, started, started_with, steps};
 use crate::testing::TestApp;
 
 /// What is said when something would change the glyph under the view.
@@ -61,6 +61,14 @@ fn control(t: &mut TestApp, name: &str) -> Option<String> {
 fn press(t: &mut TestApp, name: &str) {
     let id = control(t, name).unwrap_or_else(|| panic!("no `{name}` in the panel"));
     click(t, &id);
+}
+
+/// Opens the menu at the three dots of the panel.
+fn open_menu(t: &mut TestApp) {
+    let add = called(t, "Add Step")[0].1;
+    let over = |at: &Rect| (add.left()..add.right() + 40.0).contains(&at.center().x) && at.bottom() < add.top();
+    let dots = called(t, "Panel Menu").into_iter().rfind(|(_, at)| over(at)).unwrap().0;
+    click(t, &dots);
 }
 
 /// Adds the step called `name`.
@@ -266,10 +274,7 @@ fn a_recipe_is_saved_and_opened_by_the_menu_of_the_panel() {
     let chooser = Arc::new(ScriptedFiles::held());
     t.app.host = Arc::new(Host::builder(APP).files(chooser.clone()).build());
     let choose = |t: &mut TestApp, row: &str, answer: Picked| {
-        let add = called(t, "Add Step")[0].1;
-        let over = |at: &Rect| (add.left()..add.right() + 40.0).contains(&at.center().x) && at.bottom() < add.top();
-        let dots = called(t, "Panel Menu").into_iter().rfind(|(_, at)| over(at)).unwrap().0;
-        click(t, &dots);
+        open_menu(t);
         let row = called(t, row).pop().unwrap().0;
         click(t, &row);
         assert_eq!(chooser.open(), 1);
@@ -968,4 +973,23 @@ fn a_glyph_the_others_follow_is_added_and_opened_to_be_spaced() {
     t.app.places = Some(places);
     assert_eq!(edit["tool"], json!("space"));
     assert_eq!(kept(&mut t)["steps"][0]["like"], json!(["h"]));
+}
+
+/// "Add to Export" keeps the steps as filters of the instance that is picked beside it, for the chosen glyphs alone, and
+/// changes no glyph.
+#[test]
+fn the_steps_are_added_to_the_export_of_an_instance() {
+    let mut t = panel();
+    add(&mut t, "Change Spacing");
+    enter(&mut t, "Left", "10");
+    let (n, before) = (width(&t, "n", 0), steps(&t));
+    open_menu(&mut t);
+    pick_row(&mut t, "Add to Export");
+    pick_row(&mut t, "Medium");
+    t.frames(4);
+    let params = &t.app.session.font().unwrap().instances[0].params.0;
+    let filters: Vec<String> = params.iter().filter(|p| p.name == "Filter").filter_map(|p| p.value.as_str().map(str::to_string)).collect();
+    let [filter] = filters.as_slice() else { panic!("{filters:?}: {}", crate::places::testing::said(&mut t)) };
+    assert!(filter.starts_with("Transformations;LSB:+10;") && filter.ends_with("include:n,o;"), "{filter}");
+    assert_eq!((width(&t, "n", 0), steps(&t)), (n, before + 1));
 }

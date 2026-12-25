@@ -4,19 +4,22 @@
 mod lists;
 mod view;
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::{is_recent, passes};
 use egui::{Align2, Rect, Role, Sense, Ui, Vec2, ViewportId, WidgetInfo, pos2, vec2};
 use glyphcraft_spacing::{Field as Metric, glyph_metric};
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
 use self::lists::{Lists, What};
 use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
+use crate::places::change::export::{cannot_run, export_steps};
 use crate::places::change::recipe::{Make, Recipe, ending_of};
 use crate::places::change::skipped::{Report, Why};
 use crate::places::change::steps::{Height, Kind, MAX_STEPS, PATTERNS, Side, Sort, Step, Way, is_corner_name, replaces};
@@ -36,6 +39,9 @@ pub const DEF: PanelDef =
 /// The rows of the panel's menu.
 const SAVE: &str = "batch.save";
 const OPEN: &str = "batch.open";
+const ADD: &str = "batch.addToExport";
+/// What the panel calls the command that adds the steps to the export.
+pub const ADDED: &str = "batch.added";
 /// The suffixes behind the chevron.
 const SUFFIXES: [&str; 3] = [".alt", ".ss01", ".sc"];
 /// So many skipped glyphs show without scrolling.
@@ -54,6 +60,14 @@ pub struct State {
     seen: u64,
     stood: Option<(ViewportId, Rect)>,
     view: view::Show,
+    /// The instances of the font that become files, by their places among all of them, with their names.
+    instances: Vec<(usize, String)>,
+    /// The place that was picked in the submenu of "Add to Export": 0 is all of them.
+    chosen: Rc<Cell<Option<usize>>>,
+    /// What is said once the steps are added.
+    added: String,
+    /// The font has more than one master.
+    several: bool,
 }
 
 impl State {
@@ -108,18 +122,72 @@ enum New {
 fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
     let words = Env::of(ui).words::<BatchWords>();
     let empty = *edit.panels.batch.batch.recipe() == Recipe::default();
-    vec![MenuRow::new(SAVE, words.save_row.as_str()).off(empty), MenuRow::new(OPEN, words.open_row.as_str())]
+    vec![MenuRow::new(SAVE, words.save_row.as_str()).off(empty), MenuRow::new(OPEN, words.open_row.as_str()), add_row(&edit.panels.batch, &words)]
+}
+
+/// "Add to Export" with the instances beside it; off, saying why, where a step cannot run at export.
+fn add_row(state: &State, words: &BatchWords) -> MenuRow {
+    let recipe = state.batch.recipe();
+    // Filters change the glyphs the font has: a recipe that makes new ones has no place there.
+    let why = if recipe.makes_new() {
+        Some(words.new_glyphs.as_str().to_string())
+    } else if recipe.one_weight && state.several {
+        // A filter of an instance reshapes it whatever master its outlines come from.
+        Some(words.one_master.as_str().to_string())
+    } else {
+        cannot_run(&recipe.steps).map(|step| step.title(words).to_string())
+    };
+    if why.is_some() || state.instances.is_empty() || recipe.steps.iter().all(Step::idle) {
+        return MenuRow::new(ADD, words.add_export.as_str()).off(true).off_for(why);
+    }
+    let all = std::iter::once(words.all_instances.as_str().to_string());
+    let rows = all.chain(state.instances.iter().map(|(_, name)| name.clone())).collect();
+    MenuRow::Sub { id: ADD, words: words.add_export.as_str().to_string(), rows, chosen: Rc::clone(&state.chosen) }
 }
 
 fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
+    if id == ADD {
+        return add_to_export(&mut edit.panels.batch, cx);
+    }
     edit.panels.batch.batch.ask_file(if id == SAVE { File::Save } else { File::Open });
     if let Some(ctx) = &cx.old_window().window {
         ctx.request_repaint();
     }
 }
 
+/// Keeps the steps as filters of the instances that were picked.
+fn add_to_export(state: &mut State, cx: &mut PlaceCx<'_>) {
+    let Some(nth) = state.chosen.take() else { return };
+    let instances: Vec<usize> = match nth.checked_sub(1) {
+        None => state.instances.iter().map(|(index, _)| *index).collect(),
+        Some(at) => state.instances.get(at).map(|(index, _)| *index).into_iter().collect(),
+    };
+    if instances.is_empty() {
+        return;
+    }
+    let mut params = Map::new();
+    params.insert("instances".into(), json!(instances));
+    params.insert("steps".into(), json!(export_steps(&state.batch.recipe().steps, &cx.view.doc.font)));
+    if let Some(names) = state.batch.limited_to(cx) {
+        params.insert("include".into(), json!(names));
+    }
+    cx.ask(ADDED, "filter.addToExport", Value::Object(params));
+}
+
+impl State {
+    /// The reply to [`add_to_export`]. A refusal shows by itself.
+    pub fn added(&self, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        let Ok(reply) = out else { return };
+        let all = |key: &str| reply.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        let said = std::iter::once(self.added.as_str()).chain(all("warnings").iter().filter_map(Value::as_str));
+        let said = said.collect::<Vec<_>>().join("  ");
+        // Instances that have the filters already take no undo step.
+        if all("instances").is_empty() { cx.say(said) } else { cx.say_undo(said) }
+    }
+}
+
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let State { batch, lists, begun, seen, stood, .. } = &mut edit.panels.batch;
+    let State { batch, lists, begun, seen, stood, instances, added, several, .. } = &mut edit.panels.batch;
     let words = Env::of(ui).words::<BatchWords>();
     if !is_recent(ui.ctx(), *seen) {
         batch.shown_again();
@@ -128,6 +196,10 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     *stood = Some((ui.ctx().viewport_id(), ui.max_rect()));
     batch.tend(ui, cx);
     batch.list(cx);
+    let styles = cx.view.doc.font.instances.iter().enumerate().filter(|(_, style)| style.kind.is_none());
+    *instances = styles.map(|(at, style)| (at, if style.name.is_empty() { format!("#{at}") } else { style.name.clone() })).collect();
+    words.added_export.as_str().clone_into(added);
+    *several = cx.view.doc.font.masters.len() > 1;
     let mut recipe = batch.recipe().clone();
     let (going, ready, last) = (batch.progress(), batch.can_go(), batch.report(&cx.view.doc.font));
     let fresh = last.is_some() && batch.take_unseen();
