@@ -157,6 +157,7 @@ do not move on the screen.
   the line belongs to the canvas and not to the font. The view stays where it is.
 - **A ligature that stands in the line by itself**, put there from a panel, is no letter to a rule. When it is joined with
   others, the letters it is made of take its place (`Made::instead`), and undo puts it back.
+- **Its parts are linked**: Decompose Glyph, in the right click on any glyph with components, turns them into outlines.
 - **Undo brings back** the selected letters, the tool and the features of the line, and redo the ligature
   (`Edit::follow_ligature`). A line that was written in since is left alone.
 - **The section Ligature** is the first one of a ligature: its letters, its feature, and the chip of that feature in the line.
