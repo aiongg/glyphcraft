@@ -265,3 +265,82 @@ impl Session {
         seen
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::sync::atomic::AtomicUsize;
+
+    use glyphcraft_color::MemoryAssets;
+
+    use super::*;
+
+    /// A store that counts how often it is asked for a file's version, and that cannot tell the versions of `unknown.png`.
+    #[derive(Default)]
+    struct Counting {
+        files: Mutex<MemoryAssets>,
+        asked: AtomicUsize,
+    }
+
+    impl Counting {
+        fn write(&self, path: &str, byte: u8) {
+            self.files.lock().unwrap().insert(path, vec![byte]);
+        }
+
+        /// How often it was asked since the last call.
+        fn asked(&self) -> usize {
+            self.asked.swap(0, Ordering::Relaxed)
+        }
+    }
+
+    impl AssetStore for Counting {
+        fn read(&self, path: &str) -> Result<Arc<[u8]>, AssetError> {
+            self.files.lock().unwrap().read(path)
+        }
+
+        fn exists(&self, path: &str) -> bool {
+            self.files.lock().unwrap().exists(path)
+        }
+
+        fn version(&self, path: &str) -> Option<u64> {
+            self.asked.fetch_add(1, Ordering::Relaxed);
+            self.files.lock().unwrap().version(path).filter(|_| path != "unknown.png")
+        }
+    }
+
+    #[test]
+    fn a_files_state_is_asked_once_for_each_look() {
+        let store = Arc::new(Counting::default());
+        store.write("a.png", 1);
+        let first = FilesSeen::new(Arc::<Counting>::clone(&store));
+        for _ in 0..3 {
+            assert!(first.version("a.png").is_some() && first.exists("a.png") && first.read("a.png").is_ok());
+            assert!(first.version("none.png").is_none() && !first.exists("none.png") && first.read("none.png").is_err());
+        }
+        assert_eq!(store.asked(), 2, "one for each file, there or not");
+
+        let second = first.again(Arc::<Counting>::clone(&store));
+        assert_eq!((second.number(), second.version("a.png")), (first.number(), first.version("a.png")));
+        assert_eq!(store.asked(), 2, "the look itself");
+
+        // The look before keeps its answer; the next one finds the change.
+        store.write("a.png", 2);
+        assert_eq!(second.version("a.png"), first.version("a.png"));
+        let third = second.again(Arc::<Counting>::clone(&store));
+        assert_ne!(third.number(), second.number());
+        assert_ne!(third.version("a.png"), second.version("a.png"));
+    }
+
+    #[test]
+    fn a_file_whose_versions_cannot_be_told_counts_as_changed_after_each_look() {
+        let store = Arc::new(Counting::default());
+        store.write("unknown.png", 1);
+        let first = FilesSeen::new(Arc::<Counting>::clone(&store));
+        assert!(first.exists("unknown.png"));
+        assert_eq!(first.version("unknown.png"), first.version("unknown.png"));
+        let second = first.again(Arc::<Counting>::clone(&store));
+        assert_ne!(second.number(), first.number());
+        assert_ne!(second.version("unknown.png"), first.version("unknown.png"));
+    }
+}
