@@ -118,8 +118,8 @@ fn side_key(glyph: &str, layer: &str, side: LayerSide) -> Side {
 #[derive(Clone, Debug, Default)]
 pub struct Renumbered {
     sides: HashSet<Side>,
-    /// Those of `sides` that were put in whole, guides included.
-    replaced: HashSet<Side>,
+    /// The sides whose guides were put in with their drawing.
+    guided: HashSet<Side>,
     merged: HashSet<Side>,
     /// By name after the edit, the name a renamed glyph had before it; `None` for a glyph made under a
     /// name that a renamed one gave up.
@@ -137,10 +137,15 @@ impl Renumbered {
     /// links of its guides are followed from the drawing that went.
     pub fn insert_replaced(&mut self, glyph: &str, layer: &str) {
         for side in [LayerSide::Foreground, LayerSide::Background] {
-            let key = side_key(glyph, layer, side);
-            self.sides.insert(key.clone());
-            self.replaced.insert(key);
+            self.insert(glyph, layer, side);
+            self.insert_guided(glyph, layer, side);
         }
+    }
+
+    /// Lists a side that got its shapes and guides from another drawing and kept its hints: these are followed, the links of the
+    /// guides are not.
+    pub fn insert_guided(&mut self, glyph: &str, layer: &str, side: LayerSide) {
+        self.guided.insert(side_key(glyph, layer, side));
     }
 
     /// Lists a side whose paths were combined with each other, so that a covered node went and crossings came: what was on
@@ -155,7 +160,7 @@ impl Renumbered {
         for side in [LayerSide::Foreground, LayerSide::Background] {
             let key = side_key(glyph, layer, side);
             self.sides.remove(&key);
-            self.replaced.remove(&key);
+            self.guided.remove(&key);
             self.merged.remove(&key);
         }
         if self.sides.is_empty() {
@@ -168,9 +173,9 @@ impl Renumbered {
         !self.sides.is_empty() && self.sides.contains(&side_key(glyph, layer, side))
     }
 
-    /// Whether the side was put in with its own guides.
-    pub(crate) fn is_replaced(&self, glyph: &str, layer: &str, side: LayerSide) -> bool {
-        !self.replaced.is_empty() && self.replaced.contains(&side_key(glyph, layer, side))
+    /// Whether the guides of a side were put in with its drawing.
+    pub(crate) fn has_own_guides(&self, glyph: &str, layer: &str, side: LayerSide) -> bool {
+        !self.guided.is_empty() && self.guided.contains(&side_key(glyph, layer, side))
     }
 
     /// How the hints of a side follow its nodes.
@@ -179,16 +184,16 @@ impl Renumbered {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.sides.is_empty() && self.merged.is_empty() && self.report.is_empty()
+        self.sides.is_empty() && self.guided.is_empty() && self.merged.is_empty() && self.report.is_empty()
     }
 
     /// Lists the sides of the glyphs in `renames`, all renamed at once, under their new names.
     pub fn rename_sides(&mut self, renames: &[Renamed]) {
-        if (self.sides.is_empty() && self.merged.is_empty()) || renames.is_empty() {
+        if (self.sides.is_empty() && self.guided.is_empty() && self.merged.is_empty()) || renames.is_empty() {
             return;
         }
         let to: HashMap<&str, &str> = renames.iter().map(|r| (r.from.as_str(), r.to.as_str())).collect();
-        for sides in [&mut self.sides, &mut self.replaced, &mut self.merged] {
+        for sides in [&mut self.sides, &mut self.guided, &mut self.merged] {
             *sides = std::mem::take(sides)
                 .into_iter()
                 .map(|(glyph, layer, back)| match to.get(glyph.as_str()) {
@@ -223,7 +228,7 @@ impl Renumbered {
     /// Adds `other`'s sides and report to these.
     pub fn extend(&mut self, other: Renumbered) {
         self.sides.extend(other.sides);
-        self.replaced.extend(other.replaced);
+        self.guided.extend(other.guided);
         self.merged.extend(other.merged);
         self.report.extend(other.report);
     }
@@ -252,7 +257,8 @@ pub fn remap_after_edit(old: &Font, mut new: Font, skip: &Renumbered) -> Result<
     if std::ptr::eq(now, before) {
         return Ok((new, report));
     }
-    // Before the hints: guide links are followed on the sides whose hints were renumbered too, but not on those put in whole.
+    // Before the hints: guide links are followed on the sides whose hints were renumbered too, but not on those whose guides
+    // came with their drawing.
     crate::remap_guides::remap_guide_links(old, &mut new, skip, &mut report);
     let now = new.glyphs.as_arcs();
     let mut edits: Vec<(usize, Vec<(usize, Layer)>)> = Vec::new();
