@@ -743,3 +743,116 @@ fn an_empty_layer_between_the_masters_gets_the_letters_side_by_side() {
         assert_eq!(glyph.layers.iter().find(|l| l.id == id).unwrap().width, 2.0 * width, "{id}");
     }
 }
+
+/// Puts the parts of `glyphs` where alignment has them, one glyph after the other.
+fn align(f: &mut Font, glyphs: &[&str], ids: &[String]) {
+    for (glyph, id) in glyphs.iter().flat_map(|glyph| ids.iter().map(move |id| (glyph, id))) {
+        if let Some(aligned) = glyphcraft_engine::components::align::align_layer(f, glyph, id).unwrap() {
+            *f.glyph_mut(glyph).unwrap().layer_mut(id).unwrap() = aligned;
+        }
+    }
+}
+
+/// The `flag` stands on the other form of the accent. Without it the flag stays where it is, so nothing of its glyph changes.
+#[test]
+fn an_accent_is_not_given_where_a_part_would_lose_its_anchor_without_moving() {
+    for on in ["eacute", "between"] {
+        let (mut s, ids) = accent_font([Holds::Form; 2], Says::Anchors);
+        s.edit("nested", |f| {
+            for name in ["flag", "between", "zz"] {
+                f.add_glyph(name, Vec::new(), 600.0).unwrap();
+            }
+            anchor(f, "flag", "_topright", 0.0, 0.0);
+            anchor(f, "acutecomb.001", "topright", 300.0, 700.0);
+            set_parts(f, "between", &["eacute"]);
+            set_parts(f, "zz", &[on, "flag"]);
+            align(f, &["between", "zz"], &ids);
+            Ok(())
+        })
+        .unwrap();
+        let before = s.font().unwrap().clone();
+        let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute"]}));
+        assert_eq!(names(&out["changed"]).len(), 0, "{on}: {out}");
+        assert!(out["skipped"][0]["reason"].as_str().unwrap().contains("`flag` in `zz`"), "{on}: {out}");
+        assert_eq!(s.font().unwrap(), &before, "{on}");
+    }
+}
+
+/// In the first master `eacute` is empty and `uacute` is not. The `flag`, which stood on nothing there, would find an anchor on
+/// the accent that `uacute` gets.
+#[test]
+fn a_part_that_stood_on_nothing_goes_only_on_a_letter_that_was_empty() {
+    // (what `late` is built of in the first master, which letters are given the accent)
+    let table = [(&["uacute", "flag"][..], &["eacute"][..]), (&["eacute", "uacute", "flag"][..], &[][..])];
+    for (first, given) in table {
+        let (mut s, ids) = accent_font([Holds::Nothing; 2], Says::Anchors);
+        s.edit("two letters", |f| {
+            f.add_glyph("uacute", vec![0xFA], 600.0).unwrap();
+            for name in ["flag", "late"] {
+                f.add_glyph(name, Vec::new(), 600.0).unwrap();
+            }
+            let of_e = f.glyph("e").unwrap().layers.clone();
+            for (layer, from) in f.glyph_mut("u").unwrap().layers.iter_mut().zip(of_e) {
+                (layer.width, layer.shapes, layer.anchors) = (from.width, from.shapes, from.anchors);
+            }
+            anchor(f, "flag", "_topright", 0.0, 0.0);
+            anchor(f, "acutecomb", "topright", 300.0, 690.0);
+            let mut hold = |glyph: &str, i: usize, parts: &[&str]| {
+                f.glyph_mut(glyph).unwrap().layers[i].shapes = parts.iter().map(|p| Shape::Component(Component::new(*p, 0.0, 0.0))).collect();
+            };
+            hold("eacute", 1, &["e", "acutecomb"]);
+            hold("uacute", 0, &["u", "acutecomb.001"]);
+            hold("uacute", 1, &["u", "acutecomb"]);
+            hold("late", 0, first);
+            hold("late", 1, &["eacute", "flag"]);
+            align(f, &["eacute", "uacute", "late"], &ids);
+            each_part(f, "late", |i, _, c| {
+                if i == 0 && c.glyph == "flag" {
+                    c.transform = Component::new("flag", 900.0, 0.0).transform;
+                }
+            });
+            Ok(())
+        })
+        .unwrap();
+        let before = parts(&s, "late", &ids[0]);
+        let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute", "uacute"]}));
+        assert_eq!(names(&out["changed"]), given, "{first:?}: {out}");
+        assert!(out["skipped"].to_string().contains("`flag` of `late`"), "{first:?}: {out}");
+        assert_eq!(parts(&s, "late", &ids[0]), before, "{first:?}: {out}");
+    }
+}
+
+/// `eacute` has a layer for the first `kept` masters only.
+#[test]
+fn a_letter_without_a_layer_for_a_master_gets_one_with_the_accent() {
+    // (what it holds, with the accent already, `kept`, its group before)
+    let table = [
+        (Holds::Nothing, false, 0, "missing"),
+        (Holds::Nothing, false, 1, "missing"),
+        (Holds::Letter(0.0), false, 1, "lacks"),
+        (Holds::Letter(0.0), true, 1, "lacks"),
+        (Holds::Form, false, 1, "otherAccent"),
+    ];
+    for (holds, has, kept, group) in table {
+        let (mut s, ids) = accent_font([holds; 2], Says::Anchors);
+        s.edit("fewer layers", |f| {
+            if has {
+                set_parts(f, "eacute", &["e", "acutecomb"]);
+                align(f, &["eacute"], &ids);
+            }
+            f.glyph_mut("eacute").unwrap().layers.truncate(kept);
+            Ok(())
+        })
+        .unwrap();
+        let case = format!("{holds:?}, {has}, {kept}");
+        assert_eq!(entry(&mut s, "acutecomb", "eacute").0, group, "{case}");
+        let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute"]}));
+        assert_eq!(names(&out["changed"]), ["eacute"], "{case}: {out}");
+        let glyph = s.font().unwrap().glyph("eacute").unwrap().clone();
+        for (id, width, x, y) in [(&ids[0], WIDTHS[0], 50.0, 10.0), (&ids[1], WIDTHS[1], 70.0, 30.0)] {
+            assert_eq!(glyph.layer(id).map(|l| l.width), Some(width), "{case}: {out}");
+            assert_eq!(parts(&s, "eacute", id), [("e".to_string(), 0.0, 0.0), ("acutecomb".to_string(), x, y)], "{case}: {out}");
+        }
+        assert_eq!(entry(&mut s, "acutecomb", "eacute").0, "has", "{case}");
+    }
+}

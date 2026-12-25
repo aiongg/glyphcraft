@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use glyphcraft_components::compose;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Layer, MAX_GLYPHS, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, MAX_GLYPHS, Shape};
 use serde_json::{Map, Value, json};
 
 use super::mark_decision::give;
@@ -193,7 +193,8 @@ impl<'a> Look<'a> {
         let states: Vec<(State, &Layer)> =
             glyph.map(|g| g.layers.iter().filter(|l| l.is_source_layer()).map(|l| (self.state(letter, l), l)).collect()).unwrap_or_default();
         let all = |state: State| states.iter().all(|(s, _)| *s == state);
-        if !states.is_empty() && all(State::Has) {
+        let everywhere = glyph.is_some_and(|g| has_every_master(self.font, g));
+        if everywhere && !states.is_empty() && all(State::Has) {
             return Group::Has;
         }
         let lacking: Vec<&str> = letter
@@ -219,6 +220,11 @@ impl<'a> Look<'a> {
         }
         if all(State::Empty) { Group::Missing } else { Group::Lacks }
     }
+}
+
+/// Whether `glyph` has a layer for each master of `font`. Where it has none, it lacks the mark as on an empty one.
+pub(super) fn has_every_master(font: &Font, glyph: &Glyph) -> bool {
+    font.masters.iter().all(|master| glyph.layer(&master.id).is_some())
 }
 
 /// The character of a glyph: its code point in the font, else the one the database gives its name without the suffix.

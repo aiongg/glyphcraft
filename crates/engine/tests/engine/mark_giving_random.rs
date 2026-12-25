@@ -84,7 +84,7 @@ fn template() -> Font {
             }
         }
     }
-    for name in ["hat", "zz", "mm", "eacute.ss01", "e.alt", "u.alt"] {
+    for name in ["hat", "zz", "mm", "eacute.ss01", "e.alt", "u.alt", "flag", "nn", "ww"] {
         run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": []}));
     }
     for (name, code, _) in LETTERS {
@@ -208,6 +208,14 @@ fn font(template: &Font, seed: u64) -> (Font, Vec<usize>, &'static str) {
             }
         }
     }
+    // Numbers of their own, so that what is made with the others stays as it is.
+    let mut extra = Rng(seed.wrapping_mul(0xD1B5_4A32_D192_ED03) | 1);
+    // A letter without a layer for a master, or for any.
+    if extra.chance(15) {
+        let (all, second) = (extra.chance(20), f.masters[1].id.clone());
+        let lacks = LETTERS[letters[extra.below(letters.len() as u64) as usize]].0;
+        f.glyph_mut(lacks).unwrap().layers.retain(|l| !all && l.id != second);
+    }
     let used = LETTERS[letters[0]].0;
     for i in 0..2 {
         build(&mut f, &mut rng, "zz", i, &[used.to_string(), "hat".to_string()], moves_others);
@@ -217,6 +225,26 @@ fn font(template: &Font, seed: u64) -> (Font, Vec<usize>, &'static str) {
                 build(&mut f, &mut rng, &format!("{base}.alt"), i, &[base.to_string()], moves_others);
             }
         }
+    }
+    // The flag stands on an anchor that only some forms of the marks have, on a letter, on two of them or on a glyph made of
+    // one; the masters have different letters.
+    for i in 0..2 {
+        anchor(&mut f, "flag", i, "_topright", 0.0, 0.0);
+        for form in MARKS.iter().flat_map(|(mark, ..)| [mark.to_string(), format!("{mark}.alt")]) {
+            if extra.chance(60) {
+                anchor(&mut f, &form, i, "topright", 320.0, 700.0);
+            }
+        }
+        build(&mut f, &mut extra, "nn", i, &[used.to_string()], false);
+        let mut letter = || LETTERS[all[extra.below(all.len() as u64) as usize]].0.to_string();
+        let mut holds = vec![letter(), letter()];
+        match extra.below(3) {
+            0 => holds.truncate(1),
+            1 => holds = vec!["nn".to_string()],
+            _ => {}
+        }
+        holds.push("flag".to_string());
+        build(&mut f, &mut extra, "ww", i, &holds, moves_others);
     }
     if rng.chance(25) {
         let (x, y) = (rng.off(40), rng.off(5));
@@ -230,11 +258,12 @@ fn font(template: &Font, seed: u64) -> (Font, Vec<usize>, &'static str) {
         }
     }
     if rng.chance(20) {
+        let second = f.masters[1].id.clone();
         let mut g = f.glyph_mut(used).unwrap();
-        let mut kept = g.layers[0].clone();
-        (kept.id, kept.info.name) = ("kept".to_string(), Some("kept".to_string()));
-        kept.master.clone_from(&g.layers[1].master);
-        g.layers.push(kept);
+        if let Some(mut kept) = g.layers.first().cloned() {
+            (kept.id, kept.info.name, kept.master) = ("kept".to_string(), Some("kept".to_string()), second);
+            g.layers.push(kept);
+        }
     }
     // A letter the font does not have.
     if let Some(l) = all.get(1).filter(|_| rng.chance(25)) {
@@ -284,10 +313,19 @@ fn faults(before: &Font, after: &Font, data: &GlyphData, letter: usize, mark: &s
     let (name, _, recipe) = LETTERS[letter];
     let mut fault = |kind: &'static str, what: String| found.entry(kind).or_default().push(format!("font {seed}, {name} + {mark}: {what}"));
     let new = after.glyph(name).unwrap();
-    // A letter that was not there had nothing.
-    let mut nothing = Glyph::clone(new);
-    nothing.layers.iter_mut().for_each(|l| l.shapes.clear());
-    let old = before.glyph(name).map_or(&nothing, |g| g.as_ref());
+    // A letter that was not there had nothing, as one without a layer for a master has nothing there.
+    let mut old = before.glyph(name).map_or_else(|| Glyph::new(name), |g| Glyph::clone(g));
+    for layer in &new.layers {
+        if !old.layers.iter().any(|l| l.id == layer.id) {
+            let mut nothing = layer.clone();
+            nothing.shapes.clear();
+            old.layers.push(nothing);
+        }
+    }
+    let old = &old;
+    for master in after.masters.iter().filter(|m| !new.layer(&m.id).is_some_and(|l| names(l).contains(&mark))) {
+        fault("a master is without the mark", master.id.clone());
+    }
     // Where a letter built anew has the mark, when other letters say it.
     let mut apart = after.clone();
     *apart.glyph_mut(name).unwrap() = Glyph::clone(old);
@@ -356,6 +394,13 @@ fn faults(before: &Font, after: &Font, data: &GlyphData, letter: usize, mark: &s
     waiting
 }
 
+/// Whether `part` draws in `master` with a letter among those `given` the mark that had nothing there.
+fn was_empty(before: &Font, given: &[&str], part: &str, master: &str) -> bool {
+    let layer = before.glyph(part).and_then(|g| g.layer(master));
+    let parts = layer.iter().flat_map(|l| &l.shapes).filter_map(|s| if let Shape::Component(c) = s { Some(c.glyph.as_str()) } else { None });
+    given.contains(&part) && layer.is_none_or(|l| l.shapes.is_empty()) || parts.into_iter().any(|p| was_empty(before, given, p, master))
+}
+
 /// Every fault of the glyphs that are not among the letters `given` the mark: something on them is otherwise than before,
 /// and does not stand on the same anchor of such a letter, or beside one that had nothing.
 fn other_faults(before: &Font, after: &Font, given: &[&str], found: &mut Found, seed: u64) {
@@ -383,14 +428,16 @@ fn other_faults(before: &Font, after: &Font, given: &[&str], found: &mut Found, 
                 continue;
             }
             // What stands beside a letter that had nothing follows its advance.
-            let filled = names(was)
-                .iter()
-                .any(|part| given.contains(part) && before.glyph(part).and_then(|g| g.layer(&was.master)).is_none_or(|l| l.shapes.is_empty()));
+            let empty = |part: &str| was_empty(before, given, part, &was.master);
+            let filled = names(was).into_iter().any(empty);
             let (held, holds) = (standing(before, old, was), standing(after, new, now));
             for k in 0..was.shapes.len() {
                 let ((name, x, y), (_, nx, ny)) = (part(was, k), part(now, k));
                 let on = |all: &[Hold]| all.iter().find(|h| h.shape == k).map(|h| h.anchor.clone());
-                let follows = on(&holds).is_some() && (filled || on(&held) == on(&holds)) || filled && name == "u";
+                // It goes on an anchor of such a letter only, not of one beside it that had its parts.
+                let by_empty = holds.iter().any(|h| h.shape == k && h.by.first().is_some_and(|step| empty(&step.glyph)));
+                let beside = filled && on(&holds).is_none() && (y - ny).abs() <= 1.0;
+                let follows = by_empty || beside || on(&holds).is_some() && on(&held) == on(&holds);
                 if !near((x, y), (nx, ny), 1.0) && !follows {
                     fault("a part of another glyph moved", format!("layer {l}, {name} from {x}, {y} to {nx}, {ny}"));
                 }
@@ -424,6 +471,8 @@ fn check(part: u64) {
     let data = Session::with_document().glyph_data().unwrap();
     let mut found = Found::new();
     let (mut changed, mut skipped, mut waited, mut several, mut refused) = (0, 0, 0, 0, Vec::new());
+    // The flag would lose its anchor, or go on one; a letter had no layer for a master.
+    let (mut loses, mut goes, mut grown) = (0, 0, 0);
     for seed in part * FONTS + 1..=(part + 1) * FONTS {
         let (font, letters, mark) = font(&template, seed);
         let wanted: Vec<&str> = letters.iter().map(|l| LETTERS[*l].0).collect();
@@ -444,6 +493,11 @@ fn check(part: u64) {
         changed += given.len();
         skipped += out["skipped"].as_array().unwrap().len();
         several += usize::from(given.len() > 1);
+        let whole = |name: &str| font.glyph(name).is_none_or(|g| font.masters.iter().all(|m| g.layer(&m.id).is_some()));
+        grown += given.iter().filter(|name| !whole(name)).count();
+        let told = out["skipped"].to_string();
+        loses += usize::from(told.contains("`flag` in `ww`"));
+        goes += usize::from(told.contains("the place of `flag` of `ww`"));
         let after = Font::clone(s.font().unwrap());
         if given.is_empty() && after != font {
             found.entry("nothing was given and the font changed").or_default().push(format!("font {seed}: {out}"));
@@ -478,10 +532,14 @@ fn check(part: u64) {
         }
     }
     let told: Vec<String> = found.iter().map(|(kind, all)| format!("{kind}: {}, first {}", all.len(), all[..all.len().min(3)].join("; "))).collect();
-    let counts = format!("{changed} changed, {skipped} skipped, {waited} waited, {several} times several, {} refused", refused.len());
+    let counts = format!(
+        "{changed} changed, {skipped} skipped, {waited} waited, {several} times several, {} refused; the flag loses {loses}, goes {goes}; {grown} grown",
+        refused.len()
+    );
     assert!(told.is_empty(), "{counts}\n{}", told.join("\n"));
     // Fonts of every kind are among them.
     assert!(changed > 150 && skipped > 75 && waited > 2 && several > 30, "{counts}");
+    assert!(loses > 0 && goes > 0 && grown > 0, "{counts}");
     eprintln!("{counts}");
     assert!(refused.len() <= FONTS as usize / 100, "{counts}\n{}", refused.join("\n"));
 }
