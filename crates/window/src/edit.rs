@@ -403,11 +403,14 @@ impl Edit {
         }
     }
 
-    fn open_part(&mut self, wanted: &PartAt, font: &Font) {
-        let (Some(_), Some(master), Some(letter)) = (self.hand.held, self.master(font), &self.hand.letter) else { return };
-        if let Some(part) = Part::opened(self.hand.part.as_ref(), wanted, font, letter, &master) {
-            self.hand.part = Some(part);
-        }
+    fn opened(&self, wanted: &PartAt, font: &Font) -> Option<Part> {
+        let (Some(_), Some(master), Some(letter)) = (self.hand.held, self.master(font), &self.hand.letter) else { return None };
+        Part::opened(self.hand.part.as_ref(), wanted, font, letter, &master)
+    }
+
+    /// Whether [`EditAct::OpenPart`] would open the copy: it is in the held letter, or in what is open in that.
+    pub fn can_open(&self, wanted: &PartAt, font: &Font) -> bool {
+        self.opened(wanted, font).is_some()
     }
 
     fn run(&mut self, act: &EditAct, with: &mut With<'_>) {
@@ -518,7 +521,11 @@ impl Edit {
             }
             EditAct::Wait(waits) => self.waits = Some(waits.clone()),
             EditAct::StopWaiting => {}
-            EditAct::OpenPart(wanted) => self.open_part(wanted, with.font),
+            EditAct::OpenPart(wanted) => {
+                if let Some(part) = self.opened(wanted, with.font) {
+                    self.hand.part = Some(part);
+                }
+            }
             EditAct::ClosePart => self.hand.part = self.hand.part.take().and_then(Part::closed),
             EditAct::LeavePart => self.hand.part = None,
             EditAct::ForLetter(glyph) => self.offered_for = self.strip_id().map(|id| (id, Arc::clone(glyph))),

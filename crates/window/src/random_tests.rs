@@ -202,7 +202,11 @@ impl Run {
             4 | 5 => EditAct::WriteLines { text: id, range: dice.range(len), items: letters(&dice.typed()) },
             6 => EditAct::Rest,
             7 => EditAct::Caret { text: id, anchor: dice.below(len + 3), cursor: dice.below(len + 3) },
-            8 => EditAct::Look { text: id, look: [Look::Heights(dice.flip()), Look::Direction(Some(dice.flip()))][dice.below(2)].clone() },
+            8 => {
+                let instead = Look::Instead(dice.range(len), letters(&dice.typed()));
+                let looks = [Look::Heights(dice.flip()), Look::Direction(Some(dice.flip())), instead];
+                EditAct::Look { text: id, look: looks[dice.below(3)].clone() }
+            }
             9 => EditAct::Measure { text: id, size: 20.0 * dice.below(9) as f32, lead: 1.5 },
             10 => EditAct::Add { text: dice.text(&font), at: dice.flip().then(|| dice.below(5)) },
             11 => EditAct::Twice(id),

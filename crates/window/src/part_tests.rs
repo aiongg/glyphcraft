@@ -65,10 +65,11 @@ fn a_copy_opens_in_its_letter_level_by_level_and_closes_the_same_way() {
     let shows = |window: &Window| window.desk(false).glyph().to_string();
     assert_eq!((seen(&window), shows(&window)), (("A".into(), "B D".into()), "D".into()));
     for nowhere in [copy("D", 0, "A"), copy("E", 0, "B"), copy("A", 5, "D")] {
-        assert!(!window.edit(EditAct::OpenPart(nowhere.clone())), "{nowhere:?}");
+        assert!(!window.canvas().can_open(&nowhere, &both()) && !window.edit(EditAct::OpenPart(nowhere.clone())), "{nowhere:?}");
     }
     window.edit(EditAct::ClosePart);
     assert_eq!((seen(&window), shows(&window)), (("A".into(), "B".into()), "B".into()));
+    assert!(window.canvas().can_open(&copy("A", 1, "C"), &both()));
     window.edit(EditAct::OpenPart(copy("A", 1, "C")));
     assert_eq!(seen(&window), ("A".into(), "C".into()), "another copy of the letter takes its place");
     window.edit(EditAct::LeavePart);

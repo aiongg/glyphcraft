@@ -377,7 +377,7 @@ impl Text {
     }
 
     /// Breaks every line that is longer than a line can be, at its last space within reach.
-    fn wrap(&mut self) {
+    pub fn wrap(&mut self) {
         let caret = self.items.cursor();
         while let Some(long) = self.rows().into_iter().find(|row| row.len() > MAX_LINE) {
             let room = self.items.items().get(long.start..long.start + MAX_LINE).unwrap_or_default();
@@ -689,6 +689,8 @@ pub enum Look {
     Language(Option<String>),
     /// The size and the line spacing, without a step.
     Size(f32, f32),
+    /// Items in the place of a range. They belong to a step of the font, with which they come and go.
+    Instead(Range<usize>, Vec<Item>),
 }
 
 /// The texts of a canvas.
@@ -778,10 +780,17 @@ impl Stack {
             Look::Direction(rtl) => new.rtl = *rtl,
             Look::Language(key) => new.language = key.clone().filter(|key| key.len() <= MAX_KEY),
             Look::Size(size, lead) => (new.size, new.lead) = sized(*size, *lead),
+            Look::Instead(range, items) => {
+                let more = items.len().saturating_sub(range.len());
+                if more > MAX_LETTERS.saturating_sub(self.letters()) || !new.replace(range.clone(), items.clone()) {
+                    return;
+                }
+            }
         }
         if new != *old {
             self.changed |= self.is_mine(id);
             self.put_places(new);
+            self.name(with.ids);
         }
     }
 

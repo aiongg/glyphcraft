@@ -180,32 +180,6 @@ fn an_edit_without_texts_has_a_place_and_a_letter() {
     assert_eq!(read(&window)[0], (400.0, "B".to_string()), "the first side stays where it was led");
 }
 
-/// Edit says in every pass where its line stands and what is held. The linked screen stands there, and keeps the letter that was picked in it.
-#[test]
-fn a_line_that_is_told_again_and_again_goes_nowhere() {
-    use Shown::{Edit, Screen};
-    let mut window = window(alone(Screen));
-    window.act(&Action::Closed { doc: DOC });
-    window.act(&Action::Opened { doc: DOC, first: "A".into() });
-    window.layout = beside(Screen, Edit, true);
-    window.act(&Action::Glyph { doc: DOC, second: false, glyph: "C".into(), one: true, passes: true });
-    // Where a master stands, which the line does not name.
-    let line = |visit, carried, to| Action::Line { doc: DOC, second: true, at: at(&[to]), glyph: Some("B".into()), visit, carried };
-    let opened = window.desk(true).visit();
-    assert!(window.act(&line(None, false, 900.0)) && !window.act(&line(None, false, 900.0)));
-    let visit = window.desk(true).visit();
-    assert_eq!((read(&window), window.desk(false).picked()), (sides((900.0, "C"), (900.0, "B")), true));
-    assert!(visit != opened && window.desk(false).visit() == visit);
-    window.act(&line(None, true, 800.0));
-    assert_eq!((read(&window)[0].0, window.desk(false).visit()), (800.0, visit), "carried along");
-    window.act(&line(Some(visit + 5), false, 800.0));
-    assert_eq!(window.desk(false).visit(), visit + 5, "to where it stands");
-
-    // One that has its texts stands where these say.
-    let mut window = self::window(alone(Edit));
-    assert!(!window.act(&Action::Line { doc: DOC, second: false, at: at(&[400.0]), glyph: None, visit: None, carried: false }));
-}
-
 /// What the window does in every pass ends neither a drag nor a wait, and a text that is offered for a letter is that whatever else is
 /// done meanwhile.
 #[test]

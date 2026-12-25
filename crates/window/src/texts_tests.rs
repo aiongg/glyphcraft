@@ -190,3 +190,17 @@ fn a_step_back_offers_a_text_again() {
         assert_eq!(state(&window), (2, None), "{how}, again");
     }
 }
+
+/// Letters that go with a step of the font take the place of others without a step of the texts, and a row they begin has a number.
+#[test]
+fn letters_that_go_with_a_step_of_the_font_are_none_of_the_texts() {
+    let font = font(&["wght"], &[&[100.0], &[900.0]]);
+    let (mut window, text) = line(&font, &[&[100.0]]);
+    let written = window.stack().rewritten();
+    let new = vec![Item::Missing('x'), Item::LineBreak, Item::Missing('y')];
+    let instead = |range| EditAct::Look { text, look: Look::Instead(range, new.clone()) };
+    assert!(window.edit(instead(0..0)));
+    assert!(window.stack().get(text).unwrap().items.items().starts_with(&new) && window.row(text, 0) != window.row(text, 1));
+    assert_eq!((window.stack().is_next(false, 0), window.stack().rewritten()), (false, written));
+    assert!(!window.edit(instead(90..95)), "there is no such place");
+}
