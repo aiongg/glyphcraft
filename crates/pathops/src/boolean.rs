@@ -160,9 +160,13 @@ fn topology(a: &BezPath, b: &BezPath, eps: f64) -> Result<Option<Topology<Binary
 
 /// Do the winding numbers around every point of the topology fit together?
 ///
+/// No input is known that still fails this: the one the tests held stopped failing with the repairs of our copy of the
+/// engine (`vendor/linesweeper/VENDORED.md`), and a random search found no other. The check and the retry stay, since that
+/// does not show that none can. The retry for the step limit is another matter: `SWEEP_HANG` in the tests needs it.
+///
 /// Going round a point, the region counter-clockwise of one segment end is the region clockwise
 /// of the next, so the clockwise and counter-clockwise winding numbers of the segment ends at a
-/// point are the same multiset. linesweeper 0.5 sometimes computes windings that break this.
+/// point are the same multiset. linesweeper 0.5 as published sometimes computes windings that break this.
 /// Building its contours then walks round such a point forever when every region there is inside
 /// (docs/plans/M3.md › M3.6, spike result), or returns a wrong outline.
 fn windings_agree(top: &Topology<BinaryWindingNumber>) -> bool {

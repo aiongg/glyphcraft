@@ -513,7 +513,7 @@ pub fn giving(step: &Step, font: &Font, glyphs: &[&str], other: &[&str], layer: 
                 params.insert("replace".into(), json!(other));
             }
             params.insert("glyphs".into(), json!(glyphs));
-            (!glyphs.is_empty()).then(|| ("glyph.addShape", Value::Object(params)))
+            (!glyphs.is_empty()).then_some(("glyph.addShape", Value::Object(params)))
         }
         // The letters the font lacks are made.
         Kind::Accent => (!glyphs.is_empty()).then(|| ("glyph.addMark", json!({ "mark": step.part, "glyphs": glyphs }))),
