@@ -228,29 +228,36 @@ fn the_window_says_which_masters_changed() {
     assert_eq!(said(&mut t), "Glyph decomposed in 2 of 3 masters. Bold doesn’t match.");
 }
 
-/// Masters with as many nodes, but not the same ones, are named with what comes of it, and Undo beside it.
+/// Masters with as many nodes, but not the same ones, are named with what comes of it, and Undo beside it, whatever else there is to
+/// say.
 #[test]
 fn a_master_whose_nodes_no_longer_pair_up_is_named() {
-    let mut t = opened();
-    t.app
-        .session
-        .edit("bars", |font| {
-            for (nth, layer) in font.glyph_mut("n")?.layers.iter_mut().enumerate() {
-                let (w, h) = if nth == 1 { (240.0, 120.0) } else { (120.0, 240.0) };
-                let nodes = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
-                (layer.shapes, layer.anchors) = (vec![Shape::Path(Path::new(true, nodes.into()))], Vec::new());
-            }
-            Ok(())
-        })
-        .unwrap();
-    t.frames(2);
-    let before = n(&t);
-    let rough = json!({"glyphs": ["n"], "layer": "m01", "segmentLength": 60, "horizontal": 5, "vertical": 5, "seed": 1});
-    run(&mut t, CommandRef::with_params("filter.roughen", rough));
-    let words = said(&mut t);
-    assert!(words.ends_with(" in 3 masters. The nodes in Bold no longer pair up, so weights in between are distorted."), "{words}");
-    crate::places::testing::press(&mut t, "Undo");
-    assert!(changed(&before, &n(&t)).is_empty());
+    for (other, first) in [(false, " in 3 masters."), (true, " in 2 of 3 masters. Medium doesn’t match.")] {
+        let mut t = opened();
+        t.app
+            .session
+            .edit("bars", |font| {
+                for (nth, layer) in font.glyph_mut("n")?.layers.iter_mut().enumerate() {
+                    let (w, h) = if nth == 1 { (240.0, 120.0) } else { (120.0, 240.0) };
+                    let nodes = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+                    let bar = Shape::Path(Path::new(true, nodes.into()));
+                    (layer.shapes, layer.anchors) = (vec![bar.clone()], Vec::new());
+                    if other && nth == 2 {
+                        layer.shapes.push(bar);
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+        t.frames(2);
+        let before = n(&t);
+        let rough = json!({"glyphs": ["n"], "layer": "m01", "segmentLength": 60, "horizontal": 5, "vertical": 5, "seed": 1});
+        run(&mut t, CommandRef::with_params("filter.roughen", rough));
+        let words = said(&mut t);
+        assert!(words.ends_with(&format!("{first} The nodes in Bold no longer pair up, so weights in between are distorted.")), "{words}");
+        crate::places::testing::press(&mut t, "Undo");
+        assert!(changed(&before, &n(&t)).is_empty());
+    }
 }
 
 /// One master is named, also when all that is drawn in it was deleted; of several glyphs the message says how many changed.
