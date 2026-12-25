@@ -253,10 +253,11 @@ impl FeaturesPlace {
         let none = app.session.font().is_ok_and(|f| !chosen.iter().any(|key| key.resolve(&f.features).is_some()));
         let first = none && !self.elsewhere();
         if first && let Some(row) = list.first() {
-            self.choose(&[key_of(row, 0)], cx);
+            self.show_entries(&[key_of(row, 0)], cx);
         }
         if first
             && list.is_empty()
+            && self.rules.draft.as_ref().is_none_or(|draft| draft.change.is_none())
             && self.files.known == Known::All
             && let Some(tag) = self.files.list.first().map(|filed| filed.tag.clone())
         {
@@ -274,7 +275,7 @@ impl FeaturesPlace {
         let bare = !entry.automatic && entry.code.trim().is_empty();
         let key = EntryKey { kind: EntryKind::Feature, name: entry.name.clone(), index };
         self.pane.find.clear();
-        self.choose(&[key], cx);
+        self.show_entries(&[key], cx);
         if bare && self.rules.draft.is_none() {
             self.rules.make(to_left(cx), false);
         }

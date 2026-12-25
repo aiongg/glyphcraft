@@ -9,6 +9,8 @@ use glyphcraft_model::{Font, Glyph, PropsCache, Shape};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_textlayout::bidi::is_strong_rtl;
 
+use super::scripts::is_drawn;
+
 /// The kinds of letters, in the order the list shows them. In a font with more letters without case than capitals or
 /// small ones, those stand first: they are what it is made for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -280,6 +282,8 @@ impl Order {
             && old.info.direction == glyph.info.direction
             && parts(old).eq(parts(glyph))
             && components(old).eq(components(glyph))
+            // What is read by the letters' order asks which are drawn: the main script, the words shown, the samples.
+            && is_drawn(old) == is_drawn(glyph)
     }
 
     /// The letters of `font`. `data` gives the names of characters.

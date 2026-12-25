@@ -100,9 +100,9 @@ struct Add {
     thing: Thing,
 }
 
-/// The rows of a target, for one revision of the font.
+/// The rows of a target, for one revision of the font and of the settings, where own export profiles are.
 struct Rows {
-    of: (u64, u64),
+    of: (u64, u64, u64),
     target: Target,
     rows: Vec<RowModel>,
     lists: FontLists,
@@ -251,7 +251,7 @@ impl More {
 
     /// The rows of `target`, read again when the font changed.
     fn shown(&mut self, cx: &mut PlaceCx<'_>, target: &Target) -> Rc<Rows> {
-        let of = (cx.view.doc.id, cx.view.doc.revision);
+        let of = (cx.view.doc.id, cx.view.doc.revision, cx.app.session.settings().revision());
         if let Some(shown) = self.shown.as_ref().filter(|shown| shown.of == of && shown.target == *target) {
             return Rc::clone(shown);
         }

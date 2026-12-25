@@ -317,6 +317,8 @@ pub enum Lack {
     Unknown(String),
     /// Nothing differs from the rule as it is.
     Same,
+    /// The rule that is changed is not in the font in front as it was read.
+    Gone,
 }
 
 /// The rule that is changed.
@@ -325,6 +327,12 @@ pub struct Changed {
     pub id: String,
     /// Its parts as the commands take them, for telling which ones differ.
     was: BTreeMap<&'static str, Value>,
+    /// The draft as it was read from the rule, for telling what the person typed over.
+    from: Box<Draft>,
+    /// The document the rule was read from.
+    pub doc: u64,
+    /// The font has no rule at this id any more: it was changed or taken out.
+    pub gone: bool,
 }
 
 /// A way to finish the rule.
@@ -427,8 +435,27 @@ impl Draft {
             slot.one = what == What::Join;
         }
         let was = Part::ALL.into_iter().map(|p| (p.key(), Value::Array(draft.values(doc, p)))).collect();
-        draft.change = Some(Changed { id: rule.id.clone(), was });
+        let from = Box::new(draft.clone());
+        draft.change = Some(Changed { id: rule.id.clone(), was, from, doc: doc.id, gone: false });
         Some(draft)
+    }
+
+    /// Follows the rule being changed, `now` as [`Draft::of`] reads it: what the person has not typed over becomes what
+    /// the rule has now, so that what is shown is what keeping it leaves.
+    pub fn follow(&mut self, mut now: Draft) {
+        let Some(from) = self.change.as_ref().map(|change| &change.from) else { return };
+        for part in Part::ALL {
+            if self.slots(part) != from.slots(part) {
+                *now.slots_mut(part) = self.slots(part).to_vec();
+            }
+        }
+        if self.what != from.what {
+            now.what = self.what;
+        }
+        if self.beside != from.beside {
+            now.beside = self.beside;
+        }
+        *self = now;
     }
 
     pub fn slots(&self, part: Part) -> &[Slot] {
@@ -474,6 +501,10 @@ impl Draft {
 
     /// The command that keeps it in the feature `tag`, or what it lacks.
     pub fn command(&self, doc: &Doc, tag: &str) -> Result<(&'static str, Value), Lack> {
+        // What is typed stays, but nothing acts on it while its rule is not there or another font is in front.
+        if self.change.as_ref().is_some_and(|change| change.gone || change.doc != doc.id) {
+            return Err(Lack::Gone);
+        }
         for part in self.parts() {
             if let Some(lacks) = self.slots(part).iter().find_map(|s| s.read(doc).lacks) {
                 return Err(Lack::Unknown(lacks));
@@ -777,5 +808,37 @@ mod tests {
         assert_eq!(joined(&names(&["lam-ar.init", "alef-ar.fina"])), ["lam_alef-ar", "lamalef-ar"]);
         assert_eq!(joined(&names(&["a-ar", "b"])), ["a-ar_b", "a-arb"]);
         assert_eq!(parted("lam_alef-ar.fina"), ["lam-ar", "alef-ar"]);
+    }
+
+    /// A ligature of `input` as the engine lists it.
+    fn ligature(doc: &Doc, id: &str, input: &[&str], result: &str, text: &str) -> Draft {
+        let set = |name: &str| json!({"text": name, "class": null, "glyphs": [name], "count": 1, "complete": true, "lookups": []});
+        let rule = json!({
+            "id": id, "entry": {"kind": "feature", "name": "liga", "index": 0}, "kind": "ligature", "change": null,
+            "position": null, "before": [], "input": input.iter().map(|n| set(n)).collect::<Vec<_>>(), "after": [],
+            "results": [set(result)], "also": [], "amounts": [], "runs": null, "origin": "hand", "range": [0, 1], "text": text,
+            "languages": [], "flags": "",
+        });
+        Draft::of(doc, &Rule::read(&rule).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn an_open_change_follows_the_rule_in_what_was_not_typed() {
+        let doc = doc();
+        let mut draft = ligature(&doc, "feature:liga:0", &["f", "i"], "f_i", "sub f i by f_i;");
+        draft.input.push(Slot { text: "j".into(), ..Slot::default() });
+        // The results are undone behind the window.
+        let now = ligature(&doc, "feature:liga:0", &["f", "i"], "fi", "sub f i by fi;");
+        draft.follow(now);
+        let (_, params) = draft.command(&doc, "liga").unwrap();
+        assert!(params.get("results").is_none() && params.get("input").is_some(), "{params}");
+        assert_eq!(draft.results.first().map(|s| s.letters(&doc)), Some(vec![Arc::from("fi")]));
+        // The rule is gone, or another font is in front: what was typed stays and is not to be kept.
+        let typed = draft.input.clone();
+        for (gone, other) in [(true, doc.id), (false, doc.id + 1)] {
+            draft.change.iter_mut().for_each(|change| (change.gone, change.doc) = (gone, other));
+            assert_eq!(draft.command(&doc, "liga"), Err(Lack::Gone));
+        }
+        assert_eq!(draft.input, typed);
     }
 }

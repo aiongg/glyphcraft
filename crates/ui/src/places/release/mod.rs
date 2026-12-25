@@ -60,7 +60,7 @@ pub struct Release {
     files: files::Files,
     /// The checks of the font and its files.
     checks: Checks,
-    /// What the checks found last, in which font. It stays while they run again.
+    /// What the checks found last, in which font. It stays while they run again, not while nothing makes it anew.
     found: Option<(u64, Others)>,
 }
 
@@ -87,7 +87,7 @@ impl Release {
             let found = found.filter(|_| state == State::Known || files.stopped());
             self.found = found.map(|(font, files)| (id, Others::Found { font, files }));
         }
-        let known = self.found.filter(|(of, _)| *of == id).map(|(_, found)| found);
+        let known = self.found.filter(|(of, _)| *of == id && state != State::Waiting).map(|(_, found)| found);
         known.unwrap_or(if state == State::Looking { Others::Looking } else { Others::Unknown })
     }
 }

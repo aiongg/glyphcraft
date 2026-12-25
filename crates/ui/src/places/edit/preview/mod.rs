@@ -377,7 +377,8 @@ impl Preview {
         }
 
         let id = canvas.text().map(|text| text.id);
-        let of = Of { texts: canvas.stack.revision, text: id, source: self.source, mine, style: self.style.clone() };
+        let stand = (self.source == Source::Mine && id.is_none()).then(|| cx.stand());
+        let of = Of { texts: canvas.stack.revision, text: id, source: self.source, mine, style: self.style.clone(), stand };
         let doc = Rc::clone(&cx.view.doc);
         if !self.page.is_of(&of, &doc) {
             let text = self.text(canvas, &of.mine, cx);
