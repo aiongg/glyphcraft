@@ -292,3 +292,49 @@ fn use_as_master_keeps_the_poles_of_a_smart_glyph() {
     assert!(kept.info.attrs.is_empty(), "the new backup draws no end of the range");
     assert!((width_of_a(&s) - 300.0).abs() < 1e-6, "{}", width_of_a(&s));
 }
+
+/// The canvas draws and fills the layer one edits with its smart components at their values, also one inside a plain
+/// component and a mirrored one, whose contours keep their direction.
+#[test]
+fn the_canvas_draws_and_fills_a_letter_by_the_values_of_its_smart_components() {
+    let mut s = width_session();
+    s.edit("setup", |font| {
+        font.glyph_mut("B")?.layer_mut("m01").unwrap().shapes.clear();
+        let mut around = Glyph::new("around");
+        let mut l = Layer::new("m01", 600.0);
+        l.shapes.push(Shape::Component(Component::new("A", 5.0, 0.0)));
+        around.layers.push(l);
+        font.glyphs.push(around);
+        Ok(())
+    })
+    .unwrap();
+    let drawn = |s: &Session, glyph: &str| {
+        use glyphcraft_engine::cmd::{layer_display, stroke};
+        let font = s.font().unwrap();
+        let glyph = font.glyph(glyph).unwrap();
+        let layer = glyph.layer("m01").unwrap();
+        let shown = layer_display::display(font, None, glyph, layer, &font.masters[0], glyphcraft_engine::model::LayerSide::Foreground).1;
+        let fill = stroke::OpenCorners::of(font).fill(font, &glyph.name, layer, &stroke::CornerCache::default()).unwrap();
+        assert_eq!(fill.bounding_box(), shown.outline.bounding_box(), "the fill lies in the outline");
+        assert_eq!(layer_display::canvas_outline(font, layer).bounding_box(), shown.outline.bounding_box());
+        (shown.outline.bounding_box(), fill.area())
+    };
+    for value in [200.0, 400.0] {
+        run(&mut s, "smartComponent.setValue", json!({"glyph": "A", "component": 0, "property": "Width", "value": value}));
+        let (a, area) = drawn(&s, "A");
+        assert_eq!((a.x0, a.x1), (10.0, 10.0 + value));
+        assert_eq!(area.abs(), value * 100.0);
+        let (c, inner) = drawn(&s, "around");
+        assert_eq!((c.x0, c.x1, inner), (15.0, 15.0 + value, area), "inside a plain component");
+    }
+    let (_, upright) = drawn(&s, "A");
+    s.edit("mirror", |font| {
+        let mut a = font.glyph_mut("A")?;
+        let Some(Shape::Component(c)) = a.layer_mut("m01").unwrap().shapes.first_mut() else { panic!("no component") };
+        c.transform = glyphcraft_engine::model::Transform::Matrix([-1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+        Ok(())
+    })
+    .unwrap();
+    let (a, area) = drawn(&s, "A");
+    assert_eq!((a.x0, a.x1, area), (-400.0, 0.0, upright), "mirrored, in the direction it had");
+}
