@@ -9,6 +9,7 @@ use craft::behavior::kurbo::Rect as Area;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Side as Stored};
+use glyphcraft_textlayout::Item;
 use serde_json::json;
 
 use super::super::{Canvas, item};
@@ -68,6 +69,12 @@ struct Pressed {
     alone: Option<bool>,
     pick: Option<StripPick>,
     icon: Option<&'static str>,
+}
+
+/// The width of a letter at the weight of `view`; while it is still being made there, that of the nearest master.
+fn width(view: &View, name: &str) -> f64 {
+    let near = if view.ready(name) { None } else { view.nearest(name) };
+    near.unwrap_or_else(|| view.get(name)).width
 }
 
 /// The sides of the pair in the order one reads.
@@ -301,14 +308,33 @@ impl Kern {
         self.line_of_pairs(&t.view, &pairs, canvas, cx, words);
     }
 
-    /// A new line with `pairs` one after the other, each as it is read.
+    /// A new text with `pairs` one after the other, each as it is read. It goes on in a new line where the canvas ends, so that
+    /// every pair stands in view, and then has room for the values under each line.
     pub(super) fn line_of_pairs(&mut self, view: &View, pairs: &[Pair], canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         self.finish(cx);
         let doc = Rc::clone(&view.doc);
-        let read = |pair: &Pair| sides(view, pair).map(|side| item(&doc, values::letter(pair, side)));
-        let items = pairs.iter().take(SHOWN).flat_map(read).collect();
         canvas.keep(cx);
+        let like = canvas.like(Vec::new(), cx);
+        let there = cx.view_at(like.at());
+        let room = canvas.line_room() * there.em() / f64::from(like.size);
+        let mut items = Vec::with_capacity(3 * pairs.len().min(SHOWN));
+        let (mut wide, mut breaks) = (0.0, false);
+        let mut last: Option<&Arc<str>> = None;
+        for pair in pairs.iter().take(SHOWN) {
+            let [first, second] = sides(view, pair).map(|side| values::letter(pair, side));
+            let between = last.map_or(0.0, |last| if super::to_left(view, pair) { there.kern(first, last) } else { there.kern(last, first) });
+            let own = width(&there, first) + there.kern(&pair.0, &pair.1) + width(&there, second);
+            if last.is_some() && wide + between + own > room {
+                items.push(Item::LineBreak);
+                (wide, breaks) = (own, true);
+            } else {
+                wide += between + own;
+            }
+            items.extend([first, second].map(|name| item(&doc, name)));
+            last = Some(second);
+        }
         let text = canvas.like(items, cx);
+        let text = if breaks { text.with_numbers() } else { text };
         let depth = super::super::depth(cx);
         let Some(id) = canvas.stack.add(depth, text, None) else {
             cx.say(words.no_line.as_str());
