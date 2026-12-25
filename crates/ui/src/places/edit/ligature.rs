@@ -582,6 +582,9 @@ impl Edit {
             let mut made = self.ligatures.made.remove(at);
             made.undone = !made.undone;
             if self.turn_ligature(&made, cx) {
+                if !made.undone {
+                    self.canvas.undone_in_line();
+                }
                 self.ligatures.made.insert(at, made);
             }
         }

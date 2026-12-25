@@ -19,6 +19,8 @@ const WAIT: u8 = 8;
 pub struct Undone {
     font: Arc<Font>,
     waits: u8,
+    /// The step put a new glyph into a line again ([`super::ligature`]). It shows there once the font that has it is built.
+    in_line: bool,
 }
 
 impl Undone {
@@ -78,8 +80,16 @@ fn changes(before: &Font, now: &Font) -> Vec<Changed> {
 impl Canvas {
     /// A step of the font is taken back or done again.
     pub fn undoing(&mut self, cx: &PlaceCx<'_>) {
-        if self.undone.is_none() {
-            self.undone = Some(Undone { font: Arc::clone(&cx.view.doc.font), waits: 0 });
+        // One that waits for a line only gives way to a newer step.
+        if self.undone.as_ref().is_none_or(|undone| undone.in_line) {
+            self.undone = Some(Undone { font: Arc::clone(&cx.view.doc.font), waits: 0, in_line: false });
+        }
+    }
+
+    /// The step that is done again shows in a line.
+    pub fn undone_in_line(&mut self) {
+        if let Some(undone) = &mut self.undone {
+            undone.in_line = true;
         }
     }
 
@@ -90,6 +100,11 @@ impl Canvas {
         if Arc::ptr_eq(&undone.font, &now) {
             undone.waits += 1;
             self.undone = Some(undone).filter(|undone| undone.waits < WAIT);
+            return None;
+        }
+        // Until then the line has the letters from before, and the new glyph would be looked for elsewhere.
+        if undone.in_line && !self.whole {
+            self.undone = Some(undone);
             return None;
         }
         let mut changed = changes(&undone.font, &now);
@@ -155,7 +170,7 @@ mod tests {
         })
         .unwrap();
         s.report_font_changes();
-        let mut undone = Undone { font: Arc::clone(&s.doc().unwrap().font), waits: 0 };
+        let mut undone = Undone { font: Arc::clone(&s.doc().unwrap().font), waits: 0, in_line: false };
         s.execute("glyph.rename", &json!({"glyph": "l", "newName": "ell.x"})).unwrap();
         s.execute("anchor.add", &json!({"glyph": "c", "x": 0, "y": 0})).unwrap();
         for change in s.take_font_changes() {
@@ -177,7 +192,7 @@ mod tests {
         let before = Arc::clone(&s.doc().unwrap().font);
         s.execute("glyph.removeGlyph", &json!({"glyphs": ["o"], "confirm": true})).unwrap();
         s.execute("glyph.rename", &json!({"glyph": "l", "newName": "o"})).unwrap();
-        let mut undone = Undone { font: before, waits: 0 };
+        let mut undone = Undone { font: before, waits: 0, in_line: false };
         let renamed = |from: &str, to: &str| Renamed { from: from.into(), to: to.into() };
         undone.rename(&[renamed("l", "o"), renamed("added", "added.x")]);
         assert!(changes(&undone.font, &s.doc().unwrap().font).is_empty());
