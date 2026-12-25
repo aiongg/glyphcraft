@@ -8,6 +8,7 @@ use super::*;
 use glyphcraft_model::Font;
 
 use crate::changes;
+use crate::glyph_renames::GlyphRenames;
 use crate::params::Params;
 use crate::text_session::follow_glyphs;
 use crate::undo_steps::StepChange;
@@ -106,8 +107,8 @@ fn labels_json(labels: &[Arc<str>]) -> Value {
 
 /// Takes `n` steps from the end of the undo list (or the redo list when `redoing`) and puts each
 /// step's font back, moving the font it replaces to the other list. The document gets one new
-/// revision for the whole call.
-fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
+/// revision for the whole call. Gives the labels of the steps, and adds the glyphs they rename to `renamed`.
+fn travel(doc: &mut DocState, n: usize, redoing: bool, renamed: &mut GlyphRenames) -> Vec<Arc<str>> {
     let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
     let mut labels = Vec::with_capacity(n);
     for _ in 0..n {
@@ -115,11 +116,9 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
         let Some(step) = popped else { break };
         let font = crate::assets::rebased(step.font, step.path.as_deref(), doc.path.as_deref(), ufo);
         let current = std::mem::replace(&mut doc.font, font);
-        if redoing {
-            follow_glyphs(doc, &current, &step.renames);
-        } else {
-            follow_glyphs(doc, &current, &glyph_renames::reversed(&step.renames));
-        }
+        let renames = if redoing { step.renames.to_vec() } else { glyph_renames::reversed(&step.renames) };
+        follow_glyphs(doc, &current, &renames);
+        renamed.add(&renames);
         let includes = doc.includes.swap(&step.includes);
         // The step's size counts against the font that now replaces it, as when it was first recorded.
         let approx_bytes = crate::unshared_bytes(&current, &doc.font)
@@ -165,10 +164,12 @@ fn step_through(s: &mut Session, p: &Value, redoing: bool) -> Result<Value> {
     if kept < n {
         return Err(EngineError::Disabled(id.into(), format!("only {kept} {list} steps are kept, not {n}")));
     }
-    let labels = travel(doc, n, redoing);
+    let (id, mut renamed) = (doc.id, GlyphRenames::default());
+    let labels = travel(doc, n, redoing, &mut renamed);
     let mut out = serde_json::Map::new();
     out.insert(key.into(), labels_json(&labels));
     out.insert("revision".into(), json!(doc.revision));
+    s.renamed.entry(id).or_default().add(&renamed.pairs());
     Ok(Value::Object(out))
 }
 
