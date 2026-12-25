@@ -305,6 +305,14 @@ impl Tool for Typing {
         here(canvas).map(Thing::Line)
     }
 
+    fn letters(&self, canvas: &Canvas) -> Option<(TextId, Range<usize>)> {
+        in_use(canvas).map(|text| (text.id, text.items.selection()))
+    }
+
+    fn takes_letters(&self) -> bool {
+        true
+    }
+
     /// The view goes with the caret where keys and typing take it, but for a view command that came after them
     /// ([`Canvas::carry_out`]). Another size or weight leaves the caret where it is on the screen ([`Canvas::look`]).
     fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, _: &mut PlaceCx<'_>) {

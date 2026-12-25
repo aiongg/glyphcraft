@@ -9,7 +9,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_model::attach::{cap_hint, fit_layer};
 use glyphcraft_model::corner::{CornerAlignment, CornerHint, corner_hint};
 use glyphcraft_model::guide_data::Link;
-use glyphcraft_model::{Extra, Font, Image, Layer, Node, NodeKind, Path, Shape, Transform, guide_data};
+use glyphcraft_model::{Font, Image, Layer, Node, NodeKind, Path, Shape, guide_data};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -137,7 +137,7 @@ fn mirroring_the_image_alone_and_back_leaves_the_links() {
     run(&mut s, "guide.makePowerGuide", json!({"glyph": "I", "guides": [guide]}));
     s.edit("image", |f| {
         let layer = f.glyph_mut("I")?.layer_mut("m01").map(|l| {
-            l.info.image = Some(Image { path: None, transform: Transform::default(), crop: None, alpha: None, locked: false, extra: Extra::new() });
+            l.info.image = Some(Image::default());
         });
         assert!(layer.is_some());
         Ok(())
