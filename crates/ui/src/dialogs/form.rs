@@ -823,12 +823,15 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
             let told = before.zip(app.session.font().ok()).and_then(|(before, font)| {
                 every_master::message_in(&app.tongue, (&before, font), doc_of(app), &Open::of(&app.session), &asked, &result)
             });
+            // A command whose result asks a question waits for the answer: the question says how it ends.
+            let asks = super::after::after(&command, &params, &result).is_some();
             match told {
                 Some(told) => app.tell(told),
                 None => match exported {
                     Some(exported) => app.status = exported,
                     None => match app.notice(&command, &result).or(left_out) {
                         Some(notice) => app.notify(notice),
+                        None if asks => app.status.clear(),
                         None => app.status = format!("{title}: done"),
                     },
                 },
