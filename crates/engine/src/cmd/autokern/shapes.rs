@@ -3,8 +3,8 @@
 //! Per side, each glyph's clipped profile becomes, per row, its depth inward from the extreme. Two glyphs differ by the
 //! root mean square of the depth differences: rows where both have ink compare depths; rows between the baseline and the
 //! x-height (cap height for capitals and figures) where only one has ink count as the full clipping depth; rows in the
-//! overshoot zones where only one has ink are left out. Over several masters the largest difference counts. Only glyphs of
-//! one [`Kind`] are compared.
+//! overshoot zones where only one has ink are left out. Over several masters the largest difference counts. Only glyphs
+//! whose [`Kind`]s go together are compared.
 //!
 //! The x-height and the cap height say nothing of a glyph of a script without them (Arabic, Hebrew, Devanagari…), of a
 //! glyph the glyph data does not know, or of any glyph when the master has no such height: many font files hold 0. Such
@@ -15,6 +15,7 @@
 //! [`tells_apart`].
 
 use super::*;
+use crate::joined_letters::joined_sides;
 
 /// The band of the glyphs that neither the x-height nor the cap height says anything of.
 const OWN: usize = 2;
@@ -29,23 +30,37 @@ const OWN_SLACK: f64 = 0.02;
 /// one that reaches very far would leave few of them to the others.
 const OWN_REACH: f64 = 3.0;
 
-/// What is compared with what: glyphs of one band and, among those compared over their own height for what they are, of one
-/// script.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What is compared with what ([`Kind::goes_with`]): glyphs of one band and, among those compared over their own height for
+/// what they are, of one script. A side that is joined to the next letter, as in the forms of Arabic letters, is compared with
+/// joined ones only.
+#[derive(Clone, Debug)]
 pub(super) struct Kind {
     band: usize,
     script: Option<String>,
+    /// Whether the left and the right side are joined to another letter.
+    joined: (bool, bool),
 }
 
 impl Kind {
     pub(super) fn of(g: &Glyph, data: &GlyphData) -> Kind {
         let props = glyph_props(g, data, false);
         let script = props.script.as_deref();
+        let joined = joined_sides(g, props.direction.as_deref() == Some("RTL"), data);
         if props.category.as_deref().is_some() && script.is_none_or(|script| SCRIPTS_WITH_HEIGHTS.contains(&script)) {
-            Kind { band: band_of(g, data), script: None }
+            Kind { band: band_of(g, data), script: None, joined }
         } else {
-            Kind { band: OWN, script: script.map(str::to_string) }
+            Kind { band: OWN, script: script.map(str::to_string), joined }
         }
+    }
+
+    /// Whether `side` of a glyph of this kind is compared with that of one of the kind `other`.
+    pub(super) fn goes_with(&self, other: &Kind, side: GroupSide) -> bool {
+        let joined = |kind: &Kind| match side {
+            GroupSide::Left => kind.joined.0,
+            GroupSide::Right => kind.joined.1,
+            GroupSide::Top | GroupSide::Bottom => false,
+        };
+        self.band == other.band && self.script == other.script && joined(self) == joined(other)
     }
 }
 

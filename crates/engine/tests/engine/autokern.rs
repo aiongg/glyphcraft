@@ -377,6 +377,42 @@ fn groups_from_shapes_measure_other_scripts_over_their_own_height() {
     }
 }
 
+/// All glyphs are the same box. In a line read from right to left an initial form joins the next letter on its left, a final
+/// one the letter before it on its right, and a medial one both. A form is known by its name, or by its code. In Latin the
+/// same suffixes join nothing.
+#[test]
+fn a_side_that_joins_the_next_letter_is_alike_only_with_those_that_join_there() {
+    let mut s = Session::with_document();
+    let named = ["beh-ar", "beh-ar.init", "beh-ar.medi", "beh-ar.fina"];
+    let coded = ["boxisol", "boxinit", "boxmedi", "boxfina"];
+    for name in named.iter().chain(&coded).chain(&["n.fina"]) {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+    }
+    for (name, code) in coded.iter().zip(["FE8F", "FE91", "FE92", "FE90"]) {
+        run(&mut s, "glyph.setUnicodes", json!({"glyphs": [name], "unicodes": [code]}));
+    }
+    for name in named.iter().chain(&coded).chain(&["n", "n.fina"]) {
+        draw(&mut s, name, &[rect(50.0, 0.0, 350.0, 500.0)], 400.0);
+    }
+    for [alone, init, medi, fina] in [named, coded] {
+        for (side, joined, free) in [("left", [init, medi], [alone, fina]), ("right", [medi, fina], [alone, init])] {
+            let glyphs = [alone, init, medi, fina];
+            let out = run(&mut s, "kerning.buildGroups", json!({"glyphs": glyphs, "side": side}));
+            let groups = out["groups"][side].as_array().unwrap();
+            let has = |group: &Value, name: &str| group["glyphs"].as_array().unwrap().contains(&json!(name));
+            let is_group = |members: [&str; 2]| groups.iter().any(|group| members.iter().all(|name| has(group, name)));
+            assert!(groups.len() == 2 && is_group(joined) && is_group(free), "{side}: {out}");
+            let out = run(&mut s, "kerning.similarGlyphs", json!({"glyph": medi, "side": side, "glyphs": glyphs}));
+            let [a, b] = joined;
+            let other = if a == medi { b } else { a };
+            let found: Vec<&str> = out["glyphs"].as_array().unwrap().iter().map(|row| row["glyph"].as_str().unwrap()).collect();
+            assert_eq!(found, [other], "{side}: {out}");
+        }
+    }
+    let out = run(&mut s, "kerning.buildGroups", json!({"glyphs": ["n", "n.fina"]}));
+    assert_eq!((out["groups"]["left"].as_array().unwrap().len(), out["groups"]["right"].as_array().unwrap().len()), (1, 1), "{out}");
+}
+
 /// Clipped to a small depth, all sides are alike. That tells nothing, so no group is made of them.
 #[test]
 fn groups_from_shapes_need_a_depth_that_tells_sides_apart() {
