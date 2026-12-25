@@ -8,8 +8,10 @@
 //! `--platform` can be given more than once, for a file that holds the programs for several.
 //!
 //! The packages come from `cargo metadata`, so the list follows `Cargo.lock`. The texts are read from the sources Cargo
-//! has downloaded. A package without a licence file is listed with the licence its manifest declares; one that declares
-//! none either is an error.
+//! has downloaded: files that are licence texts by their name or by what they say. For a package without any, the
+//! folder `texts` beside this program has those of its repository. One that has none there either gives a warning, and
+//! one that declares no licence either is an error. Notices that stand only in the comments of source files are not
+//! found.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -32,7 +34,12 @@ struct Package {
     dir: PathBuf,
     /// Downloaded from a git repository, whose licence files may be in a folder above the package's.
     git: bool,
+    /// Part of GlyphCraft, whose licence files stand beside the list.
+    own: bool,
 }
+
+/// A licence file and what it says.
+type Text = (PathBuf, String);
 
 fn main() -> ExitCode {
     match run() {
@@ -115,6 +122,7 @@ fn shipped(metadata: &Value) -> Result<Vec<Package>, String> {
             repository: text(&p["repository"]),
             dir: manifest.parent().map(Path::to_path_buf).unwrap_or_default(),
             git: p["source"].as_str().is_some_and(|s| s.starts_with("git+")),
+            own: p["source"].is_null() && p["name"].as_str().is_some_and(|n| n.starts_with("glyphcraft")),
         });
     }
     found.sort_by(|a, b| (&a.name, &a.version).cmp(&(&b.name, &b.version)));
@@ -132,27 +140,30 @@ fn report(packages: &[Package]) -> Result<String, String> {
         if p.git {
             for dir in above(&p.dir) {
                 collect(&dir, MAX_DEPTH, false, &mut files)?;
-                for folder in LICENCE_FOLDERS {
-                    collect(&dir.join(folder), 0, true, &mut files)?;
+                for folder in licence_folders(&dir) {
+                    collect(&folder, 0, true, &mut files)?;
                 }
             }
         }
-        for file in &files {
-            let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-            let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n").trim().to_string();
-            if !text.is_empty() {
-                texts.entry(text).or_default().insert(label.clone());
+        let mut note = "";
+        if files.is_empty() && !p.own {
+            if let Some(dir) = p.repository.as_deref().and_then(repository_texts) {
+                collect(&dir, 0, true, &mut files)?;
             }
+            note = if files.is_empty() { " (without a licence text)" } else { " (its texts are from its repository)" };
         }
         let license = match (&p.license, files.is_empty()) {
             (Some(license), _) => license.clone(),
             (None, false) => "see its text below".to_string(),
             (None, true) => return Err(format!("{label} has no licence file and declares no licence")),
         };
-        let _ = write!(index, "{label}: {license}");
-        if files.is_empty() {
-            index.push_str(" (the package carries no licence file)");
+        if files.is_empty() && !p.own {
+            eprintln!("warning: {label} has no licence text: see packaging/licenses/texts/README.md");
         }
+        for (_, text) in files {
+            texts.entry(text).or_default().insert(label.clone());
+        }
+        let _ = write!(index, "{label}: {license}{note}");
         if let Some(repository) = &p.repository {
             let _ = write!(index, " <{repository}>");
         }
@@ -164,7 +175,8 @@ fn report(packages: &[Package]) -> Result<String, String> {
     let rule = "=".repeat(80);
     let mut out = format!(
         "GlyphCraft is built from the packages listed here, each under its own licence. The list is\n\
-         followed by the licence and notice texts the packages carry.\n\n{index}"
+         followed by the licence and notice texts of the packages. Those of GlyphCraft's own packages\n\
+         are in LICENSE-MIT, LICENSE-APACHE and NOTICE.\n\n{index}"
     );
     for (text, users) in ordered {
         let users: Vec<&str> = users.iter().map(String::as_str).collect();
@@ -189,46 +201,116 @@ fn above(dir: &Path) -> Vec<PathBuf> {
     Vec::new()
 }
 
-/// Adds the licence files in `dir` and, to [`MAX_DEPTH`], in the folders under it. A folder with a manifest of its own is
-/// another package. `licences` is for a folder of licence texts: there every file that is not code or data counts.
-fn collect(dir: &Path, depth: usize, licences: bool, files: &mut Vec<PathBuf>) -> Result<(), String> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Ok(()) };
+/// The folders of licence texts in `dir`, however their names are capitalised.
+fn licence_folders(dir: &Path) -> Vec<PathBuf> {
+    children(dir).into_iter().filter(|p| LICENCE_FOLDERS.contains(&lower(p).as_str()) && p.is_dir()).collect()
+}
+
+/// The folder beside this program for the texts of a GitHub repository. `None` for an address of another kind.
+fn repository_texts(repository: &str) -> Option<PathBuf> {
+    let mut path = repository.split_once("github.com/")?.1.split('/');
+    let (owner, name) = (path.next()?, path.next()?);
+    let name = name.strip_suffix(".git").unwrap_or(name);
+    let plain = |s: &str| !s.is_empty() && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    (plain(owner) && plain(name)).then(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("texts").join(owner).join(name))
+}
+
+fn children(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut paths: Vec<PathBuf> = entries.filter_map(|e| Some(e.ok()?.path())).collect();
     paths.sort();
-    let lower = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    paths
+}
+
+fn lower(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// Adds the licence files in `dir` and, to [`MAX_DEPTH`], in the folders under it. A folder with a manifest of its own is
+/// another package. `licences` is for a folder of licence texts: there every text counts.
+fn collect(dir: &Path, depth: usize, licences: bool, files: &mut Vec<Text>) -> Result<(), String> {
+    let paths = children(dir);
     let fonts = paths.iter().any(|p| [".ttf", ".otf", ".woff2"].iter().any(|e| lower(p).ends_with(e)));
-    for path in &paths {
-        let name = lower(path);
+    for path in paths {
+        let name = lower(&path);
         if path.is_dir() {
             let skip = name.starts_with('.') || matches!(name.as_str(), "target" | "tests" | "benches" | "examples" | "fuzz");
             if depth < MAX_DEPTH && !skip && !path.join("Cargo.toml").exists() {
-                collect(path, depth + 1, licences || LICENCE_FOLDERS.contains(&name.as_str()), files)?;
+                collect(&path, depth + 1, licences || LICENCE_FOLDERS.contains(&name.as_str()), files)?;
             }
-        } else if is_licence(&name) || (licences && !is_code(&name)) || (fonts && name.ends_with(".txt")) {
-            let size = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.len();
-            if size > MAX_TEXT {
-                return Err(format!("{}: {size} bytes is no licence text", path.display()));
-            }
-            files.push(path.clone());
+            continue;
+        }
+        if is_code(&name) {
+            continue;
+        }
+        let named = licences || is_licence(&name) || (fonts && name.ends_with(".txt"));
+        if !named && !is_text(&name) {
+            continue;
+        }
+        match read_text(&path)? {
+            Content::Text(text) if named || grants(&text) => files.push((path, text)),
+            Content::TooLong if named => return Err(format!("{}: over {MAX_TEXT} bytes is no licence text", path.display())),
+            _ => {}
         }
     }
     Ok(())
 }
 
-/// Whether a file of this lowercase name is a licence or notice text. One of [`WORDS`] is a word of the name: at its
-/// start whatever follows, because the end of `LICENSE.BSD-3-Clause` or `LICENSE-Apache-2.0_WITH_LLVM-exception` is no
-/// file type; elsewhere (`one-dark-ui-LICENSE.txt`, `Apache-LICENSE`) in a name without a file type or with one of text.
-/// Code and data never are.
-fn is_licence(name: &str) -> bool {
-    if is_code(name) {
-        return false;
+enum Content {
+    Text(String),
+    /// Binary, or nothing but spaces.
+    None,
+    TooLong,
+}
+
+fn read_text(path: &Path) -> Result<Content, String> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    file.take(MAX_TEXT + 1).read_to_end(&mut bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    let utf16 = |unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = bytes.as_chunks().0.iter().map(|b| unit(*b)).collect();
+        String::from_utf16_lossy(&units)
+    };
+    let text = match bytes.as_slice() {
+        [0xff, 0xfe, ..] => utf16(u16::from_le_bytes),
+        [0xfe, 0xff, ..] => utf16(u16::from_be_bytes),
+        _ if bytes.contains(&0) => return Ok(Content::None),
+        _ => String::from_utf8_lossy(&bytes).into_owned(),
+    };
+    if bytes.len() as u64 > MAX_TEXT {
+        return Ok(Content::TooLong);
     }
+    let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n").trim().to_string();
+    Ok(if text.is_empty() { Content::None } else { Content::Text(text) })
+}
+
+/// Whether a text holds the words by which a licence of the MIT, BSD, ISC, zlib or Boost kind gives its permission.
+/// Line breaks, capitals and comment marks between the words don't matter.
+fn grants(text: &str) -> bool {
+    let words: Vec<String> = text.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_ascii_lowercase).collect();
+    let text = words.join(" ");
+    [
+        "permission is hereby granted",
+        "permission to use copy",
+        "redistribution and use in source",
+        "this software is provided as is without any express",
+    ]
+    .iter()
+    .any(|phrase| text.contains(phrase))
+}
+
+/// Whether a file of this lowercase name, which is not code, is a licence or notice text by its name: a word of it is one
+/// of [`WORDS`] (`LICENSE.BSD-3-Clause`, `one-dark-ui-LICENSE.txt`), or it starts with "third party".
+fn is_licence(name: &str) -> bool {
     let is_word = |word: &str| WORDS.contains(&word) || word.strip_suffix('s').is_some_and(|w| WORDS.contains(&w));
-    let mut words = name.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty());
-    let starts = name.starts_with(|c: char| c.is_ascii_alphabetic()) && words.next().is_some_and(is_word);
     let third_party = ["third-party", "third_party", "thirdparty"].iter().any(|w| name.starts_with(w));
-    let text = name.rsplit_once('.').is_none_or(|(_, e)| TEXT.contains(&e));
-    starts || third_party || (text && words.any(is_word))
+    !is_code(name) && (third_party || name.split(|c: char| !c.is_ascii_alphabetic()).any(is_word))
+}
+
+/// Whether a file of this name is read to see if it holds a licence: a document, by its extension or for want of one.
+fn is_text(name: &str) -> bool {
+    name.rsplit_once('.').is_none_or(|(_, e)| TEXT.contains(&e))
 }
 
 fn is_code(name: &str) -> bool {
@@ -249,7 +331,7 @@ const CODE: &[&str] = &[
 
 #[cfg(test)]
 mod tests {
-    use super::{Package, collect, is_licence, report, shipped};
+    use super::{MAX_TEXT, Package, collect, is_licence, report, repository_texts, shipped};
 
     #[test]
     #[rustfmt::skip]
@@ -262,28 +344,71 @@ mod tests {
             // Behind another name.
             "one-dark-ui-license.txt", "apache-license", "firasans-license.txt", "ijg-notice.txt", "acadrust-third_party_notices.md",
             "third_party", "thirdpartynotices", "third-party-licenses.html",
+            // Dots that start no file type, and types nobody uses for code.
+            "apache-2.0-license", "one-dark-1.2-license", "x.license", "x-license.rtf",
         ];
         let left = [
             "license.rs", "license.rs.in", "third_party.rs", "third_party.gni", "notice.json", "notice.xml", "ofl.ttf", "copyright.glif",
-            "my-license.toml", "x-license.dat", "readme.md", "licensing.md", "relicensed.md", "noticeboard.txt", "licensesmith.txt", "unnoticed.txt",
+            "my-license.toml", "readme.md", "licensing.md", "relicensed.md", "noticeboard.txt", "licensesmith.txt", "unnoticed.txt",
         ];
         let wrong: Vec<&str> = taken.into_iter().filter(|n| !is_licence(n)).chain(left.into_iter().filter(|n| is_licence(n))).collect();
         assert!(wrong.is_empty(), "{wrong:?}");
     }
 
-    #[test]
-    fn a_folder_of_licences_gives_every_text_in_it() {
-        let dir = std::env::temp_dir().join(format!("glyphcraft-licenses-{}", std::process::id()));
-        for file in ["LICENSES/BSD-2-Clause.txt", "LICENSES/theme/Zlib", "LICENSES/tool.py", "docs/guide.txt", "docs/theme-LICENSE.txt"] {
+    /// The names of the files `collect` takes from a folder with `files`.
+    fn taken(test: &str, files: &[(&str, &[u8])]) -> Result<Vec<String>, String> {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-licenses-{test}-{}", std::process::id()));
+        for (file, content) in files {
             let path = dir.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, "x").unwrap();
+            std::fs::write(path, content).unwrap();
         }
-        let mut files = Vec::new();
-        collect(&dir, 0, false, &mut files).unwrap();
+        let mut found = Vec::new();
+        let result = collect(&dir, 0, false, &mut found);
         std::fs::remove_dir_all(&dir).unwrap();
-        let names: Vec<_> = files.iter().filter_map(|f| f.file_name()?.to_str()).collect();
-        assert_eq!(names, ["BSD-2-Clause.txt", "Zlib", "theme-LICENSE.txt"]);
+        result.map(|()| found.iter().map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned()).collect())
+    }
+
+    #[test]
+    fn a_folder_of_licences_gives_every_text_in_it() {
+        let files: [(&str, &[u8]); 6] = [
+            ("LICENSES/BSD-2-Clause.txt", b"x"),
+            ("LICENSES/logo", b"\x89PNG\0"),
+            ("LICENSES/theme/Zlib", b"x"),
+            ("LICENSES/tool.py", b"x"),
+            ("docs/guide.txt", b"x"),
+            ("docs/theme-LICENSE.txt", b"x"),
+        ];
+        assert_eq!(taken("folder", &files).unwrap(), ["BSD-2-Clause.txt", "Zlib", "theme-LICENSE.txt"]);
+    }
+
+    #[test]
+    fn a_document_that_holds_a_licence_is_taken_whatever_its_name() {
+        let utf16: Vec<u8> = "\u{feff}Permission is hereby granted".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let long = vec![b'a'; MAX_TEXT as usize + 1];
+        let files: [(&str, &[u8]); 9] = [
+            ("ACKNOWLEDGEMENTS.md", b"Parts are from Go.\n\n> Redistribution and\r\n> use in source and binary forms"),
+            ("README", b"This software is provided 'as-is', without any express or implied warranty."),
+            ("changes.txt", b"The licence file moved."),
+            ("glyphs.txt", b"# Permission is hereby\n# granted, free of charge"),
+            ("isc.txt", b"Permission to use, copy, modify, and/or distribute"),
+            ("lib.rs", b"// Permission is hereby granted"),
+            ("long.txt", &long),
+            ("windows.txt", &utf16),
+            ("words.bin", b"Permission is hereby granted"),
+        ];
+        assert_eq!(taken("content", &files).unwrap(), ["ACKNOWLEDGEMENTS.md", "README", "glyphs.txt", "isc.txt", "windows.txt"]);
+        assert!(taken("long", &[("LICENSE", &long)]).is_err());
+    }
+
+    #[test]
+    fn a_package_without_a_licence_file_has_the_texts_of_its_repository() {
+        let accesskit = repository_texts("https://github.com/AccessKit/accesskit.git").unwrap();
+        assert!(accesskit.join("LICENSE.chromium").is_file());
+        assert_eq!(repository_texts("https://github.com/AccessKit/accesskit/tree/main/common"), Some(accesskit));
+        for address in ["https://github.com/../x", "https://github.com/x", "https://example.org/a/b"] {
+            assert_eq!(repository_texts(address), None, "{address}");
+        }
     }
 
     #[test]
@@ -311,8 +436,9 @@ mod tests {
             repository: None,
             dir: "/nowhere".into(),
             git: false,
+            own: false,
         };
         assert!(report(&[package(None)]).is_err_and(|e| e.contains("a 1.0.0")));
-        assert!(report(&[package(Some("MIT"))]).is_ok_and(|t| t.contains("a 1.0.0: MIT (the package carries no licence file)")));
+        assert!(report(&[package(Some("MIT"))]).is_ok_and(|t| t.contains("a 1.0.0: MIT (without a licence text)")));
     }
 }
