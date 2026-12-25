@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 
 use super::file_io::{self, OutputRequest};
 use super::*;
+use crate::EngineError;
 use crate::params::Params;
 
 const ID: &str = "file.exportWebPage";
