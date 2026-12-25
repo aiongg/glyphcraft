@@ -490,6 +490,11 @@ fn device_prompt(message: String) -> StandardPrompt {
 /// Opens the window while the app asks for it, refreshes it, posts what the person did and closes it when the app
 /// closed it; asks about each new External Preview device while the window is closed.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    if app.places.is_some() {
+        super::prefs::run(host, app);
+        device_notice(host, app);
+        return;
+    }
     if let Some(answer) = host.take::<SettingsDialog>()
         && app.view.settings.open
     {

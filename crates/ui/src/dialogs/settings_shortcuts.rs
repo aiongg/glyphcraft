@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use craft::keymap::keymap::Overrides;
 use craft::keymap::{Binding, CommandDef, Keymap, Scopes};
-use craft::menu::shortcuts::{Area, DialogState, FixedRow, Options, Outcome, ShortcutsDialog};
+use craft::menu::shortcuts::{Area, BindingEdit, DialogState, FixedRow, Options, Outcome, ShortcutEdit, ShortcutsDialog, ShortcutsPage};
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
@@ -212,6 +212,77 @@ fn as_list(overrides: &Overrides) -> Value {
     Value::Array(overrides.iter().map(entry).collect())
 }
 
+/// The table of shortcuts as a page inside Settings. It writes nothing itself: each edit goes to the engine, and the
+/// table is made again from what the settings then hold.
+pub struct ShortcutsInPage {
+    keymap: Option<(Value, Keymap)>,
+    state: DialogState,
+    stored: Overrides,
+}
+
+impl Default for ShortcutsInPage {
+    fn default() -> ShortcutsInPage {
+        ShortcutsInPage { keymap: None, state: DialogState::new(), stored: Overrides::new() }
+    }
+}
+
+impl ShortcutsInPage {
+    /// Before a pass: what the settings hold, what can be used now, and whether a shortcut is being recorded.
+    pub fn sync(&mut self, app: &mut GlyphCraftApp) {
+        allow(app);
+        self.stored = shortcuts::overrides(app.catalog.custom());
+        app.view.settings.shortcuts.recording = self.state.is_recording();
+    }
+
+    /// Draws the page and gives the commands for what was done on it.
+    pub fn show(&mut self, ui: &mut Ui) -> Vec<Msg> {
+        let now = as_list(&self.stored);
+        if self.keymap.as_ref().is_none_or(|(of, _)| *of != now) {
+            let platform = craft::keymap::egui::platform(ui.ctx());
+            let keymap = Keymap::new(named(ui), Scopes::new(), platform).with_overrides(self.stored.clone());
+            self.keymap = Some((now, keymap));
+        }
+        let Some((_, keymap)) = self.keymap.as_mut() else { return Vec::new() };
+        let options = options(&Tongue::of(ui), None);
+        let shown = ShortcutsPage::new(keymap).options(&options).automation_key("glyphcraft.prefs.shortcuts").show(ui, &mut self.state);
+        let mut sent: Vec<Msg> = shown.edits.iter().filter_map(edit).collect();
+        if shown.reset_all {
+            sent.push(Msg::run("settings.resetShortcut", json!({})));
+        }
+        sent
+    }
+}
+
+/// The command for one edit of the table.
+fn edit(edit: &ShortcutEdit) -> Option<Msg> {
+    let mut params = serde_json::Map::new();
+    params.insert("command".into(), json!(edit.command.id.as_str()));
+    if !edit.command.params.is_null() {
+        params.insert("params".into(), edit.command.params.clone());
+    }
+    let command = match &edit.to {
+        BindingEdit::Set { to, .. } => {
+            params.insert("shortcut".into(), json!(to.trigger.to_string()));
+            params.insert("replace".into(), json!(true));
+            "settings.setShortcut"
+        }
+        BindingEdit::Remove(_) | BindingEdit::Clear => "settings.removeShortcut",
+        BindingEdit::Default => "settings.resetShortcut",
+        _ => return None,
+    };
+    Some(Msg::run(command, Value::Object(params)))
+}
+
+/// Keeps what can be used now for the list of commands that asks by a plain function.
+fn allow(app: &GlyphCraftApp) {
+    let ids = app.catalog.allowed();
+    ALLOWED.with(|kept| {
+        if let Ok(mut kept) = kept.try_borrow_mut() {
+            *kept = ids;
+        }
+    });
+}
+
 /// The Keyboard Shortcuts dialog on the dialog host.
 pub struct ShortcutsEditor {
     id: DialogId,
@@ -358,12 +429,7 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
 }
 
 fn editor(app: &GlyphCraftApp, wanted: &ShortcutsState) -> ShortcutsEditor {
-    let ids = app.catalog.allowed();
-    ALLOWED.with(|kept| {
-        if let Ok(mut kept) = kept.try_borrow_mut() {
-            *kept = ids;
-        }
-    });
+    allow(app);
     let mut editor = ShortcutsEditor::new(shortcuts::overrides(app.catalog.custom()), wanted.command.as_deref());
     editor.rail = app.places.is_some();
     // Settings asks for the commands, and so does whoever names one.

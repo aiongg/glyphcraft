@@ -81,6 +81,7 @@ pub mod panose;
 pub mod path;
 pub mod primitive_measurements;
 pub mod print;
+pub mod prefs;
 pub mod record_table;
 pub mod rename_by_namelist;
 pub mod report_list;

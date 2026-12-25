@@ -33,7 +33,7 @@ pub const COMMANDS: &[UiCommand] = &[
         label: "Choose Theme",
         menu: &[],
         shortcut: None,
-        params: "{theme?: name or id, mode?: \"system\" | \"light\" | \"dark\", contrast?: \"system\" | \"standard\" | \"high\", size?: \"compact\" | \"comfortable\", textSize?: \"tiny\" | \"small\" | \"medium\" | \"large\", motion?: \"system\" | \"full\" | \"reduced\", allApps?: bool, sameAsAllApps?: bool} choose the theme and how it is drawn, for GlyphCraft, or with allApps for every app of the family (GlyphCraft's own theme stays with GlyphCraft); sameAsAllApps first drops GlyphCraft's own choice. While the Settings window is open the choice is tried out there until OK or Cancel. ui.inspect reports what shows as appearance: {light, dark, mode, contrast, size, textSize, motion}",
+        params: "{theme?: name or id, themeLight?: name or id, themeDark?: name or id, mode?: \"system\" | \"light\" | \"dark\", contrast?: \"system\" | \"standard\" | \"high\", size?: \"compact\" | \"comfortable\", textSize?: \"tiny\" | \"small\" | \"medium\" | \"large\", motion?: \"system\" | \"full\" | \"reduced\", allApps?: bool, sameAsAllApps?: bool} choose the theme and how it is drawn, for GlyphCraft, or with allApps for every app of the family (GlyphCraft's own theme stays with GlyphCraft); sameAsAllApps first drops GlyphCraft's own choice. While the Settings window is open the choice is tried out there until OK or Cancel. ui.inspect reports what shows as appearance: {light, dark, mode, contrast, size, textSize, motion}",
     },
 ];
 
@@ -84,8 +84,15 @@ pub struct SettingsState {
     pub shortcuts: crate::dialogs::settings_shortcuts::ShortcutsState,
 }
 
-/// The section the window shows: the one last chosen while it is listed, else General.
+/// The sections only the window with places has; its other sections are those of [`SECTIONS`].
+const OWN_SECTIONS: [&str; 2] = ["theme", "canvas"];
+
+/// The section the window shows: the one last chosen while it is listed, else General. Theme and Canvas are parts of
+/// Appearance to the window without places.
 pub fn current(st: &SettingsState) -> &'static str {
+    if OWN_SECTIONS.contains(&st.section.as_str()) {
+        return "appearance";
+    }
     listed().find(|s| s.id == st.section).map_or(USER_SETTINGS, |s| s.id)
 }
 
@@ -102,9 +109,13 @@ pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
             Some(reason) => json!({"id": s.id, "label": s.label, "available": false, "reason": reason}),
         })
         .collect();
+    let shown = match OWN_SECTIONS.iter().find(|id| **id == st.section) {
+        Some(own) if app.places.is_some() => own,
+        _ => current(st),
+    };
     out.insert(
         "settings".into(),
-        json!({"open": st.open, "section": current(st), "sections": sections, "group": st.group, "list": st.word_list, "language": st.language, "shortcutsOpen": st.shortcuts.open}),
+        json!({"open": st.open, "section": shown, "sections": sections, "group": st.group, "list": st.word_list, "language": st.language, "shortcutsOpen": st.shortcuts.open}),
     );
 }
 
@@ -137,6 +148,7 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let open = !cancel && params::flag(p, "open")?.unwrap_or(true);
     let section = match params::string(p, "section")? {
         None => None,
+        Some(name) if app.places.is_some() && OWN_SECTIONS.contains(&name) => OWN_SECTIONS.iter().copied().find(|id| *id == name),
         Some(name) => {
             let Some(s) = SECTIONS.iter().find(|s| s.id == name) else {
                 let ids: Vec<&str> = SECTIONS.iter().map(|s| s.id).collect();
@@ -222,14 +234,14 @@ fn choice<T: serde::de::DeserializeOwned>(p: &Value, key: &str) -> Result<Option
 /// Chooses the theme: in the draft of the open window, else at once.
 fn appearance(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let suite = app.suite.as_mut().ok_or("themes are not available")?;
+    let found = |name: &str| suite.find(name).ok_or_else(|| format!("there is no theme `{}`", params::quoted(name)));
     let theme = match params::string(p, "theme")? {
         None => SelectionChange::default(),
-        Some(name) => {
-            let def = suite.find(name).ok_or_else(|| format!("there is no theme `{}`", params::quoted(name)))?;
-            SelectionChange::pick_theme(&def).showing(suite.selection().mode)
-        }
+        Some(name) => SelectionChange::pick_theme(&*found(name)?).showing(suite.selection().mode),
     };
-    let change = theme.then(SelectionChange {
+    let slot = |key: &str| -> Result<_, String> { params::string(p, key)?.map(|name| found(name).map(|def| def.id.clone())).transpose() };
+    let slots = SelectionChange { theme_light: slot("themeLight")?, theme_dark: slot("themeDark")?, ..SelectionChange::default() };
+    let change = theme.then(slots).then(SelectionChange {
         mode: choice(p, "mode")?,
         contrast: choice(p, "contrast")?,
         size: choice(p, "size")?,
