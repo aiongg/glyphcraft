@@ -57,7 +57,7 @@ craft::ui::words! {
         wrote: count "glyphcraftExportStatus.wrote" = "wrote {n} file" | "wrote {n} files";
         /// After the files: how many fonts were skipped, and how many warnings there are.
         skipped: count "glyphcraftExportStatus.skipped" = "{n} skipped" | "{n} skipped";
-        warnings: count "glyphcraftExportStatus.warnings" = "{n} warnings" | "{n} warnings";
+        warnings: count "glyphcraftExportStatus.warnings" = "{n} warning" | "{n} warnings";
         /// `{written}`: the files, as in "wrote 3 files".
         into: template "glyphcraftExportStatus.into" = "{written} in {folder}";
         stopped: count "glyphcraftExportStatus.stopped" =

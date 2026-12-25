@@ -481,7 +481,7 @@ fn letters_typed_in_the_dialog_are_added_and_chosen() {
     t.frames(3);
     t.ok("ui.text", json!({"text": "é n"}));
     t.frames(3);
-    press(&mut t, "Add 1 Glyphs");
+    press(&mut t, "Add 1 Glyph");
     assert!(has(&t, "eacute"), "n was there already");
     assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), (json!("eacute"), vec!["eacute".to_string()]));
 }
@@ -502,7 +502,7 @@ fn undo_of_an_added_letter_chooses_what_was_chosen_before_it() {
     t.frames(3);
     t.ok("ui.text", json!({"text": "é"}));
     t.frames(3);
-    press(&mut t, "Add 1 Glyphs");
+    press(&mut t, "Add 1 Glyph");
     assert_eq!(chosen(&t), ["eacute"]);
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(3);
@@ -810,7 +810,8 @@ fn a_new_letter_brings_the_forms_its_joining_type_asks_for() {
         let (before, count) = (letters(&t), steps(&t));
         wanted(&mut t, typed);
         assert!(reads(&t, &format!("Empty: {}", forms.len() + 1)), "{typed}");
-        press(&mut t, &format!("Add {} Glyphs", forms.len() + 1));
+        let of_it = if forms.is_empty() { "Add 1 Glyph".to_string() } else { format!("Add {} Glyphs", forms.len() + 1) };
+        press(&mut t, &of_it);
         let new = new_since(&t, &before);
         let base = new.first().unwrap().clone();
         let all: Vec<String> = std::iter::once(base.clone()).chain(forms.iter().map(|f| format!("{base}.{f}"))).collect();
@@ -879,7 +880,7 @@ fn a_letter_the_fonts_rules_put_together_comes_alone_under_the_name_of_the_rule(
     let before = letters(&t);
     wanted(&mut t, "پ");
     assert!(reads(&t, "From components: 1"));
-    press(&mut t, "Add 1 Glyphs");
+    press(&mut t, "Add 1 Glyph");
     assert_eq!(new_since(&t, &before), ["uni067E"]);
     let font = t.app.session.font().unwrap();
     let made = font.glyph("uni067E").unwrap();
@@ -893,7 +894,7 @@ fn a_letter_that_is_left_out_leaves_its_forms_out() {
     let mut t = glyphs();
     wanted(&mut t, "پ ж");
     press_over(&mut t, "peh-ar");
-    assert_eq!(called(&mut t, "Add 1 Glyphs").len(), 1);
+    assert_eq!(called(&mut t, "Add 1 Glyph").len(), 1);
 }
 
 #[test]
@@ -919,14 +920,14 @@ fn a_joined_name_of_a_standard_ligature_proposes_the_letter_first() {
     for (typed, letter, code) in [("f_i", "fi", 0xFB01), ("f_l", "fl", 0xFB02)] {
         let mut t = glyphs();
         wanted(&mut t, typed);
-        press(&mut t, "Add 1 Glyphs");
+        press(&mut t, "Add 1 Glyph");
         let font = t.app.session.font().unwrap();
         let made = font.glyph(letter).unwrap();
         assert_eq!((made.unicodes.as_slice(), made.layers[0].shapes.len()), ([code].as_slice(), 2), "{letter} is built from two glyphs");
         assert!(font.glyph(typed).is_none());
         // Once it is there, the joined name means itself.
         wanted(&mut t, typed);
-        press(&mut t, "Add 1 Glyphs");
+        press(&mut t, "Add 1 Glyph");
         assert!(has(&t, typed), "{typed}");
     }
     let mut t = glyphs();
@@ -1101,10 +1102,10 @@ fn a_letter_out_of_step_with_what_it_follows_is_listed_and_set_right() {
     let before = steps(&t);
     press_row(&mut t, "Out of step");
     assert_eq!(first(&mut t)["glyph"], json!("h"));
-    row_menu(&mut t, "Out of step", "Update 1 Glyphs");
+    row_menu(&mut t, "Out of step", "Update 1 Glyph");
     assert_eq!((sides(&t, "h", 0).0, steps(&t)), (10.0, before + 1));
     t.frames(3);
-    assert!(called(&mut t, "Update 1 Glyphs").is_empty());
+    assert!(called(&mut t, "Update 1 Glyph").is_empty());
 }
 
 /// A letter whose masters don't match has a set, and says at the pointer which styles can't be used.
@@ -1143,11 +1144,11 @@ fn setting_the_letters_out_of_step_right_leaves_none_that_follow_them_behind() {
     t.frames(4);
     let before = steps(&t);
     press_row(&mut t, "Out of step");
-    row_menu(&mut t, "Out of step", "Update 1 Glyphs");
+    row_menu(&mut t, "Out of step", "Update 1 Glyph");
     t.frames(3);
     assert_eq!(["n", "h", "m"].map(|name| sides(&t, name, 0).0), [10.0, 10.0, 10.0]);
     assert_eq!(steps(&t), before + 1);
-    assert!(called(&mut t, "Update 1 Glyphs").is_empty());
+    assert!(called(&mut t, "Update 1 Glyph").is_empty());
 }
 
 /// The dialog that asks for the name of a set is called what the button was.

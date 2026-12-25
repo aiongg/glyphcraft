@@ -99,7 +99,7 @@ craft::ui::words! {
         pairs_change: count "glyphcraftKerningBatch.pairsChange" = "{n} pair changes" | "{n} pairs change";
         pairs_go: count "glyphcraftKerningBatch.pairsGo" = "{n} pair is removed" | "{n} pairs are removed";
         skipped: count "glyphcraftKerningBatch.skipped" = "{n} skipped" | "{n} skipped";
-        kept: count "glyphcraftKerningBatch.kept" = "{n} keep their value" | "{n} keep their value";
+        kept: count "glyphcraftKerningBatch.kept" = "{n} keeps its value" | "{n} keep their value";
         listed: count "glyphcraftKerningBatch.listed" = "{n} listed" | "{n} listed";
         done: "glyphcraftKerningBatch.done" = "Applied.";
         stale: "glyphcraftKerningBatch.stale" = "The font changed since the preview; preview again.";

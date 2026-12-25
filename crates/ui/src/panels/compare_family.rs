@@ -55,7 +55,7 @@ craft::ui::words! {
         no_match: "glyphcraftCompareFamily.noMatch" = "No glyph matches the filter.";
         not_read: "glyphcraftCompareFamily.notRead" = "Press Update to read the open documents.";
         /// How many rows of all the table shows.
-        listed: count "glyphcraftCompareFamily.listed" = "{n} of {total} glyphs are listed." | "{n} of {total} glyphs are listed.";
+        listed: count "glyphcraftCompareFamily.listed" = "{n} of {total} glyphs is listed." | "{n} of {total} glyphs are listed.";
         /// A cell of the attribute Glyphs: the glyph's advance width.
         width: template "glyphcraftCompareFamily.width" = "width {value}";
     }

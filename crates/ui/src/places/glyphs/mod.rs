@@ -120,7 +120,7 @@ craft::ui::words! {
         stale: "glyphcraftGlyphs.stale" = "Out of step";
         /// Letters whose masters don't match: some styles can't be calculated.
         unmatched: "glyphcraftGlyphs.unmatched" = "Styles unavailable";
-        set_right: count "glyphcraftGlyphs.setRight" = "Update {n} Glyphs" | "Update {n} Glyphs";
+        set_right: count "glyphcraftGlyphs.setRight" = "Update {n} Glyph" | "Update {n} Glyphs";
         set_right_tip: "glyphcraftGlyphs.setRightTip" = "Every side goes back to what it follows. A glyph can get wider or narrower with it.";
         tags: "glyphcraftGlyphs.tags" = "Tags";
         languages: "glyphcraftGlyphs.languages" = "Languages";
@@ -174,7 +174,7 @@ craft::ui::words! {
         like_width: "glyphcraftGlyphs.likeWidth" = "With the same width";
         like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
         like_none: "glyphcraftGlyphs.likeNone" = "No other glyph is like {letter} in this";
-        letters: count "glyphcraftGlyphs.letters" = "{n} glyphs" | "{n} glyphs";
+        letters: count "glyphcraftGlyphs.letters" = "{n} glyph" | "{n} glyphs";
         /// Said at a side or a width of the master, while the glyph shows in its form for a range of weights.
         other_form: "glyphcraftGlyphs.otherForm" = "Drawn in {weight}. The form shown has {value}";
         open_line: "glyphcraftGlyphs.openLine" = "Open in One Line";

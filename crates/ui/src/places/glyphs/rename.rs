@@ -29,7 +29,7 @@ craft::ui::words! {
         taken: "glyphcraftRenameGlyphs.taken" = "Name taken";
         bad_name: "glyphcraftRenameGlyphs.badName" = "Invalid name";
         cancel: "glyphcraftRenameGlyphs.cancel" = "Cancel";
-        rename: count "glyphcraftRenameGlyphs.rename" = "Rename {n} Glyphs" | "Rename {n} Glyphs";
+        rename: count "glyphcraftRenameGlyphs.rename" = "Rename {n} Glyph" | "Rename {n} Glyphs";
     }
 }
 

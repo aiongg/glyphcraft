@@ -46,7 +46,7 @@ craft::ui::words! {
         conflicts: "glyphcraftKerningQuestion.conflicts" = "Existing pairs";
         /// `{listed}`: how many of them the list has.
         listed_first: count "glyphcraftKerningQuestion.listedFirst" =
-            "{n} pairs exist with other values; listed: {listed}" | "{n} pairs exist with other values; listed: {listed}";
+            "{n} pair exists with another value; listed: {listed}" | "{n} pairs exist with other values; listed: {listed}";
         left: "glyphcraftKerningQuestion.left" = "Left";
         right: "glyphcraftKerningQuestion.right" = "Right";
         pasted: "glyphcraftKerningQuestion.pasted" = "Pasted";

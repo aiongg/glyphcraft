@@ -61,7 +61,7 @@ craft::ui::words! {
         yes: "glyphcraftStart.yes" = "Yes";
         /// A glyph set and how many glyphs it has: `Basic (212 glyphs)`.
         set: template "glyphcraftStart.set" = "{name} ({glyphs})";
-        glyphs: count "glyphcraftStart.glyphs" = "{n} glyphs" | "{n} glyphs";
+        glyphs: count "glyphcraftStart.glyphs" = "{n} glyph" | "{n} glyphs";
         pick_script: "glyphcraftStart.pickScript" = "Click a script to see its glyph sets.";
         no_catalog: "glyphcraftStart.noCatalog" = "The glyph sets cannot be read.";
         create: "glyphcraftStart.create" = "Create Document";

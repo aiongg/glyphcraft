@@ -277,7 +277,8 @@ impl Layers {
                 .filter(|l| super::tree::locked(l).is_some())
                 .map(|l| step(command, json!({ "glyph": glyph.name, "layer": l.id, "shapes": (0..l.shapes.len()).collect::<Vec<_>>() })))
                 .collect();
-            batch(cx, PaneWords::english().lock_layer.as_str(), steps);
+            let words = PaneWords::english();
+            batch(cx, if on { words.lock_layer.as_str() } else { words.unlock_layer.as_str() }, steps);
         } else if let Some(id) = layer_of(key, master) {
             let shapes: Vec<usize> = layer(glyph, id).map_or_else(Vec::new, |l| {
                 l.shapes.iter().enumerate().filter(|(_, s)| matches!(s, Shape::Path(_) | Shape::Component(_))).map(|(i, _)| i).collect()

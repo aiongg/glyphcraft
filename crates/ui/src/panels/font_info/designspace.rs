@@ -48,7 +48,7 @@ craft::ui::words! {
         table: "glyphcraftDesignspace.table" = "Masters and instances";
         name: "glyphcraftDesignspace.name" = "Name";
         external: "glyphcraftDesignspace.external" = "External";
-        more: count "glyphcraftDesignspace.more" = "{n} more problems" | "{n} more problems";
+        more: count "glyphcraftDesignspace.more" = "{n} more problem" | "{n} more problems";
         none: "glyphcraftDesignspace.none" = "The font has no master.";
     }
 }

@@ -1055,7 +1055,7 @@ fn a_preview_lists_class_members_anchors_and_lookup_rules() {
         anchors: vec![("<anchor 0 500>".into(), "acutecomb".into())],
         ..PreviewModel::default()
     };
-    assert_eq!(preview_lines(&marks, &words, &Tongue::default()), ["Class @MARKS: 1 glyphs", "Anchor <anchor 0 500>: acutecomb"]);
+    assert_eq!(preview_lines(&marks, &words, &Tongue::default()), ["Class @MARKS: 1 glyph", "Anchor <anchor 0 500>: acutecomb"]);
     let lookup =
         PreviewModel { name: "Smallcaps".into(), kind: "lookup".into(), rules: vec!["sub a by a.sc;".into()], more: true, ..PreviewModel::default() };
     assert_eq!(preview_lines(&lookup, &words, &Tongue::default()), ["Lookup Smallcaps", "sub a by a.sc;", "More rules follow"]);

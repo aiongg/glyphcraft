@@ -107,9 +107,9 @@ craft::ui::words! {
         /// The masters for which the copy had nothing, and which got what `{master}` got; `{names}` are masters.
         filled: "glyphcraftEveryMaster.filled" = "{names} got the same drawing as {master}.";
         filled_many: count "glyphcraftEveryMaster.filledMany" =
-            "{n} masters got the same drawing as {master}." | "{n} masters got the same drawing as {master}.";
+            "{n} master got the same drawing as {master}." | "{n} masters got the same drawing as {master}.";
         /// After what was done, as in "Glyph decomposed in 3 masters".
-        all: count "glyphcraftEveryMaster.all" = "{done} in {n} masters" | "{done} in {n} masters";
+        all: count "glyphcraftEveryMaster.all" = "{done} in {n} master" | "{done} in {n} masters";
         some: "glyphcraftEveryMaster.some" = "{done} in {count} of {total} masters.";
         one: "glyphcraftEveryMaster.one" = "{done} in {master} only";
         /// The same for several glyphs.
@@ -142,7 +142,7 @@ craft::ui::words! {
         more: count "glyphcraftEveryMaster.more" = "{names} and {n} more" | "{names} and {n} more";
         /// The button that opens those that did not change in every master.
         show_glyph: "glyphcraftEveryMaster.showGlyph" = "Show 1 Glyph";
-        show_glyphs: count "glyphcraftEveryMaster.showGlyphs" = "Show {n} Glyphs" | "Show {n} Glyphs";
+        show_glyphs: count "glyphcraftEveryMaster.showGlyphs" = "Show {n} Glyph" | "Show {n} Glyphs";
         /// Over the list it opens.
         shown: "glyphcraftEveryMaster.shown" = "Not changed in every master";
         empty: "glyphcraftEveryMaster.empty" = "Nothing is drawn in {master} yet.";

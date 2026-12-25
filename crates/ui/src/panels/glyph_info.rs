@@ -50,9 +50,9 @@ craft::ui::words! {
         script: "glyphcraftGlyphInfo.script" = "Script";
         description: "glyphcraftGlyphInfo.description" = "Description";
         /// The matches and the selected rows.
-        matches: count "glyphcraftGlyphInfo.matches" = "{n} matches, {selected} selected" | "{n} matches, {selected} selected";
+        matches: count "glyphcraftGlyphInfo.matches" = "{n} match, {selected} selected" | "{n} matches, {selected} selected";
         /// The same when the search found more rows than the table lists: `n` is the row limit.
-        first: count "glyphcraftGlyphInfo.first" = "The first {n} matches, {selected} selected" | "The first {n} matches, {selected} selected";
+        first: count "glyphcraftGlyphInfo.first" = "The first {n} match, {selected} selected" | "The first {n} matches, {selected} selected";
         add: "glyphcraftGlyphInfo.add" = "Add to Font";
         add_tip: "glyphcraftGlyphInfo.addTip" = "Add the selected glyphs to the font";
         save: "glyphcraftGlyphInfo.save" = "Save as File…";
