@@ -183,7 +183,8 @@ fn the_rules_left_act_as_in_the_full_font() {
         ("calt", "lookup l {\n  sub b by b.alt;\n} l;\nsub a' lookup l b;\nsub a' by c;"),
         // Kerned classes that overlap.
         ("kern", "pos [a b.alt] c 10;\npos [a] b 5;"),
-        ("kern", "pos [a] [b.alt] 10;\npos [a] [b.alt c] 5;"),
+        // The last rule keeps positioning in the font: a shaper places marks by itself in a font with none.
+        ("kern", "pos [a] [b.alt] 10;\npos [a] [b.alt c] 5;\npos i i 1;"),
         ("kern", "pos [a b.alt] [c] 10;\npos [b a] [i] 5;\npos [b a] [c f] 7;"),
         ("kern", "pos [a] [b.alt] 10;\nsubtable;\npos a c 5;\npos b c 5;"),
     ];

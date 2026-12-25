@@ -180,9 +180,10 @@ impl InterpCache {
                 self.invalidate(&changed.names);
                 // A corner or attachment glyph decides whether its hosts are compatible.
                 self.invalidate(&hosts(font, &changed.names));
-                if !(self.instance_layers.is_empty() && self.instance_failed.is_empty()) {
-                    self.invalidate(&drawn_with(font, &changed.names));
-                }
+                // Also those that were drawn with what changed: a part that has lost its layers is no part any more.
+                let kept: HashSet<&str> = self.instance_layers.keys().chain(&self.instance_failed).map(|(name, _)| name.as_str()).collect();
+                let stale: Vec<String> = [old.as_ref(), font.as_ref()].iter().flat_map(|f| drawn_with(f, &kept, &changed.names)).collect();
+                self.invalidate(&stale);
                 self.views.clear();
                 self.location_views.clear();
                 self.color_views.clear();
@@ -957,12 +958,8 @@ fn parts_drawn(font: &Font, names: &[String]) -> Option<Font> {
     if hosts.is_empty() {
         return None;
     }
-    // What the drawing reads: the components, and what the hints of all of those attach.
     let hosts_in_order: Vec<String> = names.iter().filter(|n| hosts.contains(n.as_str())).cloned().collect();
-    let mut read = with_components(font, &hosts_in_order);
-    let hints = read.iter().filter_map(|n| font.glyphs.get(n)).flat_map(|g| &g.layers).flat_map(|l| l.info.hints.iter());
-    let attached: Vec<String> = hints.filter_map(used_glyph).map(|(_, name)| name.to_string()).collect();
-    read.extend(with_components(font, &attached));
+    let read = parts_read(font, &hosts_in_order);
     let mut seen = HashSet::new();
     let glyphs = read.iter().filter(|n| seen.insert(n.as_str())).filter_map(|n| font.glyphs.get(n).cloned()).collect();
     let reduced = Font { glyphs: GlyphTable::from_glyphs(glyphs), kerning: Arc::default(), ..Font::clone(font) };
@@ -980,22 +977,25 @@ fn subset(font: &Font, names: &[String]) -> GlyphTable {
     }
 }
 
-/// The glyphs whose interpolated layers hold drawings of `glyphs` ([`parts_drawn`]).
-fn drawn_with(font: &Font, glyphs: &[String]) -> Vec<String> {
+/// What drawing the parts of `hosts` reads: the hosts, their components, and what the hints of all of those attach with its
+/// components. A glyph can be there twice.
+fn parts_read(font: &Font, hosts: &[String]) -> Vec<String> {
+    let mut read = with_components(font, hosts);
+    let hints = read.iter().filter_map(|n| font.glyphs.get(n)).flat_map(|g| &g.layers).flat_map(|l| l.info.hints.iter());
+    let attached: Vec<String> = hints.filter_map(used_glyph).map(|(_, name)| name.to_string()).collect();
+    read.extend(with_components(font, &attached));
+    read
+}
+
+/// Those of `kept` whose interpolated layers hold drawings of `glyphs` ([`parts_drawn`]).
+fn drawn_with(font: &Font, kept: &HashSet<&str>, glyphs: &[String]) -> Vec<String> {
     if glyphs.is_empty() {
         return Vec::new();
     }
     let changed: HashSet<&str> = glyphs.iter().map(String::as_str).collect();
-    let reads = |g: &Glyph| {
-        let parts = with_components(font, std::slice::from_ref(&g.name));
-        let attached = |n: &String| {
-            font.glyphs
-                .get(n)
-                .is_some_and(|g| g.layers.iter().any(|l| l.info.hints.iter().filter_map(used_glyph).any(|(_, name)| changed.contains(name))))
-        };
-        parts.iter().any(|n| changed.contains(n.as_str()) || attached(n))
-    };
-    font.glyphs.iter().filter(|g| needs_layers(font, g) && reads(g)).map(|g| g.name.clone()).collect()
+    let needs = |name: &str| font.glyphs.get(name).is_some_and(|g| needs_layers(font, g));
+    let hosts = kept.iter().filter(|name| needs(name)).map(|name| name.to_string());
+    hosts.filter(|host| parts_read(font, std::slice::from_ref(host)).iter().any(|n| changed.contains(n.as_str()))).collect()
 }
 
 /// The glyphs with a corner or attachment hint that names one of `glyphs`.
@@ -1354,6 +1354,70 @@ mod tests {
             }
         }
         check(&Arc::new(edited), 2, 400.0);
+    }
+
+    /// A glyph that was drawn as paths follows its part also once that needs no layers of its own any more.
+    #[test]
+    fn a_part_that_loses_its_layers_leaves_no_old_picture() {
+        let mut f = font_with_parts();
+        let mut side = Layer::new("black", 900.0);
+        side.id = "side".into();
+        side.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 900.0, 700.0))];
+        f.glyph_mut("b").unwrap().layers.push(side);
+        for l in &mut f.glyph_mut("d").unwrap().layers {
+            for shape in &mut l.shapes {
+                if let Shape::Component(c) = shape {
+                    c.info.master_id = Some("side".into());
+                }
+            }
+        }
+        for l in &mut f.glyph_mut("c").unwrap().layers {
+            for shape in &mut l.shapes {
+                if let Shape::Component(c) = shape {
+                    c.info.smart_values.clear();
+                }
+            }
+        }
+        let f = Arc::new(f);
+        let names = ["c".to_string(), "d".to_string()];
+        type Change = fn(&mut Font);
+        let changes: [(&str, &str, Change); 3] = [
+            ("the pinned layer goes", "d", |f| f.glyph_mut("b").unwrap().layers.retain(|l| l.id != "side")),
+            ("the last property goes", "c", |f| f.glyph_mut("_smart.bar").unwrap().info.parts.clear()),
+            ("the part goes", "c", |f| drop(f.glyphs.remove("_smart.bar"))),
+        ];
+        for (what, host, change) in changes {
+            let shapes = |cache: &mut InterpCache, f: &Arc<Font>, revision: u64| {
+                let layer = cache.instance_layer(f, revision, host, 0).unwrap();
+                let view = cache.instance_view(f, revision, 0, &names).unwrap();
+                (layer.shapes.clone(), view.glyph(host).unwrap().layers[0].shapes.clone())
+            };
+            let mut cache = InterpCache::new();
+            let before = shapes(&mut cache, &f, 1);
+            let mut edited = Font::clone(&f);
+            change(&mut edited);
+            let edited = Arc::new(edited);
+            let after = shapes(&mut cache, &edited, 2);
+            assert_ne!(after, before, "{what}");
+            assert_eq!(after, shapes(&mut InterpCache::new(), &edited, 1), "{what}");
+        }
+    }
+
+    /// What a corner of a part is made of counts as well, and only for the glyphs that are kept.
+    #[test]
+    fn a_glyph_is_drawn_with_the_parts_of_what_its_part_attaches() {
+        let mut f = font_with_parts();
+        let hint = glyphcraft_model::corner::CornerHint::new("_corner.one", 0, 3).to_hint();
+        f.glyph_mut("_smart.bar").unwrap().layers[0].info.hints.push(hint);
+        let mut corner = Glyph::new("_corner.one");
+        let mut l = Layer::new("thin", 100.0);
+        l.shapes = vec![Shape::Component(Component::new("a", 0.0, 0.0))];
+        corner.layers.push(l);
+        f.glyphs = GlyphTable::from_glyphs(f.glyphs.iter().cloned().chain([Arc::new(corner)]).collect());
+        let with = |kept: &[&str], changed: &str| drawn_with(&f, &kept.iter().copied().collect(), &[changed.to_string()]);
+        assert_eq!(with(&["c", "d"], "a"), ["c"]);
+        assert_eq!(with(&["c", "d"], "b"), ["d"]);
+        assert!(with(&["d"], "a").is_empty());
     }
 
     #[test]

@@ -6,7 +6,8 @@ use super::*;
 
 fn font() -> Font {
     let mut font = Font::new("Taken Out");
-    for name in ["A", "B", "C", "a", "b", "c", "f", "i", "f_i", "a.sc", "b.sc"] {
+    // A new family has the plain letters already.
+    for name in ["f_i", "a.sc", "b.sc"] {
         font.add_glyph(name, Vec::new(), 500.0).unwrap();
     }
     font
