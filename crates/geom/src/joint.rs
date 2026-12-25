@@ -80,15 +80,29 @@ pub enum Unchanged {
     NoFarHandleDirection,
     /// No far handle lengths within reach equalise the rates of curvature change (order G3).
     NoSolution,
+    /// The node is at an extreme already: both its handles are level or upright.
+    AtExtreme,
+    /// Neither curve has an extreme beside the node.
+    NoExtreme,
+    /// With the node at the extreme the curves would run elsewhere.
+    ShapeChanges,
 }
 
 impl Unchanged {
+    /// Whether a node a command found by itself may well be like this, so that a drawing where every node is needs no change.
+    pub fn is_usual(self) -> bool {
+        matches!(self, Self::AtExtreme | Self::NoExtreme | Self::ShapeChanges)
+    }
+
     pub fn message(self) -> &'static str {
         match self {
             Self::NotAJoint => "the node is not between two curve segments with handles",
             Self::StraightSide => "one side is straight at the node and the other is not",
             Self::NoFarHandleDirection => "a neighboring handle has no length",
             Self::NoSolution => "no handle lengths give the same rate of curvature change on both sides",
+            Self::AtExtreme => "the node is at an extreme already",
+            Self::NoExtreme => "there is no extreme beside the node",
+            Self::ShapeChanges => "the curve would change its shape with the node at the extreme",
         }
     }
 }
