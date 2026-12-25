@@ -1791,10 +1791,10 @@ pub(super) fn compile_into(s: &mut Session, p: &Value, staged: Option<&mut Sink>
         }
         return Ok(result);
     }
-    let picks = if sel.formats.variable.is_empty() {
+    let mut picks = if sel.formats.variable.is_empty() {
         Vec::new()
     } else {
-        let picks = select::variable_picks(&p, font, req.naming, &mut report.warnings)?;
+        let picks = select::variable_picks(&p, font, &mut report.warnings)?;
         check_total(&req, jobs.len(), picks.len().saturating_mul(sel.formats.variable.len()))?;
         picks
     };
@@ -1850,6 +1850,7 @@ pub(super) fn compile_into(s: &mut Session, p: &Value, staged: Option<&mut Sink>
     if sel.formats.cff2 {
         super::compile_masters::name_cff2(&mut fonts);
     }
+    select::name_by_postscript(font, req.naming, &mut picks, &fonts)?;
     if !picks.is_empty() || !sel.formats.masters.is_empty() {
         font.check()?;
         let linked = crate::export_steps::linked(font, doc.path.as_deref(), &mut report.warnings)?;
@@ -2070,7 +2071,8 @@ fn compile_variable_collection(
         Some(data) => data.clone(),
         None => s.glyph_data()?,
     };
-    let picks = select::variable_picks(p, font, req.naming, &mut report.warnings)?;
+    let mut picks = select::variable_picks(p, font, &mut report.warnings)?;
+    select::name_by_postscript(font, req.naming, &mut picks, &[])?;
     check_total(&req, 0, picks.len().saturating_mul(sel.formats.variable.len()))?;
     font.check()?;
     let linked = crate::export_steps::linked(font, doc.path.as_deref(), &mut report.warnings)?;
@@ -2480,7 +2482,8 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
         super::compile_masters::name_cff2(&mut outputs);
     }
     if !sel.formats.variable.is_empty() {
-        let picks = super::compile_select::variable_picks(&p, font, req.naming, &mut warnings)?;
+        let mut picks = super::compile_select::variable_picks(&p, font, &mut warnings)?;
+        super::compile_select::name_by_postscript(font, req.naming, &mut picks, &outputs)?;
         outputs.extend(super::compile_select::plan_variable(font, &picks, &sel.formats.variable, &req, &sink, &mut warnings, &mut skipped)?);
     }
     outputs.extend(super::compile_masters::plan(font, source, &sel.formats.masters, &req, &mut skipped)?);

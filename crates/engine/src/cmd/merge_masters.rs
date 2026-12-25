@@ -59,7 +59,7 @@ mod native {
     use serde_json::{Value, json};
 
     use super::super::compile::{self, Container, Dest};
-    use super::super::compile_select::{Naming, VariablePick, variable_picks};
+    use super::super::compile_select::{VariablePick, variable_picks};
     use super::super::file_io::{self, OutputRequest, Staged, commit, discard, stage};
     use super::super::instance::layout::{DEFAULT_FINDER, designspace_masters, read_designspace, source_dir};
     use super::super::instance::{set_modified, timestamp};
@@ -140,7 +140,7 @@ mod native {
         if var::variable_targets(font) == [None] && p.get("variableFonts").is_none() {
             return Ok(vec![VariablePick { setting: None, label: "default".into(), stem: whole }]);
         }
-        let mut picks = variable_picks(p, font, Naming::default(), warnings)?;
+        let mut picks = variable_picks(p, font, warnings)?;
         if picks.is_empty() {
             return Err(p.bad("`variableFonts` picks no variable font of the designspace"));
         }
