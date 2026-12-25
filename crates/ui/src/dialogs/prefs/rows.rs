@@ -32,7 +32,7 @@ pub fn cells(ui: &mut Ui, high: f32) -> Cells {
     let row = ui.allocate_space(vec2(ui.available_width(), high)).1;
     let way = Way::of(row);
     let label_wide = LABEL.min(row.width() * 0.4);
-    let control_left = row.left() + label_wide + part::M;
+    let control_left = row.left() + label_wide + part::L;
     let control_wide = (row.right() - SLOT - part::S - control_left).clamp(0.0, CONTROL);
     let line = Rect::from_min_size(row.min, vec2(row.width(), ROW.min(high)));
     let field = |left: f32, wide: f32| Rect::from_center_size(pos2(left + wide / 2.0, line.center().y), vec2(wide, part::field()));
@@ -50,10 +50,10 @@ pub fn label(ui: &mut Ui, at: Rect, words: &str, help: Option<&str>) {
     let way = Way::of(at);
     let icon = if help.is_some() { 18.0 } else { 0.0 };
     let painter = ui.painter();
-    let laid = kit::lay(painter, words, font(part::TEXT), look.text);
+    let laid = kit::lay(painter, words, font(part::TEXT), look.quiet);
     let wide = laid.size().x.min((at.width() - icon).max(0.0));
     let start = if way.turns() { at.right() - wide } else { at.left() };
-    kit::lay_line(ui, pos2(start, at.center().y), words, font(part::TEXT), look.text, wide);
+    kit::lay_line(ui, pos2(start, at.center().y), words, font(part::TEXT), look.quiet, wide);
     if let Some(help) = help {
         let x = if way.turns() { start - 10.0 } else { start + wide + 10.0 };
         let at = Rect::from_center_size(pos2(x, at.center().y), vec2(16.0, 16.0));
@@ -68,7 +68,7 @@ pub fn label(ui: &mut Ui, at: Rect, words: &str, help: Option<&str>) {
 pub fn note(ui: &mut Ui, words: &str) {
     let look = Look::of(ui);
     let wide = ui.available_width();
-    let left = LABEL.min(wide * 0.4) + part::M;
+    let left = LABEL.min(wide * 0.4) + part::L;
     let room = (wide - left).max(1.0);
     let laid = kit::lay_lines(ui.painter(), words, font(part::TEXT), look.quiet, room);
     let row = ui.allocate_space(vec2(wide, laid.size().y + part::S)).1;
@@ -76,13 +76,32 @@ pub fn note(ui: &mut Ui, words: &str) {
     ui.painter().galley(at.min, laid, look.quiet);
 }
 
-/// The heading of a group, with a line above it.
+/// The heading of a group, with a line above it: the line stands 28 points under the middle of the row before, and the
+/// words 16 under the line.
 pub fn heading(ui: &mut Ui, words: &str) {
+    // The first one stands right under the title of the section, so close to it.
+    let line = if ui.min_rect().height() < 1.0 { 2.0 } else { 12.0 };
+    headed(ui, words, Some(line), line + 16.0);
+}
+
+/// The heading of what a search found in a section; the first one has the line under the window's title above it.
+pub fn found_heading(ui: &mut Ui, words: &str) {
+    if ui.min_rect().height() < 1.0 {
+        headed(ui, words, None, ROW / 2.0);
+    } else {
+        heading(ui, words);
+    }
+}
+
+/// `words` with their middle `middle` points down, and a line `line` points down.
+fn headed(ui: &mut Ui, words: &str, line: Option<f32>, middle: f32) {
     let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), ROW + part::S)).1;
-    ui.painter().hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, look.line));
+    let rect = ui.allocate_space(vec2(ui.available_width(), middle + ROW / 2.0)).1;
+    if let Some(line) = line {
+        ui.painter().hline(rect.x_range(), rect.top() + line + 0.5, Stroke::new(1.0, look.line));
+    }
     let way = Way::of(rect);
-    let at = way.pos(pos2(rect.left(), rect.bottom() - ROW / 2.0));
+    let at = way.pos(pos2(rect.left(), rect.top() + middle));
     let shown = kit::say(ui, at, way.anchor(Align2::LEFT_CENTER), words, bold(part::TEXT), look.text);
     let response = ui.interact(shown, ui.scope_id().with(("prefs.heading", words)), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, words));

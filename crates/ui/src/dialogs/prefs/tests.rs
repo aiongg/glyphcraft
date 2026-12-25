@@ -258,7 +258,7 @@ fn every_section_shows_its_rows_and_headings() {
         }
         let own = match page {
             Page::Keys => Some("Import…"),
-            Page::Extensions => Some("Reload"),
+            Page::Extensions => Some("Read Sources Again"),
             _ => None,
         };
         if let Some(name) = own {

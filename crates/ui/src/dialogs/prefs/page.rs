@@ -3,7 +3,6 @@
 use craft::i18n::WordSet as _;
 use craft::theme::variant::Tone;
 use craft::theme_store::AppearanceAction;
-use craft::ui::buttons::Button as CraftButton;
 use craft::ui::contract::{Gap, Props as _, Show as _, ShowContainer as _};
 use craft::ui::layout_components::Stack;
 use craft::ui::notices::{Notice, NoticeAction, NoticeLayout};
@@ -14,12 +13,12 @@ use serde_json::json;
 use super::model::Model;
 use super::table::{Item, Page};
 use super::words::PrefsWords;
-use super::{Asked, Local, canvas, lists, pick, rows, shell, theme};
+use super::{Asked, Local, canvas, lists, other, pick, rows, shell, theme};
 use crate::app::Msg;
 use crate::app::tongue::Tongue;
 use crate::dialogs::settings_look::LookWords;
 use crate::dialogs::settings_shortcuts::ShortcutSettingsWords;
-use crate::dialogs::{extension_indexes, settings, settings_text};
+use crate::dialogs::settings_text;
 use crate::places::kit::panel::{Button, Row, RowTurn};
 use crate::places::kit::{self, Way};
 use crate::places::tokens::{Look, font, part};
@@ -34,17 +33,8 @@ pub fn show(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
         Page::SampleTexts => lists::sample_texts(ui, model, sent),
         Page::WordLists => lists::word_lists(ui, model, sent),
         Page::Languages => lists::languages(ui, model, sent),
-        Page::Devices => family(ui, "prefs.devices", |ui| {
-            let words = Env::of(ui).words::<settings::SettingsWords>();
-            settings::sharing_section(ui, &model.sharing, sent, &words);
-        }),
-        Page::Extensions => family(ui, "prefs.extensions", |ui| {
-            extension_indexes::show(ui, &model.indexes, &mut local.new_index, sent);
-            let words = Env::of(ui).words::<settings::SettingsWords>();
-            if CraftButton::new(words.open_manager.clone()).show(ui).clicked() {
-                sent.push(shell("window.pluginManager", json!({})));
-            }
-        }),
+        Page::Devices => other::devices(ui, model, w, sent),
+        Page::Extensions => other::extensions(ui, model, local, w, sent),
         page => {
             if page == Page::Theme {
                 theme_notices(ui, model, asked);
@@ -197,7 +187,7 @@ fn found(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent: &m
                 return;
             }
         } else {
-            rows::heading(ui, page.title(w));
+            rows::found_heading(ui, page.title(w));
             grouped(ui, model, local, w, &items, sent, asked);
         }
     }
