@@ -674,7 +674,9 @@ impl GlyphCraftApp {
                 result
             });
         }
-        let command = msg.command_id().map(str::to_owned);
+        // A command that waits for a name has not run yet.
+        let waits = matches!(&msg, Msg::Ask(question) if crate::places::weights::names::open_in(&question.command).is_some());
+        let command = msg.command_id().filter(|_| !waits).map(str::to_owned);
         let watches = crate::places::frame::old_window::watch(self);
         let result = self.apply_now(msg, ask_files, origin);
         crate::places::frame::old_window::go_along(self, watches);

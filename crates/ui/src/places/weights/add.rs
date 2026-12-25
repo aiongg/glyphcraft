@@ -110,15 +110,30 @@ fn further(from: f64, heavier: bool) -> Option<f64> {
     }
 }
 
-/// Where the value `class` lies on an axis with the map `map`, which goes on beyond its ends at the pace it has between them.
-fn mapped(map: &axes::Mapping, class: f64) -> f64 {
+/// Where the value `class` lies, seen from a drawing at `from`, on an axis with the map `map`. The map goes on beyond its ends
+/// at the pace it has between them, and beyond a drawing that lies past its end from there.
+fn mapped(map: &axes::Mapping, from: f64, class: f64) -> f64 {
     let (Some(first), Some(last)) = (map.pairs().first(), map.pairs().last()) else { return class };
     if class >= first.0 && class <= last.0 {
         return map.to_design(class);
     }
     let pace = if last.0 - first.0 > APART { (last.1 - first.1) / (last.0 - first.0) } else { 1.0 };
-    let end = if class > last.0 { last } else { first };
+    let (number, heavier) = (map.to_user(from), class > last.0);
+    let past = if heavier { number > last.0 && class > number } else { number < first.0 && class < number };
+    let end = if past {
+        (number, from)
+    } else if heavier {
+        *last
+    } else {
+        *first
+    };
     (end.1 + (class - end.0) * pace).round()
+}
+
+/// Whether `at` lies past the drawing at `from`: no weight goes between two drawings, or onto one, as one beyond them. A map
+/// that turns back or stands still has no place for it.
+fn past(from: f64, at: f64, heavier: bool) -> bool {
+    if heavier { at - from > APART } else { from - at > APART }
 }
 
 /// The map the font itself gives its weight axis. `None` without one, or without the axis.
@@ -159,8 +174,8 @@ pub fn plan(doc: &Doc, which: Which, held: usize) -> Option<Plan> {
         let class = further(from, heavier)?;
         // The numbers go on beyond the end at the pace they have between the ends.
         let pace = if high - low > APART { (row.high - row.low) / (high - low) } else { 1.0 };
-        let at = own_map(font).map_or_else(|| (end + (class - from) * pace).round(), |map| mapped(&map, class));
-        return Some(Plan { name: names::suggest(font, class), class, at, how: How::Beyond });
+        let at = own_map(font).map_or_else(|| (end + (class - from) * pace).round(), |map| mapped(&map, end, class));
+        return past(end, at, heavier).then(|| Plan { name: names::suggest(font, class), class, at, how: How::Beyond });
     }
     // Several drawings without an axis have no order one could go on from.
     if font.axes.is_empty() && font.masters.len() != 1 {
@@ -181,10 +196,8 @@ pub fn plan(doc: &Doc, which: Which, held: usize) -> Option<Plan> {
         _ => further(class, heavier)?,
     };
     let here = weight_axis.map_or(class, |i| axes::design_value(&master.location, i));
-    let at = map.map_or(here + to - class, |map| mapped(&map, to));
-    // A map that turns back or stands still has no place for it.
-    let beyond = if heavier { at - here > APART } else { here - at > APART };
-    beyond.then(|| Plan { name: names::suggest(font, to), class: to, at, how: How::Second { here, class } })
+    let at = map.map_or(here + to - class, |map| mapped(&map, here, to));
+    past(here, at, heavier).then(|| Plan { name: names::suggest(font, to), class: to, at, how: How::Second { here, class } })
 }
 
 /// What one can add beside the weight `held` of the row, with the words for it. A second drawing is offered with either

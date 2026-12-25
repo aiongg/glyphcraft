@@ -2,7 +2,7 @@
 
 use craft::ui::runtime::commands::CommandRef;
 pub use glyphcraft_engine::cmd::variation_tools::width_class;
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, MAX_NAME_LEN};
 use serde_json::Value;
 
 /// The standard weights.
@@ -43,6 +43,12 @@ pub fn nearest(value: f64) -> (f64, &'static str) {
 /// Ends the name of a new style that the font has already: the person says what it is called before the command runs
 /// ([`open_in`]). No text has this character.
 const OPEN: char = '\u{ffff}';
+
+/// Whether a person can call a style `name`.
+pub fn fits(name: &str) -> bool {
+    let name = name.trim();
+    !name.is_empty() && name.len() <= MAX_NAME_LEN && !name.chars().any(|c| c.is_control() || c == OPEN)
+}
 
 /// `name`, left open where another style or a drawing has it.
 pub fn free(font: &Font, name: &str) -> String {
@@ -110,5 +116,10 @@ mod tests {
         assert_eq!(open_in(&batch(&open)), Some(open.as_str()));
         assert_eq!(open_in(&batch("Medium")), None);
         assert_eq!(filled(&batch(&open), &open, "Book"), batch("Book"));
+        let long = "a".repeat(MAX_NAME_LEN + 1);
+        assert!(fits(" Book "));
+        for name in [" ", "a\tb", open.as_str(), long.as_str()] {
+            assert!(!fits(name), "{name:?}");
+        }
     }
 }

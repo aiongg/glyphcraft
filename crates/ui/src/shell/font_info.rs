@@ -87,9 +87,9 @@ const COMMANDS: &[UiCommand] = &[
     },
 ];
 
-/// The shell commands of the selected rows.
 /// Asks the window for a picker or a value dialog.
 pub const OPEN_DIALOG: &str = "font.info.openDialog";
+/// The shell commands of the selected rows.
 pub const SELECT_ROWS: &str = "font.info.rows.select";
 pub const COPY_ROWS: &str = "font.info.rows.copy";
 pub const CUT_ROWS: &str = "font.info.rows.cut";

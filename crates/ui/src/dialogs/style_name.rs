@@ -26,6 +26,7 @@ craft::ui::words! {
         title: "glyphcraftStyleName.title" = "Name of the New Style";
         name: "glyphcraftStyleName.name" = "Name";
         taken: "glyphcraftStyleName.taken" = "The font has a master or a style with this name.";
+        changed: "glyphcraftStyleName.changed" = "The font changed meanwhile: no style was added.";
     }
 }
 
@@ -37,13 +38,9 @@ pub struct StyleName {
     font: Arc<Font>,
     open: bool,
     asked: Question,
+    /// The font the command was made for: it names styles by their places.
+    made_for: Arc<Font>,
     about: About,
-}
-
-/// Whether a new style can be called `name`. Its ends are left out of it.
-fn fits(name: &str) -> bool {
-    let name = name.trim();
-    !name.is_empty() && name.len() <= MAX_NAME_LEN && !name.chars().any(char::is_control)
 }
 
 impl StyleName {
@@ -56,13 +53,14 @@ impl StyleName {
 }
 
 impl StackDialog for StyleName {
-    type Result = Msg;
+    /// What to run, or nothing once the font is another one than it was made for.
+    type Result = Option<Msg>;
 
     fn id(&self) -> DialogId {
         self.id
     }
 
-    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Msg>> {
+    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Option<Msg>>> {
         let words = Env::of(ui).words::<StyleNameWords>();
         let StyleName { name, font, open, .. } = self;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(name)).shaped(windows::form(ui, "styleName")).opened(Bind::bound(open)).show(
@@ -73,11 +71,11 @@ impl StackDialog for StyleName {
                 if taken {
                     Text::new(words.taken.clone()).tone(Tone::Bad).show(ui);
                 }
-                fits(name) && !taken
+                names::fits(name) && !taken
             },
         );
         match (shown.accepted, shown.closed) {
-            (Some(name), _) => Some(self.named(&name).map_or(DialogResult::Cancel, DialogResult::Ok)),
+            (Some(name), _) => Some(DialogResult::Ok(self.named(&name).filter(|_| Arc::ptr_eq(&self.font, &self.made_for)))),
             (None, Some(_)) => Some(DialogResult::Cancel),
             (None, None) => None,
         }
@@ -91,14 +89,17 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         && let Some((about, doc)) = About::active(&app.session).zip(app.session.active())
     {
         let font = Arc::clone(&doc.font);
-        host.open(StyleName { id: dialog_id("glyphcraft.styleName"), name: String::new(), font, open: true, asked, about });
+        let made_for = Arc::clone(&font);
+        host.open(StyleName { id: dialog_id("glyphcraft.styleName"), name: String::new(), font, open: true, asked, made_for, about });
     }
     if let Some(dialog) = host.get_mut::<StyleName>()
         && let Some(doc) = app.session.documents().iter().find(|doc| doc.id == dialog.asked.doc)
     {
         dialog.font = Arc::clone(&doc.font);
     }
-    if let Some(DialogResult::Ok(msg)) = host.take::<StyleName>() {
-        app.sent.push(msg);
+    match host.take::<StyleName>() {
+        Some(DialogResult::Ok(Some(msg))) => app.sent.push(msg),
+        Some(DialogResult::Ok(None)) => app.status = app.tongue.words::<StyleNameWords>().changed.as_str().to_string(),
+        _ => {}
     }
 }

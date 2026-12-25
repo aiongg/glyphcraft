@@ -443,12 +443,24 @@ fn style_here(doc: &Doc, held: &Weight) -> Option<CommandRef> {
     }
     let weight = font.axes.iter().position(|axis| axis.tag == "wght");
     let class = weight.map_or(400.0, |i| axes::mapping(font, i).to_user(axes::design_value(&held.location, i)));
-    let name = names::suggest(font, class);
+    let own = held.drawn.as_ref().and_then(|id| font.master(id).ok()).map(|master| font.master_name(master).to_string());
     // The first style brings one for every drawing, this one among them.
     let mut steps = add::of_drawings(font);
-    if steps.is_empty() || held.drawn.is_none() {
-        steps.extend(add::named_style(font, &name, add::places(font, &held.location), class.round()));
-    }
+    let place = add::places(font, &held.location);
+    // A drawing has its name and its number already.
+    let name = match own {
+        Some(name) => {
+            if steps.is_empty() {
+                steps.push(add::style(font, &name, place, class));
+            }
+            name
+        }
+        None => {
+            let name = names::suggest(font, class);
+            steps.extend(add::named_style(font, &name, place, class.round()));
+            name
+        }
+    };
     let label = craft::i18n::fmt_plain(WeightsWords::english().add_step.as_str(), &[("name", &name)]);
     Some(CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps })))
 }

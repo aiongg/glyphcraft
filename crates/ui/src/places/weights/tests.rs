@@ -1090,6 +1090,25 @@ fn a_second_weight_of_a_font_with_one_width_keeps_it() {
     assert_eq!(rows, ["Heavier: Bold, every letter as wide as before"]);
 }
 
+/// The map ends before the drawings do: the new one goes past the last drawing, and not between the two.
+#[test]
+fn a_weight_beyond_the_drawings_is_beyond_them_whatever_the_map_says() {
+    for (drawn, row, at) in [([80.0, 190.0], "Heavier", 204.0), ([40.0, 150.0], "Lighter", 26.0)] {
+        let mut t = started();
+        t.app.session.execute("font.instance.remove", &json!({"instances": [0]})).unwrap();
+        for (index, place) in drawn.into_iter().enumerate() {
+            t.app.session.execute("font.master.set", &json!({"masters": [{"index": index}], "axes": {"wght": place}})).unwrap();
+        }
+        let map = json!({"scope": "font", "name": "Axis Mappings", "value": {"wght": {"400": 80, "700": 150}}, "addMissing": true});
+        t.app.session.execute("font.customParameters.set", &map).unwrap();
+        go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+        pick(&mut t, "Add Master", row);
+        let font = t.app.session.font().unwrap();
+        assert_eq!(font.masters[2].location[0], at, "{row}");
+        assert!(glyphcraft_engine::interp::designspace::axis_faults(font).is_empty(), "{row}");
+    }
+}
+
 /// The axis says 700 where the font has 710, as in Oswald, and goes on beyond its ends at the same pace.
 #[test]
 fn a_second_weight_stands_at_the_number_one_picked() {
@@ -1218,6 +1237,19 @@ fn a_style_whose_usual_name_is_taken_waits_for_its_name() {
         let class = class["instances"].as_array().unwrap().iter().find(|i| i["name"] == "Book").unwrap()["weightClass"].clone();
         assert_eq!(class.as_f64(), Some(300.0), "{way}");
     }
+}
+
+/// Regular is a drawing without a style, and Medium has one: the button in the strip takes the name of the drawing and asks nothing.
+#[test]
+fn a_drawing_becomes_a_style_under_its_own_name() {
+    let mut t = list("masters", 0);
+    let before = steps(&t);
+    click(&mut t, "Add Style");
+    let styles: Vec<_> = t.app.session.font().unwrap().instances.iter().map(|i| (i.name.clone(), i.location[0])).collect();
+    assert_eq!(styles, [("Regular".to_string(), 100.0), ("Medium".to_string(), 500.0)]);
+    assert_eq!(steps(&t), before + 1);
+    let last = t.app.session.active().unwrap().history.undo.last().unwrap().label.clone();
+    assert_eq!(&*last, "Add Regular");
 }
 
 /// Light is a style at 700, and Regular, Medium and Bold are there: the other usual weights between the masters get a style.
