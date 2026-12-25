@@ -36,7 +36,7 @@ use glyphcraft_model::{Font, MAX_GLYPHS, MAX_NAME_LEN};
 use serde_json::{Map, Value, json};
 
 use super::fields::{self, Field, Kind};
-use super::lent::Lent;
+use super::lent::{Lent, because};
 use super::spec::{Fields, Mode, Shaped};
 use crate::app::GlyphCraftApp;
 use crate::app::models::font_view::{CellArt, flatten};
@@ -319,6 +319,11 @@ impl ActionsState {
     fn rights_of_name(&self, text: &str) -> Rights {
         let by = self.named.as_ref().filter(|(typed, _)| typed == text && Reader::here().is_free());
         by.map_or_else(file_access::scope, |(_, reader)| reader.scope())
+    }
+
+    /// With whose rights the one this thread works for runs or saves the set. A saved set no longer says whose it is.
+    pub(super) fn rights_of_set(&self) -> Rights {
+        self.set_lent.scope("", |_| true)
     }
 
     /// With whose rights the parameters are used by the one this thread works for.
@@ -1072,11 +1077,6 @@ fn asked(params: &Value, key: &str) -> bool {
     params.get(key).is_some_and(|v| !matches!(v, Value::Bool(false) | Value::Null))
 }
 
-/// `error` of something that ran with `rights`; when those were an agent's and not the ones of who asked for it, with `why`.
-fn because(error: String, rights: &Rights, why: &str) -> String {
-    if is_refusal(&error) && *rights != file_access::scope() { format!("{error}. {why}") } else { error }
-}
-
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if command.id != ID {
         return Err(format!("no actions command `{}`", command.id));
@@ -1211,7 +1211,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         st.say(format!("{command}: done"));
     } else if flag(params, "runSet")? == Some(true) {
         let own = st.for_here();
-        let rights = st.set_lent.scope("", |_| true);
+        let rights = st.rights_of_set();
         for_reader(app, &rights, |app| run_set(app, &own)).map_err(|e| because(e, &rights, SET_LENT))?;
         let said = format!("{}: done", st.set_title());
         st.say(said);
@@ -1223,8 +1223,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         let said = format!("opened {}", st.set_title);
         st.say(said);
     } else if let Some(name) = save.or(save_path) {
-        let rights = st.rights_of_name(name);
-        let r = for_reader(app, &rights, |app| save_set(app, &st, save, save_path, replace)).map_err(|e| because(e, &rights, NAME_LENT))?;
+        let set = st.rights_of_set();
+        let (rights, why) = if set == file_access::scope() { (st.rights_of_name(name), NAME_LENT) } else { (set, SET_LENT) };
+        let r = for_reader(app, &rights, |app| save_set(app, &st, save, save_path, replace)).map_err(|e| because(e, &rights, why))?;
         let path = r.get("path").and_then(Value::as_str).unwrap_or("");
         st.say(format!("saved {path}"));
     }

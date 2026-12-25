@@ -30,6 +30,8 @@ use serde_json::{Map, Value, json};
 use super::commands::{Module, UiCommand};
 use crate::app::GlyphCraftApp;
 use crate::app::script_texts::Which;
+use crate::control::for_reader;
+use crate::dialogs::lent::because;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -39,6 +41,8 @@ pub const MAX_EDITOR_BYTES: usize = MAX_MACRO_BYTES;
 pub const EXTENSION: &str = macros::MACRO_EXTENSION;
 /// The engine command that runs the editor's lines.
 pub const RUN_TEXT: &str = "script.runText";
+/// Why a text was not run or saved for the person who asked for it.
+pub const TEXT_LENT: &str = "An agent wrote this text, so it does not run or save as yours: read it, and change it to make it yours";
 /// A macro's title when the editor's was never named.
 const UNTITLED: &str = "Macro Panel";
 
@@ -96,6 +100,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                 return Err(format!("the editor holds at most {} MiB", MAX_EDITOR_BYTES >> 20));
             }
             app.view.commands.console.editor = text.to_string();
+            app.view.commands.console.lend_text();
             Ok(())
         }
         "macroPanel.runAll" => run_lines(app, None),
@@ -167,6 +172,11 @@ fn macro_of(header: &Macro, steps: Vec<Step>, fallback_title: &str) -> Map<Strin
 
 /// Runs the editor's lines `first` to `last` (all of them without a range) as one macro.
 fn run_lines(app: &mut GlyphCraftApp, range: Option<(usize, usize)>) -> Result<(), String> {
+    let rights = app.view.commands.console.rights_of_text();
+    for_reader(app, &rights, |app| run_lines_in(app, range)).map_err(|e| because(e, &rights, TEXT_LENT))
+}
+
+fn run_lines_in(app: &mut GlyphCraftApp, range: Option<(usize, usize)>) -> Result<(), String> {
     let state = &app.view.commands.console;
     let mut header = macro_of(&state.editor_macro, Vec::new(), UNTITLED);
     header.remove("steps");
@@ -194,11 +204,18 @@ fn open(app: &mut GlyphCraftApp, path: &str) -> Result<(), String> {
         return Err(format!("{path}: its steps take more than the editor's {} MiB", MAX_EDITOR_BYTES >> 20));
     }
     m.steps.clear();
-    app.view.commands.console.open_text(text, m)
+    app.view.commands.console.open_text(text, m)?;
+    app.view.commands.console.lend_text();
+    Ok(())
 }
 
 /// Writes the editor to `path` as a macro file.
 pub fn save(app: &mut GlyphCraftApp, path: &str) -> Result<(), String> {
+    let rights = app.view.commands.console.rights_of_text();
+    for_reader(app, &rights, |app| save_in(app, path)).map_err(|e| because(e, &rights, TEXT_LENT))
+}
+
+fn save_in(app: &mut GlyphCraftApp, path: &str) -> Result<(), String> {
     let state = &app.view.commands.console;
     if line_count(&state.editor) == 0 {
         return Err("the editor holds no steps to save".into());
@@ -237,7 +254,11 @@ fn stop(app: &mut GlyphCraftApp) -> Result<(), String> {
     if let Some(message) = reply.get("message").and_then(Value::as_str) {
         app.status = message.to_string();
     }
-    app.view.commands.console.editor = text;
+    let console = &mut app.view.commands.console;
+    let rights = console.rights_of_text();
+    console.editor = text;
+    // What stood there before is still whose it was.
+    rights.run(|| console.lend_text());
     Ok(())
 }
 

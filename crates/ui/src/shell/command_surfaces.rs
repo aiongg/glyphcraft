@@ -2,12 +2,15 @@
 
 use craft::behavior::dock::PanelState;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::file_access::{self, Reader};
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
 use super::dock::{self, PanelId};
 use crate::app::GlyphCraftApp;
 use crate::app::console::{self, About, CONSOLE_COMMAND, MAX_LINE_BYTES};
+use crate::control::for_reader;
+use crate::dialogs::lent::because;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -73,6 +76,9 @@ fn text<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
     }
 }
 
+/// Why a line was refused to the person who pressed Enter.
+const LINE_LENT: &str = "An agent wrote this line, so it reaches only the agent's folders: write it yourself to use yours";
+
 fn console_command(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let open = flag(params, "open")?;
     let line = text(params, "line")?;
@@ -87,15 +93,22 @@ fn console_command(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String
         }
     }
     if let Some(input) = input {
-        app.view.commands.console.input = input.to_string();
+        let console = &mut app.view.commands.console;
+        if console.input != input || !Reader::here().is_free() {
+            console.input_by = Reader::here();
+        }
+        console.input = input.to_string();
     }
     if clear {
         app.view.commands.console.shown_from = app.session.extensions().log.next_seq();
     }
     if let Some(line) = line {
-        app.view.commands.console.input.clear();
+        let console = &mut app.view.commands.console;
+        let lent = !console.input_by.is_free() && console.input == line && Reader::here().is_free();
+        let rights = if lent { console.input_by.scope() } else { file_access::scope() };
+        console.input.clear();
         // The outcome is in the log the pane shows; the status line gets the error too.
-        console::run_line(app, line)?;
+        for_reader(app, &rights, |app| console::run_line(app, line)).map_err(|e| because(e, &rights, LINE_LENT))?;
     }
     if copy {
         let from = app.view.commands.console.shown_from;

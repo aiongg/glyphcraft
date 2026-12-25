@@ -539,7 +539,7 @@ fn open_one(
             app.session.doc().map_err(|e| e.to_string())?;
         }
     }
-    let Goes { serial, reader, lent } = goes_on.unwrap_or_else(|| {
+    let Goes { serial, reader, mut lent } = goes_on.unwrap_or_else(|| {
         app.dialogs.opened += 1;
         let mut lent = Lent::default();
         for key in &asked {
@@ -548,6 +548,10 @@ fn open_one(
         }
         Goes { serial: app.dialogs.opened, reader: Reader::here(), lent }
     });
+    if spec.command == "script.saveActionSet" {
+        // Its steps come from the Actions window.
+        app.view.actions.rights_of_set().run(|| lent.given_beyond());
+    }
     let mut dialog = OpenDialog {
         id,
         listed,

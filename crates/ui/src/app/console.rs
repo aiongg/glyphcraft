@@ -9,6 +9,7 @@
 //! [`MAX_HISTORY_BYTES`] in all, and a run-style line [`MAX_LINE_COMMANDS`] commands.
 
 use craft::ui::menu::search::{HelpEntry, SearchIndex};
+use glyphcraft_engine::file_access::Reader;
 use glyphcraft_engine::log::CommandLog;
 use glyphcraft_engine::macros::text as macro_text;
 use glyphcraft_engine::text_session::without_window_tabs;
@@ -68,6 +69,8 @@ pub enum About {
 pub struct ConsoleState {
     /// The text in the input line.
     pub input: String,
+    /// Who put it there.
+    pub input_by: Reader,
     /// The lines run, oldest first.
     pub history: Vec<String>,
     /// The pane shows the log entries with this sequence number or more (Clear moves it).
@@ -334,7 +337,10 @@ pub fn run_line(app: &mut GlyphCraftApp, line: &str) -> Result<Value, String> {
     if line.len() > MAX_LINE_BYTES {
         return Err(format!("a console line has at most {MAX_LINE_BYTES} bytes"));
     }
-    app.view.commands.console.remember(line);
+    // The person's empty line offers the history, and what they take from it runs as theirs.
+    if Reader::here().is_free() {
+        app.view.commands.console.remember(line);
+    }
     let before = app.session.extensions().log.next_seq();
     let first = line.split_whitespace().next().unwrap_or_default().chars().take(MAX_ID_BYTES).collect::<String>();
     let steps = parse_line(line);

@@ -69,8 +69,7 @@ impl Lent {
             return Some(first.clone());
         }
         // Agents with other folders filled it in together: what each may do is not what the other may.
-        let nobody = AutomationRoots::for_agents(None, None, None).ok();
-        Some(nobody.map_or_else(|| first.clone(), |roots| Reader::of(&Scope::request(Some(roots)))))
+        Some(nobody().unwrap_or_else(|| first.clone()))
     }
 
     /// The scope in which `tab` runs for the one this thread works for: a confined request always runs with its own rights, and
@@ -83,11 +82,23 @@ impl Lent {
     }
 }
 
+/// Somebody who may use no folder: for what an agent left of whom no more is known.
+pub fn nobody() -> Option<Reader> {
+    AutomationRoots::for_agents(None, None, None).ok().map(|roots| Reader::of(&Scope::request(Some(roots))))
+}
+
+/// `error` of something that ran with `rights`; when those were an agent's and not the ones of who asked for it, with `why`.
+pub fn because(error: String, rights: &Scope, why: &str) -> String {
+    if file_access::is_refusal(&error) && *rights != file_access::scope() { format!("{error}. {why}") } else { error }
+}
+
 /// `error` of a form that ran with the rights of an agent, for the person who pressed OK: which `labels` hold what the agent
 /// gave, and what to do about it.
 pub fn explained(error: &str, labels: &[String], beyond: bool) -> String {
     if beyond {
-        return format!("{error}. An agent chose what this dialog works on, so it reaches only the agent's folders: cancel it and open it yourself");
+        return format!(
+            "{error}. An agent chose what this dialog works on, so it reaches only the agent's folders: cancel it, choose that yourself and open it again"
+        );
     }
     format!("{error}. An agent filled in {}, so this reaches only the agent's folders: change it yourself to use yours", labels.join(", "))
 }
