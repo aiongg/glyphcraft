@@ -551,9 +551,14 @@ fn a_ring_keeps_its_hole_when_it_is_aligned() {
 fn transform_again_repeats_the_last_turn_on_other_paths() {
     let mut s = two_rects();
     run_err(&mut s, "transform.again", json!({"glyph": "A"}));
-    run(&mut s, "transform.scale", json!({"glyph": "A", "shapes": [0], "x": 50, "origin": {"mode": "box", "boxPoint": "bottomLeft"}}));
+    run(
+        &mut s,
+        "transform.scale",
+        json!({"glyph": "A", "shapes": [0], "x": 50, "origin": {"mode": "box", "boxPoint": "bottomLeft"}, "matchLayers": false}),
+    );
     let done = run(&mut s, "transform.again", json!({"glyph": "A", "shapes": [1]}));
     assert_eq!(done["repeated"]["command"], "transform.scale");
+    assert_eq!(done["repeated"]["params"]["matchLayers"], false, "it stays with the one master");
     let nodes = nodes(&mut s, "A");
     assert_eq!((nodes[0][2], nodes[1][0], nodes[1][2]), ((50.0, 50.0), (200.0, 50.0), (225.0, 175.0)));
 }
