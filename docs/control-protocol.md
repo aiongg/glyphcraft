@@ -169,7 +169,7 @@ files are read from both and written to the second. Each is a whole path; with a
 The app's settings folder is never written to, also when it lies inside. The folders go on holding for what a request began
 after the switch is off. `agent.folders` gives them.
 
-**What a request can't do.** No command changes these settings. While Settings are open in the window with places, and until the
+**What a request can't do.** No command changes these settings. No request runs or installs a macro. While Settings are open in the window with places, and until the
 window was drawn without them, every method that presses, types or chooses in the window (`ui.click`, `ui.text`, `ui.set`,
 `ui.menu.invoke`…) is refused, and input that is still on its way is dropped: only the person uses Settings. Pictures and lists of the
 window still work, and so do commands; `settings.set` changes the other settings. A request can open Settings, and close them with
