@@ -343,7 +343,7 @@ fn incompatible_glyphs_block_the_export() {
     let mut f = two_masters();
     f.glyph_mut("a").unwrap().layers[1].shapes.push(rect(10.0));
     let err = compile_variable(&f, None, &Options::default(), &VariableOptions::default()).unwrap_err();
-    assert!(err.to_string().contains("not compatible") && err.to_string().contains('a'), "{err}");
+    assert!(err.to_string().contains("do not match") && err.to_string().contains('a'), "{err}");
 }
 
 /// The compatibility gate checks the glyphs the export holds after Export, Keep and Remove Glyphs.
@@ -369,14 +369,14 @@ fn incompatible_glyph_gate_uses_the_exported_glyph_set() {
     let mut kept = f.clone();
     set(&mut kept, "Keep Glyphs", &["o", "a"]);
     let err = refused(&kept).expect("a kept incompatible glyph is refused");
-    assert!(err.contains("not compatible") && err.contains('o'), "{err}");
+    assert!(err.contains("do not match") && err.contains('o'), "{err}");
 
     let mut added = f;
     added.glyph_mut("o").unwrap().export = false;
     assert!(refused(&added).is_none(), "a glyph that does not export is not checked");
     set(&mut added, "Export Glyphs", &["o"]);
     let err = refused(&added).expect("a glyph Export Glyphs adds is checked");
-    assert!(err.contains("not compatible") && err.contains('o'), "{err}");
+    assert!(err.contains("do not match") && err.contains('o'), "{err}");
     assert_eq!(incompatible_glyphs(&added, None).unwrap().first().map(|(g, _)| g.as_str()), Some("o"));
 }
 
@@ -1020,7 +1020,7 @@ fn cff2_incompatible_glyphs_block_the_export() {
     f.glyph_mut("a").unwrap().layers[1].shapes.push(rect(10.0));
     let var = VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() };
     let err = compile_variable(&f, None, &Options::default(), &var).unwrap_err();
-    assert!(err.to_string().contains("not compatible"), "{err}");
+    assert!(err.to_string().contains("do not match"), "{err}");
 }
 
 /// A one-axis `CFF2` font of one curve glyph whose every coordinate varies over `regions`

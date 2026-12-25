@@ -218,7 +218,7 @@ fn glyph_artwork(s: &mut Session, v: &Value) -> Result<Value> {
                     (svg, bounds, key) = (drawn, json!([r.x0, r.y0, r.x1, r.y1]), json!(id));
                 }
                 Ok(_) => warnings.push(format!("the drawing of `{name}` is larger than {} MB and is left out", MAX_GLYPH_SVG >> 20)),
-                Err(e) => warnings.push(format!("`{name}` is not drawn in colour: {e}")),
+                Err(e) => warnings.push(format!("`{name}` is not drawn in color: {e}")),
             }
         }
         glyphs.push(json!({

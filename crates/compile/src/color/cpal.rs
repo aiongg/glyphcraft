@@ -51,7 +51,7 @@ pub fn build(plan: &CpalPlan, added: &[Rgba], first_name_id: u16, warnings: &mut
     let entries = palettes.first().map_or(0, Vec::len);
     let too_big = || CompileError::Table {
         table: "CPAL",
-        message: format!("{} palettes of {entries} colours are more than the table holds (65,535 colours in all)", palettes.len()),
+        message: format!("{} palettes of {entries} colors are more than the table holds (65,535 colors in all)", palettes.len()),
     };
     let num_entries = u16::try_from(entries).map_err(|_| too_big())?;
     let num_palettes = u16::try_from(palettes.len()).map_err(|_| too_big())?;
@@ -116,7 +116,7 @@ impl Labels {
                 if !self.warned {
                     self.warned = true;
                     warnings.push(format!(
-                        "CPAL: the palette and colour names need more name IDs (up to {LAST_FONT_NAME_ID}) or name table space than is left, so some have no label"
+                        "CPAL: the palette and color names need more name IDs (up to {LAST_FONT_NAME_ID}) or name table space than is left, so some have no label"
                     ));
                 }
                 NO_NAME_ID

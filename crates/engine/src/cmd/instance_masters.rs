@@ -72,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Variable Font Setting",
             [],
             None,
-            "{name?: string = \"Regular\"} add a variable font setting at the end of the export list; each setting exports one variable font with its own properties and custom parameters, so settings need different names → {index, name, warnings: [string]}",
+            "{name?: string = \"Regular\"} add a variable font setting at the end of the list of instances; each setting exports one variable font with its own properties and custom parameters, so settings need different names → {index, name, warnings: [string]}",
             has_doc,
             add_variable_font_setting
         ),

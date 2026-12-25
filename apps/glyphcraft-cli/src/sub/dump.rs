@@ -58,7 +58,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("strict", false, "stop at the first table that cannot be read"),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output file"),
     OptSpec::value("newline", "lf|cr|crlf", "lf", "line ending of the output"),
-    OptSpec::switch("normalize", false, "write the normalised dump: sorted tables, no values that always differ, outlines and layout as text"),
+    OptSpec::switch("normalize", false, "write the normalized dump: sorted tables, no values that always differ, outlines and layout as text"),
     OptSpec::switch("version", true, "with --normalize, keep the version fields (--no-version blanks them)"),
     OptSpec::switch("hints", true, "write stem hints in outline dumps (--no-hints leaves them out)"),
     OptSpec::switch("show-extensions", false, "with --normalize, mark lookups stored as extension lookups"),

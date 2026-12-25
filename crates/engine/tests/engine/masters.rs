@@ -719,7 +719,7 @@ fn removing_a_master_reports_disable_masters_and_pinned_components() {
     .unwrap();
     let r = run(&mut s, "font.master.remove", json!({"masters": ["m02"]}));
     let has = |needle: &str| r["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains(needle));
-    assert!(has("export `Trial`'s parameter `Disable Masters` names the removed master `Bold`"), "{r}");
+    assert!(has("export `Trial`'s parameter `Disable Masters` names the deleted master `Bold`"), "{r}");
     assert!(has("the font's parameter `Variation Font Origin`") && has("components in `b`"), "{r}");
     assert_eq!(disable_masters(&s), &names(&["Bold", "Black"]), "the parameter stays");
     let audit = font(&s).info.user_data.get(fc_keys::AUDIT).unwrap().as_dict().unwrap();

@@ -151,7 +151,7 @@ fn not_applied(key: &str, namespace: Option<&Value>) -> Option<&'static str> {
         SORT_CONTOURS | REVERSE_DIRECTION => None,
         "removeOverlaps" => Some("the export's own setting says whether overlaps are removed"),
         "cubicToQuadratic" => Some("the export's own settings say how curves are converted"),
-        "explodeColorLayerGlyphs" => Some("the export's own colour settings say which layers become glyphs"),
+        "explodeColorLayerGlyphs" => Some("the export's own color settings say which layers become glyphs"),
         "explicitClosingLine" => Some("closing lines are written as the outline format needs them"),
         "skipExportGlyphs" => Some("a glyph's own setting says whether it is exported"),
         _ => Some("only the built-in filters are known"),
