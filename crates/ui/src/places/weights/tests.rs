@@ -455,21 +455,37 @@ fn a_drawing_does_not_begin_again_from_drawings_that_do_not_blend() {
     assert_eq!(steps(&t), before);
 }
 
+/// Gives l strokes as thick as `l` says in every weight, in an advance of 400 and 50 from its left, and o strokes as thick
+/// as `o` says, 90 from its left, or nothing where that is 0.
+fn with_strokes(t: &mut TestApp, l: &[i32], o: &[i32]) {
+    let ids = masters(&t.app.session);
+    let s = &mut t.app.session;
+    for (i, layer) in ids.iter().enumerate() {
+        s.execute("path.addRectangle", &json!({"glyph": "l", "layer": layer, "x": 50, "y": 0, "width": l[i], "height": 700})).unwrap();
+        s.execute("spacing.setWidth", &json!({"glyphs": ["l"], "layer": layer, "value": 400})).unwrap();
+        if !s.font().unwrap().glyph("o").unwrap().layers[i].shapes.is_empty() {
+            s.execute("edit.delete", &json!({"glyph": "o", "layer": layer, "shapes": [0]})).unwrap();
+        }
+        if o[i] > 0 {
+            s.execute("path.addRectangle", &json!({"glyph": "o", "layer": layer, "x": 90, "y": 0, "width": o[i], "height": 500})).unwrap();
+            s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": layer, "value": 400})).unwrap();
+        }
+    }
+    s.execute("glyph.setUnicodes", &json!({"glyphs": ["l"], "unicodes": ["006C"]})).unwrap();
+    t.frames(4);
+}
+
+/// [`boxes`] to the unit.
+fn rounded(t: &TestApp, glyph: &str) -> Vec<(f64, f64, f64)> {
+    boxes(t, glyph).into_iter().map(|(wide, left, right)| (wide.round(), left.round(), right.round())).collect()
+}
+
 /// l is 40 units thick in Regular and 200 in Bold, with the same room at its left and 160 less at its right. A Bold o
 /// that begins again from a Regular one of 60 units changes as l does.
 #[test]
 fn a_bold_that_begins_again_is_as_bold_as_the_letters_that_blend() {
     let mut t = started();
-    let ids = masters(&t.app.session);
-    for (layer, width) in ids.iter().zip([40, 200]) {
-        let s = &mut t.app.session;
-        s.execute("path.addRectangle", &json!({"glyph": "l", "layer": layer, "x": 50, "y": 0, "width": width, "height": 700})).unwrap();
-        s.execute("spacing.setWidth", &json!({"glyphs": ["l"], "layer": layer, "value": 400})).unwrap();
-        s.execute("edit.delete", &json!({"glyph": "o", "layer": layer, "shapes": [0]})).unwrap();
-        s.execute("path.addRectangle", &json!({"glyph": "o", "layer": layer, "x": 90, "y": 0, "width": 60, "height": 500})).unwrap();
-        s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": layer, "value": 400})).unwrap();
-    }
-    t.app.session.execute("glyph.setUnicodes", &json!({"glyphs": ["l"], "unicodes": ["006C"]})).unwrap();
+    with_strokes(&mut t, &[40, 200], &[60, 60]);
     let mut t = with_another_shape(t);
     let before = steps(&t);
     fix(&mut t);
@@ -478,28 +494,100 @@ fn a_bold_that_begins_again_is_as_bold_as_the_letters_that_blend() {
     assert_eq!(boxes(&t, "o"), [(60.0, 90.0, 250.0), (220.0, 90.0, 90.0)]);
 }
 
-/// Black is the last weight, and the line from Regular through Bold would give l 220 units there, where it has 240, and a
-/// right side of 130, where it has 110. An o that would get 150 units on its own line gets 20 more, and 20 less beside it.
+/// Black is the last weight. It is made from Bold, the nearest, and changes as l does from there: 40 units more, all of them
+/// from its right side. The line from Regular through Bold would give it 80 more.
 #[test]
-fn a_last_weight_that_begins_again_is_as_bold_as_the_letters_that_blend() {
+fn a_last_weight_that_begins_again_goes_on_from_the_nearest_as_the_letters_that_blend_do() {
     let mut t = drawn_in(&[0, 1], 2);
-    for (i, layer) in masters(&t.app.session).iter().enumerate() {
-        let s = &mut t.app.session;
-        s.execute("path.addRectangle", &json!({"glyph": "l", "layer": layer, "x": 50, "y": 0, "width": ([40, 200, 240][i]), "height": 700})).unwrap();
-        s.execute("spacing.setWidth", &json!({"glyphs": ["l"], "layer": layer, "value": 400})).unwrap();
-        if i < 2 {
-            s.execute("edit.delete", &json!({"glyph": "o", "layer": layer, "shapes": [0]})).unwrap();
-            s.execute("path.addRectangle", &json!({"glyph": "o", "layer": layer, "x": 90, "y": 0, "width": ([60, 140][i]), "height": 500})).unwrap();
-            s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": layer, "value": 400})).unwrap();
-        }
-    }
-    t.app.session.execute("glyph.setUnicodes", &json!({"glyphs": ["l"], "unicodes": ["006C"]})).unwrap();
-    t.frames(4);
+    with_strokes(&mut t, &[40, 200, 240], &[60, 140, 0]);
     let before = steps(&t);
     click(&mut t, "Redraw from Other Masters");
     assert_eq!(steps(&t), before + 1);
-    let (wide, left, right) = boxes(&t, "o")[2];
-    assert_eq!((wide.round(), left.round(), right.round()), (170.0, 90.0, 140.0));
+    assert_eq!(rounded(&t, "o")[2], (180.0, 90.0, 130.0));
+}
+
+/// An o that is left in Regular alone gets its Bold as l has it, and its Black from that Bold: each bolder than the one before.
+#[test]
+fn a_letter_left_in_one_weight_gets_the_others_in_their_order() {
+    let mut t = drawn_in(&[0], 0);
+    with_strokes(&mut t, &[40, 200, 240], &[60, 0, 0]);
+    click(&mut t, "Redraw from Other Masters");
+    click(&mut t, "Redraw from Other Masters");
+    assert_eq!(rounded(&t, "o"), [(60.0, 90.0, 250.0), (220.0, 90.0, 90.0), (260.0, 90.0, 50.0)]);
+}
+
+/// A Bold as thin as the Regular was not drawn for its weight, and an l that is thinner in Black says that o would be too. Either
+/// way the two weights are named, and nothing is made.
+#[test]
+fn a_drawing_that_would_not_stand_in_the_order_of_the_weights_is_not_made() {
+    for (l, o, why) in
+        [([40, 200, 240], [140, 140, 0], "Bold is no bolder than Regular"), ([40, 200, 180], [60, 140, 0], "Black would be no bolder than Bold")]
+    {
+        let mut t = drawn_in(&[0, 1], 2);
+        with_strokes(&mut t, &l, &o);
+        let before = steps(&t);
+        let button = element(&mut t, why);
+        t.call("ui.click", json!({"element": button}));
+        t.frames(4);
+        assert_eq!((steps(&t), boxes_or_none(&t, "o", 2)), (before, None), "{why}");
+    }
+}
+
+/// The box of a letter in one drawing, `None` for an empty one.
+fn boxes_or_none(t: &TestApp, glyph: &str, layer: usize) -> Option<usize> {
+    let font = t.app.session.font().unwrap();
+    Some(font.glyph(glyph).unwrap().layers[layer].shapes.len()).filter(|n| *n > 0)
+}
+
+/// A number would take the place of the link, in every weight of the letter.
+#[test]
+fn a_side_that_follows_another_letter_still_does_once_the_drawing_begins_again() {
+    use glyphcraft_spacing::{Field, effective_key};
+    let mut t = drawn_in(&[0, 1], 2);
+    with_strokes(&mut t, &[40, 200, 240], &[60, 140, 0]);
+    let black = masters(&t.app.session)[2].clone();
+    let s = &mut t.app.session;
+    s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["l"], "layer": black, "value": 30})).unwrap();
+    s.edit("a link", |font| {
+        font.glyph_mut("o")?.info.metrics_keys.left = Some("=l".into());
+        Ok(())
+    })
+    .unwrap();
+    t.frames(4);
+    click(&mut t, "Redraw from Other Masters");
+    assert_eq!(rounded(&t, "o")[2].1, 30.0);
+    let font = t.app.session.font().unwrap();
+    let o = font.glyph("o").unwrap();
+    assert!(o.layers.iter().all(|layer| effective_key(o, layer, Field::Left).is_some()));
+}
+
+/// The l in it is as bold as l is and stays where it is; the bar across it goes along with the room, which is that of l.
+#[test]
+fn a_letter_of_another_one_and_a_path_takes_its_room_from_that_one() {
+    let mut t = drawn_in(&[0, 1], 2);
+    with_strokes(&mut t, &[40, 200, 240], &[0, 0, 0]);
+    let ids = masters(&t.app.session);
+    let s = &mut t.app.session;
+    s.execute("spacing.setWidth", &json!({"glyphs": ["l"], "layer": ids[2], "value": 480})).unwrap();
+    for layer in &ids[..2] {
+        s.execute("path.addRectangle", &json!({"glyph": "o", "layer": layer, "x": 300, "y": 200, "width": 60, "height": 60})).unwrap();
+        s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": layer, "value": 400})).unwrap();
+    }
+    s.edit("an l in it", |font| {
+        for layer in font.glyph_mut("o")?.layers.iter_mut().take(2) {
+            layer.shapes.push(Shape::Component(Component::new("l", 0.0, 0.0)));
+        }
+        Ok(())
+    })
+    .unwrap();
+    t.frames(4);
+    click(&mut t, "Redraw from Other Masters");
+    let font = t.app.session.font().unwrap();
+    let black = &font.glyph("o").unwrap().layers[2];
+    let [Shape::Path(bar), Shape::Component(l)] = black.shapes.as_slice() else { panic!("{:?}", black.shapes) };
+    let middle = bar.nodes.iter().map(|n| n.x).sum::<f64>() / bar.nodes.len() as f64;
+    assert_eq!((black.width, l.affine().as_coeffs()[4]), (480.0, 0.0));
+    assert!((middle - 396.0).abs() <= 2.0, "330 of 400 is 396 of 480, not {middle}");
 }
 
 #[test]
