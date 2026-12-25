@@ -190,12 +190,12 @@ chooses: a node, a handle, a path, a component, an anchor, a guide, a hint, and 
 After the form of anything drawn come the curve of a node between masters (`between.rs`) and the colors (`color.rs`). The
 menu of the panel has the stored selections (`edit/panels/stored.rs`).
 
-- What a thing *is* goes to every weight: line or curve, the start point, the kind of a corner, the ends of a line, the
-  component. *Numbers*, and the name of an anchor, are those of the held weight, or with Edit All Masters on of every
-  weight with the same drawing. Corner or smooth goes to every weight while points move there too.
-- An intermediate drawing, a version, a color layer and a background stand for themselves: what Properties, Transform and
-  a dialog opened for one change goes nowhere else, whatever Edit All Masters says. An intermediate drawing whose points no longer match
-  then stands in the list of Compatibility.
+- What a thing *is* goes to every weight that matches ("Which masters a command changes"): line or curve, the start point, the kind of a corner, the ends of a line, the
+  component, the name of an anchor. *Numbers* are those of the held weight, or with Edit All Masters on of every weight with
+  the same drawing. Corner or smooth goes to every weight while points move there too.
+- A version, a color layer and a background stand for themselves: what Properties, Transform and a dialog opened for one
+  change goes nowhere else, whatever Edit All Masters says. On an intermediate drawing numbers do the same, while what a thing
+  *is* goes to the masters too, since they are calculated together.
 - A corner that was cut stays a corner: selected by either of its nodes, or by a double click on its arc, it gets another
   kind or size, or becomes sharp, also after the file was closed. Its first node keeps a record of the corner
   (`corner_made.rs` of the engine), which counts while the points of the corner stand to each other as it says. A corner
@@ -203,6 +203,32 @@ menu of the panel has the stored selections (`edit/panels/stored.rs`).
 - The slider of a round corner and of an ink trap ends with the largest size that changes something.
 - X, Y, W and H also take a change: `+10`, `+5%`, `105%`. `-10` is a change in W and H and a place in X and Y.
 - Things that differ show `–`.
+
+**Which masters a command changes**
+
+The weights between two masters are calculated from them, which works only while both are built the same way.
+`shell/every_master.rs` sends what a person does; the engine (`cmd/every_master.rs`) has the list of the commands that build and
+says how each goes to the other masters.
+
+| What one does | Goes to |
+|---|---|
+| Changes how the glyph is built: components, anchors, nodes, the order of shapes, start and direction of a path, flips, quarter turns, booleans, corners | every master that matches |
+| Draws, erases or cuts with a tool | the master in use, or with Edit All Masters every one that matches |
+| Moves, scales, turns by another angle, Center in Width, Auto Space | the same; the last two measure each master by itself, matching or not |
+| Deletes everything that is drawn | the master in use |
+| Creates a composite | every master, whatever is drawn there; the message names those whose own drawing was replaced |
+| Works on a background, a color layer or a version | that layer |
+| Works on an intermediate layer | what builds goes to the masters too; what moves stays on it |
+| Works on an alternate | what builds goes to the alternates of the same range |
+
+- A master that is built differently is left alone, and the message names it. No command takes a part of it by its place in
+  the list, which may be another shape there.
+- The Knife with Edit All Masters cuts the same segments at the same share of their length, not along the same line.
+- "In Regular Only", with the name of the master in use, is the second way: a submenu at the end of Glyph, Path and the
+  context menu, Alt or a right click on a button, a button in the message. Its parameter is `matchLayers: false`, which a panel
+  that repairs one master sends as well.
+- Scripts, the CLI, MCP and the control channel are not touched by this: a command there changes the layers it names, unless
+  its `command.batch` asks for `everyMaster`.
 
 **What a panel promises**
 
@@ -363,7 +389,7 @@ moves the hints (`tools/src/hint.rs`), and the letter shows pale and without its
 held hint or instruction, as it does with the curve of a point under Curve interpolation; the letter's sections follow.
 
 **The options bar** (`edit/bar.rs`) has the options of the tool at the left, which scroll sideways in a narrow window, and
-at the right the same five buttons for every tool: Edit All Masters, Show Stems, Snap to Grid, Snap to Outlines, the eye.
+at the right the same five buttons for every tool: Edit All Masters (with its name beside it where the window is wide), Show Stems, Snap to Grid, Snap to Outlines, the eye.
 They are settings of the window. Snap to Grid is off: every command rounds to the grid of the font (`common::grid`), which
 is set in Font Info.
 A tool writes its part in `Tool::options` with the parts of `bar.rs`; those of the drawing tools are in `outline/bars.rs`.
