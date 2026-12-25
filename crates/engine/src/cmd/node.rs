@@ -99,7 +99,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Convert Segment to Curve",
             [],
             None,
-            "{glyph: name, layer?: id, side?, segments: [[shape, node]] (or segment: [shape, node]), orthogonal?: bool} turns each straight segment into a curve with handles at a third and two thirds of it (one handle at the middle of a quadratic one); the outline keeps its shape. The curve is quadratic in a path with quadratic segments, and in a path without curves when the layer's curves, else the font's, are. `orthogonal: true` bends a diagonal segment into a quarter of an oval instead: one handle horizontal and one vertical, the way round that continues the neighbouring segments better. Curve segments are left alone → {selection}",
+            "{glyph: name, layer?: id, side?, segments: [[shape, node]] (or segment: [shape, node]), orthogonal?: bool} turns each straight segment into a curve with handles at a third and two thirds of it (one handle at the middle of a quadratic one); the outline keeps its shape. The curve is quadratic in a path with quadratic segments, and in a path without curves when the layer's curves, else the font's, are. `orthogonal: true` bends a diagonal segment into a quarter of an oval instead: one handle horizontal and one vertical, the way round that continues the neighboring segments better. Curve segments are left alone → {selection}",
             has_doc,
             convert_segment_to_curve
         )
@@ -132,7 +132,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Delete and Break",
             [],
             Some("Shift+Delete"),
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} removes each named node with the segments on both sides of it, leaving the path open there. Two neighbouring named nodes, a named segment, or a named handle of a segment remove only that segment. What is left becomes open paths → {selection}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} removes each named node with the segments on both sides of it, leaving the path open there. Two neighboring named nodes, a named segment, or a named handle of a segment remove only that segment. What is left becomes open paths → {selection}",
             has_doc,
             delete_and_break
         )

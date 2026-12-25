@@ -150,7 +150,7 @@ fn run_filter(s: &mut Session, v: &Value, f: &'static dyn Filter) -> Result<Valu
         None
     };
     let masters = master_data(font);
-    let angles = glyph_angles(font, &scope, &s.glyph_data()?);
+    let angles = glyph_angles(font, &scope, &*s.glyph_data()?);
     let step = grid(font);
     let font_quadratic = font.draws_quadratic();
     let out = s.edit(f.label(), |font| {

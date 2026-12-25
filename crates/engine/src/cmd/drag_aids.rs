@@ -47,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Servant Node",
             ["Path", "Nodes"],
             None,
-            "{glyph: name, layer?: id, side?, points: [[shape, node]], axis: \"x\" | \"y\" | \"both\" | \"none\"} declares the on-curve nodes among the points servants on that axis: when a neighbouring node is moved in Edit View they follow in proportion on that axis, with Power Nudge on or off. none clears the declaration → {selection, servants: number of nodes changed}",
+            "{glyph: name, layer?: id, side?, points: [[shape, node]], axis: \"x\" | \"y\" | \"both\" | \"none\"} declares the on-curve nodes among the points servants on that axis: when a neighboring node is moved in Edit View they follow in proportion on that axis, with Power Nudge on or off. none clears the declaration → {selection, servants: number of nodes changed}",
             has_doc,
             set_servant_node
         )

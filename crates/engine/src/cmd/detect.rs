@@ -1353,7 +1353,7 @@ fn detect_composites(s: &mut Session, value: &Value) -> Result<Value> {
         if changed {
             out.glyphs.push(name.clone());
             if per_layer.windows(2).any(|w| w.first() != w.get(1)) {
-                warnings.push(format!("glyph `{name}`: its layers got different components, so its masters may no longer be compatible"));
+                warnings.push(format!("glyph `{name}`: its layers got different components, so its masters may no longer match"));
             }
         }
     }
@@ -1441,7 +1441,7 @@ fn detect_component(s: &mut Session, value: &Value) -> Result<Value> {
             return Err(p.bad(format!("{why} no glyph whose whole outline equals the chosen paths")));
         };
         let (mut new_layer, placed, done) = replace_paths(layer, &t.glyph, &[(which, component(&base_name, affine))]);
-        settle_alignment(font, r.glyph, &mut new_layer, &placed, opts.tolerance, &mut AnchorCache::new(&s.glyph_data()?));
+        settle_alignment(font, r.glyph, &mut new_layer, &placed, opts.tolerance, &mut AnchorCache::new(&*s.glyph_data()?));
         t.layer = Some(layer.id.clone());
         t.shapes = placed;
         (new_layer, base_name, affine, done)

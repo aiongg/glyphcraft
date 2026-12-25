@@ -344,7 +344,7 @@ fn incompatible_glyphs_block_the_export() {
     let mut f = two_masters();
     f.glyph_mut("a").unwrap().layers[1].shapes.push(rect(10.0));
     let err = compile_variable(&f, None, &Options::default(), &VariableOptions::default()).unwrap_err();
-    assert!(err.to_string().contains("not compatible") && err.to_string().contains('a'), "{err}");
+    assert!(err.to_string().contains("do not match") && err.to_string().contains('a'), "{err}");
 }
 
 /// The compatibility gate checks the glyphs the export holds after Export, Keep and Remove Glyphs.
@@ -370,14 +370,14 @@ fn incompatible_glyph_gate_uses_the_exported_glyph_set() {
     let mut kept = f.clone();
     set(&mut kept, "Keep Glyphs", &["o", "a"]);
     let err = refused(&kept).expect("a kept incompatible glyph is refused");
-    assert!(err.contains("not compatible") && err.contains('o'), "{err}");
+    assert!(err.contains("do not match") && err.contains('o'), "{err}");
 
     let mut added = f;
     added.glyph_mut("o").unwrap().export = false;
     assert!(refused(&added).is_none(), "a glyph that does not export is not checked");
     set(&mut added, "Export Glyphs", &["o"]);
     let err = refused(&added).expect("a glyph Export Glyphs adds is checked");
-    assert!(err.contains("not compatible") && err.contains('o'), "{err}");
+    assert!(err.contains("do not match") && err.contains('o'), "{err}");
     assert_eq!(incompatible_glyphs(&added, None).unwrap().first().map(|(g, _)| g.as_str()), Some("o"));
 }
 
@@ -599,7 +599,7 @@ fn a_virtual_master_extends_an_axis_for_intermediate_layers() {
     for m in Arc::make_mut(&mut f.masters) {
         m.location.set(f.axes[1].id, 700.0);
     }
-    let entry = glyphcraft_interp::params::VirtualMasterEntry { coordinates: PerAxis::as_read(vec![("Cap".into(), 800.0)]) };
+    let entry = glyphcraft_interp::params::VirtualMasterEntry { coordinates: vec![("Cap".into(), 800.0)] };
     let params = glyphcraft_interp::params::set_virtual_masters(&f.info.params, &[entry]).unwrap();
     Arc::make_mut(&mut f.info).params = params;
     {
@@ -1021,7 +1021,7 @@ fn cff2_incompatible_glyphs_block_the_export() {
     f.glyph_mut("a").unwrap().layers[1].shapes.push(rect(10.0));
     let var = VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() };
     let err = compile_variable(&f, None, &Options::default(), &var).unwrap_err();
-    assert!(err.to_string().contains("not compatible"), "{err}");
+    assert!(err.to_string().contains("do not match"), "{err}");
 }
 
 /// A one-axis `CFF2` font of one curve glyph whose every coordinate varies over `regions`
@@ -1873,7 +1873,8 @@ fn a_curve_fades_along_the_other_axes_as_in_instances() {
     let mut f = two_masters();
     let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Axis::default() };
     f.axes = vec![axis("Weight", "wght"), axis("Width", "wdth")].into();
-    let master = |id: &str, location: [f64; 2]| Master { id: id.into(), name: id.into(), location: location.to_vec(), ..Master::default() };
+    let master =
+        |id: &str, location: [f64; 2]| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(location.to_vec()), ..Master::default() };
     f.masters = Arc::new(vec![
         master("thin", [100.0, 0.0]),
         master("black", [900.0, 0.0]),

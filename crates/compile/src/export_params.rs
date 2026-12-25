@@ -504,7 +504,7 @@ pub(crate) fn renamed_source(font: &Font, params: &Params, data: Option<&GlyphDa
     let pairs: Vec<(String, String)> = moved.iter().map(|(old, new)| (old.name.clone(), new.name.clone())).collect();
     let mut out = font.clone();
     if let Err(e) = glyphcraft_model::rename_glyphs(&mut out, &pairs) {
-        warnings.push(format!("`{RENAME_GLYPHS}`: hints, colours and other data kept by glyph name were not renamed: {e}"));
+        warnings.push(format!("`{RENAME_GLYPHS}`: hints, colors and other data kept by glyph name were not renamed: {e}"));
         return None;
     }
     // A variation sequence, like a code point, stays with the name.

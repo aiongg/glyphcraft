@@ -509,7 +509,7 @@ impl DrawTool {
     /// changed its path. Ends it when the path is gone.
     fn refresh(&mut self, cx: &Context<'_>) {
         let scene = cx.scene;
-        match self.drawing.and_then(|d| self.follow(scene, d)) {
+        match self.drawing.and_then(|d| self.found_again(scene, d)) {
             Some((d, end, other)) => self.resume(d, Some(end), Some(other), scene.layer.shapes.len()),
             None => self.stop(),
         }
@@ -545,7 +545,7 @@ impl DrawTool {
     /// end node; a path of another index that has the other end node and a node count the drawing
     /// had; else the path at its index with its node count (moved as a whole), in a layer with as many shapes as
     /// before: after a deletion another path has that index.
-    fn follow(&self, scene: &Scene, d: Drawing) -> Option<(Drawing, Point, Point)> {
+    fn found_again(&self, scene: &Scene, d: Drawing) -> Option<(Drawing, Point, Point)> {
         let is = |known: Option<Point>, p: Point| known.is_some_and(|q| dist(p, q) <= SAME_PLACE);
         let found = |shape: usize, (count, end, other): (usize, Point, Point)| {
             let pending = if count == d.count || is(self.end_pos, end) { d.pending } else { self.trail.get(&count).copied().flatten() };

@@ -695,8 +695,8 @@ mod tests {
     fn layer_data_round_trips() {
         use glyphcraft_model::plist::{Dict, Value};
         use glyphcraft_model::{
-            Anchor, Annotation, AxisRule, Background, ColorLabel, Extra, Family, Guide, Hint, Image, Layer, PaletteEntry, Path, Shape, SmartPole,
-            Transform, UserData,
+            Anchor, Annotation, AxisRule, Background, ColorLabel, Extra, Family, Guide, Hint, Image, Layer, PaletteEntry, Path, PerAxis, Shape,
+            SmartPole, Transform, UserData,
         };
         let mut font = Font::new("Layers");
         {

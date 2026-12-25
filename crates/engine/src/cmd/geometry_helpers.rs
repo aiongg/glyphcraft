@@ -57,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Space Points Evenly",
             ["Path", "Align Points"],
             None,
-            "{glyph: name, layer?: id, side?, points: [[shape, node]], byRegion?: bool = false, within?: units = 100 (0 to 10000)}. Three or more points: along the axis where they spread most, the lowest and highest stay and the others go to equal steps between them, in their order. byRegion: points whose axis coordinates are at most `within` apart form a region, and each region moves as one so that the centers of the regions are equally spaced (three regions or more). One on-curve node: it moves along the line through its two on-curve neighbours to the middle between them, keeping its distance from that line. An on-curve node's handles move with it unless they are listed too; moved points are rounded to the grid → {axis?: \"x\" | \"y\", selection}",
+            "{glyph: name, layer?: id, side?, points: [[shape, node]], byRegion?: bool = false, within?: units = 100 (0 to 10000)}. Three or more points: along the axis where they spread most, the lowest and highest stay and the others go to equal steps between them, in their order. byRegion: points whose axis coordinates are at most `within` apart form a region, and each region moves as one so that the centers of the regions are equally spaced (three regions or more). One on-curve node: it moves along the line through its two on-curve neighbors to the middle between them, keeping its distance from that line. An on-curve node's handles move with it unless they are listed too; moved points are rounded to the grid → {axis?: \"x\" | \"y\", selection}",
             has_doc,
             space_points
         )
@@ -77,7 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Make Arc",
             ["Path", "Curves"],
             None,
-            "{glyph: name, layer?: id, side?, segments?: [[shape, node]], ends?: [[shape, node], [shape, node]]}. Each segment becomes an elliptical arc between its two nodes that leaves the first along the direction the path arrives there and reaches the second along the direction the path leaves there (at an open end without a neighbouring segment, the segment's own direction). Where those two tangent lines meet ahead of the nodes, the arc is a quarter of the ellipse they frame (a quarter circle when they meet square and at equal distances); where the directions are opposite, it is half an ellipse with a new node in the middle. Any other pair of directions has no such arc and refuses. The result is cubic, rounded to the grid; both nodes become smooth where a neighbouring segment gave the direction. `ends` instead of `segments` names two open ends, of two open paths or both ends of one, and joins them with the arc a segment between them would become, by the same rule: the two paths become one at the lower shape index, or the one path closes; ends that lie on each other refuse. One undo step → {selection: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, segments?: [[shape, node]], ends?: [[shape, node], [shape, node]]}. Each segment becomes an elliptical arc between its two nodes that leaves the first along the direction the path arrives there and reaches the second along the direction the path leaves there (at an open end without a neighboring segment, the segment's own direction). Where those two tangent lines meet ahead of the nodes, the arc is a quarter of the ellipse they frame (a quarter circle when they meet square and at equal distances); where the directions are opposite, it is half an ellipse with a new node in the middle. Any other pair of directions has no such arc and refuses. The result is cubic, rounded to the grid; both nodes become smooth where a neighboring segment gave the direction. `ends` instead of `segments` names two open ends, of two open paths or both ends of one, and joins them with the arc a segment between them would become, by the same rule: the two paths become one at the lower shape index, or the one path closes; ends that lie on each other refuse. One undo step → {selection: {glyph, layer, shapes}}",
             has_doc,
             make_arc
         )
@@ -581,9 +581,9 @@ fn space_points(s: &mut Session, v: &Value) -> Result<Value> {
                     None
                 };
                 let (Some(prev), Some(next)) = (on_side(false), on_side(true)) else {
-                    return Err(p.bad("the node needs an on-curve neighbour on each side"));
+                    return Err(p.bad("the node needs an on-curve neighbor on each side"));
                 };
-                let to = gh::centre_between(prev, at((*sh, *n))?, next).ok_or_else(|| p.bad("the node's two neighbours are at the same place"))?;
+                let to = gh::centre_between(prev, at((*sh, *n))?, next).ok_or_else(|| p.bad("the node's two neighbors are at the same place"))?;
                 (vec![((*sh, *n), round_point(to, step))], None)
             }
             [_, _] => return Err(p.bad("give one on-curve node, or three or more points")),

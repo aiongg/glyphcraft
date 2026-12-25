@@ -24,7 +24,6 @@ use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, MAX_GENERATED_
 use glyphcraft_io_ufo::ufo::FilesFrom;
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_model::SourceFormat;
-use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Family, Font, Instance, Kerning, Layer, Master, MetricValue};
 use serde_json::json;
 
@@ -72,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Variable Font Setting",
             [],
             None,
-            "{name?: string = \"Regular\"} add a variable font setting at the end of the export list; each setting exports one variable font with its own properties and custom parameters, so settings need different names → {index, name, warnings: [string]}",
+            "{name?: string = \"Regular\"} add a variable font setting at the end of the list of instances; each setting exports one variable font with its own properties and custom parameters, so settings need different names → {index, name, warnings: [string]}",
             has_doc,
             add_variable_font_setting
         ),

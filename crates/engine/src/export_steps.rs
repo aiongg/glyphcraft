@@ -466,7 +466,7 @@ fn take_compatible(mut font: Font, again: &Font, setting: Option<usize>, broken:
         let list = taken.iter().take(MAX_NAMED_GLYPHS).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
         let more = taken.len().saturating_sub(MAX_NAMED_GLYPHS);
         let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
-        warnings.push(format!("Offset Curve left the masters of {list}{rest} incompatible, so it ran with Keep Compatible on these glyphs"));
+        warnings.push(format!("after Offset Curve the masters of {list}{rest} no longer matched, so it ran with Keep Compatible on these glyphs"));
     }
     font
 }

@@ -512,7 +512,7 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
             for f in findings.iter().filter(|f| f.code == "contour-order") {
                 let order = &f.location.order;
                 if moved_to.is_some() || order.len() != layer.shapes.len() {
-                    out.skipped.push((f.check, "the result does not say how to make the masters compatible".to_string()));
+                    out.skipped.push((f.check, "the result does not say how to make the masters match".to_string()));
                     continue;
                 }
                 let mut inverse = vec![0; order.len()];
@@ -538,7 +538,7 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
                     _ => None,
                 };
                 let Some((shape, node)) = start else {
-                    out.skipped.push((f.check, "the result does not say how to make the masters compatible".to_string()));
+                    out.skipped.push((f.check, "the result does not say how to make the masters match".to_string()));
                     continue;
                 };
                 let shape = moved_to.as_ref().and_then(|m| m.get(shape).copied()).unwrap_or(shape);

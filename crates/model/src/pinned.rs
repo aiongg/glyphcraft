@@ -272,7 +272,7 @@ impl Drawing<'_> {
         if let Some(first) = shapes.next()
             && shapes.any(|s| s != first)
         {
-            return Err(format!("the masters of `{}` are not compatible", base.name));
+            return Err(format!("the masters of `{}` do not match", base.name));
         }
         let rows: Vec<Vec<f64>> = drawn.iter().map(|paths| paths.iter().flat_map(|p| p.from_start().flat_map(|n| [n.x, n.y])).collect()).collect();
         let values = sources.model.interpolate(&sources.at, &rows).map_err(|e| format!("`{}` cannot be interpolated: {e}", base.name))?;

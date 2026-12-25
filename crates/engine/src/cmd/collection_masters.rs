@@ -154,7 +154,7 @@ pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
         masters.push(Master {
             id: id.clone(),
             name,
-            location: place(m.weight, m.width),
+            location: PerAxis::as_read(place(m.weight, m.width)),
             metric_values: values,
             stem_values: if stems { own.stem_values.clone() } else { Vec::new() },
             number_values: if numbers { own.number_values.clone() } else { Vec::new() },

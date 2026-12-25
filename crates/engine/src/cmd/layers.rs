@@ -348,7 +348,7 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
         let Some(g) = font.glyph(name) else { continue };
         for l in g.layers.iter().filter(|l| ids.contains(&l.id)) {
             if l.is_master_layer() {
-                return Err(p.bad(format!("layer `{}` of glyph `{name}` is a master layer: it is removed with its master", l.id)));
+                return Err(p.bad(format!("layer `{}` of glyph `{name}` is a master layer: it is deleted with its master", l.id)));
             }
             found.insert(l.id.clone());
         }

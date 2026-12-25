@@ -261,7 +261,7 @@ impl SmallCaps<'_> {
         let (lower_tag, upper_tag) = self.tags;
         if let Some((upper, lower)) = case_pair(c) {
             let Some(upper_name) = self.cps.get(&u32::from(upper)) else {
-                return Err(format!("the font has no capital {}", upper.escape_unicode()));
+                return Err(format!("the font has no uppercase {}", upper.escape_unicode()));
             };
             let lower_glyph = self.cps.get(&u32::from(lower));
             let lower_name = lower_glyph.cloned().unwrap_or_else(|| self.data.nice_name(u32::from(lower)));
@@ -277,7 +277,7 @@ impl SmallCaps<'_> {
             return Ok(Plan { name: derived, source: upper_name.clone(), lowercase: false, lines });
         }
         if !is_symbol(self.data, cp) {
-            return Err("not a letter with a capital and a lowercase form".into());
+            return Err("not a letter with an uppercase and a lowercase form".into());
         }
         if !self.symbols {
             return Err("not a letter; turn on includeSymbols for figures, punctuation and symbols".into());

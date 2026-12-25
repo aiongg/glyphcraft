@@ -130,7 +130,7 @@ pub(in crate::cmd) fn carry(s: &mut Session, p: &Params, before: Before, reply: 
             continue;
         }
         let shapes = signature(old.parts(LayerSide::Foreground));
-        let done = s.edit("Add to Every Weight", |font| {
+        let done = s.edit("Add to Every Master", |font| {
             let widths: Vec<f64> = layers.iter().map(|id| new_layer_width(font, data.as_deref(), &was.name, id)).collect();
             let mut glyph = font.glyph_mut(&was.name)?;
             let mut done = Vec::new();

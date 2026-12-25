@@ -241,7 +241,7 @@ fn a_chosen_name_stays_and_is_named() {
         let now = if *key == ENTRY { entry.params.get(ENTRY).and_then(Plist::as_str) } else { entry.properties.value(key) };
         assert_eq!(now, Some(*expected), "{what}");
         let own = expected.split_once("; ").map_or(*expected, |(_, name)| name);
-        let is_named = |w: &String| w.contains(STAYS) && w.contains(&format!("{key} `{own}` of the export entry"));
+        let is_named = |w: &String| w.contains(STAYS) && w.contains(&format!("{key} `{own}` of the instance"));
         assert_eq!(said.iter().any(is_named), *named, "{what}: {said:?}");
         assert_eq!(said.iter().any(|w| w.contains("at most 63 characters")), *expected == cut, "{what}: {said:?}");
     }
@@ -381,7 +381,7 @@ fn names_from_above_that_an_entry_outgrows() {
         let said = rename(&mut s, true, to);
         assert_eq!(font(&s).instances[0].properties.value("postscriptFontName"), own, "{to}");
         for words in [STAYS, "at most 63 characters"] {
-            let named = said.iter().any(|w| w.contains(words) && w.contains("of the export entry"));
+            let named = said.iter().any(|w| w.contains(words) && w.contains("of the instance"));
             assert_eq!(named, says == Some(words), "{to}: {said:?}");
         }
     }
