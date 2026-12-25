@@ -23,7 +23,8 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   on the axes takes the lines along that stand at it, and Undo brings them back (`Action::Changed` in `crates/window`).
 - **A line moves only when somebody moves that line**: with the strip, the key of a master, a number at its label or in
   Properties (`Canvas::lead_line`), all of which end in `Canvas::move_to`. There is no way to lead all lines at once. Opening a
-  letter, a pair or a word at a place moves none (below).
+  letter, a pair or a word at a place moves none (below). Undo and Redo of a drawing out of sight are the exception: where no line
+  stands at that drawing, a line that has the letter goes there (`PlaceCx::move_to`), without an undo step.
 - **A text whose rows have places of their own** (Show All Masters): on an axis where all rows have the same value a change moves
   all of them. Where they differ, a row that stands at the new place is held instead, and without one the held row goes there
   (`Stack::move_to`). A drag counts at its end: until then the row shows the value and passes over the others
@@ -754,7 +755,7 @@ for it shows its letters unshaped (`Text::plain`) until somebody writes in it.
 stands there and has it is taken, the row in use before others (`Canvas::away`); where none does, it comes in an offered line
 at that place. No line moves. This holds for the letter one has already, for a letter in its word (`Canvas::go_in_word`) and
 for a pair (`Kern::go_to`), whoever asks: a panel of Edit (`Canvas::open_letter`), Checks, Proof, Masters or a command. Undo of
-a change out of sight goes the same way to the drawing that changed. A master chosen without a letter, on the strip, in
+a change out of sight goes to a line at the drawing that changed, else takes a line that has the letter there, else offers one. A master chosen without a letter, on the strip, in
 Properties or on a screen that is linked beside Edit, moves the line in use; on a screen that is not linked, or that shows
 instead of Edit, it moves none.
 
