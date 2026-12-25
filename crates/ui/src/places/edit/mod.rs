@@ -2529,6 +2529,10 @@ impl Place for Edit {
             kern.select_group(cx);
             return true;
         }
+        if self.draws_letters() {
+            // What the command selects is of the last glyph. While that one is let go of, Delete is for the line.
+            self.canvas.select_again(cx);
+        }
         self.tool(|tool, canvas| tool.select_all(canvas, cx)).unwrap_or(false)
     }
 
