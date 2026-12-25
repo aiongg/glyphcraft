@@ -800,7 +800,7 @@ fn stems_another_tool_took_out_of_one_source_or_gave_it_are_taken() {
         ufos
     };
     let back = designspace::read(&out.document, &with(&bare)).unwrap();
-    assert_eq!(back.masters[1].stem_values, Vec::<f64>::new());
+    assert!(back.masters[1].stem_values.is_empty(), "{:?}", back.masters[1].stem_values);
     assert_eq!((&back.stems, &back.masters[0].stem_values), (&font.stems, &font.masters[0].stem_values), "the other source keeps its own");
 
     // Saved without them, and another tool adds them.

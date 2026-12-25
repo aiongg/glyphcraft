@@ -694,7 +694,7 @@ pub struct Master {
     pub id: MasterId,
     pub name: SmolStr,
     pub location: Vec<DesignCoord>,                // parallel to Font::axes; DesignCoord allows (x, y)
-    pub metric_values: Vec<MetricValue>,           // {pos, over}; parallel to MetricDefs::metrics
+    pub metric_values: Vec<MetricValue>,           // {pos, over}; in a file parallel to MetricDefs::metrics, in memory by the id of the metric
     pub stem_values: Vec<f64>,
     pub number_values: Vec<f64>,
     pub guides: Vec<Guide>,                        // global guides

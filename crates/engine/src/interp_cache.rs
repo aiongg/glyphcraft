@@ -878,9 +878,9 @@ fn same_font_level(a: &Font, b: &Font) -> bool {
         && same(&a.masters, &b.masters)
         && same(&a.instances, &b.instances)
         && same(&a.info, &b.info)
-        && same(&a.metrics, &b.metrics)
-        && same(&a.stems, &b.stems)
-        && same(&a.numbers, &b.numbers)
+        && a.metrics == b.metrics
+        && a.stems == b.stems
+        && a.numbers == b.numbers
 }
 
 /// Whether two fonts of the same font level ([`same_font_level`]) are also alike in the rest of what

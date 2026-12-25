@@ -222,6 +222,24 @@ mod tests {
                 assert_eq!(self.lists(&next), [[1.0, 2.0, 9.0]], "the value goes along");
             }
         }
+
+        fn written_back_is_no_change(&self) {
+            let before = self.font(&["a", "b"], &[&[1.0, 2.0]]);
+            let mut font = before.clone();
+            let same = K::defs(&font)[1].clone();
+            K::defs_mut(&mut font).edit()[1] = same;
+            assert!(!K::defs(&font).shares(K::defs(&before)) && font.same_as(&before));
+            assert!(self.font(&["a", "b"], &[&[1.0, 2.0]]).same_as(&before), "a font read by itself");
+            K::defs_mut(&mut font).edit().swap(0, 1);
+            assert!(!font.same_as(&before));
+        }
+    }
+
+    #[test]
+    fn a_definition_written_back_as_it_was_changes_nothing() {
+        METRICS.written_back_is_no_change();
+        STEMS.written_back_is_no_change();
+        NUMBERS.written_back_is_no_change();
     }
 
     #[test]
