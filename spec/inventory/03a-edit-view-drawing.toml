@@ -3227,7 +3227,7 @@ milestone = "M3"
 summary = "Canvas context-menu command that adds a local guide to the displayed layer: horizontal through the clicked position, or, when exactly two nodes are selected, running through those two nodes."
 ref = "Edit View › Local & Global Guides"
 status = "handbook"
-notes = "The position given is rounded to the font's grid; a guide through two points keeps their exact positions. The angle is in degrees counter-clockwise from horizontal, kept from 0 to 360. In the canvas context menu, right-clicking off a guide offers Add Guide through the click, or through the two selected nodes, and selects the new guide; right-clicking a guide lists the `canvas.guide` commands that fit its state (Lock or Unlock, Make Global or Make Local; only Unlock on a locked guide) and Guide Properties…. Documented but not yet observed."
+notes = "The position given is rounded to the font's grid; a guide through two points keeps their exact positions. The angle is in degrees counter-clockwise from horizontal, kept from 0 to 360. In the canvas context menu, right-clicking off a guide offers Add Guide through the click, or through the two selected nodes, and selects the new guide; right-clicking a guide lists the `canvas.guide` commands that fit its state (Lock or Unlock, Make Global or Make Local; only Unlock on a locked guide) and Guide Properties…. In Edit, Cmd/Ctrl+G adds one through the two selected nodes, else level at the pointer (in the middle of the canvas when the pointer is elsewhere), and selects it. Documented but not yet observed."
 
 [[command]]
 id = "guide.addGlobal"

@@ -10,6 +10,7 @@
 //! | Insert Node at Coordinate | the selected segment | one segment |
 //! | Replace with Corner | one segment per path, or the gap of an open path selected as a whole | not two segments of one path |
 //! | Name Contour | the path the selection is on | one path |
+//! | Balance Handles | the selected nodes and handles | a curve segment among them |
 //! | Same Width, Same Height | the paths selected as a whole, without the components | a path |
 //! | Set Guide Thickness, Add Guide Markers | the selected guide | one guide that is not locked |
 //! | Set Status | | a glyph, and statuses in the font |
@@ -20,6 +21,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use glyphcraft_engine::cmd::status;
+use glyphcraft_engine::model::NodeKind;
 use glyphcraft_tools::segment::segments;
 use glyphcraft_tools::{GuideRef, Scene, Selection, guide_drag};
 use serde_json::{Map, Value, json};
@@ -36,6 +38,7 @@ const REPLACED: &str = "one segment of a path, or a whole open path";
 const ONE_CONTOUR: &str = "one contour";
 const PATHS: &str = "one or more whole paths";
 const ONE_GUIDE: &str = "one guide";
+const CURVE: &str = "a curve segment";
 
 /// The items that act on parts of the edited glyph, and what to select for each.
 const PARTS: &[(&str, &str)] = &[
@@ -50,6 +53,7 @@ const PARTS: &[(&str, &str)] = &[
     ("path.scaleToSameSize", PATHS),
     ("guide.setThickness", ONE_GUIDE),
     ("guide.addMarkers", ONE_GUIDE),
+    ("fitCurve.balanceHandles", CURVE),
 ];
 
 const SELECT_GLYPH: &str = "select a glyph first";
@@ -141,6 +145,11 @@ pub(crate) fn complete(scene: &Scene, selection: &Selection, id: &str, m: &mut M
             let (Some(path), None) = (paths.next(), paths.next()) else { return Err(select(ONE_CONTOUR)) };
             m.insert("path".into(), json!(path));
         }
+        "fitCurve.balanceHandles" => {
+            if !on_a_curve(scene, selection) {
+                return Err(select(CURVE));
+            }
+        }
         "path.scaleToSameSize" => {
             let mut paths: BTreeSet<usize> = selection.shapes.iter().copied().filter(|&s| scene.path(s).is_some()).collect();
             paths.extend(selected_paths(scene, selection));
@@ -161,6 +170,19 @@ pub(crate) fn complete(scene: &Scene, selection: &Selection, id: &str, m: &mut M
         _ => {}
     }
     Ok(())
+}
+
+/// Whether the selected nodes and handles name a cubic segment, as Fit Curve takes one: by a handle, or by both its ends.
+fn on_a_curve(scene: &Scene, selection: &Selection) -> bool {
+    let shapes: BTreeSet<usize> = selection.points.iter().map(|&(s, _)| s).collect();
+    shapes.into_iter().any(|s| {
+        let Some(path) = scene.path(s) else { return false };
+        let has = |n: usize| selection.points.contains(&(s, n));
+        path.segments().into_iter().any(|segment| {
+            let &[a, b] = segment.handles.as_slice() else { return false };
+            path.nodes.get(segment.end).is_some_and(|n| n.kind == NodeKind::Curve) && (has(a) || has(b) || (has(segment.start) && has(segment.end)))
+        })
+    })
 }
 
 fn pairs(list: &[(usize, usize)]) -> Value {

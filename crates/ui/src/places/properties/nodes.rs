@@ -74,6 +74,7 @@ craft::ui::words! {
         /// The shape put on the end of a stroke.
         stroke_end: "glyphcraftNode.strokeEnd" = "Stroke end";
         add_shape: "glyphcraftNode.addShape" = "Add Corner Shape";
+        decompose_shape: "glyphcraftNode.decomposeShape" = "Decompose Corner Shape";
         flip: "glyphcraftNode.flip" = "Flip Horizontal";
         edit_shape: "glyphcraftNode.editShape" = "Edit Shape";
         scale_across: "glyphcraftNode.scaleAcross" = "Horizontal scale";

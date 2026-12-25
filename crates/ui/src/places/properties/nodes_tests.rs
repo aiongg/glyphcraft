@@ -241,6 +241,22 @@ fn a_corner_gets_a_shape_that_is_flipped_and_removed() {
     assert_eq!(hints(&t), [0, 0]);
 }
 
+/// Decompose Corner Shape makes nodes of the shape in every master, in one step.
+#[test]
+fn a_corner_shape_becomes_nodes_in_every_master() {
+    let mut t = edit();
+    hold_at(&mut t, 50.0, 0.0);
+    tap(&mut t, "Add Corner Shape");
+    tap(&mut t, "Slab serif");
+    let before = steps(&t);
+    let nodes = [drawn(&t, 0).len(), drawn(&t, 1).len()];
+    tap(&mut t, "Decompose Corner Shape");
+    assert_eq!(steps(&t), before + 1);
+    for master in [0, 1] {
+        assert!(layer(&t, master).info.hints.is_empty() && drawn(&t, master).len() > nodes[master], "master {master}");
+    }
+}
+
 /// The right foot gets the same shape as the left one, mirrored and turned with the foot, in both masters.
 #[test]
 fn a_shape_on_the_right_foot_is_mirrored_by_itself() {

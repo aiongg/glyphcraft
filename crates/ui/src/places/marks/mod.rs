@@ -474,7 +474,7 @@ impl Place for Marks {
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<MarksWords>();
-        panel::tabs(ui, cx.slot.with("marks.properties"), &[words.properties.as_str()], 0, ("", &[]));
+        panel::fold_tabs(ui, cx, cx.slot.with("marks.properties"), words.properties.as_str());
         let cell = self.held_cell(cx);
         let mark = (self.by == By::Mark && !self.mark.is_empty()).then(|| Arc::clone(&self.mark));
         panel::flow(ui, "p27", |ui| match (cell, mark) {
@@ -487,6 +487,7 @@ impl Place for Marks {
             (None, Some(mark)) => self.form.alone(ui, cx, &mark),
             (None, None) => {}
         });
+        cx.folding = None;
         // A mark of that list was pressed: its cell on the same base glyph.
         if let Some(mark) = self.form.picked.take() {
             if self.by == By::Mark {

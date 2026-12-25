@@ -7,7 +7,7 @@ use craft::host::Host;
 use craft::menu::{Item as MenuItem, Node};
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Path, Shape, guide_data};
+use glyphcraft_engine::model::{Node as FontNode, NodeKind, Path, Shape, guide_data};
 use glyphcraft_tools::{GuideRef, GuideScope, Item, Selection};
 use serde_json::{Value, json};
 
@@ -247,4 +247,35 @@ fn chosen_images_get_their_glyphs() {
     app.drain();
     let selected = picked(&app, add(vec![file("x.png")]));
     assert_eq!(selected.params["glyphs"], json!(["A", "B"]));
+}
+
+/// Path › Curves › Balance Handles waits for a curve segment and gives its two handles one length.
+#[test]
+fn balance_handles_is_in_the_path_menu() {
+    let mut app = app();
+    app.session
+        .edit("a curve", |font| {
+            let node = FontNode::new;
+            let nodes = vec![
+                node(0.0, 0.0, NodeKind::Line),
+                node(0.0, 90.0, NodeKind::OffCurve),
+                node(300.0, 210.0, NodeKind::OffCurve),
+                node(300.0, 0.0, NodeKind::Curve),
+            ];
+            for layer in &mut font.glyph_mut("A")?.layers {
+                layer.shapes = vec![Shape::Path(Path::new(true, nodes.clone()))];
+            }
+            Ok(())
+        })
+        .unwrap();
+    let id = "fitCurve.balanceHandles";
+    choose(&mut app, nodes(&[(0, 0)]));
+    assert!(rows(&app, id).iter().all(|row| !row.enabled && row.tooltip.as_deref() == Some("select a curve segment first")));
+    choose(&mut app, nodes(&[(0, 1)]));
+    assert!(!rows(&app, id).is_empty() && rows(&app, id).iter().all(|row| row.enabled));
+    app.fire(CommandRef::new(id));
+    app.drain();
+    let curve = path(&app, 0);
+    let y = |n: usize| curve.nodes[n].y;
+    assert_eq!((y(1), y(2)), (150.0, 150.0), "{}", app.status);
 }

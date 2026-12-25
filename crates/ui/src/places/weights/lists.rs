@@ -24,7 +24,7 @@ use super::family::{self, Family};
 use super::{Mode, Weights, WeightsWords, fill, names, step_name};
 use crate::places::PlaceCx;
 use crate::places::follow::Then;
-use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_and_foot, foot, list, tabs};
+use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_and_foot, fold_picked, fold_rows, foot, list, tabs};
 use crate::places::kit::{self, Icon, number};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts;
@@ -510,8 +510,10 @@ impl Weights {
             Tab::Styles => vec![open],
             Tab::Axes => vec![MenuRow::new("cross", words.cross_axis.as_str()).off(cx.view.doc.font.axes.is_empty())],
         };
+        let [fold, unfold] = fold_rows(ui);
+        let rows: Vec<MenuRow> = [fold, unfold, MenuRow::Line].into_iter().chain(rows).collect();
         let (_, picked) = tabs(ui, cx.slot.with("masters.properties"), &[words.properties.as_str()], 0, (words.menu.as_str(), &rows));
-        if let Some(id) = picked {
+        if let Some(id) = picked.filter(|id| !fold_picked(id, cx)) {
             self.act(cx, id, &listing, &shared);
         }
     }

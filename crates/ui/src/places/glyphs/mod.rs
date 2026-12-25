@@ -1491,7 +1491,11 @@ impl Place for Glyphs {
         let words = Env::of(ui).words::<GlyphsWords>();
         let names = self.real(cx);
         let row = |id: &'static str, words: &str| MenuRow::new(id, words).off(names.is_empty());
+        let [fold, open] = panel::fold_rows(ui);
         let menu = [
+            fold,
+            open,
+            MenuRow::Line,
             row("rename", words.rename.as_str()),
             row("batch", words.change_them.as_str()),
             MenuRow::Line,
@@ -1505,11 +1509,15 @@ impl Place for Glyphs {
             Some("batch") => self.change(cx),
             Some("duplicate") => cx.run("glyph.duplicateGlyph", json!({ "glyphs": strings(&names) })),
             Some("alternate") => cx.run("glyph.makeAlternate", json!({ "glyphs": strings(&names) })),
-            _ => {}
+            Some(row) => {
+                panel::fold_picked(row, cx);
+            }
+            None => {}
         }
         let thing = self.thing(cx);
         let mut of = Of::new(&thing);
         self.properties.show_in_pane(ui, &mut of, cx);
+        cx.folding = None;
         if let Some(name) = of.to {
             self.choose_one(&name, cx);
             self.grid.reveal = Some(name);

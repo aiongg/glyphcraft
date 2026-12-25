@@ -3623,3 +3623,53 @@ fn what_typing_took_over_is_offered_again_and_a_full_canvas_takes_no_step() {
     assert!(stack.undo(&mut by.with()));
     assert!(stack.get(blank).is_none(), "the step back is the one that added the line");
 }
+
+/// With Transform Copy on, a button of Rotate turns a duplicate and the drawing stays.
+#[test]
+fn rotate_with_copy_leaves_the_original() {
+    let mut t = edit();
+    let shapes = |t: &TestApp| t.app.session.font().unwrap().glyph("n").unwrap().layers[0].shapes.clone();
+    let before = shapes(&t);
+    key(&mut t, "r", json!({"shift": true}));
+    press(&mut t, "Transform Copy");
+    press(&mut t, "Rotate Clockwise");
+    let now = shapes(&t);
+    assert_eq!((now.len(), &now[..1]), (2, &before[..]));
+}
+
+/// The menu of Properties folds all its sections and opens them again, those that begin folded too.
+#[test]
+fn properties_folds_and_opens_all_its_sections() {
+    let mut t = edit();
+    // What the window keeps of a section is that it is not as it began.
+    let turned = |t: &TestApp| ["glyph.spacing", "glyph.advanced"].map(|id| t.app.places.as_ref().unwrap().window.is_folded("edit", id));
+    for (row, then) in [("Collapse All Sections", [true, false]), ("Expand All Sections", [false, true])] {
+        press_in_properties(&mut t, "Panel Menu");
+        press(&mut t, row);
+        assert_eq!(turned(&t), then, "{row}");
+    }
+}
+
+/// Cmd+G gives the letter a level guide, or one through the two nodes that are selected, and selects it.
+#[test]
+fn cmd_g_adds_a_guide() {
+    use glyphcraft_tools::{Item, Selection};
+    let mut t = edit();
+    let guides = |t: &TestApp| {
+        let font = t.app.session.font().unwrap();
+        font.glyph("n").unwrap().layer(&font.masters[0].id).unwrap().info.guides.clone()
+    };
+    let before = steps(&t);
+    chord(&mut t, "g");
+    let level = guides(&t);
+    assert_eq!((level.len(), steps(&t)), (1, before + 1), "{}", t.app.status);
+    assert_eq!(level[0].angle, 0.0);
+    assert_eq!(t.app.view.selected().selection.guides.len(), 1);
+    // Two corners across the n from each other: a slanted guide.
+    t.app.select(Selection::from_items([Item::Point(0, 0), Item::Point(0, 2)]));
+    t.frames(4);
+    chord(&mut t, "g");
+    let both = guides(&t);
+    assert_eq!(both.len(), 2, "{}", t.app.status);
+    assert!(both[1].angle % 90.0 != 0.0, "{}", both[1].angle);
+}

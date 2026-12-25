@@ -1,5 +1,6 @@
 //! The frame of a panel: its body and bottom row, its sections, and the head that says what is selected.
 
+use craft::ui::runtime::env::Env;
 use egui::{Align2, CursorIcon, Id, Key, Layout, Rect, Role, ScrollArea, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
 
 use super::super::controls::focus_ring;
@@ -155,6 +156,48 @@ pub fn foot(ui: &mut Ui, left: Vec<HeadIcon<'_>>, right: Vec<HeadIcon<'_>>) -> O
     pressed
 }
 
+craft::ui::words! {
+    pub struct FoldWords {
+        collapse_all: "glyphcraftSections.collapseAll" = "Collapse All Sections";
+        expand_all: "glyphcraftSections.expandAll" = "Expand All Sections";
+        panel_menu: "glyphcraftSections.panelMenu" = "Panel Menu";
+    }
+}
+
+const FOLD_ALL: &str = "foldSections";
+const OPEN_ALL: &str = "openSections";
+
+/// The two rows of the menu of a panel that fold and open all its sections; [`fold_picked`] answers them.
+pub fn fold_rows(ui: &Ui) -> [MenuRow; 2] {
+    let words = Env::of(ui).words::<FoldWords>();
+    [MenuRow::new(FOLD_ALL, words.collapse_all.as_str()), MenuRow::new(OPEN_ALL, words.expand_all.as_str())]
+}
+
+/// Whether `row` is one of [`fold_rows`]; then every section drawn with `cx` from here on is folded, or opened.
+pub fn fold_picked(row: &str, cx: &mut PlaceCx<'_>) -> bool {
+    let to = match row {
+        FOLD_ALL => true,
+        OPEN_ALL => false,
+        _ => return false,
+    };
+    cx.folding = Some(to);
+    true
+}
+
+/// What [`fold_picked`] would set for `row`, for a panel whose rows are answered before its form is drawn.
+pub fn fold_of(row: &str) -> Option<bool> {
+    (row == FOLD_ALL || row == OPEN_ALL).then_some(row == FOLD_ALL)
+}
+
+/// The tabs of a panel of Properties that stands outside the dock and has no rows of its own in its menu.
+pub fn fold_tabs(ui: &mut Ui, cx: &mut PlaceCx<'_>, id: Id, title: &str) {
+    let words = Env::of(ui).words::<FoldWords>();
+    let (_, picked) = tabs(ui, id, &[title], 0, (words.panel_menu.as_str(), &fold_rows(ui)));
+    if let Some(row) = picked {
+        fold_picked(row, cx);
+    }
+}
+
 /// A section of a panel: its head folds it, and the icons at the end of the head add, delete, or show the glyphs in the
 /// grid.
 #[derive(Debug)]
@@ -203,6 +246,9 @@ impl<'a> Section<'a> {
         // The window keeps the sections that are not as they began.
         let turned = (cx.folded)(self.id);
         let shut = turned != self.shut;
+        if let Some(fold) = cx.folding.filter(|fold| !self.empty && *fold != shut) {
+            cx.asks.push(Ask::Fold { section: self.id, folded: fold != self.shut });
+        }
         ui.push_id(self.id, |ui| {
             let look = Look::of(ui);
             let rect = ui.allocate_space(vec2(ui.available_width(), part::head() + 1.0)).1;

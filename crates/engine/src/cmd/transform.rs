@@ -34,7 +34,7 @@ use super::attachment_match::{Attached, edit_matched};
 use super::common::{grid, in_range, locked_entry, master_metrics, report_locked};
 use super::corner_helpers::to_contour;
 use super::mirror_attached;
-use super::node::{Plan, undo_label, with_matched};
+use super::node::{Plan, duplicate, undo_label, with_matched};
 use super::transform_layers::{leave_where_put, matched, report_freed};
 use super::transform_metrics::{self as tm, Shift};
 use super::*;
@@ -94,7 +94,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Scale",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool} scales about the origin; 100 changes nothing, a negative value also mirrors, corner and cap components included; at most ±1,000,000. Targets, `image`, origin and `inexact` as for transform.mirrorHorizontal; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?, inexact?}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool, copy?: bool} scales about the origin; 100 changes nothing, a negative value also mirrors, corner and cap components included; at most ±1,000,000. `copy: true` leaves what is named as it is and transforms a duplicate of it (of a whole layer: of its paths and components), in the same undo step; the reply's `selection` names the duplicate; not with `image`, `corners` or `caps`; Targets, `image`, origin and `inexact` as for transform.mirrorHorizontal; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?, inexact?}",
             has_doc,
             scale
         )
@@ -104,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reverse Scale",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool} scales by 100 / percent, undoing transform.scale with the same values; 0 is refused; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool, copy?: bool} scales by 100 / percent, undoing transform.scale with the same values; 0 is refused; `copy: true` leaves what is named as it is and transforms a duplicate of it (of a whole layer: of its paths and components), in the same undo step; the reply's `selection` names the duplicate; not with `image`, `corners` or `caps`; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
             reverse_scale
         )
@@ -114,7 +114,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rotate Clockwise",
             ["Path", "Transform"],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees, origin?: origin, matchLayers?: bool} rotates clockwise about the origin; multiples of 90° are exact; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees, origin?: origin, matchLayers?: bool, copy?: bool} rotates clockwise about the origin; multiples of 90° are exact; `copy: true` leaves what is named as it is and transforms a duplicate of it (of a whole layer: of its paths and components), in the same undo step; the reply's `selection` names the duplicate; not with `image`, `corners` or `caps`; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
             rotate_clockwise
         )
@@ -124,7 +124,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rotate Counterclockwise",
             ["Path", "Transform"],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees, origin?: origin, matchLayers?: bool} rotates counterclockwise about the origin; multiples of 90° are exact; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees, origin?: origin, matchLayers?: bool, copy?: bool} rotates counterclockwise about the origin; multiples of 90° are exact; `copy: true` leaves what is named as it is and transforms a duplicate of it (of a whole layer: of its paths and components), in the same undo step; the reply's `selection` names the duplicate; not with `image`, `corners` or `caps`; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
             rotate_counterclockwise
         )
@@ -1152,6 +1152,36 @@ struct Ran {
     /// `{glyph, layer, components}` for each layer with components taken out of automatic alignment
     /// ([`leave_where_put`]).
     freed: Vec<Value>,
+    /// With `copy`, the duplicate in the first job's layer.
+    copy: Option<Targets>,
+}
+
+/// The jobs of a transformation of a copy: what each of `jobs` names is duplicated where it stands, and the job is of
+/// the duplicate. A job with nothing to duplicate is left out, never kept: without lists it would be the whole layer.
+fn duplicated(font: &mut Font, data: &GlyphData, jobs: &[Targets]) -> Result<Vec<Targets>> {
+    let mut out = Vec::with_capacity(jobs.len());
+    for t in jobs {
+        let mut of = t.clone();
+        {
+            let r = t.resolve(font)?;
+            crate::check_unlocked(r.glyph)?;
+            let sel = movable(t, r.parts, r.master)?;
+            if sel.whole_layer {
+                of.shapes = sel.shapes.into_iter().collect();
+            }
+        }
+        if of.has_lists() {
+            // Not to the grid: the transformation rounds what it moves, and a copy is to come out as the original would.
+            let made = duplicate(font, data, &of, 0.0)?;
+            if made.has_lists() {
+                out.push(made);
+            }
+        }
+    }
+    match (out.is_empty(), jobs.first()) {
+        (true, Some(t)) => Err(t.bad("there is nothing to copy: a copy is made of whole paths, segments, components and anchors")),
+        _ => Ok(out),
+    }
 }
 
 /// Whether a job changes the placed image only: it is given without target lists.
@@ -1181,10 +1211,13 @@ fn run_jobs(
     shift: Vec2,
     image: Option<Rect>,
     settings: Option<&Transformations>,
+    copy: bool,
 ) -> Result<Ran> {
     let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
     let data = s.glyph_data()?;
     s.edit_told(label, |font, told| {
+        let copies = if copy { Some(duplicated(font, &data, jobs)?) } else { None };
+        let jobs = copies.as_deref().unwrap_or(jobs);
         let chosen = |t: &Targets, r: &ResolvedTargets<'_>| -> Result<Selection> {
             if image_alone(image.is_some(), t) { Ok(Selection::default()) } else { movable(t, r.parts, r.master) }
         };
@@ -1303,7 +1336,8 @@ fn run_jobs(
                 }
             }
         }
-        Ok(Ran { origins: maps.into_iter().map(|(o, _)| o).collect(), inexact, freed })
+        let copy = copies.as_ref().and_then(|c| c.first()).cloned();
+        Ok(Ran { origins: maps.into_iter().map(|(o, _)| o).collect(), inexact, freed, copy })
     })
 }
 
@@ -1346,6 +1380,11 @@ fn result(jobs: &[Targets], ran: &Ran, locked: Vec<Value>) -> Value {
             map.insert("inexact".into(), json!(ran.inexact));
         }
     }
+    if let Some(copy) = &ran.copy
+        && let Some(map) = out.as_object_mut()
+    {
+        map.insert("selection".into(), copy.to_json());
+    }
     report_freed(&mut out, &ran.freed);
     report_locked(&mut out, locked);
     out
@@ -1375,15 +1414,20 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
     let mut jobs = jobs(&p, s.font()?, false, false)?;
     let image = image_bounds(s, &p, &jobs)?;
     let locked = skip_locked_jobs(&p, s.font()?, &mut jobs);
+    let copy = p.bool_or("copy", false)?;
+    if copy && (image.is_some() || p.get("corners").is_some() || p.get("caps").is_some()) {
+        return Err(p.bad("a placed image, `corners` and `caps` are not copied: leave out `copy` or them"));
+    }
     // Every glyph is locked: the last transformation stays the one the next may undo exactly.
     if jobs.is_empty() {
-        return Ok(result(&jobs, &Ran { origins: Vec::new(), inexact: Vec::new(), freed: Vec::new() }, locked));
+        return Ok(result(&jobs, &Ran { origins: Vec::new(), inexact: Vec::new(), freed: Vec::new(), copy: None }, locked));
     }
     let plan = matched_jobs(&p, s.font()?, &mut jobs)?;
-    // A drag with the Rotate or Scale tool previews from the interaction's start: no memory.
-    if s.interaction().is_some() {
+    // A drag with the Rotate or Scale tool previews from the interaction's start: no memory. Nor for a copy, which
+    // the opposite button does not take away.
+    if copy || s.interaction().is_some() {
         s.slot_mut::<LastPalette>().0 = None;
-        return run_jobs(s, &p, label, &jobs, origin, lin, Vec2::ZERO, image, None).map(|ran| with_matched(result(&jobs, &ran, locked), plan));
+        return run_jobs(s, &p, label, &jobs, origin, lin, Vec2::ZERO, image, None, copy).map(|ran| with_matched(result(&jobs, &ran, locked), plan));
     }
     let (doc, before) = {
         let d = s.doc()?;
@@ -1393,9 +1437,9 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
     let ran = match undone_layers(s, &step)? {
         Some((layers, origins)) => {
             restore(s, &p, label, &step.jobs, layers, step.image, mirror_attached::mirrors(lin))?;
-            Ran { origins, inexact: Vec::new(), freed: Vec::new() }
+            Ran { origins, inexact: Vec::new(), freed: Vec::new(), copy: None }
         }
-        None => run_jobs(s, &p, label, &step.jobs, origin, lin, Vec2::ZERO, image, None)?,
+        None => run_jobs(s, &p, label, &step.jobs, origin, lin, Vec2::ZERO, image, None, false)?,
     };
     let out = with_matched(result(&step.jobs, &ran, locked), plan);
     let revision = s.doc()?.revision;
@@ -1417,7 +1461,7 @@ const TURNS: [&str; 10] = [
     "transform.slantUp",
 ];
 /// What they are told beside their targets.
-const TOLD: [&str; 4] = ["angle", "x", "y", "origin"];
+const TOLD: [&str; 5] = ["angle", "x", "y", "origin", "copy"];
 /// How many commands back Transform Again looks: a window asks whether there is one at each change.
 const MOST_BACK: usize = 1_000;
 
@@ -2393,7 +2437,7 @@ fn transformations(s: &mut Session, v: &Value) -> Result<Value> {
         (false, other) => (other, args.linear()),
     };
     let plan = matched_jobs(&p, s.font()?, &mut jobs)?;
-    let ran = run_jobs(s, &p, "Transformations", &jobs, origin, lin, shift, None, Some(&args))?;
+    let ran = run_jobs(s, &p, "Transformations", &jobs, origin, lin, shift, None, Some(&args), false)?;
     Ok(with_matched(result(&jobs, &ran, locked), plan))
 }
 
@@ -2470,6 +2514,59 @@ fn copy_prefilter_parameter(s: &mut Session, v: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A triangle in `g` and an empty `h`.
+    fn one_path() -> Session {
+        let mut s = Session::with_document();
+        s.edit("fixture", |font| {
+            let nodes = [(0.0, 0.0), (100.0, 0.0), (0.0, 50.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+            let master = font.default_master()?.id.clone();
+            for name in ["g", "h"] {
+                let mut glyph = glyphcraft_model::Glyph::new(name);
+                let mut layer = Layer::new(master.clone(), 600.0);
+                if name == "g" {
+                    layer.shapes.push(Shape::Path(glyphcraft_model::Path::new(true, nodes.to_vec())));
+                }
+                glyph.layers.push(layer);
+                font.glyphs.remove(name);
+                font.glyphs.push(glyph);
+            }
+            Ok(())
+        })
+        .unwrap();
+        s
+    }
+
+    fn corners(s: &Session, glyph: &str) -> Vec<Vec<(f64, f64)>> {
+        let shapes = &s.font().unwrap().glyph(glyph).unwrap().layers[0].shapes;
+        let at = |shape: &Shape| match shape {
+            Shape::Path(path) => path.nodes.iter().map(|n| (n.x, n.y)).collect(),
+            _ => Vec::new(),
+        };
+        shapes.iter().map(at).collect()
+    }
+
+    #[test]
+    fn a_turn_of_a_copy_leaves_the_original() {
+        let mut s = one_path();
+        let before = corners(&s, "g");
+        for asked in [json!({"glyph": "g", "shapes": [0]}), json!({"glyph": "g"})] {
+            let mut asked = asked;
+            asked["angle"] = json!(90);
+            asked["origin"] = json!([0, 0]);
+            asked["copy"] = json!(true);
+            let reply = s.execute("transform.rotateCounterclockwise", &asked).unwrap();
+            let now = corners(&s, "g");
+            assert_eq!(now[..1], before[..]);
+            assert_eq!(now[1..], [vec![(0.0, 0.0), (0.0, 100.0), (-50.0, 0.0)]]);
+            assert_eq!(reply["selection"]["points"], json!([[1, 0], [1, 1], [1, 2]]));
+            s.execute("edit.undo", &json!({})).unwrap();
+            assert_eq!(corners(&s, "g"), before, "one step");
+        }
+        // Nothing to copy: nothing changes.
+        assert!(s.execute("transform.scale", &json!({"glyph": "h", "x": 50, "copy": true})).is_err());
+        assert!(corners(&s, "h").is_empty());
+    }
 
     #[test]
     fn the_export_string_reads_and_writes() {

@@ -87,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "fitCurve.balanceHandles",
             "Balance Handles",
-            [],
+            ["Path", "Curves"],
             None,
             "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} sets both handles of each named curve segment to their mean percentage → {segments: count, selection}",
             has_doc,
