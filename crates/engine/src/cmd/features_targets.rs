@@ -26,12 +26,13 @@ use glyphcraft_compile::automatic::{AutomaticCode, origin, written_anew_at};
 use glyphcraft_fea::{CompileRequest, Diagnostic, FeaVariations, GlyphOrder, MAX_DIAGNOSTICS, Severity};
 use glyphcraft_features::params::apply_instance_params;
 use glyphcraft_features::var_info::{StaticLocation, VariableFeatures};
-use glyphcraft_features::{EntryDiagnostic, EntryRange, FeatureError, Target, TargetValues, assemble, stored_place};
+use glyphcraft_features::{EntryDiagnostic, EntryKind, EntryRange, EntryRef, FeatureError, Target, TargetValues, assemble, stored_place};
 use glyphcraft_fontinfo::target as lists;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Params as FontParams};
 use serde_json::{Value, json};
 
+use super::features::{group, group_mut};
 use super::features_check::CheckContext;
 use super::features_compile::{Entries, compiler_order, diagnostics_json, includes_others, master_id, request_diagnostic};
 use crate::Result;
@@ -163,26 +164,131 @@ pub(super) fn targets_param(p: &Params, font: &Font) -> Result<Option<(Vec<Check
 
 /// Checks `features` (the font's own, or with a draft in place of an entry's code) for `targets`. Fails only when the work
 /// it is part of was cancelled, which is asked before each target.
-pub fn check_targets(font: &Font, features: &Features, cx: &CheckContext, mut targets: Vec<CheckTarget>) -> Result<TargetCheck> {
-    let skipped = targets.len().saturating_sub(MAX_TARGETS);
-    targets.truncate(MAX_TARGETS);
-    let mut out = TargetCheck { skipped, ..TargetCheck::default() };
+pub fn check_targets(font: &Font, features: &Features, cx: &CheckContext, targets: Vec<CheckTarget>) -> Result<TargetCheck> {
     // The automatic code goes by the entries checked, and that of others is kept apart from the stored ones'.
     let others = (!std::ptr::eq(features, font.features.as_ref())).then(|| {
         let font = Font { features: Arc::new(features.clone()), ..font.clone() };
         (font, CheckContext { automatic: cx.automatic.aside(), ..cx.clone() })
     });
     let (font, cx) = others.as_ref().map_or((font, cx), |(font, cx)| (font, cx));
+    Ok(run_targets(font, cx, None, targets)?.0)
+}
+
+/// Checks `next`, an edit of the entries of `font`, for `targets` as [`check_targets`] does, but writes no automatic code:
+/// that may take longer than a command of the window may. The automatic entries which the edit leaves alone are compiled as
+/// an export wrote them last for `font`, where that is kept, else as the font stores them. What is wrong in them is not
+/// reported: an export writes them anew, and the compile after the edit tells. It hides nothing that is wrong in the
+/// other entries, since the code is then compiled again without those places.
+pub(super) fn check_edit(font: &Font, next: &Features, cx: &CheckContext, targets: &[CheckTarget]) -> Result<TargetCheck> {
+    let mut untouched = Untouched::new(font, next, cx);
+    let edited = Font { features: Arc::new(next.clone()), ..font.clone() };
+    for _ in 0..MAX_CUTS {
+        let (check, wrong) = run_targets(&edited, cx, Some(&untouched), targets.to_vec())?;
+        if !untouched.cut(&wrong) {
+            return Ok(check);
+        }
+    }
+    Ok(run_targets(&edited, cx, Some(&untouched), targets.to_vec())?.0)
+}
+
+/// How often [`check_edit`] compiles without the places that were wrong in automatic code: what one compile finds can hide
+/// what the next one finds.
+const MAX_CUTS: usize = 3;
+
+/// The automatic entries that an edit leaves as the font has them.
+struct Untouched {
+    /// The edited entries, with these as [`check_edit`] compiles them.
+    made: Arc<Features>,
+    entries: Vec<EntryRef>,
+}
+
+impl Untouched {
+    fn new(font: &Font, next: &Features, cx: &CheckContext) -> Self {
+        let kept = cx.automatic.known(font, &cx.glyph_data, None).flatten();
+        let (mut made, mut entries) = (next.clone(), Vec::new());
+        for kind in [EntryKind::Prefix, EntryKind::Class, EntryKind::Feature] {
+            let before = group(&font.features, kind);
+            let mut seen: HashMap<String, usize> = HashMap::new();
+            for (index, entry) in group_mut(&mut made, kind).iter_mut().enumerate().filter(|(_, e)| e.automatic) {
+                let earlier = seen.entry(entry.name.clone()).or_default();
+                let nth = *earlier;
+                *earlier += 1;
+                if !before.iter().any(|e| e.automatic && e.name == entry.name && e.code == entry.code) {
+                    continue;
+                }
+                entries.push(EntryRef { kind, index });
+                let Some(kept) = &kept else { continue };
+                match group(&kept.features, kind).iter().filter(|e| e.automatic && e.name == entry.name).nth(nth) {
+                    Some(written) => entry.code.clone_from(&written.code),
+                    // An export leaves it out.
+                    None => entry.disabled = true,
+                }
+            }
+        }
+        Self { made: Arc::new(made), entries }
+    }
+
+    fn holds(&self, d: &EntryDiagnostic) -> bool {
+        d.place.as_ref().is_some_and(|place| self.entries.contains(&place.entry))
+    }
+
+    /// Takes the places `wrong` out of the code: a name out of a class, the lines out of a prefix or a feature, where the
+    /// generators write a statement a line. Whether there was anything to take out.
+    fn cut(&mut self, wrong: &[EntryRange]) -> bool {
+        let made = Arc::make_mut(&mut self.made);
+        let mut cuts: Vec<EntryRangeKey> = Vec::new();
+        for place in wrong {
+            let Some(entry) = group(made, place.entry.kind).get(place.entry.index) else { continue };
+            let (Some(before), Some(after)) = (entry.code.get(..place.range.start), entry.code.get(place.range.end..)) else { continue };
+            let (start, end) = match place.entry.kind {
+                EntryKind::Class => (place.range.start, place.range.end),
+                EntryKind::Prefix | EntryKind::Feature => {
+                    (before.rfind('\n').map_or(0, |at| at + 1), after.find('\n').map_or(entry.code.len(), |at| place.range.end + at))
+                }
+            };
+            cuts.push((place.entry, start, end));
+        }
+        // From the last one on, so that the places before stay right; of two that overlap one is left for the next time.
+        cuts.sort_unstable();
+        cuts.dedup();
+        let mut last: Option<(EntryRef, usize)> = None;
+        let mut any = false;
+        for (at, start, end) in cuts.into_iter().rev() {
+            if start >= end || last.is_some_and(|(entry, from)| entry == at && end > from) {
+                continue;
+            }
+            if let Some(entry) = group_mut(made, at.kind).get_mut(at.index)
+                && entry.code.get(start..end).is_some()
+            {
+                entry.code.replace_range(start..end, "");
+                (last, any) = (Some((at, start)), true);
+            }
+        }
+        any
+    }
+}
+
+/// Checks the entries of `font` for `targets`. The places of the errors in the entries that are `untouched` come apart, in
+/// the code compiled for them.
+fn run_targets(
+    font: &Font,
+    cx: &CheckContext,
+    untouched: Option<&Untouched>,
+    mut targets: Vec<CheckTarget>,
+) -> Result<(TargetCheck, Vec<EntryRange>)> {
+    let skipped = targets.len().saturating_sub(MAX_TARGETS);
+    targets.truncate(MAX_TARGETS);
+    let mut out = TargetCheck { skipped, ..TargetCheck::default() };
     let order = match compiler_order(font, &cx.glyph_data) {
         Ok(order) => order,
         Err(d) => {
             let every = (0..targets.len()).collect();
             out.found.push(TargetDiagnostic { found: EntryDiagnostic { place: None, diagnostic: d }, targets: every });
             out.targets = targets.into_iter().map(|t| (t.label(font), t)).map(|(label, t)| (t, label)).collect();
-            return Ok(out);
+            return Ok((out, Vec::new()));
         }
     };
-    let mut run = Run { font, cx, order: &order, compiled: HashMap::new() };
+    let mut run = Run { font, cx, order: &order, compiled: HashMap::new(), untouched, wrong: Vec::new() };
     let mut places: HashMap<(Option<EntryRangeKey>, Severity, String), usize> = HashMap::new();
     for (at, target) in targets.into_iter().enumerate() {
         crate::work::check()?;
@@ -205,11 +311,11 @@ pub fn check_targets(font: &Font, features: &Features, cx: &CheckContext, mut ta
         out.targets.push((target, label));
     }
     out.compiled = run.compiled.len();
-    Ok(out)
+    Ok((out, run.wrong))
 }
 
 /// An entry's range as a map key.
-type EntryRangeKey = (glyphcraft_features::EntryRef, usize, usize);
+type EntryRangeKey = (EntryRef, usize, usize);
 
 fn range_key(place: &EntryRange) -> EntryRangeKey {
     (place.entry, place.range.start, place.range.end)
@@ -221,6 +327,10 @@ struct Run<'a> {
     cx: &'a CheckContext,
     order: &'a GlyphOrder,
     compiled: HashMap<u64, Vec<Diagnostic>>,
+    /// For the check of an edit ([`check_edit`]).
+    untouched: Option<&'a Untouched>,
+    /// The places of the errors in the untouched entries.
+    wrong: Vec<EntryRange>,
 }
 
 impl Run<'_> {
@@ -232,14 +342,20 @@ impl Run<'_> {
             CheckTarget::Instance(i) => Some(glyphcraft_model::Target::Instance(*i)),
             CheckTarget::Variable => origin(font).map(|m| glyphcraft_model::Target::Master(m.id.clone())),
         };
-        let entries = match &built {
-            Some(built) => Entries::exported(font, built, &cx.glyph_data, &cx.automatic),
-            None => Entries::as_stored(stored),
+        let untouched = self.untouched.filter(|_| built.as_ref().is_some_and(|built| written_anew_at(font, built)));
+        let entries = match (untouched, &built) {
+            (Some(untouched), _) => Entries::compiled_as(stored, Arc::clone(&untouched.made)),
+            (None, Some(built)) if self.untouched.is_none() => Entries::exported(font, built, &cx.glyph_data, &cx.automatic),
+            _ => Entries::as_stored(stored),
         };
         let at = at_target(font, entries.made(), &cx.glyph_data, target, false, |made| self.compile(made));
         let mut out: Vec<EntryDiagnostic> = at.refused.into_iter().map(request_diagnostic).collect();
         match at.read {
-            Ok(found) => out.extend(found.into_iter().map(|d| stored_place(stored, &at.features, d))),
+            Ok(found) => {
+                let (theirs, found): (Vec<_>, Vec<_>) = found.into_iter().partition(|d| untouched.is_some_and(|u| u.holds(d)));
+                self.wrong.extend(theirs.into_iter().filter(|d| d.diagnostic.is_error()).filter_map(|d| d.place));
+                out.extend(found.into_iter().map(|d| stored_place(stored, &at.features, d)));
+            }
             Err(message) => out.push(request_diagnostic(message)),
         }
         out
@@ -442,9 +558,11 @@ pub(crate) struct TargetsKey {
 }
 
 impl TargetsKey {
-    /// Nothing says that a check of the one is not a check of the other.
-    pub fn stands_for(&self, other: &Self) -> bool {
-        self.font == other.font && self.written.zip(other.written).is_none_or(|(a, b)| a == b)
+    /// Whether a check of the font at `kept` may stand for one of the font at `self`: nothing says that they differ, though
+    /// the automatic code may have to be written to know it now. A check whose own automatic code is not known stands for no
+    /// other state of the font, since no later writing could tell that they differ.
+    pub fn stands_for(&self, kept: &Self) -> bool {
+        self.font == kept.font && kept.written.is_some_and(|read| self.written.is_none_or(|now| now == read))
     }
 }
 
@@ -492,4 +610,26 @@ pub(crate) fn targets_key(font: &Font, data: &Arc<GlyphData>, automatic: &Automa
     }
     format!("{:?}", font.axes).hash(&mut hasher);
     Some(TargetsKey { font: hasher.finish(), written })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A check stands for the font as it is now while nothing says that it read other code; one that does not say which
+    /// automatic code it read stands for none.
+    #[test]
+    fn a_check_stands_for_the_font_while_its_automatic_code_may_be_the_same() {
+        let key = |font, written| TargetsKey { font, written };
+        for (now, kept, stands) in [
+            (key(1, Some(5)), key(1, Some(5)), true),
+            (key(1, Some(6)), key(1, Some(5)), false),
+            (key(1, None), key(1, Some(5)), true),
+            (key(1, Some(5)), key(1, None), false),
+            (key(1, None), key(1, None), false),
+            (key(2, Some(5)), key(1, Some(5)), false),
+        ] {
+            assert_eq!(now.stands_for(&kept), stands, "{now:?} {kept:?}");
+        }
+    }
 }
