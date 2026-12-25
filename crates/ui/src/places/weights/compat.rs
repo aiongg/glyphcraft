@@ -18,6 +18,7 @@ use super::faults::{self, Fault, Flaw, Kink, What, outline};
 use super::lists::{Listing, Pick};
 use super::pane::{Telling, named, tell};
 use super::{Mode, Weights, WeightsWords, edit, fill};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::canvas::paint::nodes::{dashed_ring, start_mark};
 use crate::places::edit::checks::blending;
@@ -163,7 +164,7 @@ fn label(t: &Tongue, fault: &Fault, words: &CompatWords) -> String {
         What::Broken(Flaw::Crosses) => &words.crosses,
         What::Broken(Flaw::Closed) => &words.closed,
         What::Broken(Flaw::Handle) => &words.handle,
-        What::Said(text) => return t.message(text).into_owned(),
+        What::Said(text) => return plain_text::refusal(t, text, None),
     };
     text.as_str().to_string()
 }

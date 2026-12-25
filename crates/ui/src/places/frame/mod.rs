@@ -86,6 +86,7 @@ use super::{Ask, Parts, Place, PlaceCx, PlaceDef, Press, Reads, def};
 use super::{info, moved, used};
 use crate::app::about::About;
 use crate::app::carry::Names;
+use crate::app::plain_text;
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 
 craft::ui::words! {
@@ -744,7 +745,10 @@ impl Places {
         if let Some(told) = self.told.take().filter(|told| !failed && told.words == app.status) {
             self.status_seen.clone_from(&app.status);
             let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
-            self.tell(app, said::Said::of_masters(told, said::step_of(app), now));
+            let words = plain_text::drawn_status(&told.words, app.session.font().ok());
+            let mut said = said::Said::of_masters(told, said::step_of(app), now);
+            said.words = words;
+            self.tell(app, said);
             return;
         }
         if app.status == self.status_seen && !failed {
@@ -755,8 +759,7 @@ impl Places {
         if !failed && crate::app::open_report::first_warning(app).is_some_and(|w| app.status.starts_with(w)) {
             return;
         }
-        let words = crate::app::plain_text::status(&app.status);
-        let words = app.session.font().map_or_else(|_| words.to_string(), |font| crate::app::plain_text::with_names(&words, font).into_owned());
+        let words = plain_text::drawn_status(&app.status, app.session.font().ok());
         // A message begins with the label of its command.
         let words = match words.split_once(": ") {
             Some((head, rest)) => format!("{}: {rest}", crate::app::names::step(head)),

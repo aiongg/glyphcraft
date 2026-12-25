@@ -283,8 +283,8 @@ pub fn match_notice(summary: &MatchSummary, t: &Tongue) -> (String, String) {
         .collect();
     lines.extend(summary.skipped.iter().map(|line| match line.split_once(": ") {
         // The name of a master, and why it was left alone.
-        Some((master, why)) => format!("{master}: {}", plain_text::refusal(t, why, None)),
-        None => t.message(line).into_owned(),
+        Some((master, why)) => format!("{master}: {}", plain_text::reason(t, why, None)),
+        None => plain_text::refusal(t, line, None),
     }));
     (message, lines.join("\n"))
 }

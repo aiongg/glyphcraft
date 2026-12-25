@@ -179,9 +179,11 @@ pub fn of_command(t: &Tongue, id: &str, said: &str) -> String {
     t.of_command(&t.command(id, &name), said)
 }
 
-/// A reason or a warning of the engine, for a notice in the language of `t`. The names of `font` stand for its ids there.
+/// A reason or a warning of the engine, for a notice in the language of `t`. The names of `font` stand for its ids there. In
+/// English it stays as it is: the notice becomes the status, which the window shows through [`plain_text::drawn_status`]. A place
+/// that draws a notice by itself takes it through [`plain_text::notice`].
 pub fn why(t: &Tongue, font: Option<&Font>, text: &str) -> String {
-    if t.is_english() { text.to_string() } else { plain_text::refusal(t, text, font) }
+    if t.is_english() { text.to_string() } else { plain_text::reason(t, text, font) }
 }
 
 /// `B (paths differ)`: `name`, out of the font, in a list of what a command left alone, and why.

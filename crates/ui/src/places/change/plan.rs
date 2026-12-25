@@ -586,7 +586,7 @@ mod tests {
         assert_eq!(groups(&planned, &list), [Some(Group::Missing), Some(Group::On), None, Some(Group::OtherAccent), None]);
         let words = BatchWords::default();
         let why: Vec<(&str, String)> = planned.skipped.iter().map(|one| (&*one.glyph, one.brief(&words))).collect();
-        assert_eq!(why, [("nacute", "Own Drawing".to_string()), ("n", "Nothing to change".to_string())]);
+        assert_eq!(why, [("nacute", "Own drawing".to_string()), ("n", "Nothing to change".to_string())]);
         assert_eq!((out.changed, out.skipped.as_slice()), (2, &[][..]));
         for (glyph, letter) in [("aacute", "a"), ("cacute", "c")] {
             let with = |x: f64| vec![(letter.to_string(), 0.0), ("acutecomb".to_string(), x)];

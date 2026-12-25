@@ -189,14 +189,9 @@ impl Why {
         }
     }
 
-    /// As the window shows it: what a command said in the language of `t`, with a capital.
+    /// As the window shows it: what a command said in the language of `t`.
     fn drawn(&self, t: &Tongue) -> Why {
-        let shown = |text: &str| {
-            let text = plain_text::refusal(t, text, None);
-            let mut rest = text.chars();
-            let first = rest.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-            first + rest.as_str()
-        };
+        let shown = |text: &str| plain_text::refusal(t, text, None);
         match self {
             Why::Told(stop, text) if !text.is_empty() => Why::Told(*stop, shown(text)),
             Why::Said(text) => Why::Said(shown(text)),

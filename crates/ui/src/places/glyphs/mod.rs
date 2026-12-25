@@ -62,6 +62,7 @@ use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
 use crate::app::carry::{NO_GLYPH, Names};
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 
 craft::ui::words! {
@@ -606,7 +607,7 @@ impl Glyphs {
         };
         // Such as a feature that does not lead to the new joined forms, or what a save in the font's format leaves out.
         if let Some(warning) = crate::app::notices::written(&cx.app.tongue, None, "glyph.addGlyphs", reply) {
-            line = format!("{line}. {warning}");
+            line = format!("{line}. {}", plain_text::notice(&cx.app.tongue, &warning, Some(&cx.view.doc.font)));
         }
         cx.say_undo(line);
     }

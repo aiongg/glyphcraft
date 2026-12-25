@@ -38,6 +38,7 @@ use super::prefs::table::Page;
 use super::settings::SettingsDialog;
 use crate::app::catalog::{Kind, definitions, kind};
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg, shortcuts};
 use crate::places::edit::kern::caret;
@@ -157,9 +158,9 @@ fn accepts(t: &Tongue, def: &CommandDef, binding: &Binding) -> Result<(), String
     if !listed(def) {
         return Err(t.words::<ShortcutSettingsWords>().fixed.as_str().to_string());
     }
-    let chord = Chord::custom(&binding.trigger.to_string()).map_err(|why| t.message(&why).into_owned())?;
+    let chord = Chord::custom(&binding.trigger.to_string()).map_err(|why| plain_text::refusal(t, &why, None))?;
     match system(&chord) {
-        Some(found) if found.blocked => Err(t.message(found.reason).into_owned()),
+        Some(found) if found.blocked => Err(plain_text::refusal(t, found.reason, None)),
         _ => Ok(()),
     }
 }

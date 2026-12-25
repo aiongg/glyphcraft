@@ -175,7 +175,7 @@ craft::ui::words! {
         unfitted: "glyphcraftBatch.unfitted" = "Shape doesn’t fit";
         full: "glyphcraftBatch.full" = "Too many hints";
         locked_path: "glyphcraftBatch.lockedPath" = "Locked path";
-        own_drawing: "glyphcraftBatch.ownDrawing" = "Own Drawing";
+        own_drawing: "glyphcraftBatch.ownDrawing" = "Own drawing";
         unlike: "glyphcraftBatch.unlike" = "Built differently";
         no_letter: "glyphcraftBatch.noLetter" = "Base letter missing";
         no_accent: "glyphcraftBatch.noAccent" = "Not used with this accent";

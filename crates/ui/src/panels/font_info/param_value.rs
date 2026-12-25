@@ -26,6 +26,7 @@ use serde_json::{Map, Value as Json, json};
 
 use super::FontInfoWords;
 use crate::app::models::font_info::{DictEntry, Editor, RowDialog, RowModel, RowOf, RowSort};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::icons;
 use crate::shell::font_info::{RowKey, Target};
@@ -273,7 +274,7 @@ fn long_text(ui: &mut Ui, row: &RowModel, stored: &str, field: impl FnOnce(&mut 
     let why = |text: &str| check.and_then(|name| refusal(name, &Json::String(text.to_string())));
     let back = typed.as_deref() == Some(stored) && !row.mixed;
     if let Some(why) = typed.as_deref().or(kept.as_deref()).filter(|_| !back).and_then(why) {
-        Text::new(Tongue::of(ui).message(&why).into_owned()).tone(craft::theme::variant::Tone::Bad).show(ui);
+        Text::new(plain_text::refusal(&Tongue::of(ui), &why, None)).tone(craft::theme::variant::Tone::Bad).show(ui);
         if let Some(typed) = typed {
             refused(ui.ctx(), |all| all.insert(place, typed));
         }
@@ -292,14 +293,14 @@ fn code_problem(ui: &mut Ui, line: u64, message: &str, words: &FontInfoWords) {
     let env = Env::of(ui);
     let bad = egui::Color32::from(craft::theme::Srgba::from(env.tokens.color.status.bad.text));
     let t = Tongue::of(ui);
-    let message = t.message(message);
+    let message = if line > 0 { plain_text::reason(&t, message, None) } else { plain_text::refusal(&t, message, None) };
     Row::new().show(ui, |ui, _| {
         let side = ui.text_style_height(&egui::TextStyle::Body);
         let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
         ui.painter().circle_filled(rect.center(), 0.4 * side, bad);
         let label = words.code_problem.as_str().to_string();
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, label.clone()));
-        let text = if line > 0 { words.code_line.fill(&[("line", line.to_string().as_str()), ("problem", &message)]) } else { message.to_string() };
+        let text = if line > 0 { words.code_line.fill(&[("line", line.to_string().as_str()), ("problem", &message)]) } else { message };
         Text::new(text).tone(craft::theme::variant::Tone::Bad).show(ui);
     });
 }
@@ -319,7 +320,7 @@ fn text_field(ui: &mut Ui, label: Label, shown: &str, check: Option<&str>, mixed
 /// What the command's check says about `value` for the parameter `name`; always fine without a name.
 fn validity<T>(t: &Speaks, name: Option<&str>, value: &Json) -> Validity<T> {
     match name.and_then(|n| refusal(n, value)) {
-        Some(message) => Validity::Refuse(Message::new(t.0.message(&message).into_owned())),
+        Some(message) => Validity::Refuse(Message::new(plain_text::refusal(&t.0, &message, None))),
         None => Validity::Ok,
     }
 }
