@@ -7,6 +7,7 @@
 //!    undo step) or `Preview::Cancel` (the font and the selection as they were). Commands go out as `Msg::Run`, or as
 //!    the shell or tool message their id names; the Primitives tool's `dialog.primitiveMeasurements` opens that dialog.
 
+use craft::behavior::CanvasView;
 use craft::behavior::kurbo::Point as KPoint;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
@@ -395,7 +396,7 @@ pub fn apply(app: &mut GlyphCraftApp, out: Output) -> Vec<String> {
                 continue;
             }
             Action::View { change } => {
-                view_change(app, change);
+                view_change(app, &change);
                 continue;
             }
         };
@@ -487,11 +488,18 @@ pub fn adopt(app: &mut GlyphCraftApp, value: &Value) {
     }
 }
 
-/// Moves the canvas view as a tool asked.
-fn view_change(app: &mut GlyphCraftApp, change: ViewChange) {
-    let camera = camera(app);
-    let view = &mut app.view.canvas;
-    match change {
+/// Moves the canvas view as a tool asked: the one that the rest of this pass's input was measured in, and that of the place
+/// the canvas is drawn in, which has it from then on.
+fn view_change(app: &mut GlyphCraftApp, change: &ViewChange) {
+    let top = camera(app).top;
+    move_view(&mut app.view.canvas, change, top);
+    crate::places::frame::view_moved(app, change);
+}
+
+/// `view` after `change`. `top`: the font y at the top of its document ([`Camera`]).
+pub fn move_view(view: &mut CanvasView, change: &ViewChange, top: f64) {
+    let camera = Camera::new(*view, top);
+    match *change {
         ViewChange::Pan { dx, dy } => {
             if dx.is_finite() && dy.is_finite() {
                 view.center -= view.unmap_vec(egui::vec2(dx as f32, dy as f32));

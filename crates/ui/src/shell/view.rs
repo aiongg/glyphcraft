@@ -3,7 +3,8 @@
 //!
 //! The zoom value agents see is the size in screen points of 1000 font units (`zoom.valueMeaning`): 1000 is actual
 //! size. Positions are in the edited glyph's font units. The canvas's own wheel, pinch and middle-button pan move the
-//! same view (`ViewState::canvas`).
+//! same view: `ViewState::canvas` in the window with panels, that of the place in the window with places
+//! (`places::Place::view`), which lends it to the canvas for each pass.
 
 use craft::behavior::CanvasView;
 use craft::behavior::kurbo::Point;
@@ -12,7 +13,7 @@ use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
 use crate::app::GlyphCraftApp;
-use crate::places::shared::pan::Move;
+use crate::places::shared::pan::{Aim, Move};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -68,21 +69,21 @@ const COMMANDS: &[UiCommand] = &[
         "Set Zoom",
         &[],
         None,
-        "{size: number, center?: [x, y]} set the zoom value (screen points per 1000 units, 50 to 64000); `center` is the font point to show at the window's center",
+        "{size: number, center?: [x, y]} set the zoom value (screen points per 1000 units, 50 to 64000); `center` is the font point to show at the window's center; in the window with places, on the canvas of Edit, which must show, and as far as that zooms (5 to 6400 % of a line's size)",
     ),
     command(
         "view.zoomToRect",
         "Zoom to Rectangle",
         &[],
         None,
-        "{rect: [x, y, width, height]} zoom and scroll so this rectangle in font units fills the window",
+        "{rect: [x, y, width, height]} zoom and scroll so this rectangle in font units fills the window; in the window with places, the canvas of Edit, which must show an open glyph",
     ),
     command(
         "view.scrollTo",
         "Scroll Canvas",
         &[],
         None,
-        "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's center, then move the content by (dx, dy) screen points (right and down)",
+        "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's center, then move the content by (dx, dy) screen points (right and down); in the window with places, on the canvas of Edit, which must show, and for (x, y) an open glyph",
     ),
 ];
 
@@ -135,58 +136,79 @@ pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), S
         }
         return Ok(());
     }
-    let place = match command.id.as_str() {
-        "view.zoomIn" => Some(Move::In),
-        "view.zoomOut" => Some(Move::Out),
-        "view.zoomToActiveLayer" => Some(Move::Back),
-        "view.fitAllLines" => Some(Move::All),
-        "view.zoomToActualSize" => Some(Move::Actual),
-        _ => None,
-    };
-    if place.is_some_and(|what| crate::places::frame::view(app, what)) {
-        return Ok(());
+    let what = asked(&args)?;
+    match crate::places::frame::view(app, what) {
+        // Zoom In and the others of the menu do nothing in a place without a view to zoom.
+        Some(took) if took || !matches!(what, Move::To(_)) => return Ok(()),
+        Some(_) => return Err(args.err("no glyph is open on the canvas of Edit")),
+        None => {}
     }
     let glyph = app.models.canvas.glyph.as_ref().ok_or_else(|| args.err("no glyph is open in the canvas"))?;
     let (top, span, width) = (glyph.ascender, (glyph.descender, glyph.ascender), glyph.width);
     let margin = app.models.canvas_tokens.fit_margin;
     let view = &mut app.view.canvas;
-    // Font point `(x, y)` is document point `(x, top - y)` (`canvas::camera`).
-    let doc = |x: f64, y: f64| Point::new(scroll_limit(x), scroll_limit(top - y));
-    match command.id.as_str() {
-        "view.zoomIn" => view.zoom = clamped(view.zoom * ZOOM_STEP),
-        "view.zoomOut" => view.zoom = clamped(view.zoom / ZOOM_STEP),
-        "view.zoomToActualSize" => view.zoom = 1.0,
-        "view.zoomToActiveLayer" | "view.fitAllLines" => fit(view, [0.0, span.0, width.max(1.0), span.1 - span.0], top, margin),
+    match what {
+        Move::In => view.zoom = clamped(view.zoom * ZOOM_STEP),
+        Move::Out => view.zoom = clamped(view.zoom / ZOOM_STEP),
+        Move::Actual => view.zoom = 1.0,
+        Move::Back | Move::All => fit(view, [0.0, span.0, width.max(1.0), span.1 - span.0], top, margin),
+        Move::To(aim) => turn(view, aim, top, margin),
+    }
+    Ok(())
+}
+
+/// What a view command asks for, its numbers checked.
+fn asked(args: &Args<'_>) -> Result<Move, String> {
+    Ok(match args.id {
+        "view.zoomIn" => Move::In,
+        "view.zoomOut" => Move::Out,
+        "view.zoomToActiveLayer" => Move::Back,
+        "view.fitAllLines" => Move::All,
+        "view.zoomToActualSize" => Move::Actual,
         "view.setZoom" => {
             let size = args.number("size")?.ok_or_else(|| args.err("`size` (screen points per 1000 units) is required"))?;
             if size <= 0.0 {
                 return Err(args.err("`size` must be more than 0"));
             }
-            view.zoom = clamped(size / 1000.0);
-            if let Some([x, y]) = args.numbers::<2>("center")? {
-                view.center = doc(x, y);
-            }
+            Move::To(Aim::Zoom { zoom: clamped(size / 1000.0), center: args.numbers("center")? })
         }
         "view.zoomToRect" => {
             let rect = args.numbers::<4>("rect")?.ok_or_else(|| args.err("`rect` ([x, y, width, height]) is required"))?;
-            if rect[2] <= 0.0 || rect[3] <= 0.0 {
+            let [_, _, width, height] = rect;
+            if width <= 0.0 || height <= 0.0 {
                 return Err(args.err("`rect` must have a width and a height of more than 0"));
             }
-            fit(view, rect, top, margin);
+            Move::To(Aim::Rect(rect))
         }
         "view.scrollTo" => {
             let (x, y, dx, dy) = (args.number("x")?, args.number("y")?, args.number("dx")?, args.number("dy")?);
             if x.is_none() && y.is_none() && dx.is_none() && dy.is_none() {
                 return Err(args.err("give `x` and `y`, or `dx` and `dy`"));
             }
-            let z = clamped(view.zoom);
-            let cx = x.unwrap_or(view.center.x) - dx.unwrap_or(0.0) / z;
-            let cy = y.map_or(view.center.y, |y| top - y) - dy.unwrap_or(0.0) / z;
-            view.center = Point::new(scroll_limit(cx), scroll_limit(cy));
+            Move::To(Aim::Scroll { x, y, by: [dx.unwrap_or(0.0), dy.unwrap_or(0.0)] })
         }
         other => return Err(format!("no view command `{other}`")),
+    })
+}
+
+/// Turns `view` to what `aim` asks for. `top`: the font y at the top of its document, where font point `(x, y)` is
+/// `(x, top - y)` (`canvas::camera`). `margin`: the share that stays free on every side of a rectangle.
+pub(crate) fn turn(view: &mut CanvasView, aim: Aim, top: f64, margin: f64) {
+    match aim {
+        Aim::Zoom { zoom, center } => {
+            view.zoom = clamped(zoom);
+            if let Some([x, y]) = center {
+                view.center = Point::new(scroll_limit(x), scroll_limit(top - y));
+            }
+        }
+        Aim::Rect(rect) => fit(view, rect, top, margin),
+        Aim::Scroll { x, y, by: [dx, dy] } => {
+            let z = clamped(view.zoom);
+            let cx = x.unwrap_or(view.center.x) - dx / z;
+            let cy = y.map_or(view.center.y, |y| top - y) - dy / z;
+            view.center = Point::new(scroll_limit(cx), scroll_limit(cy));
+        }
     }
-    Ok(())
 }
 
 fn clamped(zoom: f64) -> f64 {

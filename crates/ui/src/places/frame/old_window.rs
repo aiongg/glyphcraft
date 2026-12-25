@@ -73,9 +73,19 @@ pub(crate) fn go_along(app: &mut GlyphCraftApp, watches: bool) {
     app.places = Some(places);
 }
 
+/// Has Edit go along now with what the message that runs did so far, for the rest of it. `false` when it brought another font to
+/// the front: Edit goes to none of its letters before the message is over.
+pub(super) fn catch_up(app: &mut GlyphCraftApp) -> bool {
+    let Some(before) = &app.watched else { return true };
+    let same = before.doc == app.session.active().map(|doc| doc.id);
+    go_along(app, true);
+    app.watched = Some(Shown::of(app));
+    same
+}
+
 impl Places {
     /// The side one draws in: of two that show Edit the one used last, which has the canvas.
-    fn side_that_draws(&self) -> Option<bool> {
+    pub(super) fn side_that_draws(&self) -> Option<bool> {
         let active = self.active_side();
         let draws = |second: &bool| self.slot(*second).and_then(|slot| slot.made.get(slot.place)).is_some_and(|place| place.follows_canvas());
         [active, !active].into_iter().find(draws)

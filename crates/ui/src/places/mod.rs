@@ -51,6 +51,7 @@ use egui::{Id, Key, Modifiers, Rect, Ui};
 use glyphcraft_engine::DocState;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::settings::UserSettings;
+use glyphcraft_tools::ViewChange;
 use serde_json::{Value, json};
 
 use crate::app::{GlyphCraftApp, Msg, Preview};
@@ -304,10 +305,15 @@ pub trait Place {
         false
     }
 
-    /// Zoom In, Zoom Out and the other view commands of the menu. `true` when the place took it.
+    /// Zoom In, Zoom Out and the other view commands. `true` when the place took it; [`Move::To`] is for Edit alone.
     fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
         let _ = (what, cx);
         false
+    }
+
+    /// The hand or the zoom of today's canvas, which this place draws on, moved the view.
+    fn view_moved(&mut self, change: &ViewChange) {
+        let _ = change;
     }
 
     /// One of the things behind the held letter is to be shown or hidden, in the next pass. Only Edit has them.

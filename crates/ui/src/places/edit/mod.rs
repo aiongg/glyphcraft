@@ -74,7 +74,7 @@ use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
 use glyphcraft_engine::{DocState, font_record};
 use glyphcraft_model::{Font, metric};
 use glyphcraft_textlayout::Item;
-use glyphcraft_tools::Selection;
+use glyphcraft_tools::{Selection, ViewChange};
 use serde_json::{Map, Value, json};
 
 use self::asked::{InUse, LineRow, Wish};
@@ -91,7 +91,7 @@ use super::shared::doc::{Doc, MAX_TEXT};
 use super::shared::ink::Ink;
 use super::shared::letters::{Caption, Letters};
 use super::shared::line::Stage;
-use super::shared::pan::{self, Move};
+use super::shared::pan::{self, Aim, Move};
 use super::shared::rulers;
 use super::shared::scripts;
 use super::shared::stand::Stand;
@@ -106,6 +106,7 @@ use crate::app::timing::time;
 use crate::canvas::color::swatch;
 use crate::canvas::text::TEXT_TOOL;
 use crate::canvas::tokens as canvas_tokens;
+use crate::canvas::tools::apply;
 use crate::dialogs::windows::modal_open;
 use crate::places::used;
 
@@ -195,6 +196,8 @@ const NUMBERS: f32 = 36.0;
 /// Letters that are opened together stand this many in a line, and their text is called by this many of them.
 const IN_A_ROW: usize = 12;
 const NAMED: usize = 6;
+/// How many view commands wait for a letter that is on its way.
+const MAX_TURNS: usize = 64;
 /// The keys of a line that is selected as a whole, and of the one with the caret Duplicate Line, although commands have
 /// some of them.
 const LINE_KEYS: &[Chord] = &[
@@ -350,6 +353,8 @@ pub struct Canvas {
     types: bool,
     /// The letter a text was offered for, until its text is shaped ([`Canvas::insist`]).
     wanted: Option<(TextId, Arc<str>)>,
+    /// View commands that came while a letter that was opened is still on its way, in their order ([`Canvas::turn`]).
+    turns: Vec<Move>,
     /// A step of the font was asked for, and what it changes is to be seen.
     undone: Option<undone::Undone>,
     /// Where the labels of the lines stand on the screen, as they were painted last.
@@ -840,14 +845,15 @@ impl Canvas {
     /// a line, moving it, letting go and another tool all end the wait.
     fn wait_no_more(&mut self) {
         (self.lead, self.follows) = (None, None);
+        self.turns.clear();
     }
 
     /// Does what nobody asked for just now, as holding the neighbour of a letter that is gone: what waits for the texts to be
     /// shaped goes on waiting.
     pub fn by_itself<R>(&mut self, does: impl FnOnce(&mut Canvas) -> R) -> R {
-        let waits = (self.lead.take(), self.follows.take());
+        let waits = (self.lead.take(), self.follows.take(), std::mem::take(&mut self.turns));
         let out = does(self);
-        (self.lead, self.follows) = waits;
+        (self.lead, self.follows, self.turns) = waits;
         out
     }
 
@@ -971,6 +977,98 @@ impl Canvas {
     pub fn frame(&mut self, eye: Eye) {
         self.eye = Eye { paper: self.eye.paper, ..eye };
         self.zoomed = eye.zoom;
+    }
+
+    /// Whether the paper is still to come, the first view of the texts, or a letter that was opened: that one gets a view of its
+    /// own once the texts stand still.
+    fn is_opening(&self) -> bool {
+        let first = self.fresh.as_ref().is_some_and(|fresh| fresh.eye.is_none());
+        let shapes = !self.whole && self.held().is_none();
+        first || shapes || self.opened.is_some() || self.lead.is_some() || !self.eye.paper.is_positive()
+    }
+
+    /// Carries out a view command, after a letter that is on its way has come into view. `em` and `margin`: the units of an em, and
+    /// the part of the paper that stays free beside a rectangle. `false` when it is about a letter or a line and there is none, or
+    /// when too many wait.
+    fn turn(&mut self, what: Move, em: f64, margin: f64) -> bool {
+        if !self.is_opening() {
+            // Those that wait came before this one.
+            self.turn_on(em, margin);
+            return self.turn_now(what, em, margin);
+        }
+        if matches!(what, Move::To(aim) if aim.is_whole()) {
+            self.turns.clear();
+        }
+        let room = self.turns.len() < MAX_TURNS;
+        if room {
+            self.turns.push(what);
+        }
+        room
+    }
+
+    /// Carries out the view commands that waited, once nothing is on its way.
+    fn turn_on(&mut self, em: f64, margin: f64) {
+        if !self.is_opening() {
+            for what in std::mem::take(&mut self.turns) {
+                if !self.turn_now(what, em, margin) {
+                    log::warn!("no letter or line shows for {what:?}");
+                }
+            }
+        }
+    }
+
+    fn turn_now(&mut self, what: Move, em: f64, margin: f64) -> bool {
+        match what {
+            Move::In | Move::Out => self.zoom_by(what.factor().map_or(1.0, f64::from)),
+            Move::Back => self.fit_glyph(true),
+            Move::All => {
+                if let [_, _, Some(eye)] = self.fits() {
+                    self.frame(eye);
+                }
+            }
+            Move::Actual => return self.zoom_to(1.0, em),
+            Move::To(Aim::Zoom { zoom, center: None }) => return self.zoom_to(zoom, em),
+            Move::To(Aim::Scroll { x: None, y: None, by: [x, y] }) => {
+                let (mut eye, far) = (self.eye, crate::shell::view::MAX_SCROLL);
+                eye.at = Point::new((eye.at.x - x / eye.zoom).clamp(-far, far), (eye.at.y - y / eye.zoom).clamp(-far, far));
+                self.frame(eye);
+            }
+            Move::To(aim) => {
+                let Some((line, letter)) = self.held() else { return false };
+                // Counted from the baseline, the numbers of the letter need no height of the font.
+                let mut view = self.eye.lend(line, letter, 0.0);
+                crate::shell::view::turn(&mut view, aim, 0.0, margin);
+                let mut eye = self.eye;
+                eye.follow(&view, line, letter, 0.0);
+                self.frame(eye);
+            }
+        }
+        true
+    }
+
+    /// Zooms until a font unit of the held letter, else of the line one works in, takes `points`. `false` without a line.
+    fn zoom_to(&mut self, points: f64, em: f64) -> bool {
+        let one = self.held().map(|(line, _)| line.scale).or_else(|| Some(f64::from(self.text()?.size) / em));
+        let Some(one) = one.filter(|one| *one > 0.0) else { return false };
+        self.zoom_by(points / (one * self.eye.zoom));
+        true
+    }
+
+    /// The hand or the zoom of today's canvas moved the view while it drew the held letter.
+    fn moved(&mut self, change: &ViewChange) {
+        if let ViewChange::Pan { dx, dy } = change {
+            let by = vec2(*dx as f32, *dy as f32);
+            if by.is_finite() {
+                self.pull(by);
+            }
+            return;
+        }
+        let Some((line, letter)) = self.held() else { return };
+        let mut view = self.eye.lend(line, letter, 0.0);
+        apply::move_view(&mut view, change, 0.0);
+        let mut eye = self.eye;
+        eye.take_back(&view, line, letter, 0.0);
+        self.eye = eye;
     }
 
     /// Fits the held letter to the paper and remembers the view from before; where it is fitted already, with `back` set,
@@ -2598,6 +2696,8 @@ impl Place for Edit {
             let draws = self.draws_letters();
             self.canvas.bring_whole(draws);
         }
+        let margin = cx.old_window().models.canvas_tokens.fit_margin;
+        self.canvas.turn_on(cx.view.em(), margin);
         if !ui.input(|i| i.pointer.any_down()) {
             self.canvas.follow_size();
         }
@@ -3005,25 +3105,20 @@ impl Place for Edit {
 
     fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
         if let Some(kern) = self.large_groups() {
-            kern.zoom_large(what.factor());
-            return true;
-        }
-        match what {
-            Move::In | Move::Out => self.canvas.zoom_by(what.factor().map_or(1.0, f64::from)),
-            Move::Back => self.canvas.fit_glyph(true),
-            Move::All => {
-                if let [_, _, Some(eye)] = self.canvas.fits() {
-                    self.canvas.frame(eye);
-                }
+            let zooms = !matches!(what, Move::To(_));
+            if zooms {
+                kern.zoom_large(what.factor());
             }
-            Move::Actual => {
-                let one = self.canvas.held().map(|(line, _)| line.scale).or_else(|| Some(f64::from(self.canvas.text()?.size) / cx.view.em()));
-                if let Some(one) = one.filter(|one| *one > 0.0) {
-                    self.canvas.zoom_by(1.0 / (one * self.canvas.eye.zoom));
-                }
-            }
+            return zooms;
         }
-        true
+        // The font may have come to the front since the last pass.
+        self.begin(cx);
+        let (em, margin) = (cx.view.em(), cx.old_window().models.canvas_tokens.fit_margin);
+        self.canvas.turn(what, em, margin)
+    }
+
+    fn view_moved(&mut self, change: &ViewChange) {
+        self.canvas.moved(change);
     }
 
     fn peek(&mut self, peek: layers::Peek) {

@@ -640,6 +640,9 @@ impl Place for Proof {
     }
 
     fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
+        if matches!(what, Move::To(_)) {
+            return false;
+        }
         self.zoom = what.factor().map_or(1.0, |by| (self.zoom * by).clamp(*ZOOM.start(), *ZOOM.end()));
         true
     }

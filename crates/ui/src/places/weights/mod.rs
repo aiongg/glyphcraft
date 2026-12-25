@@ -680,7 +680,7 @@ impl Place for Weights {
     }
 
     fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
-        let letters = self.mode != Mode::Masters;
+        let letters = self.mode != Mode::Masters && !matches!(what, Move::To(_));
         if letters {
             self.pan.ask(what);
         }

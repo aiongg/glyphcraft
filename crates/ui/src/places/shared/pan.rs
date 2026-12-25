@@ -20,8 +20,8 @@ const KEEP: f32 = 48.0;
 /// The part of a list that Page Up and Page Down go on by.
 const PAGE: f32 = 0.9;
 
-/// What a command of the View menu asks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a view command asks.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Move {
     In,
     Out,
@@ -31,6 +31,26 @@ pub enum Move {
     All,
     /// One font unit in a point.
     Actual,
+    /// A view given in numbers, for the letter open on the canvas of Edit.
+    To(Aim),
+}
+
+/// A view in numbers: places are points of the edited letter in its font units, `y` up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Aim {
+    /// So many points for a font unit, with `center` in the middle of the paper when it is given.
+    Zoom { zoom: f64, center: Option<[f64; 2]> },
+    /// The rectangle `[x, y, width, height]` fills the paper.
+    Rect([f64; 4]),
+    /// What is given of the place stands in the middle of the paper; then all moves by so many points, right and down.
+    Scroll { x: Option<f64>, y: Option<f64>, by: [f64; 2] },
+}
+
+impl Aim {
+    /// Whether nothing of the view before is left in it.
+    pub fn is_whole(self) -> bool {
+        matches!(self, Aim::Zoom { center: Some(_), .. } | Aim::Rect(_))
+    }
 }
 
 impl Move {
@@ -40,7 +60,7 @@ impl Move {
         match self {
             Move::In => Some(step),
             Move::Out => Some(1.0 / step),
-            Move::Back | Move::All | Move::Actual => None,
+            Move::Back | Move::All | Move::Actual | Move::To(_) => None,
         }
     }
 }
@@ -285,6 +305,8 @@ impl Pan {
                     by = Some((at, sizes.actual / *size));
                 }
                 Move::In | Move::Out => by = asked.factor().map(|f| (at, f)),
+                // Only Edit has a letter open that the numbers are of.
+                Move::To(_) => {}
             }
         }
         if let Some((at, by)) = by.filter(|(_, by)| by.is_finite() && *by > 0.0) {

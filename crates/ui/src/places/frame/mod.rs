@@ -57,6 +57,7 @@ use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot as ShellSlot};
 use craft_ext::ui::runtime::keys::gate::writes;
 use egui::{Event, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
+use glyphcraft_tools::ViewChange;
 use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
@@ -1566,14 +1567,30 @@ pub fn letter_open(app: &GlyphCraftApp) -> bool {
     app.places.as_ref().is_none_or(|places| places.active().place == super::edit::DEF.id)
 }
 
-/// Hands a view command of the menus to the place that has the keys. `false` when it is for the canvas of the window with
-/// panels.
-pub fn view(app: &mut GlyphCraftApp, what: Move) -> bool {
-    let Some(mut places) = app.places.take() else { return false };
-    let second = places.on_second && places.second.is_some();
-    places.with(app, second, |made, cx| made.view(what, cx));
+/// Hands a view command to the place that has the keys, one with a view in numbers to the Edit that shows. Returns whether the
+/// place took it; `None` when it is for the canvas of the window with panels.
+pub fn view(app: &mut GlyphCraftApp, what: Move) -> Option<bool> {
+    let numbers = matches!(what, Move::To(_));
+    // The letter the numbers are of may have been opened earlier in the message that runs now.
+    let same_font = old_window::catch_up(app);
+    let mut places = app.places.take()?;
+    places.read(app);
+    let active = places.active_side();
+    let second = if numbers && !places.edits(active) && places.other(active) == Some(EDIT) { !active } else { active };
+    let took = (same_font || !numbers) && places.with(app, second, |made, cx| made.view(what, cx)).unwrap_or(false);
     app.places = Some(places);
-    true
+    Some(took)
+}
+
+/// The hand or the zoom of the canvas one draws on moved it: the place that draws there has the view.
+pub(crate) fn view_moved(app: &mut GlyphCraftApp, change: &ViewChange) {
+    let Some(places) = &mut app.places else { return };
+    let Some(second) = places.side_that_draws() else { return };
+    if let Some(slot) = places.slot_mut(second)
+        && let Some(place) = slot.made.get_mut(slot.place)
+    {
+        place.view_moved(change);
+    }
 }
 
 /// The key `places` of `ui.inspect`, while the window with places shows.

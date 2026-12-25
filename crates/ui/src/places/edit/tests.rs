@@ -2926,6 +2926,193 @@ fn space_shows_only_the_letters() {
     }
 }
 
+fn command(t: &mut TestApp, id: &str, params: Value) {
+    t.ok("engine.execute", json!({"command": id, "params": params}));
+}
+
+/// Every view command has its effect in the view of Edit, whether or not today's canvas draws, and it stays.
+#[test]
+fn every_view_command_is_there_two_passes_later() {
+    for tool in ["v", "z"] {
+        let mut t = edit_of(with_text("n", 400.0));
+        key(&mut t, tool, json!({}));
+        let paper = t.app.view.canvas.rect;
+        let zoom = |t: &TestApp| t.app.view.canvas.zoom;
+        let near = |t: &TestApp, (x, y): (f64, f64), at: egui::Pos2, what: &str| {
+            let there = on_screen(t, x, y);
+            assert!((there - at).length() < 1.5, "{tool}, {what}: {there:?}, not {at:?}");
+        };
+        let run = |t: &mut TestApp, id: &str, params: Value| {
+            command(t, id, params);
+            t.frames(2);
+            let view = (zoom(t), on_screen(t, 0.0, 0.0));
+            t.frames(4);
+            assert!((zoom(t) - view.0).abs() < 1e-6 && (on_screen(t, 0.0, 0.0) - view.1).length() < 0.01, "{tool}: {id} stays");
+        };
+        run(&mut t, "view.setZoom", json!({"size": 700, "center": [250, 300]}));
+        near(&t, (250.0, 300.0), paper.center(), "the point in the middle");
+        assert!((zoom(&t) - 0.7).abs() < 1e-6, "{tool}: {}", zoom(&t));
+        run(&mut t, "view.setZoom", json!({"size": 500}));
+        assert!((zoom(&t) - 0.5).abs() < 1e-6, "{tool}: {}", zoom(&t));
+        run(&mut t, "view.zoomToRect", json!({"rect": [100, 400, 200, 100]}));
+        near(&t, (200.0, 450.0), paper.center(), "the rectangle");
+        let fits = (f64::from(paper.width()) / 200.0).min(f64::from(paper.height()) / 100.0) * 0.84;
+        assert!((zoom(&t) - fits).abs() < 1e-3, "{tool}: {}, not {fits}", zoom(&t));
+        run(&mut t, "view.scrollTo", json!({"x": 50, "y": 100, "dx": 30, "dy": -20}));
+        near(&t, (50.0, 100.0), paper.center() + vec2(30.0, -20.0), "the place");
+        run(&mut t, "view.scrollTo", json!({"dx": -10, "dy": 5}));
+        near(&t, (50.0, 100.0), paper.center() + vec2(20.0, -15.0), "the distance");
+        run(&mut t, "view.zoomToActualSize", json!({}));
+        assert!((zoom(&t) - 1.0).abs() < 1e-6, "{tool}: {}", zoom(&t));
+        run(&mut t, "view.zoomOut", json!({}));
+        assert!((zoom(&t) - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-3, "{tool}: {}", zoom(&t));
+        run(&mut t, "view.zoomIn", json!({}));
+        assert!((zoom(&t) - 1.0).abs() < 1e-3, "{tool}: {}", zoom(&t));
+        run(&mut t, "view.fitAllLines", json!({}));
+        assert!(paper.contains(on_screen(&t, 0.0, 0.0)) && paper.contains(on_screen(&t, 450.0, 500.0)), "{tool}: the line shows");
+        command(&mut t, "view.setZoom", json!({"size": 100}));
+        run(&mut t, "view.zoomToActiveLayer", json!({}));
+        let (_, left, right) = stands(&t);
+        assert!(zoom(&t) > 0.3 && left > 0.0 && right < 1.0, "{tool}: {left} to {right}");
+    }
+}
+
+/// Of several commands in one pass each goes on from the one before, and a pan, the wheel and a zoom of the hand go on from there.
+#[test]
+fn view_commands_and_the_hand_go_on_from_each_other() {
+    for tool in ["v", "p"] {
+        let mut t = edit_of(with_text("hno", 300.0));
+        key(&mut t, tool, json!({}));
+        let middle = t.app.view.canvas.rect.center();
+        for (id, params) in [
+            ("view.setZoom", json!({"size": 600, "center": [250, 250]})),
+            ("view.scrollTo", json!({"dx": 10})),
+            ("view.scrollTo", json!({"dx": 10, "dy": 4})),
+        ] {
+            t.app.sent.push(crate::app::Msg::Shell(craft::ui::runtime::commands::CommandRef::with_params(id, params)));
+        }
+        t.frames(3);
+        let mut there = middle + vec2(20.0, 4.0);
+        let stands = |t: &TestApp, there: egui::Pos2, what: &str| {
+            let at = on_screen(t, 250.0, 250.0);
+            assert!((at - there).length() < 1.5, "{tool}, {what}: {at:?}, not {there:?}");
+        };
+        stands(&t, there, "three commands");
+        drag_with_space(&mut t, middle, middle + vec2(40.0, 30.0));
+        there += vec2(40.0, 30.0);
+        stands(&t, there, "Space");
+        swipe(&mut t, middle, vec2(20.0, -30.0));
+        there += vec2(20.0, -30.0);
+        stands(&t, there, "the wheel");
+        command(&mut t, "view.scrollTo", json!({"dx": -15}));
+        t.frames(2);
+        there.x -= 15.0;
+        stands(&t, there, "a command after them");
+        drag_with_space(&mut t, middle, middle - vec2(25.0, 10.0));
+        stands(&t, there - vec2(25.0, 10.0), "Space again");
+        assert!((t.app.view.canvas.zoom - 0.6).abs() < 1e-6 && held(&t) == "n");
+    }
+}
+
+/// A view asked for together with a letter is that letter's, wherever it comes from: it gets its own view first.
+#[test]
+fn a_view_asked_for_waits_for_the_letter_opened_before_it() {
+    for (text, name) in [("no", "o"), ("n", "h")] {
+        let mut t = edit_of(with_text(text, 200.0));
+        for (id, params) in [
+            ("view.editSelectedGlyphs", json!({"glyphs": [name]})),
+            ("view.zoomToRect", json!({"rect": [0, 400, 100, 100]})),
+            ("view.scrollTo", json!({"dx": 12})),
+        ] {
+            t.app.sent.push(crate::app::Msg::Shell(craft::ui::runtime::commands::CommandRef::with_params(id, params)));
+        }
+        t.frames(10);
+        assert_eq!(held(&t), name);
+        let (at, middle) = (on_screen(&t, 50.0, 450.0), t.app.view.canvas.rect.center());
+        assert!((at - middle - vec2(12.0, 0.0)).length() < 1.5, "{name}: {at:?}, not beside {middle:?}");
+    }
+}
+
+/// A result of Font Audit opens its glyph with the fault in the middle, also after one went to another glyph by hand.
+#[test]
+fn a_fault_of_font_audit_is_brought_to_the_middle() {
+    let mut s = with_text("n", 200.0);
+    for master in masters(&s) {
+        let nodes = json!([{"x": 400, "y": 600}, {"x": 500, "y": 600}]);
+        s.execute("path.addPath", &json!({"glyph": "h", "layer": master, "closed": false, "nodes": nodes})).unwrap();
+    }
+    let mut t = edit_of(s);
+    command(&mut t, "audit.panel.run", json!({"profile": "outlines"}));
+    let run = t.app.view.font_audit.run.clone().unwrap();
+    let fault = run.items.iter().find(|i| i.check == "check.outlines.openPath" && i.glyph.as_deref() == Some("h")).unwrap();
+    let [x0, y0, x1, y1] = fault.bounds().unwrap();
+    for _ in 0..2 {
+        command(&mut t, "audit.revealIssue", json!({"result": fault.id}));
+        t.frames(10);
+        assert_eq!(held(&t), "h");
+        let (at, middle) = (on_screen(&t, (x0 + x1) / 2.0, (y0 + y1) / 2.0), t.app.view.canvas.rect.center());
+        assert!((at - middle).length() < 1.5, "{at:?}, not {middle:?}");
+        go(&mut t, json!({"place": "edit", "glyph": "n"}));
+        t.frames(6);
+        assert_eq!(held(&t), "n");
+    }
+}
+
+/// Numbers that make no sense, no glyph and another place are refused and change nothing; numbers past every range stop at its end.
+#[test]
+fn a_view_that_cannot_be_is_refused() {
+    let mut t = edit_of(with_text("n", 400.0));
+    let refused = |t: &mut TestApp, id: &str, params: Value| t.error("engine.execute", json!({"command": id, "params": params}));
+    let view = |t: &TestApp| (t.app.view.canvas.zoom, t.app.view.canvas.center);
+    let before = view(&t);
+    for (id, params) in [
+        ("view.setZoom", json!({})),
+        ("view.setZoom", json!({"size": 0})),
+        ("view.setZoom", json!({"size": "large"})),
+        ("view.setZoom", json!({"size": 500, "center": [1]})),
+        ("view.zoomToRect", json!({})),
+        ("view.zoomToRect", json!({"rect": [0, 0, 0, 100]})),
+        ("view.zoomToRect", json!({"rect": [0, 0, null, 100]})),
+        ("view.scrollTo", json!({"x": null})),
+    ] {
+        refused(&mut t, id, params);
+        t.frames(2);
+        assert_eq!(view(&t), before, "{id}");
+    }
+    for (id, params) in [
+        ("view.setZoom", json!({"size": 1e308})),
+        ("view.setZoom", json!({"size": 1e-300, "center": [1e308, -1e308]})),
+        ("view.scrollTo", json!({"dx": 1e308, "dy": -1e308})),
+        ("view.zoomToRect", json!({"rect": [-1e308, 1e308, 1e308, 1e308]})),
+    ] {
+        command(&mut t, id, params);
+        t.frames(2);
+        let (zoom, center) = view(&t);
+        assert!(zoom.is_finite() && zoom > 0.0 && center.x.is_finite() && center.y.is_finite(), "{id}: {zoom}, {center:?}");
+    }
+    command(&mut t, "view.setZoom", json!({"size": 500, "center": [250, 250]}));
+    t.frames(2);
+    assert!((on_screen(&t, 250.0, 250.0) - t.app.view.canvas.rect.center()).length() < 1.5, "back from there");
+
+    // Without a glyph the zoom is that of the line, and there is no place to go to.
+    key(&mut t, "Escape", json!({}));
+    t.frames(2);
+    command(&mut t, "view.setZoom", json!({"size": 800}));
+    command(&mut t, "view.scrollTo", json!({"dx": 5}));
+    assert!(refused(&mut t, "view.scrollTo", json!({"x": 0, "y": 0})).contains("no glyph is open"));
+    assert!(refused(&mut t, "view.zoomToRect", json!({"rect": [0, 0, 100, 100]})).contains("no glyph is open"));
+
+    for place in ["glyphs", "weights", "proof"] {
+        go(&mut t, json!({"place": place}));
+        for (id, params) in
+            [("view.setZoom", json!({"size": 500})), ("view.zoomToRect", json!({"rect": [0, 0, 100, 100]})), ("view.scrollTo", json!({"dx": 5}))]
+        {
+            assert!(refused(&mut t, id, params).contains("no glyph is open"), "{place}: {id}");
+        }
+        command(&mut t, "view.zoomIn", json!({}));
+    }
+}
+
 /// The caret stays in view while one types, and a line the paper is wide enough for again begins at its usual place.
 #[test]
 fn a_long_line_goes_along_and_a_short_one_begins_at_the_left() {
