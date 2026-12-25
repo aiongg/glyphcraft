@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_compile::drawing::shown_outline;
+use glyphcraft_geom::{BezPath, PathEl};
 use glyphcraft_model::Font;
 use glyphcraft_proof::{Colors as _, MAX_VECTOR_GLYPHS, MAX_VECTOR_SEGMENTS, PageMark, PlacedLetter, PlacedPages, ProofOptions};
 use serde_json::{Map, Value};
@@ -267,6 +268,22 @@ struct Drawn {
 }
 
 /// The letters of the pages as they are made.
+/// The closed contours of `outline`: an open path is not ink, so a filled page leaves it out.
+fn closed_only(outline: &BezPath) -> BezPath {
+    let mut kept = Vec::new();
+    let mut contour = Vec::new();
+    for el in outline.elements() {
+        if matches!(el, PathEl::MoveTo(_)) {
+            contour.clear();
+        }
+        contour.push(*el);
+        if matches!(el, PathEl::ClosePath) {
+            kept.append(&mut contour);
+        }
+    }
+    BezPath::from_vec(kept)
+}
+
 struct Making {
     letters: Vec<PlacedLetter>,
     /// The style of each letter.
@@ -281,7 +298,7 @@ impl Making {
     fn draw(&mut self, p: &Params<'_>, (nth, used): (usize, &Used), (from, master): (&Font, &str), colors: Option<&Letters>) -> Result<()> {
         let Some(glyph) = from.glyph(&used.glyph) else { return Ok(()) };
         let Some(layer) = glyph.layer(master) else { return Ok(()) };
-        let segments = super::view_export::segments(&shown_outline(from, glyph, master).unwrap_or_default());
+        let segments = super::view_export::segments(&closed_only(&shown_outline(from, glyph, master).unwrap_or_default()));
         let left = self.left.checked_sub(segments.len());
         self.left = left.ok_or_else(|| p.bad(format!("the outlines have more than {MAX_VECTOR_SEGMENTS} segments: print fewer glyphs")))?;
         if self.letters.len() >= MAX_VECTOR_GLYPHS {

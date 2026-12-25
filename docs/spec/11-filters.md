@@ -277,10 +277,12 @@ Batch-sets widths or sidebearings on the selected glyph layers.
 
 Writes layer width and, where the outline has to shift, point positions.
 
-### Transformations (`path.transformations`, Path menu)
+### Transformations (`path.transformations`)
 
 One affine transformation of the selected points, or of whole selected layers when no points are
-selected.
+selected. The reference app has it in the Path menu. In GlyphCraft it is a command for scripts,
+the Actions window and export strings; by hand one uses the panel Transform, which Path › Transform ›
+Transform… shows (`transform.show`).
 
 - `translate {x, y}`.
 - `origin`: reference point for scale and slant. The five choices (cap height, half cap height,

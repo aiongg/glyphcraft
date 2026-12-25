@@ -9,12 +9,14 @@ use glyphcraft_model::MAX_NAME_LEN;
 use serde_json::{Map, Value, json};
 
 use super::fields::Field;
-use super::spec::{DialogSpec, Fields};
+use super::spec::{DialogSpec, Fields, Third};
 
 pub const SPECS: &[DialogSpec] =
     &[DialogSpec::new("dialog.componentFromSelection", "Name of the Component Glyph", "glyph.componentFromSelection", Fields::Targeted(fields))
         .run_on_ok()
-        .message("The change applies to all master layers.")];
+        .message("The shapes go into a new glyph, in every master that matches.")
+        // Asked only when a master doesn't match.
+        .third(Third { id: "own", caption: "", key: "masters", ok: "matching", value: "own", ok_caption: None })];
 
 /// Most numbered names tried before the suggestion gives up and leaves the name to the person.
 const MAX_SUFFIX: usize = 999;
@@ -35,7 +37,11 @@ fn fields(session: &mut crate::Session, targets: &Map<String, Value>) -> Result<
         return Err(format!("Component from Selection: there is no glyph `{}`", glyph.chars().take(64).collect::<String>()));
     }
     let name = suggestion(font, glyph);
-    Ok(vec![Field {
+    let own = targets.get("layer").and_then(Value::as_str).map(str::to_string).or_else(|| font.masters.first().map(|m| m.id.clone()));
+    let master = own.as_ref().and_then(|layer| font.masters.iter().find(|m| m.id == *layer)).map(|m| font.master_label(m));
+    let only = master.map_or_else(|| "In This Master Only".to_string(), |name| format!("In {name} Only"));
+    let unlike = own.map(|layer| crate::cmd::every_master::unlike(font, glyph, &layer)).unwrap_or_default();
+    let mut fields = vec![Field {
         default: json!(name),
         ..Field::text(
             "name",
@@ -43,5 +49,13 @@ fn fields(session: &mut crate::Session, targets: &Map<String, Value>) -> Result<
             MAX_NAME_LEN,
             "the glyph that receives the selected shapes; a name starting with an underscore makes a glyph that does not export",
         )
-    }])
+    }];
+    if !unlike.is_empty() && targets.get("matchLayers") != Some(&Value::Bool(false)) {
+        let names = unlike.into_iter().map(|(_, name, _)| name).collect();
+        fields.push(Field::rows("unlike", "Masters that don't match and stay as they are", names, "the masters without the component"));
+        // The second is what the third button says.
+        let masters = [("matching", "Every master that matches"), ("own", only.as_str())];
+        fields.push(Field::choice("masters", "Masters", &masters, "matching", "which masters get the component"));
+    }
+    Ok(fields)
 }

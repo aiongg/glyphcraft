@@ -27,6 +27,7 @@ edit.cut
 edit.copy
 edit.paste
 file.importOutlines
+file.importPlan
 edit.classifyClipboard
 edit.pasteTarget
 edit.copyAttributes
@@ -55,6 +56,7 @@ edit.pasteSpecial
 glyph.makeAlternate
 glyph.swapUnicodes
 path.addPath
+path.setNodes
 spacing.setLeftSidebearing
 spacing.setRightSidebearing
 spacing.setWidth
@@ -183,6 +185,7 @@ transform.slantLeft
 transform.slantRight
 transform.slantDown
 transform.slantUp
+transform.again
 transform.alignLeft
 transform.alignCenterHorizontal
 transform.alignRight
@@ -289,9 +292,11 @@ path.forceExtremes
 path.addInflections
 path.tidyUpPaths
 path.tidyUpPathsForAllMasters
+path.simplify
 path.openCorner
 path.reconnectNodes
 path.cutWithLine
+path.erase
 path.convertToCubic
 path.convertToQuadratic
 path.roundCoordinates
@@ -583,6 +588,7 @@ font.features.moveRule
 font.features.removeRules
 font.features.softDotted
 font.features.takeDotsOff
+glyph.addFormForCapitals
 font.axes.list
 font.axes.add
 font.axes.set
@@ -934,6 +940,7 @@ path.replaceWithCorner
 path.alignToMask
 path.collapsePoints
 path.scaleToSameSize
+path.setCorner
 path.findIntersections
 path.makeParallel
 path.spacePoints
@@ -979,6 +986,7 @@ view.showNodes
 view.showNodesInForeground
 view.showNodesInBackground
 view.showExtraNodes
+view.showPathDirection
 view.showMetrics
 view.showMetricsNames
 view.showInfo

@@ -6,12 +6,13 @@
 //! nodes. A stroke that ends where it began, within the hit tolerance, gives a closed path. On
 //! release one `path.addPath` adds the path: one undo step.
 
-use glyphcraft_geom::fit::{MAX_FIT_POINTS, fit_polyline};
+use glyphcraft_geom::fit::MAX_FIT_POINTS;
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_model::{Node, NodeKind};
 use serde_json::{Value, json};
 
 use crate::draw::params;
+use crate::drawn::Drawn;
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
@@ -20,11 +21,7 @@ use crate::stroked::{curved, stroked};
 use crate::tool::{Context, Tool};
 
 /// Samples nearer than this many screen points to the last one kept are skipped.
-const MIN_SAMPLE: f64 = 1.5;
-/// How far the fitted path may stray from the stroke, in screen points: with no smoothing, and how many times as far with
-/// all of it.
-const ACCURACY: f64 = 0.5;
-const SMOOTHEST: f64 = 16.0;
+pub(crate) const MIN_SAMPLE: f64 = 1.5;
 /// Most straight pieces the stroke is drawn with while it is being drawn.
 const MAX_PREVIEW_LINES: usize = 2_000;
 /// The sine of the largest angle between the two sides of a node that still counts as smooth
@@ -35,6 +32,8 @@ const SMOOTH_SINE: f64 = 0.017_452_4;
 #[derive(Clone, Debug, Default)]
 pub struct PencilTool {
     stroke: Option<Vec<Point>>,
+    /// The line that was just finished, for the toolbox.
+    drawn: Option<Drawn>,
 }
 
 /// The nodes of the first subpath of `path`, quadratic pieces raised to cubic ones. For a closed
@@ -110,7 +109,8 @@ pub fn nodes_of(path: &BezPath, closed: bool) -> Vec<Node> {
     nodes
 }
 
-fn node_json(n: &Node) -> Value {
+/// A node as `path.addPath` takes it.
+pub fn node_json(n: &Node) -> Value {
     let kind = match n.kind {
         NodeKind::Line => "line",
         NodeKind::Curve => "curve",
@@ -120,22 +120,29 @@ fn node_json(n: &Node) -> Value {
     if n.smooth { json!({"x": n.x, "y": n.y, "type": kind, "smooth": true}) } else { json!({"x": n.x, "y": n.y, "type": kind}) }
 }
 
-/// The distance for a smoothing from 0 to 100; 25 gives one point.
-fn accuracy(smoothing: f64) -> f64 {
-    ACCURACY * SMOOTHEST.powf((smoothing / 100.0).clamp(0.0, 1.0))
+/// `stroke` without the positions nearer than `near` units to its two ends, which themselves stay. So close to an end the
+/// hand's direction is chance, and a stroke's end would be cut askew by it.
+pub(crate) fn ends_cleared(stroke: &[Point], near: f64) -> Vec<Point> {
+    let (Some((&first, rest)), Some(&last)) = (stroke.split_first(), stroke.last()) else { return Vec::new() };
+    let inner = rest.split_last().map_or(rest, |(_, inner)| inner);
+    let from = inner.iter().position(|p| dist(*p, first) >= near).unwrap_or(inner.len());
+    let to = inner.iter().rposition(|p| dist(*p, last) >= near).map_or(0, |i| i + 1);
+    let mut out = vec![first];
+    out.extend(inner.get(from..to).unwrap_or_default());
+    if !rest.is_empty() {
+        out.push(last);
+    }
+    out
 }
 
 impl PencilTool {
     /// The `path.addPath` for a finished stroke, or `None` when it is too short to make a path.
-    fn finish(cx: &Context<'_>, stroke: &[Point]) -> Option<Invocation> {
-        let (Some(&first), Some(&last)) = (stroke.first(), stroke.last()) else { return None };
+    fn finish(&mut self, cx: &Context<'_>, stroke: Vec<Point>) -> Option<Invocation> {
+        let (first, last) = (*stroke.first()?, *stroke.last()?);
         let closed = stroke.len() > 3 && dist(cx.view.to_screen(first), cx.view.to_screen(last)) <= cx.settings.hit_tolerance;
-        let path = fit_polyline(stroke, cx.view.units(accuracy(cx.settings.options.smoothing)), closed);
-        let nodes = nodes_of(&path, closed);
-        let min_on_curve = if closed { 1 } else { 2 };
-        if nodes.iter().filter(|n| n.on_curve()).count() < min_on_curve || nodes.len() < 2 {
-            return None;
-        }
+        let mut line = Drawn::new(stroke, closed, cx.view.units(1.0));
+        let nodes = line.draw(cx.settings.options.smoothing)?;
+        self.drawn = Some(line);
         let list: Vec<Value> = nodes.iter().map(node_json).collect();
         let base = Selection::new().targets(cx.scene);
         let add = curved(Invocation::new("path.addPath", params(&base, json!({"closed": closed, "holes": closed, "nodes": list}))), &cx.settings);
@@ -174,7 +181,7 @@ impl Tool for PencilTool {
                 if stroke.len() < MAX_FIT_POINTS && stroke.last().is_none_or(|q| dist(*q, ev.pos) > 0.0) {
                     stroke.push(ev.pos);
                 }
-                match Self::finish(cx, &stroke) {
+                match self.finish(cx, stroke) {
                     Some(invocation) => Output::with(Action::Run { invocation }),
                     None => Output::handled(),
                 }
@@ -199,6 +206,10 @@ impl Tool for PencilTool {
         self.stroke.is_some()
     }
 
+    fn take_drawn(&mut self) -> Option<Drawn> {
+        self.drawn.take()
+    }
+
     fn overlays(&self) -> Vec<Overlay> {
         let Some(stroke) = &self.stroke else { return Vec::new() };
         let stride = stroke.len() / MAX_PREVIEW_LINES + 1;
@@ -214,5 +225,20 @@ impl Tool for PencilTool {
                 _ => None,
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_hand_does_beside_an_end_gives_no_direction() {
+        let at = |x: f64, y: f64| Point::new(x, y);
+        let line = [at(0.0, 0.0), at(1.0, 0.0), at(5.0, 5.0), at(9.0, 9.0), at(11.0, 9.0), at(10.0, 10.0)];
+        assert_eq!(ends_cleared(&line, 2.0), [at(0.0, 0.0), at(5.0, 5.0), at(10.0, 10.0)]);
+        assert_eq!(ends_cleared(&line, 100.0), [at(0.0, 0.0), at(10.0, 10.0)]);
+        assert_eq!(ends_cleared(&line[..1], 2.0), [at(0.0, 0.0)]);
+        assert!(ends_cleared(&[], 2.0).is_empty());
     }
 }

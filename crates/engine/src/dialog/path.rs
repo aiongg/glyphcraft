@@ -61,6 +61,7 @@ pub const SPECS: &[DialogSpec] = &[
         Fields::Shaped(Shaped { fields: condense_fields, given: condense_given, params: condense_params, link: no_link }),
     ),
     DialogSpec::new("dialog.filterChangeXHeight", "Change x-Height", "filter.changeXHeight", Fields::Fixed(x_height_fields)),
+    DialogSpec::new("dialog.simplifyPath", "Simplify Path", "path.simplify", Fields::Fixed(simplify_fields)),
     // Edit › Find › Replace Outline….
     DialogSpec::new("dialog.findOutline", "Replace Outline", REPLACE_COMMAND, Fields::Fixed(replace_fields))
         .run_on_ok()
@@ -457,6 +458,12 @@ fn x_height_fields(session: &Session) -> Vec<Field> {
         Field::number("to", "New x-height", 1.0, MAX_HEIGHT, x, "The x-height they get"),
         Field::number("serifHeight", "Serif height", 0.0, MAX_HEIGHT, 0.0, "Features this close to the baseline or x-height move without stretching"),
     ]
+}
+
+// ── Simplify Path ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+fn simplify_fields(_: &Session) -> Vec<Field> {
+    vec![Field::number("smoothing", "Smoothing", 0.0, 100.0, 25.0, "How far the curves may move: 0 hardly, 100 gives the calmest line")]
 }
 
 // ── Find / Replace Outline ──────────────────────────────────────────────────────────────────────────────────────────

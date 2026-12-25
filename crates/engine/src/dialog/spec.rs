@@ -145,6 +145,7 @@ impl Mode {
 #[derive(Clone, Copy, Debug)]
 pub struct Third {
     pub id: &'static str,
+    /// Empty: the text of the choice `value` of the field `key`, for a caption that depends on the font.
     pub caption: &'static str,
     pub key: &'static str,
     pub ok: &'static str,

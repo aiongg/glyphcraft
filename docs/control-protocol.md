@@ -225,7 +225,7 @@ every command a dialog can run when it opens. In the running app `dialog.open` o
 
 | Key | Holds |
 |---|---|
-| `display` | the View toggles, by the names above: `nodes`, `nodesInBackground`, `extraNodes`, `metrics`, `metricsNames`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `fillPreview`, `anchors`, `groupMembers`, `hints`, `masterCompatibility`, `keepLayerSelectionInSync`, `showImage` |
+| `display` | the View toggles, by the names above: `nodes`, `nodesInBackground`, `extraNodes`, `pathDirection`, `metrics`, `metricsNames`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `fillPreview`, `anchors`, `groupMembers`, `hints`, `masterCompatibility`, `keepLayerSelectionInSync`, `showImage` |
 | `switches` | every menu row that turns something on or off, by command id, and whether it is on (the row's check mark) |
 | `selectedGlyphs` | Font View's selection, in the order it was made |
 | `editing` | the edited glyph while an Edit View tab shows, else `null` |
@@ -514,7 +514,7 @@ without a leading `show`, `set` or `toggle`, first letter lower case.
 
 | Keys | Switch |
 |---|---|
-| `nodes`, `nodesInForeground`, `nodesInBackground`, `extraNodes` | Show Nodes and its submenu |
+| `nodes`, `nodesInForeground`, `nodesInBackground`, `extraNodes`, `pathDirection` | Show Nodes and its submenu |
 | `metrics`, `metricsNames`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `anchors`, `hints`, `image`, `groupMembers`, `masterCompatibility` | the View menu's Show items |
 | `fillPreview`; `outline` | Fill Preview; `outline: true` is Fill Preview off |
 | `tunniLines`, `curveTension`, `curveLength`, `indexes`, `detailsAcrossGlyphs`, `lockOutline`, `metricsBeam`, `stemWidths`, `counterWidths`, `cornerAngles`, `quickMeasurement`, `measurementLine`, `spacingCutOff` | the editing aids |

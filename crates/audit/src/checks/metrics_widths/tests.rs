@@ -285,12 +285,12 @@ fn every_width_check_is_registered_with_its_scope() {
         let spec = find(id).unwrap_or_else(|| panic!("{id} is not registered"));
         assert_eq!(spec.scope, CheckScope::Binary, "{id}");
     }
-    for id in ["check.metrics.metricsKeyOutOfSync", "check.metrics.negativeAdvance"] {
+    let source = ["check.metrics.metricsKeyOutOfSync", "check.metrics.negativeAdvance", "check.metrics.zeroAdvance"];
+    for id in source {
         assert_eq!(find(id).unwrap().scope, CheckScope::Glyph, "{id}");
     }
-    let source = ["check.metrics.metricsKeyOutOfSync", "check.metrics.negativeAdvance"];
     let width_checks: Vec<_> = CHECKS.iter().filter(|c| IDS.contains(&c.id) || source.contains(&c.id)).collect();
-    assert_eq!(width_checks.len(), IDS.len() + 2);
+    assert_eq!(width_checks.len(), IDS.len() + source.len());
     for spec in width_checks {
         for (code, _) in spec.code_severities {
             assert!(spec.codes.contains(code), "{}: severity for unlisted `{code}`", spec.id);
@@ -507,6 +507,37 @@ fn negative_advance_reports_master_layers_and_ignores_backups() {
     assert_eq!(r.findings[0].location.layer, master);
     assert_eq!(r.findings[0].location.glyph, "A");
     assert!(report("B").findings.is_empty());
+}
+
+#[test]
+fn a_width_of_0_beside_a_drawing_with_a_width_is_reported_but_not_for_marks() {
+    let mut font = Font::new("Test");
+    let first = font.masters[0].id.clone();
+    // A drawing with a width, one without, and a backup that does not count. The mark is exported without a width anyway.
+    for name in ["h", "acutecomb", "n", "zerowidthjoiner"] {
+        if font.glyph(name).is_none() {
+            font.add_glyph(name, Vec::new(), 0.0).unwrap();
+        }
+        let widths = match name {
+            "n" => [540.0, 560.0],
+            "zerowidthjoiner" => [0.0, 0.0],
+            _ => [540.0, 0.0],
+        };
+        let mut glyph = font.glyph_mut(name).unwrap();
+        glyph.layers = vec![Layer::new(first.clone(), widths[0]), Layer::new("bold", widths[1])];
+        let mut backup = Layer::new(first.clone(), 0.0);
+        backup.id = "backup-1".into();
+        glyph.layers.push(backup);
+    }
+    let audit = AuditContext::new(&font);
+    let spec = find("check.metrics.zeroAdvance").unwrap();
+    let report = |name: &str| audit_glyph(&GlyphCtx::new(&audit, font.glyph(name).unwrap(), &NoServices), &[spec], &Config::default()).findings;
+    let found = report("h");
+    assert_eq!(hits(&found), vec![("zero-width", "h")]);
+    assert_eq!((found[0].location.layer.as_str(), found[0].location.master.as_deref()), ("bold", Some("bold")));
+    for name in ["acutecomb", "n", "zerowidthjoiner"] {
+        assert!(report(name).is_empty(), "{name}");
+    }
 }
 
 #[test]

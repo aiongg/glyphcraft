@@ -32,6 +32,7 @@ pub mod bitmap_edit;
 mod bitmap_region;
 pub(crate) mod bitmap_strikes;
 mod bitmap_view;
+mod capital_marks;
 mod cell_marks;
 mod clipboard;
 mod clipboard_route;
@@ -122,6 +123,7 @@ mod hoi_describe;
 mod hold_parts;
 mod holes;
 mod image;
+pub mod import_drawings;
 mod import_naming;
 mod info_edit_row;
 mod inspect;
@@ -151,6 +153,7 @@ mod loss_report;
 mod master_refs;
 mod master_set;
 pub mod masters;
+mod match_causes;
 mod match_masters;
 mod measure;
 mod measure_line;
@@ -281,6 +284,7 @@ mod context_menu;
 mod context_menu_rules;
 mod corner;
 pub mod corner_helpers;
+pub mod corner_made;
 pub mod corner_sizes;
 pub mod cross_axis;
 mod derived_glyphs;
@@ -289,6 +293,7 @@ mod display_aids;
 mod display_strings;
 mod drag_aids;
 pub mod encodings;
+pub mod every_master;
 mod export_check;
 pub mod export_profiles;
 mod export_results;
@@ -327,7 +332,7 @@ mod segment_reshape;
 mod selections;
 mod stat_labels;
 pub mod status;
-mod stem_filters;
+pub(crate) mod stem_filters;
 mod tab_previews;
 mod tabs;
 pub mod tension;
@@ -563,6 +568,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     export_results::specs,
     edit::specs,
     clipboard::specs,
+    import_drawings::specs,
     clipboard_route::specs,
     attributes_clipboard::specs,
     context_menu::specs,
@@ -680,6 +686,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_rules::specs,
     features_rules_edit::specs,
     features_dots::specs,
+    capital_marks::specs,
     axes::specs,
     shape_order_view::specs,
     menus::specs,
@@ -783,6 +790,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     tension::specs,
     thickness::specs,
     corner_helpers::specs,
+    corner_made::specs,
     geometry_helpers::specs,
     find_outline::specs,
     nonlinear::specs,
