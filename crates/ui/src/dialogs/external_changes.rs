@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use craft::behavior::{ColumnKey, ColumnWidth, GesturePhase, keyed};
+use craft::i18n::fmt;
 use craft::ui::choice::Segmented;
 use craft::ui::contract::{Bind, CollectionEvent, ColumnSpec, Entry, Show as _, ShowCollection as _, ToggleColumn};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
@@ -20,6 +21,9 @@ use egui::{Ui, Vec2, vec2};
 use serde_json::{Value, json};
 
 use super::windows;
+use crate::app::notices::counted;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::external_changes::{COMMAND, ExternalChanges, Item, Line};
 
@@ -27,8 +31,12 @@ craft::ui::words! {
     /// The words of the External Changes dialog.
     pub struct ExternalChangesWords {
         title: "glyphcraftExternalChanges.title" = "External Changes";
-        changed_one: "glyphcraftExternalChanges.changedOne" = "was changed on disk by another program.";
-        changed_many: "glyphcraftExternalChanges.changedMany" = "open fonts were changed on disk by another program:";
+        changed_one: template "glyphcraftExternalChanges.changedOne" = "{font} was changed on disk by another program.";
+        /// `{fonts}`: their names, with commas between them.
+        changed_many: count "glyphcraftExternalChanges.changedMany" =
+            "{n} open fonts were changed on disk by another program: {fonts}" | "{n} open fonts were changed on disk by another program: {fonts}";
+        /// A heading over changed glyphs.
+        layer: template "glyphcraftExternalChanges.layer" = "Layer {name}";
         unsaved: "glyphcraftExternalChanges.unsaved" = "Unsaved edits are kept; only the changes made on disk are offered.";
         review: "glyphcraftExternalChanges.review" = "Review…";
         reject_all: "glyphcraftExternalChanges.rejectAll" = "Reject All";
@@ -39,7 +47,7 @@ craft::ui::words! {
         section: "glyphcraftExternalChanges.section" = "Part";
         item: "glyphcraftExternalChanges.item" = "Item";
         none: "glyphcraftExternalChanges.none" = "Nothing to accept.";
-        text: "glyphcraftExternalChanges.text" = "the file's lines (+) and the document's (−)";
+        text: template "glyphcraftExternalChanges.text" = "{glyph}: the file's lines (+) and the document's (−)";
         text_list: "glyphcraftExternalChanges.textList" = "Stored text";
         op: "glyphcraftExternalChanges.op" = "Change";
         line: "glyphcraftExternalChanges.line" = "Line";
@@ -65,6 +73,26 @@ const LINE: ColumnKey = ColumnKey::new("line");
 /// What leaving the dialog posts: Reject All is an answer, Escape and the cross are none.
 fn left(picked: Option<usize>) -> Value {
     json!({ "action": if picked == Some(REJECT) { "rejectAll" } else { "close" } })
+}
+
+/// The label of `item`: the glyph or the part of the font, and in brackets what is special about it.
+fn label_of(t: &Tongue, item: &Item) -> String {
+    let label = item.label.as_str();
+    let at = item.glyph.as_ref().map(String::len).or_else(|| label.find(" (")).unwrap_or(label.len());
+    let (name, marks) = label.split_at_checked(at).unwrap_or((label, ""));
+    let name = if item.glyph.is_some() { Cow::Borrowed(name) } else { t.name(name) };
+    match marks.strip_prefix(" (").and_then(|marks| marks.strip_suffix(')')) {
+        Some(marks) => format!("{name} ({})", marks.split(", ").map(|mark| t.name(mark)).collect::<Vec<_>>().join(", ")),
+        None => name.into_owned(),
+    }
+}
+
+/// The heading `section` over `item`. That of a layer has the name of the layer in it.
+fn heading_of(t: &Tongue, words: &ExternalChangesWords, section: &str, item: &Item) -> String {
+    match section.strip_prefix("Layer ").filter(|_| item.key.starts_with("l:")) {
+        Some(name) => words.layer.fill(&[("name", name)]),
+        None => t.name(section).into_owned(),
+    }
 }
 
 /// The dialog: a copy of the app's state, the ticked rows and the actions to post.
@@ -140,10 +168,11 @@ impl ExternalDialog {
     }
 
     fn question(&mut self, ui: &mut Ui, words: &ExternalChangesWords) -> Option<DialogResult<Vec<Value>>> {
+        let t = Tongue::of(ui);
         let titles: Vec<&str> = self.state.fonts.iter().map(|f| f.title.as_str()).collect();
         let message = match titles.as_slice() {
-            [one] => format!("{one} {}", words.changed_one.as_str()),
-            _ => format!("{} {} {}", titles.len(), words.changed_many.as_str(), titles.join(", ")),
+            [one] => words.changed_one.fill(&[("font", one)]),
+            _ => fmt(&counted(&t, &words.changed_many, titles.len()), &[("fonts", &titles.join(", "))]),
         };
         let unsaved = self.state.fonts.iter().any(|f| f.modified);
         let note = self.state.note.clone();
@@ -161,7 +190,7 @@ impl ExternalDialog {
                     Text::new(words.unsaved.clone()).shade(Shade::Muted).show(ui);
                 }
                 if let Some(note) = &note {
-                    Text::new(note.clone()).show(ui);
+                    Text::new(plain_text::refusal(&t, note, None)).show(ui);
                 }
                 true
             });
@@ -177,6 +206,7 @@ impl ExternalDialog {
     }
 
     fn review(&mut self, ui: &mut Ui, words: &ExternalChangesWords) -> Option<DialogResult<Vec<Value>>> {
+        let t = Tongue::of(ui);
         let before = self.ticked.clone();
         let fonts: Vec<Entry<usize>> = self.state.fonts.iter().enumerate().map(|(at, f)| Entry::new(at, f.title.clone())).collect();
         let note = self.state.note.clone();
@@ -204,16 +234,16 @@ impl ExternalDialog {
                     ColumnSpec::new(ITEM, words.item.clone(), ColumnWidth::Content),
                 ];
                 let positions: Vec<usize> = (0..list.len()).collect();
-                let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(list.get(*at).map_or_else(String::new, |(_, i)| i.label.clone())));
+                let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(list.get(*at).map_or_else(String::new, |(_, i)| label_of(&t, i))));
                 let out = Table::<usize>::new(words.items.clone(), columns).max_rows(rows).empty(words.none.clone()).show_items(
                     ui,
                     &source,
                     &mut |at, icx| {
                         let Some((section, item)) = list.get(*at) else { return ListRow::new("") };
-                        ListRow::new(section.clone())
+                        ListRow::new(heading_of(&t, words, section, item))
                             .cells(icx.cells())
                             .state(icx.row.clone())
-                            .cell(ITEM, item.label.clone())
+                            .cell(ITEM, label_of(&t, item))
                             .toggle(ToggleCell::check(USE, ToggleState::of(ticked.contains(at)), words.accept_selected.clone()))
                     },
                 );
@@ -233,7 +263,7 @@ impl ExternalDialog {
                     }
                 }
                 if let Some((glyph, lines)) = &text {
-                    Text::new(format!("{glyph}: {}", words.text.as_str())).show(ui);
+                    Text::new(words.text.fill(&[("glyph", glyph)])).show(ui);
                     let columns = vec![
                         ColumnSpec::new(OP, words.op.clone(), ColumnWidth::Content),
                         ColumnSpec::new(LINE, words.line.clone(), ColumnWidth::Content),
@@ -246,7 +276,7 @@ impl ExternalDialog {
                     });
                 }
                 if let Some(note) = &note {
-                    Text::new(note.clone()).show(ui);
+                    Text::new(plain_text::refusal(&t, note, None)).show(ui);
                 }
                 true
             });
