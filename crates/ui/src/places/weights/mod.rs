@@ -69,12 +69,14 @@ use self::stem::Stems;
 use self::steps::Proposal;
 use self::styles::ADDED;
 use super::edit::space::links::Links;
+use super::follow::{Made, Then};
 use super::kit::{self, panel};
 use super::properties::{Of, Properties};
 use super::shared::doc::Doc;
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::pan::{self, Move, Pan, Sizes};
+use super::shared::stand::Stand;
 use super::shared::weights::{APART, Weight};
 use super::shared::words::{Words, typed};
 use super::tokens::{gap, size};
@@ -314,8 +316,6 @@ pub struct Weights {
     pub at: usize,
     /// The place between the drawings one looks at, on the design axis.
     pub place: Option<f64>,
-    /// A place to hold as soon as the row has a weight there.
-    hold_next: Option<f64>,
     letters: Letters,
     typing: Option<Typing>,
     drag: Option<Drag>,
@@ -362,7 +362,6 @@ impl Default for Weights {
             words: Words::default(),
             at: 0,
             place: None,
-            hold_next: None,
             letters: Letters::default(),
             typing: None,
             drag: None,
@@ -545,7 +544,6 @@ impl Place for Weights {
         let words = Env::of(ui).words::<WeightsWords>();
         self.ends.offer(cx, &words);
         self.says = Some(words);
-        self.hold_asked(cx);
         if self.faults.work(cx) {
             ui.ctx().request_repaint();
         }
@@ -707,9 +705,6 @@ impl Place for Weights {
     }
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
-        if tag == ADDED && out.is_err() {
-            self.hold_next = None;
-        }
         let begun = if tag == AGAIN { self.begun.take() } else { None };
         let (Ok(reply), Some(words)) = (out, &self.says) else { return };
         let names = if [ADDED, AGAIN, THICKER].contains(&tag) { limited(reply) } else { Vec::new() };
@@ -724,6 +719,26 @@ impl Place for Weights {
             (None, Some(no_room)) => cx.say_open(no_room, names.into_iter().take(MAX_OPENED).collect()),
             (None, None) => {}
         }
+    }
+
+    fn follow(&mut self, then: Then, made: &Made, _: &Value, cx: &mut PlaceCx<'_>) {
+        let row = match made {
+            // The row of weights may be too long to have it.
+            Made::Style(i) if matches!(then, Then::Hold(_)) => {
+                let font = &cx.view.doc.font;
+                let Some(style) = font.instances.get(*i) else { return };
+                let to = Stand::new(family::full(font, &style.location), None);
+                self.lists.follow = true;
+                cx.move_to(to);
+                return;
+            }
+            Made::Master(id) => Pick::Master(id.clone()),
+            Made::Style(i) => Pick::Style(*i),
+            Made::Axis(i) => Pick::Axis(*i),
+            Made::Rule(_) | Made::Glyph(_) => return,
+        };
+        let listing = self.read_lists(cx);
+        self.pick_row(&row, cx, &listing);
     }
 
     fn save(&self) -> Value {

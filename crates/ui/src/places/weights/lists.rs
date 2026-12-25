@@ -16,12 +16,13 @@ use glyphcraft_model::axes::{self, Mapping};
 use glyphcraft_model::pinned::intermediate_location;
 use serde_json::{Value, json};
 
-use super::add::{self, Sides, Which};
+use super::add::{self, Adding, Sides, Which};
 use super::axis::{APART, Axis};
 use super::edit::{batch, step};
 use super::family::{self, Family};
 use super::{Mode, Weights, WeightsWords, fill, names, step_name};
 use crate::places::PlaceCx;
+use crate::places::follow::Then;
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_and_foot, foot, list, tabs};
 use crate::places::kit::{self, Icon, number};
 use crate::places::shared::doc::Doc;
@@ -221,8 +222,6 @@ pub struct Lists {
     read: Option<(Arc<Font>, Rc<Listing>)>,
     /// The letter before the names, for one state of the font.
     letter: Option<(Arc<Font>, Option<Arc<str>>)>,
-    /// The document and its font when a row was to come to a list: the new one is selected once it is there.
-    coming: Option<(u64, Arc<Font>, Tab)>,
     /// The row that is dragged to another place in its list, by its place there in this font.
     dragged: Option<(Arc<Font>, usize)>,
     renaming: Option<Renaming>,
@@ -265,21 +264,6 @@ impl Lists {
                 self.letter = Some((Arc::clone(&doc.font), letter.clone()));
                 letter
             }
-        }
-    }
-
-    /// The row that was to come: the first of its list that the font did not have. The change it comes with is the next one;
-    /// without it, it does not come.
-    fn arrived(&mut self, doc: &Doc) -> Option<Pick> {
-        let (id, before, tab) = self.coming.take_if(|(_, before, _)| !Arc::ptr_eq(before, &doc.font))?;
-        if id != doc.id {
-            return None;
-        }
-        let font = &doc.font;
-        match tab {
-            Tab::Masters => font.masters.iter().find(|one| before.master(&one.id).is_err()).map(|one| Pick::Master(one.id.clone())),
-            Tab::Styles => font.instances.iter().position(|one| before.instances.iter().all(|had| had.style_id != one.style_id)).map(Pick::Style),
-            Tab::Axes => font.axes.iter().position(|one| before.axes.iter().all(|had| had.id != one.id)).map(Pick::Axis),
         }
     }
 
@@ -449,15 +433,11 @@ fn beside(doc: &Doc, location: &[f64]) -> Option<(String, f64)> {
 }
 
 impl Weights {
-    /// The masters and styles of the font as it is now. One that was to come is selected once it is there, so whatever shows a
-    /// selected row or acts on it reads the lists first.
+    /// The masters and styles of the font as it is now.
     pub(super) fn read_lists(&mut self, cx: &mut PlaceCx<'_>) -> Rc<Listing> {
         let listing = self.lists.listing(cx);
         let doc = &cx.view.doc;
         self.lists.renaming.take_if(|one| one.doc != doc.id || doc.font.master(&one.id).is_err());
-        if let Some(row) = self.lists.arrived(&cx.view.doc) {
-            self.pick_row(&row, cx, &listing);
-        }
         listing
     }
 
@@ -653,28 +633,28 @@ impl Weights {
         match id {
             "here" => {
                 if let Some(Pick::Style(i)) = calculated(cx, listing).map(|row| &row.pick) {
-                    self.expect(Tab::Masters, &doc);
-                    cx.run("font.instance.toMaster", json!({ "instance": { "index": i } }));
+                    let command = CommandRef::with_params("font.instance.toMaster", json!({ "instance": { "index": i } }));
+                    cx.run_then("", command, Then::Master(0));
                 }
             }
             "here.master" => {
                 let family = self.family(cx);
-                if let Some((name, command)) = bare_place(cx, &family) {
-                    self.expect(Tab::Masters, &doc);
-                    cx.edit(add::drawn(&command, &name));
+                if let Some((name, style)) = bare_place(cx, &family) {
+                    let master = add::drawn(&style, &name);
+                    cx.run_then("", master.command, Then::Master(master.step));
                 }
             }
             "between.master" => match add::ready(&cx.view, (Which::Between, Sides::Give), cx.view.weight, &self.stems, &cx.app.tongue) {
-                Some(Ok((plan, command))) => {
-                    self.expect(Tab::Masters, &doc);
-                    cx.edit(add::drawn(&command, &plan.name));
+                Some(Ok((plan, style))) => {
+                    let master = add::drawn(&style, &plan.name);
+                    cx.run_then("", master.command, Then::Master(master.step));
                 }
                 Some(Err(why)) => cx.say(why),
                 None => {}
             },
             "font" => {
-                self.expect(Tab::Masters, &doc);
-                cx.run("dialog.open", json!({ "dialog": "fontInfo.addOtherFont", "params": {} }));
+                let dialog = json!({ "dialog": "fontInfo.addOtherFont", "params": {} });
+                cx.run_then("", CommandRef::with_params("dialog.open", dialog), Then::Master(0));
             }
             "rename" => {
                 if let Some(Pick::Master(id)) = self.marked(cx, listing) {
@@ -685,9 +665,8 @@ impl Weights {
             "delete" => self.delete(cx, &doc, listing, shared),
             "style" => {
                 let family = self.family(cx);
-                if let Some((_, command)) = add::here(&doc, &family, cx.view.weight) {
-                    self.expect(Tab::Styles, &doc);
-                    cx.edit(command);
+                if let Some((_, style)) = add::here(&doc, &family, cx.view.weight) {
+                    cx.run_then("", style.command, Then::Style(style.step));
                 }
             }
             "even" => {
@@ -722,16 +701,10 @@ impl Weights {
                     if start != 0.0 {
                         steps.push(step("font.setMasterLocations", json!({ "axis": tag, "offset": start })));
                     }
-                    self.expect(Tab::Axes, &doc);
-                    cx.edit(batch(english.add_axis.as_str().trim_end_matches('…'), steps));
+                    cx.run_then("", batch(english.add_axis.as_str().trim_end_matches('…'), steps), Then::Axis(0));
                 }
             }
         }
-    }
-
-    /// Selects the row that comes to the list `tab` next.
-    fn expect(&mut self, tab: Tab, doc: &Doc) {
-        self.lists.coming = Some((doc.id, Arc::clone(&doc.font), tab));
     }
 
     fn duplicate(&mut self, cx: &mut PlaceCx<'_>, doc: &Doc, listing: &Listing) {
@@ -745,10 +718,9 @@ impl Weights {
         if let Some((tag, v)) = beside(doc, &family::full(font, &master.location)) {
             crate::places::put(&mut copy, "axes", json!({ tag: v }));
         }
-        self.expect(Tab::Masters, doc);
         // The copy comes after its master.
         let steps = vec![step("font.master.duplicate", copy), step("font.master.set", values)];
-        cx.edit(batch(english.duplicate.as_str(), steps));
+        cx.run_then("", batch(english.duplicate.as_str(), steps), Then::Master(0));
     }
 
     fn delete(&mut self, cx: &mut PlaceCx<'_>, doc: &Doc, listing: &Listing, shared: &WeightsWords) {
@@ -807,7 +779,7 @@ fn calculated<'l>(cx: &PlaceCx<'_>, listing: &'l Listing) -> Option<&'l Listed> 
 }
 
 /// The name for a style where one looks and the command that adds it, at a place between the masters without a style.
-fn bare_place(cx: &PlaceCx<'_>, family: &Family) -> Option<(String, CommandRef)> {
+fn bare_place(cx: &PlaceCx<'_>, family: &Family) -> Option<(String, Adding)> {
     let doc = &cx.view.doc;
     cx.view.weight().filter(|w| w.drawn.is_none() && !w.location.is_empty())?;
     add::here(doc, family, cx.view.weight).filter(|(name, _)| !names::taken(&doc.font, name))
