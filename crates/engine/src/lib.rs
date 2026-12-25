@@ -82,6 +82,7 @@ pub mod tabs;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 mod tabs_tests;
 pub mod text_session;
+pub mod undo_steps;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod versions;
 pub mod view_state;
@@ -117,6 +118,7 @@ use glyphcraft_model::{Font, PropsCache, Renamed};
 pub use glyphcraft_pathops as pathops;
 pub use glyphcraft_plugins as plugins;
 use serde_json::{Value, json};
+use undo_steps::StepChange;
 
 /// The registered name of the language a name's language tag (`model::LANGUAGES`) stands for: `DEU` is German.
 pub fn language_name(tag: &str) -> Option<&'static str> {
@@ -316,7 +318,9 @@ pub(crate) fn push_undo(
 ) -> Option<String> {
     let approx_bytes = unshared_bytes(&before, &doc.font).saturating_add(glyph_renames::approx_bytes(&renames));
     let includes = include_files::IncludeTexts::default();
-    doc.history.undo.push(HistoryEntry { label, font: before, path: doc.path.clone(), revision, renames, includes, approx_bytes });
+    let step = undo_steps::next_number();
+    doc.history.undo.push(HistoryEntry { step, label, font: before, path: doc.path.clone(), revision, renames, includes, approx_bytes });
+    doc.steps.note(StepChange::Made(step));
     if doc.history.undo.len() > UNDO_LIMIT {
         let extra = doc.history.undo.len() - UNDO_LIMIT;
         doc.history.undo.drain(..extra);
@@ -414,6 +418,8 @@ pub(crate) fn unshared_bytes(old: &Font, new: &Font) -> usize {
 /// One undo step: the font as it was before the change.
 #[derive(Clone, Debug)]
 pub struct HistoryEntry {
+    /// The step's number: it keeps it when it is undone and redone, and no other step gets it ([`undo_steps`]).
+    pub step: u64,
     pub label: Arc<str>,
     pub font: Arc<Font>,
     /// Where the document was saved while `font` was current. Its relative image paths start
@@ -481,6 +487,8 @@ pub struct DocState {
     pub id: u64,
     pub font: Arc<Font>,
     pub history: History,
+    /// What happened to the steps of `history` ([`DocState::step_changes`]).
+    pub(crate) steps: undo_steps::StepLog,
     /// Where the document is saved (`None`: never saved).
     pub path: Option<PathBuf>,
     pub title: String,
@@ -880,6 +888,7 @@ impl Session {
             font,
             ids,
             history: History::default(),
+            steps: undo_steps::StepLog::default(),
             path,
             title,
             revision: 0,
@@ -1043,6 +1052,7 @@ impl Session {
         let steps: Vec<HistoryEntry> = doc.history.undo.drain(keep..).collect();
         for step in steps.iter().rev() {
             doc.includes.swap(&step.includes);
+            doc.steps.note(StepChange::Withdrawn(step.step));
         }
         let Some(first) = steps.into_iter().next() else { return Ok(()) };
         let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
@@ -1066,6 +1076,7 @@ impl Session {
         if let Some(step) = doc.history.undo.last_mut() {
             step.renames = renames.pairs();
             step.includes = includes;
+            doc.steps.note(StepChange::FoldedInto(step.step));
         }
         Ok(())
     }

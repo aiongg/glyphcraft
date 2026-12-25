@@ -9,6 +9,7 @@ use std::sync::Arc;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::plist::Value as PValue;
 use glyphcraft_engine::model::{Font, Param};
+use glyphcraft_engine::undo_steps::StepChange;
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -454,4 +455,50 @@ fn a_command_that_is_rolled_back_reports_no_dropped_steps() {
     assert_eq!(errors(&mut s), 0, "and nothing says they were dropped");
     run(&mut s, "spacing.setWidth", json!({"glyphs": names, "value": 700}));
     assert_eq!((s.doc().unwrap().history.undo.len(), errors(&mut s)), (1, 1), "a command that is kept says so");
+}
+
+/// A step keeps its number through undo and redo, and a document tells what happened to its steps in order. A command that
+/// fails and a preview tell nothing.
+#[test]
+fn a_document_tells_what_happened_to_its_steps() {
+    let mut s = Session::with_document();
+    let mut place = 0;
+    let mut told = |s: &Session| {
+        let changes = s.active().unwrap().step_changes(place).to_vec();
+        place = changes.last().map_or(place, |(at, _)| *at);
+        changes.into_iter().map(|(_, change)| change).collect::<Vec<_>>()
+    };
+    let newest = |s: &Session| s.active().unwrap().history.undo.last().unwrap().step;
+
+    run(&mut s, "anchor.add", json!({"glyph": "a", "x": 100, "y": 500}));
+    let first = newest(&s);
+    assert_eq!(told(&s), [StepChange::Made(first)]);
+    run(&mut s, "anchor.rename", json!({"glyph": "a", "anchor": "new anchor", "name": "top", "amend": true}));
+    let changes = told(&s);
+    assert!(matches!(changes[..], [StepChange::Made(name), StepChange::FoldedInto(into)] if into == first && name > first), "{changes:?}");
+
+    run(&mut s, "annotation.add", json!({"glyph": "a", "type": "text", "position": [10, 20]}));
+    let note = newest(&s);
+    assert_eq!(told(&s), [StepChange::Made(note)]);
+    run(&mut s, "annotation.update", json!({"glyph": "a", "annotation": 0, "text": "", "amend": true}));
+    let changes = told(&s);
+    assert!(matches!(changes[..], [StepChange::Made(a), StepChange::Withdrawn(b), StepChange::Withdrawn(c)] if a == b && c == note), "{changes:?}");
+    assert!(!s.active().unwrap().history.has_step(note));
+
+    run(&mut s, "anchor.add", json!({"glyph": "b", "x": 0, "y": 0}));
+    let second = newest(&s);
+    run(&mut s, "edit.undo", json!({"steps": 2}));
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(told(&s), [StepChange::Made(second), StepChange::Undone(second), StepChange::Undone(first), StepChange::Redone(first)]);
+    assert_eq!(newest(&s), first);
+    let history = &s.active().unwrap().history;
+    assert_eq!([first, second, note].map(|step| history.has_step(step)), [true, true, false]);
+
+    let added = json!({"command": "anchor.add", "params": {"glyph": "c", "x": 0, "y": 0}});
+    s.execute("command.batch", &json!({"label": "fails", "steps": [added, {"command": "anchor.add", "params": {"glyph": "no such glyph"}}]}))
+        .unwrap_err();
+    s.begin("drag").unwrap();
+    s.preview("anchor.add", &json!({"glyph": "c", "x": 0, "y": 0})).unwrap();
+    s.cancel().unwrap();
+    assert_eq!(told(&s), []);
 }

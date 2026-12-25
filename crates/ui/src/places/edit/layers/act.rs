@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::behind::{self, Source};
 use super::special::{self, TAG};
 use super::tree::{Item, Key, versions};
-use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, name_of, note, shown, step, take};
+use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, joined, name_of, note, shown, step, take};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::Edit;
@@ -100,6 +100,12 @@ fn select_layer(cx: &mut PlaceCx<'_>, glyph: &Glyph, id: &str) {
     if shown(&font, cx, glyph).is_some_and(|on| on != id) {
         cx.run("layers.select", json!({ "glyphs": [glyph.name], "layer": id }));
     }
+}
+
+/// Runs `command`, after which nothing is selected: undo brings back what is selected now.
+fn edit_selecting_none(cx: &mut PlaceCx<'_>, command: CommandRef) {
+    cx.old_window().tools.image = false;
+    cx.edit_selecting(command, Selection::new());
 }
 
 pub(super) fn select(cx: &mut PlaceCx<'_>, selection: Selection) {
@@ -351,12 +357,13 @@ impl Layers {
             }
             (Key::Shape(id, a), Key::Shape(_, b)) => {
                 let order: Vec<usize> = (0..layer(glyph, id).map_or(0, |l| l.shapes.len())).collect();
-                select(cx, Selection::new());
-                cx.run("glyph.setShapeOrder", json!({ "glyph": glyph.name, "layer": id, "order": moved(&order, a, b, edge) }));
+                let params = json!({ "glyph": glyph.name, "layer": id, "order": moved(&order, a, b, edge) });
+                edit_selecting_none(cx, CommandRef::with_params("glyph.setShapeOrder", params));
             }
             (Key::Shape(id, i), Key::Background | Key::Outline) => {
-                select(cx, Selection::new());
-                batch(cx, words.background.as_str(), across(glyph, id, false, &[*i]));
+                if let Some(command) = joined(words.background.as_str(), across(glyph, id, false, &[*i])) {
+                    edit_selecting_none(cx, command);
+                }
             }
             (Key::Outline, Key::Drawing) => {
                 batch(cx, words.outline.as_str(), across(glyph, master, true, &shapes_of(glyph, master, true)));
@@ -407,8 +414,8 @@ impl Layers {
                 self.behind.entries.remove(i);
             }
         }
+        let of_shapes = !shapes.is_empty();
         for (id, list) in shapes {
-            select(cx, Selection::new());
             steps.push(step("edit.delete", json!({ "glyph": glyph.name, "layer": id, "side": "foreground", "shapes": list })));
         }
         layers.sort();
@@ -422,7 +429,11 @@ impl Layers {
         }
         self.rows.clear();
         (self.selected, self.shape) = (None, None);
-        batch(cx, PaneWords::english().delete_layer.as_str(), steps);
+        match joined(PaneWords::english().delete_layer.as_str(), steps) {
+            Some(command) if of_shapes => edit_selecting_none(cx, command),
+            Some(command) => cx.edit(command),
+            None => {}
+        }
     }
 
     fn keep_version(&mut self, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph) {

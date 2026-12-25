@@ -1,7 +1,8 @@
 //! The app side of the tools: input in, the toolbox's answer carried out in order.
 //!
-//! 1. [`sync`] drops what no longer applies: a selection of another glyph, layer or side, addresses an edit removed,
-//!    a gesture whose interaction ended elsewhere (an undo).
+//! 1. [`sync`] drops what no longer applies: a selection of another glyph, layer or side, what an edit removed, a
+//!    gesture whose interaction ended elsewhere (an undo). After an undo or redo that changed the glyph the selection is the
+//!    one it had then.
 //! 2. The toolbox runs with the edited glyph's scene, the selection and the canvas's view as it is now.
 //! 3. [`apply`] carries out the actions: a drag is `Preview::Begin`, `Preview::Update`s, then `Preview::Commit` (one
 //!    undo step) or `Preview::Cancel` (the font and the selection as they were). Commands go out as `Msg::Run`, or as
@@ -168,6 +169,7 @@ pub fn sync(app: &mut GlyphCraftApp) {
             let _ = app.session.cancel();
         }
         app.tools.remember();
+        app.tools.past.leave(&app.session, app.view.tabs.live());
         let old = app.tools.target.take();
         app.tools.selection = crate::shell::compatibility::carried(app, old.as_ref(), target.as_ref()).unwrap_or_default();
         app.tools.focus = None;
@@ -176,12 +178,11 @@ pub fn sync(app: &mut GlyphCraftApp) {
         app.tools.target = target;
     }
     if app.tools.before.is_some() && app.session.interaction().is_none() {
-        // The interaction ended elsewhere: the gesture ends, and the selection is what it was.
+        // The interaction ended elsewhere: the gesture ends, and [`follow`] brings back what was selected when it began.
         let _ = app.tools.toolbox.cancel();
-        if let Some(before) = app.tools.before.take() {
-            app.tools.selection = before;
-        }
+        app.tools.before = None;
     }
+    follow(app);
     let revision = glyphcraft_editing::selection::revision(&app.session);
     let shown = super::scene_options(&app.view);
     if revision != app.tools.checked || app.tools.shown != Some(shown) {
@@ -223,8 +224,21 @@ pub fn sync(app: &mut GlyphCraftApp) {
         };
         app.tools.selection.hints.retain(|i| corners.contains(i) || (marks.shown && marks.get(*i).is_some()));
     }
+    // What is left is what is selected.
+    follow(app);
     let base = app.tools.toolbox.base_id();
     app.active_tool.set_tool(base);
+}
+
+/// Brings the selection in line with the font without checking it: before a command runs and after it. Where another
+/// target is edited now than [`sync`] last found, that has to come first.
+pub fn follow(app: &mut GlyphCraftApp) {
+    let tab = app.view.tabs.live();
+    if super::target(&app.session, &app.view) == app.tools.target {
+        app.tools.follow(&app.session, tab);
+    } else {
+        app.tools.past.read_steps(&app.session, tab);
+    }
 }
 
 /// Hands `input` to the toolbox and carries out its answer; the shortcut of a macro or a filter module runs that
@@ -426,6 +440,7 @@ pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
             if super::target(&app.session, &app.view).is_none() {
                 return Err("no glyph is being edited".into());
             }
+            follow(app);
             app.session.begin(&label).map_err(|e| e.to_string())?;
             app.tools.before = Some(app.tools.selection.clone());
             app.tools.left_out = None;
@@ -448,7 +463,9 @@ pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
         Preview::Commit => {
             app.tools.before = None;
             let left_out = app.tools.left_out.take();
-            app.session.commit().map_err(|e| e.to_string())?;
+            let committed = app.session.commit();
+            follow(app);
+            committed.map_err(|e| e.to_string())?;
             if let Some(left_out) = left_out {
                 app.status = left_out;
             }
@@ -461,7 +478,7 @@ pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
                 app.session.cancel().map_err(|e| e.to_string())?;
             }
             if let Some(before) = before {
-                app.tools.selection = before;
+                after_command(app, Some(before));
             }
             Ok(())
         }
@@ -474,17 +491,29 @@ pub fn select_tool(app: &mut GlyphCraftApp, tool: &'static str) -> Result<(), St
     apply(app, switch.output).pop().map_or(Ok(()), Err)
 }
 
-/// Takes the `selection` a command returned, when it belongs to the edited glyph's edited side.
+/// Takes the `selection` a command returned, when it belongs to the edited layer and side; without one the selection
+/// follows what the command did.
 pub fn adopt(app: &mut GlyphCraftApp, value: &Value) {
-    let Some(sel) = value.get("selection") else { return };
-    let Some(target) = super::target(&app.session, &app.view) else { return };
-    let side = sel.get("side").and_then(Value::as_str).unwrap_or("foreground");
-    if sel.get("glyph").and_then(Value::as_str) != Some(target.glyph.as_str()) || side != target.side.as_str() {
-        return;
+    let target = super::target(&app.session, &app.view);
+    let font = app.session.font().ok();
+    let selection = font.zip(target).and_then(|(font, target)| glyphcraft_editing::selection::returned_selection(font, value, &target));
+    // What was set for a batch before it ran knows more than the replies of its steps.
+    let ahead = value.get("selection").is_none() && app.tools.past.expects();
+    after_command(app, selection.filter(|_| !ahead));
+}
+
+fn after_command(app: &mut GlyphCraftApp, selection: Option<Selection>) {
+    let given = selection.is_some();
+    if let Some(selection) = selection {
+        app.tools.expect_next(selection);
     }
-    if let Ok(selection) = Selection::from_reply(sel) {
-        app.tools.selection = selection;
+    follow(app);
+    if given {
+        app.tools.past.accept()
+    } else {
+        app.tools.settle()
     }
+    follow(app);
 }
 
 /// Moves the canvas view as a tool asked.

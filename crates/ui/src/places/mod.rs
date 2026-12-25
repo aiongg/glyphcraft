@@ -51,9 +51,10 @@ use egui::{Id, Key, Modifiers, Rect, Ui};
 use glyphcraft_engine::DocState;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::settings::UserSettings;
+use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
 
-use crate::app::{GlyphCraftApp, Msg, Preview};
+use crate::app::{GlyphCraftApp, Msg, Preview, ViewMsg};
 use crate::shell::line_work::LinesNow;
 use edit::asked::{InUse, LineRow, Wish};
 use edit::checks::repairs::{Pressed, Repairs};
@@ -554,6 +555,14 @@ impl PlaceCx<'_> {
     /// Runs `command`, made elsewhere, as one undo step.
     pub fn edit(&mut self, command: CommandRef) {
         self.end();
+        self.app.sent.push(GlyphCraftApp::route(command));
+    }
+
+    /// [`PlaceCx::edit`] for `command`, with `selection` selected in the drawing it makes. Undo brings back what is selected
+    /// now, and so does a command that fails.
+    pub fn edit_selecting(&mut self, command: CommandRef, selection: Selection) {
+        self.end();
+        self.app.sent.push(Msg::View(ViewMsg::SelectForNext(Box::new(selection))));
         self.app.sent.push(GlyphCraftApp::route(command));
     }
 

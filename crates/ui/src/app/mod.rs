@@ -676,7 +676,12 @@ impl GlyphCraftApp {
         }
         let command = msg.command_id().map(str::to_owned);
         let watches = crate::places::frame::old_window::watch(self);
+        let selects = matches!(msg, Msg::View(ViewMsg::SelectForNext(_)));
         let result = self.apply_now(msg, ask_files, origin);
+        if !selects {
+            // A selection made for this message's command goes when the command changed nothing, failed or did not run.
+            self.tools.settle();
+        }
         crate::places::frame::old_window::go_along(self, watches);
         match command {
             Some(id) => {
@@ -795,7 +800,7 @@ impl GlyphCraftApp {
                 // Backspace that takes its last node ends it.
                 let drew = self.tools.by_key;
                 let font_before = of_masters.as_ref().and(before.as_ref()).map(|(_, font)| Arc::clone(font));
-                let was = crate::canvas::tools::undone::Was::before(self, &command.id);
+                crate::canvas::tools::apply::follow(self);
                 let work = if origin == Origin::Control { self.control.work.take() } else { None };
                 let result = match work {
                     Some(work) => glyphcraft_engine::work::with(work.token, work.report, || self.session.execute(&command.id, &params)),
@@ -808,9 +813,6 @@ impl GlyphCraftApp {
                     }
                     other => other,
                 };
-                if let Some(was) = was {
-                    was.find_again(self);
-                }
                 if let Some(tab) = window_text {
                     crate::canvas::text::commands::after_engine(self, &command.id, &tab, result.is_ok());
                 }
@@ -989,6 +991,7 @@ impl GlyphCraftApp {
         match step {
             Preview::Begin(label) => {
                 self.end_change()?;
+                crate::canvas::tools::apply::follow(self);
                 if let Err(error) = self.session.begin(&label) {
                     crate::places::frame::change_ended(self);
                     return Err(error.to_string());
@@ -1174,6 +1177,7 @@ impl GlyphCraftApp {
                     *self.view.tools_last_used = last_used;
                 }
             }
+            ViewMsg::SelectForNext(selection) => self.tools.select_for_next(&self.session, self.view.tabs.live(), *selection),
             ViewMsg::SelectGlyph(glyph) => self.view.glyph = Some(glyph),
             ViewMsg::TogglePanel(panel) => dock::toggle(&mut self.view.workspace, panel),
             ViewMsg::LayerMenu(row) => self.view.layers.menu_row = row,

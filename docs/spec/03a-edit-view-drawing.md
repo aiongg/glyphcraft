@@ -162,8 +162,8 @@ are in decision 0004 › How commands name their targets. In short:
 - An editor turns its selection into these parameters with `crates/editing`, which needs no
   window: an `EditTarget` (glyph, layer, current master, side, path focus) resolves to the edited
   layer and the tools' scene; `selection_targets` fills each target kind a command declares; and
-  `KeptSelection` empties the selection when the glyph, layer or side changes and drops addresses
-  an edit, undo or redo removed.
+  `KeptSelection` empties the selection when the glyph, layer or side changes, keeps it on the same
+  things after an edit, and brings back what was selected around the undo steps that undo or redo takes.
 - A glyph lock (`glyph.toggleLocked`) keeps every command from changing the glyph's drawing
   (its layers, with their outlines, anchors, guides and width, and its metrics keys).
   - Named on its own, in a `glyph` parameter, a locked glyph is refused with a message naming it.
@@ -294,6 +294,17 @@ Tools: `select` (`V`), `lasso` and `selectAllLayers` (`V` / `Shift+V`).
 - Lasso: drag a free-form region.
 - A segment counts as selected when both end nodes are selected or one of its handles is
   (`selection.segmentCountsAsSelected`). This definition is used by Shift+Delete and Open Corner.
+
+- After an edit the same things are selected as before it, whatever their numbers are now. A node is looked for by its
+  path and place (`glyphcraft_hinting::certain_nodes`); one that is gone, or that could be more than one, is no longer
+  selected. A command that returns a `selection` says itself what is selected.
+- Undo and redo bring the selection back only if the steps taken changed the open letter or its global guides: undo what
+  was selected before the oldest step taken, redo what was selected after the newest. A step made in another tab, or while
+  another glyph, layer or side was shown, brings nothing back; the selection then stays on its things as after an edit.
+- A name typed for a new anchor or note belongs to the step that added it. A new note left empty goes with its step, and
+  what was selected before it is selected again.
+- Of a batch's steps, one that is alone in returning a `selection` of the open layer says what is selected. When several
+  do, each names only its part, and the selection stays on its things.
 
 Commands:
 
