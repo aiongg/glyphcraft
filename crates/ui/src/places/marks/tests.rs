@@ -5,7 +5,7 @@ use egui::{Modifiers, PointerButton, vec2};
 use glyphcraft_model::{Component, Shape};
 use serde_json::{Value, json};
 
-use crate::places::testing::{drag, found, go, key, masters, press, rect, steps, two_axes, wheel, window};
+use crate::places::testing::{drag, found, go, key, masters, press, rect, said, steps, two_axes, wheel, window};
 use crate::testing::TestApp;
 
 fn run(t: &mut TestApp, command: &str, params: Value) {
@@ -227,6 +227,11 @@ fn capitals_that_are_built_with_the_mark_take_the_form_for_capitals() {
     assert_eq!(steps(&t), before + 1);
     assert_eq!(parts(&t, "Hcircumflex"), vec![vec!["H", "acutecomb.case"]; 2]);
     assert_eq!(parts(&t, "hcircumflex"), vec![vec!["h", "acutecomb"]; 2]);
+    // The new form is open in Edit, and the window says what took it.
+    let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
+    assert_eq!((&first["place"], &first["glyph"]), (&json!("edit"), &json!("acutecomb.case")));
+    let said = said(&mut t).to_string();
+    assert!(said.contains("1 glyph uses acutecomb.case"), "{said}");
 }
 
 /// A mark far over its glyph makes the row higher, so that nothing of it is cut off.

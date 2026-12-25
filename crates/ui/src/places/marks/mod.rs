@@ -35,6 +35,7 @@ use self::edit::Grab;
 use self::known::{Keeper, Known, at_part, live, put_on, shared};
 use self::ready::{MissingMark, Unbuilt};
 use super::edit::drawing::{change_every, several};
+use super::follow::{Made, Then};
 use super::kit::panel::{self, IconButton, Number, Slider, Turn};
 use super::kit::{self, Icon};
 use super::properties::{Of, Thing, p27_mark};
@@ -44,7 +45,6 @@ use super::shared::weights::Weight;
 use super::tokens::{Look, part};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, Seen};
 use crate::app::notices::counted;
-use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of Marks.
@@ -137,6 +137,11 @@ fn for_marks(name: &str) -> bool {
     !(plain.is_empty() || name.starts_with(['*', '#']) || ["caret", "vcaret", "entry", "exit", "origin"].iter().any(|n| plain.starts_with(n)))
 }
 
+/// How long the list `key` of a reply is.
+fn length(reply: &Value, key: &str) -> usize {
+    reply.get(key).and_then(Value::as_array).map_or(0, Vec::len)
+}
+
 /// Edit All Masters, the switch of Edit: a change goes to every master.
 pub fn every_master(cx: &mut PlaceCx<'_>) -> bool {
     several(cx) && cx.old_window().view.display.match_when_editing
@@ -211,12 +216,6 @@ pub struct Marks {
     adding: Option<Adding>,
     unbuilt: Option<(Rc<Known>, WeightKey, Rc<Vec<Unbuilt>>)>,
     dots: Option<(Rc<Known>, bool)>,
-    /// The new form of a mark opens in Edit once the font has it.
-    open_next: Option<Arc<str>>,
-    /// So many glyphs were built: to be said in the next pass.
-    built: Option<usize>,
-    /// How many capitals took the new form of a mark, and how many are locked: to be said in the next pass.
-    taken: Option<(usize, usize)>,
     /// How far the glyphs of each cell reach.
     reach: Option<page::Measured>,
 }
@@ -247,9 +246,6 @@ impl Default for Marks {
             adding: None,
             unbuilt: None,
             dots: None,
-            open_next: None,
-            built: None,
-            taken: None,
             reach: None,
         }
     }
@@ -446,20 +442,6 @@ impl Place for Marks {
 
     fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<MarksWords>();
-        if let Some(count) = self.built.take() {
-            cx.say(if count == 0 { words.built_none.as_str().to_string() } else { counted(&cx.app.tongue, &words.built, count) });
-        }
-        if let Some(name) = self.open_next.take() {
-            cx.open_in_edit(Seen::letter(&name));
-            if let Some((count, locked)) = self.taken.take().filter(|taken| *taken != (0, 0)) {
-                let t = Tongue::of(ui);
-                let mut said = craft::i18n::fmt(&counted(&t, &words.taken, count), &[("mark", &*name)]);
-                if locked > 0 {
-                    said = craft::i18n::fmt(&counted(&t, &words.left_locked, locked), &[("taken", said.as_str())]);
-                }
-                cx.say_undo(said);
-            }
-        }
         self.page(ui, canvas, cx, &words);
     }
 
@@ -597,18 +579,34 @@ impl Place for Marks {
         self.drag = None;
     }
 
-    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {
-        if tag == "case"
-            && let Ok(reply) = out
-        {
-            self.open_next = reply.pointer("/glyphs/0").and_then(Value::as_str).map(Arc::from);
-            let count = |key: &str| reply.get(key).and_then(Value::as_array).map_or(0, Vec::len);
-            self.taken = Some((count("capitals"), count("skipped")));
-        }
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         if tag == "built"
             && let Ok(reply) = out
         {
-            self.built = Some(reply.get("composed").and_then(Value::as_array).map_or(0, Vec::len));
+            let words = cx.app.tongue.words::<MarksWords>();
+            let count = length(reply, "composed");
+            cx.say(if count == 0 { words.built_none.as_str().to_string() } else { counted(&cx.app.tongue, &words.built, count) });
+        }
+    }
+
+    fn follow(&mut self, then: Then, made: &Made, reply: &Value, cx: &mut PlaceCx<'_>) {
+        match then {
+            // The new form of a mark.
+            Then::Glyph => {
+                let Made::Glyph(name) = made else { return };
+                cx.open_in_edit(Seen::letter(name));
+                let (count, locked) = (length(reply, "capitals"), length(reply, "skipped"));
+                if (count, locked) == (0, 0) {
+                    return;
+                }
+                let (words, t) = (cx.app.tongue.words::<MarksWords>(), &cx.app.tongue);
+                let mut said = craft::i18n::fmt(&counted(t, &words.taken, count), &[("mark", &**name)]);
+                if locked > 0 {
+                    said = craft::i18n::fmt(&counted(t, &words.left_locked, locked), &[("taken", said.as_str())]);
+                }
+                cx.say_undo(said);
+            }
+            Then::Hold(_) | Then::Master(_) | Then::Style(_) | Then::Axis(_) | Then::Rule => {}
         }
     }
 

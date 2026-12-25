@@ -14,6 +14,7 @@ use super::{Adding, Marks, MarksWords};
 use crate::app::notices::counted;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
+use crate::places::follow::Then;
 use crate::places::kit::panel::{self, Button, HeadIcon, MenuRow, Row, Section, Segment};
 use crate::places::kit::{self, Icon, Way, say};
 use crate::places::shared::cell;
@@ -170,7 +171,8 @@ impl Marks {
         let has = mark.ends_with(".case") || cx.view.doc.font.glyph(&case).is_some();
         let rows = [MenuRow::new("case", words.add_case.as_str()).off(has)];
         if panel::context_menu(ui, &response, mark, &rows) == Some("case") {
-            cx.ask("case", "glyph.addFormForCapitals", json!({ "glyphs": [&**mark] }));
+            let command = CommandRef::with_params("glyph.addFormForCapitals", json!({ "glyphs": [&**mark] }));
+            cx.run_then("", command, Then::Glyph);
         }
     }
 
