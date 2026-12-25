@@ -941,11 +941,21 @@ impl ExtensionState {
         removed
     }
 
+    /// After every change of the listing. The next step of a running macro reads the macros of the folder as they are now.
     fn index_titles(&mut self) {
         self.macro_titles.clear();
         for e in self.macros.iter().filter(|e| e.error.is_none()) {
             self.macro_titles.entry(e.title.clone()).or_insert_with(|| e.path.clone());
         }
+        let mut loaded = std::mem::take(&mut self.macro_run.loaded);
+        let now_listed = |name: &str| name.strip_prefix("name:").is_some_and(|name| self.find_macro(name).is_some());
+        loaded.retain(|name, m| !m.key.starts_with("folder:") && !now_listed(name));
+        self.macro_run.loaded = loaded;
+    }
+
+    /// The macro file with the key `key` was written: the next step of a running macro reads it again.
+    pub fn forget_loaded(&mut self, key: &str) {
+        self.macro_run.loaded.retain(|_, m| m.key != key);
     }
 
     /// The macro of the Macros folder that `name` names: its path (`Tools/Tighten.fcmacro`), its
