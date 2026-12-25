@@ -6,12 +6,13 @@
 //!
 //! Contract:
 //! - [`derived_metrics`]: an aligned layer's width and sidebearings come from the bases that stand
-//!   in the row (advances summed, no kerning; marks and components placed by hand do not count), plus the
-//!   offsets of `=+N` / `=-N` metrics keys ([`parse_offset`]).
+//!   in the row (advances summed, with the gaps the layer has between them; no kerning is looked up; marks and components
+//!   placed by hand do not count), plus the offsets of `=+N` / `=-N` metrics keys ([`parse_offset`]).
 //! - [`realign`] is the engine hook. After a font-changing command it takes the font before and
 //!   after, and re-aligns the glyphs that changed and every glyph that depends on them, in
 //!   dependency order, each layer at most once. It returns the font to keep, pointer-equal to
-//!   `new` when nothing moves, so the engine can put it in the same undo step. An error means the
+//!   `new` when nothing moves, so the engine can put it in the same undo step. The font before also says which gaps stay
+//!   between the bases of a row ([`align_layer_after`]). An error means the
 //!   command fails and the engine rolls back.
 //! - Glyphs in a cycle, and the glyphs above one, are skipped, not an error: the editor shows
 //!   them as placeholders. A layer whose components nest too deep, whose anchors cannot be read
@@ -24,9 +25,12 @@
 //!   layer keeps its stored positions, also when its glyph gains, loses or reorders layers.
 //! - Only a change of something alignment reads moves a part: the fields of a glyph and a layer
 //!   that `same_glyph_facts` and `same_layer_facts` name (not a note, a color, a guide or a hint),
-//!   the location of a master (the intermediate layers follow, `place`), and the alignment
-//!   setting and Propagate Anchors (every layer follows).
+//!   the location of a master (the intermediate layers follow, `place`), the italic angle and the grid (the
+//!   layers follow whose only component stands above or below the baseline, `leaning_layers`), and the
+//!   alignment setting and Propagate Anchors (every layer follows).
 //! - Locked glyphs are skipped: a lock keeps the glyph's drawing as it is.
+//! - A number alone on its layer that a metrics key or the name of its glyph kept in its place, and that has lost it, gets its
+//!   alignment turned off ([`hold_freed_numbers`]): what the change left, such as a width typed over the key, stays.
 //! - The dependency order is worked out for the affected glyphs only, from an index of each base
 //!   glyph's users. The index of the last glyph tables seen is kept per thread and brought up to
 //!   date from the glyphs that differ, so one edit costs a pointer comparison over the glyphs
@@ -39,10 +43,10 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_glyphdata::GlyphData;
-use glyphcraft_model::{Component, Font, Glyph, GlyphTable, Layer, Master, PerAxis, Shape, Transform};
+use glyphcraft_model::{Alignment, Component, Font, Glyph, GlyphTable, Layer, Master, PerAxis, Shape, Transform};
 
 use crate::ComponentsError;
-use crate::align::{align_layer_cached, alignment_off, find_layer, plan_layer};
+use crate::align::{Before, align_layer_after, align_layer_cached, alignment_off, find_layer, freed_number, lone_lean, plan_layer_after};
 use crate::propagate::{AnchorCache, BaseRead, base_read, propagate_anchors_enabled};
 
 /// The width and sidebearings automatic alignment gives a layer.
@@ -81,6 +85,17 @@ pub(crate) fn offsets(glyph: &Glyph, layer: &Layer) -> (f64, f64) {
     (side(&own.left, &shared.left), side(&own.right, &shared.right))
 }
 
+/// Whether a metrics key of `layer`, its own or the glyph's, sets the width or a side: every key but an offset.
+pub(crate) fn has_keys(glyph: &Glyph, layer: &Layer) -> bool {
+    let (own, shared) = (&layer.info.metrics_keys, &glyph.info.metrics_keys);
+    let key = |own: &'_ Option<String>, shared: &'_ Option<String>| {
+        let own = own.as_deref().filter(|k| !k.trim().is_empty());
+        own.or_else(|| shared.as_deref().filter(|k| !k.trim().is_empty())).map(str::to_string)
+    };
+    let side = |key: Option<String>| key.is_some_and(|k| parse_offset(&k).is_none());
+    key(&own.width, &shared.width).is_some() || side(key(&own.left, &shared.left)) || side(key(&own.right, &shared.right))
+}
+
 /// What alignment reads of the parts in the row of one layer.
 struct Reached<'a> {
     width: f64,
@@ -88,8 +103,15 @@ struct Reached<'a> {
     ends: Option<[(f64, &'a str); 2]>,
 }
 
-fn reached<'a>(font: &'a Font, data: &GlyphData, g: &'a Glyph, l: &'a Layer) -> Result<Option<(Reached<'a>, Vec<&'a str>)>, ComponentsError> {
-    let Some(plan) = plan_layer(font, g, l, &mut AnchorCache::new(data))? else { return Ok(None) };
+/// `before` is the font whose gaps stay in the row ([`plan_layer_after`]).
+fn reached<'a>(
+    before: &Font,
+    font: &'a Font,
+    data: &GlyphData,
+    g: &'a Glyph,
+    l: &'a Layer,
+) -> Result<Option<(Reached<'a>, Vec<&'a str>)>, ComponentsError> {
+    let Some(plan) = plan_layer_after(&mut Before::new(before), font, g, l, &mut AnchorCache::new(data))? else { return Ok(None) };
     let Some(width) = plan.width else { return Ok(None) };
     let mut ends: Option<[(f64, &str); 2]> = None;
     let mut names = Vec::new();
@@ -126,10 +148,22 @@ fn reached<'a>(font: &'a Font, data: &GlyphData, g: &'a Glyph, l: &'a Layer) -> 
 }
 
 /// The derived metrics of `glyph`'s layer `layer`, with the layer's offset keys applied; `None`
-/// when the layer's metrics are not derived ([`glyphcraft_model::aligned_row::derives_width`]).
+/// when the layer's metrics are not derived ([`crate::align::derives_width`]).
 pub fn derived_metrics(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Result<Option<DerivedMetrics>, ComponentsError> {
+    derived_metrics_since(font, font, data, glyph, layer)
+}
+
+/// [`derived_metrics`] of a `font` that a change has not finished with: what alignment gives the layer at the end of it.
+/// `before` is the font before the change.
+pub fn derived_metrics_since(
+    before: &Font,
+    font: &Font,
+    data: &GlyphData,
+    glyph: &str,
+    layer: &str,
+) -> Result<Option<DerivedMetrics>, ComponentsError> {
     let (g, l) = find_layer(font, glyph, layer)?;
-    let Some((Reached { width, ends }, _)) = reached(font, data, g, l)? else { return Ok(None) };
+    let Some((Reached { width, ends }, _)) = reached(before, font, data, g, l)? else { return Ok(None) };
     Ok(Some(DerivedMetrics { width, lsb: ends.map(|[lo, _]| lo.0), rsb: ends.map(|[_, hi]| width - hi.0) }))
 }
 
@@ -137,7 +171,7 @@ pub fn derived_metrics(font: &Font, data: &GlyphData, glyph: &str, layer: &str) 
 /// each side, or the first base part where none is drawn. `None` when the layer's metrics are not derived.
 pub fn side_sources(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Result<Option<[String; 2]>, ComponentsError> {
     let (g, l) = find_layer(font, glyph, layer)?;
-    let Some((Reached { ends, .. }, names)) = reached(font, data, g, l)? else { return Ok(None) };
+    let Some((Reached { ends, .. }, names)) = reached(font, font, data, g, l)? else { return Ok(None) };
     let first = names.first();
     let ends = ends.map(|ends| ends.map(|(_, name)| name.to_string()));
     Ok(ends.or_else(|| first.map(|name| [name.to_string(), name.to_string()])))
@@ -203,7 +237,8 @@ fn reach(old: &Font, new: &Font) -> Reach {
 }
 
 /// What alignment reads of a master: its id and where it is. Only the parts of an intermediate layer are read by location
-/// ([`base_read`]); those of a master layer come from the layers of the same master. The metrics, numbers and guides
+/// ([`base_read`]); those of a master layer come from the layers of the same master. The italic angle, a metric or a
+/// parameter, has a rule of its own ([`leaning_layers`]). The other metrics, numbers and guides
 /// place anchors that have expressions over them ([`crate::expressions`]), and what stands on such an anchor follows
 /// because the anchor's glyph changes. The other fields, and the order of the masters, move nothing. A new field is
 /// sorted into one of these groups here.
@@ -247,7 +282,7 @@ fn differing_glyphs(old: &Font, new: &Font) -> Vec<String> {
     out
 }
 
-/// `font` with `changed` and every glyph that depends on them re-aligned, in dependency order.
+/// `font` with `changed` and every glyph that depends on them re-aligned, in dependency order. No gap stays between bases.
 pub fn realign_glyphs(font: Font, data: &GlyphData, changed: &[String]) -> Result<Font, ComponentsError> {
     realign_on(font, data, changed, Scope::default())
 }
@@ -281,6 +316,8 @@ struct Scope<'a> {
     intermediate: bool,
     /// The font before a change that took layers away: those that read one of them there.
     before: Option<&'a Font>,
+    /// The font before the change and the glyphs renamed since, for the gaps that stay in a row.
+    gaps_of: Option<(&'a Font, &'a Renamed)>,
 }
 
 /// [`realign_glyphs`] on the layers in `scope`, and those that read a re-aligned layer.
@@ -308,6 +345,7 @@ fn realign_in_order(
     followed: &mut HashMap<usize, HashSet<String>>,
     cache: &mut AnchorCache,
 ) -> Result<Font, ComponentsError> {
+    let mut before = scope.gaps_of.map(|(font, renamed)| Before::renamed(font, renamed));
     for i in order {
         let Some(glyph) = font.glyphs.as_arcs().get(i).cloned() else { continue };
         let mut updates: Vec<(usize, Layer)> = Vec::new();
@@ -332,7 +370,11 @@ fn realign_in_order(
             if !wanted || glyph.info.locked {
                 continue;
             }
-            match align_layer_cached(&font, &glyph, layer, cache) {
+            let aligned = match &mut before {
+                Some(before) => align_layer_after(before, &font, &glyph, layer, cache),
+                None => align_layer_cached(&font, &glyph, layer, cache),
+            };
+            match aligned {
                 Ok(Some(new_layer)) => updates.push((k, new_layer)),
                 // States of the font the editor shows as placeholders; they block no edit.
                 Ok(None)
@@ -613,12 +655,25 @@ pub fn realign(old: &Font, new: Font, data: &GlyphData) -> Result<Font, Componen
 /// [`realign`] with the glyphs that changed since `old` already known (in the order
 /// [`changed_glyphs`] gives them), so the font is not compared glyph by glyph again.
 pub(crate) fn realign_known(old: &Font, new: Font, data: &GlyphData, changed: &[String]) -> Result<Font, ComponentsError> {
+    let renamed = renamed_glyphs(old, &new, changed);
+    let new = hold_freed_numbers(old, new, data, changed, &renamed);
     let reach = reach(old, &new);
+    let gaps_of = Some((old, &renamed));
     if reach == Reach::Everything {
         let all: Vec<String> = new.glyphs.iter().map(|g| g.name.clone()).collect();
-        return realign_on(new, data, &all, Scope::default());
+        return realign_on(new, data, &all, Scope { gaps_of, ..Scope::default() });
     }
-    let Touched { mut glyphs, changes, lost } = touched(old, &new, changed);
+    let Touched { mut glyphs, mut changes, lost } = touched(old, &new, changed);
+    for (glyph, layers) in leaning_layers(old, &new, data) {
+        match changes.get_mut(&glyph) {
+            Some(Change::Whole) => {}
+            Some(Change::Layers(ids)) => ids.extend(layers),
+            None => {
+                glyphs.push(glyph.clone());
+                changes.insert(glyph, Change::Layers(layers));
+            }
+        }
+    }
     let intermediate = reach == Reach::Intermediate;
     if intermediate {
         let known: HashSet<String> = glyphs.iter().cloned().collect();
@@ -627,7 +682,66 @@ pub(crate) fn realign_known(old: &Font, new: Font, data: &GlyphData, changed: &[
     if glyphs.is_empty() {
         return Ok(new);
     }
-    realign_on(new, data, &glyphs, Scope { changes: Some(&changes), intermediate, before: lost.then_some(old) })
+    realign_on(new, data, &glyphs, Scope { changes: Some(&changes), intermediate, before: lost.then_some(old), gaps_of })
+}
+
+/// New name → old name of the glyphs that a change renamed.
+pub(crate) type Renamed = HashMap<String, String>;
+
+/// The glyphs among `changed` that `old` has under another name. A rename keeps a glyph's position in the table.
+fn renamed_glyphs(old: &Font, new: &Font, changed: &[String]) -> Renamed {
+    let added = changed.iter().filter(|name| old.glyph(name).is_none());
+    added
+        .filter_map(|name| {
+            let was = old.glyphs.as_arcs().get(new.glyphs.position(name)?)?;
+            new.glyph(&was.name).is_none().then(|| (name.clone(), was.name.clone()))
+        })
+        .collect()
+}
+
+/// `new` with the numbers placed by hand that lost what kept them in their place since `old` ([`freed_number`]).
+fn hold_freed_numbers(old: &Font, mut new: Font, data: &GlyphData, changed: &[String], renamed: &Renamed) -> Font {
+    if alignment_off(&new) {
+        return new;
+    }
+    for name in changed {
+        let (Some(was), Some(now)) = (old.glyph(renamed.get(name).unwrap_or(name)), new.glyph(name)) else { continue };
+        if Arc::ptr_eq(was, now) {
+            continue;
+        }
+        let freed = now.layers.iter().enumerate().filter_map(|(k, layer)| {
+            let before = was.layers.iter().find(|l| l.id == layer.id)?;
+            Some((k, freed_number(data, (old, was, before), (&new, now, layer))?))
+        });
+        let freed: Vec<(usize, usize)> = freed.collect();
+        if freed.is_empty() {
+            continue;
+        }
+        let Ok(mut glyph) = new.glyph_mut(name) else { continue };
+        for (k, shape) in freed {
+            if let Some(Shape::Component(c)) = glyph.layers.get_mut(k).and_then(|l| l.shapes.get_mut(shape)) {
+                c.info.alignment = Alignment::Disabled;
+            }
+        }
+    }
+    new
+}
+
+/// The layers of `new` whose only component a change of the italic angle, or of the grid it is rounded to, brings to
+/// another place: the glyph's name and the layers' ids. Only one that stands above or below the baseline leans.
+fn leaning_layers(old: &Font, new: &Font, data: &GlyphData) -> Vec<(String, HashSet<String>)> {
+    if Arc::ptr_eq(&old.info, &new.info) && Arc::ptr_eq(&old.masters, &new.masters) && Arc::ptr_eq(&old.metrics, &new.metrics) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for glyph in new.glyphs.iter() {
+        let leans = |l: &&Layer| lone_lean(old, data, glyph, l) != lone_lean(new, data, glyph, l);
+        let ids: HashSet<String> = glyph.layers.iter().filter(leans).map(|l| l.id.clone()).collect();
+        if !ids.is_empty() {
+            out.push((glyph.name.clone(), ids));
+        }
+    }
+    out
 }
 
 /// Whether `glyph` has components on a layer at a location between the masters.
@@ -678,11 +792,13 @@ fn loses_a_layer(was: &Glyph, now: &Glyph) -> bool {
 }
 
 /// Whether what alignment reads of a glyph beside its layers is the same: what makes it a mark, a ligature or a
-/// number, its offset keys, its smart properties, and the lock, which holds its own parts.
+/// number, its script, which may have an italic angle of its own, its metrics keys, its smart properties, and the lock,
+/// which holds its own parts. A renamed glyph counts as a new one.
 fn same_glyph_facts(a: &Glyph, b: &Glyph) -> bool {
     a.unicodes == b.unicodes
         && a.info.category == b.info.category
         && a.info.sub_category == b.info.sub_category
+        && a.info.script == b.info.script
         && a.info.metrics_keys == b.info.metrics_keys
         && a.info.parts == b.info.parts
         && a.info.locked == b.info.locked

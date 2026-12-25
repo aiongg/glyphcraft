@@ -223,6 +223,7 @@ impl Layer {
                 .into_iter()
                 .map(|s| match s {
                     Shape::Path(p) => glyphcraft_model::Shape::Path(glyphcraft_model::Path {
+                        id: Default::default(),
                         closed: p.closed,
                         nodes: p
                             .nodes
@@ -241,6 +242,7 @@ impl Layer {
                         extra: extra_of(p.extra),
                     }),
                     Shape::Component(c) => glyphcraft_model::Shape::Component(glyphcraft_model::Component {
+                        id: Default::default(),
                         glyph: c.glyph,
                         transform: Transform::Matrix(c.transform),
                         info: Default::default(),

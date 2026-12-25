@@ -125,7 +125,7 @@ pub fn display(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, full: &Laye
         Ok(fill) => (fill != outline).then_some(fill),
         Err(_) => corners.filled(&layer.master, &glyph.name, &outline),
     };
-    let modes: HashMap<usize, AlignMode> = aligned_components_with(font, data, &layer).into_iter().collect();
+    let modes: HashMap<usize, AlignMode> = aligned_components_with(font, data, &glyph.name, &layer).into_iter().collect();
     let components = layer
         .shapes
         .iter()
@@ -235,7 +235,7 @@ fn scope(def: &MetricDef) -> Option<&str> {
 /// The state of the component at shape index `shape` of `glyph`'s `layer`; `None` when that shape is not a
 /// component.
 pub fn state(font: &Font, data: Option<&GlyphData>, glyph: &str, layer: &Layer, shape: usize) -> Option<State> {
-    state_among(font, glyph, layer, shape, &aligned_components_with(font, data, layer).into_iter().collect())
+    state_among(font, glyph, layer, shape, &aligned_components_with(font, data, glyph, layer).into_iter().collect())
 }
 
 /// [`state`] with the aligned components of the layer, which one lookup gives for all its shapes.

@@ -208,6 +208,7 @@ fn check_holds_every_limit() {
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].width = -1e308));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Path(path(true, vec![Node::new(0.0, 0.0, NodeKind::Curve)])))));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Component(Component {
+        id: Default::default(),
         glyph: "B".into(),
         transform: Transform::Matrix([f64::NAN; 6]),
         info: Default::default(),
@@ -380,6 +381,7 @@ fn component_fan_out_and_far_transforms_are_bounded() {
     for huge in [[1e300, 0.0, 0.0, 1e300, 0.0, 0.0], [1e308, 1e308, -1e308, -1e308, 0.0, 0.0], [1.0, 0.0, 0.0, 1.0, 1e12, 0.0]] {
         let mut g = f.clone();
         g.glyph_mut("B").unwrap().layers[0].shapes = vec![Shape::Component(Component {
+            id: Default::default(),
             glyph: "A".into(),
             transform: Transform::Matrix(huge),
             info: Default::default(),
@@ -425,9 +427,35 @@ fn a_node_stays_32_bytes() {
     assert_eq!(std::mem::size_of::<PathInfoBox>(), 8);
     assert_eq!(std::mem::size_of::<ComponentInfoBox>(), 8);
     assert_eq!(std::mem::size_of::<AnchorInfoBox>(), 8);
-    assert!(std::mem::size_of::<Shape>() <= 104, "{}", std::mem::size_of::<Shape>());
+    assert!(std::mem::size_of::<Shape>() <= 112, "{}", std::mem::size_of::<Shape>());
     let n = Node::new(1.0, 2.0, NodeKind::Line);
     assert!(n.info.is_default());
+}
+
+#[test]
+fn the_ids_of_a_layer_are_in_no_file_and_no_part_of_what_it_says() {
+    let mut layer = Layer::new("m", 500.0);
+    layer.shapes = vec![
+        Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0)),
+        Shape::Component(Component::new("A", 1.0, 2.0)),
+        Shape::Image(Box::default()),
+        Shape::Raw(RawShape::new(Family::Glyphs, plist::Value::String("group".into()))),
+    ];
+    layer.info.guides = vec![Guide::default()];
+    layer.info.hints = vec![Hint::new(Family::Glyphs, plist::Value::String("hint".into()))];
+    let mut font = Font::new("Ids");
+    let mut glyph = Glyph::new("A");
+    glyph.layers = vec![layer];
+    font.glyphs.push(glyph);
+    let bare = font.clone();
+    Ids::of_opened(&mut font, false);
+    let (with, without) = (&font.glyphs[0].layers[0], &bare.glyphs[0].layers[0]);
+    let ids: Vec<ShapeId> = with.shapes.iter().map(Shape::id).chain([with.info.guides[0].id, with.info.hints[0].id]).collect();
+    assert!(ids.iter().all(|id| !id.is_none()), "{ids:?}");
+    assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), ids.len(), "{ids:?}");
+    assert!(without.shapes.iter().all(|shape| shape.id().is_none()));
+    assert_eq!(with, without);
+    assert_eq!(serde_json::to_string(with).unwrap(), serde_json::to_string(without).unwrap());
 }
 
 #[test]

@@ -1184,7 +1184,7 @@ fn run_jobs(
 ) -> Result<Ran> {
     let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
     let data = s.glyph_data()?;
-    s.edit(label, |font| {
+    s.edit_told(label, |font, told| {
         let chosen = |t: &Targets, r: &ResolvedTargets<'_>| -> Result<Selection> {
             if image_alone(image.is_some(), t) { Ok(Selection::default()) } else { movable(t, r.parts, r.master) }
         };
@@ -1264,6 +1264,10 @@ fn run_jobs(
                 let whole = whole_paths(l.parts(t.side), &sel);
                 mirror_attached::mirror(p, l, &t.glyph, &whole, lin)
             })?;
+            if !mirrored.turns.is_empty() {
+                // An attachment is at the other end of its segment now, which its node's id does not say.
+                told.done.insert(&t.glyph, &t.resolve(font)?.layer.id, LayerSide::Foreground);
+            }
             relink(font, p, t, mirrored.turns, &mut relinks)?;
             // A run over `glyphs` changes the letters the components show as well, and alignment places them on those.
             if m != Affine::IDENTITY && p.get("glyph").is_some() {
@@ -1536,9 +1540,10 @@ fn undoes(last: Affine, next: Affine) -> bool {
 /// mirrored, so it reversed the paths of a layer with corners on them; with `image` alone it moved no path.
 fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: Vec<Layer>, image: bool, mirrored: bool) -> Result<()> {
     let before = s.slot::<LastPalette>().and_then(|l| l.0.as_ref()).map(|l| l.before.clone()).ok_or_else(|| p.bad("nothing to undo exactly"))?;
-    s.edit(label, |font| {
+    s.edit_told(label, |font, told| {
         let mut relinks = mirror_attached::Relinks::default();
         for (t, old) in jobs.iter().zip(layers) {
+            told.done.put_back(&t.glyph, &old.id);
             let turns = if mirrored && t.side == LayerSide::Foreground && !image_alone(image, t) {
                 let r = t.resolve(font)?;
                 mirror_attached::turns(r.layer, &whole_paths(r.parts, &selection(t, r.parts)))
@@ -1560,6 +1565,7 @@ fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: V
                 let masters = Arc::make_mut(&mut font.masters);
                 let m = masters.iter_mut().find(|x| x.id == id).ok_or_else(|| p.bad(format!("there is no master `{id}`")))?;
                 m.guides = guides;
+                told.done.put_back("", &id);
             }
         }
         relinks.apply(font).map_err(|m| p.bad(m))

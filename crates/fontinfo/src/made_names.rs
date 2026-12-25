@@ -20,8 +20,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_model::master_lists::{merged_names, other_languages, records_of, states_records};
 use glyphcraft_model::plist::Value;
-use glyphcraft_model::{Family, Font, Instance, Master, Param, Params, Properties, UserData, axes, is_ufo_family, strip_instance_info};
+use glyphcraft_model::{
+    Family, Font, FontInfo, Instance, Master, Param, Params, Properties, Property, PropertyValue, UserData, axes, is_ufo_family, strip_instance_info,
+};
 
 use crate::MAX_FIELD_BYTES;
 use crate::family_names::{
@@ -504,14 +507,30 @@ fn own_names(
     out
 }
 
-/// The rows a UFO's master states from here on: the file of one that states an entry of the name table states them all.
-fn with_all_rows(own: &Stated, now: &Stated, new: Stated) -> Stated {
-    let any = |stated: &Stated| stated.params.0.iter().any(|p| p.name == NAME_ENTRY);
-    if any(own) || !any(&new) {
-        return new;
+/// Whether the master `m` of a UFO or a designspace states name records, which then take the place of all of the font's
+/// ([`glyphcraft_model::master_lists`]).
+fn has_records(font: &Font, m: &Master) -> bool {
+    is_ufo_family(font.source.format) && states_records(&m.properties, &m.params)
+}
+
+/// What a UFO's master, which states `own` so far, states from here on: `new`, names it had from the font (`info` and `now`).
+/// Where it has name records of its own (`has_records`), or none of the new names differs in a record, their other languages
+/// are left out. Else it states every record it had from the font.
+fn with_records(info: &FontInfo, now: &Stated, own: &Stated, has_records: bool, mut new: Stated) -> Stated {
+    let same = |p: &Property| now.properties.get(&p.key).is_some_and(|q| other_languages(p).eq(other_languages(q)));
+    if !has_records && (new.params.0.iter().any(|p| p.name == NAME_ENTRY) || !new.properties.0.iter().all(same)) {
+        let states = |names: &Stated, key: &str| names.properties.get(key).is_some_and(|p| other_languages(p).next().is_some());
+        let rows = records_of(info, |key| states(own, key) || states(&new, key));
+        return Stated { params: Params(rows), ..Stated::default() }.under(new);
     }
-    let rows = Params(now.params.0.iter().filter(|p| p.name == NAME_ENTRY).cloned().collect());
-    Stated { params: rows, ..Stated::default() }.under(new)
+    for p in &mut new.properties.0 {
+        let others: Vec<String> = other_languages(p).map(|l| l.language.clone()).collect();
+        if let PropertyValue::Localized(values) = &mut p.value {
+            values.retain(|l| !others.contains(&l.language));
+        }
+    }
+    new.properties.0.retain(|p| p.default_value().is_some() && now.properties.value(&p.key) != p.default_value());
+    new
 }
 
 fn states_names(properties: &Properties, params: &Params, user_data: &UserData) -> bool {
@@ -566,9 +585,12 @@ fn follow_masters(before: &Font, font: &mut Font, build: Build<'_>, said: &mut S
             let mut own = Stated::default();
             if *id != default {
                 let states = Stated::of(&now.properties, &now.params);
-                own = own_names(&above, &states, &edit, basis, false, &|key, row| file_states(font, now, key, row), said);
+                // Beside entries of its own it has none of the font's.
+                let has_records = has_records(font, now);
+                let file = |key: &str, row: Option<Row>| if has_records && row.is_some() { Some(false) } else { file_states(font, now, key, row) };
+                own = own_names(&above, &states, &edit, basis, false, &file, said);
                 if is_ufo_family(font.source.format) {
-                    own = with_all_rows(&states, above.now, own);
+                    own = with_records(&font.info, above.now, &states, has_records, own);
                 }
             }
             if (!new.is_empty() || !own.is_empty())
@@ -591,6 +613,10 @@ fn above_entry(font: &Font, now: &Font, i: usize) -> Stated {
     if (lone || !ufo)
         && let Some(master) = place.and_then(|place| font.masters.iter().find(|m| m.id == place.id))
     {
+        if has_records(font, master) {
+            out.params.0.retain(|p| p.name != NAME_ENTRY);
+            out.properties = merged_names(&out.properties, &Properties::default(), true);
+        }
         out = out.under(Stated::of(&master.properties, &master.params));
     }
     if ufo {

@@ -1247,7 +1247,7 @@ fn read_layer(v: Value, at: &str, version: u32) -> Result<Layer> {
 }
 
 pub(crate) fn raw(value: Value) -> Shape {
-    Shape::Raw(RawShape { family: Family::Glyphs, value })
+    Shape::Raw(RawShape::new(Family::Glyphs, value))
 }
 
 // ── writing ────────────────────────────────────────────────────────────────────────────────────

@@ -488,7 +488,7 @@ fn copy_transformation(s: &mut Session, v: &Value) -> Result<Value> {
         }
         let key = format!("to[{n}].components");
         let place = (targets.glyph.clone(), rt.layer.id.clone());
-        let modes = aligned.entry(place.clone()).or_insert_with(|| align::aligned_components(&font, &data, rt.layer).into_iter().collect());
+        let modes = aligned.entry(place.clone()).or_insert_with(|| align::aligned_components(&font, &data, rt.glyph, rt.layer).into_iter().collect());
         let mut components: Vec<usize> = Vec::with_capacity(list.len());
         let mut writes = Vec::with_capacity(list.len());
         for item in list {

@@ -27,7 +27,6 @@ use std::time::Duration;
 
 use glyphcraft_geom::fit::smoothing_accuracy;
 use glyphcraft_geom::{BezPath, CubicBez, ParamCurve as _, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
-use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::{self as po, BoolOp, OpenPaths, OrderRule, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
 use serde_json::{Value, json};
@@ -39,10 +38,10 @@ use super::corner_made::{self, CornerKind};
 use super::keep_marks::{Marks, as_drawn};
 use super::node::{Plan, group, is_together, segments_of_handles, undo_label, with_matched};
 use super::*;
-use crate::EngineError;
 use crate::interp_cache::InterpCache;
 use crate::params::{Params, TargetKind as K, Targets, kind};
 use crate::prelude::*;
+use crate::{EngineError, Told};
 
 /// Open Corner's overlap, as a share of the em, for a master without stems of either direction.
 const DEFAULT_OVERLAP_SHARE: f64 = 0.04;
@@ -424,9 +423,26 @@ fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
     let mut used_tags = HashSet::new();
     let mut used_paths = HashSet::new();
     let mut out = Vec::with_capacity(done.contours.len());
-    for (source, contour) in &done.contours {
-        let tagged = contour.nodes.iter().find_map(|n| n.tag).and_then(|t| input.origin.get(t)).map(|&(c, _)| c);
-        let source = source.filter(|s| *s < input.paths.len()).or(tagged).unwrap_or(0);
+    let sources: Vec<usize> = done
+        .contours
+        .iter()
+        .map(|(source, contour)| {
+            let tagged = contour.nodes.iter().find_map(|n| n.tag).and_then(|t| input.origin.get(t)).map(|&(c, _)| c);
+            source.filter(|s| *s < input.paths.len()).or(tagged).unwrap_or(0)
+        })
+        .collect();
+    // Contours that touch in a node both have it. It is the one of the contour that its own path became, else of the first.
+    let mut homes: HashMap<usize, usize> = HashMap::new();
+    for own in [true, false] {
+        for (at, ((_, contour), source)) in done.contours.iter().zip(&sources).enumerate() {
+            for t in contour.nodes.iter().filter_map(|n| n.tag) {
+                if !own || input.origin.get(t).is_some_and(|(c, _)| c == source) {
+                    homes.entry(t).or_insert(at);
+                }
+            }
+        }
+    }
+    for (at, ((_, contour), source)) in done.contours.iter().zip(sources).enumerate() {
         let mut nodes = Vec::with_capacity(contour.nodes.len());
         for n in &contour.nodes {
             if !(in_range(n.point.x) && in_range(n.point.y)) {
@@ -440,6 +456,11 @@ fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
                 Some((t, input.paths.get(c)?.nodes.get(k)?))
             });
             if let Some((t, old)) = old {
+                // `homes` has a tag until its node is taken.
+                if old.on_curve() == m.on_curve() && homes.get(&t) == Some(&at) {
+                    m.id = old.id;
+                    homes.remove(&t);
+                }
                 m.tangent = old.tangent && m.smooth;
                 m.locked = old.locked;
                 m.orientation = old.orientation;
@@ -452,6 +473,7 @@ fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
         }
         let mut path = Path::new(contour.closed, nodes);
         if let Some(old) = input.paths.get(source) {
+            path.id = old.id;
             path.info = old.info.clone();
             path.extra = old.extra.clone();
             if !used_paths.insert(source) && path.info.identifier.is_some() {
@@ -662,11 +684,9 @@ fn form(p: &Params, font: &Font) -> Result<Form> {
     Ok(Form::Many(scope(p, font)?))
 }
 
-/// Lists `side` of `layer` in `done` when `picked` says that its paths were combined.
-fn note_merged(done: &mut Renumbered, glyph: &str, layer: &str, side: LayerSide, picked: Option<&Picked>) {
-    if picked.is_some_and(|picked| picked.merged) {
-        done.insert_merged(glyph, layer, side);
-    }
+/// Says that the edit combined paths when `picked` does: an instruction or corner on a node that went moves to the nearest one made.
+fn note_merged(told: &mut Told, picked: Option<&Picked>) {
+    told.done.overlap |= picked.is_some_and(|picked| picked.merged);
 }
 
 /// Runs `op` on the addressed layers and returns `{glyphs, skipped, selection?}`. `op` gets the
@@ -684,35 +704,32 @@ fn run_layers(
         Form::One(t) => {
             takes_only(p, &t, lists)?;
             let layer = t.layer_id(s.font()?)?;
-            let picked = s.edit(label, |font| {
-                t.edit_layer(font, |l| {
+            let picked = s.edit_told(label, |font, told| {
+                let picked = t.edit_layer(font, |l| {
                     // Editing a background the layer does not have would add an empty one.
                     if t.side == LayerSide::Background && l.info.background.is_none() {
                         return Ok(None);
                     }
                     op(l, t.side, Some(&t)).map_err(|m| p.bad(m))
-                })
+                })?;
+                note_merged(told, picked.as_ref());
+                Ok(picked)
             })?;
-            let mut done = Renumbered::default();
-            note_merged(&mut done, &t.glyph, &layer, t.side, picked.as_ref());
-            s.hints_renumbered(done);
             let selection = selection_json(p, &t, &layer, picked);
             Ok(json!({"glyphs": [t.glyph], "skipped": [], "selection": selection}))
         }
         Form::Many(scope) => {
             let single = scope.single;
-            let mut done = Renumbered::default();
-            let out = s.edit(label, |font| {
-                each_layer(font, &scope, p.command(), |name, layer| match op(layer, LayerSide::Foreground, None) {
+            let out = s.edit_told(label, |font, told| {
+                each_layer(font, &scope, p.command(), |_, layer| match op(layer, LayerSide::Foreground, None) {
                     Ok(picked) => {
-                        note_merged(&mut done, name, &layer.id, LayerSide::Foreground, picked.as_ref());
+                        note_merged(told, picked.as_ref());
                         Ok(None)
                     }
                     Err(why) if single => Err(p.bad(why)),
                     Err(why) => Ok(Some(why)),
                 })
             })?;
-            s.hints_renumbered(done);
             Ok(out.to_json())
         }
     }
@@ -775,14 +792,13 @@ fn run_all_masters(
     op: impl Fn(&mut Layer, LayerSide, Option<&Targets>) -> Op<Option<Picked>>,
 ) -> Result<Value> {
     let (glyphs, single) = all_masters_glyphs(p, s.font()?)?;
-    let mut done = Renumbered::default();
-    let out = s.edit(label, |font| {
+    let out = s.edit_told(label, |font, told| {
         each_glyph(font, &glyphs, single, which, |name, layers, out| {
             let mut changed = false;
             for layer in layers {
                 match op(layer, LayerSide::Foreground, None) {
                     Ok(picked) => {
-                        note_merged(&mut done, name, &layer.id, LayerSide::Foreground, picked.as_ref());
+                        note_merged(told, picked.as_ref());
                         changed = true;
                     }
                     Err(why) => out.skip(name, Some(layer.id.as_str()), why),
@@ -791,7 +807,6 @@ fn run_all_masters(
             Ok(changed)
         })
     })?;
-    s.hints_renumbered(done);
     Ok(out.to_json())
 }
 
@@ -1063,7 +1078,7 @@ fn put_in_order(shapes: &mut Vec<Shape>, order: &[Put], edited: &[Shape]) -> Op<
             };
             let node = |&(was, kind): &(Option<usize>, NodeKind)| match was {
                 Some(was) => path.nodes.get(was).cloned().map(|mut node| {
-                    node.kind = kind;
+                    node.set_kind(kind);
                     node
                 }),
                 None => start(kind),

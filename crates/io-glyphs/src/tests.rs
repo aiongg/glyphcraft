@@ -1378,7 +1378,7 @@ fn converting_between_versions_rewrites_hints_and_leaves_out_raw_shapes_of_anoth
     let mut v4 = read(V3).unwrap();
     let raw = glyphcraft_plist::openstep::parse("{shapes = ();}").unwrap().root;
     let at = v4.glyphs.iter().position(|g| !g.layers.is_empty()).unwrap();
-    v4.glyphs.get_mut_at(at).unwrap().layers[0].shapes.push(Shape::Raw(glyphcraft_model::RawShape { family: Family::Glyphs, value: raw }));
+    v4.glyphs.get_mut_at(at).unwrap().layers[0].shapes.push(Shape::Raw(glyphcraft_model::RawShape::new(Family::Glyphs, raw)));
     v4.source.glyphs_version = Some(3);
     assert_eq!(convert(&mut v4, 4), ["shapes kept as the version 4 file wrote them, which version 3 cannot read (1)"]);
     assert!(!v4.glyphs.iter().flat_map(|g| g.layers.iter()).flat_map(|l| l.shapes.iter()).any(|s| matches!(s, Shape::Raw(_))));
