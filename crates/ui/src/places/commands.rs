@@ -269,6 +269,10 @@ fn asked_place(places: &Places, p: &Value, place: &str, second: bool) -> Result<
     }
     if let Some(master) = master {
         to = Stand::at_master(&view.doc.font, master).ok_or("the font has no such master")?;
+        // Masters selects it by itself, and beside an Edit that it is linked to no line moves for that.
+        if place == super::weights::DEF.id {
+            return Ok(None);
+        }
     }
     Ok(Some(to))
 }

@@ -264,8 +264,9 @@ fn a_pick_is_over_once_one_goes_elsewhere() {
 
         // Nor is it one in another font that has the same masters.
         mark(&mut view, &mut t);
-        t.app.session = optical();
+        t.app.session.add_document(optical().font().unwrap().clone(), None).unwrap();
         t.frames(3);
+        lead(&mut t, &light);
         assert_eq!(marked(&mut view, &mut t), (light.to_vec(), None), "linked: {linked}, another font");
     }
 }
