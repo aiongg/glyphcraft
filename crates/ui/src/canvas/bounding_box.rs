@@ -103,7 +103,7 @@ fn marks(app: &mut GlyphCraftApp, key: &MarksKey) -> Marks {
             out.knobs = !scene.locked;
         }
         if marked {
-            let fixed = tool_origin(&key.transform.origin_param(), font, data.as_deref(), &scene);
+            let fixed = tool_origin(&key.transform.origin_param(), font, data.as_deref(), &scene, &key.selection);
             out.origin = fixed.at(&scene, &key.selection).map(|at| Origin { at, active: freehand });
         }
     }

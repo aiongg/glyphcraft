@@ -510,8 +510,11 @@ impl ToolSession {
         .with_font(font)
         .with_drag_aids(|id| session.settings().get(id).ok());
         self.options.apply_to(&mut settings);
-        let data = session.glyph_data().ok();
-        settings.origin = tool_origin(&session.tool_state().palette.transform.origin_param(), font, data.as_deref(), scene);
+        if self.toolbox.goes_about_origin() {
+            let data = session.glyph_data().ok();
+            let origin = session.tool_state().palette.transform.origin_param();
+            settings.origin = tool_origin(&origin, font, data.as_deref(), scene, &self.kept.selection);
+        }
         settings.event_time = self.event_time;
         settings.drag_follows = self.drag_follows;
         settings

@@ -48,12 +48,18 @@ fn settings(session: &Session, font: &Font, app: &GlyphCraftApp, scene: &Scene<'
     let t = ToolTokens::standard();
     let curve_tension = super::active_master(font, &app.view)
         .map_or(glyphcraft_tools::rapid::DEFAULT_TENSION, |m| glyphcraft_engine::cmd::tension::master_tension(font, &m.id));
+    let origin = if app.tools.toolbox.goes_about_origin() {
+        let data = session.glyph_data().ok();
+        tool_origin(&app.view.palette.transform.origin_param(), font, data.as_deref(), scene, &app.tools.selection)
+    } else {
+        Default::default()
+    };
     ToolSettings {
         hit_tolerance: f64::from(t.hit_tolerance),
         snap_distance: if app.tools.options.snap { f64::from(t.snap_distance) } else { 0.0 },
         drag_threshold: f64::from(t.drag_threshold),
         bounding_box: app.view.display.bounding_box,
-        origin: tool_origin(&app.view.palette.transform.origin_param(), font, session.glyph_data().ok().as_deref(), scene),
+        origin,
         tunni_lines: app.overlays.switches.tunni_lines,
         curve_tension,
         tt_direction: app.view.hinting.instructor.direction,

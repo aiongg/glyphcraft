@@ -16,14 +16,15 @@
 //!
 //! An object under the pointer in the band outside the box belongs to the Select tool.
 //!
-//! Every drag is one interaction. Its previews pass the fixed point as `origin` (`[x, y]`, or the point
-//! of the box a Rotate or Scale drag is about) and the factors or the angle measured from the press, so each preview replaces the last one.
+//! Every drag is one interaction. Its previews pass the fixed point as `origin` ([`FixedPoint::param`])
+//! and the factors or the angle measured from the press, so each preview replaces the last one.
 //!
 //! The box is the one the engine measures for a box origin (`docs/spec/04-palette.md`): selected
 //! nodes and handles, the curves of whole paths, the outlines of components, then anchors, guides
 //! and annotations; for an empty selection (the whole layer), its shapes, or its anchors when it
-//! has none. A component's outline is measured from its nodes and handles, which can give a
-//! slightly larger box than the curves.
+//! has none. Here a component's outline is measured from its nodes and handles, which can give a
+//! larger box than its curves, and locked components count. The Rotate and Scale tools take their
+//! point from the engine ([`FixedPoint::Found`]), so theirs is the one its commands go about.
 
 use glyphcraft_geom::{Point, Rect, Shape as _};
 use glyphcraft_model::{Node, Shape};
@@ -164,15 +165,29 @@ impl BoxPoint {
     }
 }
 
-/// What the Rotate and Scale tools turn and scale about: the origin the shell keeps (`transform.setOrigin`), as far as it
-/// can be told without the font. A drag, the ring on the canvas and `selection.describe` all find the point with [`Self::at`].
+/// An origin that each layer has a place of its own for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NamedOrigin {
+    /// A point of the selection's box.
+    Box(BoxPoint),
+    /// A metric height, by its parameter name.
+    Metric(&'static str),
+    /// The center of the layer.
+    Layer,
+}
+
+/// What the Rotate and Scale tools turn and scale about: the origin the shell keeps (`transform.setOrigin`). A drag, the ring
+/// on the canvas and `selection.describe` all take the point from [`Self::at`].
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FixedPoint {
-    /// A point of the selection's box.
+    /// A point of the box measured here, for a host that has no engine to find it.
     Box(BoxPoint),
     /// A place on the layer, whatever is selected.
     At(Point),
+    /// Where the engine finds the origin for the selection, as its commands do; `None` with nothing to transform.
+    Found(Option<Point>, NamedOrigin),
 }
 
 impl Default for FixedPoint {
@@ -182,19 +197,22 @@ impl Default for FixedPoint {
 }
 
 impl FixedPoint {
-    /// Where the point is for `selection` in `scene`; `None` for a box around nothing.
+    /// Where the point is for `selection` in `scene`; `None` with nothing to transform.
     pub fn at(self, scene: &Scene, selection: &Selection) -> Option<Point> {
         match self {
             Self::Box(point) => selection_box(scene, selection).map(|r| point.point_in(r)),
             Self::At(at) => Some(at),
+            Self::Found(at, _) => at,
         }
     }
 
-    /// The `origin` parameter of the transform commands. A box point goes as such, so that a command that runs on several
-    /// masters finds it in the box of each.
+    /// The `origin` parameter of the transform commands. A named origin goes by its name, so that a command that runs on
+    /// several masters finds it in each.
     pub fn param(self) -> Value {
         match self {
-            Self::Box(point) => json!({"mode": "box", "boxPoint": point.name()}),
+            Self::Box(point) | Self::Found(_, NamedOrigin::Box(point)) => json!({"mode": "box", "boxPoint": point.name()}),
+            Self::Found(_, NamedOrigin::Metric(metric)) => json!({"mode": "metrics", "metric": metric}),
+            Self::Found(_, NamedOrigin::Layer) => json!({"mode": "layer"}),
             Self::At(at) => json!([at.x, at.y]),
         }
     }

@@ -5,7 +5,7 @@ use glyphcraft_geom::{BezPath, Point, Rect};
 use glyphcraft_model::{Anchor, Component, Layer, Path, Shape};
 use serde_json::{Value, json};
 
-use crate::bbox::{BoxPoint, FixedPoint, Grab, Knob, selection_box, shown_box};
+use crate::bbox::{BoxPoint, FixedPoint, Grab, Knob, NamedOrigin, selection_box, shown_box};
 use crate::event::PointerKind::{Down, Drag, Up};
 use crate::rotate::RotateTool;
 use crate::scale::ScaleTool;
@@ -230,6 +230,11 @@ fn the_rotate_tool_turns_about_a_point_of_the_box_or_the_placed_point() {
     shell.settings.origin = FixedPoint::Box(BoxPoint::BottomLeft);
     shell.drag(&mut tool, (80.0, 0.0), (0.0, 80.0), NONE);
     assert_eq!(shell.last_preview().params, square_targets(json!({"angle": 90.0, "origin": {"mode": "box", "boxPoint": "bottomLeft"}})));
+
+    // A metric: measured from where the host found it, sent by its name.
+    shell.settings.origin = FixedPoint::Found(Some(Point::new(50.0, 0.0)), NamedOrigin::Metric("baseline"));
+    shell.drag(&mut tool, (80.0, 0.0), (50.0, 80.0), NONE);
+    assert_eq!(shell.last_preview().params, square_targets(json!({"angle": 90.0, "origin": {"mode": "metrics", "metric": "baseline"}})));
 
     // Shift: quarter turns.
     let mut shell = Shell::new(square());
