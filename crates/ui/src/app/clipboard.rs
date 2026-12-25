@@ -321,6 +321,9 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
         if app.font_view_shows() || !app.targets_chosen() {
             return Err(super::select_glyph_first(id));
         }
+        if let Some(why) = super::targets::between_masters(app, &CommandRef::new(id)) {
+            return Err(why);
+        }
         if kind == PasteKind::After && !holds_glyphs(text) {
             return Err("Paste After: the clipboard holds no copied glyphs; copy glyphs in Font View first".into());
         }
@@ -381,6 +384,9 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
     }
     if !app.targets_chosen() {
         return Err(super::select_glyph_first(PASTE));
+    }
+    if let Some(why) = super::targets::between_masters(app, &CommandRef::new(PASTE)) {
+        return Err(why);
     }
     let mut command = crate::canvas::tools::targets::with_targets(app, CommandRef::new(PASTE));
     let mut params = match command.params {

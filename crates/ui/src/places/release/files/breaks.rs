@@ -104,6 +104,17 @@ pub(super) fn told(warning: &str, glyphs: &[Arc<str>]) -> bool {
     named.is_some_and(|(glyph, does)| breaks(does) && glyphs.iter().any(|name| **name == *glyph))
 }
 
+/// A warning of one line, or one with a list below its first line: the first `shown` of the list.
+pub(super) fn loss(ui: &mut Ui, warning: &str, shown: usize, words: &FilesWords) {
+    let (first, list) = warning.split_once('\n').unwrap_or((warning, ""));
+    head(ui, Icon::Warning, first);
+    list.lines().take(shown).for_each(|line| parts::note(ui, line));
+    let more = list.lines().count().saturating_sub(shown);
+    if more > 0 {
+        parts::note(ui, &words.more.fill(&[("n", more.to_string().as_str())]));
+    }
+}
+
 impl Plan {
     /// The names of the glyphs that break.
     pub(super) fn breaking(&self) -> Vec<Arc<str>> {
@@ -118,12 +129,14 @@ impl Plan {
 }
 
 impl Files {
-    /// A row for the styles beyond the masters and for each glyph that breaks; nothing without any. Whether it shows.
+    /// A row for the styles beyond the masters, for the rules that go with the letters they need and for each glyph that
+    /// breaks; nothing without any. Whether it shows.
     pub(super) fn breaks_section(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) -> bool {
-        let Some(plan) = self.plan.last().filter(|plan| !plan.breaks.is_empty() || !plan.beyond.is_empty()) else { return false };
+        let any = |plan: &&Plan| !(plan.breaks.is_empty() && plan.beyond.is_empty() && plan.rules.is_empty());
+        let Some(plan) = self.plan.last().filter(any) else { return false };
         let ready = self.plan.fresh(&self.question(cx)) && !cx.repairs().busy(cx.view.doc.id);
         let all = plan.breaking();
-        Section::new("export.breaks", words.warnings.as_str()).count(all.len() + plan.beyond.len()).show(ui, cx, |ui, cx| {
+        Section::new("export.breaks", words.warnings.as_str()).count(all.len() + plan.beyond.len() + plan.rules.len()).show(ui, cx, |ui, cx| {
             for (nth, found) in plan.beyond.iter().take(ROWS).enumerate() {
                 ui.push_id(("beyond", nth), |ui| {
                     head(ui, Icon::Warning, &words.beyond.fill(&[("styles", found.styles.join(", ").as_str()), ("axes", found.axes.as_str())]));
@@ -131,6 +144,9 @@ impl Files {
                         cx.go(weights::DEF.id, json!({ "view": "styles" }));
                     }
                 });
+            }
+            for (nth, rules) in plan.rules.iter().enumerate() {
+                ui.push_id(("rules", nth), |ui| loss(ui, rules, usize::MAX, words));
             }
             for (nth, found) in plan.breaks.iter().take(ROWS).enumerate() {
                 ui.push_id(("break", nth), |ui| found.show(ui, cx, &all, words, ready));

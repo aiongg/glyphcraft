@@ -676,6 +676,22 @@ fn the_keys_of_the_kerning_commands_work_at_the_caret() {
     assert_eq!(kern(&t, "n", "o", 0), Some(-9.0));
 }
 
+/// The four kerning chords as a keyboard off the Mac sends them, with Ctrl and Cmd both held: the Text tool keeps them from
+/// whatever else has those keys.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn the_text_tool_claims_the_chords_of_the_kerning_commands() {
+    let mut t = typing(font(), "noh", "ArrowRight");
+    let pairs = |t: &TestApp| (kern(t, "n", "o", 0).unwrap_or(0.0), kern(t, "o", "h", 0).unwrap_or(0.0));
+    for (name, shift, after) in
+        [("ArrowLeft", false, (1.0, 0.0)), ("ArrowRight", true, (-9.0, 0.0)), ("End", false, (-9.0, 1.0)), ("Home", true, (-9.0, -9.0))]
+    {
+        key(&mut t, name, json!({"cmd": true, "ctrl": true, "alt": true, "shift": shift}));
+        t.frames(RUN_OVER);
+        assert_eq!(pairs(&t), after, "{name}");
+    }
+}
+
 #[test]
 fn the_walk_through_a_line_of_members_steps_over_the_pairs_turned_round() {
     let mut t = started(font(), "n", "o");

@@ -97,6 +97,14 @@ fn a_smart_set_is_made_of_rules_and_shows() {
     assert_eq!((called(&mut t, "Remove Filter: Capitals").len(), called(&mut t, "o").len()), (1, 0), "the set shows");
 }
 
+#[test]
+fn a_new_smart_set_of_this_computer_shows() {
+    let mut t = glyphs();
+    press(&mut t, "New Smart Set…");
+    press(&mut t, "Add Set");
+    assert_eq!(called(&mut t, "Remove Filter: New Set").len(), 1);
+}
+
 /// The three dialogs in windows of every size: the form scrolls where it is higher, and the buttons stay in sight.
 #[test]
 fn the_buttons_of_a_dialog_stay_in_sight_in_a_small_window() {

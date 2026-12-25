@@ -66,7 +66,7 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **A letter without a picture** never leaves a silent gap. One that is not drawn yet has the sign of the window's font,
   pale, on the baseline and as high as the font's own heights say; one whose masters
   don't match shows pale, as the nearest master has it, and the strip under the canvas has it in a dashed frame with a sign.
-  Lines of letters outside the canvas, such as the names of the styles, follow the same rule (`View::shown_at`).
+  Letters outside the canvas, in lines, lists and the cells of Glyphs, follow the same rule (`View::shown_at`, `cell::letter`).
   A style that can be calculated and comes out broken shows as it is, in the strip with the sign alone.
 
 ### Colors
@@ -492,6 +492,9 @@ the held letter alone, and paints every other letter itself.
 - `Tool::draws` says that the held letter is left out of the painted ones.
 - At a weight between two drawings the letters stay filled under the drawing tools too. A press or a drag on the held
   letter offers a drawing of it there (`Outline::offer_drawing`, `Layers::draw_between`). Space and Kern work there.
+  Properties shows the glyph, and Transform is off: what is selected belongs to a drawing that doesn't show (`Hand::of`).
+  Nothing changes one master from there (`ViewState::between`): commands that take the drawing that shows are off in the
+  menus, for keys, in the tool bar and for a paste, and say why (`targets::off_between`). A command that names its master runs.
 - The hand of today's canvas (Space, Cmd+Space) sends its move after the pass; the next one takes it over before anything
   is painted (`Outline::take_view`).
 - `ViewState::tool` is never `text` in Edit. When a menu sets it, Edit takes its own Text tool and puts Select back.

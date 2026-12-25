@@ -15,9 +15,9 @@ use crate::draw::params;
 use crate::drawn::Drawn;
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
-use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
+use crate::output::{Invocation, Output, Overlay, OverlayKind};
 use crate::selection::Selection;
-use crate::stroked::{curved, stroked};
+use crate::stroked::{curved, drawn};
 use crate::tool::{Context, Tool};
 
 /// Samples nearer than this many screen points to the last one kept are skipped.
@@ -136,8 +136,8 @@ pub(crate) fn ends_cleared(stroke: &[Point], near: f64) -> Vec<Point> {
 }
 
 impl PencilTool {
-    /// The `path.addPath` for a finished stroke, or `None` when it is too short to make a path.
-    fn finish(&mut self, cx: &Context<'_>, stroke: Vec<Point>) -> Option<Invocation> {
+    /// What adds the path of a finished stroke, or `None` when it is too short to make a path.
+    fn finish(&mut self, cx: &Context<'_>, stroke: Vec<Point>) -> Option<Output> {
         let (first, last) = (*stroke.first()?, *stroke.last()?);
         let closed = stroke.len() > 3 && dist(cx.view.to_screen(first), cx.view.to_screen(last)) <= cx.settings.hit_tolerance;
         let mut line = Drawn::new(stroke, closed, cx.view.units(1.0));
@@ -146,7 +146,7 @@ impl PencilTool {
         let list: Vec<Value> = nodes.iter().map(node_json).collect();
         let base = Selection::new().targets(cx.scene);
         let add = curved(Invocation::new("path.addPath", params(&base, json!({"closed": closed, "holes": closed, "nodes": list}))), &cx.settings);
-        Some(stroked(add, &base, cx.scene.layer.shapes.len(), Some(cx.settings.options.pencil_stroke)))
+        Some(drawn(add, &base, cx.scene.layer.shapes.len(), Some(cx.settings.options.pencil_stroke)))
     }
 }
 
@@ -181,10 +181,7 @@ impl Tool for PencilTool {
                 if stroke.len() < MAX_FIT_POINTS && stroke.last().is_none_or(|q| dist(*q, ev.pos) > 0.0) {
                     stroke.push(ev.pos);
                 }
-                match self.finish(cx, stroke) {
-                    Some(invocation) => Output::with(Action::Run { invocation }),
-                    None => Output::handled(),
-                }
+                self.finish(cx, stroke).unwrap_or_else(Output::handled)
             }
             PointerKind::Move | PointerKind::DoubleClick => Output::default(),
         }

@@ -10,7 +10,7 @@ use glyphcraft_model::{Font, Target};
 use glyphcraft_tables::convert::{ConvertOptions, ConvertTarget, convert_with};
 use serde_json::{Value, json};
 
-use super::compile::{Container, MAX_FONTS, Report, Request, Sink, format_name, outlines_name, stem, web_extras};
+use super::compile::{Container, MAX_FONTS, Report, Request, Sink, format_name, outlines_name, skip_shared, stem, web_extras};
 use super::compile_select::{FolderKind, OutputLayout, by_format_folder, plan_path};
 use crate::{EngineError, Result};
 
@@ -99,13 +99,35 @@ pub(super) fn sources(font: &Font, flavours: &[Flavour]) -> Result<Vec<MasterSou
     Ok(sources)
 }
 
-/// The plan's description of the master fonts a request builds.
-pub(super) fn plan(font: &Font, title: &str, flavours: &[Flavour], req: &Request) -> Result<Vec<Value>> {
+/// Puts every master font of `flavours` into `skipped` when two glyphs share a code point, which stops them all: they are made
+/// together. Whether it does.
+fn skip_all(font: &Font, title: &str, flavours: &[Flavour], req: &Request, sources: &[MasterSource], skipped: &mut Vec<Value>) -> Result<bool> {
+    // Where no designspace can be built, the build says so.
+    let shared = glyphcraft_compile::var::shared_codes(font, None, &req.options).unwrap_or_default();
+    if shared.is_empty() {
+        return Ok(false);
+    }
+    for &flavour in flavours {
+        for source in sources {
+            let (label, stem, kind) = names(font, title, source, req)?;
+            let files = req.containers.iter().map(|&c| (file_name(req, &stem, flavour, c), c));
+            skipped.push(skip_shared(&label, kind, &shared, files));
+        }
+    }
+    Ok(true)
+}
+
+/// The plan's description of the master fonts a request builds; those it cannot build for a code point on two glyphs go to
+/// `skipped`.
+pub(super) fn plan(font: &Font, title: &str, flavours: &[Flavour], req: &Request, skipped: &mut Vec<Value>) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     if flavours.is_empty() {
         return Ok(out);
     }
     let sources = sources(font, flavours)?;
+    if skip_all(font, title, flavours, req, &sources, skipped)? {
+        return Ok(out);
+    }
     for &flavour in flavours {
         for source in &sources {
             let (label, stem, kind) = names(font, title, source, req)?;
@@ -129,7 +151,7 @@ pub(super) fn plan(font: &Font, title: &str, flavours: &[Flavour], req: &Request
 }
 
 /// Builds the masters of `font` (its linked sources already read) in each of `flavours` into
-/// `sink`, adding their results to `fonts`.
+/// `sink`, adding their results to `fonts`, or what [`skip_all`] leaves out to `report`.
 pub(super) fn build(
     font: &Font,
     title: &str,
@@ -142,7 +164,10 @@ pub(super) fn build(
     if flavours.is_empty() {
         return Ok(());
     }
-    sources(font, flavours)?;
+    let sources = sources(font, flavours)?;
+    if skip_all(font, title, flavours, req, &sources, &mut report.skipped)? {
+        return Ok(());
+    }
     // The masters are written to be blended.
     let mut folds = crate::astray::Folds::default();
     folds.add_variable(font, None);

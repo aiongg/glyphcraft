@@ -13,7 +13,7 @@
 //! file; each run writes all its files or none.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -123,10 +123,7 @@ craft::ui::words! {
         unmatched_one_bare: template "glyphcraftReleaseFiles.unmatchedOneBare" = "{glyphs} doesn't match";
         /// Asked before files are written: glyphs without a drawing, which show as blanks where people type them.
         empty: template "glyphcraftReleaseFiles.empty" = "Empty glyphs: {n}";
-        /// Those of them that hand-written feature code names, so that the files need them.
-        in_code: template "glyphcraftReleaseFiles.inCode" = "Used by features: {letters}";
         leave_out: "glyphcraftReleaseFiles.leaveOut" = "Leave Out";
-        leave_others: "glyphcraftReleaseFiles.leaveOthers" = "Leave Others Out";
         export_anyway: "glyphcraftReleaseFiles.exportAnyway" = "Export Anyway";
         cancel: "glyphcraftReleaseFiles.cancel" = "Cancel";
         exporting: "glyphcraftReleaseFiles.exporting" = "Exporting";
@@ -332,8 +329,9 @@ struct Plan {
     there: usize,
     /// The letters that would be in the files without a drawing.
     empty: Vec<Arc<str>>,
-    /// Those of them that hand-written feature code names: without them it does not compile.
-    in_code: Vec<Arc<str>>,
+    /// What the files lose of the feature code because letters it needs aren't exported: for each kind of loss a line
+    /// with the count, then a line for each rule.
+    rules: Vec<String>,
 }
 
 impl Plan {
@@ -363,11 +361,6 @@ impl Plan {
         let message = |b: &&Blocker| b.letter.is_none() && !b.alone;
         let found = kind().filter(here).find(message).map(|b| b.message.clone());
         Why::Text(found.unwrap_or(said))
-    }
-
-    /// The empty letters that the files can do without.
-    fn spare(&self) -> Vec<Arc<str>> {
-        self.empty.iter().filter(|name| !self.in_code.contains(name)).cloned().collect()
     }
 
     /// The letters that do not match, each once.
@@ -415,7 +408,14 @@ fn plan(session: &mut Session, desk: &Desk, mut asked: Vec<Step>, styles: &[usiz
             continue;
         }
         match desk.run(session, "file.exportCheck", &json!({ "tab": if whole { "variable" } else { "otf" } })) {
-            Ok(reply) => out.blockers.extend(list(&reply, "errors").filter_map(|error| Blocker::read(error, whole))),
+            Ok(reply) => {
+                out.blockers.extend(list(&reply, "errors").filter_map(|error| Blocker::read(error, whole)));
+                for rules in texts(&reply, "rulesLeftOut") {
+                    if !out.rules.contains(&rules) {
+                        out.rules.push(rules);
+                    }
+                }
+            }
             Err(message) => out.blockers.push(Blocker { message, whole, ..Blocker::default() }),
         }
     }
@@ -494,34 +494,7 @@ fn plan(session: &mut Session, desk: &Desk, mut asked: Vec<Step>, styles: &[usiz
     if let Some(folder) = folder {
         out.there = out.written().filter(|file| folder.join(&file.name).exists()).count();
     }
-    out.in_code = named_in_code(session, &out.empty);
     out
-}
-
-/// The letters among `of` that hand-written feature code names. Code the font makes itself goes by the letters there are.
-/// It changes the font `session` holds, which is a copy.
-fn named_in_code(session: &mut Session, of: &[Arc<str>]) -> Vec<Arc<str>> {
-    const CHECK: &str = "check.layout.undefinedGlyphInFeatures";
-    if of.is_empty() {
-        return Vec::new();
-    }
-    let without = session.edit("without them", |font| {
-        let code = Arc::make_mut(&mut font.features);
-        for entries in [&mut code.prefixes, &mut code.classes, &mut code.features] {
-            entries.retain(|entry| !entry.automatic);
-        }
-        for name in of {
-            font.glyph_mut(name)?.export = false;
-        }
-        Ok(())
-    });
-    if without.is_err() {
-        return Vec::new();
-    }
-    let params = json!({ "checks": [CHECK], "profile": "strict", "maxResults": 100_000 });
-    let report = session.execute("audit.run", &params).unwrap_or_default();
-    let named: HashSet<&str> = list(&report, "results").filter_map(|r| r.pointer("/location/glyph")?.as_str()).collect();
-    of.iter().filter(|name| named.contains(&***name)).cloned().collect()
 }
 
 /// A file that was written.
@@ -940,7 +913,7 @@ impl Files {
             self.asks = Some(at);
             return;
         }
-        let without = if decided == Some(true) { plan.spare() } else { Vec::new() };
+        let without = if decided == Some(true) { plan.empty.clone() } else { Vec::new() };
         let (steps, halted, breaking) = (plan.steps.clone(), plan.halted.clone(), plan.breaking());
         let order = Order { steps, styles: question.styles, halted, folder: String::new(), options: self.options, without, breaking };
         match self.folder.clone() {

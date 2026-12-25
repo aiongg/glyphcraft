@@ -150,7 +150,7 @@ fn button_of(tool: &str) -> Option<&'static str> {
 }
 
 /// Whether the weight one holds lies between two drawings and has none of its own.
-fn is_between(cx: &PlaceCx<'_>) -> bool {
+pub fn is_between(cx: &PlaceCx<'_>) -> bool {
     cx.view.weight().is_some_and(|weight| weight.drawn.is_none())
 }
 

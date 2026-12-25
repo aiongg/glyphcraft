@@ -61,19 +61,10 @@ fn undefined_glyphs_are_listed_once_per_entry_with_their_line() {
             Snippet { disabled: true, ..entry("calt", "sub gone by A;") },
         ],
     });
-    let found: Vec<(String, &str, String, usize, bool)> =
-        undefined_glyphs(&font, &data).unwrap().into_iter().map(|u| (u.name, u.kind, u.entry, u.line, u.not_exported)).collect();
-    let row = |n: &str, k: &'static str, e: &str, l, x| (n.to_string(), k, e.to_string(), l, x);
-    assert_eq!(
-        found,
-        [
-            row("nope", "class", "Cl", 1, false),
-            row("B", "class", "Cl", 2, true),
-            row("nope", "feature", "liga", 3, false),
-            row("liga", "feature", "liga", 3, false),
-            row("B", "feature", "liga", 4, true),
-        ]
-    );
+    let found: Vec<(String, &str, String, usize)> =
+        undefined_glyphs(&font, &data).unwrap().into_iter().map(|u| (u.name, u.kind, u.entry, u.line)).collect();
+    let row = |n: &str, k: &'static str, e: &str, l| (n.to_string(), k, e.to_string(), l);
+    assert_eq!(found, [row("nope", "class", "Cl", 1), row("nope", "feature", "liga", 3), row("liga", "feature", "liga", 3),]);
 
     font.features = std::sync::Arc::new(Features { features: vec![entry("big", &" ".repeat(MAX_ENTRY_BYTES + 1))], ..Features::default() });
     assert!(undefined_glyphs(&font, &data).unwrap_err().contains("big"));

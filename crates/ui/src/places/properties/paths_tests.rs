@@ -2,11 +2,13 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use craft::behavior::kurbo::Shape as _;
+use craft::ui::runtime::commands::CommandRef;
 use egui::{PointerButton, vec2};
 use glyphcraft_model::{Path, Shape, node_width};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
+use crate::app::shortcuts;
 use crate::places::testing::{drag, go, masters, reveal, started, steps};
 use crate::testing::TestApp;
 
@@ -115,6 +117,33 @@ fn a_path_takes_a_place_and_a_size_and_a_drag_is_one_step() {
     assert!(left == 70.0 && width < 400.0 && height == 500.0, "{left} {width} {height}");
     assert_eq!(steps(&t), before + 2, "a drag is one step");
     assert_eq!(boxed(&t, 1, 0), (50.0, 0.0, 400.0, 500.0), "the other master stays while the switch is off");
+}
+
+/// Between two weights no drawing is open: Properties shows the glyph there, whether the masters match or not, and not the
+/// path that is selected in a weight.
+#[test]
+fn a_path_of_another_weight_is_not_shown_between_two_weights() {
+    for matching in [true, false] {
+        let mut t = edit();
+        if !matching {
+            let removed = t.app.session.edit("a point less", |font| {
+                if let Some(Shape::Path(path)) = font.glyph_mut("n")?.layers.get_mut(1).and_then(|layer| layer.shapes.first_mut()) {
+                    path.nodes.pop();
+                }
+                Ok(())
+            });
+            removed.unwrap();
+            t.frames(4);
+        }
+        for (weight, open) in [(0, true), (1, false), (2, true)] {
+            go(&mut t, json!({"place": "edit", "glyph": "n", "weight": weight}));
+            t.frames(6);
+            hold(&mut t, [Item::Shape(0)]);
+            let all = t.ok("ui.elements", json!({"limit": 2000}));
+            let form = all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "Subtract from glyph");
+            assert_eq!(form, open, "weight {weight}, matching: {matching}");
+        }
+    }
 }
 
 #[test]
@@ -284,6 +313,26 @@ fn the_menu_turns_what_is_selected_and_turns_it_again() {
     t.frames(6);
     assert_eq!(boxed(&t, 0, 1), (500.0, -200.0, 100.0, 100.0));
     assert!(t.app.session.font().unwrap().glyph("n.001").is_none(), "Cmd+D copies glyphs in Glyphs alone");
+}
+
+/// Transform Again and Duplicate Glyph have one key. It stands with the row it runs in the place that shows, in the menus and
+/// in Search.
+#[test]
+fn a_key_two_rows_have_stands_with_the_one_it_runs() {
+    let mut t = edit();
+    for (place, with, without) in [
+        (json!({"place": "edit", "glyph": "n"}), "transform.again", "glyph.duplicateGlyph"),
+        (json!({"place": "glyphs", "glyph": "n"}), "glyph.duplicateGlyph", "transform.again"),
+        (json!({"place": "edit", "glyph": "n"}), "transform.again", "glyph.duplicateGlyph"),
+    ] {
+        go(&mut t, place.clone());
+        t.frames(3);
+        let key = |id: &str| craft::ui::runtime::commands::chord(&t.frames.ctx, &CommandRef::new(id));
+        assert_eq!(key(with), craft::keymap::Chord::parse("Cmd+D").ok(), "{with} in {place}");
+        assert_eq!(key(without), None, "{without} in {place}");
+        assert!(!shortcuts::taken(&t.app, with), "{with} in {place}");
+        assert!(shortcuts::taken(&t.app, without), "{without} in {place}");
+    }
 }
 
 #[test]

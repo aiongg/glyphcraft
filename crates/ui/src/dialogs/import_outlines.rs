@@ -21,7 +21,7 @@ use std::sync::Arc;
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Rect, ScrollArea, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::cmd::import_drawings::{Drawings, Existing, Item, Kind, MAX_IMPORT_FILES, Part, Plan, Settings, Size, Width, room_in};
 use glyphcraft_engine::cmd::stroke::shown_layer_outline;
 use glyphcraft_engine::model::glyphdata::GlyphData;
@@ -32,11 +32,11 @@ use serde_json::Value;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools;
 use crate::places::glyphs::dialog;
-use crate::places::kit;
 use crate::places::kit::panel::{self, Button, Choice, DialogPress, List, Number, Segment, Text, Turn};
+use crate::places::kit::{self, Icon};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::Drawn;
-use crate::places::tokens::{Look, font, part};
+use crate::places::tokens::{Look, font, part, size};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::every_weight;
 use crate::shell::params::{flag, strings};
@@ -478,6 +478,7 @@ fn whole_letter(ui: &Ui, rect: Rect, work: &Work) {
     let edge = Stroke::new(1.0, if item.problem.is_some() { look.bad } else { look.edge });
     ui.painter().rect(frame, look.radius_chip, look.paper, edge, StrokeKind::Inside);
     paint(ui, frame.shrink(1.0), 0, item, work);
+    left_out(ui, frame, 0, work);
     let line = Rect::from_min_max(pos2(rect.left(), frame.bottom() + part::XS), rect.max);
     match &item.problem {
         Some(why) => kit::lay_line(ui, line.left_center(), why, font(part::TEXT), look.bad, line.width()),
@@ -498,6 +499,7 @@ fn file(ui: &mut Ui, rect: Rect, at: usize, work: &mut Work, words: &ImportOutli
     let edge = Stroke::new(1.0, if wrong { look.bad } else { look.edge });
     ui.painter().rect(frame, look.radius_chip, look.paper, edge, StrokeKind::Inside);
     paint(ui, frame.shrink(1.0), at, item, work);
+    left_out(ui, frame, at, work);
 
     let below = |top: f32| Rect::from_min_size(pos2(rect.left(), top + part::XS), vec2(rect.width(), part::field()));
     let name = below(frame.bottom());
@@ -525,6 +527,18 @@ fn file(ui: &mut Ui, rect: Rect, at: usize, work: &mut Work, words: &ImportOutli
     } else {
         kit::lay_line(ui, line.left_center(), &code, font(part::TEXT), look.quiet, line.width());
     }
+}
+
+/// The sign on the picture of a file with something that a glyph can't have, as a text or a photo; its tip says what.
+fn left_out(ui: &Ui, frame: Rect, at: usize, work: &Work) {
+    let notes = work.files.files.get(at).and_then(|one| one.outline.as_ref().ok()).and_then(|outline| outline.notes());
+    let Some(notes) = notes else { return };
+    let side = size::icon();
+    let sign = Rect::from_min_size(pos2(frame.right() - side - part::S, frame.top() + part::S), Vec2::splat(side));
+    kit::icon::paint(ui.painter(), sign, Icon::Warning, side, Look::of(ui).warn);
+    let response = ui.interact(sign, ui.scope_id().with(("importOutlines.leftOut", at)), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, notes));
+    response.on_hover_text(notes);
 }
 
 /// The drawing in `room` as it will stand in the font: the letter field fills the height. What the letter has already that
@@ -679,6 +693,21 @@ mod tests {
         assert!(font.glyph("n.1").is_none() && drawn(&t) == n);
         assert_eq!(t.app.places.as_ref().unwrap().active().place, crate::places::glyphs::DEF.id);
         assert_eq!(t.app.view.font_view.selected, ["home", "ring"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What a glyph can't have of a file is said at its picture, before the import.
+    #[test]
+    fn what_is_left_out_of_a_file_is_said_before_the_import() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-left-out-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("tag.svg");
+        let body = r#"<path d="M2 2H22V22H2Z"/><text x="4" y="12">A</text>"#;
+        std::fs::write(&file, format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">{body}</svg>"#)).unwrap();
+        let mut t = window();
+        t.app.sent.push(Msg::Shell(CommandRef::with_params(ID, json!({ "files": [file] }))));
+        t.frames(4);
+        assert!(found(&mut t, "Only outlines were read; left out: elements text").is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

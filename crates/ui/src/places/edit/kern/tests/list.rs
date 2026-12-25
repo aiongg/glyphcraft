@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use serde_json::{Value, json};
 
 use super::{RECORD, group_of, held, kern, run, started};
-use crate::places::testing::{choose, chord, element, enter, every_row_works, font, found, go, key, masters, press, rect, said, steps};
+use crate::places::testing::{choose, chord, element, enter, every_row_works, font, found, go, key, masters, press, rect, said, steps, two_axes};
 use crate::testing::TestApp;
 
 thread_local! {
@@ -291,6 +291,32 @@ fn a_pair_is_checked_and_unchecked_at_its_row() {
         press(&mut t, pressed);
         assert!(found(&mut t, &format!("Checked pairs: {count} / 3")).is_some(), "{pressed}");
     }
+}
+
+/// The count goes with the boxes when a value changes and when one looks at another weight or another width.
+#[test]
+fn the_count_of_checked_pairs_follows_the_value_and_the_place_one_looks_at() {
+    let mut s = two_axes();
+    for (i, master) in masters(&s).into_iter().enumerate() {
+        s.execute("kerning.setPair", &json!({"left": "n", "right": "o", "value": -10 * (i as i32 + 1), "master": master})).unwrap();
+    }
+    let mut t = started(s, "n", "o");
+    list(&mut t, "All pairs");
+    row(&mut t, "no ", json!({}));
+    press(&mut t, "Mark as Checked");
+    let counts = |t: &mut TestApp, count: usize, when: &str| {
+        t.frames(4);
+        assert!(found(t, &format!("Checked pairs: {count} / 1")).is_some(), "{when}");
+    };
+    counts(&mut t, 1, "checked");
+    go(&mut t, json!({"place": "edit", "weight": 1}));
+    counts(&mut t, 1, "another weight of the same row");
+    go(&mut t, json!({"place": "edit", "axes": {"wdth": 75}, "weight": 0}));
+    counts(&mut t, 0, "another width, with other values");
+    go(&mut t, json!({"place": "edit", "axes": {"wdth": 100}, "weight": 0}));
+    counts(&mut t, 1, "back");
+    run(&mut t, "kerning.setPair", json!({"left": "n", "right": "o", "value": -99}));
+    counts(&mut t, 0, "another value");
 }
 
 /// Add Pair puts the pair that is typed into the font with 0 and lists it alone.

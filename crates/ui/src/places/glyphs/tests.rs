@@ -4,6 +4,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::input::key_press;
 use egui::{Event, Key, Modifiers, PointerButton, Rect, pos2};
+use glyphcraft_engine::model::Shape;
 use serde_json::{Value, json};
 
 use super::data::{Cover, covers_of, drawn_in, suggested};
@@ -109,6 +110,29 @@ fn reads(t: &TestApp, text: &str) -> bool {
 
 fn has(t: &TestApp, name: &str) -> bool {
     t.app.session.font().unwrap().glyph(name).is_some()
+}
+
+/// At a weight between masters that don't match, a letter stands in its cell as the nearest master has it.
+#[test]
+fn a_letter_whose_masters_do_not_match_is_no_empty_cell() {
+    let mut t = glyphs();
+    let session = &mut t.app.session;
+    let removed = session.edit("a point less", |font| {
+        if let Some(Shape::Path(path)) = font.glyph_mut("o")?.layers.get_mut(1).and_then(|layer| layer.shapes.first_mut()) {
+            path.nodes.pop();
+        }
+        Ok(())
+    });
+    removed.unwrap();
+    for weight in 0..3 {
+        go(&mut t, json!({"place": "glyphs", "glyph": "n", "weight": weight}));
+        t.frames(6);
+        let ids = called(&mut t, "o");
+        let cell = ids.iter().map(|id| rect_of(&mut t, id)).find(|rect| rect.left() > size::LEFT).unwrap();
+        // The box of o is 420 wide and 500 high; the sign of a letter without a drawing is a text and narrower.
+        let drawn = |r: &&Rect| cell.contains_rect(**r) && r.height() > 20.0 && (r.width() / r.height() - 0.84).abs() < 0.05;
+        assert!(t.frames.shape_bounds().iter().any(|r| drawn(&r)), "weight {weight}: nothing drawn in {cell:?}");
+    }
 }
 
 #[test]
