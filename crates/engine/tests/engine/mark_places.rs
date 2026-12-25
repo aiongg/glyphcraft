@@ -178,3 +178,68 @@ fn a_mark_that_is_not_there_is_refused_and_an_empty_one_is_taken() {
         assert_eq!(held(&s, "egrave", id), ["e", "gravecomb"]);
     }
 }
+
+/// Two masters, and an acute with `top` but no `_top` that `eacute` has at no distance from its `e`, in the masters
+/// `placed_in` names; `eacute` is drawn in the others. `cacute` holds its letter alone.
+fn loose_acute(placed_in: &[usize]) -> (Session, [String; 2]) {
+    let mut s = Session::with_document();
+    run(&mut s, "font.axes.add", json!({}));
+    run(&mut s, "font.master.add", json!({"name": "Bold"}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    for (name, code) in [("acutecomb", 0x301), ("cacute", 0x107), ("eacute", 0xE9)] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": [code]}));
+    }
+    for id in &ids {
+        for name in ["c", "e"] {
+            run(&mut s, "path.addRectangle", json!({"glyph": name, "layer": id, "x": 50, "y": 0, "width": 400, "height": 500}));
+        }
+        run(&mut s, "path.addRectangle", json!({"glyph": "acutecomb", "layer": id, "x": 150, "y": 560, "width": 100, "height": 120}));
+    }
+    s.edit("fixture", |f| {
+        for (name, anchor, x, y) in [("c", "top", 250.0, 500.0), ("e", "top", 250.0, 500.0), ("acutecomb", "top", 200.0, 700.0)] {
+            for layer in f.glyph_mut(name).unwrap().layers.iter_mut() {
+                layer.anchors.push(Anchor::new(anchor, x, y));
+            }
+        }
+        set_parts(f, "cacute", &["c"]);
+        for (i, layer) in f.glyph_mut("eacute").unwrap().layers.iter_mut().enumerate() {
+            if placed_in.contains(&i) {
+                layer.shapes = ["e", "acutecomb"].iter().map(|n| Shape::Component(Component::new(*n, 0.0, 0.0))).collect();
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    for (i, id) in ids.iter().enumerate() {
+        if !placed_in.contains(&i) {
+            run(&mut s, "path.addRectangle", json!({"glyph": "eacute", "layer": id, "x": 50, "y": 0, "width": 400, "height": 700}));
+        }
+    }
+    (s, [ids[0].clone(), ids[1].clone()])
+}
+
+#[test]
+fn an_accent_that_would_stand_beside_its_letters_is_not_given() {
+    let (mut s, _) = loose_acute(&[1]);
+    let before = s.font().unwrap().clone();
+    let places = run(&mut s, "glyph.markPlaces", json!({"mark": "acutecomb"}));
+    let cacute = places["letters"].as_array().unwrap().iter().find(|l| l["glyph"] == "cacute").unwrap().clone();
+    assert_eq!(cacute["group"], "notPossible", "{cacute}");
+    assert!(cacute["reason"].as_str().unwrap().contains("`eacute` uses it"), "{cacute}");
+    for params in [json!({"mark": "acutecomb"}), json!({"mark": "acutecomb", "glyphs": ["cacute"]})] {
+        let out = run(&mut s, "glyph.addMark", params);
+        assert_eq!((&out["added"], &out["changed"]), (&json!([]), &json!([])), "{out}");
+        assert!(out["skipped"].as_array().unwrap().iter().any(|l| l["glyph"] == "cacute"), "{out}");
+        assert_eq!(s.font().unwrap(), &before);
+    }
+}
+
+#[test]
+fn an_accent_without_its_anchor_goes_where_other_letters_have_it() {
+    let (mut s, ids) = loose_acute(&[0, 1]);
+    let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["cacute"]}));
+    assert_eq!(out["changed"], json!(["cacute"]), "{out}");
+    for id in &ids {
+        assert_eq!(parts(&s, "cacute", id), [("c".to_string(), 0.0, 0.0), ("acutecomb".to_string(), 0.0, 0.0)]);
+    }
+}
