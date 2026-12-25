@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Alternate",
             [],
             None,
-            "{glyph: name} what a glyph is a form of, and the forms it has, by the rules of the features a reader switches on (stylistic sets, small capitals…) → {alternate: {glyph, of: the glyph it stands for, feature: tag, over: [tags] (features that apply earlier and change that glyph into something else: the form shows only where they are off)}|null, forms: [the same, one for each feature that changes this glyph]}",
+            "{glyph: name} what a glyph is a form of, and the forms it has, by the rules of the features a reader switches on (stylistic sets, small capitals…) → {alternate: {glyph, of: the glyph it stands for, feature: tag, over: [tags] (features that apply earlier and change that glyph into something else: the form shows only where they are off)}|null, forms: [the same, one for each feature that changes this glyph]}. At most 64 forms, and 64 tags in `over`",
             has_doc,
             read
         ),
@@ -220,12 +220,9 @@ fn read(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("there is no glyph `{glyph}`")));
     }
     let (is, has) = super::ligature::forms(s, glyph)?;
-    let font = s.font()?;
-    // A rule can name glyphs the font lacks.
-    let shown = |form: &Form| font.glyph(&form.glyph).is_some() && font.glyph(&form.of).is_some();
     let told = |form: Form| json!({"glyph": form.glyph, "of": form.of, "feature": form.feature, "over": form.over});
-    let forms: Vec<Value> = has.into_iter().filter(shown).map(told).collect();
-    Ok(json!({"alternate": is.filter(shown).map(told), "forms": forms}))
+    let forms: Vec<Value> = has.into_iter().map(told).collect();
+    Ok(json!({"alternate": is.map(told), "forms": forms}))
 }
 
 fn make_alternate(s: &mut Session, v: &Value) -> Result<Value> {

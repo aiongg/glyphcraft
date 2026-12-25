@@ -170,11 +170,13 @@ do not move on the screen.
 
 - **The new form stands in the place of the held letter** and is held. Its set goes on in that line. A set that applies earlier
   and changes the same letter goes off there (`Form::over`), else a second form of a letter would never show. The view stays.
-- **Where the letter doesn't become the form**, as with another tool or behind another rule, the line stays as it was, and Edit
-  goes to the new glyph. So it does for several glyphs of which none is held.
+- **Whether the letter became the form** shows once the font with the new glyph is built, which happens beside the window
+  (`shell/line_work.rs`): `Edit::settle_alternate` looks in the first pass that has it. Where another rule has the letter first, the
+  line is put back as it was, and Edit goes to the new glyph. So it does with another tool, and for glyphs of which none is held.
 - **Undo and redo** change the line with the font, by the same list as for ligatures (`ligature::Made`).
 - **The section Alternate** has the letter it is a form of and the chip of its feature in the line. A letter that has forms shows
-  the chips of all their features, so that the place that switched a form off switches it on again. Features a reader doesn't
+  the chips of all their features, so that the place that switched a form off switches it on again. A form that shows while its
+  feature is off, as one put into the line by itself, has the name of the feature and no chip. Features a reader doesn't
   switch, as `calt`, are not among them.
 
 ### Texts are noted, not made
