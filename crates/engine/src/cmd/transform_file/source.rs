@@ -21,6 +21,7 @@ use glyphcraft_tables::transform::{GlyphKey, GlyphTableEntry, TransformOptions, 
 use serde_json::json;
 
 use crate::cmd::common::locked_entry;
+use crate::cmd::glyph::rewritten_without;
 use crate::cmd::glyph_selector::{Lists, Roster, Rules};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -387,18 +388,16 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
     let units_per_em = (before.units_per_em != font.units_per_em).then_some((before.units_per_em, font.units_per_em));
     // Counted among the glyphs that are written: a table drops the others below.
     let written = table.map(listed_names);
+    // A listed glyph that uses one that goes is written with outlines, and without its metrics keys.
+    let rewritten = written.as_ref().map_or_else(HashSet::new, |names| {
+        let unlisted: HashSet<&str> = font.glyphs.iter().map(|g| g.name.as_str()).filter(|name| !names.contains(*name)).collect();
+        rewritten_without(&font, &unlisted)
+    });
     let glyphs_changed = font
         .glyphs
         .iter()
         .filter(|g| written.as_ref().is_none_or(|names| names.contains(g.name.as_str())))
-        // A listed composite of a glyph that goes is written as outlines.
-        .filter(|g| {
-            before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)
-                || written.as_ref().is_some_and(|names| {
-                    let goes = |c: &str| !names.contains(c) && before.glyph(c).is_some();
-                    g.layers.iter().flat_map(|l| &l.shapes).any(|s| matches!(s, Shape::Component(c) if goes(&c.glyph)))
-                })
-        })
+        .filter(|g| rewritten.contains(&g.name) || before.glyph(&g.name).is_none_or(|old| old.layers != g.layers))
         .count();
     if let Some(entries) = table {
         font = keep_listed(font, entries)?;
