@@ -120,10 +120,11 @@ This needs the repository in `storytold`, the secrets above and a branch named `
 
 Every package carries `LICENSE-MIT`, `LICENSE-APACHE`, `LICENSE-W3C.txt`, `NOTICE` and
 `THIRD-PARTY-LICENSES.txt`. The last is written while packaging by the crate `packaging/licenses`: it
-lists every Cargo package compiled into the programs, from `Cargo.lock`, with the licence and notice texts
-it carries, those of the bundled fonts included. A package without a licence file is listed with the
-licence it declares, and the file says so. Packaging stops when a package has neither. The Rust standard
-library (MIT or Apache-2.0) is not listed.
+lists every Cargo package compiled into the programs, from `Cargo.lock`, with its licence and notice texts,
+those of the bundled fonts included. A document counts as such by its name or by the words of a licence in it.
+Texts that a package leaves out are in `packaging/licenses/texts/`. A package that has none there either gives
+a warning, and one that declares no licence either stops the packaging. Not in the list: notices that stand
+only in the comments of source files, and the Rust standard library (MIT or Apache-2.0).
 
 GlyphCraft embeds nothing from craft-fonts or craft-i18n, so a build is the same with and without them.
 
