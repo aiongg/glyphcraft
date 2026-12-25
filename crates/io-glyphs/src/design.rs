@@ -15,8 +15,9 @@
 //! as glyphsLib 6.15.0 writes them (`builder/guidelines.py`, Apache-2.0; see `NOTICE`), and read
 //! back as part of the name.
 //!
-//! A list becomes model fields only when every item reads and writing the items back says the
-//! same ([`crate::same_value`]); a single key only when writing its field back does. When the text
+//! A list item becomes a model field only when it reads and writing it back says the same
+//! ([`crate::same_value`]), the other items being kept beside it ([`crate::unread`]); a single key,
+//! and a list of plain values, only when writing its field back does. When the text
 //! differs (quotes, key order, layout), the value as read stays beside the field and is written
 //! while the field still says it. Anything else stays in `Extra` as written. A key the writer leaves out (a flag at its default) stays in
 //! `Extra` too, and is written from there.
@@ -25,7 +26,7 @@ use glyphcraft_model::{Guide, Instance, NumberDef, StemDef, StyleClass, guide_fo
 use glyphcraft_plist::openstep::{self, Dialect};
 use glyphcraft_plist::{Dict, Layout, Num, Str, Value};
 
-use crate::{as_pair, finish, int, into_extra, list, num, pair, string, take};
+use crate::{as_pair, finish, int, into_extra, list, num, pair, string, take, unread};
 
 /// Whether two values would be written as the same text.
 pub(crate) fn same_text(a: &Value, b: &Value) -> bool {
@@ -35,32 +36,18 @@ pub(crate) fn same_text(a: &Value, b: &Value) -> bool {
     x == y
 }
 
-/// The list under `key` read item by item; taken out of `d` only when every item reads and writes
-/// back as the same value. An empty list stays as written.
+/// An item that reads and writes back as the same value, and whether as the same text.
+fn checked<T>(item: &Value, read: impl Fn(&Value) -> Option<T>, write: impl Fn(&T) -> Option<Value>) -> Option<(T, bool)> {
+    let t = read(item)?;
+    let w = write(&t)?;
+    let same = same_text(&w, item);
+    (same || crate::same_value(&w, item)).then_some((t, same))
+}
+
+/// The items of the list under `key` that read and write back as the same value; the others are
+/// kept beside them ([`unread`]). An empty list stays as written.
 pub(crate) fn take_checked<T>(d: &mut Dict, key: &str, read: impl Fn(&Value) -> Option<T>, write: impl Fn(&T) -> Option<Value>) -> Vec<T> {
-    let Some(Value::Array(a)) = d.get(key) else { return Vec::new() };
-    if a.items.is_empty() {
-        return Vec::new();
-    }
-    let mut out = Vec::with_capacity(a.items.len());
-    let mut relayout = a.layout != Layout::Multiline;
-    for item in &a.items {
-        let Some(t) = read(item) else { return Vec::new() };
-        let Some(w) = write(&t) else { return Vec::new() };
-        if !same_text(&w, item) {
-            if !crate::same_value(&w, item) {
-                return Vec::new();
-            }
-            relayout = true;
-        }
-        out.push(t);
-    }
-    if let Some(source) = take(d, key)
-        && relayout
-    {
-        crate::keep_layout(d, key, source);
-    }
-    out
+    unread::take_items(d, key, true, |item| checked(item, &read, &write))
 }
 
 /// The value under `key`, taken out of `d` when writing it back says the same. One the writer
@@ -118,6 +105,9 @@ fn read_stem(v: &Value) -> Option<StemDef> {
 }
 
 fn write_stem(s: &StemDef) -> Option<Value> {
+    if let Some(raw) = unread::kept_stem(s) {
+        return Some(raw.clone());
+    }
     let mut e = vec![("name".into(), string(&s.name))];
     push_flag(&mut e, "horizontal", s.horizontal);
     push_text(&mut e, "filter", &s.filter);
@@ -131,15 +121,23 @@ fn read_number(v: &Value) -> Option<NumberDef> {
 }
 
 fn write_number(n: &NumberDef) -> Option<Value> {
+    if let Some(raw) = unread::kept_number(n) {
+        return Some(raw.clone());
+    }
     Some(Value::Dict(finish(vec![("name".into(), string(&n.name))], &n.extra)))
 }
 
+/// The masters' `stemValues` count the stems, so an item that cannot be read is a stem without a
+/// name.
 pub(crate) fn take_stem_defs(d: &mut Dict) -> Vec<StemDef> {
-    take_checked(d, "stems", read_stem, write_stem)
+    let unread_stem = |v: &Value| StemDef { extra: unread::item_extra(v), ..Default::default() };
+    unread::take_items(d, "stems", true, |v| checked(v, read_stem, write_stem).or_else(|| Some((unread_stem(v), true))))
 }
 
+/// The font's numbers, as [`take_stem_defs`].
 pub(crate) fn take_number_defs(d: &mut Dict) -> Vec<NumberDef> {
-    take_checked(d, "numbers", read_number, write_number)
+    let unread_number = |v: &Value| NumberDef { extra: unread::item_extra(v), ..Default::default() };
+    unread::take_items(d, "numbers", true, |v| checked(v, read_number, write_number).or_else(|| Some((unread_number(v), true))))
 }
 
 pub(crate) fn push_defs(e: &mut Vec<(Str, Value)>, stems: &[StemDef], numbers: &[NumberDef]) {
@@ -151,9 +149,22 @@ pub(crate) fn push_defs(e: &mut Vec<(Str, Value)>, stems: &[StemDef], numbers: &
     }
 }
 
-/// A list of plain numbers, such as `stemValues`.
+/// A list of plain numbers, such as `stemValues`. Their places count, so it stays whole as written
+/// when one of them is something else.
 pub(crate) fn take_values(d: &mut Dict, key: &str) -> Vec<f64> {
-    take_checked(d, key, |v| v.as_num().map(Num::as_f64), |n| num(*n, key).ok())
+    let Some(Value::Array(a)) = d.get(key) else { return Vec::new() };
+    if a.items.is_empty() {
+        return Vec::new();
+    }
+    let value = |item: &Value| checked(item, |v: &Value| v.as_num().map(Num::as_f64), |n: &f64| num(*n, key).ok());
+    let Some(read) = a.items.iter().map(value).collect::<Option<Vec<(f64, bool)>>>() else { return Vec::new() };
+    let relayout = a.layout != Layout::Multiline || read.iter().any(|(_, same)| !same);
+    if let Some(source) = take(d, key)
+        && relayout
+    {
+        crate::keep_layout(d, key, source);
+    }
+    read.into_iter().map(|(n, _)| n).collect()
 }
 
 pub(crate) fn push_values(e: &mut Vec<(Str, Value)>, key: &str, values: &[f64]) -> crate::Result<()> {
@@ -242,16 +253,14 @@ pub(crate) fn take_guides(d: &mut Dict) -> Vec<Guide> {
 
 /// Takes the guides under `key` with `take`, from a list whose guides have no reference in the
 /// other versions' spelling, which the writers leave out: the list would not write back as read. A
-/// list `take` leaves stays as written.
+/// guide `take` cannot read is kept as written.
 pub(crate) fn with_own_reference(d: &mut Dict, key: &str, own: &str, take: impl FnOnce(&mut Dict) -> Vec<Guide>) -> Vec<Guide> {
     let Some(settled) = d.get(key).and_then(|list| own_reference(list, own)) else { return take(d) };
     let source = d.get(key).cloned();
     d.insert(key, settled);
     let out = take(d);
-    if out.is_empty()
-        && let Some(source) = source
-    {
-        d.insert(key, source);
+    if let Some(Value::Array(source)) = &source {
+        unread::restore(d, key, &source.items);
     }
     out
 }

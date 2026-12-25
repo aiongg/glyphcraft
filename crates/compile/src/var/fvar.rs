@@ -14,7 +14,6 @@
 //! ID 0xFFFF.
 
 use glyphcraft_interp::Designspace;
-use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Font, Instance};
 use write_fonts::tables::fvar::{AxisInstanceArrays, Fvar, InstanceRecord, VariationAxisRecord};
 use write_fonts::types::{Fixed, NameId};
@@ -72,7 +71,7 @@ pub fn build_fvar(axes: &VarAxes, instances: &[VarInstance], names: &mut NameAll
     for instance in instances {
         if instance.coordinates.len() != axes.axes.len() {
             return Err(fvar_error(format!(
-                "instance `{}` has {} coordinates for {} axes",
+                "instance `{}` needs one coordinate for each axis: it has {} for {}",
                 instance.name,
                 instance.coordinates.len(),
                 axes.axes.len()

@@ -593,3 +593,16 @@ fn a_placed_page_does_not_fill_an_open_path() {
     run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": [{"x": 100, "y": 100}, {"x": 400, "y": 100}, {"x": 250, "y": 600}]}));
     assert_eq!(page(&mut s), closed_only);
 }
+
+#[test]
+fn proofs_whose_names_differ_only_in_case_are_refused() {
+    let (dir, ttf) = font("case");
+    let (other, out) = (dir.join("other").join("PROOF.ttf"), dir.join("out"));
+    std::fs::create_dir_all(dir.join("other")).unwrap();
+    std::fs::copy(&ttf, &other).unwrap();
+    let p = json!({ "fonts": [ttf, other], "layout": "outline", "outputDir": out });
+    let error = Session::new().execute("font.proof", &p).unwrap_err().to_string();
+    assert!(error.contains("two files would both be written to"), "{error}");
+    assert!(!out.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

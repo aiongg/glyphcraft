@@ -122,7 +122,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "font.stems.remove",
-            "Remove Stem",
+            "Delete Stem",
             [],
             None,
             "{stem: index|name} delete a stem definition and its width in every master; TrueType instructions that named it turn to Auto → {removed: {index, name, orientation, scope?}, stems: count}",
@@ -508,7 +508,7 @@ fn remove_stem(s: &mut Session, v: &Value) -> Result<Value> {
     let Some(def) = font.stems.get(index) else { return Err(p.bad(format!("there is no stem #{index}"))) };
     let (gone, removed) = (def.id, stem_json(index, def));
     let count = font.stems.len().saturating_sub(1);
-    s.edit("Remove Stem", |font| {
+    s.edit("Delete Stem", |font| {
         let hints = HintLists::of(font);
         font.stems.edit().retain(|d| d.id != gone);
         font.forget(gone);

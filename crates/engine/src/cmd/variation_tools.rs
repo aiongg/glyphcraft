@@ -39,7 +39,7 @@ use glyphcraft_interp::places::Places;
 use glyphcraft_model::axes::{self, Mapping};
 use glyphcraft_model::plist::{Num, Str, Value as PValue};
 use glyphcraft_model::{
-    Axis, AxisId, AxisRule, Defs, Family, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master,
+    Axes, Axis, AxisId, AxisRule, Defs, Family, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master,
     MasterKerning, MetricDef, NumberDef, Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys, guide_data,
 };
 use serde_json::{Map, Value, json};
@@ -103,7 +103,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Fonts to Masters",
             ["Font"],
             None,
-            "{fonts: [document title | path] (2 to 256), family?: string} open a new font with one master for each font given. Each font needs one master and the same units per em. Each is placed by its weight class (the `weightClass` parameter of its master or font, else its first static instance's class; 400 when it has none) on a `wght` axis and by its width class (as a percentage: 100 is normal) on a `wdth` axis; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font is a copy of the first one with every font's master (metric, stem and number values matched by definition), glyph layers (background and special layers included; an intermediate or alternate layer on an axis the new font does not have, or has at another place for its font, becomes a backup layer), kerning and one static instance at its master; a glyph some fonts lack has no layer for their masters. A glyph is in the kerning groups it has in the first font that has it: where another font groups it differently, that font's group kerning becomes pairs of glyphs with the same values. Images name the same files on disk. The rules and location labels of a designspace and every Axis Location are left out → {title, axes: [tag], masters: [{id, name, location: {tag: number}}], instances: number, glyphs: number, warnings: [string]}",
+            "{fonts: [document title, path or reference] (2 to 256), family?: string} open a new font with one master for each font given. Each font needs one master and the same units per em. Each is placed by its weight class (the `weightClass` parameter of its master or font, else its first static instance's class; 400 when it has none) on a `wght` axis and by its width class (as a percentage: 100 is normal) on a `wdth` axis; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font is a copy of the first one with every font's master (metric, stem and number values matched by definition), glyph layers (background and special layers included; an intermediate or alternate layer on an axis the new font does not have, or has at another place for its font, becomes a backup layer), kerning and one static instance at its master; a glyph some fonts lack has no layer for their masters. A glyph is in the kerning groups it has in the first font that has it: where another font groups it differently, that font's group kerning becomes pairs of glyphs with the same values. Images name the same files on disk. The rules and location labels of a designspace and every Axis Location are left out → {title, axes: [tag], masters: [{id, name, location: {tag: number}}], instances: number, glyphs: number, warnings: [string]}",
             always,
             merge_fonts_to_masters
         )
@@ -802,6 +802,8 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
             }
             Ok(())
         })?;
+        // The steps' edits of the copy are followed from here: the font before the command has no layers for it.
+        s.keep_hints(p.command())?;
         let mut results = Vec::with_capacity(steps.len());
         for (i, step) in steps.iter().enumerate() {
             let command = step.get("command").and_then(Value::as_str).unwrap_or_default();
@@ -813,10 +815,12 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
                     .map_err(|e| p.bad(format!("`commands[{i}]` (`{command}`) failed: {e}")))?;
             }
             let failed = |e: String| p.bad(format!("`commands[{i}]` (`{command}`) failed: {e}"));
+            super::host_steps::refuse(s, command, &params).map_err(|e| failed(e.to_string()))?;
             let value = s.execute(command, &params).map_err(|e| match e {
                 EngineError::Cancelled => e,
                 e => failed(e.to_string()),
             })?;
+            s.keep_hints(command).map_err(|e| failed(e.to_string()))?;
             crate::macros::hold_result(s.extensions_mut(), &value).map_err(failed)?;
             results.push(value);
         }
@@ -841,11 +845,11 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
 
 // ── font.mergeFontsToMasters ────────────────────────────────────────────────────────────────────
 
-/// The font of an open document named by title or path, else of the font file `r`, for a document
+/// The font of the open document `r`, the parameter `what`, names, else of the font file `r`, for a document
 /// that was never saved: its images name their files on disk. The second is how many image files
 /// have no place on disk.
-fn font_ref(s: &Session, r: &str) -> Result<(Arc<Font>, usize)> {
-    if let Some(d) = s.documents().iter().find(|d| d.title == r || d.path.as_deref().is_some_and(|p| p == std::path::Path::new(r))) {
+fn font_ref(s: &Session, p: &Params, what: &str, r: &str) -> Result<(Arc<Font>, usize)> {
+    if let Some(d) = super::shared::open_document(s, p, what, r)? {
         return Ok(with_images_on_disk(&d.font, ImageBase::of(d)));
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -881,18 +885,26 @@ fn merge_fonts_to_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let mut fonts = Vec::with_capacity(refs.len());
     let mut warnings = Vec::new();
     for r in &refs {
-        let (font, unfiled) = font_ref(s, r)?;
+        let (font, unfiled) = font_ref(s, &p, "fonts", r)?;
+        let label = crate::doc_ref::spoken(s, r);
         if unfiled > 0 {
             warnings.push(format!(
-                "`{r}`: {unfiled} image files are in a compressed or unsaved UFO, so its images of them name no file here; save that font as a .ufo folder or a .designspace first"
+                "`{label}`: {unfiled} {files} no file here; save that font as a .ufo folder or a .designspace first",
+                files = glyphcraft_model::noun(
+                    unfiled,
+                    "image file is in a compressed or unsaved UFO, so its images of it name",
+                    "image files are in a compressed or unsaved UFO, so its images of them name"
+                )
             ));
         }
-        fonts.push((r.to_string(), font));
+        fonts.push((label, font));
     }
     let (mut merged, notes) = merge_with_notes(&fonts).map_err(|e| p.bad(e))?;
     warnings.extend(notes);
     if let Some(f) = family {
+        let before = merged.clone();
         merged.family_name = f;
+        warnings.extend(super::made_names::follow(&before, &mut merged));
     }
     let axes: Vec<&str> = merged.axes.iter().map(|a| a.tag.as_str()).collect();
     let masters: Vec<Value> = merged
@@ -1040,7 +1052,13 @@ fn merge_sources(fonts: &[(String, Arc<Font>)]) -> std::result::Result<(&Font, V
     for (label, font) in fonts {
         let master = match font.masters.as_slice() {
             [m] => m,
-            list => return Err(format!("`{label}` has {} masters: each font to merge needs exactly one", list.len())),
+            list => {
+                return Err(format!(
+                    "`{label}` has {} {masters}: each font to merge needs exactly one",
+                    list.len(),
+                    masters = glyphcraft_model::noun(list.len(), "master", "masters")
+                ));
+            }
         };
         if font.units_per_em != base.units_per_em {
             return Err(format!("`{label}` has {} units per em and the first font {}", font.units_per_em, base.units_per_em));
@@ -1086,14 +1104,21 @@ fn merge_by_style(base: &Font, sources: Vec<MergeSource<'_>>) -> std::result::Re
         let own = super::merged_layers::fit(s.font, &axes, &location(s));
         if own.set_aside > 0 {
             notes.push(format!(
-                "`{label}`: {} intermediate and alternate layers are on an axis the merged font does not have, or has at another place for this font; they are backup layers now",
-                own.set_aside
+                "`{label}`: {} {layers} on an axis the merged font does not have, or has at another place for this font; {layers_word}",
+                own.set_aside,
+                layers = glyphcraft_model::noun(own.set_aside, "intermediate or alternate layer is", "intermediate and alternate layers are"),
+                layers_word = glyphcraft_model::noun(own.set_aside, "it is a backup layer now", "they are backup layers now")
             ));
         }
         if own.moved_components > 0 {
             notes.push(format!(
-                "`{label}`: components of {} layers were drawn at a location on such an axis; they are drawn at the master now",
-                own.moved_components
+                "`{label}`: components of {} {layers} drawn at the master now",
+                own.moved_components,
+                layers = glyphcraft_model::noun(
+                    own.moved_components,
+                    "layer were drawn at a location on such an axis; they are",
+                    "layers were drawn at a location on such an axis; they are"
+                )
             ));
         }
         if glyphcraft_interp::doc_rules::document_rules(s.font).is_some() {
@@ -1120,7 +1145,12 @@ fn merge_by_style(base: &Font, sources: Vec<MergeSource<'_>>) -> std::result::Re
     }
     if crowded > 0 {
         notes.push(format!(
-            "{crowded} intermediate layers stand where a master or an intermediate layer of another font does; they are backup layers now"
+            "{crowded} {layers}",
+            layers = glyphcraft_model::noun(
+                crowded,
+                "intermediate layer stands where a master or an intermediate layer of another font does; it is a backup layer now",
+                "intermediate layers stand where a master or an intermediate layer of another font does; they are backup layers now"
+            )
         ));
     }
     leave_designspaces(&mut out);

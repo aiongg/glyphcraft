@@ -444,6 +444,24 @@ fn bump_version_raises_the_font_revision_of_the_feature_code() {
     assert!(result.to_string().contains("40000.000"), "{result}");
 }
 
+/// A version or unique identifier the feature code states stays, also where its text is the one a font without it gets.
+#[test]
+fn a_name_the_feature_code_states_is_not_generated_again() {
+    let mut ufo = Ufo::new(&[".notdef", "a"]);
+    let head = "table head {\n  FontRevision 2.000;\n} head;\n";
+    ufo.features = head;
+    let (bytes, _) = ufo.project("generated", &[]);
+    assert!(names(&bytes)[&(5, 3)].starts_with("Version 2.000"), "{:?}", names(&bytes));
+    // What an ordinary compile, which generates neither from the revision, writes.
+    let (plain, _) = ufo.compile("plain", json!({})).unwrap();
+    let (version, unique) = (names(&plain)[&(5, 3)].clone(), names(&plain)[&(3, 3)].clone());
+    assert!(!version.starts_with("Version 2.000"), "{version}");
+    let code = format!("{head}table name {{\n  nameid 5 \"{version}\";\n  nameid 3 \"{unique}\";\n}} name;\n");
+    let stated = Ufo { features: &code, ..Ufo::new(&[".notdef", "a"]) };
+    let (bytes, _) = stated.project("stated", &[]);
+    assert_eq!((&names(&bytes)[&(5, 3)], &names(&bytes)[&(3, 3)]), (&version, &unique));
+}
+
 /// makeotf 5.0.1 writes 32767.25 for 32768.25, 40000.25 and 70000.25 alike.
 #[test]
 fn a_font_revision_above_the_highest_keeps_its_decimals() {

@@ -79,8 +79,7 @@ impl Frame {
 
 /// Lays out the glyphs of `doc` in tiles, one copy per entry of `copies`.
 pub(crate) fn sheet(face: &Face<'_>, doc: &mut Document, options: &ProofOptions, copies: &[Display], fit: Fit) -> Result<(), ProofError> {
-    let hints =
-        if copies.iter().any(|d| d.hhints || d.vhints || d.blue_zones || d.meta_hints) { super::hints::read(face) } else { FontHints::default() };
+    let hints = super::hints::read_for(face, copies.iter().any(|d| d.hhints || d.vhints || d.blue_zones || d.meta_hints));
     let upem = face.upem;
     let base = match options.baseline {
         _ if options.baseline_from_base => {

@@ -716,7 +716,7 @@ fn an_opened_variable_font_with_variable_feature_code_exports_static_fonts() {
     font.instances = Arc::new(vec![glyphcraft_model::Instance {
         name: "Medium".into(),
         weight_class: Some(glyphcraft_model::StyleClass::Number(500.0)),
-        location: middle,
+        location: font.axes.at(middle),
         ..Default::default()
     }]);
     let master = |i: usize| Target::Master(font.masters[i].id.clone());

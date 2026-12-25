@@ -140,11 +140,19 @@ pub(super) fn open(path: &Path, bytes: &[u8]) -> Result<(Font, Vec<String>)> {
         strikes.push(more);
     }
     if beyond > 0 {
-        warnings.push(format!("{beyond} further strikes were left out: a font holds at most {MAX_STRIKES} strikes"));
+        warnings.push(format!(
+            "{beyond} {strikes} left out: a font holds at most {MAX_STRIKES} strikes",
+            strikes = glyphcraft_model::noun(beyond, "further strike was", "further strikes were")
+        ));
     }
     if unmatched > 0 {
         warnings.push(format!(
-            "{unmatched} bitmaps of the file's further strikes match no glyph of its first strike, or have another depth, and are left out"
+            "{unmatched} {bitmaps} left out",
+            bitmaps = glyphcraft_model::noun(
+                unmatched,
+                "bitmap of the file's further strikes matches no glyph of its first strike, or has another depth, and is",
+                "bitmaps of the file's further strikes match no glyph of its first strike, or have another depth, and are"
+            )
         ));
     }
     strikes.sort_by_key(|s| (s.ppem, s.depth));
@@ -152,14 +160,32 @@ pub(super) fn open(path: &Path, bytes: &[u8]) -> Result<(Font, Vec<String>)> {
     font.check()?;
 
     if renamed > 0 {
-        warnings.push(format!("{renamed} glyph names were empty, repeated or not valid and were changed"));
+        warnings.push(format!(
+            "{renamed} {names} changed",
+            names = glyphcraft_model::noun(
+                renamed,
+                "glyph name was empty, repeated or not valid and was",
+                "glyph names were empty, repeated or not valid and were"
+            )
+        ));
     }
     if repeated_codes > 0 {
-        warnings.push(format!("{repeated_codes} glyphs have a code an earlier glyph has; they open without a code point"));
+        warnings.push(format!(
+            "{repeated_codes} {glyphs} without a code point",
+            glyphs = glyphcraft_model::noun(
+                repeated_codes,
+                "glyph has a code an earlier glyph has; it opens",
+                "glyphs have a code an earlier glyph has; they open"
+            )
+        ));
     }
     if other_depth > 0 {
-        warnings
-            .push(format!("{other_depth} bitmaps have a depth other than the font's {} bits per pixel; their glyphs open without one", file.depth));
+        warnings.push(format!(
+            "{other_depth} {bitmaps} a depth other than the font's ({} in bits per pixel); {glyphs}",
+            file.depth,
+            bitmaps = glyphcraft_model::noun(other_depth, "bitmap has", "bitmaps have"),
+            glyphs = glyphcraft_model::noun(other_depth, "its glyph opens without one", "their glyphs open without one")
+        ));
     }
     Ok((font, warnings))
 }

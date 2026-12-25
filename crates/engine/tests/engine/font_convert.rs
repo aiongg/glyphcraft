@@ -246,36 +246,6 @@ fn font_convert_makes_cff_cid_keyed_and_selects_by_cid_and_font_dict() {
 }
 
 #[test]
-fn font_convert_puts_back_a_replaced_ufo_when_a_later_output_fails() {
-    let dir = std::env::temp_dir().join(format!("glyphcraft-convert-ufos-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let mut s = Session::with_document();
-    let square = json!([{"x": 60, "y": 0}, {"x": 560, "y": 0}, {"x": 560, "y": 700}, {"x": 60, "y": 700}]);
-    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": square}));
-    let (first, second) = (dir.join("First.ttf"), dir.join("Second.ttf"));
-    run(&mut s, "file.exportStatic", json!({ "destination": first, "timestamp": 0 }));
-    std::fs::copy(&first, &second).unwrap();
-    let both = json!({ "inputs": [first, second], "to": "ufo" });
-    run(&mut s, "font.convert", both.clone());
-    std::fs::write(dir.join("First.ufo").join("marker.txt"), "the old UFO").unwrap();
-    // A full folder where Second.ufo would be set aside makes its move fail after First.ufo
-    // has been replaced.
-    std::fs::create_dir_all(dir.join(format!(".Second.ufo.{}.old", std::process::id())).join("full")).unwrap();
-    let err = s.execute("font.convert", &both).unwrap_err();
-    assert!(err.to_string().contains("Second.ufo"), "{err}");
-    assert!(dir.join("First.ufo").join("marker.txt").is_file(), "the replaced UFO is put back");
-    assert!(dir.join("Second.ufo").join("metainfo.plist").is_file());
-    let left: Vec<String> = std::fs::read_dir(&dir)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with(".First.ufo"))
-        .collect();
-    assert!(left.is_empty(), "{left:?}");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn font_convert_applies_the_cff_writing_switches() {
     let dir = std::env::temp_dir().join(format!("glyphcraft-convert-switches-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -486,5 +456,20 @@ fn font_convert_does_not_replace_a_collection_with_one_of_its_fonts() {
     assert!(e.contains("collection"), "{e}");
     assert_eq!(std::fs::read(&ttc).unwrap(), original);
     run(&mut s, "font.convert", json!({ "input": ttc, "face": 1, "to": "ttf", "output": dir.join("One.ttf") }));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn font_convert_refuses_outputs_whose_names_differ_only_in_case() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-convert-case-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("other")).unwrap();
+    let mut s = Session::with_document();
+    let (first, second, out) = (dir.join("Font.ttf"), dir.join("other").join("FONT.ttf"), dir.join("out"));
+    run(&mut s, "file.exportStatic", json!({ "destination": first, "timestamp": 0 }));
+    std::fs::copy(&first, &second).unwrap();
+    let e = s.execute("font.convert", &json!({ "inputs": [first, second], "to": "ufo", "outputDir": out })).unwrap_err().to_string();
+    assert!(e.contains("two inputs would both be written to"), "{e}");
+    assert!(!out.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }

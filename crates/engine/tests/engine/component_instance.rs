@@ -111,5 +111,5 @@ fn bad_instances_are_refused() {
     })
     .unwrap();
     let e = run_err(&mut s, json!({"glyph": "host", "location": {"wght": 150}}));
-    assert!(e.contains("not compatible"), "{e}");
+    assert!(e.contains("do not match"), "{e}");
 }

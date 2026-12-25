@@ -146,6 +146,22 @@ fn add_vertical_hint_refuses_one_node_and_centres_an_unlinked_hint() {
 }
 
 #[test]
+fn a_new_hint_skips_a_stem_without_a_width() {
+    let mut s = session();
+    s.edit("setup", |font| {
+        font.stems.edit().push(StemDef { name: "capital".into(), ..StemDef::default() });
+        for m in Arc::make_mut(&mut font.masters).iter_mut() {
+            m.stem_values = glyphcraft_engine::model::Keyed::as_read(vec![30.0, 0.0, 100.0]);
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "hint.ps.addVerticalHint", json!({}));
+    let list = hints(&s);
+    assert_eq!((list[0].origin, list[0].other), (Edge::Value(300.0), Some(Edge::Value(400.0))), "the stem of 100, not the size without stems");
+}
+
+#[test]
 fn ghost_hints_take_a_direction_and_turn_back_into_stems() {
     let mut s = session();
     run(&mut s, "hint.ps.addHorizontalHint", json!({"origin": 690, "size": 10}));

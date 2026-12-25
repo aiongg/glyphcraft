@@ -15,11 +15,12 @@
 //! point by point: `amount` 0 gives the first font, 100 the second, values outside extrapolate.
 //! It needs no designspace: each number is `a·(1 − t) + b·t`. The new font is a copy of the first
 //! one with every glyph's master layer, the master's metrics, stems and zones, and the kerning
-//! interpolated.
+//! interpolated. A glyph's other layers have no partner to interpolate with: they are left out, and the reply names them.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_interp::labels::special_label;
 use glyphcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
 use glyphcraft_model::{
     Anchor, Component, Font, Glyph, GlyphTable, Kerning, Layer, MAX_COORDINATE, Master, NodeKind, Path, Shape, Transform, fc_keys,
@@ -38,6 +39,9 @@ pub const MAX_CROSS_AXIS_MAPPINGS: usize = glyphcraft_tables::variations::MAX_CR
 pub const MAX_DESCRIPTION_LEN: usize = 4_096;
 /// Largest `amount` of Interpolate Fonts either way, in percent.
 pub const MAX_INTERPOLATION_AMOUNT: f64 = 100_000.0;
+
+/// Most glyphs, and most layers of each, that Interpolate Fonts names as left out.
+const MAX_NAMED: usize = 5;
 
 /// One cross-axis mapping: axis tags with design coordinates, in the font's axis order.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -206,7 +210,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Interpolate Fonts…",
             ["Font"],
             None,
-            "{a: document title | path, b: document title | path, amount: percent (-100000..100000)} opens a new font between, or beyond, two single-master fonts: 0 gives a, 100 gives b, 50 the midpoint, values below 0 or above 100 extrapolate. Both fonts need the same units per em and the same glyphs, and each glyph the same shapes in the same order (paths with the same node count, node types and closedness; components of the same glyph) and the same anchors; the first difference is reported and nothing opens. Widths, nodes, component placements, anchors, the master's metrics, stems and zones, and the kerning interpolate; everything else is copied from a → {title, glyphs, amount}",
+            "{a: document title, path or reference, b: document title, path or reference, amount: percent (-100000..100000)} opens a new font between, or beyond, two single-master fonts: 0 gives a, 100 gives b, 50 the midpoint, values below 0 or above 100 extrapolate. Both fonts need the same units per em and the same glyphs, and each glyph the same shapes in the same order (paths with the same node count, node types and closedness; components of the same glyph) and the same anchors; the first difference is reported and nothing opens. Widths, nodes, component placements, anchors, the master's metrics, stems and zones, and the kerning interpolate; each glyph's other layers (backups, intermediate, alternate and color layers) are left out of the new font, and warnings names those of each font; everything else is copied from a → {title, glyphs, amount, warnings?: [text]}",
             always,
             interpolate
         )
@@ -245,7 +249,7 @@ fn parse_side(p: &Params, font: &Font, at: &str, v: Option<&Value>) -> Result<Ve
 /// The cells of a draft card's side (`[{axis, on, value}]`) as the object [`parse_side`] reads: the cells that are on.
 fn card_side(p: &Params, font: &Font, at: &str, list: &[Value]) -> Result<Value> {
     if list.len() > font.axes.len() {
-        return Err(p.bad(format!("`{at}` lists {} cells; the font has {} axes", list.len(), font.axes.len())));
+        return Err(p.bad(format!("`{at}` lists more cells than the font has axes: {} against {}", list.len(), font.axes.len())));
     }
     let mut out = Map::new();
     for (n, cell) in list.iter().enumerate() {
@@ -345,9 +349,9 @@ fn set_mappings(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(new.to_json())
 }
 
-/// An open document named by title or path, else a font file read from `r`.
-fn font_ref(s: &Session, r: &str) -> Result<Arc<Font>> {
-    if let Some(d) = s.documents().iter().find(|d| d.title == r || d.path.as_deref().is_some_and(|p| p == std::path::Path::new(r))) {
+/// The open document `r`, the parameter `what`, names, else a font file read from `r`.
+fn font_ref(s: &Session, p: &Params, what: &str, r: &str) -> Result<Arc<Font>> {
+    if let Some(d) = super::shared::open_document(s, p, what, r)? {
         return Ok(d.font.clone());
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -361,8 +365,8 @@ fn font_ref(s: &Session, r: &str) -> Result<Arc<Font>> {
 
 fn interpolate(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.interpolateFonts", v)?;
-    let a = font_ref(s, p.str("a")?)?;
-    let b = font_ref(s, p.str("b")?)?;
+    let a = font_ref(s, &p, "a", p.str("a")?)?;
+    let b = font_ref(s, &p, "b", p.str("b")?)?;
     let amount = p.f64("amount")?;
     if amount.abs() > MAX_INTERPOLATION_AMOUNT {
         return Err(p.bad(format!("`amount` must be from -{MAX_INTERPOLATION_AMOUNT} to {MAX_INTERPOLATION_AMOUNT} percent")));
@@ -371,7 +375,48 @@ fn interpolate(s: &mut Session, v: &Value) -> Result<Value> {
     let glyphs = font.glyphs.len();
     s.add_document(font, None)?;
     let title = s.doc()?.title.clone();
-    Ok(json!({"title": title, "glyphs": glyphs, "amount": amount}))
+    let mut out = json!({"title": title, "glyphs": glyphs, "amount": amount});
+    // A font interpolated with itself is named once.
+    let fonts = [(&a, "first"), (&b, "second")].into_iter().take(if Arc::ptr_eq(&a, &b) { 1 } else { 2 });
+    let warnings: Vec<String> = fonts.filter_map(|(font, which)| other_layers(font, which)).collect();
+    if let (false, Some(o)) = (warnings.is_empty(), out.as_object_mut()) {
+        o.insert("warnings".into(), json!(warnings));
+    }
+    Ok(out)
+}
+
+/// What the new font lacks of `font`, the `which` one: its layers beside the master layers, by glyph. `None` when it has none.
+fn other_layers(font: &Font, which: &str) -> Option<String> {
+    let title = |l: &Layer| match l.info.name.as_deref().map(str::trim) {
+        Some(name) if !name.is_empty() => name.to_string(),
+        _ => special_label(font, l).unwrap_or_else(|| "a layer without a name".into()),
+    };
+    let left_out: Vec<(&str, Vec<&Layer>)> = font
+        .glyphs
+        .iter()
+        .map(|g| (g.name.as_str(), g.layers.iter().filter(|l| !l.is_master_layer()).collect::<Vec<_>>()))
+        .filter(|(_, layers)| !layers.is_empty())
+        .collect();
+    let count: usize = left_out.iter().map(|(_, layers)| layers.len()).sum();
+    if count == 0 {
+        return None;
+    }
+    let mut named: Vec<String> = left_out
+        .iter()
+        .take(MAX_NAMED)
+        .map(|(glyph, layers)| {
+            let mut titles: Vec<String> = layers.iter().take(MAX_NAMED).map(|l| title(l)).collect();
+            if layers.len() > MAX_NAMED {
+                titles.push("…".into());
+            }
+            format!("{glyph} ({})", titles.join(", "))
+        })
+        .collect();
+    if left_out.len() > MAX_NAMED {
+        named.push("…".into());
+    }
+    let layers = if count == 1 { "1 layer".to_string() } else { format!("{count} layers") };
+    Some(format!("the new font has the master layers alone; {layers} of the {which} font left out: {}", named.join(", ")))
 }
 
 /// Interpolates numbers at `t` and remembers the first result that is not a usable coordinate.
@@ -473,7 +518,12 @@ fn path_difference(n: usize, a: &Path, b: &Path) -> Option<String> {
         return Some(format!("shape {n} is {} in the first font and {} in the second", c(a), c(b)));
     }
     if a.nodes.len() != b.nodes.len() {
-        return Some(format!("shape {n} has {} nodes in the first font and {} in the second", a.nodes.len(), b.nodes.len()));
+        return Some(format!(
+            "shape {n} has {} {nodes} in the first font and {} in the second",
+            a.nodes.len(),
+            b.nodes.len(),
+            nodes = glyphcraft_model::noun(a.nodes.len(), "node", "nodes")
+        ));
     }
     let (i, (x, y)) = a.indices_from_start().zip(a.from_start().zip(b.from_start())).find(|(_, (x, y))| x.kind != y.kind)?;
     Some(format!("node {} of shape {n} is {} in the first font and {} in the second", i + 1, node_kind(x.kind), node_kind(y.kind)))
@@ -514,7 +564,12 @@ fn anchors_by_name(layer: &Layer) -> HashMap<&str, &Anchor> {
 /// correspond. Images and shapes the model keeps unread stay as `a` has them.
 fn interpolate_layer(a: &Layer, b: &Layer, t: f64) -> std::result::Result<Layer, String> {
     if a.shapes.len() != b.shapes.len() {
-        return Err(format!("it has {} shapes in the first font and {} in the second", a.shapes.len(), b.shapes.len()));
+        return Err(format!(
+            "it has {} {shapes} in the first font and {} in the second",
+            a.shapes.len(),
+            b.shapes.len(),
+            shapes = glyphcraft_model::noun(a.shapes.len(), "shape", "shapes")
+        ));
     }
     let (anchors_a, anchors_b) = (anchors_by_name(a), anchors_by_name(b));
     if let Some(name) = a.anchors.iter().map(|x| x.name.as_str()).find(|n| !anchors_b.contains_key(n)) {

@@ -240,6 +240,19 @@ fn a_key_on_a_brace_layer_reads_the_referenced_glyph_interpolated_there() {
 }
 
 #[test]
+fn the_audit_reads_a_key_on_a_brace_layer_as_the_editor_does() {
+    let mut s = brace_session();
+    let messages = |s: &mut Session| -> Vec<String> {
+        let r = run(s, "audit.run", json!({"profile": "strict", "checks": ["check.metrics.metricsKeyOutOfSync"]}));
+        r["results"].as_array().unwrap().iter().map(|f| f["message"].as_str().unwrap().to_string()).collect()
+    };
+    let before = messages(&mut s);
+    assert!(before.iter().any(|m| m.contains("gives 70 but")), "n is read interpolated at 500: {before:?}");
+    run(&mut s, "glyph.updateMetricsForAllMasters", json!({"glyphs": ["o"]}));
+    assert_eq!(messages(&mut s), Vec::<String>::new());
+}
+
+#[test]
 fn spacing_update_metrics_key_moves_the_layer_and_undo_gives_back_the_font() {
     let mut s = session();
     set_key(&mut s, "o", None, "left", "=n");

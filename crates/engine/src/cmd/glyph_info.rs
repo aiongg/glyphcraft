@@ -50,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Glyph",
             [],
             None,
-            "{glyph: name, newName: string, updateInfo?: bool (default true), updateFeatureCode?: bool (default false), dryRun?: bool (default false)} renames a glyph and every reference the font holds by name: components (corner, cap, segment and brush components too), metrics keys, kerning pairs, groups, the glyphOrder parameter, power guide links, math variants and the CID map. With updateInfo, a production, alternative or code-point name becomes the glyph data's nice name unless the font uses custom naming or the glyph has that name already, and when the base name (before the first dot) changes, the Unicode values become the glyph data's for the new name; another name of the same letter, and a name the glyph data does not know, keep them. The glyph then moves to the place the default sort order gives it. With updateFeatureCode the glyph names in the hand-written prefixes, classes and features follow as well, disabled entries included: rules, class members, ranges (written out when their new ends no longer stand for the same glyphs) and ${glyph:…} tokens. Comments, quoted text, predicate tokens, included files and automatic entries (Update writes those) stay; stillUsed lists the entries that still name the glyph. Without it no feature code changes. Refused when the name is taken, breaks the naming rules, a locked glyph uses the glyph as a component, or an entry to rewrite is or would be over 4 MB. With dryRun the font stays as it is, and the reply is the one the real rename gives, so a dialog can list the uses the rename would update and those it leaves (`updated`, `stillUsed`) first → {glyph: the new name, typed: `newName` as given, unicodes: [hex], updated: [{name, place}], stillUsed: [{name, place}]}",
+            "{glyph: name, newName: string, updateInfo?: bool (default true), updateFeatureCode?: bool (default false), dryRun?: bool (default false)} renames a glyph and every reference the font holds by name: components (corner, cap, segment and brush components too), metrics keys, kerning pairs, groups, the glyphOrder parameter, power guide links, math variants and the CID map. With updateInfo, a production, alternative or code-point name becomes the glyph data's nice name unless the font uses custom naming or the glyph has that name already, and when the base name (before the first dot) changes, the Unicode values become the glyph data's for the new name; another name of the same letter, and a name the glyph data does not know, keep them. The glyph then moves to the place the default sort order gives it. With updateFeatureCode the glyph names in the hand-written prefixes, classes and features follow as well, disabled entries included: rules, class members, ranges (written out when their new ends no longer stand for the same glyphs) and ${glyph:…} tokens. Comments, quoted text, predicate tokens, included files and automatic entries (Update writes those) stay; stillUsed lists the entries that still name the glyph. Without it no feature code changes. Refused when the name is taken, breaks the naming rules, or an entry to rewrite is or would be over 4 MB. With dryRun the font stays as it is, and the reply is the one the real rename gives, so a dialog can list the uses the rename would update and those it leaves (`updated`, `stillUsed`) first → {glyph: the new name, typed: `newName` as given, unicodes: [hex], updated: [{name, place}], stillUsed: [{name, place}]}",
             has_doc,
             rename
         ),
@@ -439,7 +439,7 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
         let mut copy = font.clone();
         let report = apply_renames(command, &mut copy, &data, &pairs, &by_name, scope)?;
         // The real rename is refused by the lock check of `Session::edit`; say so here too.
-        if let Some(name) = crate::locked_glyph_changed(&copy, font) {
+        if let Some(name) = crate::locks::broken(&copy, font, &report.renamed, crate::locks::Lock::Stays) {
             return Err(crate::EngineError::Locked(name));
         }
         let (_, updated, still_used) = report_json(&report);
@@ -683,7 +683,7 @@ fn set_export(s: &mut Session, v: &Value) -> Result<Value> {
         Some(other) => return Err(p.bad(format!("`export` must be true or false, got {}", kind(other)))),
         None => return Err(p.bad("`export` is required")),
     };
-    s.edit("Exports", |font| {
+    s.edit(if export { "Include Glyph in Export" } else { "Leave Glyph Out of Export" }, |font| {
         for name in &names {
             let mut g = font.glyph_mut(name)?;
             if g.export != export {

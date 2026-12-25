@@ -29,7 +29,8 @@ use serde_json::{Map, Value, json};
 use super::edit_view_layout::chosen_master;
 use super::preview::{MAX_RENDER_GLYPHS, MAX_RENDER_HEIGHT, MIN_RENDER_HEIGHT, preview_range};
 use super::stroke::{CornerCache, OpenCorners, shown_outline};
-use super::tab_previews::{Asks, from_showing_tab};
+use super::tab_previews::{Asks, from_showing_tab, leaves_out};
+use super::text::no_tab;
 use super::*;
 use crate::color_drawing::{ColorArt, ColorFiles, Content, Held, Mode, PlacedColor, Sources, cell_color, cell_mode, content, raster};
 use crate::interp_cache::view_master_id;
@@ -63,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{target?: \"master\" | \"instance\" | \"location\" | \"all\" (default: \"instance\" with `instance`, \"location\" with `location`, else \"master\"), master?: id or name (with \"master\": the master drawn; with \"all\": the strip's edges; default the first), instance?: id|name|index (with \"instance\": a static instance), location?: {axis tag: internal value} (with \"location\": axes not named stand at the origin master), text?: string, glyphs?: [names] (at most 1000 glyphs together; \"all\" shows the first), settings?: \"area\" | \"panel\" (default area: which preview of the tab fills in what is left out), features?: [tags], script?: tag, language?: tag, direction?: \"ltr\" | \"rtl\" (default: that of the line's first letter), bidi?: bool (default false: runs of both directions, as preview.render), size?: pixels (8 to 2048: the strip height, for `scale`), color?: bool, palette?: index from 0 (with color), dark?: bool (with color: a dark ground, so Master Color Dark and white text color)} the preview line as data, laid out as `preview.render` draws it: each glyph where it stands on one line, with the advances and the kerning of the master or the instance, shaped with the features asked for. While an Edit View tab shows, what is left out comes from it: the text (with its direction and features) without `text` and `glyphs`, and what its preview shows (preview.setInstance) without `target`, `master`, `instance` and `location`; without a tab, `text` or `glyphs` is required. \"all\" is the first glyph once for each static instance whose eye is on, side by side by its advance there. A glyph that cannot be interpolated is left out with a warning. Draw each glyph from `font.glyphOutlines` at the same place; with `color`, a glyph with a `key` draws as `font.glyphArtwork` gives it under that key, with the same master, palette and dark → {target, extent: [0, length] (font units; x runs from the line's left end in either direction), items: [{glyph, x, advance, source: the master id, the instance's name (`#index` when the name does not find it), or \"location\", key?: string | null (with `color`; null: drawn as an outline)}], instances: [{index, name, visible, chosen}] (every static instance; chosen: the one the line shows), location: {axis tag: internal value} | null (\"all\"), range: [lower, upper] (the strip's edges, from Preview Descender and Preview Ascender), direction, scale: pixels per font unit | null (with `size`), warnings}",
             has_doc,
             line_query
-        ),
+        ).on_showing_tab(leaves_out),
         cmd!(
             query "preview.location",
             "Previewed Location",
@@ -81,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{tab?: id (the text session; default: the showing tab's, else \"1\"), master?: id or name (default: the one the tab draws in, else the first), features?: [tags] (default: the tab's active features; invalid tags are dropped, at most 256 kept), localized?: bool (Localized Forms is on; default: whether `script` or `language` is given), script?: tag, language?: tag (with `localized`; an invalid tag reads DFLT or dflt)} the line a viewer outside the window draws for the tab: its glyphs in text order (a placeholder's is the current glyph's; at most 1000), its direction, and whether Edit View draws the current glyph in color → {tab, shown: false while the tab has no glyph, line: {glyphs, master, features, script?, language?, direction, bidi?: true (the tab has lines of both directions on and is not top to bottom), color} (the parameters `preview.render` takes for it)}",
             has_doc,
             edit_view_line
-        ),
+        ).on_showing_tab(no_tab),
     ]
 }
 
@@ -289,15 +290,10 @@ fn items(p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Vec<Item
         out.push(Item::glyph(name));
     }
     if !text.is_empty() {
-        let mut map: HashMap<u32, &str> = HashMap::new();
-        for g in font.glyphs.iter() {
-            for u in &g.unicodes {
-                map.entry(*u).or_insert(g.name.as_str());
-            }
-        }
+        let map = font.encoded_glyphs();
         for ch in text.chars().filter(|c| !c.is_control()) {
             match map.get(&u32::from(ch)) {
-                Some(name) => out.push(Item::Glyph { name: Arc::from(*name), typed: Some(ch) }),
+                Some(g) => out.push(Item::Glyph { name: Arc::from(g.name.as_str()), typed: Some(ch) }),
                 None => warnings.push(format!("no glyph has the character U+{:04X}", u32::from(ch))),
             }
         }
@@ -555,7 +551,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
         layered @ Mode::Layered { .. } => (Arc::clone(&font), layered),
         Mode::Layers { kind, .. } => (Arc::clone(&view), Mode::Layers { master: master.clone(), kind }),
     });
-    let assets = s.assets();
+    let assets: Arc<dyn glyphcraft_color::AssetStore> = s.files_seen();
     let mut files = ColorFiles::default();
     let (mut held, mut crowded) = (Held::default(), false);
     let text_color = if invert { [1.0; 4] } else { crate::color_drawing::TEXT };
@@ -759,7 +755,12 @@ pub(super) fn svg_colors(colors: &[PlacedColor], to_pixels: Affine, width: u32, 
     }
     if left_out > 0 {
         warnings.push(format!(
-            "{left_out} color glyphs are left out of the SVG: their images are too large together; draw fewer glyphs, a smaller size or a PNG"
+            "{left_out} {glyphs} too large together; draw fewer glyphs, a smaller size or a PNG",
+            glyphs = glyphcraft_model::noun(
+                left_out,
+                "color glyph is left out of the SVG: the images are",
+                "color glyphs are left out of the SVG: their images are"
+            )
         ));
     }
     out

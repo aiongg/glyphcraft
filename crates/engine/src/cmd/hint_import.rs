@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Remove Imported TrueType Hinting",
         ["Glyph", "TrueType Hinting"],
         None,
-        "{glyphPrograms?: bool (default true), controlValueProgram?: bool (default true), gasp?: bool (default false)} remove the hinting an opened TrueType font brought: with glyphPrograms the imported program of every layer, with controlValueProgram the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, with gasp the gasp Table parameter, each wherever it is set (font, masters, instances); a locked glyph with a program refuses the call when controlValueProgram is on, since the program it would keep needs those parameters, and is skipped otherwise; one undo step, none when there is nothing to remove → {glyphs: layers whose program was removed, parameters: parameters removed, skipped: [{glyph, reason}]}",
+        "{glyphPrograms?: bool (default true), controlValueProgram?: bool (default true), gasp?: bool (default false)} remove the hinting an opened TrueType font brought: with glyphPrograms the imported program of every layer, with controlValueProgram the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, with gasp the gasp Table parameter, each wherever it is set (font, masters, instances); a locked glyph with a program refuses the call when controlValueProgram is on, since the program it would keep needs those parameters, whatever glyphPrograms says, and is skipped otherwise; one undo step, none when there is nothing to remove → {glyphs: layers whose program was removed, parameters: parameters removed, skipped: [{glyph, reason}]}",
         has_doc,
         run
     )]
@@ -52,16 +52,21 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let font = s.font()?;
     let params = param_lists(font).map(|list| names.iter().map(|n| list.all(n).count()).sum::<usize>()).sum::<usize>();
-    let mut found = if programs { glyphs_with_programs(font) } else { Vec::new() };
+    let mut found = glyphs_with_programs(font);
     let mut skipped = Vec::new();
     for (i, _) in &found {
         if let Some(g) = font.glyphs.as_arcs().get(*i).filter(|g| g.info.locked) {
-            // The program a locked glyph would keep runs on the font's cvt, prep and fpgm.
+            // The program a locked glyph keeps, whether or not the others lose theirs, runs on the font's cvt, prep and fpgm.
             if font_programs {
                 return Err(EngineError::Locked(g.name.clone()));
             }
-            skipped.push(super::common::locked_entry(&g.name));
+            if programs {
+                skipped.push(super::common::locked_entry(&g.name));
+            }
         }
+    }
+    if !programs {
+        found.clear();
     }
     found.retain(|(i, _)| font.glyphs.as_arcs().get(*i).is_some_and(|g| !g.info.locked));
     let layers: usize = found.iter().map(|(_, n)| n).sum();

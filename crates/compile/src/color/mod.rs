@@ -150,8 +150,7 @@ pub fn variable_plan(font: Option<&Font>, master: &str, switches: &Switches, mas
         plan.cpal = None;
     }
     if let Some(colr) = plan.colr.as_mut() {
-        let others: Vec<(String, Vec<f64>)> =
-            masters.iter().filter(|m| m.id != master).map(|m| (m.id.clone(), m.location.in_order(&font.axes).into_owned())).collect();
+        let others: Vec<(String, Vec<f64>)> = masters.iter().filter(|m| m.id != master).map(|m| (m.id.clone(), m.location.clone())).collect();
         let variation = variable::variation(font, colr, master, &others, &mut plan.problems);
         if colr.glyphs.iter().any(|g| variation.varies(&g.glyph, &g.paint)) {
             colr.version = ColrVersion::V1;
@@ -190,7 +189,7 @@ pub fn outline_missing_targets(plan: &mut ExportPlan, glyphs: &[ResolvedGlyph], 
         if names.contains(g.glyph.as_str()) {
             for m in missing {
                 warnings
-                    .push(format!("glyph `{}`: the component of `{m}` on a colour layer is drawn as its outline: `{m}` is not in the font", g.glyph));
+                    .push(format!("glyph `{}`: the component of `{m}` on a color layer is drawn as its outline: `{m}` is not in the font", g.glyph));
             }
         }
     }
@@ -342,11 +341,11 @@ pub fn layer_glyphs(
                 Some(layer) => {
                     g.width = layer.width;
                     if let Err(message) = draw_shapes(font, layer, shape, &resolved.master, &by_name, &mut g) {
-                        warnings.push(format!("glyph `{}`: its colour layer glyph `{name}` was written empty: {message}", cg.glyph));
+                        warnings.push(format!("glyph `{}`: its color layer glyph `{name}` was written empty: {message}", cg.glyph));
                     }
                 }
                 None => warnings
-                    .push(format!("glyph `{}`: there is no layer `{}`; its colour layer glyph `{name}` was written empty", cg.glyph, shape.layer)),
+                    .push(format!("glyph `{}`: there is no layer `{}`; its color layer glyph `{name}` was written empty", cg.glyph, shape.layer)),
             }
             let made = MadeGlyph { name, source: MadeFrom::ColorLayer { glyph: cg.glyph.clone(), layer: shape.layer.clone() } };
             out.push((made, g));
@@ -379,7 +378,7 @@ fn unique_name(wanted: String, taken: &mut HashSet<String>, warnings: &mut Vec<S
     loop {
         let name = format!("{wanted}_{n}");
         if taken.insert(name.clone()) {
-            warnings.push(format!("a glyph called `{wanted}` exists, so the colour layer glyph of that name is called `{name}`"));
+            warnings.push(format!("a glyph called `{wanted}` exists, so the color layer glyph of that name is called `{name}`"));
             return name;
         }
         n = n.saturating_add(1);
@@ -419,7 +418,7 @@ fn draw_shapes(
             }
         }
     } else if shape.stroke.is_some() {
-        return Err("only full-colour layers have stroke layers".to_string());
+        return Err("only full-color layers have stroke layers".to_string());
     }
     let left_out = |s: &Shape| matches!(s, Shape::Component(c) if !kept.contains_key(c.glyph.as_str()));
     if layer.master != master || has_strokes_or_masks(&shapes, format_version(font)) || shapes.iter().any(left_out) {
@@ -647,7 +646,7 @@ mod tests {
             assert_eq!(bounds("A.color0"), (50.0, 0.0, 550.0, 500.0), "{flavour:?}");
             assert_eq!(bounds("A.color1"), (100.0, 100.0, 500.0, 600.0), "{flavour:?}");
             assert_eq!(bounds("A"), (50.0, 0.0, 550.0, 700.0), "{flavour:?}");
-            assert_eq!(metrics.advance_width(GlyphId::new(u32::from(gid(&out, "B.color0")))), Some(600.0), "{flavour:?}: the colour layer's advance");
+            assert_eq!(metrics.advance_width(GlyphId::new(u32::from(gid(&out, "B.color0")))), Some(600.0), "{flavour:?}: the color layer's advance");
             assert_eq!(font.charmap().map('A').map(|g| g.to_u32()), Some(u32::from(gid(&out, "A"))), "{flavour:?}");
             // A layer glyph is named from its base glyph's production name (CFF fonts keep their
             // names in the charset, not in `post`).

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{ColorLabel, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+use glyphcraft_engine::model::{ColorLabel, Font, Glyph, GlyphTable, Layer, Master, Path, Shape, metric};
 use serde_json::{Value, json};
 
 fn glyph(name: &str, width: Option<f64>, unicode: Option<u32>) -> Glyph {
@@ -404,4 +404,16 @@ fn a_side_bearing_just_below_zero_shows_as_zero() {
     let mut s = session(font(vec![a]));
     let r = s.execute("fontView.listRows", &json!({"columns": ["lsb", "rsb"]})).unwrap();
     assert_eq!(r["rows"][0]["cells"], json!(["0", "0"]));
+}
+
+/// The columns show what the spacing commands behind them set.
+#[test]
+fn side_bearings_are_measured_along_the_italic_angle() {
+    let mut f = font(vec![glyph("a", Some(300.0), None)]);
+    f.set_metric_pos("m", metric::ITALIC_ANGLE, 20.0).unwrap();
+    let mut s = session(f);
+    s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["a"], "value": 40})).unwrap();
+    s.execute("spacing.setRightSidebearing", &json!({"glyphs": ["a"], "value": 30})).unwrap();
+    let r = s.execute("fontView.listRows", &json!({"columns": ["lsb", "rsb"]})).unwrap();
+    assert_eq!(r["rows"][0]["cells"], json!(["40", "30"]));
 }

@@ -9,7 +9,6 @@ use std::collections::HashSet;
 use glyphcraft_fontinfo::editor::{self, EditorKind, EditorSpec};
 use glyphcraft_fontinfo::rows::{self, Row, RowKind};
 use glyphcraft_fontinfo::{MAX_METRIC_DEFS, MAX_STEM_DEFS, Names, Scope, catalog, fields, names, value as fv, warnings as warn};
-use glyphcraft_model::axes::design_value;
 use glyphcraft_model::plist::{Num, Value as PlistValue};
 use glyphcraft_model::{Font, Instance, metric};
 use serde_json::{Map, Value, json};

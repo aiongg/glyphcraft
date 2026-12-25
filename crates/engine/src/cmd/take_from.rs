@@ -129,7 +129,8 @@ fn take_from(s: &mut Session, p: &Value) -> Result<Value> {
     {
         return Err(p.bad(format!("the other font has no master that goes with `{id}`")));
     }
-    let plan = matched.plan(glyphs.iter().copied(), with_parts, only.as_deref(), kin);
+    let data = s.glyph_data()?;
+    let plan = matched.plan(&data, glyphs.iter().copied(), with_parts, only.as_deref(), kin);
     let added = matched.added(&plan);
     let writes = matched.pairs(&pairs, only.as_deref(), &added).map_err(|e| p.bad(e))?;
     let label = match (plan.letters.is_empty(), writes.changed == 0) {
@@ -139,7 +140,7 @@ fn take_from(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let (hints, crowded) = s.edit(label, |font| {
         let before = font.clone();
-        let taken = matched.take(font, &plan, only.as_deref(), kin);
+        let taken = matched.take(font, &data, &plan, only.as_deref(), kin);
         writes.write(font);
         let names = matched.renamed.iter().map(|(there, here)| (*here, *there)).collect();
         let version = Version { font: &then, masters: matched.masters.clone(), names };

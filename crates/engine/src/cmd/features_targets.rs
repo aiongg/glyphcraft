@@ -341,7 +341,7 @@ fn variable_inputs<T>(
 ) -> std::result::Result<T, String> {
     let failed = |e: String| format!("the variable font's code cannot be compiled: {e}");
     let (origin, layout) = glyphcraft_compile::var::feature_layout(font).map_err(|e| failed(e.to_string()))?;
-    let values = glyphcraft_compile::token_values(font, data, &origin).map_err(|e| failed(e.to_string()))?.for_variable_font();
+    let values = glyphcraft_compile::token_values(font, data, &origin).map_err(|e| failed(e.to_string()))?.for_layout(&layout);
     let variations = VariableFeatures::new(font, &layout).map_err(|e| failed(e.to_string()))?;
     Ok(read(&TargetInputs { font, features, target: Target::Variable, values: &values, variations: Some(&variations) }))
 }

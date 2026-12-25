@@ -260,12 +260,12 @@ pub fn set_virtual_masters(params: &Params, entries: &[VirtualMasterEntry]) -> R
 }
 
 /// The names or ids of the masters a variable font setting disables, as written ([`names_master`]
-/// matches them). The value is a list of them, or one text of them separated by commas.
+/// matches them). The value is a list of them, or one text of them separated by commas or line breaks.
 pub fn disabled_masters(setting: &Instance) -> Vec<String> {
     let Some(value) = setting.params.get(DISABLE_MASTERS) else { return Vec::new() };
     let names: Vec<&str> = match value {
         Value::Array(a) => a.items.iter().filter_map(Value::as_str).collect(),
-        Value::String(s) => s.as_str().split(',').collect(),
+        Value::String(s) => s.as_str().split([',', '\n', '\r']).collect(),
         _ => Vec::new(),
     };
     names.into_iter().map(str::trim).filter(|n| !n.is_empty()).take(MAX_SOURCES).map(str::to_string).collect()
@@ -355,7 +355,7 @@ mod tests {
         assert!(p.get(DISABLE_MASTERS).and_then(Value::as_array).is_some());
         assert_eq!(disabled_masters(&setting(p.clone())), names);
         let mut text = Params::default();
-        text.set(DISABLE_MASTERS, Value::String(Str::new("Light, Bold Italic, ")));
+        text.set(DISABLE_MASTERS, Value::String(Str::new("Light\nBold Italic, ")));
         assert_eq!(disabled_masters(&setting(text)), names);
         assert!(set_disabled_masters(&p, &[]).get(DISABLE_MASTERS).is_none());
     }

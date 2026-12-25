@@ -130,7 +130,10 @@ impl Entry {
     /// Checks downloaded `bytes` against `size` and `sha256`.
     pub fn verify(&self, bytes: &[u8]) -> Result<(), IndexError> {
         if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != self.size {
-            return Err(IndexError::Mismatch { id: self.id.clone(), message: format!("{} bytes, expected {}", bytes.len(), self.size) });
+            return Err(IndexError::Mismatch {
+                id: self.id.clone(),
+                message: format!("{} {bytes}, expected {}", bytes.len(), self.size, bytes = glyphcraft_model::noun(bytes.len(), "byte", "bytes")),
+            });
         }
         let sum = checksum(bytes);
         if !sum.eq_ignore_ascii_case(self.sha256.trim()) {
