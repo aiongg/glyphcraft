@@ -728,7 +728,9 @@ fn a_master_whose_nodes_may_not_pair_up_stays_as_it_was() {
     }
 }
 
-/// A font with n as an I with serifs, of its first `count` bars, light and bold.
+/// A font with n as an I with serifs, of its first `count` bars, light and bold. The bold top bar of the five stands out over the
+/// stem, which has Offset Curve begin at another corner there. That of fewer ends with the stem, as in the light master: otherwise the
+/// two outlines would have different numbers of nodes.
 fn serifs(count: usize) -> Session {
     let bars = |bars: &[[f64; 4]]| -> Vec<Shape> {
         let bar = |&[x, y, w, h]: &[f64; 4]| [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
@@ -736,8 +738,9 @@ fn serifs(count: usize) -> Session {
     };
     let regular =
         [[260.0, 0.0, 80.0, 700.0], [150.0, 0.0, 300.0, 80.0], [150.0, 620.0, 300.0, 80.0], [150.0, 0.0, 32.0, 120.0], [418.0, 0.0, 32.0, 120.0]];
+    let top = if count == 5 { 604.0 } else { 600.0 };
     let bold =
-        [[250.0, 0.0, 100.0, 700.0], [150.0, 0.0, 300.0, 100.0], [150.0, 604.0, 300.0, 100.0], [150.0, 0.0, 40.0, 140.0], [410.0, 0.0, 40.0, 140.0]];
+        [[250.0, 0.0, 100.0, 700.0], [150.0, 0.0, 300.0, 100.0], [150.0, top, 300.0, 100.0], [150.0, 0.0, 40.0, 140.0], [410.0, 0.0, 40.0, 140.0]];
     let mut s = font(2);
     each(&mut s, |nth, layer| layer.shapes = bars(&[&regular, &bold][nth][..count]));
     s
@@ -753,6 +756,7 @@ fn a_master_that_is_drawn_wrong_halfway_stays_as_it_was() {
         let (_, skipped, reply) = every(&mut s, "filter.offsetCurve", json!({"glyph": "n", "layer": "m01", "horizontal": 10, "vertical": 10}));
         let unsure = if wrong { vec![("m02".to_string(), "unsure".to_string())] } else { Vec::new() };
         assert_eq!(skipped, unsure, "{count} bars: {reply}");
+        assert!(wrong || reply["apart"] == json!([]), "{count} bars: {reply}");
         assert!(n(&s).layers[0] != before.layers[0], "{count} bars");
         assert_eq!(n(&s).layers[1] == before.layers[1], wrong, "{count} bars");
     }
@@ -773,7 +777,7 @@ fn the_check_halfway_is_made_by_the_commit() {
         s.begin("Offset Curve").unwrap();
         for by in [4, 7, 10] {
             let reply = s.preview("command.batch", &offset(by)).unwrap();
-            assert_eq!(reply["skipped"], json!([]), "{count} bars by {by}");
+            assert_eq!((&reply["skipped"], &reply["apart"]), (&json!([]), &json!([])), "{count} bars by {by}");
             assert!(n(&s).layers[1] != layers.layers[1], "{count} bars by {by}");
         }
         // One that fails leaves the last one, with what it left out.
