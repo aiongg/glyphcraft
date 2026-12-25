@@ -1097,9 +1097,10 @@ impl Session {
         Ok(out)
     }
 
-    /// The edit just made took the place of the whole font: what stands in one of its lists now need not be what stood there.
-    pub(crate) fn replaced_the_font(&mut self) {
-        let Some(id) = self.active().map(|doc| doc.id) else { return };
+    /// The edit just made took the place of the whole font `before`: what stands in one of its lists now need not be what stood
+    /// there. An edit that changed nothing made no step, and the newest one is another's.
+    pub(crate) fn replaced_the_font(&mut self, before: &Arc<Font>) {
+        let Some(id) = self.active().filter(|doc| !Arc::ptr_eq(&doc.font, before)).map(|doc| doc.id) else { return };
         match &mut self.batch {
             Some(batch) => batch.before.iter_mut().filter(|b| b.doc == id).for_each(|b| b.one_edit = false),
             None => {
@@ -1699,8 +1700,11 @@ impl Session {
                 for message in dropped {
                     self.events.error(&message);
                 }
-                // A preview is told with the font its interaction began from.
-                if record && let Some((before, ..)) = &snapshot {
+                // A preview is told with the font its interaction began from, a step of a host's `one_step` with the whole of it.
+                if record
+                    && self.batch.is_none()
+                    && let Some((before, ..)) = &snapshot
+                {
                     let kind = match id {
                         "edit.undo" => ChangeKind::Undo,
                         "edit.redo" => ChangeKind::Redo,
