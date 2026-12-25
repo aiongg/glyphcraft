@@ -228,7 +228,7 @@ impl FeatureAxes {
                 .iter()
                 .enumerate()
                 .map(|(i, a)| {
-                    let at = master.location.in_order(&font.axes).get(i).copied().unwrap_or(a.internal.default);
+                    let at = master.location.get(i).copied().unwrap_or(a.internal.default);
                     format!("{}={}", a.tag, number_text(a.to_external(at)))
                 })
                 .collect::<Vec<_>>()
