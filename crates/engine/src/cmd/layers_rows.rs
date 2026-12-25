@@ -142,9 +142,13 @@ pub fn panel_rows(font: &Font, glyphs: &[String]) -> Vec<LayerRow> {
 
 /// Keeps the rows of the first glyph, which has the layers `first`, that every glyph of `others` has too: the master
 /// layer of the same master, else the layer with the same id, else the next one under the same master with the same
-/// name and the same special attributes. Records the ids that differ.
+/// name and the same special attributes. Names say which is which only where both glyphs have as many layers of that
+/// name and those attributes whose ids the other lacks; otherwise the row is not shared, as it could act on an
+/// unrelated layer. Records the ids that differ.
 fn shared(rows: &mut Vec<LayerRow>, first: &[Layer], others: &[&[Layer]]) {
+    let first_ids: HashSet<&str> = first.iter().map(|l| l.id.as_str()).collect();
     for (at, layers) in others.iter().enumerate() {
+        let ids: HashSet<&str> = layers.iter().map(|l| l.id.as_str()).collect();
         let mut used: HashSet<&str> = layers.iter().filter(|l| rows.iter().any(|r| r.id == l.id)).map(|l| l.id.as_str()).collect();
         let mut found: Vec<Option<(usize, String)>> = Vec::with_capacity(rows.len());
         let mut kept: Vec<bool> = Vec::with_capacity(rows.len());
@@ -157,13 +161,14 @@ fn shared(rows: &mut Vec<LayerRow>, first: &[Layer], others: &[&[Layer]]) {
             }
             let like = first.iter().find(|l| l.id == row.id).filter(|_| !row.is_master());
             let twin = like.and_then(|like| {
-                layers.iter().find(|l| {
-                    l.master == like.master
-                        && !l.is_master_layer()
-                        && l.info.name == like.info.name
-                        && l.info.attrs == like.info.attrs
-                        && !used.contains(l.id.as_str())
-                })
+                let alike =
+                    |l: &Layer| l.master == like.master && !l.is_master_layer() && l.info.name == like.info.name && l.info.attrs == like.info.attrs;
+                let here = first.iter().filter(|l| alike(l) && !ids.contains(l.id.as_str())).count();
+                let there = layers.iter().filter(|l| alike(l) && !first_ids.contains(l.id.as_str())).count();
+                if here != there {
+                    return None;
+                }
+                layers.iter().find(|l| alike(l) && !first_ids.contains(l.id.as_str()) && !used.contains(l.id.as_str()))
             });
             kept.push(twin.is_some());
             found.push(twin.map(|l| (at + 1, l.id.clone())));
