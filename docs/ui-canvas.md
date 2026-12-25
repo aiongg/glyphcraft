@@ -29,6 +29,8 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **An empty line** goes when one leaves it, without an undo step, and with Backspace (`Stack::sweep`).
 - **Height lines** are all the font has for every letter, on the line in use when it shows them. They have no names there. Their
   color is Metric Lines of the settings, else `Look::level`, under Guide Opacity (`metric_line` in `canvas/tokens.rs`).
+  A line lies outside the letters and touches them: under the baseline and the descender, over the other heights, on whole
+  pixels of the screen (`Stage::height_line`).
 - **A line has a label** over it (`label.rs`). Size, weight, the place on every other axis and line spacing are fields: a click,
   the list and the arrow keys change them there. A drag changes no number: one that begins on the label is that of the canvas
   under it, and draws the selection box. At its left the grip moves the line, at its right it is copied and deleted; the short
