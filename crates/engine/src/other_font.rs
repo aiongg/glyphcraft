@@ -502,7 +502,7 @@ impl Matched<'_> {
 
     /// Takes the letters of `plan` over into `font`, the font [`Matched::now`] on its way to change: at the drawing `only`
     /// of it, or at all of them. `kin` says that both are the same font at different times, so that everything else a
-    /// letter holds comes back with it. Returns the layers whose hints came with them, and the letters with a layer that
+    /// letter holds comes back with it. Returns the layers whose hints and guides came with them, and the letters with a layer that
     /// comes back where another source of the letter stands by now: that layer is left out of interpolation.
     pub(crate) fn take(&self, font: &mut Font, data: &GlyphData, plan: &Plan, only: Option<&str>, kin: bool) -> (Renumbered, Vec<String>) {
         let keyed = image_carry::keyed(self.then);

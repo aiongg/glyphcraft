@@ -649,8 +649,8 @@ pub struct Session {
     active: Option<usize>,
     journal: Vec<(String, Value)>,
     depth: u32,
-    /// The layer sides the running command renumbered the hints of itself, which the hint upkeep leaves alone, and those
-    /// whose paths it combined ([`Session::hints_renumbered`]), by document id, since the last upkeep.
+    /// The layer sides the running command renumbered the hints of itself or put in with their drawing, which the hint upkeep
+    /// leaves alone, those that got their guides that way, and those whose paths it combined ([`Session::hints_renumbered`]), by document id, since the last upkeep.
     renumbered: BTreeMap<u64, glyphcraft_hinting::Renumbered>,
     /// The glyphs the running command renamed since the last hint upkeep, by document id; that compares each with the one
     /// it was.
@@ -1634,14 +1634,19 @@ impl Session {
     }
 
     /// Tells the session what the running command did to layer sides of the active document. It
-    /// renumbered the hints of those in `done` itself, for the edit it made: the next hint upkeep
-    /// ([`Session::keep_hints`]) leaves them alone, and `done.report` is returned with its own. The paths of those
+    /// renumbered the hints of those in `done` itself, for the edit it made, or put them in with their drawing: the next
+    /// hint upkeep ([`Session::keep_hints`]) leaves them alone, and `done.report` is returned with its own. The paths of those
     /// `done` calls merged were combined with each other, which moves instructions on nodes that went.
     /// Steps of a command add to the same lists.
     pub(crate) fn hints_renumbered(&mut self, done: glyphcraft_hinting::Renumbered) {
         if let Some(doc) = self.active().map(|doc| doc.id) {
-            self.renumbered.entry(doc).or_default().extend(done);
+            self.hints_renumbered_in(doc, done);
         }
+    }
+
+    /// [`Session::hints_renumbered`] for document `doc`, active or not.
+    pub(crate) fn hints_renumbered_in(&mut self, doc: u64, done: glyphcraft_hinting::Renumbered) {
+        self.renumbered.entry(doc).or_default().extend(done);
     }
 
     /// Takes a layer of the active document off what [`Session::hints_renumbered`] was told: it is as it was again.
