@@ -54,6 +54,7 @@ use std::sync::Arc;
 use glyphcraft_color::export::has_color_layers;
 use glyphcraft_compile::CompileError;
 use glyphcraft_compile::color::variable::interpolate_color_layers;
+use glyphcraft_components::propagate::{needs_layers, pass_anchors_on};
 use glyphcraft_interp::compat::{check_glyph, scope};
 use glyphcraft_interp::doc_rules::DocRules;
 use glyphcraft_interp::instance::{instance_font_with_notes, instance_glyphs, instance_rules, is_drawn, options_for};
@@ -61,11 +62,8 @@ use glyphcraft_interp::{
     Compat, Designspace, GlyphSources, InterpError, InterpOptions, MAX_AXES, MAX_COORDINATE, MasterPairs, MismatchKind, ModelCache,
 };
 use glyphcraft_model::attach::used_glyph;
-use glyphcraft_model::pinned::is_redirected;
 use glyphcraft_model::smart_stuff::draw_smart_stuff;
-use glyphcraft_model::{
-    Component, Font, Glyph, GlyphTable, Instance, KernFirst, KernTable, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, MasterKerning, Shape,
-};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Instance, KernFirst, KernTable, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, MasterKerning, Shape};
 
 use crate::EngineError;
 
@@ -943,14 +941,6 @@ fn changed_glyphs(old: &Font, new: &Font) -> Changed {
     out
 }
 
-/// Whether a layer of `glyph` has a smart component or one that is drawn from another layer than its own master's. Such a
-/// component needs the layers of its base glyph, and a font at one location has only one of each glyph.
-fn needs_layers(font: &Font, glyph: &Glyph) -> bool {
-    let is_smart = |c: &Component| font.glyph(&c.glyph).is_some_and(|base| !base.info.parts.is_empty());
-    let needs = |l: &Layer, s: &Shape| matches!(s, Shape::Component(c) if is_smart(c) || is_redirected(font, c, l));
-    glyph.layers.iter().any(|l| l.shapes.iter().any(|s| needs(l, s)))
-}
-
 /// The glyphs `names` of `font` alone, with the components that need the layers of their base glyphs drawn as paths in
 /// every layer, before anything is interpolated, as an export has them. `None` when none of the glyphs has one.
 fn parts_drawn(font: &Font, names: &[String]) -> Option<Font> {
@@ -964,6 +954,8 @@ fn parts_drawn(font: &Font, names: &[String]) -> Option<Font> {
     let glyphs = read.iter().filter(|n| seen.insert(n.as_str())).filter_map(|n| font.glyphs.get(n).cloned()).collect();
     let reduced = Font { glyphs: GlyphTable::from_glyphs(glyphs), kerning: Arc::default(), ..Font::clone(font) };
     let (drawn, _) = draw_smart_stuff(&reduced);
+    let mut drawn = drawn.into_owned();
+    pass_anchors_on(&reduced, crate::glyph_data::builtin().ok().as_deref(), &mut drawn, &hosts_in_order);
     let one = |name: &String| if hosts.contains(name.as_str()) { drawn.glyphs.get(name) } else { font.glyphs.get(name) };
     let glyphs = GlyphTable::from_glyphs(names.iter().filter_map(|n| one(n).cloned()).collect());
     Some(Font { glyphs, ..Font::clone(font) })
@@ -978,8 +970,8 @@ fn subset(font: &Font, names: &[String]) -> GlyphTable {
 }
 
 /// What drawing the parts of `hosts` reads: the hosts, their components, and what the hints of all of those attach with its
-/// components. A glyph can be there twice.
-fn parts_read(font: &Font, hosts: &[String]) -> Vec<String> {
+/// components. A glyph can be there twice. A picture of a letter between masters is out of date once one of them changed.
+pub fn parts_read(font: &Font, hosts: &[String]) -> Vec<String> {
     let mut read = with_components(font, hosts);
     let hints = read.iter().filter_map(|n| font.glyphs.get(n)).flat_map(|g| &g.layers).flat_map(|l| l.info.hints.iter());
     let attached: Vec<String> = hints.filter_map(used_glyph).map(|(_, name)| name.to_string()).collect();
@@ -1211,7 +1203,7 @@ impl SessionInterpExt for crate::Session {
 mod tests {
     use glyphcraft_geom::Shape as _;
     use glyphcraft_model::plist::Value;
-    use glyphcraft_model::{Axis, Family, PartProperty, Path, SmartPole, SmartValue, SourceFormat};
+    use glyphcraft_model::{Axis, Component, Family, PartProperty, Path, SmartPole, SmartValue, SourceFormat};
 
     use super::*;
 

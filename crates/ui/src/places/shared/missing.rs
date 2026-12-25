@@ -231,8 +231,7 @@ impl Watch {
         }
         let told = self.ask(&font, &held, cx).map(Arc::new);
         self.doc = doc;
-        self.made_of.clear();
-        parts(&font, &held, 0, &mut self.made_of);
+        self.made_of = parts(&font, &held);
         self.font = Some(font);
         self.keep(ctx, cx.slot, told);
         self.told.clone()
@@ -313,8 +312,7 @@ impl Watch {
     /// of with such a fault. The engine says which styles lose by it (`breaks`); without a style to look at, the weights
     /// between are meant.
     fn distorted(&self, font: &Font, held: &Glyph, cx: &mut PlaceCx<'_>) -> Option<Told> {
-        let mut made_of = Vec::new();
-        parts(font, font.glyph(&held.name)?, 0, &mut made_of);
+        let made_of = parts(font, font.glyph(&held.name)?);
         for about in made_of.iter().take(MAX_PARTS) {
             let causes = causes(about, cx);
             let between = !has_styles(font);

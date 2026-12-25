@@ -60,9 +60,7 @@ impl Kept {
     }
 
     fn new(font: &Font, glyph: &Arc<Glyph>, turn: u64, art: Option<Arc<ColorArt>>) -> Kept {
-        let mut made_of = Vec::new();
-        parts(font, glyph, 0, &mut made_of);
-        Kept { turn, made_of, art }
+        Kept { turn, made_of: parts(font, glyph), art }
     }
 }
 
