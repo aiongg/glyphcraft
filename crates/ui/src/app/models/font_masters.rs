@@ -101,12 +101,12 @@ fn shared(mut values: impl Iterator<Item = f64>) -> Option<f64> {
 }
 
 /// `exports`: the selected entries of the Exports list; `None` while another tab shows, which leaves the designspace out.
-pub fn project(font: &Font, view: &MastersTabView, exports: Option<&[usize]>) -> MastersTabModel {
+pub fn project(font: &Font, doc: u64, view: &MastersTabView, exports: Option<&[usize]>) -> MastersTabModel {
     let count = font.masters.len().min(MAX_MASTERS);
     if count == 0 {
         return MastersTabModel::default();
     }
-    let mut selected: Vec<usize> = view.selected.iter().copied().filter(|i| *i < count).collect();
+    let mut selected = view.selected.places(doc, font.masters.iter().take(count).map(|m| m.id.clone()));
     if selected.is_empty() {
         selected.push(0);
     }
@@ -166,7 +166,7 @@ pub fn project(font: &Font, view: &MastersTabView, exports: Option<&[usize]>) ->
             .enumerate()
             .map(|(at, n)| (n.name.clone(), shared(chosen.iter().map(|m| m.number_values.get(at).copied().unwrap_or_default()))))
             .collect(),
-        designspace: exports.map(|exports| super::designspace::project(font, view, &selected, exports)).unwrap_or_default(),
+        designspace: exports.map(|exports| super::designspace::project(font, view.shown_axes(doc, font), &selected, exports)).unwrap_or_default(),
         selected,
     }
 }

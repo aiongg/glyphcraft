@@ -16,7 +16,7 @@ use egui::{Align, Layout, Rect, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::fontinfo::rows::RowKind;
 use glyphcraft_engine::fontinfo::{Scope, catalog, fields as known};
 use glyphcraft_engine::language_list::folded;
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, StyleId};
 use serde_json::{Value, json};
 
 use super::fields::{self, Fields};
@@ -33,6 +33,7 @@ use crate::panels::font_info::{font_lists as lists_view, tools_menu};
 use crate::places::frame::finds::{Thing, Typed, field_of};
 use crate::places::kit::panel::{self, Button, Choice, FindPick, IconButton, List, Number, Row, Section, Segment, Text, Turn};
 use crate::places::kit::{self, Icon, Way};
+use crate::places::shared::doc::Doc;
 use crate::places::tokens::{Look, font, part};
 use crate::places::{PlaceCx, inset};
 use crate::shell::font_info::Target;
@@ -77,6 +78,17 @@ enum Which {
     One(usize),
 }
 
+/// What was chosen in one document: a master by its id or a style by its number, or `None` for all.
+type Held<K> = Option<(u64, Option<K>)>;
+
+/// The place of what is `held` in the list `all` of the document `doc`. `None` when nothing is, or the font has it no longer.
+fn which<K: PartialEq>(held: &Held<K>, doc: u64, mut all: impl Iterator<Item = K>) -> Option<Which> {
+    match held.as_ref().filter(|(of, _)| *of == doc)? {
+        (_, None) => Some(Which::All),
+        (_, Some(one)) => all.position(|key| key == *one).map(Which::One),
+    }
+}
+
 /// Something that can be added.
 struct Add {
     key: &'static str,
@@ -106,8 +118,8 @@ pub struct More {
     /// Whose parameters show; those of the font at first.
     scope: Option<Scope>,
     /// The chosen master and style. Without a choice it is the held master, and the first style.
-    master: Option<Which>,
-    style: Option<Which>,
+    master: Held<String>,
+    style: Held<StyleId>,
     /// For a scope and a language.
     adds: Option<Adds>,
     shown: Option<Rc<Rows>>,
@@ -178,17 +190,33 @@ fn key_of(key: &str, nth: usize) -> String {
 }
 
 impl More {
-    /// Shows whose details `at` is about.
-    pub fn go(&mut self, at: &Where) {
+    /// Shows whose details `at` is about, in the font `doc`.
+    pub fn go(&mut self, at: &Where, doc: &Doc) {
         self.scope = at.scope.or(self.scope);
-        if let Some(target) = at.target {
-            match self.scope {
-                Some(Scope::Master) => self.master = Some(Which::One(target)),
-                Some(Scope::Instance) => self.style = Some(Which::One(target)),
-                _ => {}
-            }
+        if let (Some(target), Some(scope)) = (at.target, self.scope) {
+            self.hold(doc, scope, Which::One(target));
         }
         self.turned();
+    }
+
+    /// Chooses a master or a style, as `scope` says. A place the font lacks changes nothing.
+    fn hold(&mut self, doc: &Doc, scope: Scope, chosen: Which) {
+        let font = &doc.font;
+        match (scope, chosen) {
+            (Scope::Font, _) => {}
+            (Scope::Master, Which::All) => self.master = Some((doc.id, None)),
+            (Scope::Instance, Which::All) => self.style = Some((doc.id, None)),
+            (Scope::Master, Which::One(at)) => {
+                if let Some(master) = font.masters.get(at) {
+                    self.master = Some((doc.id, Some(master.id.clone())));
+                }
+            }
+            (Scope::Instance, Which::One(at)) => {
+                if let Some(style) = font.instances.get(at) {
+                    self.style = Some((doc.id, Some(style.style_id)));
+                }
+            }
+        }
     }
 
     /// Others show from now on.
@@ -199,20 +227,24 @@ impl More {
 
     /// The masters or styles the rows are of; `None` where the font has none.
     fn target(&self, cx: &PlaceCx<'_>, scope: Scope) -> Option<Target> {
-        let font = &cx.view.doc.font;
+        let (doc, font) = (cx.view.doc.id, &cx.view.doc.font);
         let (count, which) = match scope {
             Scope::Font => return Some(Target::font()),
             Scope::Master => {
                 let held = cx.view.doc.weights.get(cx.view.weight).and_then(|weight| weight.nearest());
                 let held = held.and_then(|id| font.masters.iter().position(|master| master.id == id));
-                (font.masters.len(), self.master.unwrap_or(Which::One(held.unwrap_or(0))))
+                let chosen = which(&self.master, doc, font.masters.iter().map(|m| m.id.clone()));
+                (font.masters.len(), chosen.unwrap_or(Which::One(held.unwrap_or(0))))
             }
-            Scope::Instance => (font.instances.len(), self.style.unwrap_or(Which::One(0))),
+            Scope::Instance => {
+                let chosen = which(&self.style, doc, font.instances.iter().map(|i| i.style_id));
+                (font.instances.len(), chosen.unwrap_or(Which::One(0)))
+            }
         };
         let indices = match which {
             _ if count == 0 => return None,
             Which::All => (0..count).collect(),
-            Which::One(at) => vec![at.min(count - 1)],
+            Which::One(at) => vec![at],
         };
         Some(Target { scope, indices })
     }
@@ -356,11 +388,7 @@ impl More {
         let now = if whole { Which::All } else { Which::One(target.first()) };
         let rect = panel::row(ui, title.as_str());
         if let Some(picked) = List::new(title.as_str(), Some(&now), &choices).show(ui, rect) {
-            if target.scope == Scope::Master {
-                self.master = Some(picked);
-            } else {
-                self.style = Some(picked);
-            }
+            self.hold(&cx.view.doc, target.scope, picked);
             self.turned();
         }
     }
@@ -603,7 +631,25 @@ fn refusal(row: &RowModel, value: &Value) -> Option<String> {
 mod tests {
     use glyphcraft_engine::fontinfo::Scope;
 
-    use super::{Tongue, Typed, all};
+    use super::{Tongue, Typed, Which, all, which};
+
+    /// The rows stay those of the master or style that was chosen, whatever comes before it, and are of none in another font.
+    #[test]
+    fn what_was_chosen_is_found_by_what_it_is() {
+        let (one, whole) = (Some((1, Some('b'))), Some((1, None)));
+        let cases = [
+            (one, 1, "abc", Some(Which::One(1))),
+            (one, 1, "bac", Some(Which::One(0))),
+            (one, 1, "ac", None),
+            (one, 2, "abc", None),
+            (whole, 1, "abc", Some(Which::All)),
+            (whole, 2, "abc", None),
+            (None, 1, "abc", None),
+        ];
+        for (held, doc, now, place) in cases {
+            assert_eq!(which(&held, doc, now.chars()), place, "{held:?} in {now} of {doc}");
+        }
+    }
 
     /// Every scope takes each name once, and a parameter is found by what other programs call it.
     #[test]

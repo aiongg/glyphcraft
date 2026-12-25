@@ -484,7 +484,7 @@ fn shown_instance(app: &GlyphCraftApp) -> Option<InstanceKey> {
         return None;
     }
     let doc = app.session.active()?;
-    let selected = crate::app::models::font_exports::shown_selection(&app.view.font_info.exports.selected, doc.font.instances.len());
+    let selected = crate::app::models::font_exports::shown_exports(&app.view.font_info.exports.selected, doc.id, &doc.font);
     match selected.as_slice() {
         [one] => Some((doc.id, doc.revision, *one)),
         _ => None,
