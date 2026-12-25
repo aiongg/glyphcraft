@@ -1219,6 +1219,10 @@ on, so the engine track, where oracles prove correctness, goes first.
 
 ## Shipped so far
 
+- **MOCK.3, small controls of the drawing** (not built or tested yet): the set With issues in Glyph Sets (the glyphs Checks found
+  a fault in); how many glyphs are selected, under the grid; "No Unicode value" in New Glyph; Batch Edit for the glyph set Glyphs
+  shows; Commercial among the licenses; one allowed device removed in Settings (`settings.resetTrustedDevices {device}`); Copy
+  Groups from Font… in the menu of Kerning, with or without the pairs, one undo step.
 - **SMOOTH.1, super-smooth nodes between two curves** (M3.27): a marked node stays where it is drawn, and the outline passes the line
   between its two handles where the curvature of both curves is equal, while one drags, between masters and in every export.
   `path.toggleSuperSmooth` (`Alt+Shift+Return`, `Shift`+double-click, the node menu, Properties). The canvas draws a star, the drawn
