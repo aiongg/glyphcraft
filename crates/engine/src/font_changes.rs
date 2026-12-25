@@ -9,6 +9,7 @@
 //!
 //! The list holds fonts, so only a host that asked for it has one ([`Session::report_font_changes`]).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_model::{Font, Renamed};
@@ -81,17 +82,33 @@ impl FontChange {
     }
 }
 
-/// The changes nobody took yet, for a host that asked for them.
+/// What a host that asked for it is told of.
 #[derive(Debug, Default)]
-pub(crate) struct Changes(Option<Vec<FontChange>>);
+pub(crate) struct Changes {
+    /// The changes nobody took yet.
+    list: Option<Vec<FontChange>>,
+    /// The glyphs the running command renamed, by document id, over all its steps.
+    renamed: HashMap<u64, GlyphRenames>,
+}
 
 impl Changes {
     pub(crate) fn wanted(&self) -> bool {
-        self.0.is_some()
+        self.list.is_some()
+    }
+
+    pub(crate) fn begin_command(&mut self) {
+        self.renamed.clear();
+    }
+
+    /// The running command renamed glyphs of `document`, also by taking a step back or making it again.
+    pub(crate) fn renamed(&mut self, document: u64, renames: &[Renamed]) {
+        if self.wanted() && !renames.is_empty() {
+            self.renamed.entry(document).or_default().add(renames);
+        }
     }
 
     pub(crate) fn note(&mut self, change: FontChange) {
-        let Some(list) = &mut self.0 else { return };
+        let Some(list) = &mut self.list else { return };
         let full = list.len() >= MAX_CHANGES;
         if let Some(last) = list.last_mut().filter(|last| last.document == change.document) {
             // Each preview starts from the same font, so the last one says it all.
@@ -119,14 +136,14 @@ impl Session {
     /// From now on the session lists what becomes of the fonts, for [`Session::take_font_changes`].
     pub fn report_font_changes(&mut self) {
         if !self.font_changes.wanted() {
-            self.font_changes = Changes(Some(Vec::new()));
+            self.font_changes.list = Some(Vec::new());
         }
     }
 
     /// What became of the fonts since the last call, oldest first, also of documents that were closed since. Nothing for a
     /// host that never called [`Session::report_font_changes`].
     pub fn take_font_changes(&mut self) -> Vec<FontChange> {
-        self.font_changes.0.as_mut().map(std::mem::take).unwrap_or_default()
+        self.font_changes.list.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
     /// Tells what a command, or an edit a host made itself, made of the documents, which were `before` it.
@@ -136,7 +153,7 @@ impl Session {
         }
         for doc in &self.docs {
             let Some(old) = before.iter().find(|old| old.id == doc.id).filter(|old| !Arc::ptr_eq(&old.font, &doc.font)) else { continue };
-            let renames = self.renamed.get(&doc.id).map(GlyphRenames::pairs).unwrap_or_default();
+            let renames = self.font_changes.renamed.get(&doc.id).map(GlyphRenames::pairs).unwrap_or_default();
             let change = FontChange::made(doc, Arc::clone(&old.font), renames, old.last_step_change());
             self.font_changes.note(FontChange { kind, ..change });
         }

@@ -170,7 +170,7 @@ fn step_through(s: &mut Session, p: &Value, redoing: bool) -> Result<Value> {
     let mut out = serde_json::Map::new();
     out.insert(key.into(), labels_json(&labels));
     out.insert("revision".into(), json!(doc.revision));
-    s.renamed.entry(id).or_default().add(&renamed.pairs());
+    s.font_changes.renamed(id, &renamed.pairs());
     Ok(Value::Object(out))
 }
 

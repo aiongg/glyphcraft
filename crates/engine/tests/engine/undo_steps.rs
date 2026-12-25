@@ -540,6 +540,9 @@ fn a_host_is_told_of_every_change_of_a_font_once() {
     assert_eq!(told(&mut s), [(ChangeKind::Undo, one("a.y", "a"), 2), (ChangeKind::Redo, one("a", "a.x"), 1)]);
 
     let add = |glyph: &str| json!({"command": "anchor.add", "params": {"glyph": glyph, "x": 0, "y": 0}});
+    let rename = json!({"command": "glyph.rename", "params": {"glyph": "f", "newName": "f.x", "updateInfo": false}});
+    run(&mut s, "command.batch", json!({"label": "renames first", "steps": [rename, add("b"), add("c")]}));
+    assert_eq!(told(&mut s), [(ChangeKind::Edit, one("f", "f.x"), 1)]);
     run(&mut s, "command.batch", json!({"label": "two", "steps": [add("b"), add("c")]}));
     s.execute("command.batch", &json!({"label": "fails", "steps": [add("d"), add("no such glyph")]})).unwrap_err();
     run(&mut s, "edit.history", json!({}));
