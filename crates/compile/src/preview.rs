@@ -195,7 +195,10 @@ impl Stages {
         let data = crate::compile_glyph_data(&options);
         let automatic = data.as_ref().filter(|_| writes_anew(&source.features, resolved.format, &resolved.params)).and_then(|data| {
             let names: Vec<String> = glyphs.iter().map(|g| g.name.clone()).collect();
-            let written = options.automatic.written(&source, data, Some(&names))?;
+            // The font of a master is the document's own.
+            let own = matches!(target, Target::Master(_)) && !source_filtered;
+            let automatic = if own { options.automatic.clone() } else { options.automatic.aside() };
+            let written = automatic.written(&source, data, Some(&names))?;
             Some((names, written))
         });
         let stored = Arc::clone(&source.features);

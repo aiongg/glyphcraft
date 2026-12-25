@@ -53,6 +53,10 @@ exports right. The font's stored code stays as it is, and the Features tab shows
 code; one in automatic code that differs from the stored code has no place, and its message starts with the entry's name.
 `crates/compile/src/automatic.rs` keeps the last code written and says what it goes by.
 
+A question of the window never writes automatic code. After an edit that may change it (an added anchor, component or
+kerning pair, a drawing the code goes by) the last compile still counts, and the window compiles again once the document
+stands still. It does so too after any other change that the last compile no longer describes, such as a renamed glyph.
+
 Every export command and the code editor's compile read `include` files from the same folder: the
 folder that holds the UFO (for a designspace, its first UFO), else the source file's folder. Under
 an automation read root, an include is resolved to its real path and checked before it is opened.
