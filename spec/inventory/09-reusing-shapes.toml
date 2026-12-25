@@ -101,7 +101,7 @@ params = "{glyph: name, layer?: id, shapes?: [indices], name?: string, masters?:
 context = ["canvas"]
 area = "components"
 milestone = "M6"
-summary = "Moves the selected paths and components of a layer into a new glyph with the given name and puts a component referencing that glyph in their place. In the UI it first asks for the name, then appends the new glyph to the current Edit View tab and makes it the active glyph. Also offered in the canvas context menu."
+summary = "Moves the selected paths and components of a layer into a new glyph with the given name and puts a component referencing that glyph in their place. In the UI it first asks for the name, then appends the new glyph to the current Edit View tab and makes it the active glyph. Also offered in the canvas context menu. Every master whose shapes and node types match those of the layer changes, for scripts, the CLI and MCP as in the window; one that is built differently stays as it is and is listed in `skipped`, since the same index may be another shape there. `masters: own` changes the layer alone."
 ref = "Reusing Shapes › Components › Turning Paths into Components"
 status = "handbook"
 notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 16:09–16:21: offered in the canvas context menu; it asks for a name and then the selected paths are replaced by a component. Not shown: the Glyph menu entry, the new glyph being added to the tab. At the same point the dialog says the change applies to all master layers (dialog.componentFromSelection)."

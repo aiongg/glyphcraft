@@ -226,11 +226,19 @@ says how each goes to the other masters.
 | Works on an alternate | what builds goes to the alternates of the same range |
 
 - A master that is built differently is left alone, and the message names it. No command takes a part of it by its place in
-  the list, which may be another shape there.
+  the list, which may be another shape there. A master that matches but can't take the change is left alone and named
+  too; the others get it.
+- Anchors are found by their name, corner, cap and segment components and brushes by the node they sit on. A master that has
+  the added anchor already gets no second one.
+- Convert to Quadratic and Correct Path Direction are worked out once for all masters that match, so they still match afterwards.
+- With several glyphs the message counts glyphs: "Extremes added in 10 of 12 glyphs, 3 masters. Bold doesn’t match in a and b."
+- Backspace while a path is being drawn takes back its last node where it is drawn, and nothing is said of the masters.
 - The Knife with Edit All Masters cuts the same segments at the same share of their length, not along the same line.
 - "In Regular Only", with the name of the master in use, is the second way: a submenu at the end of Glyph, Path and the
-  context menu, Alt or a right click on a button, a button in the message. Its parameter is `matchLayers: false`, which a panel
-  that repairs one master sends as well.
+  context menu, and Alt or a right click on a button. Its parameter is `matchLayers: false`, which a panel that repairs one
+  master sends as well. The message then has the way back to all: "Decompose Glyph in All Masters".
+- A panel in which one chooses the masters (Batch Edit, the size of a corner) sends its batch with `everyMaster: false`: the steps
+  go to the layers they name and to no other, also when that is a single one.
 - Scripts, the CLI, MCP and the control channel are not touched by this: a command there changes the layers it names, unless
   its `command.batch` asks for `everyMaster`.
 
