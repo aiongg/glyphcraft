@@ -556,7 +556,7 @@ fn commit_value(s: &mut Session, v: &Value) -> Result<Value> {
     let (g, l) = glyph_layer(&p, font)?;
     let value = glyph_metric(font, g, l, f).map_err(|e| p.bad(e.to_string()))?;
     let key = shown_key(font, g, l, f).map(|(_, _, shown)| shown);
-    let derived = glyphcraft_spacing::derived_field(font, &s.glyph_data()?, g, l, f);
+    let derived = glyphcraft_spacing::derived_field(font, &*s.glyph_data()?, g, l, f);
     let current = KeyedValue { value, key, derived };
     let shown = match (&current.key, current.value) {
         (Some(key), Some(n)) if derived => format!("{key} ({})", format_number(n)),
@@ -577,7 +577,7 @@ fn evaluate_metrics_key(s: &mut Session, v: &Value) -> Result<Value> {
     match parse_field(text, field, |n| font.glyph(n).is_some()).map_err(|e| p.bad(format!("`key`: {e}")))? {
         glyphcraft_spacing::Entry::Number(n) => Ok(json!({"value": n, "key": null, "scope": null})),
         glyphcraft_spacing::Entry::Key(k) => {
-            let value = glyphcraft_spacing::evaluate_key_with(font, &s.glyph_data()?, Some(&KeyInterp::default()), &g.name, &l.id, field, &k)
+            let value = glyphcraft_spacing::evaluate_key_with(font, &*s.glyph_data()?, Some(&KeyInterp::default()), &g.name, &l.id, field, &k)
                 .map_err(|e| p.bad(format!("`key`: {e}")))?;
             Ok(json!({"value": value, "key": k.display(), "scope": scope_name(k.scope)}))
         }
