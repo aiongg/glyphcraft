@@ -350,7 +350,7 @@ fn commands(ui: &Ui, app: &GlyphCraftApp, out: &mut Vec<Thing>) {
         if !runs || seen.contains(&id) || every_master::left_out(id) || menu_alternates::row_taken_by_dialog(id) {
             return;
         }
-        let label = menu_labels::label(id, label, &[]);
+        let label = menu_labels::label(id, label, &[], true);
         let label = names::label(id, &label);
         let name = Named { shown: t.command(id, &label).into_owned(), english: label.to_string() };
         let menu: Vec<_> = menu.iter().map(|part| names::words(part)).collect();
