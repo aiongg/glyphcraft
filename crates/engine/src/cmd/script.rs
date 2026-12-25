@@ -259,8 +259,12 @@ fn load(s: &mut Session, p: &Params, spec: &Value) -> Result<Loaded> {
 }
 
 /// Reads the macro file `name`. Its bytes are taken from `left`, what a run may still read of its
-/// [`MAX_MACRO_RUN_BYTES`].
+/// [`MAX_MACRO_RUN_BYTES`]; once a file does not fit any more, none is read.
 pub(super) fn read_file(p: &Params, name: &str, left: Option<&mut usize>) -> Result<LoadedMacro> {
+    let over = || p.bad(format!("{name}: the macro reads more than {} MiB of macro files in all", MAX_MACRO_RUN_BYTES >> 20));
+    if left.as_ref().is_some_and(|left| **left == 0) {
+        return Err(over());
+    }
     if name.len() > MAX_MACRO_TEXT || !(macros::is_macro_file(name) || name.contains(['/', '\\'])) {
         return Err(p.bad(format!("there is no macro named {name:?} in the Macros folder")));
     }
@@ -269,9 +273,11 @@ pub(super) fn read_file(p: &Params, name: &str, left: Option<&mut usize>) -> Res
     crate::file_access::check_read(path).map_err(|e| p.bad(e))?;
     let bytes = macros::read_macro_file(path).map_err(|e| p.bad(format!("{name}: {e}")))?;
     if let Some(left) = left {
-        *left = left
-            .checked_sub(bytes.len())
-            .ok_or_else(|| p.bad(format!("{name}: the macro reads more than {} MiB of macro files in all", MAX_MACRO_RUN_BYTES >> 20)))?;
+        let rest = left.checked_sub(bytes.len());
+        *left = rest.unwrap_or(0);
+        if rest.is_none() {
+            return Err(over());
+        }
     }
     let m = Macro::parse(&bytes).map_err(|e| p.bad(format!("{name}: {e}")))?;
     let key = std::fs::canonicalize(path).map_or_else(|_| name.to_string(), |c| c.display().to_string());

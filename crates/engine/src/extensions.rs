@@ -738,12 +738,14 @@ const INDEX_PARAMS: &[(&str, &str)] = &[("pluginManager.install", "index")];
 /// (`compareFamily.report`) a number is a position, which means the same in another session.
 const ID_LISTS: &[(&str, &str)] = &[("app.closePlan", "documents"), ("app.closePlan", "projects"), ("file.close", "discard")];
 
-/// Whether the parameter `key` of `command` with this `value` names open documents or projects by the ids this session
-/// gave them: a number in `document` or `project`, which every command reads as an id, or in one of the [`ID_LISTS`]. A
+/// Whether the parameter `key` of `command` with this `value` names open documents, projects or tabs by the ids this session
+/// gave them: a number in `document` or `project`, which every command reads as an id, or in one of the [`ID_LISTS`], and
+/// the `tab` of a window ([`crate::text_session::WINDOW_TAB`]). A
 /// title, a path, a position and `true` mean the same in another session and stay.
 fn names_session_ids(command: &str, key: &str, value: &Value) -> bool {
     match key {
         "document" | "project" => value.is_number(),
+        "tab" => crate::text_session::is_window_tab(value),
         _ => ID_LISTS.contains(&(command, key)) && value.as_array().is_some_and(|ids| ids.iter().any(Value::is_number)),
     }
 }

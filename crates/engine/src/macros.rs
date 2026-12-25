@@ -1059,6 +1059,17 @@ pub fn poll(ext: &mut ExtensionState) -> bool {
     ext.sync_macros(files, stamps)
 }
 
+/// Reads the session's Macros folder and the record of installed macros again, whatever the last poll saw: the files of a run
+/// that failed were put back, and the list has what it wrote.
+pub(crate) fn read_again(ext: &mut ExtensionState) {
+    let Some(dir) = ext.macros_dir.clone() else { return };
+    let (stamps, files) = read_folder(&dir);
+    ext.sync_macros(files, stamps);
+    if let Ok(installs) = crate::extensions::read_macro_installs(&dir) {
+        ext.macro_installs = installs;
+    }
+}
+
 /// Compares two labels as the Script menu sorts them: ignoring case, with runs of digits in
 /// numeric order (`Step 2` before `Step 10`).
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
