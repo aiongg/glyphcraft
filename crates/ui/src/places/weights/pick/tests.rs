@@ -363,7 +363,6 @@ fn what_is_marked_written_opened_and_deleted_is_one_thing_after_every_step() {
         &[(Picture("m06"), "m06"), (DropMaster("m05"), "m06"), (Undo, "m06"), (DropMaster("m03"), "m06")],
         // The picked master itself is taken out: one stands between masters then, or at the last one that is left.
         &[(Master("m02"), "m02"), (Trash, NONE), (Undo, "m02"), (Redo, NONE), (Master("m01"), "m01")],
-        &[(Picture("m06"), "m06"), (Trash, "m01"), (Undo, "m01")],
         &[(DropMaster("m04"), ANY), (DropMaster("m06"), ANY), (Master("m02"), "m02"), (Trash, "m01"), (Undo, ANY)],
         // The views of a glyph and of a word.
         &[
@@ -385,13 +384,18 @@ fn what_is_marked_written_opened_and_deleted_is_one_thing_after_every_step() {
     // Edit moves its line under a screen that is linked to it.
     let led: &[&[(Step, &str)]] = &[
         &[(Picture("m06"), "m06"), (Line(900.0, 18.0), "m02"), (Line(100.0, 18.0), "m01")],
+        &[(Picture("m06"), "m06"), (Trash, "m01"), (Undo, "m01")],
         &[(Style("Medium"), "Medium"), (Line(900.0, 18.0), "Bold"), (Line(500.0, 18.0), "Medium"), (Line(300.0, 18.0), NONE)],
         &[(Mode(super::super::Mode::Letter), "m01"), (Column(900.0), "m02"), (Line(900.0, 18.0), "m02"), (Line(100.0, 18.0), "m01")],
         &[(Mode(super::super::Mode::Word), "m01"), (Column(900.0), "m02"), (Line(900.0, 18.0), "m02"), (Line(100.0, 18.0), "m01")],
         &[(Picture("m06"), "m06"), (Hide, NONE), (Line(900.0, 18.0), NONE), (Line(100.0, 18.0), NONE), (Back, "m01")],
     ];
     // A screen with a place of its own keeps it, and what was picked there.
-    let own: &[&[(Step, &str)]] = &[&[(Picture("m06"), "m06"), (Line(900.0, 18.0), "m06"), (Line(500.0, 18.0), "m06")]];
+    let own: &[&[(Step, &str)]] = &[
+        &[(Picture("m06"), "m06"), (Line(900.0, 18.0), "m06"), (Line(500.0, 18.0), "m06")],
+        // It went to the picture's place, where nothing is drawn then.
+        &[(Picture("m06"), "m06"), (Trash, NONE), (Undo, "m06")],
+    ];
     for (linked, tables) in [(true, [both, led]), (false, [both, own])] {
         for steps in tables.into_iter().flatten() {
             let (mut t, view) = window(linked);
