@@ -344,6 +344,28 @@ pub fn write_together<T>(write: impl FnOnce() -> Result<T>) -> Result<T> {
     undone(glyphcraft_format::rollback::atomic(write))
 }
 
+/// Why a save failed ([`save_together`]).
+pub(crate) struct FailedSave {
+    /// Says also what became of the files that were in place already.
+    pub error: EngineError,
+    /// Whether every file on the disk is as it was before the save.
+    pub undone: bool,
+}
+
+/// [`write_together`] for the files of one save, whose error also says that those already in place were put back.
+pub(crate) fn save_together<T>(write: impl FnOnce() -> Result<T>) -> std::result::Result<T, FailedSave> {
+    let (run, put) = glyphcraft_format::written::collect(|| glyphcraft_format::rollback::atomic(write));
+    run.map_err(|(e, left)| {
+        let undone = left.is_empty();
+        let error = if undone && !matches!(e, EngineError::Cancelled) && put.files.iter().any(|file| !output::diverted(file)) {
+            EngineError::Io(format!("{e}; the files this save had written already were put back as they were"))
+        } else {
+            naming(e, &left)
+        };
+        FailedSave { error, undone }
+    })
+}
+
 /// Creates the request's `outputDir` when it is missing. Answers the folders this call created,
 /// deepest first, for [`remove_created`].
 pub fn create_output_dir(req: &OutputRequest) -> Result<Vec<PathBuf>> {
@@ -541,12 +563,11 @@ pub fn commit(staged: &[Staged]) -> Result<()> {
 
 /// The error of a failed [`glyphcraft_format::rollback::atomic`] run, naming what was not put back.
 fn undone<T>(run: std::result::Result<T, (EngineError, Vec<glyphcraft_format::rollback::Left>)>) -> Result<T> {
-    run.map_err(|(e, left)| {
-        if left.is_empty() {
-            return e;
-        }
-        EngineError::Io(format!("{e}; {}", glyphcraft_format::rollback::names(&left)))
-    })
+    run.map_err(|(e, left)| naming(e, &left))
+}
+
+fn naming(e: EngineError, left: &[glyphcraft_format::rollback::Left]) -> EngineError {
+    if left.is_empty() { e } else { EngineError::Io(format!("{e}; {}", glyphcraft_format::rollback::names(left))) }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -598,6 +619,52 @@ pub fn discard(_: &[Staged]) {}
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+
+    /// The error of a failed save says whether what it had written is back, and where the original is of what is not.
+    #[test]
+    fn a_failed_save_says_what_became_of_its_files() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-save-together-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("in")).unwrap();
+        let (old, new) = (dir.join("in/old"), dir.join("in/new"));
+        std::fs::write(&old, "old").unwrap();
+        let stop = || EngineError::Io("the third failed".into());
+        let both = || -> Result<()> {
+            glyphcraft_format::write_atomic(&old, b"changed")?;
+            Ok(glyphcraft_format::write_atomic(&new, b"changed")?)
+        };
+
+        let failed = save_together(|| both().and_then(|()| Err::<(), _>(stop()))).err().unwrap();
+        assert!(failed.undone && failed.error.to_string().ends_with("put back as they were"), "{}", failed.error);
+        assert_eq!(std::fs::read(&old).unwrap(), b"old");
+        assert!(!new.exists());
+
+        let nothing = save_together(|| Err::<(), _>(stop())).err().unwrap();
+        assert!(nothing.undone);
+        assert_eq!(nothing.error.to_string(), stop().to_string(), "nothing was written");
+
+        let cancelled = save_together(|| both().and_then(|()| Err::<(), _>(EngineError::Cancelled))).err().unwrap();
+        assert!(cancelled.undone && matches!(cancelled.error, EngineError::Cancelled));
+        assert_eq!(std::fs::read(&old).unwrap(), b"old");
+
+        // Another program writes one of them before the save fails.
+        let failed = save_together(|| {
+            both()?;
+            std::fs::write(&old, "another program's").unwrap();
+            Err::<(), _>(stop())
+        })
+        .err()
+        .unwrap();
+        let error = failed.error.to_string();
+        assert!(!failed.undone && !new.exists(), "{error}");
+        assert_eq!(std::fs::read(&old).unwrap(), b"another program's");
+        let kept = std::fs::read_dir(&dir).unwrap().chain(std::fs::read_dir(dir.join("in")).unwrap()).map(|e| e.unwrap().path());
+        let kept: Vec<_> = kept.filter(|path| path.extension().is_some_and(|e| e == "old")).collect();
+        let [kept] = kept.as_slice() else { panic!("{kept:?}") };
+        assert_eq!(std::fs::read(kept).unwrap(), b"old");
+        assert!(error.contains("could not be put back") && error.contains(&*kept.to_string_lossy()), "{error}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn output_names_and_no_clobber() {
