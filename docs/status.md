@@ -1649,6 +1649,8 @@ lose data.
 | The vendor-names scanner does not see through `concat!` or string escapes | `xtask/src/brands.rs` | when it matters |
 | No font-wide work budget for rasterising in the file checks, for drawing every glyph in the static-instancing check, or for the CFF glyph reading each hinting check repeats | `crates/audit` | a check package |
 | An embedded image or SVG file is not checked to be the format its table expects | `crates/engine` (assets) | M11.8, M11.10 |
+| After Fix All, "New" leaves out a check with a cap that finds more than 100 results: its one summary is a note | `crates/ui` (`places/edit/checks/digest.rs`) | when it matters |
+| A repair that changes a glyph and settles none of its faults counts in "Fixed in N glyphs"; "Faults left" is told as well | `crates/ui` (`places/edit/checks/digest.rs`), `audit.fix` | when it matters |
 
 ## Waiting on the owner
 
