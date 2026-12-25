@@ -578,6 +578,10 @@ fn a_glyph_built_with_the_letter_keeps_its_hold_or_stands_on_the_new_accent() {
             anchor(f, "hat", "_top", 0.0, 0.0);
             anchor(f, with_top, "top", 200.0, if with_top == "acutecomb" { 680.0 } else { 700.0 });
             set_parts(f, "zz", &["eacute", "hat"]);
+            for id in &ids {
+                let aligned = glyphcraft_engine::components::align::align_layer(f, "zz", id).unwrap().unwrap();
+                *f.glyph_mut("zz").unwrap().layer_mut(id).unwrap() = aligned;
+            }
             Ok(())
         })
         .unwrap();

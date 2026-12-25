@@ -12,8 +12,8 @@ use glyphcraft_model::{Font, Layer, Shape};
 
 /// What a command changes in a glyph.
 pub(super) enum Change<'a> {
-    /// A part has another glyph, at the same place in the list of shapes.
-    Part,
+    /// Parts have the glyph `to` for another one, at the same place in the list of shapes.
+    Part { to: &'a str },
     /// The glyph `letter` got the mark `form`, or has it for another form.
     Mark { letter: &'a str, form: &'a str },
 }
@@ -28,8 +28,7 @@ impl Change<'_> {
         for at in 0..was.by.len().max(now.by.len()) {
             let (Some(old), Some(new)) = (was.by.get(at), now.by.get(at)) else { return false };
             match self {
-                Change::Part if old.shape != new.shape => return false,
-                Change::Part if old.glyph != new.glyph => return true,
+                Change::Part { to } if new.glyph == *to => return true,
                 Change::Mark { letter, form } if host == *letter => {
                     if new.glyph == *form {
                         return true;

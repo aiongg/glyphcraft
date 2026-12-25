@@ -7,7 +7,8 @@
 //! anchor, lock. A glyph is taken whole or left whole: one layer that cannot take the new part leaves every layer of
 //! the glyph as it was. So is a glyph with which another one is built that would lose the anchor one of its parts stands on
 //! ([`super::holds`]). Backup layers and backgrounds change with the others and are not checked, since nobody draws from
-//! them, except that no glyph ever contains itself.
+//! them, except that no glyph gets itself as a component, directly or through others, or as a corner, cap,
+//! segment component or brush of its own.
 
 use std::collections::HashSet;
 
@@ -248,7 +249,7 @@ impl Swap<'_> {
 
     fn all_held(&self, next: &Font, name: &str) -> std::result::Result<(), String> {
         let (from, to) = (self.from, self.to);
-        if let Some(lost) = lost_hold(&Change::Part, self.font, next, name)? {
+        if let Some(lost) = lost_hold(&Change::Part { to }, self.font, next, name)? {
             return Err(if lost.swapped && lost.is_free() {
                 format!("`{to}` has no anchor to stand on `{}` with, as `{from}` does ({})", lost.anchor, lost.layer)
             } else {
@@ -256,7 +257,7 @@ impl Swap<'_> {
             });
         }
         for user in self.index.users(name) {
-            if let Some(lost) = lost_hold(&Change::Part, self.font, next, &user)? {
+            if let Some(lost) = lost_hold(&Change::Part { to }, self.font, next, &user)? {
                 return Err(format!("`{}` in `{user}`, which is built with it, {}", lost.part, lost.told()));
             }
         }

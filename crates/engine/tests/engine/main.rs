@@ -259,6 +259,7 @@ mod m9_end_to_end;
 mod macro_chosen;
 mod macros;
 mod makeotf_expected;
+mod mark_giving_random;
 mod mark_places;
 mod masters;
 mod match_causes;
