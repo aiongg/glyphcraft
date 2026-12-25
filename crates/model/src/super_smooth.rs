@@ -37,16 +37,28 @@ pub enum NoPlace {
     NotBetweenCurves,
     /// One of the node's handles has no length.
     NoHandle,
-    /// One of the curves is straight at the node and the other is not, or the numbers run out.
+    /// The curves bend to opposite sides at the node, so their curvatures differ in sign.
+    Inflection,
+    /// No place on the line between the handles will do: one of the curves is straight at the
+    /// node, or so nearly that the node would end up at its handle ([`MIN_SHARE`]).
     NoSolution,
 }
+
+/// The least share of the line between the two handles that either side of an effective place
+/// takes. A far handle that stands off the tangent by a rounding error alone would otherwise pull
+/// the node onto its handle. A share, unlike a distance, is the same after an affine map.
+pub const MIN_SHARE: f64 = 0.1;
+
+/// How far off the line between its handles a place may be and count as on it, as a share of the line.
+const ON_LINE: f64 = 1e-6;
 
 impl NoPlace {
     pub fn message(self) -> &'static str {
         match self {
             Self::NotBetweenCurves => "the node is not between two curves",
             Self::NoHandle => "a handle of the node has no length",
-            Self::NoSolution => "one curve is straight at the node and the other is not",
+            Self::Inflection => "the two curves bend to opposite sides at the node",
+            Self::NoSolution => "one curve is straight at the node, or nearly so, and the other is not",
         }
     }
 }
@@ -101,10 +113,21 @@ impl Path {
     /// Where the outline passes the node `at` when it is super-smooth, whether it is marked or not.
     pub fn effective_place(&self, at: usize) -> Result<Point, NoPlace> {
         let joint = self.joint(at).ok_or(NoPlace::NotBetweenCurves)?;
-        harmonize_node(joint).map(|j| j.node()).map_err(|e| match e {
+        let (from, to) = (joint.before.p2, joint.after.p1);
+        let line = to - from;
+        // The far handles on opposite sides of the line through the near ones.
+        if line.cross(joint.before.p1 - from) * line.cross(joint.after.p2 - from) < 0.0 {
+            return Err(NoPlace::Inflection);
+        }
+        let place = harmonize_node(joint).map_err(|e| match e {
             Unchanged::NotAJoint => NoPlace::NoHandle,
             Unchanged::StraightSide | Unchanged::NoFarHandleDirection | Unchanged::NoSolution => NoPlace::NoSolution,
-        })
+        })?;
+        // Two curves that are both straight at the node leave it where it is, on the line or off it.
+        let (at, span) = (place.node() - from, line.hypot2());
+        let share = at.dot(line) / span;
+        let on_the_line = at.cross(line).abs() <= ON_LINE * span;
+        if on_the_line && (MIN_SHARE..=1.0 - MIN_SHARE).contains(&share) { Ok(place.node()) } else { Err(NoPlace::NoSolution) }
     }
 
     /// The path as the outline has it: the super-smooth nodes at their effective places, as
@@ -114,9 +137,10 @@ impl Path {
     }
 
     /// The path with its super-smooth nodes drawn at their effective places, still super-smooth.
-    /// The outline is the same, and stays so when a curve beside such a node is split: that
+    /// The outline is the same, and stays so when a curve beside such a node is split exactly: that
     /// keeps the curvature at the node, so the node is where the curvatures are equal already. For
-    /// edits that change how a curve is written and not how it looks.
+    /// edits that change how a curve is written and not how it looks. When the new handles are
+    /// rounded or refitted, the place moves about as far as they do.
     pub fn settled(&self) -> Cow<'_, Path> {
         self.placed(true)
     }

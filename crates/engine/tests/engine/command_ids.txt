@@ -256,6 +256,7 @@ path.cutWithLineInAllMasters
 path.convertNodes
 path.openAtLine
 path.addNodesAtLine
+path.toggleSuperSmooth
 path.reshapeSegment
 fitCurve.setRange
 fitCurve.applyStep

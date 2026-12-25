@@ -16,6 +16,7 @@ mod matching;
 mod moving;
 mod ops;
 mod refit;
+mod super_smooth;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
@@ -259,6 +260,7 @@ pub fn specs() -> Vec<CommandSpec> {
     specs.extend(masters::specs());
     specs.extend(convert::specs());
     specs.extend(break_line::specs());
+    specs.extend(super_smooth::specs());
     specs
 }
 
