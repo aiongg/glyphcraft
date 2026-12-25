@@ -167,6 +167,9 @@ impl IncludeState {
             if let Some(before) = before.filter(|_| here && self.changed.get(&write.path).is_none()) {
                 self.texts.insert(write.path.clone(), before);
             }
+            if let Some(name) = failed.names.get(&write.path).filter(|_| here && self.names.get(&write.path).is_none()) {
+                Arc::make_mut(&mut self.names).insert(write.path.clone(), name.clone());
+            }
             Arc::make_mut(&mut self.disk).insert(write.path.clone(), OnDisk::known(write.now));
         }
         self.compare();
@@ -811,7 +814,11 @@ impl IncludeFolder {
         self.dir.strip_prefix(&self.root).map_or(0, |rest| rest.components().count())
     }
 
+    /// Whether the two are one folder. Where a link leads counts only when both may be read.
     fn same(&self, other: &Self) -> bool {
+        if [self, other].iter().any(|folder| file_access::check_read(&folder.dir).is_err()) {
+            return self.dir == other.dir;
+        }
         crate::cmd::file_io::resolved(&self.dir) == crate::cmd::file_io::resolved(&other.dir)
     }
 
@@ -878,8 +885,11 @@ fn next_folder(s: &Session, p: &Params) -> Option<(IncludeFolder, IncludeFolder)
     }
     let text = |key: &str| p.opt_str(key).ok().flatten();
     let doc = s.active()?;
-    // Also a folder that may not be read: the code included files from there, and each says that it was not read.
-    let now = IncludeFolder::at(doc.path.as_deref()?, io::feature_dir)?;
+    // Also a folder that may not be read: the code included files from there, and each says that it was not read. The source
+    // that lies there is not asked for the folder.
+    let now = IncludeFolder::at(doc.path.as_deref()?, |path| {
+        if file_access::check_read(path).is_ok() { io::feature_dir(path) } else { path.parent().map(Path::to_path_buf) }
+    })?;
     let next = IncludeFolder::at(Path::new(text("path")?), |path| {
         let folder = path.parent()?;
         if text("format").map_or_else(|| SaveFormat::of_path(path), SaveFormat::parse) != Some(SaveFormat::Designspace) {
@@ -915,7 +925,9 @@ fn along(doc: &DocState, from: &IncludeFolder, to: &IncludeFolder) -> Vec<Along>
         let fate = fate(&file, to, up).unwrap_or_else(Fate::Stays);
         Along { name: file.name, fate }
     };
-    included(doc, Some(from.dir.clone())).into_iter().map(decide).collect()
+    // A name with `..` finds a file inside through a folder outside only if that is there.
+    let dir = Some(from.dir.clone()).filter(|dir| file_access::check_read(dir).is_ok());
+    included(doc, dir).into_iter().map(decide).collect()
 }
 
 /// What becomes of `file`, whose name may climb `up` folders above the one includes are read from.
