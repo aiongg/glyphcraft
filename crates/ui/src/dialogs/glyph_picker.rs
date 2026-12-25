@@ -505,8 +505,17 @@ fn open(app: &GlyphCraftApp, p: &Value, purpose: Purpose) -> Result<PickerState,
     }
     let targets = targets(app, p, purpose)?;
     // The selection of a background that is being edited is no part of the foreground.
-    let from = if app.view.edit_background && !has_targets(p) { None } else { replaced(app, purpose, &targets) };
+    let elsewhere = app.view.edit_background && !has_targets(p);
+    let from = if elsewhere || for_one_master(app, p, &targets) { None } else { replaced(app, purpose, &targets) };
     Ok(PickerState { purpose, targets, from, ..PickerState::default() })
+}
+
+/// Whether `p` keep the pick to one master: on a drawing that is no master's they only say that it stays there.
+fn for_one_master(app: &GlyphCraftApp, p: &Value, targets: &Map<String, Value>) -> bool {
+    let text = |key: &str| targets.get(key).and_then(Value::as_str);
+    let glyph = app.session.font().ok().zip(text("glyph")).and_then(|(font, name)| font.glyph(name));
+    let layer = glyph.and_then(|g| g.layers.iter().find(|l| Some(l.id.as_str()) == text("layer")));
+    p.as_object().is_some_and(crate::shell::every_weight::stays) && layer.is_some_and(|l| l.is_master_layer())
 }
 
 /// The glyph all the parts in `targets` draw with, where Batch Edit can replace it.
@@ -518,7 +527,7 @@ fn replaced(app: &GlyphCraftApp, purpose: Purpose, targets: &Map<String, Value>)
     let font = app.session.font().ok()?;
     let (glyph, layer) = (targets.get("glyph")?.as_str()?, targets.get("layer")?.as_str()?);
     let part = doors::Part::at(font, glyph, layer, components, hints).ok()?;
-    font.glyph(part.name()).map(|g| g.name.to_string())
+    font.glyph(part.name()?).map(|g| g.name.to_string())
 }
 
 /// The selected hints of `layer` that `is` accepts, in selection order.
@@ -769,8 +778,7 @@ impl StackDialog for GlyphPicker {
         let lead = shown.selected.as_ref().and_then(|s| shown.results.iter().position(|r| &r.name == s));
         let mut selection = lead.map_or_else(Selection::default, Selection::single);
         let another = shown.selected.is_some() && shown.selected.as_deref() != shown.replaced();
-        let everywhere =
-            shown.replaced().map(|_| FooterButton::new(words.all_glyphs.clone(), DialogRole::Alternative).enabled(another));
+        let everywhere = shown.replaced().map(|_| FooterButton::new(words.all_glyphs.clone(), DialogRole::Alternative).enabled(another));
         let ok = if everywhere.is_some() { words.this_glyph.clone() } else { words.choose.clone() };
         let out = FormDialog::new(title, Bind::bound(&mut selection))
             .shaped(windows::form(ui, "glyphPicker"))

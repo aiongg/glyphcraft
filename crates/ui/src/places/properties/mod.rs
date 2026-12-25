@@ -287,14 +287,17 @@ impl Properties {
         match thing {
             Thing::Component => self.p11_component.menu.rows(ui),
             Thing::Smart => self.p12_smart.menu.rows(ui),
+            Thing::Corner => self.p04_corner.menu(ui),
             _ => Vec::new(),
         }
     }
 
     /// One of the rows of [`Properties::menu`] was picked.
     pub fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
-        if matches!(of.thing, Thing::Component | Thing::Smart) {
-            p11_component::picked(id, of, cx);
+        match of.thing {
+            Thing::Component | Thing::Smart => p11_component::picked(id, of, cx),
+            Thing::Corner => shapes::picked(id, of, cx),
+            _ => {}
         }
     }
 

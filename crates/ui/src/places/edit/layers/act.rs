@@ -7,7 +7,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_engine::cmd::drawing_group;
-use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Shape};
 use glyphcraft_tools::{Item as Picked, Selection};
 use serde_json::{Value, json};
 
@@ -17,6 +17,7 @@ use super::tree::{Item, Key, versions};
 use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, name_of, note, shown, step, take};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
+use crate::places::doors::{self, Part, Rows};
 use crate::places::edit::Edit;
 use crate::places::edit::color::gaps;
 use crate::places::kit::panel::{self, Edge, IconButton, MenuRow, RowTurn, Strip, StripPick, Text};
@@ -506,6 +507,8 @@ impl Layers {
                 if let Some(Shape::Component(c)) = layer(glyph, id).and_then(|l| l.shapes.get(*i)) {
                     rows.push(MenuRow::new("base", words.edit_base.as_str()));
                     rows.push(MenuRow::new("users", words.show_users.fill(&[("glyph", cx.view.doc.show(&c.glyph).as_str())])).icon(Icon::Grid));
+                    let part = Part::at(&cx.view.doc.font, &glyph.name, id, &[*i], &[]);
+                    rows.extend(Rows::on(cx.old_window(), LayerSide::Foreground, doors::Kind::Component, part).show(t));
                     rows.push(MenuRow::new("decompose", words.decompose.as_str()));
                 }
             }
@@ -572,6 +575,7 @@ impl Layers {
                     special::back_to_version(cx, glyph, layer);
                 }
             }
+            (doors::ADD | doors::REPLACE, Key::Shape(on, i)) => cx.run(picked, json!({ "glyph": glyph.name, "layer": on, "components": [i] })),
             ("base" | "users" | "decompose", Key::Shape(on, i)) => {
                 let Some(Shape::Component(c)) = layer(glyph, on).and_then(|l| l.shapes.get(*i)) else { return };
                 match picked {

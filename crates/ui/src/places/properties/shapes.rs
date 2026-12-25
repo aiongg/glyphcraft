@@ -10,10 +10,12 @@ use glyphcraft_model::attach::CAP_PREFIX;
 use glyphcraft_model::{Font, Hint, Layer, LayerSide, Node, NodeKind, Path};
 use serde_json::{Map, Value, json};
 
+use super::Of;
 use super::hand::{Hand, batch, step};
 use super::nodes::{NodeWords, Nodes, everywhere, is_end, is_still, matched};
 use crate::app::models::components;
 use crate::places::PlaceCx;
+use crate::places::doors::{self, Rows};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Choice, HeadIcon, List, Number, Row, RowTurn, Section, Turn, follow, list, long_list, pair, row, switch};
 use crate::places::tokens::{Look, part};
@@ -211,6 +213,17 @@ fn outline(font: &Font, name: &str) -> Option<BezPath> {
 pub(super) struct Shapes {
     /// The list behind + is open.
     adding: bool,
+    /// The rows behind the three dots of the panel, while something hangs there.
+    pub(super) doors: Option<Rows>,
+}
+
+/// One of the rows of [`Shapes::doors`] was picked.
+pub(super) fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
+    let Some(hand) = Hand::of(of.canvas.as_deref(), cx) else { return };
+    let Some(layer) = hand.layer() else { return };
+    if matches!(id, doors::ADD | doors::REPLACE) {
+        cx.run(id, hand.own(&json!({ "hints": doors::hung(layer, &hand.selection) })));
+    }
 }
 
 impl Shapes {
@@ -219,6 +232,8 @@ impl Shapes {
     pub(super) fn show(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, (at, off): (Option<(usize, usize)>, bool), nodes: &mut Nodes) {
         let words = Env::of(ui).words::<NodeWords>();
         let hung = hung(hand);
+        let layer = hand.layer().filter(|_| hand.side == LayerSide::Foreground);
+        self.doors = layer.and_then(|layer| Rows::hung(cx.old_window(), hand.font(), &hand.glyph, layer, &hand.selection));
         let still = off || at.is_some_and(|at| is_still(hand, at));
         // A corner needs a segment on both sides.
         let takes = at.filter(|at| hand.side == LayerSide::Foreground && hand.path(at.0).is_some_and(|path| !is_end(path, at.1)));

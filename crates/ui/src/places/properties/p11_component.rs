@@ -18,6 +18,8 @@ use super::Of;
 use super::hand::{Hand, batch, step};
 use crate::app::models::component_state::{ComponentState, component_state};
 use crate::app::models::components::{ComponentBox, component_box};
+use crate::app::tongue::Tongue;
+use crate::places::doors::{self, Part, Rows};
 use crate::places::kit::panel::{
     Button, Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Section, Turn, follow, one, pair, row, salted, switch_noted, what,
 };
@@ -37,9 +39,6 @@ craft::ui::words! {
         /// The title of those glyphs in the grid.
         users: template "glyphcraftComponentForm.users" = "Glyphs using {name}";
         edit_base: "glyphcraftComponentForm.editBase" = "Edit Base Glyph";
-        replace: "glyphcraftComponentForm.replace" = "Replace Base Glyph…";
-        /// The title of the list of glyphs that opens for it.
-        replace_title: "glyphcraftComponentForm.replaceTitle" = "Replace Base Glyph";
         decompose: "glyphcraftComponentForm.decompose" = "Decompose Component";
         flatten: "glyphcraftComponentForm.flatten" = "Flatten Component";
         lock: "glyphcraftComponentForm.lock" = "Lock Component";
@@ -358,10 +357,11 @@ fn show_users(cx: &mut PlaceCx<'_>, base: &str) {
 }
 
 /// What the rows behind the three dots of the panel can do to the components that are selected.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(super) struct Menu {
     /// They have one base glyph.
     base: bool,
+    doors: Rows,
     unlocked: bool,
     locked: bool,
     lockable: bool,
@@ -370,12 +370,15 @@ pub(super) struct Menu {
 }
 
 impl Menu {
-    pub fn of(parts: &Parts) -> Menu {
+    pub fn of(parts: &Parts, cx: &mut PlaceCx<'_>) -> Menu {
+        let hand = &parts.hand;
+        let here = Part::at(hand.font(), &hand.glyph, &hand.layer_id, &parts.part.components, &[]);
         let (part, state) = (&parts.part, &parts.part.state);
         let changed = [(part.scale_x, 100.0), (part.scale_y, 100.0), (part.slant, 0.0), (part.rotation, 0.0)];
         let changed = changed.iter().any(|(now, plain)| now.is_none_or(|now| (now - plain).abs() > 1e-6));
         Menu {
             base: part.base.is_some(),
+            doors: Rows::on(cx.old_window(), hand.side, doors::Kind::Component, here),
             unlocked: !parts.unlocked().is_empty(),
             locked: state.count > 0 && state.locked.len() == state.count,
             lockable: !(state.locked.is_empty() && state.lockable.is_empty()),
@@ -384,11 +387,13 @@ impl Menu {
         }
     }
 
-    pub fn rows(self, ui: &Ui) -> Vec<MenuRow> {
+    pub fn rows(&self, ui: &Ui) -> Vec<MenuRow> {
         let words = Env::of(ui).words::<ComponentWords>();
+        let [add, replace] = self.doors.show(&Tongue::of(ui));
         vec![
             MenuRow::new("component.base", words.edit_base.as_str()).off(!self.base),
-            MenuRow::new("component.replace", words.replace.as_str()).off(!self.unlocked),
+            add,
+            replace,
             MenuRow::Line,
             MenuRow::new("component.lock", words.lock.as_str()).on(self.locked).off(!self.lockable),
             MenuRow::new("component.reset", words.reset.as_str()).off(!self.changed),
@@ -409,10 +414,7 @@ pub(super) fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
                 cx.run("component.editBaseGlyph", json!({ "glyph": base }));
             }
         }
-        "component.replace" => {
-            let picker = json!({ "purpose": "baseGlyph", "title": words.replace_title.as_str(), "components": parts.unlocked() });
-            cx.run(crate::dialogs::glyph_picker::COMMAND, parts.hand.own(&picker));
-        }
+        doors::ADD | doors::REPLACE => cx.run(id, parts.hand.own(&json!({ "components": parts.part.components }))),
         "component.lock" if state.lockable.is_empty() => parts.each(cx, words.lock.as_str(), "component.unlock", |state| state.locked),
         "component.lock" => parts.each(cx, words.lock.as_str(), "component.lock", |state| state.lockable),
         "component.reset" => cx.edit(parts.set(&[("scaleX", 100.0), ("scaleY", 100.0), ("slant", 0.0), ("rotation", 0.0)])),
@@ -435,7 +437,7 @@ pub struct Form {
 impl Form {
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
         let Some(parts) = Parts::of(of, cx) else { return };
-        self.menu = Menu::of(&parts);
+        self.menu = Menu::of(&parts, cx);
         let words = Env::of(ui).words::<ComponentWords>();
         let words: &ComponentWords = &words;
         parts.head(ui, cx, words, None);

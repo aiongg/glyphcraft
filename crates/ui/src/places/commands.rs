@@ -107,7 +107,8 @@ pub const COLOR_SHAPE: &str = "places.colorShape";
 pub const TRANSFORM: &str = "transform.show";
 
 /// The menu rows that only the window with places has.
-pub const ROWS: &[&str] = &["view.leftPane", "view.rightPane", "view.resetWindow", "view.showMarkCloud", TRANSFORM];
+pub const ROWS: &[&str] =
+    &["view.leftPane", "view.rightPane", "view.resetWindow", "view.showMarkCloud", TRANSFORM, super::doors::ADD, super::doors::REPLACE];
 /// The menu row that only the window with panels has: Reset Window does its work here.
 pub const PANELS_ROW: &str = "window.resetLayout";
 
@@ -280,7 +281,7 @@ fn asked_place(places: &Places, p: &Value, place: &str, second: bool) -> Result<
 }
 
 /// The side of the window whose Edit the commands act on, `true` for the second: the one that has the keys, else the first.
-pub(super) fn edit_side(places: &Places) -> Option<bool> {
+pub fn edit_side(places: &Places) -> Option<bool> {
     places.doc.as_ref()?;
     let on_second = places.on_second && places.second.as_ref().is_some_and(|slot| slot.place == super::edit::DEF.id);
     (on_second || places.docks()).then_some(on_second)

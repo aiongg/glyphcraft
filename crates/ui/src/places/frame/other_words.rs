@@ -153,6 +153,11 @@ const COMMANDS: &[(&str, &str)] = &[
     ("glyph.addComponent", "insert reference, add part, add a part, link glyph, element reference"),
     ("glyph.componentFromSelection", "make reference, make part, symbol"),
     ("glyph.decomposeGlyph", "unlink reference, expand component, flatten component, break link"),
+    ("places.addToOthers", "many glyphs, serifs everywhere, add serifs, add a serif to all, copy to other glyphs, add accents, propagate, batch"),
+    (
+        "places.replacePart",
+        "replace component, replace base glyph, change component glyph, swap accent, swap serif, replace everywhere, replace corner, replace cap, batch",
+    ),
     ("glyph.createComposite", "make accents, build accented, build diacritics, generate composites, auto layer"),
     ("glyph.addSmallCaps", "small capitals, smcp, c2sc"),
     ("glyph.addSubSuperscripts", "superior, inferior, ordinals, fractions, numr, dnom, sups"),

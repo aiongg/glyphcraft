@@ -1570,6 +1570,20 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{} bring the panel Transform to the front, with its tab Transform; with several glyphs selected in Glyphs, the panel Batch Edit with a step that scales them; refused while the window with panels shows",
     ),
     window(
+        "places.addToOthers",
+        "Add to Other Glyphs",
+        &["Glyph"],
+        None,
+        "{glyph?: name, layer?: id, components?: [index], hints?: [index] (corner shapes and stroke ends, by their place among the hints of the layer)} opens the panel Batch Edit and its view with the step that adds a corner shape, a stroke end or an accent to other glyphs, at the height and the side it has here; the font stays as it is. Without components and hints it takes the part that is selected in Edit. Refused for other parts, for several that draw with different glyphs, and while the window with panels shows",
+    ),
+    window(
+        "places.replacePart",
+        "Replace Part",
+        &["Glyph"],
+        None,
+        "{glyph?: name, layer?: id, components?: [index], hints?: [index] (corner shapes, stroke ends, segment components and brushes, by their place among the hints of the layer)} opens the glyph picker for a part: This Glyph replaces it in this glyph, All Glyphs opens the panel Batch Edit and its view with the step that replaces it everywhere; the font stays as it is until one is chosen. Without components and hints it takes the part that is selected in Edit. Parts that draw with different glyphs are only replaced in this glyph. Refused in a locked glyph, for parts of different kinds, and while the window with panels shows",
+    ),
+    window(
         "places.colorShape",
         "Color Shape",
         &[],

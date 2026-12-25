@@ -7,7 +7,9 @@ use super::corners::{Corners, is_made};
 use super::hand::Hand;
 use super::nodes::{self, Nodes, node_of};
 use super::shapes::Shapes;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
+use crate::places::kit::panel::MenuRow;
 
 /// The form shows. Until then the place shows what it did before.
 pub const READY: bool = true;
@@ -34,6 +36,11 @@ impl Form {
             nodes::shape_head(ui);
         }
         self.shapes.show(ui, cx, &hand, (at, false), &mut self.nodes);
+    }
+
+    /// The rows behind the three dots of the panel.
+    pub(super) fn menu(&self, ui: &Ui) -> Vec<MenuRow> {
+        self.shapes.doors.as_ref().map(|doors| doors.show(&Tongue::of(ui)).into()).unwrap_or_default()
     }
 
     /// Before anything asks what is selected: see [`Properties::tend`](super::Properties::tend).

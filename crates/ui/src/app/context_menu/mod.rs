@@ -73,7 +73,8 @@ use crate::app::models::hint_canvas::{BadgeKind, Choice, TtMark};
 use crate::app::{GlyphCraftApp, Msg, names, targets};
 use crate::canvas::hinting::SelectedInstructions;
 use crate::canvas::tools::{self, apply};
-use crate::places::commands::COLOR_SHAPE;
+use crate::places::commands::{COLOR_SHAPE, edit_side};
+use crate::places::doors;
 use crate::places::frame::Places;
 use crate::shell::every_master;
 
@@ -149,6 +150,9 @@ pub const POINT_ITEMS: &[&str] = &["hint.tt.snapPoint", "hint.tt.addStemHint", "
 /// The component section's Show Smart Glyph Settings: the settings of the clicked component's glyph.
 const SMART_GLYPH_SETTINGS: &str = "smartGlyph.showSettings";
 
+/// The component section's Change Component Glyph, and Replace Component for one master.
+const SET_BASE_GLYPH: &str = "component.setBaseGlyph";
+
 /// The anchor section's Edit Anchor Name: the field that renames the one selected anchor at its place.
 const EDIT_ANCHOR_NAME: &str = "anchor.editName";
 
@@ -156,6 +160,8 @@ const EDIT_ANCHOR_NAME: &str = "anchor.editName";
 /// `CommandSpec::context`). One the app does not have yet is left out.
 const UI_CONTEXT: &[(&str, &[&str])] = &[
     (COLOR_SHAPE, &[NODE, SEGMENT, PATH]),
+    (doors::ADD, &[COMPONENT, NODE, SEGMENT]),
+    (doors::REPLACE, &[COMPONENT, NODE, SEGMENT]),
     ("path.focusOnSelectedPath", &[NODE, PATH]),
     ("path.clearFocusOnPaths", &[CANVAS]),
     ("glyph.showGlyphsUsingAsComponent", &[CANVAS]),
@@ -190,7 +196,7 @@ pub const ASKS: &[&str] = &["glyph.componentFromSelection"];
 /// the picker's purpose.
 const PICKS: &[(&str, &str)] = &[
     ("glyph.addComponent", "addComponent"),
-    ("component.setBaseGlyph", "baseGlyph"),
+    (SET_BASE_GLYPH, "baseGlyph"),
     ("cornerComponent.add", "addCorner"),
     ("capComponent.add", "addCap"),
     ("segmentComponent.add", "addSegment"),
@@ -739,10 +745,16 @@ pub fn sections(app: &GlyphCraftApp, kinds: &[&'static str]) -> Vec<Section> {
     // On a guide the menu offers the guide's commands; adding a guide is for clicks off guides.
     let on_guide = kinds.contains(&GUIDE);
     let text_mode = crate::canvas::text::text_mode(&app.view);
+    let in_edit = app.places.as_ref().and_then(edit_side).is_some();
     let visible = |id: &str| match &scene {
         _ if text_mode && !glyph_item(id) => false,
         // Only Edit, in the window with places, has the panels it leads to.
         _ if id == COLOR_SHAPE && !app.places.as_ref().is_some_and(Places::docks) => false,
+        // Replace takes its place where Edit shows, for every glyph as well.
+        _ if id == SET_BASE_GLYPH && in_edit => false,
+        _ if matches!(id, doors::ADD | doors::REPLACE) => {
+            in_edit && scene.as_ref().is_some_and(|(scene, selection)| doors::kind(&scene.layer, scene.side, selection).is_some())
+        }
         _ if on_guide && matches!(id, "guide.add" | "guide.addGlobal") => false,
         _ if HIDDEN.contains(&id) => false,
         _ if app.places.is_some() && every_master::left_out(id) => false,
@@ -834,8 +846,14 @@ fn unlock_params(app: &GlyphCraftApp, menu: &CanvasMenu, id: &str) -> Option<Val
 /// The submenu "In Regular Only" for what `sections` offer now.
 fn master_section(app: &GlyphCraftApp, sections: &[Section]) -> Option<Section> {
     let (_, name) = every_master::in_use(app)?;
-    let items = sections.iter().flat_map(|s| &s.items).filter(|i| i.enabled && every_master::offered(i.command, &Value::Null));
-    let choices: Vec<ItemChoice> = items.map(|i| ItemChoice { value: i.command.to_string(), label: i.label.to_string(), checked: false }).collect();
+    let component = scene_of(app).and_then(|(scene, selection)| doors::kind(&scene.layer, scene.side, selection)) == Some(doors::Kind::Component);
+    // Replace asks where; for one master the command itself is the way.
+    let own = |id: &'static str| if id == doors::REPLACE && component { SET_BASE_GLYPH } else { id };
+    let items = sections.iter().flat_map(|s| &s.items).filter(|i| i.enabled).map(|i| (own(i.command), i));
+    let choices: Vec<ItemChoice> = items
+        .filter(|(id, _)| every_master::offered(id, &Value::Null))
+        .map(|(id, i)| ItemChoice { value: id.to_string(), label: i.label.to_string(), checked: false })
+        .collect();
     let item = ContextItem {
         command: every_master::ONLY,
         label: every_master::only_name(&name).into(),
@@ -1031,6 +1049,7 @@ fn ui_enabled(app: &GlyphCraftApp, id: &str) -> Result<(), String> {
     let selection = &app.tools.selection;
     match id {
         "path.focusOnSelectedPath" if selection.points.is_empty() => Err("select a point of the paths to focus on first".into()),
+        doors::ADD | doors::REPLACE => doors::lacks(app, id).map_or(Ok(()), Err),
         COLOR_SHAPE if app.view.edit_background => Err("go back from the sketch to the drawing first".into()),
         "path.clearFocusOnPaths" if app.tools.focus.is_none() => Err("no path has the focus".into()),
         GUIDE_PROPERTIES if selection.guides.len() != 1 => Err("select one guide first".into()),

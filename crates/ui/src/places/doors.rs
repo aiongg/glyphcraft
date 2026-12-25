@@ -25,7 +25,6 @@ use crate::app::{GlyphCraftApp, Msg, plain_text};
 use crate::canvas::text::text_mode;
 use crate::canvas::tools::{edited_glyph, side};
 use crate::shell::commands::{Module, UiCommand};
-use crate::shell::every_weight::stays;
 use crate::shell::masters::shown_layer;
 use crate::shell::params::{quoted, rows, string};
 
@@ -49,12 +48,13 @@ const COMMANDS: &[UiCommand] = &[
         label: "Replace Part",
         menu: &["Glyph"],
         shortcut: None,
-        params: "{glyph?: name, layer?: id, components?: [index], hints?: [index] (corner shapes, stroke ends, segment components and brushes, by their place among the hints of the layer)} opens the glyph picker for a part: This Glyph replaces it in this glyph, All Glyphs opens the panel Batch Edit and its view with the step that replaces it everywhere; the font stays as it is until one is chosen. Without components and hints it takes the part that is selected in Edit. Refused in a locked glyph, for several parts that draw with different glyphs, and while the window with panels shows",
+        params: "{glyph?: name, layer?: id, components?: [index], hints?: [index] (corner shapes, stroke ends, segment components and brushes, by their place among the hints of the layer)} opens the glyph picker for a part: This Glyph replaces it in this glyph, All Glyphs opens the panel Batch Edit and its view with the step that replaces it everywhere; the font stays as it is until one is chosen. Without components and hints it takes the part that is selected in Edit. Parts that draw with different glyphs are only replaced in this glyph. Refused in a locked glyph, for parts of different kinds, and while the window with panels shows",
     },
 ];
 
 const SELECT: &str = "select a component, a corner shape or a stroke end in Edit first";
 const ONE: &str = "select one part, or several that draw with the same glyph";
+const KINDS: &str = "select parts of one kind, such as only components or only corner shapes";
 const BACKGROUND: &str = "this works on the foreground: leave the background first";
 const NO_RULE: &str = "only accents, corner shapes and stroke ends can be added to other glyphs";
 
@@ -117,15 +117,15 @@ impl Kind {
 /// One use of a glyph as a part: what it is, the glyph, and its place among the shapes or the hints of the layer.
 type Use = (Kind, String, usize);
 
-/// One part of a drawing, or several of a kind that draw with the same glyph.
+/// One part of a drawing, or several of a kind.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
     pub kind: Kind,
     /// The glyph and the layer it stands in.
     glyph: String,
     layer: String,
-    /// The glyph it draws with.
-    name: String,
+    /// The glyph it draws with; `None` when they draw with different ones.
+    name: Option<String>,
     /// The places among the shapes of the layer, for a component, else among its hints.
     at: Vec<usize>,
 }
@@ -141,16 +141,17 @@ impl Part {
         Part::one(glyph, layer, uses)
     }
 
-    /// The glyph it draws with.
-    pub fn name(&self) -> &str {
-        &self.name
+    /// The glyph it draws with; `None` when they draw with different ones.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     fn one(glyph: &str, layer: &str, uses: Vec<Use>) -> Result<Part, String> {
         let (kind, name, _) = uses.first().cloned().ok_or(SELECT)?;
-        if uses.iter().any(|(k, n, _)| *k != kind || *n != name) {
-            return Err(ONE.into());
+        if uses.iter().any(|(k, ..)| *k != kind) {
+            return Err(KINDS.into());
         }
+        let name = uses.iter().all(|(_, n, _)| *n == name).then_some(name);
         Ok(Part { kind, glyph: glyph.to_string(), layer: layer.to_string(), name, at: uses.into_iter().map(|(.., i)| i).collect() })
     }
 }
@@ -172,19 +173,24 @@ fn uses_at(shapes: &[Shape], hints: &[Hint], components: &[usize], on: &[usize])
 /// the selected nodes. Only the foreground has things that hang.
 fn uses(layer: &Layer, side: LayerSide, selection: &Selection) -> Vec<Use> {
     let components: Vec<usize> = selection.shapes.iter().copied().collect();
-    let mut hung: Vec<usize> = Vec::new();
-    if side == LayerSide::Foreground {
-        hung.extend(selection.hints.iter().copied().filter(|i| layer.info.hints.get(*i).and_then(Kind::of).is_some()));
-        if hung.is_empty() {
-            let points: Vec<(usize, usize)> = selection.points.iter().copied().collect();
-            hung.extend(corners_on_nodes(layer, &points));
-            hung.extend(caps_on_nodes(layer, &points).into_iter().map(|(i, _)| i));
-            for brush in [false, true] {
-                hung.extend(segments_on_nodes(layer, &points, brush).into_iter().map(|(i, _)| i));
-            }
+    let on = if side == LayerSide::Foreground { hung(layer, selection) } else { Vec::new() };
+    uses_at(layer.parts(side).shapes, &layer.info.hints, &components, &on)
+}
+
+/// The places among the hints of `layer` of what hangs on the outline and is selected, else of what hangs on the selected
+/// nodes.
+pub fn hung(layer: &Layer, selection: &Selection) -> Vec<usize> {
+    let hangs = |i: &usize| layer.info.hints.get(*i).and_then(Kind::of).is_some();
+    let mut on: Vec<usize> = selection.hints.iter().copied().filter(hangs).collect();
+    if on.is_empty() {
+        let points: Vec<(usize, usize)> = selection.points.iter().copied().collect();
+        on.extend(corners_on_nodes(layer, &points));
+        on.extend(caps_on_nodes(layer, &points).into_iter().map(|(i, _)| i));
+        for brush in [false, true] {
+            on.extend(segments_on_nodes(layer, &points, brush).into_iter().map(|(i, _)| i));
         }
     }
-    uses_at(layer.parts(side).shapes, &layer.info.hints, &components, &hung)
+    on
 }
 
 /// What the first part among what is selected on `side` of `layer` is; `None` when there is none.
@@ -239,14 +245,15 @@ fn named(app: &GlyphCraftApp, p: &Value) -> Result<Option<Part>, String> {
 fn lacks_for(app: &GlyphCraftApp, id: &str, part: &Part) -> Option<String> {
     let font = app.session.font().ok()?;
     if id == ADD {
-        if font.glyph(&part.name).is_none() {
-            return Some(format!("the font has no glyph {}", quoted(&part.name)));
+        let Some(name) = part.name() else { return Some(ONE.to_string()) };
+        if font.glyph(name).is_none() {
+            return Some(format!("the font has no glyph {}", quoted(name)));
         }
         let added = match part.kind {
-            Kind::Component => app.session.glyph_data().is_ok_and(|data| is_mark(font, &data, &part.name)),
+            Kind::Component => app.session.glyph_data().is_ok_and(|data| is_mark(font, &data, name)),
             // A hint can name any glyph; places are looked for by the prefix.
-            Kind::Corner => part.name.strip_prefix("_corner.").is_some_and(|rest| !rest.is_empty()),
-            Kind::Cap => is_cap_name(&part.name),
+            Kind::Corner => name.strip_prefix("_corner.").is_some_and(|rest| !rest.is_empty()),
+            Kind::Cap => is_cap_name(name),
             Kind::Segment | Kind::Brush => false,
         };
         return (!added).then(|| NO_RULE.to_string());
@@ -302,6 +309,13 @@ impl Rows {
         Rows::of(app, kind, &if side == LayerSide::Background { Err(BACKGROUND.into()) } else { part })
     }
 
+    /// The rows of what hangs on the outline and is selected in the foreground of `layer`; `None` when nothing does.
+    pub fn hung(app: &GlyphCraftApp, font: &Font, glyph: &str, layer: &Layer, selection: &Selection) -> Option<Rows> {
+        let on = hung(layer, selection);
+        let kind = layer.info.hints.get(*on.first()?).and_then(Kind::of)?;
+        Some(Rows::of(app, kind, &Part::at(font, glyph, &layer.id, &[], &on)))
+    }
+
     /// Their ids are those of the commands.
     pub fn show(&self, t: &Tongue) -> [MenuRow; 2] {
         let words = t.words::<DoorWords>();
@@ -337,15 +351,15 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     }
     let next = match id {
         ADD => batch_edit(&added(app, &part)),
-        REPLACE => picker(app, &part, command.params.as_object().is_some_and(stays)),
+        REPLACE => picker(app, &part),
         other => return Err(format!("unknown command {other}")),
     };
     app.sent.push(Msg::Shell(next));
     Ok(())
 }
 
-/// The glyph picker for `part`. `alone`: This Glyph keeps to the layer of the part.
-fn picker(app: &GlyphCraftApp, part: &Part, alone: bool) -> CommandRef {
+/// The glyph picker for `part`.
+fn picker(app: &GlyphCraftApp, part: &Part) -> CommandRef {
     let (purpose, list) = part.kind.picker();
     let glyph = app.session.font().ok().and_then(|font| font.glyph(&part.glyph));
     let at = match glyph.filter(|_| part.kind == Kind::Component) {
@@ -358,9 +372,6 @@ fn picker(app: &GlyphCraftApp, part: &Part, alone: bool) -> CommandRef {
     params.insert("glyph".into(), json!(part.glyph));
     params.insert("layer".into(), json!(part.layer));
     params.insert(list.into(), json!(at));
-    if alone {
-        params.insert("matchLayers".into(), Value::Bool(false));
-    }
     CommandRef::with_params(crate::dialogs::glyph_picker::COMMAND, Value::Object(params))
 }
 
