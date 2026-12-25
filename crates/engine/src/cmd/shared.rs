@@ -2,9 +2,11 @@
 //! sideways, the kerning parameter readers, path parameter checks, finding an open document,
 //! the composites of an imported font and the clock.
 
+use glyphcraft_geom::Affine;
+use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::guide_follow::{self, BothGuides, Reference};
 use glyphcraft_model::plist::{Num, Number, Str, Value as Plist};
-use glyphcraft_model::{Font, Guide, Hint, Layer, LayerSide, MAX_COORDINATE, Shape, Transform};
+use glyphcraft_model::{Font, Guide, Hint, HoiCurve, Layer, LayerSide, MAX_COORDINATE, RawShape, Shape, Transform, hint_place};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::metrics_source;
 
@@ -199,10 +201,9 @@ fn write_ref(v: &mut Plist, old: &[usize], new: &[usize]) {
 
 // ── Moving a layer ───────────────────────────────────────────────────────────────────────────
 
-/// Moves everything drawn in a layer sideways by `dx`: outlines, components, images, anchors,
-/// guides, annotations, the placed image and the background. Hints stay as they are. Fails when a
-/// coordinate would leave the model's range or a shape cannot be moved, and then leaves the
-/// layer as it was. `both` says whether guides referenced to both sidebearings move too.
+/// Moves everything drawn in a layer sideways by `dx`, the background and the placed images too
+/// ([`drawing`]). Fails when a coordinate would leave the model's range or a shape cannot be moved,
+/// and then leaves the layer as it was. `both` says whether guides referenced to both sidebearings move too.
 pub(crate) fn shift_layer(layer: &mut Layer, dx: f64, both: BothGuides) -> std::result::Result<(), String> {
     shift(layer, dx, |r| r == Reference::Both && both == BothGuides::Keep)
 }
@@ -220,65 +221,88 @@ fn shift(layer: &mut Layer, dx: f64, kept: impl Fn(Reference) -> bool) -> std::r
         return Ok(());
     }
     let mut moved = layer.clone();
-    shift_in_place(&mut moved, dx, &kept)?;
+    drawing::change_layer(&mut moved, &mut Sideways { dx, kept })?;
     *layer = moved;
     Ok(())
 }
 
-fn shift_guides(guides: &mut [Guide], dx: f64, kept: &impl Fn(Reference) -> bool) -> std::result::Result<(), String> {
-    for g in guides.iter_mut().filter(|g| !kept(guide_follow::reference(g))) {
-        shift_x(&mut g.x, dx)?;
-    }
-    Ok(())
+/// Everything a layer holds, moved by `dx`, but for the guides whose reference `kept` names. The
+/// advances are lengths, and stay.
+struct Sideways<K> {
+    dx: f64,
+    kept: K,
 }
 
-fn shift_in_place(layer: &mut Layer, dx: f64, kept: &impl Fn(Reference) -> bool) -> std::result::Result<(), String> {
-    shift_shapes(&mut layer.shapes, dx)?;
-    for a in &mut layer.anchors {
-        shift_x(&mut a.x, dx)?;
+type Moved = std::result::Result<(), String>;
+
+impl<K: Fn(Reference) -> bool> Change for Sideways<K> {
+    type Error = String;
+
+    fn width(&mut self, _width: &mut f64) -> Moved {
+        Ok(())
     }
-    if layer.info.is_default() {
-        return Ok(());
+
+    fn vert_width(&mut self, _height: &mut f64) -> Moved {
+        Ok(())
     }
-    let info = &mut *layer.info;
-    shift_guides(&mut info.guides, dx, kept)?;
-    for a in &mut info.annotations {
-        shift_x(&mut a.x, dx)?;
+
+    fn vert_origin(&mut self, _origin: &mut f64) -> Moved {
+        Ok(())
     }
-    if let Some(img) = &mut info.image {
-        shift_transform(&mut img.transform, dx)?;
+
+    fn node(&mut self, _at: NodeAt, x: &mut f64, _y: &mut f64) -> Moved {
+        shift_x(x, self.dx)
     }
-    if let Some(b) = &mut info.background {
-        shift_shapes(&mut b.shapes, dx)?;
-        for a in &mut b.anchors {
-            shift_x(&mut a.x, dx)?;
-        }
-        shift_guides(&mut b.guides, dx, kept)?;
-        for a in &mut b.annotations {
-            shift_x(&mut a.x, dx)?;
-        }
-        if let Some(img) = &mut b.image {
-            shift_transform(&mut img.transform, dx)?;
-        }
+
+    fn curve(&mut self, _at: NodeAt, curve: &mut HoiCurve) -> Moved {
+        curve.position_mut().map_or(Ok(()), |(x, _)| shift_x(x, self.dx))
     }
-    Ok(())
+
+    fn node_widths(&mut self, _at: NodeAt, _widths: &mut [f64; 2]) -> Moved {
+        Ok(())
+    }
+
+    fn component(&mut self, _at: PartAt, _base: &str, placement: &mut Transform) -> Moved {
+        shift_transform(placement, self.dx)
+    }
+
+    fn image(&mut self, _side: LayerSide, _shape: Option<usize>, placement: &mut Transform) -> Moved {
+        shift_transform(placement, self.dx)
+    }
+
+    /// Its points are not in the model, so it cannot follow the rest.
+    fn raw(&mut self, _at: PartAt, _shape: &mut RawShape) -> Moved {
+        Err("the layer holds a shape of a kind that cannot be moved yet".into())
+    }
+
+    fn stroke(&mut self, _at: PartAt, _size: &mut f64) -> Moved {
+        Ok(())
+    }
+
+    fn shadow(&mut self, _at: PartAt, _blur: &mut f64, _offset: &mut [f64; 2]) -> Moved {
+        Ok(())
+    }
+
+    fn anchor(&mut self, _at: PartAt, x: &mut f64, _y: &mut f64) -> Moved {
+        shift_x(x, self.dx)
+    }
+
+    fn guide(&mut self, _at: PartAt, guide: &mut Guide) -> Moved {
+        if (self.kept)(guide_follow::reference(guide)) { Ok(()) } else { shift_x(&mut guide.x, self.dx) }
+    }
+
+    fn hint(&mut self, _at: PartAt, hint: &mut Hint) -> std::result::Result<bool, String> {
+        hint_place::map(hint, Affine::translate((self.dx, 0.0)), |v| if in_range(v) { Ok(v) } else { Err(beyond(v)) })
+    }
+
+    fn annotation(&mut self, _at: PartAt, note: NoteMut<'_>) -> Moved {
+        shift_x(note.x, self.dx)
+    }
 }
 
-fn shift_shapes(shapes: &mut [Shape], dx: f64) -> std::result::Result<(), String> {
-    for shape in shapes {
-        match shape {
-            Shape::Path(path) => {
-                for n in &mut path.nodes {
-                    shift_x(&mut n.x, dx)?;
-                }
-            }
-            Shape::Component(c) => shift_transform(&mut c.transform, dx)?,
-            Shape::Image(img) => shift_transform(&mut img.transform, dx)?,
-            // Its points are not in the model, so it cannot follow the rest.
-            Shape::Raw(_) => return Err("the layer holds a shape of a kind that cannot be moved yet".into()),
-        }
-    }
-    Ok(())
+/// Why nothing goes to `x`.
+fn beyond(x: f64) -> String {
+    format!("the change puts a point at x = {x}, beyond ±{MAX_COORDINATE}")
 }
 
 fn shift_transform(t: &mut Transform, dx: f64) -> std::result::Result<(), String> {
@@ -291,7 +315,7 @@ fn shift_transform(t: &mut Transform, dx: f64) -> std::result::Result<(), String
 fn shift_x(x: &mut f64, dx: f64) -> std::result::Result<(), String> {
     let v = *x + dx;
     if !in_range(v) {
-        return Err(format!("the change puts a point at x = {v}, beyond ±{MAX_COORDINATE}"));
+        return Err(beyond(v));
     }
     *x = v;
     Ok(())

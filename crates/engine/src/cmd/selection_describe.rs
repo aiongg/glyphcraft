@@ -195,10 +195,7 @@ fn one_stroke(path: &Path) -> Option<OneStroke> {
     let attrs = &path.info.attrs;
     // A size stored as an expression cannot be shown or edited here.
     let style = stroke_style(attrs).ok()??;
-    let height = match &attrs.stroke_height {
-        Some(Dimension::Number(n)) => Some(*n),
-        _ => None,
-    };
+    let height = attrs.stroke_height.as_ref().and_then(Dimension::number);
     Some(OneStroke {
         width: style.width,
         height,

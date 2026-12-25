@@ -25,14 +25,17 @@
 //! else that moves, the command fails with a message naming the components.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use glyphcraft_components::align::{AlignMode, aligned_components};
-use glyphcraft_geom::{Point, Vec2, round_point, round_to_grid};
+use glyphcraft_geom::{Affine, Point, Vec2, round_point, round_to_grid};
 use glyphcraft_model::attach::{is_attachment, is_cap};
 use glyphcraft_model::corner::is_corner;
 use glyphcraft_model::guide_follow::{Holder, place_x, placed_x};
-use glyphcraft_model::{Component, Font, Guide, Hint, LayerParts, LayerPartsMut, LayerSide, MAX_LAYER_HINTS, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_model::{
+    Component, Font, Guide, Hint, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_LAYER_HINTS, Node, NodeKind, Path, Shape, Transform, hint_place,
+};
 
 use super::matching::Plan;
 use super::ops::{EPS, handle_owner, keep_tangents, next, on, prev};
@@ -170,8 +173,7 @@ pub(super) fn move_path(path: &mut Path, selected: &BTreeSet<usize>, d: Vec2, mo
     }
     for ((node, p), m) in path.nodes.iter_mut().zip(&new).zip(&moved) {
         if *m {
-            let r = round_point(*p, step);
-            (node.x, node.y) = (r.x, r.y);
+            node.move_to(round_point(*p, step));
         }
     }
     if mode != Mode::PointsOnly {
@@ -333,8 +335,7 @@ fn mirror(path: &Path, j: usize, old: &[Point], new: &mut [Point], moved: &mut [
 
 fn translate_path(path: &mut Path, d: Vec2, step: f64) {
     for n in &mut path.nodes {
-        let r = round_point(n.point() + d, step);
-        (n.x, n.y) = (r.x, r.y);
+        n.move_to(round_point(n.point() + d, step));
     }
 }
 
@@ -459,6 +460,7 @@ pub(super) fn apply(font: &mut Font, t: &Targets, d: Vec2, mode: Mode, duplicate
     }
     let mut out = t.clone();
     let layer_part = t.edit_layer(font, |layer| {
+        let all = !duplicate && moves_every_path(t, &points, layer.parts(t.side));
         let mut parts = layer.parts_mut(t.side);
         if duplicate {
             let copies = duplicate_in(&mut parts, t, &points, d, step);
@@ -467,7 +469,11 @@ pub(super) fn apply(font: &mut Font, t: &Targets, d: Vec2, mode: Mode, duplicate
             }
             Ok(Some(copies))
         } else {
-            move_in(&mut parts, t, &points, &held, d, mode, step).map(|()| None)
+            move_in(&mut parts, t, &points, &held, d, mode, step)?;
+            if all {
+                move_stored_hints(layer, t.side, d, step);
+            }
+            Ok(None)
         }
     })?;
     let global: Vec<usize> = t.guides.iter().filter(|g| g.scope == GuideScope::Global).map(|g| g.index).collect();
@@ -522,6 +528,33 @@ pub(super) fn duplicate_matched(font: &mut Font, plan: &Plan, p: &Params, t: &Ta
     outline.annotations.clear();
     plan.apply_targets(font, p, &outline, |font, at| apply(font, at, d, Mode::Normal, true, step, false).map(|_| ()))?;
     plan.check(font, p)
+}
+
+/// Whether the move takes every path of the side with it: named whole, or by all its on-curve nodes.
+fn moves_every_path(t: &Targets, points: &BTreeMap<usize, BTreeSet<usize>>, parts: LayerParts) -> bool {
+    let paths = || parts.shapes.iter().enumerate().filter_map(|(i, shape)| if let Shape::Path(path) = shape { Some((i, path)) } else { None });
+    let moves = |i: usize, path: &Path| {
+        let named = points.get(&i);
+        t.shapes.contains(&i) || path.nodes.iter().enumerate().all(|(k, n)| !n.on_curve() || named.is_some_and(|set| set.contains(&k)))
+    };
+    paths().next().is_some() && paths().all(|(i, path)| moves(i, path))
+}
+
+/// Moves the hints of a side that are stored as positions ([`hint_place`]), which go along with the
+/// whole outline.
+fn move_stored_hints(layer: &mut Layer, side: LayerSide, d: Vec2, step: f64) {
+    // Writing through an empty box would allocate one.
+    if layer.info.is_default() {
+        return;
+    }
+    let hints = match side {
+        LayerSide::Foreground => Some(&mut layer.info.hints),
+        LayerSide::Background => layer.info.background.as_mut().map(|b| &mut b.hints),
+    };
+    for hint in hints.into_iter().flatten() {
+        // A move keeps every hint.
+        let Ok(_) = hint_place::map(hint, Affine::translate(d), |v| Ok::<f64, Infallible>(round_to_grid(v, step)));
+    }
 }
 
 fn move_in(

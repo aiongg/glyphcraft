@@ -26,7 +26,7 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_components::propagate::{AnchorSource, EffectiveAnchor, base_layer, effective_anchors_with};
-use glyphcraft_geom::{Affine, Point};
+use glyphcraft_geom::Affine;
 use glyphcraft_hinting::{RemapMode, Renumbered, remap_layer};
 use glyphcraft_model::ORIGIN_ANCHOR;
 use glyphcraft_model::corner::{self, CornerTarget};
@@ -260,8 +260,7 @@ impl<'f, 'b> Expander<'f, 'b> {
                 self.charge(path.nodes.len())?;
                 let mut path = path.clone();
                 for n in &mut path.nodes {
-                    let at = affine * Point::new(n.x, n.y);
-                    (n.x, n.y) = (at.x, at.y);
+                    n.map(affine);
                 }
                 if !path.nodes.iter().all(|n| in_range(n.x) && in_range(n.y)) {
                     return Err(format!("decomposing puts points beyond ±{MAX_COORDINATE}"));

@@ -30,12 +30,8 @@ type Source<'l> = (&'l Path, f64, f64);
 /// A stored size or position: `Ok(None)` when absent, `Err` for an expression that is not a
 /// finite number. Numbers beyond the widest stroke are cut to it, so that no sum overflows.
 fn value(d: &Option<Dimension>) -> Result<Option<f64>, ()> {
-    let n = match d {
-        None => return Ok(None),
-        Some(Dimension::Number(n)) => *n,
-        Some(Dimension::Expression(e)) => e.trim().parse::<f64>().map_err(|_| ())?,
-    };
-    if n.is_finite() { Ok(Some(n.clamp(-MAX_NODE_WIDTH, MAX_NODE_WIDTH))) } else { Err(()) }
+    let Some(d) = d else { return Ok(None) };
+    d.number().map(|n| Some(n.clamp(-MAX_NODE_WIDTH, MAX_NODE_WIDTH))).ok_or(())
 }
 
 /// Rounds away the noise of a weighted sum (20 · 0.7 + 80 · 0.3 is not exactly 38).
