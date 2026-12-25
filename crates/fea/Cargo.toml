@@ -20,5 +20,7 @@ fontdrasil.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# Shapes text with a full font and with one cut from it (`cut_tests.rs`).
+harfrust.workspace = true
 # Reads the compiled tables back in tests.
 read-fonts.workspace = true
