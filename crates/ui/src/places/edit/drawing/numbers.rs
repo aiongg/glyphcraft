@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::behavior::kurbo::{Point, Shape as _};
+use craft::behavior::kurbo::Point;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Color32, Pos2, Rect, StrokeKind, Ui, pos2, vec2};
 use serde_json::Value;
@@ -67,14 +67,16 @@ pub struct Edited {
 impl Edited {
     pub fn of(app: &GlyphCraftApp, em: f64) -> Option<Edited> {
         let glyph = app.models.canvas.glyph.as_ref()?;
-        let empty = glyph.outline.elements().is_empty();
-        let bounds = (!empty).then(|| glyph.outline.bounding_box()).filter(|b| b.is_finite());
+        let font = app.session.font().ok()?;
+        // As the letter shows them elsewhere, and as the commands measure them.
+        let sides = glyphcraft_spacing::outline_sidebearings(font, font.glyph(&glyph.name)?, &glyph.layer, &glyph.outline).ok().flatten();
+        let (left, right) = sides.unwrap_or((0.0, glyph.width));
         Some(Edited {
             layer: glyph.layer.id.clone(),
             beside: glyph.layer.id != glyph.master,
             width: glyph.width,
-            left: bounds.map_or(0.0, |b| b.x0),
-            right: bounds.map_or(glyph.width, |b| glyph.width - b.x1),
+            left,
+            right,
             ascender: glyph.ascender,
             descender: glyph.descender,
             cut: stems::cut(&glyph.outline, em),
@@ -204,7 +206,11 @@ fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: 
         let one = n.chars().next().filter(|_| n.chars().count() == 1).and_then(|c| doc.letter(c)).cloned();
         one.or_else(|| doc.font.glyph(n).map(|g| g.name.as_str().into()))
     };
-    let base = Base { font: Arc::clone(&doc.font), data: doc.data.clone(), links: Rc::new(Links::read(&doc.font, doc.data.as_deref())) };
+    let base = Base {
+        font: Arc::clone(&doc.font),
+        data: doc.data.clone(),
+        links: Rc::new(Links::read_at(&doc.font, doc.data.as_deref(), weight.nearest())),
+    };
     let parts: Vec<String> = match side {
         Some(side) => links::base(&doc.font, doc.data.as_deref(), &weight, &held, side).into_iter().collect(),
         None => {
@@ -254,7 +260,7 @@ fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>) {
     let Some(weight) = cx.view.weight().cloned() else { return };
     let doc = Rc::clone(&cx.view.doc);
     let held = Arc::clone(&cx.glyph);
-    let links = Links::read(&doc.font, doc.data.as_deref());
+    let links = Links::read_at(&doc.font, doc.data.as_deref(), weight.nearest());
     // The number a side has already ends its link all the same.
     if delta.abs() < 1e-6 && links.of(&held, side).is_none() {
         return;

@@ -23,6 +23,7 @@ use glyphcraft_tables::transform::{GlyphKey, GlyphTableEntry, TransformOptions, 
 use serde_json::json;
 
 use crate::cmd::common::locked_entry;
+use crate::cmd::glyph::rewritten_without;
 use crate::cmd::glyph_selector::{Lists, Roster, Rules};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -347,7 +348,11 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
             }
         }
         if !skipped.is_empty() {
-            warnings.push(format!("{} locked glyphs are left as they are", skipped.len()));
+            warnings.push(format!(
+                "{} {glyphs}",
+                skipped.len(),
+                glyphs = glyphcraft_model::noun(skipped.len(), "locked glyph is left as it is", "locked glyphs are left as they are")
+            ));
         }
         let whole = own.len() == font.glyphs.len() && table.is_none();
         let upem = font.units_per_em;
@@ -392,10 +397,20 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
             }
         }
         if negative > 0 {
-            warnings.push(format!("{negative} advance widths would be negative and are set to 0"));
+            warnings.push(format!(
+                "{negative} {widths} set to 0",
+                widths = glyphcraft_model::noun(negative, "advance width would be negative and is", "advance widths would be negative and are")
+            ));
         }
         if left > 0 {
-            warnings.push(format!("{left} images or shapes the editor cannot read are left as they were"));
+            warnings.push(format!(
+                "{left} {images}",
+                images = glyphcraft_model::noun(
+                    left,
+                    "image or shape the editor cannot read is left as it was",
+                    "images or shapes the editor cannot read are left as they were"
+                )
+            ));
         }
         if whole && m != IDENTITY {
             let follow = matches!(o.widths, Widths::Transform) || (matches!(o.widths, Widths::Auto) && m[1] == 0.0);
@@ -415,7 +430,9 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
             }
             if unsettled > 0 {
                 warnings.push(format!(
-                    "{unsettled} of the masters' guides count from the right sidebearing or the middle of the width, which this transform moves differently in each glyph: they are placed as for a width of 0, so check them"
+                    "{unsettled} of the masters' {guides} from the right sidebearing or the middle of the width, which this transform moves differently in each glyph: {they}",
+            guides = glyphcraft_model::noun(unsettled, "guides counts", "guides count"),
+            they = glyphcraft_model::noun(unsettled, "it is placed as for a width of 0, so check it", "they are placed as for a width of 0, so check them"),
                 ));
             }
         }
@@ -435,7 +452,19 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
         font = glyphcraft_fontinfo::scale::scale_font(&font, target).map_err(|e| p.bad(e.to_string()))?;
     }
     let units_per_em = (before.units_per_em != font.units_per_em).then_some((before.units_per_em, font.units_per_em));
-    let glyphs_changed = font.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).count();
+    // Counted among the glyphs that are written: a table drops the others below.
+    let written = table.map(listed_names);
+    // A listed glyph that uses one that goes is written with outlines, and without its metrics keys.
+    let rewritten = written.as_ref().map_or_else(HashSet::new, |names| {
+        let unlisted: HashSet<&str> = font.glyphs.iter().map(|g| g.name.as_str()).filter(|name| !names.contains(*name)).collect();
+        rewritten_without(&font, &unlisted)
+    });
+    let glyphs_changed = font
+        .glyphs
+        .iter()
+        .filter(|g| written.as_ref().is_none_or(|names| names.contains(g.name.as_str())))
+        .filter(|g| rewritten.contains(&g.name) || before.glyph(&g.name).is_none_or(|old| old.layers != g.layers))
+        .count();
     if let Some(entries) = table {
         font = keep_listed(font, entries)?;
     }
@@ -479,10 +508,15 @@ fn kerning(ctx: &Ctx<'_>, font: &mut Font, m: [f64; 6], widths: Widths, whole: b
     Ok(())
 }
 
+/// The glyphs a glyph table keeps, by the names they have in the source.
+fn listed_names(entries: &[GlyphTableEntry]) -> BTreeSet<&str> {
+    entries.iter().filter_map(|e| if let GlyphKey::Name(n) = &e.source { Some(n.as_str()) } else { None }).collect()
+}
+
 /// The font with only the glyphs the table lists, renamed as it says. A listed composite of a
 /// glyph that goes is turned into outlines.
 fn keep_listed(font: Font, entries: &[GlyphTableEntry]) -> Result<Font> {
-    let listed: BTreeSet<&str> = entries.iter().filter_map(|e| if let GlyphKey::Name(n) = &e.source { Some(n.as_str()) } else { None }).collect();
+    let listed = listed_names(entries);
     let unlisted: Vec<String> = font.glyphs.iter().filter(|g| !listed.contains(g.name.as_str())).map(|g| g.name.clone()).collect();
     let settings = font.info.settings.clone();
     let mut session = Session::new();

@@ -161,3 +161,20 @@ fn an_output_that_cannot_be_saved_refuses_the_run_before_the_reference_is_writte
     refused(json!({"outputs": [dir.join("Other.glyphs")], "writeLayer": "processed"}));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The second output passes the check and cannot be written: the first is taken back, and the folder made for it.
+#[test]
+fn a_font_that_cannot_be_written_takes_back_the_reference_written_before_it() {
+    let dir = scratch("write-fails");
+    let (reference, other, blocked) = (dir.join("Ref.ufo"), dir.join("Other.ufo"), dir.join("Blocked.ufo"));
+    write_source(&reference, 100.0, 80.0, vec![rect(100.0, 80.0, 700.0)], false);
+    write_source(&other, 120.0, 90.0, vec![rect(100.0, 80.0, 700.0)], false);
+    std::fs::create_dir_all(&blocked).unwrap();
+    std::fs::write(blocked.join("notes.txt"), b"no UFO").unwrap();
+    let p =
+        json!({"reference": reference, "fonts": [other], "referenceOutput": dir.join("new").join("R.ufo"), "outputs": [blocked], "glyphs": ["l"]});
+    assert!(Session::new().execute("autohint.ps.referenceFont", &p).is_err());
+    assert!(!dir.join("new").exists());
+    assert_eq!(std::fs::read(blocked.join("notes.txt")).unwrap(), b"no UFO");
+    let _ = std::fs::remove_dir_all(&dir);
+}

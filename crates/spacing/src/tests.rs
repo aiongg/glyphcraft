@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Str, Value};
-use glyphcraft_model::{Alignment, Component, Font, Layer, Node, NodeKind, Param, Path, Shape};
+use glyphcraft_model::{Alignment, Component, Font, Layer, Node, NodeKind, Param, Path, PerAxis, Shape};
 
 use crate::*;
 
@@ -221,7 +221,7 @@ fn stored_keys_local_wins_and_layers_read_their_own_master() {
     // An intermediate layer reads the layer with its id, else its master's layer.
     let mut mid = f.glyph("o").unwrap().layers[0].clone();
     mid.id = "mid".into();
-    mid.info.attrs.coordinates = vec![Some(50.0)];
+    mid.info.attrs.coordinates = PerAxis::as_read(vec![Some(50.0)]);
     f.glyph_mut("o").unwrap().layers.push(mid.clone());
     assert_eq!(evaluate(&f, &data(), "o", "mid", Field::Left), Ok(Some(50.0)));
     mid.shapes = vec![Shape::Path(Path::rect(55.0, 0.0, 400.0, 500.0))];
@@ -654,14 +654,14 @@ fn keys_on_brace_layers_read_the_interpolated_glyph_and_the_cache_follows_it() {
     let mut f = font();
     f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     for (m, w) in Arc::make_mut(&mut f.masters).iter_mut().zip([100.0, 900.0]) {
-        m.location = vec![w];
+        m.location = PerAxis::as_read(vec![w]);
     }
     set_glyph_key(&mut f, "o", Field::Left, "=n");
     {
         let mut o = f.glyph_mut("o").unwrap();
         let mut brace = o.layers[0].clone();
         brace.id = "brace".into();
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         o.layers.push(brace);
     }
     let interp = Shifted(5.0);
@@ -681,8 +681,8 @@ fn keys_on_brace_layers_read_the_interpolated_glyph_and_the_cache_follows_it() {
     let mut font = Arc::new(f);
     let mut cache = SyncCache::default();
     let check = |cache: &mut SyncCache, font: &Arc<Font>, step: &str| {
-        cache.update_with(font, Some(&interp));
-        assert_eq!(cache.all(font).cloned().collect::<Vec<_>>(), scan_with(font, Some(&interp)), "after {step}");
+        cache.update_with(font, &data(), Some(&interp));
+        assert_eq!(cache.all(font).cloned().collect::<Vec<_>>(), scan_with(font, &data(), Some(&interp)), "after {step}");
     };
     check(&mut cache, &font, "the first scan");
     let brace = |cache: &SyncCache| cache.glyph("o").iter().filter(|f| f.layer == "brace").map(|f| f.problem.clone()).collect::<Vec<_>>();

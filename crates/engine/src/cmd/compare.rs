@@ -14,6 +14,7 @@
 //! | `glyph` | the glyph name; compares the master layer's width, shapes and anchors, the glyph's code points, category and subcategory, export flag and metrics keys, the master layer's metrics keys and guides, and which special layers (intermediate, alternate, colour, smart) the master has |
 //! | `kerning` | `<first> <second>` (a tab between them when `<first>` has a space), the left-to-right pairs of the master; each row also has `first` and `second` |
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,6 +25,7 @@ use glyphcraft_model::{Font, Glyph, Image, Layer, LayerSide, MAX_GLYPHS, MetricD
 use serde_json::json;
 
 use super::merged_layers::{leave_out_crowded, left_out};
+use super::shared::document_index;
 use super::style_links::{StyleLinks, is_name, with_warnings};
 use super::*;
 use crate::EngineError;
@@ -43,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Use Left",
             [],
             None,
-            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the left master to the right one, as one undo step in the right document; `key` is the row key compareFonts.diff returns, and a kerning row's `first` and `second`, when given, name the pair. A glyph row copies the master layer's width, shapes, anchors, metrics keys and guides, the glyph's code points (those no other glyph of the receiving font maps), category, subcategory, export flag and metrics keys, and replaces the master's special layers by copies of the giving master's, with the smart-glyph properties they name that the receiving glyph lacks (adding the glyph when the right font lacks it; special layers tied to axis locations are refused when the fonts' axes differ; image paths are rewritten for the receiving document's folder; a copied intermediate layer that would stand where another source of the glyph does is left out of interpolation, as glyph.setSourceActive does it, with a warning); a row the left side has no value for removes the value on the right for font info and kerning, and is refused for metrics and glyphs → {changed, document, master, category, key, warnings?: [string]}",
+            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the left master to the right one, as one undo step in the right document; `key` is the row key compareFonts.diff returns, and a kerning row's `first` and `second`, when given, name the pair. A glyph row copies the master layer's width, shapes, anchors, metrics keys and guides, the glyph's code points (those no other glyph of the receiving font maps), category, subcategory, export flag and metrics keys, and replaces the master's special layers by copies of the giving master's, with the smart-glyph properties they name that the receiving glyph lacks (adding the glyph when the right font lacks it; special layers tied to axis locations are refused when the fonts' axes differ; image paths are rewritten for the receiving document's folder; a copied intermediate layer that would stand where another source of the glyph does is left out of interpolation, as glyph.setSourceActive does it, with a warning); a row the left side has no value for removes the value on the right for font info and kerning, and is refused for metrics and glyphs → {changed, document, master, category, key, warnings?: [string]}",
             has_doc,
             use_left
         ),
@@ -52,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Use Right",
             [],
             None,
-            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the right master to the left one, as one undo step in the left document (see compareFonts.useLeft) → {changed, document, master, category, key, warnings?: [string]}",
+            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the right master to the left one, as one undo step in the left document (see compareFonts.useLeft) → {changed, document, master, category, key, warnings?: [string]}",
             has_doc,
             use_right
         ),
@@ -61,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Diff Two Masters",
             [],
             None,
-            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, categories?: [fontInfo|masterMetrics|glyph|kerning]} the rows whose values differ between two masters of one or two open documents, grouped by category in that order; a value the side lacks is null. Glyph rows summarise each glyph and master layer and list `differences` (width, shapes, anchors, unicodes, category, export, metricsKeys, guides, specialLayers) → {left: {document, title, master}, right: {…}, rows: [{category, key, label, left, right, differences?, first?, second?}], truncated}",
+            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, categories?: [fontInfo|masterMetrics|glyph|kerning]} the rows whose values differ between two masters of one or two open documents, grouped by category in that order; a value the side lacks is null. Glyph rows summarise each glyph and master layer and list `differences` (width, shapes, anchors, unicodes, category, export, metricsKeys, guides, specialLayers) → {left: {document, title, master}, right: {…}, rows: [{category, key, label, left, right, differences?, first?, second?}], truncated}",
             has_doc,
             diff
         ),
@@ -70,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Family Comparison Report",
             [],
             None,
-            "{documents?: [index|title|path], attribute: componentNames|anchors|leftKerningGroup|rightKerningGroup|glyphs, filter?: all|missingInOne|ignoreIfMissingInOne, offset?: number, limit?: number} one glyph attribute across open documents (default: all, in the order they were opened), read from each document's first master. A cell is null when the value is empty and {missing: true} when the document has no such glyph. all: glyphs with a value in some document; missingInOne: glyphs absent from at least one document; ignoreIfMissingInOne: glyphs with a value that every document has → {columns: [{document, title, master}], total, rows: [{glyph, cells, same}]}",
+            "{documents?: [index|title|path|reference], attribute: componentNames|anchors|leftKerningGroup|rightKerningGroup|glyphs, filter?: all|missingInOne|ignoreIfMissingInOne, offset?: number, limit?: number} one glyph attribute across open documents (default: all, in the order they were opened), read from each document's first master. A cell is null when the value is empty and {missing: true} when the document has no such glyph. all: glyphs with a value in some document; missingInOne: glyphs absent from at least one document; ignoreIfMissingInOne: glyphs with a value that every document has → {columns: [{document, title, master}], total, rows: [{glyph, cells, same}]}",
             has_doc,
             report
         ),
@@ -88,24 +90,6 @@ struct Side {
 fn active_index(s: &Session) -> Result<usize> {
     let id = s.doc()?.id;
     s.position_of(id).ok_or(EngineError::NoDocument)
-}
-
-/// An open document named by its position, its title or the path it was opened from.
-pub(super) fn document_index(s: &Session, p: &Params, what: &str, v: &Value) -> Result<usize> {
-    let docs = s.documents();
-    match v {
-        Value::Number(n) => n
-            .as_u64()
-            .and_then(|i| usize::try_from(i).ok())
-            .filter(|i| *i < docs.len())
-            .ok_or_else(|| p.bad(format!("`{what}`: there is no open document {n}"))),
-        Value::String(name) => docs
-            .iter()
-            .position(|d| d.title == *name || d.path.as_deref().is_some_and(|path| path == Path::new(name)))
-            .or_else(|| super::shared::find_open(s, Path::new(name)))
-            .ok_or_else(|| p.bad(format!("`{what}`: no open document is called or saved as `{name}`"))),
-        _ => Err(p.bad(format!("`{what}` must be an open document's position, title or path"))),
-    }
 }
 
 fn side(s: &Session, p: &Params, key: &str) -> Result<Side> {
@@ -513,6 +497,8 @@ fn diff(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let (mut lf, mut rf) = (font_at(s, left.index)?, font_at(s, right.index)?);
     super::paste_scale::comparable_masks(&mut lf, &mut rf);
+    // The places of layers are compared as lists, in the order of the axes of each.
+    let (lf, rf) = (lf.as_file(), rf.as_file());
     let mut rows = Rows::default();
     for c in categories {
         if rows.truncated {
@@ -572,6 +558,10 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
         let receiving = font_at(s, to.index)?;
         if super::paste_scale::mask_version(&source) != super::paste_scale::mask_version(&receiving) {
             super::paste_scale::keep_masks(Arc::make_mut(&mut source), &receiving);
+        }
+        let numbered = source.with_ids_of(&[&receiving]);
+        if let Cow::Owned(numbered) = numbered {
+            source = Arc::new(numbered);
         }
     }
     let (giving_folder, folder) = (image_folder(s, from.index), image_folder(s, to.index));
@@ -941,7 +931,7 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let offset = p.opt_int("offset", 0, i64::from(u32::MAX))?.and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
     let max_limit = i64::try_from(MAX_GLYPHS).unwrap_or(i64::MAX);
     let limit = p.opt_int("limit", 0, max_limit)?.and_then(|n| usize::try_from(n).ok()).unwrap_or(MAX_GLYPHS);
-    let indices: Vec<usize> = match p.opt_array("documents")? {
+    let indices: Vec<usize> = match super::shared::font_list(&p, "documents")? {
         None => (0..s.documents().len()).collect(),
         Some(list) => {
             if list.len() > MAX_REPORT_DOCUMENTS {

@@ -217,7 +217,8 @@ fn as_list(overrides: &Overrides) -> Value {
 /// The table of shortcuts as a page inside Settings. It writes nothing itself: each edit goes to the engine, and the
 /// table is made again from what the settings then hold.
 pub struct ShortcutsInPage {
-    keymap: Option<(Value, Keymap)>,
+    /// The overrides and the language ([`Tongue::generation`]) the keymap was made with, and the keymap.
+    keymap: Option<((Value, Option<u64>), Keymap)>,
     state: DialogState,
     stored: Overrides,
 }
@@ -241,16 +242,18 @@ impl ShortcutsInPage {
         self.state.select(&CommandRef::new(id));
     }
 
-    /// Draws the page and gives the commands for what was done on it.
-    pub fn show(&mut self, ui: &mut Ui) -> Vec<Msg> {
-        let now = as_list(&self.stored);
+    /// Draws the page and gives the commands for what was done on it. `rail`: the window with places shows, whose
+    /// fixed keys the dialog lists too.
+    pub fn show(&mut self, ui: &mut Ui, rail: bool) -> Vec<Msg> {
+        let now = (as_list(&self.stored), Tongue::of(ui).generation());
         if self.keymap.as_ref().is_none_or(|(of, _)| *of != now) {
             let platform = craft::keymap::egui::platform(ui.ctx());
             let keymap = Keymap::new(named(ui), Scopes::new(), platform).with_overrides(self.stored.clone());
             self.keymap = Some((now, keymap));
         }
         let Some((_, keymap)) = self.keymap.as_mut() else { return Vec::new() };
-        let options = options(&Tongue::of(ui), None);
+        let tools = rail.then(|| held_keys::rows(ui, None));
+        let options = options(&Tongue::of(ui), tools);
         let shown = ShortcutsPage::new(keymap).options(&options).automation_key("glyphcraft.prefs.shortcuts").show(ui, &mut self.state);
         let mut sent: Vec<Msg> = shown.edits.iter().filter_map(|made| edit(&made.command, &made.to)).collect();
         if shown.reset_all {
@@ -311,8 +314,9 @@ pub struct ShortcutsEditor {
     id: DialogId,
     /// What the settings hold, as the app copied it last.
     pub stored: Overrides,
-    /// Built on the first pass, when the platform is known.
-    keymap: Option<Keymap>,
+    /// Built on the first pass, when the platform is known, and again for another language: some rows are named as it is
+    /// built. With the language it was built in ([`Tongue::generation`]).
+    keymap: Option<(Option<u64>, Keymap)>,
     state: DialogState,
     outbox: Vec<Msg>,
     /// The set posted last, while the settings have not answered it.
@@ -352,7 +356,7 @@ impl ShortcutsEditor {
         if !answered && stored == self.stored {
             return;
         }
-        if let Some(keymap) = &mut self.keymap
+        if let Some((_, keymap)) = &mut self.keymap
             && as_list(keymap.overrides()) != as_list(&stored)
         {
             keymap.set_overrides(stored.clone());
@@ -380,8 +384,15 @@ impl ShortcutsEditor {
     /// Shows the dialog in `ui` and keeps the edits for the app.
     pub fn pass(&mut self, ui: &mut Ui) {
         let platform = craft::keymap::egui::platform(ui.ctx());
-        let stored = &self.stored;
-        let keymap = self.keymap.get_or_insert_with(|| Keymap::new(named(ui), Scopes::new(), platform).with_overrides(stored.clone()));
+        let language = Tongue::of(ui).generation();
+        let held = match self.keymap.take() {
+            Some(held) if held.0 == language => held,
+            other => {
+                let overrides = other.map_or_else(|| self.stored.clone(), |(_, keymap)| keymap.overrides().clone());
+                (language, Keymap::new(named(ui), Scopes::new(), platform).with_overrides(overrides))
+            }
+        };
+        let (_, keymap) = self.keymap.insert(held);
         // Made per pass: the host's dialogs are `Send`, and the options hold a closure that is not.
         let tools = self.rail.then(|| held_keys::rows(ui, self.tool));
         let options = options(&Tongue::of(ui), tools);

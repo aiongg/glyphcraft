@@ -143,15 +143,38 @@ impl Kern {
         }
     }
 
-    /// The kerning of `rows` as text on the clipboard. A text has one direction: that of the row pressed last.
-    pub(super) fn copy_rows(&mut self, rows: &[Pair], cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+    /// Whether Cut is refused, which is then said. A text on the clipboard has the values of one master, and a pair goes
+    /// from every master the held weight is made from: between masters nothing is cut.
+    pub(super) fn refuses_cut(&mut self, cx: &mut PlaceCx<'_>, words: &KernToolWords) -> bool {
+        let between = cx.view.weight().is_some_and(|w| w.sources().nth(1).is_some());
+        if between {
+            self.finish(cx);
+            cx.say(words.cut_between.as_str());
+        }
+        between
+    }
+
+    /// Takes away the pairs that went to the clipboard, and no other.
+    pub(super) fn cut_rows(&mut self, rows: &[Pair], cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        let Some(copied) = self.copy_rows(rows, cx, words) else { return };
+        let way = |pair: &Pair| reading::reads(&cx.view, pair).map(|reads| reads.direction);
+        let (cut, stay): (Vec<Pair>, Vec<Pair>) = rows.iter().cloned().partition(|pair| way(pair) == Some(copied));
+        self.delete_rows(&cut, false, cx, words);
+        if !stay.is_empty() && locked(&cx.view).is_none() {
+            cx.say(words.cut_one_way.as_str());
+        }
+    }
+
+    /// The kerning of `rows` as text on the clipboard. A text has one direction: that of the row pressed last, which is
+    /// what comes back. `None` where nothing went there.
+    pub(super) fn copy_rows(&mut self, rows: &[Pair], cx: &mut PlaceCx<'_>, words: &KernToolWords) -> Option<Direction> {
         self.finish(cx);
-        let Some(master) = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string) else { return };
+        let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string)?;
         let stored = values::stored_for(&cx.view, rows, std::slice::from_ref(&master));
         let lead = self.list.chosen.lead().and_then(|p| reading::reads(&cx.view, p)).map(|r| r.direction);
         let Some(direction) = lead.filter(|d| stored.iter().any(|s| s.1 == *d)).or(stored.first().map(|s| s.1)) else {
             cx.say(words.no_pairs.as_str());
-            return;
+            return None;
         };
         let pairs: Vec<Value> = stored.into_iter().filter(|s| s.1 == direction).map(|s| s.2).collect();
         let count = pairs.len();
@@ -161,8 +184,12 @@ impl Kern {
                 cx.old_window().clipboard.out = text;
                 let count = cx.app.tongue.count(count);
                 cx.say(fill(words.copied.as_str(), "count", &count));
+                Some(direction)
             }
-            Err(why) => cx.say(plain_text::refusal(&cx.app.tongue, &why, Some(&cx.view.doc.font))),
+            Err(why) => {
+                cx.say(plain_text::refusal(&cx.app.tongue, &why, Some(&cx.view.doc.font)));
+                None
+            }
         }
     }
 
@@ -199,7 +226,13 @@ impl Kern {
         self.list.held = Some(pair.clone());
         self.list.led = Some(pair.clone());
         self.list.going = Some((pair.clone(), cx.now()));
+        self.list.wants = Some(pair.clone());
         self.go_to(pair, canvas, cx);
+    }
+
+    /// The pair that was chosen in the list since this was last asked. It is held with Kerning on.
+    pub fn wants_tool(&mut self) -> Option<Pair> {
+        self.list.wants.take()
     }
 
     /// A key while the list has the keyboard, whatever tool is on. What the list has no use for goes on, and mostly takes

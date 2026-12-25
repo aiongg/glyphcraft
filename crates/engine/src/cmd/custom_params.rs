@@ -180,9 +180,13 @@ fn rows_of(params: &Params, name: &str) -> Vec<usize> {
 fn pick(p: &Args, params: &Params, name: &str, at: &str) -> Result<usize> {
     let rows = rows_of(params, name);
     match p.opt_int("index", 0, i64::from(u32::MAX))? {
-        Some(n) => {
-            rows.get(n as usize).copied().ok_or_else(|| p.bad(format!("{at} has {} row(s) called `{name}`; `index` {n} is past them", rows.len())))
-        }
+        Some(n) => rows.get(n as usize).copied().ok_or_else(|| {
+            p.bad(format!(
+                "{at} has {} {row} called `{name}`; `index` {n} is past the last one",
+                rows.len(),
+                row = glyphcraft_model::noun(rows.len(), "row", "rows")
+            ))
+        }),
         None => match rows.as_slice() {
             [one] => Ok(*one),
             [] => Err(p.bad(format!("{at} has no `{name}` parameter"))),

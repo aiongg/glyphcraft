@@ -308,10 +308,11 @@ fn two_masters(paths: Vec<Path>, wider: Vec<Path>, targets: &[TtPoint]) -> Sessi
     let mut s = session(paths, &[], &targets.iter().map(snap).collect::<Vec<_>>());
     s.edit("second master", |font| {
         font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        let (light, bold) = (font.axes.at([0.0]), font.axes.at([100.0]));
         let mut second = font.default_master()?.clone();
-        (second.id, second.name, second.location) = ("m02".into(), "Bold".into(), vec![100.0]);
+        (second.id, second.name, second.location) = ("m02".into(), "Bold".into(), bold);
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![0.0];
+        masters[0].location = light;
         masters.push(second);
         let mut g = font.glyph_mut("I")?;
         let mut layer = g.layer_mut("m01").unwrap().clone();

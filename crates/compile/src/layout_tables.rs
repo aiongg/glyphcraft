@@ -338,20 +338,24 @@ pub(crate) fn apply_os2(values: &glyphcraft_fea::Os2Values, os2: &mut Os2) {
     }
 }
 
+/// Platform, encoding, language and ID of a name record.
+pub(crate) type NamePlace = (u16, u16, u16, u16);
+
 /// The code's `name` table (records already moved above the source's IDs) merged into
 /// `records`: a record with the same platform, encoding, language and ID is replaced, others are
 /// added, and the list is sorted. `protected` IDs (a variable font's axis and instance names) are
 /// kept: a code record with one of them is left out with a warning. The code's IDs start above
 /// them, so this happens only when the name IDs run out. A record in an encoding the writer
-/// cannot store is left out too.
-pub(crate) fn merge_names(records: &mut Vec<NameRecord>, code: &[u8], protected: &[u16], warnings: &mut Vec<String>) {
+/// cannot store is left out too. Returns the places of the records the code has written.
+pub(crate) fn merge_names(records: &mut Vec<NameRecord>, code: &[u8], protected: &[u16], warnings: &mut Vec<String>) -> Vec<NamePlace> {
     let name = match read_fonts::tables::name::Name::read(FontData::new(code)) {
         Ok(n) => n,
         Err(e) => {
             warnings.push(format!("feature code: the names of the name table block were left out: {e}"));
-            return;
+            return Vec::new();
         }
     };
+    let mut written = Vec::new();
     let storage = name.string_data();
     let mut clashed = Vec::new();
     for r in name.name_record() {
@@ -383,6 +387,7 @@ pub(crate) fn merge_names(records: &mut Vec<NameRecord>, code: &[u8], protected:
             continue;
         }
         records.push(NameRecord { platform, encoding, language, id, text });
+        written.push(key);
     }
     if !clashed.is_empty() {
         let ids: Vec<String> = clashed.iter().map(u16::to_string).collect();
@@ -392,6 +397,7 @@ pub(crate) fn merge_names(records: &mut Vec<NameRecord>, code: &[u8], protected:
         ));
     }
     records.sort_by_key(|r| (r.platform, r.encoding, r.language, r.id));
+    written
 }
 
 /// The glyphs the single substitutions of a `vrt2` feature give, each with the first glyph it

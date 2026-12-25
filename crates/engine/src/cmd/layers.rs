@@ -273,7 +273,7 @@ fn toggle_visibility(s: &mut Session, p: &Value) -> Result<Value> {
         (None, Some(first)) => !current(first).ok_or_else(|| no_layer(&p, first, &id))?,
         (None, None) => false,
     };
-    s.edit("Show / Hide Layer", |font| {
+    s.edit(if visible { "Show Layer" } else { "Hide Layer" }, |font| {
         for name in &glyphs {
             let mut g = font.glyph_mut(name)?;
             let layer = g.layers.iter_mut().find(|l| l.id == id).ok_or_else(|| no_layer(&p, name, &id))?;

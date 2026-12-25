@@ -5,6 +5,7 @@
 //! | Command | Reply | Notice / selection |
 //! |---|---|---|
 //! | Tidy up Paths, Round Coordinates (and their All Masters forms), also as steps of `command.batch`: `incompatible` | `glyphcraftNotice.incompatible`: the glyphs no longer compatible across masters |
+//! | `widthKept` (also in batch `results`), as Copy Layer to Layer gives it | `glyphcraftNotice.widthKept`: the glyphs whose layer kept its width |
 //! | the commands that add glyphs (Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Paste of glyphs, Paste Special) | `glyphcraftNotice.addedGlyphs`: how many glyphs were added, replaced, renamed, already there and skipped, then the first format warning |
 //! | Make an Alternate | `glyphcraftNotice.alternates`: the forms that were made and the stylistic set that switches them on |
 //! | Match Masters, Relocate Start Points, the two glyph Autohints, Set Component Transform and Anchor, the edits that take `matchLayers`, the commands "in All Masters": `skipped` | `glyphcraftNotice.skipped`: each skipped glyph or component base, with its reason |
@@ -90,6 +91,7 @@ fn describe_result(s: &mut Session, v: &Value) -> Result<Value> {
     let select = results(id, reply);
     let font = s.font().ok();
     let notice = incompatible_after(id, params, reply)
+        .or_else(|| width_kept(reply))
         .or_else(|| added_with_warning(id, reply))
         .or_else(|| notice(id, reply))
         .or_else(|| font.and_then(|f| locked(f, reply)));
@@ -171,6 +173,19 @@ fn incompatible_after(id: &str, params: &Value, reply: &Value) -> Option<Notice>
         return None;
     };
     (!names.is_empty()).then(|| names_notice("glyphcraftNotice.incompatible", "No longer compatible across masters", &names))
+}
+
+/// The glyphs whose layer took a drawing and kept its own width, from the reply or from a batch's results.
+fn width_kept(reply: &Value) -> Option<Notice> {
+    let mut seen = HashSet::new();
+    let names: Vec<&str> = std::iter::once(reply)
+        .chain(list(reply, "results"))
+        .flat_map(|r| list(r, "widthKept"))
+        .take(MAX_REPLY_ENTRIES)
+        .filter_map(glyph_name)
+        .filter(|name| seen.insert(*name))
+        .collect();
+    (!names.is_empty()).then(|| names_notice("glyphcraftNotice.widthKept", "Width left as it was", &names))
 }
 
 /// The glyphs `id` added or made, from its reply.
@@ -402,7 +417,11 @@ fn format_warning(reply: &Value) -> Option<Notice> {
     let mut texts = entries.iter().take(MAX_REPLY_ENTRIES).filter_map(Value::as_str);
     let first = cut(texts.next()?, MAX_NOTICE_TEXT);
     let more = texts.count();
-    let text = if more == 0 { first.clone() } else { format!("{first} (+{more} more warnings)") };
+    let text = if more == 0 {
+        first.clone()
+    } else {
+        format!("{first} (+{more} {warnings})", warnings = glyphcraft_model::noun(more, "more warning", "more warnings"))
+    };
     Some(Notice { key: "glyphcraftNotice.firstWarning", args: json!({"first": first, "more": more}), text })
 }
 

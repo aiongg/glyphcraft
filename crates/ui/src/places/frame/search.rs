@@ -104,6 +104,12 @@ impl Search {
     pub fn begin(&mut self) {
         *self = Search { open: true, fresh: true, ..Search::default() };
     }
+
+    /// Finds the same text anew: the answers were of another font.
+    pub(super) fn another_font(&mut self) {
+        (self.things, self.found) = (None, None);
+        (self.at, self.top) = (0, 0);
+    }
 }
 
 /// What an answer does.
@@ -530,6 +536,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
                 places.go(app, second, crate::places::glyphs::DEF.id, &json!({ "language": key }));
             }
             Goal::Setup(name) => places.take_setup(app, &name),
+            Goal::Command(command) if super::covered::keeps_answer(places, app, &command) => {}
             Goal::Command(command) => super::fire(places, app, command),
             Goal::Panel(panel) => {
                 if let Err(why) = crate::places::edit::frame::show_panel(places, app, panel, Some(true)) {

@@ -3,7 +3,7 @@
 //!
 //! Every transformation is one affine map about an origin, applied by [`apply`]. The Palette
 //! buttons, the Transformations dialog, the bounding-box knobs and the Rotate and Scale tools all
-//! call these commands; a tool passes its reference point as `origin` and runs the command inside
+//! call these commands; a tool passes its fixed point as `origin` and runs the command inside
 //! an interaction, so a drag is one undo step.
 //!
 //! The Palette's mirror, scale, rotate and slant commands also take `image: true`, which adds the
@@ -24,6 +24,9 @@ use glyphcraft_model::{
 };
 use glyphcraft_pathops as po;
 use glyphcraft_spacing::{SIDEBEARING_RANGE, WIDTH_RANGE};
+use glyphcraft_tools::Scene;
+pub use glyphcraft_tools::bbox::BoxPoint;
+use glyphcraft_tools::bbox::{FixedPoint, NamedOrigin};
 use serde_json::{Map, Value, json};
 
 use super::arrange::{Arrange, Edge, To};
@@ -171,7 +174,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Transform Again",
             ["Path", "Transform"],
             Some("Cmd+D"),
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} runs the last flip, turn, scaling or slant of the session (transform.mirrorHorizontal to transform.slantUp, by itself or as a step of command.batch) again, by the same amount and about the same origin, on these targets, and on one master alone when that one was kept to it with `matchLayers: false` → that command's result with {repeated: {command, params}}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} runs the last flip, turn, scaling or slant of the session (transform.mirrorHorizontal to transform.slantUp, by itself or as a step of command.batch) again, by the same amount and about the same origin, on these targets, and on one master alone when that one was kept to it with `matchLayers: false` A mirror of `corners` or `caps` in place is passed over → that command's result with {repeated: {command, params}}",
             can_turn_again,
             again
         )
@@ -280,55 +283,6 @@ pub fn specs() -> Vec<CommandSpec> {
 
 // ── Origins ─────────────────────────────────────────────────────────────────────────────────────
 
-/// One of the nine points of a selection's box.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BoxPoint {
-    TopLeft,
-    Top,
-    TopRight,
-    Left,
-    Center,
-    Right,
-    BottomLeft,
-    Bottom,
-    BottomRight,
-}
-
-impl BoxPoint {
-    const NAMES: [(&'static str, BoxPoint); 9] = [
-        ("topLeft", BoxPoint::TopLeft),
-        ("top", BoxPoint::Top),
-        ("topRight", BoxPoint::TopRight),
-        ("left", BoxPoint::Left),
-        ("center", BoxPoint::Center),
-        ("right", BoxPoint::Right),
-        ("bottomLeft", BoxPoint::BottomLeft),
-        ("bottom", BoxPoint::Bottom),
-        ("bottomRight", BoxPoint::BottomRight),
-    ];
-
-    pub fn parse(s: &str) -> Option<Self> {
-        Self::NAMES.iter().find(|(n, _)| *n == s).map(|(_, b)| *b)
-    }
-
-    /// The point in `r`. Centres are computed as the mean of the two edges, so a box mapped onto
-    /// itself (a mirror, a quarter turn) keeps the same centre to the last bit.
-    pub fn point_in(self, r: Rect) -> Point {
-        use BoxPoint::*;
-        let x = match self {
-            TopLeft | Left | BottomLeft => r.x0,
-            Top | Center | Bottom => (r.x0 + r.x1) / 2.0,
-            TopRight | Right | BottomRight => r.x1,
-        };
-        let y = match self {
-            BottomLeft | Bottom | BottomRight => r.y0,
-            Left | Center | Right => (r.y0 + r.y1) / 2.0,
-            TopLeft | Top | TopRight => r.y1,
-        };
-        Point::new(x, y)
-    }
-}
-
 /// A height taken from the master's metrics. The order is the export string's `Origin` code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MetricPoint {
@@ -398,7 +352,7 @@ pub enum Origin {
 }
 
 /// Reads `origin`; `default` when it is absent.
-fn parse_origin(p: &Params, default: Origin) -> Result<Origin> {
+pub(super) fn parse_origin(p: &Params, default: Origin) -> Result<Origin> {
     let Some(v) = p.get("origin") else { return Ok(default) };
     match v {
         Value::String(s) => MetricPoint::parse(s)
@@ -482,6 +436,45 @@ pub fn origin_point(origin: Origin, bounds: Option<Rect>, font: &Font, master: &
             Point::new(width / 2.0, (m.ascender + m.descender) / 2.0)
         }
     }
+}
+
+/// `origin` for the Rotate and Scale tools with `chosen` on the layer of `scene`: the point the transform commands go about when
+/// they are given the same origin and `chosen` as their targets.
+pub fn fixed_point(origin: Origin, font: &Font, data: Option<&GlyphData>, scene: &Scene<'_>, chosen: &glyphcraft_tools::Selection) -> FixedPoint {
+    let named = match origin {
+        Origin::Reference(at) => return FixedPoint::At(at),
+        Origin::Box(point) => NamedOrigin::Box(point),
+        Origin::Metric(m) | Origin::MetricLeft(m) => NamedOrigin::Metric(m.name()),
+        Origin::Layer => NamedOrigin::Layer,
+    };
+    FixedPoint::Found(place_of(origin_for(origin, font, data, &scene.glyph), font, scene, chosen), named)
+}
+
+/// Where `origin` is for `chosen`; `None` with nothing to transform.
+fn place_of(origin: Origin, font: &Font, scene: &Scene<'_>, chosen: &glyphcraft_tools::Selection) -> Option<Point> {
+    let targets = Value::Object(chosen.targets(scene));
+    let t = Targets::parse(&Params::new("transform.scale", &targets).ok()?).ok()?;
+    // Hints alone are no targets, and without targets a command takes the whole layer.
+    if !chosen.is_empty() && !t.has_lists() {
+        return None;
+    }
+    let r = t.resolve(font).ok()?;
+    let bounds = if matches!(origin, Origin::Box(_)) {
+        // What is locked refuses the command; its box still shows where the point would be.
+        let sel = movable(&t, r.parts, r.master).unwrap_or_else(|_| selection(&t, r.parts));
+        Some(selection_box(font, r.master, r.parts, &sel)?)
+    } else {
+        None
+    };
+    Some(origin_point(origin, bounds, font, r.master, r.layer.width))
+}
+
+/// [`fixed_point`] of an `origin` parameter, as the transform commands take it; the center of the selection's box when it
+/// cannot be read.
+pub fn tool_origin(origin: &Value, font: &Font, data: Option<&GlyphData>, scene: &Scene<'_>, chosen: &glyphcraft_tools::Selection) -> FixedPoint {
+    let given = json!({"origin": origin});
+    let read = Params::new("transform.setOrigin", &given).and_then(|p| parse_origin(&p, Origin::Box(BoxPoint::Center)));
+    fixed_point(read.unwrap_or(Origin::Box(BoxPoint::Center)), font, data, scene, chosen)
 }
 
 // ── What is transformed ────────────────────────────────────────────────────────────────────────
@@ -676,6 +669,22 @@ pub fn selection_box(font: &Font, master: &Master, parts: LayerParts, sel: &Sele
 /// `lin` about `o`: the map that keeps `o` where it is.
 fn about(o: Point, lin: Affine) -> Affine {
     Affine::translate(o.to_vec2()) * lin * Affine::translate(-o.to_vec2())
+}
+
+/// `m`, a map about `o`, moved by half a step where it is a quarter turn that puts the nodes of the grid halfway between two
+/// steps, as one about the center of a box 101 wide and 300 high does. Rounded one by one, nodes on either side of an axis would
+/// move apart. The way it moves depends on which coordinate of `o` is the half one, so that the next turn about the center of the box moves it back.
+fn quarter_on_grid(o: Point, m: Affine, step: f64) -> Affine {
+    const NEAR: f64 = 1e-6;
+    let [a, b, c, d, e, f] = m.as_coeffs();
+    let quarter = a.abs() < NEAR && d.abs() < NEAR && (b.abs() - 1.0).abs() < NEAR && (c.abs() - 1.0).abs() < NEAR && b * c < 0.0;
+    if !quarter || step <= 0.0 {
+        return m;
+    }
+    let half = |v: f64| ((v / step).rem_euclid(1.0) - 0.5).abs() < NEAR;
+    let by = if half(o.x) { -0.5 * step } else { 0.5 * step };
+    let on = |v: f64| if half(v) { v + by } else { v };
+    Affine::new([a, b, c, d, on(e), on(f)])
 }
 
 /// A counterclockwise rotation. Quarter turns use exact sines and cosines, so four of them, or
@@ -1138,6 +1147,11 @@ struct Ran {
     freed: Vec<Value>,
 }
 
+/// Whether a job changes the placed image only: it is given without target lists.
+fn image_alone(image: bool, t: &Targets) -> bool {
+    image && !t.has_lists()
+}
+
 /// Runs `lin` about `origin`, then `shift`, on every job, as one undo step. A `lin` that mirrors
 /// flips the corners and caps of the paths it moves whole ([`mirror_attached`]).
 ///
@@ -1164,11 +1178,11 @@ fn run_jobs(
     let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
     let data = s.glyph_data()?;
     s.edit(label, |font| {
-        // The image alone, when it is given without target lists.
         let chosen = |t: &Targets, r: &ResolvedTargets<'_>| -> Result<Selection> {
-            if image.is_some() && !t.has_lists() { Ok(Selection::default()) } else { movable(t, r.parts, r.master) }
+            if image_alone(image.is_some(), t) { Ok(Selection::default()) } else { movable(t, r.parts, r.master) }
         };
         let mut maps = Vec::with_capacity(jobs.len());
+        let several_glyphs = jobs.windows(2).any(|pair| matches!(pair, [a, b] if a.glyph != b.glyph));
         // Jobs come glyph by glyph: the script is looked up once per glyph.
         let mut glyph_origin: Option<(&str, Origin)> = None;
         for (at, t) in jobs.iter().enumerate() {
@@ -1183,9 +1197,18 @@ fn run_jobs(
             };
             let r = t.resolve(font)?;
             crate::check_unlocked(r.glyph)?;
-            let bounds = if matches!(origin, Origin::Box(_)) { union(selection_box(font, r.master, r.parts, &chosen(t, &r)?), image) } else { None };
+            let sel = chosen(t, &r)?;
+            let bounds = if matches!(origin, Origin::Box(_)) { union(selection_box(font, r.master, r.parts, &sel), image) } else { None };
             let o = origin_point(origin, bounds, font, r.master, r.layer.width);
-            maps.push((o, Affine::translate(shift) * about(o, lin)));
+            let m = Affine::translate(shift) * about(o, lin);
+            // Components keep fractions, so those alone turn about the exact point. With several glyphs the maps are all on the
+            // grid, or a component would take up the difference between its own and that of its base.
+            let rounded = several_glyphs
+                || !sel.points.is_empty()
+                || sel.shapes.iter().any(|i| r.parts.path(*i).is_some())
+                || !sel.anchors.is_empty()
+                || !along(r.parts, &sel).is_empty();
+            maps.push((o, if rounded { quarter_on_grid(o, m, step) } else { m }));
         }
         let bases = BaseMaps::of(font, jobs, &maps)?;
         let (mut inexact, mut freed) = (Vec::new(), Vec::new());
@@ -1358,7 +1381,7 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
     let step = PaletteStep { doc, revision: 0, before, jobs, image: image.is_some(), origin, lin, origins: Vec::new() };
     let ran = match undone_layers(s, &step)? {
         Some((layers, origins)) => {
-            restore(s, &p, label, &step.jobs, layers, mirror_attached::mirrors(lin))?;
+            restore(s, &p, label, &step.jobs, layers, step.image, mirror_attached::mirrors(lin))?;
             Ran { origins, inexact: Vec::new(), freed: Vec::new() }
         }
         None => run_jobs(s, &p, label, &step.jobs, origin, lin, Vec2::ZERO, image, None)?,
@@ -1387,11 +1410,16 @@ const TOLD: [&str; 4] = ["angle", "x", "y", "origin"];
 /// How many commands back Transform Again looks: a window asks whether there is one at each change.
 const MOST_BACK: usize = 1_000;
 
-/// The last of [`TURNS`] that ran, by itself or as a step of a batch, with what it was told beside its targets. One that was
-/// kept to a single master (`matchLayers: false`) says so.
+/// The last of [`TURNS`] that ran, by itself or as a step of a batch, with what it was told beside its targets. A mirror
+/// of corners or caps in place is none of them. One that was kept to a single master (`matchLayers: false`) says so.
 pub fn last_turn(s: &Session) -> Option<(&'static str, Map<String, Value>)> {
     let turn = |id: &str, params: &Value| {
         let id = TURNS.into_iter().find(|turn| *turn == id)?;
+        // A mirror of `corners` or `caps` flips them where they sit, as their scale does, and names them by their
+        // places in one layer: repeated without them it would mirror a whole layer.
+        if params.get("corners").is_some() || params.get("caps").is_some() {
+            return None;
+        }
         let mut told: Map<String, Value> = TOLD.iter().filter_map(|key| Some(((*key).to_string(), params.get(*key)?.clone()))).collect();
         if params.get("matchLayers") == Some(&Value::Bool(false)) {
             told.insert("matchLayers".into(), Value::Bool(false));
@@ -1498,13 +1526,13 @@ fn undoes(last: Affine, next: Affine) -> bool {
 
 /// Puts back each job's layer from before the transformation being undone, and the master's
 /// global guides where a job moved some, as one undo step. `mirrored`: that transformation
-/// mirrored, so it reversed the paths of a layer with corners on them.
-fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: Vec<Layer>, mirrored: bool) -> Result<()> {
+/// mirrored, so it reversed the paths of a layer with corners on them; with `image` alone it moved no path.
+fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: Vec<Layer>, image: bool, mirrored: bool) -> Result<()> {
     let before = s.slot::<LastPalette>().and_then(|l| l.0.as_ref()).map(|l| l.before.clone()).ok_or_else(|| p.bad("nothing to undo exactly"))?;
     s.edit(label, |font| {
         let mut relinks = mirror_attached::Relinks::default();
         for (t, old) in jobs.iter().zip(layers) {
-            let turns = if mirrored && t.side == LayerSide::Foreground {
+            let turns = if mirrored && t.side == LayerSide::Foreground && !image_alone(image, t) {
                 let r = t.resolve(font)?;
                 mirror_attached::turns(r.layer, &whole_paths(r.parts, &selection(t, r.parts)))
             } else {
@@ -2317,8 +2345,7 @@ pub fn write_transformations(t: &Transformations) -> std::result::Result<String,
 /// The first vertical and the first horizontal stem value of `master` that are above zero, which
 /// Cursivy needs.
 fn primary_stems(font: &Font, master: &Master) -> Option<(f64, f64)> {
-    let first = |horizontal: bool| font.stem_widths(master, horizontal).into_iter().find(|v| v.is_finite() && *v > 0.0);
-    Some((first(false)?, first(true)?))
+    Some((font.first_stem(master, false)?, font.first_stem(master, true)?))
 }
 
 fn no_stems(p: &Params, font: &Font, master: &Master) -> EngineError {

@@ -306,9 +306,14 @@ pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured, fields: 
         }
         fields.fault(ui, FIT);
     });
+    // The letters of the last measurement stay while the next one runs, dimmed and not to be pressed.
+    let fresh = measured.fresh(&key);
     let cut: Vec<Arc<str>> = measured.last().map(|reach| reach.cut(&first)).unwrap_or_default().into_iter().map(|(name, _)| name).collect();
     if !cut.is_empty() {
         Section::new("info.cut", words.cut.as_str()).count(cut.len()).show(ui, cx, |ui, cx| {
+            if !fresh {
+                ui.disable();
+            }
             let strip = Strip::new("info.cut", &cut).wrap().most(SHOWN);
             if let Some(StripPick::Glyph(name)) = strip.show(ui, &cx.view, cx.ink) {
                 cx.open_in_edit(Seen::letter(&name));

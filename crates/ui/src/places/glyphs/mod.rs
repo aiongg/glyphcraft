@@ -120,7 +120,7 @@ craft::ui::words! {
         stale: "glyphcraftGlyphs.stale" = "Out of step";
         /// Letters whose masters don't match: some styles can't be calculated.
         unmatched: "glyphcraftGlyphs.unmatched" = "Styles unavailable";
-        set_right: count "glyphcraftGlyphs.setRight" = "Update {n} Glyphs" | "Update {n} Glyphs";
+        set_right: count "glyphcraftGlyphs.setRight" = "Update {n} Glyph" | "Update {n} Glyphs";
         set_right_tip: "glyphcraftGlyphs.setRightTip" = "Every side goes back to what it follows. A glyph can get wider or narrower with it.";
         tags: "glyphcraftGlyphs.tags" = "Tags";
         languages: "glyphcraftGlyphs.languages" = "Languages";
@@ -174,7 +174,7 @@ craft::ui::words! {
         like_width: "glyphcraftGlyphs.likeWidth" = "With the same width";
         like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
         like_none: "glyphcraftGlyphs.likeNone" = "No other glyph is like {letter} in this";
-        letters: count "glyphcraftGlyphs.letters" = "{n} glyphs" | "{n} glyphs";
+        letters: count "glyphcraftGlyphs.letters" = "{n} glyph" | "{n} glyphs";
         /// Said at a side or a width of the master, while the glyph shows in its form for a range of weights.
         other_form: "glyphcraftGlyphs.otherForm" = "Drawn in {weight}. The form shown has {value}";
         open_line: "glyphcraftGlyphs.openLine" = "Open in One Line";
@@ -606,7 +606,7 @@ impl Glyphs {
 
     /// Opens Edit with the panel Batch Edit, which is for the chosen letters while the one that is held is among them.
     fn change(&self, cx: &mut PlaceCx<'_>) {
-        cx.open_in_edit(super::Seen::letter(&cx.glyph));
+        cx.open_in_edit(super::Seen { batch: true, ..super::Seen::letter(&cx.glyph) });
         cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": super::edit::panels::batch::DEF.id, "show": true })));
     }
 
@@ -628,6 +628,8 @@ impl Glyphs {
 
     /// Moves the own set at `path` to the shelf `to`; it stays the one that shows.
     fn move_set(&mut self, path: &[String], to: Shelf, cx: &mut PlaceCx<'_>) {
+        // What the computer keeps changes without the font, so it is read before it decides whether a copy is needed.
+        self.known.read_own(cx);
         if let Some((steps, there)) = self.known.moved(path) {
             self.moving = Some(there);
             cx.ask("moved", "command.batch", json!({ "label": mine::step(to), "steps": steps }));
@@ -1124,6 +1126,12 @@ const CHIP_ROOM: f32 = 40.0;
 const COMMON: [f64; 6] = [24.0, 36.0, 48.0, 72.0, 96.0, 144.0];
 
 impl Place for Glyphs {
+    /// The rest goes when the font shows here ([`Glyphs::begin`]).
+    fn another_font(&mut self) {
+        self.properties = Properties::default();
+        (self.menu, self.band) = (None, None);
+    }
+
     fn options(&mut self, ui: &mut Ui, _: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<GlyphsWords>();
         ui.spacing_mut().item_spacing.x = part::S;
@@ -1387,7 +1395,7 @@ impl Place for Glyphs {
         true
     }
 
-    fn close_page(&mut self) -> bool {
+    fn close_page(&mut self, _: &mut PlaceCx<'_>) -> bool {
         self.open.take().is_some()
     }
 

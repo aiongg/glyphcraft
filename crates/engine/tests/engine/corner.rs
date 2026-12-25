@@ -228,6 +228,8 @@ fn corner_component_set_scale_and_mirroring() {
     assert_eq!(&*s.doc().unwrap().history.undo.last().unwrap().label, "Mirror Vertically");
     assert_eq!(corners(&s, "I")[1].scale, Vec2::new(1.0, 1.0));
     assert_eq!(undo_steps(&s), 6);
+    // Transform Again would mirror the whole layer: a flip in place is nothing it repeats.
+    run_err(&mut s, "transform.again", json!({"glyph": "I"}));
     // Corners flip in place: other targets and an origin are refused, not dropped.
     for extra in [json!({"side": "background"}), json!({"shapes": [0]}), json!({"origin": [0, 0]})] {
         let mut params = json!({"glyph": "I", "corners": [1]});

@@ -6,17 +6,17 @@ use std::path::{Path, PathBuf};
 
 const OWN: &str = "one of the app's own folders";
 const CHECKED: &str = "asks check_read for each file itself, to say more than an I/O error can";
-const STAGED: &str = "temporary files beside a target that passed check_write, and moving them there";
+const STAGED: &str = "temporary files beside a target that passed check_write";
 
 /// The files, by path below `crates`, with the lines that open something. Look at a new one before you count it.
 const LISTED: &[(&str, usize, &str)] = &[
     ("engine/src/assets.rs", 2, CHECKED),
-    ("engine/src/cmd/compile.rs", 9, STAGED),
-    ("engine/src/cmd/convert_file.rs", 17, STAGED),
-    ("engine/src/cmd/dump.rs", 6, STAGED),
+    ("engine/src/cmd/compile.rs", 4, STAGED),
+    ("engine/src/cmd/convert_file.rs", 8, STAGED),
+    ("engine/src/cmd/dump.rs", 4, STAGED),
     ("engine/src/cmd/every_master_measure.rs", 1, "a measurement that only tests are built with"),
     ("engine/src/cmd/features_compile.rs", 1, CHECKED),
-    ("engine/src/cmd/file_io.rs", 13, STAGED),
+    ("engine/src/cmd/file_io.rs", 7, STAGED),
     ("engine/src/cmd/instance/source.rs", 3, STAGED),
     ("engine/src/cmd/script.rs", 1, "the browser's write, which has no folders"),
     ("engine/src/cmd/test_install.rs", 11, "the fonts folder of the computer; a request needs the person's setting for it"),

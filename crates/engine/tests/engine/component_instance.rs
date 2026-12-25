@@ -4,7 +4,7 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_geom::Shape as _;
-use glyphcraft_model::{Axis, Component, Font, Layer, Path, Shape};
+use glyphcraft_model::{Axis, Component, Font, Layer, Path, PerAxis, Shape};
 use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
@@ -24,8 +24,8 @@ fn session() -> Session {
     font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
     let masters = std::sync::Arc::make_mut(&mut font.masters);
     let mut bold = masters[0].clone();
-    (masters[0].name, masters[0].location) = ("Light".into(), vec![100.0]);
-    (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), vec![200.0]);
+    (masters[0].name, masters[0].location) = ("Light".into(), PerAxis::as_read(vec![100.0]));
+    (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), PerAxis::as_read(vec![200.0]));
     masters.push(bold);
     let bar = |w: f64| Shape::Path(Path::rect(0.0, 0.0, w, 50.0));
     let layers = |font: &mut Font, name: &str, shapes: [Shape; 2]| {

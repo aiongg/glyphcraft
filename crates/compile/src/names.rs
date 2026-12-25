@@ -97,19 +97,25 @@ fn production_names(order: &[ResolvedGlyph], warnings: &mut Vec<String>) -> Vec<
     if !changed.is_empty() {
         let shown: Vec<String> = changed.iter().take(MAX_LISTED).map(|(a, b)| format!("`{}` → `{b}`", a.escape_debug())).collect();
         warnings.push(format!(
-            "{} glyph names were changed to be valid and unique in the font: {}{}",
+            "{} {names} changed to be valid and unique in the font: {}{}",
             changed.len(),
             shown.join(", "),
-            if changed.len() > MAX_LISTED { ", …" } else { "" }
+            if changed.len() > MAX_LISTED { ", …" } else { "" },
+            names = glyphcraft_model::noun(changed.len(), "glyph name was", "glyph names were")
         ));
     }
     if !breaks_agl.is_empty() {
         let shown: Vec<&str> = breaks_agl.iter().take(MAX_LISTED).map(String::as_str).collect();
         warnings.push(format!(
-            "{} glyph names start with a digit or a period or are longer than {MAX_AGL_NAME} characters, which some software does not accept: {}{}",
+            "{} {names} longer than {MAX_AGL_NAME} characters, which some software does not accept: {}{}",
             breaks_agl.len(),
             shown.join(", "),
-            if breaks_agl.len() > MAX_LISTED { ", …" } else { "" }
+            if breaks_agl.len() > MAX_LISTED { ", …" } else { "" },
+            names = glyphcraft_model::noun(
+                breaks_agl.len(),
+                "glyph name starts with a digit or a period or is",
+                "glyph names start with a digit or a period or are"
+            )
         ));
     }
     out

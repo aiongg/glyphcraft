@@ -82,7 +82,7 @@ pub fn of(ui: &Ui, doc: &Doc, held: usize, bad: &[Bad], plain: &str) -> Vec<Axis
     }
     for scale in doc.scales.iter() {
         let Some(axis) = font.axes.get(scale.axis) else { continue };
-        let at = |bad: &Bad| font.master(&bad.master).ok().map(|m| axes::design_value(&m.location, scale.axis));
+        let at = |bad: &Bad| font.master(&bad.master).ok().map(|m| m.location.design(&font.axes, scale.axis));
         let warns: Vec<f64> = bad.iter().filter_map(at).collect();
         let stop = |v: &f64| Stop {
             v: *v,

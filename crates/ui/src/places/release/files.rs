@@ -52,6 +52,12 @@ craft::ui::words! {
         compare: "glyphcraftReleaseFiles.compare" = "Compare Versions…";
         /// The head over what keeps files from being written, and its rows.
         stops: "glyphcraftReleaseFiles.stops" = "Stops the Export";
+        /// The same head while its rows are those found before the last change.
+        stops_checking: "glyphcraftReleaseFiles.stopsChecking" = "Stops the Export (checking)";
+        /// Over the files while they are those found before the last change.
+        checking_again: "glyphcraftReleaseFiles.checkingAgain" = "Checking again: earlier result";
+        /// The button meanwhile: the files are written once the check is through.
+        export_after_check: "glyphcraftReleaseFiles.exportAfterCheck" = "Export After Checking";
         masters: template "glyphcraftReleaseFiles.masters" = "Masters don't match: {masters}";
         /// Where the engine names no master.
         masters_bare: "glyphcraftReleaseFiles.mastersBare" = "Masters don't match";
@@ -150,6 +156,8 @@ const FOLDERS_KEPT: usize = 24;
 const PATH: usize = 1_000;
 /// Most glyphs a line names.
 const NAMED: usize = 12;
+/// How faint what was found before the last change is drawn.
+const STALE: f32 = 0.5;
 
 /// Which files a person asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -668,6 +676,8 @@ fn install(session: &mut Session, desk: &Desk, options: Options, styles: &[usize
 #[derive(Clone, Debug, PartialEq)]
 struct Question {
     doc: (u64, u64),
+    /// Stands for the files the feature code includes. The plan reads no image.
+    includes: u64,
     formats: Formats,
     vary: bool,
     /// The styles that are checked, by their places among the font's instances.
@@ -857,9 +867,17 @@ impl Files {
         }
     }
 
+    /// Whether what shows was found for the font or the choices as they were: the new answer is not there yet.
+    fn stale(&self, cx: &PlaceCx<'_>) -> bool {
+        let shows = self.plan.last().is_some() || self.plan.failure().is_some();
+        let now = self.question(cx);
+        let current = self.plan.fresh(&now) || self.plan.known().is_some_and(|(of, _)| of.anywhere() == now.anywhere());
+        self.running.is_none() && shows && !current
+    }
+
     fn question(&self, cx: &PlaceCx<'_>) -> Question {
         let styles = self.chosen(&cx.view.doc);
-        Question { doc: version(cx), formats: self.formats, vary: varies(cx), styles, folder: self.folder.clone() }
+        Question { doc: version(cx), includes: cx.view.doc.includes, formats: self.formats, vary: varies(cx), styles, folder: self.folder.clone() }
     }
 
     /// The styles this export makes, by their places among the font's instances: as somebody checked them here, else as the
@@ -1007,7 +1025,7 @@ pub fn exports_check(ui: &mut Ui, cx: &mut PlaceCx<'_>, index: usize) -> egui::R
     }
     kit::controls::focus_ring(ui, &response, mark, look);
     if response.clicked() {
-        cx.run("font.instance.set", json!({ "instances": [index], "active": !on }));
+        cx.run("font.instance.setActive", json!({ "instances": [index], "active": !on }));
     }
     response
 }

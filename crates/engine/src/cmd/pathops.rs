@@ -1339,9 +1339,7 @@ fn corner_overlap(p: &Params, font: &Font, master: &Master) -> Result<Vec2> {
         }
         Some(other) => return Err(p.bad(format!("`overlap` must be a number or [x, y], found {}", kind(other)))),
     }
-    let first = |horizontal: bool| {
-        font.stem_widths(master, horizontal).first().copied().filter(|v| v.is_finite() && *v > 0.0 && *v <= 2.0 * MAX_OVERLAP).map(|v| v / 2.0)
-    };
+    let first = |horizontal: bool| font.first_stem(master, horizontal).filter(|v| *v <= 2.0 * MAX_OVERLAP).map(|v| v / 2.0);
     let (vertical, horizontal) = (first(false), first(true));
     let fallback = f64::from(font.units_per_em) * DEFAULT_OVERLAP_SHARE;
     Ok(Vec2::new(vertical.or(horizontal).unwrap_or(fallback), horizontal.or(vertical).unwrap_or(fallback)))
@@ -1533,16 +1531,23 @@ pub(super) fn cut_with_line_as(s: &mut Session, v: &Value, command: &'static str
             let input = Input::new(shapes, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
             apply_with(shapes, input, TIME_LIMIT, move |c| {
                 let cuts = po::find_cuts(&c, from, to)?;
-                Ok((Done::rewired(po::cut_at(&c, &cuts, step)?), cuts))
+                Ok((Done::rewired(po::cut_at(&c, &cuts, step)?), (cuts, c)))
             })
             .map_err(|m| p.bad(m))
         })?;
-        let Some((picked, cuts)) = done else { return Ok(None) };
+        let Some((picked, (cuts, here))) = done else { return Ok(None) };
         if let Some(plan) = &plan {
-            plan.apply(font, &p, |_, parts| {
-                let cuts = cuts.clone();
-                let chosen = chosen_paths(Some(&t), parts.shapes)?;
-                let input = Input::new(parts.shapes, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
+            let input = |shapes: &[Shape]| -> Op<Input> {
+                let chosen = chosen_paths(Some(&t), shapes)?;
+                Ok(Input::new(shapes, |i| chosen.as_ref().is_none_or(|c| c.contains(&i))))
+            };
+            let carried = plan.carry_cut(font, &p, |layer| {
+                let there = input(layer.parts(t.side).shapes)?.contours;
+                cuts.carried((from, to), &here, &there, step).map_err(|e| e.to_string())
+            })?;
+            plan.apply(font, &p, |id, parts| {
+                let cuts = carried.get(id).cloned().unwrap_or_default();
+                let input = input(parts.shapes)?;
                 apply(parts.shapes, input, TIME_LIMIT, move |c| Ok(Done::rewired(po::cut_at(&c, &cuts, step)?))).map(|_| ())
             })?;
         }

@@ -91,13 +91,47 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let shown = app.view.open_report.list().map(|(doc, warnings)| (doc, warnings.to_vec()));
     match (shown, host.get_mut::<OpenReportDialog>()) {
         (Some((doc, _)), Some(dialog)) if dialog.doc == doc => {}
-        (Some((doc, warnings)), None) => {
+        // The list of another document takes this one's place, and the answer of the replaced one goes with it.
+        (Some((doc, warnings)), _) => {
             let title = app.session.documents().iter().find(|d| d.id == doc).map(|d| d.title.clone()).unwrap_or_default();
             host.open(OpenReportDialog::new(doc, title, warnings));
+            let _ = host.take::<OpenReportDialog>();
         }
-        // The list of another document, or none: this one ends first. The next pass opens the other.
-        (Some(_), Some(dialog)) => dialog.closing = true,
         (None, Some(dialog)) => dialog.closing = true,
         (None, None) => {}
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::sync::Arc;
+
+    use craft::host::Host;
+    use craft::ui::runtime::commands::CommandRef;
+    use glyphcraft_engine::Session;
+    use serde_json::json;
+
+    use super::*;
+    use crate::app::{APP, Msg};
+
+    /// Asking for another document's list while one is open shows that one.
+    #[test]
+    fn the_list_of_another_document_takes_over() {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut host = DialogHost::new();
+        let report = |app: &mut GlyphCraftApp| {
+            crate::app::open_report::after_run(app, "file.open", &json!({"viewOnly": false, "warnings": ["a thing"]}));
+            app.run_now(Msg::Shell(CommandRef::new("file.openReport")), false).unwrap();
+        };
+        report(&mut app);
+        run(&mut host, &mut app);
+        app.run_now(Msg::run("file.new", json!({})), false).unwrap();
+        report(&mut app);
+        let second = app.session.active().unwrap().id;
+        run(&mut host, &mut app);
+        run(&mut host, &mut app);
+        assert_eq!(app.view.open_report.list().map(|(doc, _)| doc), Some(second));
+        assert_eq!(host.get_mut::<OpenReportDialog>().map(|dialog| dialog.doc), Some(second));
     }
 }

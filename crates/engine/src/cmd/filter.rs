@@ -78,6 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             context: &[],
             files: &[],
             writes_files: false,
+            showing_tab: None,
         })
         .collect();
     v.extend([

@@ -31,6 +31,10 @@ pub struct Facts {
 pub struct Doc {
     pub id: u64,
     pub revision: u64,
+    /// Stands for the files its feature code includes, and [`Doc::files`] for its image and SVG files: another number, and
+    /// one of them changed on disk (`glyphcraft_engine::kept_files`).
+    pub includes: u64,
+    pub files: u64,
     pub font: Arc<Font>,
     /// The document's glyph data; `None` when it cannot be read.
     pub data: Option<Arc<GlyphData>>,
@@ -141,11 +145,12 @@ impl Doc {
         let (id, revision, font) = (doc.id, doc.revision, Arc::clone(&doc.font));
         let data = session.glyph_data_of(doc).ok();
         let (title, modified) = (doc.title.clone(), doc.modified());
+        let (includes, files) = (session.includes_seen(doc).key, session.files_seen().number());
         let (can_undo, can_redo) = (!doc.history.undo.is_empty(), !doc.history.redo.is_empty());
         let old = old.filter(|o| o.id == id);
         let same_data = |o: &Rc<Doc>| o.data.as_ref().map(Arc::as_ptr) == data.as_ref().map(Arc::as_ptr);
         if let Some(o) = old
-            && o.revision == revision
+            && (o.revision, o.includes, o.files) == (revision, includes, files)
             && Arc::ptr_eq(&o.font, &font)
             && same_data(o)
             && (o.modified, o.can_undo, o.can_redo) == (modified, can_undo, can_redo)
@@ -154,7 +159,8 @@ impl Doc {
         {
             return Some(Rc::clone(o));
         }
-        let kept = old.filter(|o| {
+        // The family name can say which script the font is made for, which what is kept by the order was made with.
+        let kept = old.filter(|o| o.font.family_name == font.family_name).filter(|o| {
             let (a, b) = (o.font.glyphs.as_arcs(), font.glyphs.as_arcs());
             same_data(o) && a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(a, b) || Order::same(a, b))
         });
@@ -179,6 +185,8 @@ impl Doc {
         Some(Rc::new(Doc {
             id,
             revision,
+            includes,
+            files,
             font,
             data,
             title,
@@ -233,6 +241,8 @@ impl Doc {
         Doc {
             id: self.id,
             revision: self.revision,
+            includes: self.includes,
+            files: self.files,
             font: Arc::clone(&self.font),
             data: self.data.clone(),
             title: self.title.clone(),
@@ -268,7 +278,7 @@ impl Doc {
 
     /// Whether it is the font as `other` has it, whatever row of weights each has.
     pub fn is_state_of(&self, other: &Doc) -> bool {
-        let state = |doc: &Doc| (doc.id, doc.revision, doc.modified, doc.can_undo, doc.can_redo);
+        let state = |doc: &Doc| (doc.id, doc.revision, doc.includes, doc.files, doc.modified, doc.can_undo, doc.can_redo);
         state(self) == state(other) && Arc::ptr_eq(&self.font, &other.font) && self.title == other.title
     }
 
@@ -292,6 +302,8 @@ impl Doc {
         Doc {
             id: 0,
             revision: 0,
+            includes: 0,
+            files: 0,
             map: Rc::new(Charmap::new(&font)),
             font: Arc::new(font),
             data: None,

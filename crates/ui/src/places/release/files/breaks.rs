@@ -234,6 +234,6 @@ mod tests {
         let line = |glyph: &str| format!("glyph `{glyph}` folds between its drawings: path 1 begins at another node");
         let rows = [Arc::from("exclamdown")];
         assert!(told(&line("exclamdown"), &rows) && !told(&line("a"), &rows));
-        assert!(!told("glyph `exclamdown`: 1 open paths were left out", &rows));
+        assert!(!told("glyph `exclamdown`: 1 open path was left out", &rows));
     }
 }

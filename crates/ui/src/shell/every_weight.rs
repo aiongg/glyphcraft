@@ -29,6 +29,7 @@ use glyphcraft_engine::find_command;
 use glyphcraft_engine::interp::labels::layer_title;
 use glyphcraft_engine::model::{Font, LayerSide};
 use glyphcraft_engine::selection_targets::takes_param;
+use glyphcraft_engine::step_names;
 use serde_json::{Map, Value, json};
 
 use crate::app::models::component_state::component_state;
@@ -310,7 +311,7 @@ pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywher
         let mut left_out = Vec::new();
         let mut steps = spread(app, &command.id, command.params.as_object()?, &mut left_out)?;
         if steps.len() != 1 {
-            return Some(Everywhere { command: batch(find_command(&command.id)?.label, &steps), left_out });
+            return Some(Everywhere { command: batch(step_names::label(&command.id, &command.params)?, &steps), left_out });
         }
         let (id, params) = steps.pop()?;
         return Some(Everywhere { command: CommandRef::with_params(id, Value::Object(params)), left_out });
@@ -391,7 +392,7 @@ pub fn adding(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
         return (!left_out.is_empty()).then(|| Everywhere { command: command.clone(), left_out });
     }
     let own = || command.params.get("label").and_then(Value::as_str);
-    let label = if command.id == BATCH { own().unwrap_or_default() } else { find_command(&command.id)?.label };
+    let label = if command.id == BATCH { own().unwrap_or_default() } else { step_names::label(&command.id, &command.params)? };
     let params = json!({ "label": label, "steps": steps, "matchAdded": { "glyphs": glyphs, "layer": layer } });
     Some(Everywhere { command: CommandRef::with_params(BATCH, params), left_out })
 }

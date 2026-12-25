@@ -568,9 +568,8 @@ fn target_master(font: &Font, target: &Target) -> Option<String> {
         Target::Instance(i) => {
             let inst = font.instances.get(*i).filter(|inst| inst.kind.is_none())?;
             let at = |m: &&glyphcraft_model::Master| {
-                let n = font.axes.len().max(m.location.len()).max(inst.location.len());
-                (0..n).all(|a| {
-                    let (x, y) = (glyphcraft_model::axes::design_value(&m.location, a), glyphcraft_model::axes::design_value(&inst.location, a));
+                (0..font.axes.len()).all(|a| {
+                    let (x, y) = (m.location.design(&font.axes, a), inst.location.design(&font.axes, a));
                     (x - y).abs() <= SAME_LOCATION
                 })
             };
@@ -848,7 +847,8 @@ fn left_as_they_were(result: &Value, param: &str, text: &str, warnings: &mut Vec
         .collect();
     let Some((first, reason)) = failed.first() else { return };
     let more = failed.len().saturating_sub(1);
-    let others = if more == 0 { String::new() } else { format!(" and {more} more glyphs") };
+    let others =
+        if more == 0 { String::new() } else { format!(" and {more} {glyphs}", glyphs = glyphcraft_model::noun(more, "more glyph", "more glyphs")) };
     warnings.push(format!("the {param} parameter \"{text}\" left `{first}`{others} as they were: {reason}"));
 }
 
@@ -1137,7 +1137,11 @@ fn decompose_master(font: &Font, drawn: Option<Font>, master: &str, data: &Glyph
     }
     if let Some((first, why)) = kept.first() {
         let more = kept.len().saturating_sub(1);
-        let others = if more == 0 { String::new() } else { format!(" and {more} more glyphs") };
+        let others = if more == 0 {
+            String::new()
+        } else {
+            format!(" and {more} {glyphs}", glyphs = glyphcraft_model::noun(more, "more glyph", "more glyphs"))
+        };
         warnings.push(format!("`{first}`{others} kept their components for the Filter parameters: {why}"));
     }
     for (i, shapes) in changes {

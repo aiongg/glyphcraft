@@ -60,7 +60,7 @@ pub struct Release {
     files: files::Files,
     /// The checks of the font and its files.
     checks: Checks,
-    /// What the checks found last, in which font. It stays while they run again.
+    /// What the checks found last, in which font. It stays while they run again, not while nothing makes it anew.
     found: Option<(u64, Others)>,
 }
 
@@ -87,7 +87,7 @@ impl Release {
             let found = found.filter(|_| state == State::Known || files.stopped());
             self.found = found.map(|(font, files)| (id, Others::Found { font, files }));
         }
-        let known = self.found.filter(|(of, _)| *of == id).map(|(_, found)| found);
+        let known = self.found.filter(|(of, _)| *of == id && state != State::Waiting).map(|(_, found)| found);
         known.unwrap_or(if state == State::Looking { Others::Looking } else { Others::Unknown })
     }
 }
@@ -121,9 +121,11 @@ impl Place for Release {
         true
     }
 
-    /// Files that are being written go on.
+    /// Files that are being written go on. A press that still waits for the check is forgotten: nothing is written after
+    /// somebody has gone elsewhere to change the font.
     fn hidden(&mut self) {
         self.checks.stop();
+        self.files.set_due(false);
     }
 
     /// `folder` is where the files go. With `write` they are written there, as with the button of the panel. A `page` other

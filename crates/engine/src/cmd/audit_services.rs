@@ -104,6 +104,12 @@ impl AuditServices for EngineServices {
         Ok(glyphcraft_interp::instance::instances_beyond_masters(font, instances))
     }
 
+    /// As the window and `spacing.listOutOfSyncMetrics` find them ([`crate::spacing_state`]).
+    fn metrics_sync(&self, font: &Font, glyph: &Glyph) -> Vec<glyphcraft_spacing::Finding> {
+        let interp = super::metrics_keys::KeyInterp::default();
+        self.glyph_data().map(|data| glyphcraft_spacing::scan_glyph_with(font, &data, Some(&interp), glyph)).unwrap_or_default()
+    }
+
     fn shape(&self, bytes: &[u8], request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
         shape_compiled(bytes, request)
     }
@@ -1119,20 +1125,16 @@ fn interpolation_report(s: &mut Session, v: &Value) -> Result<Value> {
         }
         // Both files are made before either is written, so a refusal leaves nothing behind.
         if let [(a, ..), (b, ..)] = made.as_slice()
-            && super::file_io::resolved(a) == super::file_io::resolved(b)
+            && super::file_io::output_key(a, false) == super::file_io::output_key(b, false)
         {
             return Err(p.bad("`pdf` and `html` name the same file"));
         }
         for (path, _, _) in &made {
             super::audit_reports::refuse_audited(&report, path)?;
-            if req.no_clobber && glyphcraft_format::output::exists(path) {
-                return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
-            }
+            super::file_io::check_output(path, &req)?;
         }
-        for (path, name, bytes) in &made {
-            super::file_io::write_output(path, bytes, &req)?;
-            files.push(json!({"format": name, "path": path}));
-        }
+        super::file_io::write_together(|| made.iter().try_for_each(|(path, _, bytes)| super::file_io::write_output(path, bytes, &req)))?;
+        files.extend(made.iter().map(|(path, name, _)| json!({"format": name, "path": path})));
     }
     out.insert("files".into(), Value::Array(files));
     out.insert("report".into(), report);

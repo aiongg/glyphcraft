@@ -2,6 +2,7 @@
 
 use glyphcraft_geom::{BezPath, ParamCurve, Point};
 use glyphcraft_model::Dimension;
+use glyphcraft_model::PerAxis;
 
 use super::*;
 
@@ -115,7 +116,11 @@ fn outline(v: &VariableFont, name: &str, wght: f32) -> BezPath {
 /// The outline of the static instance of `name` at `wght`.
 fn static_outline(font: &Font, name: &str, wght: f64) -> BezPath {
     let mut probe = font.clone();
-    std::sync::Arc::make_mut(&mut probe.instances).push(Instance { name: "at".into(), location: vec![wght], ..Instance::default() });
+    std::sync::Arc::make_mut(&mut probe.instances).push(Instance {
+        name: "at".into(),
+        location: PerAxis::as_read(vec![wght]),
+        ..Instance::default()
+    });
     let index = probe.instances.len() - 1;
     let options = glyphcraft_interp::instance::options_for(&probe, index).unwrap();
     let at = glyphcraft_interp::instance::instance_font(&probe, index, &options).unwrap();
@@ -233,7 +238,7 @@ fn an_intermediate_layer_and_a_composite_of_a_stroked_glyph_vary() {
         let mut g = font.glyph_mut("s").unwrap();
         let mut brace = layer("thin", 800.0, vec![stroked(false, curve(), pen(30.0))]);
         brace.id = "brace".into();
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         g.layers.push(brace);
     }
     let mut font = tenfold(font);

@@ -176,6 +176,8 @@ impl Begun {
 pub(crate) enum Way {
     /// The window goes to this glyph.
     To(Arc<str>),
+    /// A member of a kerning group of the first glyph: it takes that one's place on the canvas, else the window goes to it.
+    Member(Arc<str>, Arc<str>),
     /// It opens in Edit.
     Open(Arc<str>),
     /// These glyphs show in the grid, under this title.
@@ -194,7 +196,8 @@ impl Way {
     pub fn go(self, canvas: Option<&mut Canvas>, cx: &mut PlaceCx<'_>) {
         match (self, canvas) {
             (Way::To(name) | Way::Open(name), Some(canvas)) => canvas.open_letter(&name, cx),
-            (Way::To(name), None) => cx.hold(&name),
+            (Way::Member(shown, name), Some(canvas)) => canvas.stand_for(&shown, &name, cx),
+            (Way::To(name) | Way::Member(_, name), None) => cx.hold(&name),
             (Way::Open(name), None) => cx.open_in_edit(Seen::letter(&name)),
             (Way::Grid(title, names), _) => {
                 let names: Vec<&str> = names.iter().map(|name| &**name).collect();
@@ -294,7 +297,7 @@ impl OneGlyph {
         self.spacing.section(ui, cx, &names, &to);
         let mut way = None;
         match self.groups.section(ui, cx, &names) {
-            Some(Went::Glyph(member)) => way = Some(Way::To(member)),
+            Some(Went::Glyph(member)) => way = Some(Way::Member(Arc::clone(name), member)),
             Some(Went::Groups) => show_groups(of, name, cx),
             None => {}
         }

@@ -272,8 +272,8 @@ pub fn fields(font: &Font, selected: &[usize], placement: &Value, listed: &Value
         .take(MAX_AXES_SHOWN)
         .enumerate()
         .map(|(at, axis)| {
-            let mixed = differs(&stat, |i| design_value(&i.location, at).to_bits());
-            (axis.name.clone(), stat_first.filter(|_| !mixed).map(|i| design_value(&i.location, at)))
+            let mixed = differs(&stat, |i| i.location.design(&font.axes, at).to_bits());
+            (axis.name.clone(), stat_first.filter(|_| !mixed).map(|i| i.location.design(&font.axes, at)))
         })
         .collect();
     let warnings = placement

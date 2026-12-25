@@ -32,14 +32,14 @@ craft::ui::words! {
         shapes: "glyphcraftLocked.shapes" = "All shapes are locked.";
         components_in: template "glyphcraftLocked.componentsIn" = "All components are locked in {master}.";
         shapes_in: template "glyphcraftLocked.shapesIn" = "All shapes are locked in {master}.";
-        some_components_in: count "glyphcraftLocked.someComponentsIn" = "{n} components are locked in {master}." | "{n} components are locked in {master}.";
-        some_shapes_in: count "glyphcraftLocked.someShapesIn" = "{n} shapes are locked in {master}." | "{n} shapes are locked in {master}.";
-        components_stay: count "glyphcraftLocked.componentsStay" = "{n} components are locked in {master} and stay as they are." | "{n} components are locked in {master} and stay as they are.";
-        shapes_stay: count "glyphcraftLocked.shapesStay" = "{n} shapes are locked in {master} and stay as they are." | "{n} shapes are locked in {master} and stay as they are.";
+        some_components_in: count "glyphcraftLocked.someComponentsIn" = "{n} component is locked in {master}." | "{n} components are locked in {master}.";
+        some_shapes_in: count "glyphcraftLocked.someShapesIn" = "{n} shape is locked in {master}." | "{n} shapes are locked in {master}.";
+        components_stay: count "glyphcraftLocked.componentsStay" = "{n} component is locked in {master} and stays as it is." | "{n} components are locked in {master} and stay as they are.";
+        shapes_stay: count "glyphcraftLocked.shapesStay" = "{n} shape is locked in {master} and stays as it is." | "{n} shapes are locked in {master} and stay as they are.";
         /// In place of the names of three masters or more.
-        masters: count "glyphcraftLocked.masters" = "{n} masters" | "{n} masters";
+        masters: count "glyphcraftLocked.masters" = "{n} master" | "{n} masters";
         /// Several glyphs.
-        everything: count "glyphcraftLocked.everything" = "Everything is locked in all {n} glyphs." | "Everything is locked in all {n} glyphs.";
+        everything: count "glyphcraftLocked.everything" = "Everything is locked in {n} glyph." | "Everything is locked in all {n} glyphs.";
         /// `{names}` are glyphs, as in "a, b, c and 14 more".
         glyphs_in: template "glyphcraftLocked.glyphsIn" = "Locked in {master}: {names}.";
         glyphs: template "glyphcraftLocked.glyphs" = "Locked: {names}.";

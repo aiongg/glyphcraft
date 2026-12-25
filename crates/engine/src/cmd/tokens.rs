@@ -52,7 +52,7 @@ fn expand(s: &mut Session, p: &Value) -> Result<Value> {
     };
     // An instance has no master of its own: the one it lies on, else its interpolated font.
     let index = instance.and_then(|i| font.instances.iter().position(|other| std::ptr::eq(other, i)));
-    let at = instance.filter(|_| master.is_none() && tokens::has_tokens(text)).map(|i| font.master_at(&i.location));
+    let at = instance.filter(|_| master.is_none() && tokens::has_tokens(text)).map(|i| font.master_at(&i.location.in_order(&font.axes)));
     let made = match (&at, index) {
         (Some(None), Some(index)) => glyphcraft_interp::instance::options_for(font, index)
             .and_then(|options| glyphcraft_interp::instance::instance_font(font, index, &options))

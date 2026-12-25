@@ -625,7 +625,7 @@ fn usual_spot(font: &Font, data: &GlyphData, below: &[(&str, Point)], side: &str
 /// Whether a letter other than `name` that uses one of `given` has a part which a person or the font placed ([`placed`]),
 /// and which stands elsewhere in `next` than in `font`. A letter that hangs together by an anchor at the side of a turned
 /// part of `given` counts too: it was made that way.
-fn moves_placed_parts(font: &Font, data: &GlyphData, next: &Font, given: &[String], name: &str) -> bool {
+pub fn moves_placed_parts(font: &Font, data: &GlyphData, next: &Font, given: &[String], name: &str) -> bool {
     let at_side = |glyph: &&String| {
         font.masters.iter().any(|m| {
             let all = effective_anchors_with(font, Some(data), glyph, &m.id).map_or(0, |all| all.len());
@@ -702,13 +702,20 @@ pub fn follow_drawings(old: &Font, new: &Font, data: &GlyphData, drawn: &[Drawn]
 }
 
 /// Whether a layer has nothing whole drawn and just the anchors [`ready_parts`] gave it while it was empty: the names and
-/// the heights are the same. Its width may have changed since, and an outline may be begun.
-fn given_empty(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> bool {
+/// the heights are the same, and none is moved sideways from the others. Its width may have changed since, which moves the
+/// places of all of them alike, and an outline may be begun.
+pub fn given_empty(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> bool {
     let Some(now) = font.glyph(glyph).and_then(|g| g.layer(layer)).filter(|l| whole_shapes(l) == 0) else { return false };
     let Some(bare) = bared(font, glyph, layer, true) else { return false };
     let usual = default_anchors(&bare, data, glyph, layer).unwrap_or_default();
-    let at: HashMap<&str, f64> = usual.iter().map(|a| (a.name.as_str(), a.y)).collect();
-    now.anchors.len() == usual.len() && now.anchors.iter().all(|a| at.get(a.name.as_str()).is_some_and(|y| (y - a.y).abs() < 1.0))
+    let at: HashMap<&str, (f64, f64)> = usual.iter().map(|a| (a.name.as_str(), (a.x, a.y))).collect();
+    let mut aside: Option<f64> = None;
+    let in_place = |a: &Anchor| {
+        let Some((x, y)) = at.get(a.name.as_str()) else { return false };
+        let off = a.x - x;
+        (y - a.y).abs() < 1.0 && (off - *aside.get_or_insert(off)).abs() < 1.0
+    };
+    now.anchors.len() == usual.len() && now.anchors.iter().all(in_place)
 }
 
 /// `font` with a layer that has no anchors, and with `empty` no shapes either.

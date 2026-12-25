@@ -7,16 +7,18 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_engine::cmd::drawing_group;
-use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Shape};
 use glyphcraft_tools::{Item as Picked, Selection};
 use serde_json::{Value, json};
 
 use super::behind::{self, Source};
 use super::special::{self, TAG};
 use super::tree::{Item, Key, versions};
-use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, name_of, note, shown, step, take};
+use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, joined, name_of, note, shown, step, take};
+use crate::app::targets::no_drawing;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
+use crate::places::doors::{self, Part, Rows};
 use crate::places::edit::Edit;
 use crate::places::edit::color::gaps;
 use crate::places::kit::panel::{self, Edge, IconButton, MenuRow, RowTurn, Strip, StripPick, Text};
@@ -100,6 +102,12 @@ fn select_layer(cx: &mut PlaceCx<'_>, glyph: &Glyph, id: &str) {
     if shown(&font, cx, glyph).is_some_and(|on| on != id) {
         cx.run("layers.select", json!({ "glyphs": [glyph.name], "layer": id }));
     }
+}
+
+/// Runs `command`, after which nothing is selected: undo brings back what is selected now.
+fn edit_selecting_none(cx: &mut PlaceCx<'_>, command: CommandRef) {
+    cx.old_window().tools.image = false;
+    cx.edit_selecting(command, Selection::new());
 }
 
 pub(super) fn select(cx: &mut PlaceCx<'_>, selection: Selection) {
@@ -277,7 +285,8 @@ impl Layers {
                 .filter(|l| super::tree::locked(l).is_some())
                 .map(|l| step(command, json!({ "glyph": glyph.name, "layer": l.id, "shapes": (0..l.shapes.len()).collect::<Vec<_>>() })))
                 .collect();
-            batch(cx, PaneWords::english().lock_layer.as_str(), steps);
+            let words = PaneWords::english();
+            batch(cx, if on { words.lock_layer.as_str() } else { words.unlock_layer.as_str() }, steps);
         } else if let Some(id) = layer_of(key, master) {
             let shapes: Vec<usize> = layer(glyph, id).map_or_else(Vec::new, |l| {
                 l.shapes.iter().enumerate().filter(|(_, s)| matches!(s, Shape::Path(_) | Shape::Component(_))).map(|(i, _)| i).collect()
@@ -297,10 +306,11 @@ impl Layers {
 
     pub(super) fn rename(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, key: &Key, name: &str) {
         let one = |id: &str| step("layers.rename", json!({ "glyph": glyph.name, "layer": id, "name": name }));
+        let font = Arc::clone(&cx.view.doc.font);
         match key {
             // A version has one name in every master.
             Key::Version(id) => {
-                batch(cx, StepWords::english().rename_version.as_str(), special::together(glyph, id).iter().map(|l| one(l)).collect())
+                batch(cx, StepWords::english().rename_version.as_str(), special::together(&font, glyph, id).iter().map(|l| one(l)).collect())
             }
             Key::Free(id) => batch(cx, StepWords::english().rename_layer.as_str(), vec![one(id)]),
             Key::Group(old) => {
@@ -351,12 +361,13 @@ impl Layers {
             }
             (Key::Shape(id, a), Key::Shape(_, b)) => {
                 let order: Vec<usize> = (0..layer(glyph, id).map_or(0, |l| l.shapes.len())).collect();
-                select(cx, Selection::new());
-                cx.run("glyph.setShapeOrder", json!({ "glyph": glyph.name, "layer": id, "order": moved(&order, a, b, edge) }));
+                let params = json!({ "glyph": glyph.name, "layer": id, "order": moved(&order, a, b, edge) });
+                edit_selecting_none(cx, CommandRef::with_params("glyph.setShapeOrder", params));
             }
             (Key::Shape(id, i), Key::Background | Key::Outline) => {
-                select(cx, Selection::new());
-                batch(cx, words.background.as_str(), across(glyph, id, false, &[*i]));
+                if let Some(command) = joined(words.background.as_str(), across(glyph, id, false, &[*i])) {
+                    edit_selecting_none(cx, command);
+                }
             }
             (Key::Outline, Key::Drawing) => {
                 batch(cx, words.outline.as_str(), across(glyph, master, true, &shapes_of(glyph, master, true)));
@@ -383,7 +394,7 @@ impl Layers {
             .collect();
         for key in &keys {
             match key {
-                Key::Version(id) | Key::Special(id) => layers.extend(special::together(glyph, id)),
+                Key::Version(id) | Key::Special(id) => layers.extend(special::together(&font, glyph, id)),
                 Key::Free(id) => layers.push(id.clone()),
                 Key::Color(id) => match self.color.here(cx, Look::of(ui)) {
                     Some(here) => layers.extend(here.kin(id).into_iter().map(|l| l.id.clone())),
@@ -407,8 +418,8 @@ impl Layers {
                 self.behind.entries.remove(i);
             }
         }
+        let of_shapes = !shapes.is_empty();
         for (id, list) in shapes {
-            select(cx, Selection::new());
             steps.push(step("edit.delete", json!({ "glyph": glyph.name, "layer": id, "side": "foreground", "shapes": list })));
         }
         layers.sort();
@@ -422,7 +433,11 @@ impl Layers {
         }
         self.rows.clear();
         (self.selected, self.shape) = (None, None);
-        batch(cx, PaneWords::english().delete_layer.as_str(), steps);
+        match joined(PaneWords::english().delete_layer.as_str(), steps) {
+            Some(command) if of_shapes => edit_selecting_none(cx, command),
+            Some(command) => cx.edit(command),
+            None => {}
+        }
     }
 
     fn keep_version(&mut self, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph) {
@@ -506,6 +521,8 @@ impl Layers {
                 if let Some(Shape::Component(c)) = layer(glyph, id).and_then(|l| l.shapes.get(*i)) {
                     rows.push(MenuRow::new("base", words.edit_base.as_str()));
                     rows.push(MenuRow::new("users", words.show_users.fill(&[("glyph", cx.view.doc.show(&c.glyph).as_str())])).icon(Icon::Grid));
+                    let part = Part::at(&cx.view.doc.font, &glyph.name, id, &[*i], &[]);
+                    rows.extend(Rows::on(cx.old_window(), LayerSide::Foreground, doors::Kind::Component, part).show(t));
                     rows.push(MenuRow::new("decompose", words.decompose.as_str()));
                 }
             }
@@ -558,7 +575,7 @@ impl Layers {
                     let master = &layer(glyph, from)?.master;
                     Some(step("layers.addBackupLayer", json!({ "glyphs": [glyph.name], "master": master, "from": from, "name": name })))
                 };
-                batch(cx, PaneWords::english().duplicate_version.as_str(), special::together(glyph, id).iter().filter_map(copy).collect());
+                batch(cx, PaneWords::english().duplicate_version.as_str(), special::together(&font, glyph, id).iter().filter_map(copy).collect());
             }
             ("points", _) => {
                 if let Some(own) = glyph.layer(master)
@@ -572,6 +589,7 @@ impl Layers {
                     special::back_to_version(cx, glyph, layer);
                 }
             }
+            (doors::ADD | doors::REPLACE, Key::Shape(on, i)) => cx.run(picked, json!({ "glyph": glyph.name, "layer": on, "components": [i] })),
             ("base" | "users" | "decompose", Key::Shape(on, i)) => {
                 let Some(Shape::Component(c)) = layer(glyph, on).and_then(|l| l.shapes.get(*i)) else { return };
                 match picked {
@@ -649,15 +667,16 @@ impl Layers {
         let line = ui.available_rect_before_wrap();
         let side = part::slot();
         let square = |x: f32| Way::of(line).rect(Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side)));
-        let none = here.is_none();
+        let why = here.is_none().then(|| Tongue::of(ui).message(&no_layer(cx)).into_owned());
+        let why = why.as_deref();
         let mut x = line.left() + part::S;
-        let add = IconButton::new(Icon::Behind, words.add_glyph.as_str()).flies().off(none).show(ui, square(x));
+        let add = IconButton::new(Icon::Behind, words.add_glyph.as_str()).flies().off_for(why).show(ui, square(x));
         x += side;
-        let style = IconButton::new(Icon::Weights, words.add_style.as_str()).flies().off(none).show(ui, square(x));
+        let style = IconButton::new(Icon::Weights, words.add_style.as_str()).flies().off_for(why).show(ui, square(x));
         x += side;
-        let picture = IconButton::new(Icon::Picture, words.add_picture.as_str()).off(none).show(ui, square(x));
+        let picture = IconButton::new(Icon::Picture, words.add_picture.as_str()).off_for(why).show(ui, square(x));
         x += side + part::S;
-        let color = IconButton::new(Icon::ColorLayer, words.add_color.as_str()).flies().off(none).show(ui, square(x));
+        let color = IconButton::new(Icon::ColorLayer, words.add_color.as_str()).flies().off_for(why).show(ui, square(x));
 
         let lit = here.map_or_else(Vec::new, |(glyph, master)| {
             let font = Arc::clone(&cx.view.doc.font);
@@ -675,13 +694,13 @@ impl Layers {
         let trash = IconButton::new(Icon::Trash, words.delete_layer.as_str()).key("Del").off(!can_delete(&lit)).show(ui, square(x)).clicked();
         let by_key = can_delete(&picked) && used::takes(ui, || Thing::of(&picked));
         x -= side;
-        let layer = IconButton::new(Icon::LayerAdd, words.new_layer.as_str()).off(none).show(ui, square(x));
+        let layer = IconButton::new(Icon::LayerAdd, words.new_layer.as_str()).off_for(why).show(ui, square(x));
         // A group is made of the rows of the background that are selected.
         let grouped = lit.iter().any(|k| matches!(k, Key::Free(_) | Key::Behind(_)));
         x -= side;
         let group = IconButton::new(Icon::Folder, words.new_group.as_str()).off(!grouped).show(ui, square(x));
         x -= side;
-        let version = IconButton::new(Icon::VersionAdd, words.new_version.as_str()).off(none).show(ui, square(x));
+        let version = IconButton::new(Icon::VersionAdd, words.new_version.as_str()).off_for(why).show(ui, square(x));
 
         let Some((glyph, master)) = here else { return };
         let font = Arc::clone(&cx.view.doc.font);
@@ -906,5 +925,17 @@ pub(crate) fn menu_picked(edit: &mut Edit, picked: &'static str, _: &mut PlaceCx
     match Peek::of_command(picked) {
         Some(peek) => edit.canvas.layers.want(peek),
         None => edit.canvas.layers.asked = Some(picked),
+    }
+}
+
+/// Why the panel shows no drawing whose layers could change.
+fn no_layer(cx: &PlaceCx<'_>) -> String {
+    let weight = cx.view.weight();
+    match weight.map(|weight| weight.drawn.as_deref().ok_or(&weight.name)) {
+        Some(Err(weight)) => no_drawing(weight),
+        Some(Ok(master)) if cx.view.doc.font.glyph(&cx.glyph).is_some_and(|glyph| glyph.layer(master).is_none()) => {
+            "the glyph has no drawing in this master".to_string()
+        }
+        _ => "select a glyph first".to_string(),
     }
 }

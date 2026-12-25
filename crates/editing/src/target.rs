@@ -1,5 +1,6 @@
 //! What the tools edit: the edited glyph's active layer on the edited side (`docs/spec/03a` § 4 "Addressing").
 
+use glyphcraft_engine::Session;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, Layer, LayerSide, Master};
 use glyphcraft_engine::view_state::ViewSwitches;
@@ -69,6 +70,9 @@ impl SceneOptions {
 /// What a selection belongs to: an [`EditTarget`] resolved against a font.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
+    /// The session id of the document the glyph is in: two open fonts can have the same glyph and layer ids. `None` when it
+    /// was resolved against a font alone ([`resolve`]).
+    pub document: Option<u64>,
     pub glyph: String,
     pub layer: String,
     pub side: LayerSide,
@@ -118,7 +122,14 @@ pub fn active_master<'f>(font: &'f Font, target: &EditTarget) -> Option<&'f Mast
 pub fn resolve(font: &Font, target: &EditTarget) -> Option<Target> {
     let glyph = edited_glyph(font, target)?;
     let layer = active_layer(font, target)?;
-    Some(Target { glyph: glyph.to_string(), layer: layer.id.clone(), side: target.side })
+    Some(Target { document: None, glyph: glyph.to_string(), layer: layer.id.clone(), side: target.side })
+}
+
+/// What `target` edits in the active document of `session`. What is selected, picked or dragged is kept with this one, so that
+/// it ends when another document becomes active.
+pub fn resolve_active(session: &Session, target: &EditTarget) -> Option<Target> {
+    let doc = session.active()?;
+    Some(Target { document: Some(doc.id), ..resolve(&doc.font, target)? })
 }
 
 /// The scene the tools work on: the edited side of the edited glyph's active layer, with `target`'s path focus.

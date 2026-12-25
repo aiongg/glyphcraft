@@ -204,6 +204,36 @@ pub(crate) fn stamp_with(path: &Path, font: &Font, format: SourceFormat, written
     stamp_files(&stamped_files(path, font, format, written))
 }
 
+/// The stamp of the font or source at `path` as it is now, for one that is read only afterwards: for a designspace also
+/// of the UFOs it names.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn stamp_unread(path: &Path) -> Option<Stamp> {
+    /// How far into a file without the extension of a designspace its root element is looked for.
+    const HEAD: u64 = 64 << 10;
+    let mut s = stamp(path)?;
+    let mut head = Vec::new();
+    let read = crate::file_access::unguarded(|| std::fs::File::open(path)).and_then(|f| f.take(HEAD).read_to_end(&mut head));
+    let named = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("designspace"));
+    if read.is_ok() && (named || is_designspace(String::from_utf8_lossy(&head).trim_start_matches('\u{feff}'))) {
+        named_ufos(path).iter().filter_map(|ufo| stamp(ufo)).for_each(|ufo| s.add(ufo));
+    }
+    Some(s)
+}
+
+/// What the font or source at `path` looks like now, for one kept after it is read: taken before the read, it differs
+/// from a later one once the files changed. `None` when there is nothing there, and on the web, which reads no files.
+pub fn source_stamp(path: &Path) -> Option<Stamp> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        stamp_unread(path)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// The files and folders [`stamp_with`] looks at: the document's own file first.
 pub(crate) fn stamped_files(path: &Path, font: &Font, format: SourceFormat, written: &[String]) -> Vec<PathBuf> {
     let ufos = if format == SourceFormat::Designspace { designspace_ufos(path, font, written) } else { Vec::new() };
@@ -1139,7 +1169,7 @@ thread_local! {
 /// Whether [`save_losses`] of `a` and `b` in `format` may differ, where the two fonts differ in nothing
 /// but their glyphs and their kerning, but for [`order_losses_may_differ`]. `false` is certain. It costs what the glyphs and the kerning of
 /// the two fonts cost, not a trial save of the font's information
-/// ([`glyphcraft_io_ufo::ufo::info_losses_may_differ`]).
+/// ([`glyphcraft_io_ufo::ufo::info_losses_may_differ`]), but where a UFO holds a file that could not be read.
 pub(crate) fn save_losses_may_differ(a: &Font, b: &Font, format: SaveFormat) -> bool {
     if !format.is_ufo() {
         return save_losses(a, format) != save_losses(b, format);

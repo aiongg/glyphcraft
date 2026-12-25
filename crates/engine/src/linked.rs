@@ -304,6 +304,7 @@ fn check_upm(font: &Font, linked: &Font, param: &str, source: &str, warnings: &m
 
 /// Import Font: the glyphs of `linked` the font lacks, appended, locked and marked.
 fn link_glyphs(font: &mut Font, linked: &Font, source: &str, warnings: &mut Vec<String>) {
+    let linked = &*linked.with_ids_of(&[&*font]);
     let map = master_map(font, linked);
     let places = Places::of(font);
     let mut crowded = 0usize;
@@ -344,7 +345,10 @@ fn link_glyphs(font: &mut Font, linked: &Font, source: &str, warnings: &mut Vec<
 /// Warns that `count` intermediate layers of a linked file are not added.
 fn warn_crowded(param: &str, source: &str, count: usize, warnings: &mut Vec<String>) {
     if count > 0 {
-        warnings.push(format!("{param} `{source}`: {count} intermediate layers left out: their glyphs have a source at the same place already"));
+        warnings.push(format!(
+            "{param} `{source}`: {count} {layers} a source at the same place already",
+            layers = glyphcraft_model::noun(count, "intermediate layer left out: its glyph has", "intermediate layers left out: their glyphs have")
+        ));
     }
 }
 
@@ -361,6 +365,7 @@ fn fresh_id(font: &Font, id: &str) -> String {
 /// Import Master: the master `which` names (else the first) of `linked`, with its layers and
 /// kerning, marked.
 fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str, data: &GlyphData, warnings: &mut Vec<String>) {
+    let linked = &*linked.with_ids_of(&[&*font]);
     let found = match which {
         Some(w) => linked.masters.iter().find(|m| m.id == w).or_else(|| linked.masters.iter().find(|m| m.name == w)),
         None => linked.masters.first(),
@@ -377,18 +382,19 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
     let mut master = src.clone();
     master.id = id.clone();
     let mut unmatched: Vec<&str> = Vec::new();
-    master.location = font
+    let places: Vec<f64> = font
         .axes
         .iter()
         .enumerate()
         .map(|(i, axis)| {
             let j = linked.axes.iter().position(|a| a.tag == axis.tag).or_else(|| linked.axes.iter().position(|a| a.name == axis.name));
-            j.and_then(|j| src.location.get(j).copied()).unwrap_or_else(|| {
+            j.and_then(|j| src.location.on(linked.axes.get(j)?.id).copied()).unwrap_or_else(|| {
                 unmatched.push(axis.name.as_str());
-                font.masters.first().and_then(|m| m.location.get(i).copied()).unwrap_or(0.0)
+                font.masters.first().and_then(|m| m.location.in_order(&font.axes).get(i).copied()).unwrap_or(0.0)
             })
         })
         .collect();
+    master.location = font.axes.at(places);
     if !unmatched.is_empty() {
         warnings.push(format!(
             "{IMPORT_MASTER} `{source}`: no value on the axes {}; the first master's value is used",
@@ -451,7 +457,12 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
     warn_crowded(IMPORT_MASTER, source, crowded, warnings);
     if stopped > 0 {
         warnings.push(format!(
-            "{IMPORT_MASTER} `{source}`: {stopped} glyphs have an intermediate layer where the imported master is, so they do not interpolate until that layer is left out of interpolation or deleted"
+            "{IMPORT_MASTER} `{source}`: {stopped} {glyphs} until that layer is left out of interpolation or deleted",
+            glyphs = glyphcraft_model::noun(
+                stopped,
+                "glyph has an intermediate layer where the imported master is, so it does not interpolate",
+                "glyphs have an intermediate layer where the imported master is, so they do not interpolate"
+            )
         ));
     }
 
@@ -468,7 +479,7 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glyphcraft_model::Param;
+    use glyphcraft_model::{Axis, Param};
 
     fn font_with(names: &[&str]) -> Font {
         let mut f = Font::new("Host");
@@ -502,6 +513,36 @@ mod tests {
         host.check().unwrap();
         let saved = unlinked(&host);
         assert_eq!(*saved, before, "saving writes the host as it was");
+    }
+
+    /// The host's axes are Weight and Width, those of the linked file Width and Weight.
+    #[test]
+    fn the_layers_of_a_linked_file_stand_on_the_axes_with_the_same_tags() {
+        let with_axes = |names: &[&str], tags: [&str; 2], place: [f64; 2]| {
+            let mut f = font_with(names);
+            f.axes = tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
+            let location = f.axes.at(place);
+            Arc::make_mut(&mut f.masters).iter_mut().for_each(|m| m.location = location.clone());
+            f
+        };
+        let mut host = with_axes(&["A"], ["wght", "wdth"], [400.0, 100.0]);
+        let mut other = with_axes(&["A", "B"], ["wdth", "wght"], [75.0, 900.0]);
+        let master = other.masters.first().unwrap().id.clone();
+        for name in ["A", "B"] {
+            let mut between = Layer { id: "between".into(), ..Layer::new(master.as_str(), 500.0) };
+            between.info.attrs.coordinates = other.axes.at([Some(80.0), Some(500.0)]);
+            other.glyph_mut(name).unwrap().layers.push(between);
+        }
+        let mut warnings = Vec::new();
+        link_glyphs(&mut host, &other, "Other.glyphs", &mut warnings);
+        link_master(&mut host, &other, None, "Other.glyphs", &GlyphData::new().unwrap(), &mut warnings);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(*host.masters.get(1).unwrap().location.in_order(&host.axes), [900.0, 75.0]);
+        for name in ["A", "B"] {
+            let glyph = host.glyph(name).unwrap();
+            let between = glyph.layers.iter().find(|l| l.id == "between").unwrap();
+            assert_eq!(*between.info.attrs.coordinates.in_order(&host.axes), [Some(500.0), Some(80.0)], "{name}");
+        }
     }
 
     #[test]

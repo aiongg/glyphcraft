@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Glyph",
             ["Glyph"],
             Some("Cmd+Delete"),
-            "{glyphs: [names], components?: \"remove\" | \"decompose\", metricsKeys?: \"dissolve\" | \"keep\", featureCode?: \"remove\" | \"keep\" (default keep), confirm?: bool (default true)} removes glyphs from the font. When glyphs that stay use a removed glyph as a component, or as a corner, cap, segment component or brush, `components` must say what happens to those uses: remove deletes them, decompose turns them into outlines first (corners, caps, segment components and brushes are fitted into their paths; one that cannot be fitted refuses the removal) and keeps the anchors those components passed on; a layer whose other components could not stay without moving or changing its anchors is decomposed whole. Hints on the changed layers keep their nodes. When metrics keys of glyphs that stay point at a removed glyph, `metricsKeys` must say whether those keys are dissolved or kept. Without a needed answer the command refuses and names it. featureCode: remove takes the rules that need a removed glyph out of the prefixes, classes and features written by hand, with the lookups and entries left empty and what calls them, and the glyph out of their classes; keep leaves the code, which then does not compile. Kerning pairs that name a removed glyph stay. confirm: false changes nothing and reports what the answers would cover → {removed: [names], rulesRemoved?: [{place, rule}] (with featureCode remove), usedAsComponent: [{glyph, layer, component}], usedAsAttachment: [{glyph, layer, kind: \"corner\" | \"cap\" | \"segment\" | \"brush\", name}], metricsKeys: [{glyph, layer?, key, value}], usedInCode?: [{name, place}] (with confirm: false: where prefixes, classes and features written by hand name a removed glyph), needs: [\"components\" | \"metricsKeys\"]}",
+            "{glyphs: [names], components?: \"remove\" | \"decompose\", metricsKeys?: \"dissolve\" | \"keep\", featureCode?: \"remove\" | \"keep\" (default keep), confirm?: bool (default true)} removes glyphs from the font. When glyphs that stay use a removed glyph as a component, or as a corner, cap, segment component or brush, `components` must say what happens to those uses: remove deletes them, decompose turns them into outlines first (corners, caps, segment components and brushes are fitted into their paths; one that cannot be fitted refuses the removal) and keeps the anchors those components passed on; a layer whose other components could not stay without moving or changing its anchors is decomposed whole. Hints on the changed layers keep their nodes. When metrics keys of glyphs that stay point at a removed glyph, `metricsKeys` must say whether those keys are dissolved or kept. Without a needed answer the command refuses and names it. featureCode: remove takes the rules that need a removed glyph out of the prefixes, classes and features written by hand, with the lookups and entries left empty and what calls them, and the glyph out of their classes; keep leaves the code, which then does not compile. Kerning pairs that name a removed glyph stay; its entries in the ignore list of the audit go with it. confirm: false changes nothing and reports what the answers would cover → {removed: [names], rulesRemoved?: [{place, rule}] (with featureCode remove), usedAsComponent: [{glyph, layer, component}], usedAsAttachment: [{glyph, layer, kind: \"corner\" | \"cap\" | \"segment\" | \"brush\", name}], metricsKeys: [{glyph, layer?, key, value}], usedInCode?: [{name, place}] (with confirm: false: where prefixes, classes and features written by hand name a removed glyph), needs: [\"components\" | \"metricsKeys\"]}",
             has_doc,
             remove_glyph
         )
@@ -213,6 +213,14 @@ fn references(font: &Font, doomed: &HashSet<&str>) -> References {
         }
     }
     References { components: uses, attachments, keys }
+}
+
+/// The glyphs that stay and are written anew when `doomed` ones go with `components: "decompose"` and `metricsKeys:
+/// "dissolve"`.
+pub(super) fn rewritten_without(font: &Font, doomed: &HashSet<&str>) -> HashSet<String> {
+    let References { components, attachments, keys } = references(font, doomed);
+    let users = components.into_iter().map(|u| u.glyph).chain(attachments.into_iter().map(|u| u.glyph));
+    users.chain(keys.into_iter().map(|k| k.glyph)).collect()
 }
 
 /// Whether `hint` is a corner, cap, segment component or brush of a `doomed` glyph.
@@ -677,6 +685,7 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         for name in &names {
             font.remove_glyph(name)?;
         }
+        super::axis_refs::drop_ignored_of_glyphs(font, |name| doomed.contains(name));
         if let Some(features) = new_features
             && *font.features != features
         {
@@ -745,7 +754,7 @@ fn toggle_locked(s: &mut Session, v: &Value) -> Result<Value> {
         Some(Value::Bool(b)) => *b,
         Some(other) => return Err(p.bad(format!("`locked` must be true or false, got {}", kind(other)))),
     };
-    s.edit(if locked { "Lock Glyph" } else { "Unlock Glyph" }, |font| {
+    s.edit_with(if locked { "Lock Glyph" } else { "Unlock Glyph" }, crate::locks::Lock::MayOpen, |font, _| {
         for name in &names {
             let mut g = font.glyph_mut(name)?;
             if g.info.locked != locked {

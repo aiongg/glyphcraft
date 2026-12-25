@@ -337,6 +337,8 @@ fn a_rule_that_loses_to_another_is_a_warning_at_the_rule() {
         ("feature test { sub a from [b c]; sub a from [c b]; } test;", "replaced by another rule", "sub a from [c"),
         ("@X = [a b]; @Y = [c d]; feature test { sub @X by @Y; sub b by c; } test;", "`b` is replaced", "sub b by c"),
         ("feature test { sub a by NULL; sub a by b; } test;", "replaced by another rule", "sub a by b"),
+        // A single and a multiple substitution share their lookup.
+        ("feature test { sub a by b; sub a by c d; } test;", "replaced by another rule", "sub a by c d"),
         ("lookup L { pos a 10; pos [a b] 20; } L;", "`a` has another position", "pos [a b]"),
         ("feature test { pos a b 10; pos a b 20; } test;", "pair `a` `b`", "pos a b 20"),
         ("feature test { enum pos a [b c] 10; pos a c 20; } test;", "pair `a` `c`", "pos a c 20"),

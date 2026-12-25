@@ -42,6 +42,13 @@ struct Kept {
     slot: FontSlot,
     /// The last one that could be built: while the code has an error the rules work as they did.
     last: Option<Arc<PreviewShaper>>,
+    /// The time of the last pass that set with it.
+    used: f64,
+}
+
+/// The place of the one used longest ago, of those the pass at `now` has not set with.
+fn longest_unused(used: impl Iterator<Item = f64>, now: f64) -> Option<usize> {
+    used.enumerate().filter(|(_, at)| *at < now).min_by(|(_, a), (_, b)| a.total_cmp(b)).map(|(i, _)| i)
 }
 
 /// What a text at a weight is set with.
@@ -101,6 +108,12 @@ impl Shapers {
         out.whole = true;
         for (id, part) in masters {
             if !self.slots.iter().any(|k| k.master == id) {
+                // A master that is gone or has not been set for a while makes room.
+                if self.slots.len() >= MAX_MASTERS
+                    && let Some(oldest) = longest_unused(self.slots.iter().map(|k| k.used), now)
+                {
+                    self.slots.remove(oldest);
+                }
                 let building = self.slots.iter().filter(|k| k.slot.building()).count();
                 if building >= AT_ONCE {
                     out.wake = sooner(out.wake, Some(TURN));
@@ -109,10 +122,11 @@ impl Shapers {
                     out.whole = false;
                     continue;
                 }
-                self.slots.push(Kept { master: id.clone(), slot: FontSlot::default(), last: None });
+                self.slots.push(Kept { master: id.clone(), slot: FontSlot::default(), last: None, used: now });
             }
             let Some(kept) = self.slots.iter_mut().find(|k| k.master == id) else { continue };
-            let key: FontKey = (doc.id, doc.revision, id.clone());
+            kept.used = now;
+            let key: FontKey = (doc.id, doc.revision, id.clone(), doc.includes);
             let (shaper, wake) = kept.slot.step(&key, now, &app.session, &app.host);
             out.wake = sooner(out.wake, wake);
             if let Some(shaper) = shaper {
@@ -250,6 +264,13 @@ fn blend(letters: &mut [Drawn], each: &[(f64, Vec<Drawn>)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_master_makes_room_that_this_pass_does_not_set_with() {
+        for (used, out) in [(&[3.0, 1.0, 2.0][..], Some(1)), (&[5.0, 4.0, 5.0], Some(1)), (&[5.0, 5.0], None)] {
+            assert_eq!(longest_unused(used.iter().copied(), 5.0), out, "{used:?}");
+        }
+    }
 
     fn drawn(name: &str, x: f64) -> Drawn {
         Drawn { item: 0, line: 0, source: Source::Glyph(name.into()), x, y: 0.0, advance: 10.0 * x }

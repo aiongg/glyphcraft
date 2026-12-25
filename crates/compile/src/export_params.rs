@@ -212,7 +212,14 @@ pub fn apply(font: Option<&Font>, resolved: &mut Resolved, warnings: &mut Vec<St
                 dropped = dropped.saturating_add(before.saturating_sub(g.components.len()));
             }
             if dropped > 0 {
-                warnings.push(format!("`{REMOVE_GLYPHS}` `export=0`: {dropped} components of glyphs that do not export were left out"));
+                warnings.push(format!(
+                    "`{REMOVE_GLYPHS}` `export=0`: {dropped} {components} left out",
+                    components = glyphcraft_model::noun(
+                        dropped,
+                        "component of a glyph that does not export was",
+                        "components of glyphs that do not export were"
+                    )
+                ));
             }
         }
     }
@@ -239,6 +246,42 @@ pub(crate) fn exported_set(font: &Font, mut resolved: Resolved, options: &crate:
     let sources: Vec<String> = resolved.glyphs.iter().map(|g| g.name.clone()).collect();
     apply(Some(font), &mut resolved, &mut warnings)?;
     Ok((sources, resolved))
+}
+
+/// The glyphs of a TrueType font exported from `font` at `target`, in its glyph order: the name each has there and its name
+/// in `font`. They are the compile's own steps, without the glyphs it adds at the end: those of colour layers, and in a
+/// variable font those of bracket layers and those split from glyphs with outlines and components. For text that
+/// names glyphs by their index in the exported font. For a variable font setting they are those of its variable font.
+pub fn exported_order(font: &Font, target: &Target, options: &crate::Options) -> Result<Vec<(String, String)>, CompileError> {
+    let mut quiet = Vec::new();
+    let plain = glyphcraft_model::alternates::in_plain_form(font);
+    let filtered = crate::source_filters::apply(plain.as_ref().unwrap_or(font), &mut quiet)?;
+    let setting = match target {
+        Target::Instance(i) if filtered.instances.get(*i).is_some_and(|entry| entry.kind.is_some()) => Some(*i),
+        _ => None,
+    };
+    let of_setting = crate::var::setting_font(&filtered, setting);
+    let origin = match setting {
+        Some(_) => crate::var::variable_designspace(&of_setting, setting)?.origin().map(|origin| Target::Master(origin.id.clone())),
+        None => None,
+    };
+    let target = origin.as_ref().unwrap_or(target);
+    let (source, prepared) = crate::sources_at(&of_setting, target, options, &mut quiet)?;
+    let (names, mut exported) = exported_set(&source, crate::drawing::resolve(&prepared, target)?, options)?;
+    let mut glyphs = std::mem::take(&mut exported.glyphs);
+    let mut sources: HashMap<String, String> = HashMap::new();
+    for (source, g) in names.into_iter().zip(&glyphs).filter(|(_, g)| g.export) {
+        sources.entry(g.name.clone()).or_insert(source);
+    }
+    glyphs.retain(|g| g.export);
+    let ordered = crate::order::final_order(glyphs, &exported, crate::Flavour::TrueType, &mut quiet)?;
+    Ok(ordered
+        .into_iter()
+        .map(|g| {
+            let source = sources.get(&g.name).unwrap_or(&g.name).clone();
+            (g.name, source)
+        })
+        .collect())
 }
 
 fn on(params: &Params, name: &str) -> bool {

@@ -44,7 +44,7 @@ const COMMANDS: &[UiCommand] = &[
         params: "{tab: 'font'|'masters'|'exports'|'features'|'other'|'notes'} show one tab of the Font Info panel, showing the panel when it is hidden",
     },
     UiCommand {
-        id: "font.info.openDialog",
+        id: OPEN_DIALOG,
         label: "Open Font Info Dialog",
         menu: &[],
         shortcut: None,
@@ -87,6 +87,8 @@ const COMMANDS: &[UiCommand] = &[
     },
 ];
 
+/// Asks the window for a picker or a value dialog.
+pub const OPEN_DIALOG: &str = "font.info.openDialog";
 /// The shell commands of the selected rows.
 pub const SELECT_ROWS: &str = "font.info.rows.select";
 pub const COPY_ROWS: &str = "font.info.rows.copy";
@@ -356,7 +358,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             crate::shell::dock::show_window(&mut app.view.workspace, PanelId::FontInfo, true, app.view.canvas.rect);
             Ok(())
         }
-        "font.info.openDialog" => {
+        OPEN_DIALOG => {
             let target = Target::read(params)?;
             let index = params.get("index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok()).unwrap_or(0);
             let name = params.get("name").and_then(Value::as_str).unwrap_or_default().to_string();

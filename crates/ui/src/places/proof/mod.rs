@@ -43,7 +43,7 @@ use self::page::{Block, Mark, Sheet};
 use self::set::Shapers;
 use self::styles::Styles;
 use super::shared::mine::{Shelf, Texts};
-use super::shared::pan::{self, Move};
+use super::shared::pan::{self, Move, Off};
 use super::shared::weights::Weight;
 use super::shared::words::{Drawn, Words};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
@@ -196,9 +196,9 @@ struct Removed {
 enum By {
     /// Undo and Redo in Proof, in turn with the steps of the font: the text went, or came back, at this point.
     Proof(Point),
-    /// The step of the font `doc` that took the same text out of it. `None` until the step is made, after the one called
-    /// `before`. A step keeps the very same name through Undo, Redo, saving and the trimming of the history.
-    Font { doc: u64, before: Option<Arc<str>>, step: Option<Arc<str>> },
+    /// The step of the font `doc` that took the same text out of it, asked for at the revision `since`. `None` until the
+    /// step is made. A step keeps the very same name through Undo, Redo, saving and the trimming of the history.
+    Font { doc: u64, since: u64, step: Option<Arc<str>> },
 }
 
 /// Where the history of the font that shows stands.
@@ -441,7 +441,7 @@ impl Proof {
         let own = if !in_font || self.own.get(key).is_some_and(|own| own == shown) { self.own.remove(key) } else { None };
         if let Some(text) = own {
             let now = Point::now(cx);
-            let by = if in_font { By::Font { doc: now.doc, before: now.last().cloned(), step: None } } else { By::Proof(now) };
+            let by = if in_font { By::Font { doc: now.doc, since: now.revision, step: None } } else { By::Proof(now) };
             // As with every new step, Redo has nothing left of what was undone before it.
             self.removed.retain(|one| one.gone || matches!(one.by, By::Font { .. }));
             self.removed.push(Removed { key, text, other: None, gone: true, by });
@@ -487,12 +487,16 @@ impl Proof {
         let Proof { removed, own, kept, mine, aside, .. } = self;
         if let Some(doc) = cx.old_window().session.active().filter(|_| !removed.is_empty()) {
             for one in removed.iter_mut() {
-                let By::Font { doc: of, before, step } = &mut one.by else { continue };
+                let By::Font { doc: of, since, step } = &mut one.by else { continue };
                 if *of != doc.id {
                     continue;
                 }
-                if step.is_none() && !same_step(now.last(), before.as_ref()) && kept.get(&doc.font, one.key).is_none() {
-                    *step = now.last().cloned();
+                // A removal that was refused leaves the text, and has no step.
+                if step.is_none() && kept.get(&doc.font, one.key).is_none() {
+                    // The removal's own step is the first of its name since it was asked for: others can be newer by now.
+                    let words = ProofWords::english();
+                    let removal = |entry: &&HistoryEntry| entry.revision >= *since && *entry.label == *words.remove.as_str();
+                    *step = doc.history.undo.iter().find(removal).map(|entry| Arc::clone(&entry.label));
                 }
                 let Some(step) = step else { continue };
                 let among = |steps: &[HistoryEntry]| steps.iter().rev().any(|entry| Arc::ptr_eq(&entry.label, step));
@@ -594,6 +598,10 @@ impl Proof {
 }
 
 impl Place for Proof {
+    fn another_font(&mut self) {
+        self.mark = None;
+    }
+
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {
         Parts { right: true, ..Parts::NONE }
     }
@@ -639,9 +647,12 @@ impl Place for Proof {
         true
     }
 
-    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
+    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> Result<(), Off> {
+        if matches!(what, Move::To(_)) {
+            return Err(Off::NoView);
+        }
         self.zoom = what.factor().map_or(1.0, |by| (self.zoom * by).clamp(*ZOOM.start(), *ZOOM.end()));
-        true
+        Ok(())
     }
 
     fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {

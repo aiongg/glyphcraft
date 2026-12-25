@@ -149,14 +149,7 @@ mod native {
             match named {
                 None => pick.stem.clone_from(&whole),
                 Some(false) => pick.stem = pick.label.replace(['/', '\\', ':'], "-"),
-                Some(true) => {
-                    for ext in [".ttf", ".otf", ".{ext}"] {
-                        if let Some(stem) = pick.stem.strip_suffix(ext) {
-                            pick.stem = stem.to_string();
-                            break;
-                        }
-                    }
-                }
+                Some(true) => {}
             }
             if pick.stem.trim_matches(['.', ' ']).is_empty() {
                 return Err(p.bad("a variable font of the designspace has no name a file can take"));
@@ -178,6 +171,7 @@ mod native {
         let dir = req.output_dir.clone().unwrap_or_else(|| source_dir(input).to_path_buf());
         let named = req.output.clone().map_or(Dest::Memory, Dest::File).extension();
         let mut outs: Vec<PathBuf> = Vec::new();
+        let mut claimed = HashSet::new();
         // The files of the run that must stay: the designspace and every master.
         let mut read: HashSet<PathBuf> = HashSet::from([file_io::resolved(input)]);
         let mut fonts = Vec::with_capacity(picks.len());
@@ -198,9 +192,7 @@ mod native {
                     Some(out) => out.clone(),
                     None => dir.join(format!("{}.{}", pick.stem, container.extension(flavour))),
                 };
-                if outs.contains(&out) {
-                    return Err(p.bad(format!("two variable fonts would both be written to {}", out.display())));
-                }
+                file_io::claim_output(&mut claimed, &out, "variable fonts").map_err(|e| p.bad(e))?;
                 file_io::check_write(&out)?;
                 if req.no_clobber && out.exists() {
                     return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
@@ -252,11 +244,12 @@ mod native {
             return Err(p.bad("`dropImpliedOncurves` applies to TrueType outlines, and the masters are CFF fonts"));
         }
         let cross_axis = avar::cross_axis_mappings(font, &ds, &mut warnings);
-        let instances = fvar::named_instances(font, &ds, &mut warnings)?;
+        let named = var::names::with_instance_names(font, &mut warnings);
+        let instances = fvar::named_instances(&named, &ds, &mut warnings)?;
         // The labels a designspace states win over the default master's own table.
         let default = masters.iter().find(|m| m.location.iter().all(|v| *v == 0.0));
         let labelled = !font.info.location_labels.is_empty() || font.axes.iter().any(|a| !a.labels.is_empty());
-        let stat = if labelled || default.is_none_or(|m| m.font.get(*b"STAT").is_none()) { stat::stat_input(font, &ds)? } else { None };
+        let stat = if labelled || default.is_none_or(|m| m.font.get(*b"STAT").is_none()) { stat::stat_input(&named, &ds)? } else { None };
         warnings.extend(stat.iter().flat_map(|s| s.warnings.iter().cloned()));
         let rules = rules(p, font, &ds, &mut warnings)?;
         let features = if rules.is_empty() { Vec::new() } else { featvar::feature_tags(font, &mut warnings) };
@@ -295,7 +288,9 @@ mod native {
         }
         for a in ds.axes() {
             let stated = font.axes.get(a.font_axis).and_then(|x| x.range).map(|r| r.default);
-            if let Some(stated) = stated.filter(|d| (d - a.external.default).abs() > SAME_DEFAULT) {
+            // Where the axis's map is flat, another user value can stand for the default source.
+            let elsewhere = |d: f64| (d - a.external.default).abs() > SAME_DEFAULT && (a.map.to_design(d) - a.internal.default).abs() > SAME_DEFAULT;
+            if let Some(stated) = stated.filter(|d| elsewhere(*d)) {
                 return Err(p.bad(format!("no source is at the default location: the axis {} has the default {stated}", a.name)));
             }
         }
@@ -328,7 +323,7 @@ mod native {
     fn region(p: &Params<'_>, font: &Font, ds: &Designspace, set: &[AxisRule]) -> Result<Option<RegionBox>> {
         let origin = ds.origin().and_then(|m| font.masters.get(m.index));
         for (i, r) in set.iter().enumerate().filter(|(i, _)| !ds.axes().iter().any(|a| a.font_axis == *i)) {
-            let at = origin.map_or(0.0, |m| glyphcraft_model::axes::design_value(&m.location, i));
+            let at = origin.map_or(0.0, |m| m.location.design(&font.axes, i));
             if r.min.is_some_and(|min| at < min) || r.max.is_some_and(|max| at > max) {
                 return Ok(None);
             }

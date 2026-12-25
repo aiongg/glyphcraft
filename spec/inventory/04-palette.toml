@@ -423,7 +423,7 @@ milestone = "M3"
 summary = "Lists every layer of the current glyph: one master layer per font master plus any backup and special layers beneath it. It is where layers are switched, shown, added, renamed, reordered and promoted."
 ref = "Palette › Layers"
 status = "handbook"
-notes = "Built in M3.15, M3.10 and M3.40. In Edit View a click runs `layers.select`; in Font View, where no layer is active, a click picks the row the buttons act on. With several glyphs (M3.91) a row stands for the layer each glyph has: the master layer, else the layer with the same id, else the next one under the same master with the same name and special attributes; every command changes all of them in one undo step. The row menu acts on every selected row when the clicked one is selected. A deleted active layer gives way to its master layer. A non-master row is dragged by its name: dropped on a row of the same master it runs `layers.reorder`, a backup dropped on its master's row runs `layers.useAsMaster`, and a drop under another master is refused (the cursor shows it, nothing runs). The section's resize handle is not built. Documented, not yet observed: the minus button deletes every selected row that is not a master layer."
+notes = "Built in M3.15, M3.10 and M3.40. In Edit View a click runs `layers.select`; in Font View, where no layer is active, a click picks the row the buttons act on. With several glyphs (M3.91) a row stands for the layer each glyph has: the master layer, else the layer with the same id, else the next one under the same master with the same name and special attributes (no row where the two glyphs have different numbers of such layers, as their names no longer say which is which); every command changes all of them in one undo step. The row menu acts on every selected row when the clicked one is selected. A deleted active layer gives way to its master layer. A non-master row is dragged by its name: dropped on a row of the same master it runs `layers.reorder`, a backup dropped on its master's row runs `layers.useAsMaster`, and a drop under another master is refused (the cursor shows it, nothing runs). The section's resize handle is not built. Documented, not yet observed: the minus button deletes every selected row that is not a master layer."
 guesses = [
   "With several glyphs selected in Font View or in the text the section lists only the layers all of them have, and a layer of one glyph is the other's by its id or by its name under the same master; with Font View in front and nothing selected it is empty. Palette › Layers with one and three glyphs selected settles it.",
   "The row menu acts on every selected row when the clicked one is selected; Use as Master then needs one backup of each master, and the intermediate and alternate editors need one row and one glyph. A right-click on one of three selected rows settles it.",
@@ -738,7 +738,7 @@ milestone = "M3"
 summary = "Chooses the fixed point for Palette transformations: a point of the selection bounding box, the reference point set with the Scale or Rotate tool, a vertical metric of the master, or (for CJK glyphs) the centre of the layer. Alignment ignores this setting, except through Path > Align Selection."
 ref = "Palette › Transformations › Transformation Origin"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 13:54–14:07: the Transformations section shows the 3×3 box picker, a reference-point crosshair and a metrics-origin picker. Choosing an origin is not shown. Built in M3.5: `point` without `mode` places the reference point and keeps the mode (what a click with the Rotate or Scale tool sends); `boxPoint` and `metric` are kept for their modes; mode `reference` needs a placed point. `point: null` takes the reference point away; choosing a box point in the Palette sends it, and so does pressing Reference Point while it is on. The command and its state are the engine's; the window keeps its own copy."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 13:54–14:07: the Transformations section shows the 3×3 box picker, a reference-point crosshair and a metrics-origin picker. Choosing an origin is not shown. Built in M3.5: `point` without `mode` places the reference point and makes the mode `reference`, as a click with the Rotate or Scale tool does. In the window the nine points of the panel Transform choose the box point, none is marked with another origin, and Path > Transform, the options bars and the Rotate and Scale tools go about the same origin; the nine points in Properties are a setting of their own (`infoBox.setReferencePoint`); `boxPoint` and `metric` are kept for their modes; mode `reference` needs a placed point. `point: null` takes the reference point away; choosing a box point in the Palette sends it, and so does pressing Reference Point while it is on. The command and its state are the engine's; the window keeps its own copy."
 guesses = [
   "The metrics-point origin sits at half the advance width for every operation, not only mirroring (Palette question 5).",
 ]
@@ -921,7 +921,7 @@ kind = "engine"
 params = "{glyph?: name, glyphs?: [names], layer?: id, side?: foreground|background, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool}"
 area = "drawing"
 milestone = "M3"
-summary = "Runs the last flip, turn, scaling or slant again on what is selected now, by the same amount and about the same origin."
+summary = "Runs the last flip, turn, scaling or slant again on what is selected now, by the same amount and about the same origin. A flip of corner or cap components in place is passed over."
 ref = "docs/ui-places.md"
 status = "inferred"
 own = true
@@ -1179,10 +1179,11 @@ milestone = "M3"
 summary = "The reference point is set by clicking the canvas with the Scale or Rotate tool. While one of those tools is active it appears as a crosshair inside a red ring, and as a bare crosshair with any other tool."
 ref = "Palette › Transformations › Transformation Origin"
 status = "handbook"
-notes = "Documented, not yet observed. M6.32 draws it (`crates/ui/src/canvas/bounding_box.rs`); the placed point is the Rotate and Scale tools' common fixed point. While none is placed, those tools show the centre of the selection's box, which a drag is about."
+notes = "Documented, not yet observed. M6.32 draws it (`crates/ui/src/canvas/bounding_box.rs`); the ring stands at the origin of the transformations, which the two tools, the buttons and Path > Transform share: a point of the selection's box, its centre at first, the placed point, a metric or the centre of the layer. While a drag runs it stays where it began."
 guesses = [
   "A placed reference point serves the Rotate and Scale tools in every glyph and document until another is placed, or until a box point is chosen in the Palette or Reference Point is pressed while it is on, which take it away; rotating in a second glyph after a click in the first settles it.",
-  "With other tools the crosshair shows only while the Transformations section works about the reference point; placing a point and switching to the Select tool in the reference app settles it.",
+  "The Rotate and Scale tools go about the origin chosen in the Palette, a box point or a metric too, and their ring shows it; choosing the bottom left point and dragging with the Rotate tool settles it.",
+  "A click with the Rotate or Scale tool also makes the point the origin of the other transformations, and with other tools the crosshair shows only while it is; placing a point and switching to the Select tool in the reference app settles it.",
 ]
 observe = [
   "Click with the Rotate tool, then choose the Select tool with the box origin and with the reference point chosen in the Palette: note when the crosshair shows.",

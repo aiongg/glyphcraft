@@ -58,8 +58,10 @@ fn has(flags: &[CompositeGlyphFlags], flag: CompositeGlyphFlags) -> Vec<bool> {
     flags.iter().map(|f| f.contains(flag)).collect()
 }
 
+/// `C` stays a composite although its components overlap, with the flags the source gives it.
 fn compile(f: &Font) -> Compiled {
-    compile_ttf(f, &Options::default()).unwrap()
+    let components = crate::components_opt::ComponentOptions { leave_overlapping: true, ..Default::default() };
+    compile_ttf(f, &Options { components, ..Options::default() }).unwrap()
 }
 
 #[test]

@@ -31,7 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Describe Glyph Artwork",
         [],
         None,
-        "{glyphs?: [names] (default every glyph, in font order), from?: index into that list (default 0), count?: 1-2000 (default 2000), master?: id (default the first master; the drawings Font View cells show), layer?: {glyph, id} (instead of `master`: the glyph being edited and its shown layer; the drawings Edit View's tab shows, in that layer's color kind, nothing for a plain master layer of a font that is not layered), location?: {axis tag: internal coordinate} (not with `layer`; axes left out take the master's coordinate), dark?: bool (Master Color Dark where a master has one, and white as the text color), palette?: index from 0 (default 0), since?: revision} the color drawings of glyphs, paged; with `since` (the current revision or one in the undo or redo history), a glyph whose drawing inputs have not changed since then is listed as {name, unchanged: true} only (a color file changed on disk is not noticed). `svg` is a `g` element in font units with y up, its ids starting with the key; `kind` says what it is drawn from: \"paint\" (palette or gradient layers, or a layered font's masters), \"svg\" (an svg layer's paths and paints), \"bitmap\" (an iColor image), \"none\" (draw the outline, as `font.glyphOutlines` gives it). A page ends early when its drawings grow large → {revision, master, palette, dark, glyphs: [{name, width (null when missing), kind, svg, box: [xMin, yMin, xMax, yMax] | null, key: string | null (the same for the same drawing), missing, warnings}], next: index of the next page | null}",
+        "{glyphs?: [names] (default every glyph, in font order), from?: index into that list (default 0), count?: 1-2000 (default 2000), master?: id (default the first master; the drawings Font View cells show), layer?: {glyph, id} (instead of `master`: the glyph being edited and its shown layer; the drawings Edit View's tab shows, in that layer's color kind, nothing for a plain master layer of a font that is not layered), location?: {axis tag: internal coordinate} (not with `layer`; axes left out take the master's coordinate), dark?: bool (Master Color Dark where a master has one, and white as the text color), palette?: index from 0 (default 0), since?: revision} the color drawings of glyphs, paged; with `since` (the current revision or one in the undo or redo history), a glyph whose drawing inputs have not changed since then is listed as {name, unchanged: true} only (a color file changed on disk is not noticed); it compares two revisions of the font, so ask without it for a layer, master, location, palette or dark you have not asked for before. `svg` is a `g` element in font units with y up, its ids starting with the key; `kind` says what it is drawn from: \"paint\" (palette or gradient layers, or a layered font's masters), \"svg\" (an svg layer's paths and paints), \"bitmap\" (an iColor image), \"none\" (draw the outline, as `font.glyphOutlines` gives it). A page ends early when its drawings grow large → {revision, master, palette, dark, glyphs: [{name, width (null when missing), kind, svg, box: [xMin, yMin, xMax, yMax] | null, key: string | null (the same for the same drawing), missing, warnings}], next: index of the next page | null}",
         has_doc,
         glyph_artwork
     )]
@@ -139,7 +139,7 @@ fn glyph_artwork(s: &mut Session, v: &Value) -> Result<Value> {
     let palette = super::preview_line::palette(&p, &font, &home_id, true)?;
     let located = match p.opt_object("location")? {
         Some(map) => {
-            let at = location_of(&p, &font, &home.location, map)?;
+            let at = location_of(&p, &font, &home.location.in_order(&font.axes), map)?;
             let view = s.location_color_view(&at, &page).map_err(|e| e.refusing(|why| p.bad(format!("`location`: {why}"))))?;
             let id = view.masters.first().map(|m| m.id.clone()).ok_or_else(|| p.bad("`location` gave no layer"))?;
             Some((view, id))
@@ -165,7 +165,7 @@ fn glyph_artwork(s: &mut Session, v: &Value) -> Result<Value> {
         *master = src_master.to_string();
     }
 
-    let assets = s.assets();
+    let assets: Arc<dyn glyphcraft_color::AssetStore> = s.files_seen();
     let mut files = ColorFiles::default();
     let text = if dark { [1.0; 4] } else { crate::color_drawing::TEXT };
     let upm = f64::from(font.units_per_em.max(1));

@@ -120,7 +120,7 @@ fn plan_stages(font: Option<&Font>, mut resolved: Resolved, flavour: Flavour, op
     if options.pass_through_tables
         && let Some(font) = font
     {
-        layout_tags.extend(crate::extras::passed_through(font, &glyph_order));
+        layout_tags.extend(crate::extras::passed_through(font, &resolved.master, &glyph_order));
     }
     if let Some(device) = options.device_tables.as_ref().filter(|_| flavour == Flavour::TrueType) {
         for (on, tag) in [(device.hdmx, "hdmx"), (device.ltsh, "LTSH"), (device.vdmx, "VDMX")] {

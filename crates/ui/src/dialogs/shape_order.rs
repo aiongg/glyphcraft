@@ -44,7 +44,12 @@ fn row(index: usize, shape: &Value) -> String {
         "path" => {
             let nodes = shape.get("nodes").and_then(Value::as_array).map_or(0, Vec::len);
             let open = shape.get("closed").and_then(Value::as_bool) == Some(false);
-            if open { format!("{index}: Path ({nodes} nodes, open)") } else { format!("{index}: Path ({nodes} nodes)") }
+            match (nodes, open) {
+                (1, true) => format!("{index}: Path ({nodes} node, open)"),
+                (1, false) => format!("{index}: Path ({nodes} node)"),
+                (_, true) => format!("{index}: Path ({nodes} nodes, open)"),
+                (_, false) => format!("{index}: Path ({nodes} nodes)"),
+            }
         }
         "component" => format!("{index}: Component {name}", name = text("component")),
         "image" => format!("{index}: Image"),

@@ -118,7 +118,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Stop Ignoring Issue",
             [],
             None,
-            "{check: id, glyph?: name, master?: id, location?: object} removes from the open document's ignore list the entries of `check` that name this glyph, master and location; a key left out matches any entry. Refused when no entry matches → {removed: count, entries: count}",
+            "{check: id, glyph?: name, fontWide?: bool, master?: id, location?: object} removes from the open document's ignore list the entries of `check` that name this glyph, master and location; a key left out matches any entry. `fontWide: true` removes only entries that name no glyph. Refused when no entry matches → {removed: count, entries: count}",
             has_doc,
             unignore_issue
         ),
@@ -186,7 +186,7 @@ fn to_json(v: &PValue, depth: usize) -> Value {
             Num::Float(f) => json!(f),
         },
         PValue::Bool(b) => json!(b),
-        PValue::Data(d) => json!(format!("<{} bytes>", d.bytes().len())),
+        PValue::Data(d) => json!(format!("<{} {bytes}>", d.bytes().len(), bytes = glyphcraft_model::noun(d.bytes().len(), "byte", "bytes"))),
     }
 }
 
@@ -230,7 +230,13 @@ pub(crate) fn user_store(s: &Session) -> (UserStore, Vec<String>) {
     }
     if let Some(list) = o.get("profiles").and_then(Value::as_array) {
         if list.len() > prof::MAX_PROFILES {
-            problems.push(format!("{} user profiles past the first {} were dropped", list.len() - prof::MAX_PROFILES, prof::MAX_PROFILES));
+            problems.push(format!(
+                "{} {profiles} past the first {} {were}",
+                list.len() - prof::MAX_PROFILES,
+                prof::MAX_PROFILES,
+                profiles = glyphcraft_model::noun(list.len() - prof::MAX_PROFILES, "user profile", "user profiles"),
+                were = glyphcraft_model::noun(list.len() - prof::MAX_PROFILES, "was dropped", "were dropped")
+            ));
         }
         for (i, item) in list.iter().take(prof::MAX_PROFILES).enumerate() {
             let read = to_plist(item, 0)
@@ -832,12 +838,18 @@ fn unignore_issue(s: &mut Session, v: &Value) -> Result<Value> {
         Some(loc) => Some(location_from_plist(&loc).map_err(|e| p.bad(e))?),
         None => None,
     };
+    let font_wide = match p.get("fontWide") {
+        None => false,
+        Some(Value::Bool(on)) => *on,
+        Some(_) => return Err(p.bad("`fontWide` must be true or false")),
+    };
     let (mut doc, doc_problems) = doc_settings(s);
     refuse_unread(&p, DOC_STORE, &doc_problems)?;
     let before = doc.ignored.len();
     doc.ignored.retain(|e| {
         let hit = e.check == check
             && glyph.is_none_or(|g| e.glyph.as_deref() == Some(g))
+            && (!font_wide || e.glyph.is_none())
             && master.is_none_or(|m| e.master.as_deref() == Some(m))
             && location.as_ref().is_none_or(|l| e.location == *l);
         !hit

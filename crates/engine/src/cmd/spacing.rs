@@ -43,6 +43,7 @@ macro_rules! nudge_spec {
             context: &[],
             files: &[],
             writes_files: false,
+            showing_tab: None,
         }
     };
 }

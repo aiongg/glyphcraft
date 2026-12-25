@@ -141,7 +141,7 @@ pub struct Base {
 pub fn joining(view: &View, links: &Links, mono: bool, root: &Edge, names: &[Arc<str>], side: Side) -> (Vec<(Edge, f64)>, bool) {
     let own = side_of(&view.own(&root.0), root.1);
     let kin = links.kin(&root.0, root.1);
-    let free = |name: &str| view.weight().is_some_and(|w| kind(&view.doc.font, w, name, true, mono) == Kind::Free);
+    let free = |name: &str| view.weight().is_some_and(|w| kind(&view.doc.font, view.doc.data.as_deref(), w, name, true, mono) == Kind::Free);
     let mut edges: Vec<Edge> = names.iter().filter(|n| free(n)).map(|n| (Arc::clone(n), side)).filter(|e| !kin.contains(e)).collect();
     let some = !edges.is_empty();
     edges.retain(|(name, side)| !links.loops(name, Some(*side), root));

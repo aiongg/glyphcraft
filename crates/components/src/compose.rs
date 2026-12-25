@@ -237,7 +237,7 @@ fn align_new_glyph(font: &Font, data: &GlyphData, glyph: Glyph) -> Result<Glyph,
 /// The chain of glyphs from `from` to a component that names `target`, following components on
 /// every layer; `None` when there is none. Visits each glyph once, at most
 /// [`MAX_COMPONENT_DEPTH`] deep.
-fn path_to(font: &Font, from: &str, target: &str) -> Option<Vec<String>> {
+pub fn path_to(font: &Font, from: &str, target: &str) -> Option<Vec<String>> {
     fn walk(font: &Font, at: &str, target: &str, depth: usize, seen: &mut HashSet<String>, path: &mut Vec<String>) -> bool {
         if depth > MAX_COMPONENT_DEPTH || !seen.insert(at.to_string()) {
             return false;

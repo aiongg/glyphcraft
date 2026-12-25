@@ -397,6 +397,45 @@ pub(crate) fn source_feature_dir(path: &std::path::Path) -> Option<std::path::Pa
 
 // ── Open documents ───────────────────────────────────────────────────────────────────────────
 
+/// The position of the open document that `v`, the parameter `what`, names ([`crate::doc_ref`]).
+pub(crate) fn document_index(s: &Session, p: &Params, what: &str, v: &serde_json::Value) -> Result<usize> {
+    let id = crate::doc_ref::find(s, v).map_err(|e| p.bad(format!("`{what}`: {e}")))?;
+    s.position_of(id).ok_or(crate::EngineError::NoDocument)
+}
+
+/// The open document that `text`, the parameter `what`, names. `None` when none has that title or path: it may be a file.
+pub(crate) fn open_document<'a>(s: &'a Session, p: &Params, what: &str, text: &str) -> Result<Option<&'a crate::DocState>> {
+    let id = crate::doc_ref::find_text(s, text).map_err(|e| p.bad(format!("`{what}`: {e}")))?;
+    Ok(id.and_then(|id| s.documents().iter().find(|d| d.id == id)))
+}
+
+/// The fonts the list `key` names; one name that stands alone is a list of one.
+pub(crate) fn font_list<'a>(p: &Params<'a>, key: &str) -> Result<Option<&'a [serde_json::Value]>> {
+    match p.get(key) {
+        Some(one @ serde_json::Value::String(_)) => Ok(Some(std::slice::from_ref(one))),
+        _ => Ok(p.opt_array(key)?.map(Vec::as_slice)),
+    }
+}
+
+/// [`font_list`] without positions: a number is refused, as in [`named_or_active`].
+pub(crate) fn font_names<'a>(p: &Params<'a>, key: &str) -> Result<Option<&'a [serde_json::Value]>> {
+    match font_list(p, key)? {
+        Some(fonts) if !fonts.iter().all(serde_json::Value::is_string) => {
+            Err(p.bad(format!("`{key}` holds titles, paths or references of open fonts")))
+        }
+        fonts => Ok(fonts),
+    }
+}
+
+/// The document a query reads: the open one the parameter `what` names, else the active one. A number is refused: in
+/// `document` other commands read it as an id, elsewhere it is a position.
+pub(crate) fn named_or_active<'a>(s: &'a Session, p: &Params, what: &str) -> Result<&'a crate::DocState> {
+    match p.opt_str(what)? {
+        None => s.doc(),
+        Some(text) => s.documents().get(document_index(s, p, what, &text.into())?).ok_or(crate::EngineError::NoDocument),
+    }
+}
+
 /// The position of the open document that was opened from (or saved to) `path`, comparing the
 /// paths as the file system resolves them.
 pub(crate) fn find_open(s: &Session, path: &std::path::Path) -> Option<usize> {

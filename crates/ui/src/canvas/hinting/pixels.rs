@@ -55,7 +55,7 @@ pub struct Previewed {
 pub fn previewed(font: &Font, master: &str, instance: Option<&str>) -> Result<Previewed, String> {
     let Some(name) = instance else { return Ok(Previewed { target: Target::Master(master.to_string()), at_master: true }) };
     let index = instance_index(font, name).ok_or_else(|| format!("the font has no instance `{name}`"))?;
-    let at_master = font.instances.get(index).and_then(|i| font.master_at(&i.location)).is_some_and(|m| m.id == master);
+    let at_master = font.instances.get(index).and_then(|i| font.master_at(&i.location.in_order(&font.axes))).is_some_and(|m| m.id == master);
     Ok(Previewed { target: Target::Instance(index), at_master })
 }
 

@@ -1,13 +1,17 @@
 //! The panes on and off: all at once (the button in the bar, `\\`, Window › Palette), one by one (View › Left Pane and
-//! Right Pane), and the window back to how it starts (View › Reset Window).
+//! Right Pane), the second place (View › Split Window), and the window back to how it starts (View › Reset Window).
 //!
 //! Hiding all of them leaves each pane as it is, so they come back alike. What is asked for always shows: a pane that is
-//! turned on while all are hidden comes back alone, and turning all on with none open opens the ones the place has.
+//! turned on while all are hidden comes back alone, the second place with the panels of Edit where Edit stands first, and
+//! turning all on with none open opens the ones the place has.
+
+use serde_json::{Value, json};
 
 use super::Places;
-use super::arrange::{Arrangement, Pane, SlotSetup};
+use super::arrange::{Arrangement, Beside, Pane, SlotSetup};
 use crate::app::GlyphCraftApp;
 use crate::places::edit::frame::Dock;
+use crate::places::{edit, glyphs};
 use crate::shell::dock;
 
 impl SlotSetup {
@@ -58,6 +62,42 @@ impl Places {
         let second = self.panes_of_second();
         let setup = self.window.second.as_mut().filter(|_| second).unwrap_or(&mut self.window.first);
         setup.pane(left).open = on;
+        Ok(())
+    }
+
+    /// Whether a second place shows beside the first.
+    pub fn is_split(&self) -> bool {
+        self.two()
+    }
+
+    /// Shows the second place or takes it away; without `on`, the other of what is, and a `place` that is named shows,
+    /// unless `on` is false. The place that stands there stays unless another is named. New beside another place, Edit opens the
+    /// glyph that was picked there.
+    pub fn split(&mut self, app: &mut GlyphCraftApp, place: Option<&'static str>, on: Option<bool>) -> Result<(), String> {
+        if self.doc.is_none() {
+            return Err("open a font first".into());
+        }
+        if !on.unwrap_or(place.is_some() || !self.is_split()) {
+            if self.second.is_some() {
+                self.settle(app);
+                self.beside(None);
+            }
+            return Ok(());
+        }
+        if self.window.bare {
+            self.window.bare = false;
+            self.window.first.left.open = false;
+            self.window.first.right.open = false;
+        }
+        let new = self.second.is_none();
+        let usual = if self.first.place == glyphs::DEF.id { edit::DEF.id } else { glyphs::DEF.id };
+        let Some(place) = place.or(new.then_some(usual)) else { return Ok(()) };
+        if new {
+            self.beside(Some((place, Beside::Right)));
+        }
+        let picked = new && place == edit::DEF.id && self.first.side.picked;
+        let at = if picked { json!({ "glyph": &*self.glyph_of(false), "fit": false }) } else { Value::Null };
+        self.go(app, true, place, &at);
         Ok(())
     }
 

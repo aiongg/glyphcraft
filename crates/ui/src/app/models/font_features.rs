@@ -664,7 +664,7 @@ fn expanded(cx: &mut ProjectCx<'_>) -> Option<ExpandedModel> {
     let shown = shown_code(&code);
     let found = find_in(&shown, &state.query);
     Some(ExpandedModel {
-        busy: expansion.is_none_or(|e| e.key.1 != doc.revision),
+        busy: expansion.is_none_or(|e| e.key.1 != crate::shell::feature_work::reads(cx.session, doc)),
         refused: expansion.map(|e| e.refused.iter().take(MAX_SHOWN_ERRORS).cloned().collect()).unwrap_or_default(),
         problem: expansion.and_then(|e| e.problem.clone()),
         state,

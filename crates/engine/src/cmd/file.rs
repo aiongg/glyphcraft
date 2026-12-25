@@ -286,9 +286,14 @@ fn without_newer(p: &Params, newer: crate::NewerFile, font: &Font) -> Result<(Fo
     let (bare, dropped) = glyphcraft_format::without_unknown_keys(font)?;
     if dropped > 0 && !newer.drop_accepted && !p.bool_or("dropNewer", false)? {
         return Err(p.bad(format!(
-            "{}. Saving writes version {} and drops {dropped} keys this build does not know; pass dropNewer: true to save without them",
+            "{}. Saving writes version {} and drops {dropped} {keys}",
             crate::io::newer_than_this(newer.version),
-            glyphcraft_format::VERSION
+            glyphcraft_format::VERSION,
+            keys = glyphcraft_model::noun(
+                dropped,
+                "key this build does not know; pass dropNewer: true to save without it",
+                "keys this build does not know; pass dropNewer: true to save without them"
+            )
         )));
     }
     let loss = (dropped > 0).then(|| newer_entry(dropped));
@@ -345,7 +350,7 @@ pub(super) fn with_layer(p: &Params, mut font: Font, name: &str, warnings: &mut 
     }
     if unhinted > 0 {
         warnings.push(format!(
-            "the default layer's hints were left out of {unhinted} glyphs: they are for its outlines, and the layer `{wanted}` draws others and has no hints"
+            "the default layer's hints were left out of {unhinted} {glyphs}: they are for its outlines, and the layer `{wanted}` draws others and has no hints", glyphs = glyphcraft_model::noun(unhinted, "glyph", "glyphs")
         ));
     }
     if !found && name != "processed" {
@@ -621,7 +626,8 @@ fn write_document(
     doc.title = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| doc.title.clone());
     let after = layered.filter(|own| !own.same_as(&font)).map_or_else(|| font.clone(), Arc::new);
     let before = std::mem::replace(&mut doc.font, Arc::clone(&after));
-    doc.saved = font;
+    doc.ids.go_on_past(&font);
+    doc.set_saved(font);
     let unsaved = doc.modified();
     doc.set_ext(crate::WrittenUfos(ufos));
     doc.set_file_format(format.source());
@@ -680,7 +686,9 @@ fn keep_version(s: &Session, path: &std::path::Path, next: &Font) -> Option<Stri
     let through = own.and_then(|doc| doc.ext::<crate::OpenedThrough>());
     let (previous, _) = super::external_changes::read_original(s, path, through).ok()?;
     let data = crate::project::glyph_data_for(&s.user_glyph_data, &previous, path, &mut Vec::new()).ok()?;
-    if crate::stated_placement::comparable(&previous, &data).same_as(&crate::stated_placement::comparable(next, &data)) {
+    // The axes of the document may have other numbers than those of a font just read.
+    let (previous_read, next_read) = (crate::stated_placement::comparable(&previous, &data), crate::stated_placement::comparable(next, &data));
+    if previous_read.as_file().same_as(&next_read.as_file()) {
         return None;
     }
     crate::versions::keep(dir, path, &previous, &crate::versions::Limits::default()).err()
@@ -702,6 +710,10 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
     if native || !glyphcraft_model::is_ufo_family(font.source.format) {
         return Err(p.bad("`layer` applies to a document read from a UFO, UFOZ or designspace"));
     }
+    // It becomes the saved state of the document.
+    let mut ids = doc.ids;
+    font = ids.of_document(&font, &[&doc.font, &doc.saved]).into_owned();
+    ids.number_state(&mut font, &doc.font);
     if name == "default" {
         return Err(p.bad("`layer` names a layer other than the default one, which a save writes anyway"));
     }
@@ -792,7 +804,7 @@ pub(super) struct Images<'a> {
 ///
 /// A `.glyphs` document written in another version than it was read or last saved in has the
 /// values kept in that file's own form converted ([`glyphcraft_io_glyphs::convert`]); what has no
-/// form in the new version is left out and reported. The UFO writer converts as it writes.
+/// form in the new version is left out and reported, and what the app did not read is named. The UFO writer converts as it writes.
 ///
 /// Image files follow the font ([`crate::image_carry`]): out of a UFO's `images/` folder beside a
 /// `.glyphs`, package or native file, and into it from a font or a document that is not a UFO's.
@@ -831,7 +843,7 @@ pub(super) fn prepare(
             if let Some(from) = doc.saved.source.glyphs_version.filter(|from| *from != v) {
                 let lost = glyphcraft_io_glyphs::convert(font, from);
                 if !lost.is_empty() {
-                    let what = format!("values kept in the version {from} file's own form, which version {v} has no form for");
+                    let what = format!("values kept as the version {from} file had them, which version {v} has no form for or may not read");
                     converted.push(serde_json::json!({ "family": "glyphs", "entries": lost.len(), "what": what, "items": lost }));
                 }
             }

@@ -212,7 +212,7 @@ label = "Describe Selection"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, glyphs?: [names], points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index], referencePoint?: bottomLeft|bottom|bottomRight|left|center|right|topLeft|top|topRight, frame?: {tool?, boundingBox?, image?, point?: [x, y], reference?}} → {glyph, layer, glyphBox, selection, stroke, frame: {show, box, knobs, origin}}"
+params = "{glyph: name, layer?: id, side?: foreground|background, glyphs?: [names], points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index], referencePoint?: bottomLeft|bottom|bottomRight|left|center|right|topLeft|top|topRight, frame?: {tool?, boundingBox?, image?, origin?}} → {glyph, layer, glyphBox, selection, stroke, frame: {show, box, knobs, origin}}"
 area = "drawing"
 milestone = "M3"
 summary = "Query returning everything the Info box and the Stroke section show about one layer and a selection: the glyph box (width and sidebearings with their metrics keys and whether each key is in sync, kerning groups, colour labels, the values and offset keys of automatic alignment, and with several glyphs the shared values and the fields that differ), the selection box (a node's coordinates, a handle's offsets and length, the box's position and size at the reference point, the distance between two nodes) the strokes of the selected paths (the values they share), and the frame the canvas marks around the selection (when the bounding box with its knobs shows, and the point a Rotate, Scale or Transformations step is about). Headless counterpart of reading the Info box; not a reference menu item."
@@ -221,7 +221,7 @@ status = "inferred"
 own = true
 guesses = [
   "The strokes of several paths show a value only when every selected path has a stroke with that value; no source says what the reference shows for paths that differ.",
-  "The bounding box shows with the Select tool only when more than one item or a whole shape is selected, and the Rotate and Scale tools turn about the selection's centre until a point is placed; ported from the window (`crates/ui/src/canvas/bounding_box.rs`, H11.disp.1).",
+  "The bounding box shows with the Select tool only when more than one item or a whole shape is selected, and the Rotate and Scale tools turn about the origin of the transformations, the selection's centre at first; ported from the window (`crates/ui/src/canvas/bounding_box.rs`, H11.disp.1).",
 ]
 
 [[command]]
@@ -503,7 +503,7 @@ milestone = "M3"
 summary = "Sets the zoom numerically, as typing into the field between the zoom buttons at the bottom right of the window does. `size` is the number of display points that 1000 font units occupy, so 300 draws a 500-unit stem 150 points long."
 ref = "Edit View › Glyph Display › Zooming"
 status = "handbook"
-notes = "Built in M3.2: `center` is in the edited glyph's font units; without it the window's centre stays where it is."
+notes = "Built in M3.2: `center` is in the edited glyph's font units; without it the window's centre stays where it is. In the window with places the canvas of Edit has the view, whose zoom goes from 5 to 6400 % of a line's size (`crates/ui/src/places/edit/eye.rs`); without `center` it zooms around the held letter, as Zoom to Actual Size does there. It is refused while Edit does not show, and while the large view of the kerning groups covers it, as are Zoom to Rectangle and Scroll Canvas."
 
 [[command]]
 id = "view.zoomToRect"
@@ -517,7 +517,7 @@ milestone = "M3"
 summary = "Zooms and scrolls so that a given canvas rectangle fills the window. Headless form of dragging a rectangle with the Zoom tool."
 ref = "Edit View › Glyph Display › Zooming"
 status = "inferred"
-notes = "Built in M3.2: `rect` is in the edited glyph's font units."
+notes = "Built in M3.2: `rect` is in the edited glyph's font units. In the window with places the canvas of Edit has the view: the command is refused while Edit does not show or holds no letter, and waits for one that was just opened."
 guesses = [
   "The rectangle fills the window less 8% on each side, the margin of Zoom to Active Layer.",
 ]
@@ -535,7 +535,7 @@ summary = "Pans the Edit View canvas to an absolute position or by an offset. He
 ref = "Edit View › Glyph Display › Panning"
 status = "inferred"
 own = true
-notes = "Built in M3.2: `x` and `y` name the font point (edited glyph's units) shown at the window's centre; `dx` and `dy` then move the content by that many screen points, right and down. The wheel scrolls through this command; Shift turns a vertical wheel horizontal. Scroll bars are not drawn yet."
+notes = "Built in M3.2: `x` and `y` name the font point (edited glyph's units) shown at the window's centre; `dx` and `dy` then move the content by that many screen points, right and down. The wheel scrolls through this command; Shift turns a vertical wheel horizontal. Scroll bars are not drawn yet. In the window with places the canvas of Edit has the view: the command is refused while Edit does not show, and `x` and `y` also while it holds no letter."
 
 [[panel]]
 id = "editView.bottomBar"
@@ -1039,7 +1039,7 @@ label = "Assign Background…"
 menu = ["Path"]
 shortcut = ""
 kind = "engine"
-params = "{file?: path | font?: index|title|path (default: this font), glyphs?: [names], master?: id, masterMap?: {id: source master}, onUnmatchedMaster?: position | ask, scale?: bool} → {glyphs: [names], skipped: [{glyph, layer?, reason}], unmatched?: [{master, name, source}], scaled?: {from, to}, warnings?: [text]}"
+params = "{file?: path | font?: index|title|path|reference (default: this font), glyphs?: [names], master?: id, masterMap?: {id: source master}, onUnmatchedMaster?: position | ask, scale?: bool} → {glyphs: [names], skipped: [{glyph, layer?, reason}], unmatched?: [{master, name, source}], scaled?: {from, to}, warnings?: [text]}"
 area = "layers"
 milestone = "M3"
 summary = "Copies outlines from another font file into the background of every selected glyph. Glyphs are matched by name and masters by name, then by position; glyphs the source lacks are skipped and listed. Choosing the font itself as the source snapshots the current outlines so later edits can be compared against them."
@@ -3552,4 +3552,4 @@ summary = "Command replacing the document's display strings with the texts of it
 ref = "GlyphsSDK file-format specification › DisplayStrings; GlyphCraft design"
 status = "inferred"
 own = true
-notes = "Stores at most 16 MB over all tabs. A stored string that opened no tab, because it could not be read, is not kept."
+notes = "Stores at most 16 MB over all tabs. A stored string that opened no tab, because it could not be read, is not kept. In the window it is refused without `tabs`: the window stores the texts of its own tabs as it saves."

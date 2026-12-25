@@ -181,7 +181,7 @@ pub struct ProjectCx<'a> {
 }
 
 /// When the models need projecting again: the open documents, the active one and its revision, the user settings'
-/// revision and the view state's revision.
+/// revision, the view state's revision and the files beside the active document (`glyphcraft_engine::kept_files`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stamp {
     documents: usize,
@@ -189,7 +189,9 @@ pub struct Stamp {
     settings: u64,
     view: u64,
     /// The active document's last feature compile.
-    compile: Option<(u64, u64, bool)>,
+    compile: Option<(u64, u64, u64, bool)>,
+    /// Its image and SVG files, and those its feature code includes.
+    beside: (u64, u64),
 }
 
 impl Stamp {
@@ -201,6 +203,7 @@ impl Stamp {
             settings: session.settings().revision(),
             view: view_revision,
             compile: crate::canvas::text::features::compile_stamp(session),
+            beside: (session.files_seen().number(), session.active().map_or(0, |d| session.includes_seen(d).key)),
         }
     }
 }

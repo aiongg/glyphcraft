@@ -66,6 +66,22 @@ fn a_group_is_renamed_and_keeps_its_strings() {
 }
 
 #[test]
+fn no_two_groups_share_a_name() {
+    let mut s = Session::with_document();
+    let n = default_groups().len();
+    for _ in 0..3 {
+        run(&mut s, "settings.addSampleStringGroup", json!({}));
+    }
+    let names: Vec<Value> = listed(&mut s).iter().skip(n).map(|g| g["name"].clone()).collect();
+    assert_eq!(names, [json!("New Group"), json!("New Group 2"), json!("New Group 3")]);
+    let before = listed(&mut s);
+    assert!(s.execute("settings.addSampleStringGroup", &json!({"name": "New Group 2"})).is_err());
+    assert!(s.execute("settings.renameSampleStringGroup", &json!({"group": n, "name": "New Group 3"})).is_err());
+    assert_eq!(listed(&mut s), before);
+    run(&mut s, "settings.renameSampleStringGroup", json!({"group": n, "name": "New Group"}));
+}
+
+#[test]
 fn limits_hold_and_a_refused_command_changes_nothing() {
     let mut s = Session::with_document();
     let before = listed(&mut s);

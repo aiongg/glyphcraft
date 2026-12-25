@@ -19,6 +19,7 @@ use std::collections::HashMap;
 
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_model::attach::fitted_glyph;
+use glyphcraft_model::link::{metrics_layer, metrics_source, stated_vertical};
 use glyphcraft_model::plist::{Number, Value as Plist};
 use glyphcraft_model::smart::{MAX_SMART_DRAWS_PER_LAYER, component_shapes};
 use glyphcraft_model::{
@@ -322,34 +323,16 @@ pub(crate) fn public_info_note(mut skipped: Vec<String>) -> Option<String> {
     (!skipped.is_empty()).then(|| format!("public.fontInfo keys that were not applied: {}", skipped.join(", ")))
 }
 
-/// The layer whose width, vertical width and vertical origin a compile of `layer` uses. For a
-/// master layer of a master that takes its metrics from another master
-/// ([`glyphcraft_spacing::metrics_source`]), that is the glyph's layer of the other master when
-/// the glyph has one. Every other layer, intermediate layers included, keeps its own (fontc
-/// `glyphs2fontir/src/source.rs`).
-pub fn metrics_layer<'a>(font: &Font, glyph: &'a Glyph, layer: &'a Layer) -> &'a Layer {
-    if !layer.is_master_layer() {
-        return layer;
-    }
-    match glyphcraft_spacing::metrics_source(font, &layer.master) {
-        Some(source) if source.id != layer.master => glyph.layer(&source.id).unwrap_or(layer),
-        _ => layer,
-    }
-}
-
-/// Gives each resolved glyph the advances of its [`metrics_layer`]. A vertical width or origin
-/// the linked layer does not state keeps the glyph's own, as fontc does.
+/// Gives each resolved glyph the width of the master it follows ([`metrics_layer`]) and its [`stated_vertical`] metrics.
 fn link_metrics(font: &Font, resolved: &mut Resolved) {
-    if glyphcraft_spacing::metrics_source(font, &resolved.master).is_none_or(|s| s.id == resolved.master) {
+    if metrics_source(font, &resolved.master).is_none_or(|s| s.id == resolved.master) {
         return;
     }
     for out in &mut resolved.glyphs {
         let Some(glyph) = font.glyph(&out.name) else { continue };
         let Some(own) = glyph.layer(&resolved.master) else { continue };
-        let source = metrics_layer(font, glyph, own);
-        out.width = source.width;
-        out.vert_width = source.info.vert_width.or(out.vert_width);
-        out.vert_origin = source.info.vert_origin.or(out.vert_origin);
+        out.width = metrics_layer(font, glyph, own).width;
+        (out.vert_width, out.vert_origin) = stated_vertical(font, glyph, &resolved.master);
     }
 }
 

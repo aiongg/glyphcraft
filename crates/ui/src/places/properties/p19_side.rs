@@ -64,6 +64,7 @@ craft::ui::words! {
 /// What is read of the whole font.
 struct Read {
     font: Arc<Font>,
+    master: Option<String>,
     links: Rc<Links>,
     mono: bool,
 }
@@ -176,11 +177,11 @@ impl Form {
         let drawn = held.filter(|_| !view.switches(name)).map_or_else(|| view.own(name), |(_, letter)| Rc::clone(&letter.drawn));
         let stands = held.is_none_or(|(_, letter)| letter.stands());
         let font = Arc::clone(&view.doc.font);
-        let kept = self.read.take().filter(|read| cx.changing() || Arc::ptr_eq(&read.font, &font));
-        let read = kept.unwrap_or_else(|| Read {
-            links: Rc::new(Links::read(&font, view.doc.data.as_deref())),
-            mono: sides::monospaced(&font),
-            font: Arc::clone(&font),
+        let master = view.weight().and_then(Weight::nearest).map(str::to_string);
+        let kept = self.read.take().filter(|read| cx.changing() || (Arc::ptr_eq(&read.font, &font) && read.master == master));
+        let read = kept.unwrap_or_else(|| {
+            let links = Rc::new(Links::read_at(&font, view.doc.data.as_deref(), master.as_deref()));
+            Read { links, mono: sides::monospaced(&font), font: Arc::clone(&font), master }
         });
         let (links, mono) = (Rc::clone(&read.links), read.mono);
         self.read = Some(read);

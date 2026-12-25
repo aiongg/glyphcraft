@@ -183,7 +183,7 @@ fn match_masters(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let strong = p.bool_or("strong", false)?;
     // What a master's sub-space is read from, while the edit holds the font.
-    let font_places: Vec<(String, Vec<f64>)> = font.masters.iter().map(|m| (m.id.clone(), m.location.clone())).collect();
+    let font_places: Vec<(String, Vec<f64>)> = font.masters.iter().map(|m| (m.id.clone(), m.location.in_order(&font.axes).into_owned())).collect();
     let axes_of = Font::clone(font);
     let out = s.edit("Match Masters", |font| {
         each_glyph(font, &glyphs, single, |name, g, out| {
@@ -376,7 +376,12 @@ pub(super) fn match_layer(base: &Layer, target: &Layer) -> std::result::Result<O
     };
     let (rp, tp) = (paths(&rs), paths(&ts));
     if rp.len() != tp.len() {
-        return Err(format!("has {} paths where the reference has {}", tp.len(), rp.len()));
+        return Err(format!(
+            "has {} {paths} where the reference has {}",
+            tp.len(),
+            rp.len(),
+            paths = glyphcraft_model::noun(tp.len(), "path", "paths")
+        ));
     }
     if rp.len() > MAX_MATCH_PATHS {
         return Err(format!("has {} paths; at most {MAX_MATCH_PATHS} can be matched", rp.len()));
@@ -443,7 +448,12 @@ fn match_paths(rp: &[Path], tp: &[Path]) -> Op<Vec<Path>> {
     for (r, t) in of_ref.iter().enumerate() {
         let (Some(reference), Some(f)) = (rp.get(r), rfe.get(r)) else { continue };
         let Some(target) = t.and_then(|t| tp.get(t)) else {
-            return Err(format!("has no path like the reference's path {r} ({} nodes, {})", f.len, if f.closed { "closed" } else { "open" }));
+            return Err(format!(
+                "has no path like the reference's path {r} ({} {nodes}, {})",
+                f.len,
+                if f.closed { "closed" } else { "open" },
+                nodes = glyphcraft_model::noun(f.len, "node", "nodes")
+            ));
         };
         let aligned = align(reference, &rf, target, &tf).ok_or_else(|| format!("has no start node that lines up with the reference's path {r}"))?;
         // A path that starts at the right node already keeps its list, wherever that begins.
@@ -517,7 +527,12 @@ fn fit(reference: &Path, rp: &[(f64, f64)], q: &Path, tf: &Frame, k: usize) -> O
 /// target component of the same base glyph whose offset is nearest.
 fn match_components(rc: &[Component], tc: &[Component]) -> Op<Vec<Component>> {
     if rc.len() != tc.len() {
-        return Err(format!("has {} components where the reference has {}", tc.len(), rc.len()));
+        return Err(format!(
+            "has {} {components} where the reference has {}",
+            tc.len(),
+            rc.len(),
+            components = glyphcraft_model::noun(tc.len(), "component", "components")
+        ));
     }
     let offset = |c: &Component| {
         let [_, _, _, _, e, f] = c.affine().as_coeffs();

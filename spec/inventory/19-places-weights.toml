@@ -22,14 +22,14 @@ label = "Propose Even Weight Steps"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, by: \"units\" | \"ratio\", axis?: tag (default `wght`, else the first axis), location?: {tag: number} (where the other axes stand; default the origin master's place)} places for the static instances between each two neighbouring masters of the line at which the glyph's strokes grow by equal units, or by an equal ratio, from one master over the instances to the next. Instances at a master, and beyond the outermost ones, stay. Nothing is changed: `font.instance.setPlaces` takes `moves` → {glyph, axis, strokes, by, steps: [{instances: [index], names: [string], from, to: number | null (no such place), was: units | null, wanted: units, reached?: units}], moves: [{from, to}]}"
+params = "{glyph: name, by: \"units\" | \"ratio\", axis?: tag (default `wght`, else the first axis), location?: {tag: number} (where the other axes stand; default the origin master's place)} places for the static instances between each two neighbouring masters of the line at which the glyph's strokes grow by equal units, or by an equal ratio, from one master over the instances to the next. Instances at a master, and beyond the outermost ones, stay. Nothing is changed: `font.instance.setPlaces` takes `moves` → {glyph, axis, strokes, by, steps: [{instances: [index], names: [string], from, to: number | null (no such place, or `font.instance.setPlaces` would refuse the move), was: units | null, wanted: units, reached?: units}], moves: [{from, to}]}"
 area = "interpolation"
 milestone = "M5"
 summary = "Query: proposes places for the calculated styles between each two neighbouring masters at which a glyph's strokes grow by equal units, or by an equal ratio, from one master to the next. It changes nothing; font.instance.setPlaces takes the places."
 ref = "docs/ui-places.md"
 status = "inferred"
 own = true
-notes = "`crates/engine/src/cmd/weight_stems.rs`."
+notes = "`crates/engine/src/cmd/weight_stems.rs`. No move is proposed that `font.instance.setPlaces` refuses: one check serves both. Every place of the axis keeps its order, those of styles and masters off the line included, a map with a point at a moved place still rises or falls throughout, a style at the place of a master stays, and no more than 256 places move."
 
 [[command]]
 id = "font.instance.setPlaces"
@@ -37,7 +37,7 @@ label = "Move Styles along Axis"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{axis: tag, moves: [{from: number, to: number}] (at most 256, internal coordinates)} moves every static instance that lies at `from` on the axis to `to`, whatever its place on the other axes, in one undo step. A point of the axis's Axis Mappings at `from` moves along, the font's and those of the variable font settings, so the instance keeps its external number. Masters stay: a place where one lies is refused, and so is a move that takes an instance past another place of the axis → {axis, instances: [index], mapping: bool}"
+params = "{axis: tag, moves: [{from: number, to: number}] (at most 256, internal coordinates)} moves every static instance that lies at `from` on the axis to `to`, whatever its place on the other axes, in one undo step. A point of the axis's Axis Mappings at `from` moves along, the font's and those of the variable font settings, so the instance keeps its external number. Masters stay: a place where one lies is refused, and so is a move that takes an instance past another place of the axis, or leaves a map with a moved point neither rising nor falling throughout → {axis, instances: [index], mapping: bool}"
 area = "interpolation"
 milestone = "M5"
 summary = "Moves the static instances that lie at given places of an axis, whatever their place on the other axes, in one undo step. The points of the Axis Mappings there move along, so that the styles keep their external numbers. Masters stay, and so does the order along the axis."
@@ -88,8 +88,8 @@ guesses = [
     "A copy of a master goes one design unit beside its master on the weight axis, towards the other masters when it is the last one, because two masters at one place leave no weights between them.",
     "Distribute Weights Evenly makes the stem grow by as many units from style to style, not by the same ratio.",
     "Deleting a master leaves a style at its place, which is calculated from then on.",
-    "Halfway between two usual weights the heavier name is taken. A name another style or master has gets a number behind it, as in Medium 2.",
-    "A second master made from the only one has level strokes change by 0.7 of what upright ones do, and strokes take at most 0.4 of the counter of the font's plain letter, but never less than half the step.",
+    "Halfway between two usual weights the heavier name is taken. Where a style or a master has that name, the person types one before the style is added, and a name the font has is refused.",
+    "A second master made from the only one has level strokes change by 0.7 of what upright ones do, and strokes take at most 0.4 of the counter of the font's plain letter, but never less than half the step. Its side spaces stay, and every letter gets wider or narrower by as much as a stem does; the second choice, the only one in a font with one width for every letter, keeps every width instead.",
 ]
 
 [[behavior]]
