@@ -635,11 +635,14 @@ pub fn moves_placed_parts(font: &Font, data: &GlyphData, next: &Font, given: &[S
     let turned: Vec<&String> = given.iter().filter(at_side).collect();
     let users = ComponentIndex::new(font).dependents(given.iter().map(String::as_str));
     let (mut before, mut after) = (AnchorCache::new(data), AnchorCache::new(data));
+    // What a gap between two letters does is no move: it stays.
+    let mut gaps = align::Before::new(font);
     users.iter().filter(|user| *user != name).filter_map(|user| font.glyph(user)).any(|glyph| {
         glyph.layers.iter().filter(|l| l.shapes.len() <= MAX_LAYER_COMPONENTS).any(|layer| {
-            let Ok(Some(new)) = align::align_layer_cached(next, glyph, layer, &mut after) else { return false };
+            let Ok(Some(new)) = align::align_layer_after(&mut gaps, next, glyph, layer, &mut after) else { return false };
             let moved = |i: &usize| layer.shapes.get(*i) != new.shapes.get(*i);
-            let stated = align::align_layer_cached(font, glyph, layer, &mut before).ok().flatten().is_some_and(|l| l.shapes != layer.shapes);
+            let stated =
+                align::align_layer_after(&mut gaps, font, glyph, layer, &mut before).ok().flatten().is_some_and(|l| l.shapes != layer.shapes);
             let sideways = layer.shapes.iter().any(|s| matches!(s, Shape::Component(c) if turned.contains(&&c.glyph)));
             (0..layer.shapes.len()).filter(moved).any(|i| placed(font, glyph, layer, i, &mut before))
                 || ((stated || sideways) && layer.shapes != new.shapes)

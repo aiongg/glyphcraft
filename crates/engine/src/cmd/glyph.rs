@@ -3,7 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_components::align::align_layer;
+use glyphcraft_components::AnchorCache;
+use glyphcraft_components::align::{Before, align_layer_after};
 use glyphcraft_components::propagate::{EffectiveAnchor, effective_anchors_of_layers};
 use glyphcraft_features::auto::{AutoContext, refresh};
 use glyphcraft_features::glyph_refs::undefined_glyphs;
@@ -453,13 +454,18 @@ fn anchors_to_keep(font: &Font, data: &GlyphData, rewrites: &[Rewrite], names: &
         let layer = trial.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == id));
         layer.is_some_and(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(_))))
     };
+    // The gaps between the letters of a row stay, as they do when alignment runs after the command.
+    let (mut gaps, mut cache) = (Before::new(font), AnchorCache::new(data));
+    let mut stands = |glyph: &str, id: &str| {
+        let Some(g) = trial.glyph(glyph) else { return false };
+        let Some(l) = g.layers.iter().find(|l| l.id == id) else { return false };
+        matches!(align_layer_after(&mut gaps, &trial, g, l, &mut cache), Ok(None))
+    };
     // By glyph: paths on one master and a component on another would leave the masters incompatible.
     let changed: HashSet<&str> = wanted
         .iter()
         .zip(before.anchors.iter().zip(&after.anchors))
-        .filter(|((glyph, id), (was, is))| {
-            has_parts(glyph, id) && !(same_anchors(was, is) && matches!(align_layer(&trial, data, glyph, id), Ok(None)))
-        })
+        .filter(|((glyph, id), (was, is))| has_parts(glyph, id) && !(same_anchors(was, is) && stands(glyph, id)))
         .map(|((glyph, _), _)| *glyph)
         .collect();
     let moved = wanted

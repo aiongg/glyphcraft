@@ -526,7 +526,7 @@ fn run_add_component(s: &mut Session, v: &Value, id: &'static str, all: Option<b
         for id in &changed {
             let last = f.glyph(&t.glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id)).and_then(|l| l.shapes.len().checked_sub(1));
             if let Some(last) = last {
-                set_side_by_side(f, &data, &t.glyph, id, last)?;
+                set_side_by_side(&font, f, &data, &t.glyph, id, last)?;
             }
         }
         Ok((changed, shape))
@@ -562,11 +562,11 @@ fn stand_on_anchors(f: &mut Font, data: &GlyphData, glyph: &str, layers: &[Strin
 }
 
 /// Sets the components of a layer from shape index `from` on, just added, beside what was there, where automatic alignment
-/// does not ([`align::beside_the_rest`]).
-fn set_side_by_side(f: &mut Font, data: &GlyphData, glyph: &str, layer: &str, from: usize) -> Result<()> {
+/// does not ([`align::beside_the_rest`]). `before` is the font without them.
+fn set_side_by_side(before: &Font, f: &mut Font, data: &GlyphData, glyph: &str, layer: &str, from: usize) -> Result<()> {
     let placed = f.glyph(glyph).and_then(|g| {
         let l = g.layers.iter().find(|l| l.id == layer)?;
-        align::beside_the_rest(f, data, g, l, from)
+        align::beside_the_rest(before, f, data, g, l, from)
     });
     let Some(placed) = placed else { return Ok(()) };
     let mut g = f.glyph_mut(glyph)?;
@@ -788,12 +788,12 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
         return Ok(out);
     }
     let (i, mut transform) = next.iter().next().map(|(i, t)| (*i, *t)).ok_or_else(|| p.bad("the layer has no components"))?;
-    // The engine places an aligned component again after an edit of the layer: reply with that place. A layer that cannot
+    // The engine places an aligned component again after an edit of the layer: reply with that place, as it is stored. A layer that cannot
     // be aligned is left as the edit made it, and the edit stands.
     if !std::sync::Arc::ptr_eq(&font, &s.doc()?.font) {
-        let placed = align::aligned_placement(s.font()?, &*s.glyph_data()?, &t.glyph, &r.layer.id).unwrap_or_default();
-        if let Some(a) = placed.into_iter().find(|a| a.shape == i) {
-            transform = a.transform;
+        let layer = s.font()?.glyph(&t.glyph).and_then(|g| g.layers.iter().find(|l| l.id == r.layer.id));
+        if let Some(Shape::Component(c)) = layer.and_then(|l| l.shapes.get(i)) {
+            transform = c.transform;
         }
     }
     let ((px, py), (sx, sy), angle, (kx, _)) = fields_of(&transform).unwrap_or(((0.0, 0.0), (1.0, 1.0), 0.0, (0.0, 0.0)));
@@ -1165,7 +1165,7 @@ fn set_components(s: &mut Session, v: &Value) -> Result<Value> {
     let (result, done) = s.edit("Edit Components List", |f| {
         let mut done = Renumbered::default();
         let (result, added) = t.edit_layer(f, |layer| match_components(layer, &wanted, &t.glyph, &mut done).map_err(|m| p.bad(m)))?;
-        set_side_by_side(f, &data, &t.glyph, &layer_id, added)?;
+        set_side_by_side(&font, f, &data, &t.glyph, &layer_id, added)?;
         Ok((result, done))
     })?;
     s.hints_renumbered(done);
