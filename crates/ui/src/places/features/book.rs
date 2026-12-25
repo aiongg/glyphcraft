@@ -146,6 +146,8 @@ pub struct Rule {
     pub runs: Option<String>,
     /// The app wrote it and would write it anew.
     pub generated: bool,
+    /// It is an exception without effect; whether `font.features.holdException` can mend that.
+    pub idle: Option<bool>,
     pub holds: Holds,
     /// Its bytes in the code of its entry.
     pub range: (usize, usize),
@@ -197,6 +199,7 @@ impl Rule {
             amounts: amounts.join("  "),
             runs: optional(v, "runs"),
             generated: v.get("origin").and_then(Value::as_str) == Some("generated"),
+            idle: v.get("idle").and_then(|i| i.get("repair")).and_then(Value::as_bool),
             holds: Holds {
                 lookup: optional(v, "lookup"),
                 script: optional(v, "script"),

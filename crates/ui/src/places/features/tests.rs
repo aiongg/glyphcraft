@@ -110,6 +110,35 @@ fn make(t: &mut TestApp, kind: &str) {
     press(t, kind);
 }
 
+/// An exception before a plain rule does nothing by itself: the window says so and mends it with one press.
+#[test]
+fn an_exception_without_effect_is_said_and_mended_with_one_press() {
+    let mut t = feature("calt", "ignore sub n' o;\nsub n by h;\n");
+    set(&mut t, TEXT, "nonh");
+    assert!(comes(&mut t, "On: h o h h"));
+    assert_eq!(count(&mut t, "Apply to These Rules"), 0, "the row alone only marks it");
+    select(&mut t, "(n) o =");
+    assert!(comes(&mut t, "No effect: other rules still replace these glyphs"));
+    let before = steps(&t);
+    press(&mut t, "Apply to These Rules");
+    assert_eq!((code(&t), steps(&t)), ("ignore sub n' o;\nsub n' by h;\n".to_string(), before + 1));
+    assert!(comes(&mut t, "On: n o h h"));
+    assert_eq!(count(&mut t, "Apply to These Rules"), 0);
+
+    // The same two rules made here need no repair.
+    let mut t = feature("calt", "");
+    set(&mut t, TEXT, "nonh");
+    make(&mut t, "Keep in Context");
+    set(&mut t, "Unchanged", "n");
+    set(&mut t, "After", "o");
+    press(&mut t, "Add Rule");
+    make(&mut t, "Replace Glyph");
+    set(&mut t, FROM, "n");
+    set(&mut t, TO, "h");
+    press(&mut t, "Add Rule");
+    assert!(comes(&mut t, "On: n o h h"), "{}", code(&t));
+}
+
 /// Job 96: the shapes are drawn, one press makes the feature, another switches it off.
 #[test]
 fn a_set_the_font_has_shapes_for_is_added_and_switched_with_one_press_each() {
