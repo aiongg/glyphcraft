@@ -1657,6 +1657,7 @@ lose data.
 | The vendor-names scanner does not see through `concat!` or string escapes | `xtask/src/brands.rs` | when it matters |
 | No font-wide work budget for rasterising in the file checks, for drawing every glyph in the static-instancing check, or for the CFF glyph reading each hinting check repeats | `crates/audit` | a check package |
 | An embedded image or SVG file is not checked to be the format its table expects | `crates/engine` (assets) | M11.8, M11.10 |
+| Each new theme look is leaked (about 200 bytes), also one that was made before once 256 others came between: `Look::of` hands out `&'static Look` | `crates/ui/src/places/looks.rs` | after the batch of GL-1.614 is joined |
 | A font behind a glyph that is a folder (UFO) is read once, and a designspace again only when its own file changes: the look at the disk is of single files (`kept_files`) | `crates/ui/src/places/edit/layers/behind.rs` | when it matters |
 
 ## Waiting on the owner
