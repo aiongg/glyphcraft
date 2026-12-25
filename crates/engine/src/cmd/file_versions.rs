@@ -104,30 +104,25 @@ fn revert_to(_: &mut Session, _: &Value) -> Result<Value> {
     Err(crate::EngineError::Unsupported("versions of a file on disk in the browser".into()))
 }
 
-/// The glyph renames from the document's font to `earlier`, a font it had: known while the undo or redo list holds that
-/// font, or one with the same glyphs and drawings (a version is read from its file). Names alone don't tell: another glyph
+/// The glyph renames from the document's font to `earlier`, a font it had: known while the undo or redo list holds a
+/// font with the same glyphs and drawings (a version is read from its file). Names alone don't tell: another glyph
 /// may have had one of them in between.
 fn renames_to(doc: &crate::DocState, earlier: &Font) -> Vec<Renamed> {
     let (undo, redo) = (&doc.history.undo, &doc.history.redo);
     if undo.iter().chain(redo.iter()).all(|e| e.renames.is_empty()) {
         return Vec::new();
     }
-    let mut the_one = |e: &HistoryEntry| std::ptr::eq(&*e.font, earlier);
     let mut known = vec![std::ptr::null(); earlier.glyphs.len()];
     let mut like_it = |e: &HistoryEntry| same_drawings(&e.font, earlier, &mut known);
-    let ways: [&mut dyn FnMut(&HistoryEntry) -> bool; 2] = [&mut the_one, &mut like_it];
-    for is_earlier in ways {
-        let mut all = GlyphRenames::default();
-        if let Some(at) = undo.iter().rposition(&mut *is_earlier) {
-            undo.iter().skip(at).for_each(|e| all.add(&e.renames));
-            return glyph_renames::reversed(&all.pairs());
-        }
-        if let Some(at) = redo.iter().rposition(&mut *is_earlier) {
-            redo.iter().skip(at).rev().for_each(|e| all.add(&e.renames));
-            return all.pairs().to_vec();
-        }
+    let mut all = GlyphRenames::default();
+    if let Some(at) = undo.iter().rposition(&mut like_it) {
+        undo.iter().skip(at).for_each(|e| all.add(&e.renames));
+        return glyph_renames::reversed(&all.pairs());
     }
-    Vec::new()
+    if let Some(at) = redo.iter().rposition(&mut like_it) {
+        redo.iter().skip(at).rev().for_each(|e| all.add(&e.renames));
+    }
+    all.pairs().to_vec()
 }
 
 /// Whether the two have the same glyphs in the same order, drawn alike. `known` keeps, for each glyph of `b`, the last one
@@ -150,14 +145,16 @@ fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
     let _ = Params::new("file.revertToSaved", v)?;
     let (doc, before, saved) = (s.doc()?.id, Arc::clone(&s.doc()?.font), Arc::clone(&s.doc()?.saved));
     let glyphs = saved.glyphs.len();
-    let renamed = renames_to(s.doc()?, &saved);
+    let renamed = glyph_renames::reversed(&s.doc()?.renames_since_saved());
     s.edit_with("Revert to Saved", Lock::MayOpen, |f, renames| {
         *f = glyphcraft_model::Font::clone(&saved);
         *renames = renamed;
         Ok(())
     })?;
     // The same font as the saved one, so the document counts as unchanged.
-    s.doc_mut()?.font = Arc::clone(&saved);
+    let now = s.doc_mut()?;
+    now.font = Arc::clone(&saved);
+    now.set_saved(Arc::clone(&saved));
     s.note_file(doc, before, saved);
     Ok(json!({"glyphs": glyphs}))
 }
