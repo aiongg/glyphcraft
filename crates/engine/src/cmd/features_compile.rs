@@ -516,20 +516,29 @@ pub(super) fn request_diagnostic(message: impl Into<String>) -> EntryDiagnostic 
 pub(crate) struct Entries<'a> {
     stored: &'a Features,
     /// `None`: an export compiles them as stored.
-    written: Option<Arc<Written>>,
+    written: Option<Arc<Features>>,
 }
 
 impl<'a> Entries<'a> {
     /// The entries of `font` as an export of `target` compiles them, before the parameters of an instance apply.
     pub fn exported(font: &'a Font, target: &glyphcraft_model::Target, data: &Arc<GlyphData>, automatic: &AutomaticCode) -> Self {
         let written = if written_anew_at(font, target) { automatic.written(font, data, None) } else { None };
-        Entries { stored: &font.features, written }
+        Self::with(&font.features, written)
     }
 
     /// [`Entries::exported`] from the automatic code that is kept; `None` when it would have to be written.
     fn known(font: &'a Font, target: &glyphcraft_model::Target, data: &Arc<GlyphData>, automatic: &AutomaticCode) -> Option<Self> {
         let written = if written_anew_at(font, target) { automatic.known(font, data, None)? } else { None };
-        Some(Entries { stored: &font.features, written })
+        Some(Self::with(&font.features, written))
+    }
+
+    fn with(stored: &'a Features, written: Option<Arc<Written>>) -> Self {
+        Entries { stored, written: written.map(|w| Arc::clone(&w.features)) }
+    }
+
+    /// `stored` compiled as `made`.
+    pub fn compiled_as(stored: &'a Features, made: Arc<Features>) -> Self {
+        Entries { stored, written: Some(made) }
     }
 
     /// `features` compiled as they are.
@@ -539,7 +548,7 @@ impl<'a> Entries<'a> {
 
     /// The entries as they are compiled.
     pub fn made(&self) -> &Features {
-        self.written.as_ref().map_or(self.stored, |w| w.features.as_ref())
+        self.written.as_deref().unwrap_or(self.stored)
     }
 
     /// `d`, placed in the entries as they are compiled, placed in the stored ones.
