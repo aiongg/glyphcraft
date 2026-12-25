@@ -172,6 +172,20 @@ pub fn master_weights(designspace: &Designspace, location: &Location, options: &
     master_weights_cached(designspace, location, options, &mut ModelCache::new())
 }
 
+/// The weight of each master for what a static instance at `location` takes from them: the ones `style`, the instance that
+/// stands there, states itself, as [`instance_font`] takes them, else [`master_weights`].
+pub fn style_weights(
+    designspace: &Designspace,
+    style: Option<&glyphcraft_model::Instance>,
+    location: &Location,
+    options: &InterpOptions,
+) -> Result<Vec<(String, f64)>, InterpError> {
+    match style.and_then(manual_weights) {
+        Some(manual) => Ok(stated_weights(designspace, &manual)),
+        None => master_weights(designspace, location, options),
+    }
+}
+
 /// [`master_weights`] for the values the masters have beside their glyphs: metrics, font information
 /// and kerning. A master that gives only its glyphs ([`Font::gives_only_glyphs`]) has weight 0 and does
 /// not shape the others' weights.
@@ -475,6 +489,11 @@ fn manual_weights(inst: &glyphcraft_model::Instance) -> Option<HashMap<&str, f64
         .then(|| inst.interpolation.iter().filter(|(_, w)| w.is_finite()).map(|(id, w)| (id.as_str(), *w)).collect())
 }
 
+/// Those weights for every master, in the designspace's order: 0 for one the instance does not name.
+fn stated_weights(designspace: &Designspace, manual: &HashMap<&str, f64>) -> Vec<(String, f64)> {
+    designspace.masters().iter().map(|d| (d.id.clone(), manual.get(d.id.as_str()).copied().unwrap_or(0.0))).collect()
+}
+
 fn parallel_error(glyphs: &[Arc<Glyph>], failure: parallel::Failure<InterpError>) -> InterpError {
     match failure {
         parallel::Failure::Cancelled => InterpError::Cancelled,
@@ -580,8 +599,7 @@ fn build_instance(
         Part::Whole => {
             let weights = match &manual {
                 Some(m) => {
-                    let w: Vec<(String, f64)> =
-                        designspace.masters().iter().map(|d| (d.id.clone(), m.get(d.id.as_str()).copied().unwrap_or(0.0))).collect();
+                    let w = stated_weights(designspace, m);
                     MasterWeights { y: w.clone(), x: w }
                 }
                 None => {

@@ -541,6 +541,32 @@ fn a_check_of_the_kept_run_passes_with_its_last_result_ignored() {
     }
 }
 
+/// A new glyph with the name of a removed one is another glyph: what was ignored of the old one is reported.
+#[test]
+fn a_removed_glyph_takes_its_entries_off_the_ignore_list() {
+    const CHECK: &str = "check.outlines.overlap";
+    let mut s = Session::with_document();
+    overlapping_squares(&mut s, "A");
+    for entry in [json!({"check": CHECK, "glyph": "A"}), json!({"check": CHECK, "glyph": "B"}), json!({"check": "check.outlines.tinyContour"})] {
+        run(&mut s, "audit.ignoreIssue", entry);
+    }
+    let glyphs = |s: &mut Session| -> Vec<Value> {
+        run(s, "audit.listIgnored", json!({}))["entries"].as_array().unwrap().iter().map(|e| e["glyph"].clone()).collect()
+    };
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["A"]}));
+    assert_eq!(glyphs(&mut s), [json!("B"), Value::Null], "those of other glyphs and of the whole font stay");
+
+    run(&mut s, "glyph.newGlyph", json!({"name": "A"}));
+    overlapping_squares(&mut s, "A");
+    let doc = run(&mut s, "audit.run", json!({"checks": [CHECK]}));
+    assert_eq!(doc["summary"]["ignored"], json!(0), "{doc}");
+    assert_eq!(doc["results"][0]["location"]["glyph"], "A");
+    for _ in 0..4 {
+        run(&mut s, "edit.undo", json!({}));
+    }
+    assert_eq!(glyphs(&mut s), [json!("A"), json!("B"), Value::Null], "they come back with the glyph");
+}
+
 #[test]
 fn audit_fix_leaves_results_on_the_ignore_list_alone_unless_named() {
     const CHECK: &str = "check.outlines.overlap";

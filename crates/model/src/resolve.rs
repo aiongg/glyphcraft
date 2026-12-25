@@ -299,6 +299,12 @@ impl Font {
         self.stems.iter().zip(master.stem_values.iter()).filter(|(d, _)| d.horizontal == horizontal).map(|(_, v)| *v).collect()
     }
 
+    /// A master's standard stem of one direction: its first width above zero. A stem definition without a width in the
+    /// master holds 0 there.
+    pub fn first_stem(&self, master: &Master, horizontal: bool) -> Option<f64> {
+        self.stem_widths(master, horizontal).into_iter().find(|v| v.is_finite() && *v > 0.0)
+    }
+
     /// The master whose list `name`, one of [`crate::HINT_LISTS`], an instance at `master` takes:
     /// `master`, or for a source that is a layer of another source's UFO, and so has no font
     /// information in the files, the master that UFO belongs to, unless `master` was given a list.
