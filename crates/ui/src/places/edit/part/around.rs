@@ -1,16 +1,17 @@
 //! The letter around what is open in it: pale, in color where it has colors. A component that is open is left out of it. A serif, a cap,
-//! a segment or a brush stays: it is a piece of the outline, without which a bare corner would lie under it. And coming near to what
-//! was opened.
+//! a segment or a brush stays: it is a piece of the outline, without which a bare corner would lie under it. Under one that shows
+//! alone there is no letter, only a cross at its origin and a hint of the stem it stands on. And coming near to what was opened.
 
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::behavior::kurbo::{Affine, BezPath, Rect as Area};
-use egui::{Painter, Pos2};
+use craft::behavior::kurbo::{Affine, BezPath, Point, Rect as Area};
+use egui::{Painter, Pos2, Stroke, Vec2, vec2};
 use glyphcraft_engine::cmd::stroke::shown_layer_outline;
 use glyphcraft_engine::color::AssetStore;
-use glyphcraft_engine::components::placed::At;
-use glyphcraft_model::{Font, Glyph, Path, Shape};
+use glyphcraft_engine::components::placed::{At, stands_alone};
+use glyphcraft_model::attach::used_glyph;
+use glyphcraft_model::{Font, Glyph, Node, Path, Shape};
 
 use super::{Host, Part, walk};
 use crate::canvas::color::{ColorArt, paint as color_paint, swatch};
@@ -24,6 +25,11 @@ use crate::places::tokens::Look;
 
 /// What is opened comes so near that its longer side has at least this many points on the screen.
 const CLOSE: f64 = 150.0;
+/// How far the cross at the origin of what shows alone reaches each way, in points.
+const CROSS: f32 = 9.0;
+/// How long each side of the stem is that is hinted at, in points.
+const STEM: f32 = 48.0;
+const FOOT_LINE: f32 = 1.5;
 
 /// What an [`Around`] was found for.
 #[derive(PartialEq)]
@@ -33,17 +39,70 @@ struct Key {
     root: Arc<str>,
     master: String,
     part: Part,
+    /// Which of its levels show alone.
+    alone: Vec<bool>,
     /// The text shows its letters without colors.
     black: bool,
 }
 
-/// The letter, and each glyph on the way to what is open, without the component in it that is open.
+/// The letter, and each glyph on the way to what is open, without the component in it that is open. From one that shows alone on,
+/// only what is in that.
 pub(super) struct Around {
     key: Key,
     /// Those without colors, in one outline in the units of the letter.
     plain: Rc<Drawn>,
     /// Those with colors, and their units to those of the letter.
     colors: Vec<(Affine, Arc<ColorArt>)>,
+    foot: Option<Foot>,
+}
+
+/// What stands for the letter under an original that shows alone, in the units of the letter.
+#[derive(Clone)]
+struct Foot {
+    origin: Point,
+    /// The two sides of the stem: where each begins, and where it goes on the screen.
+    stem: Vec<(Point, Vec2)>,
+}
+
+impl Foot {
+    /// For the copy that is open in `host`. The stem of a corner goes on upright from its first node and level from its last one, away
+    /// from the origin; where nothing is drawn yet, from the origin itself. That of a cap goes up from both.
+    fn of(font: &Font, host: &Host<'_>) -> Option<Foot> {
+        let own = stands_alone(font, host.layer, host.at)?;
+        let by = own.by(host.by);
+        let kind = match host.at {
+            At::Shape(_) => None,
+            At::Hint(hint) => host.layer.info.hints.get(hint).and_then(used_glyph).map(|(kind, _)| kind),
+        };
+        let drawn = font.glyph(&own.glyph).and_then(|glyph| glyph.layer(&host.layer.master));
+        let path = drawn.and_then(|layer| layer.shapes.iter().find_map(|shape| if let Shape::Path(path) = shape { Some(path) } else { None }));
+        let (first, last) = (path.and_then(|path| path.nodes.first()).map(Node::point), path.and_then(|path| path.nodes.last()).map(Node::point));
+        let up = vec2(0.0, -1.0);
+        let stem = match kind {
+            Some("corner") => {
+                let (first, last) = (first.unwrap_or(own.origin), last.unwrap_or(own.origin));
+                let (over, beside) =
+                    (if first.y < own.origin.y { -up } else { up }, if last.x < own.origin.x { vec2(-1.0, 0.0) } else { vec2(1.0, 0.0) });
+                vec![(first, over), (last, beside)]
+            }
+            Some("cap") => first.into_iter().chain(last).map(|end| (end, up)).collect(),
+            _ => Vec::new(),
+        };
+        Some(Foot { origin: by * own.origin, stem: stem.into_iter().map(|(at, to)| (by * at, to)).collect() })
+    }
+
+    /// With the origin of the letter at `at`, `scale` points to a unit.
+    fn paint(&self, painter: &Painter, look: &Look, (at, scale): (Pos2, f32)) {
+        let on_screen = |p: Point| at + vec2(p.x as f32, -p.y as f32) * scale;
+        for (from, to) in &self.stem {
+            let from = on_screen(*from);
+            painter.line_segment([from, from + *to * STEM], Stroke::new(FOOT_LINE, look.pale));
+        }
+        let origin = on_screen(self.origin);
+        for arm in [vec2(CROSS, 0.0), vec2(0.0, CROSS)] {
+            painter.line_segment([origin - arm, origin + arm], Stroke::new(FOOT_LINE, look.quiet));
+        }
+    }
 }
 
 fn is_copy_of(shape: &Shape, base: &str) -> bool {
@@ -91,28 +150,35 @@ impl Canvas {
         }
     }
 
+    /// Whether what is open shows alone on the canvas now: no letter shows then, and none takes a click.
+    pub(in crate::places::edit) fn shows_shape_alone(&self) -> bool {
+        self.is_shape_alone() && self.part_view.around.is_some()
+    }
+
     fn around(&mut self, before: Option<Around>, cx: &mut PlaceCx<'_>) -> Option<Around> {
         let part = self.part.clone()?;
         let (line, letter) = self.held()?;
         let (root, master, width) = (Arc::clone(&letter.name), line.view.weight()?.drawn.clone()?, letter.drawn.width);
         let black = self.stack.get(line.text).is_some_and(|text| text.black);
         let art = self.layers.color.art();
-        let key = Key { turn: art.turn(), root, master, part, black };
+        let key = Key { turn: art.turn(), root, master, part, alone: self.part_view.alone.clone(), black };
         if let Some(before) = before.as_ref()
             && before.key == key
         {
-            return Some(Around { key, plain: Rc::clone(&before.plain), colors: before.colors.clone() });
+            return Some(Around { key, plain: Rc::clone(&before.plain), colors: before.colors.clone(), foot: before.foot.clone() });
         }
         let font = Arc::clone(&cx.view.doc.font);
         let assets: Arc<dyn AssetStore> = cx.old_window().session.files_seen();
-        let way = walk(&key.part, &font, &key.root, &key.master, None, &self.part_view.fits);
+        let way = walk(&key.part, &font, &key.root, &key.master, None, self.kept(), &self.part_view.fits);
         if way.steps.len() != key.part.steps.len() {
             // Halfway through a drag, or emptied to be drawn again, a serif may fit nowhere: the letter stays as it was shown.
             let kept = cx.old_window().tools.changes() || self.keeps_place();
             return before.filter(|_| kept);
         }
         let (mut plain, mut colors) = (BezPath::new(), Vec::new());
-        for host in &way.hosts {
+        let hidden = way.alone.iter().rposition(|alone| *alone).map_or(0, |level| level + 1);
+        let foot = way.hosts.last().filter(|_| way.alone.last() == Some(&true)).and_then(|host| Foot::of(&font, host));
+        for host in way.hosts.iter().skip(hidden) {
             let changed = without(host);
             // Colors are those of the master. Another drawing, such as a version, has none.
             let colored = !black && host.layer.is_master_layer();
@@ -127,11 +193,12 @@ impl Canvas {
         }
         // While one draws in it the letter around stays as it is, and so does its mesh ([`Ink`]).
         let same = before.map(|before| before.plain).filter(|before| before.outline == plain && before.width == width);
-        Some(Around { key, plain: same.unwrap_or_else(|| Rc::new(Drawn::new(plain, width))), colors })
+        Some(Around { key, plain: same.unwrap_or_else(|| Rc::new(Drawn::new(plain, width))), colors, foot })
     }
 
     /// Paints the held letter around what is open in it, with its origin at `at`, `scale` points to a unit: pale, and in full while
-    /// only the letters show. `false` where nothing is open in it that the canvas draws.
+    /// only the letters show. Under what shows alone the hint of its stem is all there is. `false` where nothing is open in it that the
+    /// canvas draws.
     pub(in crate::places::edit) fn paint_around(&self, painter: &Painter, look: &Look, ink: &Ink, (at, scale): (Pos2, f32)) -> bool {
         let Some(around) = &self.part_view.around else { return false };
         let (color, tint) = if self.clean { (look.ink, 1.0) } else { (look.pale, UNDER) };
@@ -139,6 +206,9 @@ impl Canvas {
         let to_screen = Affine::new([f64::from(scale), 0.0, 0.0, -f64::from(scale), f64::from(at.x), f64::from(at.y)]);
         for (by, art) in &around.colors {
             color_paint::draw_tinted(painter, art, to_screen * *by, swatch::text(look.ink), swatch::faint(tint));
+        }
+        if let Some(foot) = around.foot.as_ref().filter(|_| !self.clean) {
+            foot.paint(painter, look, (at, scale));
         }
         true
     }

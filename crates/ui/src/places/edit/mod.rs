@@ -2057,6 +2057,7 @@ impl Canvas {
         let held = self.held.and_then(|spot| self.laid.find(spot));
         let seen = self.laid.seen(&self.eye);
         let on_top = self.in_use();
+        let shape = self.shows_shape_alone();
         for (l, line) in self.laid.lines.iter().enumerate().skip(seen.start).take(seen.len()) {
             if (Some(line.text) == on_top) != used {
                 continue;
@@ -2064,13 +2065,13 @@ impl Canvas {
             let black = self.stack.get(line.text).is_some_and(|text| text.black);
             let colors = line.view.weight().filter(|_| !black).and_then(|weight| self.layers.color.letters(weight));
             for (i, letter) in line.letters.iter().enumerate() {
-                if self.is_alone() && held != Some((l, i)) {
+                if (self.is_alone() || shape) && held != Some((l, i)) {
                     continue;
                 }
                 let stage = self.eye.stage(line, letter.x);
                 // A letter whose drawings don't match shows as the nearest master has it.
                 let near = if matches!(letter.drawn.lacks, Some(Lacks::Blend(_))) { line.view.nearest(&letter.name) } else { None };
-                if letter.missing.is_none() && letter.drawn.bounds.is_none() && !cell::stands(&line.view, &letter.name) {
+                if !shape && letter.missing.is_none() && letter.drawn.bounds.is_none() && !cell::stands(&line.view, &letter.name) {
                     self.paint_undrawn(painter, look, (line, letter), &stage, (held == Some((l, i)), near.is_some()));
                 }
                 if skip == Some((l, i)) || (held == Some((l, i)) && self.paint_around(painter, look, ink, (stage.point(0.0, letter.y), stage.scale)))
@@ -3054,6 +3055,10 @@ impl Place for Edit {
         // Between the letters one judges the white, so the tools that set it go without zones.
         let spacing = self.needs_lines();
         let zones = (app.view.display.alignment_zones && !space && !spacing).then(|| canvas_tokens::metric_line(settings, look));
+        time("colors", || {
+            self.canvas.find_colors(look, cx);
+            self.canvas.find_around(draws, cx);
+        });
         let first = painter.add(Shape::Noop);
         self.canvas.paint_ground(&painter, look, heights, zones, ground);
         if let Some(tool) = self.tools.get(self.on).filter(|_| !space) {
@@ -3061,10 +3066,6 @@ impl Place for Edit {
             tool.behind(&painter, look, ink, &self.canvas);
         }
         self.panels.compare.behind(ui, &painter, &self.canvas, cx);
-        time("colors", || {
-            self.canvas.find_colors(look, cx);
-            self.canvas.find_around(draws, cx);
-        });
         self.canvas.find_signs(cx);
         time("letters", || self.canvas.paint_letters(&painter, look, ink, open));
         self.canvas.painted = Some((painter.layer_id(), first.0..painter.add(Shape::Noop).0));
@@ -3077,7 +3078,7 @@ impl Place for Edit {
             if let Some((kern, canvas)) = self.at_caret() {
                 kern.caret_value(ui, canvas);
             }
-            if !self.canvas.is_alone() {
+            if !self.canvas.is_alone() && !self.canvas.shows_shape_alone() {
                 self.lacks.signs(ui, &self.canvas, cx);
             }
         }

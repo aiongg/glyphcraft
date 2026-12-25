@@ -181,7 +181,7 @@ pub(crate) enum Way {
     Member(Arc<str>, Arc<str>),
     /// It opens in Edit.
     Open(Arc<str>),
-    /// The base glyph of the component `shape` of this layer of `host`: over that one where it opens in place, else as [`Way::Open`].
+    /// The base glyph of the component `shape` of this layer of `host`: a letter as [`Way::Open`], any other inside `host`.
     Part { host: String, layer: String, shape: usize },
     /// These glyphs show in the grid, under this title.
     Grid(String, Vec<Arc<str>>),
@@ -206,7 +206,7 @@ impl Way {
                 let (doc, at) = (Rc::clone(&cx.view.doc), At::Shape(shape));
                 let Some(drawn) = doc.font.glyph(&host).and_then(|glyph| glyph.layers.iter().find(|own| own.id == layer)) else { return };
                 let Some(copy) = copy_at(&doc.font, drawn, at) else { return };
-                if doc.data.as_deref().is_some_and(|data| opens(&doc.font, data, drawn, at) == Opens::InPlace) {
+                if doc.data.as_deref().is_some_and(|data| opens(&doc.font, data, drawn, at) != Opens::InLine) {
                     cx.run("component.editBaseGlyph", json!({ "in": host, "layer": layer, "side": "foreground", "component": shape }));
                 } else {
                     Way::Open(copy.glyph.into()).go(canvas, cx);

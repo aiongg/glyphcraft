@@ -399,8 +399,11 @@ impl Tool for Outline {
         self.draw.board()
     }
 
-    /// The field of the selected glyph: its width, as high as its line.
+    /// The field of the selected glyph: its width, as high as its line. A shape that shows alone has no letter under it.
     fn under(&self, painter: &Painter, look: &Look, canvas: &Canvas) {
+        if canvas.shows_shape_alone() {
+            return;
+        }
         let Some((line, letter)) = canvas.held() else { return };
         let area = letter_area(line, letter);
         let corner = |x, y| canvas.eye.to_screen((x, y).into());
@@ -509,6 +512,9 @@ impl Tool for Outline {
             }
         }
         if canvas.is_covered(at) || self.draw.takes_click(app, at) {
+            return;
+        }
+        if canvas.shows_shape_alone() {
             return;
         }
         if canvas.is_alone() {

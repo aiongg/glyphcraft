@@ -203,7 +203,7 @@ fn every_kind_of_component_opens_by_every_way_in() {
         ("a letter", "small", MOVED, false),
         ("a spacing combining mark", "sign.beside", MOVED, false),
         ("a mirrored accent", "acutecomb", MIRRORED, true),
-        ("an accent scaled to nothing", "acutecomb", [0.0, 0.0, 0.0, 0.0, 120.0, 550.0], false),
+        ("an accent scaled to nothing", "acutecomb", [0.0, 0.0, 0.0, 0.0, 120.0, 550.0], true),
     ];
     type Way = (&'static str, fn(&mut TestApp, &str, [f64; 6]));
     let ways: [Way; 8] = [
@@ -231,7 +231,9 @@ fn every_kind_of_component_opens_by_every_way_in() {
             let lines = if !in_place && way == "the list of components" { 2 } else { 1 };
             assert_eq!((labels(&mut t), steps(&t)), (lines, before), "{kind} by {way}");
             if in_place {
-                assert_eq!(t.app.view.stands().unwrap().by, Affine::new(by), "{kind} by {way}");
+                // Scaled to nothing it shows alone at the place of the component, as it is drawn.
+                let expected = if by[0] == 0.0 { Affine::translate((by[4], by[5])) } else { Affine::new(by) };
+                assert_eq!(t.app.view.stands().unwrap().by, expected, "{kind} by {way}");
             }
         }
     }
@@ -472,17 +474,25 @@ fn another_letter_closes_it() {
     assert_eq!(now(&t), itself("acutecomb"));
 }
 
-/// Where the pale letters are painted, with the canvas over what the texts painted.
-pub(super) fn pale(t: &mut TestApp) -> Vec<Rect> {
+/// What one pass paints, with the canvas over what the texts painted.
+pub(super) fn painted(t: &mut TestApp) -> Vec<egui::Shape> {
     t.frames.record_paint();
     t.frame();
     let mut paint = t.frames.take_paint().unwrap();
     // Nobody draws this frame; egui wants to be told that its textures are not needed.
     paint.textures_delta.clear();
-    let is_pale = |shape: &&egui::Shape| matches!(shape, egui::Shape::Mesh(mesh) if mesh.vertices.iter().any(|vertex| vertex.color == LIGHT.pale));
-    let paper = t.app.view.canvas.rect;
-    let all = paint.shapes.iter().map(|clipped| &clipped.shape).filter(is_pale).map(egui::Shape::visual_bounding_rect);
-    all.filter(|area| paper.intersects(*area)).collect()
+    std::mem::take(&mut paint.shapes).into_iter().map(|clipped| clipped.shape).collect()
+}
+
+/// Where the letters of this color are painted on the paper.
+pub(super) fn letters_in(t: &mut TestApp, color: egui::Color32) -> Vec<Rect> {
+    let is_one = |shape: &&egui::Shape| matches!(shape, egui::Shape::Mesh(mesh) if mesh.vertices.iter().any(|vertex| vertex.color == color));
+    let (all, paper) = (painted(t), t.app.view.canvas.rect);
+    all.iter().filter(is_one).map(egui::Shape::visual_bounding_rect).filter(|area| paper.intersects(*area)).collect()
+}
+
+pub(super) fn pale(t: &mut TestApp) -> Vec<Rect> {
+    letters_in(t, LIGHT.pale)
 }
 
 /// The letter lies pale under the open accent and has no other accent in it. Between two drawings it shows whole and black, as it does

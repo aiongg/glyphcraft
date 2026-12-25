@@ -161,13 +161,18 @@ Click the glyph name in the component Info box and choose another glyph
 - Our difference from the reference app: in Edit of the window with places, a mark (other than a
   Spacing Combining one, which has a width of its own in the text) and a glyph that is neither
   exported nor encoded open in place, over the letter that has the component and where it stands.
-  A spacing accent (Mark, Spacing) opens in place too. A component scaled to nothing has no place
-  to draw in, so its base joins the text.
+  A spacing accent (Mark, Spacing) opens in place too. A component of one that is scaled to nothing
+  has no place to draw in: its base opens alone (below).
 - Corner shapes, stroke ends, segments and brushes open in place too (`cornerComponent.editGlyph`,
   `segmentComponent.editGlyph`, `brush.editGlyph`), over the letter they are attached to. The test is
   the same for the four: every node of the copy lies within a unit of where moving, scaling, turning
   and mirroring alone would put it. One that is cut or stretched to a leaning or curved stem, bent
-  along a curve or calculated for its size joins the text.
+  along a curve, calculated for its size or not fitted at all opens alone.
+- Alone means that the shape is edited as it is drawn, unscaled and unturned, with its origin at the
+  node it is attached to. No letter of the text shows; a cross marks the origin, and for corners and
+  caps two short pale lines stand for the stem. The text keeps its letters, and the way back is that
+  of a shape in place. Which of the two it is, is asked on opening and at each other weight. Only a
+  shape whose hint names no node joins the text.
 - Context menu "Show all glyphs that use this glyph as a component"
   (`glyph.showGlyphsUsingAsComponent`); headless query `glyph.listComposites`, which with
   `attachments` also lists the glyphs that use the glyph as a corner, cap, segment component or

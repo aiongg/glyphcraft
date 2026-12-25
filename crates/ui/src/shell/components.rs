@@ -3,8 +3,8 @@
 //!
 //! | Command | Reached from | Does |
 //! |---|---|---|
-//! | `component.editBaseGlyph` | a double click on a component, the component Info box, Properties, Layers | edits the component's base glyph: an accent or a part with no place in text where it stands in the letter ([`open_in_place`]), any other as a letter of the text |
-//! | `cornerComponent.editGlyph` | a double click on a corner or cap, its context menu, its Info box, Properties | edits the corner or cap glyph: where it stands in the letter when its place alone puts it there ([`open_in_place`]), else as a letter of the text |
+//! | `component.editBaseGlyph` | a double click on a component, the component Info box, Properties, Layers | edits the component's base glyph: an accent or a part with no place in text inside the letter ([`open_in_letter`]), any other as a letter of the text |
+//! | `cornerComponent.editGlyph` | a double click on a corner or cap, its context menu, its Info box, Properties | edits the corner or cap glyph inside the letter ([`open_in_letter`]): where it stands when its place alone puts it there, else alone |
 //! | `segmentComponent.editGlyph` | a double click on a segment component, its context menu, its Info box | edits the segment glyph, in the same way |
 //! | `brush.editGlyph` | a double click on a brush, its context menu, its Info box | edits the brush glyph, in the same way |
 //! | `glyph.showGlyphsUsingAsComponent` | the canvas context menu | opens a tab with every glyph that has a component of the glyph |
@@ -14,7 +14,7 @@
 //! After Component from Selection the new glyph is edited ([`after_run`]).
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::components::placed::{At, Opens, copy_at, opens};
+use glyphcraft_engine::components::placed::{At, Opens, copy_at, opens, stands_alone};
 use glyphcraft_engine::model::attach::used_glyph;
 use glyphcraft_engine::model::{Font, Layer, LayerSide, Shape};
 use glyphcraft_tools::attachment::{AttachmentKind, kind};
@@ -39,28 +39,28 @@ const COMMANDS: &[UiCommand] = &[
         label: "Edit Base Glyph",
         menu: &[],
         shortcut: None,
-        params: "{component?: index, glyph?: name, in?: name (default the edited glyph), layer?: id (default the layer shown), side?: \"foreground\" | \"background\" (default the side that is edited)} edit a base glyph. `in`, `layer` and `side` name the drawing that has the component. `component` is an index among its shapes; `glyph` names the base instead, for the selected component of that base, else the first; without both it is the only selected component. In Edit of the window with places the base opens where the component stands when it is a mark, but not a spacing combining one, or neither exported nor encoded; any other base, one the layer has no component of, and one scaled to nothing open as a letter of the text",
+        params: "{component?: index, glyph?: name, in?: name (default the edited glyph), layer?: id (default the layer shown), side?: \"foreground\" | \"background\" (default the side that is edited)} edit a base glyph. `in`, `layer` and `side` name the drawing that has the component. `component` is an index among its shapes; `glyph` names the base instead, for the selected component of that base, else the first; without both it is the only selected component. In Edit of the window with places the base opens where the component stands when it is a mark, but not a spacing combining one, or neither exported nor encoded; scaled to nothing, it opens alone at that place. Any other base, and one the layer has no component of, open as a letter of the text",
     },
     UiCommand {
         id: "cornerComponent.editGlyph",
         label: "Edit Corner Glyph",
         menu: &[],
         shortcut: None,
-        params: "{corner?: index (in the layer's hint list), glyph?: name (default the edited glyph), layer?: id (default the edited layer)} edit the glyph of a corner or cap component; without `corner` it is the only selected one. In Edit of the window with places it opens where the copy stands when the copy is only moved, scaled, turned or mirrored, else as a letter of the text",
+        params: "{corner?: index (in the layer's hint list), glyph?: name (default the edited glyph), layer?: id (default the edited layer)} edit the glyph of a corner or cap component; without `corner` it is the only selected one. In Edit of the window with places it opens where the copy stands when the copy is only moved, scaled, turned or mirrored, else alone, as it is drawn, with its origin at the node the copy is on. Only one whose hint names no node opens as a letter of the text",
     },
     UiCommand {
         id: "segmentComponent.editGlyph",
         label: "Edit Segment Glyph",
         menu: &[],
         shortcut: None,
-        params: "{segmentComponent?: index (in the layer's hint list), glyph?: name (default the edited glyph), layer?: id (default the edited layer)} edit the glyph of a segment component; without `segmentComponent` it is the only selected one. In Edit of the window with places it opens where the copy stands when the copy is only moved, scaled, turned or mirrored, else as a letter of the text",
+        params: "{segmentComponent?: index (in the layer's hint list), glyph?: name (default the edited glyph), layer?: id (default the edited layer)} edit the glyph of a segment component; without `segmentComponent` it is the only selected one. In Edit of the window with places it opens where the copy stands when the copy is only moved, scaled, turned or mirrored, else alone, as it is drawn, with its origin at the node the copy is on. Only one whose hint names no node opens as a letter of the text",
     },
     UiCommand {
         id: "brush.editGlyph",
         label: "Edit Brush Glyph",
         menu: &[],
         shortcut: None,
-        params: "{brush?: index (in the layer's hint list), glyph?: name (default the edited glyph), layer?: id (default the edited layer)} edit the glyph of a brush; without `brush` it is the only selected one. In Edit of the window with places it opens where the copy stands when the copy is only moved, scaled, turned or mirrored, else as a letter of the text",
+        params: "{brush?: index (in the layer's hint list), glyph?: name (default the edited glyph), layer?: id (default the edited layer)} edit the glyph of a brush; without `brush` it is the only selected one. In Edit of the window with places it opens where the copy stands when the copy is only moved, scaled, turned or mirrored, else alone, as it is drawn, with its origin at the node the copy is on. Only one whose hint names no node opens as a letter of the text",
     },
     UiCommand {
         id: "glyph.showGlyphsUsingAsComponent",
@@ -184,9 +184,9 @@ fn edit_base_glyph(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Opens `base` for editing: where `copy` of it stands, else as a letter of the text.
+/// Opens `base` for editing: inside the letter that has `copy` of it, else as a letter of the text.
 fn open_copy(app: &mut GlyphCraftApp, base: String, copy: Option<&CopyIn>) {
-    if copy.is_some_and(|copy| open_in_place(app, copy)) {
+    if copy.is_some_and(|copy| open_in_letter(app, copy)) {
         return;
     }
     crate::places::frame::from_held(app);
@@ -249,19 +249,21 @@ fn base_asked(app: &GlyphCraftApp, p: &Value) -> Result<(String, Option<CopyIn>)
     Ok((base, copy))
 }
 
-/// Opens the original of `copy` over the glyph that has the copy, where the copy stands. `false`, with nothing done, where it does
-/// not open in place ([`opens`]), and in the window with panels, whose canvas shows one glyph.
-fn open_in_place(app: &mut GlyphCraftApp, copy: &CopyIn) -> bool {
+/// Opens the original of `copy` inside the glyph that has the copy: over it, where the copy stands, or alone. `false`, with nothing
+/// done, where it opens in the line ([`opens`]) or stands nowhere, and in the window with panels, whose canvas shows one glyph.
+fn open_in_letter(app: &mut GlyphCraftApp, copy: &CopyIn) -> bool {
     if app.places.is_none() {
         return false;
     }
     let (Ok(font), Ok(data)) = (app.session.font(), app.session.glyph_data()) else { return false };
     let Some(layer) = font.glyph(&copy.host).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == copy.layer)) else { return false };
-    if opens(font, &data, layer, copy.at) != Opens::InPlace {
-        return false;
-    }
-    let Some(original) = copy_at(font, layer, copy.at) else { return false };
-    let wanted = PartAt { host: copy.host.as_str().into(), layer: copy.layer.clone(), at: copy.at, base: original.glyph.into() };
+    let original = match opens(font, &data, layer, copy.at) {
+        Opens::InPlace => copy_at(font, layer, copy.at).map(|copy| copy.glyph),
+        Opens::Alone => stands_alone(font, layer, copy.at).map(|copy| copy.glyph),
+        Opens::InLine => None,
+    };
+    let Some(original) = original else { return false };
+    let wanted = PartAt { host: copy.host.as_str().into(), layer: copy.layer.clone(), at: copy.at, base: original.into() };
     crate::places::frame::open_part(app, wanted);
     true
 }
