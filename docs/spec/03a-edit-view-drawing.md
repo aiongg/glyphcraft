@@ -301,8 +301,8 @@ Tools: `select` (`V`), `lasso` and `selectAllLayers` (`V` / `Shift+V`).
 - Undo and redo bring the selection back only if the steps taken changed the open letter or its global guides: undo what
   was selected before the oldest step taken, redo what was selected after the newest. A step made in another tab, or while
   another glyph, layer or side was shown, brings nothing back; the selection then stays on its things as after an edit.
-- A drag or a dialog that ends without an undo step leaves selected what was selected when it began, unless something else
-  was selected or another glyph, layer or side shown while it ran.
+- A drag or a dialog that ends without an undo step leaves selected what was selected when it began, or what was selected
+  last while it ran, also when a preview took that away. A drag that `Escape` cancels always goes back to its beginning.
 - A name typed for a new anchor or note belongs to the step that added it. A new note left empty goes with its step, and
   what was selected before it is selected again.
 - Of a batch's steps, one that is alone in returning a `selection` of the open layer says what is selected. When several

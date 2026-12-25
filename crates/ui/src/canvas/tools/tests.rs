@@ -346,6 +346,37 @@ fn a_change_ended_by_a_tab_switch_belongs_to_its_tab() {
     assert_eq!((selection(&app), held(&app)), (json!({"points": [[0, 0]]}), vec![(100.0, 100.0)]));
 }
 
+/// A step the window has not heard of yet when another tab is shown belongs to the tab it was made in.
+#[test]
+fn a_step_made_right_before_a_tab_switch_belongs_to_its_tab() {
+    let mut app = two_tabs();
+    shell(&mut app, "selection.set", json!({"points": [[0, 0]]}));
+    app.session.begin("change").unwrap();
+    super::apply::sync(&mut app);
+    app.session.preview("edit.delete", &json!({"glyph": "A", "points": [[0, 0]]})).unwrap();
+    assert!(app.session.commit().unwrap());
+    shell(&mut app, "view.showTab", json!({"index": 3}));
+    shell(&mut app, "view.showTab", json!({"index": 2}));
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!((selection(&app), held(&app)), (json!({"points": [[0, 0]]}), vec![(100.0, 100.0)]));
+}
+
+/// A tab that goes behind another while an interaction runs keeps what was selected before the previews.
+#[test]
+fn a_tab_left_during_an_interaction_keeps_its_node() {
+    let mut app = two_tabs();
+    shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
+    app.session.begin("change").unwrap();
+    super::apply::sync(&mut app);
+    app.session.preview("edit.delete", &json!({"glyph": "A", "points": [[0, 1]]})).unwrap();
+    super::apply::sync(&mut app);
+    assert!(app.tools.selection.is_empty());
+    shell(&mut app, "view.showTab", json!({"index": 3}));
+    app.session.cancel().unwrap();
+    shell(&mut app, "view.showTab", json!({"index": 2}));
+    assert_eq!((selection(&app), held(&app)), (json!({"points": [[0, 1]]}), vec![(300.0, 100.0)]));
+}
+
 /// A tab that shows while an interaction runs keeps its node when that ends, though the node has another number since the
 /// tab showed last.
 #[test]

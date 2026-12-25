@@ -279,6 +279,12 @@ impl Tools {
         self.past.checked(&Live { selection: &mut self.selection, focus: &mut self.focus, image: &mut self.image });
     }
 
+    /// Lets go of the placed image, which can't be selected any more.
+    pub fn drop_image(&mut self) {
+        self.image = false;
+        self.past.image_gone();
+    }
+
     /// Selects `selection`, whose numbers are of the drawing the command makes that runs next. Undo brings back what is
     /// selected now. A view posts [`ViewMsg::SelectForNext`](crate::app::ViewMsg::SelectForNext) right before the command.
     pub fn select_for_next(&mut self, session: &Session, tab: Option<u64>, selection: Selection) {
@@ -303,18 +309,20 @@ impl Tools {
     }
 
     /// Takes the selection out, leaving none: its tab `tab` goes behind another. A running interaction is not cancelled
-    /// here; its end leaves the selection of the tab that shows then.
+    /// here: the tab keeps what was selected before the previews.
     pub fn park(&mut self, session: &Session, tab: Option<u64>) -> ParkedSelection {
         self.remember();
         self.checked = None;
         self.before = None;
+        let live = Live { selection: &mut self.selection, focus: &mut self.focus, image: &mut self.image };
+        let past = self.past.park(session, tab, live);
         // A tab's image selection is not kept: the image is selected again with a click.
         self.image = false;
         ParkedSelection {
             selection: std::mem::replace(&mut self.selection, Selection::new()),
             focus: self.focus.take(),
             target: self.target.take(),
-            past: self.past.park(session, tab),
+            past,
         }
     }
 
