@@ -72,6 +72,11 @@ impl Group {
     pub fn lead(&self) -> Option<&Arc<str>> {
         self.members.first()
     }
+
+    /// Its name, where it is not that of the glyph it goes by.
+    pub fn own_name(&self) -> Option<&str> {
+        Some(self.name.as_str()).filter(|name| self.lead().is_none_or(|lead| **lead != **name))
+    }
 }
 
 /// The groups of one side, in the order of the glyphs they go by, with the place of the group of each glyph.
