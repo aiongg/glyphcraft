@@ -16,7 +16,7 @@ pub(super) fn follow(before: &Font, font: &mut Font) -> Vec<String> {
 
 /// The names an export of a master or a static export entry of `font` builds on `basis`; `None` for a variable font's entry.
 fn built(font: &Font, of: Of<'_>, basis: Basis) -> Option<Names> {
-    // No name depends on the drawings, on the other entries or on the place between the masters.
+    // No name depends on the drawings or on the other entries. An entry between masters is read at the first one.
     let mut read = Font { glyphs: GlyphTable::default(), kerning: Arc::default(), ..font.clone() };
     let target = match of {
         Of::Master(id) => Target::Master(id.to_string()),
