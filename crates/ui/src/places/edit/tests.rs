@@ -11,7 +11,8 @@ use glyphcraft_textlayout::Item;
 use serde_json::{Value, json};
 
 use super::eye::Eye;
-use super::texts::{At, Offer, Own, RECORD, Stack, Text, follow, followed, joined};
+use super::texts::{Offer, Own, RECORD, Stack, Text, follow, followed, joined};
+use crate::places::shared::stand::Stand;
 use crate::places::testing::{
     chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, numbers, pinch, press, rect, show, sides, steps, swipe, type_into,
     window,
@@ -48,7 +49,7 @@ fn a_slow_pan_moves_a_letter_that_stands_on_whole_pixels() {
 #[test]
 fn a_step_of_the_texts_keeps_its_place_among_those_of_the_font() {
     let mut stack = Stack::default();
-    let id = stack.add(3, Text::new(items("a"), At::default(), 100.0), None).unwrap();
+    let id = stack.add(3, Text::new(items("a"), Stand::default(), 100.0), None).unwrap();
     for c in ["b", "c"] {
         stack.write(id, 3, |text| assert!(text.replace(text.items.len()..text.items.len(), items(c))));
     }
@@ -63,15 +64,15 @@ fn a_step_of_the_texts_keeps_its_place_among_those_of_the_font() {
 
 #[test]
 fn what_a_line_has_of_its_own_stays_with_it() {
-    let mut text = Text::new(items("one\ntwo\nthree"), At::default(), 100.0);
-    let bold = Own { at: Some(At { name: "Bold".into(), location: Vec::new() }), features: None };
-    text.own.insert(1, bold.clone());
+    let bold = Stand::new(Vec::new(), Some("bold".into()));
+    let mut text = Text::new(items("one\ntwo\nthree"), Stand::default(), 100.0).with_own([Own::default(), Own::new(Some(bold.clone()), None)]);
+    let own = |text: &Text| text.places().enumerate().filter(|(_, at)| **at == bold).map(|(row, _)| row).collect::<Vec<_>>();
     assert!(text.replace(0..0, items("x\n")));
-    assert_eq!(text.own.keys().copied().collect::<Vec<_>>(), [2]);
+    assert_eq!(own(&text), [2]);
     assert!(text.replace(8..8, items("\n")));
-    assert_eq!(text.own.keys().copied().collect::<Vec<_>>(), [2, 3], "a line broken in two");
+    assert_eq!(own(&text), [2, 3], "a line broken in two");
     assert!(text.replace(0..6, Vec::new()));
-    assert_eq!(text.own.keys().copied().collect::<Vec<_>>(), [1], "a joined line looks as the one it joined");
+    assert_eq!(own(&text), [1], "a joined line looks as the one it joined");
 }
 
 #[test]
@@ -1076,17 +1077,15 @@ fn a_line_is_in_use_after_the_one_that_was_copied_goes_with_undo() {
 #[test]
 fn a_text_is_broken_joined_and_measured_in_steps() {
     let mut stack = Stack::default();
-    let id = stack.add(0, Text::new(items("one\ntwo"), At::default(), 80.0), None).unwrap();
-    let bold = Own { at: Some(At { name: "Bold".into(), location: Vec::new() }), features: None };
-    stack.look(id, |text| {
-        text.own.insert(1, bold.clone());
-        text.lead = 1.5;
-    });
+    let bold = Stand::new(Vec::new(), Some("bold".into()));
+    let rows = [Own::default(), Own::new(Some(bold.clone()), Some(vec!["ss01".into()]))];
+    let id = stack.add(0, Text::new(items("one\ntwo"), Stand::default(), 80.0).with_own(rows), None).unwrap();
+    stack.look(id, |text| text.lead = 1.5);
     stack.caret(id, 5, 5);
     let under = stack.split(0, id).unwrap();
     assert_eq!(words(&stack), ["one\nt", "wo"]);
     let lower = stack.get(under).unwrap();
-    assert_eq!((lower.size, lower.lead, lower.own.get(&0)), (80.0, 1.5, Some(&bold)));
+    assert_eq!((lower.size, lower.lead, lower.at_of(0), lower.features_of(0)), (80.0, 1.5, &bold, ["ss01".to_string()].as_slice()));
     for size in [90.0, 100.0] {
         stack.measure(under, 0, size, 1.5);
     }
@@ -1106,7 +1105,7 @@ fn a_text_is_broken_joined_and_measured_in_steps() {
 #[test]
 fn a_line_keeps_its_name_and_no_other_one_gets_it() {
     let (mut stack, mut other) = (Stack::default(), Stack::default());
-    let new = || Text::new(items("one\ntwo\nthree"), At::default(), 80.0);
+    let new = || Text::new(items("one\ntwo\nthree"), Stand::default(), 80.0);
     let (id, there) = (stack.add(0, new(), None).unwrap(), other.add(0, new(), None).unwrap());
     let rows = |stack: &Stack, id: u64| {
         let text = stack.get(id).unwrap();
@@ -1139,7 +1138,7 @@ fn a_line_keeps_its_name_and_no_other_one_gets_it() {
     let parted: Vec<u64> = stack.mine().iter().filter(|text| text.id != copy).flat_map(|text| rows(&stack, text.id)).collect();
     assert_eq!(parted, all);
     // Broken over a selection of several rows: what is chosen goes with its rows, and each end keeps its own.
-    let long = stack.add(0, Text::new(items("ab\ncd\nef"), At::default(), 80.0), None).unwrap();
+    let long = stack.add(0, Text::new(items("ab\ncd\nef"), Stand::default(), 80.0), None).unwrap();
     let of = rows(&stack, long);
     stack.caret(long, 1, 7);
     let lower = stack.split(0, long).unwrap();
@@ -1225,7 +1224,7 @@ fn a_pasted_text_makes_a_line_of_each_row() {
 
     let mut stack = Stack::default();
     let many = vec!["a"; 60].join("\n");
-    let id = stack.add(0, Text::new(items(&many), At::default(), 80.0), None).unwrap();
+    let id = stack.add(0, Text::new(items(&many), Stand::default(), 80.0), None).unwrap();
     stack.part(id, 0..many.len());
     let lines = words(&stack);
     assert_eq!((lines.len(), lines.join("\n")), (super::texts::MAX_TEXTS, many));
@@ -1307,14 +1306,14 @@ fn the_size_of_a_line_is_typed_at_its_label() {
 #[test]
 fn an_empty_text_leaves_no_step_behind() {
     let mut stack = Stack::default();
-    stack.add(0, Text::new(items("a"), At::default(), 100.0), None).unwrap();
-    let empty = stack.add(0, Text::new(Vec::new(), At::default(), 100.0), None).unwrap();
+    stack.add(0, Text::new(items("a"), Stand::default(), 100.0), None).unwrap();
+    let empty = stack.add(0, Text::new(Vec::new(), Stand::default(), 100.0), None).unwrap();
     stack.sweep(Some(empty));
     assert_eq!(words(&stack), ["a", ""], "the one with the caret stays");
     stack.sweep(None);
     assert_eq!(words(&stack), ["a"]);
     assert!(stack.undo(0) && words(&stack).is_empty(), "the next step back is the one before");
-    let only = stack.add(0, Text::new(items("o"), At::default(), 100.0), None).unwrap();
+    let only = stack.add(0, Text::new(items("o"), Stand::default(), 100.0), None).unwrap();
     stack.remove(0, only);
     stack.sweep(None);
     assert_eq!(words(&stack), [""], "there is always a line to write in");
@@ -1486,7 +1485,7 @@ fn a_word_nobody_wrote_is_not_kept_beside_a_text() {
     let id = stack.mine()[0].id;
     stack.look(id, |text| text.size = 90.0);
     assert_eq!(kept(&stack), ["Thursday"]);
-    stack.add(0, Text::new(items("Told"), At::default(), 120.0), None).unwrap();
+    stack.add(0, Text::new(items("Told"), Stand::default(), 120.0), None).unwrap();
     assert_eq!(kept(&stack), ["Told"]);
     let mut again = Stack::default();
     again.read(&stack.saved(), &doc);
@@ -1498,7 +1497,7 @@ fn a_word_nobody_wrote_is_not_kept_beside_a_text() {
     assert!(stack.undo(0));
     assert_eq!(kept(&stack), ["Told"]);
     // Nobody wrote an offered text either, until somebody writes in it.
-    stack.offer(Offer { by: "letter", name: "n".into(), text: Text::new(items("nno"), At::default(), 120.0), hold: None });
+    stack.offer(Offer { by: "letter", name: "n".into(), text: Text::new(items("nno"), Stand::default(), 120.0), hold: None });
     assert_eq!(kept(&stack), ["Told"]);
     again.read(&stack.saved(), &doc);
     assert_eq!(again.mine().iter().map(|text| text.given).collect::<Vec<_>>(), [true, false, true], "it shows again after another font");
