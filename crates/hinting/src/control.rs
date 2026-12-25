@@ -196,21 +196,34 @@ impl ControlInstructions {
         }
         Ok(warnings)
     }
-}
 
-/// The glyph order glyph indexes refer to when the font is not being compiled: the font's
-/// glyph order without the glyphs that do not export, `.notdef` first (a font without one gets
-/// one drawn at index 0, named here too).
-pub fn font_order(font: &glyphcraft_model::Font) -> Vec<&str> {
-    let all: &[std::sync::Arc<glyphcraft_model::Glyph>] = &font.glyphs;
-    let mut out: Vec<&str> = vec![NOTDEF];
-    out.extend(
-        glyphcraft_model::glyph_order(font).into_iter().filter_map(|i| all.get(i)).filter(|g| g.export && g.name != NOTDEF).map(|g| g.name.as_str()),
-    );
-    out
+    /// [`Self::resolve_glyphs`] for hinting the source of a font that is not being compiled. `order`
+    /// is the exported font's glyph order: the name each glyph has there and its name in the source.
+    /// Control instructions speak of the exported font; the result names the source's glyphs. A glyph
+    /// the export renames is not found under its source name, as in the export.
+    pub fn resolve_exported(&mut self, order: &[(String, String)]) -> Result<Vec<String>, HintingError> {
+        let mut warnings = self.resolve_glyphs(&order.iter().map(|(exported, _)| exported.as_str()).collect::<Vec<_>>())?;
+        let sources: HashMap<&str, &str> = order.iter().rev().map(|(exported, source)| (exported.as_str(), source.as_str())).collect();
+        let renamed: HashMap<&str, &str> =
+            order.iter().filter(|(e, s)| e != s && !sources.contains_key(s.as_str())).map(|(e, s)| (s.as_str(), e.as_str())).collect();
+        let mut keep = |line: usize, name: &mut String| {
+            if let Some(source) = sources.get(name.as_str()) {
+                *name = (*source).to_string();
+            } else if let Some(exported) = renamed.get(name.as_str()) {
+                warnings.push(format!("control instructions, line {line}: the export names glyph `{name}` `{exported}`; the entry was left out"));
+                return false;
+            }
+            true
+        };
+        self.lines.retain_mut(|l| keep(l.line, &mut l.glyph));
+        for s in &mut self.styles {
+            if let StyleForm::Glyphs(ids) = &mut s.form {
+                ids.retain_mut(|id| keep(s.line, id));
+            }
+        }
+        Ok(warnings)
+    }
 }
-
-const NOTDEF: &str = ".notdef";
 
 /// A glyph index as the manual writes one: decimal, octal after a leading `0`, hexadecimal
 /// after `0x`.
@@ -753,6 +766,20 @@ mod tests {
         assert_eq!(warnings.len(), 4, "{warnings:?}");
         assert!(missing.lines.is_empty());
         assert_eq!(missing.styles[0].form, StyleForm::Glyphs(vec!["a".into()]));
+    }
+
+    /// The exported font has `b` as `beta`, and `a` in the place of `c`: indexes and names are the exported font's, the
+    /// result's names are the source's.
+    #[test]
+    fn exported_indexes_and_names_give_source_glyphs() {
+        let order: Vec<(String, String)> =
+            [(".notdef", ".notdef"), ("space", "space"), ("beta", "b"), ("c", "a")].map(|(e, s)| (e.to_string(), s.to_string())).into();
+        let mut c = parse("2 nodir 1\nbeta nodir 2\n3 nodir 3\nb nodir 4\nhidden nodir 5\nlatn smcp @ beta, b, c").unwrap();
+        let warnings = c.resolve_exported(&order).unwrap();
+        assert_eq!(c.lines.iter().map(|l| l.glyph.as_str()).collect::<Vec<_>>(), ["b", "b", "a", "hidden"]);
+        assert_eq!(c.styles[0].form, StyleForm::Glyphs(vec!["b".into(), "a".into()]));
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].contains("line 4") && warnings[0].contains("`beta`"), "{warnings:?}");
     }
 
     #[test]

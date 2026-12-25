@@ -31,6 +31,7 @@ use super::glyph_set::fresh_glyph;
 use super::holds::{Change, layer_name, lost_hold};
 use super::mark_giving::{Giving, ROUNDING, aligning, apart, glyph_of, goes_under_another, placing};
 use super::mark_places::{Letter, Look, State};
+use crate::base_groups::{MasterMetrics, groups_of};
 use crate::{EngineError, Result, work};
 
 /// How many times the font is made and compared for one command, at most. Each time but the last refuses a letter.
@@ -167,7 +168,7 @@ impl<'l> Decision<'l> {
                 work::check()?;
                 let (Some(was), Some(now)) = (start.glyph(&name), result.glyph(&name)) else { continue };
                 let layers: HashSet<String> = differing(was, now).map(|(was, ..)| was.id.clone()).collect();
-                if !layers.is_empty() || lost_hold(&Change::Marks(&no_marks), start, &result, &name).map_err(internal)?.is_some() {
+                if !layers.is_empty() || lost_hold(&Change::Marks(&no_marks), start, &result, self.look.data, &name).map_err(internal)?.is_some() {
                     let of = built_of(start, &name, &|part| given.iter().any(|g| g == part));
                     self.moved.insert(name, Moved { layers, of });
                 }
@@ -330,7 +331,7 @@ impl<'l> Decision<'l> {
                     Some(format!("{} of `{name}`, which is built with it, would change ({})", d.what(layer), layer_name(&result, layer)))
                 }
                 None => {
-                    let lost = lost_hold(&Change::Marks(&forms), start, &result, &name).map_err(internal)?;
+                    let lost = lost_hold(&Change::Marks(&forms), start, &result, self.look.data, &name).map_err(internal)?;
                     lost.map(|lost| format!("`{}` in `{name}`, which is built with it, {}", lost.part, lost.told()))
                 }
             };
@@ -361,7 +362,7 @@ impl<'l> Decision<'l> {
         let start = self.look.font;
         for (old, new, d) in differing(was, now) {
             let is_new = draws_with_empty(result, new, empty);
-            let stood = || match align_layer_cached(start, was, old, &mut AnchorCache::new()) {
+            let stood = || match align_layer_cached(start, was, old, &mut AnchorCache::new(self.look.data)) {
                 Ok(None) => true,
                 Ok(Some(aligned)) => difference(old, &aligned).is_none(),
                 Err(_) => false,
@@ -369,11 +370,11 @@ impl<'l> Decision<'l> {
             if d.shapes || !stood() {
                 return Ok(Some((new, d)));
             }
-            let held: HashSet<usize> = held_by(start, was, old).unwrap_or_default().iter().map(|h| h.shape).collect();
+            let held: HashSet<usize> = held_by(start, self.look.data, was, old).unwrap_or_default().iter().map(|h| h.shape).collect();
             let mut parts: Vec<usize> = d.parts.iter().copied().filter(|part| !held.contains(part)).collect();
             if is_new && !parts.is_empty() {
-                let holds = held_by(result, now, new).map_err(internal)?;
-                let by_hand = placed_among(start, was, old, &parts, &mut AnchorCache::new());
+                let holds = held_by(result, self.look.data, now, new).map_err(internal)?;
+                let by_hand = placed_among(start, was, old, &parts, &mut AnchorCache::new(self.look.data));
                 let on_another = |part: &usize| holds.iter().any(|h| h.shape == *part && !comes_from_empty(result, new, h, empty));
                 parts.retain(|part| by_hand.contains(part) || on_another(part));
             }
@@ -388,7 +389,9 @@ impl<'l> Decision<'l> {
     fn report(self, made: Made<'l>, verdict: Verdict, result: &Font) -> Result<Given> {
         let mut out = Given { font: made.font, added: Vec::new(), changed: Vec::new(), waiting: Vec::new(), skipped: Vec::new() };
         let mut waiting: HashMap<usize, String> = verdict.waiting.into_iter().collect();
+        let mut metrics = MasterMetrics::new();
         for (at, wanted) in self.letters.into_iter().enumerate() {
+            work::check()?;
             let letter = wanted.letter;
             if let Some(why) = wanted.refused {
                 out.skipped.push((letter.name.clone(), why));
@@ -406,7 +409,14 @@ impl<'l> Decision<'l> {
                 out.waiting.push((letter.name.clone(), what));
             }
             let there = self.look.font.glyph(&letter.name).is_some();
-            if there { out.changed.push(letter.name.clone()) } else { out.added.push(letter.name.clone()) }
+            if there {
+                out.changed.push(letter.name.clone());
+                continue;
+            }
+            if let Some(drawn) = result.glyph(&letter.name) {
+                out.font.glyph_mut(&letter.name)?.kern_groups = groups_of(result, self.look.data, drawn, &mut metrics);
+            }
+            out.added.push(letter.name.clone());
         }
         Ok(out)
     }
@@ -604,8 +614,6 @@ fn built_of(font: &Font, name: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Strin
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-    use std::sync::Arc;
-
     use glyphcraft_model::Axis;
 
     use super::*;
@@ -616,14 +624,14 @@ mod tests {
     fn the_way_to_an_anchor_does_not_grow_with_the_depth() {
         const DEPTH: usize = 30;
         let mut font = Font::new("Test");
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         let master = font.masters[0].id.clone();
         let layers = |at: usize| -> Vec<Layer> {
             let part = Shape::Component(Component::new(format!("q{}", at + 1), 0.0, 0.0));
             let between = (0..3).map(|k| {
                 let mut layer = Layer::new(master.as_str(), 500.0);
                 layer.id = format!("q{at}.{k}");
-                layer.info.attrs.coordinates = vec![Some((1000 + 10 * at + k) as f64)];
+                layer.info.attrs.coordinates = glyphcraft_model::PerAxis::as_read(vec![Some((1000 + 10 * at + k) as f64)]);
                 layer
             });
             let mut out: Vec<Layer> = std::iter::once(Layer::new(master.as_str(), 500.0)).chain(between).collect();

@@ -275,7 +275,7 @@ const DEFAULT_MODULE: &str = "ufo2ft.featureWriters";
 const GLYPHSLIB_MARK_MODULE: &str = "glyphsLib.featureWriters.markFeatureWriter";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum WriterKind {
+pub(crate) enum WriterKind {
     Curs,
     Mark,
     Gdef,
@@ -311,7 +311,7 @@ pub fn mark_tags(setting: Option<&Value>, warnings: &mut Vec<String>) -> MarkTag
 
 /// One entry of the setting, when it is a valid entry of one of the three writers: the writer and
 /// the tags its `features` option keeps, its `quantization` and its `groupMarkClasses`.
-fn writer_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<(WriterKind, Option<Vec<String>>, u32, bool)> {
+pub(crate) fn writer_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<(WriterKind, Option<Vec<String>>, u32, bool)> {
     let dict = entry.as_dict()?;
     let class = dict.get("class")?.as_str()?;
     let module = match dict.get("module") {

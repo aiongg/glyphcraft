@@ -108,7 +108,7 @@ pub(crate) fn default_master(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mut Sin
         })
         .collect();
     let at_default =
-        |m: &Master| defaults.iter().enumerate().all(|(i, (_, design))| (axes::design_value(&m.location, i) - design).abs() <= LOCATION_TOLERANCE);
+        |m: &Master| defaults.iter().enumerate().all(|(i, (_, design))| (m.location.design(&font.axes, i) - design).abs() <= LOCATION_TOLERANCE);
     if font.masters.iter().any(at_default) {
         return;
     }

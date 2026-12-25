@@ -10,7 +10,7 @@ use glyphcraft_compile::drawing::resolve;
 use glyphcraft_compile::info::derive;
 use glyphcraft_engine::Session;
 use glyphcraft_model::plist::{Dict, Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Instance, Localized, Param, Params, Properties, Property, PropertyValue, SourceFormat, Target};
+use glyphcraft_model::{Axis, Font, Instance, Localized, Param, Params, PerAxis, Properties, Property, PropertyValue, SourceFormat, Target};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 
@@ -57,15 +57,15 @@ fn one(style: &str, format: SourceFormat) -> Font {
 /// "Test Sans" with two masters and an export entry at each, called `styles`. The first master is the default.
 fn two(styles: [&str; 2]) -> Font {
     let mut font = one(styles[0], SourceFormat::Glyphs);
-    font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let masters = Arc::make_mut(&mut font.masters);
     let mut second = masters[0].clone();
     (second.id, second.name) = ("m02".into(), styles[1].into());
     masters.push(second);
     for (master, at) in masters.iter_mut().zip([400.0, 700.0]) {
-        master.location = vec![at];
+        master.location = PerAxis::as_read(vec![at]);
     }
-    let entry = |(style, at): (&str, f64)| Instance { location: vec![at], ..flagged(style) };
+    let entry = |(style, at): (&str, f64)| Instance { location: PerAxis::as_read(vec![at]), ..flagged(style) };
     font.instances = Arc::new(styles.into_iter().zip([400.0, 700.0]).map(entry).collect::<Vec<_>>());
     font
 }
@@ -241,7 +241,7 @@ fn a_chosen_name_stays_and_is_named() {
         let now = if *key == ENTRY { entry.params.get(ENTRY).and_then(Plist::as_str) } else { entry.properties.value(key) };
         assert_eq!(now, Some(*expected), "{what}");
         let own = expected.split_once("; ").map_or(*expected, |(_, name)| name);
-        let is_named = |w: &String| w.contains(STAYS) && w.contains(&format!("{key} `{own}` of the export entry"));
+        let is_named = |w: &String| w.contains(STAYS) && w.contains(&format!("{key} `{own}` of the instance"));
         assert_eq!(said.iter().any(is_named), *named, "{what}: {said:?}");
         assert_eq!(said.iter().any(|w| w.contains("at most 63 characters")), *expected == cut, "{what}: {said:?}");
     }
@@ -381,7 +381,7 @@ fn names_from_above_that_an_entry_outgrows() {
         let said = rename(&mut s, true, to);
         assert_eq!(font(&s).instances[0].properties.value("postscriptFontName"), own, "{to}");
         for words in [STAYS, "at most 63 characters"] {
-            let named = said.iter().any(|w| w.contains(words) && w.contains("of the export entry"));
+            let named = said.iter().any(|w| w.contains(words) && w.contains("of the instance"));
             assert_eq!(named, says == Some(words), "{to}: {said:?}");
         }
     }
@@ -505,7 +505,7 @@ fn a_copy_of_an_export_entry_keeps_chosen_names() {
 fn several_copies_and_a_copy_of_a_master_get_names_of_their_own() {
     let key = "postscriptFontName";
     let mut before = two(["Regular", "Bold"]);
-    Arc::make_mut(&mut before.instances).push(Instance { location: vec![550.0], ..flagged("Medium") });
+    Arc::make_mut(&mut before.instances).push(Instance { location: PerAxis::as_read(vec![550.0]), ..flagged("Medium") });
     for entry in Arc::make_mut(&mut before.instances) {
         let name = format!("TestSans-{}", entry.name);
         entry.properties.set(key, &name, false);

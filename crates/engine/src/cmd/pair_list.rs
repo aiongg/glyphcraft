@@ -460,7 +460,13 @@ fn step_list(s: &mut Session, v: &Value) -> crate::Result<Value> {
             let last = rows.len().checked_sub(1).ok_or_else(|| p.bad("the Kerning window lists no pairs"))?;
             let at = match (index, current) {
                 (Some(i), _) if i <= last => i,
-                (Some(_), _) => return Err(p.bad(format!("the list has {} rows; `index` is out of range", rows.len()))),
+                (Some(_), _) => {
+                    return Err(p.bad(format!(
+                        "the list has {} {rows}; `index` is out of range",
+                        rows.len(),
+                        rows = glyphcraft_model::noun(rows.len(), "row", "rows")
+                    )));
+                }
                 (None, Some(i)) if forward => i.saturating_add(1).min(last),
                 (None, Some(i)) => i.min(last).saturating_sub(1),
                 (None, None) if forward => 0,
@@ -484,7 +490,13 @@ fn step_list(s: &mut Session, v: &Value) -> crate::Result<Value> {
             };
             let (row, line) = match index {
                 Some(i) if i < rows.len() => (i, 0),
-                Some(_) => return Err(p.bad(format!("the list has {} rows; `index` is out of range", rows.len()))),
+                Some(_) => {
+                    return Err(p.bad(format!(
+                        "the list has {} {rows}; `index` is out of range",
+                        rows.len(),
+                        rows = glyphcraft_model::noun(rows.len(), "row", "rows")
+                    )));
+                }
                 None => target(&rows, current, line, forward).ok_or_else(|| p.bad("the list has no rows"))?,
             };
             let entry = rows.get(row).ok_or_else(|| p.bad("the list has no such row"))?;

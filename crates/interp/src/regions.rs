@@ -15,11 +15,14 @@
 //! are no sources; a limit with sources beyond it and none on it would need a master that is
 //! interpolated first, which is refused.
 
+use std::cell::OnceCell;
+use std::collections::{HashMap, HashSet};
+
 use glyphcraft_model::axes::{self, design_value, discrete_default};
 use glyphcraft_model::plist::{Value, xml};
 use glyphcraft_model::{Axis, AxisRule, Family, Font};
 
-use crate::designspace::{Designspace, Location, same, variable_settings};
+use crate::designspace::{Designspace, Location, end_at_origin, same, user_default, variable_settings};
 use crate::params;
 use crate::rules::RangeSet;
 use crate::sources::{AlternateSet, GlyphSources, Source};
@@ -49,11 +52,27 @@ pub fn has_discrete_axes(font: &Font) -> bool {
     font.axes.iter().any(|a| !a.values.is_empty())
 }
 
+/// The user-to-design map of each axis of a font, worked out when it is first asked for.
+struct AxisMaps<'a> {
+    font: &'a Font,
+    maps: Vec<OnceCell<axes::Mapping>>,
+}
+
+impl<'a> AxisMaps<'a> {
+    fn new(font: &'a Font) -> Self {
+        Self { font, maps: font.axes.iter().map(|_| OnceCell::new()).collect() }
+    }
+
+    /// `None` for an axis the font does not have.
+    fn get(&self, i: usize) -> Option<&axes::Mapping> {
+        Some(self.maps.get(i)?.get_or_init(|| axes::mapping(self.font, i)))
+    }
+}
+
 /// The value of discrete axis `i` at the design `location`; its default where the location does
 /// not reach it. A value the axis does not list is refused.
-fn discrete_value(font: &Font, i: usize, axis: &Axis, location: &[f64]) -> Result<f64, InterpError> {
-    let Some(&design) = location.get(i) else { return Ok(discrete_default(axis)) };
-    let map = axes::mapping(font, i);
+fn discrete_value(maps: &AxisMaps, i: usize, axis: &Axis, location: &[f64]) -> Result<f64, InterpError> {
+    let Some((&design, map)) = location.get(i).zip(maps.get(i)) else { return Ok(discrete_default(axis)) };
     let user = map.to_user(design);
     match axis.values.iter().copied().find(|v| same(*v, user) || same(map.to_design(*v), design)) {
         Some(v) => Ok(v),
@@ -164,10 +183,13 @@ pub(crate) fn in_sub_space(
 /// The limits that keep every discrete axis at its value in the design `location` and every
 /// other axis whole.
 pub(crate) fn discrete_limits(font: &Font, location: &[f64]) -> Result<Vec<AxisLimit>, InterpError> {
-    font.axes
-        .iter()
-        .enumerate()
-        .map(|(i, axis)| if axis.values.is_empty() { Ok(AxisLimit::Full) } else { discrete_value(font, i, axis, location).map(AxisLimit::At) })
+    limits_at(&AxisMaps::new(font), location)
+}
+
+/// [`discrete_limits`] with the maps of the axes at hand.
+fn limits_at(maps: &AxisMaps, location: &[f64]) -> Result<Vec<AxisLimit>, InterpError> {
+    let axes = maps.font.axes.iter().enumerate();
+    axes.map(|(i, axis)| if axis.values.is_empty() { Ok(AxisLimit::Full) } else { discrete_value(maps, i, axis, location).map(AxisLimit::At) })
         .collect()
 }
 
@@ -181,102 +203,154 @@ struct Subset {
     maximum: Option<f64>,
 }
 
-/// The axis subsets of a document, and the indexes of the font's axes it leaves out.
-type DocumentSubsets = (Vec<Subset>, Vec<usize>);
+/// The designspace document `font` keeps.
+pub(crate) fn kept_document(font: &Font) -> Option<xml::Document> {
+    xml::parse(font.extra.get(Family::Designspace, "document").and_then(Value::as_str)?).ok()
+}
 
-/// The `<axis-subsets>` of the `<variable-font>` of the setting at `setting`, and the font's axes
-/// the document does not have; `None` when the document has no such element. The element is the
-/// one of the setting's name, else the one at the setting's place among the settings, as the
-/// writer pairs them.
-fn document_subsets(font: &Font, setting: usize) -> Result<Option<DocumentSubsets>, InterpError> {
-    let Some(text) = font.extra.get(Family::Designspace, "document").and_then(Value::as_str) else { return Ok(None) };
-    let Ok(doc) = xml::parse(text) else { return Ok(None) };
-    let Some(list) = doc.root.child("variable-fonts") else { return Ok(None) };
-    let Some(inst) = font.instances.get(setting) else { return Ok(None) };
-    let settings = variable_settings(font);
-    let place = settings.iter().position(|&s| s == setting);
-    let elements: Vec<&xml::Element> = list.elements().filter(|e| e.name() == "variable-font").collect();
-    let named = |e: &&xml::Element| e.attr("name") == Some(inst.name.as_str());
-    let at_place = place.and_then(|p| elements.get(p).copied());
-    let found = at_place.filter(|e| named(e)).or_else(|| elements.iter().copied().find(|e| named(e))).or_else(|| {
-        // A renamed setting keeps its place, unless the element there is another setting's. A
-        // setting with a location is not one the document gave (`with_subspace_settings`).
-        at_place
-            .filter(|_| inst.location.is_empty())
-            .filter(|e| !settings.iter().any(|&s| font.instances.get(s).is_some_and(|o| Some(o.name.as_str()) == e.attr("name"))))
-    });
-    let Some(subsets) = found.and_then(|e| e.child("axis-subsets")) else { return Ok(None) };
+/// The `<variable-font>` elements of a document, as the settings of a font look for theirs.
+struct VariableFonts<'a> {
+    elements: Vec<&'a xml::Element>,
+    /// The first element of each name, an index into `elements`.
+    by_name: HashMap<&'a str, usize>,
+    /// The variable font settings of the font, as indexes of its instances (rising), and their names.
+    settings: Vec<usize>,
+    names: HashSet<&'a str>,
+    /// The tag the document gives the first axis of each name.
+    tags: HashMap<&'a str, Option<&'a str>>,
+    /// The font's axes the document does not have.
+    added: Vec<usize>,
+}
 
-    // An axis renamed since the document was read is found by the tag the document gives its name.
-    let axis_named = |name: &str| -> Option<usize> {
-        font.axes.iter().position(|a| a.name == name).or_else(|| {
-            let tag = doc.root.child("axes")?.elements().find(|a| a.attr("name") == Some(name))?.attr("tag")?;
-            font.axes.iter().position(|a| a.tag == tag)
-        })
-    };
-    let mut out = Vec::new();
-    for e in subsets.elements().filter(|e| e.name() == "axis-subset") {
-        if out.len() >= MAX_AXES {
-            return Err(InterpError::LimitExceeded { what: "axis subsets", limit: MAX_AXES });
-        }
-        let name = e.attr("name").unwrap_or("");
-        let axis = axis_named(name)
-            .ok_or_else(|| refused(format!("the variable font `{}` names the axis `{name}`, which the font does not have", inst.name)))?;
-        let number = |attr: &str| -> Result<Option<f64>, InterpError> {
-            let Some(t) = e.attr(attr) else { return Ok(None) };
-            match t.trim().parse::<f64>() {
-                Ok(v) if v.is_finite() && v.abs() <= MAX_COORDINATE => Ok(Some(v)),
-                _ => Err(InterpError::BadNumber { what: format!("the {attr} `{t}` of the axis subset {name}") }),
+impl<'a> VariableFonts<'a> {
+    fn new(font: &'a Font, document: &'a xml::Document) -> Option<Self> {
+        let elements: Vec<&xml::Element> = document.root.child("variable-fonts")?.elements().filter(|e| e.name() == "variable-font").collect();
+        let mut by_name = HashMap::new();
+        for (i, e) in elements.iter().enumerate() {
+            if let Some(name) = e.attr("name") {
+                by_name.entry(name).or_insert(i);
             }
-        };
-        out.push(Subset {
-            axis,
-            value: number("uservalue")?,
-            minimum: number("userminimum")?,
-            default: number("userdefault")?,
-            maximum: number("usermaximum")?,
-        });
+        }
+        let settings = variable_settings(font);
+        let names = settings.iter().filter_map(|&s| font.instances.get(s)).map(|inst| inst.name.as_str()).collect();
+        let axes = document.root.child("axes");
+        let mut tags = HashMap::new();
+        for e in axes.into_iter().flat_map(|axes| axes.elements()) {
+            if let Some(name) = e.attr("name") {
+                tags.entry(name).or_insert(e.attr("tag"));
+            }
+        }
+        let stated: HashSet<&str> = axes.into_iter().flat_map(|axes| axes.elements()).filter_map(|e| e.attr("tag")).collect();
+        let is_added = |a: &Axis| axes.is_some() && !tags.contains_key(a.name.as_str()) && !stated.contains(a.tag.as_str());
+        let added = font.axes.iter().enumerate().filter(|(_, a)| is_added(a)).map(|(i, _)| i).collect();
+        Some(Self { elements, by_name, settings, names, tags, added })
     }
-    let stated = |a: &Axis| {
-        doc.root.child("axes").is_none_or(|l| l.elements().any(|e| e.attr("name") == Some(a.name.as_str()) || e.attr("tag") == Some(a.tag.as_str())))
-    };
-    let added = font.axes.iter().enumerate().filter(|(_, a)| !stated(a)).map(|(i, _)| i).collect();
-    Ok(Some((out, added)))
+
+    /// The `<axis-subsets>` of the `<variable-font>` of the setting at `setting`; `None` when there is no such element. It is
+    /// the one of the setting's name, else the one at the setting's place among the settings, as the writer pairs them.
+    fn subsets(&self, font: &Font, setting: usize) -> Result<Option<Vec<Subset>>, InterpError> {
+        let Some(inst) = font.instances.get(setting) else { return Ok(None) };
+        let at_place = self.settings.binary_search(&setting).ok().and_then(|p| self.elements.get(p).copied());
+        let named = || self.by_name.get(inst.name.as_str()).and_then(|&i| self.elements.get(i).copied());
+        let found = at_place.filter(|e| e.attr("name") == Some(inst.name.as_str())).or_else(named).or_else(|| {
+            // A renamed setting keeps its place, unless the element there is another setting's. A
+            // setting with a location is not one the document gave (`with_subspace_settings`).
+            at_place.filter(|e| inst.location.is_empty() && e.attr("name").is_none_or(|name| !self.names.contains(name)))
+        });
+        let Some(subsets) = found.and_then(|e| e.child("axis-subsets")) else { return Ok(None) };
+
+        // An axis renamed since the document was read is found by the tag the document gives its name.
+        let axis_named = |name: &str| -> Option<usize> {
+            font.axes.iter().position(|a| a.name == name).or_else(|| {
+                let tag = self.tags.get(name).copied().flatten()?;
+                font.axes.iter().position(|a| a.tag == tag)
+            })
+        };
+        let mut out = Vec::new();
+        for e in subsets.elements().filter(|e| e.name() == "axis-subset") {
+            if out.len() >= MAX_AXES {
+                return Err(InterpError::LimitExceeded { what: "axis subsets", limit: MAX_AXES });
+            }
+            let name = e.attr("name").unwrap_or("");
+            let axis = axis_named(name)
+                .ok_or_else(|| refused(format!("the variable font `{}` names the axis `{name}`, which the font does not have", inst.name)))?;
+            let number = |attr: &str| -> Result<Option<f64>, InterpError> {
+                let Some(t) = e.attr(attr) else { return Ok(None) };
+                match t.trim().parse::<f64>() {
+                    Ok(v) if v.is_finite() && v.abs() <= MAX_COORDINATE => Ok(Some(v)),
+                    _ => Err(InterpError::BadNumber { what: format!("the {attr} `{t}` of the axis subset {name}") }),
+                }
+            };
+            out.push(Subset {
+                axis,
+                value: number("uservalue")?,
+                minimum: number("userminimum")?,
+                default: number("userdefault")?,
+                maximum: number("usermaximum")?,
+            });
+        }
+        Ok(Some(out))
+    }
 }
 
 /// What the variable font setting at `setting` takes of each axis of `font`; `None` when it
 /// takes every axis whole.
 pub(crate) fn setting_limits(font: &Font, setting: usize) -> Result<Option<Vec<AxisLimit>>, InterpError> {
-    let location = font.instances.get(setting).map(|i| i.location.clone()).unwrap_or_default();
-    let Some((subsets, added)) = document_subsets(font, setting)? else {
-        return if has_discrete_axes(font) { discrete_limits(font, &location).map(Some) } else { Ok(None) };
-    };
-    let mut out = Vec::with_capacity(font.axes.len());
-    for (i, axis) in font.axes.iter().enumerate() {
-        let default =
-            if axis.values.is_empty() { axis.range.map_or_else(|| axes::mapping(font, i).default, |r| r.default) } else { discrete_default(axis) };
-        let limit = match subsets.iter().find(|s| s.axis == i) {
-            None if axis.values.is_empty() && added.contains(&i) => AxisLimit::Full,
-            None => AxisLimit::At(default),
-            Some(Subset { value: Some(v), .. }) => AxisLimit::At(*v),
-            Some(s) if !axis.values.is_empty() => {
-                if s.minimum.is_some() || s.maximum.is_some() {
-                    return Err(refused(format!("the axis {} is discrete: a variable font takes one of its values, not a range", axis.name)));
-                }
-                AxisLimit::At(default)
-            }
-            Some(s) if s.minimum.is_none() && s.default.is_none() && s.maximum.is_none() => AxisLimit::Full,
-            Some(s) => AxisLimit::Range { minimum: s.minimum, default: s.default, maximum: s.maximum },
-        };
-        if let AxisLimit::At(v) = limit
-            && !axis.values.is_empty()
-            && !axis.values.iter().any(|x| same(*x, v))
-        {
-            return Err(unlisted(axis, v));
-        }
-        out.push(limit);
+    SettingLimits::new(font, kept_document(font).as_ref()).of(setting)
+}
+
+/// [`setting_limits`] for many settings of one font: its document and the maps of its axes are read once.
+pub(crate) struct SettingLimits<'a> {
+    maps: AxisMaps<'a>,
+    fonts: Option<VariableFonts<'a>>,
+}
+
+impl<'a> SettingLimits<'a> {
+    /// `document` is the font's [`kept_document`].
+    pub(crate) fn new(font: &'a Font, document: Option<&'a xml::Document>) -> Self {
+        Self { maps: AxisMaps::new(font), fonts: document.and_then(|document| VariableFonts::new(font, document)) }
     }
-    Ok(Some(out))
+
+    pub(crate) fn of(&self, setting: usize) -> Result<Option<Vec<AxisLimit>>, InterpError> {
+        let font = self.maps.font;
+        let subsets = match &self.fonts {
+            Some(fonts) => fonts.subsets(font, setting)?.map(|subsets| (subsets, &fonts.added)),
+            None => None,
+        };
+        let Some((subsets, added)) = subsets else {
+            let location = font.instances.get(setting).map(|i| i.location.in_order(&font.axes)).unwrap_or_default();
+            return if has_discrete_axes(font) { limits_at(&self.maps, &location).map(Some) } else { Ok(None) };
+        };
+        let mut out = Vec::with_capacity(font.axes.len());
+        for (i, axis) in font.axes.iter().enumerate() {
+            let default = if axis.values.is_empty() {
+                axis.range.map_or_else(|| self.maps.get(i).map_or(0.0, |map| map.default), |r| r.default)
+            } else {
+                discrete_default(axis)
+            };
+            let limit = match subsets.iter().find(|s| s.axis == i) {
+                None if axis.values.is_empty() && added.contains(&i) => AxisLimit::Full,
+                None => AxisLimit::At(default),
+                Some(Subset { value: Some(v), .. }) => AxisLimit::At(*v),
+                Some(s) if !axis.values.is_empty() => {
+                    if s.minimum.is_some() || s.maximum.is_some() {
+                        return Err(refused(format!("the axis {} is discrete: a variable font takes one of its values, not a range", axis.name)));
+                    }
+                    AxisLimit::At(default)
+                }
+                Some(s) if s.minimum.is_none() && s.default.is_none() && s.maximum.is_none() => AxisLimit::Full,
+                Some(s) => AxisLimit::Range { minimum: s.minimum, default: s.default, maximum: s.maximum },
+            };
+            if let AxisLimit::At(v) = limit
+                && !axis.values.is_empty()
+                && !axis.values.iter().any(|x| same(*x, v))
+            {
+                return Err(unlisted(axis, v));
+            }
+            out.push(limit);
+        }
+        Ok(Some(out))
+    }
 }
 
 /// What one axis keeps, in the axis's oriented design coordinates (rising with user values).
@@ -450,16 +524,22 @@ impl Designspace {
             match *keep {
                 Keep::Point(p) => self.pinned.push((a.font_axis, p)),
                 Keep::Span { design: (lo, def, hi), user: (ulo, udef, uhi) } => {
-                    let default = if same(o, def) { udef } else { a.map.to_user(o).max(ulo).min(uhi) };
+                    let (lo, hi) = (end_at_origin(lo, o), end_at_origin(hi, o));
+                    let default = user_default(&a.map, o, [(ulo, lo), (uhi, hi)], Some(udef).filter(|_| same(o, def)));
+                    // A part inside a flat piece of the map has one design value, so nothing varies between its ends.
+                    let (ulo, uhi) = if same(lo, hi) { (default, default) } else { (ulo, uhi) };
                     a.internal = glyphcraft_model::AxisRange { minimum: lo, default: o, maximum: hi };
                     a.external = glyphcraft_model::AxisRange { minimum: ulo, default, maximum: uhi };
                     a.map.default = default;
                     self.narrowed.push(a.font_axis);
                 }
                 Keep::All => {
-                    if !same(o, a.internal.default) && !same(a.internal.minimum, a.internal.maximum) {
-                        let default = a.map.to_user(o).max(a.external.minimum).min(a.external.maximum);
-                        a.internal.default = o;
+                    if o != a.internal.default && !same(a.internal.minimum, a.internal.maximum) {
+                        let (lo, hi) = (end_at_origin(a.internal.minimum, o), end_at_origin(a.internal.maximum, o));
+                        // A master nearly where the origin stood takes its place, and its user value.
+                        let stated = Some(a.external.default).filter(|_| same(o, a.internal.default));
+                        let default = user_default(&a.map, o, [(a.external.minimum, lo), (a.external.maximum, hi)], stated);
+                        a.internal = glyphcraft_model::AxisRange { minimum: lo, default: o, maximum: hi };
                         a.external.default = default;
                         a.map.default = default;
                     }

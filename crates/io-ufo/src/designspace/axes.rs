@@ -189,7 +189,7 @@ fn stored(v: f64) -> f64 {
 /// exactly at the default, and take a map point as it is written.
 pub(super) fn with_default_point(font: &Font, i: usize, mut map: Vec<(f64, f64)>, default: f64) -> Vec<(f64, f64)> {
     let Some(source) = rules::default_source(font).filter(|_| !map.is_empty()) else { return map };
-    let (user, design) = (stored(default), stored(rules::design_value(&source.location, i)));
+    let (user, design) = (stored(default), stored(source.location.design(&font.axes, i)));
     let read: Vec<(f64, f64)> = map.iter().map(|(u, d)| (stored(*u), stored(*d))).collect();
     let off = (rules::piecewise_linear_map(user, &read) - design).abs();
     // A second point for one user value would be an ambiguous map.
@@ -212,7 +212,7 @@ pub(super) fn map_and_range(font: &Font, i: usize) -> (Vec<(f64, f64)>, AxisRang
 /// glyphsLib cuts the default to the map's ends, which leaves a document without a source at its default.
 fn reaching_default(font: &Font, i: usize, m: &rules::Mapping, range: AxisRange) -> AxisRange {
     let Some(source) = rules::default_source(font) else { return range };
-    let design = rules::design_value(&source.location, i);
+    let design = source.location.design(&font.axes, i);
     let at_source = |user: f64| (m.to_design(user) - design).abs() <= SAME_PLACE;
     let user = m.to_user(design);
     if at_source(range.default) || !user.is_finite() || !at_source(user) {

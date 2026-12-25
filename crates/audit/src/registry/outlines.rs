@@ -142,7 +142,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.outlines.jaggySegments",
         label: "Spikes",
-        description: "Two neighbouring segments meet at a very sharp angle, which usually marks a spike or a folded-back node.",
+        description: "Two neighboring segments meet at a very sharp angle, which usually marks a spike or a folded-back node.",
         family: Some(PointsAndSegments),
         severity: Warn,
         profile: Outlines,
@@ -157,7 +157,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.outlines.almostOrthogonalLine",
         label: "Slightly slanted lines",
-        description: "A line is within `maxAngle` degrees of horizontal or vertical without being exactly so. Not run on italic masters.",
+        description: "A line is within `maxAngle` degrees of horizontal or vertical without being exactly so. Not run on glyphs with an italic angle, their script's or their master's.",
         family: Some(PointsAndSegments),
         severity: Warn,
         profile: Outlines,

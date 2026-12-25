@@ -66,13 +66,14 @@ const USAGE: &str = "\
       masters and variable fonts with that family name and only the instances of that family.
       Files go into DIR (default: the current folder), named by the instance's fileName
       parameter, else by PostScript name (--name-by postscript-name: always by PostScript name);
-      variable fonts by the setting's file name. --output-layout flat (default) puts them in DIR,
+      variable fonts by the setting's file name (--name-by postscript-name: by PostScript name
+      too, unless that could replace another font's file). --output-layout flat (default) puts them in DIR,
       with both TrueType and CFF outlines each in a ttf or otf subfolder; by-format puts them in
       the reference compiler's folders: master_ttf or master_otf for a font built from its first
       master, instance_ttf or instance_otf for instances and masters built as instances,
       variable_ttf or variable_otf for variable fonts. -o names the one file a single SOURCE
       builds, or an existing folder. A SOURCE is never replaced by what is built from it; when two
-      SOURCEs give a file one name, the later one's is kept, with a warning. Overlapping contours are merged in static fonts unless --keep-overlaps is given.
+      SOURCEs give a file one name, the later one's is kept, with a warning. Overlapping contours and components are merged in static fonts unless --keep-overlaps is given.
       CFF charstrings are subroutinised unless --no-subroutinize is given or the source
       sets Disable Subroutines. --ttfautohint PATH names the trusted ttfautohint program: a source whose TTFAutohint
       binary path parameter names that same file is autohinted by it (default: none runs).
@@ -86,9 +87,11 @@ const USAGE: &str = "\
       conversion and quadratic splines imply (--drop-implied-oncurves: the default).
       --no-subset ignores the Keep Glyphs and Remove Glyphs parameters (--subset: the default).
       --dsig adds an empty DSIG table. --pass-through-tables copies the legacy, bitmap and Apple
-      tables a compiled SOURCE kept when it was opened, while its glyph order is unchanged.
+      tables a compiled SOURCE kept when it was opened, while its glyph order is unchanged;
+      hdmx, LTSH and VDMX only while its outlines and advances are unchanged too.
       --keep-outline-table (-dr) embeds the CFF or CFF2 table of a compiled SOURCE unchanged, in
-      place of the one built from its outlines, while its glyph order is unchanged.
+      place of the one built from its outlines, while its glyph order, outlines and advances
+      are unchanged.
       --device-tables computes hdmx, LTSH and VDMX for each static TrueType font that has
       TrueType instructions, by running its programs at every pixel size up to 255.
       --collection packs the fonts of each format into one collection that stores identical

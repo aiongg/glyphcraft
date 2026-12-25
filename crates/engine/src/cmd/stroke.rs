@@ -386,11 +386,16 @@ fn shape_order(s: &mut Session, value: &Value) -> Result<Value> {
         match seen.get_mut(i) {
             Some(slot) if !*slot => *slot = true,
             Some(_) => return Err(p.bad(format!("`order` names shape {i} twice"))),
-            None => return Err(p.bad(format!("`order`: shape {i} does not resolve: the layer has {count} shapes"))),
+            None => {
+                return Err(p.bad(format!(
+                    "`order`: shape {i} does not resolve: the layer has {count} {shapes}",
+                    shapes = glyphcraft_model::noun(count, "shape", "shapes")
+                )));
+            }
         }
     }
     if order.len() != count {
-        return Err(p.bad(format!("`order` must name all {count} shapes of the layer, got {}", order.len())));
+        return Err(p.bad(format!("`order` needs one entry for each shape of the layer: it has {} for {count}", order.len())));
     }
     s.edit("Shape Order", |font| {
         t.edit_layer(font, |layer| {
@@ -432,7 +437,13 @@ fn united_outlines(shapes: &[Shape], only: Option<&[usize]>, grid: f64, font_qua
             match shapes.get(i) {
                 Some(Shape::Path(path)) if is_stroked(path) => {}
                 Some(_) => return Err(format!("shape {i} is not a stroked path")),
-                None => return Err(format!("shape {i} does not resolve: the layer has {} shapes", shapes.len())),
+                None => {
+                    return Err(format!(
+                        "shape {i} does not resolve: the layer has {} {shapes}",
+                        shapes.len(),
+                        shapes = glyphcraft_model::noun(shapes.len(), "shape", "shapes")
+                    ));
+                }
             }
         }
     }
@@ -644,7 +655,7 @@ fn compatible_outlines(
         let paths: Vec<&Path> = shapes.iter().filter_map(|(_, list)| list.get(slot).map(|(_, p)| *p)).collect();
         // Each piece of a mask would act on its own.
         if paths.iter().any(|p| p.info.attrs.mask.is_some_and(|m| m != 0)) {
-            return Err(format!("shape {i} is a mask: its stroke cannot be expanded keeping the masters compatible"));
+            return Err(format!("shape {i} is a mask: its stroke cannot be expanded so that the masters still match"));
         }
         let mut beziers = Vec::with_capacity(paths.len());
         let mut styles = Vec::with_capacity(paths.len());

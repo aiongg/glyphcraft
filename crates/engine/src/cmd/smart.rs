@@ -389,7 +389,7 @@ fn set_layer_pole(s: &mut Session, p: &Value) -> Result<Value> {
         "none" => None,
         other => return Err(p.bad(format!("`pole` must be \"min\", \"max\" or \"none\", got \"{other}\""))),
     };
-    let id = s.edit("Assign Layer to Property Value", |font| {
+    let id = s.edit(if pole.is_some() { "Assign Layer to Property Value" } else { "Remove Layer from Property Value" }, |font| {
         let (index, master) = {
             let g = font.glyph(&glyph).ok_or_else(|| no_glyph(&p, &glyph))?;
             crate::check_unlocked(g)?;
@@ -489,7 +489,13 @@ fn set_value(s: &mut Session, p: &Value) -> Result<Value> {
             let c = match r.parts.shapes.get(index) {
                 Some(Shape::Component(c)) => c,
                 Some(_) => return Err(p.bad(format!("shape {index} of glyph `{}` is not a component", t.glyph))),
-                None => return Err(p.bad(format!("`component`: {index} does not resolve: the layer has {} shapes", r.parts.shapes.len()))),
+                None => {
+                    return Err(p.bad(format!(
+                        "`component`: {index} does not resolve: the layer has {} {shapes}",
+                        r.parts.shapes.len(),
+                        shapes = glyphcraft_model::noun(r.parts.shapes.len(), "shape", "shapes")
+                    )));
+                }
             };
             if c.info.locked {
                 return Err(p.bad(format!("component {index} is locked: unlock it first")));

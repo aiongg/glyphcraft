@@ -83,6 +83,8 @@ impl std::error::Error for VariationError {}
 pub(crate) struct Info<'a> {
     tags: Vec<Tag>,
     axes: Vec<fontdrasil::types::Axis>,
+    /// Per axis: its design values fall as its user values rise, so its converter counts them negated ([`fea_axis`]).
+    falls: Vec<bool>,
     masters: Vec<NormalizedLocation>,
     source: Option<&'a dyn FeaVariations>,
 }
@@ -99,7 +101,7 @@ impl<'a> Info<'a> {
             if generated_axes.len() > MAX_AXES {
                 return Err(refuse(format!("a variable font may have at most {MAX_AXES} axes")));
             }
-            return Ok(Some(Self { tags: generated_axes.to_vec(), axes: Vec::new(), masters: Vec::new(), source: None }));
+            return Ok(Some(Self { tags: generated_axes.to_vec(), axes: Vec::new(), falls: Vec::new(), masters: Vec::new(), source: None }));
         };
         let given = source.axes();
         if given.is_empty() || given.len() > MAX_AXES {
@@ -107,19 +109,22 @@ impl<'a> Info<'a> {
         }
         let mut tags = Vec::with_capacity(given.len());
         let mut axes = Vec::with_capacity(given.len());
+        let mut falls = Vec::with_capacity(given.len());
         for axis in given {
             if tags.contains(&axis.tag) {
                 return Err(refuse(format!("the axis `{}` is listed twice", axis.tag)));
             }
             tags.push(axis.tag);
-            axes.push(fea_axis(axis).map_err(|m| refuse(format!("the axis `{}` cannot be used: {m}", axis.tag)))?);
+            let (axis, down) = fea_axis(axis).map_err(|m| refuse(format!("the axis `{}` cannot be used: {m}", axis.tag)))?;
+            axes.push(axis);
+            falls.push(down);
         }
         let locations = source.master_locations();
         if locations.len() > MAX_LOCATIONS {
             return Err(refuse(format!("a variable font may have at most {MAX_LOCATIONS} masters")));
         }
         let masters = locations.iter().map(|l| normalized(&tags, l)).collect::<Result<Vec<_>, _>>().map_err(refuse)?;
-        Ok(Some(Self { tags, axes, masters, source: Some(source) }))
+        Ok(Some(Self { tags, axes, falls, masters, source: Some(source) }))
     }
 
     /// The axis tags in `fvar` order.
@@ -169,6 +174,17 @@ impl<'a> Info<'a> {
         self.tags.iter().map(|tag| NormalizedCoord::new(at(tag)).to_f2dot14()).collect()
     }
 
+    /// Whether an axis has design values that fall as its user values rise.
+    pub(crate) fn any_falls(&self) -> bool {
+        self.falls.contains(&true)
+    }
+
+    /// The design coordinate `v` of the axis `tag` as its converter, and so fea-rs, reads it.
+    pub(crate) fn converter_design(&self, tag: Tag, v: f64) -> f64 {
+        let down = self.tags.iter().zip(&self.falls).any(|(t, falls)| *t == tag && *falls);
+        if down { -v } else { v }
+    }
+
     /// `design` (a design coordinate per axis tag) normalised, a coordinate past the end of its
     /// axis moved to the end, as a variable font reads it; tags the font has no axis for and
     /// coordinates that are not finite are left out.
@@ -176,7 +192,7 @@ impl<'a> Info<'a> {
         let mut out = Vec::new();
         for axis in &self.axes {
             let Some((_, v)) = design.iter().find(|(t, v)| *t == axis.tag && v.is_finite()) else { continue };
-            let n = DesignCoord::new(*v).to_normalized(&axis.converter).to_f64().clamp(-1.0, 1.0);
+            let n = DesignCoord::new(self.converter_design(axis.tag, *v)).to_normalized(&axis.converter).to_f64().clamp(-1.0, 1.0);
             if n != 0.0 {
                 out.push((axis.tag, n));
             }
@@ -192,7 +208,7 @@ impl<'a> Info<'a> {
         let axis = self.axes.iter().find(|a| a.tag == c.tag).ok_or_else(|| format!("the font has no axis `{}`", c.tag))?;
         let n = match c.unit {
             Unit::User => UserCoord::new(c.value).to_normalized(&axis.converter),
-            Unit::Design => DesignCoord::new(c.value).to_normalized(&axis.converter),
+            Unit::Design => DesignCoord::new(self.converter_design(c.tag, c.value)).to_normalized(&axis.converter),
             Unit::Normalized => NormalizedCoord::new(c.value),
         }
         .to_f64();
@@ -234,32 +250,40 @@ impl<'a> Info<'a> {
     }
 }
 
-/// The fea-rs axis of `axis`: its user range and a converter through its mapping.
-fn fea_axis(axis: &Axis) -> Result<fontdrasil::types::Axis, String> {
+/// The fea-rs axis of `axis`: its user range and a converter through its mapping, so that a user value normalises to what
+/// the font's `fvar` and `avar` give for it. The converter puts the lowest design value at -1, which has to be the axis's
+/// minimum: where the design values fall as the user values rise it has them negated, and the second value is true.
+fn fea_axis(axis: &Axis) -> Result<(fontdrasil::types::Axis, bool), String> {
     let (min, default, max) = (axis.min, axis.default, axis.max);
     if ![min, default, max].iter().all(|v| v.is_finite()) || !(min <= default && default <= max) {
         return Err("its minimum, default and maximum are not in order".into());
     }
-    let converter = if axis.mapping.is_empty() {
-        CoordConverter::unmapped(UserCoord::new(min), UserCoord::new(default), UserCoord::new(max))
+    let (converter, falls) = if axis.mapping.is_empty() {
+        (CoordConverter::unmapped(UserCoord::new(min), UserCoord::new(default), UserCoord::new(max)), false)
     } else {
         if axis.mapping.len() > MAX_LOCATIONS || axis.mapping.iter().any(|(u, d)| !u.is_finite() || !d.is_finite()) {
             return Err("its mapping is not a list of finite points".into());
         }
-        // The ends and the default are mapping points, so the design range is the mapped range.
+        // The ends and the default are mapping points, and none lies outside: the design range is that of the axis.
         let mut points = axis.mapping.clone();
         for user in [min, default, max] {
             if !points.iter().any(|(u, _)| *u == user) {
                 points.push((user, piecewise(&axis.mapping, user)));
             }
         }
+        points.retain(|(u, _)| (min..=max).contains(u));
         points.sort_by(|a, b| a.0.total_cmp(&b.0));
         points.dedup_by(|a, b| a.0 == b.0);
         let default_idx = points.iter().position(|(u, _)| *u == default).unwrap_or(0);
-        let pairs = points.into_iter().map(|(u, d)| (UserCoord::new(u), DesignCoord::new(d))).collect();
-        CoordConverter::new(pairs, default_idx).map_err(|e| e.to_string())?
+        let falls = points.first().zip(points.last()).is_some_and(|(first, last)| last.1 < first.1);
+        let origin = points.get(default_idx).map_or(0.0, |p| p.1);
+        // A map in rounded numbers leads only nearly to the origin, and the difference would be a side of the axis.
+        let design = |d: f64| if (d - origin).abs() <= 1e-9 * (1.0 + d.abs().max(origin.abs())) { origin } else { d };
+        let turned = |d: f64| if falls { -design(d) } else { design(d) };
+        let pairs = points.iter().map(|(u, d)| (UserCoord::new(*u), DesignCoord::new(turned(*d)))).collect();
+        (CoordConverter::new(pairs, default_idx).map_err(|e| e.to_string())?, falls)
     };
-    Ok(fontdrasil::types::Axis {
+    let axis = fontdrasil::types::Axis {
         name: axis.name.clone(),
         tag: axis.tag,
         min: UserCoord::new(min),
@@ -268,22 +292,24 @@ fn fea_axis(axis: &Axis) -> Result<fontdrasil::types::Axis, String> {
         hidden: axis.hidden,
         converter,
         localized_names: HashMap::new(),
-    })
+    };
+    Ok((axis, falls))
 }
 
-/// `x` through the piecewise linear map `points` (sorted by input), held flat past the ends.
+/// `x` through the piecewise linear map `points` (sorted by input), shifted by the nearest end's offset past the ends, as
+/// fontTools' `piecewiseLinearMap` and fontdrasil's converters do.
 fn piecewise(points: &[(f64, f64)], x: f64) -> f64 {
     let mut previous: Option<(f64, f64)> = None;
     for &(px, py) in points {
         if x <= px {
             return match previous {
                 Some((qx, qy)) if px > qx => qy + (py - qy) * (x - qx) / (px - qx),
-                _ => py,
+                _ => py + (x - px),
             };
         }
         previous = Some((px, py));
     }
-    previous.map_or(x, |(_, y)| y)
+    previous.map_or(x, |(px, py)| py + (x - px))
 }
 
 /// `location` with every axis of `tags` listed, in `tags` order.

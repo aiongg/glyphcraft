@@ -83,10 +83,10 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "hint.tt.removeZone",
-            "Remove Zone",
+            "Delete Zone",
             [],
             None,
-            "{master: id | family: true, zone: TT zone name} remove the zone from every master (family: from the font's TTFZones only, no instruction changes). Snap instructions that name it turn to Auto, and zones aligned to it lose their alignment → {master (family: true for the family zones), zones: [zone], instructions: count}",
+            "{master: id | family: true, zone: TT zone name} delete the zone in every master (family: from the font's TTFZones only, no instruction changes). Snap instructions that name it turn to Auto, and zones aligned to it lose their alignment → {master (family: true for the family zones), zones: [zone], instructions: count}",
             has_doc,
             remove_zone
         ),
@@ -119,10 +119,10 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "hint.tt.removeStemDefinition",
-            "Remove Stem",
+            "Delete Stem",
             [],
             None,
-            "{master: id, stem: TT stem name} remove the stem from every master. Stem instructions that name it turn to Auto → {master, stems: [stem], instructions: count}",
+            "{master: id, stem: TT stem name} delete the stem in every master. Stem instructions that name it turn to Auto → {master, stems: [stem], instructions: count}",
             has_doc,
             remove_stem
         ),
@@ -790,11 +790,11 @@ fn remove_zone(s: &mut Session, v: &Value) -> Result<Value> {
     if is_family(&Params::new("hint.tt.removeZone", v)?)? {
         return family_remove(s, v);
     }
-    remove::<TtZone>(s, v, "hint.tt.removeZone", "Remove Zone")
+    remove::<TtZone>(s, v, "hint.tt.removeZone", "Delete Zone")
 }
 
 fn remove_stem(s: &mut Session, v: &Value) -> Result<Value> {
-    remove::<TtStem>(s, v, "hint.tt.removeStemDefinition", "Remove Stem")
+    remove::<TtStem>(s, v, "hint.tt.removeStemDefinition", "Delete Stem")
 }
 
 fn add_zone(s: &mut Session, v: &Value) -> Result<Value> {
@@ -878,7 +878,7 @@ fn family_get_ps(s: &mut Session, v: &Value) -> Result<Value> {
 fn family_remove(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("hint.tt.removeZone", v)?;
     let name = p.str("zone")?;
-    s.edit("Remove Zone", |font| {
+    s.edit("Delete Zone", |font| {
         let mut list = family_load(&p, font)?;
         let k = list.position(name).ok_or_else(|| p.bad(format!("there is no family TT zone named `{name}`")))?;
         list.slots.remove(k);

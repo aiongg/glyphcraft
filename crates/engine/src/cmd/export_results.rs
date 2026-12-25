@@ -76,7 +76,7 @@ fn status(command: &str, written: u64, skipped: usize, warnings: usize) -> Value
         text.push_str(&format!(", {skipped} skipped"));
     }
     if warnings > 0 {
-        text.push_str(&format!(", {warnings} warnings"));
+        text.push_str(&format!(", {warnings} {warnings_word}", warnings_word = glyphcraft_model::noun(warnings, "warning", "warnings")));
     }
     json!({
         "key": "glyphcraftExportStatus.wrote",
@@ -167,7 +167,11 @@ impl Reader<'_> {
     fn document(&self, v: &Value, key: &str, doc: Option<u64>) -> Option<u64> {
         match (v.get("documentId").and_then(Value::as_u64), v.get(key).and_then(Value::as_str)) {
             (Some(id), _) => self.docs.iter().find(|d| d.id == id).map(|d| d.id),
-            (None, Some(title)) => self.docs.iter().find(|d| d.title == title).map(|d| d.id),
+            // A title two fonts have tells neither.
+            (None, Some(title)) => {
+                let mut titled = self.docs.iter().filter(|d| d.title == title);
+                titled.next().filter(|_| titled.next().is_none()).map(|d| d.id)
+            }
             (None, None) => doc,
         }
     }

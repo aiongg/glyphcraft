@@ -418,7 +418,7 @@ pub fn follow(before: &Font, font: &mut Font) -> Vec<String> {
     let entries = if before.instances.len() == font.instances.len() { before.instances.len() } else { 0 };
     for i in 0..entries {
         let (Some(old), Some(now)) = (before.instances.get(i), font.instances.get(i)) else { continue };
-        let of = format!("the export entry `{}`", crate::target::instance_name(now));
+        let of = format!("the instance `{}`", crate::target::instance_name(now));
         let new = renames((&old.properties, &old.params, &old.user_data), (&now.properties, &now.params, &now.user_data), &of);
         if !new.is_empty()
             && let Some(entry) = Arc::make_mut(&mut font.instances).get_mut(i)

@@ -116,7 +116,7 @@ fn plan_for(font: &Font, job: &Job, cbdt: bool) -> (Option<Switches>, Option<Str
     let (master, plan) = match &job.target {
         Target::Master(id) => (Some(id.clone()), plan_master(font, id, &switches)),
         Target::Instance(i) => {
-            let at = font.instances.get(*i).and_then(|inst| font.master_at(&inst.location));
+            let at = font.instances.get(*i).and_then(|inst| font.master_at(&inst.location.in_order(&font.axes)));
             match at {
                 Some(m) => (Some(m.id.clone()), plan_master(font, &m.id, &switches)),
                 None => {

@@ -41,6 +41,11 @@ pub(super) fn has_uppercase(cx: &AutoContext) -> bool {
     cx.glyphs().iter().any(UPPERCASE.member)
 }
 
+/// Whether the automatic `Uppercase` class holds `g`.
+pub(super) fn in_uppercase(g: &AutoGlyph) -> bool {
+    (UPPERCASE.member)(g)
+}
+
 fn is_letter(g: &AutoGlyph) -> bool {
     g.category.as_deref() == Some("Letter")
 }

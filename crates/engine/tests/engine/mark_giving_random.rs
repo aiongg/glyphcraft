@@ -3,6 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -92,7 +93,7 @@ fn template() -> Font {
     }
     let mut font = Font::clone(s.font().unwrap());
     for (master, at) in Arc::make_mut(&mut font.masters).iter_mut().zip([100.0, 900.0]) {
-        master.location = vec![at];
+        master.location = PerAxis::as_read(vec![at]);
     }
     let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
     for name in names {
@@ -108,7 +109,7 @@ fn build(font: &mut Font, rng: &mut Rng, glyph: &str, i: usize, names: &[String]
         g.layers[i].shapes = names.iter().map(|n| Shape::Component(Component::new(n.as_str(), 0.0, 0.0))).collect();
         g.layers[i].id.clone()
     };
-    if let Some(aligned) = align_layer(font, glyph, &id).unwrap() {
+    if let Some(aligned) = align_layer(font, &GlyphData::new().unwrap(), glyph, &id).unwrap() {
         font.glyph_mut(glyph).unwrap().layers[i] = aligned;
     }
     if !moves {
@@ -189,7 +190,7 @@ fn font(template: &Font, seed: u64) -> (Font, Vec<usize>, &'static str) {
         if rng.chance(20) {
             let mut between = Layer::new(first.as_str(), 570.0);
             between.id = "between".to_string();
-            between.info.attrs.coordinates = vec![Some(500.0)];
+            between.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
             f.glyph_mut(name).unwrap().layers.push(between);
             layers = 3;
         }
@@ -290,7 +291,7 @@ fn near(a: (f64, f64), b: (f64, f64), by: f64) -> bool {
 fn standing(font: &Font, glyph: &Glyph, layer: &Layer) -> Vec<Hold> {
     let mut on = font.clone();
     Arc::make_mut(&mut on.info).settings.disables_automatic_alignment = None;
-    let mut holds = holds_in_place(&on, glyph, layer).unwrap();
+    let mut holds = holds_in_place(&on, &GlyphData::new().unwrap(), glyph, layer).unwrap();
     holds.retain(|h| {
         let (_, x, y) = part(layer, h.shape);
         near((x, y), (h.at.x, h.at.y), 0.02)
@@ -347,7 +348,7 @@ fn faults(before: &Font, after: &Font, data: &GlyphData, letter: usize, mark: &s
         let grown = now.shapes.len() > was.shapes.len();
         let inserted = if grown && !was.shapes.is_empty() { mark_at } else { None };
         let mut moved: Vec<usize> = Vec::new();
-        let held = held_by(before, old, was).unwrap();
+        let held = held_by(before, &GlyphData::new().unwrap(), old, was).unwrap();
         for k in 0..was.shapes.len() {
             let here = k + usize::from(inserted.is_some_and(|i| i <= k));
             if here >= now.shapes.len() {
@@ -446,7 +447,8 @@ fn other_faults(before: &Font, after: &Font, given: &[&str], found: &mut Found, 
                 fault("the width of another glyph changed", format!("layer {l}, {} to {}", was.width, now.width));
             }
             let lost = |k: &usize| {
-                let held = |f: &Font, g: &Glyph, l: &Layer| held_by(f, g, l).unwrap_or_default().iter().any(|h| h.shape == *k);
+                let held =
+                    |f: &Font, g: &Glyph, l: &Layer| held_by(f, &GlyphData::new().unwrap(), g, l).unwrap_or_default().iter().any(|h| h.shape == *k);
                 held(before, old, was) && !held(after, new, now)
             };
             if (0..was.shapes.len()).any(|k| lost(&k)) {

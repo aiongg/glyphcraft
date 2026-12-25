@@ -931,8 +931,8 @@ struct GlyfFlags {
     /// `USE_MY_METRICS` of components. fontc never sets it in a variable font (it is safe only
     /// when every master's advances agree), and the static builds it is compared with do.
     use_my_metrics: bool,
-    /// The overlap flag of simple glyphs, which GlyphCraft sets in every variable font and the
-    /// references in none.
+    /// The overlap flags of simple glyphs and of composites, which GlyphCraft sets in every variable
+    /// font and the references in none.
     overlap: bool,
 }
 
@@ -952,9 +952,10 @@ fn glyf_structure(s: &Side, gid: GlyphId, flags: GlyfFlags) -> Result<(String, S
                 }
                 RawGlyph::Composite(c) => {
                     let metrics = if flags.use_my_metrics { CompositeGlyphFlags::USE_MY_METRICS } else { CompositeGlyphFlags::empty() };
+                    let overlap = if flags.overlap { CompositeGlyphFlags::OVERLAP_COMPOUND } else { CompositeGlyphFlags::empty() };
                     let keep = metrics
+                        | overlap
                         | CompositeGlyphFlags::ROUND_XY_TO_GRID
-                        | CompositeGlyphFlags::OVERLAP_COMPOUND
                         | CompositeGlyphFlags::SCALED_COMPONENT_OFFSET
                         | CompositeGlyphFlags::UNSCALED_COMPONENT_OFFSET;
                     let parts: Vec<String> = c

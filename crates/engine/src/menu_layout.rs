@@ -195,6 +195,8 @@ const GLYPH: &[Entry] = &[
     Row("glyph.addComponentAllMasters"),
     Row("glyph.componentFromSelection"),
     Row("glyph.decomposeGlyph"),
+    Row("places.addToOthers"),
+    Row("places.replacePart"),
     Line,
     Row("glyph.createComposite"),
     Row("glyph.createCompositeAllMasters"),
@@ -407,6 +409,7 @@ const VIEW: &[Entry] = &[
     Line,
     Row("view.leftPane"),
     Row("view.rightPane"),
+    Row("view.splitWindow"),
     Row("view.resetWindow"),
 ];
 

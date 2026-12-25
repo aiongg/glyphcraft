@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{PathEl, Point, Shape as _};
 
+use crate::PerAxis;
 use crate::*;
 
 fn path(closed: bool, nodes: Vec<Node>) -> Path {
@@ -215,7 +216,7 @@ fn check_holds_every_limit() {
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].anchors.push(Anchor::new("top", f64::INFINITY, 0.0))));
     // The layer's own data.
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.vert_width = Some(f64::NAN)));
-    assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.attrs.coordinates = vec![None; MAX_AXIS_VALUES + 1]));
+    assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.attrs.coordinates = PerAxis::as_read(vec![None; MAX_AXIS_VALUES + 1])));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.guides = vec![Guide::default(); MAX_LAYER_GUIDES + 1]));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.color = Some(ColorLabel::Rgba([2.0, 0.0, 0.0, 1.0]))));
     assert!(
@@ -244,17 +245,17 @@ fn check_refuses_numbers_that_are_not_finite_anywhere_in_the_font() {
         assert!(matches!(f.check_changed(&ok), Err(ModelError::NotFinite(_))), "{what} after an edit");
     };
     let master = |f: &mut Font, edit: &dyn Fn(&mut Master)| edit(&mut Arc::make_mut(&mut f.masters)[0]);
-    refused("master location", &|f| master(f, &|m| m.location = vec![f64::INFINITY]));
+    refused("master location", &|f| master(f, &|m| m.location = PerAxis::as_read(vec![f64::INFINITY])));
     refused("stem value", &|f| master(f, &|m| m.stem_values = vec![nan]));
     refused("number value", &|f| master(f, &|m| m.number_values = vec![nan]));
     refused("zone", &|f| master(f, &|m| m.zones = vec![AlignmentZone { pos: 0.0, size: nan }]));
     refused("global guide", &|f| master(f, &|m| m.guides = vec![Guide { angle: nan, ..Default::default() }]));
-    let axis = |a: Axis| move |f: &mut Font| f.axes = Arc::new(vec![a.clone()]);
+    let axis = |a: Axis| move |f: &mut Font| f.axes = vec![a.clone()].into();
     refused("axis range", &axis(Axis { range: Some(AxisRange { minimum: 0.0, default: 0.0, maximum: nan }), ..Default::default() }));
     refused("axis value", &axis(Axis { values: vec![nan], ..Default::default() }));
     refused("axis label", &axis(Axis { labels: vec![AxisLabel { user_maximum: Some(nan), ..Default::default() }], ..Default::default() }));
     let instance = |i: Instance| move |f: &mut Font| f.instances = Arc::new(vec![i.clone()]);
-    refused("instance location", &instance(Instance { location: vec![nan], ..Default::default() }));
+    refused("instance location", &instance(Instance { location: PerAxis::as_read(vec![nan]), ..Default::default() }));
     refused("master weight", &instance(Instance { interpolation: vec![("m01".into(), nan)], ..Default::default() }));
     refused("width class", &instance(Instance { width_class: Some(StyleClass::Number(nan)), ..Default::default() }));
     refused("grid", &|f| Arc::make_mut(&mut f.info).settings.grid_length = Some(nan));
@@ -301,6 +302,27 @@ fn the_name_index_follows_adds_removals_and_renames() {
     assert_eq!(f.glyphs.position("Aa"), Some(1), "positions after the removed glyph move up");
     assert_eq!(f.glyph("A.alt").map(|g| g.name.as_str()), Some("A.alt"));
     assert_eq!(f.remove_glyph("space"), Err(ModelError::NoSuchGlyph("space".into())));
+}
+
+#[test]
+fn a_removed_glyph_takes_its_variation_sequences_and_the_references_to_its_bitmaps_along() {
+    let mut f = Font::new("Test");
+    let sequence = |glyph: &str, selector| VariationSequence { base: 0x41, selector, glyph: glyph.into() };
+    Arc::make_mut(&mut f.info).variation_sequences = vec![sequence("B", 0xFE00), sequence("C", 0xFE01)];
+    // The strike has no bitmap for B, only a reference to it, as an opened file may.
+    let mut a = StrikeGlyph::empty("A", 6);
+    a.references = ["B", "C"].map(|glyph| BitmapReference { glyph: glyph.into(), x: 0, y: 0 }).to_vec();
+    let mut strike = BitmapStrike::new(12, 1);
+    strike.glyphs = vec![a, StrikeGlyph::empty("C", 6)];
+    f.bitmap_strikes = Arc::new(vec![strike]);
+
+    f.remove_glyph("B").unwrap();
+    assert_eq!(f.info.variation_sequences, [sequence("C", 0xFE01)]);
+    let left: Vec<&str> = f.bitmap_strikes[0].glyphs[0].references.iter().map(|r| r.glyph.as_str()).collect();
+    assert_eq!(left, ["C"]);
+    f.remove_glyph("C").unwrap();
+    assert!(f.info.variation_sequences.is_empty());
+    assert_eq!(f.bitmap_strikes[0].glyphs, [StrikeGlyph::empty("A", 6)]);
 }
 
 #[test]

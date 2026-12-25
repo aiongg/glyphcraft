@@ -255,6 +255,36 @@ fn removing_a_subfont_takes_its_bitmaps_and_sees_background_components() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// An opened strike may refer to a glyph it has no bitmap for. Removed with its sub-font, the glyph leaves no name behind
+/// that a new glyph would take over.
+#[test]
+fn removing_a_subfont_leaves_no_name_of_its_glyphs_in_bitmaps_and_variation_sequences() {
+    use glyphcraft_model::{BitmapReference, BitmapStrike, StrikeGlyph};
+    let dir = temp_dir("names");
+    let mut other = session("Other Han");
+    let other_path = dir.join("Other.glyphs");
+    run(&mut other, "file.saveAs", json!({"path": other_path, "version": 3}));
+    let mut s = session("Cid Sans");
+    run(&mut s, "cid.convertToCid", json!({"registry": "Test", "ordering": "Identity", "supplement": 0}));
+    run(&mut s, "cid.editSubfonts", json!({"insert": other_path}));
+    run(&mut s, "font.variationSequences.add", json!({"base": "0041", "selector": "FE00", "glyph": "A.001"}));
+    s.edit("bitmaps", |font| {
+        let mut b = StrikeGlyph::empty("B", 6);
+        b.references.push(BitmapReference { glyph: "A.001".into(), x: 0, y: 0 });
+        let mut strike = BitmapStrike::new(10, 1);
+        strike.glyphs.push(b);
+        font.bitmap_strikes = Arc::new(vec![strike]);
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "cid.editSubfonts", json!({"remove": "OtherHan"}));
+    let font = s.font().unwrap();
+    assert!(font.glyph("A.001").is_none());
+    assert_eq!(font.bitmap_strikes[0].glyphs, [StrikeGlyph::empty("B", 6)]);
+    assert!(font.info.variation_sequences.is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_font_with_other_units_per_em_is_not_inserted_as_a_subfont() {
     let mut s = session("Big Em");

@@ -2,7 +2,7 @@
 
 use glyphcraft_model::{Font, Path, Shape};
 
-use super::{Member, merge};
+use super::{MAX_FACES, Member, merge, open};
 
 /// A one-master font whose `A` is a rectangle `w` wide, named like a decompiled member.
 fn face(style: &str, w: f64) -> Font {
@@ -22,7 +22,10 @@ fn two_faces_become_two_masters_on_a_weight_axis() {
     let (font, _) = merge(vec![member(0, face("Regular", 500.0), 400, 5), member(1, face("Bold", 560.0), 700, 5)]).unwrap();
     assert_eq!(font.masters.iter().map(|m| (m.id.as_str(), m.name.as_str())).collect::<Vec<_>>(), [("m01", "Regular"), ("m02", "Bold")]);
     assert_eq!(font.axes.iter().map(|a| a.tag.as_str()).collect::<Vec<_>>(), ["wght"]);
-    assert_eq!((font.masters[0].location.clone(), font.masters[1].location.clone()), (vec![400.0], vec![700.0]));
+    assert_eq!(
+        (font.masters[0].location.in_order(&font.axes).into_owned(), font.masters[1].location.in_order(&font.axes).into_owned()),
+        (vec![400.0], vec![700.0])
+    );
     let a = font.glyph("A").unwrap();
     assert!(a.layer("m01").is_some() && a.layer("m02").is_some());
 }
@@ -68,4 +71,14 @@ fn a_member_keeps_its_stems_zones_and_parameters_as_a_master() {
         warnings.iter().any(|w| w.contains("stem widths of member 1")) && warnings.iter().any(|w| w.contains("kerning groups of member 1")),
         "{warnings:?}"
     );
+}
+
+#[test]
+fn a_wrong_number_of_faces_is_refused_before_anything_is_read() {
+    let too_many: Vec<u32> = (0..=MAX_FACES as u32).collect();
+    for faces in [&[][..], &[0], &too_many] {
+        // There is no such file, so reading it first would give another message.
+        let err = open(std::path::Path::new("no-such-collection.ttc"), faces).unwrap_err().to_string();
+        assert!(err.contains("2 to 64"), "{} faces: {err}", faces.len());
+    }
 }

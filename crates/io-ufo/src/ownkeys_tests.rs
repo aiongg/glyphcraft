@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glyphcraft_model::{
-    AlignmentZone, Axis, AxisLabel, AxisRange, Features, KernContext, Localized, NumberDef, Params, PropertyValue, Snippet, StyleClass, blue_values,
-    metric,
+    AlignmentZone, Axis, AxisLabel, AxisRange, Features, KernContext, Localized, NumberDef, Params, PerAxis, PropertyValue, Snippet, StyleClass,
+    blue_values, metric,
 };
 use glyphcraft_plist::{openstep, xmlplist};
 
@@ -126,7 +126,7 @@ fn full() -> Font {
 fn family() -> Font {
     let mut f = full();
     let label = AxisLabel { name: "Bold".into(), user_value: 700.0, user_minimum: Some(650.0), elidable: true, ..Default::default() };
-    f.axes = Arc::new(vec![
+    f.axes = vec![
         Axis {
             name: "Weight".into(),
             tag: "wght".into(),
@@ -136,8 +136,9 @@ fn family() -> Font {
             ..Default::default()
         },
         Axis { name: "Italic".into(), tag: "ital".into(), hidden: true, values: vec![0.0, 1.0], ..Default::default() },
-    ]);
-    Arc::make_mut(&mut f.masters)[0].location = vec![90.0, 0.0];
+    ]
+    .into();
+    Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![90.0, 0.0]);
     f.instances = Arc::new(instances());
     f
 }
@@ -149,7 +150,7 @@ fn instances() -> Vec<Instance> {
         Instance { name: "VF".into(), kind: Some("variable".into()), id: Some("I-3".into()), ..Default::default() },
         Instance {
             name: "Bold".into(),
-            location: vec![700.0, 0.0],
+            location: PerAxis::as_read(vec![700.0, 0.0]),
             id: Some("I-1".into()),
             visible: false,
             exports: false,
@@ -165,7 +166,7 @@ fn instances() -> Vec<Instance> {
             user_data: glyphcraft_model::UserData(data),
             ..Default::default()
         },
-        Instance { name: "Icons".into(), location: vec![400.0, 1.0], kind: Some("iconSet".into()), ..Default::default() },
+        Instance { name: "Icons".into(), location: PerAxis::as_read(vec![400.0, 1.0]), kind: Some("iconSet".into()), ..Default::default() },
     ]
 }
 
@@ -190,7 +191,7 @@ fn assert_same(back: &Font, font: &Font) {
     }
     assert_eq!(back.instances.len(), font.instances.len());
     for (b, i) in back.instances.iter().zip(font.instances.iter()) {
-        assert_eq!(instance_fields(b, font.axes.len()).0, instance_fields(i, font.axes.len()).0, "instance `{}`", i.name);
+        assert_eq!(instance_fields(b, &font.axes, true).0, instance_fields(i, &font.axes, true).0, "instance `{}`", i.name);
         assert_eq!((params(&b.params), &b.properties), (params(&i.params), &i.properties), "instance `{}`", i.name);
     }
     assert_eq!(back.kerning, font.kerning);
@@ -221,17 +222,17 @@ fn a_ufo_saved_and_opened_again_is_the_document() {
 /// Two masters with different values, one of them the other source of a designspace.
 fn two_masters() -> Font {
     let mut f = full();
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     f.instances = Arc::new(instances());
     for i in Arc::make_mut(&mut f.instances) {
-        i.location.truncate(1);
+        i.location = PerAxis::as_read(i.location.in_order(&f.axes)[..1].to_vec());
     }
-    Arc::make_mut(&mut f.masters)[0].location = vec![400.0];
+    Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![400.0]);
     let mut bold = f.masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Dark".into();
     // A designspace writes six decimals.
-    bold.location = vec![700.123_456_789];
+    bold.location = PerAxis::as_read(vec![700.123_456_789]);
     bold.visible = false;
     bold.metric_values[1].pos = 530.0;
     bold.metric_values.truncate(7);
@@ -273,6 +274,28 @@ fn a_designspace_saved_and_opened_again_is_the_document() {
     assert_eq!(designspace::info_losses(&font), Vec::<String>::new());
 }
 
+/// What a `.glyphs` file has on its axes beyond the model's fields, an item it could not read too.
+#[test]
+fn the_axes_extra_data_comes_back_from_a_designspace() {
+    let mut font = two_masters();
+    let mut odd = Axis::default();
+    odd.extra.push(Family::Glyphs, "com.glyphcraft.glyphsUnreadItem", text("Odd"));
+    font.axes.edit()[0].extra.push(Family::Glyphs, "hidden", plist("2"));
+    font.axes.edit().push(odd);
+    let odd = font.axes.last().unwrap().id;
+    for m in Arc::make_mut(&mut font.masters) {
+        m.location.set(odd, 50.0);
+    }
+    let extras = |f: &Font| f.axes.iter().map(|a| (a.name.clone(), a.extra.clone())).collect::<Vec<_>>();
+    let out = designspace::write(&font).unwrap();
+    let (back, warnings) = designspace::read_reporting(&out.document, &out.ufos).unwrap();
+    assert_eq!(warnings, Vec::<String>::new());
+    assert_eq!(extras(&back), extras(&font));
+    assert_eq!(designspace::info_losses(&font), Vec::<String>::new());
+    let again = designspace::write(&back).unwrap();
+    assert_eq!((again.document, again.ufos), (out.document, out.ufos), "saved again unedited, it is the same");
+}
+
 /// The older origin parameter has no element and no glyphsLib key in a designspace: our own key
 /// brings it back, so it is no loss.
 #[test]
@@ -290,12 +313,12 @@ fn the_older_origin_parameter_comes_back_from_a_designspace_and_is_no_loss() {
 /// Two masters, Regular at 400 and Dark at 700, and the older origin parameter naming `origin`.
 fn with_older_origin_at(origin: &str) -> Font {
     let mut f = Font::new("Duo");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = Arc::make_mut(&mut f.masters);
     masters.push(Master { id: "m02".into(), ..masters[0].clone() });
     for (m, (name, at)) in masters.iter_mut().zip([("Regular", 400.0), ("Dark", 700.0)]) {
         m.name = name.into();
-        m.location = vec![at];
+        m.location = PerAxis::as_read(vec![at]);
     }
     for i in 0..f.glyphs.len() {
         f.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("m02", 500.0));
@@ -756,7 +779,7 @@ fn a_metric_another_tool_moved_moves_with_its_overshoot_and_in_the_layers_of_the
         let mut a = font.glyph_mut("A").unwrap();
         let mut l = glyphcraft_model::Layer::new("m01", 610.0);
         l.id = "brace-a".into();
-        l.info.attrs.coordinates = vec![Some(550.0)];
+        l.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
         a.layers.push(l);
     }
     let out = designspace::write(&font).unwrap();
@@ -921,8 +944,8 @@ fn an_instance_changed_by_another_tool_keeps_what_the_document_cannot_say() {
 fn drawn() -> Font {
     use glyphcraft_model::{Annotation, AxisRule, Background, ColorLabel, Guide, Hint, Image, Layer, PartProperty, Path, Shape, SmartPole};
     let mut f = Font::new("Layers");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
-    Arc::make_mut(&mut f.masters)[0].location = vec![400.0];
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
+    Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![400.0]);
     let mut future = glyphcraft_model::Extra::new();
     future.push(Family::Glyphs, "future", plist("(1, two)"));
     let guide = |x: f64| Guide { x, angle: 90.0, ..Default::default() };
@@ -987,9 +1010,9 @@ fn drawn() -> Font {
         l
     };
     let mut brace = other("L3", Some("Apr 1 24"), 3.0);
-    brace.info.attrs.coordinates = vec![Some(550.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
     let mut bracket = other("L4", Some("Backup"), 4.0);
-    bracket.info.attrs.axis_rules = vec![AxisRule { min: Some(500.0), max: None }];
+    bracket.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(500.0), max: None }]);
     let mut picture = other("L6", Some("Picture"), 6.0);
     picture.info.attrs.svg = true;
     picture.info.attrs.sbix_size = Some(128);

@@ -120,9 +120,12 @@ fn a_locked_glyph_keeps_its_program_and_the_tables_it_needs() {
     let mut s = opened_session("locked");
     run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["H"], "locked": true}));
     let before = s.doc().unwrap().font.clone();
-    let e = s.execute("hint.tt.removeImportedHinting", &json!({})).unwrap_err().to_string();
-    assert!(e.contains("locked"), "{e}");
-    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+    // Whether or not the other programs go too.
+    for p in [json!({}), json!({"glyphPrograms": false})] {
+        let e = s.execute("hint.tt.removeImportedHinting", &p).unwrap_err().to_string();
+        assert!(e.contains("glyph `H` is locked"), "{p}: {e}");
+        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{p}");
+    }
     let r = run(&mut s, "hint.tt.removeImportedHinting", json!({"controlValueProgram": false}));
     assert_eq!(r["skipped"], json!([{"glyph": "H", "reason": "the glyph is locked"}]));
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));

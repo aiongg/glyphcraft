@@ -189,6 +189,22 @@ fn kerning_text_export_then_import_restores_the_master_exactly_as_one_undo_step(
 }
 
 #[test]
+fn a_key_that_cannot_be_read_is_exported_as_get_metrics_shows_it() {
+    let mut s = session();
+    // As a UFO can hold it: no command stores a key it could not read.
+    s.edit("key", |f| {
+        f.glyph_mut("n")?.layers[0].info.metrics_keys.left = Some("==+".into());
+        Ok(())
+    })
+    .unwrap();
+    let shown = run(&mut s, "spacing.getMetrics", json!({"glyph": "n", "layer": "m01"}))["keys"]["left"]["key"].clone();
+    assert_eq!(shown, json!("==+"));
+    let text = run(&mut s, "file.exportMetrics", json!({"format": "metrics"}))["text"].as_str().unwrap().to_string();
+    let line = text.lines().find(|l| l.starts_with("metrics\tn\t")).unwrap();
+    assert!(line.contains("\t==+\t"), "{line}");
+}
+
+#[test]
 fn afm_export_expands_groups_and_imports_back_as_glyph_pairs() {
     let original = font();
     let mut s = session();

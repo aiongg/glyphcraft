@@ -1,4 +1,4 @@
-//! Decomposing components and corners, and Component from Selection (M6.6). Rows:
+//! Decomposing components and corners (M6.6), and the entry of Component from Selection ([`super::make_component`]). Rows:
 //! `glyph.decomposeGlyph`, `glyph.decomposeGlyphForAllMasters`, `component.decompose`,
 //! `cornerComponent.decompose`, `glyph.componentFromSelection`
 //! (`spec/inventory/09-reusing-shapes.toml`, `05-font-view.toml`).
@@ -26,19 +26,19 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_components::propagate::{AnchorSource, EffectiveAnchor, base_layer, effective_anchors_with};
-use glyphcraft_geom::{Affine, Point};
+use glyphcraft_geom::Affine;
 use glyphcraft_hinting::{RemapMode, Renumbered, remap_layer};
 use glyphcraft_model::ORIGIN_ANCHOR;
 use glyphcraft_model::corner::{self, CornerTarget};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{
-    Anchor, Component, Font, Glyph, Hint, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_GLYPHS, MAX_OUTLINE_ELEMENTS, Shape, Transform,
-    smart,
+    Anchor, Component, Font, Glyph, Hint, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Shape, Transform, smart,
 };
 use serde_json::{Value, json};
 
 use super::common::{LOCKED, Outcome, Scope, components_by_lock, in_range, locked_component, report_locked, scope};
-use super::shared::{MAX_LAYER_SHAPES, hint_shapes_on, renumber_hints};
+use super::make_component::{component_from_selection, suggested_name};
+use super::shared::{MAX_LAYER_SHAPES, renumber_hints};
 use super::*;
 use crate::EngineError;
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets, kind};
@@ -69,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Suggest Part Name",
             [],
             None,
-            "{glyph: name} the name glyph.componentFromSelection gives the new glyph when `name` is left out: `_part.` and the glyph's name, with `.001`, `.002`… appended while the name is taken → {name}",
+            "{glyph: name, layer?: id, shapes?: [indices]} the name glyph.componentFromSelection gives a new glyph for the shapes when `name` is left out: that of the accent they draw, else `_part.` and the glyph's name, with `.001`, `.002`… appended while the name is taken → {name}",
             has_doc,
             suggest_part_name
         ),
@@ -109,7 +109,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Component from Selection",
             ["Glyph"],
             None,
-            "{glyph: name, layer?: id (a master layer), shapes?: [indices] (default: every path and component), name?: string (default: `_part.` and the glyph's name, with .001, .002… while taken), masters?: \"matching\" (default) | \"own\"} move the shapes into a new glyph with that name (one that starts with an underscore does not export), at their coordinates, and put a component of it at offset zero where the first of them was. Every master with the same shapes and node types in the same order does the same; a master that is built differently, where those indices may be other shapes, stays as it is, the new glyph's layer for it is empty, and it is listed in `skipped`. \"own\", or `matchLayers: false`, changes the named layer alone. Hints move with the paths they point at. Anchors stay. A name that is already a glyph is an error → {name, glyph, layer, component: index, skipped: [{layer, name: that of its master, reason}], warnings: [string], selection: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id (a master layer), shapes?: [indices] (default: every path and component), name?: string, masters?: \"matching\" (default) | \"own\"} move the shapes into a new glyph (one whose name starts with an underscore does not export), at their coordinates, and put a component of it at offset zero where the first of them was. Closed paths of the glyph with the same drawing, moved or mirrored, become components of it in the same step (`linked` counts them); `notLinked` lists those that are drawn differently on another layer or locked. The glyph looks the same: automatic alignment is turned off on components it would move, in the new glyph too, which `warnings` says, and where a layer would come out more than 1 unit different all the same, the command is refused with that layer and nothing changes. Without `name`, a glyph whose name starts with _part. and that draws the same is used (`created` false); else the new one is _part. and the glyph's name, with .001, .002… while that is taken. Where the closed paths are the one accent that is missing of those the glyph is composed of, such as acutecomb in eacute, they become that accent: the glyph acutecomb while it is missing, or empty and not locked, one of its variants that draws the same, else a new variant, acutecomb.001. The accent gets the anchors it lacks, and so does the letter below when nothing holds the accent, unless that would move a part of another letter; anchors that are there stay as they are. `warnings` names the other letters that show the new accent where no anchor holds it. Every master and intermediate layer with the same shapes and node types in the same order does the same; one that is built differently, where those indices may be other shapes, stays as it is, the new glyph's layer for it is empty, and it is listed in `skipped`. \"own\", or `matchLayers: false`, changes the named layer alone. Hints move with the paths they point at; those on paths that are linked go. Anchors of the glyph stay. A name that is already a glyph is an error, except that of the empty accent → {name, created: bool, glyph, layer, component: index, components: [indices, the selected shapes first], linked: count, notLinked: [{shapes, reason}], skipped: [{layer, name: that of its master, reason}], warnings: [string], selection: {glyph, layer, shapes}}",
             has_doc,
             component_from_selection
         )
@@ -260,8 +260,7 @@ impl<'f, 'b> Expander<'f, 'b> {
                 self.charge(path.nodes.len())?;
                 let mut path = path.clone();
                 for n in &mut path.nodes {
-                    let at = affine * Point::new(n.x, n.y);
-                    (n.x, n.y) = (at.x, at.y);
+                    n.map(affine);
                 }
                 if !path.nodes.iter().all(|n| in_range(n.x) && in_range(n.y)) {
                     return Err(format!("decomposing puts points beyond ±{MAX_COORDINATE}"));
@@ -591,7 +590,13 @@ fn decompose_components(s: &mut Session, value: &Value) -> Result<Value> {
                             }
                             Some(Shape::Component(_)) => {}
                             Some(_) => return Err(p.bad(format!("shape {i} is not a component"))),
-                            None => return Err(p.bad(format!("shape {i} does not resolve: the layer has {} shapes", layer.shapes.len()))),
+                            None => {
+                                return Err(p.bad(format!(
+                                    "shape {i} does not resolve: the layer has {} {shapes}",
+                                    layer.shapes.len(),
+                                    shapes = glyphcraft_model::noun(layer.shapes.len(), "shape", "shapes")
+                                )));
+                            }
                         }
                     }
                     (list.clone(), Vec::new())
@@ -631,8 +636,8 @@ fn decompose_components(s: &mut Session, value: &Value) -> Result<Value> {
 
 /// `new`, made from `old` (a layer of glyph `glyph`) by fitting corners, with its PostScript hints
 /// and TrueType instructions moved to where their nodes went. Fitting keeps the other corners and
-/// attachments on their nodes itself, so the session's hint upkeep, which compares whole hint
-/// lists, cannot follow them.
+/// attachments on their nodes itself, so the session's hint upkeep, which leaves a layer with
+/// changed hints alone, cannot follow them.
 fn keep_path_hints(old: &Layer, mut new: Layer, glyph: &str, report: &mut glyphcraft_hinting::RemapReport) -> Layer {
     // Without shapes only the hints that count paths are followed: no corner or attachment.
     let on_paths = |h: &Hint| glyphcraft_hinting::follows_nodes(h, &[]);
@@ -717,199 +722,15 @@ fn decompose_corners(s: &mut Session, value: &Value) -> Result<Value> {
 
 // ── Component from Selection ────────────────────────────────────────────────────────────────────
 
-/// `_part.` and the glyph's name, with `.001`, `.002`… appended while the name is taken.
-pub(crate) fn suggested_part_name(font: &Font, glyph: &str) -> String {
-    let base = format!("_part.{glyph}");
-    if font.glyph(&base).is_none() {
-        return base;
-    }
-    (1..=MAX_GLYPHS).map(|n| format!("{base}.{n:03}")).find(|n| font.glyph(n).is_none()).unwrap_or(base)
-}
-
 fn suggest_part_name(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("glyph.suggestPartName", value)?;
-    let glyph = p.str("glyph")?;
-    let font = s.font()?;
-    if font.glyph(glyph).is_none() {
-        return Err(p.bad(format!("there is no glyph `{glyph}`")));
-    }
-    Ok(json!({"name": suggested_part_name(font, glyph)}))
-}
-
-/// One master layer split by Component from Selection.
-struct Split {
-    /// The new glyph's layer: the moved shapes and the hints on them.
-    part: Layer,
-    /// The original layer with a component in their place.
-    rest: Layer,
-    /// Hints without node tracking (caps, segments…) that linked moved and kept shapes and were
-    /// removed.
-    dropped_hints: usize,
-}
-
-/// Moves the shapes of `layer` (of glyph `glyph`) at `picked` (sorted, all present) into a new
-/// layer of glyph `name` and puts a component of `name` where the first of them was. Hints on
-/// moved shapes only go with them; the others stay, kept on their nodes ([`renumber_hints`]): a
-/// PostScript end on a moved path becomes a number, a TrueType instruction or corner component on
-/// one is removed and reported in `done`. The original layer is added to `done`, so the session's
-/// hint upkeep leaves it alone.
-fn split(layer: &Layer, picked: &BTreeSet<usize>, name: &str, glyph: &str, done: &mut Renumbered) -> Split {
-    let first = picked.first().copied().unwrap_or(0);
-    let mut part = Layer::new(layer.master.as_str(), layer.width);
-    let mut rest = layer.clone();
-    rest.shapes = Vec::with_capacity(layer.shapes.len().saturating_sub(picked.len()).saturating_add(1));
-    let mut moved: Vec<Option<usize>> = vec![None; layer.shapes.len()];
-    let mut kept: Vec<Option<usize>> = vec![None; layer.shapes.len()];
-    for (i, shape) in layer.shapes.iter().enumerate() {
-        if i == first {
-            rest.shapes.push(Shape::Component(Component::new(name, 0.0, 0.0)));
-        }
-        if picked.contains(&i) {
-            if let Some(slot) = moved.get_mut(i) {
-                *slot = Some(part.shapes.len());
-            }
-            part.shapes.push(shape.clone());
-        } else {
-            if let Some(slot) = kept.get_mut(i) {
-                *slot = Some(rest.shapes.len());
-            }
-            rest.shapes.push(shape.clone());
-        }
-    }
-    let mut dropped_hints = 0;
-    if !layer.info.hints.is_empty() {
-        let len = layer.shapes.len();
-        let (mut stay, mut go) = (Vec::new(), Vec::new());
-        let in_map = |map: &[Option<usize>], i: usize| map.get(i).is_some_and(Option::is_some);
-        for h in layer.info.hints.iter() {
-            let refs = hint_shapes_on(h, &layer.shapes);
-            if refs.iter().all(|&i| i >= len || in_map(kept.as_slice(), i)) {
-                stay.push(h.clone());
-            } else if refs.iter().all(|&i| in_map(moved.as_slice(), i)) {
-                go.push(h.clone());
-            } else if glyphcraft_hinting::follows_nodes(h, &layer.shapes) {
-                // Kept on its nodes on the kept shapes; what sits on moved ones is unlinked or reported.
-                stay.push(h.clone());
-            } else {
-                dropped_hints += 1;
-            }
-        }
-        // `renumber_hints` reads the hints from the layer before the edit and from the new one.
-        let with_hints = |hints: &[Hint]| {
-            let mut l = layer.clone();
-            l.info.hints = hints.to_vec();
-            l
-        };
-        // A reference past the old shapes pointed at nothing before and is left as it is.
-        rest.info.hints = stay.clone();
-        renumber_hints(&with_hints(&stay), &mut rest, LayerSide::Foreground, glyph, &|i| kept.get(i).map_or(Some(i), |m| *m), &mut done.report);
-        done.insert(glyph, &layer.id, LayerSide::Foreground);
-        if !go.is_empty() {
-            part.info.hints = go.clone();
-            renumber_hints(&with_hints(&go), &mut part, LayerSide::Foreground, name, &|i| moved.get(i).copied().flatten(), &mut done.report);
-        }
-    }
-    Split { part, rest, dropped_hints }
-}
-
-fn component_from_selection(s: &mut Session, value: &Value) -> Result<Value> {
-    const ID: &str = "glyph.componentFromSelection";
-    let p = Params::new(ID, value)?;
-    let mut t = Targets::parse(&p)?;
-    if t.side != LayerSide::Foreground {
-        return Err(p.bad("works on the foreground of a layer"));
-    }
-    if !(t.points.is_empty() && t.segments.is_empty() && t.anchors.is_empty() && t.guides.is_empty() && t.annotations.is_empty()) {
-        return Err(p.bad("takes `shapes` only"));
-    }
-    let own = match p.opt_str("masters")? {
-        Some("own") => true,
-        None | Some("matching") => p.get("matchLayers") == Some(&Value::Bool(false)),
-        Some(_) => return Err(p.bad("`masters` must be \"matching\" or \"own\"")),
-    };
+    let t = Targets::parse(&p)?;
     let data = s.glyph_data()?;
-    let name = match p.opt_str("name")? {
-        Some(n) => n.to_string(),
-        None => suggested_part_name(s.font()?, &t.glyph),
-    };
-    if s.font()?.glyph(&name).is_some() {
-        return Err(p.bad(format!("there is already a glyph `{name}`: choose another name")));
+    let font = s.font()?;
+    if font.glyph(&t.glyph).is_none() {
+        return Err(p.bad(format!("there is no glyph `{}`", t.glyph)));
     }
-    let (layer_id, first, skipped, warnings, done) = s.edit("Component from Selection", |font| {
-        let mut done = Renumbered::default();
-        let (layer_id, first, width, part_layers, rewrites, skipped, warnings) = {
-            let r = t.resolve(font)?;
-            crate::check_unlocked(r.glyph)?;
-            let source = r.layer;
-            if !source.is_master_layer() {
-                return Err(p.bad(format!("layer `{}` is not a master layer: Component from Selection works on master layers", source.id)));
-            }
-            let picked: BTreeSet<usize> = if t.shapes.is_empty() {
-                source.shapes.iter().enumerate().filter(|(_, sh)| matches!(sh, Shape::Path(_) | Shape::Component(_))).map(|(i, _)| i).collect()
-            } else {
-                t.shapes.iter().copied().collect()
-            };
-            let Some(&first) = picked.first() else { return Err(p.bad("the layer has no paths or components to move")) };
-            for &i in &picked {
-                if !matches!(source.shapes.get(i), Some(Shape::Path(_) | Shape::Component(_))) {
-                    return Err(p.bad(format!("shape {i} is not a path or a component")));
-                }
-            }
-            let unlike = super::every_master::unlike(font, &t.glyph, &source.id);
-            let left = |m: &glyphcraft_model::Master, why: &str| json!({"layer": m.id, "name": font.master_label(m), "reason": why});
-            let glyph: &Glyph = r.glyph;
-            let (mut part_layers, mut rewrites, mut skipped, mut warnings) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-            for m in font.masters.iter() {
-                let Some(layer) = glyph.layer(&m.id) else {
-                    part_layers.push(Layer::new(m.id.as_str(), source.width));
-                    skipped.push(left(m, "the glyph has no layer for this master"));
-                    continue;
-                };
-                if own && layer.id != source.id {
-                    part_layers.push(Layer::new(m.id.as_str(), layer.width));
-                    continue;
-                }
-                if let Some((_, _, why)) = unlike.iter().find(|(id, _, _)| *id == m.id) {
-                    part_layers.push(Layer::new(m.id.as_str(), layer.width));
-                    skipped.push(left(m, why));
-                    continue;
-                }
-                let sp = split(layer, &picked, &name, &t.glyph, &mut done);
-                if sp.dropped_hints > 0 {
-                    warnings.push(format!("layer `{}`: {} hints linked moved and kept shapes and were removed", m.id, sp.dropped_hints));
-                }
-                part_layers.push(sp.part);
-                rewrites.push(sp.rest);
-            }
-            (source.id.clone(), first, source.width, part_layers, rewrites, skipped, warnings)
-        };
-        let index = glyphcraft_model::insertion_index(font, &data, &Glyph::new(name.as_str()));
-        font.add_glyph_at(index, &name, Vec::new(), width)?;
-        let mut part = font.glyph_mut(&name)?;
-        part.layers = part_layers;
-        // An underscore name makes a part that does not export (`components.underscoreNameNotExported`).
-        part.export = !name.starts_with('_');
-        drop(part);
-        let mut g = font.glyph_mut(&t.glyph)?;
-        for layer in rewrites {
-            if let Some(slot) = g.layers.iter_mut().find(|l| l.id == layer.id) {
-                *slot = layer;
-            }
-        }
-        Ok((layer_id, first, skipped, warnings, done))
-    })?;
-    s.hints_renumbered(done);
-    t.layer = Some(layer_id.clone());
-    t.shapes = vec![first];
-    Ok(json!({
-        "name": name,
-        "glyph": t.glyph,
-        "layer": layer_id,
-        "component": first,
-        "skipped": skipped,
-        "warnings": warnings,
-        "selection": t.to_json(),
-    }))
+    Ok(json!({"name": suggested_name(font, &data, &t.glyph, t.layer.as_deref(), &t.shapes)}))
 }
 
 #[cfg(test)]

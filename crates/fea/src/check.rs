@@ -538,12 +538,7 @@ impl Walk<'_> {
                 _ if !is_rule(kind) => continue,
                 _ => {}
             }
-            let group = match kind {
-                Kind::GsubIgnore => Kind::GsubType6,
-                Kind::GposIgnore => Kind::GposType8,
-                Kind::GsubType1 => Kind::GsubType2,
-                other => other,
-            };
+            let group = lookup_kind(kind);
             let joins = current.is_some_and(|(k, f)| k == group && f == flags);
             let mut added = 0;
             if !joins {
@@ -816,6 +811,17 @@ fn number(token: &Token) -> Option<u32> {
 
 fn is_negative(item: &NodeOrToken) -> bool {
     item.kind() == Kind::Number && item.token_text().is_some_and(|t| t.starts_with('-'))
+}
+
+/// The kind of the lookup a rule of `kind` goes to: rules of one such kind that stand together share a
+/// lookup. Single and multiple substitutions share one.
+pub(crate) fn lookup_kind(kind: Kind) -> Kind {
+    match kind {
+        Kind::GsubIgnore => Kind::GsubType6,
+        Kind::GposIgnore => Kind::GposType8,
+        Kind::GsubType1 => Kind::GsubType2,
+        other => other,
+    }
 }
 
 pub(crate) fn is_rule(kind: Kind) -> bool {

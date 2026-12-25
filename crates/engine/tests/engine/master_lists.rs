@@ -11,7 +11,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_io_ufo::{designspace, ufo};
 use glyphcraft_model::master_lists::{NAME_ENTRY, NAME_RECORDS, into_glyphs, into_ufo, is_list_part};
 use glyphcraft_model::plist::{Number, Str, Value as Plist};
-use glyphcraft_model::{Axis, Family, Font, Instance, Localized, Param, Property, PropertyValue, SourceFormat, Target};
+use glyphcraft_model::{Axis, Family, Font, Instance, Localized, Param, PerAxis, Property, PropertyValue, SourceFormat, Target};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 
@@ -132,7 +132,7 @@ fn files(key: &str, light: Option<&str>, bold: Option<&str>) -> BTreeMap<String,
 
 fn read(ufos: &BTreeMap<String, Files>) -> Font {
     let mut font = designspace::read(DOCUMENT, ufos).unwrap();
-    let entry = |(name, at): (&str, f64)| Instance { name: name.into(), location: vec![at], ..Instance::default() };
+    let entry = |(name, at): (&str, f64)| Instance { name: name.into(), location: PerAxis::as_read(vec![at]), ..Instance::default() };
     font.instances = Arc::new([("At Bold", 700.0), ("Between", 500.0)].map(entry).to_vec());
     font
 }
@@ -197,7 +197,7 @@ fn a_list_a_master_states_takes_the_place_of_the_fonts() {
                 // A copy of Bold.
                 let mut copied = font.clone();
                 let mut copy = copied.masters[1].clone();
-                (copy.id, copy.location) = ("copy".into(), vec![600.0]);
+                (copy.id, copy.location) = ("copy".into(), PerAxis::as_read(vec![600.0]));
                 Arc::make_mut(&mut copied.masters).push(copy);
                 assert_eq!(exported(&copied, &master("copy")), bolds, "a copy, {of}");
 
@@ -452,7 +452,7 @@ fn a_change_of_format_keeps_what_each_master_exports() {
     font.source.format = SourceFormat::Glyphs;
     font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
     let light = &mut Arc::make_mut(&mut font.masters)[0];
-    (light.name, light.location) = ("Light".into(), vec![300.0]);
+    (light.name, light.location) = ("Light".into(), PerAxis::as_read(vec![300.0]));
     let mut s = Session::new();
     s.add_document(font, None).unwrap();
     run(&mut s, "font.master.duplicate", json!({"masters": ["Light"], "axes": {"wght": 700}}));

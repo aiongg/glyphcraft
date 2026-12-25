@@ -12,7 +12,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
 use glyphcraft_model::shown_metrics::italic_entries;
-use glyphcraft_model::{Axis, Font, FontInfo, Glyph, Layer, MAX_COMPONENT_DEPTH, Master, MetricDef, Shape};
+use glyphcraft_model::{Axes, Font, FontInfo, Glyph, Layer, MAX_COMPONENT_DEPTH, Master, MetricDef, Shape};
 
 use crate::aligned::{alignment_off, derived_field, is_derived_field};
 use crate::eval::{Collect, Ctx, EvalError, LayerBounds, Read, centres_in_width, effective_key};
@@ -178,7 +178,7 @@ pub fn scan_glyph_with(font: &Font, interp: Option<&dyn LayerAt>, glyph: &Glyph)
 pub struct SyncCache {
     /// The font of the last update; the `Weak` keeps its address from being reused.
     font: Weak<Font>,
-    axes: Option<Arc<Vec<Axis>>>,
+    axes: Option<Axes>,
     info: Option<Arc<FontInfo>>,
     interpolating: bool,
     masters: Option<Arc<Vec<Master>>>,
@@ -310,7 +310,7 @@ impl SyncCache {
             return;
         }
         let same = self.interpolating == interpolating
-            && self.axes.as_ref().is_some_and(|a| Arc::ptr_eq(a, &font.axes))
+            && self.axes.as_ref().is_some_and(|a| a.shares(&font.axes))
             && (!interpolating || self.info.as_ref().is_some_and(|i| Arc::ptr_eq(i, &font.info)))
             // The font's `italicAngle` entries set the angle sidebearings are measured at.
             && self.info.as_ref().is_some_and(|i| Arc::ptr_eq(i, &font.info) || italic_entries(&i.params) == italic_entries(&font.info.params))
