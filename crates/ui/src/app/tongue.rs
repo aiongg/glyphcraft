@@ -70,7 +70,7 @@ pub fn catalogs(extra: Vec<Extra>) -> I18n {
     for problem in problems {
         log::warn!("translation catalog: {problem}");
     }
-    let _ = EXTRA.set(extra);
+    EXTRA.lock().unwrap_or_else(PoisonError::into_inner).extend(extra);
     i18n
 }
 
@@ -85,7 +85,7 @@ pub fn chosen(i18n: &I18n, settings: &UserSettings) -> Lang {
 /// somebody tries with `--language-file` counts as drawn. Looked up once: a font installed later counts from the next start.
 pub fn drawable(code: &str) -> bool {
     static KNOWN: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
-    if [SYSTEM, "en"].contains(&code) || EXTRA.get().is_some_and(|extra| extra.iter().any(|e| e.code == code)) {
+    if [SYSTEM, "en"].contains(&code) || EXTRA.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|e| e.code == code) {
         return true;
     }
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -422,8 +422,8 @@ fn isolated(text: &str, rtl: bool) -> String {
 fn backwards(code: &str) -> HashMap<String, Vec<String>> {
     let mut back: HashMap<String, Vec<String>> = HashMap::new();
     let forms = craft::i18n::plural_forms(code);
-    let given = EXTRA.get().map(Vec::as_slice).unwrap_or_default();
-    let given = given.iter().filter(|e| e.code == code).map(|e| e.text.as_str());
+    let extra = EXTRA.lock().unwrap_or_else(PoisonError::into_inner);
+    let given = extra.iter().filter(|e| e.code == code).map(|e| e.text.as_str());
     let embedded = CRAFT_I18N.iter().filter(|(of, ..)| *of == code).flat_map(|(_, shared, app)| [*shared, *app]);
     for text in embedded.chain(given) {
         for row in craft::i18n::catalog::parse(text, forms).0 {
@@ -439,7 +439,7 @@ fn backwards(code: &str) -> HashMap<String, Vec<String>> {
 }
 
 /// The catalogs of the command line, kept to be read backwards.
-static EXTRA: OnceLock<Vec<Extra>> = OnceLock::new();
+static EXTRA: Mutex<Vec<Extra>> = Mutex::new(Vec::new());
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]

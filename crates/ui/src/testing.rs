@@ -57,7 +57,8 @@ impl TestApp {
 
     /// The app over `session` with one Edit View tab showing, after its first frame.
     pub fn with(session: Session) -> TestApp {
-        let host = Arc::new(Host::builder(APP).build());
+        let i18n = crate::app::tongue::catalogs(Vec::new());
+        let host = Arc::new(Host::builder(APP).i18n(Arc::new(i18n)).lang(craft::i18n::Lang::EN).build());
         let mut app = GlyphCraftApp::with_edit_tab(session, host);
         app.line_work.at_once = true;
         TestApp::over(Frames::new(), app)
@@ -109,6 +110,9 @@ impl TestApp {
         if self.right_to_left {
             input.root.direction = craft::i18n::Direction::Rtl;
             crate::places::kit::way::set(input.root.direction);
+        }
+        if let Some(host) = input.host.take() {
+            self.frames.host(host);
         }
         self.frames.root(input.root);
         self.frames.commands(input.commands);
