@@ -291,15 +291,15 @@ fn two_canvases_join_their_texts_in_the_font() {
             let doc = Doc::none();
             // The words of a font without letters are read as they are written; how they look gets its default.
             let read = read_by(&held, &doc, false);
-            let look = |name: &str| read_by(&named_all(name), &doc, false).kept(&doc.font)["texts"][0].clone();
-            let mut known = [read.known.clone(), read.known.clone()];
+            let look = |name: &str| read_by(&named_all(name), &doc, false).mine()[0].clone();
+            let mut known = [read.known.to_vec(), read.known.to_vec()];
             for step in *steps {
-                let mine = [step.0, step.1].map(|names| json!({ "texts": names.split_whitespace().map(look).collect::<Vec<_>>() }));
+                let mine = [step.0, step.1].map(|names| names.split_whitespace().map(look).collect::<Vec<_>>());
                 let order: [usize; 4] = if left_first { [0, 1, 0, 1] } else { [1, 0, 1, 0] };
                 for side in order {
-                    let now = joined(&known[side], &mine[side], &held);
+                    let now = joined(&doc.font, &known[side], &mine[side], &held);
                     for (known, mine) in known.iter_mut().zip(&mine) {
-                        follow(known, mine, &held, &now);
+                        follow(&doc.font, known, mine, &held, &now);
                     }
                     held = now;
                 }
@@ -317,18 +317,18 @@ fn two_canvases_join_their_texts_in_the_font() {
 fn a_text_the_font_lost_by_itself_is_noted_again() {
     let doc = Doc::none();
     let stack = read_by(&named_all("a b"), &doc, false);
-    let texts = joined(&stack.known, &stack.kept(&doc.font), &named_all("c"));
+    let texts = stack.joined(&doc.font, &named_all("c"));
     let words: Vec<&str> = texts["texts"].as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap()).collect();
     assert_eq!(words, ["a", "b", "c"]);
 }
 
 #[test]
 fn a_word_nobody_wrote_goes_when_the_other_canvas_has_a_text() {
-    let given = json!({"text": "Thursday", "given": true});
-    let texts = joined(&[], &json!({"texts": [given]}), &named_all("a"));
-    assert_eq!(texts, named_all("a"));
-    let alone = json!({"texts": [given]});
-    assert_eq!(joined(&[], &alone, &Value::Null), alone);
+    let doc = Doc::none();
+    let alone = json!({"texts": [{"text": "Thursday", "given": true}]});
+    let stack = read_by(&alone, &doc, false);
+    assert_eq!(stack.joined(&doc.font, &named_all("a")), named_all("a"));
+    assert_eq!(stack.joined(&doc.font, &Value::Null), alone);
 }
 
 /// The window with Edit on one side and Weights on the other, over [`font`] in a file in `dir`, and with
@@ -500,6 +500,42 @@ fn texts_a_font_refuses_are_said() {
         assert!(t.app.status.contains("cannot be kept in"), "{command}: {}", t.app.status);
     }
     assert!(path.exists() && !t.app.session.active().unwrap().modified());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The font refuses the texts of a second side that goes: that is said, and they show in the next second side. Once the font takes them
+/// it has them.
+#[test]
+fn texts_that_are_refused_as_their_side_goes_are_not_lost() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-edit-kept-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut t = typed_in(&dir, false, false);
+    go(&mut t, json!({"place": "edit", "glyph": "n", "fit": false, "second": true}));
+    t.frames(4);
+    type_on(&mut t, true, "nono");
+    let has = |t: &TestApp| words(t.edit(true).texts()).iter().any(|text| text.contains("nono"));
+    let there = |t: &TestApp| {
+        let doc = t.app.session.active().unwrap().id;
+        t.app.view.state.doc(doc).unwrap().desk(true).edit().is_some()
+    };
+    run(&mut t, "font.record.set", json!({"name": RECORD, "value": 1}));
+    t.app.status.clear();
+    t.beside(None);
+    assert!(t.app.status.contains("cannot be kept in"), "{}", t.app.status);
+    t.frames(3);
+    t.beside(Some(("edit", crate::places::frame::arrange::Beside::Right)));
+    t.frames(4);
+    assert!(has(&t), "{:?}", words(t.edit(true).texts()));
+
+    t.beside(None);
+    t.frames(3);
+    assert!(there(&t), "still refused");
+    run(&mut t, "font.record.remove", json!({"name": RECORD}));
+    run(&mut t, "file.save", json!({"strict": false}));
+    let texts = noted_in(&t).remove(0).unwrap();
+    assert!(["hoho", "nono"].iter().all(|words| texts.iter().any(|text| text.contains(words))), "{texts:?}");
+    go(&mut t, json!({"place": "glyphs"}));
+    assert!(!there(&t), "the font has them");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

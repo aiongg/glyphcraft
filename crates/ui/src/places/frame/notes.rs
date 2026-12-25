@@ -4,7 +4,8 @@
 //! Every open font gets the notes of every place of the window and the texts of each side
 //!
 //! - before a command runs that can write a font ([`before_command`]), whichever font, place and side show then;
-//! - when a place goes: its side, the arrangement it stood in ([`Places::leave`]), or the window ([`give`]).
+//! - when a place goes: its side, the arrangement it stood in ([`Places::leave`]), or the window ([`give`]). The texts of a second
+//!   side go into the fonts at once ([`give_second`]), for the state lets go of them.
 //!
 //! Two of them can note under one name. Each reads the font as the one before it left it and adds its own, and the texts of both sides
 //! are told what the font took ([`EditAct::Noted`]).
@@ -17,7 +18,7 @@ use serde_json::Value;
 use super::{Places, Slot};
 use crate::app::notices::Told;
 use crate::app::{GlyphCraftApp, plain_text};
-use crate::places::edit::texts::{RECORD, joined};
+use crate::places::edit::texts::RECORD;
 
 craft::ui::words! {
     /// What is said of notes a font does not take.
@@ -85,13 +86,31 @@ impl Places {
             }
         }
         self.leaving.clear();
-        let told = refused?;
-        app.status.clone_from(&told.english);
-        app.status_failed = true;
-        let words = told.english.clone();
-        app.told = Some(told);
-        Some(words)
+        refused.map(|told| say(app, told))
     }
+}
+
+/// Says in the status line that a font did not take something. Gives the words.
+pub(super) fn say(app: &mut GlyphCraftApp, told: Told) -> String {
+    app.status.clone_from(&told.english);
+    app.status_failed = true;
+    let words = told.english.clone();
+    app.told = Some(told);
+    words
+}
+
+/// Gives every open font the texts of Edit on a second side that is gone. Returns the fonts that do not take them, and what to say of
+/// the last one.
+pub(super) fn give_second(app: &mut GlyphCraftApp) -> (Vec<u64>, Option<Told>) {
+    let fonts: Vec<u64> = app.session.documents().iter().map(|doc| doc.id).collect();
+    let (mut refused, mut told) = (Vec::new(), None);
+    for id in fonts {
+        if let Some(why) = give_texts(app, id, true) {
+            refused.push(id);
+            told = Some(why);
+        }
+    }
+    (refused, told)
 }
 
 /// Puts `value` under `name` into the font `id`. Gives what to say where the font does not take it.
@@ -106,14 +125,16 @@ fn note(app: &mut GlyphCraftApp, id: u64, name: &str, value: &Value) -> Option<T
     })
 }
 
-/// Gives the font `id` the texts of Edit on one side, where the person changed something about them. The state has them for as long as the
-/// font is open, whatever shows there.
-pub(super) fn give_texts(app: &mut GlyphCraftApp, id: u64, second: bool) -> Option<Told> {
+/// Gives the font `id` the texts of Edit on one side, where the person changed something about them. The state has them whatever shows
+/// there, and those of a side that is gone only where the font refused them ([`Action::Arranged`]).
+fn give_texts(app: &mut GlyphCraftApp, id: u64, second: bool) -> Option<Told> {
+    app.view.state.doc(id)?.desk(second).edit()?;
+    // They are written with the names and places of the font as it is.
+    app.hear();
     let doc = app.session.documents().iter().find(|doc| doc.id == id)?;
-    let texts = app.view.state.doc(id)?.desk(second).edit().map(Edit::texts)?;
-    let mine = texts.noted(&doc.font)?;
+    let texts = app.view.state.doc(id)?.desk(second).edit().map(Edit::texts).filter(|texts| texts.is_changed())?;
     let before = font_record::get(&doc.font, RECORD).map(|(_, value)| value).unwrap_or_default();
-    let now = joined(&texts.known, &mine, &before);
+    let now = texts.joined(&doc.font, &before);
     let refused = note(app, id, RECORD, &now);
     if refused.is_none() {
         for second in [false, true] {

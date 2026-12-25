@@ -81,7 +81,7 @@ fn a_copy_opens_in_its_letter_level_by_level_and_closes_the_same_way() {
 fn the_linked_side_shows_the_letter() {
     let mut window = opened(&both());
     window.layout = Layout { second: Some(Shown::Screen), linked: true, ..alone(Shown::Edit) };
-    window.act(&Action::Arranged { second_is_new: true, links: true });
+    window.act(&Action::Arranged { second_is_new: true, links: true, refused: Vec::new() });
     assert_eq!((&**window.desk(false).glyph(), &**window.desk(true).glyph()), ("D", "A"));
 }
 

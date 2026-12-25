@@ -115,7 +115,8 @@ impl Desk {
         self.visit = visit;
     }
 
-    /// What Edit has here, also while another screen shows. `None` before Edit showed in this font.
+    /// What Edit has here, also while another screen shows. `None` before Edit showed in this font. The second side has it for as
+    /// long as there is one, and longer only in a font that did not take its texts ([`Action::Arranged`]).
     pub fn edit(&self) -> Option<&Edit> {
         self.edit.as_deref()
     }
@@ -201,14 +202,17 @@ pub enum Action {
     Closed {
         doc: DocId,
     },
-    /// The window shows other things where ([`Facts::layout`] has it as it is now).
+    /// The window shows other things where ([`Facts::layout`] has it as it is now). A second side that is gone takes its Edit
+    /// along in every font, so the fonts are given its texts before.
     Arranged {
         /// There was no second side: it begins as the first one is.
         second_is_new: bool,
         /// The sides are linked from now on.
         links: bool,
+        /// The fonts that did not take the texts of the second side that is gone. They wait there for the next second side.
+        refused: Vec<DocId>,
     },
-    /// The Edit of the second side goes on in the first one, which has none.
+    /// The Edit of the second side goes on in the first one, in each font in which that has none.
     EditGoesOver,
     /// A side goes to a place on the axes, also to where it stands: that counts as well ([`Desk::visit`]). In Edit a line does
     /// ([`EditAct::Move`]).
@@ -288,11 +292,14 @@ impl State {
             Action::Closed { doc } => {
                 docs.remove(doc);
             }
-            Action::Arranged { second_is_new, links } => {
-                for doc in docs.values_mut() {
+            Action::Arranged { second_is_new, links, refused } => {
+                for (id, doc) in docs.iter_mut() {
+                    let [first, other] = &mut doc.desks;
                     if *second_is_new {
-                        let [first, other] = &mut doc.desks;
-                        *other = Desk { edit: None, ..first.clone() };
+                        *other = Desk { edit: other.edit.take(), ..first.clone() };
+                    }
+                    if layout.second.is_none() && !refused.contains(id) {
+                        other.edit = None;
                     }
                     doc.follow(layout, ids, true);
                     if *links && layout.linked && layout.second.is_some() {

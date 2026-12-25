@@ -93,7 +93,7 @@ fn a_screen_begins_where_the_one_before_it_was() {
     window.edit(EditAct::Hold { spot, letter: Some("B".into()) });
     let arrange = |window: &mut Window, layout, second_is_new, links| {
         window.layout = layout;
-        window.act(&Action::Arranged { second_is_new, links });
+        window.act(&Action::Arranged { second_is_new, links, refused: Vec::new() });
     };
     arrange(&mut window, alone(Screen), false, false);
     window.act(&Action::Go { doc: DOC, second: false, to: at(&[400.0]), visit: None });
@@ -114,7 +114,7 @@ fn edit_goes_over_to_a_first_side_that_has_none() {
     let mut window = window(alone(Edit));
     let own = window.text(0);
     window.layout = beside(Edit, Edit, false);
-    window.act(&Action::Arranged { second_is_new: true, links: false });
+    window.act(&Action::Arranged { second_is_new: true, links: false, refused: Vec::new() });
     window.act(&Action::Texts { doc: DOC, second: true, texts: vec![Text::new(letters("C"), at(&[400.0]), 80.0)], own: None, given: false });
     window.act(&Action::EditGoesOver);
     assert_eq!((window.text(0), window.desk(true).edit().is_some()), (own, true));
@@ -128,6 +128,27 @@ fn edit_goes_over_to_a_first_side_that_has_none() {
     window.layout = alone(Edit);
     window.act(&Action::EditGoesOver);
     assert_eq!((read(&window)[0].clone(), window.desk(true).edit().is_some()), ((400.0, "C".to_string()), false));
+}
+
+/// A second side that goes takes its Edit along, but in a font that refused its texts they wait for the next second side.
+#[test]
+fn the_texts_of_a_second_side_go_with_it_unless_the_font_refused_them() {
+    use Shown::{Edit, Screen};
+    for refused in [vec![], vec![DOC]] {
+        let mut window = window(beside(Edit, Edit, false));
+        window.act(&Action::Texts { doc: DOC, second: true, texts: vec![Text::new(letters("C"), at(&[400.0]), 80.0)], own: None, given: false });
+        let texts = |window: &Window| window.desk(true).edit().map(|edit| edit.texts().mine()[0].id);
+        let there = texts(&window).filter(|_| !refused.is_empty());
+        window.layout = alone(Edit);
+        window.act(&Action::Arranged { second_is_new: false, links: false, refused: refused.clone() });
+        assert_eq!(texts(&window), there, "{refused:?}");
+        for second in [Screen, Edit] {
+            window.layout = beside(Edit, second, false);
+            window.act(&Action::Arranged { second_is_new: second == Screen, links: false, refused: Vec::new() });
+            assert_eq!(texts(&window), there, "{refused:?}, a second side again");
+        }
+        assert_eq!(read(&window)[1], if there.is_some() { (400.0, "C".to_string()) } else { (100.0, "A".to_string()) });
+    }
 }
 
 fn hold(text: TextId, letter: &str) -> EditAct {
@@ -160,7 +181,7 @@ fn a_letter_goes_over_to_the_linked_side_and_not_back() {
     // Two that show Edit: as they are linked the first one leads.
     window.layout = beside(Edit, Edit, true);
     window.act(&Action::Texts { doc: DOC, second: true, texts: vec![Text::new(letters("A"), at(&[400.0]), 80.0)], own: None, given: false });
-    window.act(&Action::Arranged { second_is_new: false, links: true });
+    window.act(&Action::Arranged { second_is_new: false, links: true, refused: Vec::new() });
     assert_eq!(window.desk(true).edit().unwrap().waits(), Some(&Waits::Letter("C".into())));
 }
 
@@ -176,7 +197,7 @@ fn an_edit_without_texts_has_a_place_and_a_letter() {
     window.act(&Action::Glyph { doc: DOC, second: true, glyph: "B".into(), one: false, passes: true });
     assert_eq!(read(&window), sides((400.0, "B"), (400.0, "B")));
     window.layout = alone(Screen);
-    window.act(&Action::Arranged { second_is_new: false, links: false });
+    window.act(&Action::Arranged { second_is_new: false, links: false, refused: Vec::new() });
     assert_eq!(read(&window)[0], (400.0, "B".to_string()), "the first side stays where it was led");
 }
 

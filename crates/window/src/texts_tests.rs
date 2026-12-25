@@ -6,11 +6,13 @@ use std::sync::Arc;
 
 use glyphcraft_model::Font;
 use glyphcraft_textlayout::Item;
+use serde_json::{Value, json};
 
 use crate::edit::EditAct;
 use crate::stand::Stand;
-use crate::testing::{Window, at, font};
+use crate::testing::{DOC, Window, alone, at, font, letters, with_glyphs};
 use crate::texts::{Offer, Own, RowId, Text, TextId};
+use crate::{Action, Layout, Shown};
 
 /// Edit over `font` with one line, whose rows stand at `places`: a letter each.
 fn line(font: &Arc<Font>, places: &[&[f64]]) -> (Window, TextId) {
@@ -203,4 +205,102 @@ fn letters_that_go_with_a_step_of_the_font_are_none_of_the_texts() {
     assert!(window.stack().get(text).unwrap().items.items().starts_with(&new) && window.row(text, 0) != window.row(text, 1));
     assert_eq!((window.stack().is_next(false, 0), window.stack().rewritten()), (false, written));
     assert!(!window.edit(instead(90..95)), "there is no such place");
+}
+
+/// Each side notes its texts in the font, which holds `there`, as a save has them do. Gives what the font holds then.
+fn saved(window: &mut Window, there: &Value) -> Value {
+    let mut there = there.clone();
+    for second in [false, true] {
+        let texts = window.desk(second).edit().map(|edit| edit.texts()).filter(|texts| texts.is_changed());
+        let Some(now) = texts.map(|texts| texts.joined(&window.font, &there)) else { continue };
+        for second in [false, true] {
+            window.act(&Action::Edit { doc: DOC, second, act: EditAct::Noted { before: there.clone(), now: now.clone() } });
+        }
+        there = now;
+    }
+    there
+}
+
+/// Two sides show the lines of one font. One of them is written in or taken out in the first side, and the font changes so that the
+/// lines are saved in another way: the font holds what the first side shows, and no line in the way it was saved before. That is so
+/// too where the other side has the lines in another size, or is gone.
+#[test]
+fn a_line_changed_on_one_side_is_not_brought_back_by_the_other() {
+    let glyphs = |font: &Font, first: &str| Arc::new(with_glyphs(font, &[(first, &[]), ("B", &[]), ("C", &[])]));
+    let axes = &["wght", "opsz"][..];
+    let before = glyphs(&font(axes, &[&[100.0, 18.0], &[900.0, 18.0]]), "A");
+    let changes: [(&str, Arc<Font>, &[(&str, &str)]); 3] = [
+        ("a master is moved", glyphs(&font(axes, &[&[100.0, 18.0], &[700.0, 18.0]]), "A"), &[]),
+        ("an axis is taken out", glyphs(&font(&["wght"], &[&[100.0], &[900.0]]), "A"), &[]),
+        ("a letter gets another name", glyphs(&before, "D"), &[("A", "D")]),
+    ];
+    let sorted = |texts: &Value| {
+        let mut all: Vec<String> = texts["texts"].as_array().unwrap().iter().map(Value::to_string).collect();
+        all.sort_unstable();
+        all
+    };
+    for (what, after, renames) in changes {
+        for (done, first, open) in (0..12).map(|i| (["left alone", "written in", "taken out"][i % 3], i % 2 == 0, i < 6)) {
+            let what = format!("{what}, a line is {done}, before that: {first}, the other side is there: {open}");
+            let mut window = Window::new(&before);
+            window.layout = Layout { first: Shown::Edit, second: Some(Shown::Edit), linked: false };
+            let texts =
+                vec![Text::new(letters("A"), Stand::at_master(&before, "m1").unwrap(), 80.0), Text::new(letters("B"), at(&[400.0, 40.0]), 80.0)];
+            window.texts(texts.clone());
+            let own = window.stack().kept(&before);
+            for second in [false, true] {
+                window.act(&Action::Texts { doc: DOC, second, texts: texts.clone(), own: Some(own.clone()), given: false });
+            }
+            window.act(&Action::Edit { doc: DOC, second: true, act: EditAct::Fit { from: 80.0, to: 120.0 } });
+            if !open {
+                window.layout = alone(Shown::Edit);
+                window.act(&Action::Arranged { second_is_new: false, links: false, refused: Vec::new() });
+            }
+            let act = |window: &mut Window| {
+                let text = window.text(0);
+                match done {
+                    "written in" => window.edit(EditAct::Write { text, range: 0..0, items: letters("C") }),
+                    "taken out" => window.edit(EditAct::Remove(text)),
+                    _ => false,
+                }
+            };
+            if first {
+                act(&mut window);
+            }
+            window.tell(&before, &after, renames, false);
+            if !first {
+                act(&mut window);
+            }
+            let there = saved(&mut window, &own);
+            assert_eq!(sorted(&there), sorted(&window.stack().kept(&after)), "{what}");
+            let there = saved(&mut window, &there);
+            assert_eq!(sorted(&there), sorted(&window.stack().kept(&after)), "{what}, saved again");
+            if open {
+                // The other line, taken out in the other side.
+                let other = window.desk(true).edit().unwrap().texts().mine()[1].id;
+                window.act(&Action::Edit { doc: DOC, second: true, act: EditAct::Remove(other) });
+                let line = window.stack().mine().last().unwrap().saved(&after);
+                let now = saved(&mut window, &there);
+                assert_eq!(sorted(&now).len(), sorted(&there).len() - 1, "{what}, and the other line goes");
+                assert!(!sorted(&now).contains(&line.to_string()), "{what}, and the other line goes");
+                assert_eq!(sorted(&saved(&mut window, &now)), sorted(&now), "{what}, and stays away");
+            }
+        }
+    }
+}
+
+/// A size that fits the paper is no change of the person's: the font keeps the size it had, also where a letter got another name.
+#[test]
+fn a_size_that_fits_is_not_saved_with_another_change() {
+    let before = Arc::new(with_glyphs(&font(&[], &[&[]]), &[("A", &[])]));
+    let after = Arc::new(with_glyphs(&before, &[("B", &[])]));
+    let mut window = Window::new(&before);
+    let texts = vec![Text::new(letters("A"), Stand::default(), 80.0)];
+    window.texts(texts.clone());
+    let own = window.stack().kept(&before);
+    window.act(&Action::Texts { doc: DOC, second: false, texts, own: Some(own.clone()), given: false });
+    window.edit(EditAct::Fit { from: 80.0, to: 120.0 });
+    window.tell(&before, &after, &[("A", "B")], false);
+    let line = saved(&mut window, &own)["texts"][0].clone();
+    assert_eq!((&line["size"], line["text"] == own["texts"][0]["text"]), (&json!(80.0), false));
 }

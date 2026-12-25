@@ -115,14 +115,13 @@ impl Places {
         let layout = self.layout();
         let before = std::mem::replace(&mut app.view.layout, layout);
         let second_is_new = before.second.is_none() && layout.second.is_some();
-        if second_is_new {
-            // The texts of the second side that was there before go now.
-            let fonts: Vec<u64> = app.session.documents().iter().map(|doc| doc.id).collect();
-            for id in fonts {
-                notes::give_texts(app, id, true);
-            }
+        // The state lets go of the texts of a second side that is gone, but for those that a font refuses. That is said as the side goes
+        // and before each save, and not whenever something else shows.
+        let (refused, told) = if layout.second.is_none() { notes::give_second(app) } else { (Vec::new(), None) };
+        if let Some(told) = told.filter(|_| before.second.is_some()) {
+            notes::say(app, told);
         }
-        app.act(&Action::Arranged { second_is_new, links });
+        app.act(&Action::Arranged { second_is_new, links, refused });
     }
 
     /// Links the second side to the first one, or lets it stand by itself where it is. The second side takes the letter of the first

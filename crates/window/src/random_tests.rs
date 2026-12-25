@@ -198,7 +198,7 @@ impl Run {
             self.act(0, Action::EditGoesOver);
         }
         let (second_is_new, links) = (old.second.is_none() && new.second.is_some(), new.linked && !old.linked);
-        self.act(0, Action::Arranged { second_is_new, links });
+        self.act(0, Action::Arranged { second_is_new, links, refused: Vec::new() });
         self.give_texts();
     }
 
@@ -479,6 +479,7 @@ impl Run {
                         "{self}: a linked side stands elsewhere"
                     );
                 }
+                assert!(desk.edit().is_none() || self.layout.shown(second).is_some(), "{self}: a side that is gone has texts");
                 let Some(edit) = desk.edit() else { continue };
                 if self.layout.shown(second) == Some(Shown::Edit) {
                     assert_eq!(Some(desk.at()), edit.stand(), "{self}: a side does not stand as its line does");
