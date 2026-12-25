@@ -27,8 +27,8 @@ use super::merged_layers::{leave_out_crowded, left_out};
 use super::shared::document_index;
 use super::style_links::{StyleLinks, is_name, with_warnings};
 use super::*;
-use crate::EngineError;
 use crate::params::Params;
+use crate::{EngineError, Told};
 
 /// Most rows `compareFonts.diff` returns; past it the result says `truncated`.
 pub const MAX_DIFF_ROWS: usize = 100_000;

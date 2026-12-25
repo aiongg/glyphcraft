@@ -42,8 +42,8 @@ use super::node::differs;
 use super::same_look::{Look, look};
 use super::shared::hint_shapes_on;
 use super::*;
-use crate::followed;
 use crate::params::{Params, Targets};
+use crate::{Told, followed};
 
 const PART: &str = "_part.";
 /// Most equal drawings of a glyph that are linked in one step.
