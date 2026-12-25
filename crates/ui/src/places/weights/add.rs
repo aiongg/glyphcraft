@@ -160,13 +160,23 @@ fn or_style(doc: &Doc, plan: Plan, from: f64, heavier: bool) -> Plan {
     let beside = |i: &Instance| {
         (0..font.axes.len()).any(|k| k != axis && (axes::design_value(&i.location, k) - axes::design_value(&start.location, k)).abs() >= APART)
     };
-    let number = |i: &Instance| axes::instance_axis_value(font, axis, i);
-    let is_it = |i: &Instance| (number(i) - plan.class).abs() < 0.5 || (at(i) - plan.at).abs() < APART;
+    let map = axes::mapping(font, axis);
+    let ends = map.pairs().iter().fold((f64::MAX, f64::MIN), |(low, high), (_, d)| (low.min(*d), high.max(*d)));
+    // Past its ends a map gives no number: there it is the one the style states, if that lies past them too.
+    let number = |i: &Instance| match at(i) {
+        v if v > ends.1 => axes::instance_stated_value(font, axis, i).filter(|n| *n > map.maximum()),
+        v if v < ends.0 => axes::instance_stated_value(font, axis, i).filter(|n| *n < map.minimum()),
+        _ => Some(axes::instance_axis_value(font, axis, i)),
+    };
+    let is_it = |i: &Instance| number(i).is_some_and(|n| (n - plan.class).abs() < 0.5) || (at(i) - plan.at).abs() < APART;
     let styles = font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none() && !i.name.trim().is_empty());
     let found = styles.filter(|(_, i)| !beside(i) && past(from, at(i), heavier) && is_it(i));
     let off = |i: &Instance| (at(i) - plan.at).abs();
     match found.min_by(|(_, a), (_, b)| off(a).total_cmp(&off(b))) {
-        Some((n, i)) => Plan { name: i.name.clone(), class: number(i).clamp(1.0, 1000.0), at: at(i), style: Some(n), how: plan.how },
+        Some((n, i)) => {
+            let class = number(i).unwrap_or(plan.class).clamp(1.0, 1000.0);
+            Plan { name: i.name.clone(), class, at: at(i), style: Some(n), how: plan.how }
+        }
         None => plan,
     }
 }

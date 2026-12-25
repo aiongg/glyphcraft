@@ -69,6 +69,7 @@ craft::ui::words! {
         in_order: template "glyphcraftCompatibility.inOrder" = "{heavy} is no bolder than {light}";
         would_be: template "glyphcraftCompatibility.wouldBe" = "{heavy} would be no bolder than {light}";
         unlike: "glyphcraftCompatibility.unlike" = "No letter shows how it should change";
+        no_part: template "glyphcraftCompatibility.noPart" = "{part} is not drawn in {weight}";
         check: "glyphcraftCompatibility.check" = "Check Again";
         grid: "glyphcraftCompatibility.grid" = "Show in Grid";
         next: "glyphcraftCompatibility.next" = "Next Problem";
@@ -139,6 +140,7 @@ fn reason(why: &Why, words: &CompatWords, name: impl Fn(&str) -> String) -> Stri
             let [light, heavy] = two(light, heavy);
             words.would_be.fill(&[("light", &light), ("heavy", &heavy)])
         }
+        Why::Part { part, weight } => words.no_part.fill(&[("part", part), ("weight", &name(weight))]),
     }
 }
 
