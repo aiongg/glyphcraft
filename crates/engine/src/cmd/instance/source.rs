@@ -1336,6 +1336,27 @@ impl Drop for Scratch {
 mod tests {
     use super::*;
 
+    /// The rows and flags of an entry add up with the font's, also in a UFO, where a master's list stands by itself.
+    #[test]
+    fn the_name_records_and_flags_of_an_entry_go_beside_the_fonts() {
+        use glyphcraft_model::Param;
+        let row = |text: &str| Param::new("Name Table Entry", PValue::String(text.into()));
+        let flag = |on: i64| Param::new("Use Typo Metrics", PValue::Number(Number::int(on)));
+        let mut inst = Instance { name: "Rows".into(), ..Default::default() };
+        inst.params.0.extend([row("301; One"), row("302; Two"), flag(0)]);
+        let mut f = Font::new("Rows");
+        f.source.format = SourceFormat::Ufo;
+        std::sync::Arc::make_mut(&mut f.info).params.0.extend([row("300; Font"), flag(1)]);
+        custom_params(&mut f, &inst, "Rows", &mut Vec::new());
+        let id = f.masters[0].id.clone();
+        let info = String::from_utf8(glyphcraft_io_ufo::ufo::write_built(&f, &id).unwrap()["fontinfo.plist"].clone()).unwrap();
+        for text in ["Font", "One", "Two"] {
+            assert_eq!(info.matches(&format!("<string>{text}</string>")).count(), 1, "{text}: {info}");
+        }
+        let info: String = info.split_whitespace().collect();
+        assert!(info.contains("<key>openTypeOS2Selection</key><array><integer>7</integer></array>"), "{info}");
+    }
+
     /// glyphsLib's `test_rename_glyphs_components` and `test_rename_glyphs_missing_glyph_warns_and_skips`.
     #[test]
     fn rename_glyphs_takes_the_components_of_the_renamed_glyphs_along() {

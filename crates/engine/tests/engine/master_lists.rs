@@ -56,7 +56,7 @@ struct Lists {
 fn exported(font: &Font, target: &Target) -> Lists {
     let info = derive(&resolve(font, target).unwrap(), "", &mut Vec::new());
     let mut names: Vec<String> =
-        info.names.iter().filter(|r| r.id >= 256 || r.id == 1 && r.language != 0x409).map(|r| format!("{} {}", r.id, r.text)).collect();
+        info.names.iter().filter(|r| r.id >= 256 || [1, 9].contains(&r.id) && r.language != 0x409).map(|r| format!("{} {}", r.id, r.text)).collect();
     names.sort();
     Lists {
         pages: info.code_pages.iter().flatten().copied().collect(),
@@ -100,11 +100,15 @@ fn kinds() -> Vec<Kind> {
         kind(bits, selection(&[7]), selection(&[8])),
         kind(bits, selection(&[7, 9]), selection(&[8])),
         kind(bits, selection(&[7, 8, 9]), selection(&[7])),
-        // Records are rows of their own (300, 301) or a language of the family name (1).
+        // Records are rows of their own (300, 301) or a language of the family name (1) or of the designer (9), whom both files
+        // name alike.
         kind(records, names(&[(300, 1033, "Light")]), names(&[(301, 1033, "Bold")])),
         kind(records, names(&[(300, 1033, "Light"), (1, 1036, "Famille")]), names(&[(301, 1033, "Bold")])),
         kind(records, names(&[(300, 1033, "Light")]), names(&[(1, 1036, "Famille")])),
         kind(records, names(&[(300, 1033, "Light"), (301, 1033, "Both")]), names(&[(301, 1033, "Both")])),
+        kind(records, names(&[(9, 1036, "Dessin"), (300, 1033, "Light")]), names(&[(301, 1033, "Bold")])),
+        kind(records, names(&[(300, 1033, "Light")]), names(&[(9, 1036, "Dessin")])),
+        kind(records, names(&[(9, 1036, "Dessin"), (9, 1031, "Entwurf")]), names(&[(9, 1036, "Dessin")])),
     ]
 }
 
@@ -117,7 +121,8 @@ fn files(key: &str, light: Option<&str>, bold: Option<&str>) -> BTreeMap<String,
         let stated = items.map(|items| format!("<key>{key}</key><array>{items}</array>")).unwrap_or_default();
         let info = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>familyName</key><string>Duo</string>\
-             <key>styleName</key><string>{style}</string><key>unitsPerEm</key><integer>1000</integer>{stated}</dict></plist>"
+             <key>styleName</key><string>{style}</string><key>unitsPerEm</key><integer>1000</integer>\
+             <key>openTypeNameDesigner</key><string>Bo</string>{stated}</dict></plist>"
         );
         files.insert("fontinfo.plist".into(), info.into_bytes());
         (format!("Duo-{style}.ufo"), files)
@@ -201,7 +206,7 @@ fn a_list_a_master_states_takes_the_place_of_the_fonts() {
                 let mut without = font.clone();
                 let info = Arc::make_mut(&mut without.info);
                 info.params.0.retain(|p| !is_part(p));
-                info.properties.remove("familyNames");
+                ["familyNames", "designers"].map(|key| info.properties.remove(key));
                 let left = if bold.is_some() { bolds.clone() } else { Lists::default() };
                 // A list that says the same as the font's is not stated twice.
                 if bold.map(|b| &b.1) != light.map(|l| &l.1) {
@@ -213,7 +218,7 @@ fn a_list_a_master_states_takes_the_place_of_the_fonts() {
                 let mut without = font.clone();
                 let own = &mut Arc::make_mut(&mut without.masters)[1];
                 own.params.0.retain(|p| !is_part(p));
-                own.properties.remove("familyNames");
+                ["familyNames", "designers"].map(|key| own.properties.remove(key));
                 assert_eq!(lists(&without), (fonts.clone(), fonts.clone()), "without Bold's, {of}");
                 assert_eq!(lists(&reread(&without)), (fonts.clone(), fonts.clone()), "without Bold's, saved, {of}");
             }
@@ -251,12 +256,85 @@ fn an_older_native_file_reads_as_its_masters_state_and_names_what_gives_way() {
     let bold = resolve(&font, &master("bold")).unwrap();
     assert_eq!(exported(&font, &master("bold")).pages, [0, 1, 2]);
     assert!(bold.notes.iter().any(|note| note.contains("`Bold` take the place")), "{:?}", bold.notes);
-    let written = |font: &Font, key: &str| stated(&designspace::write(font).unwrap().ufos, key);
+    let written = |font: &Font, key: &str| {
+        let out = designspace::write(font).unwrap();
+        for ufo in out.ufos.values() {
+            let lib = ufo.get("lib.plist").map(|lib| String::from_utf8_lossy(lib)).unwrap_or_default();
+            assert!(!lib.contains("com.glyphcraft.master."), "an unedited master needs no record of ours: {lib}");
+        }
+        stated(&out.ufos, key)
+    };
+    assert_eq!(written(&font, "openTypeOS2CodePageRanges"), stated(&ufos, "openTypeOS2CodePageRanges"));
+    // A bit that both lists have and no code page stands for is not in Bold's part of the file: the list lacks it, which a
+    // note says, and the unedited file keeps it.
+    let (font, ufos) = older("openTypeOS2CodePageRanges", &integers(&[0, 1, 29]), &integers(&[0, 1, 2, 29]));
+    assert_eq!(exported(&font, &master("bold")).pages, [0, 1, 2]);
+    let bold = resolve(&font, &master("bold")).unwrap();
+    assert!(bold.notes.iter().any(|note| note.contains("`Bold` take the place")), "{:?}", bold.notes);
     assert_eq!(written(&font, "openTypeOS2CodePageRanges"), stated(&ufos, "openTypeOS2CodePageRanges"));
     // What a file of that version cannot tell reads as it did.
     let (font, ufos) = older("openTypeOS2Selection", &integers(&[7]), &integers(&[8]));
     assert_eq!(exported(&font, &master("bold")).selection, [7, 8]);
     assert_eq!(written(&font, "openTypeOS2Selection"), stated(&ufos, "openTypeOS2Selection"), "the file of an unedited Bold stays");
+}
+
+/// A name that only Light's file has is the font's: Bold follows an edit of it, whatever records its own file states, and
+/// its file does not get a copy.
+#[test]
+fn a_name_a_master_does_not_state_follows_the_fonts() {
+    let record = |id: u32, language: u32, text: &str| {
+        format!(
+            "<dict><key>encodingID</key><integer>1</integer><key>languageID</key><integer>{language}</integer><key>nameID</key>\
+             <integer>{id}</integer><key>platformID</key><integer>3</integer><key>string</key><string>{text}</string></dict>"
+        )
+    };
+    let mut ufos = files("openTypeNameRecords", Some(&record(0, 1036, "Droits")), Some(&record(300, 1033, "Bold")));
+    let light = ufos.get_mut("Duo-Light.ufo").unwrap().get_mut("fontinfo.plist").unwrap();
+    let text = String::from_utf8(light.clone()).unwrap();
+    *light = text.replace("<dict><key>familyName</key>", "<dict><key>copyright</key><string>Old</string><key>familyName</key>").into_bytes();
+    let copyrights = |font: &Font, of: &str| -> Vec<(u16, String)> {
+        let info = derive(&resolve(font, &master(of)).unwrap(), "", &mut Vec::new());
+        info.names.iter().filter(|r| r.id == 0).map(|r| (r.language, r.text.clone())).collect()
+    };
+    let mut font = read(&ufos);
+    font.instances = Arc::default();
+    assert_eq!(copyrights(&font, "bold"), [(0x409, "Old".to_string())]);
+    Arc::make_mut(&mut font.info).properties.set("copyrights", "New", true);
+    let out = designspace::write(&font).unwrap();
+    let bold = String::from_utf8(out.ufos["Duo-Bold.ufo"]["fontinfo.plist"].clone()).unwrap();
+    assert!(!bold.contains("<key>copyright</key>"), "{bold}");
+    for font in [font, designspace::read(&out.document, &out.ufos).unwrap()] {
+        assert_eq!(copyrights(&font, "bold"), [(0x409, "New".to_string())]);
+        assert!(copyrights(&font, "light").contains(&(0x40c, "Droits".to_string())));
+    }
+}
+
+/// `public.fontInfo` of an instance states each list as a whole, an empty one too.
+#[test]
+fn public_font_info_takes_the_place_of_the_fonts_lists() {
+    let list = |bits: &[i64]| Plist::Array(glyphcraft_model::plist::Array { items: bits.iter().copied().map(num).collect(), ..Default::default() });
+    let cases: [(&str, &str, &[i64], Lists); 5] = [
+        ("openTypeOS2Selection", "<integer>7</integer>", &[8], Lists { selection: vec![8], ..Lists::default() }),
+        ("openTypeOS2Selection", "<integer>7</integer><integer>9</integer>", &[7], Lists { selection: vec![7], ..Lists::default() }),
+        ("openTypeOS2Selection", "<integer>7</integer>", &[], Lists::default()),
+        ("openTypeOS2CodePageRanges", "<integer>0</integer><integer>29</integer>", &[0, 1], Lists { pages: vec![0, 1], ..Lists::default() }),
+        ("openTypeOS2CodePageRanges", "<integer>0</integer>", &[29], Lists { pages: vec![29], ..Lists::default() }),
+    ];
+    for (key, fonts, own, want) in cases {
+        let mut font = read(&files(key, Some(fonts), None));
+        let mut info = glyphcraft_model::plist::Dict::new();
+        info.insert(key, list(own));
+        for i in Arc::make_mut(&mut font.instances) {
+            i.user_data.0.insert(glyphcraft_io_ufo::public_info::KEY, Plist::Dict(info.clone()));
+        }
+        // An entry at a master and one between two.
+        for i in 0..2 {
+            let mut made = glyphcraft_interp::instance_font(&font, i, &Default::default()).unwrap();
+            glyphcraft_io_ufo::public_info::apply(&font, i, &mut made, None, &mut Vec::new());
+            let id = made.masters[0].id.clone();
+            assert_eq!(exported(&made, &Target::Master(id)), want, "{key} {own:?} over {fonts}, entry {i}");
+        }
+    }
 }
 
 /// In a `.glyphs` font the entries and flags of the font and a master add up, but for the code pages. A document that changes
@@ -346,4 +424,21 @@ fn the_first_record_of_a_master_is_announced() {
         |on: bool| run(&mut s, "font.customParameters.set", json!({"scope": "master", "targets": "bold", "name": NAME_ENTRY, "enabled": on}));
     assert_eq!(check(false)["warnings"], Value::Null);
     assert!(check(true)["warnings"][0].as_str().unwrap().contains("take the place of the font's"));
+
+    // So does another language of a name, from each of the commands that write one.
+    let french = json!([{"language": "dflt", "value": "Duo"}, {"language": "FRA", "value": "Famille"}]);
+    let row = json!([{"kind": "field", "key": "familyNames", "value": french}]);
+    for (id, mut params) in [
+        ("font.info.addField", json!({"key": "familyNames", "language": "FRA", "value": "Famille"})),
+        ("font.info.setLocalizedValue", json!({"key": "familyNames", "language": "FRA", "value": "Famille"})),
+        ("font.info.set", json!({"values": {"familyNames": french}})),
+        ("font.info.pasteRows", json!({"rows": row})),
+    ] {
+        let mut s = Session::new();
+        s.add_document(read(&files("openTypeNameRecords", Some(record), None)), None).unwrap();
+        (params["scope"], params["targets"]) = (json!("master"), json!(["bold"]));
+        let out = run(&mut s, id, params);
+        assert!(out["warnings"].to_string().contains("take the place of the font's"), "{id}: {out}");
+        assert_eq!(names(&s), ["1 Famille"], "{id}");
+    }
 }
