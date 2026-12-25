@@ -3,7 +3,7 @@
 //!
 //! | Command | Reached from | Does |
 //! |---|---|---|
-//! | `component.editBaseGlyph` | the arrow button of the component Info box | edits the component's base glyph |
+//! | `component.editBaseGlyph` | a double click on a component, the component Info box, Properties, Layers | edits the component's base glyph: an accent or a part with no place in text where it stands in the letter ([`open_in_place`]), any other as a letter of the text |
 //! | `cornerComponent.editGlyph` | the arrow button of the corner and cap Info boxes | edits the corner or cap glyph |
 //! | `segmentComponent.editGlyph` | the arrow button of the segment component Info box | edits the segment glyph |
 //! | `brush.editGlyph` | the arrow button of the brush Info box | edits the brush glyph |
@@ -14,6 +14,7 @@
 //! After Component from Selection the new glyph is edited ([`after_run`]).
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::components::placed::{At, Opens, copy_at, opens};
 use glyphcraft_engine::model::attach::{Attachment, attachment};
 use glyphcraft_engine::model::corner::corner_hint;
 use glyphcraft_engine::model::{Font, Layer, LayerSide, Shape};
@@ -25,6 +26,7 @@ use super::params::{flag, quoted, string};
 use crate::app::GlyphCraftApp;
 use crate::app::models::components::{MAX_SMART_COMPONENTS, smart_model};
 use crate::canvas::tools::scene;
+use crate::places::edit::part::PartAt;
 
 /// Most composites `glyph.showGlyphsUsingAsComponent` opens.
 const MAX_SHOWN: usize = 10_000;
@@ -37,7 +39,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Edit Base Glyph",
         menu: &[],
         shortcut: None,
-        params: "{component?: index, glyph?: name} edit a base glyph: `glyph` names it, else it is the base of component `component` of the edited layer, else of the only selected component",
+        params: "{component?: index, glyph?: name, in?: name (default the edited glyph), layer?: id (default the layer shown), side?: \"foreground\" | \"background\" (default the side that is edited)} edit a base glyph. `in`, `layer` and `side` name the drawing that has the component. `component` is an index among its shapes; `glyph` names the base instead, for the selected component of that base, else the first; without both it is the only selected component. In Edit of the window with places the base opens where the component stands when it is a mark, but not a spacing combining one, or neither exported nor encoded; any other base, one the layer has no component of, and one scaled to nothing open as a letter of the text",
     },
     UiCommand {
         id: "cornerComponent.editGlyph",
@@ -167,36 +169,94 @@ fn edit(app: &mut GlyphCraftApp, glyph: String) {
     app.view.glyph = Some(glyph);
 }
 
+/// A copy of a glyph in the foreground of a layer: what a command opens the original of.
+struct CopyIn {
+    host: String,
+    layer: String,
+    at: At,
+}
+
 fn edit_base_glyph(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
-    let font = app.session.font().map_err(|e| e.to_string())?;
-    let base = match string(p, "glyph")? {
-        Some(name) => name.to_string(),
-        None => {
-            let (glyph, layer, _) = edited(app)?;
-            let layer = layer_of(app, font, &glyph, Some(&layer))?;
-            let component = |i: usize| match layer.shapes.get(i) {
-                Some(Shape::Component(c)) => Some(c.glyph.clone()),
-                _ => None,
-            };
-            match index(p, "component")? {
-                Some(i) => component(i).ok_or_else(|| format!("shape {i} is not a component of the edited layer"))?,
-                None => {
-                    let selected: Vec<String> = app.tools.selection.shapes.iter().filter_map(|&i| component(i)).take(2).collect();
-                    match selected.as_slice() {
-                        [only] => only.clone(),
-                        _ => return Err("select exactly one component, or give `component` or `glyph`".into()),
-                    }
-                }
-            }
-        }
-    };
-    if font.glyph(&base).is_none() {
-        return Err(format!("no glyph is named `{}`", quoted(&base)));
+    let (base, copy) = base_asked(app, p)?;
+    if copy.is_some_and(|copy| open_in_place(app, &copy)) {
+        return Ok(());
     }
+    crate::places::frame::from_held(app);
     if !crate::places::commands::bring_behind(app, &base) {
         edit(app, base);
     }
     Ok(())
+}
+
+/// The base glyph that `component.editBaseGlyph` names, which the font has, and the component of it that is meant, if one is.
+fn base_asked(app: &GlyphCraftApp, p: &Value) -> Result<(String, Option<CopyIn>), String> {
+    let font = app.session.font().map_err(|e| e.to_string())?;
+    let known = |name: &str| if font.glyph(name).is_some() { Ok(name.to_string()) } else { Err(format!("no glyph is named `{}`", quoted(name))) };
+    let (named, given) = (string(p, "glyph")?, index(p, "component")?);
+    let (inside, on) = (string(p, "in")?, string(p, "layer")?);
+    if let Some(name) = named {
+        known(name)?;
+    }
+    let shown = edited(app);
+    // A glyph that is named opens also where none is edited.
+    if let (Err(_), Some(name), None, None, None) = (&shown, named, given, inside, on) {
+        return Ok((name.to_string(), None));
+    }
+    let host = match inside {
+        Some(name) => name.to_string(),
+        None => shown.clone()?.0,
+    };
+    let layer = layer_of(app, font, &host, on)?;
+    // The side that is edited, and what is selected, are of the layer that shows.
+    let edits = shown.ok().filter(|(glyph, id, _)| *glyph == host && *id == layer.id).map(|(_, _, side)| side);
+    let side = match string(p, "side")? {
+        Some(name) => LayerSide::parse(name).ok_or("`side` is \"foreground\" or \"background\"")?,
+        None => edits.unwrap_or_default(),
+    };
+    let shapes = layer.parts(side).shapes;
+    let base_of = |i: usize| match shapes.get(i) {
+        Some(Shape::Component(c)) => Some(c.glyph.as_str()),
+        _ => None,
+    };
+    let selected: Vec<usize> = app.tools.selection.shapes.iter().copied().filter(|&i| edits == Some(side) && base_of(i).is_some()).collect();
+    let component = match (given, named) {
+        (Some(i), _) => {
+            let base = base_of(i).ok_or_else(|| format!("shape {i} is not a component of the edited layer"))?;
+            if let Some(name) = named.filter(|name| *name != base) {
+                return Err(format!("component {i} is not one of `{}`", quoted(name)));
+            }
+            Some(i)
+        }
+        (None, Some(name)) => selected.into_iter().chain(0..shapes.len()).find(|&i| base_of(i) == Some(name)),
+        (None, None) => match selected.as_slice() {
+            [only] => Some(*only),
+            _ => return Err("select exactly one component, or give `component` or `glyph`".into()),
+        },
+    };
+    let base = match component.and_then(base_of).or(named) {
+        Some(base) => known(base)?,
+        None => return Err("select exactly one component, or give `component` or `glyph`".into()),
+    };
+    // What stands in the background is no part of the letter.
+    let copy = component.filter(|_| side == LayerSide::Foreground).map(|i| CopyIn { host, layer: layer.id.clone(), at: At::Shape(i) });
+    Ok((base, copy))
+}
+
+/// Opens the original of `copy` over the glyph that has the copy, where the copy stands. `false`, with nothing done, where it does
+/// not open in place ([`opens`]), and in the window with panels, whose canvas shows one glyph.
+fn open_in_place(app: &mut GlyphCraftApp, copy: &CopyIn) -> bool {
+    if app.places.is_none() {
+        return false;
+    }
+    let (Ok(font), Ok(data)) = (app.session.font(), app.session.glyph_data()) else { return false };
+    let Some(layer) = font.glyph(&copy.host).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == copy.layer)) else { return false };
+    if opens(font, &data, layer, copy.at) != Opens::InPlace {
+        return false;
+    }
+    let Some(original) = copy_at(font, layer, copy.at) else { return false };
+    let wanted = PartAt { host: copy.host.as_str().into(), layer: copy.layer.clone(), at: copy.at, base: original.glyph.into() };
+    crate::places::frame::open_part(app, wanted);
+    true
 }
 
 fn edit_corner_glyph(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {

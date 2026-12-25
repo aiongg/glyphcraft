@@ -64,15 +64,25 @@ impl Canvas {
     }
 
     /// The letter to bring once such a step is done; `None` while one of the drawings it changed shows on the paper.
-    pub fn out_of_sight(&mut self, cx: &PlaceCx<'_>) -> Option<Changed> {
+    pub fn out_of_sight(&mut self, cx: &mut PlaceCx<'_>) -> Option<Changed> {
         let mut undone = self.undone.take()?;
-        let now = &cx.view.doc.font;
-        if Arc::ptr_eq(&undone.font, now) {
+        let now = Arc::clone(&cx.view.doc.font);
+        if Arc::ptr_eq(&undone.font, &now) {
             undone.waits += 1;
             self.undone = Some(undone).filter(|undone| undone.waits < WAIT);
             return None;
         }
-        let mut changed = changes(&undone.font, now);
+        let mut changed = changes(&undone.font, &now);
+        // What is open inside the held letter is in no line under its own name, and stays open.
+        if let Some(open) = changed.iter().find(|change| self.open_name() == Some(&change.name)) {
+            if !open.is_in(&cx.view)
+                && let Some(to) = open.place(&now)
+            {
+                cx.move_to(to);
+            }
+            self.show_open();
+            return None;
+        }
         if changed.is_empty() || self.shows(&changed) {
             return None;
         }

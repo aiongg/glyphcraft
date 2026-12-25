@@ -179,6 +179,16 @@ impl Parts {
         }
     }
 
+    /// Opens the base glyph the components have in common, where the first of them stands.
+    fn open_base(&self, cx: &mut PlaceCx<'_>) {
+        if let Some(first) = self.part.components.first() {
+            cx.run(
+                "component.editBaseGlyph",
+                json!({ "in": self.hand.glyph, "layer": self.hand.layer_id, "side": self.hand.side.as_str(), "component": first }),
+            );
+        }
+    }
+
     /// The components that are not locked.
     fn unlocked(&self) -> Vec<usize> {
         self.part.components.iter().copied().filter(|i| !self.part.state.locked.contains(i)).collect()
@@ -211,7 +221,7 @@ impl Parts {
         ];
         match (what(ui, kind, name, "", icons), base) {
             (Some("using"), Some(base)) => show_users(cx, base),
-            (Some("base"), Some(base)) => cx.run("component.editBaseGlyph", json!({ "glyph": base })),
+            (Some("base"), Some(_)) => self.open_base(cx),
             _ => {}
         }
     }
@@ -415,8 +425,8 @@ pub(super) fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
     let state = &parts.part.state;
     match id {
         "component.base" => {
-            if let Some(base) = &parts.part.base {
-                cx.run("component.editBaseGlyph", json!({ "glyph": base }));
+            if parts.part.base.is_some() {
+                parts.open_base(cx);
             }
         }
         doors::ADD | doors::REPLACE => cx.run(id, parts.hand.own(&json!({ "components": parts.part.components }))),

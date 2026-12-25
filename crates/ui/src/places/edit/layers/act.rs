@@ -593,7 +593,7 @@ impl Layers {
             ("base" | "users" | "decompose", Key::Shape(on, i)) => {
                 let Some(Shape::Component(c)) = layer(glyph, on).and_then(|l| l.shapes.get(*i)) else { return };
                 match picked {
-                    "base" => cx.hold(&c.glyph),
+                    "base" => cx.run("component.editBaseGlyph", json!({ "in": glyph.name, "layer": on, "side": "foreground", "component": i })),
                     "users" => self.users = Some(c.glyph.as_str().into()),
                     _ => cx.run("component.decompose", json!({ "glyph": glyph.name, "layer": on, "components": [i] })),
                 }
