@@ -34,12 +34,12 @@ use crate::EngineError;
 use crate::params::{GuideRef, GuideScope, Params, TargetKind, Targets};
 
 /// Most files one `file.importOutlines` call reads.
-const MAX_IMPORT_FILES: usize = 4096;
+pub const MAX_IMPORT_FILES: usize = 4096;
 /// Most nodes one `file.importOutlines` call adds, over all its files.
-const MAX_IMPORT_NODES: usize = 2_000_000;
+pub(super) const MAX_IMPORT_NODES: usize = 2_000_000;
 /// How far the height of a drawing's page may be from the letter field's to count as the same, in units: drawing
 /// apps round a page to whole points.
-const SAME_HEIGHT: f64 = 1.0;
+pub(super) const SAME_HEIGHT: f64 = 1.0;
 /// Largest PDF `edit.paste` reads from the clipboard, in bytes.
 const MAX_PASTED_PDF_BYTES: usize = 64 << 20;
 /// Largest GLIF or `.glyphs` text `edit.paste` reads, in bytes.
@@ -92,7 +92,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Outlines…",
             ["File", "Import"],
             None,
-            "{files: [paths], glyphs?: [names], layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", onMissingGlyph?: \"add\" | \"skip\" (default skip), scale?: \"unscaled\" | \"em\" (default unscaled)} imports SVG, EPS or PDF files (EPS by its `%!` or DOS EPS header, PDF by its `%PDF-` header) as outlines, added to the glyph's layer after its shapes, as one undo step. Each file goes to the glyph named by its base name (A.svg into A), or to the glyph at the same position in `glyphs`. A file whose glyph does not exist is listed in `unmatched`, or with add the glyph is created. unscaled reads one font unit per SVG unit, or per point of a PDF or EPS. A drawing whose box (`viewBox` or width and height, page, bounding box) is as high as the letter field, from the master's descender to its ascender, keeps its place in it, the top of the box at the ascender; any other drawing is moved up or down until its lowest point is on the baseline. em scales the drawing's box to the em with its top edge at the ascender. Coordinates are rounded to the grid; styling is dropped and named in `notes`; a PDF path's line width is kept as its stroke width. A PDF gives the paths of its first page. A file whose glyph is locked is listed in `skipped`. A file that cannot be read is listed in `failed`; when no file is imported and one failed, the command fails. At most 4096 files and 2,000,000 nodes → {imported: [{file, glyph, paths, notes?}], added: [names], unmatched: [files], failed: [{file, error}], skipped: [{file, glyph, reason}]}",
+            "{files: [paths], glyphs?: [names], layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", onMissingGlyph?: \"add\" | \"skip\" (default skip), scale?: \"unscaled\" | \"em\" (default unscaled), as?: \"icons\" | \"glyphs\", size?: \"artboard\" | \"capHeight\" | \"xHeight\" | \"original\", width?: \"artboard\" | \"sidebearings\" (default artboard), sidebearings?: number (default 50 of 1000 units per em), unicodeFrom?: hex | number | \"none\" (default the first free code from E001), names?: [name | null], existing?: \"replace\" | \"add\" | \"skip\" | [these or null]} imports SVG, EPS or PDF files (EPS by its `%!` or DOS EPS header, PDF by its `%PDF-` header) as outlines, added to the glyph's layer after its shapes, as one undo step. Each file goes to the glyph named by its base name (A.svg into A), or to the glyph at the same position in `glyphs`. A file whose glyph does not exist is listed in `unmatched`, or with add the glyph is created. unscaled reads one font unit per SVG unit, or per point of a PDF or EPS. A drawing whose box (`viewBox` or width and height, page, bounding box) is as high as the letter field, from the master's descender to its ascender, keeps its place in it, the top of the box at the ascender; any other drawing is moved up or down until its lowest point is on the baseline. em scales the drawing's box to the em with its top edge at the ascender. Coordinates are rounded to the grid; styling is dropped and named in `notes`; a PDF path's line width is kept as its stroke width. A PDF gives the paths of its first page. A file whose glyph is locked is listed in `skipped`. A file that cannot be read is listed in `failed`; when no file is imported and one failed, the command fails. At most 4096 files and 2,000,000 nodes. With `as` each file becomes a glyph of its own, drawn in every master, and `glyphs`, `layer`, `side`, `onMissingGlyph` and `scale` are refused; the parameters from `size` on are for this only. icons: the category is Symbol, and the codes go up from `unicodeFrom` in the order of the files, past those the font has. glyphs: code and category follow from the name. size: artboard puts the artboard from the descender to the ascender (a drawing without one becomes as high as a capital), capHeight and xHeight make the drawing that high on the baseline, original takes a unit of the file for a unit of the font; the default is artboard when an SVG file has one, else capHeight. width: the artboard's, or the drawing's with `sidebearings` on both sides, which a drawing without an artboard always gets. `names` has one entry for each file, null for the file's own name. `existing` says what a file does whose name is taken, for all or for each file: add puts it beside the other as name.1; the default is replace for a glyph with nothing drawn, else add. file.importPlan tells what it would do → {imported: [{file, glyph, paths, unicode?, notes?}], added: [names], replaced?: [names] (with `as`), leftOut?: [files] (with `as`), unmatched: [files], failed: [{file, error}], skipped: [{file, glyph, reason}]}",
             has_doc,
             import_outlines
         ).files(const { &[FileParam::read("files")] }),
@@ -339,10 +339,21 @@ type Pasted = (Fragment, &'static str, Option<String>);
 
 /// The page of a drawing from another app: an SVG's `viewBox`, or its width and height, a PDF's page, an EPS's bounding box.
 #[derive(Clone, Copy)]
-struct Page {
+pub(super) struct Page {
+    pub(super) left: f64,
     /// Where its top edge lies among the coordinates the drawing was read at.
-    top: f64,
-    height: f64,
+    pub(super) top: f64,
+    pub(super) width: f64,
+    pub(super) height: f64,
+    /// The file says how large it is.
+    pub(super) stated: bool,
+}
+
+impl Page {
+    /// The page of a PDF or an EPS, `[left, bottom, right, top]` in points, read with its top edge at `top`.
+    fn of_points([left, bottom, right, upper]: [f64; 4], top: f64) -> Page {
+        Page { left, top, width: right - left, height: upper - bottom, stated: true }
+    }
 }
 
 /// How far up a drawing of another app goes to stand where a letter does. One whose page is as high as the letter field,
@@ -382,15 +393,16 @@ fn incoming(p: &Params, units_per_em: u16) -> Result<Incoming> {
     };
     let from_svg = |text: &str| -> Result<Incoming> {
         let read = read_svg(text.as_bytes(), Placement::Unscaled { top: 0.0 }).map_err(|e| p.bad(format!("the SVG cannot be pasted: {e}")))?;
-        let [_, y, _, height] = read.frame;
+        let [left, y, width, height] = read.frame;
+        let page = Page { left, top: -y, width, height, stated: read.artboard };
         let shapes = read.paths.into_iter().map(FragmentShape::Path).collect();
         let pasted = (Fragment { shapes, ..Fragment::default() }, "svg", read.dropped.summary());
         let ours = is_on_baseline(text);
-        Ok(if ours { Incoming::Fragment(pasted) } else { Incoming::Drawing(pasted, Some(Page { top: -y, height })) })
+        Ok(if ours { Incoming::Fragment(pasted) } else { Incoming::Drawing(pasted, Some(page)) })
     };
     let from_pdf = |data: &str| -> Result<Incoming> {
         let read = pasted_pdf(data).map_err(|why| p.bad(format!("the PDF cannot be pasted: {why}")))?;
-        let page = read.frame.map(|[_, bottom, _, top]| Page { top: top - bottom, height: top - bottom });
+        let page = read.frame.map(|frame @ [_, bottom, _, top]| Page::of_points(frame, top - bottom));
         let shapes = read.paths.into_iter().map(FragmentShape::Path).collect();
         Ok(Incoming::Drawing((Fragment { shapes, ..Fragment::default() }, "pdf", read.dropped.summary()), page))
     };
@@ -876,15 +888,38 @@ struct ImportJob {
 }
 
 /// The outlines of a file.
-struct Drawing {
-    paths: Vec<Path>,
+pub(super) struct Drawing {
+    pub(super) paths: Vec<Path>,
     /// What the reader left out.
-    notes: Option<String>,
-    page: Option<Page>,
+    pub(super) notes: Option<String>,
+    pub(super) page: Option<Page>,
+    pub(super) svg: bool,
 }
 
-fn read_bytes(path: &str) -> Result<Vec<u8>> {
+pub(super) fn read_bytes(path: &str) -> Result<Vec<u8>> {
     crate::io::read_file(std::path::Path::new(path))
+}
+
+/// The drawing in `bytes`, read at one font unit per SVG unit or point with the top of its page at `top`; with `em` its page
+/// becomes that high, and its left edge goes to 0. PDF and EPS files are told apart by their headers; everything else is
+/// read as SVG.
+pub(super) fn read_drawing(bytes: &[u8], top: f64, em: Option<f64>) -> Result<Drawing> {
+    let placement = em.map_or(Placement::Unscaled { top }, |units_per_em| Placement::FitEm { units_per_em, ascender: top });
+    if looks_like_eps(bytes) {
+        let read = read_eps(bytes, placement).map_err(|e| EngineError::Io(e.to_string()))?;
+        let page = read.bounding_box.map(|frame| Page::of_points(frame, top));
+        Ok(Drawing { paths: read.paths, notes: read.dropped.summary(), page, svg: false })
+    } else if io_pdf::looks_like_pdf(bytes) {
+        let placement = em.map_or(io_pdf::Placement::Unscaled { top }, |units_per_em| io_pdf::Placement::FitEm { units_per_em, ascender: top });
+        let read = io_pdf::read_pdf(bytes, placement).map_err(|e| EngineError::Io(e.to_string()))?;
+        let page = read.frame.map(|frame| Page::of_points(frame, top));
+        Ok(Drawing { paths: read.paths, notes: read.dropped.summary(), page, svg: false })
+    } else {
+        let read = read_svg(bytes, placement).map_err(|e| EngineError::Io(e.to_string()))?;
+        let [left, y, width, height] = read.frame;
+        let page = Page { left, top: top - y, width, height, stated: read.artboard };
+        Ok(Drawing { paths: read.paths, notes: read.dropped.summary(), page: Some(page), svg: true })
+    }
 }
 
 /// Why `name` cannot be a new glyph's name, by the model's rule.
@@ -900,8 +935,8 @@ fn name_problem(name: &str) -> Option<&'static str> {
     }
 }
 
-fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
-    let p = Params::new("file.importOutlines", p)?;
+/// The `files` of an import.
+pub(super) fn import_files<'a>(p: &Params<'a>) -> Result<Vec<&'a str>> {
     let files = p.strings("files")?;
     if files.is_empty() {
         return Err(p.bad("`files` is empty"));
@@ -909,6 +944,15 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
     if files.len() > MAX_IMPORT_FILES {
         return Err(p.bad(format!("`files` holds {} paths; at most {MAX_IMPORT_FILES} are allowed", files.len())));
     }
+    Ok(files)
+}
+
+fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
+    let p = Params::new("file.importOutlines", p)?;
+    if p.get("as").is_some() {
+        return super::import_drawings::import(s, &p);
+    }
+    let files = import_files(&p)?;
     let names = p.opt_strings("glyphs")?;
     if let Some(n) = &names
         && n.len() != files.len()
@@ -983,26 +1027,8 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
         let master = font.master(&master_id)?;
         let ascender = font.metric_pos(master, metric::ASCENDER, em * 0.8);
         let descender = font.metric_pos(master, metric::DESCENDER, -em * 0.2);
-        let placement = if fit_em { Placement::FitEm { units_per_em: em, ascender } } else { Placement::Unscaled { top: ascender } };
-        let pdf_placement =
-            if fit_em { io_pdf::Placement::FitEm { units_per_em: em, ascender } } else { io_pdf::Placement::Unscaled { top: ascender } };
-        // PDF and EPS files are told apart by their headers; everything else is read as SVG.
-        let read = read_bytes(file).and_then(|bytes| {
-            if looks_like_eps(&bytes) {
-                let read = read_eps(&bytes, placement).map_err(|e| EngineError::Io(e.to_string()))?;
-                let page = read.bounding_box.map(|[_, bottom, _, top]| Page { top: ascender, height: top - bottom });
-                Ok(Drawing { paths: read.paths, notes: read.dropped.summary(), page })
-            } else if io_pdf::looks_like_pdf(&bytes) {
-                let read = io_pdf::read_pdf(&bytes, pdf_placement).map_err(|e| EngineError::Io(e.to_string()))?;
-                let page = read.frame.map(|[_, bottom, _, top]| Page { top: ascender, height: top - bottom });
-                Ok(Drawing { paths: read.paths, notes: read.dropped.summary(), page })
-            } else {
-                let read = read_svg(&bytes, placement).map_err(|e| EngineError::Io(e.to_string()))?;
-                let [_, y, _, height] = read.frame;
-                Ok(Drawing { paths: read.paths, notes: read.dropped.summary(), page: Some(Page { top: ascender - y, height }) })
-            }
-        });
-        let Drawing { mut paths, notes, page } = match read {
+        let read = read_bytes(file).and_then(|bytes| read_drawing(&bytes, ascender, fit_em.then_some(em)));
+        let Drawing { mut paths, notes, page, .. } = match read {
             Ok(read) => read,
             Err(e) => {
                 failed.push((file.into(), e.to_string()));

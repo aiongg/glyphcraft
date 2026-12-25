@@ -60,8 +60,9 @@ const REPORTS_INCOMPATIBLE: [&str; 4] =
     ["path.tidyUpPaths", "path.tidyUpPathsForAllMasters", "path.roundCoordinates", "path.roundCoordinatesForAllMasters"];
 
 /// The commands that add glyphs and say how many.
-const ADDS_GLYPHS: [&str; 6] =
-    ["glyph.addGlyphs", "fontView.generateMissingGlyphs", "glyphInfo.addToFont", "glyph.duplicateGlyph", "edit.paste", "edit.pasteSpecial"];
+const ADDS_GLYPHS: [&str; 7] =
+    ["glyph.addGlyphs", "fontView.generateMissingGlyphs", "glyphInfo.addToFont", "glyph.duplicateGlyph", "edit.paste", "edit.pasteSpecial", OUTLINES];
+const OUTLINES: &str = "file.importOutlines";
 
 const BATCH: &str = "command.batch";
 
@@ -71,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Describe Command Result",
         [],
         None,
-        "{command: id, params?: object (the parameters it ran with; read for the steps of command.batch), reply: value (what it returned)} what the window says and selects after the command ran: a status notice for the glyphs it skipped or left locked or incompatible, the glyphs it added, the errors and warnings of Compile, the entries Update changed, a new dark palette and the first format warning; and the glyphs to select in Font View (New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Make an Alternate, Paste of glyphs, Paste Special). The reply is read leniently: what it lacks is left out. → {notice?: {key: catalogue key, args: object, text: English sentence}, selectGlyphs?: [names]}",
+        "{command: id, params?: object (the parameters it ran with; read for the steps of command.batch), reply: value (what it returned)} what the window says and selects after the command ran: a status notice for the glyphs it skipped or left locked or incompatible, the glyphs it added, the errors and warnings of Compile, the entries Update changed, a new dark palette and the first format warning; and the glyphs to select in Font View (New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Make an Alternate, Paste of glyphs, Paste Special, Import Outlines with `as`). The reply is read leniently: what it lacks is left out. → {notice?: {key: catalogue key, args: object, text: English sentence}, selectGlyphs?: [names]}",
         always,
         describe_result
     )]
@@ -178,6 +179,7 @@ fn results(id: &str, reply: &Value) -> Vec<String> {
     let mut out: Vec<String> = match id {
         "glyph.newGlyph" => reply.get("name").and_then(glyph_name).map(str::to_string).into_iter().collect(),
         "glyph.addGlyphs" => [names("added"), names("replaced")].concat(),
+        OUTLINES if own_glyphs(reply) => [names("added"), names("replaced")].concat(),
         "fontView.generateMissingGlyphs" => names("added"),
         "glyphInfo.addToFont" => {
             let added = names("added");
@@ -195,6 +197,11 @@ fn results(id: &str, reply: &Value) -> Vec<String> {
     out
 }
 
+/// Whether an import of outlines made glyphs of its files, instead of drawing in glyphs of the font.
+fn own_glyphs(reply: &Value) -> bool {
+    reply.get("replaced").is_some()
+}
+
 fn is_glyph_paste(reply: &Value) -> bool {
     reply.get("flavour").and_then(Value::as_str) == Some("glyphs")
 }
@@ -202,7 +209,7 @@ fn is_glyph_paste(reply: &Value) -> bool {
 /// `Add Glyphs: 3 added, 1 renamed, 2 skipped (reason)` for a command that adds glyphs, followed by what a save in the
 /// document's format would lose; `None` for another command and when nothing happened.
 fn added_with_warning(id: &str, reply: &Value) -> Option<Notice> {
-    if !ADDS_GLYPHS.contains(&id) || (id == "edit.paste" && !is_glyph_paste(reply)) {
+    if !ADDS_GLYPHS.contains(&id) || (id == "edit.paste" && !is_glyph_paste(reply)) || (id == OUTLINES && !own_glyphs(reply)) {
         return None;
     }
     let added = match id {
@@ -220,7 +227,8 @@ fn added_with_warning(id: &str, reply: &Value) -> Option<Notice> {
     if said.is_empty() {
         return None;
     }
-    let command = label(id);
+    // The menu row says it in the submenu Import.
+    let command = if id == OUTLINES { "Import Outlines" } else { label(id) };
     let mut text = format!("{command}: {}", said.join(", "));
     let warning = notice(id, reply);
     if let Some(warning) = &warning {
