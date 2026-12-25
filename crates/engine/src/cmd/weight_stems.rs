@@ -14,7 +14,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_fontinfo::target;
-use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS};
+use glyphcraft_interp::mapping::check_points;
+use glyphcraft_interp::params as iparams;
 use glyphcraft_model::{Font, Params as ModelParams, axes};
 use serde_json::{Map, Value, json};
 
@@ -56,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Propose Even Weight Steps",
             [],
             None,
-            "{glyph: name, by: \"units\" | \"ratio\", axis?: tag (default `wght`, else the first axis), location?: {tag: number} (where the other axes stand; default the origin master's place)} places for the static instances between each two neighbouring masters of the line at which the glyph's strokes grow by equal units, or by an equal ratio, from one master over the instances to the next. Instances at a master, and beyond the outermost ones, stay. Nothing is changed: `font.instance.setPlaces` takes `moves` → {glyph, axis, strokes, by, steps: [{instances: [index], names: [string], from, to: number | null (no such place), was: units | null, wanted: units, reached?: units}], moves: [{from, to}]}",
+            "{glyph: name, by: \"units\" | \"ratio\", axis?: tag (default `wght`, else the first axis), location?: {tag: number} (where the other axes stand; default the origin master's place)} places for the static instances between each two neighbouring masters of the line at which the glyph's strokes grow by equal units, or by an equal ratio, from one master over the instances to the next. Instances at a master, and beyond the outermost ones, stay. Nothing is changed: `font.instance.setPlaces` takes `moves` → {glyph, axis, strokes, by, steps: [{instances: [index], names: [string], from, to: number | null (no such place, or `font.instance.setPlaces` would refuse the move), was: units | null, wanted: units, reached?: units}], moves: [{from, to}]}",
             has_doc,
             even_stems
         ),
@@ -65,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move Styles along Axis",
             [],
             None,
-            "{axis: tag, moves: [{from: number, to: number}] (at most 256, internal coordinates)} moves every static instance that lies at `from` on the axis to `to`, whatever its place on the other axes, in one undo step. A point of the axis's Axis Mappings at `from` moves along, the font's and those of the variable font settings, so the instance keeps its external number. Masters stay: a place where one lies is refused, and so is a move that takes an instance past another place of the axis → {axis, instances: [index], mapping: bool}",
+            "{axis: tag, moves: [{from: number, to: number}] (at most 256, internal coordinates)} moves every static instance that lies at `from` on the axis to `to`, whatever its place on the other axes, in one undo step. A point of the axis's Axis Mappings at `from` moves along, the font's and those of the variable font settings, so the instance keeps its external number. Masters stay: a place where one lies is refused, and so is a move that takes an instance past another place of the axis, or a point of a map past the next one → {axis, instances: [index], mapping: bool}",
             has_doc,
             set_places
         ),
@@ -274,6 +275,22 @@ fn stems(s: &mut Session, v: &Value) -> Result<Value> {
     }))
 }
 
+/// The styles at one place, and where they are to go.
+struct Step {
+    from: f64,
+    /// The place with the wanted thickness, and the thickness there.
+    found: Option<(f64, f64)>,
+    /// What the reply says of it, without where it goes.
+    shown: Map<String, Value>,
+}
+
+impl Step {
+    /// The move, when the place is another one.
+    fn goes(&self) -> Option<(f64, f64)> {
+        self.found.map(|(to, _)| (self.from, to)).filter(|(from, to)| (to - from).abs() >= APART)
+    }
+}
+
 fn even_stems(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("interpolation.evenStems", v)?;
     let by = p.str("by")?;
@@ -289,7 +306,7 @@ fn even_stems(s: &mut Session, v: &Value) -> Result<Value> {
         .filter(|(_, i)| i.kind.is_none() && on_line(&meter.home, &i.location, meter.axis))
         .map(|(i, instance)| (i, axes::design_value(&instance.location, meter.axis)))
         .collect();
-    let mut proposed: Vec<(f64, Option<(f64, f64)>, Map<String, Value>)> = Vec::new();
+    let mut proposed: Vec<Step> = Vec::new();
     let drawn = meter.drawn.clone();
     for pair in drawn.windows(2) {
         let [low, high] = pair else { continue };
@@ -312,62 +329,144 @@ fn even_stems(s: &mut Session, v: &Value) -> Result<Value> {
             let found = found.filter(|(to, _)| *to > before + APART && *to < high - APART);
             let here: Vec<usize> = styles.iter().filter(|(_, v)| (v - from).abs() < APART).map(|(i, _)| *i).collect();
             let names: Vec<&str> = here.iter().filter_map(|i| font.instances.get(*i)).map(target::instance_name).collect();
-            let mut step = Map::new();
-            step.insert("instances".into(), json!(here));
-            step.insert("names".into(), json!(names));
-            step.insert("from".into(), json!(from));
-            step.insert("was".into(), json!(was.map(hundredths)));
-            step.insert("wanted".into(), json!(hundredths(wanted)));
+            let mut shown = Map::new();
+            shown.insert("instances".into(), json!(here));
+            shown.insert("names".into(), json!(names));
+            shown.insert("from".into(), json!(from));
+            shown.insert("was".into(), json!(was.map(hundredths)));
+            shown.insert("wanted".into(), json!(hundredths(wanted)));
             before = found.map_or(from, |(to, _)| to);
-            proposed.push((from, found, step));
+            proposed.push(Step { from, found, shown });
         }
     }
-    let real = |from: f64, found: Option<(f64, f64)>| found.map(|(to, _)| (from, to)).filter(|(from, to)| (to - from).abs() >= APART);
-    let mut kept: Vec<(f64, f64)> = proposed.iter().filter_map(|(from, found, _)| real(*from, *found)).collect();
-    let (all_styles, masters) = places(&font, meter.axis);
-    keep_order(&all_styles, &masters, &mut kept);
+    let mut kept: Vec<(f64, f64)> = proposed.iter().filter_map(Step::goes).collect();
+    match AxisPlaces::new(&p, &font, meter.axis) {
+        Ok(places) => places.settle(&mut kept)?,
+        // Move Styles refuses every move while a map cannot be read.
+        Err(_) => kept.clear(),
+    }
     let (mut steps, mut moves) = (Vec::new(), Vec::new());
-    for (from, mut found, mut step) in proposed {
-        if real(from, found).is_some() {
-            match moved(&kept, from) {
-                Some(to) => moves.push(json!({ "from": from, "to": to })),
-                None => found = None,
+    for mut step in proposed {
+        if step.goes().is_some() {
+            match moved(&kept, step.from) {
+                Some(to) => moves.push(json!({ "from": step.from, "to": to })),
+                None => step.found = None,
             }
         }
-        step.insert("to".into(), json!(found.map(|(to, _)| to)));
-        if let Some((_, reached)) = found {
-            step.insert("reached".into(), json!(hundredths(reached)));
+        step.shown.insert("to".into(), json!(step.found.map(|(to, _)| to)));
+        if let Some((_, reached)) = step.found {
+            step.shown.insert("reached".into(), json!(hundredths(reached)));
         }
-        steps.push(Value::Object(step));
+        steps.push(Value::Object(step.shown));
     }
     Ok(json!({ "glyph": meter.glyph, "axis": meter.tag, "strokes": meter.strokes(), "by": by, "steps": steps, "moves": moves }))
 }
 
-/// The places on `axis` that static styles hold, and those that masters hold.
-fn places(font: &Font, axis: usize) -> (Vec<f64>, Vec<f64>) {
-    let styles = font.instances.iter().filter(|i| i.kind.is_none()).map(|i| axes::design_value(&i.location, axis)).collect();
-    let masters = font.masters.iter().map(|m| axes::design_value(&m.location, axis)).collect();
-    (styles, masters)
+/// Why moves are refused.
+struct Refusal {
+    why: String,
+    /// The place whose move is in the way.
+    back: Option<f64>,
 }
 
-/// Takes back the moves that `font.instance.setPlaces` refuses: one from a master's place, and one that puts two
-/// places of the axis out of order, wherever their styles and masters lie on the other axes.
-fn keep_order(styles: &[f64], masters: &[f64], moves: &mut Vec<(f64, f64)>) {
-    moves.retain(|(from, _)| !masters.iter().any(|v| (v - from).abs() < APART));
-    let order = sorted(styles.iter().chain(masters).copied().collect());
-    let mut now: Vec<f64> = order.iter().map(|v| moved(moves, *v).unwrap_or(*v)).collect();
-    let mut i = 0;
-    while let Some(&[a, b]) = now.get(i..i + 2) {
-        if b - a >= APART {
-            i += 1;
-            continue;
+/// A map of the axis, as `(external, internal)` points.
+struct AxisMap {
+    /// The index of the instance whose parameters hold it; `None` for the font's.
+    of: Option<usize>,
+    points: Vec<(f64, f64)>,
+}
+
+impl AxisMap {
+    /// The points after `moves`; `None` when none lies at a moved place.
+    fn after(&self, moves: &[(f64, f64)]) -> Option<Vec<(f64, f64)>> {
+        let moves_along = self.points.iter().any(|(_, v)| moved(moves, *v).is_some());
+        moves_along.then(|| self.points.iter().map(|(external, v)| (*external, moved(moves, *v).unwrap_or(*v))).collect())
+    }
+
+    /// The moved place at the first two points that are not in the order they were in, else the first moved one.
+    fn in_the_way(&self, after: &[(f64, f64)], moves: &[(f64, f64)]) -> Option<f64> {
+        let goes = |v: &f64| moved(moves, *v).is_some();
+        let turned = self.points.windows(2).zip(after.windows(2)).find_map(|(was, now)| {
+            let ([a, b], [c, d]) = (was, now) else { return None };
+            if (b.1 - a.1) * (d.1 - c.1) > 0.0 { None } else { [a.1, b.1].into_iter().find(goes) }
+        });
+        turned.or_else(|| self.points.iter().map(|(_, v)| *v).find(goes))
+    }
+}
+
+/// What moves along an axis have to fit between.
+struct AxisPlaces {
+    tag: String,
+    /// Where static styles lie, and where masters do, whatever their places on the other axes.
+    styles: Vec<f64>,
+    masters: Vec<f64>,
+    /// The font's map and those of the variable font settings.
+    maps: Vec<AxisMap>,
+}
+
+impl AxisPlaces {
+    /// Fails for a map that cannot be read.
+    fn new(p: &Params, font: &Font, axis: usize) -> Result<AxisPlaces> {
+        let tag = font.axes.get(axis).map(|a| a.tag.clone()).unwrap_or_default();
+        let settings = font.instances.iter().enumerate().map(|(i, instance)| (Some(i), &instance.params));
+        let mut maps = Vec::new();
+        for (of, params) in std::iter::once((None, &font.info.params)).chain(settings) {
+            let mappings = iparams::axis_mappings_in(params).map_err(|e| p.bad(e.to_string()))?;
+            if let Some((_, points)) = mappings.into_iter().find(|(t, _)| *t == tag) {
+                maps.push(AxisMap { of, points });
+            }
         }
-        // Back goes whichever of the two has moved; the pair below may then be out of order.
-        let back = if order.get(i) == Some(&a) { i + 1 } else { i };
-        let (Some(was), Some(place)) = (order.get(back).copied(), now.get_mut(back)) else { break };
-        *place = was;
-        moves.retain(|(from, _)| (from - was).abs() >= APART);
-        i = i.saturating_sub(1);
+        let styles = font.instances.iter().filter(|i| i.kind.is_none()).map(|i| axes::design_value(&i.location, axis)).collect();
+        let masters = font.masters.iter().map(|m| axes::design_value(&m.location, axis)).collect();
+        Ok(AxisPlaces { tag, styles, masters, maps })
+    }
+
+    /// Why Move Styles does not take `moves`; `None` when it does.
+    fn refused(&self, moves: &[(f64, f64)]) -> Option<Refusal> {
+        let tag = &self.tag;
+        let holds = |places: &[f64], place: f64| places.iter().any(|v| (v - place).abs() < APART);
+        for (from, _) in moves {
+            let why = if holds(&self.masters, *from) {
+                format!("a master lies at {from} on `{tag}`: only calculated styles move")
+            } else if !holds(&self.styles, *from) {
+                format!("no static instance lies at {from} on `{tag}`")
+            } else {
+                continue;
+            };
+            return Some(Refusal { why, back: Some(*from) });
+        }
+        let order = sorted(self.styles.iter().chain(&self.masters).copied().collect());
+        let after: Vec<f64> = order.iter().map(|v| moved(moves, *v).unwrap_or(*v)).collect();
+        for (was, now) in order.windows(2).zip(after.windows(2)) {
+            if let [a, b] = now
+                && b - a < APART
+            {
+                let why = format!("the places on `{tag}` must keep their order: {b} would not lie beyond {a}");
+                return Some(Refusal { why, back: was.iter().copied().find(|v| moved(moves, *v).is_some()) });
+            }
+        }
+        for map in &self.maps {
+            let Some(after) = map.after(moves) else { continue };
+            if let Err(e) = check_points(tag, &after) {
+                return Some(Refusal { why: e.to_string(), back: map.in_the_way(&after, moves) });
+            }
+        }
+        None
+    }
+
+    /// Takes moves back until Move Styles takes the rest.
+    fn settle(&self, moves: &mut Vec<(f64, f64)>) -> Result<()> {
+        moves.truncate(MAX_MOVES);
+        while !moves.is_empty()
+            && let Some(refusal) = self.refused(moves)
+        {
+            crate::work::check()?;
+            match refusal.back {
+                Some(place) => moves.retain(|(from, _)| (from - place).abs() >= APART),
+                None => moves.clear(),
+            }
+        }
+        Ok(())
     }
 }
 
@@ -376,28 +475,11 @@ fn moved(moves: &[(f64, f64)], v: f64) -> Option<f64> {
     moves.iter().find(|(from, _)| (from - v).abs() < APART).map(|(_, to)| *to)
 }
 
-/// `params` with the points of the axis's map that lie at a moved place moved along; `None` when there are none.
-fn moved_points(p: &Params, font: &Font, params: &ModelParams, tag: &str, moves: &[(f64, f64)]) -> Result<Option<ModelParams>> {
-    if params.get(AXIS_MAPPINGS).is_none() {
-        return Ok(None);
-    }
-    let mut lite = font.clone();
-    Arc::make_mut(&mut lite.info).params = params.clone();
-    let mappings = iparams::axis_mappings(&lite).map_err(|e| p.bad(e.to_string()))?;
-    let Some((_, points)) = mappings.iter().find(|(t, _)| t == tag) else { return Ok(None) };
-    if points.iter().all(|(_, internal)| moved(moves, *internal).is_none()) {
-        return Ok(None);
-    }
-    let points: Vec<(f64, f64)> = points.iter().map(|(external, internal)| (*external, moved(moves, *internal).unwrap_or(*internal))).collect();
-    iparams::set_axis_mappings(params, tag, &points).map(Some).map_err(|e| p.bad(e.to_string()))
-}
-
 fn set_places(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.instance.setPlaces", v)?;
     p.str("axis")?;
     let font = Arc::clone(&s.doc()?.font);
     let axis = axis_of(&p, &font)?;
-    let tag = font.axes.get(axis).map(|a| a.tag.clone()).unwrap_or_default();
     let list = p.array("moves")?;
     if list.is_empty() || list.len() > MAX_MOVES {
         return Err(p.bad(format!("`moves` holds 1 to {MAX_MOVES} entries, got {}", list.len())));
@@ -413,40 +495,33 @@ fn set_places(s: &mut Session, v: &Value) -> Result<Value> {
         }
         moves.push((from, to));
     }
-    let (styles, masters) = places(&font, axis);
-    for (from, _) in &moves {
-        if masters.iter().any(|v| (v - from).abs() < APART) {
-            return Err(p.bad(format!("a master lies at {from} on `{tag}`: only calculated styles move")));
-        }
-        if !styles.iter().any(|v| (v - from).abs() < APART) {
-            return Err(p.bad(format!("no static instance lies at {from} on `{tag}`")));
-        }
+    let places = AxisPlaces::new(&p, &font, axis)?;
+    if let Some(refusal) = places.refused(&moves) {
+        return Err(p.bad(refusal.why));
     }
-    let order = sorted(styles.iter().chain(&masters).copied().collect());
-    let after: Vec<f64> = order.iter().map(|v| moved(&moves, *v).unwrap_or(*v)).collect();
-    if let Some([a, b]) = after.windows(2).find(|w| matches!(w, [a, b] if b - a < APART)) {
-        return Err(p.bad(format!("the places on `{tag}` must keep their order: {b} would not lie beyond {a}")));
+    let AxisPlaces { tag, maps, .. } = places;
+    let mut mapped: Vec<(Option<usize>, ModelParams)> = Vec::new();
+    for map in &maps {
+        let Some(points) = map.after(&moves) else { continue };
+        let params = match map.of {
+            None => Some(&font.info.params),
+            Some(i) => font.instances.get(i).map(|instance| &instance.params),
+        };
+        let Some(params) = params else { continue };
+        mapped.push((map.of, iparams::set_axis_mappings(params, &tag, &points).map_err(|e| p.bad(e.to_string()))?));
     }
-    let own = moved_points(&p, &font, &font.info.params, &tag, &moves)?;
-    let settings: Vec<(usize, ModelParams)> = font
-        .instances
-        .iter()
-        .enumerate()
-        .map(|(i, instance)| Ok(moved_points(&p, &font, &instance.params, &tag, &moves)?.map(|params| (i, params))))
-        .collect::<Result<Vec<_>>>()?
-        .into_iter()
-        .flatten()
-        .collect();
-    let mapping = own.is_some() || !settings.is_empty();
+    let mapping = !mapped.is_empty();
     let count = font.axes.len();
     let changed = s.edit("Move Styles along Axis", |font| {
-        if let Some(params) = own {
-            Arc::make_mut(&mut font.info).params = params;
-        }
         let instances = Arc::make_mut(&mut font.instances);
-        for (i, params) in settings {
-            if let Some(instance) = instances.get_mut(i) {
-                instance.params = params;
+        for (of, params) in mapped {
+            match of {
+                None => Arc::make_mut(&mut font.info).params = params,
+                Some(i) => {
+                    if let Some(instance) = instances.get_mut(i) {
+                        instance.params = params;
+                    }
+                }
             }
         }
         let mut changed = Vec::new();
@@ -462,7 +537,19 @@ fn set_places(s: &mut Session, v: &Value) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::keep_order;
+    use super::{AxisMap, AxisPlaces, MAX_MOVES};
+
+    /// Moves that are left of `proposed`.
+    fn settled(places: &AxisPlaces, proposed: &[(f64, f64)]) -> Vec<(f64, f64)> {
+        let mut moves = proposed.to_vec();
+        places.settle(&mut moves).unwrap();
+        assert!(places.refused(&moves).is_none(), "what is left is refused: {moves:?}");
+        moves
+    }
+
+    fn axis(styles: &[f64], masters: &[f64], maps: Vec<AxisMap>) -> AxisPlaces {
+        AxisPlaces { tag: "wght".into(), styles: styles.to_vec(), masters: masters.to_vec(), maps }
+    }
 
     /// What is left is what Move Styles takes.
     #[test]
@@ -486,9 +573,37 @@ mod tests {
             (&[300.0], &[100.0, 300.0], &[(300.0, 320.0)], &[]),
         ];
         for (styles, masters, proposed, kept) in cases {
-            let mut moves = proposed.to_vec();
-            keep_order(styles, masters, &mut moves);
-            assert_eq!(moves, kept, "{styles:?} {masters:?} {proposed:?}");
+            assert_eq!(settled(&axis(styles, masters, Vec::new()), proposed), kept, "{styles:?} {masters:?} {proposed:?}");
         }
+    }
+
+    #[test]
+    fn a_proposed_move_keeps_every_map_of_the_axis_in_order() {
+        type Case = (&'static [(f64, f64)], &'static [(f64, f64)]);
+        const PROPOSED: [(f64, f64); 2] = [(300.0, 199.0), (500.0, 347.0)];
+        let cases: [Case; 5] = [
+            // The point at 300 would pass the one at 250, in a map that rises and in one that falls.
+            (&[(100.0, 100.0), (300.0, 250.0), (400.0, 300.0), (900.0, 900.0)], &[(500.0, 347.0)]),
+            (&[(100.0, 900.0), (300.0, 300.0), (400.0, 250.0), (900.0, 100.0)], &[(500.0, 347.0)]),
+            // A point between two styles that move: only the one that would pass it stays.
+            (&[(100.0, 100.0), (300.0, 300.0), (400.0, 400.0), (500.0, 500.0), (900.0, 900.0)], &[(300.0, 199.0)]),
+            // Both go along.
+            (&[(100.0, 100.0), (300.0, 300.0), (500.0, 500.0), (900.0, 900.0)], &PROPOSED),
+            // No point goes along, so none is passed.
+            (&[(100.0, 100.0), (300.0, 250.0), (900.0, 900.0)], &PROPOSED),
+        ];
+        for (points, kept) in cases {
+            for of in [None, Some(0)] {
+                let places = axis(&[300.0, 500.0], &[100.0, 900.0], vec![AxisMap { of, points: points.to_vec() }]);
+                assert_eq!(settled(&places, &PROPOSED), kept, "{points:?} {of:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_more_moves_are_proposed_than_one_step_takes() {
+        let styles: Vec<f64> = (0..300).map(|i| f64::from(i) * 10.0).collect();
+        let proposed: Vec<(f64, f64)> = styles.iter().map(|v| (*v, v + 1.0)).collect();
+        assert_eq!(settled(&axis(&styles, &[], Vec::new()), &proposed).len(), MAX_MOVES);
     }
 }
