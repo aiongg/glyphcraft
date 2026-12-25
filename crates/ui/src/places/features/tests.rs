@@ -720,6 +720,8 @@ fn from_elsewhere(t: &mut TestApp, tag: &str, code: &str) {
 #[test]
 fn a_save_while_one_types_in_an_entry_has_what_is_typed() {
     let mut t = feature("ss01", "sub n by o;");
+    // Without a name the font takes that of its file at the first save, which is a step to undo of its own.
+    run(&mut t, "font.info.set", json!({"values": {"familyName": "Harbor"}}));
     type_in_code(&mut t, "# typed");
     from_elsewhere(&mut t, "ss01", "sub h by o;");
     let path = saved_as("typed-entry");
