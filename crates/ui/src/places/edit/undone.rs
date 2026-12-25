@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::Point;
 use egui::Rect;
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, Renamed, rename_glyphs};
 
 use super::Canvas;
 use crate::places::PlaceCx;
@@ -18,6 +18,17 @@ const WAIT: u8 = 8;
 pub struct Undone {
     font: Arc<Font>,
     waits: u8,
+}
+
+impl Undone {
+    /// The step gave glyphs other names, which changes no drawing: the font from before gets them too.
+    pub fn rename(&mut self, renames: &[Renamed]) {
+        let pairs: Vec<(String, String)> = renames.iter().map(|renamed| (renamed.from.clone(), renamed.to.clone())).collect();
+        let mut font = Font::clone(&self.font);
+        if !pairs.is_empty() && rename_glyphs(&mut font, &pairs).is_ok() {
+            self.font = Arc::new(font);
+        }
+    }
 }
 
 /// A letter with drawings that a step changed.
@@ -108,5 +119,36 @@ impl Canvas {
                     && self.shows_letter(first + l, i)
             })
         })
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod tests {
+    use glyphcraft_engine::Session;
+    use glyphcraft_model::{Component, Shape};
+    use serde_json::json;
+
+    use super::*;
+
+    /// Neither the letter nor one made of it is drawn anew by another name.
+    #[test]
+    fn a_new_name_changes_no_drawing() {
+        let mut s = Session::with_document();
+        s.edit("a component", |font| {
+            let mut glyph = font.glyph_mut("a")?;
+            glyph.layers[0].shapes.push(Shape::Component(Component::new("l", 0.0, 0.0)));
+            Ok(())
+        })
+        .unwrap();
+        s.report_font_changes();
+        let mut undone = Undone { font: Arc::clone(&s.doc().unwrap().font), waits: 0 };
+        s.execute("glyph.rename", &json!({"glyph": "l", "newName": "ell.x"})).unwrap();
+        s.execute("anchor.add", &json!({"glyph": "c", "x": 0, "y": 0})).unwrap();
+        for change in s.take_font_changes() {
+            undone.rename(&change.renames);
+        }
+        let changed = changes(&undone.font, &s.doc().unwrap().font);
+        assert_eq!(changed.iter().map(|change| &*change.name).collect::<Vec<_>>(), ["c"]);
     }
 }

@@ -627,6 +627,9 @@ fn undo_of_an_added_letter_chooses_what_was_chosen_before_it() {
     t.frames(3);
     assert!(!has(&t, "eacute"));
     assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), before);
+    t.ok("ui.menu.invoke", json!({"command": "edit.redo"}));
+    t.frames(3);
+    assert_eq!(chosen(&t), ["eacute"], "it is back, and chosen as it was");
 }
 
 /// The languages a font with the letters `drawn` and the empty ones `empty` suggests.

@@ -42,6 +42,8 @@ const CHIP: f32 = 30.0;
 /// Longest name of a row, in characters, and most rules whose warnings are kept.
 const NAMED: usize = 200;
 const WARNED: usize = 500;
+/// Most fonts whose open rule is kept while another font is in front.
+const ASIDE: usize = 32;
 
 /// Why the last wish was not granted.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +60,20 @@ pub struct Chosen {
     pub rule: Rc<Rule>,
     /// The set that is open: its part and place, its letters and how many there are.
     open: Option<(Part, usize, Vec<Arc<str>>, usize)>,
+}
+
+/// A rule that was being made or changed as its font went behind another one.
+struct Aside {
+    doc: u64,
+    /// The entry it was for, and whether that is none but a feature of that name in a file or in shared code.
+    of: EntryKey,
+    filed: bool,
+    draft: Draft,
+    held: (Part, usize),
+    /// Its entry was asked for ([`Rules::goes_to`]).
+    asked: bool,
+    /// Its entry is gone: it comes back with the one that shows.
+    anywhere: bool,
 }
 
 /// What the rules part of Features remembers.
@@ -84,6 +100,8 @@ pub struct Rules {
     pub refused: Option<Refused>,
     /// The rule that is made or changed.
     pub draft: Option<Draft>,
+    /// Those of the fonts behind the one in front.
+    aside: Vec<Aside>,
     /// The slot that letters go to, and for how many passes it wants the keyboard.
     pub held: (Part, usize),
     pub wish: u8,
@@ -151,6 +169,7 @@ impl Rules {
             // ([`Rules::leave_for`]), another font in front or an undo does not.
             self.draft.take_if(|d| d.change.is_none() && entry.kind != EntryKind::Feature);
         }
+        let back = self.take_back(entry, cx.view.doc.id);
         if let Some(draft) = self.draft.as_mut().filter(|d| d.change.is_none()) {
             draft.takes_over = automatic;
         }
@@ -167,9 +186,42 @@ impl Rules {
                 Chosen { index, rule, open }
             });
         }
-        if changed {
+        if changed || back {
             self.follow(cx);
         }
+    }
+
+    /// Brings back the rule that was at hand as the font `doc` went behind another one, once its entry shows.
+    fn take_back(&mut self, entry: &EntryKey, doc: u64) -> bool {
+        if self.draft.is_some() {
+            return false;
+        }
+        let shows = |aside: &Aside| aside.doc == doc && (aside.anywhere || (aside.of == *entry && aside.filed == self.filed));
+        let Some(at) = self.aside.iter().position(shows) else { return false };
+        let aside = self.aside.remove(at);
+        (self.draft, self.held) = (Some(aside.draft), aside.held);
+        self.typing = false;
+        self.refused = None;
+        self.want = None;
+        self.trials.forget();
+        true
+    }
+
+    /// The entry to show for the rule that was at hand as the font `doc` went behind another one, and whether it is a feature
+    /// in a file or in shared code. Said once; `None` where nothing waits or the entry is gone.
+    pub fn goes_to(&mut self, doc: u64, features: &Features) -> Option<(EntryKey, bool)> {
+        let aside = self.aside.iter_mut().find(|aside| aside.doc == doc && !aside.asked)?;
+        aside.asked = true;
+        if !aside.filed {
+            match aside.of.resolve(features).filter(|key| key.name == aside.of.name) {
+                Some(key) => aside.of = key,
+                None => {
+                    aside.anywhere = true;
+                    return None;
+                }
+            }
+        }
+        Some((aside.of.clone(), aside.filed))
     }
 
     /// Leaves a rule that is being changed, as one picks the entry `key`.
@@ -295,8 +347,19 @@ impl Rules {
         self.trials.forget();
     }
 
-    /// Another font is in front, which may have the same entry with the same rules.
+    /// Another font is in front, which may have the same entry with the same rules. A rule that is made or changed waits for its
+    /// own font.
     pub fn another_font(&mut self) {
+        if let (Some(draft), Some((doc, ..)), Some(of)) = (self.draft.take(), &self.now, self.of.take()) {
+            let doc = *doc;
+            self.aside.retain(|aside| aside.doc != doc);
+            if self.aside.len() >= ASIDE {
+                self.aside.remove(0);
+            }
+            self.aside.push(Aside { doc, of, filed: self.filed, draft, held: self.held, asked: false, anywhere: false });
+        }
+        // One whose font went again before its entry showed is asked for anew.
+        self.aside.iter_mut().for_each(|aside| aside.asked = false);
         self.cancel();
         self.warned.clear();
         (self.of, self.chosen, self.now, self.caret) = (None, None, None, None);

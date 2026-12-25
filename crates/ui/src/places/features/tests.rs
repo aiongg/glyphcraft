@@ -866,6 +866,32 @@ fn what_is_typed_in_an_entry_goes_to_its_own_document_and_not_to_the_same_entry_
     assert!(t.app.view.font_info.features.drafts.is_empty());
 }
 
+/// What the slot `name` of the open rule holds; `None` while no rule is open.
+fn slot(t: &mut TestApp, name: &str) -> Option<String> {
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let is = |e: &&Value| e["label"] == name && e["role"].as_str().is_some_and(|role| role.ends_with("Input"));
+    all["elements"].as_array().unwrap().iter().find(is).map(|e| e["value"].as_str().unwrap_or_default().to_string())
+}
+
+/// A rule that is made and one that is changed wait for their own font, and are not in the other one.
+#[test]
+fn an_open_rule_is_there_again_when_its_font_comes_back() {
+    for opens in ["Add Rule", "Edit Rule: n → o"] {
+        let mut t = feature("ss01", "sub n by o;");
+        press(&mut t, opens);
+        set(&mut t, FROM, "h");
+        t.app.sent.push(Msg::run("file.new", json!({})));
+        t.frames(4);
+        run(&mut t, "font.features.addFeature", json!({"tag": "ss01", "code": "sub n by o;"}));
+        go(&mut t, json!({"place": "features"}));
+        t.frames(4);
+        assert_eq!(slot(&mut t, FROM), None, "{opens}: in the other font");
+        run(&mut t, "document.activate", json!({"index": 0}));
+        t.frames(6);
+        assert_eq!(slot(&mut t, FROM).as_deref(), Some("h"), "{opens}: back in its own");
+    }
+}
+
 #[test]
 fn what_is_typed_in_an_entry_that_went_away_is_asked_about_before_a_save() {
     let mut t = feature("ss01", "sub n by o;");

@@ -318,6 +318,16 @@ impl FeaturesPlace {
         }
     }
 
+    /// Shows the feature again whose rule was being made or changed as this font went behind another one.
+    fn bring_back(&mut self, cx: &mut PlaceCx<'_>) {
+        let doc = Rc::clone(&cx.view.doc);
+        match self.rules.goes_to(doc.id, &doc.font.features) {
+            Some((entry, true)) => self.choose_filed(entry.name, cx),
+            Some((entry, false)) => self.show_entries(&[entry], cx),
+            None => {}
+        }
+    }
+
     /// Starts a rule for the chosen feature.
     fn make(&mut self, cx: &mut PlaceCx<'_>) {
         let model = self.model(cx);
@@ -396,6 +406,7 @@ impl Place for FeaturesPlace {
     fn middle(&mut self, ui: &mut Ui, _: &Response, cx: &mut PlaceCx<'_>) {
         self.wish = self.wish.saturating_sub(1);
         self.rules.wish = self.rules.wish.saturating_sub(1);
+        self.bring_back(cx);
         let model = self.model(cx);
         self.attend(&model, cx);
         self.read_files(cx);

@@ -42,7 +42,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Sense, Ui, pos2};
-use glyphcraft_engine::font_changes::FontChange;
+use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
 use serde_json::{Value, json};
 
 use self::add::Source;
@@ -236,6 +236,18 @@ const GOES_ON: f64 = 1.0;
 const OWN_DUE: u8 = 3;
 /// Most earlier choices kept for Undo to go back to.
 const MAX_PAST: usize = 32;
+
+/// An Undo or Redo that was asked for, and what was chosen when it was.
+struct Stepped {
+    redo: bool,
+    /// The chosen letters the font had.
+    had: Vec<Arc<str>>,
+    /// All that was chosen, and the letter the right pane showed.
+    chosen: (Vec<Arc<str>>, Arc<str>),
+    /// What a Redo chooses if it brings it back.
+    comes: Option<(Vec<Arc<str>>, Arc<str>)>,
+}
+
 /// The height of the row with the button that adds what Enter adds.
 const ADDS: f32 = 48.0;
 
@@ -263,8 +275,10 @@ pub struct Glyphs {
     anchor: Arc<str>,
     /// What was chosen before, the latest last: an Undo or Redo that takes the chosen letters goes back to it.
     past: Vec<(Vec<Arc<str>>, Arc<str>)>,
-    /// Undo or Redo was asked for: the chosen letters the font had when it was.
-    stepped: Option<Vec<Arc<str>>>,
+    /// What was chosen as an Undo took it out of the font, the latest last: the Redo that brings it back chooses it again.
+    ahead: Vec<(Vec<Arc<str>>, Arc<str>)>,
+    /// Undo or Redo was asked for.
+    stepped: Option<Stepped>,
     /// What was chosen before the drag over the letters that is going on.
     band: Option<Vec<Arc<str>>>,
     /// The window's letter as last seen: another one came from outside.
@@ -332,6 +346,7 @@ impl Default for Glyphs {
             lead_at: 0,
             anchor: "".into(),
             past: Vec::new(),
+            ahead: Vec::new(),
             stepped: None,
             band: None,
             held: "".into(),
@@ -685,8 +700,11 @@ impl Glyphs {
         let ones = [&mut self.lead, &mut self.anchor, &mut self.held].into_iter();
         lists.chain(ones).chain(self.band.iter_mut().flatten()).chain(&mut self.grid.reveal).for_each(|name| names.shared(name));
         // What Undo and Redo go back to ([`Glyphs::step_back`]), which passes over what is no glyph any more.
-        self.stepped.iter_mut().flatten().for_each(|name| names.shared(name));
-        for (before, lead) in &mut self.past {
+        let stepped = self.stepped.iter_mut().flat_map(|stepped| {
+            stepped.had.iter_mut().for_each(|name| names.shared(name));
+            std::iter::once(&mut stepped.chosen).chain(&mut stepped.comes)
+        });
+        for (before, lead) in self.past.iter_mut().chain(&mut self.ahead).chain(stepped) {
             before.iter_mut().chain([lead]).for_each(|name| names.shared(name));
         }
         for list in [&mut self.picked, &mut self.to_choose, &mut self.arrived] {
@@ -717,6 +735,7 @@ impl Glyphs {
         self.picked.clear();
         self.on.clear();
         self.past.clear();
+        self.ahead.clear();
         self.stepped = None;
         self.show.find.clear();
         self.show.also.clear();
@@ -759,14 +778,28 @@ impl Glyphs {
         self.grid.reveal = Some(Arc::clone(name));
     }
 
-    /// After an Undo or Redo that took chosen letters out of the font: chooses those of them that are left, or what
-    /// was chosen before. `false` when the step took none, or nothing chosen before is left.
+    /// After a Redo that brought back what was chosen as an Undo took it: chooses that. After an Undo or Redo that took chosen
+    /// letters out of the font: chooses those of them that are left, or what was chosen before. `false` when the step did
+    /// neither, or nothing chosen before is left.
     fn step_back(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) -> bool {
-        let Some(had) = self.stepped.take() else { return false };
+        let Some(Stepped { redo, had, chosen, comes }) = self.stepped.take() else { return false };
         let font = Arc::clone(&cx.view.doc.font);
         let there = |n: &Arc<str>| font.glyph(n).is_some();
+        if let Some((names, lead)) = comes.filter(|(names, lead)| there(lead) && names.iter().all(there)) {
+            self.ahead.pop();
+            self.reveal(&lead, width, cx, words, kinds);
+            self.anchor = Arc::clone(&lead);
+            self.choose(names, &lead, cx);
+            return true;
+        }
         if had.iter().all(there) {
             return false;
+        }
+        if !redo {
+            if self.ahead.len() >= MAX_PAST {
+                self.ahead.remove(0);
+            }
+            self.ahead.push(chosen);
         }
         let mut names: Vec<Arc<str>> = had.into_iter().filter(|n| there(n)).collect();
         let mut lead = names.first().cloned();
@@ -1182,6 +1215,10 @@ impl Place for Glyphs {
         {
             self.carry_names(&names);
         }
+        // A new step leaves nothing to redo.
+        if self.doc == Some(change.document) && matches!(change.kind, ChangeKind::Edit | ChangeKind::Commit) && !change.steps.is_empty() {
+            self.ahead.clear();
+        }
     }
 
     /// The rest goes when the font shows here ([`Glyphs::begin`]).
@@ -1490,13 +1527,16 @@ impl Place for Glyphs {
     }
 
     /// The step is the font's: Glyphs only notes what was chosen before it is taken.
-    fn undo(&mut self, _: bool, cx: &mut PlaceCx<'_>) -> bool {
+    fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
         let font = Arc::clone(&cx.view.doc.font);
         let chosen = self.picked.iter().chain([&self.lead, &self.held]).filter(|n| font.glyph(n).is_some());
         let mut had: Vec<Arc<str>> = Vec::new();
         let mut seen = HashSet::new();
         had.extend(chosen.filter(|n| seen.insert(Arc::clone(n))).cloned());
-        self.stepped = Some(had);
+        let picked = if self.picked.is_empty() { vec![Arc::clone(&self.lead)] } else { self.picked.clone() };
+        let next = self.ahead.last().filter(|(names, _)| redo && names.iter().any(|n| font.glyph(n).is_none()));
+        let comes = next.cloned();
+        self.stepped = Some(Stepped { redo, had, chosen: (picked, Arc::clone(&self.lead)), comes });
         false
     }
 
