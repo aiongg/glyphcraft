@@ -330,7 +330,7 @@ notes = "The command and its state are the engine's; the window keeps its own co
 [[command]]
 id = "fitCurve.balanceHandles"
 label = "Balance Handles"
-menu = []
+menu = ["Path", "Curves"]
 shortcut = ""
 kind = "engine"
 params = "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} → {segments: count, selection}"

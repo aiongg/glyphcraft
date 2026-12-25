@@ -290,6 +290,7 @@ const PATH: &[Entry] = &[
             Row("path.setCurveTension"),
             Row("path.harmonizeNodes"),
             Row("path.harmonizeHandles"),
+            Row("fitCurve.balanceHandles"),
             Line,
             Row("path.selectTunniLines"),
             Row("path.makeArc"),
