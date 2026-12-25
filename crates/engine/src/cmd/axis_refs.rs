@@ -373,6 +373,11 @@ fn edit_ignored_results(font: &mut Font, edit: TagEdit) {
     });
 }
 
+/// Drops the ignored audit results of the glyphs that leave the font. A glyph made later under such a name is another one.
+pub(super) fn drop_ignored_of_glyphs(font: &mut Font, gone: impl Fn(&str) -> bool) {
+    edit_ignored(font, |entry| !entry.get("glyph").and_then(Plist::as_str).is_some_and(&gone));
+}
+
 /// Runs `keep` on every entry of the document's list of ignored audit results, which it may
 /// change; an entry it answers `false` for is removed.
 pub(super) fn edit_ignored(font: &mut Font, mut keep: impl FnMut(&mut Dict) -> bool) {

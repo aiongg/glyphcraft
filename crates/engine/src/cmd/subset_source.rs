@@ -268,6 +268,7 @@ fn prune(font: &mut Font, all: &HashSet<String>, removed: &HashSet<String>) -> R
         return report;
     }
     font.glyphs.retain(|g| !removed.contains(&g.name));
+    super::axis_refs::drop_ignored_of_glyphs(font, |name| removed.contains(name));
     if font.info.variation_sequences.iter().any(|s| removed.contains(&s.glyph)) {
         Arc::make_mut(&mut font.info).variation_sequences.retain(|s| !removed.contains(&s.glyph));
     }

@@ -247,7 +247,8 @@ Headless parameters `components` and `metricsKeys` pick the other answers; witho
 refuses when either situation arises.
 
 Kerning pairs that name a doomed glyph stay. They are obsolete pairs until Clean Up
-(`kerning.obsoletePairs`).
+(`kerning.obsoletePairs`). Its entries in the audit's ignore list go with it, so a new glyph of that
+name is checked like any other.
 
 ## 4. Glyph data
 
