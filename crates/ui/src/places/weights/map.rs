@@ -2,7 +2,8 @@
 //! on a master or a style selects it; a drag leads the cross to any place, and to a master or style that is near.
 
 use egui::{Align2, PointerButton, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2};
-use glyphcraft_model::{Font, axes};
+use glyphcraft_model::Font;
+use glyphcraft_model::axes::{self, Mapping};
 
 use super::axis::APART;
 use super::family;
@@ -59,6 +60,8 @@ struct Side {
     /// The same distance is the same factor: sizes.
     log: bool,
     unit: &'static str,
+    /// From the places to the values the numbers show.
+    map: Mapping,
 }
 
 impl Side {
@@ -69,7 +72,7 @@ impl Side {
         stops.dedup_by(|a, b| (*a - *b).abs() < APART);
         let (low, high) = (stops.first().copied().unwrap_or_default(), stops.last().copied().unwrap_or_default());
         let sizes = font.axes.get(axis).is_some_and(|a| a.tag == "opsz");
-        Side { axis, low, high, stops, log: sizes && low > 0.0, unit: if sizes { " pt" } else { "" } }
+        Side { axis, low, high, stops, log: sizes && low > 0.0, unit: if sizes { " pt" } else { "" }, map: axes::mapping(font, axis) }
     }
 
     fn has_room(&self) -> bool {
@@ -82,11 +85,12 @@ impl Side {
         if self.has_room() && share.is_finite() { share.clamp(0.0, 1.0) as f32 } else { 0.5 }
     }
 
-    /// The whole number at `share`.
+    /// The place at `share` whose value is a whole number.
     fn at(&self, share: f32) -> f64 {
         let share = f64::from(share.clamp(0.0, 1.0));
         let v = if self.log { self.low * (self.high / self.low).powf(share) } else { self.low + (self.high - self.low) * share };
-        if self.has_room() && v.is_finite() { v.round().max(self.low).min(self.high) } else { self.low }
+        let whole = self.map.to_design(self.map.to_user(v).round());
+        if self.has_room() && whole.is_finite() { whole.max(self.low).min(self.high) } else { self.low }
     }
 }
 
@@ -189,7 +193,14 @@ impl Map {
             ui.painter().vline(x, inner.top() - ON..=inner.bottom() + part::XS, hair);
             if x >= free {
                 free = x + NUMBER;
-                say(ui, pos2(x, inner.bottom() + ON), Align2::CENTER_CENTER, &format!("{}{}", number(*v), across.unit), face.clone(), look.quiet);
+                say(
+                    ui,
+                    pos2(x, inner.bottom() + ON),
+                    Align2::CENTER_CENTER,
+                    &format!("{}{}", number(across.map.to_user(*v)), across.unit),
+                    face.clone(),
+                    look.quiet,
+                );
             }
         }
         let Some(up) = &frame.up else { return };
@@ -203,7 +214,7 @@ impl Map {
                     ui,
                     pos2(rect.left() + part::XS, y - part::S),
                     Align2::LEFT_CENTER,
-                    &format!("{}{}", number(*v), up.unit),
+                    &format!("{}{}", number(up.map.to_user(*v)), up.unit),
                     face.clone(),
                     look.quiet,
                 );

@@ -58,6 +58,8 @@ craft::ui::words! {
         no_group: "glyphcraftKernGroups.noGroup" = "No Group";
         /// Also the undo step.
         new_group: "glyphcraftKernGroups.newGroup" = "New Group";
+        new_group_with_one: "glyphcraftKernGroups.newGroupWithOne" = "New Group with 1 Glyph";
+        new_group_with: "glyphcraftKernGroups.newGroupWith" = "New Group with {count} Glyphs";
         /// Over the glyphs a new group can begin with.
         first_glyph: "glyphcraftKernGroups.firstGlyph" = "First glyph of the group";
         one_glyph: "glyphcraftKernGroups.oneGlyph" = "1 glyph";
@@ -166,6 +168,9 @@ struct Kept {
     names: Rc<Vec<Arc<str>>>,
 }
 
+/// The glyphs without a group, with the font and the side they were read for.
+type Free = (Arc<Font>, Side, Rc<Vec<Arc<str>>>);
+
 /// What the list and the large view share.
 pub struct Page {
     /// The large view lies over the canvas.
@@ -181,7 +186,7 @@ pub struct Page {
     wanted: Option<Wanted>,
     kept: Option<Kept>,
     /// The glyphs without a group.
-    free: Option<(Arc<Font>, Side, Rc<Vec<Arc<str>>>)>,
+    free: Option<Free>,
     /// The selected ones of the glyphs that show; the first is where Shift counts from.
     glyphs: Vec<Arc<str>>,
     /// Accented forms go with their letter, and which those are.
@@ -203,6 +208,8 @@ pub struct Page {
     /// the field had the keyboard.
     adding: (String, bool),
     beginning: (String, bool),
+    /// The popover of New Group has made its group, and the next glyphs go into it.
+    growing: bool,
     /// The height the members took under the list.
     low: f32,
     dialog: Option<Open>,
@@ -234,7 +241,9 @@ impl Default for Page {
             overlay: overlay::State::default(),
             pairs: pairs::State::default(),
             adding: Default::default(),
-            beginning: Default::default(),
+            beginning: (String::new(), false),
+            growing: false,
+
             low: tab::LOW,
             dialog: None,
         }

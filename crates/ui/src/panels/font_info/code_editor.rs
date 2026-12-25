@@ -15,7 +15,9 @@
 //!
 //! Typing a name character, `@`, `$` or `{` asks for the names that fit at the caret (`ViewMsg::FeatureCompletion`,
 //! answered by the projection with `font.features.complete`); the list under the field shows them once the answer
-//! matches the code as typed, and Tab, Return or a click puts the picked name in (`fontInfo.features.autocomplete`).
+//! matches the code as typed, and Tab, Return or a click on a name puts the picked name in
+//! (`fontInfo.features.autocomplete`). A name that is there whole has no list, so Return begins a new line behind it. The
+//! list is as wide as the field; a press beside its names closes it and changes nothing.
 //!
 //! The code as typed goes to the app while it differs from the stored code (`ViewMsg::FeatureDraft`), which checks it
 //! after a pause with `font.features.check` (`crate::shell::feature_work`) without storing it.
@@ -61,7 +63,7 @@ use serde_json::{Value, json};
 
 use super::code_find::{self, FindAction};
 use super::feature_previews;
-use crate::app::models::font_features::{DiagnosticModel, EntryPane, FindModel};
+use crate::app::models::font_features::{CompletionModel, DiagnosticModel, EntryPane, FindModel};
 use crate::app::{Msg, ViewMsg};
 use crate::shell::font_info_tabs::{CompletionAsk, EntryKey, EntryKind, FeatureDraft, FindState, select_entries};
 
@@ -153,6 +155,10 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         let items = c.items.iter().map(|i| Completion::new(i.label.clone(), i.label.clone())).collect();
         let range = c.items.first().map_or(c.position..c.position, |i| i.start..i.end);
         completer.answer(CompletionQuery { text: c.code.clone(), caret: c.position }, CompletionAnswer { range, items });
+        let gutter = gutter_width(ui, entry.draft.as_deref().unwrap_or(&entry.code), &number_font);
+        if pressed_beside(ui, ui.cursor().min.x + gutter, c, &number_font) {
+            completer.close();
+        }
     }
     let field = if entry.automatic { field.tooltip(words.automatic_hint.clone()) } else { field.complete(completer.clone()).complete_on_enter() };
     let field = match &pending {
@@ -868,6 +874,17 @@ fn details(ui: &mut Ui, field: &Response, opener: Option<Response>, diagnostics:
         ui.ctx().data_mut(|d| d.remove::<u64>(open_id));
     }
 }
+
+/// Whether the pointer was pressed further right than the names of `list` reach, which stands at `left`.
+fn pressed_beside(ui: &Ui, left: f32, list: &CompletionModel, font: &FontId) -> bool {
+    let Some(longest) = list.items.iter().map(|item| item.label.chars().count()).max() else { return false };
+    let wide = ui.ctx().fonts_mut(|fonts| fonts.glyph_width(font, '0')) * longest as f32;
+    let pressed = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());
+    pressed.is_some_and(|at| at.x > left + wide + BESIDE)
+}
+
+/// The room around a name of the completion list that still belongs to it.
+const BESIDE: f32 = 40.0;
 
 /// Whether the character before byte `at` of `text` may start or continue a name worth completing: a name character,
 /// `@`, `$` or `{`.

@@ -3,7 +3,7 @@
 //! A page is asked for when a row of it comes into view, one per pass, and the pages far from it go. All are read again
 //! when the feature code or the letters of the font change.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -121,6 +121,8 @@ pub struct Holds {
 /// Why a rule can't be changed here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stuck {
+    /// It stands in a file the font includes, or was read together with one.
+    File,
     Moves,
     Named,
     Runs,
@@ -146,6 +148,10 @@ pub struct Rule {
     pub runs: Option<String>,
     /// The app wrote it and would write it anew.
     pub generated: bool,
+    /// It is an exception without effect; whether `font.features.holdException` can mend that.
+    pub idle: Option<bool>,
+    /// Its entry was read with included files in it: its places are none in the code of the font.
+    pub included: bool,
     pub holds: Holds,
     /// Its bytes in the code of its entry.
     pub range: (usize, usize),
@@ -197,6 +203,8 @@ impl Rule {
             amounts: amounts.join("  "),
             runs: optional(v, "runs"),
             generated: v.get("origin").and_then(Value::as_str) == Some("generated"),
+            included: v.get("included").and_then(Value::as_bool).unwrap_or(false),
+            idle: v.get("idle").and_then(|i| i.get("repair")).and_then(Value::as_bool),
             holds: Holds {
                 lookup: optional(v, "lookup"),
                 script: optional(v, "script"),
@@ -222,6 +230,7 @@ impl Rule {
     /// Why its letters can't be changed here; `None` when they can.
     pub fn stuck(&self) -> Option<Stuck> {
         match self.does {
+            _ if self.included => Some(Stuck::File),
             Does::Moves => Some(Stuck::Moves),
             Does::Named => Some(Stuck::Named),
             Does::Runs => Some(Stuck::Runs),
@@ -233,7 +242,7 @@ impl Rule {
 
     /// Whether it can be taken out or moved here.
     pub fn is_rule(&self) -> bool {
-        self.does != Does::Code
+        self.does != Does::Code && !self.included
     }
 
     /// Whether the two can change places.
@@ -271,6 +280,17 @@ struct Key {
     features: Arc<Features>,
     order: Rc<Order>,
     entry: EntryKey,
+    filed: bool,
+}
+
+/// What is known of a feature that is no entry, beside its rules.
+#[derive(Default)]
+pub struct Beyond {
+    /// The file that holds it, from the font's folder.
+    pub file: Option<String>,
+    pub code: String,
+    /// Why it can't be read, in the words of the engine.
+    pub refused: Option<String>,
 }
 
 /// The rules of one entry.
@@ -282,24 +302,30 @@ pub struct Book {
     pub total: usize,
     /// The font holds more rules than are read.
     pub cut: bool,
+    pub beyond: Beyond,
     want: Option<usize>,
     /// The page seen last.
     last: usize,
 }
 
 impl Book {
-    /// Reads what is wanted of `entry`; whether the rules may be others than before.
-    pub fn sync(&mut self, entry: &EntryKey, cx: &mut PlaceCx<'_>) -> bool {
+    /// Reads what is wanted of `entry`, or of the feature of that name that stands in no entry (`filed`); whether the rules
+    /// may be others than before.
+    pub fn sync(&mut self, entry: &EntryKey, filed: bool, cx: &mut PlaceCx<'_>) -> bool {
         let (features, order) = (Arc::clone(&cx.view.doc.font.features), Rc::clone(&cx.view.doc.order));
-        let same = self.key.as_ref().is_some_and(|k| Arc::ptr_eq(&k.features, &features) && Rc::ptr_eq(&k.order, &order) && k.entry == *entry);
+        let same = self
+            .key
+            .as_ref()
+            .is_some_and(|k| Arc::ptr_eq(&k.features, &features) && Rc::ptr_eq(&k.order, &order) && k.entry == *entry && k.filed == filed);
         if same {
             if let Some(page) = self.want.take() {
                 self.fetch(page, cx);
             }
             return false;
         }
-        let stays = self.key.as_ref().is_some_and(|k| k.entry == *entry);
-        self.key = Some(Key { features, order, entry: entry.clone() });
+        let stays = self.key.as_ref().is_some_and(|k| k.entry == *entry && k.filed == filed);
+        self.key = Some(Key { features, order, entry: entry.clone(), filed });
+        self.beyond = Beyond::default();
         self.pages.clear();
         self.want = None;
         self.total = 0;
@@ -327,8 +353,18 @@ impl Book {
             EntryKind::Prefix => params.extend(key.entry.params()),
             EntryKind::Class => return,
         }
+        if key.filed {
+            params.insert("included".to_string(), json!(true));
+        }
         // What cannot be read is an empty page, so that it is not asked for in every pass.
-        let reply = cx.query(RULES, &Value::Object(params)).unwrap_or_default();
+        let reply = cx.query(RULES, &Value::Object(params));
+        if key.filed {
+            self.beyond = match &reply {
+                Ok(reply) => Beyond { file: optional(reply, "file"), code: text(reply, "code"), refused: None },
+                Err(message) => Beyond { refused: Some(message.to_string()), ..Beyond::default() },
+            };
+        }
+        let reply = reply.unwrap_or_default();
         self.total = reply.get("total").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
         self.cut = reply.get("truncated").and_then(Value::as_bool).unwrap_or(false);
         self.pages.insert(page, list(&reply, "rules").iter().filter_map(Rule::read).map(Rc::new).collect());
@@ -351,6 +387,13 @@ impl Book {
                 None
             }
         }
+    }
+
+    /// The glyphs that the rules of the pages at hand give, each once.
+    pub fn gives(&self) -> Vec<Arc<str>> {
+        let mut known = HashSet::new();
+        let all = self.pages.values().flatten().flat_map(|rule| &rule.results).flat_map(|set| &set.glyphs);
+        all.filter(|name| known.insert(Arc::clone(name))).cloned().collect()
     }
 
     /// The first rule that `is`, looked for in the pages that are there and, when `deep`, in those at the front.
@@ -377,9 +420,9 @@ impl Book {
     }
 }
 
-/// The rule `id` with every glyph of its sets.
-pub fn whole(cx: &mut PlaceCx<'_>, id: &str) -> Option<Rule> {
-    let reply = cx.query(RULES, &json!({ "ids": [id], "glyphs": WHOLE })).ok()?;
+/// `rule` with every glyph of its sets.
+pub fn whole(cx: &mut PlaceCx<'_>, rule: &Rule) -> Option<Rule> {
+    let reply = cx.query(RULES, &json!({ "ids": [rule.id], "glyphs": WHOLE, "included": rule.included })).ok()?;
     list(&reply, "rules").first().and_then(Rule::read)
 }
 

@@ -24,18 +24,21 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **A press in Glyphs follows one rule** with every tool, the same as typing (`Canvas::pick`): the caret takes the letter; else
   it takes the place of the held one and the view stays; with nothing selected it begins a new line.
 - **An offered text** (`Canvas::offer`) is what a tool, a panel or another place puts on the canvas: a line like the others,
-  under them, so it moves none. The next offer replaces it, until somebody writes in it or changes it at its label.
+  under them, so it moves none. The next offer replaces it, until somebody writes in it or changes it at its label. Until then no save
+  has it (`Stack::kept`).
 - **An empty line** goes when one leaves it, without an undo step, and with Backspace (`Stack::sweep`).
 - **Height lines** are all the font has for every letter, on the line in use when it shows them. They have no names there.
-- **A line has a label** over it (`label.rs`). Size, weight, the place on every other axis and line spacing are fields: a drag
-  or a click changes them there. At its left the grip moves the line, at its right it is copied and deleted; the lower edge
-  of the line in use is dragged for its line spacing, and Add Line stands under the last one. The place on the other axes is
-  that of the row at the bottom, so it is the same for all lines; of more than three axes the label has those that stand away
-  from where the font starts from. On a view that is zoomed in, the label stands as near to the
-  first row as without a zoom. A press on a
-  field brings its line into use; on another line the arrows of the choices show while the pointer is over it.
-- **The zoom** stands at the lower left in percent, with Fit Glyph beside it (`zoom.rs`): at 100 % a line has the size its label
-  says.
+- **A line has a label** over it (`label.rs`). Size, weight, the place on every other axis and line spacing are fields: a click,
+  the list and the arrow keys change them there. A drag changes no number: one that begins on the label is that of the canvas
+  under it, and draws the selection box. At its left the grip moves the line, at its right it is copied and deleted; the short
+  handle in the middle of the lower edge of the line in use is dragged for its line spacing, and Add Line stands under the last
+  one. The place on the other axes is that of the row at the bottom, so it is the same for all lines; of more than three axes
+  the label has those that stand away from where the font starts from. On a view that is zoomed in, the label stands as near to
+  the first row as without a zoom, over the letters, on the ground of the line. A press on a field brings its line into use; on
+  another line the arrows of the choices show while the pointer is over it.
+- **The zoom** stands at the lower left in percent, with Fit Glyph, Fit Line and Fit All Lines beside it and at the end of its
+  list (`zoom.rs`): at 100 % a line has the size its label says. By field, list or key it goes around the held letter or the caret,
+  also where that was out of view (`Canvas::zoom_by`); by wheel or pinch around the pointer.
 - **The first look** (`Canvas::settle_in`). A font without texts shows a word of its own script, as large as the paper takes
   it, and a save leaves no trace of it until somebody writes (`Stack::made`). Texts somebody made keep their size. The
   first line begins at the upper left (`Canvas::home`), one read from right to left at the upper right. Another size of the window or width of the paper fits both
@@ -44,14 +47,27 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   `Canvas::desk` is the paper beside the rulers, all of it while they are off.
 - **A tool changes neither text nor view** when it is chosen.
 - **What one has in hand stays where it is on the screen** when the look of a text changes: its size, line spacing, weight,
-  features or language. That is the caret while one types, else the held letter; where neither shows, the middle of what
-  shows of the text. Change a look with `Canvas::look`, which sees to it.
-- **A letter opened from another place** is wholly in sight. The zoom stays, unless the letter is larger than the paper.
-- **Ctrl 0** shows the held letter, then its whole line, then all texts where there are more lines.
+  features or language. That is the held letter; for a weight, features or a language also the caret while one types, and
+  without either the middle of what shows of the text. Another size or line spacing without a held letter keeps the beginning of
+  the line. Change a look with `Canvas::look`, which sees to it.
+- **The view follows the text.** The caret has 80 points free on the side one types towards. A line the paper is wide enough
+  for stands in view as a whole and begins at its usual place (`Canvas::keep_line`), after typing, a zoom or another size. A view
+  moved by hand goes to where half the paper is empty (`Canvas::stop_at_the_end`).
+- **A letter that is opened** is fitted to the paper from ascender to descender, and more where it is taller or deeper
+  (`Canvas::bring_whole`). The view stays when an em is 240 points high or more and the whole letter is in view. The size of the
+  line stays. `places.go` with `fit: false` leaves the zoom, unless the letter is larger than the paper; with `line: new` the
+  letter gets a line of its own.
+- **Ctrl 0** is Fit Glyph, and once more the view before it. Ctrl Shift 0 is Fit All Lines (`view.fitAllLines`).
+- **Space** held shows only the letters: no nodes, handles, anchors, guides, signs or pictures (`Canvas::clean`).
 - **Escape** ends a path that was begun or takes a measured line away (`Toolbox::open`), and only then puts the tool down.
-- **The row at the bottom** of the window has the zoom in percent and Fit Glyph (`zoom.rs`), and nothing else.
+- **The way back** (`again.rs`). The letter one let go of last comes back with Enter and with every tool that draws. Until then
+  Layers shows it pale, with a button.
+- **The row at the bottom** of the window has the zoom in percent and the three views to fit (`zoom.rs`), and nothing else.
 - **A letter without a picture** never leaves a silent gap. One that is not drawn yet has the sign of the window's font,
-  pale, on the baseline and as high as the font's own heights say; one whose drawings do not blend has a warning sign.
+  pale, on the baseline and as high as the font's own heights say; one whose masters
+  don't match shows pale, as the nearest master has it, and the strip under the canvas has it in a dashed frame with a sign.
+  Letters outside the canvas, in lines, lists and the cells of Glyphs, follow the same rule (`View::shown_at`, `cell::letter`).
+  A style that can be calculated and comes out broken shows as it is, in the strip with the sign alone.
 
 ### Colors
 
@@ -166,6 +182,7 @@ The head of `edit/panels/mod.rs` says how to fill one.
 | `replaces` | the panels of that window whose place it takes: a command that opens one of them opens this one |
 | `reads` | the panels of that window it shows in a body of its own: it draws their view models, and their commands open and close it |
 | `menu` | the rows behind the three dots at the end of the row of the tabs, over Collapse to Icons and Close Panel, and what a press on one does |
+| `dot` | why its icon in a column of icons has a dot, in a few words for the tooltip and the control channel; asked in every pass, so it must be cheap |
 
 Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
 of its own in Window › More, or of one that the menu of the replacement opens; the entry goes once the new panel does all
@@ -176,18 +193,62 @@ chooses: a node, a handle, a path, a component, an anchor, a guide, a hint, and 
 After the form of anything drawn come the curve of a node between masters (`between.rs`) and the colors (`color.rs`). The
 menu of the panel has the stored selections (`edit/panels/stored.rs`).
 
-- What a thing *is* goes to every weight: line or curve, the start point, the kind of a corner, the ends of a line, the
-  component. *Numbers*, and the name of an anchor, are those of the held weight, or with Edit All Masters on of every
-  weight with the same drawing. Corner or smooth goes to every weight while points move there too.
-- An intermediate drawing, a version, a color layer and a background stand for themselves: what Properties, Transform and
-  a dialog opened for one change goes nowhere else, whatever Edit All Masters says. An intermediate drawing whose points no longer match
-  then stands in the list of Compatibility.
-- A corner is a change that stays open: another size or kind starts from the outline as it was, Sharp and Escape take it
-  back, and whatever is done elsewhere keeps it. The outline stores the points alone: a corner made earlier can be made
-  sharp, and has a size while cutting it again gives the same points. Such a round or open corner gets another size in
-  every weight that has it in the same size. A round corner beside a curve, and an ink trap, have none.
-- The size of a round corner ends with half of the shorter segment beside it, and so does the slider.
+- What a thing *is* goes to every weight that matches ("Which masters a command changes"): line or curve, the start point, the kind of a corner, the ends of a line, the
+  component, the name of an anchor. *Numbers* are those of the held weight, or with Edit All Masters on of every weight with
+  the same drawing. Corner or smooth goes to every weight while points move there too.
+- A version, a color layer and a background stand for themselves: what Properties, Transform and a dialog opened for one
+  change goes nowhere else, whatever Edit All Masters says. On an intermediate drawing numbers do the same, while what a thing
+  *is* goes to the masters too, since they are calculated together.
+- A corner that was cut stays a corner: selected by either of its nodes, or by a double click on its arc, it gets another
+  kind or size, or becomes sharp, also after the file was closed. Its first node keeps a record of the corner
+  (`corner_made.rs` of the engine), which counts while the points of the corner stand to each other as it says. A corner
+  without a record, as in a font of others, is one when cutting it again gives the same outline.
+- The slider of a round corner and of an ink trap ends with the largest size that changes something.
+- X, Y, W and H also take a change: `+10`, `+-10`, `+5%`, `105%`. `-10` is a change in W and H and a place in X and Y; the
+  tooltip of each field says what it takes.
+- Cmd+D copies the line that is selected, or has the caret; with a drawing it is Transform Again.
 - Things that differ show `–`.
+
+**Which masters a command changes**
+
+The weights between two masters are calculated from them, which works only while both are built the same way.
+`shell/every_master.rs` sends what a person does; the engine (`cmd/every_master.rs`) has the list of the commands that build and
+says how each goes to the other masters.
+
+| What one does | Goes to |
+|---|---|
+| Changes how the glyph is built: components, anchors, nodes, the order of shapes, start and direction of a path, flips, quarter turns, booleans, corners | every master that matches |
+| Draws, erases or cuts with a tool | the master in use, or with Edit All Masters every one that matches |
+| Moves, scales, turns by another angle, Center in Width, Auto Space | the same; the last two measure each master by itself, matching or not |
+| Deletes everything that is drawn | the master in use |
+| Creates a composite | every master, whatever is drawn there; the message names those whose own drawing was replaced |
+| Works on a background, a color layer or a version | that layer |
+| Works on an intermediate layer | what builds goes to the masters too; what moves stays on it |
+| Works on an alternate | what builds goes to the alternates of the same range |
+
+- A master that is built differently is left alone, and the message names it. No command takes a part of it by its place in
+  the list, which may be another shape there. A master that matches but can't take the change is left alone and named
+  too; the others get it.
+- Anchors are found by their name, corner, cap and segment components and brushes by the node they sit on. A master that has
+  the added anchor already gets no second one. When corners alone are deleted, a master that lacks one of them is left alone and
+  named; when nodes or shapes go with them it takes part.
+- Convert to Quadratic and Correct Path Direction are worked out once for all masters that match, so they still match afterwards.
+- With several glyphs the message counts those that changed in every master: "Extremes added in 10 of 12 glyphs, 3 masters. Bold
+  doesn’t match: a, b.", or "Not possible in Bold: a, b." It names three at most, then "and 14 more". Its button, "Show 2 Glyphs",
+  opens Glyphs at that master with those glyphs selected. A message with a button stays 10 seconds, and as long as the pointer is
+  over it. A command that changed nothing says nothing of the masters.
+- A path or a component that is locked in the master in use is left alone in the other masters too, unless they have locks of their
+  own. One that is locked in another master only stays as it is there, and the message says which styles become unavailable.
+- Repeat Last Filter goes to all masters, but after a Batch Edit of one chosen master to one.
+- Backspace while a path is being drawn takes back its last node where it is drawn, and nothing is said of the masters.
+- The Knife with Edit All Masters cuts the same segments at the same share of their length, not along the same line.
+- "In Regular Only", with the name of the master in use, is the second way: a submenu at the end of Glyph, Path and the
+  context menu, and Alt or a right click on a button. Its parameter is `matchLayers: false`, which a panel that repairs one
+  master sends as well. The message then has the way back to all: "Decompose Glyph in All Masters".
+- A panel in which one chooses the masters (Batch Edit, the size of a corner) sends its batch with `everyMaster: false`: the steps
+  go to the layers they name and to no other, also when that is a single one.
+- Scripts, the CLI, MCP and the control channel are not touched by this: a command there changes the layers it names, unless
+  its `command.batch` asks for `everyMaster`.
 
 **What a panel promises**
 
@@ -209,7 +270,8 @@ brings it in front, from any place, and so do the commands of the other two old 
 panel opens the Kerning Table, the list of the window with panels: it alone has the pairs of text set from top to bottom.
 
 - *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. The
-  check is a mark one sets and takes away; a pair one leaves for another gets it too. A value typed or dragged at one of
+  check is a box one presses; Return checks the chosen pair and goes to the next one (`Kern::check_next`). Previous Pair
+  and Next Pair go through the list when the pair was chosen there, else along the line (`Kern::walk`). A value typed or dragged at one of
   several chosen pairs goes to all of them. A right click also renames the group a pair has its kerning from, everywhere
   or for this pair alone. The menu of the panel has what works on the whole kerning (`tidy.rs`).
 - *Groups* (`group/`): the glyphs without a group and the groups of a side of the glyphs, found by any member, and under
@@ -220,11 +282,22 @@ panel opens the Kerning Table, the list of the window with panels: it alone has 
   *Overlay* draws the members over each other at the side they share, red where one differs by more than groups from
   shapes allow, and *Pairs* has what the group is kerned with, its exceptions, and a field for every value.
   Delete Group, Join Groups and Groups from Shapes are dialogs (`Kern::group_dialogs`). Each asks the engine what would
-  become of the font (`apply: false`) and changes nothing before its button is pressed.
-- *Collisions* (`sheet.rs`) draws the pairs that get the kerning of the held pair, the closest first and those that touch in
-  red. Two letters whose groups are kerned well can still collide when one has an accent; this is where one sees it. A
-  press holds the pair with Kerning on, and Properties makes an exception of it. A brings the tab in front. Of large groups
-  each pass measures some thousand pairs more (`Found::go_on`), and the count grows until all are measured.
+  become of the font (`apply: false`) and changes nothing before its button is pressed. Groups from Shapes and the similar
+  glyphs under Members compare letters and figures of every script and the joined forms of Arabic letters
+  (`reading::has_own_shape`).
+- *Collisions* (`sheet.rs`) draws pairs with their gaps, the closest first and those that touch in red. It looks at every
+  pair of the line in use, at the held pair with all glyphs of both groups, or at every kerned pair of the font with all
+  glyphs of their groups. Two letters whose groups are kerned well can still collide when one has an accent; this is where
+  one sees it. A press holds the pair with Kerning on, in a new line where no line at that weight has it, and Properties
+  makes an exception of it. A brings the tab in front. Of large groups each pass measures some thousand pairs more
+  (`Found::go_on`), and the count grows until all are measured. The font is measured on a thread of its own (`wide.rs`), with
+  a bar and Stop in the bottom row, and again once it stood still after a change. The 50,000 closest pairs are kept
+  (`gaps.rs`).
+
+**Kerning at the caret** (`edit/kern/caret.rs`): with the Text tool Alt and an arrow kern the pair at the caret by the
+rules of the Kerning tool, and so do the keys of the engine's kerning commands. Alt moves the letter after the caret, so
+Alt Left is closer; the commands add to the value or take from it, so Ctrl Alt Left is wider. Search and Keyboard Shortcuts
+say which of the two each does (`KernKeyWords`). The place asks it before the Text tool (`Edit::at_caret`).
 
 **The held pair, in Properties** (`edit/kern/form.rs`, called by `properties/p20_pair.rs`): its value, for each of its
 glyphs whether it is kerned with its group or as an exception, the glyphs of the group, and the exceptions of both groups.
@@ -237,6 +310,9 @@ next tool puts Glyphs back. Whoever goes back to Glyphs while Kern is on keeps t
 themselves.
 Masters, styles and axes have a screen of their own (`weights/`); `places.go {place: weights, view: axes}` opens one of its
 lists. Under Properties it has the glyphs whose masters are not compatible, with what repairs them (`weights/compat.rs`).
+With `problems: [glyph]` in the same call that list shows only these glyphs, with Show All over them; `glyph` opens the row
+of one, and `master: layer id` holds the drawing at fault. The causes and their words are those of every other place
+(`shared/missing.rs`, `edit/missing.rs`).
 
 **Batch Edit** (`edit/panels/batch.rs`, the recipe and its run in `places/change/`) carries steps out on many glyphs, or on
 copies of them, as one undo step. Selected glyphs are the ones selected in Glyphs while the held glyph is among them, else the
@@ -282,12 +358,23 @@ of another version gives way to the workspace one begins with (`frame/mod.rs`, `
 **While a panel is dragged** nothing about the font is worked out for the panels: they rest until the button comes up
 (`Dock::moving`). Give the dock the same arrangement until it changed, since a clone has it read every panel again.
 
+**Masters that don't match** (`edit/missing.rs`, `shared/missing.rs`): a row over the axes says which styles of the held
+letter are unavailable, the first cause, and has the button that repairs it. `glyphcraft_interp::missing` gives the
+styles and the nearest master, `causes` of `interpolation.checkCompatibility` the cause and the steps of the repair;
+`shared::missing::Watch` picks the master to name and looks only when the letter, a part of it, the masters or the
+styles changed, never during a drag or while a path is open. `Told::distorts` says that the styles can be calculated but
+come out broken, since a path begins elsewhere, runs the other way or stands in another order in a master (`breaks` of
+the cause). Read what it found with `shared::missing::of(ctx, slot, glyph)`; the words are `MissingWords` (`styles`,
+`why`, `style`, `repair`) and, for a part of a glyph, `shared::part_names`. The row lies over the lowest part of the
+paper, so the view does not move.
+
 **Checks** (`edit/checks/`) sorts the results of `audit.run` by the place that repairs them (`Repair::of`, by the group of
 the check). A run works on a copy of the font in a thread of its own (`Checked` in `release/work.rs`) and gives its
 `AuditMemory` to the next one, which examines only the glyphs that changed. The run that the engine keeps for commands and
 agents stays as it is, so Fix and Ignore name checks and letters, never result ids. While the list is closed only the held
-letter is checked, for the sign beside it (`Checks::sign`). Checks of the compiled files take long: they run from the
-menu of the list, and in Export, which shows the number of errors.
+letter is checked, for the dot at the icon of the panel (`Checks::dot`), and the panel opens at that letter while the dot is
+there. Checks of the compiled files take long: they run from the menu of the list, and in Export, which shows the number of
+errors.
 
 Where the system has no windows for them (a browser, full screen), floating panels stand inside the main window. craft's
 dock has no bottom edge, so the row of weights is a part of the frame, which one can only hide.
@@ -306,12 +393,12 @@ In this order:
    for the place that led here, once nothing is selected. All of it is in `Edit::let_go`: the canvas hears Escape before
    `Place::key`, and both ask there.
    `/` goes to the search of the letters.
-6. The window: 1 to 9 for the weights, `\`, the keys of places.
+6. The window: `\`, the keys of places. Digits alone do nothing; Ctrl 1 to 9 hold a master (`view.selectMaster`), in every place.
 
 A tool that types gets every key without Cmd or Ctrl, and what they write in `typed`. Escape leaves it. Combinations that
 have a command elsewhere, such as Cmd with an arrow, come to it when it names them in `Tool::claims`. Space names the
 keys of the engine's spacing commands so; with a drawing tool Ctrl and an arrow move the selection by the font's step. Kern types a pair
-with Enter or `/`, since T is Text; Q, E, 0, G, A and X stay Kern's.
+with Enter or `/`, since T is Text; Q, E, G, A and X stay Kern's.
 
 B, W and U show and hide what one draws by (`layers/peek.rs`): a similar glyph, the styles one added, the glyph as it was last
 saved. The menu of the panel Layers has a row for each and Search a command (`places.showSimilarGlyph`, `places.showStyles`,
@@ -330,13 +417,20 @@ moves the hints (`tools/src/hint.rs`), and the letter shows pale and without its
 held hint or instruction, as it does with the curve of a point under Curve interpolation; the letter's sections follow.
 
 **The options bar** (`edit/bar.rs`) has the options of the tool at the left, which scroll sideways in a narrow window, and
-at the right the same five buttons for every tool: Edit All Masters, Show Stems, Snap to Grid, Snap to Outlines, the eye.
+at the right the same five buttons for every tool: Edit All Masters (with its name beside it where the window is wide), Show Stems, Snap to Grid, Snap to Outlines, the eye.
 They are settings of the window. Snap to Grid is off: every command rounds to the grid of the font (`common::grid`), which
 is set in Font Info.
 A tool writes its part in `Tool::options` with the parts of `bar.rs`; those of the drawing tools are in `outline/bars.rs`.
 What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/options.rs`), set by the command
 `tool.options` without an undo step.
 Rapid Pen and Spiro Pen have the kinds of node first: a held key gives its own kind, and the bar shows it meanwhile.
+
+**The start node** of a path is an arrowhead in path direction in place of its square or circle, on open paths too
+(`canvas/paint/nodes.rs`). An open path has a stroke across each end, so that one sees where it is cut although both ends
+lie at one place. Path Direction in the eye adds a small arrowhead in the middle of every segment
+(`canvas/paint/directions.rs`). Where the masters don't match because of one of the two, the drawing of the named master
+shows it in `warn` (`drawing/unlike.rs`): the arrowheads of a path that runs the other way, also with Path Direction off;
+the edge of a start node that stands elsewhere, and a dashed ring at the node where the other masters begin.
 
 **With little room**, the em between 120 and 240 points high on the screen, nodes and anchors are smaller (`look::small`),
 only the handles of selected nodes show, and the name of an anchor only under the pointer or when it is selected.
@@ -353,10 +447,19 @@ the rows of that menu that do nothing here and are left out.
 
 **Another letter** opens with a click on its black, or a double click in its room. One click in the room is enough
 while no letter is open, for one that is not drawn, and in another line. In the line of the held letter a single click in the room of a letter
-lets go of the points; beside all lines a click deselects.
+lets go of the points; beside all lines a click deselects everything.
 
 **Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
-field, a click selects a letter and a drag moves nothing. A press of a tool that draws zooms in to it.
+field, a click selects a letter and a drag moves nothing. A double click, a press of a tool that draws, and a part of it
+chosen in Properties or Layers zoom in to it: only an open letter shows the part and moves it with the arrows.
+
+**A drawing between the weights** (an intermediate layer, at 600 in a font with Regular and Bold) is open in place of that of
+the weight it belongs to. The label then says "Bold, layer at 600", and the strip stands at 600 (`Place::drawn_at`). A drawn
+weight one chooses, on the strip, at the label or by its key, shows its own drawing (`layers::show_own`), also when it is
+the one held.
+
+**A glyph that is not exported** and `.notdef` stand in a line as themselves (`lay::put_in`), unshaped: the font the lines
+are shaped with lacks them, as the exported one does.
 
 **Drawing in the background** (a layer of the group Background, or its outline) leaves the letter where it is, filled
 pale under the strokes one draws, which have the color the row has behind the letter (`layers::draws_behind`).
@@ -380,6 +483,9 @@ the held letter alone, and paints every other letter itself.
 - `Tool::draws` says that the held letter is left out of the painted ones.
 - At a weight between two drawings the letters stay filled under the drawing tools too. A press or a drag on the held
   letter offers a drawing of it there (`Outline::offer_drawing`, `Layers::draw_between`). Space and Kern work there.
+  Properties shows the glyph, and Transform is off: what is selected belongs to a drawing that doesn't show (`Hand::of`).
+  Nothing changes one master from there (`ViewState::between`): commands that take the drawing that shows are off in the
+  menus, for keys, in the tool bar and for a paste, and say why (`targets::off_between`). A command that names its master runs.
 - The hand of today's canvas (Space, Cmd+Space) sends its move after the pass; the next one takes it over before anything
   is painted (`Outline::take_view`).
 - `ViewState::tool` is never `text` in Edit. When a menu sets it, Edit takes its own Text tool and puts Select back.

@@ -12,6 +12,7 @@ use glyphcraft_tools::{Selection, attachment};
 use super::super::Edit;
 use super::super::frame::bodies;
 use super::super::frame::panels::{Body, PanelDef, Stands};
+use super::super::outline::is_between;
 use super::stored::Stored;
 use crate::canvas::color::knobs::selected_paths;
 use crate::places::PlaceCx;
@@ -70,13 +71,6 @@ fn picked_row(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
     }
 }
 
-impl State {
-    /// No change that one can take back is open any more.
-    pub fn settle(&mut self) {
-        self.forms.settle();
-    }
-}
-
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let sent = cx.old_window().sent.len();
     show_form(edit, ui, cx);
@@ -84,8 +78,8 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
 }
 
 fn show_form(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let open = edit.panels.properties.forms.tend(ui, &edit.canvas, cx);
-    let thing = open.unwrap_or_else(|| selected(edit, cx));
+    edit.panels.properties.forms.tend(ui, &edit.canvas, cx);
+    let thing = selected(edit, cx);
     let Edit { panels, canvas, tools, .. } = edit;
     panels.properties.stored.read(canvas, cx);
     if !panels.properties.forms.show(ui, &mut Of { thing: &thing, canvas: Some(canvas), kern: bodies::kern(tools), to: None }, cx) {
@@ -113,6 +107,10 @@ fn selected(edit: &Edit, cx: &mut PlaceCx<'_>) -> Thing {
     }
     let doc = Rc::clone(&cx.view.doc);
     let Some(glyph) = doc.font.glyph(&name) else { return Thing::Missing(name) };
+    // No drawing is open between two of them. What is selected stays so for the weight it is in.
+    if is_between(cx) {
+        return Thing::of_glyph(glyph);
+    }
     let app = cx.old_window();
     let every = every_weight::on(app);
     // The instructions of the tool Hint for TrueType are no part of the selection.

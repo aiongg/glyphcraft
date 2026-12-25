@@ -145,10 +145,8 @@ impl Generator for Suffixes {
             }
             Extra::LiningFigures => {
                 for set in figure_sets(cx) {
-                    let Some(style) = set.default_style().filter(|s| s.oldstyle()) else { continue };
-                    let (Some(source), Some(target)) = (set.form(style), set.form(Style::from_parts(style.tabular(), false))) else {
-                        continue;
-                    };
+                    let Some((style, source)) = set.default_form().filter(|(style, _)| style.oldstyle()) else { continue };
+                    let Some(target) = set.form(Style::from_parts(style.tabular(), false)) else { continue };
                     rules.push(Rule { source: source.name, target: target.name, priority: after_suffixes, order: target.index });
                 }
             }

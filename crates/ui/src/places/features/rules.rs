@@ -63,6 +63,10 @@ pub struct Rules {
     /// The entry whose rules show, and whether the app writes it.
     of: Option<EntryKey>,
     automatic: bool,
+    /// It is no entry, but a feature that stands in a file or in shared code.
+    filed: bool,
+    /// One asked for the shared code that holds the rule at hand.
+    pub leaves: bool,
     pub book: Book,
     pub languages: Languages,
     pub endings: Endings,
@@ -121,9 +125,11 @@ pub fn paragraph(ui: &mut Ui, text: &str, colour: Color32) -> Response {
 }
 
 impl Rules {
-    /// Follows the font and the chosen entry. `automatic`: the app writes the entry.
-    pub fn sync(&mut self, entry: &EntryKey, automatic: bool, cx: &mut PlaceCx<'_>) {
-        if self.of.as_ref() != Some(entry) {
+    /// Follows the font and the chosen entry. `automatic`: the app writes the entry. `filed`: it is no entry, but a feature
+    /// of that name in a file or in shared code.
+    pub fn sync(&mut self, entry: &EntryKey, automatic: bool, filed: bool, cx: &mut PlaceCx<'_>) {
+        if self.of.as_ref() != Some(entry) || self.filed != filed {
+            self.filed = filed;
             self.of = Some(entry.clone());
             self.chosen = None;
             self.next = None;
@@ -138,7 +144,7 @@ impl Rules {
         self.automatic = automatic;
         self.languages.sync(&cx.view.doc.font.features);
         self.endings.sync(&cx.view.doc);
-        let changed = self.book.sync(entry, cx);
+        let changed = self.book.sync(entry, filed, cx);
         if let Some((id, left)) = self.next.take() {
             if let Some((index, rule)) = self.book.find(cx, changed, |r| r.id == id) {
                 self.chosen = Some(Chosen { index, rule, open: None });
@@ -207,7 +213,7 @@ impl Rules {
     /// Takes the chosen rule to be changed.
     pub fn change(&mut self, cx: &mut PlaceCx<'_>) {
         let Some(chosen) = self.chosen.as_ref().filter(|c| c.rule.stuck().is_none()) else { return };
-        let draft = book::whole(cx, &chosen.rule.id).and_then(|rule| Draft::of(&cx.view.doc, &rule));
+        let draft = book::whole(cx, &chosen.rule).and_then(|rule| Draft::of(&cx.view.doc, &rule));
         match draft {
             Some(draft) => self.start(draft),
             None => self.refused = Some(Refused::Set),
@@ -236,6 +242,13 @@ impl Rules {
         cx.ask("rule moved", "font.features.moveRule", json!({ "id": rule.id, side: other.id }));
     }
 
+    /// Makes the rules that change the letters of the chosen exception keep to it.
+    fn mend(&self, cx: &mut PlaceCx<'_>) {
+        if let Some(rule) = self.chosen.as_ref().map(|c| &c.rule).filter(|r| r.idle == Some(true)) {
+            cx.ask("rule mended", "font.features.holdException", json!({ "id": rule.id, "takeOver": rule.generated }));
+        }
+    }
+
     /// The chosen rule and its neighbor, when the two can change places.
     fn beside(&mut self, earlier: bool) -> Option<(Rc<Rule>, Rc<Rule>)> {
         let chosen = self.chosen.as_ref().filter(|c| !c.rule.generated)?;
@@ -254,6 +267,11 @@ impl Rules {
             }
         };
         self.refused = None;
+        // What an exception does not reach can be another rule after any change.
+        self.warned.retain(|_, warnings| {
+            warnings.retain(|w| !of_exception(w));
+            !warnings.is_empty()
+        });
         if tag == "rule out" {
             self.chosen = None;
             return;
@@ -322,6 +340,7 @@ impl Rules {
             "down" => self.move_by(false, cx),
             "delete" => self.take_out(cx),
             "code" => self.code = true,
+            "mend" => self.mend(cx),
             "hand" => {
                 if let Some(chosen) = &self.chosen {
                     cx.run("font.features.setAutomatic", chosen.rule.entry.with(&[("automatic", json!(false))]));
@@ -330,6 +349,7 @@ impl Rules {
             "shared" => {
                 if let Some(chosen) = &self.chosen {
                     cx.edit(select_entries(std::slice::from_ref(&chosen.rule.entry)));
+                    self.leaves = true;
                 }
             }
             _ => {}
@@ -346,7 +366,7 @@ impl Rules {
         if was {
             return;
         }
-        let set = book::whole(cx, &chosen.rule.id).and_then(|rule| rule.part(part).get(at).cloned());
+        let set = book::whole(cx, &chosen.rule).and_then(|rule| rule.part(part).get(at).cloned());
         chosen.open = set.map(|set| (part, at, set.glyphs.into_iter().take(OPEN).collect(), set.count));
     }
 
@@ -407,6 +427,17 @@ impl Rules {
 
     /// What stands under the last rule: the button that adds one, or the way to where the app takes them from.
     fn after_rows(&self, ui: &mut Ui, entry: &EntryKey, at: egui::Pos2, words: &RuleWords) -> Option<Act> {
+        if self.filed {
+            let refused = self.book.beyond.refused.as_deref().map(|message| words.refusal(message));
+            let (says, colour) = match &refused {
+                Some(refused) => (refused.as_str(), Look::of(ui).bad),
+                None if self.book.total == 0 => (words.empty_shared.as_str(), Look::of(ui).quiet),
+                None => return None,
+            };
+            let room = Rect::from_min_size(at, vec2((ui.max_rect().right() - at.x - part::L).max(40.0), FOOT));
+            paragraph(&mut ui.new_child(UiBuilder::new().max_rect(room)), says, colour);
+            return None;
+        }
         let (button, act) = if self.automatic {
             match entry.name.as_str() {
                 "kern" => (Button::new(words.go_kerning.as_str()), Act::Go(edit::DEF.id, json!({ "tool": "kern" }))),
@@ -453,7 +484,7 @@ impl Rules {
         let note = self.where_it_holds(rule, words);
         if !note.is_empty() {
             let wide = NOTE.min(rect.width() * 0.25);
-            let colour = if self.warned.contains_key(&rule.id) { look.warn } else { look.quiet };
+            let colour = if rule.idle == Some(true) || self.warned.contains_key(&rule.id) { look.warn } else { look.quiet };
             lay_line(ui, pos2(right - wide, y), &note, font(part::TEXT), colour, wide);
             right -= wide + part::M;
         }
@@ -505,6 +536,9 @@ impl Rules {
             MenuRow::new("down", words.later.as_str()).key("Alt ↓").off(!stands.down),
             MenuRow::new("code", words.show_code.as_str()),
         ];
+        if rule.idle == Some(true) {
+            menu.push(MenuRow::new("mend", words.mend.as_str()));
+        }
         if shared {
             menu.push(MenuRow::new("shared", words.open_shared.as_str()));
         }
@@ -522,10 +556,13 @@ impl Rules {
         act
     }
 
-    /// Where a rule holds, in a few words: its languages, the shared rules it belongs to, some weights only.
+    /// Where a rule holds, in a few words: nowhere, its languages, the shared rules it belongs to, some weights only.
     fn where_it_holds(&self, rule: &Rule, words: &RuleWords) -> String {
         let holds = &rule.holds;
         let mut out: Vec<String> = Vec::new();
+        if rule.idle.is_some() {
+            out.push(words.no_effect.as_str().to_string());
+        }
         if let Some(script) = &holds.script {
             let tags = if holds.languages.is_empty() { vec![String::new()] } else { holds.languages.clone() };
             let names: Vec<String> =
@@ -564,19 +601,46 @@ impl Rules {
             });
             act = picked.map(Act::Hold);
         }
-        for warning in self.warned.get(&rule.id).into_iter().flatten() {
+        let warned = self.warned.get(&rule.id).map(Vec::as_slice).unwrap_or_default();
+        for warning in warned {
             ui.add_space(part::XS);
             paragraph(ui, warning, look.warn);
+        }
+        if let Some(mends) = rule.idle {
+            // A warning that names the rules says it already.
+            if !warned.iter().any(|w| of_exception(w)) {
+                ui.add_space(part::XS);
+                let (says, colour) = if mends { (&words.idle_mend, look.warn) } else { (&words.idle, look.quiet) };
+                paragraph(ui, says.as_str(), colour);
+            }
+            if mends {
+                ui.add_space(part::XS);
+                let button = Button::new(words.mend.as_str());
+                let rect = ui.allocate_space(vec2(button.width(ui).min(ui.available_width().max(40.0)), part::field())).1;
+                if button.show(ui, rect).clicked() {
+                    act = self.chosen.as_ref().map(|c| Act::Do(c.index, "mend"));
+                }
+                if rule.generated {
+                    ui.add_space(part::XS);
+                    paragraph(ui, words.generated.as_str(), look.quiet);
+                }
+            }
         }
         if let Some(refused) = &self.refused {
             ui.add_space(part::XS);
             paragraph(ui, &says_refused(refused, words), look.bad);
         } else if !rule.generated && rule.stuck().is_some() {
             ui.add_space(part::XS);
-            paragraph(ui, words.stuck.as_str(), look.quiet);
+            let says = if rule.included { &words.stuck_file } else { &words.stuck };
+            paragraph(ui, says.as_str(), look.quiet);
         }
         act
     }
+}
+
+/// Whether a warning of the engine is about what an exception does not reach.
+fn of_exception(warning: &str) -> bool {
+    warning.starts_with("the exception `")
 }
 
 /// The sign between what a rule takes and what it gives.

@@ -278,10 +278,10 @@ fn the_check_of_glyphs_in_feature_code_says_what_the_compiler_does() {
     let by_hand = |name: &str| ("font.features.setAutomatic", json!({"kind": "feature", "name": name, "automatic": false}));
     let cases = [
         ("its production name", vec![peh.clone(), liga("sub A by uni067E;")], true),
-        ("the production name of one that does not export", vec![peh, hide("peh-ar"), liga("sub A by uni067E;")], false),
+        ("the production name of one that does not export", vec![peh, hide("peh-ar"), liga("sub A by uni067E;")], true),
         ("a production name no glyph has", vec![liga("sub A by uni067E;")], false),
         ("a missing glyph", vec![liga("sub [A nope] by B;")], false),
-        ("one that does not export", vec![hide("B"), liga("sub B by D;")], false),
+        ("one that does not export", vec![hide("B"), liga("sub B by D;")], true),
         ("a range without one of its glyphs", vec![hide("B"), liga("sub [A-C] by D;")], true),
         ("a range the font has nothing of", vec![liga("sub [A x01 - x03] by D;")], true),
         ("a class with such a range", vec![class("A a.sc-c.sc"), liga("sub @K by B;")], true),

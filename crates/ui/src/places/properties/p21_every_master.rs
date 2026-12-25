@@ -9,6 +9,7 @@ use egui::{Align2, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
 use super::Of;
+use super::corners::Corners;
 use super::hand::Hand;
 use super::nodes::{self, NodeWords, Nodes, matched, node_of};
 use crate::places::PlaceCx;
@@ -29,6 +30,7 @@ const NEAR: f64 = 0.01;
 #[derive(Default)]
 pub struct Form {
     nodes: Nodes,
+    corners: Corners,
 }
 
 /// A master as its row shows it.
@@ -90,6 +92,7 @@ impl Form {
                 });
             }
         });
+        self.corners.show(ui, cx, &hand, &[at], some.then_some(ids.as_slice()));
         let last = chosen.len() < 2;
         let mut turned = None;
         Section::new("node.masters", words.masters.as_str()).show(ui, cx, |ui, _| {

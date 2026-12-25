@@ -14,7 +14,6 @@ use glyphcraft_model::{Font, MAX_COORDINATE, metric};
 use glyphcraft_spacing::measure::slant_at;
 use serde_json::{Value, json};
 
-use super::super::reading::measured;
 use super::shapes::DEPTH;
 use super::{Act, GroupWords, Page};
 use crate::places::PlaceCx;
@@ -22,7 +21,7 @@ use crate::places::kit::{self, number, say};
 use crate::places::properties::p28_groups::{ALIKE, Both, Group, group_side};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::line::Side;
-use crate::places::shared::store::View;
+use crate::places::shared::store::{View, WeightKey};
 use crate::places::tokens::{Look, bold, font, part};
 
 /// The drawing as the card has it: its size, the em, where the baseline is, and where the edge of a left and of a right
@@ -100,7 +99,7 @@ type Pieces = Vec<(Style, Vec<Vec2>)>;
 /// The pieces of the members in their order, and what they were made for.
 struct Lines {
     found: Rc<Found>,
-    weight: usize,
+    weight: WeightKey,
     drawn: Vec<u64>,
     scale: f32,
     pieces: Vec<Pieces>,
@@ -172,8 +171,8 @@ fn measure(cx: &mut PlaceCx<'_>, side: Side, group: &Group, names: &[Arc<str>]) 
         depths: HashMap::new(),
     };
     let mut told: HashMap<String, (f64, HashMap<String, Edge>)> = HashMap::new();
-    if let Some(lead) = group.lead().filter(|lead| measured(&doc, lead)) {
-        let glyphs: Vec<&str> = names.iter().map(|name| &**name).filter(|name| measured(&doc, name)).take(MEASURED).collect();
+    if let Some(lead) = group.lead() {
+        let glyphs: Vec<&str> = names.iter().map(|name| &**name).take(MEASURED).collect();
         let params = json!({
             "glyph": &**lead, "side": group_side(side).name(), "maxDifference": MAX_COORDINATE,
             "limit": ALIKE * cx.view.em(), "glyphs": glyphs,
@@ -219,12 +218,14 @@ fn cut(outline: &BezPath, stand: Stand, (depth, beyond): (f64, &[[f64; 2]]), (em
             return Style::Differs;
         }
         let share = (inward - depth) / (FAR * em - depth).max(em * CUT);
-        Style::Fades((share.max(0.0).min(1.0) * f64::from(FADES)).round() as u8)
+        Style::Fades((share.clamp(0.0, 1.0) * f64::from(FADES)).round() as u8)
     };
     let point = |p: Point| vec2(((p.x - stand.edge) * scale) as f32, (-p.y * scale) as f32);
     let mut out: Pieces = Vec::new();
     let mut joins = false;
     let mut line = |a: Point, b: Point, joins: &mut bool| {
+        // `clamp` keeps NaN, which would draw no piece at all.
+        #[allow(clippy::manual_clamp)]
         let parts = ((b - a).hypot() / (em * CUT)).ceil().max(1.0).min(PIECES);
         for nth in 0..parts as usize {
             let (from, to) = (a.lerp(b, nth as f64 / parts), a.lerp(b, (nth + 1) as f64 / parts));
@@ -348,7 +349,8 @@ impl Page {
         let glyphs: Vec<_> = shown.iter().map(|member| view.get(&member.name)).collect();
         let drawn: Vec<u64> = glyphs.iter().map(|glyph| glyph.id).collect();
         let kept = self.overlay.lines.take();
-        let same = |lines: &Lines| Rc::ptr_eq(&lines.found, found) && lines.weight == view.weight && lines.drawn == drawn && lines.scale == scale;
+        let weight = view.key();
+        let same = |lines: &Lines| Rc::ptr_eq(&lines.found, found) && lines.weight == weight && lines.drawn == drawn && lines.scale == scale;
         let lines = kept.filter(same).unwrap_or_else(|| {
             let nearest = view.weight().and_then(|weight| weight.nearest());
             let pieces = shown.iter().zip(&glyphs).map(|(member, glyph)| {
@@ -357,7 +359,7 @@ impl Page {
                 let beyond = edge.map(|edge| edge.beyond.as_slice()).unwrap_or_default();
                 cut(&glyph.outline, stand(view, self.side, member), (depth, beyond), (em, f64::from(scale)))
             });
-            Lines { found: Rc::clone(found), weight: view.weight, drawn: drawn.clone(), scale, pieces: pieces.collect() }
+            Lines { found: Rc::clone(found), weight: weight.clone(), drawn: drawn.clone(), scale, pieces: pieces.collect() }
         });
 
         let [thin, thick, thickest] = LINES;

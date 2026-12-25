@@ -3,11 +3,13 @@
 use craft::ui::contract::{Bind, LeastWidth, Props as _, ShowContainer as _, Sizing};
 use craft::ui::layout_components::Stack;
 use craft::ui::popover::Popover;
+use craft::ui::runtime::env::Env;
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Id, Key, Modifiers, Rect, Response, ScrollArea, Ui, pos2, vec2};
 
 use super::super::field::{end_typing, find as search};
 use super::{Button, form, list};
+use crate::dialogs::windows;
 use crate::places::tokens::{Look, part};
 
 /// Where it is kept whether the popover of `opener` is open.
@@ -28,7 +30,16 @@ pub fn shut(ui: &Ui, opener: &Response) {
 /// The popover called `name` that a press on `opener` opens and closes, `width` points wide inside. Call it in every pass
 /// the opener shows. Gives what `add` gave, `None` while it is closed. Escape and a press elsewhere close it; [`shut`] does
 /// after a pick. `add` may run twice in a pass, so act on what it gave and not in it.
-pub fn popover<R>(ui: &mut Ui, opener: &Response, name: &str, width: f32, mut add: impl FnMut(&mut Ui) -> R) -> Option<R> {
+pub fn popover<R>(ui: &mut Ui, opener: &Response, name: &str, width: f32, add: impl FnMut(&mut Ui) -> R) -> Option<R> {
+    hung(ui, opener, name, width, false, add)
+}
+
+/// [`popover`]. One that `covers` slides over its opener where the window has no room for it below or above.
+fn hung<R>(ui: &mut Ui, opener: &Response, name: &str, width: f32, covers: bool, mut add: impl FnMut(&mut Ui) -> R) -> Option<R> {
+    // A dialog measures its body with a run of its own, in which the press on the opener would count a second time.
+    if ui.is_sizing_pass() {
+        return None;
+    }
     let key = open_key(opener);
     let was = ui.data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
     let mut open = was != opener.clicked();
@@ -44,6 +55,10 @@ pub fn popover<R>(ui: &mut Ui, opener: &Response, name: &str, width: f32, mut ad
     let out = if open {
         Popover::new(name.to_string(), Bind::bound(&mut open))
             .opened_by(opener)
+            .overlay(|overlay| {
+                let place = overlay.place.clone();
+                if covers { overlay.place(place.covering_anchor()) } else { overlay }
+            })
             .show(ui, |ui, _| {
                 Stack::new()
                     .sizing(wide)
@@ -96,6 +111,22 @@ pub fn find_list<R>(
     find_list_at(ui, opener, name, find, rows, foot, None)
 }
 
+/// The least rows of a [`find_list`] that show, in however low a window.
+const LEAST_ROWS: f32 = 3.0;
+
+/// How high the rows of a [`find_list`] opened in `ui` may be, with a button under them or without. It stays inside the main
+/// window and inside a dialog that waits for an answer, however low that is; from any other window it reaches out.
+pub(super) fn find_height(ui: &Ui, foot: bool) -> f32 {
+    if windows::is_apart(ui) && !windows::modal_open(ui.ctx()) {
+        return part::FIND_HEIGHT;
+    }
+    let env = Env::of(ui);
+    let space = &env.tokens.space;
+    let fields = if foot { 2.0 } else { 1.0 };
+    let around = 2.0 * (space.inset.screen + space.pad.regular + 1.0) + fields * (part::field() + part::S);
+    (ui.ctx().content_rect().height() - around).max(LEAST_ROWS * part::row()).min(part::FIND_HEIGHT)
+}
+
 /// [`find_list`] that stands `from` points down its rows in this pass, wherever it was scrolled to.
 pub(super) fn find_list_at<R>(
     ui: &mut Ui,
@@ -106,15 +137,19 @@ pub(super) fn find_list_at<R>(
     foot: Option<&str>,
     from: Option<f32>,
 ) -> Option<FindPick<R>> {
+    if ui.is_sizing_pass() {
+        return None;
+    }
+    let high = find_height(ui, foot.is_some());
     let key = open_key(opener).with("find");
     // What is searched, and whether the field had the keyboard since it opened.
     let (mut text, mut held) = ui.data(|d| d.get_temp::<(String, bool)>(key)).unwrap_or_default();
-    let shown = popover(ui, opener, name, part::POPOVER, |ui| {
+    let shown = hung(ui, opener, name, part::POPOVER, true, |ui| {
         let rect = super::one(ui);
         let typed = search(ui, rect, key.with("field"), find, &mut text, !held);
         held |= typed.has_focus;
         super::super::bare_scroll(ui);
-        let scroll = ScrollArea::vertical().id_salt(key.with("rows")).max_height(part::FIND_HEIGHT).auto_shrink([false, true]);
+        let scroll = ScrollArea::vertical().id_salt(key.with("rows")).max_height(high).auto_shrink([false, true]);
         let scroll = match from {
             Some(from) => scroll.vertical_scroll_offset(from),
             None => scroll,
@@ -142,7 +177,42 @@ pub(super) fn find_list_at<R>(
     pick
 }
 
-/// The body of a dialog: a form whose words may be longer than in a panel, between the margins of a dialog.
+/// Where the room of the dialog that is drawn is kept while it is.
+fn dialog_room_key() -> Id {
+    Id::unique("panel.dialog.room")
+}
+
+/// Where the height is kept that the body of the dialog that is drawn lacks.
+fn dialog_lacks_key() -> Id {
+    Id::unique("panel.dialog.lacks")
+}
+
+/// Draws a dialog with `add`, whose window has `high` points for [`dialog`] and [`dialog_foot`] together; `None`: as much as
+/// they take. With less than that the body scrolls, and the buttons stay in sight. Gives also how much of the body does not
+/// show.
+pub fn in_dialog_room<R>(ui: &mut Ui, high: Option<f32>, add: impl FnOnce(&mut Ui) -> R) -> (R, f32) {
+    let room = high.filter(|high| high.is_finite()).map(|high| (high - part::dialog_foot()).max(part::DIALOG_LEAST));
+    ui.data_mut(|d| match room {
+        Some(room) => {
+            d.insert_temp(dialog_room_key(), room);
+        }
+        None => d.remove::<f32>(dialog_room_key()),
+    });
+    let out = add(ui);
+    let lacks = ui.data_mut(|d| {
+        d.remove::<f32>(dialog_room_key());
+        d.remove_temp::<f32>(dialog_lacks_key())
+    });
+    (out, lacks.unwrap_or(0.0))
+}
+
+/// The height the window of the dialog that is drawn has for what stands over the buttons; `None`: as much as it takes.
+pub fn dialog_room(ui: &Ui) -> Option<f32> {
+    ui.data(|d| d.get_temp(dialog_room_key()))
+}
+
+/// The body of a dialog: a form whose words may be longer than in a panel, between the margins of a dialog. It scrolls where
+/// its window has less room ([`in_dialog_room`]).
 pub fn dialog<R>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
     let id = ui.scope_id().with(("panel.dialog", id));
     let side = part::DIALOG_SIDE as i8;
@@ -151,7 +221,24 @@ pub fn dialog<R>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, add: i
         ui.spacing_mut().item_spacing = vec2(part::M, part::S);
         add(ui)
     };
-    frame.show(ui, |ui| form::of(ui, id, part::DIALOG_WORDS, show)).inner
+    // The height it took last. The scroll area is there in every pass, or the fields would get other ids as the window
+    // gets smaller, and lose the keyboard.
+    let took = ui.data(|d| d.get_temp::<f32>(id));
+    let room = dialog_room(ui).filter(|room| took.is_some_and(|took| took > room + 1.0));
+    let ground = ui.visuals().extreme_bg_color;
+    super::super::bare_scroll(ui);
+    let body = |ui: &mut Ui| {
+        ui.visuals_mut().extreme_bg_color = ground;
+        frame.show(ui, |ui| form::of(ui, id, part::DIALOG_WORDS, show)).inner
+    };
+    let scroll = ScrollArea::vertical().id_salt(id.with("scroll")).max_height(room.unwrap_or(f32::INFINITY)).auto_shrink([false, true]);
+    let shown = scroll.show(ui, body);
+    ui.visuals_mut().extreme_bg_color = ground;
+    ui.data_mut(|d| {
+        d.insert_temp(id, shown.content_size.y);
+        d.insert_temp(dialog_lacks_key(), (shown.content_size.y - shown.inner_rect.height()).max(0.0));
+    });
+    shown.inner
 }
 
 /// What was pressed in the bottom row of a dialog.

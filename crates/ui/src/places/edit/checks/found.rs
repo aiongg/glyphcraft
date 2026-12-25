@@ -3,12 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-/// What a result means for the files; only [`Grade::Detail`] is left out of the sign, the number of faults and Fix All.
+/// What a result means for the files; only [`Grade::Detail`] is left out of the number of faults and Fix All.
 pub use glyphcraft_engine::audit_grade::{AuditGrade as Grade, Writing};
 use glyphcraft_engine::{AUDIT_NOT_COMPILED, AuditMemory, Session};
 use glyphcraft_model::{Features, Font};
 use serde_json::{Value, json};
 
+use super::dents::{self, Dent};
 use super::{blending, unattached};
 use crate::app::timing;
 use crate::places::release::letters;
@@ -131,6 +132,8 @@ pub struct Letter {
     pub layer: Option<String>,
     pub points: Vec<[usize; 2]>,
     pub spot: Option<Spot>,
+    /// Its kinks between two drawings, for the kind that is about those.
+    pub dents: Vec<Dent>,
 }
 
 /// What tells one kind from another: its check, what it is about and what it means.
@@ -139,6 +142,7 @@ pub type KindKey = (String, About, Grade);
 /// One kind of fault: what one check found.
 #[derive(Clone, Debug)]
 pub struct Kind {
+    /// The check of the engine that found it, or the cause it goes by; [`Kind::checks`] gives the checks behind that.
     pub check: String,
     pub grade: Grade,
     /// What the engine calls it.
@@ -178,6 +182,7 @@ impl Kind {
                 layer: None,
                 points: Vec::new(),
                 spot: None,
+                dents: Vec::new(),
             })
             .collect();
         (!letters.is_empty()).then(|| Kind {
@@ -200,6 +205,11 @@ impl Kind {
 
     pub fn key(&self) -> KindKey {
         (self.check.clone(), self.about, self.grade)
+    }
+
+    /// The checks of the engine that find it.
+    pub fn checks(&self) -> Vec<&str> {
+        blending::checks(&self.check)
     }
 
     /// Something in the files is wrong, or can't be written.
@@ -239,34 +249,54 @@ pub fn large(font: &Font) -> bool {
     font.glyphs.len().saturating_mul(font.masters.len().max(1)) > UNASKED
 }
 
+/// The parameters of the `audit.run` for `scope`.
+fn asked(scope: &Scope) -> Value {
+    match scope {
+        Scope::Source => json!({ "includeIgnored": true, "scope": ["source"] }),
+        Scope::Letter(name) => json!({ "includeIgnored": true, "scope": ["source"], "glyphs": [&**name], "groups": OF_A_LETTER }),
+        Scope::Files => json!({ "includeIgnored": true, "scope": ["binary", "family"] }),
+    }
+}
+
+/// How the files are written: as the last export with today's dialog left it; the page Files always removes overlaps.
+fn written(session: &mut Session) -> Result<Writing, String> {
+    let kept = session.execute("file.exportSettings", &json!({ "tab": "otf" })).unwrap_or_default();
+    let overlaps_stay = kept.pointer("/settings/removeOverlap").and_then(Value::as_bool) == Some(false);
+    session.font().map(|font| Writing::of(font, overlaps_stay)).map_err(|e| e.to_string())
+}
+
+/// How many faults of its own the letter `name` has. It runs the checks of a letter and nothing that goes through the marks
+/// or the features of the font, so that it can run after each edit of a large one.
+pub fn troubled(session: &mut Session, desk: &Desk, name: &Arc<str>) -> Result<usize, String> {
+    let report = desk.run(session, "audit.run", &asked(&Scope::Letter(Arc::clone(name))))?;
+    let listed = session.execute("audit.list", &json!({})).map_err(|e| e.to_string())?;
+    let writing = written(session)?;
+    let empty: HashSet<Arc<str>> = letters::empty(session).into_iter().collect();
+    // Counted as the list counts them.
+    let results = blending::told(report.get("results"), session, desk)?;
+    Ok(troubles(&kinds(Some(&results), &checks(&listed), writing, &empty, letters::drawn(session)), name))
+}
+
+/// How many faults among `kinds` are of the letter `name`, alone or in a pair, and not ignored: the sum of the rows of the
+/// list when it is about this letter, but for what makes no file wrong.
+pub fn troubles<'a>(kinds: impl IntoIterator<Item = &'a Arc<Kind>>, name: &Arc<str>) -> usize {
+    let of = |letter: &&Letter| !letter.ignored && (letter.name == *name || letter.second.as_ref() == Some(name));
+    kinds.into_iter().filter(|kind| kind.fault()).flat_map(|kind| kind.letters.iter().filter(of)).map(|letter| letter.count).sum()
+}
+
 /// Runs the checks of the font's profile. `memory` is that of the last run on this font.
 pub fn look(session: &mut Session, desk: &Desk, scope: &Scope, memory: Option<AuditMemory>) -> Result<Found, String> {
     if let Some(memory) = memory {
         memory.give(session).map_err(|e| e.to_string())?;
     }
-    let mut params = json!({ "includeIgnored": true, "scope": ["source"] });
-    if let Some(o) = params.as_object_mut() {
-        match scope {
-            Scope::Source => {}
-            Scope::Letter(name) => {
-                o.insert("glyphs".into(), json!([&**name]));
-                o.insert("groups".into(), json!(OF_A_LETTER));
-            }
-            Scope::Files => {
-                o.insert("scope".into(), json!(["binary", "family"]));
-            }
-        }
-    }
-    let report = desk.run(session, "audit.run", &params)?;
+    let report = desk.run(session, "audit.run", &asked(scope))?;
     let memory = (*scope == Scope::Source).then(|| AuditMemory::of(session)).flatten();
     let listed = session.execute("audit.list", &json!({})).map_err(|e| e.to_string())?;
-    // What the last export with today's dialog left on; the page Files always removes overlaps.
-    let kept = session.execute("file.exportSettings", &json!({ "tab": "otf" })).unwrap_or_default();
-    let overlaps_stay = kept.pointer("/settings/removeOverlap").and_then(Value::as_bool) == Some(false);
-    let writing = session.font().map(|font| Writing::of(font, overlaps_stay)).map_err(|e| e.to_string())?;
+    let writing = written(session)?;
     let empty: Arc<[Arc<str>]> = letters::empty(session).into();
     let none = empty.iter().cloned().collect();
-    let mut kinds = kinds(report.get("results"), &checks(&listed), writing, &none, letters::drawn(session));
+    let results = blending::told(report.get("results"), session, desk)?;
+    let mut kinds = kinds(Some(&results), &checks(&listed), writing, &none, letters::drawn(session));
     let apart = match scope {
         Scope::Source => unattached::unattached(session),
         Scope::Letter(name) => unattached::unattached(session).into_iter().filter(|(base, mark)| base == name || mark == name).collect(),
@@ -279,6 +309,18 @@ pub fn look(session: &mut Session, desk: &Desk, scope: &Scope, memory: Option<Au
 /// How many faults there are in all, without the details.
 pub fn faults<'a>(kinds: impl IntoIterator<Item = &'a Arc<Kind>>) -> usize {
     kinds.into_iter().filter(|kind| kind.fault()).map(|kind| kind.count).sum()
+}
+
+/// [`faults`] without those `apart` is true of: it gets the check and, for a fault in a letter, the letter.
+pub fn faults_but<'a>(kinds: impl IntoIterator<Item = &'a Arc<Kind>>, apart: &impl Fn(&str, Option<&str>) -> bool) -> usize {
+    let left = |kind: &Arc<Kind>| {
+        if kind.letters.is_empty() {
+            return if apart(&kind.check, None) { 0 } else { kind.count };
+        }
+        let gone = kind.letters.iter().filter(|letter| !letter.ignored && apart(&kind.check, Some(&letter.name)));
+        kind.count.saturating_sub(gone.map(|letter| letter.count).sum())
+    };
+    kinds.into_iter().filter(|kind| kind.fault()).map(left).sum()
 }
 
 /// How many errors there are: the sum of the rows of the list that have the sign of one.
@@ -352,11 +394,11 @@ pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried
 /// The parameters of the `audit.fix` behind the button of a kind, for all of it or for the `letters` (places in
 /// [`Kind::letters`]), and the names of those it repairs.
 pub fn fix(kind: &Kind, letters: Option<&[usize]>) -> (Value, Vec<Arc<str>>) {
-    let mut params = json!({ "checks": [kind.check], "safeOnly": false });
+    let mut params = json!({ "checks": kind.checks(), "safeOnly": false });
     let Some(letters) = letters.filter(|_| kind.about == About::Letters) else { return (params, Vec::new()) };
     let there = letters.iter().filter_map(|i| kind.letters.get(*i)).filter(|letter| letter.fixable > 0 && !letter.ignored);
     let names: Vec<Arc<str>> = there.map(|letter| Arc::clone(&letter.name)).collect();
-    if blending::UNMATCHED.contains(&kind.check.as_str()) {
+    if kind.checks().iter().any(|check| blending::UNMATCHED.contains(check)) {
         params = blending::call(&names);
     } else if let Some(o) = params.as_object_mut() {
         o.insert("glyphs".into(), json!(names.iter().map(|name| &**name).collect::<Vec<&str>>()));
@@ -433,7 +475,7 @@ fn repaired(reply: &Value) -> Option<BTreeSet<String>> {
 /// The parameters of the `audit.fix` that repairs the faults among `kinds` that are safe to repair; `None` without any.
 fn repair(kinds: &[Arc<Kind>]) -> Option<Value> {
     let safe: Vec<&Arc<Kind>> = kinds.iter().filter(|kind| kind.fault() && kind.safe > 0).collect();
-    let checks: BTreeSet<&str> = safe.iter().map(|kind| kind.check.as_str()).collect();
+    let checks: BTreeSet<&str> = safe.iter().flat_map(|kind| kind.checks()).collect();
     if checks.is_empty() {
         return None;
     }
@@ -561,11 +603,12 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, writing: 
         if blank && grade != Grade::Stop {
             continue;
         }
-        let of: KindKey = (item.check.clone(), about, grade);
+        let check = item.raw.get(blending::CAUSE).and_then(Value::as_str).unwrap_or(&item.check).to_string();
+        let of: KindKey = (check.clone(), about, grade);
         let kind = out.entry(of.clone()).or_insert_with(|| {
             let group = known.map_or("", |c| c.group.as_str());
             Kind {
-                check: item.check.clone(),
+                check,
                 grade,
                 label: known.map(|c| c.label.clone()).filter(|l| !l.is_empty()).unwrap_or_else(|| item.check.clone()),
                 repair: Repair::of(group, about == About::Letters),
@@ -587,11 +630,15 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, writing: 
             (None, None) => None,
         };
         let there = key.as_ref().and_then(|key| at.get(key)).copied();
+        let dent = Some(&item.raw).filter(|_| item.check == dents::CHECK).and_then(Dent::of);
         if kind.repair == Repair::Weights
             && about == About::Letters
             && let Some(letter) = there.and_then(|i| kind.letters.get_mut(i))
         {
             letter.worst = letter.worst.max(item.severity);
+            if letter.dents.len() < dents::MOST {
+                letter.dents.extend(dent);
+            }
             continue;
         }
         let count = stands_for(&item);
@@ -639,6 +686,7 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, writing: 
                 layer: item.layer.filter(|id| !id.is_empty()),
                 points,
                 spot,
+                dents: dent.into_iter().collect(),
             });
         }
     }
@@ -802,6 +850,64 @@ mod tests {
         assert!(promise_kept(&mut s, &scopes).fewer > 0);
         assert!(!missing(&mut s));
         assert!(all(&mut s, &scopes).iter().all(|kind| kind.check != "check.metrics.whitespaceWidths" || !kind.fault()));
+    }
+
+    /// A path that runs the other way, one that begins elsewhere, two that changed places and one with a node more: each has
+    /// a row of its own, with all of the letters, and the repair of its row brings the masters together.
+    #[test]
+    fn letters_that_do_not_match_are_sorted_by_the_cause() {
+        use glyphcraft_model::{Node, NodeKind, Path, Shape};
+        let d = |x: f64, size: f64| {
+            use NodeKind::{Curve, Line, OffCurve};
+            let at = [(0.0, 0.0, Line), (1.0, 0.0, Line), (1.5, 0.0, OffCurve), (1.5, 1.0, OffCurve), (1.0, 1.0, Curve), (0.0, 1.0, Line)];
+            Path::new(true, at.map(|(dx, dy, kind)| Node::new(x + dx * size, dy * size, kind)).to_vec())
+        };
+        let square = |x: f64| {
+            Path::new(true, [(0.0, 0.0), (90.0, 0.0), (90.0, 90.0), (0.0, 90.0)].map(|(dx, dy)| Node::new(x + dx, dy, NodeKind::Line)).to_vec())
+        };
+        let begun = |mut path: Path| {
+            path.nodes.rotate_left(1);
+            path
+        };
+        let back = |mut path: Path| {
+            path.nodes.reverse();
+            let kinds: Vec<NodeKind> = d(0.0, 1.0).nodes.iter().map(|n| n.kind).collect();
+            path.nodes.iter_mut().zip(kinds).for_each(|(node, kind)| node.kind = kind);
+            path.nodes.rotate_left(1);
+            path
+        };
+        let more = |mut path: Path| {
+            path.nodes.insert(1, Node::new(200.0, 0.0, NodeKind::Line));
+            path
+        };
+        let letters = [
+            ("n", vec![d(0.0, 400.0)], vec![begun(d(0.0, 420.0))]),
+            ("o", vec![d(0.0, 400.0)], vec![back(d(0.0, 420.0))]),
+            ("h", vec![d(0.0, 400.0), square(700.0)], vec![square(700.0), d(0.0, 420.0)]),
+            ("H", vec![d(0.0, 400.0)], vec![more(d(0.0, 420.0))]),
+        ];
+        let mut s = crate::places::testing::font();
+        s.edit("drawings that do not match", |font| {
+            for (name, light, bold) in &letters {
+                let mut glyph = font.glyph_mut(name)?;
+                for (layer, paths) in glyph.layers.iter_mut().zip([light, bold]) {
+                    layer.shapes = paths.iter().cloned().map(Shape::Path).collect();
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        let stops = |s: &mut Session| -> Vec<Arc<Kind>> { all(s, &[Scope::Source]).into_iter().filter(|kind| kind.grade == Grade::Stop).collect() };
+        let kinds = stops(&mut s);
+        let rows: BTreeMap<&str, Vec<&str>> = kinds.iter().map(|k| (k.check.as_str(), k.letters.iter().map(|l| &*l.name).collect())).collect();
+        let wanted =
+            [(blending::START, vec!["n"]), (blending::DIRECTION, vec!["o"]), (blending::ORDER, vec!["h"]), ("check.variations.nodeCount", vec!["H"])];
+        assert_eq!(rows, BTreeMap::from(wanted));
+        for kind in kinds.iter().filter(|kind| blending::by_cause(&kind.check)) {
+            let (call, _) = fix(kind, Some(&[0]));
+            s.execute("audit.fix", &call).unwrap();
+        }
+        assert_eq!(stops(&mut s).iter().map(|k| k.check.as_str()).collect::<Vec<_>>(), ["check.variations.nodeCount"]);
     }
 
     /// The first letter of a color font may not have a drawing, which no repair can change; the other two can be repaired.

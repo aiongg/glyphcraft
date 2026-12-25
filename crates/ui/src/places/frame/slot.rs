@@ -190,7 +190,8 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
         focus::host_canvas(ui.ctx(), id, KeyUse::CANVAS.with_keep(KeepKeys::Tab).with_claims(made.claims()));
         // A press on a row of an open popup leaves the keyboard with nobody: the canvas taking it would close the popup.
         let idle = ui.ctx().memory(|m| m.focused().is_none()) && !used::menu_open(ui.ctx());
-        if canvas.clicked() || canvas.drag_started() || (idle && cx.active) {
+        used::reads_keys(ui.ctx(), cx.slot, id);
+        if canvas.clicked() || canvas.drag_started() || (cx.active && (idle || used::canvas_asks(ui.ctx(), cx.slot))) {
             let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
         }
         let here = Part { slot: cx.slot, place: cx.place, name: used::MIDDLE };

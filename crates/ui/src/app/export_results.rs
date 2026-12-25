@@ -246,7 +246,8 @@ impl Reader<'_> {
         }
         for skipped in items(v, "skipped") {
             let instance = text(skipped, "instance").to_string();
-            self.push(Group::Skipped, &instance, text(skipped, "reason"), None);
+            let failed = skipped.get("error").and_then(Value::as_bool) == Some(true);
+            self.push(if failed { Group::Error } else { Group::Skipped }, &instance, text(skipped, "reason"), None);
             for g in items(skipped, "glyphs") {
                 let target = self.glyph(doc, text(g, "glyph"), g.get("layer").and_then(Value::as_str));
                 self.push(Group::Skipped, text(g, "glyph"), text(g, "message"), target);

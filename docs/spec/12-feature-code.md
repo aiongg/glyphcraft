@@ -477,6 +477,14 @@ loses marks or kerning by it: one with Hebrew letters that has no `hebr` record,
 writes rules for a script without listing it. Release in the window with places writes its files from a copy of the
 font, to which it gives the automatic prefix when the code lists no language systems.
 
+Figures without a suffix (`autoFeature.onum`, `autoFeature.lnum`): where a font has `.lf` forms, the
+drawings say what the plain figures are. When most of them are drawn like the forms of one suffix in
+every master, they have that height, and that width too where the widths agree. So a font whose plain
+figures are tabular lining ones gets `tnum` and `pnum`, and no `onum` or `lnum`
+(`crates/features/src/auto/likeness.rs`). By the same comparison `font.features.listAvailable` leaves
+out a feature whose rules all lead to a glyph drawn like the one they take; for features about
+spacing another width is enough.
+
 Update's merge rules: manual entries stay as they are; an automatic entry takes its regenerated
 code, or is removed when its glyphs are gone; a missing entry is added in the reference's feature
 order, unless it is optional (cpsp, the classes); aalt and the Languagesystems prefix are computed
@@ -894,6 +902,10 @@ same thing. Rows: `spec/inventory/23-feature-rules.toml`; code: `crates/features
   1,000 rules. A font's code is read up to 300,000 rules (`truncated` says that there are more).
 - The stored code is read, not the assembled one: places are byte ranges of an entry's code, lines
   and columns count from 1. Included files are not read; the `include` statement is a `text` rule.
+- With `included` each file is read in the place of its statement, found as the compiler finds it.
+  Rules of an entry that holds text of files are `included` and not `editable`; their places count
+  in the longer text. The reply lists the `files`, and for a `feature` the `file` with its block and
+  its `code`. A file that can't be read refuses the query. The files themselves are never written.
 - `kind`: `single`, `ligature`, `multiple`, `alternates`, `delete`, `contextual` (with `change`,
   what it does to its letters), `exception` (`ignore`), `position` (with `position`, what it moves),
   `lookup` (runs a named lookup) and `text` (not understood).
@@ -922,7 +934,7 @@ sub f_f_i by f_f_i.swsh;
 The name behind the colon is their maker, the part of the app they were made in. A mark without its
 end marks nothing.
 
-### Writing (`font.features.addRule`, `setRule`, `moveRule`, `removeRules`)
+### Writing (`font.features.addRule`, `setRule`, `moveRule`, `removeRules`, `holdException`)
 
 Each command changes one stretch of one entry, one undo step; every other byte stays as it is.
 
@@ -936,8 +948,9 @@ Each command changes one stretch of one entry, one undo step; every other byte s
   that needs it. Within a block: exceptions, contextual rules, ligatures, then `multiple` and
   `delete`, `single`, `alternates`; more letters first. A rule for a language goes to the rules of
   that language, which are started behind those of its script when there are none.
-- An exception holds for the contextual rules that follow it in the same lookup. To except a letter
-  from one certain rule, put it `above` that rule.
+- An exception keeps its letters from the replacements the app writes for the same place, whichever
+  is made first; see "Exceptions" below. To except a letter from one certain rule, put it `above`
+  that rule.
 - Rules of a language are written behind the rules for all languages and run after them.
 - Where lookup flags are in force, a block turns them off for its rules and on again behind them.
 - **Taking out** a rule takes its line when nothing else stands on it. The marks go with the last
@@ -951,6 +964,29 @@ Each command changes one stretch of one entry, one undo step; every other byte s
   turned off is compiled for the check as if it were on.
 - **Generated code** is refused with the reason: Update would write it anew. `takeOver` makes the
   entry one written by hand in the same undo step.
+
+### Exceptions
+
+`ignore sub t' a;` holds only for the contextual rules behind it in its own lookup. A plain
+`sub t by t.fina;` begins a lookup of its own and changes every `t`. Marked, `sub t' by t.fina;`
+stands in the lookup of the exception and keeps to it.
+
+- **What the app writes.** After each edit, a replacement between the marks of the app is marked and
+  stands behind the exception when the first letter it takes is one the exception keeps, and both
+  are for the same feature, lookup, languages, flags and condition. A replacement of the app between
+  the two that takes or makes the same letters is marked with it. When the exception goes, so do the
+  marks.
+- **What stays.** A replacement is left as it is when marking it would change what another rule
+  does: one in that lookup makes its letters or takes one of them, or a rule by hand for the same
+  letters stands between. Exceptions to moving rules (`ignore pos`) are written as given.
+- **What is said.** An edit warns, with both rules named, of each replacement at the same place that
+  the exception does not reach. That includes a ligature with the letter in second place: an
+  exception for `t` does not stop `sub s t by s_t;`, which is found at its `s`.
+- **Code by hand** is not rewritten. `font.features.rules` gives an exception that no rule keeps to
+  as `idle` with the reason (`why`) and whether it can be mended (`repair`).
+- **`font.features.holdException`** mends one: it marks the replacements that change its letters,
+  those by hand included, and brings them into its lookup. It refuses where the exception would
+  still have no effect.
 
 ## Open questions
 

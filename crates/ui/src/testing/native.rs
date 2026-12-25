@@ -56,6 +56,8 @@ struct System {
     commands: Vec<(ViewportId, ViewportCommand)>,
     /// The window other than the main one that has the keyboard focus; `None`: the main window has it.
     focused: Option<ViewportId>,
+    /// Another app has the keyboard, and no window of this one ([`NativeApp::leave`]).
+    away: bool,
     time: f64,
     /// Windows move and take sizes as they are told ([`NativeApp::on_a_screen`]).
     moves: bool,
@@ -70,11 +72,11 @@ thread_local! {
 /// Every window the system knows, with its facts, as an integration lists them in each pass's input.
 fn viewports() -> egui::ViewportIdMap<ViewportInfo> {
     let mut all = egui::ViewportIdMap::default();
-    let focused = SYSTEM.with(|system| system.borrow().focused);
+    let (focused, away) = SYSTEM.with(|system| (system.borrow().focused, system.borrow().away));
     let main = ViewportInfo {
         inner_rect: Some(MAIN),
         outer_rect: Some(MAIN),
-        focused: Some(focused.is_none()),
+        focused: Some(focused.is_none() && !away),
         native_pixels_per_point: Some(1.0),
         ..ViewportInfo::default()
     };
@@ -85,7 +87,7 @@ fn viewports() -> egui::ViewportIdMap<ViewportInfo> {
                 parent: Some(ViewportId::ROOT),
                 inner_rect: Some(window.place),
                 outer_rect: Some(window.place),
-                focused: Some(focused == Some(window.id)),
+                focused: Some(focused == Some(window.id) && !away),
                 native_pixels_per_point: Some(1.0),
                 events: if window.closing { vec![egui::ViewportEvent::Close] } else { Vec::new() },
                 ..ViewportInfo::default()
@@ -152,7 +154,7 @@ fn render_window(ctx: &Context, viewport: egui::ImmediateViewport<'_>) {
         window.ran = true;
         let place = window.place;
         let events = std::mem::take(&mut window.events);
-        (place, events, time, system.focused == Some(id))
+        (place, events, time, system.focused == Some(id) && !system.away)
     });
     let input = egui::RawInput {
         viewport_id: id,
@@ -259,7 +261,7 @@ impl NativeApp {
             let mut system = system.borrow_mut();
             system.time += FRAME_SECONDS;
             system.windows.iter_mut().for_each(|window| window.ran = false);
-            (system.time, system.focused.is_none(), std::mem::take(&mut system.main))
+            (system.time, system.focused.is_none() && !system.away, std::mem::take(&mut system.main))
         });
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, MAIN.size())),
@@ -313,7 +315,16 @@ impl NativeApp {
 
     /// Gives the keyboard to the window `id`, as a click on its title does.
     pub fn focus(&mut self, id: ViewportId) {
-        SYSTEM.with(|system| system.borrow_mut().focused = (id != ViewportId::ROOT).then_some(id));
+        SYSTEM.with(|system| {
+            let mut system = system.borrow_mut();
+            (system.focused, system.away) = ((id != ViewportId::ROOT).then_some(id), false);
+        });
+        self.frames(2);
+    }
+
+    /// Goes to another app: no window has the keyboard until [`Self::focus`] gives it to one.
+    pub fn leave(&mut self) {
+        SYSTEM.with(|system| system.borrow_mut().away = true);
         self.frames(2);
     }
 

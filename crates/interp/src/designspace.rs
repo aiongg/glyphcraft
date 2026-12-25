@@ -17,7 +17,8 @@
 //!   the masters' Axis Location parameters, else identity (`glyphcraft_model::axes::mapping`
 //!   derives it as the oracles do); with both present the oracles' precedence applies. A
 //!   variable font setting's own Axis Mappings replaces the font's for that setting. A map that
-//!   neither rises nor falls throughout is ignored with a warning ([`Designspace::warnings`]);
+//!   neither rises nor falls throughout is ignored with a warning ([`Designspace::warnings`]), and
+//!   no variable font is written with it ([`Designspace::axis_faults`]);
 //!   one that falls throughout is used, with a warning: beyond its ends internal values rise
 //!   again with the external ones, as in fontTools (`glyphcraft_model::axes::piecewise_linear_map`).
 //! - The origin is the first master unless the Variable Font Origin parameter (or its older name)
@@ -181,7 +182,42 @@ pub struct Designspace {
     pub(crate) pinned: Vec<(usize, f64)>,
     /// Font axes whose range that part narrows.
     pub(crate) narrowed: Vec<usize>,
+    /// The maps that were ignored for turning back.
+    turned_maps: Vec<AxisFault>,
     warnings: Vec<String>,
+}
+
+/// What [`AxisFault`] is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AxisFaultKind {
+    /// The axis goes on past its last master, so the drawings go back to the origin's.
+    PastMasters,
+    /// The map from user to design values neither rises nor falls throughout.
+    Mapping,
+}
+
+/// An axis that turns back: a variable font with it shows wrong drawings under right names, so none is written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AxisFault {
+    /// The axis, as an index into `Font::axes`.
+    pub axis: usize,
+    pub kind: AxisFaultKind,
+    /// The user values between which it turns back: from the last good one to the one that is wrong.
+    pub from: f64,
+    pub to: f64,
+    /// What is wrong, with the axis and both values, and what to do; without a full stop.
+    pub message: String,
+}
+
+impl std::fmt::Display for AxisFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+/// The faults of `faults` in one text.
+pub fn faults_text(faults: &[AxisFault]) -> String {
+    faults.iter().map(|f| f.message.as_str()).collect::<Vec<_>>().join("; ")
 }
 
 /// A coordinate checked to be finite and within [`MAX_COORDINATE`].
@@ -231,6 +267,19 @@ fn monotonic(pairs: &[(f64, f64)]) -> bool {
     let rises = pairs.windows(2).all(|w| matches!(w, [a, b] if b.1 >= a.1));
     let falls = pairs.windows(2).all(|w| matches!(w, [a, b] if b.1 <= a.1));
     rises || falls
+}
+
+/// The first two points, `(user, design)`, between which a map goes against its own direction, the one from its first
+/// point to its last. `None` for a map that rises or falls throughout; a flat part turns nothing back.
+fn turning_points(pairs: &[(f64, f64)]) -> Option<((f64, f64), (f64, f64))> {
+    if monotonic(pairs) {
+        return None;
+    }
+    let falls = pairs.first().zip(pairs.last()).is_some_and(|(first, last)| last.1 < first.1);
+    pairs.windows(2).find_map(|w| match w {
+        [a, b] if (falls && b.1 > a.1) || (!falls && b.1 < a.1) => Some((*a, *b)),
+        _ => None,
+    })
 }
 
 impl Designspace {
@@ -490,10 +539,31 @@ impl Designspace {
 
     /// Where an axis goes on past its last master, as `(font axis, warning)`: from that master on
     /// the drawing goes back, and at the end of the axis it is the one at the origin's value again,
-    /// as in fontc's and fontmake's fonts. `font` is the font the designspace was built from. A side
-    /// of the origin without a master changes nothing and is left out, and so is a map that is flat
-    /// from the last master on. Virtual masters draw nothing, so none counts as the last.
+    /// as in fontc's and fontmake's fonts. `font` is the font the designspace was built from.
     pub fn past_masters(&self, font: &Font) -> Vec<(usize, String)> {
+        self.goes_past(font).into_iter().map(|fault| (fault.axis, fault.message)).collect()
+    }
+
+    /// The axes that turn back in the variable font of this designspace, each once, with the reason: a map that does not
+    /// keep one direction, else a range that goes on past the last master. The compiler writes no font while there is one.
+    /// `font` is the font the designspace was built from.
+    pub fn axis_faults(&self, font: &Font) -> Vec<AxisFault> {
+        // A map says nothing on an axis the font does not vary on.
+        let varies = |i: usize| self.axes.iter().any(|a| a.font_axis == i && a.external.minimum < a.external.maximum);
+        let mut out: Vec<AxisFault> = self.turned_maps.iter().filter(|f| varies(f.axis)).cloned().collect();
+        for fault in self.goes_past(font) {
+            if !out.iter().any(|f| f.axis == fault.axis) {
+                out.push(fault);
+            }
+        }
+        out
+    }
+
+    /// The ranges that go on past the last master. The region of an outermost master reaches to the normalized end of the
+    /// axis (−1 or 1), where its deltas are 0; `avar` always rises and has no part in it. A side of the origin without a
+    /// master changes nothing and is left out, and so is a map that is flat from the last master on. Virtual masters draw
+    /// nothing, so none counts as the last.
+    fn goes_past(&self, font: &Font) -> Vec<AxisFault> {
         let Some(origin) = self.origin() else { return Vec::new() };
         let mut out = Vec::new();
         for (k, a) in self.axes.iter().enumerate() {
@@ -506,12 +576,17 @@ impl Designspace {
                 if same(last, from) || same(last, internal_end) || direction * (internal_end - last) <= 0.0 {
                     continue;
                 }
+                // A master this close to the end is at the end in the font.
+                if a.normalize(last, false).is_some_and(|n| (n.abs() * F2DOT14_ONE).round() >= F2DOT14_ONE) {
+                    continue;
+                }
                 // Where several external values give the master's, the drawing goes back from the outermost.
                 let outer = |x: f64, y: f64| if side * (y - x) > 0.0 { y } else { x };
                 let stands = a.map.pairs().iter().filter(|(_, d)| same(*d, last)).map(|(u, _)| *u).fold(a.map.to_user(last), outer);
                 if side * (end - stands) <= 0.0 || same(end, stands) {
                     continue;
                 }
+                let (from, to) = (stands, end);
                 let (stands, end) = (number(stands), number(end));
                 let message = format!(
                     "the last master on the {axis} axis stands at {stands}, but the axis goes on to {end}: past {stands}, letters without a layer there gradually go back, and at {end} they look as they do at {start}, where the origin `{name}` stands; end the axis at {stands} {place}, or add a master at {end}",
@@ -520,7 +595,7 @@ impl Designspace {
                     name = origin.label,
                     place = self.range_place(font, a.font_axis),
                 );
-                out.push((a.font_axis, message));
+                out.push(AxisFault { axis: a.font_axis, kind: AxisFaultKind::PastMasters, from, to, message });
             }
         }
         out
@@ -594,6 +669,9 @@ impl Designspace {
     }
 }
 
+/// 1 in the 2.14 fixed numbers a font's regions are written in.
+const F2DOT14_ONE: f64 = 16_384.0;
+
 pub(crate) fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= SAME * (1.0 + a.abs().max(b.abs()))
 }
@@ -647,6 +725,7 @@ fn build(font: &Font, indices: &[usize], origin: Option<usize>) -> Result<Design
 
     let mut tags: Vec<String> = Vec::with_capacity(font.axes.len());
     let mut axis_infos = Vec::with_capacity(font.axes.len());
+    let mut turned_maps = Vec::new();
     for (i, axis) in font.axes.iter().enumerate() {
         let tag = export_tag(&axis.tag)?;
         if tags.contains(&tag) {
@@ -655,11 +734,21 @@ fn build(font: &Font, indices: &[usize], origin: Option<usize>) -> Result<Design
         tags.push(tag.clone());
         let designs: Vec<f64> =
             masters.iter().map(|m| &m.location).chain(virtual_masters.iter().map(|v| &v.location)).filter_map(|l| l.0.get(i).copied()).collect();
-        let info = axis_info(font, i, &tag, default_at(i), &designs, &mut warnings)?;
+        let info = axis_info(font, i, &tag, default_at(i), &designs, &mut warnings, &mut turned_maps)?;
         warnings.extend(info.falling_map_warning());
         axis_infos.push(info);
     }
-    Ok(Designspace { axes: axis_infos, masters, virtual_masters, origin, setting: None, pinned: Vec::new(), narrowed: Vec::new(), warnings })
+    Ok(Designspace {
+        axes: axis_infos,
+        masters,
+        virtual_masters,
+        origin,
+        setting: None,
+        pinned: Vec::new(),
+        narrowed: Vec::new(),
+        turned_maps,
+        warnings,
+    })
 }
 
 /// The axis name the variable font writes (`fvar`, `STAT`): the English label name when the axis
@@ -685,8 +774,17 @@ pub fn exported_axis_name(axis: &glyphcraft_model::Axis) -> String {
 }
 
 /// Axis `i` of `font`: its map, internal and external ranges. `origin` is the origin's internal
-/// coordinate and `designs` the coordinates of every master and virtual master.
-fn axis_info(font: &Font, i: usize, tag: &str, origin: f64, designs: &[f64], warnings: &mut Vec<String>) -> Result<AxisInfo, InterpError> {
+/// coordinate and `designs` the coordinates of every master and virtual master. A map that turns back is ignored, with a
+/// warning and an entry in `turned_maps`.
+fn axis_info(
+    font: &Font,
+    i: usize,
+    tag: &str,
+    origin: f64,
+    designs: &[f64],
+    warnings: &mut Vec<String>,
+    turned_maps: &mut Vec<AxisFault>,
+) -> Result<AxisInfo, InterpError> {
     let axis = font.axes.get(i).ok_or_else(|| InterpError::UnknownAxis(tag.to_string()))?;
     // The parameter's own size first: reading it into a map costs more than counting it.
     let raw_points = font
@@ -708,7 +806,22 @@ fn axis_info(font: &Font, i: usize, tag: &str, origin: f64, designs: &[f64], war
         usable(*u, || format!("the mapping of axis {}", axis.name))?;
         usable(*d, || format!("the mapping of axis {}", axis.name))?;
     }
-    if !monotonic(map.pairs()) {
+    if let Some((a, b)) = turning_points(map.pairs()) {
+        let name = exported_axis_name(axis);
+        let stated = axes::mapping_parameter(font, &axis.tag).is_some_and(|p| !p.is_empty());
+        let repair = if stated {
+            "make the design values all rise or all fall in its Axis Mappings"
+        } else {
+            "correct the Axis Location or the class of the master or style there, or set the font's Axis Mappings"
+        };
+        let message = format!(
+            "the mapping of the {name} axis turns back: {} stands for {}, but {} for {}; {repair}",
+            number(a.0),
+            number(a.1),
+            number(b.0),
+            number(b.1)
+        );
+        turned_maps.push(AxisFault { axis: i, kind: AxisFaultKind::Mapping, from: a.0, to: b.0, message });
         warnings.push(format!("the mapping of axis {} neither rises nor falls throughout; it is ignored", axis.name));
         map = Mapping::new(vec![(origin, origin)], map.default);
     }
@@ -775,6 +888,36 @@ fn axis_info(font: &Font, i: usize, tag: &str, origin: f64, designs: &[f64], war
 /// exports one variable font from the whole designspace (`variableFontSetting.defaultWhenNone`).
 pub fn variable_settings(font: &Font) -> Vec<usize> {
     font.instances.iter().enumerate().filter(|(_, i)| i.kind.as_deref() == Some("variable")).map(|(n, _)| n).collect()
+}
+
+/// The axes that turn back in the variable fonts an export of `font` writes (of its variable font settings, else of the whole
+/// designspace, one per value of its discrete axes), each reason once: what keeps those fonts from being written. A font
+/// whose designspace cannot be built has none; the export refuses it for that.
+pub fn axis_faults(font: &Font) -> Vec<AxisFault> {
+    let settings = variable_settings(font);
+    let spaces: Vec<Designspace> = if settings.is_empty() {
+        let places = crate::regions::sub_space_locations(font).unwrap_or_default();
+        places.iter().filter_map(|at| Designspace::for_discrete(font, at).ok()).collect()
+    } else {
+        settings.iter().take(MAX_INSTANCES).filter_map(|&i| Designspace::for_setting(font, i).ok()).collect()
+    };
+    let mut out: Vec<AxisFault> = Vec::new();
+    for fault in spaces.iter().flat_map(|ds| ds.axis_faults(font)) {
+        if !out.contains(&fault) {
+            out.push(fault);
+        }
+    }
+    out
+}
+
+/// The axes of `font`, as indices into `Font::axes` in order, that turn back in a variable font it exports: past the last
+/// master the drawings go back to the origin's, or the axis's map does not keep one direction. [`axis_faults`] says why. For
+/// static styles beyond the masters see [`crate::instance::instances_beyond_masters`].
+pub fn axes_that_turn_back(font: &Font) -> Vec<usize> {
+    let mut out: Vec<usize> = axis_faults(font).into_iter().map(|fault| fault.axis).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 #[cfg(test)]
@@ -1111,6 +1254,60 @@ pub(crate) mod tests {
         check("the font", &Designspace::new(&f).unwrap().past_masters(&f), None);
         let own = Some((700.0, 900.0, 400.0, "the Axis Mappings of the variable font setting"));
         check("the setting", &Designspace::for_setting(&f, 0).unwrap().past_masters(&f), own);
+    }
+
+    /// What turns back in the fonts an export writes, by its axis, its kind and the user values.
+    #[test]
+    fn an_axis_turns_back_past_its_last_master_or_where_its_map_does() {
+        type Points<'a> = &'a [(f64, f64)];
+        let family = |masters: &[f64], map: Points| {
+            let mut f = font(&[("Width", "wdth"), ("Weight", "wght")], &[]);
+            let master =
+                |(k, at): (usize, &f64)| Master { id: format!("m{k}"), name: format!("M{k}"), location: vec![100.0, *at], ..Master::default() };
+            f.masters = Arc::new(masters.iter().enumerate().map(master).collect());
+            if !map.is_empty() {
+                // As a file states it: the commands refuse a map that turns back.
+                let mut points = Dict::new();
+                for (user, design) in map {
+                    points.insert(user.to_string().as_str(), axes::number_value(*design).unwrap());
+                }
+                let mut maps = Dict::new();
+                maps.insert("wght", Value::Dict(points));
+                Arc::make_mut(&mut f.info).params.set(params::AXIS_MAPPINGS, Value::Dict(maps));
+            }
+            f
+        };
+        let past = |from: f64, to: f64| Some((AxisFaultKind::PastMasters, from, to));
+        let turned = |from: f64, to: f64| Some((AxisFaultKind::Mapping, from, to));
+        let cases: [(&str, &[f64], Points, Option<(AxisFaultKind, f64, f64)>); 9] = [
+            ("no map", &[200.0, 400.0], &[], None),
+            ("the last master was deleted", &[200.0, 400.0], &[(200.0, 200.0), (400.0, 400.0), (700.0, 710.0)], past(400.0, 700.0)),
+            ("from the bold end", &[400.0, 200.0], &[(100.0, 100.0), (200.0, 200.0), (400.0, 400.0)], past(200.0, 100.0)),
+            ("the end is a rounding away", &[200.0, 709.999], &[(200.0, 200.0), (700.0, 710.0)], None),
+            ("a side of the origin without a master", &[200.0, 400.0], &[(100.0, 100.0), (200.0, 200.0), (400.0, 400.0)], None),
+            ("a map that falls", &[80.0, 20.0], &[(300.0, 80.0), (500.0, 50.0), (900.0, 20.0)], None),
+            ("a flat part", &[80.0, 200.0], &[(400.0, 80.0), (500.0, 80.0), (700.0, 200.0)], None),
+            ("a map that dips", &[80.0, 200.0], &[(400.0, 80.0), (500.0, 150.0), (600.0, 120.0), (700.0, 200.0)], turned(500.0, 600.0)),
+            ("a falling map that rises", &[200.0, 80.0], &[(400.0, 200.0), (500.0, 120.0), (600.0, 150.0), (700.0, 80.0)], turned(500.0, 600.0)),
+        ];
+        for (what, masters, map, expected) in cases {
+            let f = family(masters, map);
+            let faults = axis_faults(&f);
+            assert_eq!(faults.first().map(|x| (x.kind, x.from, x.to)), expected, "{what}: {faults:?}");
+            assert_eq!(axes_that_turn_back(&f), if expected.is_some() { vec![1] } else { Vec::new() }, "{what}");
+            if let (Some(fault), Some((_, from, to))) = (faults.first(), expected) {
+                let named = ["Weight".to_string(), from.to_string(), to.to_string()];
+                assert!(named.iter().all(|part| fault.message.contains(part)), "{what}: {}", fault.message);
+            }
+        }
+
+        // The variable font settings are what an export writes: one with a map of its own can be sound.
+        let mut f = family(&[200.0, 400.0], &[(200.0, 200.0), (700.0, 710.0)]);
+        let own = params::set_axis_mappings(&Params::default(), "wght", &[(200.0, 200.0), (400.0, 400.0)]).unwrap();
+        f.instances = Arc::new(vec![Instance { name: "VF".into(), kind: Some("variable".into()), params: own, ..Default::default() }]);
+        assert!(axes_that_turn_back(&f).is_empty());
+        Arc::make_mut(&mut f.instances).push(Instance { name: "All".into(), kind: Some("variable".into()), ..Default::default() });
+        assert_eq!(axes_that_turn_back(&f), [1]);
     }
 
     /// A UFO without a style name gives its master none: a warning calls it by its id, which in a designspace is the

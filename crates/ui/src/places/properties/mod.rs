@@ -28,6 +28,7 @@ pub mod color;
 mod corners;
 pub mod hand;
 pub mod l05_range;
+pub mod location;
 mod nodes;
 #[cfg(test)]
 mod nodes_tests;
@@ -272,19 +273,13 @@ impl Properties {
     }
 
     /// Call it in every pass before asking what is selected on `canvas`. A node that a command gave another number is selected
-    /// again, and a corner whose kind is being tried stays the thing that shows although its node is no more.
-    pub fn tend(&mut self, ui: &Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) -> Option<Thing> {
+    /// again.
+    pub fn tend(&mut self, ui: &Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) {
         self.p05_smooth.tend(ui, cx);
         self.p07_handle.tend(ui, cx);
         self.p21_every_master.tend(ui, cx);
         self.p13_anchor.tend(canvas, cx);
-        self.p04_corner.tend(ui, canvas, cx).then_some(Thing::Corner)
-    }
-
-    /// The change that was open is made: nothing that a form kept for it holds any more.
-    pub fn settle(&mut self) {
-        self.p04_corner.settle();
-        self.p05_smooth.settle();
+        self.p04_corner.tend(ui, cx);
     }
 
     /// The rows of `thing` behind the three dots of the panel.

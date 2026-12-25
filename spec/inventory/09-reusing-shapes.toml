@@ -74,7 +74,7 @@ ref = "Reusing Shapes › Components › Building Composites"
 status = "handbook"
 notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 11:42–11:51: the canvas context menu offers Add Component…, which opens a search field titled Choose Component at the bottom of the window; typing O and confirming adds O as a component, drawn filled without nodes. Not shown: the Glyph menu, Cmd+Shift+C, lookup by Unicode value."
 guesses = [
-  "The component is appended at offset zero, after every other shape, and the layer's automatic alignment places it; a component that would make the glyph contain itself is refused; adding a component in the reference app settles it.",
+  "The component is appended at offset zero, after every other shape, and the layer's automatic alignment places it; on a layer with paths a mark is put on the layer's anchor once and is free to move from there; a component that would make the glyph contain itself is refused; adding a component in the reference app settles it.",
 ]
 
 [[command]]
@@ -97,11 +97,11 @@ label = "Component from Selection"
 menu = ["Glyph"]
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, shapes?: [indices], name?: string}"
+params = "{glyph: name, layer?: id, shapes?: [indices], name?: string, masters?: \"matching\" (default) | \"own\"}"
 context = ["canvas"]
 area = "components"
 milestone = "M6"
-summary = "Moves the selected paths and components of a layer into a new glyph with the given name and puts a component referencing that glyph in their place. In the UI it first asks for the name, then appends the new glyph to the current Edit View tab and makes it the active glyph. Also offered in the canvas context menu."
+summary = "Moves the selected paths and components of a layer into a new glyph with the given name and puts a component referencing that glyph in their place. In the UI it first asks for the name, then appends the new glyph to the current Edit View tab and makes it the active glyph. Also offered in the canvas context menu. Every master whose shapes and node types match those of the layer changes, for scripts, the CLI and MCP as in the window; one that is built differently stays as it is and is listed in `skipped` with its name, since the same index may be another shape there. `masters: own` changes the layer alone."
 ref = "Reusing Shapes › Components › Turning Paths into Components"
 status = "handbook"
 notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 16:09–16:21: offered in the canvas context menu; it asks for a name and then the selected paths are replaced by a component. Not shown: the Glyph menu entry, the new glyph being added to the tab. At the same point the dialog says the change applies to all master layers (dialog.componentFromSelection)."
@@ -109,7 +109,7 @@ guesses = [
   "The suggested name is `_part.` plus the current glyph's name, with `.001`, `.002` appended while the name is taken; the dialog of the reference app settles it.",
   "A name that is already a glyph is refused with a message; the reference app settles it.",
   "The new glyph keeps the shapes at their coordinates and the component sits at offset zero; anchors stay on the original layer; the reference app settles it.",
-  "On each other master the shapes with the same indices move into the new glyph's layer of that master, and a master whose layer lacks them gets an empty layer; a two-master font in the reference app settles it.",
+  "On each other master with the same shapes and node types in the same order the shapes with the same indices move into the new glyph's layer of that master; a master that is built differently stays as it is, its layer of the new glyph is empty, and the dialog names it before OK and offers the master in use alone; a two-master font in the reference app settles it.",
   "Without a name the command takes the suggested one; each layer of the new glyph takes the width of the original glyph's layer of its master; the reference app's new glyph settles it.",
   "Only master layers are split: a non-master layer is refused, and images in the selection are refused; the reference app with a brace layer or an image selected settles it.",
   "Hints move with the paths they point at; a PostScript hint that links a moved and a kept path stays with its end on the moved path turned into a number, a TrueType instruction or corner component that does is removed and reported, and any other hint that does is removed with a warning; a hinted glyph in the reference app settles it.",
@@ -136,10 +136,10 @@ label = "Choose Glyph"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, title?: string, select?: name, pick?: bool, open?: bool (default true)} → {open, purpose, query, results, total, selected} | the picked command's result"
+params = "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, title?: string, select?: name, pick?: bool, new?: bool, open?: bool (default true)} → {open, purpose, query, results, total, selected} | the picked command's result"
 area = "components"
 milestone = "M6"
-summary = "Drives the glyph picker that the component commands open: Add Component, the base glyph name of the component Info box, Add Corner Component and the name of the corner Info box. It fixes what the command acts on when the picker opens, searches, highlights a result and runs the command with it. `title` stands over it in place of its own: the words of the button that opened it. Our own command, so agents can fill the picker as a person does; not a reference menu item."
+summary = "Drives the glyph picker that the component commands open: Add Component, the base glyph name of the component Info box, Add Corner Component and the name of the corner Info box. It fixes what the command acts on when the picker opens, searches, highlights a result and runs the command with it. For corners, caps, segments and brushes New makes an empty glyph of the kind, named by the query, and opens it. `title` stands over it in place of its own: the words of the button that opened it. Our own command, so agents can fill the picker as a person does; not a reference menu item."
 ref = "Reusing Shapes › Components › Building Composites; Corner Components › Using Corner Components"
 status = "inferred"
 own = true
@@ -629,7 +629,7 @@ milestone = "M6"
 summary = "A locked component rejects every move, from mouse, arrow keys or Info box, until it is unlocked."
 ref = "Reusing Shapes › Components › Locking Components"
 status = "handbook"
-notes = "Documented, not yet observed. `selection.move` (the arrow keys and drags) leaves a locked component where it is and moves the rest of the selection; when nothing else moves, it fails with a message naming the component. The Select tool starts no drag on a locked component. component.move and component.setTransform refuse it."
+notes = "Documented, not yet observed. `selection.move` (the arrow keys and drags) leaves a locked component where it is and moves the rest of the selection; when nothing else moves, it fails with a message naming the component. A locked component cannot be selected on the canvas, as a locked path cannot (`path.lockPath`), so neither a drag nor a key reaches it. component.move and component.setTransform refuse it."
 guesses = [
   "A lock blocks Info box position edits and the Palette's transformations as well as moves, and leaves the component's other settings editable; a locked component in the reference app settles it.",
   "Arrow keys with only locked or automatically aligned components selected change nothing and show a message naming them; pressing an arrow key on a locked component in the reference app settles whether it is silent instead.",
@@ -773,7 +773,7 @@ ref = "Reusing Shapes › Components › Anchors"
 status = "handbook"
 notes = "Documented, not yet observed."
 guesses = [
-  "An aligned mark (a component whose glyph has an underscore anchor) that finds no plain anchor among the components before it stays where it is, adds nothing to the width and is reported by the alignment audit; a mark that comes first on the layer is its base; a mark added to a base without the matching anchor in the reference app settles it.",
+  "An aligned mark (a component whose glyph has an underscore anchor) that finds no plain anchor among the components before it, nor among the layer's own anchors where the layer also has paths, stays where it is, adds nothing to the width and is reported by the alignment audit; a mark that comes first on a layer of components only is its base; a mark added to a base without the matching anchor in the reference app settles it.",
 ]
 observe = [
   "Make a composite of a base glyph with no top anchor and acutecomb (with _top) with automatic alignment on: note where the acute goes and whether the composite's width grows by the acute's width.",

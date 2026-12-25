@@ -1,6 +1,7 @@
 //! A style (card P29, [`Thing::Style`](super::Thing::Style)).
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
@@ -8,10 +9,10 @@ use egui::{Rect, Ui, pos2};
 use glyphcraft_model::{Font, axes};
 use serde_json::json;
 
+use super::location::{self, Placed};
 use super::{Of, Thing};
 use crate::places::PlaceCx;
-use crate::places::kit::panel::{Choice, Kind, List, Number, Section, Text, Turn, follow, row, salted, switch, what};
-use crate::places::shared::axis_names;
+use crate::places::kit::panel::{Choice, Kind, List, Number, Section, Text, follow, row, switch, what};
 use crate::places::shared::scripts;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::Look;
@@ -70,15 +71,18 @@ impl Form {
 
         let drawn = font.masters.iter().find(|m| !font.axes.is_empty() && family::same(&family::full(font, &m.location), &location));
         let drawn = drawn.map(|m| m.id.clone());
-        let weight = Weight { name: name.to_string(), location: location.clone(), drawn, along: 0.0, blend: Vec::new() };
+        let blend = if drawn.is_none() && !font.axes.is_empty() { cx.blend(&location) } else { Vec::new() };
+        let weight = Weight { name: name.to_string(), location: location.clone(), drawn, along: 0.0, blend };
         // Without axes the style shows as the master in use.
-        let letter = scripts::plain_letter(&doc).map(|n| if font.axes.is_empty() { cx.view.get(&n) } else { cx.view.letter_at(&weight, &n) });
+        let shown = |n: Arc<str>| if font.axes.is_empty() { (cx.view.get(&n), None) } else { cx.view.shown_at(&weight, &n) };
+        let letter = scripts::plain_letter(&doc).map(shown);
         let (ink, em) = (cx.ink, cx.view.em() as f32);
         let paint = |ui: &Ui, rect: Rect| {
-            let Some(letter) = &letter else { return };
+            let Some((letter, instead)) = &letter else { return };
+            let look = Look::of(ui);
             let scale = LETTER / em;
             let at = pos2(rect.center().x - letter.width as f32 * scale / 2.0, rect.center().y + LETTER * 0.26);
-            ink.letter(ui.painter(), letter, at, scale, Look::of(ui).ink);
+            ink.letter(ui.painter(), letter, at, scale, if instead.is_some() { look.pale } else { look.ink });
         };
         what(ui, Kind::Paint(&paint), name, words.style.as_str(), vec![]);
 
@@ -102,13 +106,14 @@ impl Form {
     }
 }
 
-/// The place on every axis, in design units. A style lies between the masters: there it can be calculated.
-fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, location: &[f64], words: &StyleWords) {
+/// The place on every axis. A style lies between the masters: there it can be calculated.
+fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, place: &[f64], words: &StyleWords) {
     let others = || font.instances.iter().enumerate().filter(|(i, other)| *i != index && other.kind.is_none()).map(|(_, other)| other);
     // Two styles at one place are one font twice.
-    let taken = others().any(|other| family::same(&family::full(font, &other.location), location));
+    let taken = others().any(|other| family::same(&family::full(font, &other.location), place));
+    location::head(ui, font);
     for (i, axis) in font.axes.iter().enumerate() {
-        let now = axes::design_value(location, i);
+        let now = axes::design_value(place, i);
         let drawn = font.masters.iter().map(|m| axes::design_value(&m.location, i)).filter(|v| v.is_finite());
         let (low, high) = drawn.fold((now, now), |(low, high), v| (low.min(v), high.max(v)));
         let mut common: Vec<f64> = others().map(|other| axes::design_value(&other.location, i)).chain([now, low, high]).collect();
@@ -116,17 +121,14 @@ fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, location:
         common.sort_by(f64::total_cmp);
         common.dedup();
         common.truncate(MAX_PLACES);
-        let name = axis_names::called(ui, &axis.tag, &axis.name);
-        let rect = row(ui, &name);
-        let field = Number::new(&name, Some(now)).common(&common).range(low..=high).off(high - low <= 0.0).bad(taken);
-        let Some(turn) = salted(ui, i, |ui| field.show(ui, rect)) else { continue };
+        let placed = Placed { at: Some(now), common: &common, range: Some((low, high)), off: high - low <= 0.0, bad: taken };
         let tag = axis.tag.as_str();
-        follow(cx, words.move_style.as_str(), turn, |v| {
+        let moved = location::axis_row(ui, cx, font, (i, axis), &placed, words.move_style.as_str(), |v| {
             CommandRef::with_params("font.instance.set", json!({ "instances": [{ "index": index }], "axes": { tag: v } }))
         });
         // What one looks at goes along.
-        if let Turn::Put(v) | Turn::Done(v) = turn {
-            let to: Vec<f64> = location.iter().enumerate().map(|(k, own)| if k == i { v } else { *own }).collect();
+        if let Some(v) = moved {
+            let to: Vec<f64> = place.iter().enumerate().map(|(k, own)| if k == i { v } else { *own }).collect();
             cx.hold_at(&to);
         }
     }

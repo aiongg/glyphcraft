@@ -21,6 +21,7 @@ use super::super::lay::Laid;
 use super::page::fresh;
 use crate::canvas::hinting::pixels;
 use crate::places::PlaceCx;
+use crate::places::shared::store::WeightKey;
 use crate::places::shared::weights::Weight;
 
 /// Seconds without a change before the font is built.
@@ -29,8 +30,8 @@ const REST: f64 = 0.3;
 const MAX_LETTERS: usize = 200;
 const MAX_WEIGHTS: usize = 8;
 
-/// The letters that show, by the place of their weight in the row.
-type Wanted = BTreeMap<usize, BTreeSet<Arc<str>>>;
+/// The letters that show, by their weight.
+type Wanted = BTreeMap<WeightKey, BTreeSet<Arc<str>>>;
 
 #[derive(Default)]
 pub struct Fit {
@@ -40,7 +41,7 @@ pub struct Fit {
     wanted: Wanted,
     /// When to build.
     due: Option<f64>,
-    built: BTreeMap<usize, Small>,
+    built: BTreeMap<WeightKey, Small>,
     /// Differs for all that was ever built.
     pub turn: u64,
 }
@@ -60,7 +61,7 @@ impl Fit {
             let mut wanted = Wanted::new();
             for line in &laid.lines {
                 let names = line.letters.iter().filter(|letter| letter.missing.is_none()).map(|letter| Arc::clone(&letter.name));
-                wanted.entry(line.view.weight).or_default().extend(names);
+                wanted.entry(line.view.key()).or_default().extend(names);
             }
             let font = &cx.view.doc.font;
             if wanted != self.wanted || !self.font.as_ref().is_some_and(|f| Arc::ptr_eq(f, font)) {
@@ -88,16 +89,16 @@ impl Fit {
         let (font, weights) = (Arc::clone(&cx.view.doc.font), std::rc::Rc::clone(&cx.view.doc.weights));
         let options = Options { skip_features: true, ..pixels::options(&cx.old_window().session) };
         for (at, names) in &self.wanted {
-            let Some(target) = weights.get(*at).and_then(|weight| target(&font, weight)) else { continue };
+            let Some(target) = weights.iter().find(|weight| WeightKey::of(weight) == *at).and_then(|weight| target(&font, weight)) else { continue };
             if let Ok(Some(small)) = catch_panic(|| Small::of(&font, &target, names, &options)) {
-                self.built.insert(*at, small);
+                self.built.insert(at.clone(), small);
             }
         }
     }
 
     /// The letter `name` at a weight, fitted to `size` pixels per em: in pixels, up from its origin.
-    pub fn letter(&self, weight: usize, name: &str, size: u16) -> Option<BezPath> {
-        let small = self.built.get(&weight)?;
+    pub fn letter(&self, weight: &WeightKey, name: &str, size: u16) -> Option<BezPath> {
+        let small = self.built.get(weight)?;
         let outline = small.renderer.outline(*small.places.get(name)?, size).ok()?;
         outline.hinted.then_some(outline.path)
     }

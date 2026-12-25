@@ -4,6 +4,30 @@
 //! hamza, is not on it: `glyphcraft_components::compose` builds it.
 
 pub use glyphcraft_features::auto::{POSITIONAL_SUFFIXES, positional_forms as forms};
+use glyphcraft_model::Glyph;
+use glyphcraft_model::glyphdata::GlyphData;
+
+/// Whether the glyph called `name` is, as the form its suffix names, joined to the letter before it and to the one after it;
+/// `None` for any other name.
+pub fn joined_form(name: &str) -> Option<(bool, bool)> {
+    name.split('.').skip(1).find_map(|part| match part {
+        "init" => Some((false, true)),
+        "medi" => Some((true, true)),
+        "fina" => Some((true, false)),
+        "isol" => Some((false, false)),
+        _ => None,
+    })
+}
+
+/// Whether `glyph` is joined to another letter on its left and on its right. Only letters read from right to left join there:
+/// a form is known by its name or, in a font that gives the forms codes of their own, by that code. `to_left` says that the
+/// glyph is read from right to left.
+pub(crate) fn joined_sides(glyph: &Glyph, to_left: bool, data: &GlyphData) -> (bool, bool) {
+    let by_name = joined_form(&glyph.name).filter(|_| to_left);
+    let by_code = || glyph.unicodes.iter().find_map(|code| joined_form(&data.by_legacy_code_point(*code)?.name));
+    let (before, after) = by_name.or_else(by_code).unwrap_or_default();
+    (after, before)
+}
 
 /// Letters of one shape.
 struct Shape {

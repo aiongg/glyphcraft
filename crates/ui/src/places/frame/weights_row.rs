@@ -8,28 +8,33 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Align, Align2, Galley, Id, Rect, ScrollArea, Ui, pos2, vec2};
-use glyphcraft_model::axes;
+use egui::{Align, Align2, Galley, Id, Painter, Rect, ScrollArea, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use glyphcraft_model::{Font, axes};
 use serde_json::json;
 
 use super::blend::{self, Bad};
 use super::scales::{self, Axis, Dot, Stands};
 use super::{FrameWords, Places};
 use crate::app::GlyphCraftApp;
+use crate::places::edit::missing::MissingWords;
+use crate::places::kit::controls::shortcut;
 use crate::places::kit::text::lay_in;
-use crate::places::kit::{Icon, icon_button, lay, part, press_on};
+use crate::places::kit::{Icon, icon, icon_button, lay, part, press_on};
 use crate::places::shared::doc::Doc;
-use crate::places::shared::line::{Line, Placed, Stage};
-use crate::places::shared::store::View;
+use crate::places::shared::line::{Line, Stage};
+use crate::places::shared::missing;
+use crate::places::shared::part_names::PartWords;
 use crate::places::shared::weights::{self, APART, Weight};
-use crate::places::tokens::{Look, font, size};
+use crate::places::tokens::{Look, font, gap, size};
 use crate::places::weights::{WeightsWords, add, fill, names};
-use crate::places::{Place, PlaceCx};
+use crate::places::{Place, PlaceCx, edit};
 
 /// The least room of a stop at the usual size of words, and the room that is asked for it; more stops than fit scroll with
 /// the held one.
 const COLUMN: f32 = 43.0;
 const WIDE: f32 = 66.0;
+/// The size of the sign at a style that is missing.
+const SIGN: f32 = 12.0;
 /// Of an axis with more stops than these the others may scroll.
 const MOST: usize = 9;
 /// The least width of an open axis, and the width of a closed one.
@@ -133,18 +138,36 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     let bad = blend::of(places, app, second);
     let to = places.with(app, second, |made, cx| {
         let tools = Rect::from_min_max(pos2((row.right() - TOOLS).max(row.left()), row.top() + 1.0), row.max);
-        let to = strip(ui, Rect::from_min_max(pos2(row.left(), row.top() + 1.0), pos2(tools.left(), row.bottom())), &bad, &*made, cx);
+        let at = made.drawn_at(cx);
+        let area = Rect::from_min_max(pos2(row.left(), row.top() + 1.0), pos2(tools.left(), row.bottom()));
+        let to = strip(ui, area, &bad, at.as_deref(), &*made, cx);
         let below = add_style(ui, tools, cx);
         let swept = animate(ui, below, cx, to.is_some());
-        to.or(swept)
+        to.or(swept).map(|to| (to, at))
     });
-    let Some(Some(To { axis, v })) = to else { return };
+    let Some(Some((To { axis, v }, at))) = to else { return };
     let Some(axis) = axis else {
         places.with(app, second, |_, cx| cx.hold_weight(v.round().max(0.0) as usize));
         return;
     };
     let held = places.with(app, second, |_, cx| cx.view.weight().map(|w| w.location.clone()));
     let Some(Some(mut location)) = held else { return };
+    // The weight of the drawing that shows is chosen while one between the weights shows in its place.
+    if at.as_ref().and_then(|at| at.get(axis)).is_some_and(|at| (at - v).abs() < APART) {
+        return;
+    }
+    let mut there = location.clone();
+    if let Some(slot) = there.get_mut(axis) {
+        *slot = v;
+    }
+    places.with(app, second, |_, cx| {
+        let here = |weight: &&Weight| weight.location.iter().zip(&there).all(|(a, b)| (a - b).abs() < APART);
+        let master = cx.view.doc.weights.iter().find(here).and_then(|weight| weight.drawn.clone());
+        if let Some(id) = master {
+            edit::layers::show_own(cx, &id);
+            ui.ctx().request_repaint();
+        }
+    });
     if let Some(slot) = location.get_mut(axis)
         && *slot != v
     {
@@ -154,12 +177,16 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     }
 }
 
-/// The axes in `rect`. Returns where one of them was led to.
-fn strip(ui: &mut Ui, rect: Rect, bad: &[Bad], made: &dyn Place, cx: &mut PlaceCx<'_>) -> Option<To> {
+/// The axes in `rect`, each at its place of `at` where the drawing that shows stands between the weights.
+/// Returns where one of them was led to.
+fn strip(ui: &mut Ui, rect: Rect, bad: &[Bad], at: Option<&[f64]>, made: &dyn Place, cx: &mut PlaceCx<'_>) -> Option<To> {
     let look = Look::of(ui);
     let words = Env::of(ui).words::<FrameWords>();
     let doc = std::rc::Rc::clone(&cx.view.doc);
-    let list = scales::of(ui, &doc, cx.focus.weight, bad, words.axis.as_str());
+    let mut list = scales::of(ui, &doc, cx.focus.weight, bad, words.axis.as_str());
+    for axis in list.iter_mut().filter(|axis| axis.numbers) {
+        axis.scale.at = at.and_then(|at| at.get(axis.scale.axis)).copied().unwrap_or(axis.scale.at);
+    }
     let used_id = cx.slot.with("axes used");
     let mut used: Vec<String> = ui.data(|d| d.get_temp(used_id)).unwrap_or_default();
     let tags: Vec<&str> = list.iter().map(|axis| axis.scale.tag.as_str()).collect();
@@ -250,19 +277,6 @@ fn closed_axis(ui: &mut Ui, cell: Rect, id: Id, axis: &Axis, words: &FrameWords)
     (did.pressed, did.to.or(went))
 }
 
-/// The letters at `weight`, a place that need not stand in the row, with the kerning they have at the held one.
-fn line_at(view: &View, weight: &Weight, names: &[Arc<str>]) -> Line {
-    let mut line = Line::default();
-    for name in names {
-        let kern = line.letters.last().map_or(0.0, |before| view.kern(&before.name, name));
-        let letter = view.letter_at(weight, name);
-        let x = line.width + kern;
-        line.width = x + letter.width;
-        line.letters.push(Placed { name: Arc::clone(name), letter, x, kern });
-    }
-    line
-}
-
 /// The held letter at the stops of an open axis, and the track under them. Returns where the axis was led to.
 fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn Place, cx: &mut PlaceCx<'_>) -> Option<f64> {
     let look = Look::of(ui);
@@ -290,6 +304,9 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
     let mut to = None;
     let mut dots = Vec::with_capacity(fit);
     let stacks = made.weight_cluster(&held, cx).is_some();
+    let frame = Env::of(ui).words::<FrameWords>();
+    let told = missing::of(ui.ctx(), cx.slot, &cx.focus.glyph).filter(|_| cx.place == edit::DEF.id);
+    let named_master = told.as_ref().and_then(|told| told.cause.as_ref()).map(|cause| cause.master.as_str());
     for (n, (i, stop)) in axis.stops.iter().enumerate().skip(first).take(fit).enumerate() {
         let on = on(stop.v);
         let cell = Rect::from_min_size(pos2(rect.left() + n as f32 * column, rect.top()), vec2(column, high));
@@ -318,28 +335,63 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
         let letters = match (&cluster, stop.weight) {
             (Some(_), _) => Line::default(),
             (None, Some(_)) => Line::of(&view, &names),
-            (None, None) => line_at(&view, &weight, &names),
+            // A place that need not stand in the row has the kerning of the held one.
+            (None, None) => Line::kerned(&view, &weight, &names, |left, right| view.kern(left, right)),
         };
+        let stacked = cluster.iter().flat_map(|c| &c.glyphs).map(|(name, x, y)| (view.shown_at(&weight, name), (*x, *y)));
+        let stacked: Vec<_> = stacked.collect();
+        // A style that can't be calculated shows as the nearest master has it.
+        let blocked = letters.letters.iter().find_map(|placed| placed.instead.clone());
+        let blocked = blocked.or_else(|| stacked.iter().find_map(|((_, instead), _)| instead.clone()));
         let width = cluster.as_ref().map_or(letters.width, |c| c.width);
         let scale = (size::WEIGHT_LETTER * part / (view.em() as f32 * 1.14)).min((column - 6.0).max(6.0) / width.max(1.0) as f32);
         let wide = width as f32 * scale;
         let ink = if on || stop.drawn { look.ink } else { look.between };
         let clip = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
         let stage = Stage { origin: pos2(cell.center().x - wide / 2.0, cell.top() + BASELINE * part), scale };
-        stage.draw(&clip, cx.ink, &letters, |_| ink);
-        for (name, x, y) in cluster.iter().flat_map(|c| &c.glyphs) {
-            cx.ink.letter(&clip, &view.letter_at(&weight, name), stage.point(*x, *y), scale, ink);
+        stage.draw(&clip, look, cx.ink, &letters, ink);
+        for ((letter, instead), (x, y)) in &stacked {
+            let colour = if instead.is_some() { look.pale } else { ink };
+            cx.ink.letter(&clip, letter, stage.point(*x, *y), scale, colour);
         }
         let most = column - ROOM / 2.0;
         let words = if named || stop.short.is_empty() { stop.name.as_str() } else { stop.short.as_str() };
-        if words != stop.name || widths.get(i).is_some_and(|name| *name > most) {
+        let drawn = stop.weight.and_then(|weight| view.doc.weights.get(weight)).and_then(|w| w.drawn.as_deref());
+        let key = drawn.and_then(|id| view.doc.font.masters.iter().position(|m| m.id == id)).filter(|nth| *nth < 9);
+        let whose = named_master.or(bad.first().map(|bad| bad.master.as_str()));
+        // A style that comes out broken shows as it is calculated.
+        let distorted = told.as_ref().is_some_and(|told| told.distorts && is_one_of(&view.doc.font, &told.distorted, &weight));
+        if blocked.is_some() || distorted {
+            let sign = Rect::from_min_size(pos2(cell.right() - SIGN - gap::XS, cell.top() + gap::XS), Vec2::splat(SIGN));
+            icon::paint(&clip, sign, Icon::Warning, SIGN, look.warn);
+        }
+        if let Some(part) = &blocked {
+            let why = match &told {
+                Some(told) => Env::of(ui).words::<MissingWords>().style(&Env::of(ui).words::<PartWords>(), &called, told, &view.doc),
+                None => {
+                    let whose = whose.and_then(|id| view.doc.font.master(id).ok()).map_or_else(|| view.doc.show(part), |master| master.name.clone());
+                    frame.style_missing.fill(&[("style", called.as_str()), ("master", whose.as_str())])
+                }
+            };
+            response = response.on_hover_text(why);
+            around(&clip, cell, Stroke::new(1.0, look.edge));
+        } else if let Some(told) = told.as_ref().filter(|_| distorted) {
+            let why = Env::of(ui).words::<MissingWords>().style(&Env::of(ui).words::<PartWords>(), &called, told, &view.doc);
+            response = response.on_hover_text(why);
+        } else if let Some(nth) = key {
+            response = response.on_hover_text(format!("{called} {}", shortcut(ui.ctx(), &format!("Ctrl {}", nth + 1))));
+        } else if words != stop.name || widths.get(i).is_some_and(|name| *name > most) {
             response = response.on_hover_text(&called);
         }
         let name = lay_in(&clip, words, face.clone(), if on { look.hold } else { look.quiet }, most);
         let at = pos2(cell.center().x, cell.bottom() - FOOT - line / 2.0);
         clip.galley(Align2::CENTER_CENTER.anchor_size(at, name.size()).min, name, look.quiet);
-        let drawn = stop.weight.and_then(|weight| view.doc.weights.get(weight)).and_then(|w| w.drawn.as_deref());
-        if let Some(bad) = bad.iter().find(|bad| drawn == Some(bad.master.as_str())) {
+        if told.is_some() {
+            // The row over the strip says what is wrong with it, and repairs it.
+            if named_master.is_some() && drawn == named_master {
+                clip.rect_stroke(cell.shrink(1.0), look.radius, Stroke::new(1.0, look.warn), StrokeKind::Inside);
+            }
+        } else if let Some(bad) = bad.iter().find(|bad| drawn == Some(bad.master.as_str())) {
             blend::sign(ui, cell, cx.slot.with(("blend", i)), bad, made, cx);
         }
         if response.clicked() {
@@ -358,6 +410,19 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
     went.or(to)
 }
 
+/// Whether one of the `styles`, by their place in the font, stands at `weight`.
+fn is_one_of(font: &Font, styles: &[usize], weight: &Weight) -> bool {
+    let here = |location: &[f64]| weight.location.iter().enumerate().all(|(i, v)| (axes::design_value(location, i) - v).abs() < APART);
+    styles.iter().filter_map(|i| font.instances.get(*i)).any(|style| here(&style.location))
+}
+
+/// A dashed frame in `cell`.
+fn around(painter: &Painter, cell: Rect, stroke: Stroke) {
+    let cell = cell.shrink(1.5);
+    let corners = [cell.left_top(), cell.right_top(), cell.right_bottom(), cell.left_bottom(), cell.left_top()];
+    painter.extend(Shape::dashed_line(&corners, stroke, 3.0, 3.0));
+}
+
 /// The command that makes the held place a style; `None` where one is, and in a font without axes.
 fn style_here(doc: &Doc, held: &Weight, words: &WeightsWords) -> Option<CommandRef> {
     let font = &doc.font;
@@ -371,7 +436,7 @@ fn style_here(doc: &Doc, held: &Weight, words: &WeightsWords) -> Option<CommandR
     // The first style brings one for every drawing, this one among them.
     let mut steps = add::of_drawings(font);
     if steps.is_empty() || held.drawn.is_none() {
-        steps.push(add::style(font, &name, add::places(font, &held.location), class));
+        steps.extend(add::named_style(font, &name, add::places(font, &held.location), class.round()));
     }
     let label = fill(words.add_step.as_str(), "name", &name);
     Some(CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps })))

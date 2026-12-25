@@ -100,10 +100,11 @@ fn layer_list(ui: &mut Ui, words: &ShapeOrderWords, glyph: &str, column: &ShapeC
         if let CollectionEvent::Reorder(edit) = event
             && let Some(moved) = committed(edit)
         {
-            // The list shows the first shapes of the layer; the order the command takes holds all of them.
+            // The list shows the first shapes of the layer; the order the command takes holds all of them. Each master has its own
+            // column, so the others stay.
             let order: Vec<usize> = (0..column.total.max(column.shapes.len())).collect();
             if let Some(next) = reordered(&order, moved) {
-                sent.push(Msg::run("glyph.setShapeOrder", json!({"glyph": glyph, "layer": column.layer, "order": next})));
+                sent.push(Msg::run("glyph.setShapeOrder", json!({"glyph": glyph, "layer": column.layer, "order": next, "matchLayers": false})));
             }
         }
     }

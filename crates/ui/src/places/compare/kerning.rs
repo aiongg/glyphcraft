@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use egui::{Color32, Painter, Rect, pos2};
 use glyphcraft_engine::other_font::regrouped;
-use glyphcraft_model::{Font, side_group};
-use glyphcraft_spacing::kerning::{Position, Side, facing, members};
+use glyphcraft_model::Font;
+use glyphcraft_spacing::kerning::{KernIndex, Position, Side, facing, members};
 
 use super::found::{Dir, Pair};
 use super::{Answer, Compare, CompareWords};
@@ -79,32 +79,18 @@ fn at(pair: &Pair, position: Position) -> &str {
     }
 }
 
-/// The value `pair` has at the drawing `master` of `font`.
-fn drawn_value(font: &Font, pair: &Pair, master: &str) -> Option<f64> {
-    // Groups by any spelling, as this runs for every pair that shows.
-    let is = |raw: &str, side: &str| match (side_group(raw), side_group(side)) {
-        (None, None) => raw == side,
-        (a, b) => a == b,
-    };
-    let firsts = pair.dir.table(font).0.iter().filter(|m| m.master == master).flat_map(|m| &m.firsts);
-    let mut found = firsts.filter(|f| is(&f.first, &pair.first)).flat_map(|f| &f.seconds);
-    found.find(|(second, _)| is(second, &pair.second)).map(|(_, value)| *value)
-}
-
 /// A number with its sign; a kerning of nothing has none.
 pub(super) fn signed(value: f64) -> String {
     if value > 0.0 { format!("+{}", number(value)) } else { number(value) }
 }
 
-/// The value of `pair` at a weight of `font`; `None` when no drawing it is made of has one.
-fn value(font: &Font, pair: &Pair, weight: &Weight) -> Option<f64> {
-    let mut sum = None;
-    for (master, part) in &weight.blend {
-        if let Some(v) = drawn_value(font, pair, master) {
-            sum = Some(sum.unwrap_or(0.0) + v * part);
-        }
-    }
-    sum
+/// The value of `pair` at a weight of the font of `index`. A drawing without the pair has the value that applies in its
+/// place, as on the canvas: that of the groups of its glyphs.
+fn value(index: Option<&KernIndex>, pair: &Pair, weight: &Weight) -> f64 {
+    let Some(index) = index else { return 0.0 };
+    let (first, second) = (Side::from_stored(&pair.first), Side::from_stored(&pair.second));
+    let of = |master: &str| index.table(pair.dir.direction(), master).ok().and_then(|table| table.value(&first, &second)).unwrap_or(0.0);
+    weight.blended(of)
 }
 
 /// Two glyphs as they stand from left to right, and the kerning between them.
@@ -116,10 +102,10 @@ pub(super) struct Kerned {
 
 impl Kerned {
     /// The glyphs of a pair in the order they stand in: read from right to left, the first one stands at the right.
-    fn of(pair: &Pair, first: Option<Rc<Drawn>>, second: Option<Rc<Drawn>>, value: Option<f64>) -> Kerned {
+    fn of(pair: &Pair, first: Option<Rc<Drawn>>, second: Option<Rc<Drawn>>, kern: f64) -> Kerned {
         match pair.dir {
-            Dir::Ltr => Kerned { left: first, right: second, kern: value.unwrap_or(0.0) },
-            Dir::Rtl => Kerned { left: second, right: first, kern: value.unwrap_or(0.0) },
+            Dir::Ltr => Kerned { left: first, right: second, kern },
+            Dir::Rtl => Kerned { left: second, right: first, kern },
             // Glyphs one under the other are only named here, not set.
             Dir::Vertical => Kerned { left: first, right: second, kern: 0.0 },
         }
@@ -147,8 +133,8 @@ impl Compare {
         let (first, second) = (self.sides.of(answer, pair, Position::First), self.sides.of(answer, pair, Position::Second));
         let then = |side: &Shown| side.there.as_deref().zip(there).map(|(name, weight)| answer.other.letter(weight, name));
         let now = |side: &Shown| side.here.as_deref().map(|name| view.get(name));
-        let old = there.and_then(|weight| value(&answer.other.doc.font, pair, weight));
-        let new = view.weight().and_then(|weight| value(&view.doc.font, pair, weight));
+        let old = there.map_or(0.0, |weight| value(answer.other.doc.kerning.as_deref(), pair, weight));
+        let new = view.weight().map_or(0.0, |weight| value(view.doc.kerning.as_deref(), pair, weight));
         [Kerned::of(pair, then(&first), then(&second), old), Kerned::of(pair, now(&first), now(&second), new)]
     }
 
@@ -178,5 +164,34 @@ impl Compare {
     /// The glyphs that get their group back with the pair.
     pub(super) fn regrouped(&self, answer: &Answer, pair: &Pair) -> Vec<Arc<str>> {
         [Position::First, Position::Second].iter().flat_map(|position| self.sides.of(answer, pair, *position).back.clone()).collect()
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use glyphcraft_model::KernGroups;
+
+    use super::*;
+
+    /// n has a pair of its own with o in Light alone: Bold counts with the pair of its group, and a drawing without any with 0.
+    #[test]
+    fn a_drawing_without_the_pair_counts_with_that_of_the_group() {
+        let session = crate::places::testing::font();
+        let mut font = Font::clone(session.font().unwrap());
+        let masters = crate::places::testing::masters(&session);
+        let [light, bold] = <[String; 2]>::try_from(masters).unwrap();
+        for name in ["n", "h"] {
+            font.glyph_mut(name).unwrap().kern_groups = KernGroups { right: Some("n".into()), ..KernGroups::default() };
+        }
+        let medium = Weight { blend: vec![(light.clone(), 0.5), (bold.clone(), 0.5)], ..Weight::default() };
+        let pair = |first: &str| Pair { dir: Dir::Ltr, first: first.into(), second: "o".into(), values: Vec::new(), lacks: false };
+        let at = |font: &Font, first: &str| value(Some(&KernIndex::new(font)), &pair(first), &medium);
+
+        Arc::make_mut(&mut font.kerning).ltr.set(&light, "n", "o", -90.0);
+        assert_eq!(at(&font, "n"), -45.0);
+        Arc::make_mut(&mut font.kerning).ltr.set(&light, "@MMK_L_n", "o", -60.0);
+        Arc::make_mut(&mut font.kerning).ltr.set(&bold, "public.kern1.n", "o", -20.0);
+        assert_eq!((at(&font, "n"), at(&font, "@MMK_L_n")), (-55.0, -40.0));
     }
 }

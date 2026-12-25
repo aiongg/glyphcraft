@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 /// The layout file's name in the settings folder.
 pub const LAYOUT_FILE: &str = "ui.json";
 /// Largest layout file read or written.
-const MAX_LAYOUT_BYTES: usize = 1 << 20;
+const MAX_LAYOUT_BYTES: usize = 2 << 20;
 // A layout with each of its parts at its limit fits, with the version around it.
 const _: () = assert!(MAX_LAYOUT + 64 <= MAX_LAYOUT_BYTES);
 /// The file's format version.

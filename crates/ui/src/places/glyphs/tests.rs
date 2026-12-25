@@ -4,6 +4,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::input::key_press;
 use egui::{Event, Key, Modifiers, PointerButton, Rect, pos2};
+use glyphcraft_engine::model::Shape;
 use serde_json::{Value, json};
 
 use super::data::{Cover, covers_of, drawn_in, suggested};
@@ -109,6 +110,29 @@ fn reads(t: &TestApp, text: &str) -> bool {
 
 fn has(t: &TestApp, name: &str) -> bool {
     t.app.session.font().unwrap().glyph(name).is_some()
+}
+
+/// At a weight between masters that don't match, a letter stands in its cell as the nearest master has it.
+#[test]
+fn a_letter_whose_masters_do_not_match_is_no_empty_cell() {
+    let mut t = glyphs();
+    let session = &mut t.app.session;
+    let removed = session.edit("a point less", |font| {
+        if let Some(Shape::Path(path)) = font.glyph_mut("o")?.layers.get_mut(1).and_then(|layer| layer.shapes.first_mut()) {
+            path.nodes.pop();
+        }
+        Ok(())
+    });
+    removed.unwrap();
+    for weight in 0..3 {
+        go(&mut t, json!({"place": "glyphs", "glyph": "n", "weight": weight}));
+        t.frames(6);
+        let ids = called(&mut t, "o");
+        let cell = ids.iter().map(|id| rect_of(&mut t, id)).find(|rect| rect.left() > size::LEFT).unwrap();
+        // The box of o is 420 wide and 500 high; the sign of a letter without a drawing is a text and narrower.
+        let drawn = |r: &&Rect| cell.contains_rect(**r) && r.height() > 20.0 && (r.width() / r.height() - 0.84).abs() < 0.05;
+        assert!(t.frames.shape_bounds().iter().any(|r| drawn(&r)), "weight {weight}: nothing drawn in {cell:?}");
+    }
 }
 
 #[test]
@@ -1058,6 +1082,29 @@ fn a_letter_out_of_step_with_what_it_follows_is_listed_and_set_right() {
     assert!(called(&mut t, "Update 1 Glyphs").is_empty());
 }
 
+/// A letter whose masters don't match has a set, and says at the pointer which styles can't be used.
+#[test]
+fn a_letter_with_unavailable_styles_is_listed_and_says_which() {
+    let mut t = glyphs();
+    assert!(called(&mut t, "Styles unavailable").is_empty(), "there is none");
+    let bold = crate::places::testing::masters(&t.app.session)[1].clone();
+    let more = json!({"glyph": "o", "layer": bold, "x": 0, "y": 0, "width": 20, "height": 20});
+    t.ok("engine.execute", json!({"command": "path.addRectangle", "params": more}));
+    t.frames(4);
+    press_row(&mut t, "Styles unavailable");
+    assert_eq!(first(&mut t)["glyph"], json!("o"));
+    let at = place(&mut t, "o");
+    hover(&mut t, at.center());
+    let told = (0..120).any(|_| {
+        t.frame();
+        reads(&t, "Medium is unavailable")
+    });
+    assert!(told);
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    t.frames(4);
+    assert_eq!(called(&mut t, "Styles unavailable").len(), 1, "the set one looks at stays, empty");
+}
+
 /// m follows h, and h follows n: m is in step until h is set right.
 #[test]
 fn setting_the_letters_out_of_step_right_leaves_none_that_follow_them_behind() {
@@ -1334,4 +1381,31 @@ fn a_font_with_nothing_drawn_shows_pale_letters_beside_its_sets() {
     let row = rect(&mut t, "All glyphs");
     let words = written(&t, row);
     assert!(["A", "a"].iter().all(|letter| words.iter().any(|w| w == letter)), "{words:?}");
+}
+
+/// The middle of the row called `name` in the left pane.
+fn row_middle(t: &mut TestApp, name: &str) -> (f64, f64) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let row = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == name).unwrap_or_else(|| panic!("no {name}"));
+    let at = |i: usize| row["rect"][i].as_f64().unwrap();
+    ((at(0) + at(2)) / 2.0, (at(1) + at(3)) / 2.0)
+}
+
+#[test]
+fn a_folder_of_sets_is_made_takes_a_dragged_set_and_goes_without_it() {
+    let mut t = glyphs();
+    t.ok("engine.execute", json!({"command": "fontView.addListFilter", "params": {"name": "Rounds", "glyphs": ["o"]}}));
+    t.frames(3);
+    t.ok("ui.menu.invoke", json!({"command": "fontView.addFilterFolder"}));
+    t.frames(3);
+    name_the_set(&mut t, "Shapes");
+    assert_eq!(on_computer(&t), ["Rounds", "Shapes"]);
+    let folder = called(&mut t, "Shapes").remove(0);
+    reveal(&mut t, &json!(folder));
+    let (from, to) = (row_middle(&mut t, "Rounds"), row_middle(&mut t, "Shapes"));
+    t.ok("ui.drag", json!({"x": from.0, "y": from.1, "toX": to.0, "toY": to.1, "steps": 8}));
+    t.frames(4);
+    assert_eq!(on_computer(&t), ["Shapes"], "the set is in the folder");
+    row_menu(&mut t, "Shapes", "Delete Folder");
+    assert_eq!(on_computer(&t), ["Rounds"], "and stays when the folder goes");
 }

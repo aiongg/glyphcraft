@@ -199,7 +199,7 @@ fn variant_row(row: &Map<String, Value>, spec: &CommandSpec, variants: &Variants
     let path: Vec<&str> = spec.menu.iter().copied().chain(variants.submenu.then_some(spec.label)).collect();
     row.insert("label".into(), json!(label));
     row.insert("path".into(), json!(path));
-    row.insert("params".into(), json!({ variants.param: word }));
+    row.insert("params".into(), variants.params(word));
     row
 }
 

@@ -254,7 +254,7 @@ pub struct SourceFileIssue {
     pub message: String,
 }
 
-/// A glyph the source's feature code names and the compiler refuses, because the font will not have it.
+/// A name in the source's feature code that the compiler refuses, because no glyph of the source has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UndefinedFeatureGlyph {
     pub glyph: String,
@@ -266,8 +266,6 @@ pub struct UndefinedFeatureGlyph {
     /// The line of the entry's code, from 1, and the bytes: where the entry first names it.
     pub line: usize,
     pub span: std::ops::Range<usize>,
-    /// The source has the glyph, but it does not export.
-    pub not_exported: bool,
 }
 
 /// A component attached through its anchors to a glyph before it on the layer.

@@ -15,7 +15,7 @@ use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::order::{Flow, Order};
 use crate::places::shared::scripts::main_of;
-use crate::places::shared::store::View;
+use crate::places::shared::store::{View, WeightKey};
 
 /// Pairs of Latin letters in the order one meets them.
 const COMMON: &str = "AV AT AW AY Av Aw Ay FA LT LV LY PA RT RV RW RY TA Ta Te To Tr Tu Tw Ty VA Va Ve Vo Vu WA Wa We \
@@ -68,7 +68,7 @@ struct Made {
     letters: usize,
     kerning: usize,
     /// The weight, where the letters are measured.
-    weight: usize,
+    weight: Option<WeightKey>,
 }
 
 /// Where the rows of a pair list lie, how many there are, and the letters of the font they were read for.
@@ -111,7 +111,7 @@ impl Pairs {
             _ => 0,
         };
         let measures = self.which == Which::Touching || self.sort == Sort::Distance;
-        let weight = if measures { view.weight } else { 0 };
+        let weight = measures.then(|| view.key());
         let made = Made {
             which: self.which,
             sort: self.sort,

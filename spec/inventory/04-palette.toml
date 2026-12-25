@@ -746,7 +746,7 @@ guesses = [
 [[command]]
 id = "transform.mirrorHorizontal"
 label = "Mirror Horizontally"
-menu = []
+menu = ["Path", "Transform"]
 shortcut = ""
 kind = "engine"
 params = "{glyph?: name, glyphs?: [names], layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index] (lists with glyph; without them, the whole layer), image?: bool (with glyph: the layer's placed image too; without lists, the image alone), origin?: {mode: box|reference|metrics|layer, boxPoint?, metric?, point?} | metric name | [x, y] (default the box centre), matchLayers?: bool}"
@@ -765,7 +765,7 @@ guesses = [
 [[command]]
 id = "transform.mirrorVertical"
 label = "Mirror Vertically"
-menu = []
+menu = ["Path", "Transform"]
 shortcut = ""
 kind = "engine"
 params = "{glyph?: name, glyphs?: [names], layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index] (lists with glyph; without them, the whole layer), image?: bool (with glyph: the layer's placed image too; without lists, the image alone), origin?: {mode: box|reference|metrics|layer, boxPoint?, metric?, point?} | metric name | [x, y] (default the box centre), matchLayers?: bool}"
@@ -821,7 +821,7 @@ notes = "Built in M3.5 as a shell command; the lock starts closed. The command a
 [[command]]
 id = "transform.rotateClockwise"
 label = "Rotate Clockwise"
-menu = []
+menu = ["Path", "Transform"]
 shortcut = ""
 kind = "engine"
 params = "{glyph?: name, glyphs?: [names], layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index] (lists with glyph; without them, the whole layer), image?: bool (with glyph: the layer's placed image too; without lists, the image alone), angle: degrees, origin?: {mode: box|reference|metrics|layer, boxPoint?, metric?, point?} | metric name | [x, y] (default the box centre), matchLayers?: bool}"
@@ -835,7 +835,7 @@ notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped a
 [[command]]
 id = "transform.rotateCounterclockwise"
 label = "Rotate Counterclockwise"
-menu = []
+menu = ["Path", "Transform"]
 shortcut = ""
 kind = "engine"
 params = "{glyph?: name, glyphs?: [names], layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index] (lists with glyph; without them, the whole layer), image?: bool (with glyph: the layer's placed image too; without lists, the image alone), angle: degrees, origin?: {mode: box|reference|metrics|layer, boxPoint?, metric?, point?} | metric name | [x, y] (default the box centre), matchLayers?: bool}"
@@ -910,6 +910,21 @@ guesses = [
   "What lies right of the transformation origin moves up; the handbook does not say which side moves.",
 ]
 notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
+
+[[command]]
+id = "transform.again"
+label = "Transform Again"
+menu = ["Path", "Transform"]
+shortcut = "Cmd+D"
+when = "editView"
+kind = "engine"
+params = "{glyph?: name, glyphs?: [names], layer?: id, side?: foreground|background, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool}"
+area = "drawing"
+milestone = "M3"
+summary = "Runs the last flip, turn, scaling or slant again on what is selected now, by the same amount and about the same origin."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
 
 [[command]]
 id = "transform.alignLeft"

@@ -72,7 +72,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Show Smart Glyph Settings",
         menu: &[],
         shortcut: None,
-        params: "{glyph?: name (default the edited glyph), tab?: \"properties\" | \"layers\", layer?: id (the layer the Layers tab edits; default the first), open?: bool (false closes the window)} open the Smart Glyph Settings of the glyph: its properties, and for every layer the end of each property's range it draws",
+        params: "{glyph?: name (default the edited glyph), tab?: \"properties\" | \"layers\", layer?: id (the layer the Layers tab edits; default the layer the glyph shows), open?: bool (false closes the window)} open the Smart Glyph Settings of the glyph: its properties, and for every layer the end of each property's range it draws",
     },
     UiCommand {
         id: "smartComponent.showSettings",
@@ -282,7 +282,10 @@ fn show_smart_glyph(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
             Some(g.layers.iter().find(|x| x.id == l).map(|x| x.id.clone()).ok_or_else(|| format!("glyph `{name}` has no layer `{}`", quoted(l)))?)
         }
         // The layer picked before stays picked while the same glyph shows and still has it.
-        None => previous.layer.filter(|l| g.layers.iter().any(|x| &x.id == l)),
+        None => previous
+            .layer
+            .filter(|l| g.layers.iter().any(|x| &x.id == l))
+            .or_else(|| super::masters::shown_layer(font, &app.view.layers, g).map(|l| l.id.clone())),
     };
     app.view.components.smart_glyph = Some(SmartGlyphView { glyph: name, tab: tab.unwrap_or(previous.tab), layer });
     Ok(())

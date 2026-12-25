@@ -1,8 +1,8 @@
 use glyphcraft_geom::{BezPath, Rect};
-use glyphcraft_model::{Anchor, Component, Guide, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Anchor, Component, Dimension, Guide, Node, NodeKind, Path, Shape};
 
 use crate::clipboard::{self, ClipboardError, Fragment, FragmentGuide, FragmentShape, GuideScope};
-use crate::{Placement, SvgError, bez_to_svg, glyph_name_for_file, looks_like_svg, read_svg, shapes_to_svg};
+use crate::{Placement, SvgError, bez_to_svg, glyph_name_for_file, looks_like_svg, read_svg, read_svg_painted, shapes_to_svg};
 
 const UNSCALED: Placement = Placement::Unscaled { top: 0.0 };
 
@@ -100,6 +100,75 @@ fn a_stroked_path_keeps_its_centre_line_and_styling_and_text_are_reported() {
     }
     let summary = out.dropped.summary().unwrap();
     assert!(summary.contains("stroke") && summary.contains("text"), "{summary}");
+}
+
+/// What a painted drawing gives: for each path its stroke width, whether it is taken away from those before it, and whether
+/// it is closed.
+fn looks(body: &str) -> Vec<(Option<f64>, bool, bool)> {
+    let out = read_svg_painted(svg(body).as_bytes(), UNSCALED).unwrap();
+    let look = |p: &Path| {
+        let width = p.info.attrs.stroke_width.as_ref().map(|w| if let Dimension::Number(w) = w { *w } else { panic!("{w:?}") });
+        (width, p.info.attrs.mask.is_some(), p.closed)
+    };
+    out.paths.iter().map(look).collect()
+}
+
+/// Each drawing is read as it looks in one colour. The first is an envelope: a white line on a box.
+#[test]
+fn a_painted_drawing_is_read_as_it_looks_in_one_colour() {
+    let (ink, cut) = ((None, false, true), (None, true, true));
+    let line = |width: f64, taken: bool| (Some(width), taken, false);
+    let boxed = r#"<rect x="2" y="5" width="20" height="14" rx="2"/>"#;
+    for (name, body, wanted) in [
+        ("an envelope", format!(r##"{boxed}<path d="m3 7 9 6 9-6" fill="none" stroke="#fff" stroke-width="2"/>"##), vec![ink, line(2.0, true)]),
+        ("the same in style", format!(r#"{boxed}<path d="m3 7 9 6 9-6" style="fill:none;stroke:white"/>"#), vec![ink, line(1.0, true)]),
+        (
+            "the same by classes",
+            format!(
+                r##"<style>/* x */ .cls-1, .b {{ fill: none; stroke: #FFFFFF }} .b{{stroke-width:3px}}</style>{boxed}<path class="b" d="m3 7 9 6 9-6"/>"##
+            ),
+            vec![ink, line(3.0, true)],
+        ),
+        (
+            "a line in a scaled group",
+            r#"<g fill="none" stroke="currentColor" transform="scale(2)"><path d="M0 0H9"/></g>"#.into(),
+            vec![line(2.0, false)],
+        ),
+        ("an empty square first", format!(r#"<path d="M0 0h24v24H0z" fill="none"/>{boxed}"#), vec![ink]),
+        ("on a white page", format!(r##"<rect width="100" height="100" fill="#fff"/>{boxed}"##), vec![ink]),
+        ("all of it white", r#"<g fill="white"><rect width="9" height="9"/></g>"#.into(), vec![ink]),
+        (
+            "a white ring, whose hole shows the box",
+            format!(r#"{boxed}<path fill="white" fill-rule="evenodd" d="M4 7H16V17H4z M7 10H12V14H7z"/>"#),
+            vec![ink, cut, ink],
+        ),
+        ("a gradient", r##"<rect width="9" height="9" fill="url(#g)"/>"##.into(), vec![ink]),
+        ("filled and not closed", r#"<path d="M0 0L10 0L10 10"/>"#.into(), vec![ink]),
+        ("filled and stroked", r#"<path d="M0 0L10 0L10 10" stroke="red"/>"#.into(), vec![ink, line(1.0, false)]),
+    ] {
+        assert_eq!(looks(&body), wanted, "{name}");
+    }
+}
+
+/// Outer contours run counter-clockwise and holes clockwise, by the rule the path is filled by.
+#[test]
+fn the_fill_rule_of_a_painted_drawing_says_which_contours_are_holes() {
+    let turns = |rule: &str| -> Vec<bool> {
+        let body = format!(r#"<path fill-rule="{rule}" d="M0 0H90V90H0z M20 20H70V70H20z"/>"#);
+        let out = read_svg_painted(svg(&body).as_bytes(), UNSCALED).unwrap();
+        out.paths.iter().map(|p| glyphcraft_geom::Shape::area(&p.to_bez().unwrap()) > 0.0).collect()
+    };
+    assert_eq!((turns("evenodd"), turns("nonzero")), (vec![true, false], vec![true, true]));
+}
+
+/// What a painted drawing shows is not said to be left out; what it lacks is.
+#[test]
+fn only_what_a_painted_drawing_lacks_is_reported() {
+    let body = r#"<style>.a{fill:none;stroke:red}</style><path class="a" stroke-linecap="round" d="M0 0L9 9"/>"#;
+    let dropped = |body: &str| read_svg_painted(svg(body).as_bytes(), UNSCALED).unwrap().dropped;
+    assert!(dropped(body).is_empty(), "{:?}", dropped(body));
+    let more = format!(r#"{body}<text>Hi</text><path style="stroke-dasharray:2;fill:red" d="M0 0L9 9L0 9z"/>"#);
+    assert_eq!(dropped(&more).summary().unwrap(), "Only outlines were read; left out: elements text; styling stroke-dasharray.");
 }
 
 #[test]

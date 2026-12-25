@@ -67,6 +67,14 @@ ref = "docs/ui-places.md"
 status = "inferred"
 
 [[behavior]]
+id = "places.glyphs.unavailable"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A letter whose masters don't match, or that a master has no drawing of while another has one, has a warning sign in the grid and in the table and is counted under Status in the set Styles unavailable. At the pointer it says which styles can't be calculated. One that differs in its anchors alone is not among them."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
 id = "places.glyphs.stale"
 area = "ui-chrome"
 milestone = "M5"

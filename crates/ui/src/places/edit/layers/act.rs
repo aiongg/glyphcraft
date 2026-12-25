@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use craft::host::PickRequest;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_engine::cmd::drawing_group;
@@ -123,6 +124,30 @@ fn layer_name(glyph: &Glyph, words: &PaneWords) -> String {
     all.into_iter().find(|n| !taken(n)).unwrap_or_default()
 }
 
+/// Whether the row `key` is locked; `on` is the layer on the canvas.
+pub(super) fn is_locked(glyph: &Glyph, master: &str, on: &str, key: &Key) -> bool {
+    match key {
+        Key::Shape(id, i) => layer(glyph, id).and_then(|l| l.shapes.get(*i)).is_some_and(|s| match s {
+            Shape::Path(p) => p.info.locked,
+            Shape::Component(c) => c.info.locked,
+            _ => false,
+        }),
+        Key::Group(name) => glyph.layers.iter().filter(|l| drawing_group(l) == Some(name.as_str())).all(|l| super::tree::locked(l) != Some(false)),
+        Key::Picture => layer(glyph, on).and_then(|l| l.info.image.as_ref()).is_some_and(|i| i.locked),
+        _ => layer_of(key, master).and_then(|id| layer(glyph, id)).and_then(super::tree::locked) == Some(true),
+    }
+}
+
+/// Whether the row `key` stays: the glyph and its background always, and a shape, a picture or a layer to draw on while
+/// it is locked.
+fn stays(glyph: &Glyph, master: &str, on: &str, key: &Key) -> bool {
+    match key {
+        Key::Drawing | Key::Background => true,
+        Key::Shape(..) | Key::Picture | Key::Free(_) => is_locked(glyph, master, on, key),
+        _ => false,
+    }
+}
+
 impl Layers {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn press(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, items: &[Item], key: Key, keys: egui::Modifiers) {
@@ -171,7 +196,9 @@ impl Layers {
             Key::Shape(layer, i) => {
                 edit_sketch(cx, false);
                 select_layer(cx, glyph, layer);
-                select(cx, Selection::from_items([Picked::Shape(*i)]));
+                // A locked one is lit here alone: the canvas selects nothing that is locked.
+                let free = !is_locked(glyph, master, layer, &key);
+                select(cx, Selection::from_items(free.then_some(Picked::Shape(*i))));
             }
             Key::Outline => {
                 select_layer(cx, glyph, master);
@@ -329,6 +356,7 @@ impl Layers {
                 Key::Group(name) => self.members(glyph, name),
                 _ => vec![key.clone()],
             })
+            .filter(|key| !stays(glyph, master, &on, key))
             .collect();
         for key in &keys {
             match key {
@@ -478,7 +506,9 @@ impl Layers {
         if let Some(on) = item.lock {
             rows.push(MenuRow::new("lock", if on { "Unlock Layer" } else { "Lock Layer" }));
         }
-        rows.push(MenuRow::new("delete", "Delete Layer").off(matches!(key, Key::Drawing | Key::Background)));
+        let font = Arc::clone(&cx.view.doc.font);
+        let on = shown(&font, cx, glyph).unwrap_or_default();
+        rows.push(MenuRow::new("delete", "Delete Layer").off(stays(glyph, master, &on, key)));
         rows
     }
 
@@ -567,22 +597,8 @@ impl Layers {
                 self.eye(cx, glyph, key, !on);
             }
             ("lock", _) => {
-                let on = match key {
-                    Key::Shape(id, i) => layer(glyph, id).and_then(|l| l.shapes.get(*i)).is_some_and(|s| match s {
-                        Shape::Path(p) => p.info.locked,
-                        Shape::Component(c) => c.info.locked,
-                        _ => false,
-                    }),
-                    Key::Group(name) => {
-                        glyph.layers.iter().filter(|l| drawing_group(l) == Some(name.as_str())).all(|l| super::tree::locked(l) != Some(false))
-                    }
-                    Key::Picture => {
-                        let on = shown(&font, cx, glyph).unwrap_or_default();
-                        layer(glyph, &on).and_then(|l| l.info.image.as_ref()).is_some_and(|i| i.locked)
-                    }
-                    _ => layer(glyph, id).and_then(super::tree::locked) == Some(true),
-                };
-                self.lock(cx, glyph, master, key, !on);
+                let canvas = shown(&font, cx, glyph).unwrap_or_default();
+                self.lock(cx, glyph, master, key, !is_locked(glyph, master, &canvas, key));
             }
             ("delete", _) => {
                 let keys = if self.rows.contains(key) { self.rows.clone() } else { vec![key.clone()] };
@@ -629,7 +645,12 @@ impl Layers {
             self.lit(cx, &font, glyph, master)
         });
         let picked = self.picked(&lit);
-        let can_delete = |keys: &[Key]| keys.iter().any(|k| !matches!(k, Key::Drawing | Key::Background));
+        let canvas = here.and_then(|(glyph, _)| {
+            let font = Arc::clone(&cx.view.doc.font);
+            shown(&font, cx, glyph)
+        });
+        let canvas = canvas.unwrap_or_default();
+        let can_delete = |keys: &[Key]| here.is_some_and(|(glyph, master)| keys.iter().any(|k| !stays(glyph, master, &canvas, k)));
         let mut x = line.right() - part::S - side;
         // The trash can takes what is lit, also by the canvas alone; the key only what one picked here.
         let trash = IconButton::new(Icon::Trash, "Delete Layer").key("Del").off(!can_delete(&lit)).show(ui, square(x)).clicked();
@@ -704,6 +725,7 @@ impl Layers {
             Glyph(Arc<str>),
             Typed(String),
             From(Source),
+            File,
         }
         let open = opener.clicked();
         if open {
@@ -737,10 +759,16 @@ impl Layers {
                 if saved && panel::Row::new("saved", &saved_name).show(ui).0.clicked() {
                     picked = Some(Pick::From(Source::Saved));
                 }
+            });
+            note(ui, words.other_fonts.as_str());
+            panel::list(ui, |ui| {
                 for (id, title) in &others {
                     if panel::Row::new(("font", id), title).show(ui).0.clicked() {
                         picked = Some(Pick::From(Source::Open(*id)));
                     }
+                }
+                if panel::Row::new("font file", words.font_file.as_str()).show(ui).0.clicked() {
+                    picked = Some(Pick::File);
                 }
             });
             picked
@@ -763,6 +791,13 @@ impl Layers {
                 (Source::Here, Some(named))
             }
             Pick::From(from) => (from, None),
+            Pick::File => {
+                let title = words.font_file.as_str().trim_end_matches('\u{2026}');
+                let request = PickRequest::open("document").title(title).filter(words.fonts.as_str(), crate::app::open::OPEN_EXTENSIONS);
+                cx.pick_for(request, words.no_window.as_str(), crate::places::edit::BACKGROUND_FONT, json!({}));
+                panel::shut(ui, opener);
+                return;
+            }
         };
         let edge = behind::first_edge(cx, letter.as_deref().unwrap_or(&cx.focus.glyph.clone()));
         if !self.behind.add(from, letter, edge) {
@@ -832,7 +867,7 @@ pub(crate) fn menu_rows(edit: &Edit, _: &Ui) -> Vec<MenuRow> {
         MenuRow::new("version", "New Version"),
         MenuRow::new("compare", "Compare Versions\u{2026}"),
         MenuRow::Line,
-        MenuRow::new("between", "Add Intermediate Layer").off(!blends),
+        MenuRow::new("between", edit.canvas.layers.stands.as_deref().unwrap_or("Add Intermediate Layer")).off(!blends),
         MenuRow::new("range", "Add Range Layer\u{2026}").off(!blends),
         MenuRow::Line,
     ]);

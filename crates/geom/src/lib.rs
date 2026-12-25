@@ -25,8 +25,8 @@ pub mod variation;
 
 pub use cu2qu_multi::cubics_to_quadratic_splines;
 pub use kurbo::{
-    Affine, BezPath, CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveExtrema, ParamCurveNearest, PathEl, PathSeg, Point, QuadBez, QuadSpline,
-    Rect, Shape, Vec2, flatten,
+    Affine, BezPath, CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveDeriv, ParamCurveExtrema, ParamCurveNearest, PathEl, PathSeg, Point,
+    QuadBez, QuadSpline, Rect, Shape, Vec2, flatten,
 };
 pub use line_crossings::{LineCrossing, line_crossings};
 pub use segment::{Nearest, NodePoint, NodeType, Piece, Segment, bounds, grid_step, round_point, round_to_grid, segment_ending_at, segments};

@@ -3,7 +3,7 @@
 use egui::{Align2, Id, Rect, Ui, pos2, vec2};
 
 use super::super::icon::{self, Icon};
-use super::super::text::{lay, lay_line, say};
+use super::super::text::{lay, say, write_line};
 use crate::places::tokens::{Look, font, part};
 
 /// The widths of the words before the fields of a panel: what the last pass had, and what this one has so far. All fields
@@ -84,8 +84,7 @@ pub fn row(ui: &mut Ui, words: &str) -> Rect {
     let look = Look::of(ui);
     let own = lay(ui.painter(), words, font(part::TEXT), look.quiet).size().x.ceil();
     let wide = column(ui, own).min(rect.width() / 2.0);
-    lay_line(ui, rect.left_center(), words, font(part::TEXT), look.quiet, wide);
-    if own > wide {
+    if write_line(ui, rect.left_center(), words, font(part::TEXT), look.quiet, wide) {
         super::super::controls::tip(ui, ("form.words", words), Rect::from_min_size(rect.min, vec2(wide, rect.height())), words);
     }
     Rect::from_min_max(pos2(rect.left() + wide + part::AFTER_WORDS, rect.top()), rect.max)

@@ -15,6 +15,8 @@
 //! | Each end of an open path | Butt (none), round, square, round inset, axis-aligned |
 //! | A closed path with `fill` | The path itself |
 //!
+//! A straight end, butt or axis-aligned, also cuts the bands just before it ([`crate::stroke_ends`]).
+//!
 //! The elliptical pen is a round pen in a space squeezed along its longer axis: the pieces are
 //! built there and stretched back, so round joins and caps become elliptical arcs.
 //!
@@ -27,6 +29,8 @@ use glyphcraft_geom::{Affine, BezPath, CubicBez, Line, ParamCurve, PathEl, Point
 use kurbo::{ParamCurveArclen, PathSeg};
 
 use crate::contour::unit_roots;
+use crate::stroke_ends::{EndLine, behind, tail};
+use crate::stroke_redraw::without_slivers;
 pub use crate::stroker::MITER_LIMIT;
 use crate::stroker::{Bez, CapShape, Fit, arc, cap_edge, cut_normal, folds, miter_tip, offset_piece, to_cut, turn_stretches, unit};
 use crate::{PathOpError, check, union};
@@ -277,7 +281,7 @@ pub fn stroke_outline(path: &BezPath, style: &StrokeStyle) -> Result<Vec<BezPath
     if pieces.is_empty() {
         return Ok(Vec::new());
     }
-    union(&pieces)
+    Ok(without_slivers(union(&pieces)?, style.width.min(style.height)))
 }
 
 /// One subpath as segments.
@@ -452,17 +456,17 @@ struct End {
 }
 
 /// The round pen in squeezed space, the band it draws and the way back to font units.
-struct Pen {
-    into: Affine,
-    back: Affine,
+pub(crate) struct Pen {
+    pub(crate) into: Affine,
+    pub(crate) back: Affine,
     /// The band's edges, as signed distances to the right of the path.
-    d1: f64,
-    d2: f64,
+    pub(crate) d1: f64,
+    pub(crate) d2: f64,
     tolerance: f64,
 }
 
 impl Pen {
-    fn new(style: &StrokeStyle) -> Self {
+    pub(crate) fn new(style: &StrokeStyle) -> Self {
         let (into, back, diameter, squeeze) = if style.width >= style.height {
             let s = style.height / style.width;
             (Affine::scale_non_uniform(s, 1.0), Affine::scale_non_uniform(1.0 / s, 1.0), style.height, s)
@@ -565,10 +569,19 @@ impl Pen {
         }
         trim_front(&mut segs, trim_start);
         trim_back(&mut segs, trim_end);
-        for (i, seg) in segs.iter().enumerate() {
-            self.band(seg, out, folded, budget)?;
-            if let Some(next) = segs.get(i + 1) {
-                self.join(seg, next, style.join, out);
+        let tails = self.tails(&segs, style, [start_cut, end_cut]);
+        let parts = split_at_tails(&segs, tails);
+        for (i, (seg, lines)) in parts.iter().enumerate() {
+            let (mut bands, mut folds) = (Vec::new(), Vec::new());
+            self.band(seg, &mut bands, &mut folds, budget)?;
+            out.extend(bands.into_iter().filter_map(|p| cut_back(p, *lines)));
+            folded.extend(folds.into_iter().filter_map(|p| cut_back(p, *lines)));
+            if let Some((next, after)) = parts.get(i + 1) {
+                let mut wedge = Vec::new();
+                self.join(seg, next, style.join, &mut wedge);
+                // A corner belongs to a tail when both its sides do.
+                let [a, b] = [0, 1].map(|k| lines.get(k).copied().flatten().filter(|_| after.get(k).is_some_and(Option::is_some)));
+                out.extend(wedge.into_iter().filter_map(|p| cut_back(p, [a, b])));
             }
         }
         let (Some(first), Some(last)) = (segs.first(), segs.last()) else { return Ok(()) };
@@ -579,6 +592,28 @@ impl Pen {
             self.cap(End { p: last.end(), t, out: t }, style.cap_end, end_cut, out);
         }
         Ok(())
+    }
+
+    /// The tails of an open path at its straight ends, start and end: the line that cuts each, and
+    /// where it stops (at the start) or begins (at the end), as a segment and a parameter on it.
+    fn tails(&self, segs: &[Bez], style: &StrokeStyle, cuts: [Option<Cut>; 2]) -> [Option<Tail>; 2] {
+        let [start_cut, end_cut] = cuts;
+        let line = |cap: Cap, cut: Option<Cut>, p: Point, out: Vec2| match (cap, cut) {
+            (Cap::AxisAligned, Some(c)) => Some(EndLine { through: c.m, normal: if c.normal.dot(out) < 0.0 { -c.normal } else { c.normal } }),
+            (Cap::Butt | Cap::AxisAligned, _) => Some(EndLine { through: p, normal: out }),
+            (Cap::Round | Cap::Square | Cap::RoundInset, _) => None,
+        };
+        let at_start = segs.first().and_then(|s| {
+            let line = line(style.cap_start, start_cut, s.start(), -s.start_dir()?)?;
+            let (i, t) = tail(segs.iter().map(Bez::reversed), line, [-self.d1, -self.d2], self.tolerance)?;
+            Some(Tail { line, at: (i, 1.0 - t) })
+        });
+        let at_end = segs.last().and_then(|s| {
+            let line = line(style.cap_end, end_cut, s.end(), s.end_dir()?)?;
+            let (i, t) = tail(segs.iter().rev().copied(), line, [self.d1, self.d2], self.tolerance)?;
+            Some(Tail { line, at: (segs.len().checked_sub(i + 1)?, t) })
+        });
+        [at_start, at_end]
     }
 
     /// The pieces where `a` meets `b`: the outer wedge, and for a round full join the inner
@@ -687,6 +722,41 @@ impl Pen {
             }
         }
     }
+}
+
+/// The stretch at one end of an open path whose bands are cut along the line of that end.
+#[derive(Clone, Copy)]
+struct Tail {
+    line: EndLine,
+    /// The segment and the parameter on it that bound the stretch.
+    at: (usize, f64),
+}
+
+/// `segs` split where a tail begins or stops, each part with the lines that cut it: the start's and
+/// the end's.
+fn split_at_tails(segs: &[Bez], tails: [Option<Tail>; 2]) -> Vec<(Bez, [Option<EndLine>; 2])> {
+    let [start, end] = tails;
+    let mut out = Vec::with_capacity(segs.len() + 2);
+    for (i, seg) in segs.iter().enumerate() {
+        let mut at = vec![0.0, 1.0];
+        at.extend(tails.iter().flatten().filter(|t| t.at.0 == i && t.at.1 > 1e-6 && t.at.1 < 1.0 - 1e-6).map(|t| t.at.1));
+        at.sort_by(f64::total_cmp);
+        for w in at.windows(2) {
+            let &[from, to] = w else { continue };
+            if to <= from {
+                continue;
+            }
+            let middle = (i, 0.5 * (from + to));
+            let part = if from == 0.0 && to == 1.0 { *seg } else { Bez::of_seg(seg.path_seg().subsegment(from..to)) };
+            out.push((part, [start.filter(|t| middle < t.at).map(|t| t.line), end.filter(|t| middle > t.at).map(|t| t.line)]));
+        }
+    }
+    out
+}
+
+/// `piece` behind each of `lines`.
+fn cut_back(piece: BezPath, lines: [Option<EndLine>; 2]) -> Option<BezPath> {
+    lines.into_iter().flatten().try_fold(piece, |p, line| behind(&p, line))
 }
 
 /// Shortens `segs` by `len` units of arc length from the start.
@@ -826,6 +896,52 @@ mod tests {
         assert!(covers(&full, 11.0, 11.0), "the inner corners are round");
         let round = stroke_outline(&square(), &style(20.0, Join::Round, Cap::Butt)).unwrap();
         assert!(!covers(&round, 11.0, 11.0));
+    }
+
+    #[test]
+    fn a_turn_just_before_a_straight_end_leaves_no_spike() {
+        // The last nodes lie much closer together than the stroke is thick, after a turn to either
+        // side, in one step and in several, and as a curve.
+        for svg in [
+            "M0,0 L300,0 L303,2",
+            "M0,0 L300,0 L303,-2",
+            "M0,0 L300,0 L304,1 L307,4 L308,7",
+            "M0,0 C100,40 200,0 300,0 C302,0 304,1 305,3",
+            "M0,0 L40,0 L43,2",
+        ] {
+            let path = open(svg);
+            for path in [path.clone(), path.reverse_subpaths()] {
+                let segs: Vec<Bez> = path.segments().map(Bez::of_seg).collect();
+                let (t0, t1) = (segs[0].start_dir().unwrap(), segs[segs.len() - 1].end_dir().unwrap());
+                for position in [0.0, 1.0, -1.0] {
+                    let out = stroke_outline(&path, &StrokeStyle { position, ..StrokeStyle::new(60.0) }).unwrap();
+                    for (p, t, away) in [(segs[0].start(), t0, -t0), (segs[segs.len() - 1].end(), t1, t1)] {
+                        // The place a little inside the end is covered, and nothing beyond its line.
+                        let inside = p + right(t) * position * 30.0 - away * 0.5;
+                        assert!(covers(&out, inside.x, inside.y), "{svg} {position}: {inside:?}");
+                        for (i, j) in (1..12).flat_map(|i| (-12..=12).map(move |j| (i, j))) {
+                            let q = p + away * (f64::from(i) * 3.0 - 2.0) + right(away) * (f64::from(j) * 5.0);
+                            assert!(!covers(&out, q.x, q.y), "{svg} {position}: {q:?} is beyond {p:?}");
+                        }
+                    }
+                }
+            }
+        }
+        // Along an axis: the last piece leans less than the one before, whose edge would pass x = 120.
+        let out = stroke_outline(&open("M0,0 L100,173 L120,186.5"), &style(60.0, Join::Miter, Cap::AxisAligned)).unwrap();
+        let bbox = out.iter().map(Shape::bounding_box).reduce(|a, b| a.union(b)).unwrap();
+        assert!(near(bbox.x1, 120.0, 0.01) && near(bbox.y0, 0.0, 0.01), "{bbox:?}");
+    }
+
+    #[test]
+    fn an_end_cuts_only_the_path_just_before_it() {
+        // The path begins as an upright in front of its own end.
+        let out = stroke_outline(&open("M130,-80 L130,80 L0,80 L0,0 L100,0 L103,2"), &StrokeStyle::new(20.0)).unwrap();
+        assert!(covers(&out, 130.0, 0.0) && covers(&out, 130.0, 9.0) && covers(&out, 98.0, 0.0));
+        // A foot at a right angle is part of the drawing.
+        let foot = open("M0,0 L300,0 L300,10");
+        let out = stroke_outline(&foot, &StrokeStyle::new(60.0)).unwrap();
+        assert!(covers(&out, 290.0, 25.0) && covers(&out, 325.0, 5.0));
     }
 
     #[test]

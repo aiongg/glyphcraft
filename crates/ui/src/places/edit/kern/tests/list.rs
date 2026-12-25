@@ -5,8 +5,8 @@ use std::cell::RefCell;
 
 use serde_json::{Value, json};
 
-use super::{group_of, kern, run, started};
-use crate::places::testing::{choose, chord, element, enter, every_row_works, font, found, key, masters, press, rect, said, steps};
+use super::{RECORD, group_of, held, kern, run, started};
+use crate::places::testing::{choose, chord, element, enter, every_row_works, font, found, go, key, masters, press, rect, said, steps, two_axes};
 use crate::testing::TestApp;
 
 thread_local! {
@@ -14,7 +14,7 @@ thread_local! {
 }
 
 /// Shows the pairs of the choice `which`.
-fn list(t: &mut TestApp, which: &str) {
+pub(super) fn list(t: &mut TestApp, which: &str) {
     choose(t, "Which pairs", which);
 }
 
@@ -125,7 +125,7 @@ fn pairs_copied_at_one_weight_are_pasted_at_another() {
     let copied = t.app.session.execute("kerning.copyPairs", &json!({"pairs": pairs})).unwrap();
     HELD.with(|held| *held.borrow_mut() = copied["text"].as_str().map(str::to_string));
     t.app.clipboard_reader = Some(|| Ok(HELD.with(|held| held.borrow().clone())));
-    key(&mut t, "3", json!({}));
+    chord(&mut t, "2");
     chord(&mut t, "V");
     t.frames(3);
     assert_eq!(values(&t, 1), [Some(-10.0), Some(-20.0), None]);
@@ -171,7 +171,7 @@ fn a_clean_up_deletes_what_the_groups_give_anyway_and_changes_no_value() {
 #[test]
 fn kerning_is_taken_from_another_weight_for_all_or_the_chosen_pairs() {
     let mut t = kerned();
-    key(&mut t, "3", json!({}));
+    chord(&mut t, "2");
     row(&mut t, "no ", json!({}));
     row(&mut t, "ho ", json!({"cmd": true}));
     more(&mut t, "Copy from Master…");
@@ -243,29 +243,80 @@ fn a_dialog_of_the_menu_is_opened_for_the_chosen_pairs() {
     assert_eq!(kern(&t, "n", "o", 0), None);
 }
 
-/// A pair one goes past with the arrows counts as looked at, though the canvas had no time to come to it.
+/// Going through the pairs and changing one checks none of them. Return checks the chosen pair and goes to the next one.
 #[test]
-fn pairs_passed_with_the_arrows_are_looked_at() {
+fn return_checks_a_pair_and_the_arrows_only_move() {
     let mut t = kerned();
-    row(&mut t, "no ", json!({}));
-    for name in ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowUp"] {
-        t.ok("ui.key", json!({"key": name}));
-        t.frame();
+    press(&mut t, "Sort Pairs");
+    press(&mut t, "By Value");
+    row(&mut t, "Ho ", json!({}));
+    for name in ["ArrowDown", "ArrowLeft", "ArrowDown", "ArrowUp", "ArrowUp"] {
+        key(&mut t, name, json!({}));
     }
     t.frames(4);
-    assert!(found(&mut t, "Checked pairs: 3 / 3").is_some());
+    assert!(found(&mut t, "Checked pairs: 0 / 3").is_some());
+    key(&mut t, "Return", json!({}));
+    t.frames(4);
+    assert!(found(&mut t, "Checked pairs: 1 / 3").is_some());
+    assert_eq!(held(&mut t), "ho", "the pair after Ho in the list");
 }
 
-/// The check at a row is a mark one sets and takes away, and the bottom row counts them.
+/// Next Pair goes on where one chose the pair: in the order of the list, or along the line on the canvas.
+#[test]
+fn next_pair_follows_the_place_where_the_pair_was_chosen() {
+    let mut s = font();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "noh", "size": 200.0}]}})).unwrap();
+    let mut t = started(s, "n", "o");
+    for (left, value) in [("n", -30), ("h", -20)] {
+        run(&mut t, "kerning.setPair", json!({"left": left, "right": "o", "value": value}));
+    }
+    list(&mut t, "All pairs");
+    press(&mut t, "Sort Pairs");
+    press(&mut t, "By Value");
+    row(&mut t, "no ", json!({}));
+    press(&mut t, "Next Pair");
+    assert_eq!(held(&mut t), "ho", "in the list");
+    go(&mut t, json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}));
+    press(&mut t, "Next Pair");
+    assert_eq!(held(&mut t), "oh", "along the line");
+    assert!(found(&mut t, "Checked pairs: 0 / 2").is_some());
+}
+
+/// Every row has a box one checks and clears, and the bottom row counts them.
 #[test]
 fn a_pair_is_checked_and_unchecked_at_its_row() {
     let mut t = kerned();
-    // The pair one leaves for another counts as checked.
     row(&mut t, "Ho ", json!({}));
-    for (pressed, count) in [("Mark as Checked", 2), ("Mark as Unchecked", 1)] {
+    for (pressed, count) in [("Mark as Checked", 1), ("Mark as Checked", 2), ("Mark as Unchecked", 1)] {
         press(&mut t, pressed);
         assert!(found(&mut t, &format!("Checked pairs: {count} / 3")).is_some(), "{pressed}");
     }
+}
+
+/// The count goes with the boxes when a value changes and when one looks at another weight or another width.
+#[test]
+fn the_count_of_checked_pairs_follows_the_value_and_the_place_one_looks_at() {
+    let mut s = two_axes();
+    for (i, master) in masters(&s).into_iter().enumerate() {
+        s.execute("kerning.setPair", &json!({"left": "n", "right": "o", "value": -10 * (i as i32 + 1), "master": master})).unwrap();
+    }
+    let mut t = started(s, "n", "o");
+    list(&mut t, "All pairs");
+    row(&mut t, "no ", json!({}));
+    press(&mut t, "Mark as Checked");
+    let counts = |t: &mut TestApp, count: usize, when: &str| {
+        t.frames(4);
+        assert!(found(t, &format!("Checked pairs: {count} / 1")).is_some(), "{when}");
+    };
+    counts(&mut t, 1, "checked");
+    go(&mut t, json!({"place": "edit", "weight": 1}));
+    counts(&mut t, 1, "another weight of the same row");
+    go(&mut t, json!({"place": "edit", "axes": {"wdth": 75}, "weight": 0}));
+    counts(&mut t, 0, "another width, with other values");
+    go(&mut t, json!({"place": "edit", "axes": {"wdth": 100}, "weight": 0}));
+    counts(&mut t, 1, "back");
+    run(&mut t, "kerning.setPair", json!({"left": "n", "right": "o", "value": -99}));
+    counts(&mut t, 0, "another value");
 }
 
 /// Add Pair puts the pair that is typed into the font with 0 and lists it alone.

@@ -292,7 +292,8 @@ fn compile(args: &[String]) -> Outcome {
     };
     if let [source] = sources.as_slice() {
         let result = build(source).inspect_err(|e| io::input_failed(source, e))?;
-        return report(source, &result, as_json);
+        report(source, &result, as_json)?;
+        return all_built(&result);
     }
     // Several sources: one failing does not stop the others.
     let jobs = io::common_jobs()?;
@@ -304,6 +305,7 @@ fn compile(args: &[String]) -> Outcome {
             Err(e) => with_input(source, || error(e.message())),
         }
     }
+    let results: Vec<Result<Value, Failure>> = results.into_iter().map(|r| r.and_then(|v| all_built(&v).map(|()| v))).collect();
     batch_outcome(&results)
 }
 
@@ -521,6 +523,20 @@ fn built_files(result: &Value) -> Vec<String> {
     files
 }
 
+/// Whether an entry of `skipped` is a font that was asked for and could not be made as it should be.
+fn is_error(skip: &Value) -> bool {
+    skip.get("error").and_then(Value::as_bool) == Some(true)
+}
+
+/// Fails when a font was not written because of an error, though the others were.
+fn all_built(result: &Value) -> Outcome {
+    match result.get("skipped").and_then(Value::as_array).into_iter().flatten().filter(|skip| is_error(skip)).count() {
+        0 => Ok(()),
+        1 => Err(Failure::Partial("1 font was not built".into())),
+        n => Err(Failure::Partial(format!("{n} fonts were not built"))),
+    }
+}
+
 /// Prints what was built from `source`: one JSON line, or one line per file with the warnings
 /// and the skipped instances on stderr.
 fn report(source: &str, result: &Value, as_json: bool) -> Outcome {
@@ -542,7 +558,8 @@ fn report(source: &str, result: &Value, as_json: bool) -> Outcome {
         }
         for skip in result.get("skipped").and_then(Value::as_array).into_iter().flatten() {
             let name = skip.get("instance").and_then(Value::as_str).unwrap_or("?");
-            warn(&format!("`{name}` was not built: {}", skip.get("reason").and_then(Value::as_str).unwrap_or("no reason given")));
+            let said = format!("`{name}` was not built: {}", skip.get("reason").and_then(Value::as_str).unwrap_or("no reason given"));
+            if is_error(skip) { error(&said) } else { warn(&said) }
         }
     });
     for file in built_files(result) {

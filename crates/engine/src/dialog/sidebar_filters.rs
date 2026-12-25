@@ -4,6 +4,7 @@
 //! |---|---|---|
 //! | `dialog.smartFilterEditor` | `fontView.editFilter` (with `filter`), `fontView.addSmartFilter` (new) | name, the rule tree ([`common::field`]) |
 //! | `dialog.listFilterEditor` | `fontView.editFilter` (with `filter`), `fontView.addListFilter` (new) | name, glyph names |
+//! | `dialog.newFilterFolder`, `dialog.filterFolder` | `fontView.addFilterFolder`, `fontView.editFilter` | name |
 //! | `dialog.missingGlyphs` | `fontView.generateMissingGlyphs` | the missing glyphs to add (`fontView.listMissingGlyphs`) |
 //!
 //! The filter editors run nothing until OK, which runs the command once; filters live in the user settings, so Cancel
@@ -28,6 +29,10 @@ use super::spec::{DialogSpec, Fields, Shaped};
 pub const SMART: &str = "dialog.smartFilterEditor";
 /// The dialog of a list filter, new or stored.
 pub const LIST: &str = "dialog.listFilterEditor";
+/// The name of a new folder of filters.
+pub const NEW_FOLDER: &str = "dialog.newFilterFolder";
+/// The name of a stored folder.
+pub const FOLDER: &str = "dialog.filterFolder";
 /// The dialog of a sidebar entry's missing glyphs.
 pub const MISSING: &str = "dialog.missingGlyphs";
 
@@ -66,6 +71,20 @@ pub const SPECS: &[DialogSpec] = &[
         "New List Filter",
         "fontView.addListFilter",
         Fields::Shaped(Shaped { fields: new_list_fields, given: new_list_given, params: list_params, link }),
+    )
+    .run_on_ok(),
+    DialogSpec::new(
+        NEW_FOLDER,
+        "New Folder",
+        "fontView.addFilterFolder",
+        Fields::Shaped(Shaped { fields: new_folder_fields, given: folder_given, params: list_params, link }),
+    )
+    .run_on_ok(),
+    DialogSpec::new(
+        FOLDER,
+        "Folder",
+        "fontView.editFilter",
+        Fields::Shaped(Shaped { fields: folder_fields, given: folder_given, params: list_params, link }),
     )
     .run_on_ok(),
     DialogSpec::new(MISSING, "Missing Glyphs", "fontView.generateMissingGlyphs", Fields::Targeted(missing_fields)).buttons("Generate", ""),
@@ -186,6 +205,26 @@ fn edit_list_given(s: &Session, p: &Map<String, Value>) -> Result<Map<String, Va
 
 fn list_params(v: &Map<String, Value>) -> Map<String, Value> {
     v.clone()
+}
+
+// ── Folders ──
+
+fn new_folder_fields(s: &Session) -> Vec<Field> {
+    vec![name_field(&unique_filter_name(s, "New Folder"))]
+}
+
+fn folder_fields(_: &Session) -> Vec<Field> {
+    vec![name_field("")]
+}
+
+/// Field values from `{filter?, parent?, name?}`: the stored name of `filter` unless one is given.
+fn folder_given(s: &Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+    let mut out = p.clone();
+    if let Some(filter) = p.get("filter") {
+        let stored = stored_filter(s, filter, "folder")?;
+        out.entry("name").or_insert_with(|| json!(stored.name()));
+    }
+    Ok(out)
 }
 
 // ── Missing glyphs ──

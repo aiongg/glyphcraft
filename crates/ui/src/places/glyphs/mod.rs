@@ -21,13 +21,14 @@
 
 pub mod add;
 pub mod data;
-pub(super) mod dialog;
+pub(crate) mod dialog;
 pub mod fields;
 pub mod forms;
 pub mod grid;
 pub mod joins;
 pub mod left;
 pub mod menu;
+pub mod new;
 pub mod pane;
 pub mod rename;
 pub mod rules;
@@ -47,6 +48,7 @@ use self::add::Source;
 use self::data::{Known, Plan, Set, Showing, Sort, Wish};
 use self::grid::{Caption, Grid, Hit, How, SIZES, Style, USUAL, Way};
 use self::table::{Col, Extra, Table};
+use super::frame::one;
 use super::kit::panel::{self, Button, IconButton, List, MenuRow, Number, Segment, Slider, Turn};
 use super::kit::{self, Icon};
 use super::properties::{Of, Properties, Thing};
@@ -93,6 +95,8 @@ craft::ui::words! {
         remove_filter: "glyphcraftGlyphs.removeFilter" = "Remove Filter";
         change_set: "glyphcraftGlyphs.changeSet" = "Change Set…";
         remove_set: "glyphcraftGlyphs.removeSet" = "Delete Set";
+        remove_folder: "glyphcraftGlyphs.removeFolder" = "Delete Folder";
+        out_of_folder: "glyphcraftGlyphs.outOfFolder" = "Move out of Folder";
         // The left pane.
         glyph_sets: "glyphcraftGlyphs.glyphSets" = "Glyph Sets";
         panel_menu: "glyphcraftGlyphs.panelMenu" = "Panel Menu";
@@ -112,6 +116,8 @@ craft::ui::words! {
         empty: "glyphcraftGlyphs.empty" = "Empty";
         /// Letters with a side that no longer agrees with what it follows, and the button for them.
         stale: "glyphcraftGlyphs.stale" = "Out of step";
+        /// Letters whose masters don't match: some styles can't be calculated.
+        unmatched: "glyphcraftGlyphs.unmatched" = "Styles unavailable";
         set_right: "glyphcraftGlyphs.setRight" = "Update {count} Glyphs";
         set_right_tip: "glyphcraftGlyphs.setRightTip" = "Every side goes back to what it follows. A glyph can get wider or narrower with it.";
         tags: "glyphcraftGlyphs.tags" = "Tags";
@@ -167,6 +173,8 @@ craft::ui::words! {
         like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
         like_none: "glyphcraftGlyphs.likeNone" = "No other glyph is like {letter} in this";
         letters: "glyphcraftGlyphs.letters" = "{count} glyphs";
+        /// Said at a side or a width of the master, while the glyph shows in its form for a range of weights.
+        other_form: "glyphcraftGlyphs.otherForm" = "Drawn in {weight}. The form shown has {value}";
         open_line: "glyphcraftGlyphs.openLine" = "Open in One Line";
         change_them: "glyphcraftGlyphs.changeThem" = "Batch Edit…";
         make_set: "glyphcraftGlyphs.makeSet" = "New Set from Selection…";
@@ -258,8 +266,12 @@ pub struct Glyphs {
     seen: Option<Showing>,
     /// Search or another place just sent the list that shows: it stays, whichever letter the window holds.
     sent: bool,
+    /// The letters of that list to select, where all of them are to be.
+    to_choose: Vec<Arc<str>>,
     /// The path of the set that is moving to the other shelf.
     moving: Option<Vec<String>>,
+    /// The glyphs that were just added, to be chosen and brought into view.
+    arrived: Vec<Arc<str>>,
     /// How many more passes read the own sets again, and whether a dialog was open.
     own_due: u8,
     dialog: bool,
@@ -309,7 +321,9 @@ impl Default for Glyphs {
             doc: None,
             seen: None,
             sent: false,
+            to_choose: Vec::new(),
             moving: None,
+            arrived: Vec::new(),
             own_due: OWN_DUE,
             dialog: false,
             focus_find: false,
@@ -655,7 +669,21 @@ impl Glyphs {
 
     /// Takes over what was chosen elsewhere: the letter of the window, or the selection a command made.
     fn follow(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) {
+        let arrived = std::mem::take(&mut self.arrived);
+        if let Some(first) = arrived.first().cloned() {
+            // Laid for the font as it is now, so that only a set that hides the glyph is cleared.
+            self.lay(width, cx, words, kinds);
+            self.reveal(&first, width, cx, words, kinds);
+            self.choose(arrived, &first, cx);
+            return;
+        }
         let focus = Arc::clone(&cx.focus.glyph);
+        let to_choose = std::mem::take(&mut self.to_choose);
+        if let Some(first) = to_choose.first().cloned().filter(|_| self.sent) {
+            self.anchor = Arc::clone(&first);
+            self.choose(to_choose, &first, cx);
+            return;
+        }
         if self.sent {
             // The letter is taken over without leaving the list; [`Glyphs::enter_set`] goes to one the list has.
             if focus.is_empty() {
@@ -876,6 +904,7 @@ impl Glyphs {
             Set::Off => words.off.as_str().to_string(),
             Set::Empty => words.empty.as_str().to_string(),
             Set::Stale => words.stale.as_str().to_string(),
+            Set::Unmatched => words.unmatched.as_str().to_string(),
             Set::Language(key) => self.known.covers.iter().find(|c| c.key == *key).map_or_else(|| key.clone(), |c| c.name.clone()),
             Set::Ready(id) => self.known.sets_have.iter().find(|one| one.id == *id).map_or_else(|| id.clone(), |one| one.name.clone()),
             Set::Own(path) => self.known.own.iter().find(|o| o.path == *path).map(|o| o.name.clone()).unwrap_or_default(),
@@ -1097,6 +1126,9 @@ impl Place for Glyphs {
         let rests = !ui.input(|i| i.pointer.any_down());
         if rests {
             self.known.check_links(cx);
+            if self.known.check_masters(cx) {
+                ui.ctx().request_repaint();
+            }
         }
         if self.known.own_is_old(cx) || (rests && self.known.own_is_stale(cx)) {
             self.known.read_own(cx);
@@ -1120,10 +1152,10 @@ impl Place for Glyphs {
         }
         self.dialogs(ui, cx, &words);
         let style = self.style();
-        let stale = Rc::clone(&self.known.stale);
+        let (stale, unmatched) = (Rc::clone(&self.known.stale), Rc::clone(&self.known.unmatched));
         // The line about what Enter adds stands under the last letters, or under what one sees of a long list.
         self.enter_adds = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
-        let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale };
+        let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale, unmatched: &unmatched };
         let whole = ui.available_rect_before_wrap();
         let foot = if self.enter_adds.is_some() { ADDS } else { 0.0 };
         let paper = whole.with_max_y((whole.bottom() - foot).max(whole.top()));
@@ -1274,7 +1306,8 @@ impl Place for Glyphs {
         self.open.take().is_some()
     }
 
-    fn typed(&mut self, ui: &Ui, typed: char, cx: &mut PlaceCx<'_>) -> bool {
+    fn typed(&mut self, ui: &Ui, text: &str, _: bool, cx: &mut PlaceCx<'_>) -> bool {
+        let Some(typed) = one(text) else { return false };
         let now = ui.input(|i| i.time);
         let run = self.goes_on(now);
         let finds = self.open.is_none() && if run.is_some() { goes_in_name(typed) } else { findable(typed) };
@@ -1308,11 +1341,12 @@ impl Place for Glyphs {
             self.show.set = set;
             self.sent = true;
         }
-        // Other places send lists: `{"show": {"title": "…", "names": […]}}`.
+        // Other places send lists: `{"show": {"title": "…", "names": […]}}`, with `"selected": true` to select all in it.
         if let Some(show) = at.get("show") {
             let names = show.get("names").and_then(Value::as_array).into_iter().flatten();
             let names: Vec<Arc<str>> = names.filter_map(Value::as_str).map(Arc::from).collect();
             let title = show.get("title").and_then(Value::as_str).unwrap_or_default().to_string();
+            self.to_choose = if show.get("selected") == Some(&Value::Bool(true)) { names.clone() } else { Vec::new() };
             self.show_every();
             self.show.set = Set::Shown(Rc::new(data::Shown { title, names }));
             self.sent = true;
@@ -1322,7 +1356,8 @@ impl Place for Glyphs {
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         self.own_due = OWN_DUE;
         let moving = self.moving.take_if(|_| tag == "moved");
-        if tag == "dialog" {
+        // A changed set that moves to the other shelf keeps its dialog until the answer: refused, the rules are still there.
+        if tag == "dialog" || (tag == "moved" && matches!(self.open, Some(dialog::Open::Smart(_)))) {
             self.dialog_answer(out, cx);
         }
         let Ok(reply) = out else { return };
@@ -1347,7 +1382,10 @@ impl Place for Glyphs {
                     cx.say(fill(&fill(words.usual_name.as_str(), "name", name), "typed", typed));
                 }
             }
-            "made" => self.say_added(reply, cx),
+            "made" => {
+                self.say_added(reply, cx);
+                self.arrived = reply.get("added").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(Arc::from).collect();
+            }
             "open" => {
                 self.say_added(reply, cx);
                 let added: Vec<&str> = reply.get("added").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();

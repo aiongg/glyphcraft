@@ -6,6 +6,7 @@
 //! | [`panel`] | the panel Kerning: its tabs, its menu and its bottom row |
 //! | [`form`] | the pair in the panel Properties |
 //! | [`pane`] | the options bar |
+//! | [`caret`] | kerning at the caret of the Text tool |
 //! | [`reach`] | how many letters the value of the held pair goes to |
 //! | [`group`] | the tab Groups, and the large view of a group over the canvas |
 //! | [`list`] | the tab Pairs |
@@ -17,15 +18,19 @@
 //! | [`pairs`], [`words`] | which pairs the panel lists, and words that have a pair |
 //! | [`near`] | how near two letters come to each other |
 //! | [`reading`] | which letter of a pair is read first, and which join |
-//! | [`seen`] | the pairs one has looked at |
-//! | [`sheet`] | the tab Collisions: every pair with the kerning of the held one |
+//! | [`seen`] | the pairs one has checked |
+//! | [`sheet`] | the tab Collisions: the pairs of the line, of the groups of the held pair, or of the font, with their gaps |
+//! | [`gaps`] | measured pairs in the order of their gaps |
+//! | [`wide`] | measuring every kerned pair of the font beside the window's work |
 //! | [`tidy`] | taking kerning from another drawing, and deleting pairs that change nothing |
 //!
 //! The held gap follows the held letter ([`Line::gap_of`]); a gap taken by the pointer or the keys is kept by the two
 //! letters beside it.
 
+pub mod caret;
 pub mod chosen;
 pub mod form;
+pub mod gaps;
 pub mod group;
 pub mod groups;
 pub mod idle;
@@ -42,6 +47,7 @@ pub mod seen;
 pub mod sheet;
 pub mod tidy;
 pub mod values;
+pub mod wide;
 pub mod words;
 
 use std::cell::RefCell;
@@ -72,7 +78,7 @@ use crate::places::properties::Thing;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Flow;
-use crate::places::shared::store::View;
+use crate::places::shared::store::{View, WeightKey};
 use crate::places::tokens::Look;
 use crate::places::{PlaceCx, Press};
 
@@ -132,6 +138,7 @@ craft::ui::words! {
         kerning: "glyphcraftEditKern.kerning" = "Kerning";
         check: "glyphcraftEditKern.check" = "Mark as Checked";
         uncheck: "glyphcraftEditKern.uncheck" = "Mark as Unchecked";
+        check_next: "glyphcraftEditKern.checkNext" = "Check and Next Pair";
         checked: "glyphcraftEditKern.checked" = "Checked pairs";
         no_pairs: "glyphcraftEditKern.noPairs" = "No pairs";
         /// Also the undo step.
@@ -147,11 +154,10 @@ craft::ui::words! {
         rename_right: "glyphcraftEditKern.renameRight" = "Rename Right Group…";
         /// The undo step of a change to several pairs.
         kern_many: "glyphcraftEditKern.kernMany" = "Kern {count} pairs";
-        /// Which pairs the tab Collisions shows, beside those that touch, and what it says without any.
+        /// Which pairs the tab Collisions shows, beside those that touch, and what it says without a held one.
         near: "glyphcraftEditKern.near" = "Near";
         every: "glyphcraftEditKern.every" = "All";
         no_pair: "glyphcraftEditKern.noPair" = "No pair selected";
-        no_collisions: "glyphcraftEditKern.noCollisions" = "No collisions";
         update: "glyphcraftEditKern.update" = "Update";
         /// The pair in Properties.
         previous_pair: "glyphcraftEditKern.previousPair" = "Previous Pair";
@@ -229,6 +235,13 @@ fn show(view: &View, pair: &Pair) -> String {
     format!("{}{}", call(view, first), call(view, second))
 }
 
+/// Whether `held` is the pair `asked`. Letters that join may stand in the form their neighbours give them.
+fn alike(view: &View, held: &Pair, asked: &Pair) -> bool {
+    let turned = to_left(view, asked);
+    let same = |a: &str, b: &str| a == b || (turned && reading::plain(a) == reading::plain(b));
+    same(&held.0, &asked.0) && same(&held.1, &asked.1)
+}
+
 /// Whether the font kerns the pair in a drawing that the weight of `view` is made of, by whatever value.
 fn has_value(view: &View, pair: &Pair) -> bool {
     let masters: Vec<String> = view.weight().map(|w| w.sources().map(str::to_string).collect()).unwrap_or_default();
@@ -257,10 +270,23 @@ fn tell_between(view: &View, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
     }
 }
 
-/// The kerning of the pair at the weight of `view`. Between two drawings it has fractions nobody set.
+/// The kerning of the pair at the weight of `view`, as every field shows it.
 fn value(view: &View, pair: &Pair) -> f64 {
-    let value = view.kern(&pair.0, &pair.1);
-    if view.weight().is_some_and(|w| w.drawn.is_some()) { value } else { value.round() }
+    whole_units(view, view.kern(&pair.0, &pair.1))
+}
+
+/// The kerning `value` at the weight of `view`. Between two drawings it has fractions nobody set. A half goes up, below 0
+/// too: a change by whole units then moves the number that shows by as much, so what was typed is what stands there.
+fn whole_units(view: &View, value: f64) -> f64 {
+    // A half that was calculated can lie a hair under it.
+    const HAIR: f64 = 1e-6;
+    if view.weight().is_some_and(|w| w.drawn.is_some()) { value } else { (value + 0.5 + HAIR).floor() }
+}
+
+/// How far each drawing goes when `to` is typed for `rows`. Between two drawings a pair has a value of its own in each: all
+/// go as far as the one that shows. `None` for several pairs, which get the value itself.
+fn typed_by(view: &View, rows: &[Pair], to: f64) -> Option<f64> {
+    if let [pair] = rows { Some(to - value(view, pair)) } else { None }
 }
 
 /// The two letters of a gap of a line.
@@ -331,7 +357,7 @@ struct Asked {
 /// A change under way: shown on the canvas, not yet an undo step.
 struct Change {
     pair: Pair,
-    weight: usize,
+    weight: WeightKey,
     /// What it writes, with the values from before it.
     held: Vec<Held>,
     /// Units added so far.
@@ -380,6 +406,8 @@ struct Turning {
 /// The Kern tool.
 #[derive(Default)]
 pub struct Kern {
+    /// The line that was last made of pairs one after the other, and those pairs.
+    paired: Option<(TextId, Vec<Pair>)>,
     /// The letters beside the gap that was taken, the left one first.
     pick: Option<(Spot, Spot)>,
     asked: Option<Asked>,
@@ -388,6 +416,7 @@ pub struct Kern {
     many: Option<many::Many>,
     turning: Option<Turning>,
     drag: Option<Drag>,
+    caret: Option<caret::AtCaret>,
     /// The gap a press would take, by its line: set by the pointer in each pass it rests on the canvas.
     ghost: Option<(usize, usize)>,
     /// Only the held gap has its value under it.
@@ -470,21 +499,16 @@ impl Kern {
         self.typing = None;
     }
 
-    /// Takes the gap `gap` of the line `at`: holds the letter after it as one reads. The pair one leaves counts as looked
-    /// at.
+    /// Takes the gap `gap` of the line `at`: holds the letter after it as one reads.
     fn hold_gap(&mut self, at: usize, gap: usize, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let laid = Rc::clone(&canvas.laid);
         let Some(line) = laid.lines.get(at) else { return };
         if pair_of(line, gap).is_none() {
             return;
         }
-        let before = self.target(canvas);
-        if before.as_ref().is_none_or(|t| (t.line, t.gap) != (at, gap)) {
+        if self.target(canvas).is_none_or(|t| (t.line, t.gap) != (at, gap)) {
             self.finish(cx);
             self.fresh();
-            if let Some(before) = before {
-                self.seen.mark(&before.view, &before.pair);
-            }
         }
         self.keep_gap(line, gap, canvas, cx);
     }
@@ -498,12 +522,49 @@ impl Kern {
         canvas.hold(if to_left(&line.view, &pair) { a } else { b }, cx);
     }
 
+    /// The held pair as the list has it, when it was chosen there. One that was offered stands on the canvas a little later.
+    fn from_list(&self, canvas: &Canvas, cx: &PlaceCx<'_>) -> Option<&Pair> {
+        let led = self.list.led.as_ref().filter(|_| self.list.shown.is_some())?;
+        let coming = self.list.going.as_ref().is_some_and(|(pair, since)| pair == led && cx.now() - since < list::COMING);
+        let held = || self.target(canvas).is_some_and(|t| alike(&t.view, &t.pair, led));
+        (coming || held()).then_some(led)
+    }
+
+    /// Goes to the pair before or after the held one: in the list when it was chosen there, else in the lines.
+    fn walk(&mut self, by: isize, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        if let Some(led) = self.from_list(canvas, cx).cloned() {
+            // On from the row of the held pair, whichever others were chosen since.
+            self.list.chosen.only(&led);
+            self.next_row(by, false, canvas, cx);
+        } else {
+            self.next(by, canvas, cx);
+        }
+    }
+
+    /// Marks the held pair as checked and goes to the one after it.
+    fn check_next(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.finish(cx);
+        let pair = self.from_list(canvas, cx).cloned().or_else(|| self.target(canvas).map(|t| t.pair));
+        let Some(pair) = pair else { return };
+        // Pairs no font kerns are no work to be checked.
+        if reading::reads(&cx.view, &pair).is_some() {
+            self.seen.mark(&cx.view, &pair);
+        }
+        self.walk(1, canvas, cx);
+    }
+
     /// Goes `by` gaps on in the order one reads, through all lines of all texts.
     fn next(&mut self, by: isize, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.list.led = None;
         // Also at the last gap, where one stays.
         self.finish(cx);
         let laid = Rc::clone(&canvas.laid);
         let mut all: Vec<(usize, usize)> = Vec::new();
+        // A line made of the pairs of a group stops at those only, not at what stands between one and the next.
+        let joint = |(l, g): (usize, usize)| {
+            let at = laid.lines.get(l).and_then(|line| Some((line.text, pair_of(line, g)?)));
+            self.paired.as_ref().zip(at).is_some_and(|((text, pairs), (of, at))| *text == of && !pairs.contains(&at))
+        };
         for (l, line) in laid.lines.iter().enumerate() {
             let read = |g: usize| {
                 let gap = line.gaps.get(g)?;
@@ -515,8 +576,13 @@ impl Kern {
             all.extend(gaps.into_iter().map(|g| (l, g)));
         }
         let now = self.target(canvas).and_then(|t| all.iter().position(|at| *at == (t.line, t.gap)));
-        let to = now.map_or(0, |now| now.saturating_add_signed(by).min(all.len().saturating_sub(1)));
-        if let Some((l, g)) = all.get(to).copied() {
+        let stops = |nth: &usize| all.get(*nth).is_some_and(|at| !joint(*at));
+        let to = match now {
+            None => (0..all.len()).find(stops),
+            Some(now) if by < 0 => (0..now).rev().find(stops),
+            Some(now) => (now + 1..all.len()).find(stops),
+        };
+        if let Some((l, g)) = to.or(now).and_then(|to| all.get(to).copied()) {
             self.hold_gap(l, g, canvas, cx);
             if let Some(area) = laid.lines.get(l).and_then(|line| area_of(line, g)) {
                 canvas.reveal(area);
@@ -530,9 +596,15 @@ impl Kern {
 
     /// The held gap stands `delta` units off where it was when this drag or run of presses began.
     fn move_by(&mut self, delta: f64, how: How, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        let Some(target) = self.target(canvas) else { return };
+        if let Some(target) = self.target(canvas) {
+            self.move_at(&target, delta, how, cx, words);
+        }
+    }
+
+    /// As [`Kern::move_by`] for the gap of `target`.
+    fn move_at(&mut self, target: &Target, delta: f64, how: How, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         let label = Self::label(&target.view, &target.pair, words);
-        if !self.goes_on(&target, matches!(how, How::Drag)) {
+        if !self.goes_on(target, matches!(how, How::Drag)) {
             if self.changing() {
                 self.change = None;
                 self.many = None;
@@ -544,7 +616,7 @@ impl Kern {
             }
             cx.begin(&label);
             tell_between(&target.view, cx, words);
-            let (pair, weight) = (target.pair.clone(), target.view.weight);
+            let (pair, weight) = (target.pair.clone(), target.view.key());
             self.change = Some(Change { pair, weight, held, delta: 0.0, how });
         }
         if let Some(change) = &mut self.change {
@@ -556,17 +628,23 @@ impl Kern {
 
     /// One more press of a key moves the held gap by `by` units; presses that follow each other are one step.
     fn press_by(&mut self, by: f64, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        let Some(t) = self.target(canvas) else { return };
+        if let Some(target) = self.target(canvas) {
+            self.press_at(&target, by, cx, words);
+        }
+    }
+
+    /// As [`Kern::press_by`] for the gap of `target`.
+    fn press_at(&mut self, target: &Target, by: f64, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         let run = match &self.change {
-            Some(c) if self.goes_on(&t, false) => c.delta,
+            Some(c) if self.goes_on(target, false) => c.delta,
             _ => 0.0,
         };
         let at = cx.now();
-        self.move_by(run + by, How::Presses { at }, canvas, cx, words);
+        self.move_at(target, run + by, How::Presses { at }, cx, words);
     }
 
     fn goes_on(&self, target: &Target, drag: bool) -> bool {
-        let same = |c: &Change| c.pair == target.pair && c.weight == target.view.weight && matches!(c.how, How::Drag) == drag;
+        let same = |c: &Change| c.pair == target.pair && matches!(c.how, How::Drag) == drag && c.weight == target.view.key();
         self.change.as_ref().is_some_and(same)
     }
 
@@ -600,8 +678,7 @@ impl Kern {
                 if !Self::open_here(view, cx, words) {
                     return;
                 }
-                // Between two drawings a pair has a value of its own in each: both go as far as the one that shows.
-                let by = (rows.len() == 1).then(|| to - value(view, pair));
+                let by = typed_by(view, rows, to);
                 let at = |h: &Held| by.map_or(to, |by| h.value() + by);
                 let held = values::hold_all(view, rows);
                 let other = held.iter().filter(|h| (at(h) - h.value()).abs() > 1e-6);
@@ -649,17 +726,6 @@ impl Kern {
         let delta = to - value(&t.view, &t.pair);
         if delta.abs() > 1e-6 {
             self.nudge(delta, canvas, cx, words);
-        }
-    }
-
-    /// Takes the held pair's kerning away.
-    fn clear(&mut self, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        self.finish(cx);
-        let Some(t) = self.target(canvas) else { return };
-        let label = Self::label(&t.view, &t.pair, words);
-        if let Some(command) = values::clear(&values::hold(&t.view, &t.pair), &label) {
-            tell_between(&t.view, cx, words);
-            cx.edit(command);
         }
     }
 
@@ -733,10 +799,8 @@ impl Kern {
             return;
         }
         let Some(asked) = self.asked.take().filter(|asked| canvas.strip_id() == Some(asked.text)) else { return };
-        let turned = to_left(&cx.view, &asked.pair);
-        let same = |a: &str, b: &str| a == b || (turned && reading::plain(a) == reading::plain(b));
         let held = self.target(canvas).filter(|t| canvas.laid.lines.get(t.line).is_some_and(|line| line.text == asked.text));
-        if held.is_some_and(|t| same(&t.pair.0, &asked.pair.0) && same(&t.pair.1, &asked.pair.1)) {
+        if held.is_some_and(|t| alike(&cx.view, &t.pair, &asked.pair)) {
             return;
         }
         let doc = Rc::clone(&cx.view.doc);
@@ -771,7 +835,6 @@ impl Kern {
         let Some(spot) = line.gaps.get(t.gap).and_then(|gap| line.spot(beside(gap))) else { return };
         let Some(spot) = canvas.put(spot, &new, cx) else { return };
         self.fresh();
-        self.seen.mark(&t.view, &t.pair);
         let laid = Rc::clone(&canvas.laid);
         let Some((at, letter)) = laid.find(spot) else { return };
         let Some(line) = laid.lines.get(at) else { return };
@@ -781,12 +844,18 @@ impl Kern {
         }
     }
 
-    /// The first gap on the canvas with this pair, taken and shown; without one the pair is offered.
+    /// The first gap with this pair, taken and shown: in the line in use, else in another one at the same weight, where the pair
+    /// stands as it does here. Without one the pair is offered.
     fn go_to(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let laid = Rc::clone(&canvas.laid);
-        let found =
-            laid.lines.iter().enumerate().find_map(|(l, line)| Some((l, (0..line.gaps.len()).find(|g| pair_of(line, *g).as_ref() == Some(pair))?)));
-        match found {
+        let now = canvas.text().and_then(|text| laid.lines.iter().find(|line| line.text == text.id)).map(|line| (line.text, line.view.weight));
+        let find = |here: bool| {
+            let lines = laid.lines.iter().enumerate();
+            let mut lines =
+                lines.filter(|(_, line)| now.is_none_or(|(text, weight)| if here { line.text == text } else { line.view.weight == weight }));
+            lines.find_map(|(l, line)| Some((l, (0..line.gaps.len()).find(|g| pair_of(line, *g).as_ref() == Some(pair))?)))
+        };
+        match find(true).or_else(|| find(false)) {
             Some((l, g)) => {
                 self.hold_gap(l, g, canvas, cx);
                 if let Some(area) = laid.lines.get(l).and_then(|line| area_of(line, g)) {
@@ -800,6 +869,12 @@ impl Kern {
     fn step(press: Press) -> f64 {
         let [plain, shift] = STEPS;
         if press.mods.shift { shift } else { plain }
+    }
+
+    /// By how much an arrow to a side changes the value of `target`: the second letter goes where the arrow points.
+    fn pointed(press: Press, target: &Target) -> f64 {
+        let way = if (press.key == Key::ArrowRight) != to_left(&target.view, &target.pair) { 1.0 } else { -1.0 };
+        way * Self::step(press)
     }
 }
 
@@ -842,6 +917,7 @@ impl Tool for Kern {
                 let laid = Rc::clone(&canvas.laid);
                 let Some(line) = laid.lines.get(at) else { return };
                 self.finish(cx);
+                self.list.led = None;
                 self.hold_gap(at, gap, canvas, cx);
                 if let Some(pair) = pair_of(line, gap).filter(|_| free(line, gap)) {
                     let (to_left, from) = (to_left(&line.view, &pair), value(&line.view, &pair));
@@ -889,15 +965,12 @@ impl Tool for Kern {
         match press.key {
             Key::ArrowLeft | Key::ArrowRight => {
                 let Some(t) = target else { return false };
-                if !open {
-                    return true;
+                if open {
+                    self.press_at(&t, Self::pointed(press, &t), cx, &words);
                 }
-                // The second letter goes where the arrow points.
-                let way = if (press.key == Key::ArrowRight) != to_left(&t.view, &t.pair) { 1.0 } else { -1.0 };
-                self.press_by(way * Self::step(press), canvas, cx, &words);
             }
-            Key::ArrowUp => self.next(-1, canvas, cx),
-            Key::ArrowDown => self.next(1, canvas, cx),
+            Key::ArrowUp => self.walk(-1, canvas, cx),
+            Key::ArrowDown => self.walk(1, canvas, cx),
             // The second glyph as one reads, with Shift the first.
             Key::Tab => {
                 let Some(t) = target else { return true };
@@ -906,8 +979,7 @@ impl Tool for Kern {
             }
             Key::Escape if self.changing() => self.cancel(cx),
             // What follows does something once, however long the key is held.
-            Key::Q | Key::E | Key::A | Key::Num0 | Key::G | Key::X | Key::Slash | Key::Enter | Key::Equals | Key::Delete | Key::Backspace
-                if press.repeat => {}
+            Key::Q | Key::E | Key::A | Key::G | Key::X | Key::Slash | Key::Enter | Key::Equals | Key::Delete | Key::Backspace if press.repeat => {}
             Key::Q if open => self.toggle_only(Side::Left, canvas, cx, &words),
             Key::E if open => self.toggle_only(Side::Right, canvas, cx, &words),
             // As in the list of pairs: with Alt out of every weight.
@@ -916,7 +988,11 @@ impl Tool for Kern {
                     self.delete_rows(&[t.pair], true, cx, &words);
                 }
             }
-            Key::Num0 | Key::Delete | Key::Backspace if open => self.clear(canvas, cx, &words),
+            Key::Delete | Key::Backspace if open => {
+                if let Some(t) = target {
+                    self.delete_rows(&[t.pair], false, cx, &words);
+                }
+            }
             Key::Equals if open => {
                 self.finish(cx);
                 self.typing = Some(true);
@@ -928,11 +1004,12 @@ impl Tool for Kern {
                     self.offer_pair(&(t.pair.1, t.pair.0), canvas, cx);
                 }
             }
-            Key::Slash | Key::Enter => {
+            Key::Enter => self.check_next(canvas, cx),
+            Key::Slash => {
                 self.tab = panel::Tab::Pairs;
                 self.ask_find = true;
             }
-            Key::Q | Key::E | Key::Num0 | Key::Delete | Key::Backspace => {}
+            Key::Q | Key::E | Key::Delete | Key::Backspace => {}
             _ => return false,
         }
         true
@@ -985,6 +1062,7 @@ impl Tool for Kern {
     /// `pair` names the letters in the order one reads, as commands take them.
     fn open(&mut self, at: &Value, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let name = |i: usize| at.get("pair").and_then(|p| p.get(i)).and_then(Value::as_str).filter(|n| cx.view.doc.font.glyph(n).is_some());
+        self.list.led = None;
         let pair = name(0).zip(name(1)).map(|(first, second)| reading::pair(&cx.view.doc, Arc::from(first), Arc::from(second)));
         match pair {
             Some(pair) => self.go_to(&pair, canvas, cx),

@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use egui::{Modifiers, PointerButton, vec2};
+use glyphcraft_model::{Component, Shape};
 use serde_json::{Value, json};
 
 use crate::places::testing::{drag, found, go, key, masters, press, rect, steps, two_axes, wheel, window};
@@ -115,6 +116,27 @@ fn letters_read_from_right_to_left_carry_their_marks() {
     assert!(found(&mut t, "Anchor top on beh-ar").is_some());
 }
 
+/// A ligature has a cell for each of its parts, and what one does goes to the anchor of that part.
+#[test]
+fn every_part_of_a_ligature_has_a_cell_of_its_own() {
+    let mut t = window();
+    mark(&mut t, "acutecomb", "_top");
+    give(&mut t, "o", "top_1", 100.0, 500.0);
+    give(&mut t, "o", "top_2", 400.0, 500.0);
+    // One mark on every base glyph, then every mark on this one.
+    for place in [json!({"place": "marks", "page": "marks"}), json!({"place": "marks", "glyph": "o", "spot": "top_2"})] {
+        go(&mut t, place);
+        t.frames(3);
+        for name in ["acutecomb on o, top_1", "acutecomb on o, top_2", "Anchor top_2 on o"] {
+            assert!(found(&mut t, name).is_some(), "{name}");
+        }
+    }
+    press(&mut t, "acutecomb on o, top_2");
+    key(&mut t, "ArrowUp", json!({"shift": true}));
+    assert_eq!(at(&t, "o", "top_2", 0), Some((400.0, 510.0)));
+    assert_eq!(at(&t, "o", "top_1", 0), Some((100.0, 500.0)));
+}
+
 #[test]
 fn the_wheel_with_command_changes_the_size_of_the_glyphs() {
     let mut t = started();
@@ -174,6 +196,63 @@ fn the_form_for_capitals_is_a_copy_with_the_anchors_made_once() {
     assert_eq!(item["enabled"], false, "{item}");
 }
 
+/// A capital that is built with the mark takes its new form in every master, in the same undo step; a small letter does not.
+#[test]
+fn capitals_that_are_built_with_the_mark_take_the_form_for_capitals() {
+    let mut t = started();
+    run(&mut t, "glyph.addGlyphs", json!({"text": "Hcircumflex hcircumflex"}));
+    let built = |t: &mut TestApp| {
+        t.app
+            .session
+            .edit("built", |font| {
+                for (name, base) in [("Hcircumflex", "H"), ("hcircumflex", "h")] {
+                    for layer in &mut font.glyph_mut(name)?.layers {
+                        layer.shapes = [base, "acutecomb"].map(|part| Shape::Component(Component::new(part, 0.0, 0.0))).to_vec();
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+    };
+    built(&mut t);
+    let parts = |t: &TestApp, name: &str| -> Vec<Vec<String>> {
+        let part = |s: &Shape| if let Shape::Component(c) = s { Some(c.glyph.clone()) } else { None };
+        t.app.session.font().unwrap().glyph(name).unwrap().layers.iter().map(|l| l.shapes.iter().filter_map(part).collect()).collect()
+    };
+    t.frames(3);
+    let before = steps(&t);
+    let item = case_row(&mut t, "acutecomb");
+    t.ok("ui.click", json!({"element": item["id"]}));
+    t.frames(6);
+    assert_eq!(steps(&t), before + 1);
+    assert_eq!(parts(&t, "Hcircumflex"), vec![vec!["H", "acutecomb.case"]; 2]);
+    assert_eq!(parts(&t, "hcircumflex"), vec![vec!["h", "acutecomb"]; 2]);
+}
+
+/// A mark far over its glyph makes the row higher, so that nothing of it is cut off.
+#[test]
+fn a_cell_is_high_enough_for_the_whole_of_its_mark() {
+    let mut t = started();
+    let before = rect(&mut t, "acutecomb on n");
+    for layer in masters(&t.app.session) {
+        run(&mut t, "anchor.add", json!({"glyph": "n", "layer": layer, "name": "top", "x": 250, "y": 1400}));
+    }
+    t.frames(4);
+    let cell = rect(&mut t, "acutecomb on n");
+    assert!(cell.height() > before.height(), "{cell:?}, before {before:?}");
+    t.frames.record_paint();
+    t.frame();
+    let mut paint = t.frames.take_paint().unwrap();
+    paint.textures_delta.clear();
+    let meshes = paint.shapes.iter().filter(|s| matches!(s.shape, egui::Shape::Mesh(_)));
+    let inside: Vec<_> = meshes.filter(|s| s.shape.visual_bounding_rect().intersects(cell)).collect();
+    assert!(inside.len() >= 2, "the glyph and its mark: {}", inside.len());
+    for shape in inside {
+        let drawn = shape.shape.visual_bounding_rect();
+        assert!(cell.contains_rect(drawn) && shape.clip_rect.contains_rect(drawn), "{drawn:?} in {cell:?}");
+    }
+}
+
 /// At every stop of every axis the mark of the held cell stands where the drawings there have it.
 #[test]
 fn a_mark_stands_on_its_glyph_at_the_stops_of_a_further_axis() {
@@ -182,15 +261,15 @@ fn a_mark_stands_on_its_glyph_at_the_stops_of_a_further_axis() {
     t.frames(2);
     mark(&mut t, "acutecomb", "_top");
     for layer in masters(&t.app.session) {
-        // The narrow drawings have it further left.
-        let x = if ["m03", "m04"].contains(&layer.as_str()) { 150 } else { 250 };
+        // The narrow drawings have it further left, by more than what whole pixels leave open below.
+        let x = if ["m03", "m04"].contains(&layer.as_str()) { 50 } else { 250 };
         run(&mut t, "anchor.add", json!({"glyph": "n", "layer": layer, "name": "top", "x": x, "y": 500}));
     }
     go(&mut t, json!({"place": "marks", "glyph": "n", "spot": "top", "weight": 0}));
     t.frames(3);
     press(&mut t, "acutecomb on n");
     t.frames(6);
-    for (stop, x) in [("Width 75", 150.0), ("Width 100", 250.0)] {
+    for (stop, x) in [("Width 75", 50.0), ("Width 100", 250.0)] {
         let cell = rect(&mut t, stop);
         t.frames.record_paint();
         t.frame();
@@ -204,8 +283,9 @@ fn a_mark_stands_on_its_glyph_at_the_stops_of_a_further_axis() {
         let [mark, base] = drawn[..] else { panic!("{stop}: {drawn:?}") };
         // The mark is 80 units wide with its anchor in the middle; n begins 50 units from its origin.
         let units = (mark.center().x - base.left()) * 80.0 / mark.width();
-        // A small letter is drawn on whole pixels, so that each of the two can be off by almost one.
+        // A small letter is drawn on whole pixels, so that each of the two can be off by almost one. Half of the way between
+        // the two places tells them apart.
         let near = 2.0 * 80.0 / mark.width();
-        assert!((units - (x - 50.0)).abs() < near && near < 40.0, "{stop}: {units}, {near}");
+        assert!((units - (x - 50.0)).abs() < near && near < 100.0, "{stop}: {units}, {near}");
     }
 }

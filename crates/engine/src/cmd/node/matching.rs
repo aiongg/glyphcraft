@@ -6,7 +6,8 @@
 //!
 //! - `matchLayers` is `true`, or a list of master ids: then a move (`selection.`, `transform.`, Reshape Segment)
 //!   reaches only those of the matching layers, and a command that adds or takes away nodes reaches them all, so that
-//!   the layers stay compatible.
+//!   the layers stay compatible. `"together"` leaves out the alternates of another range than the edited layer's
+//!   (`everyMaster` of `command.batch`, [`crate::cmd::every_master`]).
 //! - A layer takes part when it is a master, intermediate or alternate layer and the edited side of
 //!   it has the edited layer's shapes and node types ([`super::signature`]), in the same order of the
 //!   lists, since the edit names nodes by their index. With `matchLayers`, a
@@ -19,7 +20,10 @@
 //!   node, how nodes pair up) is settled on the edited layer and repeated on the others, so the
 //!   layers stay compatible.
 //! - After the edit every matched layer must have the edited layer's shapes and node types again;
-//!   otherwise, as when one layer refuses the edit, the whole edit is refused.
+//!   otherwise, as when one layer refuses the edit, the whole edit is refused. With `"together"` only that layer is put
+//!   back and listed in `skipped` with `why: "refused"`, and the others keep the edit.
+
+use std::cell::RefCell;
 
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::{Font, Layer, LayerParts, LayerPartsMut, LayerSide, Shape};
@@ -31,6 +35,57 @@ use crate::{EngineError, Result};
 
 /// How the id of a command that edits every matching layer ends.
 const IN_ALL_MASTERS: &str = "InAllMasters";
+
+/// The value of `matchLayers` that reaches the layers which blend with the edited one, and no alternate of another range.
+pub(in crate::cmd) const TOGETHER: &str = "together";
+
+/// Whether `p` asks for the layers that blend with the edited one ([`TOGETHER`]).
+pub(in crate::cmd) fn is_together(p: &Params) -> bool {
+    p.get("matchLayers").and_then(Value::as_str) == Some(TOGETHER)
+}
+
+/// How a layer is built differently from another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::cmd) enum Differs {
+    Empty,
+    /// The lists of one path begin at different nodes.
+    Start,
+    Shapes,
+}
+
+impl Differs {
+    /// The word a reply says it with.
+    pub fn word(self) -> &'static str {
+        match self {
+            Differs::Empty => "empty",
+            Differs::Start => "start",
+            Differs::Shapes => "shapes",
+        }
+    }
+
+    pub fn reason(self) -> &'static str {
+        match self {
+            Differs::Empty => "it is empty",
+            Differs::Start => "one of the two lists a path from a handle on; Make Node First on that path's start node puts it right",
+            Differs::Shapes => "its shapes or node types differ from the edited layer's",
+        }
+    }
+}
+
+/// How the foreground of `layer` is built differently from that of `edited`; `None` when both are built the same. With
+/// `by_place`, for an edit that names nodes by their place, the lists must begin at the same node as well.
+pub(in crate::cmd) fn differs(layer: &Layer, edited: &Layer, by_place: bool) -> Option<Differs> {
+    let (own, sig) = (signature(layer.parts(LayerSide::Foreground)), signature(edited.parts(LayerSide::Foreground)));
+    if own == sig {
+        None
+    } else if own.is_empty() {
+        Some(Differs::Empty)
+    } else if own.len() == sig.len() && own.iter().zip(&sig).all(|(a, b)| a.same_from_start(b)) {
+        by_place.then_some(Differs::Start)
+    } else {
+        Some(Differs::Shapes)
+    }
+}
 
 /// Whether the command `id` moves what there is, and adds or takes away nothing.
 fn moves(id: &str) -> bool {
@@ -58,6 +113,10 @@ pub(in crate::cmd) struct Plan {
     layers: Vec<String>,
     /// The layers left alone, for the reply.
     skipped: Vec<Value>,
+    /// A layer that cannot take the edit is put back and the others keep it ([`TOGETHER`]).
+    together: bool,
+    /// The layers that were put back, by their ids, each with the reason.
+    refused: RefCell<Vec<(String, String)>>,
 }
 
 /// Why a layer whose edited side is `parts` does not take the edits of a layer with the shapes `sig` that name
@@ -116,19 +175,24 @@ impl Plan {
     pub(in crate::cmd) fn of(font: &Font, p: &Params, t: &Targets) -> Result<Option<Plan>> {
         let all = all_masters(p);
         let listed = p.get("matchLayers").and_then(Value::as_array);
-        if !all && listed.is_none() && !p.bool_or("matchLayers", false)? {
+        let together = is_together(p);
+        if !all && !together && listed.is_none() && !p.bool_or("matchLayers", false)? {
             return Ok(None);
         }
         let r = t.resolve(font)?;
-        let mut plan = Plan { glyph: r.glyph.name.clone(), side: t.side, source: r.layer.id.clone(), ..Plan::default() };
+        let mut plan = Plan { glyph: r.glyph.name.clone(), side: t.side, source: r.layer.id.clone(), together, ..Plan::default() };
         if !all && (t.side != LayerSide::Foreground || !r.layer.is_source_layer()) {
             return Ok(Some(plan));
         }
         let sig = signature(r.parts);
         let only = listed.filter(|_| moves(p.command()));
         let named = |l: &Layer| only.is_none_or(|ids| ids.iter().any(|id| id.as_str() == Some(l.id.as_str())));
-        for layer in r.glyph.layers.iter().filter(|l| l.id != plan.source && l.is_source_layer() && named(l)) {
-            let Some(reason) = difference(layer.parts(t.side), &sig, &t.anchors) else {
+        let rules = &r.layer.info.attrs.axis_rules;
+        let set = |l: &Layer| !together || l.info.attrs.axis_rules == *rules;
+        // An anchor is found by its name, so a layer without it can take all the rest.
+        let anchors: &[String] = if together { &[] } else { &t.anchors };
+        for layer in r.glyph.layers.iter().filter(|l| l.id != plan.source && l.is_source_layer() && named(l) && set(l)) {
+            let Some(reason) = difference(layer.parts(t.side), &sig, anchors) else {
                 plan.layers.push(layer.id.clone());
                 continue;
             };
@@ -191,7 +255,15 @@ impl Plan {
         for id in &self.layers {
             let mut at = t.clone();
             at.layer = Some(id.clone());
+            let was = if self.together { font.glyph(&self.glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id)).cloned() } else { None };
             if let Err(e) = f(font, &at) {
+                if let Some(was) = was.filter(|_| !matches!(e, EngineError::Cancelled)) {
+                    if let Some(layer) = font.glyph_mut(&self.glyph)?.layers.iter_mut().find(|l| l.id == *id) {
+                        *layer = was;
+                    }
+                    self.refused.borrow_mut().push((id.clone(), message(e)));
+                    continue;
+                }
                 let name = font.glyph(&self.glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id)).map(|l| layer_title(font, l));
                 return Err(p.bad(format!("matching layer {}: {}", name.unwrap_or_else(|| id.clone()), message(e))));
             }
@@ -207,6 +279,19 @@ impl Plan {
         p: &Params,
         mut f: impl FnMut(&str, &mut LayerPartsMut) -> std::result::Result<(), String>,
     ) -> Result<()> {
+        self.apply_layers(font, p, |layer| {
+            let id = layer.id.clone();
+            f(&id, &mut layer.parts_mut(self.side))
+        })
+    }
+
+    /// [`Plan::apply`] for an edit of more than one side of the layer, such as its hints.
+    pub(in crate::cmd) fn apply_layers(
+        &self,
+        font: &mut Font,
+        p: &Params,
+        mut f: impl FnMut(&mut Layer) -> std::result::Result<(), String>,
+    ) -> Result<()> {
         if self.layers.is_empty() {
             return Ok(());
         }
@@ -218,9 +303,18 @@ impl Plan {
         let edited: Option<Vec<Sig>> = g.layers.iter().find(|l| l.id == self.source).map(|l| signature(l.parts(self.side)));
         for (id, name) in names {
             let Some(layer) = g.layers.iter_mut().find(|l| l.id == id) else { continue };
-            f(&id, &mut layer.parts_mut(self.side)).map_err(|m| p.bad(format!("matching layer {name}: {m}")))?;
-            if Some(signature(layer.parts(self.side))) != edited {
-                return Err(incompatible(p, &name));
+            let was = self.together.then(|| layer.clone());
+            let made = f(layer);
+            let differs = Some(signature(layer.parts(self.side))) != edited;
+            match (made, was) {
+                (Ok(()), _) if !differs => {}
+                (made, Some(was)) => {
+                    *layer = was;
+                    let why = made.err().unwrap_or_else(|| "the result would be built differently from the edited layer's".into());
+                    self.refused.borrow_mut().push((id, why));
+                }
+                (Err(m), None) => return Err(p.bad(format!("matching layer {name}: {m}"))),
+                (Ok(()), None) => return Err(incompatible(p, &name)),
             }
         }
         Ok(())
@@ -239,9 +333,16 @@ impl Plan {
     /// The matched and skipped layers, added to the reply.
     pub(in crate::cmd) fn report(plans: Vec<Plan>, reply: &mut Value) {
         let Some(out) = reply.as_object_mut() else { return };
-        let matched: Vec<Value> = plans.iter().flat_map(|plan| plan.layers.iter().map(move |id| json!({"glyph": plan.glyph, "layer": id}))).collect();
+        let (mut matched, mut skipped) = (Vec::new(), Vec::new());
+        for plan in plans {
+            let refused = plan.refused.into_inner();
+            let took = plan.layers.iter().filter(|id| !refused.iter().any(|(layer, _)| layer == *id));
+            matched.extend(took.map(|id| json!({"glyph": plan.glyph, "layer": id})));
+            skipped.extend(plan.skipped);
+            skipped.extend(refused.into_iter().map(|(id, why)| json!({"glyph": plan.glyph, "layer": id, "why": "refused", "reason": why})));
+        }
         out.insert("matched".into(), Value::Array(matched));
-        out.insert("skipped".into(), Value::Array(plans.into_iter().flat_map(|plan| plan.skipped).collect()));
+        out.insert("skipped".into(), Value::Array(skipped));
     }
 }
 

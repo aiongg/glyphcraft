@@ -38,10 +38,10 @@ label = "List Feature Rules"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{kind?: 'prefix'|'feature', name?: string, index?: integer, feature?: string, glyph?: string, kinds?: string[], ids?: string[], from?: integer, limit?: integer, glyphs?: integer}"
+params = "{kind?: 'prefix'|'feature', name?: string, index?: integer, feature?: string, glyph?: string, kinds?: string[], ids?: string[], from?: integer, limit?: integer, glyphs?: integer, included?: bool}"
 area = "features"
 milestone = "M8"
-summary = "Lists the rules of the stored feature code, of one entry, one feature or one glyph, a page at a time, each with its id, kind, letters, results, amounts, place and maker."
+summary = "Lists the rules of the stored feature code, of one entry, one feature or one glyph, a page at a time, each with its id, kind, letters, results, amounts, place and maker. With included it also reads the rules of the files the code includes; those can be read here, not changed."
 ref = "docs/spec/12-feature-code.md"
 status = "inferred"
 own = true
@@ -98,6 +98,28 @@ params = "{ids: string[], takeOver?: bool}"
 area = "features"
 milestone = "M8"
 summary = "Takes rules out of the code in one step, with the comments that name their maker when no rule is left between them."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
+own = true
+
+[[behavior]]
+id = "featureRules.exceptionsHold"
+area = "features"
+milestone = "M8"
+summary = "An exception keeps its letters from every replacement the app writes for the same feature, lookup, language, flags and condition, whichever of the two is made first: such a replacement is marked and stands in the lookup of the exception, and so does one before it that takes or makes the same letters. When the exception goes, the marks go. Code by hand is not touched; an exception without effect is reported, with a command that mends it. Where an exception cannot reach a rule, the reply names both."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
+
+[[command]]
+id = "font.features.holdException"
+label = "Make Exception Hold"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{id: string, takeOver?: bool}"
+area = "features"
+milestone = "M8"
+summary = "Marks the replacements that change the letters of an exception, those written by hand included, and brings them behind it into its lookup, so that they keep to it."
 ref = "docs/spec/12-feature-code.md"
 status = "inferred"
 own = true

@@ -21,7 +21,7 @@ pub use controls::{button, dot, icon_button, nav_button, pick, pick_width, row, 
 pub use field::{Typed, after_tab, end_typing, find, menu_left, picked, typed, typed_number, typing_ended};
 pub use icon::Icon;
 pub use sign::{badge, badge_size, mark, mark_width, sign};
-pub use text::{lay, lay_line, number, say};
+pub use text::{lay, lay_line, number, say, tell_cut, write_line};
 
 use egui::{Id, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo};
 

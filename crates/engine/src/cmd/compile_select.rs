@@ -16,7 +16,8 @@ use glyphcraft_model::{Font, Instance};
 use serde_json::{Value, json};
 
 use super::compile::{
-    ByContainer, Container, Dest, Job, Pick, Report, Request, Sink, format_name, outlines_name, skip_variable, variable_folder, web_extras,
+    ByContainer, Container, Dest, Job, Pick, Report, Request, Sink, format_name, outlines_name, skip_refused, skip_variable, variable_folder,
+    web_extras,
 };
 use crate::params::Params;
 use crate::{EngineError, Result};
@@ -392,6 +393,18 @@ pub(super) fn variable_file_name(req: &Request, stem: &str, flavour: VarFlavour,
     }
 }
 
+/// The files `pick` is written to, with their containers.
+fn pick_files<'a>(
+    req: &'a Request,
+    pick: &'a VariablePick,
+    folder: Option<&'a std::path::Path>,
+    flavours: &'a [VarFlavour],
+    containers: &'a [Container],
+) -> impl Iterator<Item = (String, Container)> + 'a {
+    let name = move |flavour: VarFlavour, c: Container| req.placed(folder, variable_file_name(req, &pick.stem, flavour, c));
+    flavours.iter().flat_map(move |&f| containers.iter().map(move |&c| (name(f, c), c)))
+}
+
 /// The options of a variable build: the static request's, without what only static fonts take.
 fn variable_options(req: &Request) -> Options {
     let o = &req.options;
@@ -422,7 +435,8 @@ fn variable_options(req: &Request) -> Options {
 }
 
 /// The plan's description of the variable fonts a request builds, with the files they would be
-/// written to. A font whose Export Folder cannot be used goes to `skipped`.
+/// written to. A font whose Export Folder cannot be used, or one that [`skip_refused`]
+/// leaves out, goes to `skipped`.
 pub(super) fn plan_variable(
     font: &Font,
     picks: &[VariablePick],
@@ -446,6 +460,12 @@ pub(super) fn plan_variable(
                 continue;
             }
         };
+        if let Some(entry) =
+            skip_refused(font, pick.setting, &req.options, &pick.label, pick_files(req, pick, folder.as_deref(), flavours, &containers))
+        {
+            skipped.push(entry);
+            continue;
+        }
         for &flavour in flavours {
             let files: Vec<Value> = containers
                 .iter()
@@ -485,7 +505,8 @@ pub(super) struct VariableBuild<'a> {
 
 /// Builds the variable fonts `picks` of `font` (its linked sources already read) in each of
 /// `flavours` into `sink`, adding their results to `fonts`, the raw tables asked for to `tables`
-/// and the sink's warnings to `report`, with the fonts skipped for their Export Folder.
+/// and the sink's warnings to `report`, with the fonts skipped for their Export Folder
+/// or by [`skip_refused`].
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_variable(
     font: &Font,
@@ -517,6 +538,12 @@ pub(super) fn build_variable(
         if matches!(req.dest, Dest::File(_)) && containers != req.containers {
             let reason = "its Webfont Formats parameter asks for other files than the one to write: give a folder as the destination";
             report.skipped.push(json!({ "instance": pick.label, "source": "variable", "reason": reason }));
+            continue;
+        }
+        if let Some(entry) =
+            skip_refused(font, pick.setting, &req.options, &pick.label, pick_files(req, pick, folder.as_deref(), flavours, &containers))
+        {
+            report.skipped.push(entry);
             continue;
         }
         folds.add_variable(font, pick.setting);

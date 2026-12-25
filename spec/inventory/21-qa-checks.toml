@@ -1332,6 +1332,18 @@ ref = "Editor audit convention (advance widths)"
 status = "inferred"
 notes = "Master layers and layers with attributes (intermediate, alternate, colour) are checked; backup layers are not."
 
+[[check]]
+id = "check.metrics.zeroAdvance"
+severity = "fail"
+scope = "source"
+fixable = false
+area = "qa"
+milestone = "M12"
+summary = "A glyph has a width of 0 in one master or intermediate layer and a width in another, so the styles between get too narrow and the letters overlap."
+ref = "Editor audit convention (advance widths)"
+status = "inferred"
+notes = "Non-spacing marks are left out: they are exported without a width. A layer without shapes beside one with shapes is a missing drawing, which the compatibility checks report; backup layers are not checked."
+
 # ---------------------------------------------------------------------------
 # names: Name table
 # ---------------------------------------------------------------------------
@@ -2122,10 +2134,10 @@ scope = "source"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "The feature code names a glyph or class member that does not exist or does not export, so the features cannot compile."
+summary = "The feature code names a glyph or class member that does not exist, so the features cannot compile."
 ref = "Editor audit convention (feature code references)"
 status = "inferred"
-notes = "The enabled feature code is read as tokens (features/src/glyph_refs.rs): class members, range members, rules, markClass, GDEF and VertOriginY/VertAdvanceY statements. Each name is reported once per entry, with the line; the result's data also has the group (0 prefixes, 1 classes, 2 features), the entry's place in it, and the start and end of the name in bytes of its code. What the compiler takes is not reported: a production name, the members of a range the font lacks (it leaves them out with a warning), and automatic code that names a glyph no longer there, which an export writes anew. Included files are not read."
+notes = "The enabled feature code is read as tokens (features/src/glyph_refs.rs): class members, range members, rules, markClass, GDEF and VertOriginY/VertAdvanceY statements. Each name is reported once per entry, with the line; the result's data also has the group (0 prefixes, 1 classes, 2 features), the entry's place in it, and the start and end of the name in bytes of its code. What the compiler takes is not reported: a production name, a glyph that does not export (an export leaves out the rules that need it and says so, compile.rulesWithoutGlyphs), the members of a range the font lacks (it leaves them out with a warning), and automatic code that names a glyph no longer there, which an export writes anew. Included files are not read."
 guesses = [
   "`.notdef` is not reported when the source lacks it, since the compiler adds it. Settled by compiling a feature that names .notdef in a font without one in the reference app.",
 ]

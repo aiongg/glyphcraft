@@ -47,6 +47,7 @@ craft::ui::words! {
         unread: "glyphcraftRules.unread" = "Invalid rule";
         // The parts of a rule.
         property: "glyphcraftRules.property" = "Property";
+        find_property: "glyphcraftRules.findProperty" = "Find Property";
         comparison: "glyphcraftRules.comparison" = "Comparison";
         value: "glyphcraftRules.value" = "Value";
         yes: "glyphcraftRules.yes" = "Yes";
@@ -92,7 +93,8 @@ craft::ui::words! {
         lost: "glyphcraftRules.lost" = "Broken links";
         picture: "glyphcraftRules.picture" = "Background image";
         grouped: "glyphcraftRules.grouped" = "Kerning group";
-        blends: "glyphcraftRules.blends" = "Compatible masters";
+        paired: "glyphcraftRules.paired" = "Kerning pairs";
+        blends: "glyphcraftRules.blends" = "Masters match";
         special: "glyphcraftRules.special" = "Special layers";
         mark: "glyphcraftRules.mark" = "Label";
         layer_mark: "glyphcraftRules.layerMark" = "Master label";
@@ -128,11 +130,12 @@ const COMPARISON: f32 = 124.0;
 /// How far the rules of a group stand in.
 const INWARD: f32 = part::L;
 /// What the list of properties begins with; the others follow.
-const FIRST: [About; 9] = [
+const FIRST: [About; 10] = [
     About::Is(Property::HasUnicode),
     About::Is(Property::Category),
     About::Is(Property::ColorLabel),
     About::Is(Property::HasKerningGroups),
+    About::Is(Property::HasKerningPairs),
     About::Width,
     About::Is(Property::Tags),
     About::Is(Property::ContainsComponent),
@@ -280,6 +283,7 @@ impl RuleWords {
             Property::MetricsKeysInvalid => self.lost.as_str(),
             Property::HasBackgroundImage => self.picture.as_str(),
             Property::HasKerningGroups => self.grouped.as_str(),
+            Property::HasKerningPairs => self.paired.as_str(),
             Property::MasterCompatible => self.blends.as_str(),
             Property::HasSpecialLayers => self.special.as_str(),
             Property::ColorLabel => self.mark.as_str(),
@@ -401,13 +405,14 @@ impl Page<'_> {
 
     /// The list of what a rule can look at.
     fn what(&self, ui: &mut Ui, rect: Rect, now: What, depth: usize) -> Option<What> {
-        let others = Property::ALL.iter().map(|p| About::Is(*p)).filter(|about| !FIRST.contains(about));
+        let mut others: Vec<About> = Property::ALL.iter().map(|p| About::Is(*p)).filter(|about| !FIRST.contains(about)).collect();
+        others.sort_by_cached_key(|about| self.words.about(*about).to_lowercase());
         let every = FIRST.into_iter().chain(others);
         let mut choices: Vec<Choice<What>> = every.map(|about| Choice::new(What::Rule(about), self.words.about(about))).collect();
         if now == What::Group || depth + 2 < MAX_GROUP_DEPTH {
             choices.push(Choice::new(What::Group, self.words.group.as_str()).off(!self.room));
         }
-        List::new(self.words.property.as_str(), Some(&now), &choices).show(ui, rect)
+        List::new(self.words.property.as_str(), Some(&now), &choices).find(self.words.find_property.as_str()).show(ui, rect)
     }
 
     fn ops(&self, ui: &mut Ui, rect: Rect, now: RuleOp, all: &[RuleOp]) -> Option<RuleOp> {
@@ -643,11 +648,10 @@ impl Glyphs {
                 cx.ask("dialog", "fontView.editFilter", params);
             }
             Some((path, _)) => {
-                let own = OwnSet { name, path: path.clone(), names: Vec::new(), rules: Some(smart.tree.clone()) };
+                let own = OwnSet { name, path: path.clone(), names: Vec::new(), rules: Some(smart.tree.clone()), folder: false };
                 let (steps, there) = self.known.moved_set(&own);
                 self.moving = Some(there);
                 cx.ask("moved", "command.batch", json!({ "label": mine::label(ui, smart.shelf), "steps": steps }));
-                return None;
             }
         }
         smart.waits = true;
@@ -657,8 +661,12 @@ impl Glyphs {
     /// The set was made or changed: it shows.
     pub(super) fn smart_made(&mut self, reply: &Value, cx: &mut PlaceCx<'_>) {
         self.known.read_own(cx);
-        let path: Vec<String> =
+        let mut path: Vec<String> =
             reply.get("filter").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+        // The engine names a set of this computer by its place among the sets alone.
+        if data::shelf_of(&path) == Shelf::Computer {
+            path.insert(0, "filters".to_string());
+        }
         if self.known.own.iter().any(|own| own.path == path) {
             self.show_every();
             self.show.set = Set::Own(path);

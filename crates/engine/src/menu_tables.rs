@@ -4,6 +4,8 @@
 //! keeps its copy, which also pairs its own commands, until it is replaced; change both together. The pairs of window
 //! commands are `alternate` in `crate::window_commands`.
 
+use serde_json::{Value, json};
+
 /// `(base, alternate)`: the command a row runs, and the one it runs while Option (Alt) is held. The alternate has no
 /// row of its own.
 pub const ALTERNATES: &[(&str, &str)] = &[
@@ -36,15 +38,22 @@ pub const DIALOG_ROWS: &[&str] = &[
     "file.revertTo",
 ];
 
-/// The rows of a command that needs a word from the person: one per word, in place of the command's own row.
+/// The rows of a command that needs a word or a number from the person: one per word, in place of the command's own row.
 pub struct Variants {
     pub command: &'static str,
     /// The parameter that takes the word.
     pub param: &'static str,
     /// The rows sit in a submenu named after the command.
     pub submenu: bool,
-    /// Each word with its row's label.
+    /// Each word with its row's label. A word of digits is a number.
     pub rows: &'static [(&'static str, &'static str)],
+}
+
+impl Variants {
+    /// The parameters that the row of `word` gives.
+    pub fn params(&self, word: &str) -> Value {
+        json!({ self.param: word.parse::<u32>().map_or_else(|_| json!(word), |number| json!(number)) })
+    }
 }
 
 /// The commands with a row per word, in both menu bars.
@@ -56,6 +65,13 @@ pub const VARIANTS: &[Variants] = &[
         submenu: true,
         rows: &[("x", "Follow Horizontally"), ("y", "Follow Vertically"), ("both", "Follow in Both Directions"), ("none", "Do Not Follow")],
     },
+    Variants {
+        command: "transform.rotateClockwise",
+        param: "angle",
+        submenu: false,
+        rows: &[("180", "Rotate 180°"), ("90", "Rotate 90° Clockwise")],
+    },
+    Variants { command: "transform.rotateCounterclockwise", param: "angle", submenu: false, rows: &[("90", "Rotate 90° Counterclockwise")] },
 ];
 
 /// The rows per word of the command `id`, when it has them.

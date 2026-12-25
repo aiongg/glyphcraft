@@ -119,6 +119,14 @@ Font Info › Exports, plus menu at the bottom left:
 
 `font.instance.setAxisLocation` sets an instance's location.
 
+**Drawings beyond the masters** (GlyphCraft's own rule, `crates/engine/src/carried_on.rs`). Instance as
+Master and `layers.reInterpolate` carry a drawing on past the outermost master by a straight line. A
+handle that gets shorter from master to master would point back there, and strokes that come nearer would
+meet. So the drawing is put on the grid, and handles that would point back are stretched with their
+segments. One that would still cross itself or close up goes three, two or one quarter of the way from
+the nearest master, else none; the reply names it in `limited` with that `share`. Between the masters
+nothing of this applies.
+
 Static instances:
 
 - One coordinate per axis (`instances.multiAxisCoordinates`).
@@ -182,7 +190,9 @@ begins elsewhere, and say so.
 
 ### 5.2 Indicators
 
-- Edit View: red bar above the ascender line (`compatibility.editViewRedBar`).
+- Edit View: red bar above the ascender line (`compatibility.editViewRedBar`). GlyphCraft has a row
+  over the axes in its place, which names the styles that can't be calculated
+  (`compatibility.missingStyles`), the first cause and its repair (`places.edit.unavailable`).
 - Font View: red top-left corner on the cell (`fontView.cell.badgeIncompatible`).
 - Smart Filter "Incompatible masters", present by default
   (`compatibility.smartFilterIncompatibleMasters`).
@@ -232,6 +242,21 @@ opposite node. The nodes then lie too far apart either way for the comparison ab
 hundredth of the em squared, one of more than 1,000 nodes and a glyph with higher-order interpolation
 curves are not looked at. An ignored result of `check.variations.wrongStartPoint`
 (`audit.ignoreIssue`) keeps the export silent about that glyph.
+
+**Causes** (`causes` of `interpolation.checkCompatibility` with `startPoints`,
+`crates/engine/src/cmd/match_causes.rs`). One entry for each layer that differs from most of the others:
+what differs, the layer, the path, and the steps that repair it where nobody has to draw. Two things are
+said of glyphs whose masters do match:
+
+- `breaks`: the exported static instances that come out wrong because a path begins elsewhere, runs the
+  other way or stands in another order. An instance counts when a path loses 15% of the area that the
+  mean of its drawings has; `lost` is that part.
+- `broken`: a master that is torn where the others are not. `how` is `crosses` (the path runs across
+  itself), `closed` (next to nothing is left of it) or `handle` (a handle points back). No step repairs
+  it; the drawing has to be made again. It is looked for only in a glyph without any other cause.
+
+Where start nodes differ, the steps from start to start are added up along the row of masters, so that
+only the master that begins elsewhere is named and not the one behind it.
 
 ### 5.3 Fixes
 
@@ -509,9 +534,15 @@ to the node of the span's lower layer. A font with no axis or fewer than two mas
   none differs from it on that axis alone, the export warns that nothing changes along the axis by
   itself. The font is built all the same, as fontc and fontmake build it. An axis may reach past its
   masters, by its map or a stated range: below or above the origin with no master there nothing
-  changes, and past the last master the drawing goes back to the origin's, as in both oracles. The
-  export and Font Info › Masters say so: from which value on, what the end of the axis shows, and
-  where its range is set (Axis Mappings, a Virtual Master, or the designspace file).
+  changes. Past the last master the drawing would go back to the origin's, as it does in both
+  oracles' fonts, so that a style named Bold has the outlines of the lightest master. Such a variable
+  font is not written, and neither is one with a map that neither rises nor falls throughout, also
+  where an opened font's `avar` gives it. The error names the axis, the two values, what the end of
+  the axis would show and where its range is set (Axis Mappings, a Virtual Master, or the designspace
+  file); `file.exportCheck` and Export give it before anything is written. The other fonts of the
+  export are written, and an older file of that name stays. One rule decides:
+  `glyphcraft_interp::axes_that_turn_back`. Static styles beyond the masters are extrapolated, with a
+  warning (`glyphcraft_interp::instance::instances_beyond_masters`).
 
 ### 10.2 Axis Location
 
@@ -545,6 +576,28 @@ axis between the selected point and the next, on the current line).
 
 Precedence used by fontc when reading Glyphs sources, worth matching: Axis Mappings, else Axis
 Location (only if every master has it), else locations of instances, else external = internal.
+
+#### Where an axis ends (GlyphCraft's own rules)
+
+A variable font has no drawing to go on to past its last master: the outlines turn back to the default
+towards the end of the axis, and a static instance there is extrapolated. So an axis ends at its last
+master (`crates/interp/src/reach.rs`):
+
+- **Removing a master** (`font.master.remove`): where the masters that stay reach less far on an axis,
+  its mapping points beyond the last one go, and a stated range gets smaller. The end keeps the external
+  value the map gave its place. An axis without a map of its own gets one where the map that follows from
+  the exported instances would give the places that stay other external values. An axis goes on to a
+  virtual master.
+- **Typing an end** (`font.axes.setEnds`): up to the point beside it the end keeps its internal
+  coordinate and only gets the new number. At that point or inside it, and anywhere inside it where the
+  axis goes past the last master, the axis is cut at the number.
+- In both cases the exported static instances that lie beyond now are switched off for export, in the
+  same undo step. None is deleted, and one that lay beyond before stays as it was.
+- **A master placed further out** later has the axis go on to it, by the external values the instances up
+  to there state, else on the line of the last two points. The instances stay switched off; the window
+  offers to export them again.
+- An axis or an exported instance past the last master is a row in Compatibility and in Checks, also in a
+  font that was opened so. No variable font is written with such an axis.
 
 ### 10.4 Style attributes
 

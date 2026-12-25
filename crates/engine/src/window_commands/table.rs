@@ -39,7 +39,14 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Zoom to Active Layer",
         &["View"],
         Some("Cmd+0"),
-        "{} fit the descender-to-ascender span of the edited glyph in the window; in the window with places, back to the usual view of the place that has the keys; in Edit the held letter, then its line, then all texts, each filling the canvas",
+        "{} fit the descender-to-ascender span of the edited glyph in the window; in the window with places, back to the usual view of the place that has the keys; in Edit the held letter fills the canvas, and once more goes back to the view before",
+    ),
+    window(
+        "view.fitAllLines",
+        "Fit All Lines",
+        &["View"],
+        Some("Cmd+Shift+0"),
+        "{} show all lines of the canvas in Edit; elsewhere as view.zoomToActiveLayer",
     ),
     window(
         "view.zoomToActualSize",
@@ -461,7 +468,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Open Macro…",
         &[],
         None,
-        "{path?: path} read a .fcmacro file into the Macro Panel's editor in place of its text, one step per line; its title, description, arguments and required modules are kept for running and saving. Without path the window asks for the file",
+        "{path?: path} read a .fcmacro file into the Macro Panel's editor in place of its text, one step per line; a text no file has is put aside, and the panel Scripts lists it; its title, description, arguments and required modules are kept for running and saving. Without path the window asks for the file",
     ),
     window(
         "macroPanel.save",
@@ -1220,7 +1227,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Show Smart Glyph Settings",
         &[],
         None,
-        "{glyph?: name (default the edited glyph), tab?: \"properties\" | \"layers\", layer?: id (the layer the Layers tab edits; default the first), open?: bool (false closes the window)} open the Smart Glyph Settings of the glyph: its properties, and for every layer the end of each property's range it draws",
+        "{glyph?: name (default the edited glyph), tab?: \"properties\" | \"layers\", layer?: id (the layer the Layers tab edits; default the layer the glyph shows), open?: bool (false closes the window)} open the Smart Glyph Settings of the glyph: its properties, and for every layer the end of each property's range it draws",
     ),
     window(
         "smartComponent.showSettings",
@@ -1491,6 +1498,13 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{layout?: \"fontChart\"|\"glyphPerPage\"|\"glyphWaterfall\"|\"sampleText\"|\"placed\" (default fontChart), glyphs?: [name]|\"selected\"|\"all\" (the Font View selection or every glyph; default every glyph for the chart and the sample text, else the selection), text?: string (the waterfall's and the sample's text; without it the glyphs' characters, else the proof's own sample), pointSize?: number (4 to 720, the sample text's size, default 24), runs?: [{text, size, features?: [tag, or -tag for off]}] (the sample text as runs of their own size, in place of text and pointSize; at most 256, dropped by a later layout or text), placed?: {styles, sheets} (with the layout placed: pages that are set already, as font.proof takes them; they have their own styles, so of the other choices only paper, landscape and color apply; dropped by a later layout), master?: id|name, instance?: name (default the default master), paper?: \"letter\"|\"a4\"|\"a3\", landscape?: bool, header?: bool (a title on each page, default true), color?: bool (letters with color layers in their colors, default true; one glyph per page stays an outline), output?: path, saveAs?: bool, close?: bool} opens the Print dialog on the active font's proof pages (font.proof with document), or changes the open dialog; what is left out stays as it was. output writes the pages as a PDF file instead; saveAs asks for that file in the window; close closes the dialog. The pages are made in the background: ui.inspect reports the dialog under `print`: {open, layout, glyphs, making (true until the pages are the ones asked for), pages, font, error}",
     ),
     window(
+        "dialog.importOutlines",
+        "Import Outlines…",
+        &[],
+        None,
+        "{files: [paths] (SVG, PDF or EPS), open?: bool (default true; false closes the window)} shows the files as they would stand in the font, with the size, the width, the names and the codes to choose before file.importOutlines imports them as glyphs of their own, or one file as a part of the glyph that is open (its `as`); file.importPlan gives the same without the window",
+    ),
+    window(
         "view.filterByEncodingFile",
         "Filter by Encoding File",
         &["View"],
@@ -1509,7 +1523,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Go to Place",
         &[],
         None,
-        "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     ),
     window(
         "places.arrange",
@@ -1540,6 +1554,13 @@ pub(super) const ROWS: &[WindowSpec] = &[
         &["View"],
         None,
         "{} put the panes, the folded sections, the places in the bar and the panels back to how they start, and stay in the place that shows; refused while the window with panels shows",
+    ),
+    window(
+        "transform.show",
+        "Transform",
+        &["Path", "Transform"],
+        None,
+        "{} bring the panel Transform to the front, with its tab Transform; with several glyphs selected in Glyphs, the panel Batch Edit with a step that scales them; refused while the window with panels shows",
     ),
     window(
         "places.colorShape",

@@ -117,7 +117,8 @@ fn a_dialog_changes_every_weight_while_the_switch_is_on() {
             t.ok("ui.dialog.confirm", json!({}));
             let after = drawn(&t);
             assert_ne!(after[0], before[0], "{dialog}");
-            assert_eq!(after[1] != before[1], on, "{dialog}, the switch {on}");
+            // Corners that are rounded have more nodes, so they are rounded in every master.
+            assert_eq!(after[1] != before[1], on || dialog == "filter.roundCorners", "{dialog}, the switch {on}");
             t.ok("engine.execute", json!({"command": "edit.undo"}));
             assert_eq!(drawn(&t), before, "{dialog}: one step");
         }

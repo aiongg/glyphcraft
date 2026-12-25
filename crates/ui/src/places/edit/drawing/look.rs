@@ -50,6 +50,7 @@ pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
         anchor_width: 1.5,
         anchor_name: look.quiet,
         glyph: look.pale.gamma_multiply(0.55),
+        warn: look.warn,
         apart: false,
     });
 
@@ -62,7 +63,7 @@ pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
     t.tools.draw_preview = look.hold;
     t.tools.adds = look.hold;
     t.tools.removes = look.bad;
-    t.tools.eraser = look.pale;
+    t.tools.eraser = look.quiet;
     t.tools.sign_back = look.paper;
     t.tools.component_marker = look.hold.gamma_multiply(0.45);
     t.tools.locked_point = look.bad;
@@ -101,6 +102,7 @@ pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
 pub fn small(t: &mut Tokens) {
     t.node_size *= 5.0 / 7.0;
     t.smooth_node_radius *= 5.0 / 8.0;
+    t.start_arrow_size *= 0.75;
     t.anchor_size *= 8.0 / 12.0;
     if let Some(hollow) = &mut t.hollow {
         hollow.selected_scale = 6.0 / 5.0;

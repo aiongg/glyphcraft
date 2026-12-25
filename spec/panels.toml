@@ -1551,8 +1551,8 @@ notes = "The macro text with its record and run controls, and the saved action s
 [[panel]]
 id = "glyphSet"
 title = "Glyph set dialogs"
-modules = ["dialogs/glyph_set.rs", "dialogs/import.rs"]
-queries = ["glyphData.glyphSets", "glyph.search"]
+modules = ["dialogs/glyph_set.rs", "dialogs/import.rs", "dialogs/import_outlines.rs"]
+queries = ["file.importPlan", "glyphData.glyphSets", "glyph.search"]
 commands = [
     "edit.findAndReplace",
     "edit.paste",

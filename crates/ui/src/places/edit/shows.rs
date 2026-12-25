@@ -16,6 +16,8 @@ craft::ui::words! {
     pub struct ShowWords {
         title: "glyphcraftEditShows.title" = "Show on Canvas";
         points: "glyphcraftEditShows.points" = "Nodes";
+        /// An arrowhead on every segment, in the direction of its path.
+        direction: "glyphcraftEditShows.direction" = "Path direction";
         indexes: "glyphcraftEditShows.indexes" = "Node numbers";
         guides: "glyphcraftEditShows.guides" = "Guides";
         rulers: "glyphcraftEditShows.rulers" = "Rulers";
@@ -53,7 +55,7 @@ const fn named(name: fn(&ShowWords) -> &Label, command: &'static str) -> Named {
 /// name of its own.
 const POINTS: Named = named(|w| &w.points, "view.showNodesInForeground");
 const GROUPS: [&[Named]; 3] = [
-    &[POINTS, named(|w| &w.indexes, "view.showIndexes")],
+    &[POINTS, named(|w| &w.direction, "view.showPathDirection"), named(|w| &w.indexes, "view.showIndexes")],
     &[
         named(|w| &w.anchors, "view.showAnchors"),
         named(|w| &w.all_marks, "view.showMarkCloud"),

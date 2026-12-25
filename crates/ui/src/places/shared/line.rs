@@ -11,6 +11,7 @@ use egui::{Color32, Painter, Pos2, pos2};
 use super::ink::Ink;
 use super::store::{Drawn, View};
 use super::weights::Weight;
+use crate::places::tokens::Look;
 
 /// A letter in a line.
 pub struct Placed {
@@ -20,11 +21,18 @@ pub struct Placed {
     pub x: f64,
     /// The kerning before it.
     pub kern: f64,
+    /// The glyph whose drawings do not blend, where the letter stands as the nearest master has it.
+    pub instead: Option<Arc<str>>,
 }
 
 impl Placed {
     pub fn end(&self) -> f64 {
         self.x + self.letter.width
+    }
+
+    /// The colour it is drawn in on a line of `colour`: pale where another weight stands in for it.
+    pub fn colour(&self, look: &Look, colour: Color32) -> Color32 {
+        if self.instead.is_some() { look.pale } else { colour }
     }
 }
 
@@ -36,28 +44,26 @@ pub struct Line {
 }
 
 impl Line {
+    /// `names` at the weight of `view`; an empty line without one.
     pub fn of<N: AsRef<str>>(view: &View, names: &[N]) -> Line {
-        let mut line = Line { letters: Vec::with_capacity(names.len()), width: 0.0 };
-        for name in names {
-            let name = name.as_ref();
-            let kern = line.letters.last().map_or(0.0, |before| view.kern(&before.name, name));
-            let letter = view.get(name);
-            let x = line.width + kern;
-            line.width = x + letter.width;
-            line.letters.push(Placed { name: name.into(), letter, x, kern });
-        }
-        line
+        view.weight().map(|weight| Line::at(view, weight, names)).unwrap_or_default()
     }
 
     /// `names` set at a place that need not stand in the row of weights.
-    pub fn at(view: &View, weight: &Weight, names: &[Arc<str>]) -> Line {
+    pub fn at<N: AsRef<str>>(view: &View, weight: &Weight, names: &[N]) -> Line {
+        Line::kerned(view, weight, names, |left, right| view.kern_at(weight, left, right))
+    }
+
+    /// `names` at `weight`, with the kerning `kern` gives between two of them.
+    pub fn kerned<N: AsRef<str>>(view: &View, weight: &Weight, names: &[N], kern: impl Fn(&str, &str) -> f64) -> Line {
         let mut line = Line { letters: Vec::with_capacity(names.len()), width: 0.0 };
         for name in names {
-            let kern = line.letters.last().map_or(0.0, |before| view.kern_at(weight, &before.name, name));
-            let letter = view.letter_at(weight, name);
+            let name = name.as_ref();
+            let kern = line.letters.last().map_or(0.0, |before| kern(&before.name, name));
+            let (letter, instead) = view.shown_at(weight, name);
             let x = line.width + kern;
             line.width = x + letter.width;
-            line.letters.push(Placed { name: Arc::clone(name), letter, x, kern });
+            line.letters.push(Placed { name: name.into(), letter, x, kern, instead });
         }
         line
     }
@@ -108,9 +114,10 @@ impl Stage {
         if self.scale > 0.0 { f64::from((x - self.origin.x) / self.scale) } else { 0.0 }
     }
 
-    pub fn draw(&self, painter: &Painter, ink: &Ink, line: &Line, colour: impl Fn(usize) -> Color32) {
-        for (i, placed) in line.letters.iter().enumerate() {
-            ink.letter(painter, &placed.letter, self.point(placed.x, 0.0), self.scale, colour(i));
+    /// Draws the letters of `line` in `colour`, pale those another weight stands in for.
+    pub fn draw(&self, painter: &Painter, look: &Look, ink: &Ink, line: &Line, colour: Color32) {
+        for placed in &line.letters {
+            ink.letter(painter, &placed.letter, self.point(placed.x, 0.0), self.scale, placed.colour(look, colour));
         }
     }
 
@@ -130,5 +137,43 @@ impl Stage {
             .filter(|(d, ..)| *d <= reach)
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, i, side)| (i, side))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use super::super::doc::Doc;
+    use super::super::store::Store;
+    use super::*;
+    use crate::places::testing::font;
+
+    /// Bold's o lacks a corner that Regular's has, so Medium has none: it stands as Bold has it, in its room, and is the
+    /// only one drawn pale.
+    #[test]
+    fn a_letter_that_does_not_blend_keeps_its_room_in_every_weight() {
+        let mut s = font();
+        s.edit("a corner less", |font| {
+            let mut o = font.glyph_mut("o")?;
+            if let Some(glyphcraft_model::Shape::Path(path)) = o.layers.get_mut(1).and_then(|l| l.shapes.first_mut()) {
+                path.nodes.pop();
+            }
+            Ok(())
+        })
+        .unwrap();
+        let view = View { doc: Doc::read(&mut s, None).unwrap(), weight: 0, store: Rc::new(Store::default()) };
+        let rows = |view: &View| (0..3).map(|weight| Line::of(&view.at(weight), &["n", "o", "n"])).collect::<Vec<_>>();
+        rows(&view);
+        assert!(view.store.fulfil(&mut s));
+        rows(&view);
+        view.store.fulfil(&mut s);
+        let rows = rows(&view);
+        let instead: Vec<Vec<Option<&str>>> = rows.iter().map(|line| line.letters.iter().map(|l| l.instead.as_deref()).collect()).collect();
+        assert_eq!(instead, [[None; 3], [None, Some("o"), None], [None; 3]]);
+        let widths: Vec<Vec<f64>> = rows.iter().map(|line| line.letters.iter().map(|l| l.letter.width).collect()).collect();
+        assert_eq!(widths, [[480.0, 490.0, 480.0], [510.0, 550.0, 510.0], [540.0, 550.0, 540.0]]);
+        assert_eq!(rows[1].width, 1570.0);
+        assert!(rows[1].letters[1].letter.bounds.is_some());
     }
 }
