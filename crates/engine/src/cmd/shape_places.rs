@@ -1,0 +1,830 @@
+//! Where a shared shape, a corner component or a cap, fits in many glyphs: the ends of the stems at one height
+//! (`glyph.shapePlaces`). `glyph.addShape` ([`super::add_shape`]) works through the same [`Planner`], so it does what the
+//! query lists.
+//!
+//! - The ends are looked for on every master that takes part, at that master's own height
+//!   ([`glyphcraft_pathops::stem_ends`]). A place counts when one master has it, so a stem that stands a little off the line
+//!   in another one is not lost. Its nodes must make a corner in all of them, else there is no place, and the reply names
+//!   the layer that lacks it.
+//! - The layers that take part are the first master that is drawn and the layers that blend with it and are built the same.
+//!   The others are listed in `skipped`.
+//! - A corner shape is drawn for the left foot of a stem. The right foot and the left head are its mirror image, and the
+//!   shape is mirrored there. The alignment goes by the corner alone: the shape turns with the level edge, so a serif stands
+//!   flat under a leaning stem.
+//! - On a path that runs clockwise around the ink no scale puts a shape right: such a corner is no place.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use glyphcraft_geom::{Point, Vec2};
+use glyphcraft_interp::labels::layer_title;
+use glyphcraft_model::attach::{self, CapHint};
+use glyphcraft_model::corner::{self, CornerAlignment, CornerHint, CornerTarget};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, shown_metrics};
+use glyphcraft_model::{Font, Glyph, Hint, Layer, MAX_LAYER_HINTS, Master, Shape, glyph_props, metric};
+use glyphcraft_pathops::Contour;
+use glyphcraft_pathops::stem_ends::{EndCorner, EndOptions, NoEnd, Seat, seat, stem_ends};
+use serde_json::{Value, json};
+
+use super::corner::{CORNER_PREFIX, file_index};
+use super::detect::contour;
+use super::every_master::blends_with;
+use super::node::differs;
+use super::*;
+use crate::params::Params;
+
+/// Work units one run may spend; past it the query stops and says so, and the command refuses.
+pub const MAX_PLACES_WORK: usize = 400_000_000;
+/// Work units one glyph may take. One that needs more is listed as too complex, and the others are looked at all the same.
+pub const MAX_GLYPH_WORK: usize = 40_000_000;
+/// How far from its line, or from the zone between the line and its overshoot, a stem may end, as a share of the em.
+pub const HEIGHT_TOLERANCE: f64 = 0.01;
+/// How much shorter than the shape a side of the stem may be, in font units.
+const SHORT_SLACK: f64 = 1.0;
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![cmd!(
+        query "glyph.shapePlaces",
+        "Find Places for Shape",
+        [],
+        None,
+        "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\" (default both; corner shapes only), glyphs?: [names] (default: every glyph that has paths of its own and whose name does not start with _), layer?: master id (default: every master), source?: name} finds where the corner glyph (_corner.) or cap glyph (_cap.) `shape` fits: the ends of straight stems at that height, in every master, with the nodes at their corners. Baseline and descender mean the lower ends of stems, the others the upper ones; an end counts within 1 percent of the em around the line and its overshoot. A corner shape goes onto one corner, a cap onto both corners of an end with nothing beside it. `group` says what `glyph.addShape` makes of the glyph: included (a place is free or has the shape, and the glyph is a letter, or of the category and case of `source` when that is given), otherGlyphs (the same in a glyph of another kind), otherShape (another shape sits at each place), ownDrawing (a serif or a cut corner is drawn at each place) or notPossible, with `why` and `reason`. `state` of a place: free, has, otherShape, ownDrawing or no. A place counts when one master has it, and is `no` when its nodes make no corner in another one, which `layer` then names. `mirrored`: a corner shape is mirrored there. `add` counts the places that are free. `skipped`: layers that are left alone, being built differently from the glyph's first drawn master (`why`: empty, start, shapes) or an alternate for a part of the range (`why`: alternate). A run past the work limit ends early: `stopped` is the glyph it stopped at → {shape, height, glyphs: [{glyph, group, why?, reason?, add: count, places: [{nodes: [[shape, node]], side: \"left\" | \"right\" | \"both\", mirrored: bool, state, why?, reason?, layer?, width: number, layers: [{layer, at: [[x, y]]}]}], skipped: [{layer, why, reason}]}], stopped: name | null}",
+        has_doc,
+        shape_places
+    )]
+}
+
+// ── What is looked for ──────────────────────────────────────────────────────────────────────────
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    Corner,
+    Cap,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Height {
+    Baseline,
+    XHeight,
+    CapHeight,
+    Ascender,
+    Descender,
+}
+
+impl Height {
+    fn head(self) -> bool {
+        !matches!(self, Height::Baseline | Height::Descender)
+    }
+
+    /// The kinds of metric lines it stands for.
+    fn lines(self) -> &'static [&'static str] {
+        match self {
+            Height::Baseline => &[metric::BASELINE],
+            Height::XHeight => &[metric::X_HEIGHT, SHOULDER_HEIGHT],
+            Height::CapHeight => &[metric::CAP_HEIGHT],
+            Height::Ascender => &[metric::ASCENDER],
+            Height::Descender => &[metric::DESCENDER],
+        }
+    }
+}
+
+/// The parameters the query and the command share.
+pub(super) struct Wanted<'a> {
+    pub shape: &'a str,
+    pub kind: Kind,
+    height: Height,
+    left: bool,
+    right: bool,
+    /// The one master that takes part; else all of them.
+    layer: Option<&'a str>,
+    source: Option<&'a str>,
+}
+
+impl<'a> Wanted<'a> {
+    pub fn parse(p: &Params<'a>, font: &Font) -> Result<Wanted<'a>> {
+        let shape = p.str("shape")?;
+        let kind = if attach::is_cap_name(shape) {
+            Kind::Cap
+        } else if shape.len() > CORNER_PREFIX.len() && shape.starts_with(CORNER_PREFIX) {
+            Kind::Corner
+        } else {
+            return Err(p.bad(format!("`shape`: `{shape}` is neither a corner glyph ({CORNER_PREFIX}) nor a cap glyph ({})", attach::CAP_PREFIX)));
+        };
+        if font.glyph(shape).is_none() {
+            return Err(p.bad(format!("`shape`: there is no glyph `{shape}`")));
+        }
+        let height = match p.str("height")? {
+            "baseline" => Height::Baseline,
+            "xHeight" => Height::XHeight,
+            "capHeight" => Height::CapHeight,
+            "ascender" => Height::Ascender,
+            "descender" => Height::Descender,
+            other => return Err(p.bad(format!("`height` must be baseline, xHeight, capHeight, ascender or descender, got \"{other}\""))),
+        };
+        let (left, right) = match p.opt_str("side")? {
+            Some("left" | "right") if kind == Kind::Cap => return Err(p.bad("`side`: a cap takes both corners of a stem end")),
+            None | Some("both") => (true, true),
+            Some("left") => (true, false),
+            Some("right") => (false, true),
+            Some(other) => return Err(p.bad(format!("`side` must be left, right or both, got \"{other}\""))),
+        };
+        let layer = p.opt_str("layer")?;
+        if let Some(id) = layer.filter(|id| !font.masters.iter().any(|m| m.id == **id)) {
+            return Err(p.bad(format!("`layer`: there is no master `{id}`")));
+        }
+        let source = p.opt_str("source")?;
+        if let Some(name) = source.filter(|name| font.glyph(name).is_none()) {
+            return Err(p.bad(format!("`source`: there is no glyph `{name}`")));
+        }
+        Ok(Wanted { shape, kind, height, left, right, layer, source })
+    }
+}
+
+// ── What is found ───────────────────────────────────────────────────────────────────────────────
+
+/// Why a glyph or a place takes no shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Why {
+    /// Nothing of its own is drawn.
+    Empty,
+    /// It is made of other glyphs.
+    Parts,
+    /// It is the shape.
+    Itself,
+    NoHeight,
+    TooComplex,
+    End(NoEnd),
+    /// The stem has an end, but no corner on the side asked for; for a cap, a crossbar begins there.
+    Side,
+    /// A node lies between the two corners a cap needs.
+    Between,
+    Short,
+    NoShape,
+    Full,
+    LockedPath,
+    LockedGlyph,
+}
+
+impl Why {
+    pub fn word(self) -> &'static str {
+        match self {
+            Why::Empty => "empty",
+            Why::Parts => "parts",
+            Why::Itself => "itself",
+            Why::NoHeight => "noHeight",
+            Why::TooComplex => "tooComplex",
+            Why::End(NoEnd::Nothing) => "nothing",
+            Why::End(NoEnd::NoStem) => "noStem",
+            Why::End(NoEnd::Round) => "round",
+            Why::End(NoEnd::Slanted) => "slanted",
+            Why::End(NoEnd::Joined) => "joined",
+            Why::End(NoEnd::Overlap) => "overlap",
+            Why::End(NoEnd::Direction) => "direction",
+            Why::Side => "side",
+            Why::Between => "between",
+            Why::Short => "short",
+            Why::NoShape => "noShape",
+            Why::Full => "full",
+            Why::LockedPath => "lockedPath",
+            Why::LockedGlyph => "locked",
+        }
+    }
+
+    pub fn reason(self) -> &'static str {
+        match self {
+            Why::Empty => "Nothing is drawn in it",
+            Why::Parts => "It follows its parts",
+            Why::Itself => "It is the shape itself",
+            Why::NoHeight => "The font has no line of this height",
+            Why::TooComplex => "The drawing has too many points to search",
+            Why::End(NoEnd::Nothing) => "Nothing ends at this height",
+            Why::End(NoEnd::NoStem) => "No straight stem ends there",
+            Why::End(NoEnd::Round) => "The end is round",
+            Why::End(NoEnd::Slanted) => "The end is cut at an angle",
+            Why::End(NoEnd::Joined) => "The stem joins another stroke there",
+            Why::End(NoEnd::Overlap) => "The corner has no point of its own: two paths cross there",
+            Why::End(NoEnd::Direction) => "The path runs in the wrong direction",
+            Why::Side => "The stem goes on into a crossbar on that side",
+            Why::Between => "A point lies between the two corners",
+            Why::Short => "The stem end is too short for the shape",
+            Why::NoShape => "The shape is not drawn in this master",
+            Why::Full => "The layer has no room for more hints",
+            Why::LockedPath => "The path is locked",
+            Why::LockedGlyph => "The glyph is locked",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum State {
+    Free,
+    /// The shape is there in every layer that takes part.
+    Has,
+    OtherShape,
+    OwnDrawing,
+    /// With the id of the layer that is the cause, where it is one.
+    No(Why, Option<String>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Group {
+    Included,
+    OtherGlyphs,
+    OtherShape,
+    OwnDrawing,
+    NotPossible(Why),
+}
+
+impl Group {
+    fn word(self) -> &'static str {
+        match self {
+            Group::Included => "included",
+            Group::OtherGlyphs => "otherGlyphs",
+            Group::OtherShape => "otherShape",
+            Group::OwnDrawing => "ownDrawing",
+            Group::NotPossible(_) => "notPossible",
+        }
+    }
+}
+
+/// One place for the shape: a corner, or both corners of an end for a cap.
+pub(super) struct Place {
+    /// The path, by its shape index.
+    path: usize,
+    /// How many nodes the path has.
+    len: usize,
+    /// The nodes in the model's order; for a cap the first one in path order comes first.
+    nodes: Vec<usize>,
+    side: &'static str,
+    /// The level edge begins at the node of the corner.
+    leaves: bool,
+    pub mirrored: bool,
+    pub state: State,
+    width: f64,
+    /// Where the corners lie, in each layer that takes part.
+    seats: Vec<(String, Vec<Point>)>,
+}
+
+/// What a glyph has for the shape.
+pub(super) struct Found {
+    pub group: Group,
+    pub places: Vec<Place>,
+    /// The ids of the layers that take part.
+    pub layers: Vec<String>,
+    pub skipped: Vec<Value>,
+}
+
+impl Found {
+    fn none(why: Why) -> Found {
+        Found { group: Group::NotPossible(why), places: Vec::new(), layers: Vec::new(), skipped: Vec::new() }
+    }
+
+    fn to_json(&self, glyph: &str) -> Value {
+        let mut out = json!({
+            "glyph": glyph,
+            "group": self.group.word(),
+            "add": self.places.iter().filter(|p| p.state == State::Free).count(),
+            "places": self.places.iter().map(Place::to_json).collect::<Vec<_>>(),
+            "skipped": self.skipped,
+        });
+        if let (Group::NotPossible(why), Some(o)) = (self.group, out.as_object_mut()) {
+            o.insert("why".into(), json!(why.word()));
+            o.insert("reason".into(), json!(why.reason()));
+        }
+        out
+    }
+}
+
+impl Place {
+    fn to_json(&self) -> Value {
+        let state = match &self.state {
+            State::Free => "free",
+            State::Has => "has",
+            State::OtherShape => "otherShape",
+            State::OwnDrawing => "ownDrawing",
+            State::No(..) => "no",
+        };
+        let at = |points: &[Point]| points.iter().map(|p| json!([p.x, p.y])).collect::<Vec<_>>();
+        let mut out = json!({
+            "nodes": self.nodes.iter().map(|n| json!([self.path, n])).collect::<Vec<_>>(),
+            "side": self.side,
+            "mirrored": self.mirrored,
+            "state": state,
+            "width": self.width,
+            "layers": self.seats.iter().map(|(id, points)| json!({"layer": id, "at": at(points)})).collect::<Vec<_>>(),
+        });
+        if let (State::No(why, layer), Some(o)) = (&self.state, out.as_object_mut()) {
+            o.insert("why".into(), json!(why.word()));
+            o.insert("reason".into(), json!(why.reason()));
+            if let Some(layer) = layer {
+                o.insert("layer".into(), json!(layer));
+            }
+        }
+        out
+    }
+
+    /// Puts the shape here among the hints of the layer of `master`, unless it is there. With `replace`, others give way.
+    /// Returns the index of the new hint.
+    pub fn hang(&self, planner: &Planner<'_>, master: &str, hints: &mut Vec<Hint>, replace: bool) -> Option<usize> {
+        let held = Held::of(hints, self, planner.wanted.shape, planner.wanted.kind);
+        if held.same || (!held.others.is_empty() && !replace) {
+            return None;
+        }
+        let mut at = 0usize;
+        hints.retain(|_| {
+            at += 1;
+            !held.others.contains(&(at - 1))
+        });
+        hints.push(self.hint(planner, master)?);
+        hints.len().checked_sub(1)
+    }
+
+    fn hint(&self, planner: &Planner<'_>, master: &str) -> Option<Hint> {
+        let node = file_index(true, self.len, *self.nodes.first()?);
+        let used = planner.uses.get(master).copied();
+        let name = planner.wanted.shape;
+        Some(match planner.wanted.kind {
+            Kind::Corner => {
+                let scale = used.map_or(Vec2::new(1.0, 1.0), |u| u.scale);
+                let alignment = match used.map(|u| u.alignment) {
+                    // Those two name the strokes in path order, which a mirrored corner has the other way round.
+                    None | Some(CornerAlignment::Left | CornerAlignment::Right) => alignment(self.leaves),
+                    Some(other) => other,
+                };
+                let scale = Vec2::new(if self.mirrored { -scale.x } else { scale.x }, scale.y);
+                CornerHint { scale, alignment, ..CornerHint::new(name, self.path, node) }.to_hint()
+            }
+            Kind::Cap => {
+                let cap = CapHint::new(name, self.path, node);
+                match used {
+                    Some(u) => CapHint { scale: u.scale, alignment: u.alignment, fit: u.fit, ..cap }.to_hint(),
+                    None => CapHint { alignment: CornerAlignment::Both, fit: true, ..cap }.to_hint(),
+                }
+            }
+        })
+    }
+}
+
+/// The alignment of a shape at a corner whose level edge begins there (`leaves`) or ends there: it turns with that edge.
+pub(super) fn alignment(leaves: bool) -> CornerAlignment {
+    if leaves { CornerAlignment::Left } else { CornerAlignment::Right }
+}
+
+/// Whether the corner glyph `name` is drawn for the right foot of a stem: its path begins on the level edge and ends on the
+/// stem. Where its ends stand equally high, the model's own rule for a path that faces right decides.
+pub(super) fn drawn_for_right(font: &Font, name: &str, master: &str) -> bool {
+    size_of(font, name, master).is_some_and(|s| s.for_right)
+}
+
+/// How a corner glyph is drawn in one master, about its origin.
+#[derive(Clone, Copy)]
+struct Size {
+    /// How far it reaches along the stem and along the level edge.
+    side: f64,
+    edge: f64,
+    for_right: bool,
+}
+
+fn size_of(font: &Font, name: &str, master: &str) -> Option<Size> {
+    let layer = font.glyph(name)?.layer(master)?;
+    let path = layer.shapes.iter().find_map(|s| if let Shape::Path(p) = s { Some(p) } else { None })?;
+    let origin = layer.anchors.iter().find(|a| a.name == "origin").map_or(Point::ZERO, |a| Point::new(a.x, a.y));
+    let (first, second, last) = (path.nodes.first()?, path.nodes.get(1)?, path.nodes.last()?);
+    let (start, end) = (first.point() - origin, last.point() - origin);
+    let (high, low) = (start.y.abs(), end.y.abs());
+    let for_right = if high == low { second.x > first.x } else { high < low };
+    let (stem, level) = if for_right { (end, start) } else { (start, end) };
+    Some(Size { side: stem.y.abs(), edge: level.x.abs(), for_right })
+}
+
+/// How the source glyph uses the shape in one master.
+#[derive(Clone, Copy)]
+struct Use {
+    /// Without the sign that mirrors it.
+    scale: Vec2,
+    alignment: CornerAlignment,
+    fit: bool,
+}
+
+/// What hangs at a place on one layer.
+struct Held {
+    same: bool,
+    /// The hints of other corners and caps there.
+    others: Vec<usize>,
+}
+
+impl Held {
+    fn of(hints: &[Hint], place: &Place, shape: &str, kind: Kind) -> Held {
+        let index = |n: usize| file_index(true, place.len, n);
+        let nodes: Vec<usize> = place.nodes.iter().copied().map(index).collect();
+        let mut out = Held { same: false, others: Vec::new() };
+        for (i, hint) in hints.iter().enumerate() {
+            let (name, hits, whole) = if let Ok(Some(c)) = corner::corner_hint(hint) {
+                let CornerTarget::Node { shape, node } = c.target else { continue };
+                (c.name, shape == place.path && nodes.contains(&node), kind == Kind::Corner)
+            } else if let Ok(Some(c)) = attach::cap_hint(hint) {
+                let next = c.node.checked_add(1).and_then(|n| n.checked_rem(place.len));
+                let hits = c.shape == place.path && (nodes.contains(&c.node) || next.is_some_and(|n| nodes.contains(&n)));
+                (c.name, hits, kind == Kind::Cap && nodes.first() == Some(&c.node))
+            } else {
+                continue;
+            };
+            if hits && whole && name == shape {
+                out.same = true;
+            } else if hits {
+                out.others.push(i);
+            }
+        }
+        out
+    }
+}
+
+// ── The search ──────────────────────────────────────────────────────────────────────────────────
+
+/// The closed paths of a layer, each with its shape index.
+struct Drawing<'f> {
+    layer: &'f Layer,
+    contours: Vec<Contour>,
+    paths: Vec<usize>,
+}
+
+impl<'f> Drawing<'f> {
+    fn of(layer: &'f Layer) -> Drawing<'f> {
+        let (mut contours, mut paths) = (Vec::new(), Vec::new());
+        for (i, shape) in layer.shapes.iter().enumerate() {
+            if let Shape::Path(path) = shape
+                && path.closed
+                && !path.nodes.is_empty()
+            {
+                contours.push(contour(path));
+                paths.push(i);
+            }
+        }
+        Drawing { layer, contours, paths }
+    }
+}
+
+/// The corners of a place as the search gives them.
+struct Spot {
+    /// For a cap the corner where the level edge begins, then the other one.
+    corners: Vec<EndCorner>,
+    left: bool,
+    /// The other corner of the same end.
+    partner: Option<EndCorner>,
+    width: f64,
+}
+
+pub(super) struct Planner<'f> {
+    font: &'f Font,
+    data: Arc<GlyphData>,
+    pub wanted: Wanted<'f>,
+    /// Category and case of the source glyph.
+    like: Option<(Option<String>, Option<String>)>,
+    /// How the source glyph uses the shape, by master.
+    uses: HashMap<String, Use>,
+    sizes: HashMap<String, Option<Size>>,
+    /// What is left of [`MAX_PLACES_WORK`]; 0 when the run has to end.
+    pub work: usize,
+}
+
+fn spend(work: &mut usize, units: usize) -> bool {
+    let left = work.checked_sub(units).filter(|left| *left > 0);
+    *work = left.unwrap_or(0);
+    left.is_some()
+}
+
+impl<'f> Planner<'f> {
+    pub fn new(font: &'f Font, data: Arc<GlyphData>, wanted: Wanted<'f>) -> Planner<'f> {
+        let source = wanted.source.and_then(|name| font.glyph(name));
+        let mut uses = HashMap::new();
+        for layer in source.iter().flat_map(|g| g.layers.iter()).filter(|l| l.is_master_layer()) {
+            if let Some(used) = layer.info.hints.iter().find_map(|h| use_of(h, &wanted)) {
+                uses.insert(layer.master.clone(), used);
+            }
+        }
+        let mut out = Planner { font, data, wanted, like: None, uses, sizes: HashMap::new(), work: MAX_PLACES_WORK };
+        out.like = source.map(|g| out.sort_of(g));
+        for master in font.masters.iter() {
+            out.sizes.insert(master.id.clone(), size_of(font, out.wanted.shape, &master.id));
+        }
+        out
+    }
+
+    /// Category and case.
+    fn sort_of(&self, glyph: &Glyph) -> (Option<String>, Option<String>) {
+        let props = glyph_props(glyph, &self.data, false);
+        (props.category.value, props.case.value)
+    }
+
+    /// What `glyph` has for the shape. `None` for a glyph that is not listed unless it was named: one without paths of its
+    /// own. With the work used up ([`Planner::work`] is 0) the answer does not count.
+    pub fn look(&mut self, glyph: &Glyph, named: bool) -> Option<Found> {
+        let own_paths = |l: &Layer| l.shapes.iter().any(|s| matches!(s, Shape::Path(p) if !p.nodes.is_empty()));
+        let master = |id: &str| glyph.layers.iter().find(|l| l.is_master_layer() && l.id == id);
+        let ids: Vec<&str> = match self.wanted.layer {
+            Some(id) => vec![id],
+            None => self.font.masters.iter().map(|m| m.id.as_str()).collect(),
+        };
+        let Some(own) = ids.iter().filter_map(|id| master(id)).find(|l| own_paths(l)) else {
+            let parts = ids.iter().filter_map(|id| master(id)).any(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(_))));
+            return named.then(|| Found::none(if parts { Why::Parts } else { Why::Empty }));
+        };
+        if glyph.name == self.wanted.shape {
+            return Some(Found::none(Why::Itself));
+        }
+        if glyph.info.locked {
+            return Some(Found::none(Why::LockedGlyph));
+        }
+        let granted = self.work.min(MAX_GLYPH_WORK);
+        let mut work = granted;
+        let found = self.look_at(glyph, own, &mut work);
+        if work == 0 && self.work > MAX_GLYPH_WORK {
+            self.work -= granted;
+            return Some(Found::none(Why::TooComplex));
+        }
+        self.work = self.work.saturating_sub(granted - work);
+        Some(found)
+    }
+
+    fn look_at(&self, glyph: &Glyph, own: &Layer, work: &mut usize) -> Found {
+        let (layers, skipped) = self.layers(glyph, own);
+        let ids: Vec<String> = layers.iter().map(|l| l.id.clone()).collect();
+        let drawings: Vec<Drawing<'_>> = layers.iter().map(|l| Drawing::of(l)).collect();
+        let nodes = drawings.iter().flat_map(|d| &d.contours).fold(0usize, |n, c| n.saturating_add(c.nodes.len()));
+        let (mut spots, missed) = if spend(work, nodes) { self.spots(glyph, &drawings, work) } else { (Vec::new(), None) };
+        let across = |spot: &Spot| {
+            let corner = spot.corners.first()?;
+            let node = drawings.first()?.contours.get(corner.contour)?.nodes.get(corner.node)?;
+            Some(node.point.x)
+        };
+        spots.sort_by(|a, b| across(a).unwrap_or(0.0).total_cmp(&across(b).unwrap_or(0.0)));
+        let room = layers.iter().all(|l| l.info.hints.len().saturating_add(spots.len()) <= MAX_LAYER_HINTS);
+        let mut places = Vec::new();
+        for spot in &spots {
+            let Some(mut place) = self.place(spot, &drawings, work) else { break };
+            if !room && place.state == State::Free {
+                place.state = State::No(Why::Full, None);
+            }
+            places.push(place);
+        }
+        let is = |wanted: State| places.iter().any(|p| p.state == wanted);
+        let group = if is(State::Free) || is(State::Has) {
+            if self.is_like(glyph) { Group::Included } else { Group::OtherGlyphs }
+        } else if is(State::OtherShape) {
+            Group::OtherShape
+        } else if is(State::OwnDrawing) {
+            Group::OwnDrawing
+        } else {
+            let of_places = places.iter().filter_map(|p| if let State::No(why, _) = p.state { Some(why) } else { None }).max();
+            Group::NotPossible(of_places.or(missed).unwrap_or(Why::End(NoEnd::Nothing)))
+        };
+        Found { group, places, layers: ids, skipped }
+    }
+
+    /// Whether the glyph is of the kind of the source; without one, whether it is a letter.
+    fn is_like(&self, glyph: &Glyph) -> bool {
+        let sort = self.sort_of(glyph);
+        match &self.like {
+            Some(like) => *like == sort,
+            None => sort.0.as_deref() == Some("Letter"),
+        }
+    }
+
+    /// The layers that take part, `own` first, and the entries of the others.
+    fn layers<'g>(&self, glyph: &'g Glyph, own: &'g Layer) -> (Vec<&'g Layer>, Vec<Value>) {
+        let mut take = vec![own];
+        let mut skipped = Vec::new();
+        if self.wanted.layer.is_some() {
+            return (take, skipped);
+        }
+        for layer in blends_with(glyph, own) {
+            match differs(layer, own, true) {
+                None => take.push(layer),
+                Some(why) => skipped
+                    .push(json!({"layer": layer.id, "why": why.word(), "reason": format!("{}: {}", layer_title(self.font, layer), why.reason())})),
+            }
+        }
+        for master in self.font.masters.iter().filter(|m| glyph.layer(&m.id).is_none()) {
+            let reason = format!("{}: {}", self.font.master_label(master), "it is empty");
+            skipped.push(json!({"layer": master.id, "why": "empty", "reason": reason}));
+        }
+        for layer in glyph.layers.iter().filter(|l| l.is_source_layer() && l.info.attrs.axis_rules != own.info.attrs.axis_rules) {
+            let reason = format!("{}: it is an alternate for a part of the range", layer_title(self.font, layer));
+            skipped.push(json!({"layer": layer.id, "why": "alternate", "reason": reason}));
+        }
+        (take, skipped)
+    }
+
+    /// Between which heights a stem of `glyph` ends in `master`; `None` when the font has no such line.
+    fn band(&self, glyph: &Glyph, master: &Master) -> Option<(f64, f64)> {
+        let lines = shown_metrics(self.font, master, glyph, Some(&self.data));
+        let kinds = self.wanted.height.lines();
+        let line = lines.iter().find(|m| m.is_plain() && kinds.contains(&m.kind.as_str())).map(|m| (m.y, m.over));
+        // A font without a baseline line has it at 0.
+        let (y, over) = line.or((self.wanted.height == Height::Baseline).then_some((0.0, 0.0)))?;
+        let off = f64::from(self.font.units_per_em.max(1)) * HEIGHT_TOLERANCE;
+        Some((y + over.min(0.0) - off, y + over.max(0.0) + off))
+    }
+
+    /// The places that one of the masters has, and why there are none.
+    fn spots(&self, glyph: &Glyph, drawings: &[Drawing<'_>], work: &mut usize) -> (Vec<Spot>, Option<Why>) {
+        let mut spots: Vec<Spot> = Vec::new();
+        let mut missed = None;
+        for drawing in drawings.iter().filter(|d| d.layer.is_master_layer()) {
+            let Some(master) = self.font.masters.iter().find(|m| m.id == drawing.layer.master) else { continue };
+            let Some((low, high)) = self.band(glyph, master) else {
+                missed = missed.max(Some(Why::NoHeight));
+                continue;
+            };
+            let options = EndOptions { low, high, head: self.wanted.height.head(), em: f64::from(self.font.units_per_em.max(1)) };
+            let Ok(ends) = stem_ends(&drawing.contours, &options, work) else {
+                missed = missed.max(Some(Why::End(NoEnd::Nothing)));
+                continue;
+            };
+            if *work == 0 {
+                break;
+            }
+            missed = missed.max(ends.missed.iter().max().map(|why| Why::End(*why)));
+            for end in &ends.ends {
+                let mut found = Vec::new();
+                match (self.wanted.kind, end.left, end.right) {
+                    (Kind::Cap, Some(a), Some(b)) if end.whole => {
+                        let corners = if a.leaves { vec![a, b] } else { vec![b, a] };
+                        found.push(Spot { corners, left: true, partner: None, width: end.width });
+                    }
+                    (Kind::Cap, ..) => {}
+                    (Kind::Corner, a, b) => {
+                        let one = |own: Option<EndCorner>, other: Option<EndCorner>, left: bool| {
+                            own.map(|c| Spot { corners: vec![c], left, partner: other.filter(|_| end.whole), width: end.width })
+                        };
+                        found.extend(one(a, b, true).filter(|_| self.wanted.left));
+                        found.extend(one(b, a, false).filter(|_| self.wanted.right));
+                    }
+                }
+                if found.is_empty() {
+                    missed = missed.max(Some(Why::Side));
+                }
+                for spot in found {
+                    let place = |s: &Spot| s.corners.iter().map(|c| (c.contour, c.node, c.leaves)).collect::<Vec<_>>();
+                    match spots.iter_mut().find(|s| place(s) == place(&spot)) {
+                        // One that is drawn in one master only is no plain corner.
+                        Some(known) if known.corners.iter().all(|c| c.drawn.is_none()) => known.corners = spot.corners,
+                        Some(_) => {}
+                        None => spots.push(spot),
+                    }
+                }
+            }
+        }
+        (spots, missed)
+    }
+
+    /// The place at `spot`; `None` once the budget is spent.
+    fn place(&self, spot: &Spot, drawings: &[Drawing<'_>], work: &mut usize) -> Option<Place> {
+        let (first, own) = (spot.corners.first()?, drawings.first()?);
+        let path = *own.paths.get(first.contour)?;
+        let len = own.contours.get(first.contour)?.nodes.len();
+        let for_right = self.sizes.get(&own.layer.master).copied().flatten().is_some_and(|s| s.for_right);
+        let mut place = Place {
+            path,
+            len,
+            nodes: spot.corners.iter().map(|c| c.node).collect(),
+            side: match self.wanted.kind {
+                Kind::Cap => "both",
+                Kind::Corner if spot.left => "left",
+                Kind::Corner => "right",
+            },
+            leaves: first.leaves,
+            mirrored: self.wanted.kind == Kind::Corner && first.leaves == for_right,
+            state: State::Free,
+            width: spot.width,
+            seats: Vec::new(),
+        };
+        let mut problem = None;
+        for drawing in drawings {
+            if !spend(work, len.saturating_mul(spot.corners.len()).saturating_add(drawing.layer.info.hints.len())) {
+                return None;
+            }
+            match self.seats(spot, drawing) {
+                Ok(points) => place.seats.push((drawing.layer.id.clone(), points)),
+                Err(why) => problem = problem.or(Some((why, drawing.layer.id.clone()))),
+            }
+        }
+        let held: Vec<Held> = drawings.iter().map(|d| Held::of(&d.layer.info.hints, &place, self.wanted.shape, self.wanted.kind)).collect();
+        place.state = if held.iter().all(|h| h.same) {
+            State::Has
+        } else if let Some((why, layer)) = problem {
+            State::No(why, Some(layer))
+        } else if spot.corners.iter().any(|c| c.drawn.is_some()) {
+            State::OwnDrawing
+        } else if held.iter().any(|h| !h.same && !h.others.is_empty()) {
+            State::OtherShape
+        } else {
+            State::Free
+        };
+        Some(place)
+    }
+
+    /// Where the corners of `spot` lie on one layer, or why the shape does not fit there.
+    fn seats(&self, spot: &Spot, drawing: &Drawing<'_>) -> std::result::Result<Vec<Point>, Why> {
+        let head = self.wanted.height.head();
+        let mut seats: Vec<Seat> = Vec::new();
+        for corner in &spot.corners {
+            let contour = drawing.contours.get(corner.contour).ok_or(Why::End(NoEnd::NoStem))?;
+            let locked = drawing.paths.get(corner.contour).and_then(|i| drawing.layer.shapes.get(*i));
+            if matches!(locked, Some(Shape::Path(path)) if path.info.locked) {
+                return Err(Why::LockedPath);
+            }
+            seats.push(seat(contour, corner, head).map_err(Why::End)?);
+        }
+        let size = self.sizes.get(&drawing.layer.master).copied().flatten().ok_or(Why::NoShape)?;
+        let plain = spot.corners.iter().all(|c| c.drawn.is_none());
+        match (self.wanted.kind, seats.as_slice(), spot.corners.as_slice()) {
+            (Kind::Cap, [first, _], [_, second]) if plain && first.next != second.node => return Err(Why::Between),
+            (Kind::Corner, [own], [corner]) if plain => {
+                let scale = self.uses.get(&drawing.layer.master).map_or(Vec2::new(1.0, 1.0), |u| u.scale);
+                // The shapes on both corners share the level edge.
+                let shared = spot.partner.is_some_and(|p| {
+                    own.next == p.node && ((self.wanted.left && self.wanted.right) || holds_corner(drawing, corner.contour, p.node))
+                });
+                let edge = size.edge * scale.x * if shared { 2.0 } else { 1.0 };
+                if own.side + SHORT_SLACK < size.side * scale.y || own.edge + SHORT_SLACK < edge {
+                    return Err(Why::Short);
+                }
+            }
+            _ => {}
+        }
+        Ok(seats.iter().map(|s| s.at).collect())
+    }
+}
+
+/// Whether a corner shape sits on node `node` of the contour.
+fn holds_corner(drawing: &Drawing<'_>, contour: usize, node: usize) -> bool {
+    let (Some(&path), Some(len)) = (drawing.paths.get(contour), drawing.contours.get(contour).map(|c| c.nodes.len())) else { return false };
+    let target = CornerTarget::Node { shape: path, node: file_index(true, len, node) };
+    drawing.layer.info.hints.iter().any(|h| corner::corner_hint(h).ok().flatten().is_some_and(|c| c.target == target))
+}
+
+/// How `hint` uses the shape; `None` for another one, and for a scale that is no size.
+fn use_of(hint: &Hint, wanted: &Wanted<'_>) -> Option<Use> {
+    let (name, scale, alignment, fit) = match wanted.kind {
+        Kind::Corner => corner::corner_hint(hint).ok().flatten().map(|c| (c.name, c.scale, c.alignment, false))?,
+        Kind::Cap => attach::cap_hint(hint).ok().flatten().map(|c| (c.name, c.scale, c.alignment, c.fit))?,
+    };
+    let scale = if wanted.kind == Kind::Corner { Vec2::new(scale.x.abs(), scale.y.abs()) } else { scale };
+    (name == wanted.shape && scale.x != 0.0 && scale.y != 0.0).then_some(Use { scale, alignment, fit })
+}
+
+fn shape_places(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("glyph.shapePlaces", v)?;
+    let font = s.font()?;
+    let wanted = Wanted::parse(&p, font)?;
+    let named = p.opt_glyphs("glyphs", font)?;
+    let mut planner = Planner::new(font, s.glyph_data()?, wanted);
+    let names: Vec<&str> = match &named {
+        Some(list) => list.iter().map(String::as_str).collect(),
+        None => font.glyphs.iter().map(|g| g.name.as_str()).filter(|name| !name.starts_with('_')).collect(),
+    };
+    let mut glyphs = Vec::new();
+    let mut stopped = None;
+    for name in names {
+        crate::work::check()?;
+        let Some(glyph) = font.glyph(name) else { continue };
+        let Some(found) = planner.look(glyph, named.is_some()) else { continue };
+        if planner.work == 0 {
+            stopped = Some(name);
+            break;
+        }
+        glyphs.push(found.to_json(name));
+    }
+    Ok(json!({"shape": planner.wanted.shape, "height": p.str("height")?, "glyphs": glyphs, "stopped": stopped}))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use glyphcraft_model::Path;
+
+    use super::*;
+
+    /// A drawing that takes more work than one glyph may have does not end the run; the end of the run's own budget does.
+    #[test]
+    fn a_budget_that_runs_out_is_said() {
+        let mut font = Font::new("Work");
+        font.add_glyph("_corner.one", Vec::new(), 0.0).unwrap();
+        font.glyph_mut("I").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(Path::rect(0.0, 0.0, 80.0, 700.0)));
+        let v = json!({"shape": "_corner.one", "height": "baseline"});
+        let p = Params::new("glyph.shapePlaces", &v).unwrap();
+        let data = crate::glyph_data::builtin().unwrap();
+        let mut planner = Planner::new(&font, data, Wanted::parse(&p, &font).unwrap());
+        let glyph = font.glyph("I").unwrap();
+        let full = planner.look(glyph, true).unwrap();
+        let spent = MAX_PLACES_WORK - planner.work;
+        assert!(spent > 0 && spent < 100_000, "{spent}");
+        // The shape is empty, which the place says.
+        assert_eq!(full.group, Group::NotPossible(Why::NoShape));
+        planner.work = spent / 2;
+        let _ = planner.look(glyph, true);
+        assert_eq!(planner.work, 0);
+    }
+}
