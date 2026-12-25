@@ -36,6 +36,7 @@ use crate::places::glyphs::dialog;
 use crate::places::kit::panel::{self, Button, Choice, DialogPress, List, Number, Segment, Text, Turn};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::ink::Ink;
+use crate::places::shared::line::Stage;
 use crate::places::shared::store::Drawn;
 use crate::places::tokens::{Look, font, part, size};
 use crate::shell::commands::{Module, UiCommand};
@@ -557,9 +558,11 @@ fn paint(ui: &Ui, room: Rect, at: usize, item: &Item, work: &Work) {
     let high = |y: f64| room.top() + MARGIN + (metrics.ascender - y) as f32 * scale;
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
     let [light, dark] = work.stand.lines;
-    let line = Stroke::new(1.0, if look.dark { dark } else { light });
+    let color = if look.dark { dark } else { light };
+    let stage = Stage { origin: pos2(room.left(), high(0.0)), scale };
     for y in [metrics.cap_height, 0.0, metrics.descender] {
-        painter.hline(room.x_range(), high(y), line);
+        let (y, thick) = stage.height_line(y, painter.pixels_per_point());
+        painter.hline(room.x_range(), y, Stroke::new(thick, color));
     }
     let outline = work.files.files.get(at).and_then(|one| one.outline.as_ref().ok());
     let fit = outline.and_then(|outline| outline.fit(&work.settings, metrics, work.stand.step).ok());
