@@ -89,7 +89,7 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
     };
     let Some(there) = glyph.layers.iter().find(|l| l.id == layer) else { return Again::Not(Why::Apart) };
     // A sign may be as thick in every weight. A letter is not, and one that is was not drawn for its weight yet.
-    let sign = is_sign(doc, name);
+    let sign = is_sign(doc, name) || doc.order.entry(name).is_some_and(|e| e.kind == Kind::Other);
     let as_it_is = |steps| match &copied {
         Some(from) => Again::Copy { of: from.clone(), steps, asks: !there.shapes.is_empty() },
         None => match no_bolder(font, glyph, &parts).filter(|_| !sign) {
@@ -176,7 +176,7 @@ fn nearest<'a>(font: &Font, parts: &'a [String], layer: &str) -> Option<&'a str>
 /// Whether `name` is a sign, whose strokes may be as thick in every weight.
 fn is_sign(doc: &Doc, name: &str) -> bool {
     let kind = doc.order.entry(name).map(|e| e.kind.plain());
-    matches!(kind, Some(Kind::Punctuation | Kind::Symbol | Kind::Mark | Kind::Other))
+    matches!(kind, Some(Kind::Punctuation | Kind::Symbol | Kind::Mark))
 }
 
 /// Whether nothing is drawn for `glyph` in any weight, as for a space.
@@ -195,7 +195,7 @@ fn part_names(layer: &Layer) -> impl Iterator<Item = &str> {
 
 /// Those of them that the font has.
 fn parts_of<'a>(font: &'a Font, layer: &'a Layer) -> impl Iterator<Item = &'a Glyph> {
-    part_names(layer).filter_map(|name| font.glyph(name))
+    part_names(layer).filter_map(|name| font.glyph(name).map(|glyph| &**glyph))
 }
 
 /// How much wider `part` is in `to` than in `from`.

@@ -310,15 +310,23 @@ fn question_fields(session: &mut Session, targets: &Map<String, Value>) -> Resul
     }
     if !same.is_empty() {
         let label = format!("Features the font has with other code ({})", same.len());
-        let help = "One in shared code or in an included file can't be replaced there";
-        fields.push(Field::rows("same", &label, same.iter().map(same_row).collect(), help));
+        let mut help = "One in shared code or in an included file can't be replaced there".to_string();
+        let unsure = questions.masters_skipped;
+        if unsure > 0 {
+            help.push_str(&format!(
+                ". The font's code is too long to compare for all masters ({unsure} left): the file may hold what it says for one"
+            ));
+        }
+        fields.push(Field::rows("same", &label, same.iter().map(same_row).collect(), &help));
         let replace = same.iter().any(|one| one.entry);
+        // The code for one master must not take the place of the code for all of them unasked.
+        let first = if replace && unsure == 0 { "replace" } else { "leaveOut" };
         let all = [("replace", "Replace the font's"), ("leaveOut", "Keep the font's"), ("add", "Keep both")];
         fields.push(Field::choice(
             ON_SAME,
             "These features",
             if replace { all.as_slice() } else { all.get(1..).unwrap_or(&all) },
-            if replace { "replace" } else { "leaveOut" },
+            first,
             "With Keep Both the rules of the font's feature apply first, then those of the file",
         ));
     }
