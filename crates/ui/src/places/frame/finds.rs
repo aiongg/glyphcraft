@@ -11,7 +11,7 @@ use egui::Ui;
 use glyphcraft_engine::language_list::folded;
 use glyphcraft_engine::settings::SCREEN;
 use glyphcraft_engine::shortcuts::{Platform, display};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::Places;
 use super::other_words;
@@ -28,6 +28,7 @@ use crate::places::weights::lists::MastersWords;
 use crate::places::{edit, info, start, weights};
 use crate::shell::commands::MODULES;
 use crate::shell::dock::PanelWords;
+use crate::shell::every_master;
 
 /// One thing Search leads to.
 pub struct Thing {
@@ -287,13 +288,21 @@ fn commands(ui: &Ui, app: &GlyphCraftApp, out: &mut Vec<Thing>) {
             continue;
         }
         seen.push(id);
+        // The rows for the master in use have the names of those for all masters.
+        if let (every_master::ONLY, Some(master)) = (id, app.catalog.master()) {
+            let runs = item.command.params.get("command").and_then(Value::as_str).unwrap_or_default();
+            let name = format!("{} {}", item.label.trim_end_matches('…'), every_master::only_in(master));
+            let why = (!item.enabled).then(|| reason(app, runs, &item.label, item.tooltip.as_deref()));
+            out.push(command(ui, app, name, under.clone(), item.command.clone()).unless(why));
+            continue;
+        }
         let why = (!item.enabled).then(|| reason(app, id, &item.label, item.tooltip.as_deref()));
         out.push(command(ui, app, item.label.clone(), under.clone(), item.command.clone()).unless(why));
     }
     let allowed = app.catalog.allowed();
     let mut add = |id: &'static str, label: &'static str, menu: &[&str], keyed: bool| {
         let runs = keyed || app.catalog.has_dialog(id) || menu_alternates::alternate_of(id).is_some();
-        if !runs || seen.contains(&id) || menu_alternates::row_taken_by_dialog(id) {
+        if !runs || seen.contains(&id) || every_master::left_out(id) || menu_alternates::row_taken_by_dialog(id) {
             return;
         }
         let label = menu_labels::label(id, label, &[]);

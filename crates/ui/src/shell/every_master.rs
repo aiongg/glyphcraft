@@ -15,13 +15,13 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
-use glyphcraft_engine::cmd::every_master::{goes, parted};
+use glyphcraft_engine::cmd::every_master::{REPEAT, goes, goes_now, parted};
 use glyphcraft_engine::interp::{Designspace, missing};
 use glyphcraft_engine::model::Font;
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
-use super::every_weight::{Everywhere, stays};
+use super::every_weight::{Everywhere, glyphs_in, stays};
 use crate::app::GlyphCraftApp;
 use crate::app::targets::BATCH;
 use crate::places::edit::missing::MissingWords;
@@ -36,8 +36,13 @@ const FROM_SELECTION: &str = "glyph.componentFromSelection";
 /// What a tool does to a path that is there goes to all masters at once: one that lacked the node would no longer match.
 const AT_ONCE: &[&str] = &["path.addNodesAtLine", "path.convertNodes", "path.convertSegmentToCurve", "path.insertNode"];
 
-/// Steps of the canvas that say nothing while the masters that matched still do.
-const QUIET: &[&str] = &["path.addNodesAtLine", "path.convertNodes", "path.convertSegmentToCurve", "path.insertNode", "path.makeNodeFirst"];
+/// What the Knife and the Eraser send, for the master in use or, with Edit All Masters, for all. The others are cut at the same
+/// nodes and segments, a segment at the same share of its length, not along the same line.
+const CUTS: &[&str] = &["edit.delete", "path.cutWithLine", "path.deleteAndBreak", "path.erase", "path.openAtLine"];
+
+/// They say nothing while the masters that matched still do: what they change is seen at once.
+const QUIET: &[&str] =
+    &["path.addNodesAtLine", "path.convertNodes", "path.convertSegmentToCurve", "path.insertNode", "path.makeNodeFirst", "path.reverseContours"];
 
 pub const MODULE: Module = Module {
     commands: &[UiCommand {
@@ -81,6 +86,12 @@ craft::ui::words! {
         deleted: "glyphcraftEveryMaster.deleted" = "Deleted";
         flipped: "glyphcraftEveryMaster.flipped" = "Flipped";
         turned: "glyphcraftEveryMaster.turned" = "Turned";
+        /// After the first sentence, when a master was drawn in another way before; `{master}` may be several names.
+        redrawn: "glyphcraftEveryMaster.redrawn" = "The drawing in {master} was replaced.";
+        /// The last two of several names.
+        and: "glyphcraftEveryMaster.and" = "{a} and {b}";
+        started: "glyphcraftEveryMaster.started" = "Start node set";
+        cut: "glyphcraftEveryMaster.cut" = "Paths cut";
         reversed: "glyphcraftEveryMaster.reversed" = "Direction reversed";
         directed: "glyphcraftEveryMaster.directed" = "Path direction corrected";
         overlap: "glyphcraftEveryMaster.overlap" = "Overlap removed";
@@ -230,12 +241,12 @@ fn steps(command: &CommandRef) -> Vec<(&str, &Map<String, Value>)> {
 fn builds(app: &GlyphCraftApp, (id, params): (&str, &Map<String, Value>)) -> bool {
     // Marks places its anchors master by master, as its own choice of masters says.
     let marks = app.places.as_ref().is_some_and(|places| places.active().place == crate::places::marks::DEF.id);
-    let by_tool = app.tools.by_tool && !AT_ONCE.contains(&id);
+    let by_tool = app.tools.by_tool && !AT_ONCE.contains(&id) && !(CUTS.contains(&id) && super::every_weight::on(app));
     !by_tool
         && !(marks && id.starts_with("anchor."))
         && !stays(params)
         && params.get("side").and_then(Value::as_str) != Some("background")
-        && goes(id, params).is_some()
+        && goes_now(&app.session, id, params).is_some()
 }
 
 /// `command` for all masters when it changes how a glyph is built, or when it is a batch with such a step. `None` for any
@@ -295,6 +306,8 @@ fn done(words: &EveryMasterWords, id: &str, label: &str) -> String {
         "edit.delete" => &words.deleted,
         "transform.mirrorHorizontal" | "transform.mirrorVertical" | "transform.scale" | "transform.reverseScale" => &words.flipped,
         "transform.rotateClockwise" | "transform.rotateCounterclockwise" => &words.turned,
+        "path.makeNodeFirst" => &words.started,
+        "path.cutWithLine" | "path.openAtLine" => &words.cut,
         "path.reverseContours" => &words.reversed,
         "path.correctPathDirection" => &words.directed,
         "path.removeOverlap" => &words.overlap,
@@ -314,7 +327,8 @@ fn done(words: &EveryMasterWords, id: &str, label: &str) -> String {
 /// The first step of `command` that builds, with the label of its command.
 fn first_building<'c>(command: &'c CommandRef) -> Option<(&'c str, &'c Map<String, Value>, &'static str)> {
     let sketch = |params: &Map<String, Value>| params.get("side").and_then(Value::as_str) == Some("background");
-    let (id, params) = steps(command).into_iter().find(|(id, params)| !sketch(params) && (*id == FROM_SELECTION || goes(id, params).is_some()))?;
+    let (id, params) =
+        steps(command).into_iter().find(|(id, params)| !sketch(params) && (*id == FROM_SELECTION || *id == REPEAT || goes(id, params).is_some()))?;
     Some((id, params, glyphcraft_engine::find_command(id)?.label))
 }
 
@@ -333,12 +347,6 @@ fn unavailable(font: &Font, glyph: &str) -> String {
     let missing = Designspace::new(font).map(|space| missing::styles(font, &space, glyph)).unwrap_or_default();
     let names = missing.iter().map(|style| font.instances.get(style.instance).map(|style| style.name.clone()).unwrap_or_default());
     format!("{}.", MissingWords::english().missing(&names.collect::<Vec<_>>()))
-}
-
-/// The glyphs that `params` name.
-fn glyphs_in(params: &Map<String, Value>) -> impl Iterator<Item = &str> {
-    let listed = params.get("glyphs").and_then(Value::as_array).into_iter().flatten();
-    params.get("glyph").into_iter().chain(listed).filter_map(Value::as_str)
 }
 
 /// What the history calls `command` when it was kept to one master: "Decompose Glyph in Regular Only".
@@ -410,10 +418,23 @@ pub fn message(before: &Font, font: &Font, asked: &CommandRef, reply: &Value) ->
         _ => &words.glyphs_all,
     };
     let said = put(pattern.as_str()).replace("{glyphs}", &glyphs.to_string());
+    let redrawn: std::collections::BTreeSet<&str> = list("replaced").filter_map(|entry| entry.get("name")?.as_str()).collect();
+    if !redrawn.is_empty() {
+        let names = every_name(&words, &redrawn.into_iter().collect::<Vec<_>>());
+        return Some(Told { words: format!("{said}. {}", words.redrawn.as_str().replace("{master}", &names)), button: undo() });
+    }
     if let Some(apart) = apart {
         return Some(Told { words: format!("{said}. {}", unavailable(font, apart)), button: undo() });
     }
     (count > 1 && !quiet).then_some(Told { words: said, button: None })
+}
+
+/// "Bold", "Bold and Black", "Light, Bold and Black".
+fn every_name(words: &EveryMasterWords, names: &[&str]) -> String {
+    match names {
+        [first @ .., last] if !first.is_empty() => words.and.as_str().replace("{a}", &first.join(", ")).replace("{b}", last),
+        _ => names.concat(),
+    }
 }
 
 /// Takes the word off `command` that keeps it on its layer.

@@ -20,7 +20,8 @@
 //!   at another node.
 //! - A layer that cannot take the step is left alone too, and the others get it.
 //! - Deleting all there is empties the layer in hand only: whoever does that draws this one weight anew.
-//! - `apart` lists the layers that were built the same before the batch and are not after it.
+//! - `apart` lists the layers that were built the same before the batch and are not after it, `replaced` those that were
+//!   built differently and whose drawing was made anew.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -60,6 +61,7 @@ const SETTLED: &[(&str, &str)] = &[
     ("path.convertSegmentToCurve", "path.convertSegmentToCurveInAllMasters"),
     ("path.cutWithLine", "path.cutWithLineInAllMasters"),
     ("path.deleteAndBreak", "path.deleteAndBreakInAllMasters"),
+    ("path.erase", "path.erase"),
     ("path.insertNode", "path.insertNode"),
     ("path.makeNodeFirst", "path.makeNodeFirst"),
     ("path.openAtLine", "path.openAtLine"),
@@ -104,9 +106,12 @@ const REPEATED: &[&str] = &[
     "path.forceExtremes",
     "path.insertNodeAt",
     "path.loopCorner",
+    "path.makeArc",
     "path.makeInkTrap",
     "path.removeOverlap",
     "path.replaceWithCorner",
+    "path.setNodes",
+    "path.simplify",
     "path.tidyUpPaths",
     "segmentComponent.decompose",
     "transform.booleanExclude",
@@ -116,6 +121,9 @@ const REPEATED: &[&str] = &[
     "transform.mirrorHorizontal",
     "transform.mirrorVertical",
 ];
+
+/// Repeat Last Filter.
+pub const REPEAT: &str = "filter.repeatLastFilter";
 
 /// The commands that work whatever is drawn.
 const FREE: &[&str] = &["glyph.resetAnchors", "glyph.setAnchors"];
@@ -170,6 +178,16 @@ pub fn goes(id: &str, params: &Map<String, Value>) -> Option<Goes> {
         _ if FREE.contains(&id) => Some(Goes::Free),
         _ => SETTLED.iter().find(|(own, _)| *own == id).map(|(_, all)| Goes::Settled(*all)),
     }
+}
+
+/// [`goes`], with Repeat Last Filter as the filter it repeats.
+pub fn goes_now(s: &Session, id: &str, params: &Map<String, Value>) -> Option<Goes> {
+    if id != REPEAT {
+        return goes(id, params);
+    }
+    let (last, given) = super::filter::last_filter(s)?;
+    // A filter that is run by its name says neither that it builds nor that it doesn't: the check afterwards does.
+    goes(&last, given.as_object()?).filter(|goes| *goes == Goes::Repeated)
 }
 
 /// The other layers of `glyph` that blend with `layer`; none for one that is no source of the glyph, such as a kept
@@ -262,6 +280,8 @@ pub(super) struct EveryMaster {
     taken: HashSet<(String, String)>,
     skipped: Vec<Value>,
     named: HashSet<(String, String)>,
+    /// The layers that were built differently and whose drawing a step replaced.
+    replaced: Vec<Value>,
 }
 
 impl EveryMaster {
@@ -274,13 +294,14 @@ impl EveryMaster {
             taken: HashSet::new(),
             skipped: Vec::new(),
             named: HashSet::new(),
+            replaced: Vec::new(),
         })
     }
 
     /// Runs the step `id` and, when it builds, the same on the other masters. The result is that of the layer in hand.
     pub fn run(&mut self, s: &mut Session, id: &str, params: &Value) -> Result<Value> {
         let Some(map) = params.as_object() else { return s.execute(id, params) };
-        let Some((goes, place)) = goes(id, map).and_then(|goes| Some((goes, Place::of(s.font().ok()?, map)?))) else {
+        let Some((goes, place)) = goes_now(s, id, map).and_then(|goes| Some((goes, Place::of(s.font().ok()?, map)?))) else {
             return s.execute(id, params);
         };
         for glyph in &place.glyphs {
@@ -316,6 +337,7 @@ impl EveryMaster {
         reply.insert("matched".into(), Value::Array(self.matched.into_iter().map(pair).collect()));
         reply.insert("skipped".into(), Value::Array(self.skipped));
         reply.insert("apart".into(), Value::Array(apart));
+        reply.insert("replaced".into(), Value::Array(self.replaced));
         Ok(())
     }
 
@@ -532,6 +554,9 @@ impl EveryMaster {
             }
             let Some(glyph) = font.glyph(name) else { continue };
             let Some(own) = layer_of(glyph, &place.layer) else { continue };
+            for other in blends_with(glyph, own).filter(|other| differs(other, own, false).is_some_and(|why| why != Differs::Empty)) {
+                self.replaced.push(json!({"glyph": name, "layer": other.id, "name": layer_title(font, other)}));
+            }
             // The layer in hand may itself be one between the masters.
             for layer in std::iter::once(own).chain(blends_with(glyph, own)).filter(|l| !l.is_master_layer()) {
                 match s.execute(id, &json!({"glyph": name, "layer": layer.id})) {

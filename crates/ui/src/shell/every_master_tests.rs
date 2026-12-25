@@ -100,6 +100,10 @@ fn cases() -> Vec<(&'static str, Value, Option<(&'static str, Value)>)> {
         ("path.correctPathDirection", json!({}), Some(("path.reverseContours", json!({"shapes": [0]})))),
         ("path.deleteAndBreak", json!({"points": [[0, 1]]}), None),
         ("path.insertNode", json!({"segment": [0, 1]}), None),
+        ("path.eraseOpenCorners", json!({}), Some(("path.openCorner", json!({"points": [[0, 1]]})))),
+        ("path.loopCorner", json!({"points": [[0, 1]], "size": 20}), None),
+        ("path.makeArc", json!({"segments": [[0, 1]]}), None),
+        ("path.makeInkTrap", json!({"points": [[0, 1]], "width": 20}), None),
         ("path.makeNodeFirst", json!({"point": [0, 2]}), None),
         ("path.openCorner", json!({"points": [[0, 1]]}), None),
         ("path.removeOverlap", json!({}), None),
@@ -165,6 +169,28 @@ fn what_only_moves_stays_with_the_master_in_use() {
         params["layer"] = json!("m01");
         run(&mut t, CommandRef::with_params(id, params));
         assert_eq!(changed(&before, &n(&t)), ["m01"], "{id}: {}", t.app.status);
+    }
+}
+
+/// Center in Width moves the drawing, so it follows the switch, and so does Auto Space in Edit. Each master is measured by itself,
+/// so one that is built differently takes part.
+#[test]
+fn spacing_a_glyph_follows_the_switch_whether_the_masters_match_or_not() {
+    let cases = [
+        ("spacing.centerInWidth", json!({"glyphs": ["n"], "layer": "m01"})),
+        ("spacing.autoSpace", json!({"glyphs": ["n"], "method": "custom", "percentOfUpm": 7})),
+    ];
+    for (id, params) in cases {
+        for on in [false, true] {
+            let mut t = opened();
+            t.app.session.execute("path.insertNode", &json!({"glyph": "n", "layer": "m02", "segment": [0, 1]})).unwrap();
+            t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
+            t.frames(2);
+            let before = n(&t);
+            run(&mut t, CommandRef::with_params(id, params.clone()));
+            let wanted: &[&str] = if on { &["m01", "m02", "m03"] } else { &["m01"] };
+            assert_eq!(changed(&before, &n(&t)), wanted, "{id}, the switch {on}: {}", t.app.status);
+        }
     }
 }
 
@@ -244,7 +270,7 @@ fn a_component_from_selection_leaves_a_master_that_does_not_match_alone() {
     let before = n(&t);
     t.ok("engine.execute", json!({"command": "dialog.open", "params": {"command": "glyph.componentFromSelection", "params": {"glyph": "n", "layer": "m01", "shapes": [1]}}}));
     let shown = t.ok("ui.dialog.inspect", json!({})).to_string();
-    assert!(shown.contains("Bold") && shown.contains("Black") && shown.contains("In This Master Only"), "{shown}");
+    assert!(shown.contains("Bold") && shown.contains("Black") && shown.contains("In Regular Only"), "{shown}");
     t.ok("ui.dialog.confirm", json!({}));
     assert_eq!(changed(&before, &n(&t)), ["m01"]);
 }
@@ -262,4 +288,48 @@ fn the_menus_offer_the_second_way_for_the_master_in_use() {
     let layer = t.app.session.execute("layers.addBackupLayer", &json!({"glyphs": ["n"], "master": "m01", "name": "Kept"})).is_ok();
     assert!(layer);
     assert_eq!(super::in_use(&t.app).map(|(_, name)| name).as_deref(), Some("Regular"));
+}
+
+/// The Knife cuts the master in use. With Edit All Masters it cuts the others at the same share of the same segments, where a
+/// line at that height would miss them, and leaves a master that is built differently alone.
+#[test]
+fn the_knife_cuts_the_same_segments_in_every_master_with_edit_all_masters() {
+    // The stem is 500 high in Regular and stands 1000 higher in Black.
+    let make = |on: bool| {
+        let mut t = opened();
+        t.app.session.execute("selection.move", &json!({"glyph": "n", "layer": "m03", "shapes": [0], "dx": 0, "dy": 1000})).unwrap();
+        t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
+        t.frames(2);
+        t
+    };
+    let cut = |t: &mut TestApp| {
+        t.ok("ui.tool.select", json!({"tool": "knife"}));
+        let event = |kind: &str, x: i32| json!({"kind": kind, "x": x, "y": 300});
+        let done = t.ok("ui.pointer", json!({"events": [event("down", 0), event("drag", 250), event("drag", 700), event("up", 700)]}));
+        assert_eq!(done["errors"], json!([]), "{done}");
+        t.frames(3);
+    };
+    let paths = |t: &TestApp| -> Vec<usize> { n(t).layers.iter().map(|l| l.shapes.iter().filter(|s| matches!(s, Shape::Path(_))).count()).collect() };
+
+    let mut t = make(false);
+    let before = n(&t);
+    cut(&mut t);
+    assert_eq!(changed(&before, &n(&t)), ["m01"], "{}", t.app.status);
+
+    let mut t = make(true);
+    cut(&mut t);
+    assert_eq!(paths(&t), [3, 3, 3], "{}", t.app.status);
+    assert!(calculates(&t));
+    let at = |t: &TestApp, layer: usize, y: f64| {
+        n(t).layers[layer].shapes.iter().any(|s| matches!(s, Shape::Path(p) if p.nodes.iter().filter(|n| (n.y - y).abs() < 0.5).count() == 2))
+    };
+    assert!(at(&t, 0, 300.0) && at(&t, 2, 1300.0), "the same share of the stem");
+
+    let mut t = make(true);
+    t.app.session.execute("path.addRectangle", &json!({"glyph": "n", "layer": "m02", "x": 0, "y": 600, "width": 50, "height": 50})).unwrap();
+    t.frames(2);
+    let before = n(&t);
+    cut(&mut t);
+    assert_eq!(changed(&before, &n(&t)), ["m01", "m03"], "{}", t.app.status);
+    assert_eq!(said(&mut t), "Paths cut in 2 of 3 masters. Bold doesn't match.");
 }

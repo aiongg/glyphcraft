@@ -96,6 +96,8 @@ blocks A and B), with their suffixed variants.
 - On OK: a glyph with that name is created holding the selected shapes; the selection in the
   original layer is replaced by one component referencing it; the new glyph is appended to the
   current Edit View tab and becomes the active glyph.
+- Ours: every master with the same shapes and node types takes part. The dialog names the masters that don't match before OK
+  and has a button for the master in use alone; those masters keep their drawing.
 
 ### 2.5 Recipes in Add Glyphs
 

@@ -99,7 +99,7 @@ impl FormView {
             error: d.error.as_deref().map(|e| crate::app::plain_text::message(e).to_string()),
             ok: d.ok_caption().to_string(),
             cancel: d.buttons[1].to_string(),
-            third: third.map(|t| (t.id.to_string(), t.caption.to_string())),
+            third: third.map(|t| (t.id.to_string(), d.third_caption().unwrap_or(t.id).to_string())),
             third_key: third.map(|t| t.key.to_string()),
             actions: d.actions.iter().map(|a| (a.id.to_string(), a.label.to_string())).collect(),
             can_confirm: d.can_confirm(),

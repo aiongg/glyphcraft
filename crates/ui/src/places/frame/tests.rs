@@ -553,6 +553,17 @@ fn search_finds_everything_by_the_words_people_use() {
     }
 }
 
+/// A command for all masters is found once by its name, and once more for the master in use.
+#[test]
+fn search_names_the_master_a_command_is_kept_to() {
+    let mut t = started();
+    crate::places::testing::go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    let names = answers(&mut t, "decompose glyph");
+    assert!(names[0].starts_with("Decompose Glyph") && !names[0].contains("Only"), "{names:?}");
+    assert_eq!(names.iter().filter(|name| name.starts_with("Decompose Glyph in ") && name.contains(" Only")).count(), 1, "{names:?}");
+    assert!(names.iter().all(|name| !name.contains("All Masters")), "{names:?}");
+}
+
 /// Words of other font editors that mean one thing here lead to it first, and a command is found by plain words too.
 #[test]
 fn search_puts_first_what_a_word_means() {

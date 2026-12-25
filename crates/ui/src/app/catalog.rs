@@ -343,6 +343,11 @@ impl Catalog {
         }
     }
 
+    /// The name of the master in use, where a command can be kept to it.
+    pub fn master(&self) -> Option<&str> {
+        self.master.as_deref()
+    }
+
     /// Whether the window with places shows, which calls things by its own names ([`names`]).
     pub fn in_places(&self) -> bool {
         self.places

@@ -22,6 +22,10 @@ pub const NAMES: &[(&str, &str)] = &[
     ("kerning.auditExceptions", "Check Kerning Exceptions"),
     ("layers.addBackupLayer", "New Version"),
     ("layers.setAlternate", "Alternate for Some Weights"),
+    ("path.makeNodeFirst", "Set Start Node"),
+    ("path.makeNodeFirstInAllMasters", "Set Start Node in All Masters"),
+    ("path.reverseContours", "Reverse Path Direction"),
+    ("path.reverseContoursForAllMasters", "Reverse Path Direction for All Masters"),
     ("window.palette", "Side Panels"),
 ];
 

@@ -7,6 +7,7 @@
 //! | `Matches` | the command takes `matchLayers` and finds the other weights itself |
 //! | `Repeats` | a `command.batch` of the same command on each of those weights |
 //! | `Adds` | a `command.batch` that adds what the command added to each of those weights (`matchAdded`) |
+//! | `Lists` | the command takes a list of masters and changes each by its own drawing, whether they match or not |
 //! | `Itself` | it goes to every weight in any case |
 //! | `Alone` | it changes the edited weight only, and its dialog says so ([`says_alone`]) |
 //!
@@ -47,6 +48,7 @@ pub enum Follows {
     Matches,
     Repeats,
     Adds,
+    Lists,
     Itself,
     Alone,
 }
@@ -88,6 +90,7 @@ const REPEATED: &[&str] = &[
     "path.harmonizeHandles",
     "path.harmonizeNodes",
     "path.loopCorner",
+    "path.makeArc",
     "path.makeInkTrap",
     "path.makeParallel",
     "path.nameContour",
@@ -121,6 +124,12 @@ const NOT_REPEATED: &[&str] = &["filter.glyphAsImage", "filter.repeatLastFilter"
 /// The commands that reach every weight without being asked.
 const ITSELF: &[&str] = &["component.setBaseGlyph", "glyph.addComponent", "glyph.componentFromSelection", "glyph.createComposite"];
 
+/// The commands that move a drawing in its own width: each master has its own, so none has to match.
+const LISTS: &[&str] = &["spacing.centerInWidth"];
+
+/// It spaces every master of the font unless it is told which.
+const AUTO_SPACE: &str = "spacing.autoSpace";
+
 /// The commands that add shapes to a letter. What they add is the same in each weight, whatever else is drawn there.
 const ADDS: &[&str] =
     &["edit.paste", "file.importOutlines", "glyph.autotraceImage", "path.addEllipse", "path.addPath", "path.addRectangle", "pixel.setPixels"];
@@ -150,6 +159,8 @@ pub fn follows(id: &str) -> Option<Follows> {
         Some(Follows::Repeats)
     } else if ADDS.contains(&id) {
         Some(Follows::Adds)
+    } else if LISTS.contains(&id) {
+        Some(Follows::Lists)
     } else if ALONE.contains(&id) || (takes_param(spec, "layer") && ALONE_AREAS.iter().any(|area| id.starts_with(area))) {
         Some(Follows::Alone)
     } else {
@@ -249,6 +260,9 @@ fn stay(font: &Font, command: &str, params: &mut Value, built: bool) {
 pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
     if let Some(every) = adding(app, command) {
         return Some(every);
+    }
+    if command.id == AUTO_SPACE {
+        return space_one(app, command);
     }
     let mut left = Vec::new();
     let other = |id: &str, params: &Map<String, Value>| if on(app) { spread(app, id, params, &mut left) } else { None };
@@ -380,6 +394,18 @@ fn added_to(font: &Font, id: &str, params: &Map<String, Value>) -> Vec<String> {
     names
 }
 
+/// Auto Space for the master in use, in Edit with the switch off. `None` leaves it to every master, as elsewhere.
+fn space_one(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
+    let in_edit = app.places.as_ref().is_some_and(|places| places.active().place == crate::places::edit::DEF.id);
+    if !in_edit || on(app) || command.params.get("masters").is_some() {
+        return None;
+    }
+    let (master, _) = super::every_master::in_use(app)?;
+    let mut params = command.params.as_object().cloned().unwrap_or_default();
+    params.insert("masters".into(), json!([master]));
+    Some(Everywhere { command: CommandRef::with_params(command.id.clone(), Value::Object(params)), left_out: Vec::new() })
+}
+
 fn batch(label: &str, steps: &[(String, Map<String, Value>)]) -> CommandRef {
     let steps: Vec<Value> = steps.iter().map(|(id, params)| json!({ "command": id, "params": params })).collect();
     CommandRef::with_params(BATCH, json!({ "label": label, "steps": steps }))
@@ -428,9 +454,30 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
             }));
             Some(steps)
         }
+        Follows::Lists if stays(params) => None,
+        Follows::Lists => {
+            let font = app.session.interaction_start().or_else(|| app.session.font().ok())?;
+            let own = params.get("layer")?.as_str()?;
+            if !font.masters.iter().any(|master| master.id == own) {
+                return None;
+            }
+            let glyphs: Vec<_> = glyphs_in(params).filter_map(|name| font.glyph(name)).collect();
+            let drawn = |id: &str| glyphs.iter().any(|glyph| glyph.layers.iter().any(|layer| layer.id == id));
+            let masters: Vec<&str> = font.masters.iter().map(|master| master.id.as_str()).filter(|id| drawn(id)).collect();
+            let mut params = params.clone();
+            params.remove("layer");
+            params.insert("layers".into(), json!(masters));
+            Some(vec![(id.to_string(), params)])
+        }
         // A step that adds takes its whole batch along ([`adding`]).
         Follows::Adds | Follows::Itself | Follows::Alone => None,
     }
+}
+
+/// The glyphs that `params` name.
+pub(super) fn glyphs_in(params: &Map<String, Value>) -> impl Iterator<Item = &str> {
+    let listed = params.get("glyphs").and_then(Value::as_array).into_iter().flatten();
+    params.get("glyph").into_iter().chain(listed).filter_map(Value::as_str)
 }
 
 /// Whether `params` name an intermediate layer or an alternate, in the window with places: what only moves or reshapes

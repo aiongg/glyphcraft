@@ -156,6 +156,10 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   - With nothing picked, or with a trash can that is off, the key does nothing and never goes on to the canvas; the command
     Delete says so. Don't read Delete in a panel yourself. A command that names what it deletes, as Delete in All Masters,
     always runs on the canvas from a menu or Search.
+- **All masters.** A command that changes how a glyph is built goes to every master that matches by itself: send it for the
+  layer in hand and no more. For one master alone send `matchLayers: false` with it. A button for such a command takes
+  `IconButton::reach` or `HeadIcon::only`, so that Alt and a right click offer the master in use. A new command that builds gets
+  a line in `crates/engine/src/cmd/every_master.rs`.
 - **A panel nobody built into a place** opens in a window of its own from its command (the menu bar, Search, `cx.fire`)
   and closes by its cross, Escape or Close. While your place lends the same panel room, the command opens no second one.
 - **If the engine lacks something, leave the control out** and note it.

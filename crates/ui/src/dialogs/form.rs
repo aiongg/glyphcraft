@@ -213,6 +213,18 @@ impl OpenDialog {
         self.third.filter(|t| self.fields.iter().any(|f| f.key == t.key))
     }
 
+    /// The caption of the third button.
+    pub fn third_caption(&self) -> Option<&str> {
+        let third = self.third()?;
+        if !third.caption.is_empty() {
+            return Some(third.caption);
+        }
+        match &self.fields.iter().find(|f| f.key == third.key)?.kind {
+            Kind::Choice { choices, labels } => labels.get(choices.iter().position(|choice| choice == third.value)?).map(String::as_str),
+            _ => None,
+        }
+    }
+
     /// The OK button's caption; empty for the common OK.
     pub fn ok_caption(&self) -> &'static str {
         self.third().and_then(|t| t.ok_caption).unwrap_or(self.buttons[0])
@@ -907,7 +919,7 @@ pub fn inspect(app: &GlyphCraftApp) -> Value {
     captions.insert("ok".into(), json!(ok));
     let mut buttons = vec![json!("ok")];
     if let Some(t) = d.third() {
-        captions.insert(t.id.into(), json!(t.caption));
+        captions.insert(t.id.into(), json!(d.third_caption().unwrap_or(t.id)));
         buttons.push(json!(t.id));
     }
     captions.insert("cancel".into(), json!(cancel));
