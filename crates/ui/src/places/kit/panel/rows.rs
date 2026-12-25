@@ -611,7 +611,9 @@ impl<'a> LayerRow<'a> {
             turn = rename(ui, name, self.name).or(turn);
         } else {
             let ink = if seen { look.text } else { look.text.gamma_multiply(part::HIDDEN) };
-            cut = super::super::write_line(ui, name.left_center(), self.name, font(part::TEXT), ink, name.width());
+            // The drawing that goes into the font stands out among its parts, its versions and its background.
+            let face = if self.export.is_some() { bold(part::TEXT) } else { font(part::TEXT) };
+            cut = super::super::write_line(ui, name.left_center(), self.name, face, ink, name.width());
         }
         self.dropped(ui, rect);
         (if cut || !self.key.is_empty() { tip(ui, response, self.name, self.key) } else { response }, turn)
