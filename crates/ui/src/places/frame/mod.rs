@@ -1809,7 +1809,7 @@ pub(crate) fn open_part(app: &mut GlyphCraftApp, wanted: PartAt) {
         places.go_at(app, second, EDIT, &json!({ "glyph": &*wanted.host, "layer": wanted.layer, "tool": "select" }), None);
         // As from any press in a place that leads to drawing.
         if let Some(from) = from.filter(|from| places.returns_to(second, from)) {
-            places.back = Some((second, from));
+            places.back = places.slot(second).map(|slot| (slot.id, from));
         }
         second
     });

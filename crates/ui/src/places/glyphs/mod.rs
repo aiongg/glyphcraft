@@ -502,7 +502,7 @@ impl Glyphs {
     /// first.
     pub(in crate::places) fn add_wishes(plan: &Plan, tag: &'static str, cx: &mut PlaceCx<'_>) {
         if !plan.wishes.is_empty() {
-            let how = json!({ "text": plan.text(), "onExisting": "keep", "keepNames": plan.keeps_names(), "joins": true });
+            let how = json!({ "text": plan.text(), "onExisting": "keep", "keepNames": plan.keeps_names(), "joins": true, "ligatures": true });
             cx.ask(tag, "glyph.addGlyphs", how);
         }
     }
@@ -772,7 +772,9 @@ impl Glyphs {
         let mut lead = names.first().cloned();
         while names.is_empty() {
             let Some((before, led)) = self.past.pop() else { return false };
-            names = before.into_iter().filter(|n| there(n)).collect();
+            // Another letter can have the name of a removed one now.
+            let mut seen = HashSet::new();
+            names = before.into_iter().filter(|n| there(n) && seen.insert(Arc::clone(n))).collect();
             lead = if names.contains(&led) { Some(led) } else { names.first().cloned() };
         }
         let Some(lead) = lead else { return false };

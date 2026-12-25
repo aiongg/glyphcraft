@@ -740,14 +740,14 @@ pub struct Session {
     active: Option<usize>,
     journal: Vec<(String, Value)>,
     depth: u32,
+    /// What became of the fonts, for the host ([`font_changes`]).
+    font_changes: font_changes::Changes,
     /// What the edits of the running command removed or unlinked of the hints and links on nodes that went.
     pub(crate) upkeep: Upkeep,
     /// While a step of several edits runs that may put layers back as they were: the document's id and its font before the step.
     /// What names nodes from outside their layer follows them once from there ([`Session::with_hold`]), since a layer that is
     /// put back can't bring back the link that a guide lost to it.
     hold: Option<(u64, Arc<Font>)>,
-    /// What became of the fonts, for the host ([`font_changes`]).
-    font_changes: font_changes::Changes,
     /// What the running command wrote to files or took back from them ([`Session::note_file`]).
     saves: Vec<SavedFont>,
     untitled: u32,
@@ -1112,10 +1112,10 @@ impl Session {
                 doc.note_renames(&renames);
             }
         }
-        self.upkeep.extend(upkeep);
         if !renames.is_empty() {
             self.font_changes.renamed(doc.id, &renames);
         }
+        self.upkeep.extend(upkeep);
         match &mut self.batch {
             Some(batch) => batch.changed(doc.id, before, revision, &renames),
             None => {
@@ -1183,9 +1183,10 @@ impl Session {
         Ok(())
     }
 
-    /// The edit just made took the place of the whole font: what stands in one of its lists now need not be what stood there.
-    pub(crate) fn replaced_the_font(&mut self) {
-        let Some(id) = self.active().map(|doc| doc.id) else { return };
+    /// The edit just made took the place of the whole font `before`: what stands in one of its lists now need not be what stood
+    /// there. An edit that changed nothing made no step, and the newest one is another's.
+    pub(crate) fn replaced_the_font(&mut self, before: &Arc<Font>) {
+        let Some(id) = self.active().filter(|doc| !Arc::ptr_eq(&doc.font, before)).map(|doc| doc.id) else { return };
         match &mut self.batch {
             Some(batch) => batch.before.iter_mut().filter(|b| b.doc == id).for_each(|b| b.one_edit = false),
             None => {
@@ -1726,9 +1727,9 @@ impl Session {
         let macros = self.extensions.macros_revision;
         let _modules = extensions::ModuleScope::enter(&self.extensions);
         self.depth = 1;
+        self.font_changes.begin_command();
         self.upkeep = Upkeep::default();
         self.hold = None;
-        self.font_changes.begin_command();
         self.saves.clear();
         self.dropped_steps.clear();
         self.elsewhere = false;
@@ -1782,8 +1783,11 @@ impl Session {
                 for message in dropped {
                     self.events.error(&message);
                 }
-                // A preview is told with the font its interaction began from.
-                if record && let Some((before, ..)) = &snapshot {
+                // A preview is told with the font its interaction began from, a step of a host's `one_step` with the whole of it.
+                if record
+                    && self.batch.is_none()
+                    && let Some((before, ..)) = &snapshot
+                {
                     let kind = match id {
                         "edit.undo" => ChangeKind::Undo,
                         "edit.redo" => ChangeKind::Redo,

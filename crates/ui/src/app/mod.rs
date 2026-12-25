@@ -106,6 +106,8 @@ pub struct ViewState {
     pub state: glyphcraft_window::State,
     /// What the window shows where, as the places said last (`Places::arranged`).
     pub layout: glyphcraft_window::Layout,
+    /// What the letters that are selected in Edit can be joined to.
+    pub ligatures: crate::places::edit::ligature::Offers,
     /// The current tool's id (`glyphcraft_tools::TOOLS`).
     pub tool: &'static str,
     /// The tool each rail slot showed last.
@@ -249,6 +251,7 @@ impl Default for ViewState {
         ViewState {
             state: Default::default(),
             layout: Default::default(),
+            ligatures: Default::default(),
             tool: "select",
             tools_last_used: Tracked::default(),
             glyph: None,

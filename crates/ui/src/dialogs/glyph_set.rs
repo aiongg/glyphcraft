@@ -82,13 +82,14 @@ fn add_fields(_: &Session) -> Vec<Field> {
     )]
 }
 
-/// The given parameters, asking about names the font has already unless they say what becomes of those: `onExisting` is a
+/// The given parameters, with a rule for each ligature that is added, and asking about names the font has already unless they say what becomes of those: `onExisting` is a
 /// target of the dialog, so the selection never becomes one.
 fn add_given(_: &Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let mut m = p.clone();
     if !m.get("onExisting").is_some_and(Value::is_string) {
         m.insert("onExisting".into(), json!("ask"));
     }
+    m.entry("ligatures").or_insert(json!(true));
     Ok(m)
 }
 
