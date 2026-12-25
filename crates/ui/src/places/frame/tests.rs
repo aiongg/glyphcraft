@@ -150,7 +150,8 @@ fn what_is_said_of_a_font_stays_with_it() {
         [("glyph.removeGlyph", json!({"glyphs": ["nowhere"]}), false), ("file.saveAs", json!({"path": "/nowhere/at/all.glyphs"}), true)]
     {
         t.app.sent.push(crate::app::Msg::run(command, params));
-        t.frames(2);
+        // "Saving…" stands before a save is done.
+        t.frames(4);
         assert!(about_the_first(&mut t), "{command}");
         t.app.sent.push(crate::app::Msg::run("file.new", json!({})));
         t.frames(2);

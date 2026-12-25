@@ -26,6 +26,15 @@ fn has_text(fixture: &Fixture, text: &str) -> bool {
     fixture.texts().iter().any(|painted| painted.text == text)
 }
 
+/// Whether each run of `text` is cut, in the order they are painted. The fixture knows only the cuts craft makes itself.
+fn cuts(fixture: &mut Fixture, text: &str) -> Vec<bool> {
+    let cut = |shape: &egui::Shape| match shape {
+        egui::Shape::Text(run) if run.galley.job.text == text => Some(run.galley.elided),
+        _ => None,
+    };
+    fixture.frame_shapes().iter().filter_map(cut).collect()
+}
+
 #[test]
 fn a_dragged_number_is_one_step_that_begins_and_ends_and_a_typed_one_is_entered_at_once() {
     let (mut fixture, given) = shown(|ui| {
@@ -47,14 +56,13 @@ fn a_dragged_number_is_one_step_that_begins_and_ends_and_a_typed_one_is_entered_
 #[test]
 fn a_number_in_a_narrow_field_is_not_cut_and_its_sign_gives_way() {
     for (value, words) in [(26.0, "26"), (1032.0, "1032"), (-1032.0, "\u{2212}1032")] {
-        let (fixture, _) = shown(move |ui| {
+        let (mut fixture, _) = shown(move |ui| {
             let mut pane = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_size(ui.max_rect().min, vec2(208.0, 100.0))));
             let [rect, ..] = three(&mut pane);
             assert_eq!(rect.width(), 64.0);
             Number::new("Width", Some(value)).letter("W").show(&mut pane, rect)
         });
-        let number = fixture.texts().iter().find(|painted| painted.text == words).unwrap();
-        assert!(!number.elided, "{words}");
+        assert_eq!(cuts(&mut fixture, words), [false], "{words}");
         assert_eq!(has_text(&fixture, "W"), value > 0.0, "{words}");
     }
 }
@@ -106,19 +114,18 @@ fn the_unit_of_a_number_gives_way_to_its_arrows() {
 #[test]
 fn a_name_that_is_cut_stands_whole_at_the_pointer() {
     let long = "uni066E.fina.connected-to-the-following-letter";
-    for (name, told) in [(long, 1), ("alef", 1)] {
+    for (name, painted) in [(long, &[true, false][..]), ("alef", &[false][..])] {
         let (mut fixture, _) = shown(move |ui| {
             let rect = one(ui);
             super::super::lay_line(ui, rect.left_center(), name, crate::places::tokens::font(part::TEXT), Look::of(ui).text, 80.0);
             Some(rect)
         });
-        let whole = |fixture: &Fixture| fixture.texts().iter().filter(|painted| painted.text == name && !painted.elided).count();
         let at = fixture.texts()[0].rect.center();
         fixture.frame(vec![egui::Event::PointerMoved(at)]);
         for _ in 0..120 {
             fixture.frame(Vec::new());
         }
-        assert_eq!(whole(&fixture), told, "{name}");
+        assert_eq!(cuts(&mut fixture, name), painted, "{name}");
     }
 }
 
