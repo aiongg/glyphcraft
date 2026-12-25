@@ -225,7 +225,7 @@ mod tests {
         fields.asked.extend(["date".to_string(), "vendorID".to_string()]);
         fields.answer(&Err("font.info.set: no date".to_string()));
         fields.answer(&Ok(json!({})));
-        assert_eq!(fields.fault, Some(("date".to_string(), "no date".to_string())));
+        assert_eq!(fields.fault, Some(("date".to_string(), "font.info.set: no date".to_string())));
         fields.answer(&Err("nobody asked".to_string()));
         assert_eq!(fields.fault.map(|(key, _)| key).as_deref(), Some("date"));
     }

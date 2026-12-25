@@ -14,6 +14,8 @@ use super::add::Adding;
 use super::rename::Renaming;
 use super::rules::Smart;
 use super::{Glyphs, GlyphsWords};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::dialogs::windows;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Text, in_dialog_room};
@@ -72,10 +74,11 @@ pub(in crate::places) fn paper<R>(ui: &mut Ui, margin: i8, add: impl FnOnce(&mut
     frame.show(ui, show).inner
 }
 
-/// Says why the engine did not do what the dialog asked for.
+/// Says why the engine did not do what the dialog asked for, in the language of the window.
 pub(in crate::places) fn refusal(ui: &mut Ui, why: &str) {
     let look = Look::of(ui);
-    let laid = ui.painter().layout(why.to_string(), font(part::TEXT), look.bad, ui.available_width());
+    let why = plain_text::refusal(&Tongue::of(ui), why, None);
+    let laid = ui.painter().layout(why, font(part::TEXT), look.bad, ui.available_width());
     let rect = ui.allocate_space(laid.size()).1;
     ui.painter().galley(rect.min, laid, look.bad);
 }

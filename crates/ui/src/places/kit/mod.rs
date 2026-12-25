@@ -27,6 +27,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use craft::host::Host;
+use craft::i18n::{CalendarDate, DateStyle, DateTime, Lang};
 use craft::ui::runtime::env::Env;
 use egui::{Id, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo};
 
@@ -51,6 +53,22 @@ craft::ui::words! {
 /// `name` with `value` after it, as a control that holds a value is called.
 pub fn named(ui: &Ui, name: &str, value: &str) -> String {
     Env::of(ui).words::<KitWords>().named.fill(&[("name", name), ("value", value)])
+}
+
+/// `written`, a day with or without a time (`2026-12-24`, `2026-12-24 08:30`), as the region of the window writes it. In
+/// English it stays as it is, and so does what is no date.
+pub fn date(host: &Host, written: &str) -> String {
+    let read = || {
+        let i18n = host.i18n().filter(|_| host.lang() != Lang::EN)?;
+        let mut parts = written.get(..10)?.splitn(3, '-');
+        let date = CalendarDate::new(parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?)?;
+        let time = written.get(11..16).and_then(|time| time.split_once(':'));
+        let time = time.and_then(|(hour, minute)| Some((hour.parse::<u8>().ok()?, minute.parse::<u8>().ok()?)));
+        let style = if time.is_some() { DateStyle::DATE_TIME } else { DateStyle::DATE };
+        let (hour, minute) = time.unwrap_or_default();
+        Some(i18n.dates().format(DateTime { date, hour, minute, second: 0 }, style))
+    };
+    read().unwrap_or_else(|| written.to_string())
 }
 
 /// The most words [`key`] keeps; the next one starts over.

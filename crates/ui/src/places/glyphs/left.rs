@@ -4,7 +4,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Color32, Key, Rect, Response, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::language_list::folded;
@@ -12,7 +12,8 @@ use serde_json::json;
 
 use super::add::Source;
 use super::data::{self, Cover, FOUND as FOUND_MOST, Item, Set, Wish};
-use super::{Glyphs, GlyphsWords, fill};
+use super::{Glyphs, GlyphsWords};
+use crate::app::notices::counted;
 use crate::app::sidebar::path_value;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
@@ -158,15 +159,16 @@ impl Glyphs {
     fn pane_act(&mut self, what: &str, ui: &Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
         match what {
             // Several chosen letters are the set; else one types or pastes them.
-            "set" if self.picked.len() > 1 => self.make_set(words.new_set.as_str(), cx),
+            "set" if self.picked.len() > 1 => self.make_set(GlyphsWords::english().new_set.as_str(), cx),
             // A language or a ready-made set that shows gives the new set its glyphs and its name.
             "set" if matches!(self.show.set, Set::Language(_) | Set::Ready(_)) && self.show.find.trim().is_empty() => {
                 let names: Vec<Arc<str>> = self.grid.items().map(|item| Arc::clone(item.name())).collect();
                 let kinds = Env::of(ui).words::<LetterWords>();
-                let name = self.set_name(&self.show.set, words, &kinds);
-                Self::make_set_of(&names, Some(&name), words.new_set.as_str(), cx);
+                // What is kept is in English.
+                let name = self.set_name(&self.show.set, words, &kinds, &Tongue::default());
+                Self::make_set_of(&names, Some(&name), GlyphsWords::english().new_set.as_str(), cx);
             }
-            "set" => Self::make_set_of(&[], None, words.new_set.as_str(), cx),
+            "set" => Self::make_set_of(&[], None, GlyphsWords::english().new_set.as_str(), cx),
             "smart" => self.open_smart(cx),
             "languages" => self.open_add(Source::Languages),
             "delete" => {
@@ -247,7 +249,8 @@ impl Glyphs {
             let names = plain.take(2).map(|e| Arc::clone(&e.name)).collect();
             let set = Set::Kind(*kind);
             let on = self.shows(&set);
-            row(ui, set, kinds.kind(*kind), kinds.kind(*kind), range.len(), names, on);
+            let id = kit::key(ui, kinds.kind(*kind));
+            row(ui, set, &id, kinds.kind(*kind), range.len(), names, on);
         }
         if let Some(set) = go {
             self.turn_set(set, ui);
@@ -275,12 +278,13 @@ impl Glyphs {
             panel::list(ui, |ui| {
                 for (set, name, icon, count) in rows {
                     let quiet = count.to_string();
-                    let (mut response, _) = Row::new(("state", name), name).icon(icon).quiet(&quiet).on(self.shows(&set)).show(ui);
+                    let id = kit::key(ui, name);
+                    let (mut response, _) = Row::new(("state", &*id), name).icon(icon).quiet(&quiet).on(self.shows(&set)).show(ui);
                     if set == Set::Missing && response.hovered() && !self.known.followed().is_empty() {
-                        response = response.on_hover_text(self.known.followed_names());
+                        response = response.on_hover_text(self.known.followed_names(&Tongue::of(ui)));
                     }
                     if set == Set::Stale {
-                        let update = fill(words.set_right.as_str(), "count", &count.to_string());
+                        let update = counted(&Tongue::of(ui), &words.set_right, count);
                         let menu = [MenuRow::new("right", update)];
                         right |= panel::context_menu(ui, &response, name, &menu).is_some();
                     }
@@ -386,7 +390,7 @@ impl Glyphs {
         }
         match asked {
             Some(("change", path, _)) => self.change_set(&path, cx),
-            Some(("keep", path, to)) => self.move_set(&path, to, ui, cx),
+            Some(("keep", path, to)) => self.move_set(&path, to, cx),
             Some(("delete", path, _)) => self.remove_set(&path, cx),
             _ => {}
         }
@@ -460,6 +464,7 @@ impl Glyphs {
         };
         let followed: Vec<String> = self.known.followed().to_vec();
         let (mut go, mut follow) = (None, None);
+        let t = Tongue::of(ui);
         let add = HeadIcon::new("add", Icon::Plus, words.add_language.as_str());
         let pressed = Section::new("glyphs.languages", words.languages.as_str()).icon(add).show(ui, cx, |ui, _| {
             panel::list(ui, |ui| {
@@ -467,11 +472,12 @@ impl Glyphs {
                     let set = Set::Language(cover.key.clone());
                     let (all, drawn) = (cover.all.len(), cover.all.len().saturating_sub(cover.undrawn));
                     let quiet = share(drawn, all);
-                    let (response, _) = Row::new(("language", &cover.key), &cover.name).quiet(&quiet).on(self.shows(&set)).show(ui);
+                    let name = t.name(&cover.name);
+                    let (response, _) = Row::new(("language", &cover.key), &name).quiet(&quiet).on(self.shows(&set)).show(ui);
                     bar(ui, &response, drawn, all);
                     let is = followed.contains(&cover.key);
                     let menu = [MenuRow::new("follow", if is { words.remove_language.as_str() } else { words.follow.as_str() })];
-                    if panel::context_menu(ui, &response, &cover.name, &menu).is_some() {
+                    if panel::context_menu(ui, &response, &name, &menu).is_some() {
                         follow = Some((cover.key.clone(), !is));
                     }
                     if response.clicked() {

@@ -10,7 +10,9 @@ use glyphcraft_model::glyphdata::validate;
 use glyphcraft_model::{Font, MAX_NAME_LEN};
 use serde_json::{Value, json};
 
-use super::{Glyphs, dialog, fill, strings};
+use super::{Glyphs, dialog, strings};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, DialogPress};
 use crate::places::kit::{self, Icon, icon};
@@ -27,7 +29,7 @@ craft::ui::words! {
         taken: "glyphcraftRenameGlyphs.taken" = "Name taken";
         bad_name: "glyphcraftRenameGlyphs.badName" = "Invalid name";
         cancel: "glyphcraftRenameGlyphs.cancel" = "Cancel";
-        rename: "glyphcraftRenameGlyphs.rename" = "Rename {count} Glyphs";
+        rename: count "glyphcraftRenameGlyphs.rename" = "Rename {n} Glyphs" | "Rename {n} Glyphs";
     }
 }
 
@@ -140,7 +142,7 @@ impl Glyphs {
         let count = new.unwrap_or_default().iter().filter(|one| *one.from != *one.to).count();
         let wrong = new.is_none_or(|new| new.iter().any(|one| one.wrong.is_some()));
         let off = count == 0 || wrong || renaming.waits;
-        let main = fill(words.rename.as_str(), "count", &count.to_string());
+        let main = counted(&Tongue::of(ui), &words.rename, count);
         let Renaming { find, replace, regex, begun, new, refused, .. } = &mut *renaming;
         let (done, closed) = dialog::show(ui, "glyphs.rename", words.title.as_str(), WIDE, |ui| {
             let mut done = Done::default();

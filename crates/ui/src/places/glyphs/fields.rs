@@ -6,12 +6,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_model::{Font, Glyph};
 use glyphcraft_spacing::{Field, derives_metrics, effective_key, glyph_metric};
 use serde_json::{Value, json};
 
 use super::pane::KindOf;
 use super::{GlyphsWords, fill, strings};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::space::links::{self, Edge, Entered, Links};
 use crate::places::edit::space::sides::sum;
@@ -112,11 +115,11 @@ pub fn batch(label: &str, steps: &[Value]) -> CommandRef {
     CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))
 }
 
-/// The names of `letters`' undo step.
+/// The name of the undo step of `names`; `words` are the English ones.
 pub fn label_of(names: &[Arc<str>], doc: &Doc, words: &GlyphsWords) -> String {
     let who = match names {
         [one] => doc.show(one),
-        many => fill(words.letters.as_str(), "count", &many.len().to_string()),
+        many => counted(&Tongue::default(), &words.letters, many.len()),
     };
     fill(words.space_of.as_str(), "letter", &who)
 }
@@ -256,7 +259,7 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
     let doc = Rc::clone(&cx.view.doc);
     let font = &doc.font;
     let Some(weight) = cx.view.weight().cloned() else { return };
-    let label = label_of(names, &doc, words);
+    let label = label_of(names, &doc, &GlyphsWords::english());
     let from = Start::of(names, cx);
     let all = &from.links;
     let side = if field == Field::Left { Side::Left } else { Side::Right };
@@ -325,14 +328,14 @@ pub fn set_group(names: &[Arc<str>], side: Side, text: &str, cx: &mut PlaceCx<'_
     p28_groups::put(cx, names, side, &group.map_or(Pick::Out, |group| Pick::Into(group.to_string())));
 }
 
-pub fn set_kind(names: &[Arc<str>], kind: KindOf, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
+pub fn set_kind(names: &[Arc<str>], kind: KindOf, cx: &mut PlaceCx<'_>, _: &GlyphsWords) {
     let (category, case) = kind.kept();
     let names = strings(names);
     let steps = [
         step("glyph.setCategory", json!({ "glyphs": names, "category": category })),
         step("glyph.setCase", json!({ "glyphs": names, "case": case })),
     ];
-    cx.edit(batch(words.kind.as_str(), &steps));
+    cx.edit(batch(GlyphsWords::english().kind.as_str(), &steps));
 }
 
 pub fn set_script(names: &[Arc<str>], text: &str, cx: &mut PlaceCx<'_>) {

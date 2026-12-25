@@ -15,8 +15,10 @@ use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::data::{self, OwnSet, Set};
-use super::{Glyphs, GlyphsWords, dialog, fill};
+use super::{Glyphs, GlyphsWords, dialog};
+use crate::app::notices::counted;
 use crate::app::sidebar::path_value;
+use crate::app::tongue::Tongue;
 use crate::dialogs::sidebar_filters::new_set_name;
 use crate::places::kit::panel::{self, Button, Choice, DialogPress, IconButton, List, Segment, Text};
 use crate::places::kit::{self, Icon};
@@ -579,7 +581,7 @@ impl Glyphs {
             smart.found = Some(Found { font, tree: smart.tree.clone(), count });
         }
         let line = match &smart.found {
-            Some(found) if read => fill(glyphs.letters.as_str(), "count", &found.count.to_string()),
+            Some(found) if read => counted(&Tongue::of(ui), &glyphs.letters, found.count),
             _ => String::new(),
         };
         let day = self.known.facts.day.clone().unwrap_or_else(|| LONG_AGO.to_string());
@@ -626,13 +628,13 @@ impl Glyphs {
             return None;
         }
         if press == Some(DialogPress::Main) && !off {
-            return self.keep_smart(smart, ui, cx);
+            return self.keep_smart(smart, cx);
         }
         Some(smart)
     }
 
     /// Makes the set, or changes it. The dialog waits for the answer; `None` where it need not.
-    fn keep_smart(&mut self, mut smart: Box<Smart>, ui: &Ui, cx: &mut PlaceCx<'_>) -> Option<Box<Smart>> {
+    fn keep_smart(&mut self, mut smart: Box<Smart>, cx: &mut PlaceCx<'_>) -> Option<Box<Smart>> {
         let name = smart.name.trim().to_string();
         match &smart.own {
             None => {
@@ -650,7 +652,7 @@ impl Glyphs {
                 let own = OwnSet { name, path: path.clone(), names: Vec::new(), rules: Some(smart.tree.clone()) };
                 let (steps, there) = self.known.moved_set(&own);
                 self.moving = Some(there);
-                cx.ask("moved", "command.batch", json!({ "label": mine::label(ui, smart.shelf), "steps": steps }));
+                cx.ask("moved", "command.batch", json!({ "label": mine::step(smart.shelf), "steps": steps }));
             }
         }
         smart.waits = true;
