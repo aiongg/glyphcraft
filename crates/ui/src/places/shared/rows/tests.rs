@@ -173,13 +173,17 @@ fn a_place_is_never_answered_with_another_one() {
     }
 }
 
-/// The place on the second axis called wght is no weight of the row.
+/// The place on the second axis called wght is no weight of the row, though it lies between two of them: what is there in
+/// passing is the place that was asked for, and a master is none.
 #[test]
 fn an_axis_with_the_tag_of_the_row_leads_no_weight_into_it() {
-    let mut desk = Desk::new(font_at(&["wght", "wght"], &[&[400.0, 0.0], &[700.0, 0.0], &[400.0, 500.0]]));
-    let view = desk.at(&[400.0, 500.0], None);
-    assert_eq!((place(&view), view.doc.passing), ((vec![400.0, 500.0], Some("m2".into())), None));
-    assert!(view.doc.weights.iter().all(|weight| weight.location[0] != 500.0));
+    let mut desk = Desk::new(font_at(&["wght", "wght"], &[&[400.0, 0.0], &[700.0, 0.0], &[400.0, 500.0], &[700.0, 500.0]]));
+    for (at, master) in [([450.0, 500.0], None), ([400.0, 500.0], Some("m2"))] {
+        let view = desk.at(&at, None);
+        assert_eq!(view.weight().map(|w| (w.location.clone(), w.drawn.as_deref())), Some((at.to_vec(), master)));
+        assert!(view.doc.weights.iter().all(|weight| weight.location[0] != 500.0));
+        assert_eq!(view.doc.passing, master.is_none().then_some(view.weight), "{at:?}");
+    }
 }
 
 /// Only a place between two others that has no name of its own is there in passing: the strip leaves it out of its stops.

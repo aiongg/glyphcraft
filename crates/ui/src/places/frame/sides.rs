@@ -13,7 +13,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::Id;
+use serde_json::Value;
 
 use super::{Places, Slot};
 use crate::app::GlyphCraftApp;
@@ -55,9 +55,17 @@ impl Side {
     }
 }
 
+fn has(at: &Value, key: &str) -> bool {
+    at.get(key).is_some_and(|value| !value.is_null())
+}
+
+/// Whether `at` names what Edit is to open.
+pub(super) fn names(at: &Value) -> bool {
+    ["glyph", "pair", "glyphs"].into_iter().any(|key| has(at, key))
+}
+
 /// How a side stood before a change of the window.
 struct Was {
-    slot: Id,
     side: Side,
     edited: bool,
 }
@@ -102,10 +110,20 @@ impl Places {
         self.doc.as_ref().map(|_| slot.led.view(&self.store))
     }
 
-    /// The font where the Edit of a side stands, also while that is hidden.
-    pub(in crate::places) fn edit_view(&self, second: bool) -> Option<View> {
-        self.doc.as_ref()?;
-        Some(self.slot(second)?.led.view(&self.store))
+    /// Whether a side goes to Edit from a screen to open the letter that was picked there, since `at` names nothing.
+    pub(super) fn opens_pick(&self, second: bool, at: &Value) -> bool {
+        let picked = self.slot(second).is_some_and(|slot| slot.place != edit::DEF.id && slot.side.picked);
+        picked && !names(at) && !has(at, "line")
+    }
+
+    /// The font where a side stands once it shows `place` at `at` ([`Places::go_at`]) and nobody names a place on the axes. Edit
+    /// goes on where it was left, unless it is to open something, or never showed in this font. A second side that is still to
+    /// come begins where the first one stands.
+    pub(in crate::places) fn view_there(&self, second: bool, place: &str, at: &Value) -> Option<View> {
+        let doc = self.doc.as_ref()?;
+        let Some(slot) = self.slot(second) else { return self.view_of(false) };
+        let left = place == edit::DEF.id && slot.led.has_shown(doc) && !names(at) && !self.opens_pick(second, at);
+        if left { Some(slot.led.view(&self.store)) } else { self.view_of(second) }
     }
 
     /// The place of a side on the axes.
@@ -126,17 +144,21 @@ impl Places {
         let was = |places: &Places, second: bool| {
             let slot = places.slot(second)?;
             let side = Side { at: places.stand_of(second)?, glyph: places.glyph_of(second), picked: slot.side.picked };
-            Some(Was { slot: slot.id, side, edited: slot.place == edit::DEF.id })
+            Some(Was { side, edited: slot.place == edit::DEF.id })
         };
         let (first, other) = (was(self, false), was(self, true));
         let out = change(self);
         let (Some(doc), Some(first)) = (self.doc.clone(), first) else { return out };
-        for slot in std::iter::once(&mut self.first).chain(self.second.as_mut()) {
-            let own = other.as_ref().filter(|was| was.slot == slot.id).unwrap_or(&first);
-            if slot.led.is_new() {
+        // By which side it is: an arrangement makes both anew.
+        let sides = [(Some(&mut self.first), &first), (self.second.as_mut(), other.as_ref().unwrap_or(&first))];
+        for (slot, own) in sides.into_iter().filter_map(|(slot, own)| Some((slot?, own))) {
+            let edits = slot.place == edit::DEF.id;
+            if slot.led.is_new() || (edits && !slot.led.has_shown(&doc)) {
                 slot.led.begin(&doc, &own.side.glyph, &own.side.at);
             }
-            if slot.place != edit::DEF.id {
+            if edits {
+                slot.led.show(&doc);
+            } else {
                 // What Edit held is no pick of this screen's.
                 slot.side = Side { picked: own.side.picked && !own.edited, ..own.side.clone() };
             }

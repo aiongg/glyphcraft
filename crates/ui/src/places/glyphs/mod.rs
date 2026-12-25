@@ -1223,7 +1223,7 @@ impl Place for Glyphs {
         let mut of = Of::new(&thing);
         self.properties.show_in_pane(ui, &mut of, cx);
         if let Some(name) = of.to {
-            self.fall_to(&name, cx);
+            self.choose_one(&name, cx);
             self.grid.reveal = Some(name);
             ui.ctx().request_repaint();
         }

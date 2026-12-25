@@ -6,7 +6,6 @@ use glyphcraft_model::Font;
 use glyphcraft_model::axes::{self, Mapping};
 
 use super::axis::APART;
-use super::family;
 use super::fill;
 use super::lists::{Listed, Listing, MastersWords, Pick};
 use crate::places::PlaceCx;
@@ -176,9 +175,10 @@ impl Map {
         {
             return Some(row.pick.clone());
         }
-        let to = near.map_or_else(|| frame.place(p, &held), |row| row.weight.location.clone());
-        if !family::same(&to, &held) {
-            cx.move_to(Stand::new(to, None));
+        // Of two masters at one spot it is the one whose row that is.
+        let to = near.map_or_else(|| Stand::new(frame.place(p, &held), None), |row| Stand::of(&row.weight));
+        if to.clone().settled(&cx.view.doc.font) != cx.stand() {
+            cx.move_to(to);
         }
         None
     }

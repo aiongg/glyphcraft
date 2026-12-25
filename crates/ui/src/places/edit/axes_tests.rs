@@ -108,6 +108,8 @@ fn canvas(texts: &Value) -> (TestApp, Canvas, Vec<TextId>) {
     let mut t = crate::places::testing::started();
     t.app.session = optical();
     t.frames(2);
+    // The canvas is asked as one of Edit, whose line says where the window stands.
+    go(&mut t, json!({"place": "edit"}));
     let mut canvas = Canvas::default();
     pass(&mut t, |cx| {
         let doc = Rc::clone(&cx.view.doc);
@@ -485,13 +487,12 @@ fn of_several_lines_with_the_same_word_the_one_at_the_place_is_taken() {
     }
 }
 
-/// A master chosen in another place without a letter moves the line in use, whatever letter one was at there before; with none in
-/// use it moves none. A letter opened from there with a tool comes at that master.
+/// A master chosen in another place that shows instead of Edit is for that place: no line moves, and Edit shows as it was left.
+/// A letter that was picked there, or is opened from there with a tool, comes at that master.
 #[test]
-fn a_master_chosen_in_another_place_is_for_the_line_in_use() {
+fn a_master_chosen_in_another_place_moves_no_line() {
     let line = |at: [f64; 2]| json!({"text": "no", "size": 30.0, "weight": {"name": "", "at": at, "axes": true}});
     let texts = json!({"texts": PLACES.map(line)});
-    let there = |first: [f64; 2]| [first, PLACES[1], PLACES[2]].map(|at| at.to_vec()).to_vec();
     for (none, pressed, tool) in [(false, "", ""), (false, "n", ""), (true, "", ""), (true, "", "space"), (true, "", "kern"), (false, "", "space")] {
         let mut t = opened(optical(), &texts, json!({"glyph": "n"}));
         if none {
@@ -509,11 +510,9 @@ fn a_master_chosen_in_another_place_is_for_the_line_in_use() {
         let at = if tool.is_empty() { json!({"place": "edit"}) } else { json!({"place": "edit", "tool": tool, "glyph": "n", "fit": false}) };
         go(&mut t, at);
         t.frames(8);
-        let moves = !none && tool.is_empty();
-        assert_eq!(lines(&t), there(if moves { PLACES[1] } else { PLACES[0] }), "none in use: {none}, pressed: {pressed}, tool: {tool}");
-        if moves || !tool.is_empty() {
-            assert_eq!(window(&t), PLACES[1], "none in use: {none}, tool: {tool}");
-        }
+        assert_eq!(lines(&t), PLACES, "none in use: {none}, pressed: {pressed}, tool: {tool}");
+        let opens = !pressed.is_empty() || !tool.is_empty();
+        assert_eq!(window(&t), PLACES[usize::from(opens)], "none in use: {none}, pressed: {pressed}, tool: {tool}");
     }
 }
 

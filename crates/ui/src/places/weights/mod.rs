@@ -597,8 +597,7 @@ impl Place for Weights {
                             self.select_weight(to, cx);
                         }
                     } else {
-                        let fault = self.faults.of(&cx.glyph);
-                        let list = columns::of(cx, self.show == Show::Every, self.place_shown(), fault.as_deref());
+                        let list = self.columns(cx);
                         let to = self.column_at(&list, cx).and_then(|now| list.get(now.checked_add_signed(by)?));
                         if let Some(column) = to {
                             self.select_column(column, cx);

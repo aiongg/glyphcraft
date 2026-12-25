@@ -1049,7 +1049,7 @@ fn a_condensed_drawing_is_named_as_itself_in_the_row() {
     t.app.session.execute("font.master.set", &json!({"masters": [{"id": "m03"}], "name": "Condensed"})).unwrap();
     t.frames(3);
     go(&mut t, json!({"place": "edit", "glyph": "n", "axes": {"wdth": 75}}));
-    assert_eq!(*t.app.places.as_ref().unwrap().doc.as_ref().unwrap().names, ["Condensed", "Bold"]);
+    assert_eq!(*t.app.places.as_ref().unwrap().view_of(false).unwrap().doc.names, ["Condensed", "Bold"]);
 }
 
 /// Bold has a shape more than Regular: in every place but Edit a sign stands at it. A press holds Bold and shows on the

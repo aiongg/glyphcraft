@@ -138,7 +138,7 @@ impl Weights {
 
     /// The held letter as one sees it here: in its word, while the word shows.
     pub(super) fn as_seen(&mut self, cx: &PlaceCx<'_>) -> Seen {
-        let (layer, place) = if self.mode == Mode::Masters { (None, None) } else { self.selected_drawing(cx) };
+        let (layer, place) = self.selected_drawing(cx);
         let mut seen = Seen { layer: layer.filter(|_| self.mode == Mode::Letter), place, ..Seen::letter(&cx.glyph) };
         if self.mode != Mode::Word || self.word(cx).get(self.at) != Some(&cx.glyph) {
             return seen;

@@ -240,17 +240,14 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     }
 }
 
-/// The place on the axes that `axes` and `weight` of `places.go` ask for, from where the side stands. Edit goes on from the
-/// place of its own line. `weight` counts in the row that goes through the place `axes` names.
+/// The place on the axes that `axes` and `weight` of `places.go` ask for, from where the side would stand without them
+/// ([`Places::view_there`]). `weight` counts in the row that goes through the place `axes` names.
 fn asked_place(places: &Places, p: &Value, place: &str, second: bool) -> Result<Option<Stand>, String> {
     let (axes, weight) = (p.get("axes"), p.get("weight").and_then(Value::as_u64));
     if axes.is_none() && weight.is_none() {
         return Ok(None);
     }
-    // A second side that is still to come begins where the first one stands.
-    let second = second && places.second.is_some();
-    let own = places.edit_view(second).filter(|_| place == super::edit::DEF.id);
-    let mut view = own.or_else(|| places.view_of(second)).ok_or("no font is open")?;
+    let mut view = places.view_there(second, place, p).ok_or("no font is open")?;
     let mut to = view.weight().map(Stand::of).ok_or("the font has no weights")?;
     if let Some(at) = axes {
         let at = at.as_object().ok_or("`axes` must be an object of numbers by axis tag")?;

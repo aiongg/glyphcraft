@@ -323,6 +323,11 @@ impl Lists {
         }
     }
 
+    /// Selects the row of the master `id` and moves nothing.
+    pub(super) fn mark(&mut self, id: &str, cx: &PlaceCx<'_>) {
+        (self.master, self.at) = (Some(id.to_string()), Some(cx.stand()));
+    }
+
     /// Selects a master or a style, and holds its place.
     pub fn pick(&mut self, cx: &mut PlaceCx<'_>, pick: &Pick, listing: &Listing) {
         match pick {
@@ -580,7 +585,8 @@ impl Weights {
                 let at = |nth: usize| listing.styles.get(nth).and_then(|row| if let Pick::Style(i) = row.pick { Some(i) } else { None });
                 // The place in the font, which may have settings of variable fonts between the styles.
                 let Some((from, there)) = at(from).zip(at(to)) else { return };
-                self.lists.style = there;
+                // The dragged one is selected, though one stands elsewhere.
+                (self.lists.style, self.lists.at) = (there, Some(cx.stand()));
                 let params = json!({ "instances": [{ "index": from }], "toIndex": there });
                 cx.edit(batch(words.order_styles.as_str(), vec![step("font.instance.reorder", params)]));
             }

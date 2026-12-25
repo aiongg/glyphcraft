@@ -727,6 +727,8 @@ impl PlaceCx<'_> {
 
     fn pick_letter(&mut self, name: &str, one: bool) {
         if self.view.doc.font.glyph(name).is_none() {
+            // Edit has nothing to open for what the font lacks, and the letter before is no longer the choice.
+            self.picked &= self.edits;
             return;
         }
         if !self.edits {

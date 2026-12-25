@@ -593,7 +593,7 @@ impl Weights {
                 if opens {
                     self.open_drawing(cx, &id);
                 } else {
-                    cx.move_to_master(&id);
+                    self.select_master(&id, cx);
                 }
             }
             Some(Turn::Do("check", _)) => {

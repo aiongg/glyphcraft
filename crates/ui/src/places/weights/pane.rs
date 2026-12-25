@@ -8,7 +8,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
-use super::columns::{self, Source};
+use super::columns::Source;
 use super::faults::{Fault, Flaw, What};
 use super::{Weights, WeightsWords, edit, fill};
 use crate::places::edit::missing::MissingWords;
@@ -123,9 +123,8 @@ impl Weights {
     /// What one can do with the letter over all weights.
     fn this_letter(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
         let held = Arc::clone(&cx.glyph);
-        let mut all = columns::of(cx, true, None, None);
-        let here = self.column_at(&all, cx).map(|at| all.swap_remove(at));
-        let at = cx.view.at(self.row_at(cx));
+        let here = self.held_column(cx);
+        let at = here.as_ref().map_or_else(|| cx.view.clone(), |column| Weights::view_at(column, cx));
         cx.section(ui, "letter", words.this_letter.as_str(), None, false, |ui, cx| {
             match here.as_ref().map(|c| (&c.source, &c.weight)) {
                 Some((Source::Between, weight)) if !cx.view.doc.font.axes.is_empty() => {
@@ -145,7 +144,7 @@ impl Weights {
                 }
                 _ => {}
             }
-            let name = at.weight().map(|w| w.name.clone()).unwrap_or_default();
+            let name = here.as_ref().map(|column| &column.weight).or(at.weight()).map(|w| w.name.clone()).unwrap_or_default();
             let text = fill(words.same_width.as_str(), "weight", &name);
             if kit::row(ui, None, &text, "", false).clicked() {
                 self.finish(cx);

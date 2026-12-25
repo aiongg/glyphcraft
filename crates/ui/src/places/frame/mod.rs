@@ -614,7 +614,7 @@ impl Places {
         }
         self.settle(app);
         let Some(slot) = self.slot(second) else { return };
-        let (enters, picked) = (slot.place != place, slot.side.picked);
+        let enters = slot.place != place;
         self.languages.renew();
         if place != EDIT || enters {
             // Edit leads back only from what was pressed in a place ([`Ask::Go`]).
@@ -623,17 +623,14 @@ impl Places {
         let mut at = at.clone();
         let mut to = to.cloned();
         if place == EDIT && enters {
-            let has = |key: &str| at.get(key).is_some_and(|value| !value.is_null());
-            let names = ["glyph", "pair", "glyphs"].into_iter().any(has);
-            let opens = !names && picked && !has("line");
-            if opens {
+            if self.opens_pick(second, &at) {
                 if !at.is_object() {
                     at = json!({});
                 }
                 super::put(&mut at, "glyph", &*self.glyph_of(second));
                 super::put(&mut at, "fit", false);
             }
-            if names || opens {
+            if sides::names(&at) {
                 to = to.or_else(|| self.stand_of(second));
             }
         }
@@ -649,9 +646,9 @@ impl Places {
         self.with(app, second, |made, cx| {
             if let Some(name) = at.get("glyph").and_then(Value::as_str) {
                 // The letter that showed already is no pick by being named again.
-                let picked = cx.picked || *cx.glyph != *name;
+                let before = (*cx.glyph == *name).then_some(cx.picked);
                 cx.hold(name);
-                cx.picked = picked;
+                cx.picked = before.unwrap_or(cx.picked);
             }
             made.open(&at, cx);
         });
@@ -995,6 +992,9 @@ impl Places {
         let file = app.session.active().and_then(|d| d.path.as_ref()).map(|p| p.to_string_lossy().into_owned());
         self.start_or_go_on(other, file.as_deref());
         let Some(doc) = self.doc.clone() else { return };
+        for slot in self.slots_mut().filter(|slot| slot.place == EDIT) {
+            slot.led.show(&doc);
+        }
         self.languages.show(doc.id, file);
         self.bring(app, &doc);
     }

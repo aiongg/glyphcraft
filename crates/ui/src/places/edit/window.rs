@@ -54,6 +54,8 @@ pub struct Led {
     pub doc: Rc<Doc>,
     /// Where that row stands on the other axes of the font.
     beside: Beside,
+    /// The fonts this Edit has shown, so that it has lines of its own there, by [`Doc::id`].
+    shown: Vec<u64>,
 }
 
 /// The font of `doc` with the row that goes through `to`, and the weight there: a master's where `to` has one.
@@ -69,12 +71,24 @@ fn row_at(doc: &Rc<Doc>, to: &Stand) -> Option<(Rc<Doc>, usize)> {
 impl Led {
     /// `nothing`: what stands for a font.
     pub fn new(nothing: Rc<Doc>) -> Led {
-        Led { focus: Focus { glyph: "".into(), weight: 0, why: Why::Weight, asked: 0 }, doc: nothing, beside: Beside::default() }
+        Led { focus: Focus { glyph: "".into(), weight: 0, why: Why::Weight, asked: 0 }, doc: nothing, beside: Beside::default(), shown: Vec::new() }
     }
 
     /// Whether it never had a font.
     pub fn is_new(&self) -> bool {
         self.doc.id == 0
+    }
+
+    /// Whether Edit showed in this font: it stands where it was left then. Before that it stands nowhere of its own.
+    pub fn has_shown(&self, doc: &Doc) -> bool {
+        self.shown.contains(&doc.id)
+    }
+
+    /// Edit shows in this font.
+    pub fn show(&mut self, doc: &Doc) {
+        if !self.has_shown(doc) {
+            self.shown.push(doc.id);
+        }
     }
 
     /// Begins at a letter and a place of the font `doc`.
@@ -250,7 +264,7 @@ impl Before {
 pub(in crate::places) struct After {
     /// The letter that was asked for in it, which is asked for where the row goes after it.
     pub letter: Option<Why>,
-    /// Edit holds a letter it was asked for or that a line has.
+    /// Edit holds another letter, or one that was asked for: another place alone is no news for a linked screen.
     pub held: bool,
 }
 
@@ -266,15 +280,15 @@ impl Places {
         }
         // A letter that was asked for in this call is asked for where the row goes after it.
         let letter = Some(focus.why).filter(|why| asked && matches!(why, Why::Letter(_)));
-        let changed = weighed || asked || focus.glyph != before.glyph;
+        let held = asked || focus.glyph != before.glyph;
         slot.led.focus = focus;
         if turned {
             slot.led.turn(doc);
         }
-        if changed {
+        if weighed || held {
             self.share_line(second);
         }
-        After { letter, held: changed }
+        After { letter, held }
     }
 
     /// Two Edits that are linked follow one letter and weight: the other one takes those of the side `second`.
@@ -284,7 +298,8 @@ impl Places {
         }
         let Some(led) = self.slot(second).map(|slot| slot.led.clone()) else { return };
         if let Some(other) = self.slot_mut(!second) {
-            other.led = led;
+            let shown = std::mem::take(&mut other.led.shown);
+            other.led = Led { shown, ..led };
         }
     }
 

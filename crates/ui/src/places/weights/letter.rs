@@ -9,11 +9,11 @@ use glyphcraft_model::{Font, Shape, metric as kinds};
 use serde_json::json;
 
 use super::axis;
-use super::columns::{self, Column, Source};
+use super::columns::{Column, Source};
 use super::edit::{Edit, batch, step};
 use super::family::same;
 use super::faults::{Fault, What as Broken};
-use super::{Change, Drag, Show, THICKER, Typing, Weights, WeightsWords, What, fill};
+use super::{Change, Drag, THICKER, Typing, Weights, WeightsWords, What, fill};
 use crate::canvas::tokens::metric_line;
 use crate::places::edit::space::links::{self, Entered};
 use crate::places::kit::{self, lay, number, press, say};
@@ -93,7 +93,7 @@ impl Weights {
             return;
         }
         let fault = self.faults.of(&name);
-        let list = columns::of(cx, self.show == Show::Every, self.place_shown(), fault.as_deref());
+        let list = self.columns(cx);
         let held = self.column_at(&list, cx);
         let mut cells = place(cx, &name, list, held, paper);
         let actual = cells.first().map_or(1.0, |c| 1.0 / c.stage.scale.max(f32::EPSILON));
