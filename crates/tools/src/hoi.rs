@@ -496,7 +496,7 @@ impl Tool for HoiTool {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
-    use glyphcraft_model::{Layer, Path, Shape};
+    use glyphcraft_model::{Layer, Node, NodeKind, Path, Shape};
 
     use super::*;
     use crate::{Modifiers, Selection, ToolSettings, View};
@@ -522,6 +522,7 @@ mod tests {
 
     struct Harness {
         layer: Layer,
+        marks: HoiMarks,
         tool: HoiTool,
     }
 
@@ -529,12 +530,12 @@ mod tests {
         fn new() -> Self {
             let mut layer = Layer::new("m01", 600.0);
             layer.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
-            Harness { layer, tool: HoiTool::default() }
+            Harness { layer, marks: marks(), tool: HoiTool::default() }
         }
 
         fn run(&mut self, f: impl FnOnce(&mut HoiTool, &Context<'_>) -> Output) -> Output {
             let mut scene = Scene::new("A", "m01", &self.layer);
-            scene.hoi = Some(marks());
+            scene.hoi = Some(self.marks.clone());
             let selection = Selection::new();
             let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
             f(&mut self.tool, &cx)
@@ -624,5 +625,40 @@ mod tests {
         assert_eq!(h.tool.hoi_picks().len(), 3, "Shift+click takes a pick away");
         assert!(h.key(Key::Escape).handled && h.tool.hoi_picks().is_empty());
         assert!(!h.key(Key::Escape).handled, "Escape goes on once nothing is picked");
+    }
+
+    /// A pick stays on its node when a node is inserted before that, and goes with it: the one that has its number then is not picked.
+    #[test]
+    fn a_picked_knob_stays_with_its_node() {
+        let mut h = Harness::new();
+        let before = h.layer.clone();
+        h.layer.fill_ids(&before);
+        h.click(200.0, 100.0, Modifiers::NONE);
+        let picks = |h: &mut Harness| -> Vec<usize> {
+            h.run(|tool, cx| {
+                tool.follow(cx.scene);
+                Output::default()
+            });
+            h.tool.hoi_picks().iter().map(|pick| pick.node).collect()
+        };
+        assert_eq!(picks(&mut h), [1]);
+
+        let before = h.layer.clone();
+        if let Shape::Path(path) = &mut h.layer.shapes[0] {
+            path.nodes.insert(0, Node::new(0.0, 50.0, NodeKind::Line));
+        }
+        h.layer.fill_ids(&before);
+        for span in &mut h.marks.spans {
+            span.node += 1;
+        }
+        assert_eq!(picks(&mut h), [2]);
+        let convert = Invocation::new("hoi.convertToHandles", command("up", 2, json!({})));
+        assert_eq!(h.key(Key::Return).actions, [Action::Run { invocation: convert }]);
+
+        // Node 2 is another one then, with a knob of its own.
+        if let Shape::Path(path) = &mut h.layer.shapes[0] {
+            path.nodes.remove(2);
+        }
+        assert_eq!(picks(&mut h), [0; 0]);
     }
 }
