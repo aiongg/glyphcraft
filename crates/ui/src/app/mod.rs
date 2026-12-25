@@ -706,6 +706,14 @@ impl GlyphCraftApp {
         result
     }
 
+    /// Has the window hand `out`, the reply of the command that just ran for `question`, to the place that asked.
+    pub(crate) fn reply_to(&mut self, question: crate::places::Question, out: Result<Value, String>) {
+        let ran = self.session.active().map(|doc| (doc.id, Arc::clone(&doc.font)));
+        if let Some(places) = &mut self.places {
+            places.answers.push(crate::places::follow::Answer { question, out, ran });
+        }
+    }
+
     fn apply_now(&mut self, msg: Msg, ask_files: bool, origin: Origin) -> Result<Value, String> {
         if self.change_open && ends_change(&msg) {
             self.end_change()?;
@@ -717,9 +725,15 @@ impl GlyphCraftApp {
             Msg::Change(step) => self.change(step).map(|()| Value::Null),
             Msg::Ask(question) => {
                 let out = self.apply_now(GlyphCraftApp::route(question.command.clone()), ask_files, origin);
-                if let Some(places) = &mut self.places {
-                    places.answers.push((question, out.clone()));
+                // The reply that counts is that of the command OK runs.
+                if out.is_ok()
+                    && question.command.id == crate::dialogs::form::OPEN
+                    && let Some(dialog) = &mut self.dialogs.open
+                {
+                    dialog.asked = Some(question);
+                    return out;
                 }
+                self.reply_to(question, out.clone());
                 out
             }
             Msg::Show(about) => about.show(self).map(|()| Value::Null),

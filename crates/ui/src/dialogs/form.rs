@@ -106,6 +106,8 @@ pub struct OpenDialog {
     pub told: Option<crate::shell::every_master::Told>,
     /// The switch in Edit asks for every weight, and OK changes one ([`every_weight::says_alone`]).
     pub alone: bool,
+    /// The place that opened it and waits for the reply of the command OK runs. It hears nothing when the dialog goes without.
+    pub asked: Option<crate::places::Question>,
 }
 
 /// The master a dialog keeps to, by name, and the title without it.
@@ -495,6 +497,7 @@ fn open_one(
         said: None,
         told: None,
         alone: false,
+        asked: None,
     };
     if let Some(s) = dialog.shaped {
         (s.link)(&mut dialog.values, "");
@@ -533,6 +536,7 @@ pub fn switch_tab(app: &mut GlyphCraftApp, index: usize) -> Result<Value, String
             // The window draws a dialog anew when its revision moves, and a tab's dialog starts at zero.
             if let Some(tab) = app.dialogs.open.as_mut() {
                 tab.revision += d.revision + 1;
+                tab.asked = d.asked;
             }
             Ok(shown)
         }
@@ -814,7 +818,7 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
             if let Some((id, values)) = kept {
                 app.dialogs.remember(id, values);
             }
-            app.dialogs.open = None;
+            let asked_by = app.dialogs.open.take().and_then(|dialog| dialog.asked);
             let exported = if person { crate::app::export_results::after_run(app, &command, &result) } else { None };
             let name = app.session.font().ok().filter(|_| before.is_some()).and_then(|font| every_master::step_name(font, &asked));
             if let Some((began, name)) = began.zip(name) {
@@ -838,6 +842,9 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
             }
             super::after::after_run(app, &command, &params, &result);
             crate::app::kept_texts::after_run(app, &command);
+            if let Some(question) = asked_by {
+                app.reply_to(question, Ok(result.clone()));
+            }
             Ok(json!({"confirmed": true, "command": command, "params": params, "result": result}))
         }
         Err(e) => {
