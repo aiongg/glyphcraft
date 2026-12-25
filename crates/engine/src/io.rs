@@ -203,6 +203,21 @@ pub(crate) fn stamp_with(path: &Path, font: &Font, format: SourceFormat, written
     stamp_files(&stamped_files(path, font, format, written))
 }
 
+/// The stamp of the font or source at `path` as it is now, for one that is read only afterwards: for a designspace also
+/// of the UFOs it names.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn stamp_unread(path: &Path) -> Option<Stamp> {
+    /// How far into a file its root element is looked for.
+    const HEAD: u64 = 64 << 10;
+    let mut s = stamp(path)?;
+    let mut head = Vec::new();
+    let read = crate::file_access::unguarded(|| std::fs::File::open(path)).and_then(|f| f.take(HEAD).read_to_end(&mut head));
+    if read.is_ok() && is_designspace(String::from_utf8_lossy(&head).trim_start_matches('\u{feff}')) {
+        named_ufos(path).iter().filter_map(|ufo| stamp(ufo)).for_each(|ufo| s.add(ufo));
+    }
+    Some(s)
+}
+
 /// The files and folders [`stamp_with`] looks at: the document's own file first.
 pub(crate) fn stamped_files(path: &Path, font: &Font, format: SourceFormat, written: &[String]) -> Vec<PathBuf> {
     let ufos = if format == SourceFormat::Designspace { designspace_ufos(path, font, written) } else { Vec::new() };
