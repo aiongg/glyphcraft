@@ -2579,6 +2579,11 @@ impl Place for Edit {
         if let Some(what) = at.get("checks").and_then(Value::as_str) {
             self.checks.turn_to(what, cx);
         }
+        match at.get("transform").and_then(Value::as_str) {
+            Some("panel") => self.panels.transform.begin_at_front(),
+            Some("batch") => self.panels.batch.offer_transform(),
+            _ => {}
+        }
         if new_line && named.is_none() {
             self.start_line(cx);
         }
@@ -2640,7 +2645,6 @@ impl Place for Edit {
 
     fn settle(&mut self) {
         self.pressed = None;
-        self.panels.properties.settle();
         for tool in &mut self.tools {
             tool.settle();
         }

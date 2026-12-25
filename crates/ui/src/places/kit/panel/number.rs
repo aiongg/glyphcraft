@@ -63,6 +63,7 @@ pub struct Number<'a> {
     off: bool,
     bad: bool,
     quiet: Option<Color32>,
+    relative: bool,
     still: bool,
     more: &'a [&'a str],
 }
@@ -85,6 +86,7 @@ impl<'a> Number<'a> {
             off: false,
             bad: false,
             quiet: None,
+            relative: false,
             still: false,
             more: &[],
         }
@@ -157,6 +159,33 @@ impl<'a> Number<'a> {
     #[must_use]
     pub fn quiet(self, colour: Color32) -> Self {
         Number { quiet: Some(colour), ..self }
+    }
+
+    /// One can also type how the number changes: `+10`, `+5%`, `105%`, and `-10` where no number is below zero.
+    #[must_use]
+    pub fn relative(self) -> Self {
+        Number { relative: true, ..self }
+    }
+
+    /// The number that `text` stands for.
+    fn read(&self, text: &str) -> Option<f64> {
+        let plain = |text: &str| text.trim().replace('\u{2212}', "-").replace(',', ".");
+        let number = |text: &str| plain(text).parse::<f64>().ok().filter(|v| v.is_finite());
+        if self.relative {
+            let (by, part) = text.trim().strip_suffix('%').map_or((text, false), |by| (by, true));
+            let less = plain(by).starts_with('-') && (part || self.range.0 >= 0.0);
+            let change = less || plain(by).starts_with('+');
+            if part || change {
+                let (by, now) = (number(by)?, self.value?);
+                let to = match (part, change) {
+                    (true, true) => now * (1.0 + by / 100.0),
+                    (true, false) => now * by / 100.0,
+                    (false, _) => now + by,
+                };
+                return Some(to).filter(|to| to.is_finite());
+            }
+        }
+        number(text.trim().strip_suffix(self.unit).unwrap_or(text).trim().trim_end_matches(['%', '°']))
     }
 
     /// For a field that lies over something one drags on: a drag does not change the number.
@@ -265,7 +294,7 @@ impl<'a> Number<'a> {
             self.sign(ui, rect);
         }
         let typed = bare_field(ui, self.inside(rect, signed), left, id.with("clip"), |ui, at| {
-            typed_number_in(ui, at, id.with("typed"), (self.name, &text, dash), !held, Shape::PANEL)
+            typed_number_in(ui, at, id.with("typed"), (self.name, &text, dash), !held, Shape { relative: self.relative, ..Shape::PANEL })
         });
         let pass = passes(ui.ctx());
         let next = match (typed.has_focus, held) {
@@ -286,8 +315,7 @@ impl<'a> Number<'a> {
         }
         let Some(entered) = typed.entered else { return (None, None) };
         let text = entered.trim();
-        let number = text.strip_suffix(self.unit).unwrap_or(text).trim().trim_end_matches(['%', '°']).trim();
-        match number.replace('\u{2212}', "-").replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()) {
+        match self.read(text) {
             Some(value) => (Some(self.checked(value)).filter(|v| Some(*v) != self.value).map(Turn::Put), None),
             None if text.is_empty() => (None, None),
             None => (None, Some(entered)),

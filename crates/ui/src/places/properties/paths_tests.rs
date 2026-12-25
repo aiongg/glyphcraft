@@ -269,3 +269,27 @@ fn the_place_and_the_size_go_to_every_master_with_the_switch_on() {
     assert_eq!([0, 1].map(|master| boxed(&t, master, 0)).map(|(left, _, width, _)| (left, width)), [(70.0, 300.0); 2]);
     assert_eq!(steps(&t), before + 2);
 }
+
+/// The rows of Path > Transform turn about the reference point, and Transform Again has Cmd+D while one edits.
+#[test]
+fn the_menu_turns_what_is_selected_and_turns_it_again() {
+    let mut t = edit();
+    add_box(&mut t, 500.0, 0.0);
+    hold(&mut t, [Item::Shape(1)]);
+    t.ok("ui.menu.invoke", json!({"command": "transform.rotateClockwise", "params": {"angle": 90}}));
+    t.frames(6);
+    // About its lower left corner, a turn to the right brings it below.
+    assert_eq!(boxed(&t, 0, 1), (500.0, -100.0, 100.0, 100.0));
+    t.ok("ui.key", json!({"key": "d", "cmd": true}));
+    t.frames(6);
+    assert_eq!(boxed(&t, 0, 1), (500.0, -200.0, 100.0, 100.0));
+    assert!(t.app.session.font().unwrap().glyph("n.001").is_none(), "Cmd+D copies glyphs in Glyphs alone");
+}
+
+#[test]
+fn transform_in_the_menu_shows_the_panel() {
+    let mut t = edit();
+    t.ok("ui.menu.invoke", json!({"command": "transform.show"}));
+    t.frames(6);
+    assert!(t.app.places.as_ref().unwrap().dock.is_open(crate::shell::dock::PanelId::Own("edit.transform")));
+}

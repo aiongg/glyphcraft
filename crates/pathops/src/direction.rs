@@ -53,6 +53,35 @@ pub fn turned_inside(contours: &[Contour], new: &[usize]) -> Result<Vec<usize>, 
     Ok(turned)
 }
 
+/// For each contour the outermost one it lies in, by its index, or its own for one that lies in none: a ring and its hole
+/// are one shape, and so is what stands in the hole. An open contour can lie in others and holds none. With more contours
+/// than [`MAX_NESTING_CONTOURS`], or more nodes than one call works through, each stands for itself.
+pub fn outermost(contours: &[Contour]) -> Result<Vec<usize>, PathOpError> {
+    let own: Vec<usize> = (0..contours.len()).collect();
+    let total: usize = contours.iter().map(|c| c.nodes.len()).sum();
+    if contours.len() > MAX_NESTING_CONTOURS || total > crate::MAX_NODES {
+        return Ok(own);
+    }
+    let rings = contours.iter().map(Ring::from_contour).collect::<Result<Vec<_>, _>>()?;
+    let info: Vec<Option<Nesting>> = rings.iter().map(Nesting::of).collect();
+    let holds = |a: usize, b: usize, nb: &Nesting| {
+        info.get(a).and_then(Option::as_ref).filter(|na| a != b && na.holds(a, nb, b)).map(|na| (a, na.area.abs()))
+    };
+    let largest = |b: usize| {
+        let nb = info.get(b)?.as_ref()?;
+        (0..info.len()).filter_map(|a| holds(a, b, nb)).max_by(|x, y| x.1.total_cmp(&y.1)).map(|(a, _)| a)
+    };
+    let around: Vec<Option<usize>> = own.iter().map(|&b| largest(b)).collect();
+    // What holds a contour is larger, or as large and earlier, so this ends.
+    let last = |mut at: usize| {
+        while let Some(next) = around.get(at).copied().flatten() {
+            at = next;
+        }
+        at
+    };
+    Ok(own.into_iter().map(last).collect())
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Directed {
     /// The contours in their new order.
@@ -154,13 +183,17 @@ struct Nesting {
 
 impl Nesting {
     fn new(ring: &Ring) -> Option<Self> {
-        if !ring.closed || ring.nodes.is_empty() {
-            return None;
-        }
+        ring.closed.then(|| Nesting::of(ring)).flatten()
+    }
+
+    /// Also of an open contour, which has no area and so holds nothing.
+    fn of(ring: &Ring) -> Option<Self> {
+        let first = ring.nodes.first()?.node.point;
         let path = ring.to_bez();
-        let area = path.area();
+        let area = if ring.closed { path.area() } else { 0.0 };
         let bounds = ring.bounds()?;
-        let mut points: Vec<Point> = Vec::new();
+        // The first node of an open contour ends no segment.
+        let mut points: Vec<Point> = if ring.closed { Vec::new() } else { vec![first] };
         for j in ring.segment_ends() {
             if let Some(r) = ring.nodes.get(j) {
                 points.push(r.node.point);
@@ -239,6 +272,19 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
     use crate::fixtures::rect;
+
+    #[test]
+    fn a_shape_is_an_outer_contour_with_all_that_lies_in_it() {
+        let ring = |x: f64| [rect(x, 0.0, x + 300.0, 300.0), rect(x + 50.0, 50.0, x + 250.0, 250.0)];
+        let ([outer, hole], [other, its_hole]) = (ring(0.0), ring(400.0));
+        let dot = rect(100.0, 100.0, 200.0, 200.0);
+        let line = Contour::new(false, dot.nodes.iter().take(2).copied().collect());
+        let bar = rect(200.0, 120.0, 500.0, 180.0);
+        // The holes come before their rings, as in fonts with another order.
+        let all = [its_hole, hole, outer, other, dot, line, bar];
+        assert_eq!(outermost(&all).unwrap(), [3, 2, 2, 3, 2, 2, 6], "the bar crosses both rings");
+        assert_eq!(outermost(&[]).unwrap(), Vec::<usize>::new());
+    }
 
     #[test]
     fn a_new_contour_inside_another_runs_against_it() {

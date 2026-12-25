@@ -22,6 +22,8 @@ pub const NAMES: &[(&str, &str)] = &[
     ("kerning.auditExceptions", "Check Kerning Exceptions"),
     ("layers.addBackupLayer", "New Version"),
     ("layers.setAlternate", "Alternate for Some Weights"),
+    ("transform.mirrorHorizontal", "Flip Horizontal"),
+    ("transform.mirrorVertical", "Flip Vertical"),
     ("window.palette", "Side Panels"),
 ];
 

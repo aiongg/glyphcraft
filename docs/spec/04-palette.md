@@ -176,6 +176,7 @@ Every operation except alignment is relative to an origin chosen in the top row:
 | rotate | `transform.rotateClockwise`, `transform.rotateCounterclockwise` | one angle field |
 | slant | `transform.slantLeft`, `transform.slantRight`, `transform.slantDown`, `transform.slantUp` | one angle field |
 | align | `transform.alignLeft`, `transform.alignCenterHorizontal`, `transform.alignRight`, `transform.alignTop`, `transform.alignCenterVertical`, `transform.alignBottom` | relative to the selection's bounding box |
+| again | `transform.again` (Cmd+D while one edits) | the last mirror, scale, rotation or slant, by the same amount, on what is selected now |
 | boolean | `transform.booleanUnion`, `transform.booleanSubtract`, `transform.booleanIntersect` | closed paths |
 
 **Opposite buttons.** The two buttons flanking a field are exact inverses. Doing one and then
@@ -233,10 +234,15 @@ separate command that does respect the origin setting (see the path editing note
 - CJK glyphs: for a glyph whose script is han, hangul, kana or bopomofo (as stored, else from the
   glyph data), a metrics origin is the layer centre, and the section shows a Layer Center button
   in place of the metric heights.
-- Align: the objects are each shape, each addressed on-curve node with its handles, each lone
-  handle, each anchor, each guide (by the point it passes through; its angle stays) and each
-  annotation; without target lists, every shape of the layer. A global guide moves on the
-  master. Fewer than two objects change nothing and the result carries a message (question 7).
+- Path › Transform has the mirrors, Rotate 180° and 90° either way, and Transform Again. They go
+  about the reference point of the panel Transform.
+- Align and Distribute: the objects are each component, each whole path with the outermost path it
+  lies in and everything in that one, so that a ring keeps its hole, each addressed on-curve node
+  with its handles, each lone handle, each anchor, each guide (by the point it passes through; its
+  angle stays) and each annotation; without target lists, every shape of the layer. When only paths
+  of one ring are addressed, each moves by itself, so that a hole can be centred in its ring;
+  against the glyph or the heights, only when the ring itself is not among them. A global guide
+  moves on the master. Fewer than two objects change nothing and the result carries a message (question 7).
 
 **Booleans.**
 

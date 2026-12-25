@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 
 /// The commands of the window, and the engine's that the window answers itself, that open a dialog which is no
-/// `DialogSpec`.
+/// `DialogSpec`, or a panel in place of one.
 const OWN_DIALOGS: &[&str] = &[
     "app.about",
     "app.settings",
@@ -28,6 +28,7 @@ const OWN_DIALOGS: &[&str] = &[
     "glyph.addComponent",
     "glyph.addComponentAllMasters",
     "settings.editShortcuts",
+    "transform.show",
     "window.crossAxisMappings",
 ];
 

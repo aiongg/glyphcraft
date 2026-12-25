@@ -34,6 +34,7 @@ use serde_json::{Value, json};
 use super::common::{Outcome, each_layer, grid, in_range, scope};
 use super::contour_order;
 use super::corner_helpers::handles_of;
+use super::corner_made::{self, CornerKind};
 use super::node::{Plan, group, segments_of_handles, undo_label, with_matched};
 use super::*;
 use crate::EngineError;
@@ -1115,6 +1116,8 @@ type Corners = BTreeMap<usize, BTreeSet<usize>>;
 fn open_corners_in(shapes: &mut Vec<Shape>, corners: &Corners, overlap: Vec2, step: f64) -> Op<Option<(Picked, Corners)>> {
     let input = Input::new(shapes, |i| corners.contains_key(&i));
     let slots = input.slots.clone();
+    let before: Vec<Option<Path>> =
+        slots.iter().map(|s| if let Some(Shape::Path(path)) = shapes.get(*s) { Some(path.clone()) } else { None }).collect();
     let lists: Vec<Vec<usize>> = slots.iter().map(|s| corners.get(s).map(|n| n.iter().copied().collect()).unwrap_or_default()).collect();
     let done = apply_with(shapes, input, TIME_LIMIT, move |contours| {
         let mut done = Done { contours: Vec::new(), selection: Vec::new() };
@@ -1127,7 +1130,17 @@ fn open_corners_in(shapes: &mut Vec<Shape>, corners: &Corners, overlap: Vec2, st
         }
         Ok((done, open))
     })?;
-    Ok(done.map(|(picked, open)| (picked, slots.into_iter().zip(open.into_iter().map(|list| list.into_iter().collect())).collect())))
+    let Some((picked, open)) = done else { return Ok(None) };
+    // Sides that go past the corner by different lengths have no one size.
+    if overlap.x == overlap.y {
+        for ((slot, sharp), corners) in slots.iter().zip(&before).zip(&open) {
+            if let (Some(sharp), Some(Shape::Path(cut))) = (sharp, shapes.get_mut(*slot)) {
+                let corners: Vec<usize> = corners.iter().copied().collect();
+                corner_made::remember(sharp, cut, &corners, CornerKind::Open, |_| overlap.x);
+            }
+        }
+    }
+    Ok(Some((picked, slots.into_iter().zip(open.into_iter().map(|list| list.into_iter().collect())).collect())))
 }
 
 pub(super) fn open_corner_as(s: &mut Session, v: &Value, command: &'static str) -> Result<Value> {

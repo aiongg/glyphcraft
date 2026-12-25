@@ -5,17 +5,22 @@
 //! |---|---|
 //! | `path.scaleToSameSize` | Same Width, Same Height |
 //! | `path.setServantNode` | the submenu Set Servant Node: the directions a node follows its neighbours in, and none |
+//! | `transform.rotateClockwise`, `transform.rotateCounterclockwise` | Rotate 180°, Rotate 90° Clockwise and Counterclockwise |
 //!
 //! A row fires the command with its word; [`fill`] adds the targets of the selection. The rows are greyed out together
-//! (`item_targets`).
+//! (`item_targets`). The turns and flips of the menu go about the reference point of the panel Transform, and Transform
+//! Again runs the last of them, or of the panel's, by its own name ([`turned`]).
 
 use craft::menu::Row;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::CommandSpec;
+use glyphcraft_engine::cmd::transform::{NO_TURN, last_turn};
 use glyphcraft_engine::menu_tables::variants;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::{GlyphCraftApp, item_targets};
+
+const AGAIN: &str = "transform.again";
 
 /// The rows that take the place of `row`, with its state; `None` when it keeps its own.
 pub fn rows(row: &Row) -> Option<Vec<Row>> {
@@ -25,11 +30,9 @@ pub fn rows(row: &Row) -> Option<Vec<Row>> {
         path.push(row.label.clone());
     }
     let one = |&(word, label): &(&str, &str)| {
-        let mut params = Map::new();
-        params.insert(v.param.into(), json!(word));
         let mut one = row.clone();
         one.path = path.clone();
-        one.command = CommandRef::with_params(v.command, Value::Object(params));
+        one.command = CommandRef::with_params(v.command, v.params(word));
         one.label = label.into();
         one
     };
@@ -39,6 +42,9 @@ pub fn rows(row: &Row) -> Option<Vec<Row>> {
 /// `command` with the selection's targets when it is a row of this module: it gives the word and nothing else. Fired
 /// without its word (a shortcut), or on a selection that does not fit, it refuses. Any other command stays as it is.
 pub fn fill(app: &mut GlyphCraftApp, command: CommandRef) -> Result<CommandRef, String> {
+    if let Some(command) = turned(app, &command)? {
+        return Ok(command);
+    }
     let Some((v, spec)) = variants(&command.id).zip(glyphcraft_engine::find_command(&command.id)) else { return Ok(command) };
     let given = command.params.as_object().cloned().unwrap_or_default();
     if given.keys().any(|key| key != v.param) {
@@ -55,6 +61,43 @@ pub fn fill(app: &mut GlyphCraftApp, command: CommandRef) -> Result<CommandRef, 
     let mut params = targeted.params.as_object().cloned().unwrap_or_default();
     params.extend(given);
     Ok(CommandRef::with_params(v.command, Value::Object(params)))
+}
+
+/// What a flip, a turn or Transform Again of the menu runs, with its targets. `None` for any other command, for one that
+/// names its targets or its origin, and for a turn without its angle.
+fn turned(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<Option<CommandRef>, String> {
+    let mut told = command.params.as_object().cloned().unwrap_or_default();
+    let id = match command.id.as_str() {
+        AGAIN if told.is_empty() => {
+            let (id, last) = last_turn(&app.session).ok_or(NO_TURN)?;
+            told = last;
+            id
+        }
+        id @ ("transform.mirrorHorizontal" | "transform.mirrorVertical") if told.is_empty() => id,
+        id @ ("transform.rotateClockwise" | "transform.rotateCounterclockwise") if told.keys().eq(["angle"]) => id,
+        _ => return Ok(None),
+    };
+    if !app.targets_chosen() {
+        return Err(super::select_glyph_first(&command.id));
+    }
+    // Corners that are put on a path flip where they stand.
+    let corners = app.models.palette.transform.corners.as_ref().filter(|_| id.starts_with("transform.mirror"));
+    if let Some(corners) = corners {
+        return Ok(Some(CommandRef::with_params(id, corners.with(json!({})))));
+    }
+    if command.id != AGAIN {
+        told.insert("origin".into(), json!({ "mode": "box", "boxPoint": app.view.palette.reference_point }));
+    }
+    let mut targeted = app.with_targets(CommandRef::new(id));
+    // Glyphs of several layers are a batch, a step for each layer.
+    match targeted.params.get_mut("steps").and_then(Value::as_array_mut) {
+        Some(steps) => steps.iter_mut().filter_map(|step| step.get_mut("params")?.as_object_mut()).for_each(|params| params.extend(told.clone())),
+        None => match &mut targeted.params {
+            Value::Object(params) => params.extend(told),
+            params => *params = Value::Object(told),
+        },
+    }
+    Ok(Some(targeted))
 }
 
 /// Why the person's run of `spec` without targets does not start, with the command's label in front.

@@ -26,7 +26,7 @@ use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, Layer, LayerSide, Master};
 use glyphcraft_tools::options::Measures;
 use glyphcraft_tools::toolbox::Keyboard;
-use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, OverlayKind, PointerEvent, Scene, Selection, ToolOptions, Toolbox};
+use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, OverlayKind, PointerEvent, PointerKind, Scene, Selection, ToolOptions, Toolbox};
 
 use crate::app::{GlyphCraftApp, ViewState};
 use crate::shell::masters;
@@ -40,6 +40,18 @@ pub enum ToolInput {
     Modifiers(Modifiers),
     /// A key going down or coming up.
     Key(KeyEvent),
+}
+
+impl ToolInput {
+    /// Whether it only passes by: the pointer over the canvas with no button down, or a modifier key, which may be held for a
+    /// field that has the keyboard. What a tool does on it goes through `GlyphCraftApp::apply_msg` as messages of their own.
+    pub fn passes_by(&self) -> bool {
+        match self {
+            ToolInput::Pointer(event) => event.kind == PointerKind::Move,
+            ToolInput::Modifiers(_) => true,
+            ToolInput::Key(_) => false,
+        }
+    }
 }
 
 /// What the selection belongs to: the edited glyph, its active layer and the edited side.

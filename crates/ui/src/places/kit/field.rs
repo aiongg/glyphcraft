@@ -175,17 +175,20 @@ pub struct Shape {
     pub mono: bool,
     /// Its words are as large as those of a panel, not as those of the window.
     pub panel: bool,
+    /// A number with a plus or a percent sign says how the one before changes. Up and Down leave it as it is: they enter
+    /// what they make, and it would change again with each press.
+    pub relative: bool,
 }
 
 impl Default for Shape {
     fn default() -> Shape {
-        Shape { lines: 1, limit: LIMIT, mono: false, panel: false }
+        Shape { lines: 1, limit: LIMIT, mono: false, panel: false, relative: false }
     }
 }
 
 impl Shape {
     /// A field of one line in a panel.
-    pub const PANEL: Shape = Shape { lines: 1, limit: LIMIT, mono: false, panel: true };
+    pub const PANEL: Shape = Shape { lines: 1, limit: LIMIT, mono: false, panel: true, relative: false };
 
     fn long(self) -> bool {
         self.lines > 1
@@ -255,7 +258,8 @@ pub fn typed_number_in(ui: &mut Ui, rect: Rect, id: Id, (name, text, placeholder
     let open = ui.data(|d| d.get_temp::<Open>(key)).filter(|open| pass.saturating_sub(open.pass) <= 1);
     let draft = open.as_ref().and_then(|open| open.draft.clone());
     let now = draft.as_deref().unwrap_or(text);
-    let by = if open.is_some() && moved(now, 0.0).is_some() { take_steps(ui) } else { 0.0 };
+    let change = shape.relative && (now.trim_start().starts_with('+') || now.contains('%'));
+    let by = if open.is_some() && !change && moved(now, 0.0).is_some() { take_steps(ui) } else { 0.0 };
     let next = if by == 0.0 { None } else { moved(now, by) };
     // The new number takes the place of what is typed. A field in which nothing was typed shows it once it is `text`.
     let over = next.clone().filter(|_| draft.is_some());
