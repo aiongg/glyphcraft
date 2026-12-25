@@ -141,6 +141,33 @@ fn fix_fixes_the_selected_result_after_another_run_replaced_the_kept_one() {
     assert_eq!(undo_len(&app), undo + 1, "the fix is one undo step");
 }
 
+/// The panel lists the run of the font it audited. Its buttons act on that one, which has a twin in front here.
+#[test]
+fn a_button_of_the_panel_acts_on_the_font_that_was_audited() {
+    let mut app = audited_app();
+    call(&mut app, "audit.panel.run", json!({"profile": "outlines"}));
+    let (extreme, open) = (id_of(&app, "check.outlines.missingExtremes", "A"), id_of(&app, "check.outlines.openPath", "B"));
+    let own = app.session.active().unwrap().id;
+    let twin = glyphcraft_model::Font::clone(app.session.font().unwrap());
+    app.session.add_document(twin, None).unwrap();
+    let other = app.session.active().unwrap().id;
+    assert_ne!(own, other);
+    let font = |app: &GlyphCraftApp, id: u64| Arc::clone(&app.session.documents().iter().find(|doc| doc.id == id).unwrap().font);
+    let before = font(&app, other);
+    for (button, params) in [
+        ("audit.panel.previewFix", json!({"results": [extreme.clone()]})),
+        ("audit.panel.ignore", json!({"results": [open]})),
+        ("audit.panel.fix", json!({"results": [extreme]})),
+    ] {
+        let index = app.session.documents().iter().position(|doc| doc.id == other).unwrap();
+        app.session.execute("document.activate", &json!({"index": index})).unwrap();
+        call(&mut app, button, params);
+        assert_eq!(app.session.active().map(|doc| doc.id), Some(own), "{button}: the audited font is in front");
+        assert!(Arc::ptr_eq(&before, &font(&app, other)), "{button}: the other font changed");
+    }
+    assert!(!has(&app, "check.outlines.missingExtremes", "A"), "the audited font is repaired");
+}
+
 #[test]
 fn ignore_hides_the_selected_result_and_show_ignored_lists_it_again() {
     let mut app = audited_app();
@@ -354,4 +381,30 @@ fn the_list_is_made_once_for_a_run_and_a_filter() {
     assert!(Arc::ptr_eq(&first, &list(&app)), "a selection leaves the list alone");
     call(&mut app, "audit.filterResults", json!({"minSeverity": "fail"}));
     assert!(!Arc::ptr_eq(&first, &list(&app)));
+}
+
+/// An included file that changed on disk makes the listed run one of another state of the font, as an edit does; run again
+/// it is current.
+#[test]
+fn a_run_is_of_the_included_files_as_they_were() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-audit-include-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("rules.fea"), "sub a by b;\n").unwrap();
+    let font = audited_session().font().unwrap().clone();
+    let mut session = Session::new();
+    session.add_document(font, Some(dir.join("Font.glyphcraft"))).unwrap();
+    session.execute("font.features.addFeature", &json!({"tag": "liga", "code": "include(rules.fea);"})).unwrap();
+    let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
+    let blocked = |app: &mut GlyphCraftApp| {
+        call(app, "audit.panel.setView", json!({"selected": []}));
+        app.models.font_audit.blocked.clone()
+    };
+    call(&mut app, "audit.panel.run", json!({"profile": "outlines"}));
+    assert_eq!(blocked(&mut app), "");
+    std::fs::write(dir.join("rules.fea"), "sub a by b;\nsub b by c;\n").unwrap();
+    app.session.look_again();
+    assert_eq!(blocked(&mut app), "changed");
+    call(&mut app, "audit.panel.run", json!({"again": true}));
+    assert_eq!(blocked(&mut app), "");
+    std::fs::remove_dir_all(&dir).unwrap();
 }

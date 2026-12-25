@@ -304,7 +304,7 @@ impl TargetValues for MasterValues<'_> {
         if let Some((_, location)) = &self.feature_axes {
             return location.clone();
         }
-        (0..self.font.axes.len()).map(|i| glyphcraft_model::axes::design_value(&self.master.location, i)).collect()
+        (0..self.font.axes.len()).map(|i| self.master.location.design(&self.font.axes, i)).collect()
     }
 }
 

@@ -269,7 +269,7 @@ milestone = "M14"
 summary = "Quits after asking about each document with unsaved changes. Background saves and exports finish first."
 ref = "platform convention"
 status = "inferred"
-notes = "M14.3: the menu item (File › Quit GlyphCraft in the window's menu bar), Cmd+Q and `ui.menu.invoke` open window.closePrompt when a document or project has unsaved changes, and quit at once when none has. On macOS the app menu's Quit closes the window, which asks the same question (craft-quit's app menu); a close the app lets through quits through the platform. Run as a command, it refuses unsaved work unless discard is true, naming the documents; discard leaves only the work unsaved at that moment, with what is being typed, and work changed before the window closes is asked about. Typed feature code its font can't take makes the command fail, also with discard, and opens window.fileQuestion about it: proceed quits without it. Once the app decided to quit, control requests wait, so none changes a document the window then closes with. Saves and exports run on the window's thread, so none is running when the command runs."
+notes = "M14.3: the menu item (File › Quit GlyphCraft in the window's menu bar), Cmd+Q and `ui.menu.invoke` open window.closePrompt when a document or project has unsaved changes, and quit at once when none has. On macOS the app menu's Quit closes the window, which asks the same question (craft-quit's app menu); a close the app lets through quits through the platform. Run as a command, it refuses unsaved work unless discard is true, naming the documents; discard leaves only the work unsaved at that moment, with what is being typed, and work changed before the window closes is asked about. Typed feature code its font can't take makes the command fail, also with discard, and opens window.fileQuestion about it: proceed quits without it. The same goes for unsaved scripts of the Macro Panel that take more room than the window keeps over a restart: in the window the question names them, also when no document has changes. Once the app decided to quit, control requests wait, so none changes a document the window then closes with. Saves and exports run on the window's thread, so none is running when the command runs."
 guesses = [
   "Quit is listed at the end of the File menu in the window's own menu bar on every platform; on macOS it is also in the app menu.",
 ]
@@ -310,7 +310,7 @@ kind = "ui"
 params = "{answer?: \"proceed\" | \"fontOnly\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"}"
 area = "import-export"
 milestone = "M1"
-summary = "The question a person's Save, Save As or Export UFO asks before it leaves data out (roundtrip.lossReport), File › Open… asks about the fonts of a collection (ttc.open), a Save asks while included feature files are not written (features.includedFiles.save), or a Save, Close or Quit asks while a typed text can't go into its document (features.typedCode); proceed then goes on without the text. With `answer`, answers it as its buttons do. Nothing is written or opened before the answer, and a request that names the file command never asks."
+summary = "The question a person's Save, Save As or Export UFO asks before it leaves data out (roundtrip.lossReport), File › Open… asks about the fonts of a collection (ttc.open), a Save asks while included feature files are not written (features.includedFiles.save), or a Save, Close or Quit asks while a typed text can't go into its document (features.typedCode) or, for Quit, while there is no room to keep an unsaved script over a restart; proceed then goes on without the text. With `answer`, answers it as its buttons do. Nothing is written or opened before the answer, and a request that names the file command never asks."
 ref = "GlyphCraft addition"
 status = "docs"
 
@@ -390,6 +390,7 @@ summary = "Runs several commands as one transaction and one undo step: if any st
 ref = "GlyphCraft design, following the sibling apps"
 status = "inferred"
 own = true
+notes = "In a window a batch with a step that the window runs itself (its tabs, the master and the layers they show, their text when the step names no `tab`, the previews' settings, a shell command: `runs_itself` in crates/ui/src/shell/commands.rs) is refused before its first step, also when it stands in a batch, macro or action set among the steps; the error names the step. A step that only shows as the run goes on is refused at its turn, and the batch is undone. Hosts without a window run the engine's own."
 
 [[command]]
 id = "document.activate"

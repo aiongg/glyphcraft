@@ -3,14 +3,13 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use glyphcraft_engine::interp::instance::master_weights;
-use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
+use glyphcraft_engine::interp::Designspace;
 use glyphcraft_model::axes;
 
 use crate::places::kit::number;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::stand::Stand;
-use crate::places::shared::weights::{Scale, Weight};
+use crate::places::shared::weights::{Scale, Weight, blend_at};
 use crate::places::weights::family::{Family, same};
 
 /// Most styles a page is set in.
@@ -74,7 +73,7 @@ fn read(doc: &Doc, space: Option<&Designspace>) -> All {
         }
         style.blend = match (&style.drawn, space) {
             (Some(id), _) => vec![(id.clone(), 1.0)],
-            (None, Some(space)) => master_weights(space, &Location(style.location.clone()), &InterpOptions::default()).unwrap_or_default(),
+            (None, Some(space)) => blend_at(&doc.font, space, &style.location),
             (None, None) => Vec::new(),
         };
         // One that cannot be made from the drawings is not shown.

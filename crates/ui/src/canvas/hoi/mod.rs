@@ -50,6 +50,7 @@ pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), S
     if app.view.hoi.axis.as_deref() != Some(tag.as_str()) {
         app.view.hoi.axis = Some(tag);
         // The knobs belong to the axis they were picked on.
+        super::tools::apply::take_up(app);
         let out = app.tools.toolbox.cancel();
         let _ = super::tools::apply::apply(app, out);
         app.view_changed();

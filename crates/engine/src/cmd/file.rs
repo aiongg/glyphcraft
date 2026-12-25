@@ -618,7 +618,8 @@ fn write_document(
     doc.title = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| doc.title.clone());
     let after = layered.filter(|own| !own.same_as(&font)).map_or_else(|| font.clone(), Arc::new);
     let before = std::mem::replace(&mut doc.font, Arc::clone(&after));
-    doc.saved = font;
+    doc.ids.go_on_past(&font);
+    doc.set_saved(font);
     let unsaved = doc.modified();
     doc.set_ext(crate::WrittenUfos(ufos));
     doc.set_file_format(format.source());
@@ -698,6 +699,10 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
     if native || !glyphcraft_model::is_ufo_family(font.source.format) {
         return Err(p.bad("`layer` applies to a document read from a UFO, UFOZ or designspace"));
     }
+    // It becomes the saved state of the document.
+    let mut ids = doc.ids;
+    font = ids.of_document(&font, &[&doc.font, &doc.saved]).into_owned();
+    ids.number_state(&mut font, &doc.font);
     if name == "default" {
         return Err(p.bad("`layer` names a layer other than the default one, which a save writes anyway"));
     }
@@ -788,7 +793,7 @@ pub(super) struct Images<'a> {
 ///
 /// A `.glyphs` document written in another version than it was read or last saved in has the
 /// values kept in that file's own form converted ([`glyphcraft_io_glyphs::convert`]); what has no
-/// form in the new version is left out and reported. The UFO writer converts as it writes.
+/// form in the new version is left out and reported, and what the app did not read is named. The UFO writer converts as it writes.
 ///
 /// Image files follow the font ([`crate::image_carry`]): out of a UFO's `images/` folder beside a
 /// `.glyphs`, package or native file, and into it from a font or a document that is not a UFO's.
@@ -827,7 +832,7 @@ pub(super) fn prepare(
             if let Some(from) = doc.saved.source.glyphs_version.filter(|from| *from != v) {
                 let lost = glyphcraft_io_glyphs::convert(font, from);
                 if !lost.is_empty() {
-                    let what = format!("values kept in the version {from} file's own form, which version {v} has no form for");
+                    let what = format!("values kept as the version {from} file had them, which version {v} has no form for or may not read");
                     converted.push(serde_json::json!({ "family": "glyphs", "entries": lost.len(), "what": what, "items": lost }));
                 }
             }

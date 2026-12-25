@@ -104,6 +104,11 @@ impl AuditServices for EngineServices {
         Ok(glyphcraft_interp::instance::instances_beyond_masters(font, instances))
     }
 
+    /// As the window and `spacing.listOutOfSyncMetrics` find them ([`crate::spacing_state`]).
+    fn metrics_sync(&self, font: &Font, glyph: &Glyph) -> Vec<glyphcraft_spacing::Finding> {
+        glyphcraft_spacing::scan_glyph_with(font, Some(&super::metrics_keys::KeyInterp::default()), glyph)
+    }
+
     fn shape(&self, bytes: &[u8], request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
         shape_compiled(bytes, request)
     }

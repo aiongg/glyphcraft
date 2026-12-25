@@ -16,7 +16,7 @@ use std::collections::HashMap;
 
 use glyphcraft_model::axes::{Mapping, number_value};
 use glyphcraft_model::{
-    DEFAULT_LANGUAGE, Font, Instance, Localized, Param, Params, Properties, Property, PropertyValue, StyleClass, StyleMapStated, UserData,
+    DEFAULT_LANGUAGE, Font, Instance, Localized, Param, Params, PerAxis, Properties, Property, PropertyValue, StyleClass, StyleMapStated, UserData,
 };
 use glyphcraft_plist::xml::{self, Element, Node as XNode};
 use glyphcraft_plist::{Array, Dict, Str, Value, xmlplist};
@@ -534,7 +534,9 @@ fn fill_classes(inst: &mut Instance, typed: &[&str], derived: &(Option<StyleClas
 /// An `<instance>` element as an instance.
 pub(super) fn read_static(el: &Element, ctx: &Ctx<'_>) -> Result<Instance> {
     let name = el.attr("stylename").or_else(|| el.attr("name")).unwrap_or("").to_string();
-    let mut inst = Instance { name, location: read_location(el, ctx.axes, ctx.labels)?, ..Default::default() };
+    let location = read_location(el, ctx.axes, ctx.labels)?;
+    let derived = derived_classes(ctx.axes, &location);
+    let mut inst = Instance { name, location: PerAxis::as_read(location), ..Default::default() };
     let typed = read_lib(el, ctx.unit, &mut inst)?;
     if let Some(f) = el.attr("familyname")
         && family_of(&inst, ctx.family) != f
@@ -583,7 +585,6 @@ pub(super) fn read_static(el: &Element, ctx: &Ctx<'_>) -> Result<Instance> {
         Some(_) => {}
         None => inst.params.set(STYLE_MAP_FAMILY, text(&map_family)),
     }
-    let derived = derived_classes(ctx.axes, &inst.location);
     fill_classes(&mut inst, &typed, &derived);
     Ok(inst)
 }
@@ -675,7 +676,7 @@ pub(super) fn static_element(font: &Font, inst: &Instance, names: &[String], axe
     for n in localized_elements(inst) {
         el = el.with_child(n);
     }
-    let loc: Vec<f64> = (0..names.len()).map(|i| glyphcraft_model::axes::design_value(&inst.location, i)).collect();
+    let loc: Vec<f64> = (0..names.len()).map(|i| inst.location.design(&font.axes, i)).collect();
     if let Some(l) = location_element(names, &loc) {
         el = el.with_child(l);
     }
@@ -686,7 +687,7 @@ pub(super) fn static_element(font: &Font, inst: &Instance, names: &[String], axe
     let (smfn, smsn) = stylemap(inst, &family);
     el.set_attr("stylemapfamilyname", smfn);
     el.set_attr("stylemapstylename", smsn);
-    let lib = new_lib(inst, &derived_classes(axes, &inst.location));
+    let lib = new_lib(inst, &derived_classes(axes, &inst.location.in_order(&font.axes)));
     if !lib.is_empty() {
         el = el.with_child(lib_element(&lib));
     }
@@ -694,7 +695,8 @@ pub(super) fn static_element(font: &Font, inst: &Instance, names: &[String], axe
 }
 
 /// A new `<variable-font>` element: the whole range of every axis, as glyphsLib writes it.
-pub(super) fn variable_element(font: &Font, inst: &Instance, names: &[String]) -> Element {
+/// `axes` are the axes as the document states them.
+pub(super) fn variable_element(font: &Font, inst: &Instance, names: &[String], axes: &[AxisInfo]) -> Element {
     let filename = inst.params.get(FILE_NAME).and_then(Value::as_str).map_or_else(|| default_vf_filename(inst, &font.family_name), str::to_string);
     let mut el = Element::new("variable-font").with_attr("name", &inst.name).with_attr("filename", filename);
     // fontTools refuses a variable font without the list; an empty one passes.
@@ -702,11 +704,12 @@ pub(super) fn variable_element(font: &Font, inst: &Instance, names: &[String]) -
     for (i, n) in names.iter().enumerate() {
         let mut subset = Element::new("axis-subset").with_attr("name", n);
         // A discrete axis takes one value: fontTools refuses a subset that names no value.
-        if let Some(axis) = font.axes.get(i).filter(|a| !a.values.is_empty()) {
-            let value = match inst.location.get(i) {
-                Some(&design) => glyphcraft_model::axes::mapping(font, i).to_user(design),
-                None => axis.range.map_or_else(|| axis.values.first().copied().unwrap_or(0.0), |r| r.default),
-            };
+        if let Some(own) = font.axes.get(i).filter(|a| !a.values.is_empty())
+            && let Some(axis) = axes.get(i)
+        {
+            // A user coordinate: designspaceLib finds the sources of the value through the axis's `<map>`.
+            let map = Mapping::new(axis.map.clone(), axis.user_default);
+            let value = inst.location.on(own.id).map_or(axis.user_default, |&design| map.to_user(design));
             subset.set_attr("uservalue", value.to_string());
         }
         subsets = subsets.with_child(subset);
@@ -840,7 +843,7 @@ pub(super) fn patch_static(el: &mut Element, kept: &Instance, model: &Instance, 
             super::insert_child(el, i, n, unit, level);
         }
     }
-    patch_location(el, axes, ctx.labels, names, &model.location, unit, level);
+    patch_location(el, axes, ctx.labels, names, &model.location.in_order(&font.axes), unit, level);
     let (kept_ps, ps) = (ps_name_of(kept), ps_name_of(model));
     if kept_ps != ps {
         match ps {
@@ -856,13 +859,21 @@ pub(super) fn patch_static(el: &mut Element, kept: &Instance, model: &Instance, 
         el.set_attr("filename", file);
     }
     let linking = |i: &Instance| (i.is_bold, i.is_italic, i.link_style.clone());
-    let changed = if had_map { stylemap(kept, &kept_family) != stylemap(model, &family) } else { linking(kept) != linking(model) };
+    // A style-map name the instance states in a parameter, which only the attributes hold.
+    let stated = |i: &Instance, param: &str| i.params.get(param).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string);
+    let newly_stated = |param: &str| stated(model, param).is_some_and(|name| stated(kept, param) != Some(name));
+    let changed = if had_map {
+        stylemap(kept, &kept_family) != stylemap(model, &family)
+    } else {
+        // Names the element leaves out stay out while only the names they are made of change.
+        linking(kept) != linking(model) || [STYLE_MAP_FAMILY, STYLE_MAP_STYLE].into_iter().any(newly_stated)
+    };
     if changed {
         let (smfn, smsn) = stylemap(model, &family);
         el.set_attr("stylemapfamilyname", smfn);
         el.set_attr("stylemapstylename", smsn);
     }
-    patch_lib(el, model, &derived_classes(axes, &model.location), unit, level)
+    patch_lib(el, model, &derived_classes(axes, &model.location.in_order(&font.axes)), unit, level)
 }
 
 /// Brings a kept `<variable-font>` to the model's variable instance. Another file name keeps the folder and the ending.

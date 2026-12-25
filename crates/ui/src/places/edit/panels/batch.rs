@@ -1,9 +1,11 @@
 //! The panel Batch Edit (card B1): the same steps for many glyphs. The recipe, its run and its file are in
-//! [`crate::places::change`].
+//! [`crate::places::change`], the view of the glyphs over the canvas in [`view`].
+
+mod view;
 
 use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::{is_recent, passes};
-use egui::{Align2, Rect, Ui, pos2, vec2};
+use egui::{Align2, Rect, Ui, ViewportId, pos2, vec2};
 use serde_json::Value;
 
 use super::super::Edit;
@@ -39,13 +41,21 @@ pub struct State {
     pub batch: Batch,
     /// What the number that is dragged was before.
     begun: Option<f64>,
-    /// The pass the panel showed in last.
+    /// The pass the panel showed in last, and where it stood then, in which window.
     seen: u64,
+    stood: Option<(ViewportId, Rect)>,
+    view: view::Show,
 }
 
 impl State {
-    /// Adds a step that scales, unless one that scales, slants or moves is there.
+    /// Somebody comes to the panel: the view opens as soon as the panel shows, also when it is there already.
+    pub fn ask(&mut self) {
+        self.view.ask();
+    }
+
+    /// Adds a step that scales, unless one that scales, slants or moves is there, and has the view open.
     pub fn offer_transform(&mut self) {
+        self.ask();
         let mut recipe = self.batch.recipe().clone();
         let there = recipe.steps.iter().any(|step| matches!(step.kind, Kind::Size | Kind::Slant | Kind::Move));
         if !there && recipe.steps.len() < MAX_STEPS {
@@ -84,12 +94,13 @@ fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
 }
 
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let State { batch, begun, seen } = &mut edit.panels.batch;
+    let State { batch, begun, seen, stood, .. } = &mut edit.panels.batch;
     let words = Env::of(ui).words::<BatchWords>();
     if !is_recent(ui.ctx(), *seen) {
         batch.shown_again();
     }
     *seen = passes(ui.ctx());
+    *stood = Some((ui.ctx().viewport_id(), ui.max_rect()));
     batch.tend(ui, cx);
     batch.list(cx);
     let mut recipe = batch.recipe().clone();
@@ -372,12 +383,26 @@ fn made(ui: &mut Ui, recipe: &mut Recipe, em: f64, begun: &mut Option<f64>, word
             }
             for set in sets.iter_mut().filter(|set| set.on) {
                 let name = words.shift.fill(&[("suffix", set.ending.as_str())]);
-                let mut units = (set.up * em / 1000.0).round();
-                let rect = row(ui, &set.ending);
-                let turn = Number::new(&name, Some(units)).show(ui, rect);
+                let mut field = row(ui, &set.ending);
+                // The numerators follow the figures until a number is typed, and again after Reset.
+                if set.feature == "numr" {
+                    let slot = Rect::from_center_size(
+                        pos2(field.right() + part::OUT - part::slot() / 2.0, field.center().y),
+                        vec2(part::slot(), part::slot()),
+                    );
+                    let way = way::Way::of(field);
+                    field = way.rect(Rect::from_min_max(field.min, pos2(slot.left() - part::XS, field.bottom())));
+                    if IconButton::new(Icon::Reset, words.reset.as_str()).off(set.up.is_none()).show(ui, way.rect(slot)).clicked() {
+                        set.up = None;
+                    }
+                }
+                let units = set.up.map(|up| (up * em / 1000.0).round());
+                let from = if units.is_none() { words.figures.as_str() } else { "" };
+                let turn = Number::new(&name, units).from(from).show(ui, field);
                 if turn.is_some() {
-                    turned(&mut units, turn, begun);
-                    set.up = units * 1000.0 / em;
+                    let mut value = units.unwrap_or_default();
+                    turned(&mut value, turn, begun);
+                    set.up = Some(value * 1000.0 / em);
                 }
             }
         }

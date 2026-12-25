@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::SETTLES;
 use crate::app::{APP, Msg};
-use crate::places::testing::{drag, started};
+use crate::places::testing::{drag, go, numbers, open_beside, sides_of, started};
 use crate::testing::TestApp;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -294,6 +294,41 @@ fn undrawn(t: &mut TestApp, passes: usize) {
     let ctx = t.frames.ctx.clone();
     for _ in 0..passes {
         t.app.logic(&ctx);
+    }
+}
+
+/// A request that arrives after another font came to the front, before the window has drawn a pass, waits until the value
+/// typed in the font of before is entered. In a hidden window, which draws none, it is answered all the same.
+#[test]
+fn a_request_waits_until_a_typed_value_is_entered() {
+    for hidden in [false, true] {
+        let mut t = started();
+        open_beside(&mut t);
+        go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "o"}));
+        let field = numbers(&mut t, "Left sidebearing").remove(0);
+        t.ok("ui.click", json!({"element": field}));
+        t.frames(3);
+        t.ok("ui.text", json!({"text": "70"}));
+        t.frames(2);
+        let addr = listens(&mut t);
+        t.app.session.execute("document.activate", &json!({"index": 1})).unwrap();
+        let request = json!({"id": 1, "method": "engine.execute", "params": {"command": "places.go", "params": {"place": "weights"}}});
+        let reply = ask(addr, request);
+        // It is there before the next pass.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        if hidden {
+            undrawn_until(&mut t, false, |_| reply.is_finished());
+        } else {
+            for _ in 0..2_000 {
+                if reply.is_finished() {
+                    break;
+                }
+                t.frame();
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            assert_eq!(sides_of(&t.app.session.documents()[0].font, "o", 0).0, 70.0, "{}", t.app.status);
+        }
+        assert_eq!(reply.join().unwrap()["ok"], true, "hidden: {hidden}");
     }
 }
 

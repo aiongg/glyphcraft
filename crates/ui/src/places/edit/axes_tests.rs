@@ -796,12 +796,14 @@ fn a_label_shows_the_axes_its_own_line_stands_away_on() {
     let mut s = two_axes();
     s.edit("two axes more", |font| {
         for (n, name) in ["Lean", "Grade"].into_iter().enumerate() {
-            Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: name.into(), tag: name.to_uppercase(), ..Default::default() });
-            Arc::make_mut(&mut font.instances).iter_mut().for_each(|instance| instance.location.push(0.0));
+            font.axes.edit().push(glyphcraft_model::Axis { name: name.into(), tag: name.to_uppercase(), ..Default::default() });
+            let axis = font.axes[n + 2].id;
+            Arc::make_mut(&mut font.instances).iter_mut().for_each(|instance| instance.location.set(axis, 0.0));
             let masters = Arc::make_mut(&mut font.masters);
-            masters.iter_mut().for_each(|master| master.location.push(0.0));
+            masters.iter_mut().for_each(|master| master.location.set(axis, 0.0));
             let mut far = masters[0].clone();
-            (far.id, far.name, far.location[n + 2]) = (format!("far{n}"), format!("Far {name}"), 50.0);
+            (far.id, far.name) = (format!("far{n}"), format!("Far {name}"));
+            far.location.set(axis, 50.0);
             masters.push(far);
             let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
             for name in names {

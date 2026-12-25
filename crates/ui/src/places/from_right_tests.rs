@@ -27,7 +27,8 @@ fn click(t: &mut TestApp, at: Pos2) {
     t.frames(4);
 }
 
-/// The place `id` with four letters in its grid when it is Glyphs, and with a feature that has a rule when it is Features.
+/// The place `id` with four letters in its grid when it is Glyphs, with a feature that has a rule when it is Features, and with
+/// its findings counted when it is Export.
 fn place(id: &str, from_right: bool) -> TestApp {
     let mut t = started();
     if id == "features" {
@@ -38,12 +39,16 @@ fn place(id: &str, from_right: bool) -> TestApp {
     if id == "features" {
         wait_for(&mut t, "n → o");
     }
+    if id == "release" {
+        wait_for(&mut t, "Show Checks");
+    }
     reads(t, from_right)
 }
 
-/// Runs frames until an element whose name starts with `name` shows: the code of a feature is read on another thread.
+/// Runs frames until an element whose name starts with `name` shows: the code of a feature is read, and a font checked, on
+/// another thread.
 fn wait_for(t: &mut TestApp, name: &str) {
-    for _ in 0..200 {
+    for _ in 0..1000 {
         t.frame();
         if has(t, name) {
             return;
@@ -252,8 +257,8 @@ const SIDES: &[(&str, &str, &str)] = &[
     ("Edit", "`Flip Horizontal", "`Flip Vertical"),
 ];
 
-/// What does not turn, by the start of its name, with the view it is in: all of it moves along with its room. The canvas and the
-/// row of weights are left out by where they stand.
+/// What does not turn, by the start of its name, with the view it is in: it moves along with the room between the panes. The
+/// canvas and the row of weights are left out by where they stand.
 const STAYS: &[(&str, &str)] = &[
     // The numbers under the letter at each master, from light to bold.
     ("Masters", "button `Left "),
@@ -276,38 +281,54 @@ fn other_side(view: &str, name: &str) -> Option<String> {
         .map(|(one, other)| head.replace(*one, other))
 }
 
+/// What does not turn whatever stands there: the row of weights, and in Edit the canvas.
+fn still(t: &TestApp, id: &str) -> [Option<Rect>; 2] {
+    let weights_row = t.app.places.as_ref().unwrap().weights_row;
+    [weights_row, (id == "edit").then_some(t.app.view.canvas.rect)]
+}
+
+/// Where the grip of a pane stands from the left edge of the window. One that is not there is a fault of the view `at`.
+fn grip(t: &mut TestApp, name: &str, at: &str, faults: &mut Vec<String>) -> Option<f32> {
+    if !has(t, name) {
+        faults.push(format!("{at}: no `{name}`"));
+        return None;
+    }
+    Some(rect(t, name).center().x)
+}
+
 /// Every control stands where it stands from the left, seen in a mirror, and none on another one that it leaves free there.
 #[test]
 fn every_place_from_the_right_is_the_one_from_the_left_in_a_mirror() {
     let mut faults = Vec::new();
     for (width, height) in [(1440.0, 900.0), (1180.0, 760.0)] {
         for (view, id, presses) in VIEWS {
-            let open = |from_right: bool| {
-                let mut t = place(id, false);
-                t.frames.screen(vec2(width, height));
-                t.frames(4);
-                // A control that is not there is a fault of this view and hides none of the others.
-                let mut lacks = Vec::new();
-                for name in presses {
-                    if has(&mut t, name) {
-                        press(&mut t, name);
-                    } else {
-                        lacks.push(*name);
-                    }
-                }
-                let mut t = reads(t, from_right);
-                let controls = at_rest(&mut t);
-                let places = t.app.places.as_ref().unwrap();
-                let still: Vec<Rect> = places.weights_row.into_iter().chain((id == "edit").then_some(t.app.view.canvas.rect)).collect();
-                (controls, still, lacks)
-            };
-            let ((from_left, _, lacks), (from_right, still, _)) = (open(false), open(true));
             let at = format!("{view}, {width} wide");
-            faults.extend(lacks.iter().map(|name| format!("{at}: no `{name}` to press")));
+            let mut t = place(id, false);
+            t.frames.screen(vec2(width, height));
+            t.frames(4);
+            // A control that is not there is a fault of this view and hides none of the others.
+            for name in presses {
+                if has(&mut t, name) {
+                    press(&mut t, name);
+                } else {
+                    faults.push(format!("{at}: no `{name}` to press"));
+                }
+            }
+            // One window turns around: a line of Edit has an id that no other window gives.
+            let from_left = at_rest(&mut t);
+            let stays = STAYS.iter().any(|(of, _)| *of == view);
+            // The left end of the room between the panes, which change places.
+            let begins = if stays { grip(&mut t, "Width of the left pane", &at, &mut faults) } else { None };
+            let still_left = still(&t, id);
+            let mut t = reads(t, true);
+            let from_right = at_rest(&mut t);
+            let ends = if stays { grip(&mut t, "Width of the right pane", &at, &mut faults) } else { None };
+            let moves = begins.zip(ends).map(|(begins, ends)| vec2(ends - begins, 0.0));
+            let still_right = still(&t, id);
             if from_left.len() != from_right.len() {
                 faults.push(format!("{at}: {} controls from the left and {} from the right", from_left.len(), from_right.len()));
             }
-            let (mut both, mut moved) = (Vec::new(), None);
+            let mut both = Vec::new();
             for (key, (name, right)) in &from_right {
                 let left = match from_left.get(key) {
                     Some((_, left)) => left,
@@ -320,16 +341,16 @@ fn every_place_from_the_right_is_the_one_from_the_left_in_a_mirror() {
                         left
                     }
                 };
-                if still.iter().any(|room| room.contains(right.center())) {
+                let in_room = |(from_left, from_right): (Rect, Rect)| from_left.contains(left.center()) && from_right.contains(right.center());
+                if still_left.into_iter().zip(still_right).filter_map(|(left, right)| left.zip(right)).any(in_room) {
                     both.push((name, *left, *right));
                     continue;
                 }
-                if STAYS.iter().any(|(of, start)| *of == view && name.starts_with(start)) {
+                if let Some(room) = moves.filter(|_| STAYS.iter().any(|(of, start)| *of == view && name.starts_with(start))) {
                     both.push((name, *left, *right));
                     let by = right.min - left.min;
-                    let first = *moved.get_or_insert(by);
-                    if (by - first).abs().max_elem() > 2.0 {
-                        faults.push(format!("{at}: {name} moves by {by:?} and what stands beside it by {first:?}"));
+                    if (by - room).abs().max_elem() > 2.0 {
+                        faults.push(format!("{at}: {name} moves by {by:?} and its room by {room:?}"));
                     }
                     continue;
                 }

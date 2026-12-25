@@ -10,7 +10,7 @@ use std::sync::Arc;
 use glyphcraft_engine::{EngineError, Session, work};
 use glyphcraft_model::attach::{Attachment, CapHint, SegmentHint, cap_hint, fit_layer};
 use glyphcraft_model::corner::{CornerAlignment, CornerHint, corner_hint};
-use glyphcraft_model::{Anchor, AxisRule, Component, Font, Glyph, Layer, MAX_LAYER_HINTS, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Anchor, AxisRule, Component, Font, Glyph, Layer, MAX_LAYER_HINTS, Master, Node, NodeKind, Path, PerAxis, Shape};
 use glyphcraft_testkit::{snapshot, temp_dir};
 use serde_json::{Value, json};
 
@@ -224,6 +224,10 @@ fn every_letter_has_the_places_it_should() {
     for (glyph, height, group, places) in cases {
         assert_eq!(told(&mut s, glyph, "_corner.serif", height, json!({})), (group.to_string(), places), "{glyph} {height}");
     }
+    // From where the drawing leaves the stem to the line, and the other way round.
+    let r = run(&mut s, "glyph.shapePlaces", json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["T"]}));
+    let drawings: Vec<&Value> = r["glyphs"][0]["places"].as_array().unwrap().iter().map(|p| &p["drawings"]).collect();
+    assert_eq!(drawings, [&json!([{"first": [0, 6], "last": [0, 0]}]), &json!([{"first": [0, 1], "last": [0, 3]}])]);
     // The shape drawn for the right foot would have to be mirrored on the other side.
     let turned = told(&mut s, "I", "_corner.right", "baseline", json!({})).1;
     assert_eq!(turned.iter().map(|p| (p.2, p.3.as_str())).collect::<Vec<_>>(), [(true, "rightOnly"), (false, "free")]);
@@ -628,10 +632,10 @@ fn intermediate_layers_take_part_and_alternates_do_not() {
         let mut glyph = font.glyph_mut("I").unwrap();
         let mut middle = glyph.layers[0].clone();
         middle.id = "middle".into();
-        middle.info.attrs.coordinates = vec![Some(500.0)];
+        middle.info.attrs.coordinates = glyphcraft_model::PerAxis::as_read(vec![Some(500.0)]);
         let mut other = glyph.layers[0].clone();
         other.id = "other".into();
-        other.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+        other.info.attrs.axis_rules = glyphcraft_model::PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
         glyph.layers.extend([middle, other]);
     }
     let mut s = Session::new();
@@ -694,6 +698,198 @@ fn another_shape_gives_way_when_asked() {
     }
     run(&mut s, "glyph.addShape", p(json!(true)));
     assert_eq!(names(&s, "one", "bold"), ["_corner.serif", "_corner.serif"]);
+}
+
+/// A drawn serif gives way only where that is asked for. The shape then hangs on the plain corner of each master, and what hung
+/// elsewhere on the path stays on its node.
+#[test]
+fn a_drawn_serif_gives_way_when_asked() {
+    let mut s = session();
+    run(&mut s, "hint.ps.addVerticalHint", json!({"glyph": "T", "layer": "light", "nodes": [[0, 5], [0, 4]]}));
+    for master in MASTERS {
+        run(&mut s, "cornerComponent.add", json!({"glyph": "T", "layer": master, "points": [[0, 4]], "corner": "_corner.other"}));
+    }
+    let p = |more: Value| {
+        let mut p = json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["T"]});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        p
+    };
+    let nodes = |s: &Session, master: &str| -> Vec<(f64, f64)> {
+        let Shape::Path(path) = &layer(s, "T", master).shapes[0] else { panic!("no path") };
+        path.nodes.iter().map(|n| (n.x, n.y)).collect()
+    };
+    let was = (steps(&s), snapshot(&s)["fonts"].clone(), nodes(&s, "light"));
+    let r = run(&mut s, "glyph.addShape", p(json!({})));
+    assert_eq!((&r["glyphs"], &r["skipped"][0]["why"]), (&json!([]), &json!("ownDrawing")), "{r}");
+    assert_eq!((steps(&s), nodes(&s, "light")), (was.0, was.2.clone()));
+
+    // Both feet, one of them with what stays of the other, and a cap on both.
+    let (l, r_light, r_bold) = (50.0, 130.0, 210.0);
+    let top = |right: f64| [(right, 700.0), (l, 700.0)];
+    for (more, places, light, bold) in [
+        (
+            json!({"replace": true}),
+            2,
+            vec![(l, 0.0), (r_light, 0.0), top(r_light)[0], top(r_light)[1]],
+            vec![(l, 0.0), (r_bold, 0.0), top(r_bold)[0], top(r_bold)[1]],
+        ),
+        (
+            json!({"replace": ["T"], "side": "left"}),
+            1,
+            vec![(l, 0.0), (180.0, 0.0), (180.0, 40.0), (r_light, 40.0), top(r_light)[0], top(r_light)[1]],
+            vec![(l, 0.0), (260.0, 0.0), (260.0, 40.0), (r_bold, 40.0), top(r_bold)[0], top(r_bold)[1]],
+        ),
+        (
+            json!({"replace": true, "side": "right"}),
+            1,
+            vec![(0.0, 0.0), (r_light, 0.0), top(r_light)[0], top(r_light)[1], (l, 40.0), (0.0, 40.0)],
+            vec![(0.0, 0.0), (r_bold, 0.0), top(r_bold)[0], top(r_bold)[1], (l, 40.0), (0.0, 40.0)],
+        ),
+        (
+            json!({"replace": true, "shape": "_cap.flat"}),
+            1,
+            vec![(l, 0.0), (r_light, 0.0), top(r_light)[0], top(r_light)[1]],
+            vec![(l, 0.0), (r_bold, 0.0), top(r_bold)[0], top(r_bold)[1]],
+        ),
+    ] {
+        let r = run(&mut s, "glyph.addShape", p(more.clone()));
+        let told = (&r["glyphs"], &r["places"], &r["replaced"], &r["skipped"]);
+        assert_eq!(told, (&json!(["T"]), &json!(places), &json!(places), &json!([])), "{more}: {r}");
+        assert_eq!(steps(&s), was.0 + 1, "{more}");
+        for (master, plain) in [("light", &light), ("bold", &bold)] {
+            assert_eq!(nodes(&s, master), *plain, "{more}, {master}");
+            let l = layer(&s, "T", master);
+            // The other corner shape is at the head as before.
+            let at = |hint: &CornerHint| match hint.target {
+                glyphcraft_model::corner::CornerTarget::Node { node, .. } => nodes(&s, master)[(node + 1) % plain.len()],
+                other => panic!("{other:?}"),
+            };
+            let attached = l.info.hints.iter().filter_map(|h| corner_hint(h).ok().flatten());
+            let other: Vec<_> = attached.filter(|c| c.name == "_corner.other").map(|c| at(&c)).collect();
+            assert_eq!(other, [(if master == "light" { r_light } else { r_bold }, 700.0)], "{more}, {master}");
+            let fit = fit_layer(s.font().unwrap(), l).unwrap().unwrap();
+            assert!(fit.failed.is_empty(), "{more}, {master}: {:?}", fit.failed);
+        }
+        let hints = glyphcraft_hinting::ps_hints(layer(&s, "T", "light")).unwrap();
+        let edge = |e: glyphcraft_hinting::Edge| match e {
+            glyphcraft_hinting::Edge::Node(r) => r.check(layer(&s, "T", "light")).map(|n| (n.x, n.y)).unwrap(),
+            glyphcraft_hinting::Edge::Value(v) => panic!("{more}: the stem lost its node at {v}"),
+        };
+        assert_eq!((edge(hints[0].1.origin), edge(hints[0].1.other.unwrap())), ((l, 700.0), (r_light, 700.0)), "{more}");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(snapshot(&s)["fonts"], was.1, "{more}");
+    }
+    run(&mut s, "glyph.addShape", p(json!({"replace": true})));
+    for at in [(10.0, 0.0), (10.0, 60.0), (50.0, 60.0), (130.0, 60.0), (170.0, 60.0), (170.0, 0.0)] {
+        assert!(fitted(&s, "T", "light").contains(&at), "no {at:?}");
+    }
+    let r = run(&mut s, "glyph.addShape", p(json!({"replace": true})));
+    assert_eq!((&r["glyphs"], &r["skipped"][0]["why"]), (&json!([]), &json!("has")), "{r}");
+}
+
+/// Where the shape would not hang afterwards the drawing stays, with the reason, and the other corner gets the shape.
+#[test]
+fn a_drawn_serif_stays_where_the_shape_does_not_fit() {
+    type Change = fn(&mut Glyph);
+    fn path(g: &mut Glyph, layer: usize) -> &mut Path {
+        let Shape::Path(p) = &mut g.layers[layer].shapes[0] else { panic!("no path") };
+        p
+    }
+    /// One more node on the left side of the stem, 200 above its foot, and the node below it at `below` in each master.
+    fn on_the_stem(g: &mut Glyph, below: [(f64, f64); 2]) {
+        for (layer, (x, y)) in below.into_iter().enumerate() {
+            let nodes = &mut path(g, layer).nodes;
+            nodes.insert(6, Node::new(50.0, 200.0, NodeKind::Line));
+            (nodes[7].x, nodes[7].y) = (x, y);
+        }
+    }
+    /// An intermediate layer drawn as the light master.
+    fn between(g: &mut Glyph) {
+        let mut middle = g.layers[0].clone();
+        middle.id = "middle".into();
+        middle.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
+        g.layers.push(middle);
+    }
+    let nothing: Change = |_| {};
+    // The change, the shape, more parameters, how many places take it, and why the others do not, with their first nodes afterwards.
+    type Case = (Change, &'static str, Value, u64, &'static [(&'static str, u64)]);
+    let cases: [Case; 9] = [
+        // Two of them are too large for the light stem.
+        (nothing, "_corner.large", json!({}), 0, &[("short", 0), ("short", 1)]),
+        (nothing, "_corner.right", json!({}), 1, &[("rightOnly", 0)]),
+        (|g| path(g, 1).nodes[7].locked = true, "_corner.serif", json!({}), 1, &[("lockedNode", 0)]),
+        (|g| path(g, 1).info.locked = true, "_corner.serif", json!({}), 0, &[("lockedPath", 0), ("lockedPath", 1)]),
+        // The other master would no longer match.
+        (nothing, "_corner.serif", json!({"layer": "bold"}), 0, &[("unmatched", 0), ("unmatched", 1)]),
+        // The left side of the stem is a curve, which is straight in the light master only.
+        (
+            |g| {
+                for (layer, bend) in [(0, 50.0), (1, 80.0)] {
+                    let nodes = &mut path(g, layer).nodes;
+                    nodes[6].kind = NodeKind::Curve;
+                    nodes.splice(6..6, [Node::new(bend, 500.0, NodeKind::OffCurve), Node::new(50.0, 200.0, NodeKind::OffCurve)]);
+                }
+            },
+            "_corner.serif",
+            json!({}),
+            1,
+            &[("bent", 0)],
+        ),
+        // The node above the serif is on the stem in the light master and a part of the serif in the bold one.
+        (|g| on_the_stem(g, [(50.0, 40.0), (20.0, 60.0)]), "_corner.serif", json!({}), 1, &[("unlike", 0)]),
+        // So it is on an intermediate layer, where no end is looked for.
+        (
+            |g| {
+                on_the_stem(g, [(50.0, 40.0); 2]);
+                between(g);
+                let node = &mut path(g, 2).nodes[7];
+                (node.x, node.y) = (35.0, 50.0);
+            },
+            "_corner.serif",
+            json!({}),
+            1,
+            &[("unlike", 0)],
+        ),
+        // Drawn alike on all three, both feet take the shape.
+        (
+            |g| {
+                on_the_stem(g, [(50.0, 40.0); 2]);
+                between(g);
+            },
+            "_corner.serif",
+            json!({}),
+            2,
+            &[],
+        ),
+    ];
+    for (change, shape, more, places, left) in cases {
+        let mut font = session().font().unwrap().clone();
+        change(&mut font.glyph_mut("T").unwrap());
+        let mut s = Session::new();
+        s.add_document(font, None).unwrap();
+        let was = layer(&s, "T", "light").shapes.clone();
+        // The query names the layer that has another drawing.
+        let r = run(&mut s, "glyph.shapePlaces", json!({"shape": shape, "height": "baseline", "glyphs": ["T"]}));
+        let unlike = r["glyphs"][0]["places"].as_array().unwrap().iter().filter(|p| p.get("unlike").is_some()).count();
+        let other = left.iter().filter(|(why, _)| ["unlike", "bent"].contains(why)).count();
+        assert_eq!(unlike, other, "{left:?}: {r}");
+        let mut p = json!({"shape": shape, "height": "baseline", "glyphs": ["T"], "replace": true});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let r = run(&mut s, "glyph.addShape", p);
+        assert_eq!(r["places"], json!(places), "{left:?}: {r}");
+        let told: Vec<&str> = r["skipped"].as_array().unwrap().iter().map(|e| e["why"].as_str().unwrap()).collect();
+        if places == 0 {
+            // One entry for a glyph that stays as it is.
+            assert_eq!(told, [left[0].0], "{r}");
+            assert_eq!(layer(&s, "T", "light").shapes, was);
+        } else {
+            let nodes: Vec<(&str, u64)> =
+                r["skipped"].as_array().unwrap().iter().map(|e| (e["why"].as_str().unwrap(), e["nodes"][0][1].as_u64().unwrap())).collect();
+            assert_eq!(nodes, left, "{r}");
+            let fit = fit_layer(s.font().unwrap(), layer(&s, "T", "bold")).unwrap().unwrap();
+            assert!(fit.failed.is_empty(), "{left:?}: {:?}", fit.failed);
+        }
+    }
 }
 
 /// The size comes from the source, from each master its own, and without the sign that mirrors it there.

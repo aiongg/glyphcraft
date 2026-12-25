@@ -7,7 +7,7 @@ use std::sync::Arc;
 use craft::host::{Host, ScriptedFiles};
 use egui::{CursorIcon, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect, TouchPhase, Vec2, pos2, vec2};
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, Font, Instance, Layer, Master};
+use glyphcraft_model::{Axis, Font, Instance, Layer, Master, PerAxis};
 use serde_json::{Value, json};
 
 use crate::app::APP;
@@ -23,15 +23,15 @@ pub fn font() -> Session {
         s.execute("spacing.setWidth", &json!({"glyphs": [name], "value": x + width + 30})).unwrap();
     }
     s.edit("a second weight", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() });
         let mut bold = font.default_master()?.clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![900.0];
+        bold.location = PerAxis::as_read(vec![900.0]);
         let masters = Arc::make_mut(&mut font.masters);
         if let Some(light) = masters.first_mut() {
-            light.location = vec![100.0];
+            light.location = PerAxis::as_read(vec![100.0]);
         }
         masters.push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
@@ -57,20 +57,21 @@ pub fn font() -> Session {
 pub fn two_axes() -> Session {
     let mut s = font();
     s.edit("a second axis", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Breadth".into(), tag: "wdth".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Breadth".into(), tag: "wdth".into(), ..Axis::default() });
+        let breadth = font.axes.last().unwrap().id;
         for instance in Arc::make_mut(&mut font.instances) {
-            instance.location.push(100.0);
+            instance.location.set(breadth, 100.0);
         }
         let masters = Arc::make_mut(&mut font.masters);
         let mut narrow = masters.clone();
         for master in masters.iter_mut() {
-            master.location.push(100.0);
+            master.location.set(breadth, 100.0);
         }
         let from: Vec<String> = masters.iter().map(|m| m.id.clone()).collect();
         for (master, id) in narrow.iter_mut().zip(["m03", "m04"]) {
             master.id = id.into();
             master.name = format!("Narrow {}", master.name);
-            master.location.push(75.0);
+            master.location.set(breadth, 75.0);
         }
         masters.extend(narrow);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
@@ -96,14 +97,15 @@ pub fn two_axes() -> Session {
 pub fn optical() -> Session {
     let mut s = font();
     s.edit("optical sizes", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Optical".into(), tag: "opsz".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Optical".into(), tag: "opsz".into(), ..Axis::default() });
+        let optical = font.axes.last().unwrap().id;
         for instance in Arc::make_mut(&mut font.instances) {
-            instance.location.push(18.0);
+            instance.location.set(optical, 18.0);
         }
         let masters = Arc::make_mut(&mut font.masters);
         let usual = masters.clone();
         for master in masters.iter_mut() {
-            master.location.push(18.0);
+            master.location.set(optical, 18.0);
         }
         let mut made = Vec::new();
         for (size, called, ids) in [(6.0, "Caption", ["m03", "m04"]), (72.0, "Display", ["m05", "m06"])] {
@@ -111,7 +113,7 @@ pub fn optical() -> Session {
                 let mut master = from.clone();
                 master.id = id.into();
                 master.name = format!("{called} {}", from.name);
-                master.location.push(size);
+                master.location.set(optical, size);
                 masters.push(master);
                 made.push((from.id.clone(), id));
             }
@@ -148,9 +150,10 @@ pub fn font_at(axes: &[&str], places: &[&[f64]]) -> Session {
     s.execute("path.addRectangle", &json!({"glyph": "n", "x": 0, "y": 0, "width": 400, "height": 500})).unwrap();
     s.execute("glyph.setUnicodes", &json!({"glyphs": ["n"], "unicodes": ["006E"]})).unwrap();
     s.edit("masters", |font| {
-        font.axes = Arc::new(axes.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect());
+        font.axes = axes.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
         let one = font.default_master()?.clone();
-        let named = |(i, at): (usize, &&[f64])| Master { id: format!("m{i}"), name: format!("M{i}"), location: at.to_vec(), ..one.clone() };
+        let named =
+            |(i, at): (usize, &&[f64])| Master { id: format!("m{i}"), name: format!("M{i}"), location: PerAxis::as_read(at.to_vec()), ..one.clone() };
         font.masters = Arc::new(places.iter().enumerate().map(named).collect());
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for name in names {
@@ -220,6 +223,16 @@ pub fn window() -> TestApp {
     t
 }
 
+/// Opens a copy of the font in front behind it, with the same names and ids in it.
+pub fn open_beside(t: &mut TestApp) {
+    let front = t.app.session.active().unwrap().id;
+    let copy = Font::clone(t.app.session.font().unwrap());
+    t.app.session.add_document(copy, None).unwrap();
+    let index = t.app.session.documents().iter().position(|doc| doc.id == front).unwrap();
+    t.app.session.execute("document.activate", &json!({"index": index})).unwrap();
+    t.frames(2);
+}
+
 /// Turns on a switch of the View menu, whose command is `id`.
 pub fn show(t: &mut TestApp, id: &str) {
     t.ok("engine.execute", json!({"command": id, "params": {"on": true}}));
@@ -240,7 +253,11 @@ pub fn key(t: &mut TestApp, key: &str, mods: Value) {
 
 /// The left side and the width of a letter at a weight.
 pub fn sides(t: &TestApp, glyph: &str, master: usize) -> (f64, f64) {
-    let font = t.app.session.font().unwrap();
+    sides_of(t.app.session.font().unwrap(), glyph, master)
+}
+
+/// [`sides`] in a font that need not be in front.
+pub fn sides_of(font: &Font, glyph: &str, master: usize) -> (f64, f64) {
     let id = &font.masters[master].id;
     let glyph = font.glyph(glyph).unwrap();
     let box_ = craft::behavior::kurbo::Shape::bounding_box(&font.outline_of(glyph, id).unwrap());
@@ -333,6 +350,24 @@ pub fn press(t: &mut TestApp, name: &str) {
 /// Opens the menu of `from` and picks `what`: a control in the window behind the menu may have the same name.
 pub fn choose(t: &mut TestApp, from: &str, what: &str) {
     press(t, from);
+    pick_row(t, what);
+}
+
+/// Opens the menu `name` of the menu bar with the pointer and picks `what`.
+pub fn choose_in_bar(t: &mut TestApp, name: &str, what: &str) {
+    open_in_bar(t, name);
+    pick_row(t, what);
+}
+
+/// Presses the title `name` of the menu bar, which opens its menu.
+pub fn open_in_bar(t: &mut TestApp, name: &str) {
+    let id = title(t, name).unwrap_or_else(|| panic!("no menu `{name}`"));
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+/// Picks the row `what` of the menu that is open.
+fn pick_row(t: &mut TestApp, what: &str) {
     let all = t.ok("ui.elements", json!({"limit": 1000}));
     let rows = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
     let row = rows.clone().find(|e| e["label"] == what).unwrap_or_else(|| panic!("no `{what}` among {:?}", rows.collect::<Vec<_>>()));

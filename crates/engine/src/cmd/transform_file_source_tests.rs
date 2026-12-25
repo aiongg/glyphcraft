@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use glyphcraft_model::{Anchor, Axis, Component, Font, Guide, Layer, Master, Path as Contour, Shape, guide_data};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Guide, Layer, Master, Path as Contour, PerAxis, Shape, guide_data};
 use serde_json::json;
 
 use crate::Session;
@@ -14,14 +14,14 @@ use crate::Session;
 fn two_masters() -> Font {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let masters = Arc::make_mut(&mut font.masters);
         if let Some(regular) = masters.get_mut(0) {
-            regular.location = vec![400.0];
+            regular.location = PerAxis::as_read(vec![400.0]);
             let bold = Master {
                 id: "m02".into(),
                 name: "Bold".into(),
-                location: vec![700.0],
+                location: PerAxis::as_read(vec![700.0]),
                 metric_values: regular.metric_values.clone(),
                 ..Default::default()
             };
@@ -35,7 +35,7 @@ fn two_masters() -> Font {
             let mut brace = Layer::new("m02", width + 20.0);
             brace.id = "brace".into();
             brace.info.name = Some("{550}".into());
-            brace.info.attrs.coordinates = vec![Some(550.0)];
+            brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
             if name == "A" {
                 g.layers.push(brace.clone());
             }

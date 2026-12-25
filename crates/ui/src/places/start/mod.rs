@@ -279,6 +279,11 @@ impl Start {
 }
 
 impl Place for Start {
+    /// The list begins with the font in front, so every other font has another row now.
+    fn another_font(&mut self) {
+        (self.at, self.reveal) = (0, true);
+    }
+
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {
         Parts::NONE
     }

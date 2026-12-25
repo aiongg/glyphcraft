@@ -147,7 +147,7 @@ pub fn read_switches(font: &Font, target: &Target) -> Result<Switches, ColorErro
         }
         Target::Instance(i) => {
             let inst = font.instances.get(*i).ok_or(ColorError::Model(ModelError::NoSuchInstance(*i)))?;
-            if let Some(master) = font.master_at(&inst.location) {
+            if let Some(master) = font.master_at(&inst.location.in_order(&font.axes)) {
                 out.apply(&master.params);
             }
             out.apply(&inst.params);
@@ -312,7 +312,7 @@ pub fn plan(font: &Font, target: &Target) -> ExportPlan {
         Target::Master(id) => plan_master(font, id, &switches),
         Target::Instance(i) => {
             let Some(inst) = font.instances.get(*i) else { return ExportPlan::default() };
-            match font.master_at(&inst.location) {
+            match font.master_at(&inst.location.in_order(&font.axes)) {
                 Some(master) => plan_master(font, &master.id, &switches),
                 None => {
                     let label = if inst.name.is_empty() { format!("#{i}") } else { inst.name.clone() };
@@ -611,7 +611,7 @@ mod tests {
     use std::sync::Arc;
 
     use glyphcraft_model::plist::{Number, Str, Value};
-    use glyphcraft_model::{Font, Instance, Layer, LayerAttrs, Master, PaletteEntry, Param, Path, Shape, Target};
+    use glyphcraft_model::{Font, Instance, Layer, LayerAttrs, Master, PaletteEntry, Param, Path, PerAxis, Shape, Target};
 
     use super::*;
     use crate::layers::with_kind;
@@ -740,7 +740,7 @@ mod tests {
     #[test]
     fn an_instance_between_masters_plans_the_origin_masters_tables() {
         let mut f = palette_font();
-        Arc::make_mut(&mut f.instances).push(Instance { name: "Between".into(), location: vec![500.0], ..Default::default() });
+        Arc::make_mut(&mut f.instances).push(Instance { name: "Between".into(), location: PerAxis::as_read(vec![500.0]), ..Default::default() });
         let between = plan(&f, &Target::Instance(0));
         assert!(!between.refused(), "{:?}", between.problems);
         assert_eq!(between.tables(), ["COLR", "CPAL"]);
@@ -755,7 +755,7 @@ mod tests {
         let mut full = Font::new("Full");
         full.glyph_mut("A").unwrap().layers[0].info.attrs.full_color = true;
         full.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
-        Arc::make_mut(&mut full.instances).push(Instance { name: "Between".into(), location: vec![500.0], ..Default::default() });
+        Arc::make_mut(&mut full.instances).push(Instance { name: "Between".into(), location: PerAxis::as_read(vec![500.0]), ..Default::default() });
         assert!(has_color_layers(&full));
         assert_eq!(plan(&full, &Target::Instance(0)).tables(), ["COLR", "CPAL"]);
     }

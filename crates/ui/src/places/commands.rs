@@ -33,7 +33,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (goes to the place it is drawn at; weights: brings Masters to the front with it selected, and beside an Edit it is linked to no line moves), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (goes to the place it is drawn at; weights: brings Masters to the front with it selected, and beside an Edit it is linked to no line moves), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), transform?: panel | batch (edit: the panel Transform shows its first tab, or Batch Edit gets a step that scales unless one scales, slants or moves; opens no panel), batch?: bool (edit, in the first place: the view of Batch Edit opens once its panel shows, where its recipe does something), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",
@@ -55,6 +55,13 @@ const COMMANDS: &[UiCommand] = &[
         menu: &["View"],
         shortcut: None,
         params: "{on?: bool} show or hide the pane at the right of the place that has the keys (omitted: toggle); refused while the window with panels shows",
+    },
+    UiCommand {
+        id: SPLIT,
+        label: "Split Window",
+        menu: &["View"],
+        shortcut: None,
+        params: "{on?: bool (default: the other one), place?: glyphs | edit | marks | features | weights | proof | release (default: Glyphs, or Edit beside Glyphs)} show or hide a second place beside the one that shows; a place that is named changes the one that stands there; refused while no font is open or the window with panels shows",
     },
     UiCommand {
         id: "view.resetWindow",
@@ -106,8 +113,11 @@ pub const COLOR_SHAPE: &str = "places.colorShape";
 /// Shows the panel Transform.
 pub const TRANSFORM: &str = "transform.show";
 
+/// Shows or hides the second place.
+pub const SPLIT: &str = "view.splitWindow";
+
 /// The menu rows that only the window with places has.
-pub const ROWS: &[&str] = &["view.leftPane", "view.rightPane", "view.resetWindow", "view.showMarkCloud", TRANSFORM];
+pub const ROWS: &[&str] = &["view.leftPane", "view.rightPane", SPLIT, "view.resetWindow", "view.showMarkCloud", TRANSFORM];
 /// The menu row that only the window with panels has: Reset Window does its work here.
 pub const PANELS_ROW: &str = "window.resetLayout";
 
@@ -146,13 +156,15 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             let id = string(p, "place")?.ok_or("`place` is required")?;
             let place = super::def(moved::place(id)).ok_or("there is no such place")?.id;
             let panel = moved::panel(id);
+            let mut p = p.clone();
             // A tool that is named goes before the one of a place that moved.
-            let with_tool = moved::tool(id).filter(|_| p.get("tool").is_none()).map(|tool| {
-                let mut p = p.clone();
+            if let Some(tool) = moved::tool(id).filter(|_| p.get("tool").is_none()) {
                 super::put(&mut p, "tool", tool);
-                p
-            });
-            let p = with_tool.as_ref().unwrap_or(p);
+            }
+            if panel == Some(super::edit::panels::batch::DEF.panel()) {
+                super::put(&mut p, "batch", true);
+            }
+            let p = &p;
             with(app, |places, app| {
                 places.read(app);
                 if places.doc.is_none() && place != super::start::DEF.id {
@@ -197,30 +209,24 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             let ask = crate::dialogs::find(crate::dialogs::workspaces::SAVE).ok_or("there is no dialog for the name")?;
             crate::dialogs::form::open(app, &ask, &serde_json::Map::new()).map(drop)
         }
-        "places.arrange" => with(app, |places, app| {
-            places.settle(app);
-            if let Some(name) = string(p, "remove")? {
-                places.setups.find(name).ok_or("there is no workspace with this name")?;
-                places.setups.remove(name);
-            }
-            if let Some(name) = string(p, "name")? {
-                let window = places.setups.find(name).ok_or("there is no workspace with this name")?;
-                places.arrange(window);
-            } else if let Some(window) = p.get("window") {
-                places.arrange(arrange::Arrangement::read(window));
-            }
-            if let Some(name) = string(p, "saveAs")? {
-                let window = places.arrangement();
-                if !places.setups.save(name, &window) {
-                    return Err("a workspace needs a name, and there is room for 64 of them, 300 KB together; delete one first".into());
-                }
-            }
-            Ok(())
-        }),
+        "places.arrange" => with(app, |places, app| arranged(places, app, p)),
         TRANSFORM => transform(app),
         "view.leftPane" | "view.rightPane" => {
             let on = flag(p, "on")?;
             with(app, |places, _| places.show_pane(command.id == "view.leftPane", on))
+        }
+        SPLIT => {
+            let on = flag(p, "on")?;
+            let place = match string(p, "place")? {
+                Some(id) => {
+                    Some(super::def(moved::place(id)).filter(|def| def.shows && def.id != super::start::DEF.id).ok_or("there is no such place")?.id)
+                }
+                None => None,
+            };
+            with(app, |places, app| {
+                places.read(app);
+                places.split(app, place, on)
+            })
         }
         "view.resetWindow" => reset(app),
         COLOR_SHAPE => with(app, |places, app| {
@@ -466,7 +472,7 @@ pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &C
     }
     // Fired without a name, New Glyph asks for one. The control channel runs the command as it is.
     if command.id == "glyph.newGlyph" && command.params.as_object().is_none_or(|p| p.is_empty()) && places.doc.is_some() {
-        places.new_glyph = Some(Default::default());
+        places.new_glyph = Some(super::glyphs::new::NewGlyph::open(&app.session));
         return true;
     }
     if command.id == SELECT_MASTER
@@ -537,6 +543,41 @@ pub fn every_weight(app: &mut GlyphCraftApp, glyph: Option<&str>) -> Result<(), 
         places.go(app, second, super::edit::DEF.id, &serde_json::json!({ "glyph": name, "weights": true }));
         Ok(())
     })
+}
+
+/// `places.arrange` with parameters. The window changes only once nothing can fail any more.
+fn arranged(places: &mut Places, app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
+    let kept = places.setups.named.clone();
+    let window = kept_workspaces(places, p).inspect_err(|_| places.setups.named = kept)?;
+    places.settle(app);
+    if let Some(window) = window {
+        places.arrange(window);
+        if let Some(name) = string(p, "saveAs")? {
+            // As the places show it, with what the call left out. Should that be too much, the workspace stays as it was given.
+            let now = places.arrangement();
+            places.setups.save(name, &now);
+        }
+    }
+    Ok(())
+}
+
+/// What `places.arrange` does to the kept workspaces, and the arrangement the window is to take. All that can fail is here.
+fn kept_workspaces(places: &mut Places, p: &Value) -> Result<Option<arrange::Arrangement>, String> {
+    if let Some(name) = string(p, "remove")? {
+        places.setups.find(name).ok_or("there is no workspace with this name")?;
+        places.setups.remove(name);
+    }
+    let window = match string(p, "name")? {
+        Some(name) => Some(places.setups.find(name).ok_or("there is no workspace with this name")?),
+        None => p.get("window").map(arrange::Arrangement::read),
+    };
+    if let Some(name) = string(p, "saveAs")? {
+        let given = window.clone().map_or_else(|| places.arrangement(), arrange::Arrangement::without_work);
+        if !places.setups.save(name, &given) {
+            return Err("a workspace needs a name, and there is room for 64 of them, 300 KB together; delete one first".into());
+        }
+    }
+    Ok(window)
 }
 
 /// Runs `f` on the new window's state.

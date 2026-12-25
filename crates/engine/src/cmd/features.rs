@@ -699,7 +699,7 @@ fn set_automatic(s: &mut Session, raw: &Value) -> Result<Value> {
     }
     let cx = if automatic { Some(auto_context(s, &p)?) } else { None };
     let command = p.command();
-    let code = s.edit("Generate Feature Automatically", |font| {
+    let code = s.edit(if automatic { "Turn On Automatic Update" } else { "Turn Off Automatic Update" }, |font| {
         let features = Arc::make_mut(&mut font.features);
         snippet_mut(features, entry, command)?.automatic = automatic;
         if let Some(cx) = &cx {

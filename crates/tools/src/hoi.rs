@@ -352,6 +352,10 @@ impl Tool for HoiTool {
         let Some(marks) = &cx.scene.hoi else {
             self.picked.clear();
             self.rings.clear();
+            // What the drag showed is kept at its release, also when the marks went meanwhile.
+            if ev.kind == PointerKind::Up && matches!(std::mem::take(&mut self.state), State::Dragging(d) if d.began) {
+                return Output::with(Action::Commit);
+            }
             return Output::default();
         };
         let out = match ev.kind {
@@ -542,6 +546,19 @@ mod tests {
         let set = Invocation::new("hoi.setControlPoints", command("down", 1, json!({"positions": [[200.0, -100.0], [240.0, -60.0]]})));
         assert_eq!(out.actions.last(), Some(&Action::Preview { invocation: set }));
         assert_eq!(h.key(Key::Escape).actions, [Action::Cancel]);
+        assert!(!h.tool.busy());
+    }
+
+    #[test]
+    fn a_drag_is_committed_also_when_its_marks_went() {
+        let mut h = Harness::new();
+        h.pointer(PointerKind::Down, 51.0, 100.0, Modifiers::NONE);
+        h.pointer(PointerKind::Drag, 61.0, 140.0, Modifiers::NONE);
+        let scene = Scene::new("A", "m01", &h.layer);
+        let selection = Selection::new();
+        let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
+        let up = PointerEvent::new(PointerKind::Up, 61.0, 140.0, Modifiers::NONE);
+        assert_eq!(h.tool.pointer(&cx, &up).actions, [Action::Commit]);
         assert!(!h.tool.busy());
     }
 

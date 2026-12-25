@@ -73,7 +73,7 @@ impl Side {
                 self.go(Stand::home(&doc.font), Some(new_visit()));
                 self.picked = false;
             }
-            Some(old) if !Arc::ptr_eq(&old.font.masters, &doc.font.masters) || !Arc::ptr_eq(&old.font.axes, &doc.font.axes) => {
+            Some(old) if !Arc::ptr_eq(&old.font.masters, &doc.font.masters) || !old.font.axes.shares(&doc.font.axes) => {
                 self.go(self.at.carried(&old.font, &doc.font), None);
             }
             Some(_) => {}

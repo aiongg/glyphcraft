@@ -99,7 +99,7 @@ craft::ui::words! {
         pairs_change: count "glyphcraftKerningBatch.pairsChange" = "{n} pair changes" | "{n} pairs change";
         pairs_go: count "glyphcraftKerningBatch.pairsGo" = "{n} pair is removed" | "{n} pairs are removed";
         skipped: count "glyphcraftKerningBatch.skipped" = "{n} skipped" | "{n} skipped";
-        kept: count "glyphcraftKerningBatch.kept" = "{n} keep their value" | "{n} keep their value";
+        kept: count "glyphcraftKerningBatch.kept" = "{n} keeps its value" | "{n} keep their value";
         listed: count "glyphcraftKerningBatch.listed" = "{n} listed" | "{n} listed";
         done: "glyphcraftKerningBatch.done" = "Applied.";
         stale: "glyphcraftKerningBatch.stale" = "The font changed since the preview; preview again.";
@@ -728,7 +728,12 @@ fn results(ui: &mut Ui, words: &KerningBatchWords, kind: Batch, report: &mut Rep
     ]);
     let (rows, unticked) = (&report.rows, &report.unticked);
     let positions: Vec<usize> = (0..rows.len()).collect();
-    let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(rows.get(*at).map_or_else(String::new, |r| r.left.clone())));
+    // What a press on a box flips: without it every box reads as off, and a press can only tick. A copy, so the source
+    // does not hold `report.unticked` while the flips are written to it.
+    let was_unticked = unticked.clone();
+    let source = keyed(&positions, |at| *at)
+        .with_text(|at| Cow::Owned(rows.get(*at).map_or_else(String::new, |r| r.left.clone())))
+        .with_toggled(move |at, _| !was_unticked.contains(at));
     let name = |id: &str| choices.iter().find(|m| m.id == id).map_or_else(|| id.to_string(), |m| m.name.clone());
     let shown = |v: Option<f64>| v.map(format_value).unwrap_or_default();
     let out = Table::<usize>::new(words.results.clone(), columns).max_rows(LIST_ROWS).show_items(ui, &source, &mut |at, icx| {
@@ -833,10 +838,14 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         return;
     };
     app.view.kerning.batch_open = Some(dialog.kind);
-    match dialog.request.take() {
-        Some(Ask::Preview) => dialog.preview(app),
-        Some(Ask::Apply) => dialog.apply(app),
-        None => {}
+    let Some(request) = dialog.request.take() else { return };
+    if let Err(error) = super::fonts::act(app) {
+        dialog.note = error;
+        return;
+    }
+    match request {
+        Ask::Preview => dialog.preview(app),
+        Ask::Apply => dialog.apply(app),
     }
 }
 
@@ -911,6 +920,29 @@ mod tests {
         shell(&mut app, "kerning.loadPairList", json!({"text": "o c\nc T\n", "list": "pairs"}));
         s.source = Source::List;
         assert_eq!(pairs(&mut app, Batch::AutoKern, &s).unwrap(), named(&[("o", "c"), ("c", "T")]));
+    }
+
+    /// The rows chosen in the Kerning window are parked with their font. A press in the dialog of that font takes them, not
+    /// those of the font in front.
+    #[test]
+    fn a_press_takes_the_rows_of_the_dialogs_font() {
+        use crate::dialogs::fonts;
+        let mut app = app();
+        let twin = glyphcraft_model::Font::clone(app.session.font().unwrap());
+        app.session.add_document(twin, None).unwrap();
+        app.session.execute("document.activate", &json!({"index": 0})).unwrap();
+        app.drain();
+        shell(&mut app, "window.kerning", json!({"select": [{"left": "T", "right": "@o"}]}));
+        shell(&mut app, "dialog.autoKern", json!({}));
+        app.sent.push(Msg::run("document.activate", json!({"index": 1})));
+        app.drain();
+        app.status.clear();
+        shell(&mut app, "window.kerning", json!({"select": [{"left": "A", "right": "V"}]}));
+        let taken = fonts::with(&mut app, "kerningBatch", |app| {
+            fonts::act(app)?;
+            pairs(app, Batch::AutoKern, &Settings::default())
+        });
+        assert_eq!(taken.unwrap().unwrap(), named(&[("T", "@o")]));
     }
 
     /// Kern to Distance previews without storing; Apply stores the ticked rows in one undo step and leaves the unticked
@@ -1018,5 +1050,32 @@ mod tests {
         app.drain();
         assert!(app.status.contains("another kerning dialog"), "{}", app.status);
         assert_eq!(app.view.kerning.batch, Some(Batch::AutoKern));
+    }
+
+    /// A press on a preview row's box takes the row out.
+    #[test]
+    fn a_preview_row_is_unticked_by_its_box() {
+        let mut t = crate::testing::TestApp::over(craft::ui::testing::Frames::new(), app());
+        t.frames.screen(egui::vec2(1000.0, 800.0));
+        t.frames(2);
+        t.ok("engine.execute", json!({"command": "dialog.kernToDistance", "params": {"pairs": [["T", "T"]]}}));
+        t.frames(4);
+        let found = |t: &mut crate::testing::TestApp, role: &str, label: &str| {
+            let all = t.ok("ui.elements", json!({"limit": 2000}));
+            let found = all["elements"].as_array().into_iter().flatten().find(|e| e["role"] == role && e["label"] == label).cloned();
+            found.unwrap_or_else(|| panic!("no {role} {label}: {all}"))
+        };
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let field = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Distance" && e["set"].is_string()).unwrap()["id"].clone();
+        t.ok("ui.set", json!({"element": field, "value": "80"}));
+        t.frames(4);
+        let preview = found(&mut t, "button", "Preview")["id"].clone();
+        t.ok("ui.click", json!({"element": preview}));
+        t.frames(4);
+        let row = found(&mut t, "checkBox", "Apply");
+        assert_eq!(row["toggled"], true);
+        t.ok("ui.click", json!({"element": row["id"]}));
+        t.frames(4);
+        assert_eq!(found(&mut t, "checkBox", "Apply")["toggled"], false);
     }
 }

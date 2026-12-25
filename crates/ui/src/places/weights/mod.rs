@@ -69,12 +69,14 @@ use self::stem::Stems;
 use self::steps::Proposal;
 use self::styles::ADDED;
 use super::edit::space::links::Links;
+use super::follow::{Made, Then};
 use super::kit::{self, panel};
 use super::properties::{Of, Properties};
 use super::shared::doc::Doc;
 use super::shared::letters::Letters;
 use super::shared::line::Side;
-use super::shared::pan::{self, Move, Pan, Sizes};
+use super::shared::pan::{self, Move, Off, Pan, Sizes};
+use super::shared::stand::Stand;
 use super::shared::weights::{APART, Weight};
 use super::shared::words::{Words, typed};
 use super::tokens::{gap, size};
@@ -157,7 +159,7 @@ craft::ui::words! {
         heavier: "glyphcraftWeights.heavier" = "Heavier: {name}";
         lighter: "glyphcraftWeights.lighter" = "Lighter: {name}";
         /// Behind either of them, in a menu.
-        with_sides: "glyphcraftWeights.withSides" = "{weight}, with the same side spaces";
+        with_widths: "glyphcraftWeights.withWidths" = "{weight}, every letter as wide as before";
         in_between: "glyphcraftWeights.inBetween" = "In between: {name}";
         /// The undo step of a weight that is added.
         add_step: "glyphcraftWeights.addStep" = "Add {name}";
@@ -314,8 +316,6 @@ pub struct Weights {
     pub at: usize,
     /// The place between the drawings one looks at, on the design axis.
     pub place: Option<f64>,
-    /// A place to hold as soon as the row has a weight there.
-    hold_next: Option<f64>,
     letters: Letters,
     typing: Option<Typing>,
     drag: Option<Drag>,
@@ -362,7 +362,6 @@ impl Default for Weights {
             words: Words::default(),
             at: 0,
             place: None,
-            hold_next: None,
             letters: Letters::default(),
             typing: None,
             drag: None,
@@ -419,8 +418,17 @@ impl Weights {
         let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == canvas.id);
         let space = here && cx.active && self.typing.is_none() && pan::space(ui.ctx());
         let was = self.zoom;
-        self.pan.read(ui, canvas, space, &mut self.zoom, &Sizes { range: ZOOM, usual: 1.0, actual });
+        self.pan.read(ui, canvas, space, &mut self.zoom, &Sizes { range: ZOOM, actual });
         (was, self.zoom)
+    }
+
+    /// A mode that comes up shows its letters in the usual view.
+    fn begin_view(&mut self) {
+        if self.zoom_of != self.mode {
+            self.zoom_of = self.mode;
+            self.zoom = 1.0;
+            self.pan.begin();
+        }
     }
 
     /// The word the person typed, else one the font has.
@@ -477,6 +485,12 @@ impl Weights {
 }
 
 impl Place for Weights {
+    fn another_font(&mut self) {
+        self.properties = Properties::default();
+        self.typing = None;
+        self.only = None;
+    }
+
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {
         // The screen has the axes on its map.
         let views = self.mode != Mode::Masters;
@@ -545,15 +559,10 @@ impl Place for Weights {
         let words = Env::of(ui).words::<WeightsWords>();
         self.ends.offer(cx, &words);
         self.says = Some(words);
-        self.hold_asked(cx);
         if self.faults.work(cx) {
             ui.ctx().request_repaint();
         }
-        if self.zoom_of != self.mode {
-            self.zoom_of = self.mode;
-            self.zoom = 1.0;
-            self.pan.back();
-        }
+        self.begin_view();
         match self.mode {
             Mode::Letter => self.one_letter(ui, canvas, cx),
             Mode::Word => self.one_word(ui, canvas, cx),
@@ -679,12 +688,16 @@ impl Place for Weights {
         }
     }
 
-    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
-        let letters = self.mode != Mode::Masters;
-        if letters {
-            self.pan.ask(what);
+    fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> Result<(), Off> {
+        if self.mode == Mode::Masters || matches!(what, Move::To(_)) {
+            return Err(Off::NoView);
         }
-        letters
+        if cx.view.doc.font.glyph(&cx.glyph).is_none() {
+            return Err(Off::NoLetter);
+        }
+        self.begin_view();
+        self.pan.go(what, &mut self.zoom, &ZOOM, 1.0);
+        Ok(())
     }
 
     /// Places that are only proposed go first; the font is as it was before them.
@@ -707,9 +720,6 @@ impl Place for Weights {
     }
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
-        if tag == ADDED && out.is_err() {
-            self.hold_next = None;
-        }
         let begun = if tag == AGAIN { self.begun.take() } else { None };
         let (Ok(reply), Some(words)) = (out, &self.says) else { return };
         let names = if [ADDED, AGAIN, THICKER].contains(&tag) { limited(reply) } else { Vec::new() };
@@ -724,6 +734,26 @@ impl Place for Weights {
             (None, Some(no_room)) => cx.say_open(no_room, names.into_iter().take(MAX_OPENED).collect()),
             (None, None) => {}
         }
+    }
+
+    fn follow(&mut self, then: Then, made: &Made, _: &Value, cx: &mut PlaceCx<'_>) {
+        let row = match made {
+            // The row of weights may be too long to have it.
+            Made::Style(i) if matches!(then, Then::Hold(_)) => {
+                let font = &cx.view.doc.font;
+                let Some(style) = font.instances.get(*i) else { return };
+                let to = Stand::new(family::full(font, &style.location), None);
+                self.lists.follow = true;
+                cx.move_to(to);
+                return;
+            }
+            Made::Master(id) => Pick::Master(id.clone()),
+            Made::Style(i) => Pick::Style(*i),
+            Made::Axis(i) => Pick::Axis(*i),
+            Made::Rule(_) | Made::Feature(_) | Made::Glyph(_) | Made::Glyphs(_) => return,
+        };
+        let listing = self.read_lists(cx);
+        self.pick_row(&row, cx, &listing);
     }
 
     fn save(&self) -> Value {

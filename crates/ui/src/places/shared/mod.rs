@@ -9,12 +9,12 @@
 //! | [`axis_names`] | what an axis of the font is called |
 //! | [`weights`] | the row of weights: which there are, which are drawn, how one blends out of the masters |
 //! | [`order`] | the letters in the order lists show them, by kind; sets and search |
-//! | [`followed`] | which one of a list without ids is the same thing once the list changed |
 //! | [`stand`] | a place on the axes, the weight like any other axis |
 //! | [`rows`] | the font at such a place, with its row of weights, kept for the whole window |
 //! | [`store`] | a letter's outline, width and sides at a weight, kept until the letter changes; [`store::View`] |
 //! | [`line`] | a line of letters with kerning: where each stands, what a point hits |
 //! | [`ink`] | filling letters, kept as meshes |
+//! | [`grid`] | where the cells of a grid of glyphs stand |
 //! | [`language_list`] | the one list of languages every place shows: its order, "More languages", the search |
 //! | [`languages`] | the languages the person chose for each font, and the ones used last |
 //! | [`letters`] | the list of letters of the left pane, which draws only what is in view |
@@ -30,7 +30,7 @@
 pub mod axis_names;
 pub mod cell;
 pub mod doc;
-pub mod followed;
+pub mod grid;
 pub mod heading;
 pub mod ink;
 pub mod language_list;

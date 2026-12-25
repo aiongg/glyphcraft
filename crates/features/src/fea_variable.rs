@@ -186,7 +186,7 @@ impl FeatureAxes {
             .take(MAX_CONDITION_AXES)
             .map(|(i, axis)| {
                 let mapping = glyphcraft_model::axes::mapping(font, i);
-                let masters = font.masters.iter().filter(|m| kept(&m.id)).map(|m| glyphcraft_model::axes::design_value(&m.location, i));
+                let masters = font.masters.iter().filter(|m| kept(&m.id)).map(|m| m.location.design(&font.axes, i));
                 let external = drawn_out(glyphcraft_model::axes::range(font, i), &mapping, masters);
                 let internal = AxisRange {
                     minimum: mapping.to_design(external.minimum),
@@ -202,7 +202,7 @@ impl FeatureAxes {
             .iter()
             .map(|m| FeatureMaster {
                 name: font.master_label(m).to_string(),
-                location: (0..axes.len()).map(|i| glyphcraft_model::axes::design_value(&m.location, i)).collect(),
+                location: (0..axes.len()).map(|i| m.location.design(&font.axes, i)).collect(),
                 numbers: font
                     .numbers
                     .iter()
@@ -227,7 +227,10 @@ impl FeatureAxes {
                 .axes
                 .iter()
                 .enumerate()
-                .map(|(i, a)| format!("{}={}", a.tag, number_text(a.to_external(master.location.get(i).copied().unwrap_or(a.internal.default)))))
+                .map(|(i, a)| {
+                    let at = master.location.in_order(&font.axes).get(i).copied().unwrap_or(a.internal.default);
+                    format!("{}={}", a.tag, number_text(a.to_external(at)))
+                })
                 .collect::<Vec<_>>()
                 .join(",");
             match seen.iter().find(|(l, _, _)| *l == location) {

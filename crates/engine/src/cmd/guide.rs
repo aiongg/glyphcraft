@@ -636,7 +636,7 @@ fn toggle_measurement(s: &mut Session, p: &Value) -> Result<Value> {
             !list.get(r.index).is_some_and(|g| g.show_measurement)
         }
     };
-    s.edit("Measurement Guide", |font| {
+    s.edit(if on { "Show Guide Measurements" } else { "Hide Guide Measurements" }, |font| {
         let master = t.resolve(font)?.master.id.clone();
         apply(font, &t, &master, &p, |g| {
             if g.locked {

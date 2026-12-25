@@ -39,7 +39,7 @@ craft::ui::words! {
         lacks: "glyphcraftAddGlyphs.lacks" = "+ {count}";
         from_components: "glyphcraftAddGlyphs.fromComponents" = "From components: {count}";
         empty: "glyphcraftAddGlyphs.empty" = "Empty: {count}";
-        add: count "glyphcraftAddGlyphs.add" = "Add {n} Glyphs" | "Add {n} Glyphs";
+        add: count "glyphcraftAddGlyphs.add" = "Add {n} Glyph" | "Add {n} Glyphs";
         cancel: "glyphcraftAddGlyphs.cancel" = "Cancel";
     }
 }

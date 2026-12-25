@@ -43,7 +43,7 @@ use self::page::{Block, Mark, Sheet};
 use self::set::Shapers;
 use self::styles::Styles;
 use super::shared::mine::{Shelf, Texts};
-use super::shared::pan::{self, Move};
+use super::shared::pan::{self, Move, Off};
 use super::shared::weights::Weight;
 use super::shared::words::{Drawn, Words};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
@@ -594,6 +594,10 @@ impl Proof {
 }
 
 impl Place for Proof {
+    fn another_font(&mut self) {
+        self.mark = None;
+    }
+
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {
         Parts { right: true, ..Parts::NONE }
     }
@@ -639,9 +643,12 @@ impl Place for Proof {
         true
     }
 
-    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
+    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> Result<(), Off> {
+        if matches!(what, Move::To(_)) {
+            return Err(Off::NoView);
+        }
         self.zoom = what.factor().map_or(1.0, |by| (self.zoom * by).clamp(*ZOOM.start(), *ZOOM.end()));
-        true
+        Ok(())
     }
 
     fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {

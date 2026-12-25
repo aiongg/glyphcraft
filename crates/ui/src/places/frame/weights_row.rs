@@ -201,8 +201,8 @@ fn strip(ui: &mut Ui, rect: Rect, bad: &[Bad], at: Option<&[f64]>, made: &dyn Pl
     let mut used: Vec<String> = ui.data(|d| d.get_temp(used_id)).unwrap_or_default();
     let tags: Vec<&str> = list.iter().map(|axis| axis.scale.tag.as_str()).collect();
     let stops: Vec<usize> = list.iter().map(|axis| axis.stops.len()).collect();
-    // While something is dragged every axis stays where it is: the row can have more weights at another width.
-    let shown_id = cx.slot.with("axes shown");
+    // While something is dragged every axis of the font stays where it is: the row can have more weights at another width.
+    let shown_id = cx.slot.with(("axes shown", doc.id));
     let still = ui.data(|d| d.get_temp::<(f32, usize, Shown)>(shown_id)).filter(|_| ui.input(|i| i.pointer.any_down()));
     let still = still.filter(|(width, count, _)| *width == rect.width() && *count == list.len());
     let shown = still.map_or_else(|| Shown::of(&stops, &rank(&tags, &used), rect.width()), |(_, _, shown)| shown);
@@ -379,10 +379,10 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
         if let Some(part) = &blocked {
             let why = match &told {
                 Some(told) => Env::of(ui).words::<MissingWords>().style(&Env::of(ui).words::<PartWords>(), &called, told, &view.doc),
-                None => {
+                None => unpoled(&frame, &view.doc, &called, part).unwrap_or_else(|| {
                     let whose = whose.and_then(|id| view.doc.font.master(id).ok()).map_or_else(|| view.doc.show(part), |master| master.name.clone());
                     frame.style_missing.fill(&[("style", called.as_str()), ("master", whose.as_str())])
-                }
+                }),
             };
             response = response.on_hover_text(why);
             around(&clip, cell, Stroke::new(1.0, look.edge));
@@ -424,7 +424,7 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
 /// Whether one of the `styles`, by their place in the font, stands at `weight`.
 fn is_one_of(font: &Font, styles: &[usize], weight: &Weight) -> bool {
     let here = |location: &[f64]| weight.location.iter().enumerate().all(|(i, v)| (axes::design_value(location, i) - v).abs() < APART);
-    styles.iter().filter_map(|i| font.instances.get(*i)).any(|style| here(&style.location))
+    styles.iter().filter_map(|i| font.instances.get(*i)).any(|style| here(&style.location.in_order(&font.axes)))
 }
 
 /// A dashed frame in `cell`.
@@ -438,17 +438,29 @@ fn around(painter: &Painter, cell: Rect, stroke: Stroke) {
 fn style_here(doc: &Doc, held: &Weight) -> Option<CommandRef> {
     let font = &doc.font;
     let here = |location: &[f64]| held.location.iter().enumerate().all(|(i, v)| (axes::design_value(location, i) - v).abs() < APART);
-    if font.axes.is_empty() || font.instances.iter().any(|style| style.kind.is_none() && here(&style.location)) {
+    if font.axes.is_empty() || font.instances.iter().any(|style| style.kind.is_none() && here(&style.location.in_order(&font.axes))) {
         return None;
     }
     let weight = font.axes.iter().position(|axis| axis.tag == "wght");
     let class = weight.map_or(400.0, |i| axes::mapping(font, i).to_user(axes::design_value(&held.location, i)));
-    let name = names::suggest(font, class);
+    let own = held.drawn.as_ref().and_then(|id| font.master(id).ok()).map(|master| font.master_name(master).to_string());
     // The first style brings one for every drawing, this one among them.
     let mut steps = add::of_drawings(font);
-    if steps.is_empty() || held.drawn.is_none() {
-        steps.extend(add::named_style(font, &name, add::places(font, &held.location), class.round()));
-    }
+    let place = add::places(font, &held.location);
+    // A drawing has its name and its number already.
+    let name = match own {
+        Some(name) => {
+            if steps.is_empty() {
+                steps.push(add::style(font, &name, place, class));
+            }
+            name
+        }
+        None => {
+            let name = names::suggest(font, class);
+            steps.extend(add::named_style(font, &name, place, class.round()));
+            name
+        }
+    };
     let label = craft::i18n::fmt_plain(WeightsWords::english().add_step.as_str(), &[("name", &name)]);
     Some(CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps })))
 }
@@ -539,6 +551,16 @@ fn animate(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>, led: bool) -> Option<T
     ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(FRAME));
     let (low, high) = axis.scale.ends();
     Some(To { axis: Some(axis.scale.axis), v: low + (high - low) * along.unwrap_or(sweep.from), drag: true })
+}
+
+/// The tooltip of a style that cannot be calculated since a smart part of `glyph` has no drawings for its properties in
+/// some masters: the part and those masters. `None` where that is not the reason.
+fn unpoled(words: &FrameWords, doc: &Doc, style: &str, glyph: &str) -> Option<String> {
+    let glyph = doc.font.glyph(glyph)?;
+    let (part, lacking) = glyphcraft_model::smart::parts_without_poles(&doc.font, glyph).into_iter().next()?;
+    let masters: Vec<&str> = lacking.iter().filter_map(|id| doc.font.master(id).ok()).map(|master| master.name.as_str()).collect();
+    let part = doc.show(part);
+    Some(words.style_unpoled.fill(&[("style", style), ("part", &part), ("masters", &masters.join(", "))]))
 }
 
 #[cfg(test)]

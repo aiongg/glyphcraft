@@ -9,7 +9,7 @@ use glyphcraft_engine::selection_targets::selection_targets;
 use glyphcraft_engine::{Session, find_command};
 use glyphcraft_model::attach::{Attachment, CapHint, attachment};
 use glyphcraft_model::corner::{CornerAlignment, corner_hint};
-use glyphcraft_model::{Anchor, Axis, Font, Glyph, GlyphTable, Hint, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Font, Glyph, GlyphTable, Hint, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 use glyphcraft_testkit::snapshot;
 use glyphcraft_tools::selection::select_all;
 use glyphcraft_tools::{Scene, Selection};
@@ -51,8 +51,8 @@ fn glyph(name: &str, width: f64, anchors: &[(&str, f64)], shapes: impl Fn(&str) 
 /// pentagon on Regular, so Regular never matches.
 fn session() -> Session {
     let mut f = Font::new("Attached");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
-    let master = |id: &str, w: f64| Master { id: id.into(), name: id.to_uppercase(), location: vec![w], ..Master::default() };
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
+    let master = |id: &str, w: f64| Master { id: id.into(), name: id.to_uppercase(), location: PerAxis::as_read(vec![w]), ..Master::default() };
     f.masters = Arc::new(vec![master("thin", 100.0), master("regular", 400.0), master("black", 900.0)]);
     let cap = |_: &str| vec![lines(false, &[(0.0, 20.0), (-40.0, -30.0), (100.0, -30.0), (100.0, 20.0)])];
     let wave = |_: &str| vec![lines(false, &[(0.0, 0.0), (100.0, 30.0), (200.0, 0.0)])];

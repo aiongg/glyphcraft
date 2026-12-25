@@ -13,6 +13,7 @@ use super::super::texts::{Offer, Stack, Text, TextId};
 use super::{Source, Style};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
+use crate::places::shared::stand::Stand;
 use crate::places::shared::weights::Weight;
 
 /// The points per em a page is laid out at.
@@ -34,6 +35,8 @@ pub struct Of {
     /// The texts of the person, while those show.
     pub mine: Vec<String>,
     pub style: Style,
+    /// The place on the axes they are set at, while no text of the canvas says it.
+    pub stand: Option<Stand>,
 }
 
 /// Where a line ends that is too long for the panel.

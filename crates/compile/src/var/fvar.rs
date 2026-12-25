@@ -116,8 +116,8 @@ pub fn named_instances(font: &Font, designspace: &Designspace, warnings: &mut Ve
     let reached = |instance: &Instance| {
         origin.is_none_or(|m| {
             dropped.iter().all(|&i| {
-                let at = design_value(&m.location, i);
-                (design_value(&instance.location, i) - at).abs() <= SAME * (1.0 + at.abs())
+                let at = m.location.design(&font.axes, i);
+                (instance.location.design(&font.axes, i) - at).abs() <= SAME * (1.0 + at.abs())
             })
         })
     };
@@ -137,6 +137,7 @@ pub fn named_instances(font: &Font, designspace: &Designspace, warnings: &mut Ve
 
 #[cfg(test)]
 mod tests {
+    use glyphcraft_model::PerAxis;
     use write_fonts::dump_table;
     use write_fonts::types::Tag;
 
@@ -211,9 +212,11 @@ mod tests {
         use glyphcraft_model::{Axis, Master};
         let mut font = Font::new("Dropped");
         let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Axis::default() };
-        let master = |name: &str, at: [f64; 2]| Master { id: name.into(), name: name.into(), location: at.to_vec(), ..Master::default() };
-        let named = |name: &str, at: [f64; 2]| Instance { name: name.into(), location: at.to_vec(), exports: true, ..Instance::default() };
-        font.axes = Arc::new(vec![axis("Weight", "wght"), axis("Width", "wdth")]);
+        let master =
+            |name: &str, at: [f64; 2]| Master { id: name.into(), name: name.into(), location: PerAxis::as_read(at.to_vec()), ..Master::default() };
+        let named =
+            |name: &str, at: [f64; 2]| Instance { name: name.into(), location: PerAxis::as_read(at.to_vec()), exports: true, ..Instance::default() };
+        font.axes = vec![axis("Weight", "wght"), axis("Width", "wdth")].into();
         font.masters = Arc::new(vec![master("Light", [300.0, 100.0]), master("Bold", [700.0, 100.0]), master("Light Condensed", [300.0, 75.0])]);
         let mut setting = Instance { name: "VF".into(), kind: Some("variable".into()), ..Instance::default() };
         setting.params.set(glyphcraft_interp::params::DISABLE_MASTERS, Value::String(Str::new("Light Condensed")));

@@ -87,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Master",
             [],
             None,
-            "{masters: [id|name|index], name?: string, icon?: string, axes?: {tag: number}, metrics?: {metric: {position?: number, zone?: number}}, stems?: {stem: number}, numbers?: {name: number}} write the given properties on every master named, in one step. A metric is named by its name, else its kind (`ascender`, `x-height`…); `icon` is a built-in icon name or a glyph of the font; the baseline stays at 0, Italic Angle takes a position from -89 to 89 degrees and no zone, a stem is from 0 to 16384 wide. Parameters that name a master (Disable Masters, the origin, linked metrics, the source of hints) follow a new name; the warnings say where a name two masters share cannot → {masters: [id], warnings: [string]}",
+            "{masters: [id|name|index], name?: string, icon?: string, axes?: {tag: number}, metrics?: {metric: {position?: number, zone?: number}}, stems?: {stem: number}, numbers?: {name: number}} write the given properties on every master named, in one step. A metric is named by its name, else its kind (`ascender`, `x-height`…); `icon` is a built-in icon name or a glyph of the font; the baseline stays at 0, Italic Angle takes a position from -89 to 89 degrees and no zone, a stem is from 0 to 16384 wide. Parameters that name a master (Disable Masters, the origin, linked metrics, the source of hints) follow a new name, and so do stated names an export would build itself (full, PostScript, name table entries…); the warnings say where a name two masters share cannot, and which stated names stay as they are → {masters: [id], warnings: [string]}",
             has_doc,
             set
         ),
@@ -184,7 +184,7 @@ fn stem_key(name: &str, i: usize) -> String {
 fn axes_json(font: &Font, m: &Master) -> Value {
     let mut out = Map::new();
     for (i, a) in font.axes.iter().enumerate() {
-        out.insert(a.tag.clone(), json!(m.location.get(i).copied().unwrap_or(0.0)));
+        out.insert(a.tag.clone(), json!(m.location.on(a.id).copied().unwrap_or(0.0)));
     }
     Value::Object(out)
 }
@@ -447,9 +447,11 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
         let hints = HintLists::of(font);
         let mut warnings = Vec::new();
         if let Some(n) = name {
+            let before = font.clone();
             for &i in &indices {
                 warnings.extend(super::master_refs::rename(font, i, n));
             }
+            warnings.extend(super::made_names::follow(&before, font));
         }
         let masters = Arc::make_mut(&mut font.masters);
         for &i in &indices {
@@ -458,12 +460,12 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
                 m.icon = Some(ic.to_string());
             }
             if let Some(axes) = &axes {
-                if m.location.len() < axis_count {
-                    m.location.resize(axis_count, 0.0);
-                }
+                let mut place = m.location.in_order(&font.axes).into_owned();
+                place.resize(place.len().max(axis_count), 0.0);
                 for &(a, v) in axes {
-                    put(&mut m.location, a, v);
+                    put(&mut place, a, v);
                 }
+                m.location = font.axes.at(place);
             }
             if let Some(metrics) = &metrics {
                 for e in metrics {
@@ -581,14 +583,14 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     let axes = read_axes(&p, font)?;
     let id = new_master_id(&p, &taken_ids(font))?;
     let first = font.default_master()?;
-    let mut location: Vec<f64> = (0..font.axes.len()).map(|i| first.location.get(i).copied().unwrap_or(0.0)).collect();
+    let mut location: Vec<f64> = (0..font.axes.len()).map(|i| first.location.in_order(&font.axes).get(i).copied().unwrap_or(0.0)).collect();
     for &(a, v) in axes.iter().flatten() {
         put(&mut location, a, v);
     }
     let master = Master {
         id: id.clone(),
         name: name.to_string(),
-        location,
+        location: font.axes.at(location),
         metric_values: font.metrics.iter().map(|d| default_metric(font, d)).collect(),
         stem_values: vec![0.0; font.stems.len()],
         number_values: vec![0.0; font.numbers.len()],
@@ -638,10 +640,11 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
             // The copy is the document's own master: with the mark kept, saving would drop it.
             crate::linked::unmark(&mut m.user_data);
             if let Some(axes) = &axes {
-                m.location = (0..axis_count).map(|i| design_value(&m.location, i)).collect();
+                let mut place: Vec<f64> = (0..axis_count).map(|i| m.location.design(&font.axes, i)).collect();
                 for &(a, v) in axes {
-                    put(&mut m.location, a, v);
+                    put(&mut place, a, v);
                 }
+                m.location = font.axes.at(place);
             }
             masters.insert(at + 1, m);
             if axes.as_ref().is_some_and(|a| !a.is_empty())
@@ -678,8 +681,9 @@ pub(super) fn beside_copy(font: &Font, original: &str, axis: usize, value: f64) 
     let mut moved = font.clone();
     let axis_count = font.axes.len();
     let master = Arc::make_mut(&mut moved.masters).iter_mut().find(|m| m.id == original)?;
-    master.location = (0..axis_count).map(|i| design_value(&master.location, i)).collect();
-    put(&mut master.location, axis, value);
+    let mut place: Vec<f64> = (0..axis_count).map(|i| master.location.design(&font.axes, i)).collect();
+    put(&mut place, axis, value);
+    master.location = font.axes.at(place);
     beside(&moved, original)
 }
 

@@ -4,6 +4,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::Session;
@@ -185,11 +186,11 @@ fn removing_the_hints_of_a_source_clears_the_hint_master_of_each_discrete_value(
     let nodes = json!([{"x": 100, "y": 0}, {"x": 180, "y": 0}, {"x": 180, "y": 700}, {"x": 100, "y": 700}]);
     run(&mut s, "path.addPath", json!({"glyph": "i", "nodes": nodes}));
     s.edit("italic", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() }]);
+        font.axes = vec![Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![0.0];
+        masters[0].location = PerAxis::as_read(vec![0.0]);
         let mut italic = masters[0].clone();
-        (italic.id, italic.name, italic.location) = ("m02".into(), "Italic".into(), vec![1.0]);
+        (italic.id, italic.name, italic.location) = ("m02".into(), "Italic".into(), PerAxis::as_read(vec![1.0]));
         masters.push(italic);
         let snap = |node| TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, TtPoint::Node(NodeRef::new(0, node)));
         set_tt_instructions(font.glyph_mut("i")?.layer_mut("m01").unwrap(), &[snap(0)]).unwrap();

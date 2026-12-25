@@ -2,7 +2,7 @@
 //!
 //! | Dialog | Command | Does |
 //! |---|---|---|
-//! | `dialog.addGlyphs` (Glyph › Add Glyphs…) | `glyph.addGlyphs` | a box of names, characters, uniXXXX names and ranges; Generate runs the command with `onExisting: "ask"` |
+//! | `dialog.addGlyphs` (Glyph › Add Glyphs…) | `glyph.addGlyphs` | a box of names, characters, uniXXXX names and ranges; Generate runs the command with `onExisting: "ask"`, unless it was opened with another |
 //! | `dialog.addGlyphsExisting` | `glyph.addGlyphs` | asked when that run found names the font has: Keep Existing, Replace or Cancel, previewed live |
 //! | `dialog.removeGlyph` (Glyph › Remove Glyph) | `glyph.removeGlyph` | the confirmation; asks about components, metrics keys and feature rules that use a removed glyph |
 //! | `dialog.findAndReplaceGlyphNames` (Edit › Find › Find and Replace…) | `edit.findAndReplace` | renames the selected glyphs on Replace, all or none |
@@ -82,11 +82,13 @@ fn add_fields(_: &Session) -> Vec<Field> {
     )]
 }
 
-/// The given parameters, asking about names the font has already: `onExisting` is a target of the dialog, so the
-/// selection never becomes one.
+/// The given parameters, asking about names the font has already unless they say what becomes of those: `onExisting` is a
+/// target of the dialog, so the selection never becomes one.
 fn add_given(_: &Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let mut m = p.clone();
-    m.insert("onExisting".into(), json!("ask"));
+    if !m.get("onExisting").is_some_and(Value::is_string) {
+        m.insert("onExisting".into(), json!("ask"));
+    }
     Ok(m)
 }
 

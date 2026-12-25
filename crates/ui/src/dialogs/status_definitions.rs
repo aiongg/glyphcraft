@@ -225,7 +225,7 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
             let caption = Label::from(words.status.fill(&[("n", &(i + 1).to_string())]));
             let _ = FormField::new(caption).show(ui, |ui, _| {
                 let _ = Row::new().wrap(true).show(ui, |ui, cx| {
-                    let out = TextField::new(words.name.clone(), Bind::given(e.name.clone())).show(ui);
+                    let out = TextField::new(words.name.clone(), Bind::given(e.name.clone())).select_on_focus().show(ui);
                     if let Some(text) = out.events.committed()
                         && text.trim() != e.name
                     {

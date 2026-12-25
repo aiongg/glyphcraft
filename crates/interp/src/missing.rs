@@ -136,13 +136,13 @@ fn shows(font: &Font, designspace: &Designspace, glyph: &Glyph, sources: &GlyphS
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use glyphcraft_model::{Component, Instance, Layer};
+    use glyphcraft_model::{Component, Instance, Layer, PerAxis};
 
     use super::*;
     use crate::sources::tests::{font_with, glyph, layer, master, rect};
 
     fn style(name: &str, at: f64) -> Instance {
-        Instance { name: name.into(), location: vec![at], ..Instance::default() }
+        Instance { name: name.into(), location: PerAxis::as_read(vec![at]), ..Instance::default() }
     }
 
     /// Light (100), Regular (400) and Bold (900) with a style at each and one between each two.

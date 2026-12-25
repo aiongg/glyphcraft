@@ -58,6 +58,8 @@ craft::ui::words! {
         name: "glyphcraftWordLists.name" = "Name";
         words: "glyphcraftWordLists.words" = "Words, with spaces between them";
         gone: "glyphcraftWordLists.gone" = "This list is not offered. Bring Back offers it again.";
+        /// `{count}`: how many of the typed words were not taken.
+        left_out: template "glyphcraftWordLists.leftOut" = "Words left out: {count}. A word has at most {longest} characters, a list at most {most} words.";
     }
 }
 
@@ -95,10 +97,19 @@ fn state(list: &WordList, words: &WordListsWords, t: &Tongue) -> String {
     if list.changed { words.changed.fill(&[("count", &count)]) } else { count }
 }
 
-/// The words of typed text: what stands between spaces, line breaks, commas and semicolons, within the limits.
-pub fn read(text: &str) -> Vec<&str> {
+/// The words of typed text: what stands between spaces, line breaks, commas and semicolons, within the limits, and how
+/// many are beyond them.
+pub fn read(text: &str) -> (Vec<&str>, usize) {
     let parts = text.split(|c: char| c.is_whitespace() || c.is_control() || c == ',' || c == ';');
-    parts.filter(|w| !w.is_empty() && w.chars().count() <= MAX_WORD_CHARS).take(MAX_WORDS).collect()
+    let (mut words, mut left_out) = (Vec::new(), 0usize);
+    for word in parts.filter(|w| !w.is_empty()) {
+        if words.len() < MAX_WORDS && word.chars().count() <= MAX_WORD_CHARS {
+            words.push(word);
+        } else {
+            left_out = left_out.saturating_add(1);
+        }
+    }
+    (words, left_out)
 }
 
 pub(super) fn show_list(id: &str) -> Msg {
@@ -185,7 +196,7 @@ pub(super) fn contents(ui: &mut Ui, model: &WordListsModel, sent: &mut Vec<Msg>)
     if !list.built_in {
         let mut name = None;
         Field::new(words.name.clone()).show(ui, |ui, _| {
-            let field = TextField::new(words.name.clone(), Bind::given(list.name.clone())).limit(MAX_NAME_CHARS);
+            let field = TextField::new(words.name.clone(), Bind::given(list.name.clone())).select_on_focus().limit(MAX_NAME_CHARS);
             name = field.id_salt(("word list name", list.id.as_str())).show(ui).events.committed().cloned();
         });
         if let Some(name) = name.filter(|name| !name.trim().is_empty()) {
@@ -193,11 +204,20 @@ pub(super) fn contents(ui: &mut Ui, model: &WordListsModel, sent: &mut Vec<Msg>)
         }
     }
     let field = TextField::new(words.words.clone(), Bind::given(list.words.join(" "))).lines(LINES).limit(MAX_TEXT);
+    let left_out_at = egui::Id::new(("words left out", list.id.as_str()));
     if let Some(typed) = field.id_salt(("word list words", list.id.as_str())).sizing(Sizing::FillWidth).show(ui).events.committed() {
-        let typed = read(typed);
-        if typed != list.words {
+        let (typed, left_out) = read(typed);
+        ui.ctx().data_mut(|data| data.insert_temp(left_out_at, left_out));
+        // Text of which no word can be taken leaves the list as it is.
+        if typed != list.words && (left_out == 0 || !typed.is_empty()) {
             sent.push(Msg::run("settings.setWordList", json!({ "list": list.id, "words": typed })));
         }
+    }
+    let left_out = ui.ctx().data(|data| data.get_temp::<usize>(left_out_at)).unwrap_or(0);
+    if left_out > 0 {
+        let [count, longest, most] = [left_out, MAX_WORD_CHARS, MAX_WORDS].map(|n| n.to_string());
+        let said = words.left_out.fill(&[("count", &count), ("longest", &longest), ("most", &most)]);
+        Text::new(said).role(TypeRole::Caption).show(ui);
     }
 }
 
@@ -228,8 +248,8 @@ mod tests {
 
     #[test]
     fn typed_text_becomes_words() {
-        assert_eq!(read("Zug, Öl;\n  Tür\t\u{7} "), ["Zug", "Öl", "Tür"]);
-        assert!(read(&"a".repeat(65)).is_empty());
+        assert_eq!(read("Zug, Öl;\n  Tür\t\u{7} "), (vec!["Zug", "Öl", "Tür"], 0));
+        assert_eq!(read(&format!("Zug {}", "a".repeat(65))), (vec!["Zug"], 1));
     }
 
     /// The section shows the list a command names; words typed there and the buttons change that list.

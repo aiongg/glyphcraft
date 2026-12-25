@@ -292,7 +292,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Export Settings",
         [],
         None,
-        "{document?: title or path (default: the active document), tab?: \"otf\"|\"variable\"} the Export dialog's settings kept from the document's last successful export to a file or folder on each tab (file.exportStatic for otf, file.exportVariable for variable), in the dialog's field keys: otf {outlines, containers, removeOverlap, autohint, cbdt, destination?, useDestination}, variable {outlines, containers, destination?, useDestination}; null for a tab never exported from. A saved document's settings are kept in the user settings by its path (at most 64 documents, newest first), an unsaved one's for the session. problems lists kept settings that cannot be read, which are not used → {document, otf, variable, problems} | {document, tab, settings, problems}",
+        "{document?: title, path or reference (default: the active document), tab?: \"otf\"|\"variable\"} the Export dialog's settings kept from the document's last successful export to a file or folder on each tab (file.exportStatic for otf, file.exportVariable for variable), in the dialog's field keys: otf {outlines, containers, removeOverlap, autohint, cbdt, destination?, useDestination}, variable {outlines, containers, destination?, useDestination}; null for a tab never exported from. A saved document's settings are kept in the user settings by its path (at most 64 documents, newest first), an unsaved one's for the session. problems lists kept settings that cannot be read, which are not used → {document, otf, variable, problems} | {document, tab, settings, problems}",
         has_doc,
         export_settings
     )]
@@ -300,14 +300,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 fn export_settings(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.exportSettings", v)?;
-    let doc = match p.opt_str("document")? {
-        None => s.doc()?,
-        Some(name) => s
-            .documents()
-            .iter()
-            .find(|d| d.title == name || d.path.as_deref().is_some_and(|path| path == std::path::Path::new(name)))
-            .ok_or_else(|| p.bad(format!("no open document is called or saved as `{name}`")))?,
-    };
+    let doc = super::shared::named_or_active(s, &p, "document")?;
     let kept = kept_for(s, doc);
     let problems = stored(s).1;
     match p.opt_str("tab")? {

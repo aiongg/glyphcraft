@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::{EngineError, Session};
-use glyphcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
+use glyphcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -50,22 +50,22 @@ fn session() -> Session {
 
 fn session_with(extra: Vec<Glyph>) -> Session {
     let mut f = Font::new("Interp Test");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
     f.instances = Arc::new(vec![
-        Instance { name: "Regular".into(), location: vec![400.0], ..Instance::default() },
-        Instance { name: "ExtraBlack".into(), location: vec![1000.0], exports: false, ..Instance::default() },
+        Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() },
+        Instance { name: "ExtraBlack".into(), location: PerAxis::as_read(vec![1000.0]), exports: false, ..Instance::default() },
         Instance { name: "VF".into(), kind: Some("variable".into()), ..Instance::default() },
     ]);
     let mut intermediate = layer("thin", "i500", 350.0, vec![rect(0.0, 120.0), rect(200.0, 220.0)]);
-    intermediate.info.attrs.coordinates = vec![Some(500.0)];
+    intermediate.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let alternate = |master: &str, id: &str, width: f64, w: f64| {
         let mut l = layer(master, id, width, vec![rect(0.0, w)]);
-        l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+        l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
         l
     };
     let mut glyphs = vec![

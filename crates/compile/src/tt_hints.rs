@@ -112,7 +112,7 @@ pub fn variable_hint_layer<'a>(font: &Font, glyph: &'a Glyph, layer: &Layer) -> 
 
 /// The design location of `layer`: its own when it is an intermediate layer, else its master's.
 fn layer_location(font: &Font, layer: &Layer) -> Option<Vec<f64>> {
-    intermediate_location(font, layer).or_else(|| font.master(&layer.master).ok().map(|m| m.location.clone()))
+    intermediate_location(font, layer).or_else(|| font.master(&layer.master).ok().map(|m| m.location.in_order(&font.axes).into_owned()))
 }
 
 /// Whether `layer` is an intermediate layer with instructions other than those of `main`, the
@@ -179,7 +179,7 @@ pub(crate) fn settings_for(source: &Font, resolved: &Resolved, warnings: &mut Ve
 /// master's: a variable font has one program per glyph. Only the layers at the values of the
 /// discrete axes that master `built` is at count: the others are in another variable font.
 fn warn_intermediate_programs(source: &Font, order: &[ResolvedGlyph], built: &str, warnings: &mut Vec<String>) {
-    let at = source.master(built).map(|m| m.location.clone()).unwrap_or_default();
+    let at = source.master(built).map(|m| m.location.in_order(&source.axes).into_owned()).unwrap_or_default();
     let here = |l: &Layer| layer_location(source, l).is_none_or(|place| same_discrete_values(source, &place, &at));
     let differing: Vec<String> = order
         .iter()
@@ -639,8 +639,8 @@ fn hinting_with(
         // `maxp.maxSizeOfInstructions` counts glyph programs only.
         programs.limits.max_size_of_instructions = 0;
     }
-    let location = instance.map(|i| i.location.clone()).or_else(|| source.master(&settings.master).ok().map(|m| m.location.clone()));
-    let delta_column = if variable.is_some() { None } else { location.map(|l| delta_column_key(&l)) };
+    let location = instance.map(|i| &i.location).or_else(|| source.master(&settings.master).ok().map(|m| &m.location));
+    let delta_column = if variable.is_some() { None } else { location.map(|l| delta_column_key(&l.in_order(&source.axes))) };
 
     let per_glyph = auto.as_ref().map(|a| a.control.by_glyph(source, warnings)).unwrap_or_default();
     let no_control = ControlInstructions::default();
@@ -1274,7 +1274,7 @@ pub(crate) fn tt_count_note(font: &Font, instance: usize, options: &glyphcraft_i
     if !font.masters.iter().any(|m| m.params.get(TTF_ZONES).is_some() || m.params.get(TTF_STEMS).is_some()) {
         return None;
     }
-    let (designspace, _) = glyphcraft_interp::Designspace::for_static(font, &font.instances.get(instance)?.location).ok()?;
+    let (designspace, _) = glyphcraft_interp::Designspace::for_static(font, &font.instances.get(instance)?.location.in_order(&font.axes)).ok()?;
     let location = designspace.instance_location(font, instance).ok()?;
     let weights = glyphcraft_interp::instance::master_weights(&designspace, &location, options).ok()?;
     let weighted: Vec<&Master> = weights.iter().filter(|(_, w)| *w != 0.0).filter_map(|(id, _)| font.masters.iter().find(|m| &m.id == id)).collect();
@@ -1332,7 +1332,7 @@ fn intermediate_at_instance(font: &Font, instance: usize) -> HashSet<String> {
 /// ([`take_hints_of`], [`lay_out_definitions`]).
 pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font, warnings: &mut Vec<String>) {
     let main = main_master(font);
-    let hint_master = font.instances.get(instance).map_or_else(|| main.clone(), |i| hint_master_at(font, &i.location));
+    let hint_master = font.instances.get(instance).map_or_else(|| main.clone(), |i| hint_master_at(font, &i.location.in_order(&font.axes)));
     let own = intermediate_at_instance(font, instance);
     if hint_master == main {
         take_main_hints(font, &main, &own, out, warnings);
@@ -1395,7 +1395,7 @@ fn kept_warning(font: &Font, master: &str, glyphs: &[String]) -> String {
 /// alternate or intermediate layer at this value has instructions, which are then meant for those
 /// paths. PostScript hints come from the main master, as in [`take_main_hints`].
 fn take_hints_of(font: &Font, hint_master: &str, main: &str, own: &HashSet<String>, out: &mut Font, warnings: &mut Vec<String>) {
-    let at = font.master(hint_master).map(|m| m.location.clone()).unwrap_or_default();
+    let at = font.master(hint_master).map(|m| m.location.in_order(&font.axes).into_owned()).unwrap_or_default();
     let other = |hints: &[Hint]| join_hints(hints, &[]);
     // Glyphs that keep their interpolated layer's PostScript hints or instructions, and those the
     // main master's instructions do not fit.

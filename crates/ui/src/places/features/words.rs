@@ -164,6 +164,7 @@ impl RuleWords {
             Lack::Count(from, to) => fill(&fill(self.lack_count.as_str(), "from", &from.to_string()), "to", &to.to_string()),
             Lack::Unknown(letter) => fill(self.lack_unknown.as_str(), "letter", letter),
             Lack::Same => String::new(),
+            Lack::Gone => self.was_changed.as_str().to_string(),
         }
     }
 

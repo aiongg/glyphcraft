@@ -6,6 +6,7 @@ use glyphcraft_audit::{CHECKS, CheckGroup, CheckScope};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Dimension, Shape};
 use glyphcraft_geom::{BezPath, Shape as _};
+use glyphcraft_model::PerAxis;
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -220,11 +221,11 @@ fn a_repair_that_stops_the_weights_from_blending_is_taken_back() {
     for (bold, mended) in [(round.clone(), 2), (flat, 0)] {
         let mut s = Session::with_document();
         s.edit("setup", |font| {
-            font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+            font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
             let masters = Arc::make_mut(&mut font.masters);
             masters.truncate(1);
-            masters[0].location = vec![400.0];
-            masters.push(Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() });
+            masters[0].location = PerAxis::as_read(vec![400.0]);
+            masters.push(Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() });
             // Both masters count when a style between them, or the variable font, needs them.
             let first = masters[0].id.clone();
             let mut glyph = font.glyph_mut("o")?;
@@ -241,4 +242,107 @@ fn a_repair_that_stops_the_weights_from_blending_is_taken_back() {
             assert_eq!(r["skipped"][0]["takenBack"], "blending", "{r}");
         }
     }
+}
+
+/// The light weight has a node in the middle of a straight side. Without it the weights would no longer match, so that tidying is
+/// taken back. Where another contour lies over the node in both weights, uniting them settles the fault, and nothing is left to
+/// tell of.
+#[test]
+fn a_repair_that_was_taken_back_is_not_listed_when_a_later_step_settles_the_fault() {
+    use glyphcraft_engine::model::{Axis, Layer, Master, Node, NodeKind, Path};
+    use std::sync::Arc;
+    let shape = |points: &[(f64, f64)]| Shape::Path(Path::new(true, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect()));
+    let side = |x: f64| shape(&[(0.0, 0.0), (100.0, 0.0), (x, 150.0), (100.0, 300.0), (0.0, 300.0)]);
+    for (from, united, listed) in [(50.0, 2, 0), (300.0, 0, 1)] {
+        let other = shape(&[(from, 100.0), (from + 150.0, 100.0), (from + 150.0, 200.0), (from, 200.0)]);
+        let mut s = Session::with_document();
+        s.edit("setup", |font| {
+            font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
+            let masters = Arc::make_mut(&mut font.masters);
+            masters.truncate(1);
+            masters[0].location = font.axes.at([400.0]);
+            masters.push(Master { id: "m02".into(), name: "Bold".into(), location: font.axes.at([700.0]), ..Default::default() });
+            let first = masters[0].id.clone();
+            let mut glyph = font.glyph_mut("o")?;
+            let (mut a, mut b) = (Layer::new(&first, 600.0), Layer::new("m02", 600.0));
+            a.shapes = vec![side(100.0), other.clone()];
+            b.shapes = vec![side(120.0), other.clone()];
+            glyph.layers = vec![a, b];
+            Ok(())
+        })
+        .unwrap();
+        let checks = ["check.outlines.collinearLines", "check.outlines.overlap"];
+        let r = run(&mut s, "audit.fix", json!({"checks": checks, "glyphs": ["o"]}));
+        assert_eq!(r["applied"].as_array().unwrap().len(), united, "{r}");
+        let back: Vec<(&Value, &Value)> = r["skipped"].as_array().unwrap().iter().map(|x| (&x["check"], &x["takenBack"])).collect();
+        assert_eq!(back, vec![(&json!("check.outlines.collinearLines"), &json!("blending")); listed], "{r}");
+    }
+}
+
+/// Rounding both weights makes the handles of the light one cross. There are no more faults than before, so the repair stays,
+/// and the reply names the new one. The inflection that comes with it is a note, which is not named. In the second case
+/// somebody ignores the new one, in the third the handles stay apart.
+#[test]
+fn a_repair_that_brings_up_another_fault_names_it() {
+    use glyphcraft_engine::model::{Axis, Layer, Master, Node, NodeKind, Path};
+    use std::sync::Arc;
+    let arch = |a: (f64, f64), b: (f64, f64)| {
+        let kinds = [NodeKind::Line, NodeKind::Line, NodeKind::Line, NodeKind::OffCurve, NodeKind::OffCurve, NodeKind::Curve];
+        let points = [(0.0, -200.0), (100.0, -200.0), (100.0, 0.0), a, b, (0.0, 0.0)];
+        Shape::Path(Path::new(true, points.into_iter().zip(kinds).map(|((x, y), kind)| Node::new(x, y, kind)).collect()))
+    };
+    let apart = arch((100.0, 55.4), (0.0, 55.4));
+    let crossed = json!([{"glyph": "o", "check": "check.outlines.crossedHandles", "label": "Crossed handles", "before": 0, "after": 1}]);
+    let cross = arch((0.0, 100.45), (50.6, 49.6));
+    for (light, ignored, raised) in [(cross.clone(), false, crossed), (cross, true, json!([])), (apart.clone(), false, json!([]))] {
+        let mut s = Session::with_document();
+        s.edit("setup", |font| {
+            font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
+            let masters = Arc::make_mut(&mut font.masters);
+            masters.truncate(1);
+            masters[0].location = font.axes.at([400.0]);
+            masters.push(Master { id: "m02".into(), name: "Bold".into(), location: font.axes.at([700.0]), ..Default::default() });
+            let first = masters[0].id.clone();
+            let mut glyph = font.glyph_mut("o")?;
+            let (mut a, mut b) = (Layer::new(&first, 200.0), Layer::new("m02", 200.0));
+            a.shapes = vec![light.clone()];
+            b.shapes = vec![apart.clone()];
+            glyph.layers = vec![a, b];
+            Ok(())
+        })
+        .unwrap();
+        if ignored {
+            run(&mut s, "audit.ignoreIssue", json!({"check": "check.outlines.crossedHandles", "glyph": "o"}));
+        }
+        let r = run(&mut s, "audit.fix", json!({"checks": ["check.outlines.nodesOffGrid"], "glyphs": ["o"], "safeOnly": false}));
+        assert_eq!(r["applied"].as_array().unwrap().len(), 2, "{r}");
+        assert_eq!(r["raised"], raised, "{r}");
+    }
+}
+
+/// Each of b and c has a component twice, which is repaired. A safe fix leaves the outline of c alone, whose nodes lie on
+/// each other; b has no outline, so nothing of it stays.
+#[test]
+fn a_layer_with_components_is_listed_only_when_its_outline_has_a_fault() {
+    use glyphcraft_engine::model::{Component, Node, NodeKind, Path};
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "a", "nodes": rect(0.0, 0.0, 300.0, 300.0)}));
+    let twice = |x: f64| {
+        let at = [(x, 0.0), (x, 0.0), (x + 300.0, 0.0), (x + 300.0, 300.0), (x, 300.0)];
+        Shape::Path(Path::new(true, at.map(|(x, y)| Node::new(x, y, NodeKind::Line)).to_vec()))
+    };
+    s.edit("components", |font| {
+        let part = || Shape::Component(Component::new("a", 0.0, 0.0));
+        font.glyph_mut("b")?.layers[0].shapes = vec![part(), part()];
+        font.glyph_mut("c")?.layers[0].shapes = vec![part(), part(), twice(600.0)];
+        font.glyph_mut("o")?.layers[0].shapes = vec![twice(0.0)];
+        Ok(())
+    })
+    .unwrap();
+    let checks = ["check.components.duplicate", "check.outlines.coincidentPoints"];
+    let r = run(&mut s, "audit.fix", json!({"checks": checks, "glyphs": ["b", "c", "o"]}));
+    let done: Vec<&str> = r["applied"].as_array().unwrap().iter().map(|a| a["glyph"].as_str().unwrap()).collect();
+    assert_eq!(done, ["b", "c", "o"], "{r}");
+    let left: Vec<(&Value, &Value)> = r["skipped"].as_array().unwrap().iter().map(|x| (&x["glyph"], &x["held"])).collect();
+    assert_eq!(left, [(&json!("c"), &json!("components"))], "{r}");
 }

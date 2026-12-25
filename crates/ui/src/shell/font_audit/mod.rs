@@ -185,6 +185,8 @@ pub struct Progress {
     pub total: u64,
     /// The document it runs on.
     pub doc: u64,
+    /// The files its feature code included when the run began (`glyphcraft_engine::kept_files::IncludesSeen::key`).
+    pub includes: u64,
     pub target: String,
     pub profile: Option<String>,
     /// The `audit.start` parameters, kept with the run's results for a run again.
@@ -496,7 +498,8 @@ fn panel_run(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), Stri
         let params = run_params(app, &target, profile.as_deref())?;
         (profile, target, params)
     };
-    let doc = app.session.active().map(|d| d.id).ok_or("no font is open")?;
+    app.session.look_again();
+    let (doc, includes) = shown(app).ok_or("no font is open")?;
     if in_steps && target != "family" {
         let started = app.session.execute("audit.start", &params).map_err(|e| e.to_string())?;
         let st = &mut app.view.font_audit;
@@ -506,6 +509,7 @@ fn panel_run(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), Stri
             done: 0,
             total: started.get("total").and_then(Value::as_u64).unwrap_or(0),
             doc,
+            includes,
             target: target.clone(),
             profile: profile.clone(),
             params,
@@ -516,19 +520,24 @@ fn panel_run(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), Stri
         return Ok(());
     }
     let report = app.session.execute("audit.run", &params).map_err(|e| e.to_string())?;
-    list_report(app, report, doc, target, params, profile);
+    list_report(app, report, (doc, includes), target, params, profile);
     bring_up(app);
     Ok(())
 }
 
-/// Lists `report`, a result document of the panel's `target`, as the panel's run. It opens no panel: the last step of a
-/// run can come after its panel was closed.
-fn list_report(app: &mut GlyphCraftApp, report: Value, doc: u64, target: String, params: Value, profile: Option<String>) {
+/// The active document, and what stands for the files its feature code includes, as the last look at the disk found them.
+fn shown(app: &GlyphCraftApp) -> Option<(u64, u64)> {
+    app.session.active().map(|d| (d.id, app.session.includes_seen(d).key))
+}
+
+/// Lists `report`, a result document of the panel's `target`, as the panel's run on a document and its included files. It
+/// opens no panel: the last step of a run can come after its panel was closed.
+fn list_report(app: &mut GlyphCraftApp, report: Value, (doc, includes): (u64, u64), target: String, params: Value, profile: Option<String>) {
     let revision = app.session.documents().iter().find(|d| d.id == doc).map_or(0, |d| d.revision);
     let checks = check_catalogue(app);
     // Every target but a family of files is kept by the engine.
     let kept = target != "family";
-    let run = Run::read(report, (doc, revision), target.clone(), params, kept, checks);
+    let run = Run::read(report, (doc, revision, includes), target.clone(), params, kept, checks);
     let st = &mut app.view.font_audit;
     st.profile = profile;
     st.target = target;
@@ -548,7 +557,7 @@ pub fn after_run(app: &mut GlyphCraftApp, command: &str, request: &Value, result
         "audit.checkOutlines" => {
             let report = result.get("remaining").unwrap_or(result);
             let on_document = request.get("target").and_then(Value::as_str).is_none_or(|t| t == "document");
-            let Some(doc) = app.session.active().map(|d| d.id).filter(|_| on_document && report.get("results").is_some()) else { return };
+            let Some(doc) = shown(app).filter(|_| on_document && report.get("results").is_some()) else { return };
             // The checks again, for the run a fix or an ignore starts.
             let Ok(mut params) = outline_run_params(request) else { return };
             params.insert("includeIgnored".into(), json!(true));
@@ -591,7 +600,7 @@ fn panel_continue(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(),
     };
     if out.get("finished").and_then(Value::as_bool) == Some(true) {
         let report = out.get("report").cloned().unwrap_or(Value::Null);
-        list_report(app, report, pr.doc, pr.target, pr.params, pr.profile);
+        list_report(app, report, (pr.doc, pr.includes), pr.target, pr.params, pr.profile);
     } else if let Some(p) = app.view.font_audit.progress.as_mut() {
         p.done = out.get("done").and_then(Value::as_u64).unwrap_or(p.done);
         p.total = out.get("total").and_then(Value::as_u64).unwrap_or(p.total);
@@ -609,7 +618,7 @@ fn panel_cancel(app: &mut GlyphCraftApp) -> Result<(), String> {
         let (done, total) = (out.get("done").cloned().unwrap_or(Value::Null), out.get("total").cloned().unwrap_or(Value::Null));
         o.insert("progress".into(), json!({"done": done, "total": total}));
     }
-    list_report(app, partial, pr.doc, pr.target, pr.params, pr.profile);
+    list_report(app, partial, (pr.doc, pr.includes), pr.target, pr.params, pr.profile);
     Ok(())
 }
 
@@ -636,6 +645,11 @@ fn kept_run(app: &GlyphCraftApp) -> Result<Arc<Run>, String> {
     Ok(run)
 }
 
+/// The font whose results `run` holds comes to the front, for a command that changes it or runs its audit again.
+fn bring_font(app: &mut GlyphCraftApp, run: &Run) -> Result<(), String> {
+    crate::app::close::activate(app, run.doc)
+}
+
 /// The `results` given, else the selected results that `keep` keeps.
 fn results_param(app: &GlyphCraftApp, run: &Run, p: &Map<String, Value>, keep: fn(&Item) -> bool) -> Result<Vec<String>, String> {
     let ids = match strings(p, "results", MAX_ITEMS)? {
@@ -655,6 +669,7 @@ fn preview_fix(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), St
     if ids.is_empty() {
         return Err("no selected result has a fix".into());
     }
+    bring_font(app, &run)?;
     let mut fix = Map::new();
     fix.insert("results".into(), json!(ids));
     fix.insert("safeOnly".into(), json!(safe_only));
@@ -764,6 +779,7 @@ fn fix(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     if ids.is_empty() {
         return Err("no selected result has a fix".into());
     }
+    bring_font(app, &run)?;
     let mut params = Map::new();
     params.insert("results".into(), json!(ids));
     params.insert("safeOnly".into(), json!(safe_only));
@@ -787,6 +803,7 @@ fn ignore(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String>
     }
     let reason = string(p, "reason")?.unwrap_or_else(|| app.view.font_audit.reason.clone());
     let reason: String = reason.trim().chars().take(MAX_TEXT).collect();
+    bring_font(app, &run)?;
     if !kept_matches(app, &run, &ids) {
         again(app)?;
     }
@@ -829,6 +846,7 @@ fn unignore(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), Strin
         })
         .collect();
     let msg = one_step("Stop Ignoring Issues", steps).ok_or("no selected result is ignored")?;
+    bring_font(app, &run)?;
     app.apply_msg(msg)?;
     again(app)
 }

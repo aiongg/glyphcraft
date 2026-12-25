@@ -242,7 +242,9 @@ impl Files {
             return false;
         }
         let mut choose = false;
-        Section::new("export.stops", words.stops.as_str()).count(count).show(ui, cx, |ui, cx| {
+        let old = !fresh && self.running.is_none() && !causes.is_empty();
+        let title = if old { &words.stops_checking } else { &words.stops };
+        Section::new("export.stops", title.as_str()).count(count).show(ui, cx, |ui, cx| {
             for (nth, cause) in causes.iter().take(ROWS).enumerate() {
                 ui.push_id(("cause", nth), |ui| cause.show(ui, cx, words, fresh));
             }

@@ -110,7 +110,7 @@ fn duplicate_copies_the_selected_exports_and_selects_the_copies() {
     }
     app.sent.push(copy);
     app.drain();
-    assert_eq!(app.view.font_info.exports.selected, vec![1, 3], "{}", app.status);
+    assert_eq!(app.models.font_info.exports.selected, vec![1, 3], "{}", app.status);
 }
 
 /// Each tab's menu opens the clean-up dialogs. Add Release Fields adds the fields the font lacks, in one step the

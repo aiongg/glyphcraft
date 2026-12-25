@@ -63,6 +63,7 @@ use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::keys::gate;
 use glyphcraft_engine::file_access::{self, AutomationRoots, Scope};
+use glyphcraft_engine::format::written;
 use glyphcraft_engine::guard;
 use glyphcraft_tools::Modifiers;
 use serde_json::{Value, json};
@@ -190,6 +191,8 @@ pub struct Control {
     /// When a request and the person last acted.
     request_at: Option<Moment>,
     person_at: Option<Moment>,
+    /// Since when requests wait for a pass ([`waits_for_pass`]).
+    behind: Option<Moment>,
     /// The first pass after the last frame, and the passes that drew no frame.
     drawn: Option<Moment>,
     undrawn: u64,
@@ -203,6 +206,8 @@ pub struct Control {
     pub events: events::Events,
     /// The status line as last seen, and whether it was said to the person ([`status`]).
     said: (String, bool),
+    /// [`written::mark`] at the end of the last pass.
+    written: u64,
     #[cfg(not(target_arch = "wasm32"))]
     server: Option<server::Server>,
 }
@@ -317,6 +322,9 @@ fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
     app.control.queued = 0;
     note_status(app);
     request_acts(app, method, params);
+    if method.starts_with("engine.") {
+        app.session.look_again();
+    }
     let scope = Scope::request(app.control.roots.clone());
     within(app, &scope, |app| {
         #[cfg(not(target_arch = "wasm32"))]
@@ -345,8 +353,8 @@ fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
     })
 }
 
-/// Frames a host that draws its own draws before [`handle`] answers a request: none, or enough for the windows'
-/// elements to be read.
+/// Frames a host that draws its own draws before [`handle`] answers a request: none, enough for the windows' elements to be
+/// read, or the one that [`waits_for_pass`] waits for.
 #[cfg(test)]
 pub(crate) fn frames_before(app: &GlyphCraftApp, method: &str, params: &Value) -> u64 {
     match &app.window {
@@ -354,6 +362,7 @@ pub(crate) fn frames_before(app: &GlyphCraftApp, method: &str, params: &Value) -
             elements::activate(ctx);
             elements::FRAMES
         }
+        Some(ctx) if crate::places::frame::left_behind(app, ctx).is_some() => 1,
         _ => 0,
     }
 }
@@ -381,7 +390,12 @@ fn run(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, S
 }
 
 fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
+    let files = written::mark();
     let result = guard::catch_panic(|| dispatch(app, method, params));
+    // The next request of the same frame may draw from what this one wrote.
+    if written::mark() != files {
+        app.session.wrote_files();
+    }
     if app.control.queued > 0 {
         app.control.input = Input::InFlight;
         app.control.keys |= !POINTS.contains(&method) || !window_input::modifiers(method, params).is_ok_and(|mods| mods == Modifiers::NONE);
@@ -424,13 +438,19 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
 }
 
 /// The control channel's work at the end of a UI pass: screenshots due are issued, and replies waiting on window
-/// input go out once the input has run.
+/// input go out once the input has run. Files the window wrote since the last pass, with or without a command, count for
+/// what is kept ([`glyphcraft_engine::kept_files`]) from the next pass on.
 pub fn after_ui(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if app.control.input == Input::InFlight && WindowHost::of(ctx).injected_idle_at_pass_end() {
         app.control.input = Input::LastDrain;
     }
     #[cfg(not(target_arch = "wasm32"))]
     server::after_ui(app, ctx);
+    let files = written::mark();
+    if std::mem::replace(&mut app.control.written, files) != files {
+        app.session.wrote_files();
+        ctx.request_repaint();
+    }
 }
 
 /// The number of the window's frame; 0 without a window.
@@ -465,12 +485,12 @@ fn request_acts(app: &mut GlyphCraftApp, method: &str, params: &Value) {
 /// Runs what was posted, and what that posts, in `scope`. Answers whether nothing is left.
 fn run_sent(app: &mut GlyphCraftApp, scope: &Scope) -> bool {
     for _ in 0..MOST_DRAINS {
-        if app.sent.is_empty() {
+        if crate::app::front::is_idle(app) {
             return true;
         }
         within(app, scope, GlyphCraftApp::drain_frame);
     }
-    app.sent.is_empty()
+    crate::app::front::is_idle(app)
 }
 
 /// Drops the window input of a request that a hidden window does not carry, once the person waits for its end. Answers
@@ -561,6 +581,24 @@ pub(crate) fn fired(app: &mut GlyphCraftApp, fired: Vec<Fired>, take: fn(&mut Gl
     }
     within(app, &Scope::PERSON, |app| take(app, persons));
     run_sent(app, &Scope::PERSON);
+}
+
+/// Whether requests wait for the next pass: another font came to the front, and the one of before has yet to take what is
+/// typed in it ([`crate::places::frame::left_behind`]). A request could close it, or show another place, before that. A
+/// hidden window has no pass to wait for.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+fn waits_for_pass(app: &mut GlyphCraftApp) -> bool {
+    let Some(ctx) = app.window.clone().filter(|ctx| crate::places::frame::left_behind(app, ctx).is_some()) else {
+        app.control.behind = None;
+        return false;
+    };
+    let now = now(app);
+    let since = *app.control.behind.get_or_insert(now);
+    if since.undrawn_until(now) {
+        return false;
+    }
+    ctx.request_repaint();
+    true
 }
 
 /// Whether a request may run now: not while something the person did a moment ago is still on its way through the window,
