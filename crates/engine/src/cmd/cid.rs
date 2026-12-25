@@ -379,14 +379,7 @@ fn remove_subfont(s: &mut Session, p: &Params, mut state: CidFont, i: usize) -> 
     let removed: Vec<String> = font.glyphs.iter().filter(|g| doomed.contains(&g.name)).map(|g| g.name.clone()).collect();
     s.edit("Remove Sub-font", |f| {
         f.glyphs.retain(|g| !doomed.contains(&g.name));
-        if f.bitmap_strikes.iter().any(|s| s.glyphs.iter().any(|g| doomed.contains(&g.glyph))) {
-            for strike in Arc::make_mut(&mut f.bitmap_strikes).iter_mut() {
-                strike.glyphs.retain(|g| !doomed.contains(&g.glyph));
-                for g in strike.glyphs.iter_mut() {
-                    g.references.retain(|r| !doomed.contains(&r.glyph));
-                }
-            }
-        }
+        f.forget_glyphs(|name| doomed.contains(name));
         state.store(f);
         Ok(())
     })?;
