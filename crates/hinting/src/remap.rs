@@ -109,6 +109,13 @@ impl Renumbered {
         self.sides.insert((glyph.to_string(), layer.to_string(), side == LayerSide::Background));
     }
 
+    /// Takes both sides of a layer off the list, for one that is as it was before the edit again. The report stays.
+    pub fn forget(&mut self, glyph: &str, layer: &str) {
+        for background in [false, true] {
+            self.sides.remove(&(glyph.to_string(), layer.to_string(), background));
+        }
+    }
+
     pub fn contains(&self, glyph: &str, layer: &str, side: LayerSide) -> bool {
         // Most commands list nothing: skip building the key.
         !self.sides.is_empty() && self.sides.contains(&(glyph.to_string(), layer.to_string(), side == LayerSide::Background))

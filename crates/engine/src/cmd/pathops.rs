@@ -928,6 +928,9 @@ fn bounds_of(path: &BezPath) -> Option<Rect> {
     (!path.elements().is_empty()).then(|| path.bounding_box())
 }
 
+/// Most nodes at which a path that is turned in one layer alone is tried to begin.
+const MAX_STARTS: usize = 1_000;
+
 /// A path or component in its new place among the shapes.
 struct Put {
     /// The shape it was.
@@ -935,6 +938,19 @@ struct Put {
     /// Of a path: its nodes in their new order, each by the index it had and its kind now. One without an index is the
     /// start a path of off-curve nodes only gets, between its last node and its first.
     nodes: Vec<(Option<usize>, NodeKind)>,
+}
+
+impl Put {
+    /// Whether the path runs the other way round than it did, when it had `count` nodes; `None` for a component, and for a path
+    /// of so few nodes that both ways are the same.
+    fn is_turned(&self, count: usize) -> Option<bool> {
+        let follows = |a: usize, b: usize| b == a.saturating_add(1) || (b == 0 && a.saturating_add(1) == count);
+        let way = |pair: &[(Option<usize>, NodeKind)]| match pair {
+            [(Some(a), _), (Some(b), _)] => follows(*a, *b).then_some(false).or_else(|| follows(*b, *a).then_some(true)),
+            _ => None,
+        };
+        self.nodes.windows(2).find_map(way).filter(|_| count > 2)
+    }
 }
 
 /// Where Correct Path Direction puts the paths and components of `shapes`, drawn in `master`; `None` without a path.
@@ -1013,15 +1029,45 @@ fn correct_direction_in(layer: &mut Layer, side: LayerSide, outlines: &Outlines)
     Ok(Some(Picked::default()))
 }
 
-/// Correct Path Direction on `layers`, all of which are built the same way: worked out on the first, and the same order,
-/// directions and start nodes on the others.
+/// The nodes `own` of a closed path, begun at the first one from which their kinds are those of `like`; as they are when there
+/// is none.
+fn begun_like(own: &[(Option<usize>, NodeKind)], like: &[(Option<usize>, NodeKind)]) -> Vec<(Option<usize>, NodeKind)> {
+    let from = |at: usize| own.get(at..).into_iter().chain(own.get(..at)).flatten();
+    let fits = |at: &usize| from(*at).map(|(_, kind)| kind).eq(like.iter().map(|(_, kind)| kind));
+    let at = (0..own.len().min(MAX_STARTS)).find(fits).unwrap_or(0);
+    from(at).copied().collect()
+}
+
+/// `order`, worked out for the shapes `edited`, for the layer whose shapes are `shapes`, built the same way and drawn in
+/// `master`: a path that has to be turned in one of the two alone gets the nodes that come out for its own drawing.
+fn each_way(shapes: &[Shape], master: &str, order: &[Put], edited: &[Shape], outlines: &Outlines) -> Op<Vec<Put>> {
+    let mut own = shapes.to_vec();
+    for pair in own.iter_mut().zip(edited) {
+        if let (Shape::Path(path), Shape::Path(like)) = pair {
+            path.list_like(like);
+        }
+    }
+    let found = corrected(&own, master, outlines)?.unwrap_or_default();
+    let found: HashMap<usize, &Put> = found.iter().map(|put| (put.from, put)).collect();
+    let alone = |put: &Put| {
+        let own = found.get(&put.from)?;
+        let Shape::Path(path) = edited.get(put.from)? else { return None };
+        let count = path.nodes.len();
+        (own.is_turned(count)? != put.is_turned(count)?).then(|| begun_like(&own.nodes, &put.nodes))
+    };
+    Ok(order.iter().map(|put| Put { from: put.from, nodes: alone(put).unwrap_or_else(|| put.nodes.clone()) }).collect())
+}
+
+/// Correct Path Direction on `layers`, all of which are built the same way: the order of the shapes and the start nodes are
+/// worked out on the first and are the same on the others, and each path is turned where its own drawing needs it.
 fn correct_together(glyph: &str, layers: &mut [&mut Layer], outlines: &Outlines, out: &mut Outcome) -> Op<bool> {
     let Some((first, others)) = layers.split_first_mut() else { return Ok(false) };
     let edited = first.shapes.clone();
     let Some(order) = corrected(&edited, &first.master, outlines)? else { return Ok(false) };
     put_in_order(&mut first.shapes, &order, &edited)?;
     for other in others {
-        if let Err(why) = put_in_order(&mut other.shapes, &order, &edited) {
+        let own = each_way(&other.shapes, &other.master, &order, &edited, outlines);
+        if let Err(why) = own.and_then(|own| put_in_order(&mut other.shapes, &own, &edited)) {
             out.skip(glyph, Some(other.id.as_str()), why);
         }
     }
