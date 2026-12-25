@@ -101,6 +101,48 @@ fn a_feature_in_an_included_file_is_not_replaced_by_an_import() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The font's own export holds the text of the files and nothing of what is turned off, or, with the include statements kept, the
+/// files beside it are read again. Either way it brings in nothing, and the font goes on following its files.
+#[test]
+fn an_export_of_the_font_brings_nothing_in_whatever_its_code_includes() {
+    let (mut s, dir) = including("includes-round-trip", "rules.fea");
+    std::fs::write(dir.join("lookups.fea"), "lookup L {\n  sub a by b;\n} L;\nfeature calt {\n  lookup L;\n} calt;\n").unwrap();
+    run(&mut s, "font.features.addPrefix", json!({"name": "Files", "code": "include(lookups.fea);"}));
+    s.edit("a feature that is turned off", |font| {
+        let features = std::sync::Arc::make_mut(&mut font.features);
+        let mut off = features.features[0].clone();
+        (off.code, off.disabled) = ("sub b by a;".into(), true);
+        features.features.push(off);
+        Ok(())
+    })
+    .unwrap();
+    let before = s.font().unwrap().features.clone();
+    let file = dir.join("out.fea");
+    for includes in ["inline", "keep"] {
+        run(&mut s, "file.exportFeatures", json!({"path": file, "includes": includes}));
+        let r = run(&mut s, "file.importFeatures", json!({"file": file, "onSameTag": "ask"}));
+        assert_eq!((r.get("counts"), &r["sameTags"]), (Some(&json!({"prefixes": 0, "classes": 0, "features": 0})), &json!([])), "{includes}");
+        assert_eq!(s.font().unwrap().features, before, "{includes}");
+    }
+    let r = run(&mut s, "file.importFeatures", json!({"text": "feature liga { sub b by b; } liga;", "onSameTag": "ask"}));
+    assert_eq!(r["sameTags"], json!([{"tag": "liga", "entry": true, "sharedCode": false, "file": "rules.fea"}]), "it names the file");
+    run(&mut s, "file.importFeatures", json!({"text": "feature liga { sub b by b; } liga;", "onSameTag": "replace"}));
+    let features = s.font().unwrap().features.clone();
+    let left: Vec<(&str, bool)> = features.features.iter().map(|entry| (entry.code.trim(), entry.disabled)).collect();
+    assert_eq!(left, [("sub b by b;", false), ("sub b by a;", true)], "what is turned off stays");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A font that is not saved has no folder its files could lie in.
+#[test]
+fn an_export_that_cannot_read_the_files_says_how_it_can_be_written() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "include(rules.fea);"}));
+    let e = refused(&mut s, "file.exportFeatures", json!({}));
+    assert!(e.contains("save the font") && e.contains("keep"), "{e}");
+    run(&mut s, "file.exportFeatures", json!({"includes": "keep"}));
+}
+
 /// The compiler goes on to the next file of that name too.
 #[cfg(unix)]
 #[test]

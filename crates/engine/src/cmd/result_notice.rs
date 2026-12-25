@@ -30,6 +30,8 @@ use crate::params::Params;
 
 /// Most names or items a notice spells out; more are shown as `…`.
 pub const MAX_NOTICE_NAMES: usize = 20;
+/// Most feature tags read from one list of a reply.
+const MAX_TAGS: usize = 1_000;
 /// Most glyphs `selectGlyphs` lists.
 pub const MAX_SELECT_GLYPHS: usize = 100_000;
 /// Most entries read from one list of a reply.
@@ -73,7 +75,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Describe Command Result",
         [],
         None,
-        "{command: id, params?: object (the parameters it ran with; read for the steps of command.batch), reply: value (what it returned)} what the window says and selects after the command ran: a status notice for the glyphs it skipped or left locked or incompatible, the glyphs it added, the errors and warnings of Compile, the entries Update changed, a new dark palette and the first format warning; and the glyphs to select in Font View (New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Make an Alternate, Paste of glyphs, Paste Special, Import Outlines with `as`). The reply is read leniently: what it lacks is left out. → {notice?: {key: catalogue key, args: object, text: English sentence}, selectGlyphs?: [names]}",
+        "{command: id, params?: object (the parameters it ran with; read for the steps of command.batch), reply: value (what it returned)} what the window says and selects after the command ran: a status notice for the glyphs it skipped or left locked or incompatible, the glyphs it added, the errors and warnings of Compile, the entries Update changed, the features an import added, replaced or left out, a new dark palette and the first format warning; and the glyphs to select in Font View (New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Make an Alternate, Paste of glyphs, Paste Special, Import Outlines with `as`). The reply is read leniently: what it lacks is left out. → {notice?: {key: catalogue key, args: object, text: English sentence}, selectGlyphs?: [names]}",
         always,
         describe_result
     )]
@@ -389,9 +391,7 @@ fn updated(reply: &Value) -> Notice {
 /// `Import Features: added smcp; replaced liga`. `None` for a run that only asked.
 fn imported_features(reply: &Value) -> Option<Notice> {
     let counts = reply.get("counts")?;
-    let tags = |key: &str| -> Vec<String> {
-        list(reply, key).filter_map(Value::as_str).take(MAX_NOTICE_NAMES + 1).map(|tag| cut(tag, MAX_NAME_LEN)).collect()
-    };
+    let tags = |key: &str| -> Vec<String> { list(reply, key).filter_map(Value::as_str).take(MAX_TAGS).map(|tag| cut(tag, MAX_NAME_LEN)).collect() };
     let (replaced, twice, kept) = (tags("replaced"), tags("sharedTags"), tags("tagsLeftOut"));
     let mut added: Vec<String> = Vec::new();
     for tag in tags("features") {
