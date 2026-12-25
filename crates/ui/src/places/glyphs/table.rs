@@ -590,7 +590,7 @@ impl Table {
                     if matches!(col, Col::LeftGroup | Col::RightGroup) && font_now.glyph(&shown).is_some() && stands(&cx.view, &shown) {
                         let inside = ui.painter().with_clip_rect(ui.clip_rect().intersect(cell));
                         let place = Rect::from_min_size(pos2(cell.left() + gap::XS, cell.top()), vec2(GLYPH, cell.height()));
-                        small(&inside, cx, &shown, place, look.ink);
+                        small(&inside, cx, &shown, place, look, look.ink);
                         response.clone().on_hover_text(&shown);
                     } else {
                         write_in(ui, cell, &shown, font(size::TEXT), colour, col.number());
@@ -662,9 +662,10 @@ fn write_in(ui: &Ui, cell: Rect, words: &str, face: egui::FontId, colour: egui::
     ui.painter().galley(text.min, galley, colour);
 }
 
-/// The glyph `name` in the middle of `cell`, at the size of the table.
-fn small(painter: &Painter, cx: &PlaceCx<'_>, name: &str, cell: Rect, colour: Color32) {
-    let drawn = cx.view.get(name);
+/// The glyph `name` in the middle of `cell`, at the size of the table; pale where another weight stands in.
+fn small(painter: &Painter, cx: &PlaceCx<'_>, name: &str, cell: Rect, look: &Look, colour: Color32) {
+    let (drawn, instead) = cx.view.shown(name);
+    let colour = if instead.is_some() { look.pale } else { colour };
     let scale = GLYPH / (cx.view.em() as f32).max(1.0);
     let base = cell.center().y + GLYPH * 0.35;
     let (at, scale) = stand(&drawn, Cell { room: cell, base, scale }, 1.0);
@@ -680,7 +681,7 @@ fn picture(ui: &Ui, cx: &PlaceCx<'_>, cell: Rect, item: &Item, style: &Style, ex
             let inside = ui.painter().with_clip_rect(ui.clip_rect().intersect(cell));
             if stands(&cx.view, name) {
                 let room = cell.shrink2(vec2(gap::S / 2.0, 1.0));
-                small(&inside, cx, name, room, if exports { look.ink } else { look.between });
+                small(&inside, cx, name, room, look, if exports { look.ink } else { look.between });
             } else {
                 pale(&inside, look, &cx.view, name, cell.shrink(2.0));
             }

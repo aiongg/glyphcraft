@@ -52,7 +52,7 @@ fn letters(ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, names: &[Arc<str>]) {
             at += wide.max(4.0);
             continue;
         }
-        let letter = view.get(name);
+        let letter = view.shown(name).0;
         // A mark without a width stands left of its origin.
         let back = letter.bounds.map_or(0.0, |b| b.x0.min(0.0)) as f32 * scale;
         cx.ink.letter(&clip, &letter, pos2(at - back, rect.center().y + SAMPLE * 0.3), scale, look.text);

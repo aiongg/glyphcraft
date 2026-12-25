@@ -116,7 +116,9 @@ impl Lines {
                     Shown::Glyph(name) => {
                         let held = dress.marked && dress.held.is_some() && dress.held == items.get(glyph.item);
                         if cell::stands(&cx.view, name) {
-                            cx.ink.letter(&painter, &cx.view.get(name), origin, scale, if held { look.hold } else { look.ink });
+                            let (letter, instead) = cx.view.shown(name);
+                            let colour = if instead.is_some() { look.pale } else { look.ink };
+                            cx.ink.letter(&painter, &letter, origin, scale, if held { look.hold } else { colour });
                         } else {
                             let across = origin.x..=origin.x + glyph.advance as f32 * scale;
                             let at = cell::Cell { room: Rect::from_x_y_ranges(across, row.y_range()), base: origin.y, scale };

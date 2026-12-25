@@ -354,7 +354,10 @@ pub(crate) fn select_master(app: &mut GlyphCraftApp, params: &Value) -> Result<(
     let master = match given {
         Value::Number(n) => {
             let i = n.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or("`master` must be an index of 0 or more")?;
-            font.masters.get(i).ok_or_else(|| format!("the font has {} masters; there is no master {i}", font.masters.len()))?
+            font.masters.get(i).ok_or_else(|| match font.masters.len() {
+                1 => "the font has only 1 master".to_string(),
+                n => format!("the font has only {n} masters"),
+            })?
         }
         Value::String(s) => font
             .masters
