@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::found::{large, troubled};
 use crate::app::APP;
 use crate::places::release::work::Desk;
-use crate::places::testing::{found, go, hover, press, rect, started, steps, written};
+use crate::places::testing::{found, go, hover, press, rect, said, started, steps, written};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 use crate::testing::TestApp;
 
@@ -242,6 +242,76 @@ fn a_fault_shows_its_glyphs_leads_there_and_is_repaired_in_one_step() {
     assert!(wait(&mut t, |t| closed(t, "n") && closed(t, "o")));
     assert_eq!(steps(&t), before + 1);
     assert!(wait(&mut t, |t| found(t, FAULT).is_none()), "what is repaired leaves the list");
+}
+
+/// Edit at h, with a node of o that lies on another one in Regular alone: without it the weights no longer match.
+fn uneven(letters: &[&str]) -> TestApp {
+    let mut t = untidy(letters, "h");
+    t.app
+        .session
+        .edit("a node in each weight", |font| {
+            for (layer, halfway) in font.glyph_mut("o")?.layers.iter_mut().zip([0.0, 0.5]) {
+                if let Some(Shape::Path(path)) = layer.shapes.first_mut() {
+                    let (a, b) = (path.nodes[0].clone(), &path.nodes[1]);
+                    let node = Node::new(a.x + (b.x - a.x) * halfway, a.y + (b.y - a.y) * halfway, NodeKind::Line);
+                    path.nodes.insert(1, node);
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    t
+}
+
+/// Whether the row `row` has Fix under the pointer, which rests on it afterwards.
+fn fixes(t: &mut TestApp, row: &str) -> bool {
+    let row = rect(t, row);
+    hover(t, row.center());
+    t.frames(2);
+    buttons(t, "Fix").into_iter().any(|(_, at)| row.contains(at.center()))
+}
+
+/// Also while a macro takes the repair down.
+#[test]
+fn a_repair_says_how_many_glyphs_it_repaired_and_why_the_others_stay() {
+    for recorded in [false, true] {
+        let mut t = uneven(&["n"]);
+        if recorded {
+            t.ok("ui.menu.invoke", json!({"command": "script.recordMacro"}));
+            go(&mut t, json!({"place": "edit", "glyph": "h", "tool": "select"}));
+        }
+        open(&mut t);
+        assert!(wait(&mut t, |t| counts(t, DETAIL, 3)), "two of n, one of o");
+        icon(&mut t, DETAIL, "Fix");
+        let words = "Fixed in 1 glyph. Not fixed in 1: the weights would no longer match.";
+        assert!(wait(&mut t, |t| said(t) == words), "recorded: {recorded}, {}", said(&mut t));
+    }
+}
+
+/// Handles that cross have no repair at all. That of the node would be taken back, which the trial finds out; the row says why.
+#[test]
+fn a_row_has_fix_only_where_something_can_be_repaired() {
+    use NodeKind::{Curve, Line, OffCurve};
+    const CROSSED: &str = "Crossed handles";
+    let mut t = uneven(&[]);
+    t.app
+        .session
+        .edit("handles that cross", |font| {
+            let nodes =
+                [(0.0, -200.0, Line), (100.0, -200.0, Line), (100.0, 0.0, Line), (0.0, 100.0, OffCurve), (51.0, 50.0, OffCurve), (0.0, 0.0, Curve)];
+            for layer in &mut font.glyph_mut("n")?.layers {
+                layer.shapes = vec![Shape::Path(Path::new(true, nodes.map(|(x, y, kind)| Node::new(x, y, kind)).to_vec()))];
+            }
+            Ok(())
+        })
+        .unwrap();
+    open(&mut t);
+    assert!(wait(&mut t, |t| counts(t, CROSSED, 2)));
+    assert!(!fixes(&mut t, CROSSED));
+    assert!(wait(&mut t, |t| !fixes(t, DETAIL)));
+    t.frames.advance(2.0);
+    t.frames(3);
+    assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Not fixed: the weights would no longer match")));
 }
 
 /// A node of o is smooth in Regular and in Bold and makes a corner between them: its line names the glyph and both masters,

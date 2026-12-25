@@ -4,6 +4,7 @@
 //! |---|---|
 //! | [`blending`] | the button for letters whose shapes stand in another order from weight to weight |
 //! | [`dents`] | the kinks between two drawings: which ones, and the place halfway |
+//! | [`digest`] | what a repair did, for the words one reads after it |
 //! | [`found`] | a run of the checks and its answer, sorted for the list |
 //! | [`list`] | what shows: a row for each kind of fault, the strip of its glyphs, the bottom row |
 //! | [`plain`] | the common faults in few words |
@@ -25,6 +26,7 @@
 
 pub mod blending;
 mod dents;
+pub mod digest;
 pub mod found;
 mod list;
 mod plain;
@@ -44,10 +46,11 @@ use egui::Context;
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
+use self::digest::{Digest, Rises};
 use self::found::{About, Alone, Found, Kind, KindKey, Profiles, Repair, Scope, Start, Tried};
 use self::list::{List, ListKey, Row};
 use self::plain::PlainWords;
-use self::repairs::{Pressed, nothing_done};
+use self::repairs::{Pressed, Ready};
 use crate::app::Msg;
 use crate::app::tongue::Tongue;
 use crate::places::kit::panel::MenuRow;
@@ -94,12 +97,24 @@ craft::ui::words! {
         not_checked: "glyphcraftChecks.notChecked" = "Not checked";
         none: "glyphcraftChecks.none" = "No faults";
         nothing_fixed: "glyphcraftChecks.nothingFixed" = "Nothing could be fixed";
+        /// After a repair: how many glyphs it repaired, or that it repaired something of the whole font.
+        fixed: count "glyphcraftChecks.fixed" = "Fixed in {n} glyph." | "Fixed in {n} glyphs.";
+        fixed_font: "glyphcraftChecks.fixedFont" = "Fixed.";
+        /// Behind that: in how many glyphs something stays, and why.
+        stay_faults: template "glyphcraftChecks.stayFaults" = "Not fixed in {n}: that would make more faults than it repairs.";
+        stay_shape: template "glyphcraftChecks.stayShape" = "Not fixed in {n}: the glyph would look different.";
+        stay_blend: template "glyphcraftChecks.stayBlend" = "Not fixed in {n}: the weights would no longer match.";
+        stay_locked: template "glyphcraftChecks.stayLocked" = "Not fixed in {n}: locked.";
+        stay_drawing: template "glyphcraftChecks.stayDrawing" = "Not fixed in {n}: Fix can't repair that drawing.";
+        /// Last: faults the repair brought up, each with how many more there are.
+        raised: template "glyphcraftChecks.raised" = "New: {faults}.";
         /// A repair was not taken: the font is another one than at the press.
         moved: "glyphcraftChecks.moved" = "The font changed meanwhile. Press Fix again.";
         /// A repair was tried and taken back.
         more_faults: "glyphcraftChecks.moreFaults" = "Not fixed: that would make more faults than it repairs. Press the glyph to draw it.";
         other_shape: "glyphcraftChecks.otherShape" = "Not fixed: the glyph would look different. Press the glyph to draw it.";
         no_blend: "glyphcraftChecks.noBlend" = "Not fixed: the weights would no longer match. Press the glyph to draw it.";
+        locked: "glyphcraftChecks.locked" = "Not fixed: the glyph is locked.";
         /// The tooltip of a kink, whose line has only the names of the glyph and of the two masters.
         kink: template "glyphcraftChecks.kink" = "A node is smooth in {one} and in {other}, and makes a corner between them.";
         /// At the icon of the panel, which has a dot then.
@@ -236,6 +251,8 @@ pub struct Checks {
     /// The kind that is selected and shows its glyphs.
     selected: Option<KindKey>,
     waits: Vec<Wait>,
+    /// The letters without a repair in what a macro took down, and what is new after it where a trial told that.
+    asks: Option<(Digest, Option<Rises>)>,
     wanted: Option<Wanted>,
     /// The pass the list showed in last.
     shown: Option<u64>,
@@ -448,6 +465,12 @@ impl Checks {
         if self.alone(&row.kind).is_some_and(|(alone, _)| alone.font.is_none()) { 0 } else { row.fixable }
     }
 
+    /// Why the button of `row` is not there, where a trial told that.
+    fn unfixed<'w>(&self, row: &Row, words: &'w ChecksWords) -> Option<&'w str> {
+        let (alone, _) = self.alone(&row.kind).filter(|(alone, _)| row.fixable > 0 && alone.font.is_none())?;
+        Some(alone.told.nothing(words))
+    }
+
     /// What Fix All does in what the list shows, and whether that holds for the font as it is now.
     fn tried(&self, cx: &PlaceCx<'_>) -> Option<(&Tried, bool)> {
         let at = now(cx);
@@ -624,6 +647,7 @@ impl Checks {
             Act::Dent(kind, letter, nth) => self.go_between(&kind, letter, nth, cx),
             Act::Fix(kind, letters) => {
                 let (params, names) = found::fix(&kind, letters.as_deref());
+                let told = found::left(&kind, letters.as_deref());
                 if names.is_empty() {
                     self.wait(&kind, None, cx);
                 }
@@ -631,22 +655,26 @@ impl Checks {
                     self.wait(&kind, Some(name), cx);
                 }
                 if recorded(cx) {
+                    self.asks = Some((told, None));
                     cx.ask(FIXED, "audit.fix", params);
                 } else {
                     let label = ChecksWords::english().fix.as_str().to_string();
                     // The trial made the same font already.
-                    let made = self.alone(&kind).filter(|(alone, fresh)| *fresh && alone.call == params).and_then(|(alone, _)| alone.font.clone());
-                    let ready = made.map(|font| (cx.view.doc.revision, font));
-                    cx.repair(Pressed { label, calls: vec![params], ready });
+                    let made = self.alone(&kind).filter(|(alone, fresh)| *fresh && alone.call == params).map(|(alone, _)| alone);
+                    let ready = made.and_then(|alone| Some(Ready { at: cx.view.doc.revision, font: alone.font.clone()?, told: alone.told.clone() }));
+                    cx.repair(Pressed { label, calls: vec![params], told, ready });
                 }
             }
             Act::FixAll(tried) => {
                 let label = ChecksWords::english().fix_all.as_str().to_string();
                 if !recorded(cx) {
                     // The button can be pressed only while the trial is of the font as it is.
-                    cx.repair(Pressed { label, calls: tried.calls, ready: tried.font.map(|font| (cx.view.doc.revision, font)) });
+                    let Tried { calls, font, told, .. } = tried;
+                    let ready = font.map(|font| Ready { at: cx.view.doc.revision, font, told });
+                    cx.repair(Pressed { label, calls, told: Digest::default(), ready });
                     return;
                 }
+                self.asks = Some((Digest::default(), Some(tried.told.raised)));
                 let steps: Vec<Value> = tried.calls.iter().map(|call| json!({ "command": "audit.fix", "params": call })).collect();
                 cx.ask(FIXED, "command.batch", json!({ "label": label, "steps": steps }));
             }
@@ -828,17 +856,23 @@ impl Checks {
 
     /// The answer to [`FIXED`]. A refusal shows by itself.
     pub fn answer(&mut self, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        let (mut told, raised) = self.asks.take().unwrap_or_default();
         // Fix All runs several repairs, a button of the list one.
-        let replies: Option<Vec<&Value>> = out.as_ref().ok().map(|out| match out.get("results").and_then(Value::as_array) {
-            Some(replies) => replies.iter().collect(),
-            None => vec![out],
-        });
-        let why = replies.zip(self.words.as_ref()).and_then(|(replies, words)| nothing_done(&replies, words));
-        if out.is_err() || why.is_some() {
+        let replies: &[Value] = match out {
+            Ok(out) => out.get("results").and_then(Value::as_array).map_or(std::slice::from_ref(out), Vec::as_slice),
+            Err(_) => &[],
+        };
+        for reply in replies {
+            told.add(reply, &cx.view.doc.font);
+        }
+        if let Some(raised) = raised {
+            told.raised = raised;
+        }
+        if !told.changed() {
             self.waits.clear();
         }
-        if let Some(why) = why {
-            cx.say(why);
+        if let (Ok(_), Some(words), Some(plain)) = (out, &self.words, &self.plain) {
+            cx.say(told.text(words, plain, &cx.app.tongue));
         }
     }
 }

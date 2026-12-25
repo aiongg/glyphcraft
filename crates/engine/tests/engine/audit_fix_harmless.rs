@@ -242,3 +242,40 @@ fn a_repair_that_stops_the_weights_from_blending_is_taken_back() {
         }
     }
 }
+
+/// Rounding both weights makes the handles of the light one cross. There are no more faults than before, so the repair stays,
+/// and the reply names the new one. The inflection that comes with it is a note, which is not named. In the second case the
+/// handles stay apart.
+#[test]
+fn a_repair_that_brings_up_another_fault_names_it() {
+    use glyphcraft_engine::model::{Axis, Layer, Master, Node, NodeKind, Path};
+    use std::sync::Arc;
+    let arch = |a: (f64, f64), b: (f64, f64)| {
+        let kinds = [NodeKind::Line, NodeKind::Line, NodeKind::Line, NodeKind::OffCurve, NodeKind::OffCurve, NodeKind::Curve];
+        let points = [(0.0, -200.0), (100.0, -200.0), (100.0, 0.0), a, b, (0.0, 0.0)];
+        Shape::Path(Path::new(true, points.into_iter().zip(kinds).map(|((x, y), kind)| Node::new(x, y, kind)).collect()))
+    };
+    let apart = arch((100.0, 55.4), (0.0, 55.4));
+    let crossed = json!([{"glyph": "o", "check": "check.outlines.crossedHandles", "label": "Crossed handles", "before": 0, "after": 1}]);
+    for (light, raised) in [(arch((0.0, 100.45), (50.6, 49.6)), crossed), (apart.clone(), json!([]))] {
+        let mut s = Session::with_document();
+        s.edit("setup", |font| {
+            font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
+            let masters = Arc::make_mut(&mut font.masters);
+            masters.truncate(1);
+            masters[0].location = vec![400.0];
+            masters.push(Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() });
+            let first = masters[0].id.clone();
+            let mut glyph = font.glyph_mut("o")?;
+            let (mut a, mut b) = (Layer::new(&first, 200.0), Layer::new("m02", 200.0));
+            a.shapes = vec![light.clone()];
+            b.shapes = vec![apart.clone()];
+            glyph.layers = vec![a, b];
+            Ok(())
+        })
+        .unwrap();
+        let r = run(&mut s, "audit.fix", json!({"checks": ["check.outlines.nodesOffGrid"], "glyphs": ["o"], "safeOnly": false}));
+        assert_eq!(r["applied"].as_array().unwrap().len(), 2, "{r}");
+        assert_eq!(r["raised"], raised, "{r}");
+    }
+}

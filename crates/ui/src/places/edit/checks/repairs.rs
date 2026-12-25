@@ -4,6 +4,8 @@
 //! A repair never lands late: it stands on the revision of the font it was pressed at, and is dropped with a word when the
 //! font is another one by the time it is made. The font it came from takes it also behind another one, and closing that font
 //! ends it. Repairs of one font follow each other: the next stands on the font the one before it made.
+//!
+//! The window says what each did ([`Digest`]), also of one that landed.
 
 use std::sync::Arc;
 
@@ -14,12 +16,14 @@ use glyphcraft_model::Font;
 use serde_json::Value;
 
 use super::ChecksWords;
+use super::digest::Digest;
+use super::plain::PlainWords;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, notices};
 use crate::places::release::work::{Desk, Progress, Running};
 
-/// The replies to the calls, and the font after them.
-type Made = Result<(Vec<Value>, Arc<Font>), String>;
+/// What the calls did, and the font after them.
+type Made = Result<(Digest, Arc<Font>), String>;
 
 /// What a press asks for.
 pub struct Pressed {
@@ -27,8 +31,17 @@ pub struct Pressed {
     pub label: String,
     /// The parameters of the calls of `audit.fix`, one after the other.
     pub calls: Vec<Value>,
-    /// The font after them where a trial made it, and the revision that one began from.
-    pub ready: Option<(u64, Arc<Font>)>,
+    /// What is known before them: the glyphs without a repair, which they don't name.
+    pub told: Digest,
+    pub ready: Option<Ready>,
+}
+
+/// What a trial of the same calls made.
+pub struct Ready {
+    /// The revision it began from.
+    pub at: u64,
+    pub font: Arc<Font>,
+    pub told: Digest,
 }
 
 struct Repair {
@@ -103,14 +116,15 @@ impl Repairs {
         let t = Tongue::of(ui);
         let said = |why: String| notices::why(&t, None, &why);
         let why = match made {
-            Ok((replies, font)) => match nothing_done(&replies.iter().collect::<Vec<&Value>>(), &words) {
-                None => self.put(app, &mut repair, font).err().map(said),
-                why => why,
+            Ok((told, font)) if told.changed() => match self.put(app, &mut repair, font) {
+                Ok(()) => return Some(told.text(&words, &Env::of(ui).words::<PlainWords>(), &t)),
+                Err(why) => said(why),
             },
-            Err(why) => Some(said(why)),
+            Ok((told, _)) => told.nothing(&words).to_string(),
+            Err(why) => said(why),
         };
-        self.vain += u64::from(why.is_some());
-        why
+        self.vain += 1;
+        Some(why)
     }
 
     /// Forgets the repairs whose font was closed, and those whose font has changed since. Whether there were any of these.
@@ -134,18 +148,18 @@ impl Repairs {
             // The outer refusal is a crash of the work.
             return work.take().map(|out| out.and_then(|made| made));
         }
-        if let Some((_, font)) = repair.pressed.ready.take().filter(|(at, _)| *at == repair.at) {
-            return Some(Ok((Vec::new(), font)));
+        if let Some(ready) = repair.pressed.ready.take().filter(|ready| ready.at == repair.at) {
+            return Some(Ok((ready.told, ready.font)));
         }
-        let calls = repair.pressed.calls.clone();
+        let (calls, mut told) = (repair.pressed.calls.clone(), repair.pressed.told.clone());
         let job = move |session: &mut Session, desk: &Desk| -> Made {
-            let mut replies = Vec::new();
             for (i, call) in calls.iter().enumerate() {
                 desk.begin(i, calls.len());
-                replies.push(desk.run(session, "audit.fix", call)?);
+                let reply = desk.run(session, "audit.fix", call)?;
+                told.add(&reply, session.font().map_err(|e| e.to_string())?);
             }
             let made = Arc::clone(&session.doc().map_err(|e| e.to_string())?.font);
-            Ok((replies, made))
+            Ok((told, made))
         };
         repair.work = Running::on(app, repair.doc, "repair", job);
         None
@@ -166,26 +180,6 @@ impl Repairs {
         }
         Ok(())
     }
-}
-
-/// Why `replies` of `audit.fix` changed nothing. `None` when one of them did, and without replies.
-pub fn nothing_done(replies: &[&Value], words: &ChecksWords) -> Option<String> {
-    if replies.is_empty() || replies.iter().any(|reply| entries(reply, "applied").next().is_some()) {
-        return None;
-    }
-    let harm = replies.iter().flat_map(|reply| entries(reply, "skipped")).find_map(|entry| entry.get("takenBack")?.as_str());
-    let why = match harm {
-        Some("faults") => words.more_faults.as_str(),
-        Some("shape") => words.other_shape.as_str(),
-        Some("blending") => words.no_blend.as_str(),
-        _ => words.nothing_fixed.as_str(),
-    };
-    Some(why.to_string())
-}
-
-/// The entries of the list `key` of a reply.
-fn entries<'v>(reply: &'v Value, key: &str) -> impl Iterator<Item = &'v Value> {
-    reply.get(key).and_then(Value::as_array).into_iter().flatten()
 }
 
 #[cfg(test)]

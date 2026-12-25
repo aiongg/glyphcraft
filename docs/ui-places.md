@@ -149,7 +149,8 @@ one comes back to the window.
   itself, until one presses it.
 - **A repair that takes long** is `cx.repair(pressed)`: calls of `audit.fix`, made on a copy of the font on a thread of its
   own. The frame puts the result in as one undo step, wherever one is by then and also behind another font. When the font
-  changed meanwhile, nothing is taken and the window says so.
+  changed meanwhile, nothing is taken and the window says so. It also says what a repair did: how many glyphs it repaired,
+  why others stay, and which faults are new (`edit/checks/digest.rs`).
 - **A drag** is `cx.begin`, `cx.preview` (each states the whole change from the start), then `cx.commit` or `cx.cancel`.
   You cannot lose it: any other command, another letter, weight or place, an undo, a save and closing the window make it
   an undo step first and then call your `settle`. Forget the drag there, or a button still held begins it again.

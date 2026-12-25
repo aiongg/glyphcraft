@@ -10,6 +10,7 @@ use glyphcraft_model::{Features, Font};
 use serde_json::{Value, json};
 
 use super::dents::{self, Dent};
+use super::digest::{Digest, risen};
 use super::{blending, unattached};
 use crate::app::timing;
 use crate::places::release::letters;
@@ -337,6 +338,7 @@ pub struct Tried {
     pub fewer: usize,
     /// The font after them, which shares with the one before what they left alone.
     pub font: Option<Arc<Font>>,
+    pub told: Digest,
 }
 
 /// What [`try_all`] begins with.
@@ -365,7 +367,8 @@ pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried
         Some(kinds) => kinds,
         None => see(session)?,
     };
-    let before = faults(&kinds);
+    let (before, start) = (faults(&kinds), kinds.clone());
+    let mut told = Digest::default();
     let (mut calls, mut least, mut best) = (Vec::new(), before, Tried::default());
     while calls.len() < ROUNDS {
         let Some(mut call) = repair(&kinds) else { break };
@@ -379,13 +382,17 @@ pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried
         if reply.get("applied").and_then(Value::as_array).is_none_or(Vec::is_empty) {
             break;
         }
+        told.add(&reply, session.font().map_err(|e| e.to_string())?);
         calls.push(call);
         kinds = see(session)?;
         let left = faults(&kinds);
         if left < least {
             least = left;
             let font = Arc::clone(&session.doc().map_err(|e| e.to_string())?.font);
-            best = Tried { calls: calls.clone(), fewer: before.saturating_sub(left), font: Some(font) };
+            // What one repair brings up and the next one settles is not new.
+            let mut told = told.clone();
+            told.raised = risen(&start, &kinds);
+            best = Tried { calls: calls.clone(), fewer: before.saturating_sub(left), font: Some(font), told };
         }
     }
     Ok(best)
@@ -406,6 +413,12 @@ pub fn fix(kind: &Kind, letters: Option<&[usize]>) -> (Value, Vec<Arc<str>>) {
     (params, names)
 }
 
+/// Those of the same `letters` that have no repair, so that [`fix`] does not name them.
+pub fn left(kind: &Kind, letters: Option<&[usize]>) -> Digest {
+    let there = letters.filter(|_| kind.about == About::Letters).into_iter().flatten().filter_map(|i| kind.letters.get(*i));
+    Digest::left(there.filter(|letter| letter.fixable == 0 && !letter.ignored).map(|letter| &letter.name))
+}
+
 /// What the button of one kind does, tried on a copy of the font.
 pub struct Alone {
     pub kind: KindKey,
@@ -415,6 +428,7 @@ pub struct Alone {
     pub font: Option<Arc<Font>>,
     /// The letters it repairs, when the engine names them.
     pub letters: Option<BTreeSet<String>>,
+    pub told: Digest,
 }
 
 /// Tries the button of each of `rows`, a kind with the letters that show, on the font `session` holds. The first ones
@@ -436,7 +450,10 @@ pub fn try_alone(session: &mut Session, desk: &Desk, rows: &[(Arc<Kind>, Vec<usi
         }
         let reply = reply.unwrap_or_default();
         let works = repairs(kind, &reply);
-        out.push(Alone { kind: kind.key(), call, font: if works { Some(font(session)?) } else { None }, letters: repaired(&reply) });
+        let made = font(session)?;
+        let mut told = left(kind, Some(letters));
+        told.add(&reply, &made);
+        out.push(Alone { kind: kind.key(), call, font: works.then_some(made), letters: repaired(&reply), told });
         session
             .edit("as it was", |f| {
                 *f = Font::clone(&start);
