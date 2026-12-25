@@ -3583,6 +3583,8 @@ pub(crate) fn refused(cx: &mut PlaceCx<'_>, why: &str) -> String {
 }
 
 #[cfg(test)]
+mod alone_tests;
+#[cfg(test)]
 mod axes_tests;
 #[cfg(test)]
 mod between_tests;
