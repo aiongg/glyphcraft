@@ -645,9 +645,11 @@ impl EveryMaster {
         }
         for (name, own, id) in self.twisted {
             let layer = |id: &str| after.glyph(&name).and_then(|glyph| layer_of(glyph, id));
-            // A later step may have drawn it anew, or put it back.
-            let Some(other) = layer(&id).filter(|other| layer(&own).is_some_and(|own| differs(other, own, false).is_none())) else { continue };
-            if changed(&self.before, after, &name, &id) && listed.insert((name.clone(), id.clone())) {
+            // A later step may have drawn it anew, put components in place of the paths, or put it back.
+            let paths = |layer: &Layer| layer.shapes.iter().any(|shape| matches!(shape, Shape::Path(_)));
+            let alike = |other: &&Layer| paths(other) && layer(&own).is_some_and(|own| differs(other, own, false).is_none());
+            let Some(other) = layer(&id).filter(alike) else { continue };
+            if [&own, &id].iter().any(|id| changed(&self.before, after, &name, id)) && listed.insert((name.clone(), id.clone())) {
                 apart.push(json!({"glyph": name, "layer": id, "name": layer_title(after, other), "why": "twisted"}));
             }
         }
