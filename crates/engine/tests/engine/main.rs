@@ -289,6 +289,7 @@ mod metrics_io;
 mod metrics_keys;
 mod metrics_report;
 mod mirror_attached;
+mod names_in_versions;
 mod native_corpus;
 mod nodes;
 mod open_keeps_source;

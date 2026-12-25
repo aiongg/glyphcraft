@@ -11,10 +11,9 @@ use super::*;
 /// What an export in version `to` writes, made ready as the engine does it, with every line it gives.
 fn prepared(font: &Font, to: u32) -> (Font, Vec<String>) {
     let mut font = font.clone();
-    let from = font.source.glyphs_version.unwrap();
-    crate::keep_mask_modes(&mut font, from, to);
-    font.source.set_glyphs_version(to);
-    let (converted, mut lines) = crate::in_written_version(&font);
+    let mut lines = crate::set_format_version(&mut font, to);
+    let (converted, kept) = crate::in_written_version(&font);
+    lines.extend(kept);
     let same = matches!(converted, std::borrow::Cow::Borrowed(_));
     let mut font = converted.into_owned();
     if to < 4 {
@@ -107,6 +106,11 @@ fn names(properties: &Properties, key: &str) -> String {
 
 fn family_names(f: &Font) -> String {
     format!("{} | {}", f.family_name, names(&f.info.properties, "familyNames"))
+}
+
+fn style_names(f: &Font) -> String {
+    let i = &f.instances[0];
+    format!("{} | {}", i.name, names(&i.properties, "styleNames"))
 }
 
 fn user_data(u: &UserData) -> String {
@@ -339,7 +343,7 @@ fn from_3_and_4() -> Vec<Kind> {
         shape("unitsPerEm", &format!("{}\nunitsPerEm", property("designers", &[("dflt", "Anna"), ("dflt", "Berta")]))),
         no_edit,
         |f| names(&f.info.properties, "designers"),
-        ("dflt Anna", &["property `designers`: values other than the default one (1)"]),
+        ("dflt Berta", &["property `designers`: values other than the default one (1)"]),
         "dflt Anna, dflt Berta",
     );
     add(
@@ -350,7 +354,7 @@ fn from_3_and_4() -> Vec<Kind> {
             let i = &f.instances[0];
             format!("{} {}", names(&i.properties, "familyNames"), i.params.get("familyName").map(plain).unwrap_or_default())
         },
-        ("- 'Schrift'", &["instance `Bold`: property `familyNames`: values other than the default one (1)"]),
+        ("DEU Schrift ", &["instance `Bold`: property `familyNames` (no parameter in format version 2)"]),
         "DEU Schrift ",
     );
     add(
@@ -412,7 +416,13 @@ fn from_3() -> Vec<Kind> {
             edit: no_edit,
             seen: family_names,
             to: [
-                ("Test Sans | -", &["property `familyNames` (no key in format version 2)"]),
+                (
+                    "Bar | -",
+                    &[
+                        "the family name `Test Sans`, which the familyNames field replaces with `Bar`",
+                        "property `familyNames`: values other than the default one (1)",
+                    ],
+                ),
                 ("Bar | dflt Bar, DEU Schrift", &["the family name `Test Sans`, which the familyNames field replaces with `Bar`"]),
             ],
         },
@@ -423,7 +433,13 @@ fn from_3() -> Vec<Kind> {
             edit: no_edit,
             seen: family_names,
             to: [
-                ("Test Sans | -", &["property `familyNames` (no key in format version 2)"]),
+                (
+                    "Bar | -",
+                    &[
+                        "the family name `Test Sans`, which the familyNames field replaces with `Bar`",
+                        "property `familyNames`: values other than the default one (1)",
+                    ],
+                ),
                 ("Bar | DEU Schrift, ENG Bar", &["the family name `Test Sans`, which the familyNames field replaces with `Bar`"]),
             ],
         },
@@ -434,6 +450,60 @@ fn from_3() -> Vec<Kind> {
             edit: no_edit,
             seen: family_names,
             to: [("Test Sans | -", &["property `familyNames` (no key in format version 2)"]), ("Test Sans | dflt Test Sans, DEU Schrift", &[])],
+        },
+        Kind {
+            what: "no family name but one in another language",
+            from: 3,
+            text: replaced(&family(&[("DEU", "Schrift")]), "familyName = \"Test Sans\";\n", ""),
+            edit: no_edit,
+            seen: family_names,
+            to: [
+                (" | -", &["property `familyNames` (no key in format version 2)"]),
+                (
+                    "Schrift | DEU Schrift",
+                    &["the family name was empty and is `Schrift` in version 4, from the familyNames field in another language"],
+                ),
+            ],
+        },
+        Kind {
+            what: "a familyNames field no family can have",
+            from: 3,
+            text: family(&[("dflt", "\"Bar\nTwo\"")]),
+            edit: no_edit,
+            seen: family_names,
+            to: [
+                ("Test Sans | -", &["property `familyNames` (no key in format version 2)"]),
+                ("Test Sans | dflt Test Sans", &["the familyNames field `Bar\nTwo`, which the family name `Test Sans` replaces"]),
+            ],
+        },
+        Kind {
+            what: "an instance name the styleNames field replaces",
+            from: 3,
+            text: v3_instance(&format!("name = Bold;\n{}", property("styleNames", &[("dflt", "Heavy"), ("DEU", "Fett")]))),
+            edit: no_edit,
+            seen: style_names,
+            to: [
+                (
+                    "Heavy | dflt Heavy, DEU Fett",
+                    &[
+                        "instance `Bold`: the name `Bold`, which the styleNames field replaces with `Heavy`",
+                        "instance `Heavy`: property `styleNames` (no parameter in format version 2)",
+                    ],
+                ),
+                // The default value is the name, and the writer puts it back.
+                ("Heavy | DEU Fett", &["instance `Bold`: the name `Bold`, which the styleNames field replaces with `Heavy`"]),
+            ],
+        },
+        Kind {
+            what: "an instance without a name but with one in another language",
+            from: 3,
+            text: v3_instance(&format!("isBold = 1;\n{}", property("styleNames", &[("DEU", "Fett")]))),
+            edit: no_edit,
+            seen: style_names,
+            to: [
+                (" | DEU Fett", &["property `styleNames` (no parameter in format version 2)"]),
+                ("Fett | DEU Fett", &["instance `#1`: the name was empty and is `Fett` in version 4, from the styleNames field in another language"]),
+            ],
         },
         Kind {
             what: "an anchor's user data",
@@ -555,6 +625,31 @@ fn from_4() -> Vec<Kind> {
             seen: |f| f.family_name.clone(),
             to: [("Markow", &[]), ("Markow", &[])],
         },
+        Kind {
+            what: "an instance with another name under the key of the older versions",
+            from: 4,
+            text: v4(&v3_instance(&format!("name = Bold;\n{}", property("styleNames", &[("dflt", "Heavy")])))),
+            edit: no_edit,
+            seen: style_names,
+            to: [
+                (
+                    "Heavy | dflt Heavy",
+                    &[
+                        "instance `Heavy`: another name the version 4 file had for it, `Bold`",
+                        "instance `Heavy`: property `styleNames` (no parameter in format version 2)",
+                    ],
+                ),
+                ("Heavy | dflt Heavy", &["instance `Heavy`: another name the version 4 file had for it, `Bold`"]),
+            ],
+        },
+        Kind {
+            what: "an instance with its one name under the key of the older versions",
+            from: 4,
+            text: v4(&v3_instance(&format!("name = Bold;\n{}", property("styleNames", &[("DEU", "Fett")])))),
+            edit: no_edit,
+            seen: style_names,
+            to: [("Bold | DEU Fett", &["instance `Bold`: property `styleNames` (no parameter in format version 2)"]), ("Bold | DEU Fett", &[])],
+        },
     ]
 }
 
@@ -584,108 +679,6 @@ fn every_kind_of_value_is_kept_or_named_in_every_direction() {
             let package = read_package(&write_package(&written).unwrap()).unwrap_or_else(|e| panic!("{case}, a package: {e}"));
             assert_eq!(package.source.glyphs_version, Some(version), "{case}, a package");
             assert_eq!(seen(&package), value, "{case}, a package");
-        }
-    }
-}
-
-/// The two places of a name: the field, and the property an export takes first.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Named {
-    Family,
-    Style,
-}
-
-impl Named {
-    fn key(self) -> &'static str {
-        match self {
-            Named::Family => "familyNames",
-            Named::Style => "styleNames",
-        }
-    }
-
-    fn field(self, f: &Font) -> &str {
-        match self {
-            Named::Family => &f.family_name,
-            Named::Style => &f.instances[0].name,
-        }
-    }
-
-    /// The property's value for the default language.
-    fn stated(self, f: &Font) -> Option<String> {
-        let properties = match self {
-            Named::Family => &f.info.properties,
-            Named::Style => &f.instances[0].properties,
-        };
-        let Some(PropertyValue::Localized(values)) = properties.get(self.key()).map(|p| &p.value) else { return None };
-        let last = |language: &str| values.iter().rev().find(|l| l.language == language);
-        last("dflt").or_else(|| last("default")).or_else(|| last("ENG")).map(|l| l.value.clone())
-    }
-
-    /// The name a static instance exports with. The family name of a version 4 document is the font's.
-    fn exported(self, f: &Font) -> String {
-        let field = self.field(f).to_string();
-        if self == Named::Family && f.source.glyphs_version == Some(4) && !field.is_empty() {
-            return field;
-        }
-        self.stated(f).unwrap_or(field)
-    }
-}
-
-#[test]
-fn a_name_stated_in_any_languages_is_exported_the_same_or_a_line_says_so() {
-    let values: [&[(&str, &str)]; 9] = [
-        &[],
-        &[("dflt", "Anna")],
-        &[("default", "Anna")],
-        &[("ENG", "Anna")],
-        &[("DEU", "Anna")],
-        &[("DEU", "Anna"), ("ENG", "Berta")],
-        &[("ENG", "Anna"), ("dflt", "Berta")],
-        &[("dflt", "Anna"), ("DEU", "Berta")],
-        &[("dflt", "Anna"), ("dflt", "Berta")],
-    ];
-    let text = v3_instance("isBold = 1;");
-    for named in [Named::Family, Named::Style] {
-        for (from, text) in [(3, text.clone()), (4, v4(&text))] {
-            for (values, field) in values.iter().flat_map(|v| ["", "Anna", "Berta", "Foon"].map(|field| (*v, field))) {
-                let mut font = read(&text).unwrap();
-                let localized = |(language, value): &(&str, &str)| glyphcraft_model::Localized {
-                    language: (*language).into(),
-                    value: (*value).into(),
-                    extra: Extra::new(),
-                };
-                let value = PropertyValue::Localized(values.iter().map(localized).collect());
-                let property = glyphcraft_model::Property { key: named.key().into(), value, extra: Extra::new() };
-                let (name, properties) = match named {
-                    Named::Family => (&mut font.family_name, &mut Arc::make_mut(&mut font.info).properties),
-                    Named::Style => {
-                        let i = &mut Arc::make_mut(&mut font.instances)[0];
-                        (&mut i.name, &mut i.properties)
-                    }
-                };
-                *name = field.into();
-                if !values.is_empty() {
-                    properties.0.push(property);
-                }
-                let agree = field.is_empty() || named.stated(&font).is_none_or(|stated| stated == field);
-                for to in [2, 3, 4].into_iter().filter(|to| *to != from) {
-                    let case = format!("{named:?} `{field}` with {values:?}, from {from} to {to}");
-                    let (written, lines) = prepared(&font, to);
-                    let out = write(&written).unwrap();
-                    let back = read(&out).unwrap_or_else(|e| panic!("{case}: {e} in {out}"));
-                    let before = named.exported(&font);
-                    let same = before.is_empty() || named.exported(&back) == before;
-                    let there = values.iter().map(|(_, value)| *value).chain([field]).all(|text| out.contains(text));
-                    if !(same && there) {
-                        assert!(lines.iter().any(|l| l.contains(named.key())), "{case}: {lines:?} for {out}");
-                    }
-                    // Version 2 has no place for the property itself.
-                    if to > 2 && agree {
-                        assert!(same && there, "{case}: {out}");
-                        assert_eq!(lines, Vec::<String>::new(), "{case}");
-                    }
-                }
-            }
         }
     }
 }
