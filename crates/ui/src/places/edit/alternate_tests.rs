@@ -4,12 +4,13 @@
 use std::sync::Arc;
 
 use craft::host::{Host, ManualJobs};
+use craft::ui::testing::Frames;
 use serde_json::{Value, json};
 
 use super::texts::RECORD;
 use crate::app::{APP, GlyphCraftApp};
 use crate::places::testing::{chord, font, go, key, press, steps};
-use crate::testing::{Frames, TestApp};
+use crate::testing::TestApp;
 
 const MAKE: &str = "glyph.makeAlternate";
 
