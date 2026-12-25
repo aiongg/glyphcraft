@@ -31,7 +31,7 @@ fn class(name: &str, code: &str) -> Snippet {
 /// `Font::new` (`.notdef`, `space`, A–Z, a–z) plus:
 /// - A: a closed curve from (0,0) bulging to y 75 with off-curve points at y 100, width 600,
 ///   anchor `top` at (100, 700).
-/// - Aacute: components A and acutecomb, aligned by the usual rule; B: a component and a path.
+/// - Aacute: components A and acutecomb (anchor `_top`), aligned by the usual rule; B: a component and a path.
 /// - C: a TrueType stem hint; D: a corner component; E: a colour palette layer; F: an SVG layer.
 /// - a: three layers; b: tag `ipa`; c: tag `lang`; d: tag `todo`; e: note "done".
 /// - alef-ar with the stored direction RTL.
@@ -56,6 +56,7 @@ fn font() -> Font {
         g.layers[0].shapes = vec![Shape::Path(Path::new(true, nodes))];
         g.layers[0].anchors.push(Anchor::new("top", 100.0, 700.0));
     });
+    edit(&mut font, "acutecomb", &|g| g.layers[0].anchors.push(Anchor::new("_top", 100.0, 700.0)));
     edit(&mut font, "Aacute", &|g| {
         g.layers[0].shapes = vec![Shape::Component(Component::new("A", 0.0, 0.0)), Shape::Component(Component::new("acutecomb", 0.0, 0.0))];
     });
