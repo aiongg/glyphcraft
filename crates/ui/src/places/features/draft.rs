@@ -325,6 +325,10 @@ pub struct Changed {
     pub id: String,
     /// Its parts as the commands take them, for telling which ones differ.
     was: BTreeMap<&'static str, Value>,
+    /// The draft as it was read from the rule, for telling what the person typed over.
+    from: Box<Draft>,
+    /// The code of the rule it was read from, by which the rule is known at another id.
+    text: String,
 }
 
 /// A way to finish the rule.
@@ -427,8 +431,33 @@ impl Draft {
             slot.one = what == What::Join;
         }
         let was = Part::ALL.into_iter().map(|p| (p.key(), Value::Array(draft.values(doc, p)))).collect();
-        draft.change = Some(Changed { id: rule.id.clone(), was });
+        let from = Box::new(draft.clone());
+        draft.change = Some(Changed { id: rule.id.clone(), was, from, text: rule.text.clone() });
         Some(draft)
+    }
+
+    /// Whether `other` is read from the rule this one changes: the one at its id, or the same code at another.
+    pub fn of_same_rule(&self, other: &Draft) -> bool {
+        let pair = self.change.as_ref().zip(other.change.as_ref());
+        pair.is_some_and(|(a, b)| a.id == b.id || a.text == b.text)
+    }
+
+    /// Follows the rule being changed, `now` as [`Draft::of`] reads it: what the person has not typed over becomes what
+    /// the rule has now, so that what is shown is what keeping it leaves.
+    pub fn follow(&mut self, mut now: Draft) {
+        let Some(from) = self.change.as_ref().map(|change| &change.from) else { return };
+        for part in Part::ALL {
+            if self.slots(part) != from.slots(part) {
+                *now.slots_mut(part) = self.slots(part).to_vec();
+            }
+        }
+        if self.what != from.what {
+            now.what = self.what;
+        }
+        if self.beside != from.beside {
+            now.beside = self.beside;
+        }
+        *self = now;
     }
 
     pub fn slots(&self, part: Part) -> &[Slot] {
@@ -777,5 +806,32 @@ mod tests {
         assert_eq!(joined(&names(&["lam-ar.init", "alef-ar.fina"])), ["lam_alef-ar", "lamalef-ar"]);
         assert_eq!(joined(&names(&["a-ar", "b"])), ["a-ar_b", "a-arb"]);
         assert_eq!(parted("lam_alef-ar.fina"), ["lam-ar", "alef-ar"]);
+    }
+
+    /// A ligature of `input` as the engine lists it.
+    fn ligature(doc: &Doc, id: &str, input: &[&str], result: &str, text: &str) -> Draft {
+        let set = |name: &str| json!({"text": name, "class": null, "glyphs": [name], "count": 1, "complete": true, "lookups": []});
+        let rule = json!({
+            "id": id, "entry": {"kind": "feature", "name": "liga", "index": 0}, "kind": "ligature", "change": null,
+            "position": null, "before": [], "input": input.iter().map(|n| set(n)).collect::<Vec<_>>(), "after": [],
+            "results": [set(result)], "also": [], "amounts": [], "runs": null, "origin": "hand", "range": [0, 1], "text": text,
+            "languages": [], "flags": "",
+        });
+        Draft::of(doc, &Rule::read(&rule).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn an_open_change_follows_the_rule_in_what_was_not_typed() {
+        let doc = doc();
+        let mut draft = ligature(&doc, "feature:liga:0", &["f", "i"], "f_i", "sub f i by f_i;");
+        draft.input.push(Slot { text: "j".into(), ..Slot::default() });
+        // The results are undone behind the window.
+        let now = ligature(&doc, "feature:liga:0", &["f", "i"], "fi", "sub f i by fi;");
+        assert!(draft.of_same_rule(&now));
+        draft.follow(now);
+        let (_, params) = draft.command(&doc, "liga").unwrap();
+        assert!(params.get("results").is_none() && params.get("input").is_some(), "{params}");
+        assert_eq!(draft.results.first().map(|s| s.letters(&doc)), Some(vec![Arc::from("fi")]));
+        assert!(!draft.of_same_rule(&ligature(&doc, "feature:liga:1", &["f", "j"], "fi", "sub f j by fi;")));
     }
 }

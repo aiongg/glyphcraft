@@ -79,7 +79,7 @@ pub struct Rules {
     /// The height of what stands under the chosen row.
     under: f32,
     /// What the engine warned of, by rule.
-    warned: HashMap<String, Vec<String>>,
+    warned: HashMap<String, Warned>,
     pub refused: Option<Refused>,
     /// The rule that is made or changed.
     pub draft: Option<Draft>,
@@ -95,6 +95,13 @@ pub struct Rules {
     pub code: bool,
     /// The caret in the code as it was seen last.
     pub caret: Option<usize>,
+}
+
+/// What the engine warned of a rule.
+struct Warned {
+    /// The code of the rule they are about, which they are shown with only; `None` until the rule has been read.
+    of: Option<String>,
+    lines: Vec<String>,
 }
 
 /// What a press in the list does.
@@ -149,6 +156,7 @@ impl Rules {
         let changed = self.book.sync(entry, filed, cx);
         if let Some((id, left)) = self.next.take() {
             if let Some((index, rule)) = self.book.find(cx, changed, |r| r.id == id) {
+                self.warned_of(&rule);
                 self.chosen = Some(Chosen { index, rule, open: None });
                 self.reveal = Some(index);
             } else if left > 0 {
@@ -156,8 +164,37 @@ impl Rules {
             }
         } else if changed && let Some(chosen) = self.chosen.take() {
             let found = self.book.find(cx, true, |r| r.id == chosen.rule.id);
-            self.chosen = found.map(|(index, rule)| Chosen { index, rule, open: chosen.open });
+            self.chosen = found.map(|(index, rule)| {
+                let open = chosen.open.as_ref().and_then(|(part, at, ..)| opened(cx, &rule, *part, *at));
+                Chosen { index, rule, open }
+            });
         }
+        if changed {
+            self.follow(cx);
+        }
+    }
+
+    /// Brings a rule that is being changed to the rule as the font has it now; one whose rule is gone is dropped.
+    fn follow(&mut self, cx: &mut PlaceCx<'_>) {
+        let Some(mut draft) = self.draft.take_if(|d| d.change.is_some()) else { return };
+        let now = self.chosen.as_ref().and_then(|c| book::whole(cx, &c.rule)).and_then(|rule| Draft::of(&cx.view.doc, &rule));
+        if let Some(now) = now.filter(|now| draft.of_same_rule(now)) {
+            draft.follow(now);
+            self.draft = Some(draft);
+        }
+    }
+
+    /// Ties the warnings of `rule` that have none yet to its code.
+    fn warned_of(&mut self, rule: &Rule) {
+        if let Some(warned) = self.warned.get_mut(&rule.id) {
+            warned.of.get_or_insert_with(|| rule.text.clone());
+        }
+    }
+
+    /// What was warned of `rule` as it is: an undo or another change takes it from sight, and a redo brings it back.
+    fn warnings_of(&self, rule: &Rule) -> &[String] {
+        let warned = self.warned.get(&rule.id).filter(|w| w.of.as_ref().is_none_or(|of| *of == rule.text));
+        warned.map(|w| w.lines.as_slice()).unwrap_or_default()
     }
 
     /// Whether another pass is needed for what was asked for.
@@ -270,9 +307,9 @@ impl Rules {
         };
         self.refused = None;
         // What an exception does not reach can be another rule after any change.
-        self.warned.retain(|_, warnings| {
-            warnings.retain(|w| !of_exception(w));
-            !warnings.is_empty()
+        self.warned.retain(|_, warned| {
+            warned.lines.retain(|w| !of_exception(w));
+            !warned.lines.is_empty()
         });
         if tag == "rule out" {
             self.chosen = None;
@@ -288,7 +325,7 @@ impl Rules {
             }
             self.warned.remove(id);
             if !warnings.is_empty() {
-                self.warned.insert(id.to_string(), warnings);
+                self.warned.insert(id.to_string(), Warned { of: None, lines: warnings });
             }
             self.next = Some((id.to_string(), TRIES));
         }
@@ -368,8 +405,7 @@ impl Rules {
         if was {
             return;
         }
-        let set = book::whole(cx, &chosen.rule).and_then(|rule| rule.part(part).get(at).cloned());
-        chosen.open = set.map(|set| (part, at, set.glyphs.into_iter().take(OPEN).collect(), set.count));
+        chosen.open = opened(cx, &chosen.rule, part, at);
     }
 
     fn rows(&mut self, ui: &mut Ui, seen: Rect, entry: &EntryKey, cx: &mut PlaceCx<'_>, words: &RuleWords) -> Option<Act> {
@@ -491,7 +527,7 @@ impl Rules {
         let note = self.where_it_holds(rule, words, &Tongue::of(ui));
         if !note.is_empty() {
             let wide = NOTE.min(rect.width() * 0.25);
-            let colour = if rule.idle == Some(true) || self.warned.contains_key(&rule.id) { look.warn } else { look.quiet };
+            let colour = if rule.idle == Some(true) || !self.warnings_of(rule).is_empty() { look.warn } else { look.quiet };
             lay_line(ui, line(right - wide, wide), &note, font(part::TEXT), colour, wide);
             right -= wide + part::M;
         }
@@ -614,7 +650,7 @@ impl Rules {
             });
             act = picked.map(Act::Hold);
         }
-        let warned = self.warned.get(&rule.id).map(Vec::as_slice).unwrap_or_default();
+        let warned = self.warnings_of(rule);
         for warning in warned {
             ui.add_space(part::XS);
             paragraph(ui, &cx.app.tongue.message(warning), look.warn);
@@ -652,6 +688,12 @@ impl Rules {
 }
 
 /// Whether a warning of the engine is about what an exception does not reach.
+/// The set at `at` of `part` of `rule`, as an open set shows it.
+fn opened(cx: &mut PlaceCx<'_>, rule: &Rule, part: Part, at: usize) -> Option<(Part, usize, Vec<Arc<str>>, usize)> {
+    let set = book::whole(cx, rule).and_then(|rule| rule.part(part).get(at).cloned())?;
+    Some((part, at, set.glyphs.into_iter().take(OPEN).collect(), set.count))
+}
+
 fn of_exception(warning: &str) -> bool {
     warning.starts_with("the exception `")
 }
@@ -665,5 +707,27 @@ pub fn says_refused(refused: &Refused, words: &RuleWords, t: &Tongue) -> String 
     match refused {
         Refused::Engine(message) => words.refusal(message, t),
         Refused::Set => words.stuck_set.as_str().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn a_warning_is_shown_with_the_code_it_was_about() {
+        let rule = |text: &str| {
+            let v = json!({"id": "feature:liga:0", "entry": {"kind": "feature", "name": "liga", "index": 0}, "kind": "ligature", "range": [0, 1], "text": text});
+            Rule::read(&v).unwrap()
+        };
+        let mut rules = Rules::default();
+        rules.answer("rule kept", &Ok(json!({"id": "feature:liga:0", "warnings": ["no such letter"]})));
+        rules.warned_of(&rule("sub f i by f_i;"));
+        // Undone, and then redone.
+        for (text, warned) in [("sub f i by fi;", 0), ("sub f i by f_i;", 1)] {
+            assert_eq!(rules.warnings_of(&rule(text)).len(), warned, "{text}");
+        }
     }
 }
