@@ -2,11 +2,13 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use craft::behavior::kurbo::Shape as _;
+use craft::ui::runtime::commands::CommandRef;
 use egui::{PointerButton, vec2};
 use glyphcraft_model::{Path, Shape, node_width};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
+use crate::app::shortcuts;
 use crate::places::testing::{drag, go, masters, reveal, started, steps};
 use crate::testing::TestApp;
 
@@ -284,6 +286,26 @@ fn the_menu_turns_what_is_selected_and_turns_it_again() {
     t.frames(6);
     assert_eq!(boxed(&t, 0, 1), (500.0, -200.0, 100.0, 100.0));
     assert!(t.app.session.font().unwrap().glyph("n.001").is_none(), "Cmd+D copies glyphs in Glyphs alone");
+}
+
+/// Transform Again and Duplicate Glyph have one key. It stands with the row it runs in the place that shows, in the menus and
+/// in Search.
+#[test]
+fn a_key_two_rows_have_stands_with_the_one_it_runs() {
+    let mut t = edit();
+    for (place, with, without) in [
+        (json!({"place": "edit", "glyph": "n"}), "transform.again", "glyph.duplicateGlyph"),
+        (json!({"place": "glyphs", "glyph": "n"}), "glyph.duplicateGlyph", "transform.again"),
+        (json!({"place": "edit", "glyph": "n"}), "transform.again", "glyph.duplicateGlyph"),
+    ] {
+        go(&mut t, place.clone());
+        t.frames(3);
+        let key = |id: &str| craft::ui::runtime::commands::chord(&t.frames.ctx, &CommandRef::new(id));
+        assert_eq!(key(with), craft::keymap::Chord::parse("Cmd+D").ok(), "{with} in {place}");
+        assert_eq!(key(without), None, "{without} in {place}");
+        assert!(!shortcuts::taken(&t.app, with), "{with} in {place}");
+        assert!(shortcuts::taken(&t.app, without), "{without} in {place}");
+    }
 }
 
 #[test]

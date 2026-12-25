@@ -101,6 +101,8 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     let checks = checks(app);
     app.catalog.set_checks(checks);
     app.catalog.set_places(app.places.is_some());
+    let font_view = app.font_view_shows();
+    app.catalog.set_font_view(font_view);
     if app.tools.toolbox.busy() {
         return;
     }
