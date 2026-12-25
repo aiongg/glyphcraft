@@ -121,6 +121,8 @@ pub struct Tools {
     /// (`shell::every_master`). A key, such as Delete, is no work of the pointer, but for Backspace, which takes back the
     /// last node of a path that is being drawn.
     pub by_tool: bool,
+    /// That Backspace works now.
+    pub by_key: bool,
     /// The document revision the selection was last checked against.
     checked: Option<(u64, u64)>,
     /// What the canvas showed at that check.
@@ -160,6 +162,7 @@ impl Default for Tools {
             before: None,
             left_out: None,
             by_tool: false,
+            by_key: false,
             checked: None,
             shown: None,
             mods: Modifiers::NONE,

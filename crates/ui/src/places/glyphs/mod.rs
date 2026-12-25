@@ -264,6 +264,8 @@ pub struct Glyphs {
     seen: Option<Showing>,
     /// Search or another place just sent the list that shows: it stays, whichever letter the window holds.
     sent: bool,
+    /// The letters of that list to select, where all of them are to be.
+    to_choose: Vec<Arc<str>>,
     /// The path of the set that is moving to the other shelf.
     moving: Option<Vec<String>>,
     /// The glyphs that were just added, to be chosen and brought into view.
@@ -317,6 +319,7 @@ impl Default for Glyphs {
             doc: None,
             seen: None,
             sent: false,
+            to_choose: Vec::new(),
             moving: None,
             arrived: Vec::new(),
             own_due: OWN_DUE,
@@ -673,6 +676,12 @@ impl Glyphs {
             return;
         }
         let focus = Arc::clone(&cx.focus.glyph);
+        let to_choose = std::mem::take(&mut self.to_choose);
+        if let Some(first) = to_choose.first().cloned().filter(|_| self.sent) {
+            self.anchor = Arc::clone(&first);
+            self.choose(to_choose, &first, cx);
+            return;
+        }
         if self.sent {
             // The letter is taken over without leaving the list; [`Glyphs::enter_set`] goes to one the list has.
             if focus.is_empty() {
@@ -1330,11 +1339,12 @@ impl Place for Glyphs {
             self.show.set = set;
             self.sent = true;
         }
-        // Other places send lists: `{"show": {"title": "…", "names": […]}}`.
+        // Other places send lists: `{"show": {"title": "…", "names": […]}}`, with `"selected": true` to select all in it.
         if let Some(show) = at.get("show") {
             let names = show.get("names").and_then(Value::as_array).into_iter().flatten();
             let names: Vec<Arc<str>> = names.filter_map(Value::as_str).map(Arc::from).collect();
             let title = show.get("title").and_then(Value::as_str).unwrap_or_default().to_string();
+            self.to_choose = if show.get("selected") == Some(&Value::Bool(true)) { names.clone() } else { Vec::new() };
             self.show_every();
             self.show.set = Set::Shown(Rc::new(data::Shown { title, names }));
             self.sent = true;

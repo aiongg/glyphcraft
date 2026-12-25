@@ -17,7 +17,7 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
-use glyphcraft_engine::cmd::every_master::{REPEAT, goes, goes_now, parted};
+use glyphcraft_engine::cmd::every_master::{Left, REPEAT, goes, goes_now, parted};
 use glyphcraft_engine::interp::{Designspace, missing};
 use glyphcraft_engine::model::Font;
 use serde_json::{Map, Value, json};
@@ -83,10 +83,15 @@ craft::ui::words! {
         glyphs_some: "glyphcraftEveryMaster.glyphsSome" = "{done} in {whole} of {glyphs} glyphs, {count} masters.";
         some_decomposed: "glyphcraftEveryMaster.someDecomposed" = "{whole} of {glyphs} glyphs decomposed in {count} masters.";
         some_composites: "glyphcraftEveryMaster.someComposites" = "{whole} of {glyphs} composites created in {count} masters.";
-        /// After it, the first master that was left alone; `{where}` is the glyphs, as in "a and b" or "12 glyphs".
-        differs_in: "glyphcraftEveryMaster.differsIn" = "{master} doesn’t match in {where}.";
-        refused_in: "glyphcraftEveryMaster.refusedIn" = "It can’t be done in {master} in {where}.";
-        count_glyphs: "glyphcraftEveryMaster.countGlyphs" = "{glyphs} glyphs";
+        /// After it, the first master that was left alone, and in which glyphs, as in "a, b, c and 14 more".
+        differs_in: "glyphcraftEveryMaster.differsIn" = "{master} doesn’t match: {names}.";
+        refused_in: "glyphcraftEveryMaster.refusedIn" = "Not possible in {master}: {names}.";
+        more: "glyphcraftEveryMaster.more" = "{names} and {count} more";
+        /// The button that opens those that did not change in every master.
+        show_glyph: "glyphcraftEveryMaster.showGlyph" = "Show 1 Glyph";
+        show_glyphs: "glyphcraftEveryMaster.showGlyphs" = "Show {count} Glyphs";
+        /// Over the list it opens.
+        shown: "glyphcraftEveryMaster.shown" = "Not changed in every master";
         empty: "glyphcraftEveryMaster.empty" = "Nothing is drawn in {master} yet.";
         start: "glyphcraftEveryMaster.start" = "A shape (path) begins at another node in {master}.";
         differs: "glyphcraftEveryMaster.differs" = "{master} doesn’t match.";
@@ -400,7 +405,7 @@ pub fn step_name(font: &Font, command: &CommandRef) -> Option<String> {
 
 /// What the window says after `asked` ran, which made `font` of `before` and answered `reply`: in how many masters it was
 /// done, which were left out and why, and whether they still match. `None` for a command that has nothing to do with the
-/// masters.
+/// masters, and for one that changed nothing: then what the command itself says counts, such as that a glyph is locked.
 pub fn message(before: &Font, font: &Font, asked: &CommandRef, reply: &Value) -> Option<Told> {
     let total = font.masters.len();
     if total < 2 {
@@ -408,6 +413,9 @@ pub fn message(before: &Font, font: &Font, asked: &CommandRef, reply: &Value) ->
     }
     let all = steps(asked);
     let (id, params, label) = first_building(asked)?;
+    if all.iter().flat_map(|(_, params)| glyphs_in(params)).all(|glyph| before.glyph(glyph) == font.glyph(glyph)) {
+        return None;
+    }
     let words = EveryMasterWords::english();
     let done = done(&words, id, label);
     let own = layer_in(params)?;
@@ -444,7 +452,7 @@ pub fn message(before: &Font, font: &Font, asked: &CommandRef, reply: &Value) ->
     let apart = list("apart").next().and_then(|entry| entry.get("glyph")?.as_str());
     let glyphs = all.iter().flat_map(|(_, params)| glyphs_in(params)).collect::<std::collections::HashSet<_>>().len();
     let quiet = QUIET.contains(&id);
-    if let Some(told) = several(&words, font, reply, (id, &done), glyphs).filter(|_| !quiet) {
+    if let Some(told) = several(&words, (before, font, own), reply, (id, &done), glyphs).filter(|_| !quiet) {
         return Some(told);
     }
     // The row over the axes says already that they don't match.
@@ -489,18 +497,28 @@ pub fn message(before: &Font, font: &Font, asked: &CommandRef, reply: &Value) ->
 /// Most glyphs that a message names.
 const NAMED: usize = 3;
 
-/// [`message`] for a step on `glyphs` glyphs of which some did not change in every master: how many did, and for the first
-/// master that was left alone in which glyphs. `None` when all of them changed, or for a single glyph.
-fn several(words: &EveryMasterWords, font: &Font, reply: &Value, (id, done): (&str, &str), glyphs: usize) -> Option<Told> {
+/// [`message`] for a step on `glyphs` glyphs, on the layer `own` of each, of which some did not change in every master: how many
+/// did, and for the first master that was left alone in which glyphs. `None` when all of them changed, or for a single glyph.
+fn several(
+    words: &EveryMasterWords,
+    (before, font, own): (&Font, &Font, &str),
+    reply: &Value,
+    (id, done): (&str, &str),
+    glyphs: usize,
+) -> Option<Told> {
     if glyphs < 2 || id == FROM_SELECTION {
         return None;
     }
-    let list = |from: &'static str| reply.pointer(from).and_then(Value::as_array).into_iter().flatten();
     let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).map(str::to_string);
-    let left: Vec<&Value> = list("/skipped").collect();
-    // What the command itself left out, such as a locked glyph.
-    let own = list("/results/0/skipped").filter_map(|entry| entry.as_str().map(str::to_string).or_else(|| text(entry, "glyph")));
-    let out: std::collections::BTreeSet<String> = left.iter().filter_map(|entry| text(entry, "glyph")).chain(own).collect();
+    let left: Vec<&Value> = reply.get("skipped").and_then(Value::as_array).into_iter().flatten().collect();
+    // What the command itself left alone, such as a locked glyph.
+    let mut out: std::collections::BTreeSet<String> = left.iter().filter_map(|entry| text(entry, "glyph")).collect();
+    for step in reply.get("results").and_then(Value::as_array).into_iter().flatten() {
+        let alone = Left::new(step, before, font);
+        let named = step.get("skipped").and_then(Value::as_array).into_iter().flatten();
+        let named = named.filter_map(|entry| entry.as_str().or_else(|| entry.get("glyph")?.as_str()));
+        out.extend(named.filter(|glyph| alone.why(glyph, own).is_some()).map(str::to_string));
+    }
     if out.is_empty() {
         return None;
     }
@@ -515,14 +533,30 @@ fn several(words: &EveryMasterWords, font: &Font, reply: &Value, (id, done): (&s
     let refused = |entry: &Value| text(entry, "why").as_deref() == Some("refused");
     let same = |entry: &&&Value| text(entry, "layer") == text(first, "layer") && refused(entry) == refused(first);
     let there: Vec<String> = left.iter().filter(same).filter_map(|entry| text(entry, "glyph")).collect();
-    let there = if there.len() > NAMED {
-        words.count_glyphs.as_str().replace("{glyphs}", &there.len().to_string())
-    } else {
-        every_name(words, &there.iter().map(String::as_str).collect::<Vec<_>>())
-    };
+    let mut names = there.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
+    if let Some(more) = there.len().checked_sub(NAMED).filter(|more| *more > 0) {
+        names = words.more.as_str().replace("{names}", &names).replace("{count}", &more.to_string());
+    }
     let why = if refused(first) { &words.refused_in } else { &words.differs_in };
-    let who = text(first, "name").unwrap_or_default();
-    Some(Told { words: format!("{said} {}", why.as_str().replace("{master}", &who).replace("{where}", &there)), button: None })
+    let why = why.as_str().replace("{master}", &text(first, "name").unwrap_or_default()).replace("{names}", &names);
+    Some(Told { words: format!("{said} {why}"), button: Some(show(words, font, &out, text(first, "layer"))) })
+}
+
+/// The button that opens Glyphs with `glyphs`, all of them selected, at the master `master`.
+fn show(words: &EveryMasterWords, font: &Font, glyphs: &std::collections::BTreeSet<String>, master: Option<String>) -> (String, Vec<CommandRef>) {
+    let name = match glyphs.len() {
+        1 => words.show_glyph.as_str().to_string(),
+        count => words.show_glyphs.as_str().replace("{count}", &count.to_string()),
+    };
+    // A layer between the masters is none that Glyphs can show.
+    let master = master.filter(|id| font.masters.iter().any(|m| m.id == *id));
+    let master = master.map(|id| CommandRef::with_params("view.selectMaster", json!({ "master": id })));
+    let at = json!({
+        "place": crate::places::glyphs::DEF.id,
+        "glyph": glyphs.first(),
+        "show": { "title": words.shown.as_str(), "names": glyphs, "selected": true },
+    });
+    (name, master.into_iter().chain([CommandRef::with_params("places.go", at)]).collect())
 }
 
 /// "Bold", "Bold and Black", "Light, Bold and Black".
