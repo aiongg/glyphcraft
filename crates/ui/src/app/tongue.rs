@@ -6,7 +6,7 @@
 
 use std::borrow::Cow;
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use craft::host::Host;
@@ -171,9 +171,20 @@ pub struct Tongue {
     said: Mutex<HashMap<String, Arc<str>>>,
     /// The last text [`Self::of_command_whole`] was asked for, and its answer: the status line asks in every frame.
     last: Mutex<Option<(String, Option<String>)>>,
-    /// The English of each translation in the catalogs.
-    back: OnceLock<HashMap<String, Vec<String>>>,
+    /// The way back to English.
+    back: OnceLock<Back>,
 }
+
+/// The catalogs of a language read backwards.
+struct Back {
+    /// The English of each translation.
+    words: HashMap<String, Vec<String>>,
+    /// The templates, from the translation to the English.
+    templates: Option<(I18n, Lang)>,
+}
+
+/// craft's test language has no catalog: it puts these around every text.
+const TEST_MARKS: [char; 2] = ['⟦', '⟧'];
 
 /// The name of the place in a context where its [`Tongue`] is.
 const IN_CONTEXT: &str = "glyphcraft tongue";
@@ -430,7 +441,10 @@ impl Tongue {
     /// The English texts that show as `shown`: rows of the catalogs, and messages drawn so far.
     pub fn english_of(&self, shown: &str) -> Vec<String> {
         let Some((i18n, lang)) = &self.speaks else { return vec![shown.to_owned()] };
-        let back = self.back.get_or_init(|| backwards(i18n.code(*lang)));
+        if *lang == Lang::PSEUDO {
+            return if shown.contains(TEST_MARKS) { vec![shown.replace(TEST_MARKS, "")] } else { Vec::new() };
+        }
+        let back = &self.back.get_or_init(|| backwards(i18n.code(*lang))).words;
         let mut english = back.get(shown).cloned().unwrap_or_default();
         if let Some(bare) = shown.strip_suffix('…') {
             english.extend(back.get(bare).into_iter().flatten().map(|text| format!("{text}…")));
@@ -442,6 +456,17 @@ impl Tongue {
         let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
         english.extend(said.iter().filter(|(_, as_shown)| as_shown.as_ref() == shown).map(|(text, _)| text.clone()));
         english
+    }
+
+    /// The English of `shown`, the name of a control, for its `Id`. A name with values in it (`Stem of {letter}`) is read back
+    /// through its template, and the values stay as they are. `shown` itself where the catalogs do not have it.
+    pub fn key_of(&self, shown: &str) -> String {
+        if let Some(english) = self.english_of(shown).into_iter().min() {
+            return english;
+        }
+        let templates = self.back.get().and_then(|back| back.templates.as_ref());
+        let read = templates.map(|(i18n, lang)| i18n.message_with(*lang, shown, &|_, _, value| Some(value.to_owned())));
+        read.unwrap_or_else(|| shown.to_owned())
     }
 }
 
@@ -612,21 +637,40 @@ fn isolated(text: &str, rtl: bool) -> String {
     out
 }
 
-/// The English of each translation in the catalogs of `code`, embedded or given.
-fn backwards(code: &str) -> HashMap<String, Vec<String>> {
+/// The language whose texts show where the region `code` has none: `pt` for `pt-br`, `zh-hant` for `zh-hant-hk`. As in craft, a
+/// script has none.
+fn parent(code: &str) -> Option<&str> {
+    let (parent, region) = code.rsplit_once('-')?;
+    let letters = region.len() == 2 && region.bytes().all(|b| b.is_ascii_alphabetic());
+    (letters || region.len() == 3 && region.bytes().all(|b| b.is_ascii_digit())).then_some(parent)
+}
+
+/// The catalogs of `code` and of its [`parent`], embedded or given, from the translation to the English.
+fn backwards(code: &str) -> Back {
     let mut back: HashMap<String, Vec<String>> = HashMap::new();
-    let forms = craft::i18n::plural_forms(code);
     let extra = EXTRA.lock().unwrap_or_else(PoisonError::into_inner);
-    let given = extra.iter().filter(|e| e.code == code).map(|e| e.text.as_str());
-    let embedded = CRAFT_I18N.iter().filter(|(of, ..)| *of == code).flat_map(|(_, shared, app)| [*shared, *app]);
     // The row for one command has its id in place of the English. It counts where no other row has its translation.
     let mut of_one = Vec::new();
-    for text in embedded.chain(given) {
-        for row in craft::i18n::catalog::parse(text, forms).0 {
+    let mut templates = String::new();
+    // What the region says itself, the texts of its language do not show for.
+    let mut own = HashSet::new();
+    for of in std::iter::once(code).chain(parent(code)) {
+        let forms = craft::i18n::plural_forms(of);
+        let given = extra.iter().filter(|e| e.code == of).map(|e| e.text.as_str());
+        let embedded = CRAFT_I18N.iter().filter(|(code, ..)| *code == of).flat_map(|(_, shared, app)| [*shared, *app]);
+        let mut rows: Vec<_> = embedded.chain(given).flat_map(|text| craft::i18n::catalog::parse(text, forms).0).collect();
+        rows.retain(|row| !own.contains(&(row.context.clone(), row.source.clone())));
+        own.extend(rows.iter().map(|row| (row.context.clone(), row.source.clone())));
+        for row in rows {
             if row.context.starts_with("@id") {
                 let label = plain_text::label_of(&row.source).map(|label| names::label(&row.source, label).into_owned());
                 of_one.extend(label.map(|label| (row.translation, label)));
             } else if !row.context.contains("plural") {
+                // A template without words of its own would fit a name out of the font.
+                if row.source.contains('{') && own_words(&row.translation) > 0 {
+                    let [shown, english] = [&row.translation, &row.source].map(|text| craft::i18n::catalog::escape(text));
+                    templates.push_str(&format!("@msg\t{shown}\t{english}\n"));
+                }
                 let english = back.entry(row.translation).or_default();
                 if !english.contains(&row.source) {
                     english.push(row.source);
@@ -637,7 +681,9 @@ fn backwards(code: &str) -> HashMap<String, Vec<String>> {
     for (shown, english) in of_one {
         back.entry(shown).or_insert_with(|| vec![english]);
     }
-    back
+    let (i18n, _) = I18n::from_owned([(code.to_owned(), String::new(), templates)], &[code]);
+    let lang = i18n.from_code(code);
+    Back { words: back, templates: lang.map(|lang| (i18n, lang)) }
 }
 
 /// The catalogs of the command line, kept to be read backwards.
