@@ -1480,7 +1480,7 @@ milestone = "M6"
 summary = "Attaches a corner component to each selected node, or to an extra node at a path intersection. In the UI it is a context-menu item that opens a glyph picker listing corner glyphs; Return inserts the highlighted one."
 ref = "Reusing Shapes › Corner Components › Using Corner Components"
 status = "handbook"
-notes = "Documented, not yet observed. M6.9: `cmd/corner.rs`. The corner is stored as a `Corner` hint on the foreground, unscaled and aligned left (the defaults fontc reads); nodes are given in the model's order and stored in the file's order (a closed path's start node last). An extra node is given by its position: the two segments within 1 unit of it, and more than 1 unit from their end nodes, are stored as the hint's four-number origin. The corner glyph picker is M6.11's. M6.35: the canvas context menu passes the selected extra nodes. ENG.1: `mirrored`; the + of Properties passes \"auto\"."
+notes = "Documented, not yet observed. M6.9: `cmd/corner.rs`. The corner is stored as a `Corner` hint on the foreground, unscaled and aligned left (the defaults fontc reads); nodes are given in the model's order and stored in the file's order (a closed path's start node last). An extra node is given by its position: the two segments within 1 unit of it, and more than 1 unit from their end nodes, are stored as the hint's four-number origin. The corner glyph picker is M6.11's. M6.35: the canvas context menu passes the selected extra nodes. ENG.1: `mirrored`; the + of Properties and the corner glyph picker pass \"auto\". Known gap, not the wanted behaviour: a corner glyph drawn for the right foot cannot be mirrored, because the fitting (`crates/model/src/corner.rs`) takes the start of its path for the end on the stem; \"auto\" refuses it on a left foot and a right head, and `mirrored` true draws it wrong."
 guesses = [
   "Without `mirrored` a corner goes onto a node as it is drawn, also onto the right foot of a stem, where it turns away from the stem until it is flipped by hand; adding a serif to the right foot in the reference app settles whether it is mirrored there by itself.",
   "A node that already holds a corner gets the new corner in its place, unscaled and aligned left, rather than a second corner; adding a corner to a node with a corner in the reference app settles it.",
@@ -1500,7 +1500,7 @@ label = "Find Places for Shape"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\", glyphs?: [names], layer?: master id, source?: name} → {shape, height, glyphs: [{glyph, group, why?, reason?, add, places, skipped}], stopped}"
+params = "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\", glyphs?: [names], layer?: master id, source?: name} → {shape, height, glyphs: [{glyph, group, why?, reason?, add, places: [{nodes, side, mirrored, state, why?, reason?, detail?, layer?, width, layers}], skipped: [{layer, why, reason}]}], stopped}"
 area = "components"
 milestone = "M6"
 summary = "Query listing where a corner or cap glyph fits in many glyphs: the ends of straight stems at one height, in every master, with their corner nodes, whether the shape is mirrored there, what hangs or is drawn there now, and the reason where it cannot go. Our own command: Batch Edit shows the groups it returns."
@@ -1510,9 +1510,10 @@ own = true
 notes = "ENG.1: `crates/engine/src/cmd/shape_places.rs` on `crates/pathops/src/stem_ends.rs`. A place counts when one master has it, and its nodes must make a corner in all of them. A glyph made of components only is not listed: it follows its parts."
 guesses = [
   "A stem ends at a height when its level edge lies within 1 percent of the em around the line and its overshoot; a stem that stands farther off in every master is not found.",
-  "A stem is straight, leans at most 60 degrees, and both its sides run on from the end for at least 1.3 times its width, crossbars included; a level edge is within 2 degrees, or 1 unit, of level.",
+  "A stem is straight, leans at most 60 degrees, and both its sides run on from the end for at least 1.3 times its width and 0.2 em, crossbars included; a level edge is within 2 degrees, or 1 unit, of level.",
   "A stem that joins another stroke at the height, as at the point of V, is no place, with the reason `joined`.",
-  "A way of its own from the side of a stem to the level edge, up to 0.2 em along the stem and 0.1 em sideways, is a drawing of its own; the bar of a very narrow T, and the corner of Z where the diagonal meets the bar, can pass for one.",
+  "A way of its own from the side of a stem to the level edge, up to 0.2 em along the stem and 0.1 em sideways (0.2 em where its end is less than half as thick as the stem is wide), is a drawing of its own; the bar of a very narrow T, and the corner of Z where the diagonal meets the bar, can pass for one.",
+  "What a glyph draws with components is ink: a stem that a component's arm joins has no free corner there, and only the glyph's own nodes take a shape.",
   "Without `source` every letter is of the same kind; with it, glyphs of its category and case are.",
 ]
 observe = [
@@ -1525,17 +1526,17 @@ label = "Add Shape"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\", glyphs: [names], layer?: master id, source?: name, replace?: bool | [names]} → {glyphs, places, replaced, skipped}"
+params = "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\", glyphs: [names], layer?: master id, source?: name, replace?: bool | [names]} → {glyphs, places, replaced, skipped: [{glyph, nodes?, side?, layer?, why, reason, detail?}]}"
 area = "components"
 milestone = "M6"
 summary = "Hangs a corner or cap glyph at every free place `glyph.shapePlaces` finds in the named glyphs, in every master, as one undo step; corner shapes are mirrored where the corner is a mirrored one. Our own command: the step Add Shape of Batch Edit."
 ref = "Reusing Shapes › Corner Components › Using Corner Components; Reusing Shapes › Cap Components › Using Cap Components"
 status = "inferred"
 own = true
-notes = "ENG.1: `crates/engine/src/cmd/add_shape.rs`, through the planner of `glyph.shapePlaces`. A serif that is only drawn stays and is listed in `skipped`."
+notes = "ENG.1: `crates/engine/src/cmd/add_shape.rs`, through the planner of `glyph.shapePlaces`. A serif that is only drawn stays and is listed in `skipped`. Known gap, not the wanted behaviour: a corner shape drawn for the right foot goes only on right feet and left heads, as it cannot be mirrored (see `cornerComponent.add`); the others are listed as `rightOnly`."
 guesses = [
   "A corner shape turns with the level edge (alignment left where that edge begins at the node, right where it ends there), so that a serif stands flat under a leaning stem.",
-  "A cap gets Fit and the alignment to both sides, so that it is as wide as each stem and square to it.",
+  "A cap gets Fit and the alignment to both sides, so that it is as wide as each stem and square to it. With `source` it has the fit and the alignment it has there, except that one aligned to neither side is aligned to both, or it would stand upside down at the other end of a stem.",
   "With `source`, the size the shape has there in each master is used for every glyph; its sign is not, since each corner decides whether the shape is mirrored.",
 ]
 
