@@ -255,6 +255,28 @@ fn a_save_of_the_persons_is_theirs_before_a_request_that_reads() {
     assert!(holds(&file, "listed"), "{}", t.app.status);
 }
 
+/// What is pressed in Settings is the person's right after a request ran a command, and the request's while its clicks may be
+/// at work.
+#[test]
+fn what_is_pressed_in_settings_is_the_persons_beside_a_busy_agent() {
+    let folders = Folders::new("pressed");
+    let mut t = started();
+    folders.confine(&mut t);
+    // Without an act of the person's, it is a text of the request's that a command entered.
+    for (name, acts, clicks) in [("nobody", false, false), ("clicks", true, true), ("busy", true, false)] {
+        let file = folders.outside(&format!("{name}.glyphcraft"));
+        t.frames(SETTLES as usize);
+        assert_eq!(execute(&mut t, "glyph.newGlyph", json!({"name": name}))["ok"], true);
+        if acts {
+            gate::acted(&t.frames.ctx);
+        }
+        super::pressing(&mut t.app, clicks);
+        super::post_pressed(&mut t.app, vec![Msg::run("file.saveAs", json!({"path": file}))]);
+        t.frames(12);
+        assert_eq!(file.exists(), acts && !clicks, "{name}: {}", t.app.status);
+    }
+}
+
 /// The address the app of `t` listens at.
 fn listens(t: &mut TestApp) -> std::net::SocketAddr {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -417,6 +439,35 @@ fn the_answer_of_a_file_window_is_the_persons() {
     assert!(file.exists(), "{}", t.app.status);
 }
 
+/// So is the answer for a folder field of a dialog, also when a request acted while the window of the system was open. What an
+/// agent types does not reach the person's dialog.
+#[test]
+fn the_folder_chosen_for_the_persons_dialog_is_taken() {
+    let folders = Folders::new("field");
+    let mut t = started();
+    let files = Arc::new(ScriptedFiles::held());
+    t.app.host = Arc::new(Host::builder(APP).files(files.clone()).build());
+    folders.confine(&mut t);
+    t.by_person();
+    crate::dialogs::form::open_command(&mut t.app, &json!({"dialog": "dialog.exportUfo"})).unwrap();
+    crate::dialogs::form::choose(&mut t.app, "destination", false).unwrap();
+    assert_eq!(files.open(), 1, "{}", t.app.status);
+    t.frames(SETTLES as usize + 1);
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "meanwhile"}}));
+    files.answer(Picked::Paths(vec![folders.outside("ufo")])).unwrap();
+    t.frames(2);
+    let chosen = |t: &TestApp| t.app.dialogs.open.as_ref().unwrap().params()["destination"].clone();
+    assert_eq!(chosen(&t), json!(folders.outside("ufo")), "{}", t.app.status);
+
+    for (method, params) in
+        [("ui.text", json!({"text": "x"})), ("ui.key", json!({"key": "x"})), ("ui.set", json!({"element": "Export Folder", "value": "x"}))]
+    {
+        let why = t.error(method, params);
+        assert!(why.contains("the person's"), "{method}: {why}");
+    }
+    assert_eq!(chosen(&t), json!(folders.outside("ufo")));
+}
+
 /// The window's own commands that read a file at once.
 #[test]
 fn a_request_reads_no_file_outside_through_the_windows_commands() {
@@ -497,9 +548,79 @@ fn a_failure_of_the_persons_is_not_told_to_a_request() {
     t.frames(12);
     let whole = told(&mut t);
     assert!(whole.len() >= 3 && whole.iter().all(|text| text.contains("private")), "without roots: {whole:?}");
+    // A command of theirs that succeeds, and a failure that is no command's.
+    t.app.sent.push(Msg::run("glyph.newGlyph", json!({"name": "theirs"})));
+    t.frames(3);
+    t.app.control.events.error("/private/x.fea is locked");
     folders.confine(&mut t);
     let confined = told(&mut t);
-    assert_eq!(confined, vec![super::TO_THE_PERSON.to_string(); whole.len()]);
+    assert!(!confined.is_empty() && confined.iter().all(|text| text.is_empty() || text == super::TO_THE_PERSON), "{confined:?}");
+    let events = t.ok("events.list", json!({}))["events"].clone();
+    let commands: Vec<&Value> = events.as_array().unwrap().iter().filter(|e| e["kind"] == "command").collect();
+    let ran = |id: &str| commands.iter().any(|e| e["command"] == id);
+    assert!(ran("file.saveAs") && ran("glyph.newGlyph"), "{events}");
+    assert!(commands.iter().all(|e| e.get("ok").is_none() && e.get("error").is_none()), "nor which of the two failed: {events}");
+}
+
+/// Every method, asked after the person used files outside, in the engine and in the windows, some without success: no
+/// answer holds the name of their folder, or of a glyph only a file there names. What is drawn is left out: a request
+/// gets the elements and the picture of the window as the person sees them, but for the paths.
+#[cfg(unix)]
+#[test]
+fn no_method_names_a_file_outside_to_a_request() {
+    const MARK: &str = "zzsecret";
+    const DRAWN: &[&str] = &["ui.elements", "ui.screenshot"];
+    let folders = Folders::new("walk");
+    let private = folders.outside("zzsecret-folder");
+    std::fs::create_dir_all(&private).unwrap();
+    std::fs::write(private.join("rules.fea"), "sub n by zzsecretglyph;\n").unwrap();
+    std::os::unix::fs::symlink(&private, folders.0.join("root/link")).unwrap();
+    let mut t = started();
+    t.app.host = Arc::new(Host::builder(APP).files(Arc::new(ScriptedFiles::held())).build());
+    let built = private.join("Out.ttf");
+    for (command, params) in [
+        ("file.exportStatic", json!({"destination": built, "timestamp": 0})),
+        ("file.saveAs", json!({"path": private.join("Other.glyphcraft")})),
+        ("file.saveAs", json!({"path": folders.0.join("root/Mine.glyphcraft")})),
+        ("font.features.addFeature", json!({"tag": "liga", "code": "include(link/rules.fea);"})),
+        ("file.open", json!({"path": private.join("Other.glyphcraft")})),
+        ("document.activate", json!({"index": 0})),
+        ("font.features.compile", json!({})),
+        ("tableViewer.show", json!({"font": built})),
+        ("textPreview.showExportedFonts", json!({"source": "folder", "folder": private})),
+        ("audit.panel.run", json!({"profile": "outlines"})),
+        ("places.go", json!({"place": "release", "page": "files", "folder": private})),
+    ] {
+        t.ok("engine.execute", json!({"command": command, "params": params}));
+        t.frames(3);
+    }
+    t.by_person();
+    t.app.sent.push(Msg::run("file.saveAs", json!({"path": built.join("Font.glyphcraft")})));
+    t.frames(12);
+    for method in ["ui.inspect", "events.list", "document.inspect"] {
+        assert!(t.ok(method, json!({})).to_string().contains(MARK), "{method} tells the person");
+    }
+
+    folders.confine(&mut t);
+    let getters = crate::shell::commands::MODULES.iter().flat_map(|module| module.commands).map(|command| command.id);
+    let getters: Vec<&str> = getters.filter(|id| crate::shell::getters::find(id).is_some()).collect();
+    let mut found = Vec::new();
+    for place in [None, Some("features")] {
+        if let Some(place) = place {
+            go(&mut t, json!({ "place": place }));
+            t.frames(12);
+        }
+        let methods = super::method_names().into_iter().filter(|method| !DRAWN.contains(method)).map(|method| (method, json!({})));
+        let commands = getters.iter().map(|id| ("engine.execute", json!({"command": id, "params": {}})));
+        for (method, params) in methods.chain(commands).collect::<Vec<_>>() {
+            let reply = t.call(method, params.clone()).to_string();
+            if let Some(at) = reply.find(MARK) {
+                let before = reply[..at].chars().count().saturating_sub(120);
+                found.push(format!("{method} {params}: …{}…", reply.chars().skip(before).take(240).collect::<String>()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
 /// The answer the person ticked for all documents fails in a drain that is a request's.
@@ -511,7 +632,8 @@ fn a_failure_of_an_answer_is_for_whom_pressed_its_button() {
     let mut locked = std::fs::metadata(&file).unwrap().permissions();
     locked.set_readonly(true);
     std::fs::set_permissions(&file, locked).unwrap();
-    for (whose, hidden) in [(Scope::PERSON, true), (Scope::request(t.app.control.roots.clone()), false)] {
+    let request = Scope::request(t.app.control.roots.clone());
+    for (whose, hidden) in [(Scope::PERSON, true), (request.clone(), false)] {
         assert_eq!(t.app.close_requested(), CloseDecision::Hold);
         t.ok("events.clear", json!({}));
         t.app.closing.pressed_for = t.app.closing.asked();
@@ -522,10 +644,11 @@ fn a_failure_of_an_answer_is_for_whom_pressed_its_button() {
         assert!(said.contains("was not saved"), "{said}");
         assert!(!t.app.closing.is_open());
         let events = t.ok("events.list", json!({}))["events"].clone();
-        let failed: Vec<&str> = events.as_array().unwrap().iter().filter_map(|e| e["error"].as_str()).collect();
-        assert!(failed.len() >= 2 && failed.iter().all(|error| (*error == super::TO_THE_PERSON) == hidden), "{events}");
+        let failed = events.as_array().unwrap().iter().filter(|e| e["error"].is_string() || e["ok"] == false).count();
+        assert!(if hidden { failed == 0 } else { failed >= 2 }, "{events}");
         let status = t.ok("ui.inspect", json!({}))["status"].clone();
-        assert_eq!(status, if hidden { json!(super::TO_THE_PERSON) } else { json!(said) });
+        let own = request.run(|| glyphcraft_engine::file_access::told_error(said));
+        assert_eq!(status, if hidden { json!(super::TO_THE_PERSON) } else { json!(own) });
     }
 }
 

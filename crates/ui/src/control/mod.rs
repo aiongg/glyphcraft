@@ -62,7 +62,10 @@ use craft::ui::runtime::commands::{CommandRef, FirePhase, FireSource, Fired};
 use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::keys::gate;
-use glyphcraft_engine::file_access::{self, AutomationRoots, Scope};
+#[cfg(test)]
+pub(crate) use glyphcraft_engine::file_access::TO_THE_PERSON;
+pub(crate) use glyphcraft_engine::file_access::as_told;
+use glyphcraft_engine::file_access::{self, AutomationRoots, Reader, Scope};
 use glyphcraft_engine::format::written;
 use glyphcraft_engine::guard;
 use glyphcraft_tools::Modifiers;
@@ -120,9 +123,10 @@ const READS: &[&str] = &[
     "ui.wait",
 ];
 
-/// What a request the automation roots confine gets in place of a message to the person, which may name files outside them
-/// and say what became of them.
-pub(crate) const TO_THE_PERSON: &str = "a message for the person at the computer: it is not told to requests confined to folders";
+/// The scope of what the window works out by itself to show it, such as previews, checks and pictures: the person's, who
+/// looks at it, whoever acted last. It must write no file and take nothing from what was pressed but what to show. What is
+/// kept of it knows that it is the person's ([`file_access::Reader`]), so that no method tells it to a confined request.
+pub const OWN: Scope = Scope::PERSON;
 
 /// Methods whose window input is the pointer's. No key of theirs fires a command, unless they hold modifiers.
 const POINTS: &[&str] = &["ui.click", "ui.drag", "ui.move", "ui.wheel"];
@@ -185,8 +189,14 @@ pub struct Control {
     input: Input,
     /// The window input of a request that has not settled presses keys.
     keys: bool,
+    /// A request that has not settled sent window input: what is pressed or typed in the window may be its.
+    presses: bool,
+    /// A request sent window input since the person last did something: a text of its may stand in a field.
+    pressed_since: bool,
     /// What the person chose in the Mac's menu bar since the last frame.
     pub(crate) chosen: Vec<CommandRef>,
+    /// What the person pressed in Settings while a request acted last ([`post_pressed`]).
+    pub(crate) pressed: Vec<crate::app::Msg>,
     by: By,
     /// When a request and the person last acted.
     request_at: Option<Moment>,
@@ -204,8 +214,8 @@ pub struct Control {
     pub work: Option<Work>,
     /// What happened, for `events.list`.
     pub events: events::Events,
-    /// The status line as last seen, and whether it was said to the person ([`status`]).
-    said: (String, bool),
+    /// The status line as last seen, and to whom it was said ([`status`]).
+    said: (String, Reader),
     /// [`written::mark`] at the end of the last pass.
     written: u64,
     #[cfg(not(target_arch = "wasm32"))]
@@ -233,12 +243,6 @@ impl Control {
     fn scope(&self) -> Scope {
         let request = if self.roots.is_some() { self.by == By::Request } else { self.input != Input::Idle };
         if request { Scope::request(self.roots.clone()) } else { Scope::PERSON }
-    }
-
-    /// The scope of what the window works out by itself, such as previews, checks and pictures: inside the automation roots
-    /// when there are any, for the person too, because a request can read the window.
-    pub fn own_scope(&self) -> Scope {
-        if self.roots.is_some() { Scope::request(self.roots.clone()) } else { Scope::PERSON }
     }
 
     /// Whether replies wait for frames (window input or a screenshot).
@@ -332,7 +336,7 @@ fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
         app.session.look_again();
     }
     let scope = Scope::request(app.control.roots.clone());
-    within(app, &scope, |app| {
+    let answer = |app: &mut GlyphCraftApp| {
         #[cfg(not(target_arch = "wasm32"))]
         if method == "ui.screenshot" {
             return match screenshot::path(params).and_then(|path| Ok((path, window_input::named(app, params)?))) {
@@ -356,6 +360,10 @@ fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
             return Answer::Elements;
         }
         Answer::Reply(run_method(app, method, params))
+    };
+    within(app, &scope, |app| match answer(app) {
+        Answer::Reply(result) => Answer::Reply(told(method, params, result)),
+        later => later,
     })
 }
 
@@ -399,7 +407,10 @@ fn run(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, S
     note_status(app);
     request_acts(app, method, params);
     let scope = Scope::request(app.control.roots.clone());
-    within(app, &scope, |app| run_method(app, method, params))
+    within(app, &scope, |app| {
+        let result = run_method(app, method, params);
+        told(method, params, result)
+    })
 }
 
 fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
@@ -411,6 +422,7 @@ fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<V
     }
     if app.control.queued > 0 {
         app.control.input = Input::InFlight;
+        (app.control.presses, app.control.pressed_since) = (true, true);
         app.control.keys |= !POINTS.contains(&method) || !window_input::modifiers(method, params).is_ok_and(|mods| mods == Modifiers::NONE);
     }
     match result {
@@ -542,7 +554,7 @@ fn note(app: &mut GlyphCraftApp) {
         control.request_at = Some(now);
     }
     if control.request_at.is_none_or(|at| at.settled(now)) {
-        control.keys = false;
+        (control.keys, control.presses) = (false, false);
         if control.person_waits {
             (control.by, control.person_waits) = (By::Person, false);
         }
@@ -553,7 +565,8 @@ fn note(app: &mut GlyphCraftApp) {
 }
 
 /// The person did something.
-fn person_acts(app: &mut GlyphCraftApp) {
+pub(crate) fn person_acts(app: &mut GlyphCraftApp) {
+    app.control.pressed_since = false;
     app.control.person_at = Some(now(app));
     app.control.person_waits = app.control.by == By::Request;
 }
@@ -562,6 +575,7 @@ fn person_acts(app: &mut GlyphCraftApp) {
 /// the person's own keys or of the Mac's menu bar runs as theirs at once, also while something of a request settles.
 pub(crate) fn fired(app: &mut GlyphCraftApp, fired: Vec<Fired>, take: fn(&mut GlyphCraftApp, Vec<Fired>)) {
     note(app);
+    run_pressed(app);
     let chosen = std::mem::take(&mut app.control.chosen);
     if app.control.roots.is_none() || !app.control.scope().is_request() {
         // The menu bar takes some keys before the window sees them, so they are not among `gate::acts`.
@@ -628,6 +642,7 @@ fn may_answer(app: &mut GlyphCraftApp) -> bool {
 /// The drain of each frame, in the scope of whoever acted last.
 pub fn drain(app: &mut GlyphCraftApp) {
     note(app);
+    run_pressed(app);
     if !app.control.scope().is_request() {
         app.drain_frame();
         return;
@@ -657,10 +672,70 @@ pub fn act<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) 
     within(app, &scope, f)
 }
 
-/// Runs `f`, something the window works out by itself ([`Control::own_scope`]).
-pub fn own<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
-    let scope = app.control.own_scope();
+/// Runs `f`, what was pressed or entered in a dialog of the window, for whoever did it ([`persons_press`]).
+pub(crate) fn pressed<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
+    if persons_press(app) {
+        return persons(app, f);
+    }
+    let scope = app.control.scope();
     within(app, &scope, f)
+}
+
+/// Whether what is pressed in the window is the person's although a request acted last: they did something since, or hold a
+/// button or key, and no window input of a request may be at work. That a request only ran a command is not enough, for a
+/// command can end the typing in a field, and the text there may be a request's.
+fn persons_press(app: &mut GlyphCraftApp) -> bool {
+    note(app);
+    let holds = !app.control.pressed_since && app.window.as_ref().is_some_and(gate::holding);
+    let acts = app.control.person_waits || holds;
+    app.control.scope().is_request() && acts && app.control.input == Input::Idle && !app.control.presses
+}
+
+/// Posts `msgs`, what was pressed or entered in Settings, for whoever did it, as [`pressed`] has it. They are for the window,
+/// whichever font is in front. In the window with panels a request may type in Settings too, and a press of the person's can
+/// enter that text: there they are for whoever acted last.
+pub(crate) fn post_pressed(app: &mut GlyphCraftApp, msgs: Vec<crate::app::Msg>) {
+    if msgs.is_empty() {
+        return;
+    }
+    if app.places.is_some() && persons_press(app) {
+        person_acts(app);
+        app.control.pressed.extend(msgs);
+    } else {
+        app.sent.extend(msgs);
+    }
+}
+
+/// Runs what [`post_pressed`] kept as the person's, after what the request posted before it.
+fn run_pressed(app: &mut GlyphCraftApp) {
+    let msgs = std::mem::take(&mut app.control.pressed);
+    if msgs.is_empty() {
+        return;
+    }
+    let scope = app.control.scope();
+    // What is left of the request's would run as the person's.
+    let persons = !scope.is_request() || run_sent(app, &scope);
+    app.sent.extend(msgs);
+    if persons {
+        run_sent(app, &Scope::PERSON);
+    }
+}
+
+/// Has window input of the request that acted last be at work.
+#[cfg(test)]
+pub(crate) fn pressing(app: &mut GlyphCraftApp, at_work: bool) {
+    app.control.presses = at_work;
+}
+
+/// Runs `f`, which the person did, as theirs, whoever acted last.
+pub(crate) fn persons<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
+    person_acts(app);
+    within(app, &Scope::PERSON, f)
+}
+
+/// Runs `f`, something the window works out by itself ([`OWN`]).
+pub fn own<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
+    within(app, &OWN, f)
 }
 
 /// Runs `f` in `scope`. What the status line says by then is for whom the thread worked when it was set.
@@ -673,28 +748,29 @@ pub(crate) fn within<T>(app: &mut GlyphCraftApp, scope: &Scope, f: impl FnOnce(&
     })
 }
 
-/// Notes for whom a new text of the status line is: for the person, unless the automation roots confine this thread.
+/// Notes for whom a new text of the status line is: for the one this thread works for.
 pub(crate) fn note_status(app: &mut GlyphCraftApp) {
     if app.status != app.control.said.0 {
-        app.control.said = (app.status.clone(), file_access::current().is_none());
+        app.control.said = (app.status.clone(), Reader::here());
     }
 }
 
-/// Whether the status line was said to the person, as of [`note_status`].
-pub(crate) fn said_to_person(app: &GlyphCraftApp) -> bool {
-    app.control.said.1
+/// To whom the status line was said, as of [`note_status`].
+pub(crate) fn said_to(app: &GlyphCraftApp) -> &Reader {
+    &app.control.said.1
 }
 
 /// The status line for a request.
 fn status(app: &mut GlyphCraftApp) -> String {
     note_status(app);
-    as_told(&app.status, said_to_person(app)).to_string()
+    as_told(&app.status, said_to(app)).to_string()
 }
 
-/// `text` as this thread may know it: [`TO_THE_PERSON`] in place of what was said to the person (`persons`), when the
-/// automation roots confine the thread. Whatever keeps such a text for a later look keeps whose it is with it.
-pub(crate) fn as_told(text: &str, persons: bool) -> &str {
-    if persons && !text.is_empty() && file_access::current().is_some() { TO_THE_PERSON } else { text }
+/// The answer to a request for `method`, as the one this thread works for may know it. Every answer [`answer`] and [`run`]
+/// give passes through here.
+fn told(method: &str, params: &Value, answer: Result<Value, String>) -> Result<Value, String> {
+    let command = if method == "engine.execute" { engine::command_id(method, params).unwrap_or(method) } else { method };
+    file_access::tell(command, answer)
 }
 
 /// Sets `key` on a JSON object (and does nothing to anything else).

@@ -344,17 +344,46 @@ fn ok_needs_a_folder_and_stays_inside_the_write_root() {
     std::fs::create_dir_all(&outside).unwrap();
     let roots = AutomationRoots::new(Some(&inside), Some(&inside)).unwrap();
     let mut s = drawn();
-    let session = run(&mut s, "dialog.open", json!({"dialog": "dialog.exportUfo"}))["session"].as_u64().unwrap();
-    assert!(refused(&mut s, "dialog.confirm", json!({"session": session})).contains("destination"));
-    set(&mut s, session, "destination", json!(outside.to_str().unwrap()));
-    let e = confine(roots.as_ref(), || refused(&mut s, "dialog.confirm", json!({"session": session})));
-    assert!(e.contains("outside"), "{e}");
-    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "nothing was written");
-    // The dialog is still open, and a folder inside does it.
-    set(&mut s, session, "destination", json!(inside.to_str().unwrap()));
-    confine(roots.as_ref(), || run(&mut s, "dialog.confirm", json!({"session": session})));
+    confine(roots.as_ref(), || {
+        let session = run(&mut s, "dialog.open", json!({"dialog": "dialog.exportUfo"}))["session"].as_u64().unwrap();
+        assert!(refused(&mut s, "dialog.confirm", json!({"session": session})).contains("destination"));
+        set(&mut s, session, "destination", json!(outside.to_str().unwrap()));
+        let e = refused(&mut s, "dialog.confirm", json!({"session": session}));
+        assert!(e.contains("outside"), "{e}");
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "nothing was written");
+        // The dialog is still open, and a folder inside does it.
+        set(&mut s, session, "destination", json!(inside.to_str().unwrap()));
+        run(&mut s, "dialog.confirm", json!({"session": session}));
+    });
     assert!(std::fs::read_dir(&inside).unwrap().count() > 0);
     std::fs::remove_dir_all(&base).unwrap();
+}
+
+/// The values of a dialog can name the person's files: a confined request neither sees nor runs one of theirs, nor one of
+/// its own once the person worked on it. It may close it.
+#[test]
+fn a_dialog_the_person_worked_on_is_not_a_confined_requests() {
+    let folder = glyphcraft_testkit::temp_dir("dialog-of-the-person");
+    let roots = AutomationRoots::new(Some(&folder), Some(&folder)).unwrap();
+    let open = json!({"dialog": "dialog.exportUfo"});
+    let mut s = drawn();
+    for asked in [false, true] {
+        let session =
+            if asked { confine(roots.as_ref(), || run(&mut s, "dialog.open", open.clone())) } else { run(&mut s, "dialog.open", open.clone()) };
+        let session = session["session"].as_u64().unwrap();
+        set(&mut s, session, "destination", json!("/home/person/secret-folder"));
+        confine(roots.as_ref(), || {
+            let value = json!({"session": session, "key": "destination", "value": folder});
+            for (id, params) in
+                [("dialog.set", value), ("dialog.tab", json!({"session": session, "index": 0})), ("dialog.confirm", json!({"session": session}))]
+            {
+                let e = refused(&mut s, id, params);
+                assert!(e.contains("the person's") && !e.contains("secret-folder"), "{id}: {e}");
+            }
+            run(&mut s, "dialog.cancel", json!({"session": session}));
+        });
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]

@@ -6,6 +6,7 @@ use std::time::Duration;
 use glyphcraft_editing::ToolSession;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::events::ListQuery;
+use glyphcraft_engine::file_access::tell;
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_engine::work;
 use serde_json::{Value, json};
@@ -102,7 +103,7 @@ impl Default for Headless {
 impl Backend for Headless {
     fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
         self.0.look_again();
-        self.0.execute(command, params).map_err(|e| match e {
+        let reply = self.0.execute(command, params).map_err(|e| match e {
             // Commands that only change the window live in the app, not in the engine.
             glyphcraft_engine::EngineError::UnknownCommand(_) => {
                 format!(
@@ -110,20 +111,22 @@ impl Backend for Headless {
                 )
             }
             other => other.to_string(),
-        })
+        });
+        tell(command, reply)
     }
     fn query(&mut self, command: &str, params: &Value) -> Result<Value, String> {
         self.0.look_again();
-        self.0.query(command, params).map_err(|e| e.to_string())
+        let reply = self.0.query(command, params).map_err(|e| e.to_string());
+        tell(command, reply)
     }
     fn commands(&mut self, pattern: Option<&str>) -> Result<Value, String> {
         self.execute("commands.list", &json!({"pattern": pattern}))
     }
     fn inspect(&mut self) -> Result<Value, String> {
-        Ok(self.0.inspect())
+        tell("document.inspect", Ok(self.0.inspect()))
     }
     fn events(&mut self, query: &ListQuery) -> Result<Value, String> {
-        Ok(self.0.events_filtered(query).to_json())
+        tell("events.list", Ok(self.0.events_filtered(query).to_json()))
     }
     fn clear_events(&mut self) -> Result<Value, String> {
         Ok(json!({"cleared": self.0.clear_events()}))
@@ -136,9 +139,18 @@ impl Backend for Headless {
     }
     fn edit(&mut self, method: &str, params: &Value) -> Result<Value, String> {
         let Headless(session, tools) = self;
-        tools.call(session, method, params).unwrap_or_else(|| Err(format!("unknown editing method `{method}`")))
+        tell(method, tools.call(session, method, params).unwrap_or_else(|| Err(format!("unknown editing method `{method}`"))))
     }
     fn interaction(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        tell(method, self.interact(method, params))
+    }
+    fn describe(&self) -> String {
+        "headless session".into()
+    }
+}
+
+impl Headless {
+    fn interact(&mut self, method: &str, params: &Value) -> Result<Value, String> {
         let session = &mut self.0;
         let error = |e: glyphcraft_engine::EngineError| format!("{method}: {e}");
         let mut reply = match method {
@@ -166,9 +178,6 @@ impl Backend for Headless {
             reply.extend(state);
         }
         Ok(reply)
-    }
-    fn describe(&self) -> String {
-        "headless session".into()
     }
 }
 

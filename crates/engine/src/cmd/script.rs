@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{macro: name | path | {title?, description?, args?, requires?, steps: [{command: id, params?: object}]}, module?: id (in place of macro), args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", chosen?: {front, glyphs?, editedGlyph?, master?, layer?, side?, selection?, image?} (what the person has chosen, in the keys of commands.resolveTargets), dryRun?: bool} run a macro: `macro` is a macro of the Macros folder (its path there, with or without `.fcmacro`, or its title), a `.fcmacro` file, or the macro itself. Every step's command and every {\"$arg\": name} placeholder is checked first; `args` fill the declared arguments (defaults fill the rest), `glyphs` and `layers` fill the built-in arguments of the same names. In a macro of format version 2 (the version an inline macro has when it names none) a value {\"$step\": n, \"pointer\"?: JSON pointer} takes what step n, an earlier one, returned (the whole result without a pointer); it is filled in just before its step runs, a result with nothing at the pointer fails that step, and dryRun leaves it as written. In format version 3 a parameter {\"$chosen\": word} is what is chosen: `glyph` (the step runs once for each chosen letter), `glyphs`, `layer`, `layers`, `master`, or `points`, `segments`, `shapes`, `anchors` and the other parts chosen in the edited letter; `chosen` tells it, and without it `glyphs` and `layers` do. An action set saved with a `scope` takes its letters and layers from there, the selection from `chosen`; `glyphs` and `layers` given here come first. With nothing chosen, a macro that needs letters is refused. The steps then run in order as one undo step labeled with the title; if one fails, none takes effect and the error names it (steps counted from 1). A macro may run macros 8 deep and never itself. dryRun: return the filled-in steps without running them → {title, steps: count | [{command, params}], results: [value], changed: bool (whether the font did), named?: [name] (when steps name letters themselves: those of them the run changed)}. Or {module: id, args?, glyphs?, layers?, chosen?, dryRun?} run a script module: it reads the font's names, code points, categories, masters, metrics, the selection (`glyphs`, `layers`) and the layers it asks for, and returns the steps, which run the same way; `args` are its parameters. It must be turned on and may run only the commands its manifest lists, each allowed with script.allowCommands; a script that fails changes nothing → {title, module, steps, results, log: [line]}",
             always,
             run
-        ),
+        ).own_text(const { &["results"] }),
         cmd!(
             "script.runText",
             "(macro text)",
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{text: string (at most 4 MiB), first?: line, last?: line, header?: {title?, description?, args?, requires?, scope?}, args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", chosen?: object, dryRun?: bool} run lines `first` to `last` of a macro text (counted from 1; default all of them) as one macro, as script.run runs one. A line is a command id then its JSON parameters, or a run-style line (`run --cmd ID --params JSON`, the pair repeated), one step per command; blank lines are skipped. A step reference counts the steps of the lines run. Every line is read and checked first: if one does not read, names an unknown command or an undeclared argument, nothing runs and the error names the line. `header` gives the macro's title (the undo label), description, declared arguments and required modules; `args`, `glyphs`, `layers` and `chosen` fill them as in script.run. The steps run as one undo step; if one fails, none takes effect and the error names its line → {title, steps: count | [{command, params}], results: [value], changed: bool, named?: [name]}",
             always,
             run_text
-        ),
+        ).own_text(const { &["results"] }),
         cmd!(
             query "script.parseText",
             "(read macro text)",
@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{text: string (at most 4 MiB), first?: line, last?: line, header?: {args?}} read lines `first` to `last` of a macro text (counted from 1; default all of them) into steps, as script.runText reads them, without running anything. Each line that does not read, names an unknown command or an undeclared argument (of `header.args` or the built-in glyphs and layers) gives an error naming it; at most 100 errors are listed → {lines: count, first, last, steps: [{line, command, params}], errors: [{line, message}]}",
             always,
             parse_text
-        ),
+        ).own_text(const { &["steps"] }),
         cmd!(
             query "script.readText",
             "(macro as text)",
@@ -71,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyphs?: [name], layers?: [id], chosen?: object} run the macro or script module that ran last again with the same arguments; `chosen`, what is chosen now, or `glyphs` and `layers` replace the ones it ran with → as script.run",
             has_last_macro,
             rerun_last
-        ),
+        ).own_text(const { &["results"] }),
         cmd!(
             "script.repeatLastAction",
             "Repeat Actions",
@@ -80,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyphs?: [name], layers?: [id], chosen?: object} the same as script.rerunLast: run the last macro, action set or script module again → as script.run",
             has_last_macro,
             repeat_last
-        ),
+        ).own_text(const { &["results"] }),
         cmd!(
             "script.runActionSet",
             "Run Action Set",
@@ -89,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{set: name | path | [{command: id, params?: object}], args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", chosen?: object, dryRun?: bool} run an action set, which is a macro: a macro of the Macros folder, a `.fcmacro` file or the steps themselves; as script.run → as script.run",
             always,
             run_action_set
-        ),
+        ).own_text(const { &["results"] }),
         cmd!(
             "script.saveActionSet",
             "Save Action Set",
@@ -107,7 +107,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{action: \"start\" | \"stop\" | \"cancel\", name?: string, title?: string, description?: string, replace?: bool} start: record every font-changing command that succeeds from now on, from any surface (queries, undo and redo are left out); a letter, layer, master or part that is what the person has chosen in the window is recorded as {\"$chosen\": word}, so the macro works on what is chosen as it runs, and every other target by name; stop: end the recording and return it as a macro, written as `name`.fcmacro in the Macros folder when `name` is given; cancel: drop it. A recording keeps at most 100,000 steps and 64 MiB of step parameters; past either limit it stops taking steps and stop reports full: true with a message. A command that names an open document or project by its session id is recorded without the id when that was the active one, and is not recorded otherwise; one on the text of a tab in the window is not recorded: leftOut counts both → {recording: bool, macro?, steps?: count, full?: bool, leftOut?: count, message?: string, path?: path}",
             always,
             record_macro
-        ).writes_files(),
+        ).own_text(const { &["macro"] }).writes_files(),
         cmd!(
             "script.openScriptsFolder",
             "Open Scripts Folder",
@@ -367,7 +367,8 @@ fn run_loaded(s: &mut Session, loaded: Loaded, args: Value, chosen: Option<Value
         // Frees the macros read during the run.
         s.extensions_mut().macro_run = MacroRun::default();
     }
-    let results = ran?;
+    // The steps filled each other in from the answers as they were. The reply does not say which command gave which.
+    let results: Vec<Value> = ran?.into_iter().zip(&steps).map(|(result, step)| crate::file_access::told(&step.command, result)).collect();
     if outermost {
         work::seal()?;
         s.extensions_mut().last_run = Some(LastRun::Macro { path, m: Box::new(Arc::unwrap_or_clone(m)), args, chosen });
@@ -535,6 +536,10 @@ fn read_text_of(s: &mut Session, value: &Value) -> Result<Value> {
     if text.len() > macros::MAX_MACRO_BYTES {
         return Err(p.bad(format!("the macro's text is longer than {} MiB", macros::MAX_MACRO_BYTES >> 20)));
     }
+    // Without the paths, a macro saved from this text would lose what follows them.
+    if crate::file_access::names_outside(&text) {
+        return Err(p.bad("the macro names files outside the folders this request may use, so its text is not told"));
+    }
     let mut header = json!({ "title": m.title, "description": m.description, "args": m.args, "requires": m.requires });
     if let (Some(scope), Value::Object(map)) = (&m.scope, &mut header) {
         map.insert("scope".into(), json!(scope));
@@ -659,6 +664,11 @@ fn record_macro(s: &mut Session, value: &Value) -> Result<Value> {
             let Some(recording) = s.extensions().recording.clone() else {
                 return Err(p.bad("no macro is being recorded"));
             };
+            if !recording.reader.tells_here() {
+                return Err(
+                    p.bad("the macro being recorded holds steps of the person at the computer: they stop it, or `action` \"cancel\" drops it")
+                );
+            }
             let name = p.opt_str("name")?;
             let (full, left_out) = (recording.full, recording.left_out);
             let mut m = recording.finish(p.opt_str("title")?.or(name).unwrap_or("Recorded Macro"));

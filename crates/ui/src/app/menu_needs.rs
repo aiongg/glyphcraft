@@ -37,12 +37,25 @@ pub const NEEDS: &[&str] = &[
     Peek::Saved.command(),
 ];
 
+/// [`missing`] as this thread may know it: what is kept for somebody else counts as nothing, since a row that can run would tell
+/// how their export went or what they built.
+pub fn missing_told(app: &GlyphCraftApp, id: &str) -> Option<String> {
+    match id {
+        "file.exportResults" if !app.view.export_results.tells_here() => Some(super::export_results::NOTHING_YET.to_string()),
+        "script.saveActionSet" if !app.view.actions.tells_set() => Some(NO_SET.to_string()),
+        _ => missing(app, id),
+    }
+}
+
+/// Why there is no action set to save.
+const NO_SET: &str = "build an action set in Script › Actions first";
+
 /// What is missing for the command `id`, as an instruction; `None` when it can run or has no rule. The engine's own
 /// `enabled` greys out its commands while no font is open.
 pub fn missing(app: &GlyphCraftApp, id: &str) -> Option<String> {
     let need = |lacking: bool, why: &str| lacking.then(|| why.to_string());
     if id == "script.saveActionSet" {
-        return need(app.view.actions.set.is_empty(), "build an action set in Script › Actions first");
+        return need(app.view.actions.set.is_empty(), NO_SET);
     }
     if id == "file.exportResults" {
         return need(app.view.export_results.rows.is_empty(), super::export_results::NOTHING_YET);

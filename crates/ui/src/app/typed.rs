@@ -29,6 +29,7 @@ use std::borrow::Cow;
 use craft::ui::runtime::commands::CommandRef;
 use egui::Id;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::file_access::{Reader, as_told};
 use glyphcraft_engine::include_files::File;
 use glyphcraft_model::{Features, Snippet};
 use serde_json::json;
@@ -213,6 +214,8 @@ pub struct Unkept {
     /// The file or the entry, after the document's title when another one shows.
     pub name: String,
     pub why: String,
+    /// To whom `why` was said.
+    reader: Reader,
     /// The title of the document, when another one shows.
     title: Option<String>,
     /// The kind of an entry without a name: `name` then has the English word for it.
@@ -241,7 +244,7 @@ impl Unkept {
     fn new(session: &Session, document: u64, own: &str, of: Of, why: String) -> Unkept {
         let other = session.documents().iter().find(|d| d.id == document && session.active().is_none_or(|active| active.id != document));
         let name = other.map_or_else(|| own.to_string(), |doc| format!("{}: {own}", doc.title));
-        Unkept { name, why, title: other.map(|doc| doc.title.clone()), nameless: None, document, of }
+        Unkept { name, why, reader: Reader::here(), title: other.map(|doc| doc.title.clone()), nameless: None, document, of }
     }
 
     /// The name for the window, where `word` gives what an entry without one is called.
@@ -251,6 +254,11 @@ impl Unkept {
             (Some(own), None) => Cow::Borrowed(own),
             (Some(own), Some(title)) => Cow::Owned(format!("{title}: {own}")),
         }
+    }
+
+    /// [`Self::why`] as whoever asks may know it.
+    pub fn why_told(&self) -> &str {
+        as_told(&self.why, &self.reader)
     }
 
     fn line(&self) -> String {

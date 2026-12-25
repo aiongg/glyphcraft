@@ -29,6 +29,7 @@ use craft::automation::control::{ControlChannel, ControlRequest, REPLY_DEADLINE,
 use craft::automation::screenshot::{ScreenshotParams, settle_ms};
 use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
+use glyphcraft_engine::file_access;
 use glyphcraft_engine::work::{self, Token};
 use serde_json::{Value, json};
 
@@ -83,7 +84,7 @@ impl Incoming {
                 }
                 last.set(Some(now));
                 sent.set(sent.get().saturating_add(1));
-                let message: String = message.chars().take(MAX_PROGRESS_MESSAGE).collect();
+                let message: String = file_access::told_error(message.to_string()).chars().take(MAX_PROGRESS_MESSAGE).collect();
                 let _ = to.send(json!({"progress": {"done": done, "total": total, "message": message}}));
             });
             report

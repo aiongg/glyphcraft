@@ -149,3 +149,41 @@ fn the_pop_up_runs_the_picked_documents_command() {
     fixture.click(&two).settle();
     assert_eq!(*picked.borrow(), Some(documents[1].command.clone()));
 }
+
+/// Open Recent as a request gets it is made of the files in its folders alone: a file of the same name outside changes no
+/// label, and with none inside the menu says that there are none.
+#[test]
+fn open_recent_tells_a_request_of_its_own_files_only() {
+    use glyphcraft_engine::file_access::AutomationRoots;
+    let base = std::env::temp_dir().join(format!("glyphcraft-ui-recent-told-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let recent = |t: &mut TestApp| -> Vec<(Value, Value)> {
+        t.app.recent_files.look_again = true;
+        t.frame();
+        let menus = t.ok("ui.menu.list", json!({}));
+        let items = menus.as_array().unwrap().iter().flat_map(|m| m["items"].as_array().unwrap());
+        items.filter(|i| i["command"] == "file.openRecent").map(|i| (i["label"].clone(), i["enabled"].clone())).collect()
+    };
+    let mut lists = Vec::new();
+    for outside in [false, true] {
+        for folder in ["in", "none", "out"] {
+            std::fs::create_dir_all(base.join(folder)).unwrap();
+        }
+        let mut t = TestApp::new();
+        let files = [("in", true), ("out", outside)];
+        for (folder, _) in files.iter().filter(|(_, saved)| *saved) {
+            let path = base.join(folder).join("Same.glyphcraft");
+            t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": path, "force": true}}));
+        }
+        assert_eq!(recent(&mut t).iter().filter(|(label, _)| label.to_string().contains("Same")).count(), if outside { 2 } else { 1 });
+        let mut told = Vec::new();
+        for folder in ["in", "none"] {
+            t.app.control.roots = AutomationRoots::new(Some(&base.join(folder)), None).unwrap();
+            told.push(recent(&mut t));
+        }
+        assert!(told[1].iter().all(|(label, _)| !label.to_string().contains("Same")), "{told:?}");
+        lists.push(told);
+    }
+    assert_eq!(lists[0], lists[1]);
+    let _ = std::fs::remove_dir_all(&base);
+}

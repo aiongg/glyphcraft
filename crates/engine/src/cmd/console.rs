@@ -30,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{line: string (at most 1 MiB)} → [{command, params}] | {error, at}: the commands a console line runs, in order, as the console and the Macro Panel read it. After the command id come JSON parameters (an object) or key=value pairs; a value is split off as a shell splits words (quotes group, backslashes escape) and read as JSON when it is a number, true, false, null, a list, an object or a JSON string, else as the text itself (`glyph.newGlyph name=A.alt` gives {name: \"A.alt\"}). A run-style line (`run --cmd ID --params JSON`, the pair repeated, optionally after `glyphcraft-cli`) gives one command per --cmd. A blank line gives []. A line that cannot be read gives the reason and `at`, the byte position in the line where the trouble starts",
             always,
             parse
-        ),
+        ).own_text(const { &["params"] }),
         cmd!(
             query "console.complete",
             "Complete Console Line",

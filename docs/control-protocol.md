@@ -68,8 +68,8 @@ as a user, or in a container, that can reach only those files.
   nowhere and Windows device names are refused.
 - Macros, recent documents and URLs (`script.run`, `file.openRecent`, `url.open`, `url.show`…) are
   refused while a root is set: the steps they run cannot be checked first. So is
-  `app.recoverDocuments`, since the copies of unsaved work lie outside the roots; `ui.inspect`
-  gives a copy's `original` as null when it lies outside the read root.
+  `app.recoverDocuments`, since the copies of unsaved work lie outside the roots. `recovery` of `ui.inspect` leaves out
+  the copy of a font whose file lies outside; one of work that was never saved is listed.
 - While a root is set, a request cannot set the list of extension indexes, since the app reads it and
   installs from it by itself, nor choose the autohinter program, nor turn on External Preview or
   Test Install for agents.
@@ -90,17 +90,47 @@ as a user, or in a container, that can reach only those files.
   typed keys or held a modifier key. A window that is hidden cannot go on with the window input of a
   request: when the person acts meanwhile, what is left of it is dropped after about a quarter of a
   second, and the request fails with `input cancelled`.
-- One thing is confined for the person too while a root is set, because a request can read it in the
-  window: what the window works out by itself, such as previews, placed pictures, the check of feature
-  code, what stops the files in Export and the results in Checks. Linked files and included feature
-  code outside the read root count as missing there. So Export may offer no button to write, to the
-  person either, for a font whose code includes files outside the read root: its own check cannot
-  read them. File › Export… writes such a font for the person.
-- What the window says to the person may name files outside the roots. While a root is set, a request gets
-  a fixed sentence in place of such a message: in `status` of `ui.inspect` and `app.state`, in `places.said`, in
-  `subject` and `text` of the rows of `exportResults`, in `error` of `print` and of `ui.dialog.inspect`, and in `error` and
-  `message` of an event. It cannot reveal a row of the person's `exportResults` either.
-  A request still gets its own failures in full, in its reply.
+- What the window works out by itself is the person's: previews, placed pictures, the check of feature code, what stops
+  the files in Export and the results in Checks read linked files and included feature code wherever they lie, whoever
+  acted last. Each of these results is kept for the one it was made for: a request compiles, previews and audits for
+  itself, and finds nothing of the person's.
+- An answer names a file or folder only when it lies inside the read root or the write root. Elsewhere the value is
+  `null` (`path` of a document; its `title` stays), an entry of a list of paths is left out, and a message, also an error,
+  ends where the path begins, with `(a path outside the folders this request may use)`. That holds for a path the request
+  itself named too, and the reply is the same whether or not something is there. The font's own texts (feature code,
+  notes, custom parameters, Font Info…) are given whole in the replies of the commands that read or write them, with the
+  files they name, so that a request can write back what it read. `ui.inspect` shows them cut like any other text, and
+  `script.readText` refuses a macro that names a file outside.
+- What became of a file outside is not told either:
+  - The recent documents (`file.recentDocuments`, `startWindow` of `ui.inspect`, `settings.get`, the menu) list only
+    files inside. `settings.exportText` leaves out a setting that names one outside.
+  - `file.changedOnDisk` leaves out a font of which any file lies outside, and `file.save` of such a font always needs
+    `force`, without saying whether anything changed.
+  - `file.listVersions` and `file.revertTo` are refused for a font whose file lies outside.
+- How something the person did came out tells of the files too, also by a count or by there being an error at all. While a
+  root is set, a request finds the same whatever it was:
+  - `status` of `ui.inspect` and `app.state`, `places.said`, `warnings` of `openReport`, `why` of `fileQuestion` and
+    `error` of `print` hold one fixed sentence. `print` has no `pages`, `font` and `making`.
+  - `exportResults` is as before the first export, `file.exportResults` is refused, and its row in `ui.menu.list` is greyed
+    out. The table viewer is empty, and `fontAudit` has no run.
+  - `actions` has no preview, and neither the person's action set nor the scope that came with it: a set can come from a
+    file. A request can neither change, run nor save that set.
+  - `events.list` says which commands of the person's ran, without `ok` and `error`. An `error` event has the fixed
+    sentence. That a font was saved shows in its `document` event and its title.
+
+  A request still gets its own failures, in its reply.
+- A dialog the person opened or changed is theirs: a request can cancel it, and neither set nor confirm it. `ui.text`,
+  `ui.key` and `ui.set` are refused while it is open. `ui.dialog.inspect` gives its name and no fields. What the person
+  enters in a dialog while a request's clicks or keys are still at work in the window is not taken: the dialog shows what it
+  held and says so. A macro
+  recording with a step of the person's cannot be stopped by a request, only dropped with `action` `cancel`.
+- Two things a request can still see:
+  - `ui.elements` and `ui.screenshot` show the window as the person sees it. The first leaves out paths outside, a
+    picture does not. So a request can see the titles of open fonts, the names under Recent Files, and the text of an
+    included file that is on screen. A path below a top folder of an unusual name (`/work/out`) stays where nothing marks
+    the text as a path.
+  - Glyphs a font has already taken in from a linked font (Import Font) belong to the open font, and are read like its
+    others.
 - A link in an open document that points outside the read root is treated as a missing file when
   a request reads it.
 
@@ -199,7 +229,7 @@ every command a dialog can run when it opens. In the running app `dialog.open` o
 | `engine.execute` | `{command, params?}` | runs any engine or UI command; the command's own result. The steps of a `command.batch`, macro, action set, macro text or script module, and the `commands` of `font.addVariation`, are engine commands only. A run with a step that the window runs itself is refused before its first step, also when the step stands in a batch or macro among the steps, and the error names the step; send that one by itself. These are `view.selectMaster`, `layers.select`, `view.newTab`, `path.editBackground`, `preview.setInstance` and the other settings of the previews, `tabs.list`, `view.getDisplayOptions`, any UI command but the on/off switches and the sample strings, and every command that works on the tab that shows because its parameters name none: `editView.insertText`, `editView.pasteText`, `editView.layout`, `kerning.setMode` and the others that take a `tab`, sent without it, and `preview.line` and `preview.render` without the text (`text`, `glyphs`) or without what it is drawn in (`master`, `instance`, `location` …). By themselves these get the window's tab, with its text, master, layers, features and previews. Four are refused by themselves too, with the reason: `editView.pointer` and `editView.key` (send `ui.pointer` and `ui.key`), `editView.storeDisplayStrings` without `tabs` (the window stores its tabs' texts as it saves) and `editView.openDisplayStrings` (the window opens them with their file). With a `tab` the text commands work on a text that the engine keeps under that name and the window does not show, as they do by themselves. The `window:…` ids in their replies are the window's own tabs: by itself a text command takes that of the tab that shows and is refused for another, and in a run such a step is refused. A step that only shows as the run goes on (an earlier step's result names it, an earlier step writes the macro, or a script module inside the run gives it) is refused at its turn, and the run is undone |
 | `engine.commands` | `{pattern?, detail?}` | `{commands: [{id, label, menu, shortcut, params, query, enabled, disabled_reason?}]}`; UI commands carry `ui: true`. With `detail: true` each entry also has `paramKeys: [{name, optional, type, alternative?, choices?, default?}]` (`alternative: true`: a call gives one of the keys the doc joins with `|` or `or`), `resultKeys: [{name, optional}]` and `inputSchema` (JSON Schema, draft 2020-12; `required` lists the keys without `?` that have no alternative, `additionalProperties` is true) |
 | `document.inspect` | | `{documents: [{index, id, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo, undoCount, redoCount, canUndo, canRedo, viewOnly, format, face}], active, interaction: {label, document} \| null, dialog: {session, id, title, document} \| null, projects, activeProject}`: `id` is the `document` of the events, and `document:<id>` the reference that commands take ([Naming an open font](#naming-an-open-font)); `format` is `glyphcraft`, `glyphs`, `glyphspackage`, `ufo`, `ufoz`, `designspace` or `binary` (as `file.open` gives it); `undo` and `redo` hold at most the newest 100 labels, `undoCount` and `redoCount` the full numbers of steps (`edit.history` lists more); `viewOnly` is true when Save has no format to write back (a compiled font); `face` is the collection member a document was opened from, else null; `interaction` is the running live preview or drag; `projects` and `activeProject` are `project.list`'s `projects` and `active` |
-| `ui.inspect` | | the UI state: `selected_glyphs`, `tabs` (each `{id, glyphs, edited, view: {scale, center}, selection, focus, selection_glyph}`: `selection` and the path `focus` belong to the glyph `selection_glyph`), `active_tab` (an index into `tabs`; `null` while Font View shows), `editing` (the edited glyph's name), `closed_tabs`, `display` (the View toggles), `show_palette`, `canvas_size`, `status`, `pendingInput` (window input events not yet drawn), `windows` (the app's OS windows with their rects in main-window points; see [Window input](#window-input)) |
+| `ui.inspect` | | the UI state: `selected_glyphs`, `tabs` (each `{id, glyphs, edited, view: {scale, center}, selection, focus, selection_glyph}`: `selection` and the path `focus` belong to the glyph `selection_glyph`), `active_tab` (an index into `tabs`; `null` while Font View shows), `editing` (the edited glyph's name), `closed_tabs`, `display` (the View toggles), `show_palette`, `canvas_size`, `status`, `closing` (the question on closing: `{open, document: title, remaining: n, saving, quitting}`), `pendingInput` (window input events not yet drawn), `windows` (the app's OS windows with their rects in main-window points; see [Window input](#window-input)) |
 | `ui.menu.list` | | the menu tree: `[{title, items: [{command, params?, label, path, shortcut, enabled, disabled_reason?, checked?, alternate?, alternateOf?}]}]`. `params` is there for a row that gives its command some: pass it on to `ui.menu.invoke`. A row with an Option alternate names its command in `alternate`; the alternate follows as an item of its own, with `alternateOf` naming the row: what the row reads and runs while Alt is held |
 | `ui.menu.invoke` | `{command, params?}` | runs a menu item as a click on it does, and returns the command's result: a command with a dialog fired without parameters opens the dialog on the selection and returns `{dialog}`; Close and Quit with unsaved work ask about it and return null; the follow-up question its result asks (a pasted outline outside the glyph, imported files without a glyph) opens as a dialog; an Option alternate (`alternateOf` in `ui.menu.list`) is invoked by its own id, as a click with Alt held; an id that is in no menu is an error |
 | `ui.screenshot` | `{path?, window?}` | captures a window as PNG, written to `path` or returned as base64 `png`; `{width, height, pixelsPerPoint, path?, png?}`. Sizes are in pixels. The reply comes after the next frame is drawn. The image is the main window only: dialogs and panels in OS windows of their own are not in it. `window` captures one of those instead, by its name from `windows` of `ui.inspect`. Headless hosts (tests, MCP) answer with an error |

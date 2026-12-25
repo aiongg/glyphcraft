@@ -67,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyph: name, layer?: id, side?: \"foreground\" | \"background\"} the layer's annotations in list order, with the values each type uses (width 0 or diameter 0: none stored) → {glyph, layer, side, annotations: [{index, type, x, y, text?, width?, angle?, diameter?}]}",
             has_doc,
             list
-        )
+        ).own_text(const { &["text"] })
         .targets(&[TargetKind::Layer]),
     ]
 }

@@ -607,10 +607,9 @@ fn an_included_file_takes_no_typing_and_shows_what_another_program_wrote() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// A request can read the window, so the text of a file outside the automation roots does not show, also after the person
-/// acted.
+/// The window is the person's: the text of a file outside the automation roots goes on showing, whoever acted last.
 #[test]
-fn an_included_file_outside_the_roots_does_not_show_once_the_person_acted() {
+fn an_included_file_outside_the_roots_shows_whoever_acted_last() {
     use glyphcraft_engine::file_access::{AutomationRoots, current};
     let (mut t, folder) = including("told", "# Private words\nfeature smcp { sub n by n.sc; } smcp;\n");
     press(&mut t, "Small Capitals");
@@ -627,7 +626,12 @@ fn an_included_file_outside_the_roots_does_not_show_once_the_person_acted() {
     t.frame_with(vec![egui::Event::WindowFocused(false)]);
     t.frame_with(vec![egui::Event::WindowFocused(true)]);
     t.frames(4);
-    assert!(!shown(&mut t));
+    assert!(shown(&mut t));
+    t.ok("ui.move", json!({"x": 5, "y": 5}));
+    t.frame_with(vec![egui::Event::WindowFocused(false)]);
+    t.frame_with(vec![egui::Event::WindowFocused(true)]);
+    t.frames(4);
+    assert!(shown(&mut t), "a request acted last");
     let _ = std::fs::remove_dir_all(&folder);
 }
 

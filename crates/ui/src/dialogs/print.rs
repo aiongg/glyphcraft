@@ -41,7 +41,7 @@ use egui::{Align, Color32, ColorImage, Layout, Pos2, Rect, Sense, TextureOptions
 use glyphcraft_engine::cmd::proof::{self, KeptBuild};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
 use glyphcraft_engine::color_drawing::master_color;
-use glyphcraft_engine::file_access::{self, Scope};
+use glyphcraft_engine::file_access::{self, Reader, Scope};
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
@@ -480,8 +480,8 @@ pub struct PrintState {
     pub pages: Option<Pages>,
     /// Why there are no pages.
     pub error: Option<String>,
-    /// `error` is about pages made for the person.
-    error_persons: bool,
+    /// For whom `pages` were made, or `error` is.
+    made_for: Reader,
     /// Moves whenever the pages are made again.
     generation: u64,
     /// The job that makes the pages.
@@ -570,7 +570,7 @@ fn land(app: &mut GlyphCraftApp) {
 fn show(app: &mut GlyphCraftApp, made: Result<Pages, String>) {
     let st = &mut app.printing;
     st.generation = st.generation.wrapping_add(1);
-    st.error_persons = st.scope.run(|| file_access::current().is_none());
+    st.made_for = Reader::of(&st.scope);
     (st.pages, st.error) = match made {
         Ok(pages) => (Some(pages), None),
         Err(e) => (None, Some(e)),
@@ -660,15 +660,27 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let st = &app.printing;
     let pages = st.pages.as_ref();
-    let value = json!({
+    let mut value = json!({
         "open": st.open,
         "layout": st.setup.layout.name(),
         "glyphs": st.setup.glyphs.len(),
-        "making": st.making.is_some(),
-        "pages": pages.map_or(0, |p| p.count),
-        "font": pages.map(|p| p.font.as_str()),
-        "error": st.error.as_deref().map(|error| crate::control::as_told(error, st.error_persons)),
     });
+    // How somebody else's pages came out tells of the files the font includes: nothing is said of them.
+    let own = |shown: bool, reader: &Reader| !shown || reader.tells_here();
+    let told = !st.open || own(st.pages.is_some() || st.error.is_some(), &st.made_for) && Reader::of(&st.scope).tells_here();
+    let made = if told {
+        json!({
+            "making": st.open && st.making.is_some(),
+            "pages": pages.map_or(0, |p| p.count),
+            "font": pages.map(|p| p.font.as_str()),
+            "error": st.error,
+        })
+    } else {
+        json!({"making": null, "pages": null, "font": null, "error": glyphcraft_engine::file_access::TO_THE_PERSON})
+    };
+    if let (Value::Object(value), Value::Object(made)) = (&mut value, made) {
+        value.extend(made);
+    }
     state.insert("print".into(), value);
 }
 
@@ -1228,11 +1240,21 @@ mod tests {
         assert!(!app.printing.open && app.printing.pages.is_none() && app.printing.making.is_none());
     }
 
-    /// Why there are no pages is for whom they were to be made.
+    /// How the pages came out is for whom they were made: a request is told the same of the person's whether there are some or
+    /// not.
     #[test]
-    fn why_the_persons_pages_failed_is_not_told_to_a_request() {
+    fn how_the_persons_pages_came_out_is_not_told_to_a_request() {
         let request = Scope::request(file_access::AutomationRoots::new(Some(&std::env::temp_dir()), None).unwrap());
         let mut app = app_with_pages();
+        let shown = |app: &GlyphCraftApp| {
+            let mut state = Map::new();
+            request.run(|| inspect(app, &mut state));
+            state["print"].clone()
+        };
+        let good = shown(&app);
+        execute(&mut app, json!({"master": "No such master"})).unwrap();
+        assert_eq!(shown(&app), good);
+        assert_eq!((&good["open"], &good["pages"], &good["making"]), (&json!(true), &Value::Null, &Value::Null), "{good}");
         for (whose, hidden) in [(Scope::PERSON, true), (request.clone(), false)] {
             whose.run(|| execute(&mut app, json!({"master": "No such master"}))).unwrap();
             let told = |asks: &Scope| {

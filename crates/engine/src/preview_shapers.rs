@@ -15,6 +15,7 @@ use glyphcraft_compile::{CompileError, DataRef, Options};
 use glyphcraft_textlayout::{PreviewShaper, shaping::Tag};
 
 use crate::feature_state::{SessionFeaturesExt as _, SharedBuild, build_previews};
+use crate::file_access::PerReader;
 use crate::{EngineError, Result, Session};
 
 /// Shapers kept.
@@ -30,8 +31,11 @@ pub enum PreviewPlace {
 /// A document, its revision, its included files, the place and whether the font is the full one.
 type Key = (u64, u64, u64, PreviewPlace, bool);
 
+/// One list for each reader ([`PerReader`]).
 #[derive(Default)]
-struct Shapers(VecDeque<(Key, std::result::Result<Arc<PreviewShaper>, String>)>);
+struct Shapers(PerReader<Kept>);
+
+type Kept = VecDeque<(Key, std::result::Result<Arc<PreviewShaper>, String>)>;
 
 /// The shaper of a preview font.
 pub fn shaper_of(preview: &PreviewFont) -> std::result::Result<Arc<PreviewShaper>, String> {
@@ -67,13 +71,13 @@ pub fn full_shaper(s: &mut Session, place: &PreviewPlace) -> Result<std::result:
 fn kept_or_built(s: &mut Session, place: &PreviewPlace, full: bool) -> Result<std::result::Result<Arc<PreviewShaper>, String>> {
     let doc = s.doc()?;
     let key: Key = (doc.id, doc.revision, s.includes_seen(doc).key, place.clone(), full);
-    if let Some((_, kept)) = s.slot_mut::<Shapers>().0.iter().find(|(k, _)| *k == key) {
+    if let Some((_, kept)) = s.slot_mut::<Shapers>().0.get_mut().iter().find(|(k, _)| *k == key) {
         return Ok(kept.clone());
     }
     let made = build(s, place, full)?;
     // A stopped build says nothing of the document.
     crate::work::check()?;
-    let kept = &mut s.slot_mut::<Shapers>().0;
+    let kept = s.slot_mut::<Shapers>().0.get_mut();
     while kept.len() >= MAX_SHAPERS {
         kept.pop_front();
     }

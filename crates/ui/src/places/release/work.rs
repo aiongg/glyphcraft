@@ -10,6 +10,7 @@ use glyphcraft_engine::{Session, guard};
 use serde_json::Value;
 
 use crate::app::GlyphCraftApp;
+use crate::control::OWN;
 use crate::places::PlaceCx;
 
 /// How long the font stands still before a changed question is asked again, in seconds.
@@ -261,9 +262,8 @@ impl<K: Clone + PartialEq, R: Send + 'static> Checked<K, R> {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
             return;
         }
-        // A request sees the answer in the window, whoever's input this pass carries: it is worked out inside the
-        // automation roots.
-        let scope = app.control.own_scope();
+        // The answer shows in the window, so it is the person's, whoever's input this pass carries.
+        let scope = OWN;
         let running = app.session.active().map(|doc| doc.id).and_then(|doc| Running::under(app, doc, name, scope, job));
         self.job = running.map(|running| (key.clone(), running));
     }

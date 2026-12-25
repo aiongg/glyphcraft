@@ -15,6 +15,7 @@ use glyphcraft_engine::cmd::text_preview_lines::{Lines, LinesAsk, lines_now};
 use glyphcraft_engine::live_lines::{Built, Wanted, keep_built};
 
 use crate::app::GlyphCraftApp;
+use crate::control::OWN;
 
 /// Most builds one call makes where jobs run at once: of the first master, of the place, and of the font as it is,
 /// and the last two once more where the letters of a master have other forms.
@@ -114,10 +115,10 @@ fn start(app: &mut GlyphCraftApp, place: Place, wanted: Box<Wanted>) {
     app.line_work.job = Some(Job { of: (state, place), landing });
     #[cfg(test)]
     if app.line_work.at_once {
-        app.control.own_scope().run(job);
+        OWN.run(job);
         return;
     }
-    app.control.own_scope().run(|| crate::jobs::spawn(&app.host, "font for lines of text", job));
+    OWN.run(|| crate::jobs::spawn(&app.host, "font for lines of text", job));
 }
 
 #[cfg(test)]

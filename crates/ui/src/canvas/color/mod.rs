@@ -47,6 +47,7 @@ pub use glyphcraft_engine::color_drawing::{
 
 use crate::app::ViewState;
 use crate::app::models::ProjectCx;
+use crate::control::OWN;
 
 /// Most glyphs of the edit view's text drawn in colour besides the edited one.
 pub const MAX_TEXT_COLOR_GLYPHS: usize = 1000;
@@ -68,7 +69,7 @@ pub fn project(cx: &ProjectCx<'_>, files: &mut ColorFiles) -> Option<ColorPictur
     let layer = crate::shell::masters::shown_layer(font, &cx.view.layers, glyph)?;
     // The canvas is light: black text colour, Master Color rather than Master Color Dark.
     let mode = mode(font, glyph, layer, false)?;
-    let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.session.files_seen();
+    let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = OWN.run(|| cx.session.files_seen());
     let mut src = Sources { assets: assets.as_ref(), files, text: TEXT, palette: 0 };
     let content = content(font, glyph, &mode, Some(layer), &mut src).filter(|c| !c.is_empty())?;
     Some(ColorPicture { art: ColorArt::new(content), text: TEXT })
@@ -85,7 +86,7 @@ pub fn text_colors(session: &glyphcraft_engine::Session, view: &ViewState, files
     let Some(edited) = crate::canvas::tools::edited_glyph(font, view).and_then(|name| font.glyph(name)) else { return Vec::new() };
     let Some(layer) = crate::shell::masters::shown_layer(font, &view.layers, edited) else { return Vec::new() };
     let Some(mode) = mode(font, edited, layer, false) else { return Vec::new() };
-    let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = session.files_seen();
+    let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = OWN.run(|| session.files_seen());
     let mut src = Sources { assets: assets.as_ref(), files, text: TEXT, palette: 0 };
     let mut found: HashMap<(&str, Option<&str>), Option<Arc<ColorArt>>> = HashMap::new();
     let mut out = Vec::new();

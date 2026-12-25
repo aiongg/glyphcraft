@@ -8,6 +8,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::file_access;
 use crate::params::Params;
 use crate::settings::Reserved;
 
@@ -46,7 +47,9 @@ pub(super) struct Entry {
 /// The stored list, each entry with the folder that tells it apart from another of the same name: the folder's own
 /// name, or its whole path where that repeats as well.
 pub(super) fn entries(s: &Session) -> Vec<Entry> {
-    let stored = s.settings().stored_recent_documents();
+    let mut stored = s.settings().stored_recent_documents();
+    // Whether a file outside the automation roots exists is not looked at for a confined request.
+    stored.retain(|path| file_access::may_tell(Path::new(path)));
     let name_of = |p: &str| Path::new(p).file_name().map_or_else(|| p.to_string(), |n| n.to_string_lossy().into_owned());
     let folder_of = |p: &str| Path::new(p).parent().and_then(Path::file_name).map(|f| f.to_string_lossy().into_owned());
     let mut by_name: BTreeMap<String, usize> = BTreeMap::new();

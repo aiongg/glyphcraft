@@ -49,6 +49,7 @@ pub use self::special::{TAG, place_shown, show_own};
 use self::tree::Key;
 use super::color::Colors;
 use super::{Canvas, again};
+use crate::control::OWN;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::Turn;
 use crate::places::kit::{Icon, panel};
@@ -330,7 +331,7 @@ impl Layers {
         self.follow(cx);
         self.trace.pass();
         self.show_wanted(ui, cx);
-        self.behind.look(cx.app.session.files_seen());
+        self.behind.look(OWN.run(|| cx.app.session.files_seen()));
         self.put_chosen(ui, cx);
         if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
             self.behind.reread();

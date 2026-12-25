@@ -118,6 +118,7 @@ use crate::canvas::color::swatch;
 use crate::canvas::text::TEXT_TOOL;
 use crate::canvas::tokens as canvas_tokens;
 use crate::canvas::tools::apply;
+use crate::control::OWN;
 use crate::dialogs::windows::modal_open;
 use crate::places::used;
 
@@ -2085,7 +2086,7 @@ impl Canvas {
     fn find_colors(&mut self, look: &Look, cx: &mut PlaceCx<'_>) {
         self.layers.color.begin(look, cx);
         let laid = Rc::clone(&self.laid);
-        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.old_window().session.files_seen();
+        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = OWN.run(|| cx.old_window().session.files_seen());
         let (left, right) = (self.eye.paper.left(), self.eye.paper.right());
         for line in laid.lines.get(laid.seen(&self.eye)).unwrap_or_default() {
             let Some(weight) = line.view.weight() else { continue };

@@ -134,7 +134,7 @@ mod tests {
         ),
         ("audit.export", &["target"], "only \"document\": files are not audited, so no file is read"),
         ("file.exportCheck", &["document"], "an open document's title, path or reference; no file is read"),
-        ("audit.clearCache", &["target"], "names a kept run; no file is read"),
+        ("audit.clearCache", &["target"], "names a kept run; no file is read, and the command checks the path itself"),
         ("fontView.*", &["entries", "entry", "current", "clicked", "folder", "parent", "filter"], "a sidebar entry's path, not a file"),
         ("rules.apply", &["path"], "a node's place in the rule tree, as indexes from the top group"),
         ("file.classifyPath", &["path"], "only the name is looked at; no file is read"),

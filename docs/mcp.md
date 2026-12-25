@@ -219,6 +219,20 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
   - `app.recoverDocuments` is refused and left out too: the copies of unsaved work lie in the
     app's own folder and name the files they came from. The person at the computer answers for
     them.
+- What an answer tells, results, errors, resources and progress messages alike:
+  - A file or folder is named only when it lies inside the read root or the write root. Elsewhere the value is `null`, an
+    entry of a list of paths is left out, and a message ends where the path begins, with `(a path outside the folders this
+    request may use)`. The font's own texts (feature code, notes, custom parameters, Font Info…) are given whole by the
+    tools that read or write them, with the files they name, so that an agent can write back what it read.
+    `script.readText` refuses a macro that names a file outside.
+  - Nothing tells whether a file outside exists or has changed: it is missing from the recent documents and from
+    `file.changedOnDisk`, a font with a file outside is saved over its own file only with `force`, whether or not it
+    changed, and its versions are neither listed nor brought back. `settings.get` and
+    `settings.schema` leave such places out of a setting, and `settings.exportText` leaves out the whole setting.
+  - In the desktop app, how the person's own exports, previews and dialogs came out is not told either: see
+    [Control protocol](control-protocol.md#confining-file-access).
+  - Glyphs an open font has already taken in from a linked font outside (Import Font) are part of that font, and are read
+    like its others.
 - How a path is compared:
   - It is made absolute against the server's working directory, and its links are followed. A
     file or folder link that leads out of a root is outside it.

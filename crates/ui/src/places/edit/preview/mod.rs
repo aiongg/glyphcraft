@@ -31,6 +31,7 @@ use self::page::{Of, Page, UNIT};
 use self::picture::Sheet;
 use super::texts::{MAX_LETTERS, Own, Spot, Text, read_at, write_at};
 use super::{Canvas, Edit, refused};
+use crate::control::OWN;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, IconButton, List, MenuRow, Number};
 use crate::places::kit::{self, Icon, Way};
@@ -443,7 +444,7 @@ impl Preview {
     fn draw(&self, [wide, high]: [f32; 2], shown: Shown, look: &Look, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> Option<ColorImage> {
         let Shown { from, grid, points, blur, ink, paper } = shown;
         canvas.layers.color.begin(look, cx);
-        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.old_window().session.files_seen();
+        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = OWN.run(|| cx.old_window().session.files_seen());
         let sheet = Sheet {
             laid: &self.page.laid,
             fit: self.pixels.then_some(&self.fit),

@@ -17,17 +17,22 @@
 //! - the files a document links to are read only inside the read root ([`check_read`]): Import
 //!   Font and Import Master sources, images, glyph data files and feature includes. A link that
 //!   points outside it is treated as a missing file.
+//! - every answer passes through [`tell`], which leaves out the paths outside the roots, and what is kept knows for whom it
+//!   was made ([`PerReader`], [`Reader`]).
 
 pub mod command;
 #[cfg(test)]
 mod opens;
+mod told;
 
 use std::path::Path;
 use std::sync::Arc;
 
 pub use glyphcraft_format::access::{
-    Access, AutomationRoots, Scope, check_read, check_write, confine, current, may_name, open, read, read_dir, read_to_string, scope, unguarded,
+    Access, AutomationRoots, PerReader, Reader, Scope, check_read, check_write, confine, current, may_name, open, read, read_dir, read_to_string,
+    scope, unguarded,
 };
+pub use told::{ELSEWHERE, TO_THE_PERSON, as_told, may_tell, names_outside, tell, told, told_error};
 
 /// Writes a file the person chose, whole or not at all, where the roots allow it.
 pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {

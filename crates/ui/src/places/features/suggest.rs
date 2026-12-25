@@ -56,7 +56,7 @@ impl Suggested {
                 ctx.request_repaint();
             }
         };
-        app.control.own_scope().run(|| crate::jobs::spawn(&app.host, "suggested features", job));
+        crate::control::OWN.run(|| crate::jobs::spawn(&app.host, "suggested features", job));
     }
 
     /// Takes what came. The job wakes the window when it ends.

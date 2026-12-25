@@ -26,6 +26,7 @@ use std::path::Path;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::cmd::file_questions;
+use glyphcraft_engine::file_access::Reader;
 use glyphcraft_engine::include_files::Waiting;
 use serde_json::{Map, Value, json};
 
@@ -107,6 +108,8 @@ pub struct MembersQuestion {
     /// The collection's file name.
     pub file: String,
     pub members: Vec<Member>,
+    /// Who opens the collection.
+    reader: Reader,
 }
 
 /// The question before a save that leaves included files unwritten.
@@ -309,7 +312,7 @@ fn members(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<MembersQuest
         return None;
     }
     let file = Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    Some(MembersQuestion { command: command.clone(), file, members })
+    Some(MembersQuestion { command: command.clone(), file, members, reader: Reader::here() })
 }
 
 /// What the save or export `command` would leave out that the document's file does not already.
@@ -530,7 +533,7 @@ pub fn state(app: &GlyphCraftApp) -> Value {
         None => json!({ "open": false, "kind": null, "waiting": waiting }),
         Some((_, Question::Typed(q))) => {
             let title = q.doc.and_then(|id| app.session.documents().iter().find(|d| d.id == id)).map(|d| d.title.clone());
-            let texts: Vec<Value> = q.texts.iter().map(|t| json!({ "name": t.name, "why": t.why })).collect();
+            let texts: Vec<Value> = q.texts.iter().map(|t| json!({ "name": t.name, "why": t.why_told() })).collect();
             json!({
                 "open": true, "kind": "typed", "command": q.command.id, "document": title, "texts": texts, "scripts": names(&q.scripts),
                 "waiting": waiting,
@@ -553,9 +556,11 @@ pub fn state(app: &GlyphCraftApp) -> Value {
             let members: Vec<Value> = q
                 .members
                 .iter()
+                .filter(|_| q.reader.tells_here())
                 .map(|m| json!({ "index": m.index, "family": m.family, "style": m.style, "postscriptName": m.postscript, "glyphs": m.glyphs }))
                 .collect();
-            json!({ "open": true, "kind": "collection", "command": q.command.id, "file": q.file, "members": members, "waiting": waiting })
+            let file = q.reader.tells_here().then_some(&q.file);
+            json!({ "open": true, "kind": "collection", "command": q.command.id, "file": file, "members": members, "waiting": waiting })
         }
     }
 }

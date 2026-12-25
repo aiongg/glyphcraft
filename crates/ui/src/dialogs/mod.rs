@@ -261,7 +261,7 @@ pub const ROWS: &[Row] = &[
     ),
     row("overlayFonts", overlay_fonts::run, Whose::Own),
     row("start", start_window::run, Whose::Window),
-    row("settings", settings::run, Whose::Window),
+    row("settings", settings::run_pressed, Whose::Window),
     row("shortcuts", settings_shortcuts::run, Whose::Window),
     row("changedOnDisk", changed_on_disk::run, Whose::Own),
     row("typed", typed_question::run, Whose::Own),

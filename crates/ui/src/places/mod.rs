@@ -60,6 +60,7 @@ use glyphcraft_tools::{Selection, ViewChange};
 use serde_json::{Value, json};
 
 use crate::app::{GlyphCraftApp, Msg, Preview, ViewMsg};
+use crate::control::OWN;
 use crate::shell::line_work::LinesNow;
 use edit::asked::{InUse, LineRow, Wish};
 use edit::checks::repairs::{Pressed, Repairs};
@@ -692,17 +693,19 @@ impl PlaceCx<'_> {
     /// What an engine query says now. Commands that change something are refused: they go through [`PlaceCx::run`].
     /// It is worked out at each call, so keep what is costly by the font.
     pub fn query(&mut self, id: &str, params: &Value) -> Result<Value, String> {
-        if glyphcraft_engine::find_command(id).is_none_or(|spec| spec.journal) {
+        let Some(spec) = glyphcraft_engine::find_command(id).filter(|spec| !spec.journal) else {
             return Err(format!("`{id}` is no query"));
-        }
-        self.app.session.execute(id, params).map_err(|e| e.to_string())
+        };
+        let mut ask = || self.app.session.execute(id, params).map_err(|e| e.to_string());
+        // What shows is the person's, whoever acted last. Writing a file is an act.
+        if spec.writes_files { ask() } else { OWN.run(ask) }
     }
 
     /// Lays out short lines at one place on the axes, shaped as the font is now (`docs/engine-api.md` › Lines of text).
     /// Never waits for a font to be built: [`LinesNow::Building`] says to draw what [`PlaceCx::lines_before`] has, else
     /// plain letters, and to ask again in the next pass, which comes by itself.
     pub fn lines(&mut self, ask: &glyphcraft_engine::cmd::text_preview_lines::LinesAsk) -> Result<LinesNow, String> {
-        crate::app::timing::time("shape", || crate::shell::line_work::lines(self.app, ask))
+        crate::app::timing::time("shape", || OWN.run(|| crate::shell::line_work::lines(self.app, ask)))
     }
 
     /// The lines of `ask` while a font is built for them, as the last one built shapes them, so that joined letters stay
@@ -711,7 +714,7 @@ impl PlaceCx<'_> {
         &mut self,
         ask: &glyphcraft_engine::cmd::text_preview_lines::LinesAsk,
     ) -> Vec<Option<glyphcraft_textlayout::strings::StringLine>> {
-        glyphcraft_engine::cmd::text_preview_lines::lines_before(&mut self.app.session, ask).unwrap_or_default()
+        OWN.run(|| glyphcraft_engine::cmd::text_preview_lines::lines_before(&mut self.app.session, ask)).unwrap_or_default()
     }
 
     /// Fires `command` the way a menu does: it may open its dialog, and it acts on the letter and weight one holds (in
