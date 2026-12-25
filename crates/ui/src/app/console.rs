@@ -14,6 +14,7 @@ use glyphcraft_engine::macros::text as macro_text;
 use serde_json::{Value, json};
 
 use super::catalog::{self, Kind};
+use super::script_texts::ScriptTexts;
 use super::{GlyphCraftApp, Msg, ViewMsg};
 
 /// Longest line the console runs, in bytes.
@@ -79,6 +80,8 @@ pub struct ConsoleState {
     /// The title, description, arguments and required modules of the macro file opened last; its steps are the
     /// editor's lines, so this holds none.
     pub editor_macro: glyphcraft_engine::macros::Macro,
+    /// What the editor's text belongs to, and the texts that wait.
+    pub scripts: ScriptTexts,
 }
 
 impl ConsoleState {

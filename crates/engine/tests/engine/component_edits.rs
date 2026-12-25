@@ -320,3 +320,35 @@ fn set_instance_location_pins_a_component_to_a_master_in_one_step() {
     run_err(&mut s, "component.setInstanceLocation", json!({"glyph": "B", "layer": ids[0], "component": 0, "layerName": "Bold"}));
     run_err(&mut s, "component.setInstanceLocation", json!({"glyph": "B", "layer": ids[0], "component": 1, "layerName": "nolayer"}));
 }
+
+/// `Aacute` is built with the acute in both masters, `aacute` as well, and `Acomp` is locked.
+#[test]
+fn a_form_for_capitals_is_a_copy_that_the_capitals_built_with_the_mark_take_in_every_master() {
+    let (mut s, _) = session();
+    run(&mut s, "glyph.newGlyph", json!({"name": "aacute", "unicodes": [0xE1]}));
+    s.edit("built", |f| {
+        for name in ["Aacute", "aacute", "Acomp"] {
+            let mut g = f.glyph_mut(name)?;
+            g.info.case = (name == "Acomp").then(|| "upper".to_string());
+            g.info.locked = name == "Acomp";
+            for l in g.layers.iter_mut() {
+                l.shapes = ["A", "acutecomb"].map(|part| Shape::Component(Component::new(part, 10.0, 20.0))).to_vec();
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let marks = |s: &Session, name: &str| -> Vec<String> {
+        let of = |shape: &Shape| if let Shape::Component(c) = shape { Some(c.glyph.clone()) } else { None };
+        s.font().unwrap().glyph(name).unwrap().layers.iter().filter_map(|l| l.shapes.iter().filter_map(of).nth(1)).collect()
+    };
+    let out = one_step(&mut s, "glyph.addFormForCapitals", json!({"glyphs": ["acutecomb"]}));
+    assert_eq!((&out["glyphs"], &out["capitals"], &out["skipped"][0]["glyph"]), (&json!(["acutecomb.case"]), &json!(["Aacute"]), &json!("Acomp")));
+    assert_eq!(marks(&s, "Aacute"), ["acutecomb.case"; 2]);
+    assert_eq!((marks(&s, "aacute"), marks(&s, "Acomp")), (vec!["acutecomb".to_string(); 2], vec!["acutecomb".to_string(); 2]));
+    let anchors = |s: &Session, name: &str| s.font().unwrap().glyph(name).unwrap().layers[1].anchors.len();
+    assert_eq!(anchors(&s, "acutecomb.case"), anchors(&s, "acutecomb"));
+    run_err(&mut s, "glyph.addFormForCapitals", json!({"glyphs": ["acutecomb"]}));
+    run_err(&mut s, "glyph.addFormForCapitals", json!({"glyphs": ["acutecomb.case"]}));
+    run_err(&mut s, "glyph.addFormForCapitals", json!({"glyphs": ["A"]}));
+}

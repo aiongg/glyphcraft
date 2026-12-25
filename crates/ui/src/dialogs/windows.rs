@@ -60,6 +60,13 @@ const TOOL_CORNER: Vec2 = vec2(0.24, 0.16);
 /// How long after it opened a window is moved onto the screen when it grows, in seconds.
 const SETTLES: f64 = 1.5;
 
+/// How long after it opened a window is looked at once for whether it is high enough, in seconds: by then it has the size it
+/// asked for.
+const LOOKS: f64 = 0.15;
+/// The most a window that opened is made higher then, in points. craft measures some rows a little too low before they show;
+/// a body that lacks more than this is longer than the screen and scrolls.
+const SLIP: f32 = 48.0;
+
 type Places = Arc<Mutex<Store>>;
 
 /// Keeps the windows' places in `store`, the one the main window's is in. Call it once, as the window is made.
@@ -252,8 +259,8 @@ pub fn is_apart(ui: &Ui) -> bool {
 }
 
 /// The keys in the window of a dialog one works beside, and [`note_key`]. Call it after the body. Escape in a text field
-/// leaves the field, and any other one closes the window: craft does neither in a dialog without buttons. The key of the
-/// search goes to the main window ([`passed_on`]).
+/// leaves the field, and any other one closes the window: craft does neither in a dialog without buttons. The keys of the
+/// search and of Undo and Redo go to the main window ([`passed_on`]) unless something here took them.
 pub fn own_keys(ui: &Ui, cx: &mut BodyCx<'_>) {
     if !is_apart(ui) || ui.is_sizing_pass() {
         return;
@@ -272,8 +279,10 @@ pub fn own_keys(ui: &Ui, cx: &mut BodyCx<'_>) {
         // the keyboard.
         cx.request_close();
     }
-    let search = |event: &Event| matches!(event, Event::Key { key, pressed: true, modifiers, .. } if search::is_key(*key, *modifiers));
-    let passed: Vec<Event> = left.into_iter().filter(search).collect();
+    let steps = |key: Key, mods: Modifiers| key == Key::Z && mods.command && !mods.alt;
+    let main = |key: Key, mods: Modifiers| search::is_key(key, mods) || steps(key, mods);
+    let mains = |event: &Event| matches!(event, Event::Key { key, pressed: true, modifiers, .. } if main(*key, *modifiers));
+    let passed: Vec<Event> = left.into_iter().filter(mains).collect();
     if !passed.is_empty() {
         let pass = ctx.cumulative_pass_nr_for(ViewportId::ROOT);
         ctx.data_mut(|data| data.insert_temp(passed_keys(), (pass, passed)));
@@ -349,10 +358,15 @@ fn contents() -> Id {
 /// adds: its window grows then ([`keep_on_screen`]). craft measures the content of an open window in the room the window
 /// has, and says nothing of what it lacks.
 pub fn fits(ui: &Ui, cx: &BodyCx<'_>) {
+    fits_with(ui, cx, 0.0);
+}
+
+/// [`fits`] for a body that scrolls a part of itself, of which `lacks` points do not show.
+pub fn fits_with(ui: &Ui, cx: &BodyCx<'_>, lacks: f32) {
     if !is_apart(ui) || ui.is_sizing_pass() {
         return;
     }
-    let height = ui.min_rect().height();
+    let height = ui.min_rect().height() + lacks;
     let content = Content { height, hidden: (height - cx.rect.height()).max(0.0) };
     let window = ui.ctx().viewport_id();
     ui.ctx().data_mut(|data| data.get_temp_mut_or_default::<Contents>(contents()).insert(window, content));
@@ -366,6 +380,8 @@ struct Seen {
     size: Vec2,
     /// The height of its content.
     content: f32,
+    /// Whether it was looked at after it opened ([`LOOKS`]).
+    looked: bool,
 }
 
 type Windows = HashMap<ViewportId, Seen>;
@@ -386,13 +402,18 @@ pub fn keep_on_screen(ctx: &Context) {
         let outer = facts.outer.unwrap_or(facts.inner);
         let content = held.get(&window).copied();
         let height = content.map(|content| content.height);
-        let before = last.get(&window).copied().unwrap_or(Seen { since: now, size: Vec2::ZERO, content: height.unwrap_or(0.0) });
+        let before = last.get(&window).copied().unwrap_or(Seen { since: now, size: Vec2::ZERO, content: height.unwrap_or(0.0), looked: false });
         let content = content.unwrap_or(Content { height: before.content, hidden: 0.0 });
         // Once for each time the content grows: a window that got less room than it needs keeps what it got.
-        let grows = content.height > before.content + 0.5 && content.hidden > 0.5;
+        let looks = !before.looked && now - before.since >= LOOKS;
+        if !before.looked && !looks {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(LOOKS));
+        }
+        let opened_low = looks && content.hidden <= SLIP;
+        let grows = (opened_low || content.height > before.content + 0.5) && content.hidden > 0.5;
         let missing = vec2(0.0, if grows { content.hidden.ceil() } else { 0.0 });
         let since = if grows { now } else { before.since };
-        seen.insert(window, Seen { since, size: outer.size(), content: content.height });
+        seen.insert(window, Seen { since, size: outer.size(), content: content.height, looked: before.looked || looks });
         if facts.state != WindowState::Normal || !(grows || (now - since <= SETTLES && before.size != outer.size())) {
             continue;
         }

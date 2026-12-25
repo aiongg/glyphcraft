@@ -18,7 +18,7 @@ use craft::behavior::kurbo::{BezPath, Rect, Shape as _};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::interp_cache::{SessionInterpExt as _, unblended};
-use glyphcraft_model::{Font, Glyph, Shape, metric};
+use glyphcraft_model::{Font, Glyph, Shape, axes, metric};
 
 use super::doc::Doc;
 use super::weights::Weight;
@@ -270,6 +270,29 @@ impl View {
     /// The letter `name` at a place that need not stand in the row: between two weights, or at a drawing beside the row.
     pub fn letter_at(&self, weight: &Weight, name: &str) -> Rc<Drawn> {
         self.store.get(&self.doc.font, weight, name)
+    }
+
+    /// The place of the master nearest to `weight`: the weight of the row it is drawn at, or its own place beside the row.
+    pub fn nearest_to(&self, weight: &Weight) -> Option<Weight> {
+        let id = weight.nearest()?;
+        if let Some(there) = self.doc.weights.iter().find(|w| w.drawn.as_deref() == Some(id)) {
+            return Some(there.clone());
+        }
+        let font = &self.doc.font;
+        let master = font.master(id).ok()?;
+        Some(Weight {
+            name: master.name.clone(),
+            location: (0..font.axes.len()).map(|i| axes::design_value(&master.location, i)).collect(),
+            drawn: Some(id.to_string()),
+            blend: vec![(id.to_string(), 1.0)],
+            ..weight.clone()
+        })
+    }
+
+    /// The letter `name` as the master nearest to this weight has it, when that has something drawn.
+    pub fn nearest(&self, name: &str) -> Option<Rc<Drawn>> {
+        let near = self.nearest_to(self.weight()?)?;
+        Some(self.letter_at(&near, name)).filter(|drawn| drawn.bounds.is_some())
     }
 
     /// The kerning between two letters that stand side by side, `left` being the left one. Letters read from right to

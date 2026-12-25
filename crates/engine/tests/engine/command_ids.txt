@@ -55,6 +55,7 @@ edit.pasteSpecial
 glyph.makeAlternate
 glyph.swapUnicodes
 path.addPath
+path.setNodes
 spacing.setLeftSidebearing
 spacing.setRightSidebearing
 spacing.setWidth
@@ -290,9 +291,11 @@ path.forceExtremes
 path.addInflections
 path.tidyUpPaths
 path.tidyUpPathsForAllMasters
+path.simplify
 path.openCorner
 path.reconnectNodes
 path.cutWithLine
+path.erase
 path.convertToCubic
 path.convertToQuadratic
 path.roundCoordinates
@@ -584,6 +587,7 @@ font.features.moveRule
 font.features.removeRules
 font.features.softDotted
 font.features.takeDotsOff
+glyph.addFormForCapitals
 font.axes.list
 font.axes.add
 font.axes.set

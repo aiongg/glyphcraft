@@ -49,7 +49,6 @@ craft::ui::words! {
         from_center: "glyphcraftToolKeys.fromCenter" = "From the center";
         no_snapping: "glyphcraftToolKeys.noSnapping" = "No snapping";
         every_master: "glyphcraftToolKeys.everyMaster" = "Every master";
-        remove_segment: "glyphcraftToolKeys.removeSegment" = "Remove a segment";
         straight: "glyphcraftToolKeys.straight" = "Horizontal or vertical";
         select: "glyphcraftToolKeys.select" = "Select";
         remove_line: "glyphcraftToolKeys.removeLine" = "Remove the line";
@@ -260,7 +259,7 @@ fn keys(id: &str) -> &'static [Row] {
         "shapes" => &[("Shift", |w| &w.square), ("Alt", |w| &w.from_center), (CONTROL, |w| &w.no_snapping)],
         "oval" => &[("Shift", |w| &w.circle), ("Alt", |w| &w.from_center), (CONTROL, |w| &w.no_snapping)],
         "knife" => &[("Alt", |w| &w.every_master)],
-        "eraser" => &[("Alt", |w| &w.remove_segment)],
+        "eraser" => &[("Shift", |w| &w.straight)],
         "rotate" => &[("Shift", |w| &w.quarter_turns)],
         "scale" => &[("Shift", |w| &w.in_proportion)],
         "measure" => &[("Shift", |w| &w.straight), (CONTROL, |w| &w.no_snapping), ("Ctrl", |w| &w.select), ("Esc", |w| &w.remove_line)],

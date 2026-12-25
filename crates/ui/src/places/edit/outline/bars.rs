@@ -20,8 +20,11 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
+use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
+use glyphcraft_geom::grid_step;
 use glyphcraft_model::curve_type::quadratic_curves;
 use glyphcraft_tools::options::{Convert, Cut, Edges, Hint, Measures};
+use glyphcraft_tools::pencil::node_json;
 use glyphcraft_tools::rapid::RapidMode;
 use glyphcraft_tools::spiro::Spiro;
 use glyphcraft_tools::tt_instructor::TtDirection;
@@ -31,12 +34,15 @@ use serde_json::{Value, json};
 use super::options::{Hints, NOTES};
 use crate::app::Msg;
 use crate::app::catalog::SELECT_TOOL;
-use crate::app::models::palette::TransformModel;
+use crate::app::models::palette::{StrokeModel, TransformModel};
 use crate::canvas::{hinting, hoi};
 use crate::places::PlaceCx;
-use crate::places::edit::bar::{self, act, grid, icon, icons, label, line, number, option, set, shown, take};
+use crate::places::edit::Canvas;
+use crate::places::edit::bar::{self, act, grid, icon, icons, label, line, number, option, set, shown};
 use crate::places::kit::Icon;
-use crate::places::kit::panel::{Button, Choice, IconButton, List, Number, Segment, Slider, follow};
+use crate::places::kit::panel::{Button, Choice, IconButton, List, Number, Segment, Slider, Turn, follow};
+use crate::places::properties::arrange;
+use crate::places::properties::hand::Hand;
 use crate::places::shared::axis_names;
 use crate::places::shared::turned;
 
@@ -132,8 +138,8 @@ pub enum Pick {
     Hints(Hints),
 }
 
-/// The bar of the tool behind `button`; `hints` is the format one hints in.
-pub fn show(ui: &mut Ui, button: &str, hints: Hints, cx: &mut PlaceCx<'_>) -> Option<Pick> {
+/// The bar of the tool behind `button`, which works on `canvas`; `hints` is the format one hints in.
+pub fn show(ui: &mut Ui, button: &str, hints: Hints, canvas: &Canvas, cx: &mut PlaceCx<'_>) -> Option<Pick> {
     let all = Env::of(ui).words::<ToolBarWords>();
     let words = &*all;
     match button {
@@ -148,7 +154,7 @@ pub fn show(ui: &mut Ui, button: &str, hints: Hints, cx: &mut PlaceCx<'_>) -> Op
             spiro(ui, cx, words);
             pens(ui, cx, words);
         }
-        "pencil" => pencil(ui, cx, words),
+        "pencil" => pencil(ui, canvas, cx, words),
         "thickness" => thickness(ui, cx, words),
         "pixel" => pixel(ui, cx, words),
         "shapes" | "oval" => return shapes(ui, button, cx, words),
@@ -282,17 +288,98 @@ fn pens(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     option(ui, cx, "stroke", field.off(!now.as_stroke), now.stroke, FIELD);
 }
 
-fn pencil(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
-    let now = bar::options(cx);
+/// The one path that is selected.
+struct Line {
+    hand: Hand,
+    shape: usize,
+}
+
+impl Line {
+    fn of(canvas: &Canvas, cx: &mut PlaceCx<'_>) -> Option<Line> {
+        let hand = Hand::of(Some(canvas), cx)?;
+        match arrange::paths(&hand)?.as_slice() {
+            [shape] if hand.path(*shape).is_some_and(|path| !path.info.locked) => Some(Line { shape: *shape, hand }),
+            _ => None,
+        }
+    }
+
+    /// The smoothing it was drawn with, while nobody has touched its nodes.
+    fn smoothing(&self, cx: &mut PlaceCx<'_>) -> Option<f64> {
+        let settings = &self.hand.font().info.settings;
+        let step = grid_step(settings.grid_length.unwrap_or(1.0), settings.grid_sub_division.unwrap_or(1.0));
+        cx.old_window().tools.toolbox.drawn()?.smoothing_of(self.hand.path(self.shape)?, step)
+    }
+
+    /// `id` with `extra` for this path.
+    fn command(&self, id: &str, mut extra: Value) -> CommandRef {
+        if let Some(extra) = extra.as_object_mut() {
+            extra.insert("shapes".into(), json!([self.shape]));
+        }
+        CommandRef::with_params(id, self.hand.own(&extra))
+    }
+
+    /// Its nodes with `smoothing`, from the positions of the hand.
+    fn drawn_again(&self, cx: &mut PlaceCx<'_>, smoothing: f64) -> Option<CommandRef> {
+        let app = cx.old_window();
+        let quadratic = app.tools.options.quadratic;
+        let nodes: Vec<Value> = app.tools.toolbox.drawn()?.draw(smoothing)?.iter().map(node_json).collect();
+        let mut extra = json!({ "nodes": nodes });
+        if let (Some(quadratic), Some(extra)) = (quadratic, extra.as_object_mut()) {
+            extra.insert("curve".into(), json!(if quadratic { "quadratic" } else { "cubic" }));
+        }
+        Some(self.command("path.setNodes", extra))
+    }
+}
+
+/// Smoothing changes the line that was just drawn, from the positions of the hand; thickness is that of the selected line.
+/// Both hold for the next line too.
+fn pencil(ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
+    let selected = Line::of(canvas, cx);
+    // While a value is dragged, the font shows what the last one gave.
+    let held = cx.slot.with("pencil smooths");
+    let going = cx.changing() && ui.data(|d| d.get_temp::<bool>(held)).unwrap_or(false);
+    let smoothed = selected.as_ref().and_then(|line| line.smoothing(cx));
+    let now = smoothed.unwrap_or(bar::options(cx).smoothing);
     label(ui, words.smoothing.as_str());
-    let field = Number::new(words.smoothing.as_str(), Some(now.smoothing)).unit("%").decimals(0).range(0.0..=100.0);
+    let field = Number::new(words.smoothing.as_str(), Some(now)).unit("%").decimals(0).range(0.0..=100.0);
     let track = bar::room(ui, LONG);
     let slid = Slider::new(field.clone()).track(ui, track);
-    take(ui, cx, "smoothing", now.smoothing, slid);
-    option(ui, cx, "smoothing", field, now.smoothing, FIELD);
+    let turn = number(ui, field, FIELD).or(slid);
+    if let Some(turn) = turn {
+        let value = turned::value(ui, cx.slot.with(("tool option", "smoothing")), now, turn);
+        if let Some(value) = value {
+            cx.old_window().tools.options.smoothing = value;
+        }
+        if let Some(line) = selected.as_ref().filter(|_| smoothed.is_some() || going) {
+            ui.data_mut(|d| d.insert_temp(held, matches!(turn, Turn::Begin | Turn::To(_))));
+            match value.and_then(|value| line.drawn_again(cx, value)) {
+                Some(command) => follow(cx, words.smoothing.as_str(), turn, |_| command.clone()),
+                None if matches!(turn, Turn::Begin) => cx.begin(words.smoothing.as_str()),
+                None if matches!(turn, Turn::Done(_)) => cx.commit(),
+                None => {}
+            }
+        }
+    }
     line(ui);
-    let field = Number::new(words.thickness.as_str(), Some(now.pencil_stroke)).icon(Icon::StrokeWidth);
-    option(ui, cx, "pencilStroke", field.range(0.0..=*ToolOptions::STROKE.end()), now.pencil_stroke, FIELD);
+    let stroke = StrokeModel::clone(&cx.old_window().models.palette.stroke);
+    // In a full-color layer the thickness stands with the color of the stroke.
+    let open = |line: &&Line| {
+        let colored = line.hand.layer().and_then(kinds::kind) == Some(ColorLayerKind::FullColor);
+        !colored && line.hand.path(line.shape).is_some_and(|path| !path.closed)
+    };
+    let thick = selected.as_ref().filter(open);
+    let now = if thick.is_some() { stroke.width.unwrap_or(0.0) } else { bar::options(cx).pencil_stroke };
+    let field = Number::new(words.thickness.as_str(), Some(now)).icon(Icon::StrokeWidth).range(0.0..=*ToolOptions::STROKE.end());
+    if let Some(turn) = number(ui, field, FIELD) {
+        let id = cx.slot.with(("tool option", "pencilStroke"));
+        if let Some(value) = turned::value(ui, id, now, turn) {
+            cx.old_window().tools.options.pencil_stroke = value;
+        }
+        if let Some(line) = thick {
+            let width = |to: f64| if to > 0.0 { json!(to) } else { Value::Null };
+            follow(cx, words.thickness.as_str(), turn, |to| line.command("path.setStroke", json!({ "width": width(to) })));
+        }
+    }
 }
 
 fn thickness(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {

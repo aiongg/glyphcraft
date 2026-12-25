@@ -112,7 +112,9 @@ impl Spacing {
             // A drawing with nothing in it has no sides.
             let no_sides = fixed || shown.empty;
             let [at_left, at_width, at_right] = three(ui);
-            let rows: [(Field, &str, Icon, Option<f64>, Rect, bool); 3] = [
+            // The field, its name and icon, the value, the room and whether it is off.
+            type SideRow<'a> = (Field, &'a str, Icon, Option<f64>, Rect, bool);
+            let rows: [SideRow<'_>; 3] = [
                 (Field::Left, "Left sidebearing", Icon::SideLeft, left, at_left, no_sides),
                 (Field::Width, "Advance width", Icon::Advance, width, at_width, fixed),
                 (Field::Right, "Right sidebearing", Icon::SideRight, right, at_right, no_sides),

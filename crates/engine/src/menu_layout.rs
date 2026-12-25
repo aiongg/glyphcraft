@@ -236,6 +236,7 @@ const GLYPH: &[Entry] = &[
 
 const PATH: &[Entry] = &[
     Row("path.tidyUpPaths"),
+    Row("path.simplify"),
     Row("path.removeOverlap"),
     Row("path.correctPathDirection"),
     Row("path.reverseContours"),
@@ -342,6 +343,7 @@ const VIEW: &[Entry] = &[
     Row("view.zoomIn"),
     Row("view.zoomOut"),
     Row("view.zoomToActiveLayer"),
+    Row("view.fitAllLines"),
     Row("view.zoomToActualSize"),
     Line,
     Menu("Nodes", &[Row("view.showNodesInForeground"), Row("view.showNodesInBackground"), Row("view.showExtraNodes"), Line, Row("view.showIndexes")]),

@@ -28,6 +28,7 @@ pub mod grid;
 pub mod joins;
 pub mod left;
 pub mod menu;
+pub mod new;
 pub mod pane;
 pub mod rename;
 pub mod rules;
@@ -47,6 +48,7 @@ use self::add::Source;
 use self::data::{Known, Plan, Set, Showing, Sort, Wish};
 use self::grid::{Caption, Grid, Hit, How, SIZES, Style, USUAL, Way};
 use self::table::{Col, Extra, Table};
+use super::frame::one;
 use super::kit::panel::{self, Button, IconButton, List, MenuRow, Number, Segment, Slider, Turn};
 use super::kit::{self, Icon};
 use super::properties::{Of, Properties, Thing};
@@ -260,6 +262,8 @@ pub struct Glyphs {
     sent: bool,
     /// The path of the set that is moving to the other shelf.
     moving: Option<Vec<String>>,
+    /// The glyphs that were just added, to be chosen and brought into view.
+    arrived: Vec<Arc<str>>,
     /// How many more passes read the own sets again, and whether a dialog was open.
     own_due: u8,
     dialog: bool,
@@ -310,6 +314,7 @@ impl Default for Glyphs {
             seen: None,
             sent: false,
             moving: None,
+            arrived: Vec::new(),
             own_due: OWN_DUE,
             dialog: false,
             focus_find: false,
@@ -655,6 +660,14 @@ impl Glyphs {
 
     /// Takes over what was chosen elsewhere: the letter of the window, or the selection a command made.
     fn follow(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) {
+        let arrived = std::mem::take(&mut self.arrived);
+        if let Some(first) = arrived.first().cloned() {
+            // Laid for the font as it is now, so that only a set that hides the glyph is cleared.
+            self.lay(width, cx, words, kinds);
+            self.reveal(&first, width, cx, words, kinds);
+            self.choose(arrived, &first, cx);
+            return;
+        }
         let focus = Arc::clone(&cx.focus.glyph);
         if self.sent {
             // The letter is taken over without leaving the list; [`Glyphs::enter_set`] goes to one the list has.
@@ -1274,7 +1287,8 @@ impl Place for Glyphs {
         self.open.take().is_some()
     }
 
-    fn typed(&mut self, ui: &Ui, typed: char, cx: &mut PlaceCx<'_>) -> bool {
+    fn typed(&mut self, ui: &Ui, text: &str, _: bool, cx: &mut PlaceCx<'_>) -> bool {
+        let Some(typed) = one(text) else { return false };
         let now = ui.input(|i| i.time);
         let run = self.goes_on(now);
         let finds = self.open.is_none() && if run.is_some() { goes_in_name(typed) } else { findable(typed) };
@@ -1322,7 +1336,8 @@ impl Place for Glyphs {
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         self.own_due = OWN_DUE;
         let moving = self.moving.take_if(|_| tag == "moved");
-        if tag == "dialog" {
+        // A changed set that moves to the other shelf keeps its dialog until the answer: refused, the rules are still there.
+        if tag == "dialog" || (tag == "moved" && matches!(self.open, Some(dialog::Open::Smart(_)))) {
             self.dialog_answer(out, cx);
         }
         let Ok(reply) = out else { return };
@@ -1347,7 +1362,10 @@ impl Place for Glyphs {
                     cx.say(fill(&fill(words.usual_name.as_str(), "name", name), "typed", typed));
                 }
             }
-            "made" => self.say_added(reply, cx),
+            "made" => {
+                self.say_added(reply, cx);
+                self.arrived = reply.get("added").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(Arc::from).collect();
+            }
             "open" => {
                 self.say_added(reply, cx);
                 let added: Vec<&str> = reply.get("added").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();

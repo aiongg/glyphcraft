@@ -293,8 +293,8 @@ craft::ui::words! {
 }
 
 /// The commands whose reply lists, under `incompatible`, the glyphs the run left incompatible across masters.
-const REPORTS_INCOMPATIBLE: [&str; 4] =
-    ["path.tidyUpPaths", "path.tidyUpPathsForAllMasters", "path.roundCoordinates", "path.roundCoordinatesForAllMasters"];
+const REPORTS_INCOMPATIBLE: [&str; 5] =
+    ["path.tidyUpPaths", "path.tidyUpPathsForAllMasters", "path.simplify", "path.roundCoordinates", "path.roundCoordinatesForAllMasters"];
 /// Most glyph names a status notice spells out.
 pub(super) const MAX_NOTICE_NAMES: usize = 20;
 

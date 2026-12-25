@@ -39,7 +39,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         if edit.tool_on().is_some_and(|tool| tool.types()) {
             cx.uses_middle(ui.ctx());
         }
-        edit.tool(|tool, canvas| tool.pick(&name, canvas, cx));
+        edit.pick(&name, cx);
     }
 }
 

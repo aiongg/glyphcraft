@@ -55,13 +55,15 @@ impl Same {
 }
 
 type Names = Rc<Vec<Arc<str>>>;
+/// The similar glyphs, with the font, the glyph and the choice they were read for.
+type Similar = (Arc<Font>, Arc<str>, (Same, usize), Names);
 
 /// What the sections keep from pass to pass.
 #[derive(Default)]
 pub(crate) struct Kin {
     same: Same,
     users: Option<(Arc<Font>, Arc<str>, Names)>,
-    similar: Option<(Arc<Font>, Arc<str>, (Same, usize), Names)>,
+    similar: Option<Similar>,
     /// All of them show, of this glyph: those built from it, the similar ones.
     whole: [Option<Arc<str>>; 2],
 }

@@ -1,6 +1,6 @@
 //! What a tool asks the shell to do, and what it asks the canvas to draw.
 
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{BezPath, Point};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -106,7 +106,7 @@ pub enum OverlayKind {
     NewNode,
     /// The Eraser with nothing under it.
     Eraser,
-    /// The Eraser over something it takes out, and the nodes it has taken so far.
+    /// The Eraser over something it takes out, and the area it takes out.
     Erases,
     /// A handle a drawing tool is pulling out, with its line to the node.
     DrawHandle,
@@ -140,6 +140,12 @@ pub enum Overlay {
         kind: OverlayKind,
         points: Vec<Point>,
     },
+    /// The inside of closed contours, by the nonzero rule. They may overlap.
+    Area {
+        kind: OverlayKind,
+        #[serde(serialize_with = "as_svg")]
+        path: BezPath,
+    },
     Line {
         kind: OverlayKind,
         from: Point,
@@ -160,6 +166,10 @@ pub enum Overlay {
         at: Point,
         text: String,
     },
+}
+
+fn as_svg<S: serde::Serializer>(path: &BezPath, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_str(&path.to_svg())
 }
 
 /// `v` rounded to a whole number for a drag badge, without a sign on zero.

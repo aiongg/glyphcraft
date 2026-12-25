@@ -15,9 +15,7 @@ use super::super::frame::own_tabs;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
-use crate::places::kit::panel::{
-    Button, IconButton, MenuRow, Number, Section, Segment, Turn, body, buttons, one, pair, popover, row, segments, shut, tabs_over,
-};
+use crate::places::kit::panel::{Button, IconButton, MenuRow, Number, Section, Segment, Turn, body, buttons, one, pair, row, segments, tabs_over};
 use crate::places::properties::arrange::{self, ArrangeWords, To, reach, with};
 use crate::places::properties::hand::{Hand, batch, step};
 use crate::places::tokens::part;
@@ -72,9 +70,6 @@ craft::ui::words! {
         clean_up: "glyphcraftTransformPanel.cleanUp" = "Clean up";
         extremes: "glyphcraftTransformPanel.extremes" = "Add Extremes";
         simplify_path: "glyphcraftTransformPanel.simplifyPath" = "Simplify Path…";
-        /// In the popover of that button: how far the outline may change, and the button that does it.
-        tolerance: "glyphcraftTransformPanel.tolerance" = "Tolerance";
-        simplify: "glyphcraftTransformPanel.simplify" = "Simplify";
         harmonize: "glyphcraftTransformPanel.harmonize" = "Harmonize Curves";
         correct: "glyphcraftTransformPanel.correct" = "Correct Path Direction";
         quadratic: "glyphcraftTransformPanel.quadratic" = "Convert to Quadratic";
@@ -90,8 +85,6 @@ const SCALES: [f64; 5] = [1.0, 5.0, 10.0, 25.0, 50.0];
 const SLANTS: [f64; 5] = [6.0, 8.0, 10.0, 12.0, 15.0];
 /// The largest distance and the largest offset, in units.
 const FAR: f64 = 10_000.0;
-/// The largest tolerance of Simplify, in units.
-const LOOSE: f64 = 100.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Tab {
@@ -111,14 +104,13 @@ pub struct State {
     /// The distance Distribute gives; without one it makes the distances equal.
     distance: Option<f64>,
     offset: f64,
-    tolerance: f64,
     /// What the menu can do with what is selected.
     can: Can,
 }
 
 impl Default for State {
     fn default() -> State {
-        State { tab: Tab::default(), to: To::default(), distance: None, offset: 20.0, tolerance: 1.0, can: Can::default() }
+        State { tab: Tab::default(), to: To::default(), distance: None, offset: 20.0, can: Can::default() }
     }
 }
 
@@ -360,24 +352,14 @@ impl State {
         Section::new("transform.cleanUp", words.clean_up.as_str()).show(ui, cx, |ui, cx| {
             let simplify = Button::new(words.simplify_path.as_str()).off(off);
             let (extremes, opener) = beside(ui, Button::new(words.extremes.as_str()).off(off), simplify);
-            let tolerance = &mut self.tolerance;
-            let go = popover(ui, &opener, words.simplify_path.as_str(), part::POPOVER, |ui| {
-                let rect = row(ui, words.tolerance.as_str());
-                if let Some(to) = settled(Number::new(words.tolerance.as_str(), Some(*tolerance)).range(0.0..=LOOSE).show(ui, rect)) {
-                    *tolerance = to;
-                }
-                let rect = one(ui);
-                Button::new(words.simplify.as_str()).main().show(ui, rect).clicked()
-            });
             let rest = [Button::new(words.harmonize.as_str()).off(off), Button::new(words.correct.as_str()).key("Ctrl Shift R").off(off)];
             let rest = buttons(ui, &rest);
             let (Some(chosen), Some(hand)) = (&chosen, hand) else { return };
             if extremes.clicked() {
                 cx.run("path.addExtremes", chosen.clone());
             }
-            if go == Some(true) {
-                shut(ui, &opener);
-                cx.run("path.tidyUpPaths", with(chosen, &json!({ "straighten": self.tolerance })));
+            if opener.clicked() {
+                cx.fire(CommandRef::with_params("path.simplify", chosen.clone()));
             }
             match rest {
                 Some(0) => {

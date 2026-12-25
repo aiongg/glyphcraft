@@ -261,7 +261,7 @@ impl Models {
 
     /// Brings the incompatibility indicators up to date; `projected` is [`Self::project`]'s answer on this pass.
     pub fn project_indicators(&mut self, projected: bool, cx: &mut ProjectCx<'_>) {
-        incompatibility::project(&mut self.compat_scan, &mut self.font_view, &mut self.compatibility, &self.text, projected, cx);
+        incompatibility::project(&mut self.compat_scan, &mut self.font_view, &mut self.compatibility, projected, cx);
     }
 
     /// Brings the Master Compatibility view's lines of the selected nodes up to date.

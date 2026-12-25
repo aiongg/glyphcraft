@@ -7,7 +7,7 @@ use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 use craft_ext::ui::runtime::shown::passes;
 use craft_ext::ui::text::ClickCaret;
-use egui::{Context, Event, Id, Key, Rect, Response, Ui, vec2};
+use egui::{Context, Event, Id, Key, PointerButton, Rect, Response, Ui, vec2};
 
 use super::part;
 use crate::places::tokens::part as panel_part;
@@ -107,6 +107,61 @@ fn keeps(ctx: &Context, has_focus: bool, take: bool) -> bool {
     let (key, pass) = (left_by_menu(ctx), passes(ctx));
     let leaves = || ctx.data(|d| d.get_temp::<u64>(key)).is_some_and(|left| pass.saturating_sub(left) < MENU_LEAVES);
     has_focus && !(take && leaves())
+}
+
+/// A field that had the keyboard in its last pass.
+#[derive(Clone, Copy)]
+struct Held {
+    pass: u64,
+    /// The system gave the keyboard to its window at some time since the field has it: it may have been in another app since.
+    front: bool,
+}
+
+/// Whether the system says that the window of `ui` has the keyboard, and whether it says so of another window of the app.
+fn fronts(ui: &Ui) -> (bool, bool) {
+    let own = ui.ctx().viewport_id();
+    ui.input(|i| {
+        let mut fronts = (false, false);
+        for (window, info) in &i.raw.viewports {
+            if info.focused == Some(true) {
+                if *window == own { fronts.0 = true } else { fronts.1 = true }
+            }
+        }
+        fronts
+    })
+}
+
+/// Where the pass is kept in which [`enter_typed`] was called.
+fn asked() -> Id {
+    Id::unique("places.field.asked")
+}
+
+/// Has the field that has the keyboard, in whatever window, enter what is typed in its next pass and let go of the keyboard. For
+/// a command of the person's that comes past the window, from the menu bar of the Mac: the framework does it for a shortcut. A
+/// command fired beside this call reaches the app at the end of that pass, after what was typed.
+pub fn enter_typed(ctx: &Context) {
+    let pass = passes(ctx);
+    ctx.data_mut(|d| d.insert_temp(asked(), pass));
+    ctx.request_repaint();
+}
+
+/// Ends the typing in the field in `at` where the framework does not: at a right click beside it, once the person goes on in
+/// another window of the app, and for [`enter_typed`]. The thing chosen in such a way shows its own value in the same field, and
+/// what was typed would be entered there. `key` is where [`Held`] of the field is kept; call it before the field, which then
+/// enters its text in this pass. The framework holds a release back to the frame after its press, in every window and for every
+/// button, so no row is chosen yet. Going to another app ends nothing. Gives [`Held::front`] as it is from now on, `None` when
+/// the typing ends.
+fn leave(ui: &Ui, key: Id, at: Rect) -> Option<bool> {
+    let pass = passes(ui.ctx());
+    let Some(held) = ui.data(|d| d.get_temp::<Held>(key)).filter(|held| pass.saturating_sub(held.pass) <= 1) else { return Some(fronts(ui).0) };
+    let beside = ui.input(|i| i.pointer.button_pressed(PointerButton::Secondary) && i.pointer.interact_pos().is_some_and(|to| !at.contains(to)));
+    let (front, other) = fronts(ui);
+    let asked = ui.data_mut(|d| d.remove_temp::<u64>(asked())).is_some_and(|at| pass.saturating_sub(at) <= 1);
+    if asked || beside || (held.front && !front && other) {
+        focus::release_keyboard(ui.ctx());
+        return None;
+    }
+    Some(held.front || front)
 }
 
 /// How much text a field takes and how it stands in it.
@@ -301,11 +356,22 @@ fn show(
             field = field.select_all(true).replace_selection(over);
         }
         let enter = !shape.long() && ui.input(|i| i.key_pressed(Key::Enter));
+        let held = id.with("places.field.held");
+        let front = leave(ui, held, at);
         let out = field.show_at(ui, at);
         let committed = out.events.committed();
         let proposed = Proposed { text: out.events.value().cloned(), ended: committed.is_some() || out.escaped };
         let entered = committed.filter(|t| *t != text).cloned();
         let has_focus = holds(ui, &out.response);
+        let pass = passes(ui.ctx());
+        ui.data_mut(|d| match front.filter(|_| has_focus) {
+            Some(front) => {
+                d.insert_temp(held, Held { pass, front });
+            }
+            None => {
+                d.remove::<Held>(held);
+            }
+        });
         let leaves = escape(ui) && !out.escaped;
         if leaves {
             let_go(ui, has_focus);

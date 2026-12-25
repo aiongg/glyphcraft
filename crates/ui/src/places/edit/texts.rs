@@ -828,15 +828,17 @@ impl Stack {
         old
     }
 
-    /// The texts with all that [`Stack::read`] takes.
+    /// The texts with all that [`Stack::read`] takes. The offered one is among them as words nobody wrote.
     pub fn saved(&self) -> Value {
-        json!({ "texts": self.texts().map(Text::saved).collect::<Vec<_>>() })
+        let offered = self.strip.iter().map(|offer| Text { given: true, ..offer.text.clone() }.saved());
+        json!({ "texts": self.mine.iter().map(|text| text.saved()).chain(offered).collect::<Vec<_>>() })
     }
 
-    /// The person's texts as a font or a window keeps them: words nobody wrote are left out beside a text somebody did.
+    /// The person's texts as a font or a window keeps them: words nobody wrote are left out beside a text somebody did, and
+    /// an offered text always.
     pub fn kept(&self) -> Value {
-        let all = self.texts().all(|text| text.given);
-        let texts = self.texts().filter(|text| all || !text.given).map(Text::saved);
+        let all = self.is_given();
+        let texts = self.mine.iter().filter(|text| all || !text.given).map(|text| text.saved());
         json!({ "texts": texts.collect::<Vec<_>>() })
     }
 

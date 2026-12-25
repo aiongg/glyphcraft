@@ -170,7 +170,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ("autohint.tt.run", "ttfautohint, truetype hinting"),
     ("glyph.addImage", "place image, scan, picture, background image, tracing template"),
     ("glyph.autotraceImage", "trace, vectorize, scan, image trace"),
-    ("path.tidyUpPaths", "simplify, clean up, remove redundant points, delete extra nodes"),
+    ("path.tidyUpPaths", "clean up, remove redundant points, delete extra nodes"),
+    ("path.simplify", "smooth, fewer nodes, reduce points, delete extra nodes"),
     ("path.removeOverlap", "merge overlaps, merge contours, union, unite, weld, pathfinder add, combine shapes, boolean"),
     ("path.correctPathDirection", "contour direction, winding, fill rule, counter filled"),
     ("path.reverseContours", "reverse direction, flip direction, cut out, hole"),
@@ -228,7 +229,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ("tableViewer.show", "ttx, inspect font file, opentype tables"),
     ("app.settings", "preferences, options, configuration"),
     ("document.showNext", "next font, switch font"),
-    ("view.zoomToActiveLayer", "fit in window, fit glyph, whole line, whole word, show all"),
+    ("view.zoomToActiveLayer", "fit in window, fit glyph"),
+    ("view.fitAllLines", "whole line, whole word, show all, fit text"),
     ("view.zoomToActualSize", "100%, actual pixels"),
 ];
 

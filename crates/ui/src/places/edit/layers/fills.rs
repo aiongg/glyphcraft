@@ -8,7 +8,7 @@ use egui::{Mesh, Rect, Ui, pos2};
 use glyphcraft_engine::color::Rgba;
 use glyphcraft_engine::color::layers::{ColorLayerKind, kind};
 use glyphcraft_engine::color::palette::FOREGROUND_INDEX;
-use glyphcraft_model::{Color, ColorStop, Dimension, GradientKind, Layer, Path, Shape, ShapeAttrs};
+use glyphcraft_model::{Color, ColorStop, Dimension, Glyph, GradientKind, Layer, Path, Shape, ShapeAttrs};
 use serde_json::{Value, json};
 
 use super::step;
@@ -18,6 +18,9 @@ use crate::places::tokens::Look;
 
 /// The furthest a gradient reaches, in sizes of its path (the limit of the commands).
 const FAR: f64 = 1000.0;
+
+/// How far a part of a color can be off for being written in one byte, here and in the most opaque color beside it.
+const WRITTEN: f64 = 1.01 / 255.0;
 
 /// How paths are filled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +113,44 @@ fn opacity(attrs: &ShapeAttrs) -> f64 {
         None => fill(attrs).into_iter().collect(),
     };
     fills.iter().chain(&stroke(attrs)).map(alpha).fold(0.0, f64::max)
+}
+
+/// A color and where it belongs: the path, what of it (the fill, a stop of its gradient or the stroke) and the place of the
+/// stop.
+type Part = ((usize, u8, f64), Color);
+
+fn colors(layer: &Layer) -> Vec<Part> {
+    let mut all = Vec::new();
+    for (i, path) in paths(layer) {
+        let attrs = &path.info.attrs;
+        match &attrs.gradient {
+            Some(gradient) => all.extend(gradient.stops.iter().map(|s| ((i, 1, s.offset.clamp(0.0, 1.0)), s.color))),
+            None => all.extend(fill(attrs).map(|color| ((i, 0, 0.0), color))),
+        }
+        all.extend(stroke(attrs).map(|color| ((i, 2, 0.0), color)));
+    }
+    all
+}
+
+/// The layer of `strong` that `layer` is when it is made paler: the same colors, all less opaque by one factor, as near as
+/// they are written.
+fn paler<'a>(layer: &Layer, strong: &'a Glyph) -> Option<&'a Layer> {
+    let from = strong.layers.iter().find(|l| l.id == layer.id)?;
+    let (now, before) = (colors(layer), colors(from));
+    let most = |all: &[Part]| all.iter().map(|(_, color)| alpha(color)).fold(0.0, f64::max);
+    let (is, was) = (most(&now), most(&before));
+    if now.len() != before.len() || was <= 0.0 || is > was + WRITTEN {
+        return None;
+    }
+    let near = |a: f64, b: f64| (a - b).abs() <= WRITTEN;
+    let hue = |a: &Color, b: &Color| match (a, b) {
+        (Color::Rgba([r, g, b, _]), Color::Rgba([r2, g2, b2, _])) => near(*r, *r2) && near(*g, *g2) && near(*b, *b2),
+        (Color::Palette { index: a, .. }, Color::Palette { index: b, .. }) => a == b,
+        _ => false,
+    };
+    let same =
+        |((at, a), (old, b)): (&Part, &Part)| (at.0, at.1) == (old.0, old.1) && near(at.2, old.2) && hue(a, b) && near(alpha(a), alpha(b) * is / was);
+    now.iter().zip(&before).all(same).then_some(from)
 }
 
 /// The paths of `layer`, with their places among its shapes.
@@ -255,10 +296,18 @@ impl<'a> Fills<'a> {
         self.shown().map(opacity).fold(0.0, f64::max)
     }
 
+    /// Whether every layer is that of `strong` made paler.
+    pub fn pales(&self, strong: &Glyph) -> bool {
+        self.layers.iter().all(|layer| paler(layer, strong).is_some())
+    }
+
     /// Makes the layer as opaque as `to`, 0 to 1: its colors keep their proportions, so what is paler than others stays paler.
-    pub fn fade(&self, to: f64) -> Vec<Value> {
+    /// Near 0 the colors don't tell their proportions any more, so a layer that is one of `strong` made paler counts from
+    /// that one.
+    pub fn fade(&self, to: f64, strong: &Glyph) -> Vec<Value> {
         let mut steps = Vec::new();
         for layer in &self.layers {
+            let layer = paler(layer, strong).unwrap_or(layer);
             let most = paths(layer).map(|(_, path)| opacity(&path.info.attrs)).fold(0.0, f64::max);
             let faded = |color: Color| with_alpha(color, if most > 0.0 { alpha(&color) / most * to } else { to });
             for (i, path) in paths(layer) {

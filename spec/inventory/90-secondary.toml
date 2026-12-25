@@ -3713,6 +3713,18 @@ status = "inferred"
 origin = "fontforge"
 
 [[panel]]
+id = "dialog.simplifyPath"
+label = "Simplify Path"
+location = "dialog"
+controls = ["Smoothing slider"]
+area = "path-ops"
+milestone = "M3"
+summary = "Options dialog of Simplify Path, previewed live, opened from the Path menu and from the panel Transform. Our own."
+ref = "Edit View › Pencil Tool"
+status = "inferred"
+own = true
+
+[[panel]]
 id = "dialog.filterChangeXHeight"
 label = "Change x-Height"
 location = "dialog"

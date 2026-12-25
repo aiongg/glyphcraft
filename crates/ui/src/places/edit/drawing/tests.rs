@@ -811,6 +811,7 @@ fn an_accent_that_is_not_drawn_is_a_small_sign_and_the_message_opens_it() {
 fn the_list_of_components_is_called_as_its_button() {
     let mut t = high("n");
     tap(&mut t, "Add Component");
-    let picker = t.app.view.components.picker.as_ref().unwrap();
-    assert_eq!(picker.title.as_deref(), Some("Add Component"));
+    t.frames(3);
+    let all = t.ok("ui.elements", json!({"prefix": "Add Component"}));
+    assert!(all["elements"].as_array().unwrap().iter().any(|e| e["role"] == "dialog" && e["label"] == "Add Component"), "{all}");
 }

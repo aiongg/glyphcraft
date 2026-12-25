@@ -1,8 +1,8 @@
 //! The field for a number, and the slider with its field.
 //!
 //! At rest a field is a face one drags to change the number, everywhere the same way. A click or Tab opens it for typing:
-//! then it is craft's own field, with its caret, selection, input method and edit menu. Enter, Tab or a press elsewhere
-//! enter what is typed, Escape gives it up.
+//! then it is craft's own field, with its caret, selection, input method and edit menu. Enter, Tab, a press
+//! elsewhere with either button and going on in another window of the app enter what is typed, Escape gives it up.
 
 use std::ops::RangeInclusive;
 
@@ -64,6 +64,8 @@ pub struct Number<'a> {
     bad: bool,
     quiet: Option<Color32>,
     relative: bool,
+    still: bool,
+    more: &'a [&'a str],
 }
 
 impl<'a> Number<'a> {
@@ -85,6 +87,8 @@ impl<'a> Number<'a> {
             bad: false,
             quiet: None,
             relative: false,
+            still: false,
+            more: &[],
         }
     }
 
@@ -184,6 +188,18 @@ impl<'a> Number<'a> {
         number(text.trim().strip_suffix(self.unit).unwrap_or(text).trim().trim_end_matches(['%', '°']))
     }
 
+    /// For a field that lies over something one drags on: a drag does not change the number.
+    #[must_use]
+    pub fn still(self) -> Self {
+        Number { still: true, ..self }
+    }
+
+    /// Rows at the end of the list of common values ([`Number::show_more`]).
+    #[must_use]
+    pub fn more(self, more: &'a [&'a str]) -> Self {
+        Number { more, ..self }
+    }
+
     fn checked(&self, value: f64) -> f64 {
         let (low, high) = self.range;
         let power = 10_f64.powi(i32::try_from(self.decimals).unwrap_or(0));
@@ -211,6 +227,13 @@ impl<'a> Number<'a> {
     /// Shows it in `rect`.
     pub fn show(self, ui: &mut Ui, rect: Rect) -> Option<Turn<f64>> {
         self.show_text(ui, rect).0
+    }
+
+    /// [`Number::show`], and which row of [`Number::more`] was picked.
+    pub fn show_more(self, ui: &mut Ui, rect: Rect) -> (Option<Turn<f64>>, Option<usize>) {
+        let id = ui.scope_id().with(("panel.number", self.name)).with("more");
+        let turn = self.show(ui, rect);
+        (turn, ui.data_mut(|d| d.remove_temp::<usize>(id)))
     }
 
     /// [`Number::show`], and what was entered when it is not a number: a formula such as `= n + 10`.
@@ -300,7 +323,7 @@ impl<'a> Number<'a> {
     }
 
     fn resting(&self, ui: &mut Ui, rect: Rect, id: Id, phase: Option<Phase>) -> Option<Turn<f64>> {
-        let response = ui.interact(rect, id, Sense::click_and_drag());
+        let response = ui.interact(rect, id, if self.still { Sense::click() } else { Sense::click_and_drag() });
         let mut shown = self.value;
         let mut turn = None;
         let mut next = phase;
@@ -344,7 +367,7 @@ impl<'a> Number<'a> {
         let arrows = if over && !dragging { self.arrows_at(ui, rect) } else { None };
         self.face(ui, rect, &response, shown, (over, arrows));
         if over {
-            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+            ui.ctx().set_cursor_icon(if self.still { CursorIcon::Text } else { CursorIcon::ResizeHorizontal });
         }
         if let Some(at) = arrows {
             turn = self.arrows(ui, at, id).map(Turn::Put).or(turn);
@@ -457,8 +480,12 @@ impl<'a> Number<'a> {
             let words = if self.unit.is_empty() { self.written(*v) } else { format!("{} {}", self.written(*v), self.unit) };
             Entry::new(nth, words).checked(self.value == Some(*v))
         };
-        let entries: Vec<Entry<usize>> = self.common.iter().enumerate().map(entry).collect();
+        let mut entries: Vec<Entry<usize>> = self.common.iter().enumerate().map(entry).collect();
+        entries.extend(self.more.iter().enumerate().map(|(nth, words)| Entry::new(self.common.len() + nth, words.to_string())));
         let nth = picked(Menu::new(self.name.to_string()).opened_by(&response, Trigger::Click).pick(ui, &entries).picked, ui)?;
+        if let Some(more) = nth.checked_sub(self.common.len()) {
+            ui.data_mut(|d| d.insert_temp(id.with("more"), more));
+        }
         self.common.get(nth).copied().filter(|v| Some(*v) != self.value)
     }
 }
@@ -501,7 +528,7 @@ impl<'a> Slider<'a> {
     fn share(&self, value: f64) -> f64 {
         let (low, high) = self.number.range;
         let share = if self.log && low > 0.0 { (value / low).ln() / (high / low).ln() } else { (value - low) / (high - low) };
-        if share.is_finite() { share.max(0.0).min(1.0) } else { 0.0 }
+        if share.is_finite() { share.clamp(0.0, 1.0) } else { 0.0 }
     }
 
     /// The value at `share` of the track.
@@ -549,7 +576,7 @@ impl<'a> Slider<'a> {
         let mut shown = number.value;
         let mut turn = None;
         let at = response.interact_pointer_pos().filter(|_| to > from);
-        let there = at.map(|at| self.at(f64::from((at.x - from) / (to - from)).max(0.0).min(1.0)));
+        let there = at.map(|at| self.at(f64::from((at.x - from) / (to - from)).clamp(0.0, 1.0)));
         if response.dragged() && ui.input(|i| i.key_pressed(Key::Escape)) {
             ui.ctx().stop_dragging();
             turn = Some(Turn::Back);
