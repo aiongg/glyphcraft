@@ -8,6 +8,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::guide_follow::BothGuides;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, ModelError, Shape};
@@ -353,6 +354,18 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     }
 
     if !plan.is_empty() {
+        // The hints and guides of a layer that comes back come with its drawing. Points that come back alone leave the layer
+        // its own, which follow its nodes.
+        let mut done = Renumbered::default();
+        for r in &plan {
+            match r {
+                Revert::Whole { glyph, .. } => glyph.layers.iter().for_each(|l| done.insert_replaced(&glyph.name, &l.id)),
+                Revert::Layers { name, .. } if points.is_none() => {
+                    layer_ids.iter().flatten().for_each(|id| done.insert_replaced(name, id));
+                }
+                Revert::Layers { .. } => {}
+            }
+        }
         s.edit("Revert Glyph", |font| {
             let before = font.clone();
             for r in plan {
@@ -367,6 +380,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
             }
             keep_all_own_values(p.command(), font, &before, &Along::Version(&Version::of_same(&saved)))
         })?;
+        s.hints_renumbered(done);
     }
     let mut out = json!({"reverted": reverted, "unchanged": unchanged, "skipped": skipped});
     if let (Some(warning), Some(o)) = (left_out(&crowded), out.as_object_mut()) {

@@ -1279,7 +1279,7 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     let added: Vec<String> = new_glyphs.iter().map(|g| g.name.clone()).collect();
     with_backups.retain(|n| added.contains(n));
     with_backups.extend(writes.iter().filter(|o| parts.all && o.whole.1).map(|o| o.target.clone()));
-    // The hints of a pasted layer come with its drawing, so they are on their nodes as they are.
+    // The hints and guides of a pasted layer come with its drawing, so they are on their nodes as they are.
     let mut done = Renumbered::default();
     let notes = s.edit("Paste Special", |font| {
         let both = BothGuides::of(font);
@@ -1291,8 +1291,7 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
                 notes.push(json!({"glyph": o.target, "reason": reason}));
             }
             for layer in g.layers.iter().filter(|l| parts.all || (parts.active_layer && l.id == shown)) {
-                done.insert(&o.target, &layer.id, LayerSide::Foreground);
-                done.insert(&o.target, &layer.id, LayerSide::Background);
+                done.insert_replaced(&o.target, &layer.id);
             }
         }
         insert_by_sort_key(font, &data, new_glyphs)?;
