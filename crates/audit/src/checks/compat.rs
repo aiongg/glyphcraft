@@ -332,6 +332,13 @@ impl<'f> Leaders<'f> {
         }
         out
     }
+
+    /// The same layers and those they follow, each with the layer it is compared with, which stands before it; `None` for
+    /// the first of them.
+    pub fn compared<'a>(&'a self, glyph: &'a Glyph) -> Vec<(&'a Layer, Option<&'a Layer>)> {
+        let parts = participants(self.font, glyph, &self.tree, &self.space);
+        parts.iter().map(|part| (part.layer, part.parent.and_then(|p| parts.get(p)).map(|p| p.layer))).collect()
+    }
 }
 
 /// How a layer is named in messages: the master's name for a master layer, else the layer's.
@@ -895,7 +902,8 @@ fn start_point(g0: &[Item], g1: &[Item], ix: usize, tolerance: f64, matching: &[
     let turned = (area != 0.0 && other != 0.0).then_some((area < 0.0) != (other < 0.0));
     let least = |costs: &[f64]| {
         let ways = ib.rots.iter().map(|rot| rot.0);
-        let allowed: Vec<f64> = costs.iter().zip(ways).map(|(cost, way)| if turned.is_none_or(|t| t == way) { *cost } else { f64::INFINITY }).collect();
+        let allowed: Vec<f64> =
+            costs.iter().zip(ways).map(|(cost, way)| if turned.is_none_or(|t| t == way) { *cost } else { f64::INFINITY }).collect();
         argmin(&allowed).filter(|(_, cost)| cost.is_finite())
     };
     let first = costs(&ia.fwd, &ib.fwd, &ib.rev);

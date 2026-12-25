@@ -80,6 +80,28 @@ impl Drawn {
 /// A place on the axes, as a key.
 type At = Vec<u64>;
 
+/// What a weight stands for: its place on the axes, its drawing and the masters it blends. What a place remembers of the
+/// weight one looks at is kept with it and holds while it is equal. The place in the row, [`View::weight`], does not do for
+/// that: once the row stands elsewhere on a further axis, another weight has it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct WeightKey {
+    location: At,
+    drawn: Option<String>,
+    blend: Vec<(String, u64)>,
+}
+
+impl WeightKey {
+    pub fn of(weight: &Weight) -> WeightKey {
+        // 0 and -0 are one place.
+        let bits = |v: f64| (v + 0.0).to_bits();
+        WeightKey {
+            location: weight.location.iter().map(|v| bits(*v)).collect(),
+            drawn: weight.drawn.clone(),
+            blend: weight.blend.iter().map(|(master, part)| (master.clone(), bits(*part))).collect(),
+        }
+    }
+}
+
 struct Kept {
     drawn: Rc<Drawn>,
     /// The glyph and every glyph it is made of.
@@ -249,6 +271,11 @@ impl View {
         self.doc.weights.get(self.weight)
     }
 
+    /// What the weight stands for, to remember something with.
+    pub fn key(&self) -> WeightKey {
+        self.weight().map(WeightKey::of).unwrap_or_default()
+    }
+
     /// The same font at another weight.
     pub fn at(&self, weight: usize) -> View {
         View { weight, ..self.clone() }
@@ -306,7 +333,7 @@ impl View {
         let Some(index) = &self.doc.kerning else { return 0.0 };
         let Some(reads) = self.doc.order.reads(left, right) else { return 0.0 };
         let of = |master: &str| index.lookup(reads.direction, master, reads.first, reads.second).ok().flatten().map_or(0.0, |a| a.value);
-        weight.blend.iter().map(|(master, part)| of(master) * part).sum()
+        weight.blended(of)
     }
 
     /// Font units per em, at least 1.
@@ -328,5 +355,28 @@ impl View {
         let (kind, or) = if small { (metric::X_HEIGHT, 0.5) } else { (metric::CAP_HEIGHT, 0.7) };
         let high = self.level(kind, or);
         if high > 0.0 { high } else { or * self.em() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::places::shared::weights::Beside;
+    use crate::places::testing::two_axes;
+
+    /// Light has the first place in the row at every breadth.
+    #[test]
+    fn a_weight_has_another_key_at_another_stop_and_keeps_it_through_an_edit() {
+        let mut s = two_axes();
+        let key = |s: &mut Session, breadth: f64| {
+            let doc = Doc::read_at(s, None, &Beside::from([("wdth".to_string(), breadth)])).unwrap();
+            View { doc, weight: 0, store: Rc::default() }.key()
+        };
+        let [wide, narrow] = [100.0, 75.0].map(|breadth| key(&mut s, breadth));
+        assert_ne!(wide, narrow);
+        s.execute("spacing.setWidth", &serde_json::json!({"glyphs": ["n"], "value": 600})).unwrap();
+        assert_eq!([100.0, 75.0].map(|breadth| key(&mut s, breadth)), [wide, narrow]);
     }
 }

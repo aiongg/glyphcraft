@@ -93,7 +93,7 @@ craft::ui::words! {
         picture: "glyphcraftRules.picture" = "Background image";
         grouped: "glyphcraftRules.grouped" = "Kerning group";
         paired: "glyphcraftRules.paired" = "Kerning pairs";
-        blends: "glyphcraftRules.blends" = "Compatible masters";
+        blends: "glyphcraftRules.blends" = "Masters match";
         special: "glyphcraftRules.special" = "Special layers";
         mark: "glyphcraftRules.mark" = "Label";
         layer_mark: "glyphcraftRules.layerMark" = "Master label";

@@ -43,6 +43,9 @@ const LAYER_TARGETS: &[TargetKind] = &[TargetKind::Glyphs, TargetKind::Layer];
 /// glyphs and layers. Past it the command fails and changes nothing.
 pub const MAX_STEM_FILTER_WORK: usize = 1_000_000_000;
 
+/// Why Change Weight left a drawing as it was.
+const NO_ROOM: &str = "its strokes and counters have no room for the change";
+
 /// Most components of a layer that are looked at beside its paths.
 const MAX_PARTS: usize = 1_000;
 
@@ -63,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Change Weight…",
             ["Filter"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], amount: units (how much thicker every stem gets; negative thins, within ±1000), method?: \"auto\" (default: cjk for CJK, Hangul and kana characters, else lcg) | \"lcg\" (keep the zones: letter heights stay) | \"cjk\" (only expand) | \"custom\" (lcg with the given zones), zones?: {bottom: y, top: y, serifHeight?: units} (default: the baseline, the x-height for lowercase and the cap height for the rest, serif height 0), counters?: \"auto\" (default: retain with lcg, squish with cjk) | \"squish\" (counters shrink, the width stays) | \"retain\" (counters keep their widths, the glyph gets wider), cleanup?: bool (remove overlaps after, default false)} thickens or thins the outline; with counters retain, unlocked anchors and unaligned components move across with the stems, and heights stay → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], amount: units (how much thicker every stem gets; negative thins, within ±1000), horizontal?: units (how much thicker horizontal strokes get, default `amount`; a leaning stroke gets something between the two), method?: \"auto\" (default: cjk for CJK, Hangul and kana characters, else lcg) | \"lcg\" (keep the zones: letter heights stay) | \"cjk\" (only expand) | \"custom\" (lcg with the given zones), zones?: {bottom: y, top: y, serifHeight?: units} (default: the baseline, the x-height for lowercase and the cap height for the rest, serif height 0), counters?: \"auto\" (default: retain with lcg, squish with cjk) | \"squish\" (counters shrink, the width stays) | \"retain\" (counters keep their widths, the glyph gets wider), cleanup?: bool (remove overlaps after, default false)} thickens or thins the outline; with counters retain, unlocked anchors and unaligned components move across with the stems, and heights stay. No edge takes more than a part of the counter or the stroke in front of it, so small counters stay open and thin strokes stay whole. A drawing that would still cross itself or close up gets three, two or one quarter of the change, else none, and is named in `limited` with that share → {glyphs: [changed], skipped: [{glyph, layer?, reason}], limited?: [{glyph, layer, share: 0 to 0.75}]}",
             has_doc,
             change_weight
         )
@@ -100,6 +103,8 @@ struct Cx<'a> {
     unicode: Option<u32>,
     width: f64,
     grid: f64,
+    /// Units per em.
+    em: f64,
     /// The layer has components and no paths: the contours are what the components draw.
     composite: bool,
     /// The paths with the components that touch them, when some do.
@@ -115,11 +120,13 @@ struct Change {
     stems: usize,
     /// Where anchors and component offsets go.
     map: PositionMap,
+    /// The part of the change the drawing had room for.
+    share: f64,
 }
 
 impl Change {
     fn moved(contours: Vec<Contour>) -> Self {
-        Self { contours, width_change: 0.0, rebuilt: false, stems: 0, map: PositionMap::Stay }
+        Self { contours, width_change: 0.0, rebuilt: false, stems: 0, map: PositionMap::Stay, share: 1.0 }
     }
 }
 
@@ -219,11 +226,13 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
         scope.glyphs.iter().map(|g| (g.clone(), font.glyph(g).and_then(|g| g.unicodes.first().copied()))).collect();
     let angles = super::filter::glyph_angles(font, &scope);
     let step = grid(font);
+    let em = f64::from(font.units_per_em);
     let both = BothGuides::of(font);
     // Components are measured and their alignment read as the font was before the run.
     let before = Arc::clone(&s.doc()?.font);
     let carries = p.command() != "filter.adjustStems";
     let mut stems = 0usize;
+    let mut limited: Vec<Value> = Vec::new();
     let mut work = MAX_STEM_FILTER_WORK;
     let (mut done, mut current) = (0usize, String::new());
     let out = s.edit(label, |font| {
@@ -251,6 +260,7 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
                 unicode: unicodes.get(name).copied().flatten(),
                 width: layer.width,
                 grid: step,
+                em,
                 composite,
                 whole: if composite { None } else { with_parts(&before, layer, &contours) },
             };
@@ -263,6 +273,12 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
                 )));
             }
             let Some(mut change) = change else { return Ok(Some("no stem matched".into())) };
+            if change.share < 1.0 && !composite {
+                limited.extend(crate::carried_on::limited(name, &layer.id, change.share));
+                if change.share <= 0.0 {
+                    return Ok(Some(NO_ROOM.into()));
+                }
+            }
             if composite {
                 change.contours.clear();
                 change.rebuilt = false;
@@ -288,6 +304,7 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
     {
         o.insert("stems".into(), json!(stems));
     }
+    crate::carried_on::report(&mut v, limited);
     Ok(v)
 }
 
@@ -325,7 +342,7 @@ fn with_parts(font: &Font, layer: &Layer, contours: &[Contour]) -> Option<Vec<Co
 
 /// The paths of `layer` as contours, the shape index of each, and the (shape, node)
 /// address of every node; a node's tag is its index in that list.
-fn layer_contours(layer: &Layer) -> (Vec<Contour>, Vec<usize>, Vec<(usize, usize)>) {
+pub(crate) fn layer_contours(layer: &Layer) -> (Vec<Contour>, Vec<usize>, Vec<(usize, usize)>) {
     let (mut contours, mut slots, mut sources) = (Vec::new(), Vec::new(), Vec::new());
     for (si, shape) in layer.shapes.iter().enumerate() {
         let Shape::Path(path) = shape else { continue };
@@ -518,6 +535,7 @@ fn is_lowercase(cx: &Cx) -> bool {
 fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("filter.changeWeight", v)?;
     let amount = p.f64("amount")?;
+    let level = p.opt_f64("horizontal")?.unwrap_or(amount);
     let method = p.opt_str("method")?.unwrap_or("auto");
     if !["auto", "lcg", "cjk", "custom"].contains(&method) {
         return Err(p.bad(format!("`method` must be auto, lcg, cjk or custom, got `{method}`")));
@@ -550,7 +568,7 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
             ("squish", _) | ("auto", WeightMethod::Cjk) => CounterMode::Squish,
             _ => CounterMode::Retain,
         };
-        ChangeWeight { amount, method, bottom, top, serif_height, counters, cleanup: cleanup && !cx.composite, grid: cx.grid }
+        ChangeWeight { amount, level, em: cx.em, method, bottom, top, serif_height, counters, cleanup: cleanup && !cx.composite, grid: cx.grid }
     };
     let first = Cx {
         glyph: "",
@@ -558,6 +576,7 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
         unicode: None,
         width: 0.0,
         grid: 0.0,
+        em: 1000.0,
         composite: false,
         whole: None,
     };
@@ -565,7 +584,7 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
     run_layers(s, &p, "Change Weight", |cx, contours, work| {
         let out =
             sf::change_weight_within(contours, cx.whole.as_deref(), &options(cx), work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
-        Ok(Some(Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0, map: out.map }))
+        Ok(Some(Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0, map: out.map, share: out.share }))
     })
 }
 
@@ -597,12 +616,12 @@ fn condense_extend(s: &mut Session, v: &Value) -> Result<Value> {
         width: cx.width,
         grid: cx.grid,
     };
-    let first = Cx { glyph: "", metrics: Metrics::default(), unicode: None, width: 0.0, grid: 0.0, composite: false, whole: None };
+    let first = Cx { glyph: "", metrics: Metrics::default(), unicode: None, width: 0.0, grid: 0.0, em: 1000.0, composite: false, whole: None };
     validate(&p, sf::condense_extend(&[], &options(&first)))?;
     run_layers(s, &p, "Condense / Extend", |cx, contours, work| {
         let out =
             sf::condense_extend_within(contours, cx.whole.as_deref(), &options(cx), work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
-        Ok(Some(Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0, map: out.map }))
+        Ok(Some(Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0, map: out.map, share: out.share }))
     })
 }
 
@@ -617,7 +636,7 @@ fn change_x_height(s: &mut Session, v: &Value) -> Result<Value> {
         |cx: &Cx| ChangeXHeight { from: from.unwrap_or(cx.metrics.x_height), to, serif_height, ascender: cx.metrics.ascender, grid: cx.grid };
     let font = s.font()?;
     let metrics = font.masters.first().map(|m| master_metrics(font, m)).unwrap_or_default();
-    let first = Cx { glyph: "", metrics, unicode: None, width: 0.0, grid: 0.0, composite: false, whole: None };
+    let first = Cx { glyph: "", metrics, unicode: None, width: 0.0, grid: 0.0, em: 1000.0, composite: false, whole: None };
     validate(&p, sf::change_x_height(&[], &options(&first)))?;
     run_layers(s, &p, "Change x-Height", |cx, contours, _| {
         let o = options(cx);

@@ -14,7 +14,7 @@ use crate::places::kit::panel::{self, IconButton, MenuRow};
 use crate::places::kit::{self, Icon, say};
 use crate::places::shared::line::Stage;
 use crate::places::shared::pan;
-use crate::places::shared::store::Drawn as Glyph;
+use crate::places::shared::store::{Drawn as Glyph, View, WeightKey};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, Seen};
 
@@ -85,10 +85,10 @@ impl Reach {
     }
 }
 
-/// The reach of the first cells, group after group, with the cells and the places on the axes they were measured at.
+/// The reach of the first cells, group after group, with the cells and the weights they were measured at.
 pub(super) struct Measured {
     cells: Groups,
-    at: Vec<Vec<f64>>,
+    at: Vec<WeightKey>,
     reach: Rc<Vec<Reach>>,
 }
 
@@ -120,7 +120,7 @@ impl Marks {
     /// How far the first [`MEASURED`] cells reach, worked out once for the cells and the weights that show.
     fn reach(&mut self, cx: &PlaceCx<'_>, known: &Known, groups: &Groups, columns: &[usize]) -> Rc<Vec<Reach>> {
         let views: Vec<_> = columns.iter().map(|weight| cx.view.at(*weight)).collect();
-        let at: Vec<Vec<f64>> = views.iter().filter_map(|view| view.weight()).map(|weight| weight.location.clone()).collect();
+        let at: Vec<WeightKey> = views.iter().map(View::key).collect();
         if let Some(kept) = self.reach.as_ref().filter(|kept| Rc::ptr_eq(&kept.cells, groups) && kept.at == at) {
             return Rc::clone(&kept.reach);
         }

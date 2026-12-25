@@ -17,7 +17,7 @@ use crate::places::PlaceCx;
 use crate::places::edit::drawing::stems;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::order::Flow;
-use crate::places::shared::store::Drawn;
+use crate::places::shared::store::{Drawn, WeightKey};
 use crate::places::tokens::Look;
 use crate::shell::reference_font::Reference;
 
@@ -113,8 +113,8 @@ impl Thing {
     }
 }
 
-/// The glyphs that look like a glyph on the left, on the right and in width, after the font and that glyph.
-type AlikeFor = (Arc<Font>, Arc<str>, Alike);
+/// The glyphs that look like a glyph on the left, on the right and in width, after the font, the weight and that glyph.
+type AlikeFor = (Arc<Font>, WeightKey, Arc<str>, Alike);
 
 /// Glyphs with the same left side, the same right side and the same width.
 pub(super) type Alike = [Vec<Arc<str>>; 3];
@@ -410,14 +410,16 @@ impl Behind {
     pub(super) fn similar(&mut self, cx: &PlaceCx<'_>) -> Alike {
         let doc = &cx.view.doc;
         let held = &cx.focus.glyph;
-        if let Some((font, name, alike)) = &self.similar
+        // In a weight that is drawn: between two of them the outlines come a pass later.
+        let view = cx.view.at(doc.start);
+        let weight = view.key();
+        if let Some((font, at, name, alike)) = &self.similar
             && Arc::ptr_eq(font, &doc.font)
+            && *at == weight
             && name == held
         {
             return alike.clone();
         }
-        // In a weight that is drawn: between two of them the outlines come a pass later.
-        let view = cx.view.at(doc.start);
         let em = view.em();
         let mut found: [Vec<(f64, Arc<str>)>; 3] = Default::default();
         if let Some(own) = shape(&view.get(held), em)
@@ -441,7 +443,7 @@ impl Behind {
             list.sort_by(|a, b| a.0.total_cmp(&b.0));
             list.into_iter().take(SUGGESTED).map(|(_, n)| n).collect::<Vec<_>>()
         });
-        self.similar = Some((Arc::clone(&doc.font), Arc::clone(held), alike.clone()));
+        self.similar = Some((Arc::clone(&doc.font), weight, Arc::clone(held), alike.clone()));
         alike
     }
 }

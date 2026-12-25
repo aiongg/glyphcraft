@@ -145,6 +145,8 @@ struct Press {
     straight: Option<Point>,
     /// Whether something was under the eraser on the way.
     covers: bool,
+    /// Whether letting go now takes something away: on the straight way while there is one.
+    takes: bool,
 }
 
 impl Press {
@@ -165,18 +167,16 @@ impl Press {
         let start = self.start();
         let d = to - start;
         self.straight = straight.then(|| if d.x.abs() >= d.y.abs() { Point::new(to.x, start.y) } else { Point::new(start.x, to.y) });
+        self.takes = self.straight.map_or(self.covers, |end| under.covered_on(rubber, start, end));
         self.straight.unwrap_or(to)
     }
 
     fn erases(&self, cx: &Context<'_>, under: &Under) -> Option<Invocation> {
         let rubber = Rubber::of(cx.settings.options);
-        let (way, covers) = match self.straight {
-            Some(end) => (vec![self.start(), end], under.covered_on(rubber, self.start(), end)),
-            None => (self.way.clone(), self.covers),
-        };
-        if !covers {
+        if !self.takes {
             return None;
         }
+        let way = self.straight.map_or_else(|| self.way.clone(), |end| vec![self.start(), end]);
         let mut params = cx.scene.target();
         if let Some(shapes) = &under.shapes {
             params.insert("shapes".into(), json!(shapes));
@@ -212,7 +212,8 @@ impl Tool for EraseTool {
         match ev.kind {
             PointerKind::Down => {
                 let area = eraser_step(at, at, rubber.tip());
-                self.press = Some(Press { way: vec![at], area, straight: None, covers: under.covered(rubber, at) });
+                let covers = under.covered(rubber, at);
+                self.press = Some(Press { way: vec![at], area, straight: None, covers, takes: covers });
                 out = Output::handled();
             }
             PointerKind::Drag | PointerKind::Up => {
@@ -252,12 +253,12 @@ impl Tool for EraseTool {
 
     fn overlays(&self) -> Vec<Overlay> {
         let Some((rubber, at, on)) = self.shown else { return Vec::new() };
-        let area = self.press.as_ref().map(|press| match press.straight {
-            Some(end) => eraser_step(press.start(), end, rubber.tip()),
-            None => press.area.clone(),
+        let sign = |takes: bool| if takes { OverlayKind::Erases } else { OverlayKind::Eraser };
+        let area = self.press.as_ref().map(|press| {
+            let path = press.straight.map_or_else(|| press.area.clone(), |end| eraser_step(press.start(), end, rubber.tip()));
+            Overlay::Area { kind: sign(press.takes), path }
         });
-        let area = area.map(|path| Overlay::Area { kind: OverlayKind::Erases, path });
-        let ring = Overlay::Polygon { kind: if on { OverlayKind::Erases } else { OverlayKind::Eraser }, points: rubber.outline(at) };
+        let ring = Overlay::Polygon { kind: sign(on), points: rubber.outline(at) };
         area.into_iter().chain([ring]).collect()
     }
 }
@@ -355,9 +356,33 @@ mod tests {
         tool.pointer(&cx, &PointerEvent::new(PointerKind::Down, 0.0, 0.0, NONE));
         tool.pointer(&cx, &PointerEvent::new(PointerKind::Drag, 50.0, 0.0, NONE));
         let shown = tool.overlays();
-        assert!(matches!(&shown[0], Overlay::Area { path, .. } if path.bounding_box().x1 == 60.0), "{shown:?}");
+        assert!(matches!(&shown[0], Overlay::Area { kind: OverlayKind::Erases, path } if path.bounding_box().x1 == 60.0), "{shown:?}");
         assert!(tool.key(&cx, &KeyEvent::press(Key::Escape, NONE)).handled);
         assert!(!tool.busy());
         assert!(tool.pointer(&cx, &PointerEvent::new(PointerKind::Up, 0.0, 0.0, NONE)).actions.is_empty());
+    }
+
+    #[test]
+    fn over_the_edge_of_a_thick_stroke_nothing_shows_as_erased() {
+        let mut layer = layer();
+        if let Drawn::Path(line) = &mut layer.shapes[2] {
+            line.info.attrs.stroke_width = Some(glyphcraft_model::Dimension::Number(100.0));
+        }
+        let scene = Scene::new("A", "m01", &layer);
+        let selection = Selection::new();
+        let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
+        let mut tool = EraseTool::default();
+        // The eraser reaches 20 units; the stroke 50 to each side of its line.
+        for (y, wanted) in [(40.0, OverlayKind::Eraser), (10.0, OverlayKind::Erases)] {
+            tool.pointer(&cx, &PointerEvent::new(PointerKind::Down, 420.0, y, NONE));
+            tool.pointer(&cx, &PointerEvent::new(PointerKind::Drag, 460.0, y, NONE));
+            let shown = tool.overlays();
+            let kinds = shown.iter().map(|o| match o {
+                Overlay::Area { kind, .. } | Overlay::Polygon { kind, .. } => *kind,
+                other => panic!("{other:?}"),
+            });
+            assert_eq!(kinds.collect::<Vec<_>>(), [wanted, wanted], "{y}");
+            tool.cancel();
+        }
     }
 }

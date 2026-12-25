@@ -492,13 +492,20 @@ fn answers(t: &mut TestApp, text: &str) -> Vec<String> {
     all["elements"].as_array().unwrap().iter().filter_map(|e| e["label"].as_str().map(str::to_string)).collect()
 }
 
-/// The spacing commands stand with the tool their keys work in; a kerning command, whose key works in none, shows no key.
+/// The spacing and the kerning commands stand with the tool their keys work in, Spacing and Text. A kerning command whose key
+/// is no arrow works in none and shows no key.
 #[test]
 fn search_shows_only_keys_that_work() {
     let mut t = started();
     let shown = |t: &TestApp, text: &str| t.frames.texts().iter().any(|run| run.text == text);
     let key_of = |shortcut: &str| glyphcraft_engine::shortcuts::display(shortcut, glyphcraft_engine::shortcuts::Platform::here());
-    for (name, shortcut, works) in [("Increase Left Sidebearing", "Ctrl+Left", true), ("Increase Kerning on Left Side", "Ctrl+Alt+Left", false)] {
+    t.ok("engine.execute", json!({"command": "settings.setShortcut", "params": {"command": "kerning.decreaseLeft", "shortcut": "Cmd+Alt+Shift+E"}}));
+    t.frames(2);
+    for (name, shortcut, works) in [
+        ("Increase Left Sidebearing", "Ctrl+Left", true),
+        ("Increase Kerning on Left Side", "Ctrl+Alt+Left", true),
+        ("Decrease Kerning on Left Side", "Cmd+Alt+Shift+E", false),
+    ] {
         assert!(answers(&mut t, name).iter().any(|n| n == name), "{name}");
         assert_eq!(shown(&t, &key_of(shortcut)), works, "{name}");
         key(&mut t, "Escape", json!({}));

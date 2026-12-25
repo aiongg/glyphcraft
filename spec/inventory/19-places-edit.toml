@@ -26,6 +26,14 @@ ref = "docs/ui-canvas.md"
 status = "inferred"
 
 [[behavior]]
+id = "places.edit.unavailable"
+area = "ui-chrome"
+milestone = "M5"
+summary = "While the masters of the held letter don't match, a row over the axes says which styles are unavailable and the first cause, with the part one sees first and its technical name in brackets: The accent ´ (acutecomb) is missing in Bold. It names the master that differs from most of the others, else the one changed last, else both. A button repairs that master in one undo step where the repair is certain, Show opens Compatibility at the glyph and the master, and a small window explains how weights are calculated. The row waits until a drag has ended or a path is closed, and the view does not move when it comes or goes. Where a path begins at another node, runs the other way or stands in another order in a master, and styles are calculated all the same but come out broken, the row calls them distorted. Anchors alone are no cause."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
 id = "places.edit.strip"
 area = "ui-chrome"
 milestone = "M5"
@@ -245,7 +253,15 @@ guesses = ["A letter to look at is shown halfway between the two drawings that d
 id = "places.edit.pairsMany"
 area = "ui-chrome"
 milestone = "M5"
-summary = "In the tab Pairs of the panel Kerning a press holds a pair, Cmd adds or takes out a row and Shift chooses the rows up to one. The list then has the keyboard, whatever tool is on: Up and Down go through the rows, Left and Right and 0 go to every chosen pair at the held weight, Delete takes them out and Alt with Delete does so in every weight. A value dragged or typed (-20, +=5, *0.9) in the field of a chosen row goes to all of them. Copy, Cut, Paste and Select All of the Edit menu act on the rows; Paste asks about pairs with another value. A right click has the same. Each is one undo step. A check marks a pair one has looked at, and the bottom row counts them; a pair one leaves for another is checked too. Add Pair gives a pair that is typed a value of 0."
+summary = "In the tab Pairs of the panel Kerning a press holds a pair, Cmd adds or takes out a row and Shift chooses the rows up to one. The list then has the keyboard, whatever tool is on: Up and Down go through the rows, Left and Right and 0 go to every chosen pair at the held weight, Delete takes them out and Alt with Delete does so in every weight. A value dragged or typed (-20, +=5, *0.9) in the field of a chosen row goes to all of them. Copy, Cut, Paste and Select All of the Edit menu act on the rows; Paste asks about pairs with another value. A right click has the same. Each is one undo step. Each row has a box that checks the pair, and the bottom row counts the checked ones. Return checks the chosen pair and goes to the next one; nothing else checks a pair. Previous Pair, Next Pair and the arrows only move: through the list when the pair was chosen there, along the line when it was chosen on the canvas. Add Pair gives a pair that is typed a value of 0."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.kernCaret"
+area = "ui-chrome"
+milestone = "M5"
+summary = "With the Text tool and the caret between two letters Alt with Left or Right moves the letter after the caret by 1 unit where the arrow points, with Shift by 10, by the rules of the Kerning tool: for the groups or an exception, at the weight of the line, a run of presses as one undo step. The caret stays, and the value stands under the gap until 1.5 seconds after the last press. The keys of the engine's kerning commands work there as well. At the ends of a line and with letters selected these keys do nothing."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 

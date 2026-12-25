@@ -205,7 +205,10 @@ pub fn overlay_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
                     _ => out.push(Shape::closed_line(screen, edge)),
                 }
             }
-            Overlay::Area { path, .. } => out.extend(fill_shapes(cx, path, t.removes.gamma_multiply(ERASES))),
+            Overlay::Area { kind, path } => {
+                let color = if *kind == OverlayKind::Erases { t.removes } else { t.eraser };
+                out.extend(fill_shapes(cx, path, color.gamma_multiply(ERASES)));
+            }
             Overlay::Line { kind, from, to } => {
                 let (a, b) = (to_screen(*from), to_screen(*to));
                 if !(usable(a) && usable(b)) {

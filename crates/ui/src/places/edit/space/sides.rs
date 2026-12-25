@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_geom::expr::Expr;
-use glyphcraft_model::{Font, MAX_COORDINATE, Shape, param_flag};
+use glyphcraft_model::{Font, MAX_COORDINATE, param_flag};
 use glyphcraft_spacing::{Field, derives_metrics, glyph_metric, metrics_source};
 use serde_json::{Value, json};
 
@@ -34,7 +34,7 @@ pub enum Kind {
     /// A mark that sits on a letter or has no width: it is not spaced.
     Mark,
     /// Made of parts that are aligned by themselves: it has the room of the first part.
-    Aligned(String),
+    Aligned(Vec<String>),
     /// A character the font lacks.
     Missing,
 }
@@ -86,11 +86,9 @@ pub fn kind(font: &Font, weight: &Weight, name: &str, stands: bool, mono: bool) 
     if !stands || layer.width <= 0.0 {
         Kind::Mark
     } else if derives_metrics(font, layer) {
-        let base = layer.shapes.iter().find_map(|shape| match shape {
-            Shape::Component(part) => Some(part.glyph.clone()),
-            _ => None,
-        });
-        Kind::Aligned(base.unwrap_or_default())
+        let mut bases = links::bases(font, weight, name).map_or_else(Vec::new, Vec::from);
+        bases.dedup();
+        Kind::Aligned(bases)
     } else if layer.shapes.is_empty() {
         Kind::Empty
     } else if mono {
@@ -237,7 +235,7 @@ pub fn take(base: &Base, weight: &Weight, name: &str, side: Option<Side>, text: 
     };
     let Some((to, key)) = entered.link(on) else { return Taken::Unknown };
     // A letter made of parts follows its base already: what is typed is the difference.
-    if let (Entered::Follow(_, extra), Some(_), Some(parts)) = (&entered, side, links::base(&base.font, weight, name))
+    if let (Entered::Follow(_, extra), Some(side), Some(parts)) = (&entered, side, links::base(&base.font, weight, name, on))
         && *parts == *to.0
         && to.1 == on
     {

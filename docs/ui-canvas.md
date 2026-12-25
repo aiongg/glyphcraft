@@ -226,7 +226,8 @@ brings it in front, from any place, and so do the commands of the other two old 
 panel opens the Kerning Table, the list of the window with panels: it alone has the pairs of text set from top to bottom.
 
 - *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. The
-  check is a mark one sets and takes away; a pair one leaves for another gets it too. A value typed or dragged at one of
+  check is a box one presses; Return checks the chosen pair and goes to the next one (`Kern::check_next`). Previous Pair
+  and Next Pair go through the list when the pair was chosen there, else along the line (`Kern::walk`). A value typed or dragged at one of
   several chosen pairs goes to all of them. A right click also renames the group a pair has its kerning from, everywhere
   or for this pair alone. The menu of the panel has what works on the whole kerning (`tidy.rs`).
 - *Groups* (`group/`): the glyphs without a group and the groups of a side of the glyphs, found by any member, and under
@@ -238,10 +239,18 @@ panel opens the Kerning Table, the list of the window with panels: it alone has 
   shapes allow, and *Pairs* has what the group is kerned with, its exceptions, and a field for every value.
   Delete Group, Join Groups and Groups from Shapes are dialogs (`Kern::group_dialogs`). Each asks the engine what would
   become of the font (`apply: false`) and changes nothing before its button is pressed.
-- *Collisions* (`sheet.rs`) draws the pairs that get the kerning of the held pair, the closest first and those that touch in
-  red. Two letters whose groups are kerned well can still collide when one has an accent; this is where one sees it. A
-  press holds the pair with Kerning on, and Properties makes an exception of it. A brings the tab in front. Of large groups
-  each pass measures some thousand pairs more (`Found::go_on`), and the count grows until all are measured.
+- *Collisions* (`sheet.rs`) draws pairs with their gaps, the closest first and those that touch in red. It looks at every
+  pair of the line in use, at the held pair with all glyphs of both groups, or at every kerned pair of the font with all
+  glyphs of their groups. Two letters whose groups are kerned well can still collide when one has an accent; this is where
+  one sees it. A press holds the pair with Kerning on, in a new line where no line at that weight has it, and Properties
+  makes an exception of it. A brings the tab in front. Of large groups each pass measures some thousand pairs more
+  (`Found::go_on`), and the count grows until all are measured. The font is measured on a thread of its own (`wide.rs`), with
+  a bar and Stop in the bottom row, and again once it stood still after a change. The 50,000 closest pairs are kept
+  (`gaps.rs`).
+
+**Kerning at the caret** (`edit/kern/caret.rs`): with the Text tool Alt and an arrow kern the pair at the caret by the
+rules of the Kerning tool, and so do the keys of the engine's kerning commands. The place asks it before the Text tool
+(`Edit::at_caret`).
 
 **The held pair, in Properties** (`edit/kern/form.rs`, called by `properties/p20_pair.rs`): its value, for each of its
 glyphs whether it is kerned with its group or as an exception, the glyphs of the group, and the exceptions of both groups.
@@ -299,12 +308,21 @@ of another version gives way to the workspace one begins with (`frame/mod.rs`, `
 **While a panel is dragged** nothing about the font is worked out for the panels: they rest until the button comes up
 (`Dock::moving`). Give the dock the same arrangement until it changed, since a clone has it read every panel again.
 
+**Masters that don't match** (`edit/missing.rs`, `shared/missing.rs`): a row over the axes says which styles of the held
+letter are unavailable, the first cause, and has the button that repairs it. `glyphcraft_interp::missing` gives the
+styles and the nearest master, `causes` of `interpolation.checkCompatibility` the cause and the steps of the repair;
+`shared::missing::Watch` picks the master to name and looks only when the letter, a part of it, the masters or the
+styles changed, never during a drag or while a path is open. `Told::distorts` says that the styles can be calculated but
+come out broken, since a path begins elsewhere, runs the other way or stands in another order in a master (`breaks` of
+the cause). Read what it found with `shared::missing::of(ctx, slot, glyph)`; the words are `MissingWords` (`styles`,
+`why`, `style`, `repair`) and, for a part of a glyph, `shared::part_names`. The row lies over the lowest part of the
+paper, so the view does not move.
+
 **Checks** (`edit/checks/`) sorts the results of `audit.run` by the place that repairs them (`Repair::of`, by the group of
 the check). A run works on a copy of the font in a thread of its own (`Checked` in `release/work.rs`) and gives its
 `AuditMemory` to the next one, which examines only the glyphs that changed. The run that the engine keeps for commands and
-agents stays as it is, so Fix and Ignore name checks and letters, never result ids. While the list is closed only the held
-letter is checked, for the sign beside it (`Checks::sign`). Checks of the compiled files take long: they run from the
-menu of the list, and in Export, which shows the number of errors.
+agents stays as it is, so Fix and Ignore name checks and letters, never result ids. Checks of the compiled files take
+long: they run from the menu of the list, and in Export, which shows the number of errors.
 
 Where the system has no windows for them (a browser, full screen), floating panels stand inside the main window. craft's
 dock has no bottom edge, so the row of weights is a part of the frame, which one can only hide.

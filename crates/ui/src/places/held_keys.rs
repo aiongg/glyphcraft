@@ -56,6 +56,9 @@ craft::ui::words! {
         /// The hand does it, not a key.
         drag: "glyphcraftToolKeys.drag" = "Drag";
         new_line: "glyphcraftToolKeys.newLine" = "New line";
+        /// The pair at the caret.
+        kern: "glyphcraftToolKeys.kern" = "Kerning, closer or wider";
+        kern_more: "glyphcraftToolKeys.kernMore" = "Kerning, larger step";
         done: "glyphcraftToolKeys.done" = "Done";
         duplicate_line: "glyphcraftToolKeys.duplicateLine" = "Duplicate the line";
         /// With the Select tool: a line has to be selected.
@@ -83,6 +86,7 @@ craft::ui::words! {
         kern: "glyphcraftScreenKeys.kern" = "Closer or wider";
         large_step: "glyphcraftScreenKeys.largeStep" = "Larger step";
         next_pair: "glyphcraftScreenKeys.nextPair" = "Next pair";
+        check_next: "glyphcraftScreenKeys.checkNext" = "Check and Next Pair";
         /// It takes the place of that glyph of the pair.
         second_member: "glyphcraftScreenKeys.secondMember" = "Next group member, second glyph";
         first_member: "glyphcraftScreenKeys.firstMember" = "Next group member, first glyph";
@@ -169,7 +173,8 @@ const SCREENS: &[Screen] = &[
             ("Shift Tab", |w| &w.first_member),
             ("Del", |w| &w.no_kerning),
             ("=", |w| &w.type_value),
-            ("Enter", |w| &w.type_pair),
+            ("Enter", |w| &w.check_next),
+            ("/", |w| &w.type_pair),
             ("G", |w| &w.groups),
             ("A", |w| &w.collisions),
         ],
@@ -268,7 +273,13 @@ fn keys(id: &str) -> &'static [Row] {
         "scale" => &[("Shift", |w| &w.in_proportion)],
         "measure" => &[("Shift", |w| &w.straight), (CONTROL, |w| &w.no_snapping), ("Ctrl", |w| &w.select), ("Esc", |w| &w.remove_line)],
         "note" => &[("Shift", |w| &w.add), ("Enter", |w| &w.new_line), ("Ctrl Enter", |w| &w.done)],
-        "text" => &[("Enter", |w| &w.new_line), ("Ctrl D", |w| &w.duplicate_line), ("Esc", |w| &w.select)],
+        "text" => &[
+            ("Enter", |w| &w.new_line),
+            ("Ctrl D", |w| &w.duplicate_line),
+            ("Alt \u{2190} \u{2192}", |w| &w.kern),
+            ("Shift Alt \u{2190} \u{2192}", |w| &w.kern_more),
+            ("Esc", |w| &w.select),
+        ],
         "hint" | "interpolate" => &[("Shift", |w| &w.add)],
         "zoom" => &[("Alt", |w| &w.away)],
         _ => &[],

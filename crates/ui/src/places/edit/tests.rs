@@ -655,7 +655,8 @@ fn a_kept_text_keeps_its_size() {
     at_the_upper_left(&mut t);
 }
 
-/// Keys choose by letter, word, line and the whole text, and what is typed takes the place of the choice.
+/// Keys choose by letter, line and the whole text, and what is typed takes the place of the choice. Alt with an arrow leaves
+/// the caret where it is.
 #[test]
 fn keys_select_what_typing_replaces() {
     let after = |keys: &[(&str, serde_json::Value)]| {
@@ -673,8 +674,8 @@ fn keys_select_what_typing_replaces() {
     assert_eq!(after(&[("Home", shift.clone())]), "o");
     assert_eq!(after(&[("a", json!({"cmd": true}))]), "o");
     assert_eq!(after(&[("ArrowLeft", shift.clone()), ("ArrowLeft", shift.clone())]), "hno ho");
-    assert_eq!(after(&[("ArrowLeft", json!({"alt": true}))]), "hno ohnh");
-    assert_eq!(after(&[("ArrowLeft", json!({"alt": true, "shift": true}))]), "hno o");
+    assert_eq!(after(&[("ArrowLeft", json!({"alt": true}))]), "hno hnho");
+    assert_eq!(after(&[("ArrowLeft", json!({"alt": true, "shift": true}))]), "hno hnho");
     assert_eq!(after(&[("Home", json!({"cmd": true}))]), "ohno hnh");
     assert_eq!(after(&[("Home", json!({"cmd": true})), ("End", json!({"cmd": true, "shift": true}))]), "o");
 }
@@ -1691,7 +1692,7 @@ fn the_bar_shows_the_node_the_next_click_adds() {
 }
 
 /// Smoothing in the bar of the Pencil changes the line that was drawn, from the way of the hand, until its nodes are touched;
-/// the thickness there is that of the selected line.
+/// the thickness there and with the pens is that of the selected line.
 #[test]
 fn the_bar_of_the_pencil_changes_the_line_just_drawn() {
     use glyphcraft_engine::model::Path;
@@ -1740,6 +1741,13 @@ fn the_bar_of_the_pencil_changes_the_line_just_drawn() {
     let width = |t: &TestApp| line(t).info.attrs.stroke_width.clone();
     assert_eq!(width(&t), Some(glyphcraft_engine::model::Dimension::Number(36.0)));
     assert_eq!((line(&t).nodes, t.app.tools.options.pencil_stroke), (close.nodes.clone(), 36.0));
+
+    // The bar of a pen has the same field.
+    key(&mut t, "p", json!({}));
+    assert_eq!(tool(&t), "draw");
+    set(&mut t, "Stroke thickness", "50");
+    assert_eq!((width(&t), t.app.tools.options.stroke), (Some(glyphcraft_engine::model::Dimension::Number(50.0)), 50.0));
+    key(&mut t, "n", json!({}));
 
     // A node that was moved ends it: the number is for the next line again.
     let layer = t.app.session.font().unwrap().glyph("n").unwrap().layers[0].id.clone();

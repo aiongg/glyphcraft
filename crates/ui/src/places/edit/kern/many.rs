@@ -14,15 +14,15 @@ use super::super::tool::Tool;
 use super::pairs::Which;
 use super::reading;
 use super::values::{self, Held, Pair};
-use super::{Kern, KernToolWords, fill, locked, tell_between};
+use super::{Kern, KernToolWords, fill, locked, tell_between, typed_by};
 use crate::places::edit::frame::panels::PAIRS;
-use crate::places::shared::store::View;
+use crate::places::shared::store::{View, WeightKey};
 use crate::places::{PlaceCx, Press};
 
 /// A run of arrow presses on several pairs: shown on the canvas, not yet an undo step.
 pub struct Many {
     rows: Rc<Vec<Pair>>,
-    weight: usize,
+    weight: WeightKey,
     /// What it writes, with the values from before it.
     held: Vec<Held>,
     /// How far the second letters went to the right, in units.
@@ -75,7 +75,7 @@ impl Kern {
     /// The second letters of `rows` go `by` units to the right.
     fn move_many(&mut self, by: f64, rows: &Rc<Vec<Pair>>, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         let label = label(rows.len(), words);
-        if !self.many.as_ref().is_some_and(|m| m.weight == cx.view.weight && Rc::ptr_eq(&m.rows, rows)) {
+        if !self.many.as_ref().is_some_and(|m| Rc::ptr_eq(&m.rows, rows) && m.weight == cx.view.key()) {
             self.finish(cx);
             let held = values::hold_all(&cx.view, rows);
             if held.is_empty() {
@@ -83,7 +83,7 @@ impl Kern {
             }
             cx.begin(&label);
             tell_between(&cx.view.clone(), cx, words);
-            self.many = Some(Many { rows: Rc::clone(rows), weight: cx.view.weight, held, delta: 0.0, at: 0.0 });
+            self.many = Some(Many { rows: Rc::clone(rows), weight: cx.view.key(), held, delta: 0.0, at: 0.0 });
         }
         let now = cx.now();
         if let Some(many) = &mut self.many {
@@ -107,8 +107,9 @@ impl Kern {
         if !Self::open_here(&cx.view.clone(), cx, words) {
             return;
         }
+        let by = if let Typed::To(v) = typed { typed_by(&cx.view, rows, v) } else { None };
         let to = |h: &Held| match typed {
-            Typed::To(v) => v,
+            Typed::To(v) => by.map_or(v, |by| h.value() + by),
             Typed::Add(by) => h.value() + by,
             Typed::Times(by) => h.value() * by,
         };
@@ -132,7 +133,7 @@ impl Kern {
     }
 
     /// Takes away what the font keeps for `rows`, at the held weight or in every drawing. A letter that was on its own has
-    /// the value of its group again.
+    /// the value of its group again, which stays.
     pub(super) fn delete_rows(&mut self, rows: &[Pair], everywhere: bool, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         self.finish(cx);
         let masters: Vec<String> = if everywhere {
@@ -142,7 +143,7 @@ impl Kern {
         } else {
             return;
         };
-        let steps = values::by_table("kerning.deletePairs", values::stored_for(&cx.view, rows, &masters));
+        let steps = values::by_table("kerning.deletePairs", values::deleted_for(&cx.view, rows, &masters));
         if !steps.is_empty() {
             if !everywhere {
                 tell_between(&cx.view.clone(), cx, words);
@@ -184,7 +185,7 @@ impl Kern {
     }
 
     /// Goes `by` rows on in the list; with `extend` the ones on the way are chosen too, and the canvas stays.
-    fn next_row(&mut self, by: isize, extend: bool, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    pub(super) fn next_row(&mut self, by: isize, extend: bool, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         self.finish(cx);
         let Some(list) = self.list.shown.clone() else { return };
         if let Some(pair) = self.list.chosen.step(&list, by, extend).filter(|_| !extend) {
@@ -192,13 +193,19 @@ impl Kern {
         }
     }
 
-    /// Holds the pair of a row on the canvas. The one that was held counts as looked at, also when the canvas had not come
-    /// to it yet.
-    pub(super) fn show_pair(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        if let Some(held) = self.list.held.as_ref().filter(|held| *held != pair) {
-            self.seen.mark(&cx.view, held);
+    /// Marks the chosen pairs as checked and goes to the row after them.
+    pub(super) fn check_rows(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.finish(cx);
+        for pair in self.chosen_pairs().iter() {
+            self.seen.mark(&cx.view, pair);
         }
+        self.next_row(1, false, canvas, cx);
+    }
+
+    /// Holds the pair of a row on the canvas.
+    pub(super) fn show_pair(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         self.list.held = Some(pair.clone());
+        self.list.led = Some(pair.clone());
         self.list.going = Some((pair.clone(), cx.now()));
         self.go_to(pair, canvas, cx);
     }
@@ -239,7 +246,11 @@ impl Kern {
             Key::Equals | Key::Enter if press.repeat => {}
             // It comes only when the canvas was used last, and is for the pair held there.
             Key::Delete | Key::Backspace => return false,
-            Key::Equals | Key::Enter => {
+            Key::Enter => {
+                self.check_rows(canvas, cx);
+                cx.picks_in(ui.ctx(), PAIRS.id(), self.marked(cx));
+            }
+            Key::Equals => {
                 self.finish(cx);
                 self.list.typing = !rows.is_empty();
             }
