@@ -280,7 +280,7 @@ fn what_comes_from_another_font_stands_at_its_own_place() {
         text
     }
     // The last says whether the letter of the other font comes along.
-    let cases: [(&str, bool, Take, &[(&str, [f64; 2])], bool); 11] = [
+    let cases: [(&str, bool, Take, &[(&str, [f64; 2])], bool); 10] = [
         (
             "add a master",
             false,
@@ -320,7 +320,6 @@ fn what_comes_from_another_font_stands_at_its_own_place() {
             &[regular, light],
             true,
         ),
-        ("take a letter", false, |s, path| drop(run(s, "document.takeFrom", json!({"path": path, "glyphs": [LETTER]}))), &[regular, light], true),
         (
             "use a letter of the comparison",
             false,
@@ -334,7 +333,19 @@ fn what_comes_from_another_font_stands_at_its_own_place() {
         ("all of the file on disk", true, |s, _| accept(s, json!("all")), &[heavy, caption], true),
         ("the masters on disk", true, |s, _| accept(s, json!([{"part": "masters"}])), &[heavy, light], false),
         ("the styles on disk", true, |s, _| accept(s, json!([{"part": "instances"}])), &[regular, caption], false),
-        ("the axes on disk", true, |s, _| accept(s, json!([{"part": "axes"}])), &[regular, light], false),
+        (
+            "the axes on disk",
+            true,
+            |s, _| {
+                // Only what the file has otherwise can be accepted.
+                let listed = run(s, "file.reviewExternalChanges", json!({}))["parts"].clone();
+                if listed.as_array().unwrap().iter().any(|one| one["part"] == "axes") {
+                    accept(s, json!([{"part": "axes"}]));
+                }
+            },
+            &[regular, light],
+            false,
+        ),
     ];
     let mut wrong = Vec::new();
     for (nth, (what, on_disk, take, expected, comes)) in cases.into_iter().enumerate() {
@@ -397,4 +408,46 @@ fn what_comes_from_another_font_stands_at_its_own_place() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A letter comes back from the file as it was saved, onto the axes as they are since: in another order, one of them taken out and
+/// added again, or with another tag.
+#[test]
+fn a_letter_from_before_stands_on_the_axes_there_are_now() {
+    let changes: [(&str, &[(&str, Value)], &str); 4] = [
+        ("nothing", &[], "wdth"),
+        ("reordered", &[("font.axes.reorder", json!({"order": [1, 0]}))], "wdth"),
+        ("added again", &[("font.axes.remove", json!({"axis": 1})), ("font.axes.add", json!({"tag": "wdth"}))], "wdth"),
+        ("another tag", &[("font.axes.set", json!({"axis": 1, "name": "Breadth", "tag": "BRDT"}))], "BRDT"),
+    ];
+    for (what, steps, width) in changes {
+        for command in ["file.revertGlyph", "document.takeFrom"] {
+            let mut font = one_master("First", ("Regular", [400.0, 100.0]), ("Light", [300.0, 110.0]), Axes::Read);
+            let letter = letter(&font, Axes::Read);
+            font.glyphs.push(letter);
+            let mut s = Session::new();
+            s.add_document(font, None).unwrap();
+            run(&mut s, "glyph.removeGlyph", json!({"glyphs": [LETTER]}));
+            for (id, params) in steps {
+                run(&mut s, id, params.clone());
+            }
+            run(&mut s, command, json!({"glyphs": [LETTER]}));
+            let says = |[on_weight, on_width]: [Says; 2]| BTreeMap::from([("wght".to_string(), on_weight), (width.to_string(), on_width)]);
+            let expected: Vec<_> = SPECIAL.into_iter().map(|(advance, on)| (advance, says(on))).collect();
+            assert_eq!(special(&s), expected, "{what}, {command}");
+        }
+    }
+}
+
+/// Every style of the document has a number of its own also after it went back to a saved state that was read from the disk.
+#[test]
+fn going_back_to_a_state_from_the_disk_leaves_no_style_without_a_number() {
+    let (mut s, path) = changed_elsewhere("back", &[("font.instance.set", json!({"instances": [1], "styleName": "Heavy"}))]);
+    run(&mut s, "font.axes.set", json!({"axis": 0, "name": "Boldness"}));
+    let before = styles(&s);
+    run(&mut s, "file.reviewExternalChanges", json!({"accept": "all"}));
+    run(&mut s, "file.revertToSaved", json!({}));
+    let now = styles(&s);
+    assert!(now.len() == 2 && now[0] != now[1] && !now.contains(&StyleId::default()), "{before:?}, {now:?}");
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
