@@ -124,6 +124,7 @@ mod hoi_describe;
 mod hold_parts;
 mod holes;
 mod image;
+pub mod import_drawings;
 mod import_naming;
 mod info_edit_row;
 mod inspect;
@@ -566,6 +567,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     export_results::specs,
     edit::specs,
     clipboard::specs,
+    import_drawings::specs,
     clipboard_route::specs,
     attributes_clipboard::specs,
     context_menu::specs,

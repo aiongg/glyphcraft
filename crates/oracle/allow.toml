@@ -1123,7 +1123,7 @@ table = "fvar"
 key = "fvar instance *"
 oracle = "fontc"
 sources = ["glyphs2/AxisLocationInstanceWithout.glyphs", "glyphs2/AxisLocationBeyondMasters.glyphs", "glyphs2/AxisLocationNonMonotonic.glyphs"]
-reason = "Instances without an Axis Location (InstanceWithout): fontc puts them at `opsz` 1 and 2, fontmake and GlyphCraft at 16 and 36. An Axis Location beyond the masters (BeyondMasters) or a map that neither rises nor falls (NonMonotonic, ignored with a warning): fontc keeps the instance, GlyphCraft does not extend the axis to it. fontmake differs from both in BeyondMasters and does not build NonMonotonic (docs/spec/40-compile.md § 4)."
+reason = "Instances without an Axis Location (InstanceWithout): fontc puts them at `opsz` 1 and 2, fontmake and GlyphCraft at 16 and 36. An Axis Location beyond the masters (BeyondMasters) or a map that neither rises nor falls (NonMonotonic, which GlyphCraft does not build): fontc keeps the instance, GlyphCraft does not extend the axis to it. fontmake differs from both in BeyondMasters and does not build NonMonotonic (docs/spec/40-compile.md § 4)."
 
 [[allow]]
 table = "avar"

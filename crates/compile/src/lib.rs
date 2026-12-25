@@ -178,6 +178,10 @@ pub enum CompileError {
     /// (`compatibility.exportBlocked`); the text names them.
     #[error("the layers of these glyphs are not compatible, so the variable font cannot be made: {0}")]
     Incompatible(String),
+    /// Axes that turn back ([`glyphcraft_interp::Designspace::axis_faults`]), so that the variable font would show wrong
+    /// drawings; never empty.
+    #[error("{}", glyphcraft_interp::designspace::faults_text(.0))]
+    AxisTurnsBack(Vec<glyphcraft_interp::AxisFault>),
     /// A stage or table builder whose package has not been written yet.
     #[error("{0} is not available yet")]
     NotYetImplemented(&'static str),

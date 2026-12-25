@@ -30,6 +30,9 @@ pub struct SvgOutlines {
     pub view_box: Option<[f64; 4]>,
     /// The box of the drawing as `[x, y, width, height]`: the `viewBox`, or else its width and height from (0, 0).
     pub frame: [f64; 4],
+    /// The document states that box. Without a `viewBox` or a size of its own `frame` is only the usual size of a
+    /// drawing.
+    pub artboard: bool,
     /// What was left out because it is not geometry.
     pub dropped: Dropped,
 }
@@ -51,7 +54,7 @@ pub fn read_svg(data: &[u8], placement: Placement) -> Result<SvgOutlines, SvgErr
     }
     let text = std::str::from_utf8(data).map_err(|_| SvgError::NotUtf8)?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let Sanitized { text: clean, view_box, dropped } = sanitize(text)?;
+    let Sanitized { text: clean, view_box, artboard, dropped } = sanitize(text)?;
 
     let options = usvg::Options {
         // Nothing is loaded from outside the document. The sanitized document has no images;
@@ -68,7 +71,7 @@ pub fn read_svg(data: &[u8], placement: Placement) -> Result<SvgOutlines, SvgErr
     let mapping = Mapping::new(placement, frame)?;
     let mut out = Collected { paths: Vec::new(), nodes: 0 };
     collect_group(tree.root(), &mapping, &mut out, 0)?;
-    Ok(SvgOutlines { paths: out.paths, view_box, frame, dropped })
+    Ok(SvgOutlines { paths: out.paths, view_box, frame, artboard, dropped })
 }
 
 /// SVG user space to glyph coordinates: `x' = (x - x0) * scale`, `y' = top - (y - y0) * scale`.
