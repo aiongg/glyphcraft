@@ -160,6 +160,7 @@ fn where_the_letter_does_not_become_the_form_edit_goes_to_it() {
         chord(t, "z");
         key(t, "z", json!({"cmd": true, "shift": true}));
     };
+    #[allow(clippy::type_complexity)]
     let meanwhile: [(&str, &dyn Fn(&mut TestApp)); 3] = [("nothing", &|_| {}), ("another step", &kern), ("undo and redo", &twice)];
     for (what, act) in meanwhile {
         let (mut t, jobs) = beside_the_window("non", hidden());

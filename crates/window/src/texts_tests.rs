@@ -1,6 +1,6 @@
 //! Where the lines of Edit stand on the axes: what one line does when it is led somewhere, when the font changes under it, and
 //! when a step is taken back.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::type_complexity)]
 
 use std::sync::Arc;
 

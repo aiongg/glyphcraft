@@ -647,7 +647,7 @@ fn no_method_names_a_file_outside_to_a_request() {
         for (method, params) in methods.chain(commands).collect::<Vec<_>>() {
             let reply = t.call(method, params.clone()).to_string();
             if let Some(at) = reply.find(MARK) {
-                let before = reply[..at].chars().count().saturating_sub(120);
+                let before = reply.get(..at).unwrap_or_default().chars().count().saturating_sub(120);
                 found.push(format!("{method} {params}: …{}…", reply.chars().skip(before).take(240).collect::<String>()));
             }
         }

@@ -1209,7 +1209,11 @@ impl Stack {
         }
         for step in self.done.iter_mut().chain(&mut self.undone) {
             let mut texts = Vec::clone(&step.texts);
-            if texts.iter_mut().fold(false, |other, text| swap(text) || other) {
+            let mut other = false;
+            for text in &mut texts {
+                other |= swap(text);
+            }
+            if other {
                 step.texts = Shared::new(texts);
             }
         }
@@ -1518,7 +1522,7 @@ impl Stack {
             }
             let space = |item: &Item| matches!(item, Item::Glyph { typed: Some(c), .. } if c.is_whitespace());
             let come = now.iter().skip(same).take(now.len().saturating_sub(had));
-            let item = if now.len() < had { same.saturating_sub(1) } else { same + come.take_while(|item| space(*item)).count() };
+            let item = if now.len() < had { same.saturating_sub(1) } else { same + come.take_while(|item| space(item)).count() };
             let item = if item < now.len() { item } else { same };
             (item < now.len()).then_some(Spot { text: text.id, item, nth: 0 })
         })

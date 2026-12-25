@@ -238,7 +238,8 @@ fn walk(part: usize) {
             for params in params(spec, &folders) {
                 let reply = confine(Some(&folders.roots), || told(&mut s, spec.id, &params));
                 if let Some(at) = reply.find(MARK) {
-                    let around: String = reply.chars().skip(reply[..at].chars().count().saturating_sub(120)).take(240).collect();
+                    let around: String =
+                        reply.chars().skip(reply.get(..at).unwrap_or_default().chars().count().saturating_sub(120)).take(240).collect();
                     found.push(format!("{} {params}: …{around}…", spec.id));
                 }
                 if open(&s) != as_it_was || s.interaction().is_some() {

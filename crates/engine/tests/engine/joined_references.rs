@@ -2,7 +2,7 @@
 //! whose lists are others (`document.mergeFromFile`, `file.reviewExternalChanges`), each goes on naming what it named, whichever side
 //! it is from; where the result does not have that, it is set to Auto and the reply says so. The two sides can also mean different ones by the
 //! same number: a merge of everything brings the file's, and a review lists the glyph.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::type_complexity)]
 
 use std::path::{Path, PathBuf};
 

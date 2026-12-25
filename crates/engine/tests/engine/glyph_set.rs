@@ -376,7 +376,7 @@ fn the_forms_of_a_letter_have_a_limit() {
     s.edit("features", |f| {
         let one = |at: usize| Snippet {
             name: format!("x{at:03}"),
-            code: format!("sub A by {};", if at % 2 == 0 { "O" } else { "H" }),
+            code: format!("sub A by {};", if at.is_multiple_of(2) { "O" } else { "H" }),
             ..Default::default()
         };
         Arc::make_mut(&mut f.features).features.extend((0..900).map(one));

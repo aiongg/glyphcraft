@@ -413,12 +413,12 @@ impl Job<'_> {
         }
         if self.variations.is_some_and(|v| v.part().is_some()) {
             if let Some(gsub) = c.gsub.as_mut()
-                && gsub.feature_variations.as_mut().is_some_and(|fv| crate::part::drop_never(fv))
+                && gsub.feature_variations.as_mut().is_some_and(crate::part::drop_never)
             {
                 gsub.feature_variations = Default::default();
             }
             if let Some(gpos) = c.gpos.as_mut()
-                && gpos.feature_variations.as_mut().is_some_and(|fv| crate::part::drop_never(fv))
+                && gpos.feature_variations.as_mut().is_some_and(crate::part::drop_never)
             {
                 gpos.feature_variations = Default::default();
             }

@@ -79,7 +79,7 @@ pub(crate) fn rename(text: &mut Text, names: &Names<'_>, taken: Taken) -> bool {
         },
         other => Some(other.clone()),
     };
-    let current = text.current_glyph().and_then(|name| names.now(name).or(Some(name).filter(|_| stay))).map(str::to_string);
+    let current = text.current_glyph().and_then(|name| names.now(name).or(stay.then_some(name))).map(str::to_string);
     let mut same = current.as_deref() == text.current_glyph();
     let mut left = text.current_glyph().is_some() && current.is_none();
     for item in text.items() {
