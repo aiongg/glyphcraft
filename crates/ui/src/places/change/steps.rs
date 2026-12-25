@@ -4,8 +4,9 @@ use std::collections::HashSet;
 
 use glyphcraft_engine::settings::UserSettings;
 use glyphcraft_model::attach::{is_brush_name, is_cap_name, is_segment_name};
-use glyphcraft_model::{Font, Layer};
-use glyphcraft_spacing::{derives_metrics, metrics_source};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Glyph, Layer};
+use glyphcraft_spacing::{derives_metrics_with, metrics_source};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -648,16 +649,16 @@ impl Step {
         !self.idle() && matches!(self.kind, Kind::Size | Kind::Width)
     }
 
-    /// Why its commands leave `layer`, or a part of what they do in it, without a word. `stem` is the thickness of the stems
+    /// Why its commands leave `glyph`'s layer `layer`, or a part of what they do in it, without a word. `stem` is the thickness of the stems
     /// of its master.
-    pub fn leaves(&self, font: &Font, layer: &Layer, stem: Option<f64>) -> Option<Why> {
+    pub fn leaves(&self, font: &Font, data: Option<&GlyphData>, glyph: &Glyph, layer: &Layer, stem: Option<f64>) -> Option<Why> {
         if self.idle() {
             return None;
         }
         match (self.kind, self.way) {
             (Kind::Thickness, Way::Percent) if stem.is_none() => without_paths(layer).or(Some(Why::NoStem)),
             (Kind::Size, Way::Keep | Way::Thinner) if stem.is_none() && without_paths(layer).is_none() => Some(Why::NoStem),
-            (Kind::OneWidth, _) if derives_metrics(font, layer) => Some(Why::Aligned),
+            (Kind::OneWidth, _) if derives_metrics_with(font, data, glyph, layer) => Some(Why::Aligned),
             (kind, _) => {
                 let outlines = matches!(
                     kind,
@@ -682,7 +683,7 @@ pub fn giving(step: &Step, font: &Font, glyphs: &[&str], other: &[&str], masters
     if step.idle() {
         return None;
     }
-    let there = |fits: &dyn Fn(&glyphcraft_model::Glyph) -> bool| -> Vec<&str> {
+    let there = |fits: &dyn Fn(&Glyph) -> bool| -> Vec<&str> {
         glyphs.iter().copied().filter(|name| font.glyph(name).is_some_and(|glyph| fits(glyph))).collect()
     };
     match step.kind {
@@ -716,7 +717,7 @@ pub fn giving(step: &Step, font: &Font, glyphs: &[&str], other: &[&str], masters
 
 /// The commands of `step` on `glyphs`; those of a step that finds its glyphs are made by [`giving`]. `stems` follows what they
 /// do.
-pub fn commands(step: &Step, font: &Font, glyphs: &[String], stems: &mut Stems) -> Vec<Command> {
+pub fn commands(step: &Step, font: &Font, data: Option<&GlyphData>, glyphs: &[String], stems: &mut Stems) -> Vec<Command> {
     let mut out: Vec<Command> = Vec::new();
     if step.idle() || glyphs.is_empty() {
         return out;
@@ -794,8 +795,8 @@ pub fn commands(step: &Step, font: &Font, glyphs: &[String], stems: &mut Stems) 
             for layer in &layers {
                 // Automatic alignment gives a letter made of parts its width.
                 let free = |name: &&String| {
-                    let layer = font.glyph(name).and_then(|g| g.layer(layer));
-                    layer.is_some_and(|l| !derives_metrics(font, l))
+                    let Some(glyph) = font.glyph(name) else { return false };
+                    glyph.layer(layer).is_some_and(|l| !derives_metrics_with(font, data, glyph, l))
                 };
                 let own: Vec<&String> = glyphs.iter().filter(free).collect();
                 if !own.is_empty() {
@@ -844,7 +845,7 @@ mod tests {
 
     fn amounts(step: &Step, stem: f64) -> (Vec<f64>, f64) {
         let mut stems = vec![("m".to_string(), Some(stem))];
-        let made = commands(step, &Font::new("t"), &["n".to_string()], &mut stems);
+        let made = commands(step, &Font::new("t"), None, &["n".to_string()], &mut stems);
         (made.iter().filter_map(|(_, p)| p["amount"].as_f64()).collect(), stems[0].1.unwrap())
     }
 

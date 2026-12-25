@@ -42,9 +42,10 @@ fn fixture(stem: Option<f64>) -> Session {
     run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(0.0, 0.0, 300.0, 300.0)}));
     if let Some(width) = stem {
         s.edit("stems", |font| {
-            Arc::make_mut(&mut font.stems).push(StemDef { name: "stem".into(), ..StemDef::default() });
+            font.stems.edit().push(StemDef { name: "stem".into(), ..StemDef::default() });
+            let id = font.stems.last().unwrap().id;
             for m in Arc::make_mut(&mut font.masters) {
-                m.stem_values.push(width);
+                m.stem_values.set(id, width);
             }
             Ok(())
         })

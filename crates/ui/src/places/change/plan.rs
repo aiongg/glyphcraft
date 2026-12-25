@@ -315,7 +315,7 @@ impl Asked<'_> {
                 return Does::No(Why::Told(Stop::NoWidth, String::new()));
             }
             // One master it can be spaced in is enough: the run tells what it left in the others.
-            let mut whys = masters.iter().map(|master| unspaced(font, glyph, master));
+            let mut whys = masters.iter().map(|master| unspaced(font, &data, glyph, master));
             match whys.next() {
                 None => return Does::No(Why::Told(Stop::OtherWidths, String::new())),
                 Some(Some(why)) if whys.all(|why| why.is_some()) => return Does::No(why),
@@ -331,10 +331,10 @@ impl Asked<'_> {
 }
 
 /// Why no sidebearing of `glyph` can be set in `master`; `None` when one of them can, the other one being linked at most.
-fn unspaced(font: &Font, glyph: &Glyph, master: &str) -> Option<Why> {
+fn unspaced(font: &Font, data: &GlyphData, glyph: &Glyph, master: &str) -> Option<Why> {
     let Some(layer) = glyph.layer(master) else { return Some(Why::NoDrawing) };
     let linked = |field: Field| effective_key(glyph, layer, field).is_some();
-    if derives_metrics(font, layer) {
+    if derives_metrics(font, data, glyph, layer) {
         Some(Why::Aligned)
     } else if layer.shapes.is_empty() {
         Some(Why::Empty)

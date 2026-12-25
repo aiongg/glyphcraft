@@ -10,7 +10,7 @@ use glyphcraft_engine::find_command;
 use super::{Places, lent};
 use crate::app::GlyphCraftApp;
 use crate::places::change::BatchWords;
-use crate::places::{doors, used};
+use crate::places::{doors, make, used};
 
 /// The commands of the engine that keep a journal and still leave the glyphs alone begin with one of these.
 const BESIDE: [&str; 8] = ["file.", "settings.", "view.", "window.", "app.", "preview.", "textPreview.", "fontView."];
@@ -24,9 +24,9 @@ fn is_under(id: &str) -> bool {
     if TAKEN.contains(&id) || BESIDE.iter().any(|begin| id.starts_with(begin)) {
         return false;
     }
-    // Add to Other Glyphs leaves the glyph alone; Replace offers to change it.
+    // Add to Other Glyphs leaves the glyph alone; Replace and Make change it.
     CLIPBOARD.contains(&id)
-        || id == doors::REPLACE
+        || [doors::REPLACE, make::MAKE].contains(&id)
         || used::is_for_canvas(id)
         || used::DELETES.contains(&id)
         || find_command(id).is_some_and(|spec| spec.journal)
@@ -95,6 +95,7 @@ mod tests {
             "glyph.newGlyph",
             "path.addExtremes",
             doors::REPLACE,
+            make::MAKE,
         ] {
             assert!(is_under(id), "{id}");
         }

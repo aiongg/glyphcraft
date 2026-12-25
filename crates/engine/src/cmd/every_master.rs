@@ -53,6 +53,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_hinting::Upkeep;
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::{Map, Value, json};
@@ -490,7 +491,7 @@ impl EveryMaster {
         let Some((goes, place)) = goes_now(s, id, map).and_then(|goes| Some((goes, Place::of(s.font().ok()?, map)?))) else {
             return s.execute(id, params);
         };
-        with_own_numbers(s, |s| self.on_all(s, id, map, goes, &place))
+        s.with_hold(|s| self.on_all(s, id, map, goes, &place))
     }
 
     /// Runs a step that builds on the layer it names and on those that blend with it.
@@ -549,7 +550,7 @@ impl EveryMaster {
         let reply = s.execute(id, params)?;
         let changes = !s.font()?.same_as(font);
         put_font(s, font)?;
-        s.renumbered.clear();
+        s.upkeep = Upkeep::default();
         self.reasons.clear();
         Ok(if changes { json!({ "glyphs": [], "skipped": [], "locked": true }) } else { reply })
     }
@@ -558,10 +559,10 @@ impl EveryMaster {
     fn unmark(&mut self, s: &mut Session, marks: Marks) -> Result<()> {
         let left = marks.take_off(s)?;
         self.twisted.extend(left.twisted);
-        for (glyph, layer) in left.unsure {
-            s.hints_as_before(&glyph, &layer);
-            self.keep_reason(&glyph, &layer, UNSURE);
+        for (glyph, layer) in &left.unsure {
+            self.keep_reason(glyph, layer, UNSURE);
         }
+        s.upkeep.forget(&left.unsure.into_iter().collect());
         Ok(())
     }
 
@@ -583,7 +584,7 @@ impl EveryMaster {
         let Some(goes) = goes.filter(|_| !layers.is_empty() && map.get("side").and_then(Value::as_str) != Some("background")) else {
             return s.execute(id, &params);
         };
-        with_own_numbers(s, |s| self.on_sets(s, id, map, goes, (layers.as_slice(), glyphs.as_slice())))
+        s.with_hold(|s| self.on_sets(s, id, map, goes, (layers.as_slice(), glyphs.as_slice())))
     }
 
     /// Runs a step that builds on the `layers` it names of `glyphs`, those that match as one set.
@@ -664,18 +665,16 @@ impl EveryMaster {
                 }
             }
         }
-        // What the step says of hints it renumbered and paths it combined is not so for a layer that is as it was.
+        // What the step says of hints it removed is not so for a layer that is as it was.
         let undone: Vec<&Part> = if left { back.clone() } else { parts.iter().collect() };
-        for part in undone {
-            part.take.iter().for_each(|layer| s.hints_as_before(&part.glyph, layer));
-            if !left {
-                s.hints_as_before(&part.glyph, &part.own);
-            }
-        }
+        let layers = |part: &&Part| {
+            part.take.iter().chain((!left).then_some(&part.own)).map(|id| (part.glyph.to_string(), id.to_string())).collect::<Vec<_>>()
+        };
+        s.upkeep.forget(&undone.iter().flat_map(layers).collect());
         if back.is_empty() {
             return Ok(());
         }
-        s.edit("Keep Layers", |font| {
+        s.edit_told("Keep Layers", |font, told| {
             for part in back {
                 let mut glyph = font.glyph_mut(&part.glyph)?;
                 glyph
@@ -684,6 +683,7 @@ impl EveryMaster {
                 for layer in glyph.layers.iter_mut().filter(|layer| part.take.contains(&layer.id)) {
                     if let Some(old) = was.glyph(&part.glyph).and_then(|g| layer_of(g, &layer.id)) {
                         *layer = old.clone();
+                        told.done.put_back(&part.glyph, &old.id);
                     }
                 }
             }
@@ -1158,16 +1158,6 @@ fn put_font(s: &mut Session, font: &Arc<Font>) -> Result<()> {
         doc.bump_revision();
     }
     Ok(())
-}
-
-/// Runs `step`, one that builds, with lists of its own for the layers whose hints it renumbers itself and those whose paths it
-/// combines ([`Session::hints_renumbered`]), and adds them to those of the steps before: a layer that gets its drawing back
-/// comes off the step's own. Such a step renames no glyph.
-fn with_own_numbers<T>(s: &mut Session, step: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
-    let earlier = s.begin_hint_step();
-    let out = step(s);
-    s.end_hint_step(earlier, true);
-    out
 }
 
 /// What a lock is on.

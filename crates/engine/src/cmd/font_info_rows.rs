@@ -488,7 +488,7 @@ fn master_sections(font: &Font, targets: &[usize]) -> (Value, Value, Value, usiz
         .take(metric_limit)
         .enumerate()
         .map(|(at, def)| {
-            let value = |m: &&glyphcraft_model::Master| m.metric_values.get(at).copied().unwrap_or_default();
+            let value = |m: &&glyphcraft_model::Master| m.metric_values.on(def.id).copied().unwrap_or_default();
             let position = shared(chosen.iter().map(|m| value(m).pos));
             let zone = shared(chosen.iter().map(|m| value(m).over));
             let angle = def.kind == metric::ITALIC_ANGLE;
@@ -506,7 +506,7 @@ fn master_sections(font: &Font, targets: &[usize]) -> (Value, Value, Value, usiz
         .take(stem_limit)
         .enumerate()
         .map(|(at, def)| {
-            let value = shared(chosen.iter().map(|m| m.stem_values.get(at).copied().unwrap_or_default()));
+            let value = shared(chosen.iter().map(|m| m.stem_values.on(def.id).copied().unwrap_or_default()));
             json!({"index": at, "name": def.name, "horizontal": def.horizontal, "scope": def.filter.clone().unwrap_or_default(), "value": value, "mixed": value.is_none()})
         })
         .collect();
@@ -516,7 +516,7 @@ fn master_sections(font: &Font, targets: &[usize]) -> (Value, Value, Value, usiz
         .take(MAX_SHOWN)
         .enumerate()
         .map(|(at, n)| {
-            let value = shared(chosen.iter().map(|m| m.number_values.get(at).copied().unwrap_or_default()));
+            let value = shared(chosen.iter().map(|m| m.number_values.on(n.id).copied().unwrap_or_default()));
             json!({"index": at, "name": n.name, "value": value, "mixed": value.is_none()})
         })
         .collect();

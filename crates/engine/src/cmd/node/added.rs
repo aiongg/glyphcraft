@@ -194,10 +194,11 @@ impl Change {
     /// `path` with the points the layer with the shapes `there` had, where it is made of old ones.
     fn drawn_on(&self, path: &Path, origins: &[Option<(usize, usize)>], there: &[Shape]) -> Path {
         let node = |new: &Node, origin: &Option<(usize, usize)>| {
-            let Some((shape, at)) = *origin else { return new.clone() };
-            let (Some(own), Some(old)) = (node_at(there, shape, at), node_at(&self.was, shape, at)) else { return new.clone() };
+            // One of the edited layer would have the id of another node here.
+            let Some((shape, at)) = *origin else { return new.clone().anew() };
+            let (Some(own), Some(old)) = (node_at(there, shape, at), node_at(&self.was, shape, at)) else { return new.clone().anew() };
             let mut own = own.clone();
-            own.kind = new.kind;
+            own.set_kind(new.kind);
             if (new.smooth, new.tangent) != (old.smooth, old.tangent) {
                 (own.smooth, own.tangent) = (new.smooth, new.tangent);
             }
@@ -217,7 +218,7 @@ impl Change {
         let mut out = Path { nodes: path.nodes.iter().zip(origins).map(|(new, origin)| node(new, origin)).collect(), ..path.clone() };
         let first = origins.iter().flatten().next().and_then(|(shape, _)| there.get(*shape));
         if let Some(Shape::Path(own)) = first {
-            (out.info, out.extra) = (own.info.clone(), own.extra.clone());
+            (out.id, out.info, out.extra) = (own.id, own.info.clone(), own.extra.clone());
         }
         out
     }

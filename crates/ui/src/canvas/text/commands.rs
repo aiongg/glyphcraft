@@ -288,6 +288,9 @@ fn window_tab(tab: Option<u64>) -> String {
 /// command that names its own `tab` works on the engine's text of that tab alone.
 pub fn before_engine(app: &mut GlyphCraftApp, id: &str, params: &mut Value) -> Option<String> {
     let parts = on_live_tab(id).filter(|_| on_showing_tab(id, params) || names_window_tab(params))?;
+    if matches!(id, "editView.previousGlyph" | "editView.nextGlyph" | "editView.previousVisibleGlyph" | "editView.nextVisibleGlyph") {
+        crate::places::frame::leave_part(app);
+    }
     let tab = window_tab(app.view.tabs.live());
     let alone = if id == "editView.getText" { None } else { super::shown_alone(app) };
     let state = &app.view.text;

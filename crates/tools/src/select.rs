@@ -24,7 +24,7 @@
 //! | double-click a node | a corner between straight segments gets both handles (`path.convertNodes`), any other node `path.toggleNodeType` (`Alt`: `path.toggleNodeTypeKeepingOutline`) |
 //! | `Shift`+double-click an on-curve node | `path.toggleSuperSmooth` |
 //! | double-click a segment | select its whole path |
-//! | double-click a component | `component.editBaseGlyph`: its base glyph joins the tab text, edited |
+//! | double-click a component | `component.editBaseGlyph`: its base glyph is edited, an accent or a part with no place in text where it stands, any other in the text |
 //! | double-click an anchor | `anchor.editName`: its name is typed on the canvas |
 //! | drag a guide's knob, or the guide elsewhere; double-click it | see [`crate::guide_drag`] |
 //! | drag a smart handle of a selected smart component | `smartComponent.setValue` in one interaction |

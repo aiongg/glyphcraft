@@ -534,7 +534,7 @@ milestone = "M7"
 summary = "Family Name field. Names the exported fonts and groups them into one family in font menus; should use only ASCII letters, digits and spaces. Drives the export file name, name IDs 1, 3, 4 and 6, and in CFF fonts the FontName and FullName. Glyphs source key: familyName."
 ref = "Font Info › Font › Family Name; GlyphsSDK GlyphsFileFormatv3.md"
 status = "handbook"
-notes = "Stored by the model and kept by every source format since M1. Edited with font.info.set (M7.3); compiled into the names since M2."
+notes = "Stored by the model and kept by every source format since M1. Edited with font.info.set (M7.3); compiled into the names since M2. A version 4 `.glyphs` file holds it as the text of familyNames for all languages, so an edit of that text there names the family too. An export takes the family name stated nearest to it: a familyName parameter or a familyNames property of the entry, then of the master, then the font's, in every version."
 
 [[parameter]]
 name = "font.unitsPerEm"
@@ -1154,7 +1154,12 @@ milestone = "M7"
 summary = "When one parameter exists at several levels the most specific wins: an export's value overrides the master's and the font's, and a master's value overrides the font's."
 ref = "Font Info › Masters › Custom Parameters; Font Info › Exports › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. Implemented in the model's resolution (font, then master, then instance values of the same name, in any spelling of customParameters.shortAndLongNames). M7 plan § 4: M7.2 (test). font.customParameters.effective shows which level's value one export takes and what it replaces."
+notes = "Documented, not yet observed. Implemented in the model's resolution (font, then master, then instance values of the same name, in any spelling of customParameters.shortAndLongNames). M7 plan § 4: M7.2 (test). font.customParameters.effective shows which level's value one export takes and what it replaces. Lists made of several parameters (`crates/model/src/master_lists.rs`): a master's codePageRanges takes the place of the whole list, codePageRangesUnsupportedBits included, in every format (glyphsLib OS2CodePageRangesParamHandler). In a `.glyphs` font the fsSelection flags, Name Table Entry and Prevent Name ID rows of the levels add up, and a flag that is off clears none (glyphsLib OS2SelectionParamHandler, NameRecordParamHandler). In a UFO or designspace each fontinfo.plist stands by itself, so the selection bits and the name records a master states take the place of the font's, and one its file leaves out is the font's; an instance has those lists from the default source (ufo2ft instantiator UFO_INFO_ATTRIBUTES_TO_COPY). The other languages of a name are name records too: where a master states any record, the font's give way in every language, while a name whose default text it does not state keeps the font's. A master that differs holds every part of its list, a flag that is off and an empty list included; a native file saved before that holds only the parts that differ, and an export names a part of the font's list that gives way."
+guesses = [
+  "A master's codePageRangesUnsupportedBits without codePageRanges takes the place of the font's other bits alone.",
+  "A selection flag added to a master of a UFO or designspace leaves the font's other flags as they are; turning one off there turns it off for that master.",
+  "In a UFO or designspace the first Name Table Entry added to a master, or the first other language of one of its names, hides all of the font's name records, with a warning; the first Prevent Name ID row hides the font's rows of that name.",
+]
 
 [[behavior]]
 id = "fontInfo.customParameters.masterInterpolation"
@@ -1326,7 +1331,7 @@ kind = "engine"
 params = "{masters: [id|name|index], axes?: {tag: number}}"
 area = "interpolation"
 milestone = "M7"
-summary = "Copies each given master including its name, all glyph layers and its metrics. The copies keep the original names, so callers should rename them afterwards."
+summary = "Copies each given master including its name, all glyph layers and its metrics. The copies keep the original names, so callers should rename them afterwards; the names made from the style name then go with the new one."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
 notes = "Documented, not yet observed. M7 plan § 4: M7.5. A component that stands elsewhere than alignment would put it keeps its place in the copy, with the alignment open.alignsCompositeMetrics gives one read from a file; the others go on following their bases."
@@ -2099,8 +2104,8 @@ ref = "Import & Export › Projects › Setting up a Project (the project's copi
 status = "inferred"
 own = true
 guesses = [
-  "A copy is named after its original with ` copy`, then ` copy 2`; where the style name is a property, its default language is renamed and other languages stay.",
-  "A copy keeps its original's PostScript name and file name, with a warning.",
+  "A copy is named after its original with ` copy`, then ` copy 2`; where the style name is a property, its default language is renamed, and another language that says the same goes along.",
+  "A stated name of the copy that an export would build itself becomes the one it builds for the copy's name; every other name and the file name stay, with a warning that names them.",
   "A copy of a style with a Link Style or a styleMapFamilyNames field comes without them, and is bold only when its own name says Bold: with them its family would have two bolds. Duplicating a linked bold in the running app would settle it.",
 ]
 

@@ -339,6 +339,8 @@ icons! {
     /// Lines.
     ViewLines = "view-lines",
     ViewList = "view-list",
+    /// One Glyph.
+    ViewOne = "view-one",
     /// Table.
     ViewTable = "view-table",
     ZoomOut = "zoom-out",

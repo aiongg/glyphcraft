@@ -15,7 +15,7 @@
 //! | [`choices`] | H4.q.5 | the zone and stem choices the Instructor's pop-ups offer, [`choices::stem_choices`] |
 //! | [`settings`] | M10.2 | [`HintSettings`] of a master or instance, parameter names, defaults |
 //! | [`validate`] | M10.2 | [`validate_font_hints`]: the zone and stem rules |
-//! | [`remap`] | M10.3 | [`remap_after_edit`]: node references kept right after edits |
+//! | [`remap`] | M10.3 | [`follow_layers`], [`follow_masters`]: node references kept right after edits |
 //! | [`replay`] | M10.6 | [`TouchedState::replay`]: which points are touched after n instructions; [`unmet_needs`] |
 //! | [`point_map`] | M10.1 | the [`PointMap`] trait the compiler implements |
 //! | [`tt_font`] | M10.17 | [`CvtLayout`], [`FontPrograms`], [`font_programs`] |
@@ -31,7 +31,7 @@
 //! parameters. There is no new model field.
 //!
 //! Who calls what: commands (`engine/src/cmd/hint_*.rs`) read and write through [`ps`], [`tt`]
-//! and [`settings`]; the engine runs [`remap_after_edit`] after every font-changing command, in
+//! and [`settings`]; the engine runs [`follow_layers`] and [`follow_masters`] at the end of every edit, in
 //! the same undo step; the compiler (`compile/src/cff_hints.rs`, `tt_hints.rs`) reads
 //! [`HintSettings`], resolves hints through [`PointMap`] and calls [`font_programs`],
 //! [`glyph_program`] and [`autohint_tt`]; PostScript autohinting is `glyphcraft-autohint`.
@@ -39,6 +39,7 @@
 //! Limits are named in [`error`]; every function returns [`HintingError`] instead of panicking.
 #![forbid(unsafe_code)]
 
+mod certain;
 pub mod choices;
 pub mod control;
 pub mod error;
@@ -50,6 +51,7 @@ pub mod remap;
 mod remap_guides;
 pub mod replay;
 pub mod settings;
+pub mod shape_refs;
 pub mod stem_choice;
 pub mod tt;
 pub mod tt_auto;
@@ -61,6 +63,7 @@ mod tt_testfont;
 pub mod tt_text;
 pub mod validate;
 
+pub use certain::certain_nodes;
 pub use error::{
     HintingError, MAX_CONTROL_LINES, MAX_CONTROL_TEXT, MAX_CVT_ENTRIES, MAX_DELTA_COLUMNS, MAX_DELTA_PPM, MAX_INSTRUCTOR_PPM, MAX_LAYER_HINTS,
     MAX_PS_BLUE_PAIRS, MAX_PS_OTHER_BLUE_PAIRS, MAX_PS_STEMS_WRITTEN, MAX_SOURCE_STEMS, MAX_SOURCE_ZONES, MAX_TT_STEMS, MAX_TT_ZONES,
@@ -71,8 +74,10 @@ pub use noderef::{Edge, NodeOrder, NodeRef, TtPoint};
 pub use point_map::{PointMap, VecPointMap};
 pub use ps::{PsHint, PsHintKind, ps_hints, set_ps_hints};
 pub use remap::{
-    RemapMode, RemapReport, Renumbered, ShapeNode, certain_nodes, follows_nodes, listed_like, remap_after_edit, remap_layer, renumber_side,
+    InFile, RemapMode, RemapReport, Renumbered, ShapeNode, Upkeep, changed_from, follow_layers, follow_masters, follows_nodes, listed_like,
+    remap_after_edit, remap_layer,
 };
+pub use remap_guides::metric_place;
 pub use replay::{TouchedState, unmet_needs};
 pub use settings::{DeltaDir, Deltas, HintSettings, PsZone, TtStem, TtZone};
 pub use tt::{Direction, Rounding, StemRef, TtInstruction, TtKind, ZoneRef, set_tt_instructions, tt_instructions};

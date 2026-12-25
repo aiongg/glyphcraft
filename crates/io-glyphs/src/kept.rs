@@ -145,9 +145,9 @@ fn font_extras(font: &mut Font, f: &mut dyn FnMut(&mut Extra)) {
     }
     Arc::make_mut(&mut font.instances).iter_mut().for_each(|i| f(&mut i.extra));
     font.axes.edit().iter_mut().for_each(|a| f(&mut a.extra));
-    Arc::make_mut(&mut font.metrics).iter_mut().for_each(|m| f(&mut m.extra));
-    Arc::make_mut(&mut font.stems).iter_mut().for_each(|s| f(&mut s.extra));
-    Arc::make_mut(&mut font.numbers).iter_mut().for_each(|n| f(&mut n.extra));
+    font.metrics.edit().iter_mut().for_each(|m| f(&mut m.extra));
+    font.stems.edit().iter_mut().for_each(|s| f(&mut s.extra));
+    font.numbers.edit().iter_mut().for_each(|n| f(&mut n.extra));
     f(&mut Arc::make_mut(&mut font.info).settings.extra);
 }
 

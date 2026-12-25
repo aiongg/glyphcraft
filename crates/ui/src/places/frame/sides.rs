@@ -168,6 +168,12 @@ impl Places {
         line.unwrap_or_else(|| Arc::clone(&self.slot(second).unwrap_or(&self.first).side.glyph))
     }
 
+    /// The letter a side passes on to the one that is linked: in Edit the one in the line, also while another glyph is open inside
+    /// it.
+    fn letter_of(&self, second: bool) -> Arc<str> {
+        self.shown_line(second).and_then(|line| line.letter).unwrap_or_else(|| self.glyph_of(second))
+    }
+
     /// Notes what the Edit of a side says of its line in use. The side has that once another screen takes the place of Edit, and
     /// learns here that somebody went to another place, by its number.
     ///
@@ -219,13 +225,13 @@ impl Places {
         }
     }
 
-    /// The screen on the other side goes over to the letter that the side `from` shows. `false` where that side shows Edit.
+    /// The screen on the other side goes over to the letter that the side `from` shows ([`Places::letter_of`]). `false` where that side shows Edit.
     fn pass_to_screen(&mut self, from: bool) -> bool {
         if self.edits(!from) {
             return false;
         }
         let picked = !self.edits(from) && self.slot(from).is_some_and(|slot| slot.side.picked);
-        let glyph = self.glyph_of(from);
+        let glyph = self.letter_of(from);
         if let Some(other) = self.slot_mut(!from) {
             (other.side.glyph, other.side.picked) = (glyph, picked);
         }
@@ -236,7 +242,7 @@ impl Places {
     /// has the letter.
     pub(super) fn pass_letter(&mut self, app: &mut GlyphCraftApp, from: bool) {
         if self.second.is_some() && self.linked() && !self.pass_to_screen(from) {
-            self.lead(app, !from, Wish::Follow(self.glyph_of(from)));
+            self.lead(app, !from, Wish::Follow(self.letter_of(from)));
         }
     }
 

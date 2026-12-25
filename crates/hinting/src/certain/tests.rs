@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_geom::{CubicBez, ParamCurve, Point};
-use glyphcraft_model::{Component, Family, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Component, Family, Kept, Layer, LayerSide, Node, NodeKind, Path, Shape};
 
-use super::{RemapMode, RemapReport, certain_nodes, node_moves, remap_layer};
+use super::certain_nodes;
+use crate::remap::{RemapMode, RemapReport, remap_layer};
 use crate::{Edge, NodeOrder, NodeRef, PsHint};
 
 type Places = &'static [(f64, f64)];
@@ -143,8 +144,8 @@ fn a_super_smooth_node_is_found_where_the_outline_passes_it() {
         assert_eq!(report.unlinked, usize::from(expected.is_none()), "{what}");
 
         let wanted = BTreeSet::from([(0, 3)]);
-        let moves = node_moves(&old.shapes, &new.shapes, &wanted);
-        assert_eq!(moves.get(&(0, 3)).copied().unwrap_or(Some((0, 3))), expected, "{what}: a guide link");
+        let kept = Kept::worked_out(&old, &new).node(LayerSide::Foreground, 0, 3);
+        assert_eq!(kept.map(|(_, path, node)| (path, node)), expected, "{what}: a guide link");
         // A selection follows only to the very place.
         if what != "rounded to the grid" {
             let found = certain_nodes(&old.shapes, &new.shapes, &wanted);
@@ -227,14 +228,16 @@ fn every_node_is_found_again_beside_a_super_smooth_one() {
                 ("left alone", vec![p.clone(), q.clone()], |at| at),
             ];
             for (what, made, now) in table {
-                let old: Vec<Shape> = [&p, q].into_iter().map(|p| Shape::Path(p.clone())).collect();
-                let new: Vec<Shape> = made.into_iter().map(Shape::Path).collect();
+                let (mut was, mut is) = (Layer::new("m01", 600.0), Layer::new("m01", 600.0));
+                was.shapes = [&p, q].into_iter().map(|p| Shape::Path(p.clone())).collect();
+                is.shapes = made.into_iter().map(Shape::Path).collect();
                 let wanted: BTreeSet<(usize, usize)> = (0..2).flat_map(|path| (0..12).step_by(3).map(move |i| (path, i))).collect();
-                let moves = node_moves(&old, &new, &wanted);
-                let certain = certain_nodes(&old, &new, &wanted);
+                let kept = Kept::worked_out(&was, &is);
+                let certain = certain_nodes(&was.shapes, &is.shapes, &wanted);
                 for &at in &wanted {
                     let to = now(at);
-                    assert_eq!(moves.get(&at).copied().unwrap_or(Some(at)), Some(to), "{what}, gap {gap}, node {at:?}");
+                    let there = kept.node(LayerSide::Foreground, at.0, at.1).map(|(_, path, node)| (path, node));
+                    assert_eq!(there, Some(to), "{what}, gap {gap}, node {at:?}");
                     // A selection follows only to the very place.
                     if what != "split and rounded" {
                         assert_eq!(certain.get(&at).copied(), Some(to), "{what}, gap {gap}, node {at:?}: a selection");

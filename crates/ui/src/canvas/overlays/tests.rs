@@ -3,20 +3,21 @@
 use std::sync::Arc;
 
 use craft::behavior::CanvasView;
-use craft::behavior::kurbo::Point as KPoint;
+use craft::behavior::kurbo::{Affine, Point as KPoint};
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{LayerId, Painter, Pos2, Rect, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Annotation;
 use glyphcraft_geom::Point;
+use glyphcraft_model::guide_follow::{Holder, Reference, set_reference};
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use serde_json::{Value, json};
 
 use super::tokens::OverlayTokens;
 use super::{Drawn, OverlayWords, Painted};
 use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
-use crate::canvas::camera::Camera;
+use crate::canvas::camera::{Camera, Placed};
 use crate::canvas::layers::PaintCx;
 use crate::canvas::paint::CanvasWords;
 use crate::canvas::tools::ToolInput;
@@ -55,7 +56,7 @@ fn drawn(app: &GlyphCraftApp, layer: fn(&PaintCx<'_>) -> Drawn) -> Drawn {
     let cx = PaintCx {
         painter: &painter,
         rect: RECT,
-        camera: Camera::new(view, top),
+        camera: Camera::new(view, top).placed(app.view.place()),
         model: &app.models.canvas,
         tokens: &app.models.canvas_tokens,
         display: app.view.display,
@@ -189,6 +190,61 @@ fn guides_draw_with_their_measurement_crossings() {
     assert_eq!(faded, 1, "the guide opacity fades the line");
     shell(&mut app, "view.showGuides", json!({"on": false}));
     assert!(drawn(&app, super::guides::guide_shapes).shapes.is_empty(), "Show Guides off hides them");
+}
+
+/// The guides of the master are the letter's and stay with it, while the glyph's own go where it stands.
+#[test]
+fn the_global_guides_stay_with_the_letter_a_glyph_is_open_inside() {
+    let mut app = edit_app();
+    run(&mut app, "guide.addGlobal", json!({"y": 300}));
+    run(&mut app, "guide.add", json!({"glyph": "A", "x": 0, "y": 200, "angle": 0}));
+    let t = OverlayTokens::standard();
+    let height = |app: &GlyphCraftApp, color: egui::Color32| {
+        let shapes = drawn(app, super::guides::guide_shapes).shapes;
+        let at = |shape: &egui::Shape| match shape {
+            egui::Shape::LineSegment { points, stroke } if stroke.color == color => Some(points[0].y),
+            _ => None,
+        };
+        shapes.iter().find_map(at).unwrap()
+    };
+    let (global, local) = (height(&app, t.guide_global), height(&app, t.guide_local));
+    let by = Affine::translate((0.0, 100.0));
+    app.view.placed = Some(Placed { root: "Aacute".into(), path: Vec::new(), glyph: "A".into(), by, hangs: Vec::new() });
+    assert_eq!((height(&app, t.guide_global), height(&app, t.guide_local)), (global, local - 100.0));
+}
+
+/// A guide that counts from the middle or from the right edge does so in the letter, whose width is another one.
+#[test]
+fn a_global_guide_counts_in_the_width_of_the_letter() {
+    let mut app = edit_app();
+    let master = app.session.font().unwrap().masters[0].id.clone();
+    run(&mut app, "glyph.newGlyph", json!({"name": "Aacute", "width": 900}));
+    app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
+    run(&mut app, "guide.addGlobal", json!({"x": 0, "y": 0, "angle": 90}));
+    app.session
+        .edit("a guide from the right", |font| {
+            font.glyph_mut("A")?.layers.iter_mut().for_each(|layer| layer.width = 500.0);
+            for own in Arc::make_mut(&mut font.masters).iter_mut().filter(|own| own.id == master) {
+                let guide = own.guides.first_mut().unwrap();
+                set_reference(guide, Reference::Right, Holder::Master, 500.0);
+            }
+            Ok(())
+        })
+        .unwrap();
+    app.drain();
+    let t = OverlayTokens::standard();
+    let across = |app: &GlyphCraftApp| {
+        let shapes = drawn(app, super::guides::guide_shapes).shapes;
+        let at = |shape: &egui::Shape| match shape {
+            egui::Shape::LineSegment { points, stroke } if stroke.color == t.guide_global => Some(points[0].x),
+            _ => None,
+        };
+        shapes.iter().find_map(at).unwrap()
+    };
+    let own = across(&app);
+    app.view.placed = Some(Placed { root: "Aacute".into(), path: Vec::new(), glyph: "A".into(), by: Affine::IDENTITY, hangs: Vec::new() });
+    super::refresh(&mut app);
+    assert_eq!(across(&app), own + 400.0);
 }
 
 /// The guides of the master show on a layer that is no master layer, as they can be hit there.

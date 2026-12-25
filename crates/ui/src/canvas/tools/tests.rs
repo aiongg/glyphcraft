@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use craft::behavior::kurbo::Point as KPoint;
+use craft::behavior::kurbo::{Affine, Point as KPoint};
 use craft::behavior::{CanvasView, PointerButton};
 use craft::host::Host;
 use craft::keymap::Mods;
@@ -19,7 +19,7 @@ use super::ToolInput;
 use super::bridge::ToolBridge;
 use crate::app::{APP, GlyphCraftApp, Msg, Preview, ViewMsg};
 use crate::canvas::ActiveTool;
-use crate::canvas::camera::Camera;
+use crate::canvas::camera::{Camera, Placed};
 
 fn run(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::run(id, params));
@@ -928,4 +928,35 @@ fn a_tool_left_right_after_undo_strokes_the_path_it_adds() {
         [_, _, Shape::Path(drawn)] => assert_eq!(drawn.info.attrs.stroke_width, Some(Dimension::Number(40.0))),
         other => panic!("the square, the line and the drawn path: {other:?}"),
     }
+}
+
+/// While a glyph is open inside a letter, the pointer and the arrows go by what one sees, and the anchor it hangs by stays.
+#[test]
+fn a_glyph_open_inside_a_letter_is_worked_on_where_it_stands() {
+    let mut app = edit_app();
+    run(&mut app, "anchor.add", json!({"glyph": "A", "name": "_top", "x": 500, "y": 500}));
+    let by = Affine::new([-1.0, 0.0, 0.0, 1.0, 900.0, 0.0]);
+    let plain = super::apply::camera(&app);
+    app.view.placed = Some(Placed { root: "Aacute".into(), path: Vec::new(), glyph: "A".into(), by, hangs: vec!["_top".into()] });
+    let at = super::apply::camera(&app).to_screen(KPoint::new(300.0, 300.0));
+    assert_eq!(at, plain.to_screen(KPoint::new(600.0, 300.0)), "mirrored about x = 450");
+    let to = at + vec2(40.0, 0.0);
+    pointer(
+        &mut app,
+        json!([
+            {"kind": "down", "x": at.x, "y": at.y, "space": "screen"},
+            {"kind": "drag", "x": to.x, "y": to.y, "space": "screen"},
+            {"kind": "up", "x": to.x, "y": to.y, "space": "screen"},
+        ]),
+    );
+    assert_eq!(selection(&app), json!({"points": [[0, 2]]}));
+    assert_eq!(node(&app, 0, 2), (260.0, 300.0), "right on the screen is left in the glyph");
+    call(&mut app, "ui.key", json!({"key": "ArrowLeft"}));
+    assert_eq!(node(&app, 0, 2), (261.0, 300.0));
+    let press = json!([{"kind": "down", "x": 500, "y": 500}, {"kind": "up", "x": 500, "y": 500}]);
+    pointer(&mut app, press.clone());
+    assert!(app.tools.selection.anchors.is_empty(), "{}", selection(&app));
+    app.view.placed = None;
+    pointer(&mut app, press);
+    assert_eq!(selection(&app), json!({"anchors": ["_top"]}));
 }

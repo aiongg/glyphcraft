@@ -6,8 +6,9 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{BezPath, PathEl, Shape as _};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::every_master::goes;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Shape};
-use glyphcraft_spacing::derives_metrics;
+use glyphcraft_spacing::derives_metrics_with;
 use serde_json::{Value, json};
 
 use super::plan::Take;
@@ -90,7 +91,8 @@ impl Runner<'_> {
         for reply in out.pointer("/results/0").into_iter().chain([&out]) {
             if reply.get("skipped").and_then(Value::as_array).is_some_and(|list| !list.is_empty()) {
                 let font = self.font()?;
-                self.notes.take(id, reply, &font, self.masters, made);
+                let data = self.data();
+                self.notes.take(id, reply, (&font, data.as_deref()), self.masters, made);
             }
         }
         self.notes.take_twisted(&out);
@@ -100,6 +102,11 @@ impl Runner<'_> {
 
     fn font(&self) -> Result<Arc<Font>, String> {
         self.session.doc().map(|d| Arc::clone(&d.font)).map_err(|e| e.to_string())
+    }
+
+    /// The document's glyph data.
+    fn data(&self) -> Option<Arc<GlyphData>> {
+        self.session.glyph_data().ok()
     }
 }
 
@@ -282,6 +289,7 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
     if there(&*runner.font()?, pairs).is_empty() && !steps.iter().any(|step| step.kind == Kind::Accent) {
         return Ok((runner.ran, runner.notes));
     }
+    let data = runner.data();
     let drawn_at = drawn_before(steps);
     for (i, step) in steps.iter().enumerate() {
         desk.begin(i + 1, count);
@@ -308,12 +316,12 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
         for (master, stem) in &stems {
             for name in &to {
                 let Some(glyph) = font.glyph(name).filter(|g| !g.info.locked) else { continue };
-                if let Some(why) = glyph.layer(master).and_then(|layer| step.leaves(&font, layer, *stem)) {
+                if let Some(why) = glyph.layer(master).and_then(|layer| step.leaves(&font, data.as_deref(), glyph, layer, *stem)) {
                     runner.notes.add(name, master, why);
                 }
             }
         }
-        for (id, params) in commands(step, &font, &to, &mut stems).into_iter().flat_map(|command| drawn(&font, command)) {
+        for (id, params) in commands(step, &font, data.as_deref(), &to, &mut stems).into_iter().flat_map(|command| drawn(&font, command)) {
             // A letter made of parts is moved together with its parts, so only what works on outlines goes piece by piece.
             let glyphs = if on_outlines(id) { strings(&params, "glyphs") } else { Vec::new() };
             if glyphs.len() <= AT_ONCE {
@@ -363,12 +371,13 @@ fn decompose(runner: &mut Runner<'_>, order: &Order, to: &[String]) -> Result<()
 /// Puts points and widths on whole numbers after a scaling.
 fn whole_numbers(runner: &mut Runner<'_>, order: &Order, to: &[String]) -> Result<(), String> {
     runner.run("path.roundCoordinates", json!({ "glyphs": to, "layers": order.masters }))?;
-    let font = runner.font()?;
+    let (font, data) = (runner.font()?, runner.data());
     for master in &order.masters {
         let mut by: BTreeMap<i64, Vec<&String>> = BTreeMap::new();
         for name in to {
-            let Some(layer) = font.glyph(name).and_then(|g| g.layer(master)) else { continue };
-            if layer.width.is_finite() && layer.width.fract() != 0.0 && !derives_metrics(&font, layer) {
+            let Some(glyph) = font.glyph(name) else { continue };
+            let Some(layer) = glyph.layer(master) else { continue };
+            if layer.width.is_finite() && layer.width.fract() != 0.0 && !derives_metrics_with(&font, data.as_deref(), glyph, layer) {
                 by.entry(layer.width.round() as i64).or_default().push(name);
             }
         }

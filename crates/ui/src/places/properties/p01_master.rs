@@ -295,7 +295,7 @@ impl Form {
             _ => {}
         }
         let (field, slot) = with_slot(room);
-        let now = at.value(font, |m| m.stem_values.get(nth).copied().unwrap_or_default());
+        let now = at.value(font, |m| m.stem_values.on(def.id).copied().unwrap_or_default());
         if let Some(turn) = Number::new(name, now).range(0.0..=WIDEST).off(at.master.is_none()).show(ui, field) {
             follow(cx, MasterWords::english().change_stem.as_str(), turn, |v| at.set("font.master.setStem", json!({ "stem": nth, "value": v })));
         }
@@ -322,7 +322,7 @@ impl Form {
                         self.renames = Some((Named::Number(nth), None));
                     }
                     let (field, slot) = with_slot(room);
-                    let now = at.value(font, |m| m.number_values.get(nth).copied().unwrap_or_default());
+                    let now = at.value(font, |m| m.number_values.on(def.id).copied().unwrap_or_default());
                     if let Some(turn) = Number::new(&def.name, now).decimals(3).off(at.master.is_none()).show(ui, field) {
                         follow(cx, MasterWords::english().change_number.as_str(), turn, |v| {
                             at.set("font.master.setNumber", json!({ "number": nth, "value": v }))
@@ -457,7 +457,7 @@ fn height_row(ui: &mut Ui, cx: &mut PlaceCx<'_>, (nth, def): (usize, &MetricDef)
         _ => {}
     }
     let [height, over] = halves(room);
-    let of = |m: &Master| m.metric_values.get(nth).copied().unwrap_or_default();
+    let of = |m: &Master| m.metric_values.on(def.id).copied().unwrap_or_default();
     let off = at.master.is_none();
     let set = |key: &str, v: f64| at.set("font.master.setMetric", json!({ "metric": nth, key: v }));
     let angle = def.kind == metric::ITALIC_ANGLE;

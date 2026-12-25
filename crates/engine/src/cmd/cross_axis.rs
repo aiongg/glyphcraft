@@ -635,18 +635,18 @@ fn interpolate_layer(a: &Layer, b: &Layer, t: f64) -> std::result::Result<Layer,
 fn interpolate_master(a: &Font, ma: &Master, b: &Font, mb: &Master, t: f64) -> std::result::Result<Master, String> {
     let mut blend = Blend { t, bad: None };
     let mut out = ma.clone();
-    for (i, def) in a.metrics.iter().enumerate() {
-        let Some(j) = b.metrics.iter().position(|d| d.kind == def.kind && d.name == def.name && d.filter == def.filter) else { continue };
-        let (Some(x), Some(y)) = (ma.metric_values.get(i).copied(), mb.metric_values.get(j).copied()) else { continue };
-        if let Some(slot) = out.metric_values.get_mut(i) {
+    for def in a.metrics.iter() {
+        let Some(other) = b.metrics.iter().find(|d| d.kind == def.kind && d.name == def.name && d.filter == def.filter) else { continue };
+        let (Some(x), Some(y)) = (ma.metric_values.on(def.id).copied(), mb.metric_values.on(other.id).copied()) else { continue };
+        if let Some(slot) = out.metric_values.on_mut(def.id) {
             slot.pos = blend.at(x.pos, y.pos);
             slot.over = blend.at(x.over, y.over);
         }
     }
-    for (i, def) in a.stems.iter().enumerate() {
-        let Some(j) = b.stems.iter().position(|d| d.name == def.name && d.horizontal == def.horizontal) else { continue };
-        let (Some(x), Some(y)) = (ma.stem_values.get(i).copied(), mb.stem_values.get(j).copied()) else { continue };
-        if let Some(slot) = out.stem_values.get_mut(i) {
+    for def in a.stems.iter() {
+        let Some(other) = b.stems.iter().find(|d| d.name == def.name && d.horizontal == def.horizontal) else { continue };
+        let (Some(x), Some(y)) = (ma.stem_values.on(def.id).copied(), mb.stem_values.on(other.id).copied()) else { continue };
+        if let Some(slot) = out.stem_values.on_mut(def.id) {
             *slot = blend.at(x, y);
         }
     }
