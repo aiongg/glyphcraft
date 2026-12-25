@@ -16,8 +16,8 @@
 //! chance gives; a glyph left alone counts as a group of its own). Target: at least 0.6 on each
 //! side of each font, with the command's defaults.
 //!
-//! Both measures print a sweep of the clipping depth (`depthShare`), the second one with a difference
-//! of 10 units at 1,000 units per em; only the defaults have targets.
+//! Both measures print a sweep of `depthShare` (the most white one height counts, and the clipping depth of the
+//! groups), the second one with a difference of 10 units at 1,000 units per em; only the defaults have targets.
 //!
 //! `cargo test --release -p glyphcraft-engine --test engine corpus_autokern:: -- --ignored --nocapture`.
 //! `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).

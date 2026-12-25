@@ -77,7 +77,7 @@ enum Class {
     Mark,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 struct Kind {
     class: Class,
     /// Row of [`REFERENCES`].
@@ -284,6 +284,8 @@ impl<'a> Measure<'a> {
 }
 
 /// Whether two glyphs, in logical order, join: their names end in the forms that connect.
+const JOINED: &str = "the two letters join";
+
 fn join(first: &str, second: &str) -> bool {
     let ends = |name: &str, forms: [&str; 2]| name.split('.').skip(1).any(|part| forms.contains(&part));
     ends(first, ["init", "medi"]) && ends(second, ["medi", "fina"])
@@ -319,14 +321,57 @@ fn other_spellings(font: &Font, direction: Direction, master: &str, stored: &Sto
     out
 }
 
-/// The member each group is measured on, looked up once.
-#[derive(Default)]
-struct Members(HashMap<(Position, String), Option<String>>);
+/// What the glyphs of a run are, and the member each group is measured on, looked up once.
+struct Members<'a> {
+    font: &'a Font,
+    data: &'a GlyphData,
+    index: &'a KernIndex,
+    direction: Direction,
+    kinds: HashMap<String, Option<Kind>>,
+    groups: HashMap<(Position, String), Option<String>>,
+}
 
-impl Members {
-    fn of(&mut self, index: &KernIndex, side: &Side, direction: Direction, position: Position) -> Option<String> {
+impl Members<'_> {
+    /// `None` for a glyph the font does not have.
+    fn kind(&mut self, name: &str) -> Option<Kind> {
+        if let Some(kind) = self.kinds.get(name) {
+            return *kind;
+        }
+        let kind = self.font.glyph(name).map(|g| kind_of(g, self.data));
+        self.kinds.insert(name.to_string(), kind);
+        kind
+    }
+
+    /// The glyph `side` is measured on: of a group the member that stands for it, or the first that takes kerning when that
+    /// one does not.
+    fn of(&mut self, side: &Side, position: Position) -> Option<String> {
+        let (index, direction) = (self.index, self.direction);
         let Side::Group(group) = side else { return representative(index, side, direction, position) };
-        self.0.entry((position, group.clone())).or_insert_with(|| representative(index, side, direction, position)).clone()
+        let key = (position, group.clone());
+        if let Some(found) = self.groups.get(&key) {
+            return found.clone();
+        }
+        let stands = representative(index, side, direction, position);
+        let mut takes = |name: &str| self.kind(name).is_some_and(|kind| kind.refused.is_none());
+        let found = match &stands {
+            Some(name) if !takes(name) => index.members(facing(direction, position), group).find(|name| takes(name)).map(str::to_string),
+            _ => None,
+        };
+        let found = found.or(stands);
+        self.groups.insert(key, found.clone());
+        found
+    }
+
+    /// Why a pair asked for takes no kerning, whatever its groups hold.
+    fn refused(&mut self, first: &Side, second: &Side) -> Option<&'static str> {
+        let mut own = |side: &Side| match side {
+            Side::Glyph(name) => self.kind(name).and_then(|kind| kind.refused),
+            Side::Group(_) => None,
+        };
+        own(first).or_else(|| own(second)).or_else(|| match (first, second) {
+            (Side::Glyph(f), Side::Glyph(s)) => join(f, s).then_some(JOINED),
+            _ => None,
+        })
     }
 }
 
@@ -335,6 +380,11 @@ struct Place {
     pair: (Side, Side),
     asked: Vec<(Side, Side)>,
     previous: Option<f64>,
+}
+
+/// No pair asked for here names two glyphs, which are known to join or not by their own names.
+fn groups_only(place: &Place) -> bool {
+    !place.asked.iter().any(|pair| matches!(pair, (Side::Glyph(_), Side::Glyph(_))))
 }
 
 /// The stored pairs `asked` comes to in one master, in the order asked.
@@ -384,8 +434,16 @@ pub(in crate::cmd) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("{} pairs in {} masters are more than {MAX_PAIRS}", pairs.len(), masters.len())));
     }
     let references = reference_glyphs(font);
-    let mut kinds: HashMap<String, Kind> = HashMap::new();
-    let mut members = Members::default();
+    let mut members = Members { font, data: &data, index: &index, direction, kinds: HashMap::new(), groups: HashMap::new() };
+    let mut refused = Vec::new();
+    let mut taken = Vec::with_capacity(pairs.len());
+    for pair in pairs {
+        match members.refused(&pair.0, &pair.1) {
+            Some(reason) => refused.push((pair, reason)),
+            None => taken.push(pair),
+        }
+    }
+    let pairs = taken;
     let mut skipped = Vec::new();
     let mut out = Vec::new();
     let mut targets = Map::new();
@@ -406,6 +464,7 @@ pub(in crate::cmd) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
         let stored = stored_by_sides(font, direction, id);
         let spellings = other_spellings(font, direction, id, &stored);
         let table = index.table(direction, id).map_err(|e| p.bad(e.to_string()))?;
+        skipped.extend(refused.iter().map(|((first, second), reason)| pair_skip(first, second, id, *reason)));
         let places = places(&pairs, &index, &table, &stored, direction)?;
         let left_alone: HashSet<(Side, Side)> =
             skip.get(id).into_iter().flatten().map(|(f, sd)| stored_pair(&index, &stored, direction, f, sd)).collect();
@@ -414,30 +473,21 @@ pub(in crate::cmd) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
             crate::work::check()?;
             crate::work::advance(1, "pairs");
             let (first, second) = (&place.pair.0, &place.pair.1);
-            let (Some(f), Some(sd)) =
-                (members.of(&index, first, direction, Position::First), members.of(&index, second, direction, Position::Second))
-            else {
+            let (Some(f), Some(sd)) = (members.of(first, Position::First), members.of(second, Position::Second)) else {
                 skipped.push(pair_skip(first, second, id, "a group of the pair has no members"));
                 continue;
             };
             let (left, right) = if direction == Direction::Rtl { (&sd, &f) } else { (&f, &sd) };
-            for name in [left, right] {
-                if !kinds.contains_key(name)
-                    && let Some(g) = font.glyph(name)
-                {
-                    kinds.insert(name.clone(), kind_of(g, &data));
-                }
-            }
-            let (Some(a), Some(b)) = (kinds.get(left), kinds.get(right)) else {
+            let (Some(a), Some(b)) = (members.kind(left), members.kind(right)) else {
                 skipped.push(pair_skip(first, second, id, "the pair names a glyph the font does not have"));
                 continue;
             };
-            let refused = a.refused.or(b.refused).or(join(&f, &sd).then_some("the two letters join"));
+            let refused = a.refused.or(b.refused).or_else(|| (groups_only(&place) && join(&f, &sd)).then_some(JOINED));
             if let Some(reason) = refused {
                 skipped.push(pair_skip(first, second, id, reason));
                 continue;
             }
-            let judged = match measure.judge((left, a), (right, b)) {
+            let judged = match measure.judge((left, &a), (right, &b)) {
                 Ok((gap, target, near)) => match separation.or(target) {
                     Some(target) => Judged { gap, target, near },
                     None => {

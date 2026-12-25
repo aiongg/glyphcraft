@@ -329,6 +329,14 @@ fn kerning_auto_kern_skips_marks_and_joined_letters_and_measures_heights_the_fon
     let p = json!({"pairs": [["A", "acutecomb"], ["A", "space"]], "apply": false});
     let out = run(&mut s, "kerning.autoKern", p);
     assert_eq!((out["pairs"].as_array().unwrap().len(), out["skipped"].as_array().unwrap().len()), (0, 2), "{out}");
+    // In one group with an accent of its own: the mark stays out, and the accent is kerned.
+    run(&mut s, "glyph.newGlyph", json!({"name": "acute"}));
+    draw(&mut s, "acute", &[rect(20.0, 500.0, 180.0, 700.0)], 200.0);
+    run(&mut s, "kerning.setLeftGroup", json!({"glyphs": ["acutecomb", "acute"], "group": "top"}));
+    let p = json!({"pairs": [["A", "acutecomb"], ["A", "acute"]], "apply": false});
+    let out = run(&mut s, "kerning.autoKern", p);
+    assert_eq!(out["pairs"][0]["for"], json!([["A", "acute"]]), "{out}");
+    assert_eq!((out["pairs"].as_array().unwrap().len(), &out["skipped"][0]["right"]), (1, &json!("acutecomb")), "{out}");
     let p = json!({"pairs": [["beh-ar.init", "reh-ar.fina"], ["reh-ar", "beh-ar.init"]], "direction": "rtl", "apply": false});
     let out = run(&mut s, "kerning.autoKern", p);
     assert_eq!(out["skipped"][0]["reason"], "the two letters join");
