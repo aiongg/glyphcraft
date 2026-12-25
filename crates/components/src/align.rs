@@ -48,6 +48,9 @@
 //!   A base that is not aligned or is let go ends it and adds nothing to it: a later base stays where it is,
 //!   unless it is joined to the one before it. On a layer with such a component, a base whose
 //!   alignment is `Default` is not set in the row either, only a `Forced` or `Horizontal` one.
+//! - Alignment reads no kerning. A gap that a row has between two bases, as the kerning of the app that saved the file, stays when a
+//!   base is edited: [`align_layer_after`] takes it from the font before the edit. [`align_layer`] knows no such font and
+//!   sets the bases at the sum of their advances.
 //! - A component that is all there is on its layer keeps its height, and stands to the right by what the italic
 //!   angle makes of that height, rounded to the grid. The width does not include it. One whose alignment is
 //!   `Horizontal` stands at x = 0 at any height. A number whose glyph has a width of its own ([`has_own_metrics`]) is
@@ -72,6 +75,7 @@ use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COORDINATE,
 
 use crate::auto_layer::layer_recipe;
 use crate::compose::category_of;
+use crate::metrics::Renamed;
 use crate::propagate::{AnchorCache, AnchorSource, BaseRead, EffectiveAnchor, base_layer, base_read, located_base};
 use crate::{ComponentsError, MAX_ALIGN_WORK, MAX_COMPONENT_DEPTH, MAX_LAYER_COMPONENTS};
 
@@ -81,6 +85,9 @@ pub(crate) const MAX_ALIGN_TARGETS: usize = 65_536;
 /// A computed position this close to the stored one keeps the stored value, so float noise never
 /// counts as a change.
 const SAME: f64 = 1e-6;
+
+/// Two bases less than this far from where their advances have them stand there: the difference comes from rounding.
+const ROUNDING: f64 = 0.5;
 
 /// How a component is placed automatically.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -505,11 +512,164 @@ pub fn align_layer(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> R
 /// [`align_layer`] for a glyph and layer in hand, reading anchors through `cache`. The layer need
 /// not be in `font` yet: only its components' glyphs are read from there.
 pub fn align_layer_cached(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> Result<Option<Layer>, ComponentsError> {
+    Ok(plan_layer(font, glyph, layer, cache)?.and_then(|plan| laid_out(font, layer, &plan)))
+}
+
+/// The font before a change, which says what gaps the rows of bases had ([`align_layer_after`]).
+pub struct Before<'a> {
+    font: &'a Font,
+    /// The glyphs that the change renamed.
+    renamed: Option<&'a Renamed>,
+    /// For the anchors of `font`; made for the first layer that asks.
+    cache: Option<AnchorCache>,
+}
+
+impl<'a> Before<'a> {
+    /// `font`, before a change that renamed no glyph.
+    pub fn new(font: &'a Font) -> Self {
+        Self { font, renamed: None, cache: None }
+    }
+
+    /// `font`, before a change that renamed the glyphs `renamed`.
+    pub(crate) fn renamed(font: &'a Font, renamed: &'a Renamed) -> Self {
+        Self { font, renamed: Some(renamed), cache: None }
+    }
+
+    /// The name that the glyph now called `name` had.
+    fn name_of<'n>(&self, name: &'n str) -> &'n str
+    where
+        'a: 'n,
+    {
+        self.renamed.and_then(|renamed| renamed.get(name)).map_or(name, String::as_str)
+    }
+
+    /// The gaps that stay in `row`, the bases in the row of `glyph`'s layer `layer`, by the shape index of the later base.
+    /// - A gap belongs to two neighbours. It stays between the same two glyphs, and only if nothing but alignment has moved
+    ///   one of them towards or away from the other since.
+    /// - None from a layer that did not agree with itself ([`stored_gaps`]): it was out of date.
+    /// - None for a glyph that the change unlocked: its bases may have changed while it was locked, which looks like a gap.
+    fn gaps(&mut self, glyph: &Glyph, layer: &Layer, row: &[RowBase], data: &GlyphData) -> Option<BTreeMap<usize, f64>> {
+        let font = self.font;
+        let was = font.glyph(self.name_of(&glyph.name))?;
+        if was.info.locked && !glyph.info.locked {
+            return None;
+        }
+        let old = was.layers.iter().find(|l| l.id == layer.id)?;
+        let cache = self.cache.get_or_insert_with(|| AnchorCache::new(data));
+        let plan = plan_layer(font, was, old, cache).ok()??;
+        let old_row = row_of(old, &plan);
+        let gaps = stored_gaps(old, &plan, &old_row)?;
+        if gaps.iter().all(|gap| *gap == 0.0) {
+            return None;
+        }
+        let old_pairs: Vec<(&RowBase, &RowBase, f64)> =
+            old_row.iter().zip(old_row.iter().skip(1)).zip(gaps.iter().skip(1)).map(|((a, b), gap)| (a, b, *gap)).collect();
+        let mut out = BTreeMap::new();
+        let mut next = 0usize;
+        for (a, b) in row.iter().zip(row.iter().skip(1)).filter(|(_, b)| !b.joined) {
+            let names = (self.name_of(a.name), self.name_of(b.name));
+            let apart = b.stored - a.stored;
+            let found = old_pairs.iter().enumerate().skip(next).find(|(_, (old_a, old_b, gap))| {
+                let unmoved = (apart - (old_b.stored - old_a.stored)).abs() <= SAME;
+                // At the end of a drag the layer has been aligned already, once for each step of it.
+                let aligned = (apart - (b.planned - a.planned) - gap).abs() < ROUNDING;
+                (old_a.name, old_b.name) == names && (unmoved || aligned)
+            });
+            let Some((at, (.., gap))) = found else { continue };
+            next = at.saturating_add(1);
+            if *gap != 0.0 && *gap > -a.advance {
+                out.insert(b.shape, *gap);
+            }
+        }
+        Some(out)
+    }
+}
+
+/// A base in the row of a layer.
+struct RowBase<'a> {
+    shape: usize,
+    name: &'a str,
+    /// Its horizontal place in the layer, and in the layout of the layer without gaps.
+    stored: f64,
+    planned: f64,
+    /// How far it reaches along the row.
+    advance: f64,
+    /// `#exit` and `#entry` join it to the one before it.
+    joined: bool,
+}
+
+/// The bases in the row of `layer`, in shape order. `plan` is its layout without gaps.
+fn row_of<'a>(layer: &'a Layer, plan: &LayerPlan) -> Vec<RowBase<'a>> {
+    let bases = plan.parts.iter().filter(|p| p.in_row);
+    bases
+        .filter_map(|p| {
+            let Some(Shape::Component(c)) = layer.shapes.get(p.shape) else { return None };
+            let [a, b, _, _, stored, _] = c.affine().as_coeffs();
+            let [_, _, _, _, planned, _] = p.transform.affine().as_coeffs();
+            Some(RowBase { shape: p.shape, name: &c.glyph, stored, planned, advance: p.advance * a.hypot(b), joined: p.held.is_some() })
+        })
+        .collect()
+}
+
+/// The gap before each base in `row`, the row of `layer`: how much further from the base before it it stands than the advances have
+/// it, below 0 where it is closer. `None` when the layer is not what alignment and such gaps make of it: the first base
+/// stands elsewhere, a joined base is off its anchor, a base stands before the one it follows, a glyph is missing, or the
+/// width is not the end of the row.
+fn stored_gaps(layer: &Layer, plan: &LayerPlan, row: &[RowBase]) -> Option<Vec<f64>> {
+    let width = plan.width?;
+    if plan.parts.iter().any(|p| p.in_row && p.source.is_none()) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(row.len());
+    let mut before: Option<&RowBase> = None;
+    let mut off = 0.0;
+    for base in row {
+        let now = base.stored - base.planned;
+        let gap = if (now - off).abs() < ROUNDING { 0.0 } else { now - off };
+        if gap != 0.0 && (base.joined || before.is_none_or(|before| gap <= -before.advance)) {
+            return None;
+        }
+        out.push(gap);
+        (before, off) = (Some(base), now);
+    }
+    ((layer.width - width - off).abs() < ROUNDING).then_some(out)
+}
+
+/// [`align_layer_cached`] after a change: the gaps that the row of the layer had in the font `before` it stay ([`Before`]).
+pub fn align_layer_after(
+    before: &mut Before,
+    font: &Font,
+    glyph: &Glyph,
+    layer: &Layer,
+    cache: &mut AnchorCache,
+) -> Result<Option<Layer>, ComponentsError> {
+    Ok(plan_layer_after(before, font, glyph, layer, cache)?.and_then(|plan| laid_out(font, layer, &plan)))
+}
+
+/// [`plan_layer`] with the gaps that the row had in the font `before` the change.
+pub(crate) fn plan_layer_after(
+    before: &mut Before,
+    font: &Font,
+    glyph: &Glyph,
+    layer: &Layer,
+    cache: &mut AnchorCache,
+) -> Result<Option<LayerPlan>, ComponentsError> {
     let Some(plan) = plan_layer(font, glyph, layer, cache)? else { return Ok(None) };
+    if plan.parts.iter().filter(|p| p.in_row).skip(1).all(|p| p.held.is_some()) {
+        return Ok(Some(plan));
+    }
+    match before.gaps(glyph, layer, &row_of(layer, &plan), cache.data()) {
+        Some(gaps) if !gaps.is_empty() => layout_with(font, glyph, layer, cache, false, gaps),
+        _ => Ok(Some(plan)),
+    }
+}
+
+/// `layer` as `plan` lays it out; `None` when nothing would change.
+fn laid_out(font: &Font, layer: &Layer, plan: &LayerPlan) -> Option<Layer> {
     let moves = plan.parts.iter().any(|p| p.mode.is_some() && layer.shapes.get(p.shape).is_some_and(|s| !same_transform(s, &p.transform)));
     let resizes = plan.width.is_some_and(|w| w != layer.width);
     if !moves && !resizes {
-        return Ok(None);
+        return None;
     }
     let mut out = layer.clone();
     for p in plan.parts.iter().filter(|p| p.mode.is_some()) {
@@ -522,7 +682,7 @@ pub fn align_layer_cached(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut
         out.width = w;
         glyphcraft_model::guide_follow::follow_width(&mut out, before, glyphcraft_model::guide_follow::BothGuides::of(font));
     }
-    Ok(Some(out))
+    Some(out)
 }
 
 fn same_transform(shape: &Shape, t: &Transform) -> bool {
@@ -752,7 +912,19 @@ struct Chain {
 
 /// [`plan_layer`]; with `always` also for a layer none of whose components is aligned.
 fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, always: bool) -> Result<Option<LayerPlan>, ComponentsError> {
-    let mut known = Known { by_hand: has_part_by_hand(layer), ..Known::default() };
+    layout_with(font, glyph, layer, cache, always, BTreeMap::new())
+}
+
+/// [`layout`] with `gaps` in the row ([`Known::gaps`]).
+fn layout_with(
+    font: &Font,
+    glyph: &Glyph,
+    layer: &Layer,
+    cache: &mut AnchorCache,
+    always: bool,
+    gaps: BTreeMap<usize, f64>,
+) -> Result<Option<LayerPlan>, ComponentsError> {
+    let mut known = Known { by_hand: has_part_by_hand(layer), gaps, ..Known::default() };
     let Some(mut run) = lay_out(font, glyph, layer, cache, always, &known)? else { return Ok(None) };
     if !run.joined_on.is_empty() {
         known.joined_on = std::mem::take(&mut run.joined_on);
@@ -775,7 +947,7 @@ fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, al
     Ok(lay_out(font, glyph, layer, cache, always, &known)?.map(|run| run.plan))
 }
 
-/// What the runs of [`layout`] before this one found.
+/// What is known before one run of [`layout`]: the gaps, and what the runs before it found.
 #[derive(Default)]
 struct Known {
     /// A component is placed by hand or let go.
@@ -785,6 +957,8 @@ struct Known {
     joined_on: HashSet<usize>,
     /// How far to the right of where the bases before it end the first base of each chain is put.
     shifts: Vec<f64>,
+    /// How far from the end of the bases before it a base in the row begins, by shape index; 0 for one that is not here.
+    gaps: BTreeMap<usize, f64>,
 }
 
 /// What one run of [`layout`] gives.
@@ -937,6 +1111,9 @@ fn lay_out(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, a
                     joined_on.extend(last_let_go);
                 }
                 last_let_go = let_go.then_some(shape);
+                if in_row && joined.is_none() {
+                    pen += known.gaps.get(&shape).copied().unwrap_or(0.0);
+                }
                 let x = match (mode, joined) {
                     (Some(_), Some((exit, entry))) => exit.at.x - entry.x,
                     _ if !in_row => stored_x,

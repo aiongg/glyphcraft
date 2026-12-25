@@ -78,8 +78,10 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   (`Kind` in `crates/components/src/align.rs`, `components.autoAlignMixed`), so an edit of `period` leaves `colon` alone; Enable
   Automatic Alignment on it stores a forced alignment, which places every category. A component alone on its layer gives the width
   and keeps its height. The rule was measured on about 60 public sources; `corpus_alignment` compares our places with theirs.
-  - Open: the reference app counts the kerning between bases that stand side by side, and ours leaves it out
-    (`components.multipleBasesSetSideBySide`). Glyph data loaded by a command aligns nothing again until the next edit.
+  - The gaps that a row of bases has, as the kerning in a file of the reference app, stay when a base is edited (`Before` in
+    `crates/components/src/align.rs`, `gap_tests.rs`).
+  - Open: the reference app counts the kerning between bases that stand side by side. Ours looks none up, so a new composite has
+    none and an edit of the kerning moves nothing (`components.multipleBasesSetSideBySide`). Glyph data loaded by a command aligns nothing again until the next edit.
 - **The window (UI.1 to UI.14, on craft-libs 8f2543c): the technical base for a redesign.** The owner wants a design pass
   over the whole window before outside users see it. What was built is in `ROADMAP.md`, Shipped so far.
   - Rules the code keeps: a dialog closes with Escape, its × and its cancel button (module doc of

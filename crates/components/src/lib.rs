@@ -67,6 +67,8 @@ mod construction_tests;
 #[cfg(test)]
 mod first_places_tests;
 #[cfg(test)]
+mod gap_tests;
+#[cfg(test)]
 mod index_tests;
 #[cfg(test)]
 mod metrics_tests;
