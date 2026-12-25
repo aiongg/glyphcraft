@@ -37,6 +37,11 @@ pub fn checks(check: &str) -> Vec<&str> {
     if by_cause(check) { UNMATCHED.to_vec() } else { vec![check] }
 }
 
+/// Whether `check` says that the drawings of a letter don't match, or is a cause of that.
+pub fn unmatched(check: &str) -> bool {
+    UNMATCHED.contains(&check) || by_cause(check)
+}
+
 /// Whether `check` is a kind that goes by its cause.
 pub fn by_cause(check: &str) -> bool {
     [ORDER, DIRECTION, START].contains(&check)

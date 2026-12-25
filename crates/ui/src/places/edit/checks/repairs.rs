@@ -31,7 +31,7 @@ pub struct Pressed {
     pub label: String,
     /// The parameters of the calls of `audit.fix`, one after the other.
     pub calls: Vec<Value>,
-    /// What is known before them: the glyphs without a repair, which they don't name.
+    /// What is known before them ([`super::found::before`]).
     pub told: Digest,
     pub ready: Option<Ready>,
 }
@@ -156,7 +156,7 @@ impl Repairs {
             for (i, call) in calls.iter().enumerate() {
                 desk.begin(i, calls.len());
                 let reply = desk.run(session, "audit.fix", call)?;
-                told.add(&reply, session.font().map_err(|e| e.to_string())?);
+                told.add(call, &reply);
             }
             let made = Arc::clone(&session.doc().map_err(|e| e.to_string())?.font);
             Ok((told, made))

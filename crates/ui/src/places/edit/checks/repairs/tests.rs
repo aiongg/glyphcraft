@@ -66,7 +66,7 @@ fn repaired(t: &TestApp, calls: &[Value]) -> (Digest, Arc<Font>) {
     let mut told = Digest::default();
     for call in calls {
         let reply = away.execute("audit.fix", call).unwrap();
-        told.add(&reply, away.font().unwrap());
+        told.add(call, &reply);
     }
     (told, Arc::clone(&away.doc().unwrap().font))
 }

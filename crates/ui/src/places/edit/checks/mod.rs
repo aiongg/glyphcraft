@@ -46,7 +46,7 @@ use egui::Context;
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
-use self::digest::{Digest, Rises};
+use self::digest::Digest;
 use self::found::{About, Alone, Found, Kind, KindKey, Profiles, Repair, Scope, Start, Tried};
 use self::list::{List, ListKey, Row};
 use self::plain::PlainWords;
@@ -105,6 +105,7 @@ craft::ui::words! {
         stay_shape: template "glyphcraftChecks.stayShape" = "Not fixed in {n}: the glyph would look different.";
         stay_blend: template "glyphcraftChecks.stayBlend" = "Not fixed in {n}: the weights would no longer match.";
         stay_locked: template "glyphcraftChecks.stayLocked" = "Not fixed in {n}: locked.";
+        stay_components: template "glyphcraftChecks.stayComponents" = "Not fixed in {n}: Fix All leaves components together.";
         stay_drawing: template "glyphcraftChecks.stayDrawing" = "Not fixed in {n}: Fix can't repair that drawing.";
         /// Last: faults the repair brought up, each with how many more there are.
         raised: template "glyphcraftChecks.raised" = "New: {faults}.";
@@ -114,7 +115,7 @@ craft::ui::words! {
         more_faults: "glyphcraftChecks.moreFaults" = "Not fixed: that would make more faults than it repairs. Press the glyph to draw it.";
         other_shape: "glyphcraftChecks.otherShape" = "Not fixed: the glyph would look different. Press the glyph to draw it.";
         no_blend: "glyphcraftChecks.noBlend" = "Not fixed: the weights would no longer match. Press the glyph to draw it.";
-        locked: "glyphcraftChecks.locked" = "Not fixed: the glyph is locked.";
+        locked: "glyphcraftChecks.locked" = "Not fixed: the glyph or one of its components is locked.";
         /// The tooltip of a kink, whose line has only the names of the glyph and of the two masters.
         kink: template "glyphcraftChecks.kink" = "A node is smooth in {one} and in {other}, and makes a corner between them.";
         /// At the icon of the panel, which has a dot then.
@@ -251,12 +252,12 @@ pub struct Checks {
     /// The kind that is selected and shows its glyphs.
     selected: Option<KindKey>,
     waits: Vec<Wait>,
-    /// The letters without a repair in what a macro took down, and what is new after it where a trial told that.
-    asks: Option<(Digest, Option<Rises>)>,
+    /// What is known of the repair a macro takes down, and its calls, but for those a trial told of already.
+    asks: Option<(Digest, Vec<Value>)>,
     wanted: Option<Wanted>,
     /// The pass the list showed in last.
     shown: Option<u64>,
-    /// The words of the window, for what is said when a repair changed nothing.
+    /// The words of the window, for what is said after a repair.
     words: Option<Arc<ChecksWords>>,
     plain: Option<Arc<PlainWords>>,
 }
@@ -647,7 +648,7 @@ impl Checks {
             Act::Dent(kind, letter, nth) => self.go_between(&kind, letter, nth, cx),
             Act::Fix(kind, letters) => {
                 let (params, names) = found::fix(&kind, letters.as_deref());
-                let told = found::left(&kind, letters.as_deref());
+                let told = found::before(&kind, letters.as_deref());
                 if names.is_empty() {
                     self.wait(&kind, None, cx);
                 }
@@ -655,7 +656,7 @@ impl Checks {
                     self.wait(&kind, Some(name), cx);
                 }
                 if recorded(cx) {
-                    self.asks = Some((told, None));
+                    self.asks = Some((told, vec![params.clone()]));
                     cx.ask(FIXED, "audit.fix", params);
                 } else {
                     let label = ChecksWords::english().fix.as_str().to_string();
@@ -674,7 +675,7 @@ impl Checks {
                     cx.repair(Pressed { label, calls, told: Digest::default(), ready });
                     return;
                 }
-                self.asks = Some((Digest::default(), Some(tried.told.raised)));
+                self.asks = Some((tried.told, Vec::new()));
                 let steps: Vec<Value> = tried.calls.iter().map(|call| json!({ "command": "audit.fix", "params": call })).collect();
                 cx.ask(FIXED, "command.batch", json!({ "label": label, "steps": steps }));
             }
@@ -856,19 +857,11 @@ impl Checks {
 
     /// The answer to [`FIXED`]. A refusal shows by itself.
     pub fn answer(&mut self, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
-        let (mut told, raised) = self.asks.take().unwrap_or_default();
-        // Fix All runs several repairs, a button of the list one.
-        let replies: &[Value] = match out {
-            Ok(out) => out.get("results").and_then(Value::as_array).map_or(std::slice::from_ref(out), Vec::as_slice),
-            Err(_) => &[],
-        };
-        for reply in replies {
-            told.add(reply, &cx.view.doc.font);
+        let (mut told, calls) = self.asks.take().unwrap_or_default();
+        for (call, reply) in calls.iter().zip(out) {
+            told.add(call, reply);
         }
-        if let Some(raised) = raised {
-            told.raised = raised;
-        }
-        if !told.changed() {
+        if out.is_err() || !told.changed() {
             self.waits.clear();
         }
         if let (Ok(_), Some(words), Some(plain)) = (out, &self.words, &self.plain) {
