@@ -57,7 +57,8 @@ as a user, or in a container, that can reach only those files.
 - Every file an engine command of a request reads (open, import, a source's linked files, images,
   feature includes…) must lie inside the read root. Every file it writes (save, export, also
   `ui.render` and `ui.screenshot` with `path`) must lie inside the write root. Anything else is an
-  ordinary error reply that names the root.
+  ordinary error reply that names the root. A feature include outside the read root gives the reply
+  of a missing file.
 - A root left out grants none of its access. Without either flag nothing is confined.
 - Each root must be an existing folder, or the app does not start. Each flag is given once.
   Without `--control` the flags are ignored.

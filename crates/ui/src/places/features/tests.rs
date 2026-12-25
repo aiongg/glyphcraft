@@ -720,6 +720,8 @@ fn from_elsewhere(t: &mut TestApp, tag: &str, code: &str) {
 #[test]
 fn a_save_while_one_types_in_an_entry_has_what_is_typed() {
     let mut t = feature("ss01", "sub n by o;");
+    // Without a name the font takes that of its file at the first save, which is a step to undo of its own.
+    run(&mut t, "font.info.set", json!({"values": {"familyName": "Harbor"}}));
     type_in_code(&mut t, "# typed");
     from_elsewhere(&mut t, "ss01", "sub h by o;");
     let path = saved_as("typed-entry");
@@ -739,6 +741,42 @@ fn a_save_while_one_types_in_an_entry_has_what_is_typed() {
     assert!(saved.font().unwrap().features.features[0].code.contains("# typed"));
     run(&mut t, "edit.undo", json!({}));
     assert_eq!(code(&t), "sub h by o;");
+    t.frames(4);
+    assert_eq!((code(&t), in_field(&mut t)), ("sub h by o;".to_string(), "sub h by o;".to_string()), "the field gives nothing back");
+    assert!(t.app.view.font_info.features.drafts.is_empty());
+    let _ = std::fs::remove_file(&path);
+}
+
+/// A request that quits and discards is not asked about a font it discards because somebody types in it.
+/// With other unsaved changes and with none: a saved font is changed only by what is typed.
+#[test]
+fn quitting_with_discard_closes_the_window_while_one_types() {
+    for saved in [false, true] {
+        let mut t = feature("ss01", "sub n by o;");
+        let path = saved_as("quit-discard");
+        if saved {
+            t.app.session.execute("file.saveAs", &json!({"path": path})).unwrap();
+        }
+        assert_eq!(t.app.session.active().unwrap().modified(), !saved);
+        type_in_code(&mut t, "# typed");
+        assert_eq!(t.app.session.active().unwrap().modified(), !saved, "the text is in the field only");
+        t.app.run_now(Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true}))), false).unwrap();
+        assert!(matches!(crate::app::close::close_requested(&mut t.app), CloseDecision::Close), "saved: {saved}, {}", t.app.status);
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// Without `discard` the typed text of a saved font is asked about.
+#[test]
+fn quitting_without_discard_asks_about_what_is_only_typed() {
+    let mut t = feature("ss01", "sub n by o;");
+    let path = saved_as("quit-typed");
+    t.app.session.execute("file.saveAs", &json!({"path": path})).unwrap();
+    type_in_code(&mut t, "# typed");
+    t.app.run_now(Msg::Shell(CommandRef::new("app.quit")), false).unwrap();
+    assert!(matches!(crate::app::close::close_requested(&mut t.app), CloseDecision::Hold));
+    assert!(t.app.closing.is_open());
+    assert!(t.app.session.active().unwrap().font.features.features[0].code.contains("# typed"));
     let _ = std::fs::remove_file(&path);
 }
 

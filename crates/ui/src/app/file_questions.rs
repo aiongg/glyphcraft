@@ -474,6 +474,18 @@ pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     out.insert("fileQuestion".into(), state(app));
 }
 
+/// The files of `q` for whoever asks: the question has the names the person may see. A request that may read only some
+/// folders gets what `file.questions` tells it, and none while another document shows.
+fn told(app: &GlyphCraftApp, q: &IncludesQuestion) -> Vec<Waiting> {
+    if glyphcraft_engine::file_access::current().is_none() {
+        return q.files.clone();
+    }
+    if app.session.active().is_none_or(|doc| doc.id != q.doc) {
+        return Vec::new();
+    }
+    glyphcraft_engine::include_files::waiting(&app.session, &q.command.params).unwrap_or_default()
+}
+
 /// The question as `ui.inspect` reports it.
 pub fn state(app: &GlyphCraftApp) -> Value {
     let waiting = app.view.file_questions.waiting.len();
@@ -485,7 +497,7 @@ pub fn state(app: &GlyphCraftApp) -> Value {
             json!({ "open": true, "kind": "typed", "command": q.command.id, "document": title, "texts": texts, "waiting": waiting })
         }
         Some((_, Question::Includes(q))) => {
-            let includes: Vec<Value> = q.files.iter().map(Waiting::json).collect();
+            let includes: Vec<Value> = told(app, q).iter().map(Waiting::json).collect();
             json!({
                 "open": true, "kind": "includes", "command": q.command.id, "document": q.title, "includes": includes, "waiting": waiting,
             })

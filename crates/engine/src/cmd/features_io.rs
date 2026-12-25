@@ -292,23 +292,24 @@ impl Inliner {
         if !self.inside && (raw.starts_with(['/', '\\']) || raw.as_bytes().get(1) == Some(&b':')) {
             return Err(format!("the included file `{}` (line {}) is not named from the folder of the font", clip(raw), line()));
         }
-        // What the compiler may not read is not read here either: as there, one it may read stands in for it.
-        let check = if self.inside { None } else { crate::file_access::include_check() };
-        let (mut found, mut refused) = (None, None);
-        for candidate in [self.root.join(raw), dir.join(raw)] {
-            let Some(path) = self.real(&candidate) else { continue };
+        // What the compiler may not read is not read here either: as there, it is as if it were not there, also in the
+        // message, and one that may be read stands in for it.
+        let check = crate::file_access::include_check();
+        let mut found = None;
+        for folder in [self.root.as_path(), dir] {
+            let Some(path) = self.real(&crate::include_files::beside(folder, raw)) else { continue };
+            if check.as_ref().is_some_and(|check| (check.0)(&path).is_err()) {
+                continue;
+            }
             if self.inside && !path.starts_with(&self.root) {
                 return Err(format!("the included file `{}` lies outside the folder of the imported file", clip(raw)));
-            }
-            if let Some(Err(why)) = check.as_ref().map(|check| (check.0)(&path)) {
-                refused.get_or_insert(why);
-                continue;
             }
             found = Some(path);
             break;
         }
         let Some(path) = found else {
-            return Err(refused.unwrap_or_else(|| format!("the included file `{}` (line {}) does not exist", clip(raw), line())));
+            let why = if check.is_some() { "was not found, or may not be read" } else { "does not exist" };
+            return Err(format!("the included file `{}` (line {}) {why}", clip(raw), line()));
         };
         if let Some(text) = self.cache.get(&path) {
             return Ok((path, text.clone()));

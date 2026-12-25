@@ -16,6 +16,9 @@
 //! inside `/work`), ignoring case on Windows. Read and write access are separate: a root left out
 //! grants none of its access. Without roots nothing is checked.
 //!
+//! A refusal doesn't say what stands at the path: one that leads outside and one that can't be
+//! followed get the same sentence, whatever is there.
+//!
 //! A path is checked, then opened: another program that swaps in a link between the two can still
 //! win that race. The roots keep an agent to the files it was given; they don't guard against other
 //! programs on the computer.
@@ -98,7 +101,7 @@ impl AutomationRoots {
         format!("files are confined: read root {}, write root {}", show(self.read_root()), show(self.write_root()))
     }
 
-    /// May the file or folder at `path` be read (or written)? `Err` says why not.
+    /// May the file or folder at `path` be read (or written)? `Err` says why not, in the same words whatever is there.
     pub fn check(&self, path: &str, access: Access) -> Result<(), String> {
         self.resolved(path, access).map(|_| ())
     }
@@ -112,11 +115,10 @@ impl AutomationRoots {
         let Some(Root { resolved: folder, shown }) = root else {
             return Err(format!("automation filesystem access is not granted: {} authority is absent: {path}", access.word()));
         };
-        let resolved = resolve(path)?;
-        if inside(&resolved, folder) {
-            return Ok(resolved);
+        match resolve(path)? {
+            Some(resolved) if inside(&resolved, folder) => Ok(resolved),
+            _ => Err(format!("automation path rejected: outside the {} root {}, or it cannot be followed: {path}", access.word(), shown.display())),
         }
-        Err(format!("automation path rejected: outside the {} root {}: {path}", access.word(), shown.display()))
     }
 }
 
@@ -209,6 +211,13 @@ pub fn check_write(path: &Path) -> Result<(), String> {
     check(path, Access::Write)
 }
 
+/// May a reply name `path`, which had its links followed when it was noted down? Always, without roots in force; with
+/// them when it is a place inside the read root still, not one a link there leads away from.
+pub fn may_name(path: &Path) -> bool {
+    let Some(roots) = current() else { return true };
+    path.to_str().is_some_and(|text| roots.resolved(text, Access::Read).is_ok_and(|now| now == path))
+}
+
 fn check(path: &Path, access: Access) -> Result<(), String> {
     let Some(roots) = current() else { return Ok(()) };
     let text = path.to_str().ok_or_else(|| format!("automation path rejected: not a UTF-8 path: {}", path.display()))?;
@@ -254,8 +263,10 @@ pub fn read_dir(path: &Path) -> std::io::Result<std::fs::ReadDir> {
 }
 
 /// `path` made absolute with its links followed; for a path that doesn't exist (yet), its nearest
-/// existing folder's links followed and the rest appended.
-fn resolve(path: &str) -> Result<PathBuf, String> {
+/// existing folder's links followed and the rest appended. `None` when what stands on the way can't
+/// be followed: a link that leads nowhere, `..` below a folder that doesn't exist, a file in the
+/// place of a folder, a folder that may not be entered. `Err` is about the text of the path alone.
+fn resolve(path: &str) -> Result<Option<PathBuf>, String> {
     if path.is_empty() {
         return Err("automation path rejected: path is empty".into());
     }
@@ -274,29 +285,19 @@ fn resolve(path: &str) -> Result<PathBuf, String> {
         match std::fs::canonicalize(at) {
             Ok(mut found) => {
                 found.extend(missing.iter().rev());
-                return Ok(found);
+                return Ok(Some(found));
             }
-            Err(e) => match std::fs::symlink_metadata(at) {
-                Ok(m) if m.file_type().is_symlink() => return Err(format!("automation path rejected: a link that leads nowhere: {path}")),
-                // There, yet its real path can't be had (no permission): nothing to compare.
-                Ok(_) => return Err(format!("automation path rejected: cannot resolve {path}: {e}")),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(format!("automation path rejected: cannot resolve {path}: {e}")),
-            },
+            // Something is there, or can't be asked about.
+            Err(_) if !std::fs::symlink_metadata(at).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) => return Ok(None),
+            Err(_) => {}
         }
         match (at.components().next_back(), at.parent()) {
             (Some(Component::Normal(name)), Some(parent)) => {
                 missing.push(name.to_os_string());
                 at = parent;
             }
-            (Some(Component::ParentDir), _) => {
-                return Err(format!("automation path rejected: parent traversal below a folder that doesn't exist: {path}"));
-            }
-            // Down to the root (or drive) and it doesn't exist either.
-            _ => {
-                let e = std::io::Error::from(std::io::ErrorKind::NotFound);
-                return Err(format!("automation path rejected: cannot resolve {path}: {e}"));
-            }
+            // `..`, or down to the root (or drive) and it doesn't exist either.
+            _ => return Ok(None),
         }
     }
 }

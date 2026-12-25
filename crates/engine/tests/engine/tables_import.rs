@@ -143,6 +143,55 @@ fn tables_import_ttx_reads_a_dump_split_by_glyph() {
     }
 }
 
+/// A request with a read root is told the same of a part, a glyph file and an image it may not read, whatever is behind
+/// the link the dump names.
+#[cfg(unix)]
+#[test]
+fn tables_import_ttx_does_not_tell_a_request_what_is_outside_its_folder() {
+    use glyphcraft_engine::file_access::{AutomationRoots, confine};
+    use std::os::unix::fs::symlink;
+    let dir = temp("untold");
+    let (mut s, _) = font(&dir);
+    let inside = dir.join("in");
+    std::fs::create_dir_all(inside.join("bitmaps/strike0")).unwrap();
+    std::fs::rename(dir.join("Font.ttf"), inside.join("Font.ttf")).unwrap();
+    let away = dir.join("away");
+    symlink(&away, inside.join("link")).unwrap();
+    std::fs::write(inside.join("bitmaps/strike0/A.bin"), [1]).unwrap();
+    let image = |file: &str| format!("<EBDT><strikedata index=\"0\"><g><extfileimagedata value=\"{file}\"/></g></strikedata></EBDT>");
+    let dumps = [
+        "<OS_2 src=\"link\"/>".to_string(),
+        "<OS_2 src=\"link/x\"/>".to_string(),
+        "<glyf><TTGlyph src=\"link\"/></glyf>".to_string(),
+        image("link"),
+        image("link/x"),
+        // With nothing there, the image in the dump's own folder is taken.
+        image("link/bitmaps/strike0/A.bin"),
+    ];
+    let roots = AutomationRoots::new(Some(&inside), Some(&inside)).unwrap().unwrap();
+    let mut told = || -> Vec<String> {
+        let ask = |table: &String| {
+            let main = inside.join("Main.ttx");
+            std::fs::write(&main, format!("<?xml version=\"1.0\"?>\n<ttFont>{table}</ttFont>\n")).unwrap();
+            let p = json!({ "font": inside.join("Font.ttf"), "dumps": [main], "output": inside.join("Out.ttf") });
+            confine(Some(&roots), || s.execute("tables.importTtx", &p)).map_or_else(|e| e.to_string(), |v| v.to_string())
+        };
+        dumps.iter().map(ask).collect()
+    };
+    let nothing = told();
+    for (reply, dump) in nothing.iter().zip(&dumps).take(5) {
+        assert!(reply.contains("was not found in the dump's folder, or may not be read") && !reply.contains("away"), "{dump}: {reply}");
+    }
+    std::fs::write(&away, "x").unwrap();
+    assert_eq!(told(), nothing, "a file");
+    std::fs::remove_file(&away).unwrap();
+    std::fs::create_dir_all(away.join("bitmaps/strike0")).unwrap();
+    std::fs::write(away.join("x"), "x").unwrap();
+    std::fs::write(away.join("bitmaps/strike0/A.bin"), [2]).unwrap();
+    assert_eq!(told(), nothing, "a folder");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A font of three bitmap strikes (bit depths 2, 4 and 1; image formats 1, 2, 5, 6 and 7) that
 /// fontTools compiles as the tables crate does.
 const BITMAP_FONT: &str = include_str!("../../../tables/src/ttx/read_bitmap/testdata/forms_row.ttx");
