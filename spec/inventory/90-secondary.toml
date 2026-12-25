@@ -3956,14 +3956,14 @@ label = "Interpolate Fonts…"
 menu = ["Font"]
 shortcut = ""
 kind = "engine"
-params = "{a: fontRef | path, b: fontRef | path, amount: percent} → {title, glyphs, amount}"
+params = "{a: fontRef | path, b: fontRef | path, amount: percent} → {title, glyphs, amount, warnings?}"
 area = "interpolation"
 milestone = "M13"
 summary = "Builds a new font between, or beyond, two compatible single-master fonts: 50 gives the midpoint, values above 100 or below 0 extrapolate. Both fonts need the same glyphs with matching contours, points and components."
 ref = "FontForge Element menu › Interpolate Fonts"
 status = "docs"
 origin = "fontforge"
-notes = "Documented in the secondary reference's manual, not yet observed. Built (M13.48): a fontRef is an open document's title or path, anything else is read as a font file. The new font opens as an untitled document: a copy of the first font with each glyph's master layer (width, nodes, component placement, smart values, anchors), the master's metrics, stems and zones, and the kerning interpolated as a·(1 − t) + b·t. Fonts with another number of masters, other units per em, another glyph set, or a glyph whose shapes or anchors do not correspond are refused with the first difference, and nothing opens. The menu item opens dialog.interpolateFonts (M7.35)."
+notes = "Documented in the secondary reference's manual, not yet observed. Built (M13.48): a fontRef is an open document's title or path, anything else is read as a font file. The new font opens as an untitled document: a copy of the first font with each glyph's master layer (width, nodes, component placement, smart values, anchors), the master's metrics, stems and zones, and the kerning interpolated as a·(1 − t) + b·t. Fonts with another number of masters, other units per em, another glyph set, or a glyph whose shapes or anchors do not correspond are refused with the first difference, and nothing opens. The first font's layers beside the master layers are not in the new font: warnings gives how many and names them by glyph, at most five glyphs. The menu item opens dialog.interpolateFonts (M7.35)."
 guesses = [
   "Fonts that differ anywhere are refused with the first difference, rather than leaving out the glyphs that do not match; the secondary reference's handling of a partly compatible pair would settle it.",
   "The new font keeps only the master layer of each glyph, and its family name, Font Info, features and other data are the first font's; the secondary reference's result on two fonts with different names and extra layers would settle it.",
