@@ -513,8 +513,8 @@ fn a_linked_master_compiles_the_advances_of_the_master_it_follows() {
         assert_eq!(vmtx.side_bearing(gid_of(&out, "A")), Some(60), "{what}: origin 40 below the ascender");
         let a = f.glyph("A").unwrap();
         let brace = a.layers.iter().find(|l| l.id == "brace").unwrap();
-        assert_eq!(drawing::metrics_layer(&f, a, brace).width, 810.0, "{what}");
-        assert_eq!(drawing::metrics_layer(&f, a, &a.layers[1]).width, 620.0, "{what}");
+        assert_eq!(glyphcraft_model::link::metrics_layer(&f, a, brace).width, 810.0, "{what}");
+        assert_eq!(glyphcraft_model::link::metrics_layer(&f, a, &a.layers[1]).width, 620.0, "{what}");
         // The master it follows compiles as before.
         let first = compile(&f, &Target::Master("m01".into()), Flavour::TrueType, &Options::default()).unwrap();
         assert_eq!(FontRef::new(&first.bytes).unwrap().hmtx().unwrap().advance(gid_of(&first, "A")), Some(620));

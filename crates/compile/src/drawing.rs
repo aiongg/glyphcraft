@@ -11,7 +11,7 @@
 //! [`resolve`] is [`Font::resolve`] with that composite in place of the shapes of every layer
 //! that has a stroke or a mask; the compiler's later stages (decomposition, overlap removal) see
 //! only contours and components. It also gives the glyphs of a master with linked metrics the
-//! advances of the master it follows ([`metrics_layer`]), and the resolved parameters the underline
+//! advances of the master it follows ([`with_linked_metrics`]), and the resolved parameters the underline
 //! position a UFO's lib states for `post` ([`POST_UNDERLINE_POSITION`]).
 
 use std::borrow::Cow;
@@ -19,6 +19,7 @@ use std::collections::HashMap;
 
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_model::attach::fitted_glyph;
+use glyphcraft_model::link::{metrics_source, with_linked_metrics};
 use glyphcraft_model::plist::{Number, Value as Plist};
 use glyphcraft_model::smart::{MAX_SMART_DRAWS_PER_LAYER, component_shapes};
 use glyphcraft_model::{
@@ -324,34 +325,18 @@ pub(crate) fn public_info_note(mut skipped: Vec<String>) -> Option<String> {
     (!skipped.is_empty()).then(|| format!("public.fontInfo keys that were not applied: {}", skipped.join(", ")))
 }
 
-/// The layer whose width, vertical width and vertical origin a compile of `layer` uses. For a
-/// master layer of a master that takes its metrics from another master
-/// ([`glyphcraft_spacing::metrics_source`]), that is the glyph's layer of the other master when
-/// the glyph has one. Every other layer, intermediate layers included, keeps its own (fontc
-/// `glyphs2fontir/src/source.rs`).
-pub fn metrics_layer<'a>(font: &Font, glyph: &'a Glyph, layer: &'a Layer) -> &'a Layer {
-    if !layer.is_master_layer() {
-        return layer;
-    }
-    match glyphcraft_spacing::metrics_source(font, &layer.master) {
-        Some(source) if source.id != layer.master => glyph.layer(&source.id).unwrap_or(layer),
-        _ => layer,
-    }
-}
-
-/// Gives each resolved glyph the advances of its [`metrics_layer`]. A vertical width or origin
-/// the linked layer does not state keeps the glyph's own, as fontc does.
+/// Gives each resolved glyph the advances of the master it follows ([`with_linked_metrics`]).
 fn link_metrics(font: &Font, resolved: &mut Resolved) {
-    if glyphcraft_spacing::metrics_source(font, &resolved.master).is_none_or(|s| s.id == resolved.master) {
+    if metrics_source(font, &resolved.master).is_none_or(|s| s.id == resolved.master) {
         return;
     }
     for out in &mut resolved.glyphs {
         let Some(glyph) = font.glyph(&out.name) else { continue };
         let Some(own) = glyph.layer(&resolved.master) else { continue };
-        let source = metrics_layer(font, glyph, own);
-        out.width = source.width;
-        out.vert_width = source.info.vert_width.or(out.vert_width);
-        out.vert_origin = source.info.vert_origin.or(out.vert_origin);
+        let linked = with_linked_metrics(font, glyph, own);
+        out.width = linked.width;
+        out.vert_width = linked.info.vert_width.or(out.vert_width);
+        out.vert_origin = linked.info.vert_origin.or(out.vert_origin);
     }
 }
 
