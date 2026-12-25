@@ -484,18 +484,21 @@ fn switches() -> Session {
     e.layers = vec![thin, layer("black", "black", path(300.0)), brace, layer("thin", "backup", path(90.0))];
     let mut part = Glyph::new("part");
     part.layers = vec![layer("thin", "thin", by_hand()), layer("black", "black", by_hand())];
-    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(e), Arc::new(part)]);
+    let mut bar = Glyph::new("_part.bar");
+    bar.layers = vec![layer("thin", "thin", path(200.0)), layer("black", "black", path(300.0))];
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(e), Arc::new(part), Arc::new(bar)]);
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
     run(&mut s, "guide.add", json!({"glyph": "e", "x": 0, "y": 500}));
     run(&mut s, "font.features.addFeature", json!({"tag": "aalt", "code": "# by hand"}));
+    run(&mut s, "smartGlyph.addProperty", json!({"glyph": "_part.bar", "name": "Width", "min": 200, "max": 600}));
     s
 }
 
 /// The history says which way a thing was turned: each command here turns it over and back, given the way or left to find it.
 #[test]
 fn a_switch_names_its_step_by_the_way_it_went() {
-    let eye = "preview.toggleInstanceVisibility";
+    let (eye, pole) = ("preview.toggleInstanceVisibility", "smartGlyph.setLayerPole");
     let (shown, measured) = ("layers.toggleVisibility", "guide.toggleMeasurement");
     let (source, automatic) = ("glyph.setSourceActive", "font.features.setAutomatic");
     let guide = json!({"scope": "local", "index": 0});
@@ -562,6 +565,14 @@ fn a_switch_names_its_step_by_the_way_it_went() {
             ("path.setReversePaths", json!({"glyph": "e", "shapes": [0], "reverse": true}), "Reverse Paths"),
             ("path.setReversePaths", json!({"glyph": "e", "shapes": [0], "reverse": false}), "Stop Reversing Paths"),
         ],
+        [
+            ("path.setMask", json!({"glyph": "e", "shapes": [0], "mode": "intersect"}), "Intersecting Mask"),
+            ("path.setMask", json!({"glyph": "e", "shapes": [0], "mask": false}), "Unmask"),
+        ],
+        [
+            (pole, json!({"glyph": "_part.bar", "layer": "thin", "property": "Width", "pole": "max"}), "Assign Layer to Property Value"),
+            (pole, json!({"glyph": "_part.bar", "layer": "thin", "property": "Width", "pole": "none"}), "Remove Layer from Property Value"),
+        ],
     ];
     let mut s = switches();
     let mut wrong = Vec::new();
@@ -572,6 +583,12 @@ fn a_switch_names_its_step_by_the_way_it_went() {
         let recorded = undo.last().map(|step| step.label.to_string()).unwrap_or_default();
         if undo.len() != before + 1 || recorded != name {
             wrong.push(format!("{id} {params}: {} steps, \"{recorded}\" and not \"{name}\"", undo.len() - before));
+        }
+        // A batch that repeats the command takes its name from here; only a toggle that is not told the way has none.
+        let told = !id.contains(".toggle") || ["on", "visible", "locked"].iter().any(|key| params.get(key).is_some());
+        let batch = glyphcraft_engine::step_names::label(id, &params);
+        if told && batch != Some(name) {
+            wrong.push(format!("{id} {params}: a batch of it is {batch:?} and not \"{name}\""));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
