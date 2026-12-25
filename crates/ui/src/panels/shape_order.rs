@@ -8,6 +8,7 @@
 use std::borrow::Cow;
 
 use craft::behavior::{EditEvent, GesturePhase, keyed};
+use craft::i18n::fmt;
 use craft::ui::contract::{CollectionEvent, Props as _, ReorderRule, Show as _, ShowCollection as _, ShowContainer as _, Tracked};
 use craft::ui::display::{Shade, Text};
 use craft::ui::list::{List, ListRow, ThumbSize};
@@ -19,6 +20,8 @@ use serde_json::json;
 
 use crate::app::Msg;
 use crate::app::models::shape_order::{ShapeColumn, ShapeKind, ShapeOrderModel};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::canvas::tokens::{CompatTokens, Tokens};
 use crate::dialogs::fields::reordered;
 
@@ -34,15 +37,14 @@ craft::ui::words! {
         no_glyph: "glyphcraftShapeOrder.noGlyph" = "Open a glyph to see its shapes";
         /// Shown for a layer without shapes.
         empty: "glyphcraftShapeOrder.empty" = "No shapes";
-        path: "glyphcraftShapeOrder.path" = "Path";
-        nodes: "glyphcraftShapeOrder.nodes" = "nodes";
-        open: "glyphcraftShapeOrder.open" = "open";
-        component: "glyphcraftShapeOrder.component" = "Component";
-        image: "glyphcraftShapeOrder.image" = "Image";
-        other: "glyphcraftShapeOrder.other" = "Other shape";
-        /// After the count of shapes or layers left out.
-        more_shapes: "glyphcraftShapeOrder.moreShapes" = "more shapes not shown";
-        more_layers: "glyphcraftShapeOrder.moreLayers" = "more layers not shown";
+        /// A row: the shape's index and what it is. `n` counts the nodes of a closed or an open path.
+        path: count "glyphcraftShapeOrder.path" = "{at}: Path ({n} nodes)" | "{at}: Path ({n} nodes)";
+        open: count "glyphcraftShapeOrder.open" = "{at}: Path ({n} nodes, open)" | "{at}: Path ({n} nodes, open)";
+        component: template "glyphcraftShapeOrder.component" = "{at}: Component {glyph}";
+        image: template "glyphcraftShapeOrder.image" = "{at}: Image";
+        other: template "glyphcraftShapeOrder.other" = "{at}: Other shape";
+        more_shapes: count "glyphcraftShapeOrder.moreShapes" = "{n} more shapes not shown" | "{n} more shapes not shown";
+        more_layers: count "glyphcraftShapeOrder.moreLayers" = "{n} more layers not shown" | "{n} more layers not shown";
     }
 }
 
@@ -73,7 +75,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         });
     }
     if model.more_layers > 0 {
-        Text::new(format!("{} {}", model.more_layers, words.more_layers.as_str())).shade(Shade::Muted).show(ui);
+        Text::new(counted(&Tongue::of(ui), &words.more_layers, model.more_layers)).shade(Shade::Muted).show(ui);
     }
 }
 
@@ -84,7 +86,8 @@ fn layer_list(ui: &mut Ui, words: &ShapeOrderWords, glyph: &str, column: &ShapeC
         return;
     }
     let positions: Vec<usize> = (0..column.shapes.len()).collect();
-    let text = |at: usize| row_text(words, at, column);
+    let t = Tongue::of(ui);
+    let text = |at: usize| row_text(words, &t, at, column);
     let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(text(*at)));
     let out = List::<usize>::new(Label::from(column.title.clone()))
         .header(false)
@@ -110,7 +113,7 @@ fn layer_list(ui: &mut Ui, words: &ShapeOrderWords, glyph: &str, column: &ShapeC
     }
     let left_out = column.total.saturating_sub(column.shapes.len());
     if left_out > 0 {
-        Text::new(format!("{left_out} {}", words.more_shapes.as_str())).shade(Shade::Muted).show(ui);
+        Text::new(counted(&t, &words.more_shapes, left_out)).shade(Shade::Muted).show(ui);
     }
 }
 
@@ -123,15 +126,17 @@ fn committed<T>(event: &EditEvent<T>) -> Option<&T> {
 }
 
 /// A row's text: the shape's index and what it is.
-fn row_text(words: &ShapeOrderWords, at: usize, column: &ShapeColumn) -> String {
+fn row_text(words: &ShapeOrderWords, t: &Tongue, at: usize, column: &ShapeColumn) -> String {
+    let index = at.to_string();
+    let at_only = [("at", index.as_str())];
     match column.shapes.get(at).map(|s| &s.kind) {
         Some(ShapeKind::Path { nodes, closed }) => {
-            let open = if *closed { String::new() } else { format!(", {}", words.open.as_str()) };
-            format!("{at}: {} ({nodes} {}{open})", words.path.as_str(), words.nodes.as_str())
+            let word = if *closed { &words.path } else { &words.open };
+            fmt(&counted(t, word, *nodes), &at_only)
         }
-        Some(ShapeKind::Component { glyph }) => format!("{at}: {} {glyph}", words.component.as_str()),
-        Some(ShapeKind::Image) => format!("{at}: {}", words.image.as_str()),
-        Some(ShapeKind::Other) | None => format!("{at}: {}", words.other.as_str()),
+        Some(ShapeKind::Component { glyph }) => words.component.fill(&[("at", index.as_str()), ("glyph", glyph.as_str())]),
+        Some(ShapeKind::Image) => words.image.fill(&at_only),
+        Some(ShapeKind::Other) | None => words.other.fill(&at_only),
     }
 }
 

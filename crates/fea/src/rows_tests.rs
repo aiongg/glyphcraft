@@ -2056,8 +2056,8 @@ fn an_included_file_is_read_from_the_source_folder() {
     assert_eq!(tags(&result.unwrap()), ["liga"]);
 }
 
-/// An include may climb out of the include folder, as the reference compilers read it; an
-/// include check refuses what it does not allow, with its message.
+/// An include may climb out of the include folder, as the reference compilers read it. What an
+/// include check refuses gives the message a missing file gives, without the check's own.
 #[test]
 fn an_include_may_climb_out_of_the_folder_unless_the_check_refuses_it() {
     let dir = std::env::temp_dir().join(format!("glyphcraft-fea-climb-{}", std::process::id()));
@@ -2067,11 +2067,20 @@ fn an_include_may_climb_out_of_the_folder_unless_the_check_refuses_it() {
     let f = files("include(../features/shared.fea);").with_include_dir(dir.join("source"));
     let read = run_files(&f);
     let check = crate::IncludeCheck(std::sync::Arc::new(|_: &std::path::Path| Err("outside the read root".to_string())));
-    let refused = run_files(&f.with_include_check(check));
+    let checked = f.clone().with_include_check(check);
+    let refused = run_files(&checked).unwrap_err();
+    let refused_file = crate::included_files(&checked, &crate::Limits::default());
+    std::fs::remove_file(dir.join("features/shared.fea")).unwrap();
+    let missing = run_files(&checked).unwrap_err();
+    let missing_file = crate::included_files(&checked, &crate::Limits::default());
+    let unchecked = run_files(&f).unwrap_err();
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(tags(&read.unwrap()), ["liga"]);
-    let d = refused.unwrap_err();
-    assert!(d.iter().any(|d| d.is_error() && d.message.contains("cannot be read: outside the read root")), "{d:#?}");
+    assert_eq!(refused, missing);
+    assert_eq!(refused_file, missing_file);
+    let says = |d: &[Diagnostic], what: &str| d.iter().any(|d| d.is_error() && d.message.contains(what));
+    assert!(says(&refused, "'../features/shared.fea': 'file not found, or may not be read'"), "{refused:#?}");
+    assert!(says(&unchecked, "'file not found'"), "{unchecked:#?}");
 }
 
 #[test]

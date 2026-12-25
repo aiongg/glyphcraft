@@ -45,6 +45,9 @@ overrides:
       - libxrandr2
       - mesa-vulkan-drivers
       - xdg-desktop-portal
+    # Chinese and Japanese texts in the window, where the program has no face for them.
+    suggests:
+      - fonts-noto-cjk
   rpm:
     # Library sonames rather than package names, so the same requirements resolve on Fedora/RHEL
     # and openSUSE (which has no libxkbcommon, vulkan-loader or libglvnd-egl package). The glibc
@@ -65,6 +68,8 @@ overrides:
       - libXrandr
       - mesa-vulkan-drivers
       - xdg-desktop-portal
+    suggests:
+      - google-noto-sans-cjk-fonts
 
 contents:
   - src: ${STAGE}/usr/bin/glyphcraft

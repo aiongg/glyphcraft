@@ -28,6 +28,9 @@ use serde_json::json;
 use super::widgets::{self, format_number};
 use crate::app::Msg;
 use crate::app::models::glyph_sources::{AxisRow, GlyphSourcesModel, SourceEntry};
+use crate::app::notices::counted;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of the Glyph Sources panel.
@@ -51,16 +54,16 @@ craft::ui::words! {
         add_tip: "glyphcraftGlyphSources.addTip" = "Add an intermediate layer at this location, drawn as the glyph interpolates here";
         there_tip: "glyphcraftGlyphSources.thereTip" = "The glyph has a source at this location";
         delete: template "glyphcraftGlyphSources.delete" = "Delete {name}";
-        /// Before what makes a source's layer incompatible.
-        incompatible: "glyphcraftGlyphSources.incompatible" = "Cannot interpolate:";
+        /// What makes a source's layer incompatible.
+        incompatible: template "glyphcraftGlyphSources.incompatible" = "Cannot interpolate: {why}";
         animate_tip: "glyphcraftGlyphSources.animateTip" = "Sweep the preview back and forth along this axis";
         active_tip: "glyphcraftGlyphSources.activeTip" = "Use this source in interpolation and export";
         origin_tip: "glyphcraftGlyphSources.originTip" = "The origin master's layer always takes part";
         /// The influence bar's name, for screen readers.
         influence: template "glyphcraftGlyphSources.influence" = "Influence of {name}";
-        alternate: "glyphcraftGlyphSources.alternate" = "alternate";
-        /// After the count of sources left out.
-        more: "glyphcraftGlyphSources.more" = "more sources not shown";
+        /// The location of an alternate source.
+        alternate: template "glyphcraftGlyphSources.alternate" = "{location}, alternate";
+        more: count "glyphcraftGlyphSources.more" = "{n} more sources not shown" | "{n} more sources not shown";
     }
 }
 
@@ -83,7 +86,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     };
     Text::new(Label::from(glyph.to_string())).show(ui);
     if let Some(problem) = &model.problem {
-        Text::new(Label::from(problem.clone())).shade(Shade::Muted).show(ui);
+        Text::new(Label::from(plain_text::refusal(&Tongue::of(ui), problem, None))).shade(Shade::Muted).show(ui);
     }
     if !model.axes.is_empty() {
         Section::new(words.location.clone()).id_salt("glyphcraftGlyphSourcesLocation").show(ui, |ui, _| {
@@ -99,7 +102,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
                 source_row(ui, &words, glyph, source, sent);
             }
             if model.more > 0 {
-                Text::new(format!("{} {}", model.more, words.more.as_str())).shade(Shade::Muted).show(ui);
+                Text::new(counted(&Tongue::of(ui), &words.more, model.more)).shade(Shade::Muted).show(ui);
             }
         });
     }
@@ -184,8 +187,8 @@ fn source_row(ui: &mut Ui, words: &GlyphSourcesWords, glyph: &str, source: &Sour
     if let Some(active) = out.events.committed().copied().filter(|on| *on != source.active && !source.origin) {
         sent.push(Msg::run("glyph.setSourceActive", json!({"glyph": glyph, "source": source.layer, "active": active})));
     }
-    let kind = if source.alternate { format!(", {}", words.alternate.as_str()) } else { String::new() };
-    Text::new(format!("{}{kind}", source.location)).shade(Shade::Muted).show(ui);
+    let location = if source.alternate { words.alternate.fill(&[("location", source.location.as_str())]) } else { source.location.clone() };
+    Text::new(location).shade(Shade::Muted).show(ui);
     let percent = format!("{} %", format_number((source.weight * 1000.0).round() / 10.0));
     let _ = Row::new().show(ui, |ui, _| {
         // Beyond the masters a weight can be below 0 or above 1; the bar shows what fits, the number the rest.
@@ -201,7 +204,7 @@ fn source_row(ui: &mut Ui, words: &GlyphSourcesWords, glyph: &str, source: &Sour
         }
     }
     if !source.mismatch.is_empty() {
-        Text::new(format!("{} {}", words.incompatible.as_str(), source.mismatch)).show(ui);
+        Text::new(words.incompatible.fill(&[("why", &Tongue::of(ui).message(&source.mismatch))])).show(ui);
     }
 }
 

@@ -9,11 +9,13 @@
 use std::path::PathBuf;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::WordSet as _;
-use glyphcraft_engine::{DocState, EngineError};
+use glyphcraft_engine::{DocState, EngineError, file_access};
 use serde_json::{Map, Value, json};
 
+use super::notices::{Told, counted, of_command};
+use super::tongue::Tongue;
 use super::{GlyphCraftApp, Msg};
+use crate::control::as_told;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::font_info_tabs::EntryKey;
 use crate::shell::params;
@@ -52,17 +54,14 @@ const MAX_DEPTH: usize = 4;
 craft::ui::words! {
     /// What the status line says about an export.
     pub struct ExportStatusWords {
-        wrote: "glyphcraftExportStatus.wrote" = "wrote";
-        file: "glyphcraftExportStatus.file" = "file";
-        files: "glyphcraftExportStatus.files" = "files";
-        skipped: "glyphcraftExportStatus.skipped" = "skipped";
-        warnings: "glyphcraftExportStatus.warnings" = "warnings";
-        /// The folder follows.
-        into: "glyphcraftExportStatus.into" = "in";
-        /// The number of problems follows.
-        stopped: "glyphcraftExportStatus.stopped" = "nothing was written. Export Results lists";
-        problem: "glyphcraftExportStatus.problem" = "problem";
-        problems: "glyphcraftExportStatus.problems" = "problems";
+        wrote: count "glyphcraftExportStatus.wrote" = "wrote {n} file" | "wrote {n} files";
+        /// After the files: how many fonts were skipped, and how many warnings there are.
+        skipped: count "glyphcraftExportStatus.skipped" = "{n} skipped" | "{n} skipped";
+        warnings: count "glyphcraftExportStatus.warnings" = "{n} warnings" | "{n} warnings";
+        /// `{written}`: the files, as in "wrote 3 files".
+        into: template "glyphcraftExportStatus.into" = "{written} in {folder}";
+        stopped: count "glyphcraftExportStatus.stopped" =
+            "nothing was written. Export Results lists {n} problem" | "nothing was written. Export Results lists {n} problems";
     }
 }
 
@@ -122,6 +121,8 @@ pub struct ExportResults {
     pub open: bool,
     /// Tells one export's rows from the next one's.
     pub serial: u64,
+    /// The person's export, not one a request pressed the buttons of: its texts are not for requests confined to folders.
+    persons: bool,
 }
 
 impl ExportResults {
@@ -297,6 +298,7 @@ fn keep(app: &mut GlyphCraftApp, id: &str, rows: Vec<Row>) {
     let results = &mut app.view.export_results;
     results.serial = results.serial.saturating_add(1);
     results.title = label(id).to_string();
+    results.persons = file_access::current().is_none();
     results.open = rows.iter().any(|r| r.group != Group::File);
     results.rows = rows;
     app.view_changed();
@@ -316,23 +318,29 @@ pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) -> Option<Str
     };
     let skipped = items_skipped(reply, 0);
     let warnings = count(Group::Warning);
-    let words = ExportStatusWords::english();
-    let file_word = if files == 1 { words.file.as_str() } else { words.files.as_str() };
-    let mut status = format!("{}: {} {files} {file_word}", label(id), words.wrote.as_str());
-    if skipped > 0 {
-        status.push_str(&format!(", {skipped} {}", words.skipped.as_str()));
-    }
-    if warnings > 0 {
-        status.push_str(&format!(", {warnings} {}", words.warnings.as_str()));
-    }
     // With more to say the window of the results opens, which lists every file with its folder.
-    if let Some(folder) = rows.first().map(|r| r.text.as_str()).filter(|f| !f.is_empty())
-        && rows.iter().all(|r| r.group == Group::File && r.text == folder)
-    {
-        status.push_str(&format!(" {} {folder}", words.into.as_str()));
-    }
+    let folder = rows.first().map(|r| r.text.clone()).filter(|f| !f.is_empty());
+    let folder = folder.filter(|folder| rows.iter().all(|r| r.group == Group::File && r.text == *folder));
+    let write = |t: &Tongue| {
+        let words = t.words::<ExportStatusWords>();
+        let mut parts = vec![counted(t, &words.wrote, files)];
+        if skipped > 0 {
+            parts.push(counted(t, &words.skipped, skipped));
+        }
+        if warnings > 0 {
+            parts.push(counted(t, &words.warnings, warnings));
+        }
+        let mut written = parts.join(", ");
+        if let Some(folder) = &folder {
+            written = words.into.fill(&[("written", written.as_str()), ("folder", folder.as_str())]);
+        }
+        Some(of_command(t, id, &written))
+    };
+    let told = Told::of(&app.tongue, write);
+    let status = told.as_ref().map(|told| told.english.clone());
+    app.told = told;
     keep(app, id, rows);
-    Some(status)
+    status
 }
 
 /// How many fonts a reply says were skipped.
@@ -355,11 +363,14 @@ pub fn after_error(app: &mut GlyphCraftApp, id: &str, error: &EngineError) -> Op
     let listed = rows.iter().filter(|r| r.group == Group::Error).count();
     // The error names only so many.
     let more = data.get("more").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
-    let words = ExportStatusWords::english();
     let said = match listed.saturating_add(more) {
         0 => error.to_string(),
-        1 => format!("{} 1 {}", words.stopped.as_str(), words.problem.as_str()),
-        count => format!("{} {count} {}", words.stopped.as_str(), words.problems.as_str()),
+        count => {
+            let told = Told::refused(&app.tongue, id, |t| counted(t, &t.words::<ExportStatusWords>().stopped, count));
+            let said = told.english.clone();
+            app.told = Some(told);
+            said
+        }
     };
     keep(app, id, rows);
     Some(said)
@@ -373,6 +384,10 @@ fn character(code: &str, line: usize, column: usize) -> usize {
 
 /// Shows what row `at` is about.
 fn reveal(app: &mut GlyphCraftApp, at: usize) -> Result<(), String> {
+    // What becomes of it would tell a request what the row hides from it ([`inspect`]).
+    if app.view.export_results.persons && file_access::current().is_some() {
+        return Err("these are the results of an export of the person's: a request confined to folders cannot reveal them".into());
+    }
     let row = app.view.export_results.rows.get(at).ok_or_else(|| format!("the export results have no row {at}"))?;
     let target = row.target.clone().ok_or("this row names no glyph, feature code or file")?;
     let run = |app: &mut GlyphCraftApp, id: &str, params: Value| app.apply_msg(GlyphCraftApp::route(CommandRef::with_params(id, params)));
@@ -433,7 +448,10 @@ pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let rows: Vec<Value> = results
         .rows
         .iter()
-        .map(|r| json!({ "group": r.group.id(), "subject": r.subject, "text": r.text, "reveals": r.target.as_ref().map(Target::id) }))
+        .map(|r| {
+            let (subject, text) = (as_told(&r.subject, results.persons), as_told(&r.text, results.persons));
+            json!({ "group": r.group.id(), "subject": subject, "text": text, "reveals": r.target.as_ref().map(Target::id) })
+        })
         .collect();
     out.insert("exportResults".into(), json!({ "open": results.open, "title": results.title, "rows": rows }));
 }

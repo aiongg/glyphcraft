@@ -5,8 +5,10 @@ use egui::{Align2, CursorIcon, Id, Key, Layout, Rect, Role, ScrollArea, Sense, U
 use super::super::controls::focus_ring;
 use super::super::icon::{self, Icon};
 use super::super::text::{lay, lay_in, say};
-use super::super::{part as room, press_on};
+use super::super::way::{self, Way};
+use super::super::{part as room, press_on, take_keys};
 use super::{IconButton, MenuRow, Reach, form, menu, salted};
+use crate::app::tongue::Tongue;
 use crate::places::tokens::{Look, bold, font, part, size};
 use crate::places::used::Thing;
 use crate::places::{Ask, PlaceCx};
@@ -121,23 +123,24 @@ impl<'a> HeadIcon<'a> {
     }
 }
 
-/// `icons` from the right end of `line`, the last one outermost. Gives where they begin and what was pressed.
-fn at_end(ui: &mut Ui, line: Rect, icons: Vec<HeadIcon<'_>>) -> (f32, Option<&'static str>) {
+/// `icons` from the end of `line`, a part of the row that `way` turns, the last one outermost. Gives where they begin, counted
+/// from the left, and what was pressed.
+fn at_end(ui: &mut Ui, way: Way, line: Rect, icons: Vec<HeadIcon<'_>>) -> (f32, Option<&'static str>) {
     let (mut right, mut pressed) = (line.right(), None);
     for icon in icons.into_iter().rev() {
         let rect = Rect::from_center_size(pos2(right - part::slot() / 2.0, line.center().y), vec2(part::slot(), part::slot()));
         right = rect.left();
-        pressed = icon.show(ui, rect).or(pressed);
+        pressed = icon.show(ui, way.rect(rect)).or(pressed);
     }
     (right, pressed)
 }
 
-/// The bottom row of a panel: `left` is what adds, `right` what stands at the end, where the trash can is always the last
+/// The bottom row of a panel: `left` is what adds, where one begins to read, `right` what stands at the end, where the trash can is always the last
 /// one. Gives the id of the icon or of the row of its menu that was pressed.
 pub fn foot(ui: &mut Ui, left: Vec<HeadIcon<'_>>, right: Vec<HeadIcon<'_>>) -> Option<&'static str> {
     let line = ui.available_rect_before_wrap();
     let side = part::slot();
-    let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
+    let square = |x: f32| Way::of(line).rect(Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side)));
     let mut pressed = None;
     let mut x = line.left() + part::S;
     for icon in left {
@@ -176,7 +179,7 @@ impl<'a> Section<'a> {
         Section { count: Some(count), ..self }
     }
 
-    /// One more icon at the end of the head, from left to right.
+    /// One more icon at the end of the head, in the order one reads.
     #[must_use]
     pub fn icon(mut self, icon: HeadIcon<'a>) -> Self {
         self.icons.push(icon);
@@ -204,23 +207,24 @@ impl<'a> Section<'a> {
             let look = Look::of(ui);
             let rect = ui.allocate_space(vec2(ui.available_width(), part::head() + 1.0)).1;
             ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
+            let way = Way::of(rect);
             let line = Rect::from_min_max(pos2(rect.left() + part::SIDE, rect.top() + 1.0), pos2(rect.right() - part::S, rect.bottom()));
-            let (end, pressed) = at_end(ui, line, self.icons);
-            let title = Rect::from_min_max(pos2(rect.left(), line.top()), pos2(end, line.bottom()));
+            let (end, pressed) = at_end(ui, way, line, self.icons);
+            let title = way.rect(Rect::from_min_max(pos2(rect.left(), line.top()), pos2(end, line.bottom())));
             let response = press_on(ui, title, ui.scope_id().with("panel.fold"), self.title, !self.empty, !shut && !self.empty);
             focus_ring(ui, &response, title.shrink(part::XS), look);
-            let count = self.count.map(|count| lay(ui.painter(), &count.to_string(), font(part::TEXT), look.quiet));
+            let count = self.count.map(|count| lay(ui.painter(), &Tongue::of(ui).count(count), font(part::TEXT), look.quiet));
             let kept = count.as_ref().map_or(0.0, |count| count.size().x + part::S);
             let words = lay_in(ui.painter(), self.title, bold(part::TEXT), look.text, end - line.left() - kept - part::XS);
-            let (at, wide, cut) = (Align2::LEFT_CENTER.anchor_size(line.left_center(), words.size()).min, words.size().x, words.elided);
+            let (at, wide, cut) = (way.rect(Align2::LEFT_CENTER.anchor_size(line.left_center(), words.size())).min, words.size().x, words.elided);
             ui.painter().galley(at, words, look.text);
             if let Some(count) = count {
-                let at = Align2::LEFT_CENTER.anchor_size(pos2(line.left() + wide + part::S, line.center().y), count.size()).min;
+                let at = way.rect(Align2::LEFT_CENTER.anchor_size(pos2(line.left() + wide + part::S, line.center().y), count.size())).min;
                 ui.painter().galley(at, count, look.quiet);
             }
             if !self.empty {
                 let at = Rect::from_center_size(pos2(rect.left() + part::S, line.center().y), Vec2::splat(part::CHEVRON));
-                icon::paint(ui.painter(), at, if shut { Icon::Fold } else { Icon::Down }, part::CHEVRON, look.quiet);
+                icon::paint(ui.painter(), way.rect(at), if shut { Icon::Fold } else { Icon::Down }, part::CHEVRON, look.quiet);
             }
             let clicked = response.clicked();
             if cut {
@@ -257,7 +261,7 @@ impl<'a> Section<'a> {
 fn inside<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let all = ui.available_rect_before_wrap();
     let rect = Rect::from_min_max(pos2(all.left() + part::SIDE, all.top()), pos2(all.right() - part::SIDE, all.bottom()));
-    let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(egui::Align::Min)));
+    let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(way::layout(Layout::top_down(egui::Align::Min))));
     spaced(&mut child);
     let out = add(&mut child);
     ui.allocate_space(vec2(all.width(), child.min_rect().height()));
@@ -278,24 +282,26 @@ pub fn what(ui: &mut Ui, kind: Kind<'_>, name: &str, quiet: &str, icons: Vec<Hea
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::what())).1;
     let room = Rect::from_center_size(pos2(rect.left() + part::SIDE + part::PICTURE / 2.0, rect.center().y), Vec2::splat(part::PICTURE));
-    ui.painter().rect(room, look.radius_chip, look.paper, look.rule(), egui::StrokeKind::Inside);
+    let way = Way::of(rect);
+    let picture = way.rect(room);
+    ui.painter().rect(picture, look.radius_chip, look.paper, look.rule(), egui::StrokeKind::Inside);
     match kind {
-        Kind::Icon(icon) => icon::paint(ui.painter(), room, icon, size::icon(), look.icon),
-        Kind::Paint(paint) => paint(ui, room.shrink(2.0)),
+        Kind::Icon(icon) => icon::paint(ui.painter(), picture, icon, size::icon(), look.icon),
+        Kind::Paint(paint) => paint(ui, picture.shrink(2.0)),
     }
     let line = Rect::from_min_max(pos2(room.right() + part::M, rect.top()), pos2(rect.right() - part::S, rect.bottom()));
     let bare = icons.is_empty();
-    let (mut end, pressed) = salted(ui, "panel.what", |ui| at_end(ui, line, icons));
+    let (mut end, pressed) = salted(ui, "panel.what", |ui| at_end(ui, way, line, icons));
     if !quiet.is_empty() {
         let at = pos2(if bare { end - part::S } else { end - part::XS }, line.center().y);
-        end = say(ui, at, Align2::RIGHT_CENTER, quiet, font(part::TEXT), look.quiet).left();
+        end = way.rect(say(ui, way.pos(at), way.anchor(Align2::RIGHT_CENTER), quiet, font(part::TEXT), look.quiet)).left();
     }
     let words = lay_in(ui.painter(), name, bold(part::TITLE), look.text, end - part::M - line.left());
     let cut = words.elided;
-    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(line.left_center(), words.size()).min, words, look.text);
+    ui.painter().galley(way.rect(Align2::LEFT_CENTER.anchor_size(line.left_center(), words.size())).min, words, look.text);
     let area = Rect::from_min_max(line.min, pos2(end, line.bottom()));
     if cut {
-        super::super::tip(ui, "panel.what.name", area, name);
+        super::super::tip(ui, "panel.what.name", way.rect(area), name);
     }
     pressed
 }
@@ -309,10 +315,12 @@ pub fn banner(ui: &mut Ui, icon: Icon, words: &str, icons: Vec<HeadIcon<'_>>) ->
     ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
     let sign = Rect::from_center_size(pos2(rect.left() + part::SIDE + size::icon() / 2.0, rect.center().y), Vec2::splat(size::icon()));
     let colour = if icon == Icon::Fault { look.bad } else { look.icon };
-    icon::paint(ui.painter(), sign, icon, size::icon(), colour);
+    let way = Way::of(rect);
+    icon::paint(ui.painter(), way.rect(sign), icon, size::icon(), colour);
     let line = Rect::from_min_max(pos2(sign.right() + part::M, rect.top()), pos2(rect.right() - part::S, rect.bottom()));
-    let (end, pressed) = salted(ui, "panel.banner", |ui| at_end(ui, line, icons));
-    super::super::lay_line(ui, line.left_center(), words, font(part::TEXT), look.text, end - line.left() - part::XS);
+    let (end, pressed) = salted(ui, "panel.banner", |ui| at_end(ui, way, line, icons));
+    let room = way.rect(Rect::from_min_max(line.min, pos2((end - part::XS).max(line.left()), line.bottom())));
+    super::super::lay_line(ui, room.left_center(), words, font(part::TEXT), look.text, room.width());
     pressed
 }
 
@@ -334,6 +342,7 @@ fn row_of_tabs(ui: &mut Ui, id: Id, all: &[&str], front: usize, more: (&str, &[M
     let rect = ui.allocate_space(vec2(ui.available_width(), part::tabs())).1;
     ui.painter().rect_filled(rect, 0.0, look.frame);
     let side = if all.len() > 2 { part::M } else { part::L };
+    let way = Way::of(rect);
     let (mut x, mut pressed) = (rect.left(), None);
     for (nth, words) in all.iter().enumerate() {
         let on = nth == front;
@@ -341,12 +350,20 @@ fn row_of_tabs(ui: &mut Ui, id: Id, all: &[&str], front: usize, more: (&str, &[M
         let laid = lay(ui.painter(), words, face, if on { look.text } else { look.quiet });
         let tab = Rect::from_min_size(pos2(x, rect.top()), vec2(laid.size().x.ceil() + 2.0 * side, rect.height()));
         x = tab.right();
+        let tab = way.rect(tab);
         let id = id.with(("tab", nth));
         let (response, clicked, hovered) = if over {
             let response = ui.interact(tab, id, Sense::focusable_noninteractive());
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, words));
             let hovered = ui.rect_contains_pointer(tab);
-            let chosen = response.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Space));
+            let mut chosen = false;
+            if response.has_focus() {
+                take_keys(ui, |key, _| {
+                    let presses = matches!(key, Key::Enter | Key::Space);
+                    chosen |= presses;
+                    presses
+                });
+            }
             let clicked = chosen || (hovered && ui.input(|i| i.pointer.primary_clicked()));
             if hovered {
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -371,7 +388,7 @@ fn row_of_tabs(ui: &mut Ui, id: Id, all: &[&str], front: usize, more: (&str, &[M
     if rows.is_empty() {
         return (pressed, None);
     }
-    let at = Rect::from_min_max(pos2(rect.right() - rect.height(), rect.top()), rect.max);
+    let at = way.rect(Rect::from_min_max(pos2(rect.right() - rect.height(), rect.top()), rect.max));
     let picked = salted(ui, id.with("more"), |ui| {
         let response = IconButton::new(Icon::Dots, name).show(ui, at);
         menu(ui, &response, name, rows)

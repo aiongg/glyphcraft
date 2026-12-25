@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use super::onto;
 use crate::app::export_results::{Group, Row};
+use crate::dialogs::prefs::table::Page;
 use crate::testing::native::NativeApp;
 
 const COMMAND: Modifiers =
@@ -31,20 +32,23 @@ fn fonts(t: &NativeApp) -> usize {
     t.app.session.documents().len()
 }
 
-/// Settings opens in a window of its own; Keyboard Shortcuts opens inside it and not under it; Close closes Settings and
-/// not the font.
+/// Settings opens in a window of its own; Keyboard Shortcuts is a section of it, not a window or a dialog beside it; Close
+/// closes Settings and not the font.
 #[test]
 fn settings_is_a_window_and_holds_keyboard_shortcuts() {
     let mut t = NativeApp::places();
     let settings = opened(&mut t, "app.settings", json!({}));
     assert!(t.app.dialogs.modal, "the font waits, though the dialog is in another window");
-    t.ok("engine.execute", json!({"command": "settings.editShortcuts", "params": {}}));
+    // The list of sections names them all; this button stands only in the section.
+    assert!(!names(&t, settings, "Import…"));
+    t.ok("engine.execute", json!({"command": "settings.editShortcuts", "params": {"command": "edit.undo"}}));
     t.frames(4);
     assert_eq!(t.windows(), vec![settings]);
-    assert!(names(&t, settings, "Keyboard Shortcuts"));
+    assert_eq!(t.app.view.settings.section, "shortcuts");
+    assert!(names(&t, settings, "Import…"));
+    assert!(!t.app.view.settings.shortcuts.open, "no dialog of its own");
     t.ok("engine.execute", json!({"command": "settings.editShortcuts", "params": {"open": false}}));
     t.frames(4);
-    assert!(!t.app.view.settings.shortcuts.open);
     assert_eq!(t.windows(), vec![settings], "Settings stays");
     t.press(settings, Key::W, COMMAND);
     assert!(t.windows().is_empty() && !t.app.view.settings.open);
@@ -133,6 +137,37 @@ fn click(t: &mut NativeApp, id: ViewportId, pos: Pos2) {
     t.frames(2);
 }
 
+/// Cancel and OK stand inside the window of Settings on every section, at the size it opens at and at the least one;
+/// OK keeps a change and Cancel takes it back.
+#[test]
+fn settings_keeps_its_buttons_inside_the_window() {
+    let mut t = NativeApp::places();
+    let start = |t: &NativeApp| t.app.session.settings().get("start.showAtLaunch").unwrap().as_bool().unwrap();
+    for least in [false, true] {
+        for (button, keeps) in [("OK", true), ("Cancel", false)] {
+            let window = opened(&mut t, "app.settings", json!({}));
+            if least {
+                t.put(window, Rect::from_min_size(Pos2::ZERO, vec2(360.0, 280.0)));
+            }
+            let seen = Rect::from_min_size(Pos2::ZERO, t.place(window).size());
+            for page in Page::ALL {
+                t.ok("engine.execute", json!({"command": "app.settings", "params": {"section": page.id()}}));
+                for name in ["Cancel", "OK"] {
+                    let at = bounds(&t, window, name);
+                    assert!(seen.contains_rect(at), "{page:?}: {name} at {at:?} is outside {seen:?}");
+                }
+            }
+            let before = start(&t);
+            t.ok("engine.execute", json!({"command": "settings.set", "params": {"id": "start.showAtLaunch", "value": !before}}));
+            let at = middle(&t, window, button);
+            click(&mut t, window, at);
+            t.frames(4);
+            assert!(t.windows().is_empty(), "{button} closes the window");
+            assert_eq!(start(&t), before != keeps, "{button}");
+        }
+    }
+}
+
 /// Windows one works beside, each with a field: Escape leaves the field and the next one closes the window. The key of
 /// the search opens it from the field, and the window waits until it closes.
 #[test]
@@ -204,7 +239,19 @@ fn save_and_quit_in_font_info_take_what_is_typed() {
     assert!(t.app.closing.is_open(), "Quit asks about the name");
     assert_eq!(state(&t), ("Haven".into(), true));
     t.ok("engine.execute", json!({"command": "window.closePrompt", "params": {"answer": "cancel"}}));
-    t.press(window, Key::W, COMMAND);
+    let back = |t: &NativeApp| t.windows() == [window] && t.focused() == window;
+    for _ in 0..90 {
+        if back(&t) && !t.app.closing.is_open() {
+            break;
+        }
+        t.frame();
+    }
+    t.frames(20);
+    assert!(back(&t), "the window has the keyboard again: {:?}, {:?}", t.windows(), t.focused());
+    for pressed in [true, false] {
+        t.window_frame(window, vec![Event::Key { key: Key::W, physical_key: Some(Key::W), pressed, repeat: false, modifiers: COMMAND }]);
+    }
+    t.frames(3);
     assert!(t.windows().is_empty(), "Close is for the window");
     assert_eq!(fonts(&t), 1);
 
@@ -213,6 +260,30 @@ fn save_and_quit_in_font_info_take_what_is_typed() {
     t.frames(4);
     assert_eq!(state(&t), ("Haven".into(), true), "Settings waits, so nothing is saved");
     std::fs::remove_file(&file).unwrap();
+}
+
+/// Who goes to the main window right after a question stays there, though Font Info had the keyboard before it.
+#[test]
+fn a_press_in_the_main_window_after_a_question_keeps_the_keyboard_there() {
+    let mut t = NativeApp::places();
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "A.alt"}}));
+    let window = opened(&mut t, "font.info", json!({"page": "names"}));
+    t.focus(window);
+    t.press(window, Key::Q, COMMAND);
+    t.frames(2);
+    assert!(t.app.closing.is_open());
+    t.ok("engine.execute", json!({"command": "window.closePrompt", "params": {"answer": "cancel"}}));
+    for _ in 0..90 {
+        if t.focused() == window {
+            break;
+        }
+        t.frame();
+    }
+    assert_eq!(t.focused(), window, "the window has the keyboard again");
+    t.focus(ViewportId::ROOT);
+    click(&mut t, ViewportId::ROOT, pos2(640.0, 760.0));
+    t.frames(60);
+    assert_eq!(t.focused(), ViewportId::ROOT);
 }
 
 /// Cut and Cmd+Delete in the window of an opened panel act on its selected rows and not on the glyphs chosen in the main
@@ -460,7 +531,7 @@ fn a_window_chosen_from_a_menu_opens_after_the_menu_has_faded() {
     let file = in_main(&mut t, "File", "menuItem");
     click(&mut t, ViewportId::ROOT, file);
     t.frames(20);
-    let row = in_main(&mut t, "Font Info…", "menuItem");
+    let row = in_main(&mut t, "Font Info", "menuItem");
     let menu: Vec<egui::Id> = overlay::open_popups(&t.ctx).into_iter().map(|(id, ..)| id).collect();
     assert!(!menu.is_empty(), "the menu is open");
     t.take_commands();
@@ -531,20 +602,27 @@ fn several_layers_show_in_smart_glyph_settings() {
     assert!(shown >= 5, "{shown} of {LAYERS} layers show");
 }
 
+/// The middle of the list `name` that stands at `value`. The caption over the list has the same name, and its own words as its
+/// value.
+fn list_at(t: &NativeApp, id: ViewportId, name: &str, value: &str) -> Pos2 {
+    t.window(id, |window| {
+        let tree = window.tree.as_ref().unwrap();
+        let is = |key: &_| tree.name_of(*key) == Some(name) && tree.value_of(*key) == Some(value);
+        let key = tree.keys().into_iter().find(is).unwrap_or_else(|| panic!("no list `{name}` at `{value}`"));
+        tree.bounds_of(key).unwrap().center()
+    })
+}
+
 /// The list Source of Assign Background shows every source inside the low window of that dialog.
 #[test]
 fn every_source_shows_in_assign_background() {
     let mut t = NativeApp::on_a_screen();
     let window = opened(&mut t, "dialog.open", json!({"command": "path.assignBackground", "params": {"glyphs": ["A"]}}));
     t.frames(20);
-    let list = t.window(window, |window| {
-        let tree = window.tree.as_ref().unwrap();
-        let is = |key: &_| tree.name_of(*key) == Some("Source") && tree.value_of(*key).is_some();
-        let key = tree.keys().into_iter().find(is).expect("a list called Source");
-        tree.bounds_of(key).unwrap().center()
-    });
+    let list = list_at(&t, window, "Source", "This Font");
     click(&mut t, window, list);
     t.frames(20);
+    assert!(names(&t, window, "Find"), "the list opens");
     let inside = Rect::from_min_size(Pos2::ZERO, t.place(window).size());
     for source in ["This Font", "The File Below"] {
         let at = bounds(&t, window, source);
@@ -554,6 +632,55 @@ fn every_source_shows_in_assign_background() {
     click(&mut t, window, file);
     t.frames(8);
     assert_eq!(t.ok("ui.dialog.inspect", json!({}))["fields"][0]["value"], "file");
+}
+
+/// The list Pixels of Bitmap Strikes shows all it offers inside the low window of that dialog, over its field.
+#[test]
+fn every_depth_shows_in_bitmap_strikes() {
+    let mut t = NativeApp::on_a_screen();
+    let window = opened(&mut t, "dialog.open", json!({"command": "bitmap.setStrikes", "params": {}}));
+    t.frames(20);
+    let list = list_at(&t, window, "Pixels", "Black and White");
+    click(&mut t, window, list);
+    t.frames(20);
+    let inside = Rect::from_min_size(Pos2::ZERO, t.place(window).size());
+    for depth in ["Black and White", "4 Grays", "16 Grays", "256 Grays"] {
+        let at = bounds(&t, window, depth);
+        assert!(inside.contains_rect(at), "{depth}: {at} in {inside}");
+    }
+    let last = middle(&t, window, "256 Grays");
+    click(&mut t, window, last);
+    t.frames(8);
+    let fields = t.ok("ui.dialog.inspect", json!({}))["fields"].clone();
+    let depth = fields.as_array().unwrap().iter().find(|field| field["id"] == "depth").cloned();
+    assert_eq!(depth.unwrap()["value"], "8");
+}
+
+/// No list of a dialog, with a search or without one, meets an id twice as it opens, while it is open and as its rows get
+/// fewer: egui would paint a warning over them.
+#[test]
+fn no_list_of_a_dialog_uses_an_id_twice() {
+    for (command, params, name, stands_at, other) in [
+        ("path.assignBackground", json!({"glyphs": ["A"]}), "Source", "This Font", "The File Below"),
+        ("bitmap.setStrikes", json!({}), "Pixels", "Black and White", "4 Grays"),
+    ] {
+        let mut t = NativeApp::on_a_screen();
+        t.ctx.options_mut(|options| options.warn_on_id_clash = true);
+        let window = opened(&mut t, "dialog.open", json!({"command": command, "params": params}));
+        t.focus(window);
+        t.frames(20);
+        let list = list_at(&t, window, name, stands_at);
+        click(&mut t, window, list);
+        t.frames(20);
+        assert!(names(&t, window, other), "{command}: the list opens");
+        if names(&t, window, "Find") {
+            t.window_frame(window, typed("file"));
+            t.frames(8);
+            assert!(names(&t, window, other) && !names(&t, window, stands_at), "{command}: the search finds one row");
+        }
+        let clashes = t.window(window, |window| window.clashes.clone());
+        assert!(clashes.is_empty(), "{command}: {clashes:?}");
+    }
 }
 
 /// The Layers tab opens at the layer the glyph shows and not at its first one.

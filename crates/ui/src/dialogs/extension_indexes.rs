@@ -24,20 +24,24 @@ use glyphcraft_engine::extension_index::{IndexSource, MAX_INDEXES, SOURCES_SETTI
 use serde_json::json;
 
 use crate::app::Msg;
+use crate::app::notices::counted;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::shell::extension_manager::{IndexState, IndexesModel, LOG_SETTING};
 
 craft::ui::words! {
     /// The words of the Indexes body.
     pub struct IndexesWords {
-        modules_folder: "glyphcraftExtensionIndexes.modulesFolder" = "Modules folder";
-        macros_folder: "glyphcraftExtensionIndexes.macrosFolder" = "Macros folder";
+        modules_folder: template "glyphcraftExtensionIndexes.modulesFolder" = "Modules folder: {path}";
+        macros_folder: template "glyphcraftExtensionIndexes.macrosFolder" = "Macros folder: {path}";
+        /// Stands for the path where there is no folder.
         no_folder: "glyphcraftExtensionIndexes.noFolder" = "none in this session";
         show: "glyphcraftExtensionIndexes.show" = "Show";
         show_tip: "glyphcraftExtensionIndexes.showTip" = "Show the folder in the file manager";
         log: "glyphcraftExtensionIndexes.log" = "Also write the extension log to standard error";
         heading: "glyphcraftExtensionIndexes.heading" = "Extension indexes";
         empty: "glyphcraftExtensionIndexes.empty" = "No index yet: add a full path to an index file or an https:// URL.";
-        entries: "glyphcraftExtensionIndexes.entries" = "entries";
+        entries: count "glyphcraftExtensionIndexes.entries" = "{n} entries" | "{n} entries";
         downloading: "glyphcraftExtensionIndexes.downloading" = "Downloading…";
         unread: "glyphcraftExtensionIndexes.unread" = "Not read yet";
         automatic: "glyphcraftExtensionIndexes.automatic" = "Automatic updates";
@@ -54,20 +58,20 @@ craft::ui::words! {
 /// Longest text the Add field takes, in characters.
 pub const MAX_NEW_INDEX_CHARS: usize = 4_096;
 
-fn write_sources(sources: &[IndexSource], sent: &mut Vec<Msg>) {
+pub(crate) fn write_sources(sources: &[IndexSource], sent: &mut Vec<Msg>) {
     sent.push(Msg::run("settings.set", json!({ "id": SOURCES_SETTING, "value": sources_text(sources) })));
 }
 
 /// Shows the body. `new_index` is the Add field's text, kept by the window that shows it.
 pub fn show(ui: &mut Ui, model: &IndexesModel, new_index: &mut String, sent: &mut Vec<Msg>) {
-    let words = Env::of(ui).words::<IndexesWords>();
+    let (words, t) = (Env::of(ui).words::<IndexesWords>(), Tongue::of(ui));
     for (label, folder, salt) in [
         (&words.modules_folder, &model.modules_folder, "glyphcraftExtensionIndexes.showModules"),
         (&words.macros_folder, &model.macros_folder, "glyphcraftExtensionIndexes.showMacros"),
     ] {
         let _ = Row::new().show(ui, |ui, _| {
-            let path = folder.clone().unwrap_or_else(|| words.no_folder.as_str().to_string());
-            Text::new(format!("{}: {path}", label.as_str())).show(ui);
+            let path = folder.as_deref().unwrap_or(words.no_folder.as_str());
+            Text::new(label.fill(&[("path", path)])).show(ui);
             let show = Button::new(words.show.clone()).tooltip(words.show_tip.clone()).enabled(folder.is_some()).id_salt(salt);
             if show.show(ui).clicked()
                 && let Some(path) = folder
@@ -89,8 +93,8 @@ pub fn show(ui: &mut Ui, model: &IndexesModel, new_index: &mut String, sent: &mu
             let state = match &row.state {
                 IndexState::Unread => words.unread.as_str().to_string(),
                 IndexState::Downloading => words.downloading.as_str().to_string(),
-                IndexState::Entries(n) => format!("{n} {}", words.entries.as_str()),
-                IndexState::Error(e) => e.clone(),
+                IndexState::Entries(n) => counted(&t, &words.entries, usize::try_from(*n).unwrap_or(usize::MAX)),
+                IndexState::Error(e) => t.message(e).into_owned(),
             };
             Text::new(state).shade(Shade::Muted).show(ui);
             let check = Checkbox::new(Bind::given(row.automatic))
@@ -133,7 +137,7 @@ pub fn show(ui: &mut Ui, model: &IndexesModel, new_index: &mut String, sent: &mu
         Text::new(words.full.clone()).shade(Shade::Muted).show(ui);
     }
     if let Some(problem) = &model.problem {
-        Text::new(problem.clone()).show(ui);
+        Text::new(plain_text::refusal(&t, problem, None)).show(ui);
     }
 }
 

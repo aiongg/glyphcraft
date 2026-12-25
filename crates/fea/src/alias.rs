@@ -40,7 +40,8 @@ pub(crate) fn rewrites(root: &str, files: &Loaded, order: &GlyphOrder, limits: &
         return Vec::new();
     }
     let Ok(glyph_map) = GlyphMap::new(order.names().iter().map(String::as_str)) else { return Vec::new() };
-    let resolver = MapResolver { files: files.clone(), root_dir: parent(root).to_string() };
+    // Its messages are not used.
+    let resolver = MapResolver { files: files.clone(), root_dir: parent(root).to_string(), missing: "" };
     let Ok((tree, parsed)) = fea_rs::parse::parse_root(PathBuf::from(root), Some(&glyph_map), Box::new(resolver)) else { return Vec::new() };
     if parsed.has_errors() {
         return Vec::new();

@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use super::compat::CompatWords;
 use super::family::name_of;
+use super::pane::Telling;
 use super::{WeightsWords, fill};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{HeadIcon, Row, RowTurn};
@@ -127,7 +128,7 @@ fn past(font: &Font) -> Vec<Past> {
         let end = if low { range.minimum } else { range.maximum };
         let own = (end - fault.to).abs() <= APART;
         let turns = fault.kind == AxisFaultKind::Mapping;
-        Past::Axis { axis: fault.axis, why: fault.message, turns, end: Some((low, fault.from)).filter(|_| own && !turns) }
+        Past::Axis { axis: fault.axis, why: fault.message, turns, end: (own && !turns).then_some((low, fault.from)) }
     });
     let exported: Vec<usize> = font.instances.iter().enumerate().filter(|(_, s)| s.exports && s.kind.is_none()).map(|(i, _)| i).collect();
     let beyond = instances_beyond_masters(font, &exported);
@@ -171,7 +172,7 @@ impl Ends {
 }
 
 /// The row of `one`, and what was done with it.
-pub(super) fn row(ui: &mut Ui, cx: &PlaceCx<'_>, one: &Past, words: &WeightsWords, compat: &CompatWords) -> Option<Did> {
+pub(super) fn row(ui: &mut Ui, cx: &PlaceCx<'_>, one: &Past, telling: &Telling, compat: &CompatWords) -> Option<Did> {
     let font = &cx.view.doc.font;
     let (name, quiet, icons, why, command) = match one {
         Past::Axis { axis, why, turns, end } => {
@@ -182,11 +183,11 @@ pub(super) fn row(ui: &mut Ui, cx: &PlaceCx<'_>, one: &Past, words: &WeightsWord
                 CommandRef::with_params("font.axes.setEnds", json!({ "axis": axis, key: at }))
             });
             let icons: Vec<HeadIcon<'_>> = command.iter().map(|_| HeadIcon::new("past", Icon::Fix, compat.end_at_last.as_str())).collect();
-            (name, quiet, icons, why.clone(), command)
+            (name, quiet, icons, telling.t.message(why).into_owned(), command)
         }
         Past::Style(i) => {
             let name = font.instances.get(*i).map(|style| name_of(style).to_string()).unwrap_or_default();
-            let icons = vec![HeadIcon::new("past", Icon::ExportOff, words.dont_export.as_str())];
+            let icons = vec![HeadIcon::new("past", Icon::ExportOff, telling.own.dont_export.as_str())];
             (name, compat.beyond.as_str(), icons, compat.extrapolated.as_str().to_string(), Some(set_active(&[*i], false)))
         }
     };
@@ -196,7 +197,7 @@ pub(super) fn row(ui: &mut Ui, cx: &PlaceCx<'_>, one: &Past, words: &WeightsWord
     };
     let row = Row::new(id, &name).quiet(quiet).icons(icons).sign(Icon::Warning, Look::of(ui).warn, quiet);
     let (response, did) = row.show(ui);
-    response.on_hover_text(format!("{name}: {why}"));
+    response.on_hover_text(compat.told.fill(&[("glyph", &name), ("problem", &why)]));
     match did? {
         RowTurn::Icon(_) => command.map(Did::Run),
         RowTurn::Press(_) | RowTurn::Open => Some(Did::Show(one.clone())),

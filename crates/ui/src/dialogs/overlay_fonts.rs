@@ -23,7 +23,7 @@ use craft::ui::list::{ThumbAspect, ThumbSize};
 use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::pickers::Select;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::{Env, WordSet as _};
+use craft::ui::runtime::env::Env;
 use craft::ui::text::{NumberField, TextField};
 use egui::{ColorImage, Ui};
 use glyphcraft_geom::{Affine, BezPath};
@@ -31,6 +31,9 @@ use glyphcraft_render::{Style, render_path};
 use serde_json::{Map, Value, json};
 
 use super::windows;
+use crate::app::notices::{Told, counted};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 
@@ -53,9 +56,9 @@ craft::ui::words! {
         preview: "glyphcraftOverlay.preview" = "Preview";
         overlay: "glyphcraftOverlay.overlay" = "Overlay";
         /// Before the new document's title in the status line.
-        made: "glyphcraftOverlay.made" = "Overlay Fonts made";
+        made: template "glyphcraftOverlay.made" = "Overlay Fonts made {title} ({glyphs})";
         /// After the new font's glyph count.
-        glyph_count: "glyphcraftOverlay.glyphCount" = "glyphs";
+        glyph_count: count "glyphcraftOverlay.glyphCount" = "{n} glyphs" | "{n} glyphs";
     }
 }
 
@@ -284,10 +287,15 @@ fn run_command(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), Stri
             Ok(reply) => {
                 app.view.overlay_fonts.open = false;
                 app.view.overlay_fonts.error = None;
-                let words = OverlayWords::english();
                 let title = reply.get("title").and_then(Value::as_str).unwrap_or_default();
-                let count = reply.get("glyphs").and_then(Value::as_u64).unwrap_or(0);
-                app.status = format!("{} {title} ({count} {})", words.made.as_str(), words.glyph_count.as_str());
+                let count = reply.get("glyphs").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
+                let told = Told::of(&app.tongue, |t| {
+                    let words = t.words::<OverlayWords>();
+                    Some(words.made.fill(&[("title", title), ("glyphs", &counted(t, &words.glyph_count, count))]))
+                });
+                if let Some(told) = told {
+                    app.notify(told);
+                }
                 Ok(())
             }
             Err(error) => {
@@ -463,7 +471,7 @@ impl StackDialog for OverlayDialog {
                     .extent(PictureSize::Thumb(ThumbSize::Large))
                     .show(ui);
                 if let Some(error) = error {
-                    Text::new(error.clone()).shade(Shade::Muted).show(ui);
+                    Text::new(plain_text::refusal(&Tongue::of(ui), error, None)).shade(Shade::Muted).show(ui);
                 }
                 windows::fits(ui, cx);
                 true

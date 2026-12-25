@@ -1,6 +1,7 @@
 //! What Glyphs knows of the font beside its letters: how many carry which mark, what the followed languages and the
 //! ready-made sets lack, and the person's own sets. Each is worked out when the font changes, never in a pass that changes nothing.
 
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
@@ -23,7 +24,9 @@ use super::forms::Forms;
 use super::joins::{Names, Split, splits};
 use crate::app::models::incompatibility::WORK_PER_PASS;
 use crate::app::sidebar::{path_value, unique_name};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
+use crate::places::kit;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::language_list::{key_of, plain_id};
 use crate::places::shared::languages::MAX_FOLLOWED;
@@ -151,6 +154,7 @@ impl Item {
 /// A list of letters under a title that was asked for: letters like one, the ones another place sent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
+    /// In English: it is translated where it is drawn.
     pub title: String,
     pub names: Vec<Arc<str>>,
 }
@@ -302,12 +306,21 @@ impl Facts {
 pub struct Cover {
     pub key: String,
     pub name: String,
+    /// It comes with the app; the name of one that a person added stays as it is.
+    pub built_in: bool,
     /// How many people use it; 0 when nobody counted them.
     pub speakers: u32,
     pub all: Vec<u32>,
     pub lack: Vec<u32>,
     /// How many of them are not drawn: not in the font, or empty there.
     pub undrawn: usize,
+}
+
+impl Cover {
+    /// The name in the language of `t`.
+    pub fn called<'a>(&'a self, t: &'a Tongue) -> Cow<'a, str> {
+        if self.built_in { t.name(&self.name) } else { Cow::Borrowed(&self.name) }
+    }
 }
 
 /// The language of a key without its script, region and variant: `latin/sw-KE` is `sw`.
@@ -321,7 +334,7 @@ fn cover(doc: &Doc, language: &Entry, drawn: &HashSet<u32>) -> Cover {
     let lack = all.iter().copied().filter(|c| char::from_u32(*c).is_none_or(|c| doc.letter(c).is_none())).collect();
     let there = |c: u32| char::from_u32(c).is_some_and(|c| doc.letter(c).is_some());
     let undrawn = all.iter().filter(|c| !drawn.contains(c) && !(blank(**c) && there(**c))).count();
-    Cover { key: key_of(language), name: language.name.clone(), speakers: language.speakers, all, lack, undrawn }
+    Cover { key: key_of(language), name: language.name.clone(), built_in: language.built_in, speakers: language.speakers, all, lack, undrawn }
 }
 
 /// The code points of the letters with something in them. A new font has letters, all of them empty.
@@ -429,6 +442,24 @@ pub struct OwnSet {
     pub rules: Option<RuleTree>,
     /// It holds other sets, and `names` has the letters of its lists.
     pub folder: bool,
+}
+
+/// Where `path` is after one set or folder of `old` got another name, which leaves every set at its place in the list;
+/// `None` when anything else happened.
+pub fn renamed(old: &[OwnSet], new: &[OwnSet], path: &[String]) -> Option<Vec<String>> {
+    if old.len() != new.len() {
+        return None;
+    }
+    let (from, to) = old.iter().zip(new).find(|(a, b)| a.path != b.path).map(|(a, b)| (&a.path, &b.path))?;
+    let last = from.len().checked_sub(1)?;
+    if to.len() != from.len() || to.get(..last) != from.get(..last) {
+        return None;
+    }
+    let after = |p: &[String]| match p.strip_prefix(from.as_slice()) {
+        Some(rest) => to.iter().chain(rest).cloned().collect(),
+        None => p.to_vec(),
+    };
+    old.iter().zip(new).all(|(a, b)| after(&a.path) == b.path).then(|| after(path))
 }
 
 /// The shelf of the own set at `path`.
@@ -1050,9 +1081,9 @@ impl Known {
     }
 
     /// The names of the languages one follows.
-    pub fn followed_names(&self) -> String {
+    pub fn followed_names(&self, t: &Tongue) -> String {
         let followed = self.followed();
-        let names: Vec<&str> = self.covers.iter().filter(|c| followed.contains(&c.key)).map(|c| c.name.as_str()).collect();
+        let names: Vec<_> = self.covers.iter().filter(|c| followed.contains(&c.key)).map(|c| c.called(t)).collect();
         names.join(", ")
     }
 
@@ -1144,6 +1175,7 @@ impl Known {
     }
 
     fn listed(&mut self, cx: &mut PlaceCx<'_>, doc: &Doc, show: &Showing, words: &GlyphsWords, kinds: &LetterWords) -> Vec<Section> {
+        let t = Arc::clone(&cx.app.tongue);
         let order = &doc.order;
         let has = |test: &dyn Fn(&glyphcraft_model::Glyph) -> bool| -> Vec<Item> {
             let entries = order.entries.iter().filter(|e| doc.font.glyph(&e.name).is_some_and(|g| test(g)));
@@ -1191,16 +1223,16 @@ impl Known {
             Set::Tag(tag) => one(tag, has(&|g| g.info.tags.iter().any(|t| t.as_str() == tag))),
             Set::Changed => {
                 let day = self.facts.day.clone().unwrap_or_default();
-                let title = words.changed_on.as_str().replace("{day}", &day);
+                let title = words.changed_on.fill(&[("day", kit::date(&cx.app.host, &day).as_str())]);
                 one(&title, has(&|g| day_of(g.info.last_change.as_ref()) == Some(day.as_str())))
             }
             Set::Language(key) => {
                 let Some(cover) = self.covers.iter().find(|c| c.key == *key).cloned() else { return one("", Vec::new()) };
-                one(&cover.name, self.letters_of_language(cx, &cover.all))
+                one(&cover.called(&t), self.letters_of_language(cx, &cover.all))
             }
             Set::Ready(id) => {
                 let name = self.sets_have.iter().find(|s| s.id == *id).map(|s| s.name.clone()).unwrap_or_default();
-                one(&name, self.letters_of_set(cx, id))
+                one(&t.name(&name), self.letters_of_set(cx, id))
             }
             Set::Own(path) => {
                 let Some(own) = self.own.iter().find(|o| o.path == *path).cloned() else { return one("", Vec::new()) };
@@ -1216,7 +1248,7 @@ impl Known {
             }
             Set::Shown(shown) => {
                 let there = shown.names.iter().filter(|n| doc.font.glyph(n).is_some());
-                one(&shown.title, there.map(|n| Item::Has(Arc::clone(n))).collect())
+                one(&t.message(&shown.title), there.map(|n| Item::Has(Arc::clone(n))).collect())
             }
         }
     }

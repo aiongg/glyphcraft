@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align, Align2, CursorIcon, Layout, Rect, Response, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_model::{Font, Shape, metric as kinds};
 use serde_json::json;
@@ -13,10 +13,10 @@ use super::columns::{self, Column, Source};
 use super::edit::{Edit, batch, step};
 use super::family::same;
 use super::faults::{Fault, What as Broken};
-use super::{Change, Drag, Show, THICKER, Typing, Weights, WeightsWords, What, fill};
+use super::{Change, Drag, Show, THICKER, Typing, Weights, WeightsWords, What, step_name};
 use crate::canvas::tokens::metric_line;
 use crate::places::edit::space::links::{self, Entered};
-use crate::places::kit::{self, lay, number, press, say};
+use crate::places::kit::{self, Way, lay, number, press, say};
 use crate::places::shared::line::{Side, Stage};
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::{Drawn, View};
@@ -138,12 +138,14 @@ impl Weights {
             painter.rect_filled(rect.shrink(4.0), look.radius + 2.0, look.soft.gamma_multiply(0.45));
         }
         // The name, and where the letter comes from when it is no drawing of the row.
+        // The columns stand along the axis in every language; the words in one begin where one begins to read.
+        let way = Way::of(*rect);
         let left = rect.left() + gap::L + 4.0;
         let face = if held { bold(size::TEXT) } else { font(size::TEXT) };
         let title = kit::text::lay_in(&painter, &column.weight.name, face, if held { look.hold } else { look.text }, rect.width() - 28.0);
         let after = left + title.size().x + gap::S;
         let y = rect.top() + 26.0;
-        painter.galley(Align2::LEFT_CENTER.anchor_size(pos2(left, y), title.size()).min, title, look.text);
+        painter.galley(way.rect(Align2::LEFT_CENTER.anchor_size(pos2(left, y), title.size())).min, title, look.text);
         let note = match column.source {
             Source::Drawn(_) => "",
             Source::Only(_) => words.only.as_str(),
@@ -151,7 +153,8 @@ impl Weights {
         };
         let room = rect.right() - gap::S - after;
         if lay(&painter, note, font(size::SMALL), look.quiet).size().x <= room {
-            kit::text::say_on(&painter, pos2(after, y), Align2::LEFT_CENTER, note, font(size::SMALL), look.quiet);
+            let (at, anchor) = (way.pos(pos2(after, y)), way.anchor(Align2::LEFT_CENTER));
+            kit::text::say_on(&painter, at, anchor, note, font(size::SMALL), look.quiet);
         }
 
         // A letter the person moved goes under the name and the numbers.
@@ -196,7 +199,7 @@ impl Weights {
         });
         if pressed {
             self.finish(cx);
-            self.draw_here(cx, &column.weight, words.draw_here.as_str());
+            self.draw_here(cx, &column.weight, WeightsWords::english().draw_here.as_str());
         }
     }
 
@@ -222,6 +225,7 @@ impl Weights {
             (What::Width, words.width.as_str(), Some(letter.width), !derived),
             (What::Side(Side::Right), words.right.as_str(), (!empty).then(|| letter.right()), !empty && !derived),
         ];
+        // Left is the left of the letter: the numbers keep their order in every language.
         let (across, step) = if rect.width() < NARROW { (2, 32.0) } else { (4, 0.0) };
         let wide = (rect.width() - 28.0) / across as f32;
         let top = rect.bottom() - if across == 2 { 70.0 } else { 46.0 };
@@ -235,7 +239,7 @@ impl Weights {
             let id = cx.slot.with(("weights number", &key, i));
             let galley = lay(ui.painter(), &text, font(size::TEXT), if open && column.layer().is_some() { look.text } else { look.quiet });
             let area = Rect::from_min_size(pos2(at.x - 5.0, at.y + 7.0), vec2(galley.size().x + 10.0, 21.0));
-            let name = format!("{label} {}", column.weight.name);
+            let name = words.number_of.fill(&[("number", label), ("weight", column.weight.name.as_str())]);
             if let Some(Typing { key: typed_key, what: typed_what, fresh }) = self.typing.clone()
                 && typed_key == key
                 && typed_what == what
@@ -290,7 +294,7 @@ impl Weights {
         }
         let glyph = Arc::clone(&cx.focus.glyph);
         let links = self.links(cx);
-        let label = fill(words.change_of.as_str(), "letter", &cx.view.doc.show(&glyph));
+        let label = step_name(WeightsWords::english().change_of.as_str(), "letter", &cx.view.doc.show(&glyph));
         let doc = Rc::clone(&cx.view.doc);
         let edit = Edit { doc: &doc, links: &links, column, all: self.all, glyph: &glyph, label: &label };
         let command = match what {
@@ -309,7 +313,6 @@ impl Weights {
 
     /// The pointer on the columns: it takes a side near it, holds the weight under it, and opens Edit on two presses.
     fn take(&mut self, ui: &Ui, canvas: &Response, cx: &mut PlaceCx<'_>, cells: &[Cell]) {
-        let words = Env::of(ui).words::<WeightsWords>();
         let under = |p: egui::Pos2| cells.iter().find(|c| c.rect.contains(p));
         let near = |p: egui::Pos2| {
             let cell = under(p).filter(|c| c.column.layer().is_some() && p.y < c.rect.bottom() - FOOT && p.y > c.rect.top() + HEAD)?;
@@ -338,7 +341,7 @@ impl Weights {
                 let sign = if drag.side == Side::Left { -1.0 } else { 1.0 };
                 let delta = (f64::from((p.x - drag.x) / drag.scale) * sign).round();
                 if delta != self.change.as_ref().map_or(0.0, |c| c.delta) {
-                    self.move_side(cx, &drag, delta, &words);
+                    self.move_side(cx, &drag, delta);
                 }
             }
             if canvas.drag_stopped() || !ui.input(|i| i.pointer.any_down()) {
@@ -359,10 +362,10 @@ impl Weights {
         }
     }
 
-    fn move_side(&mut self, cx: &mut PlaceCx<'_>, drag: &Drag, delta: f64, words: &WeightsWords) {
+    fn move_side(&mut self, cx: &mut PlaceCx<'_>, drag: &Drag, delta: f64) {
         let glyph = Arc::clone(&cx.focus.glyph);
         let links = self.links(cx);
-        let label = fill(words.change_of.as_str(), "letter", &cx.view.doc.show(&glyph));
+        let label = step_name(WeightsWords::english().change_of.as_str(), "letter", &cx.view.doc.show(&glyph));
         let doc = Rc::clone(&cx.view.doc);
         let edit = Edit { doc: &doc, links: &links, column: &drag.column, all: self.all, glyph: &glyph, label: &label };
         let Some(command) = edit.shift(drag.side, delta) else { return };

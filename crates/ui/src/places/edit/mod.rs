@@ -97,6 +97,7 @@ use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
 use crate::app::catalog::SELECT_TOOL;
+use crate::app::plain_text;
 use crate::app::timing::time;
 use crate::canvas::color::swatch;
 use crate::canvas::text::TEXT_TOOL;
@@ -134,7 +135,7 @@ craft::ui::words! {
         hand: "glyphcraftEdit.hand" = "Hand";
         zoom: "glyphcraftEdit.zoom" = "Zoom";
         /// Gives the held letter a drawing at a weight that lies between two drawings.
-        draw_here: "glyphcraftEdit.drawHere" = "Draw {weight} here";
+        draw_here: template "glyphcraftEdit.drawHere" = "Draw {weight} here";
         this_text: "glyphcraftEdit.thisText" = "This text";
         size: "glyphcraftEdit.size" = "Size";
         line_spacing: "glyphcraftEdit.lineSpacing" = "Line spacing";
@@ -2010,11 +2011,16 @@ impl Edit {
     fn point(&mut self, ui: &Ui, paper: &Response, cx: &mut PlaceCx<'_>) {
         let (at, down, any_down, mods) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.any_down(), i.modifiers));
         let Some(at) = at else { return };
-        let here = || Hit::of(&self.canvas.laid, &self.canvas.eye, at);
         // A tap goes down and comes up in one pass.
         let tap = down && !any_down && paper.clicked();
-        if tap || (down && paper.is_pointer_button_down_on()) {
-            let press = Pointer { phase: Phase::Press, at, from: at, mods, hit: here() };
+        // In a slow pass the button comes up and goes down again, as in a double click. egui calls the paper not pressed then.
+        let ended = paper.clicked() || paper.drag_stopped_by(PointerButton::Primary);
+        let again = down && any_down && ended && paper.contains_pointer();
+        if again && self.pressed.is_some() {
+            self.go_on(ui, paper, at, cx);
+        }
+        if tap || again || (down && paper.is_pointer_button_down_on()) {
+            let press = Pointer { phase: Phase::Press, at, from: at, mods, hit: Hit::of(&self.canvas.laid, &self.canvas.eye, at) };
             let phase = if paper.double_clicked() { Phase::Double } else { Phase::Click };
             let up = tap.then(|| Pointer { phase, ..press.clone() });
             // The caret of a tool that types is no field: a press there acts at once.
@@ -2028,6 +2034,13 @@ impl Edit {
             }
             return;
         }
+        self.go_on(ui, paper, at, cx);
+    }
+
+    /// What the pointer does after a press, or over the paper with no button down.
+    fn go_on(&mut self, ui: &Ui, paper: &Response, at: Pos2, cx: &mut PlaceCx<'_>) {
+        let (any_down, mods) = ui.input(|i| (i.pointer.any_down(), i.modifiers));
+        let here = || Hit::of(&self.canvas.laid, &self.canvas.eye, at);
         let (phase, from, hit) = if let Some((from, hit)) = self.pressed.clone() {
             let phase = if paper.drag_stopped_by(PointerButton::Primary) {
                 Phase::Drop
@@ -2349,7 +2362,8 @@ impl Place for Edit {
             }
         }
         self.weights_of_lines(ui);
-        self.labels(ui, cx);
+        // They lie on the paper, over the lines they are about.
+        kit::way::as_it_is(|| self.labels(ui, cx));
         self.checks.arrive(ui.ctx(), draws, cx);
         self.panels.compare.over(ui, &self.canvas, cx);
         self.missing_row(ui, space, cx);
@@ -2404,7 +2418,7 @@ impl Place for Edit {
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if let Some(kern) = self.large_groups() {
-            return kern.large_key(ui, press, cx);
+            return kern.large_key(press, cx);
         }
         let chord = press.mods.command || press.mods.ctrl;
         if chord && press.key == Key::Z && self.canvas.undo(press.mods.shift, cx) {
@@ -2819,6 +2833,13 @@ impl Place for Edit {
             texts::follow(&mut left.known, &left.kept, before, now);
         }
     }
+}
+
+/// Why something failed, in the language of the window: `why` is the English of the command or of the file.
+pub(crate) fn refused(cx: &mut PlaceCx<'_>, why: &str) -> String {
+    let font = Arc::clone(&cx.view.doc.font);
+    let tongue = Arc::clone(&cx.old_window().tongue);
+    plain_text::refusal(&tongue, why, Some(&font))
 }
 
 #[cfg(test)]

@@ -178,8 +178,8 @@ fn run_lines(app: &mut GlyphCraftApp, range: Option<(usize, usize)>) -> Result<(
     let command = crate::app::menus_dynamic::fill_targets(app, CommandRef::with_params(RUN_TEXT, params))?;
     crate::places::frame::notes::before_command(app, &command.id, &command.params);
     let reply = app.session.execute(&command.id, &command.params).map_err(|e| e.to_string())?;
-    if let Some(notice) = crate::app::notices::notice(&command.id, &reply) {
-        app.status = notice;
+    if let Some(told) = app.notice(&command.id, &reply) {
+        app.notify(told);
     }
     Ok(())
 }

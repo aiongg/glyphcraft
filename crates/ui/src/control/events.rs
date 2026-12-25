@@ -6,6 +6,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+use glyphcraft_engine::file_access;
 use serde_json::{Map, Value, json};
 
 use super::{Method, object};
@@ -24,6 +25,8 @@ struct Event {
     seq: u64,
     kind: &'static str,
     data: Map<String, Value>,
+    /// It happened in the person's work: a failure in it may name files a request may not know of.
+    persons: bool,
 }
 
 /// A document as [`observe`] last saw it: its id, title and path, and which saved state it holds.
@@ -54,7 +57,7 @@ impl Events {
         if self.ring.len() >= EVENT_RING {
             self.ring.pop_front();
         }
-        self.ring.push_back(Event { seq: self.last, kind, data });
+        self.ring.push_back(Event { seq: self.last, kind, data, persons: file_access::current().is_none() });
     }
 
     /// A command ran: its id, whether it succeeded, the active document's revision after it, and its error.
@@ -71,10 +74,12 @@ impl Events {
         self.push("error", json!({"message": clip(message)}));
     }
 
-    /// The entries after `since`, oldest first, and whether entries after `since` were already dropped.
+    /// The entries after `since`, oldest first, and whether entries after `since` were already dropped. A request the
+    /// automation roots confine learns that something of the person's failed, not the message.
     fn after(&self, since: u64) -> (Vec<Value>, bool) {
         let first = self.ring.front().map_or(self.last.saturating_add(1), |e| e.seq);
         let dropped = since.saturating_add(1) < first && self.last > since;
+        let confined = file_access::current().is_some();
         let events = self
             .ring
             .iter()
@@ -84,6 +89,13 @@ impl Events {
                 map.insert("seq".into(), json!(e.seq));
                 map.insert("kind".into(), json!(e.kind));
                 map.extend(e.data.clone());
+                if confined && e.persons {
+                    for key in ["error", "message"] {
+                        if let Some(text) = map.get_mut(key) {
+                            *text = json!(super::TO_THE_PERSON);
+                        }
+                    }
+                }
                 Value::Object(map)
             })
             .collect();

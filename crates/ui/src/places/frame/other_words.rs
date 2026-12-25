@@ -235,7 +235,9 @@ const COMMANDS: &[(&str, &str)] = &[
 ];
 
 const SETTINGS: &[(&str, &str)] = &[
-    ("settings.appearance", "dark mode, light mode, theme, text size, colors, colours, contrast"),
+    ("settings.theme", "dark mode, light mode, colors, colours, color scheme, contrast"),
+    ("settings.appearance", "text size, interface size, animation"),
+    ("settings.canvas", "colors, colours, colors of nodes, guide opacity"),
     ("settings.shortcuts", "keyboard shortcuts, hotkeys, key bindings, keys"),
     ("settings.addons", "plugins, extension index"),
     ("settings.sharing", "phone preview, external preview, web preview, tablet"),
@@ -269,7 +271,7 @@ mod tests {
         }
         for (id, _) in SETTINGS {
             let section = id.strip_prefix("settings.").unwrap_or_default();
-            assert!(crate::shell::settings::listed().any(|s| s.id == section), "{id}");
+            assert!(crate::dialogs::prefs::table::Page::of_id(section).is_some(), "{id}");
         }
     }
 

@@ -24,7 +24,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_model::{MAX_COORDINATE, MAX_NAME_LEN, Metrics, metric};
 use serde_json::{Map, Value, json};
 
-use super::fields::Field;
+use super::fields::{Field, Names};
 use super::spec::{Action, After, DialogSpec, Fields, Shaped};
 
 pub const SPECS: &[DialogSpec] = &[
@@ -507,8 +507,8 @@ fn found_fields(_: &mut Session, given: &Map<String, Value>) -> Result<Vec<Field
         .and_then(Value::as_array)
         .map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect())
         .unwrap_or_default();
-    let mut fields =
-        vec![Field::rows("matches", "Matches", rows, "Where the pattern was found, one row per match"), pattern_field(), replacement_field()];
+    let matches = Field::rows("matches", "Matches", rows, "Where the pattern was found, one row per match").with_names(Names::NONE);
+    let mut fields = vec![matches, pattern_field(), replacement_field()];
     fields.extend(option_fields());
     Ok(fields)
 }
@@ -522,7 +522,7 @@ fn found_params(request: &Value, result: &Value) -> Option<Map<String, Value>> {
     if count == 0 {
         rows.push(json!("No matches"));
     } else if count > rows.len() {
-        rows.push(json!(format!("and {} more", count.saturating_sub(rows.len()))));
+        rows.push(json!(format!("and {n} more", n = count.saturating_sub(rows.len()))));
     }
     given.insert("matches".into(), Value::Array(rows));
     Some(given)

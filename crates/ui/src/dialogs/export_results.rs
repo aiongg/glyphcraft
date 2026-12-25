@@ -20,7 +20,9 @@ use egui::{Ui, Vec2, vec2};
 
 use super::report_list::{self, Line};
 use super::windows;
-use crate::app::export_results::{ExportResults, Group, Target, reveal_msg};
+use crate::app::export_results::{ExportResults, Group, Row, Target, reveal_msg};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 
 craft::ui::words! {
@@ -31,7 +33,8 @@ craft::ui::words! {
         kind: "glyphcraftExportResults.kind" = "Result";
         subject: "glyphcraftExportResults.subject" = "What";
         message: "glyphcraftExportResults.message" = "Message";
-        stopped: "glyphcraftExportResults.stopped" = "Nothing was written.";
+        /// `{export}`: the name of the command.
+        stopped: template "glyphcraftExportResults.stopped" = "{export}: Nothing was written.";
         error: "glyphcraftExportResults.error" = "Error";
         skipped: "glyphcraftExportResults.skipped" = "Skipped";
         warning: "glyphcraftExportResults.warning" = "Warning";
@@ -123,11 +126,12 @@ impl StackDialog for ExportResultsDialog {
 
 /// The export and its rows. Returns the row that was double-pressed or answered with Enter, when it shows something.
 fn list(ui: &mut Ui, results: &ExportResults, selected: &mut Selection<usize>) -> Option<usize> {
-    let words = Env::of(ui).words::<ExportResultsWords>();
+    let (words, t) = (Env::of(ui).words::<ExportResultsWords>(), Tongue::of(ui));
     let mut pressed = None;
     Stack::new().show(ui, |ui, _| {
         let stopped = results.rows.iter().any(|r| r.group == Group::Error);
-        Text::new(if stopped { format!("{}: {}", results.title, words.stopped.as_str()) } else { results.title.clone() }).show(ui);
+        let title = t.name(&results.title).into_owned();
+        Text::new(if stopped { words.stopped.fill(&[("export", &title)]) } else { title }).show(ui);
         let columns = vec![
             ColumnSpec::new(KIND, words.kind.clone(), ColumnWidth::Content),
             ColumnSpec::new(SUBJECT, words.subject.clone(), ColumnWidth::Content).at_most(SUBJECT_SHARE),
@@ -143,13 +147,18 @@ fn list(ui: &mut Ui, results: &ExportResults, selected: &mut Selection<usize>) -
                     Group::Warning => words.warning.as_str(),
                     Group::File => words.file.as_str(),
                 };
-                Line::new(kind).cell(SUBJECT, row.subject.clone()).cell(MESSAGE, row.text.clone())
+                Line::new(kind).cell(SUBJECT, row.subject.clone()).cell(MESSAGE, text_of(&t, row))
             })
             .collect();
         let row = report_list::show(ui, words.list.clone(), columns, &lines, Some(&mut *selected));
         pressed = pressed.or(row).filter(|at| target(results, *at).is_some());
     });
     pressed
+}
+
+/// The text of `row`: what is wrong in the language of `t`, or the folder of a file.
+fn text_of(t: &Tongue, row: &Row) -> String {
+    if row.group == Group::File { row.text.clone() } else { plain_text::refusal(t, &row.text, None) }
 }
 
 /// What the row `at` shows when asked.
@@ -165,7 +174,12 @@ fn buttons(ui: &mut Ui, results: &ExportResults, chosen: Option<usize>) -> Optio
         if is_file == Some(true) { (words.reveal.clone(), words.reveal_tip.clone()) } else { (words.show.clone(), words.show_tip.clone()) };
     let shown = Button::new(label).tooltip(tip).id_salt("glyphcraftExportResults.show").enabled(is_file.is_some()).show(ui);
     if Button::new(words.copy.clone()).show(ui).clicked() {
-        let text = results.text(|group| {
+        let t = Tongue::of(ui);
+        let mut told = results.clone();
+        for row in &mut told.rows {
+            row.text = text_of(&t, row);
+        }
+        let text = told.text(|group| {
             let name = match group {
                 Group::Error => &words.errors,
                 Group::Skipped => &words.all_skipped,

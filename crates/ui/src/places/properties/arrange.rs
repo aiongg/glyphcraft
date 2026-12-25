@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_engine::cmd::transform::moved_as_one;
 use glyphcraft_model::{LayerParts, Path, Shape};
@@ -18,8 +18,8 @@ use super::hand::Hand;
 use crate::app::models::palette::SelectionKind;
 use crate::panels::widgets::BOX_POINTS;
 use crate::places::PlaceCx;
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, IconButton, Number, Turn, follow};
+use crate::places::kit::{Icon, Way};
 use crate::places::tokens::{Look, part};
 
 craft::ui::words! {
@@ -173,6 +173,8 @@ impl Frame {
 /// The block with the reference point, X and Y, W and H, of what is selected or of the whole drawing.
 pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<ArrangeWords>();
+    // Undo steps are English.
+    let names = ArrangeWords::english();
     let rooms = panel::position(ui);
     let (reference, locked) = {
         let kept = &cx.old_window().view.palette;
@@ -191,7 +193,7 @@ pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
                 let extra = json!({ key: to + off, "referencePoint": reference });
                 CommandRef::with_params("selection.setPosition", with(&frame.moves, &extra))
             };
-            turned = Some((words.moved.as_str(), turn.map(command)));
+            turned = Some((names.moved.as_str(), turn.map(command)));
         }
     }
     for (axis, (rect, letter, name, key)) in [(rooms.w, "W", &words.width, "width"), (rooms.h, "H", &words.height, "height")].into_iter().enumerate()
@@ -205,7 +207,7 @@ pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
                 let extra = json!({ key: to, "lock": locked, "referencePoint": reference });
                 CommandRef::with_params("selection.setBoxSize", with(&frame.grows, &extra))
             };
-            turned = Some((words.resized.as_str(), turn.map(command)));
+            turned = Some((names.resized.as_str(), turn.map(command)));
         }
     }
     let link = IconButton::new(if locked { Icon::Chain } else { Icon::Unchain }, words.keep.as_str()).on(locked).off(frame.is_none());
@@ -221,13 +223,15 @@ pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
     }
 }
 
-/// Icons beside each other, each with its name and whether it is off; `None` is a thin line between two groups. Gives the
-/// place of the one that was pressed.
+/// Icons beside each other, each with its name and whether it is off; `None` is a thin line between two groups. They stand
+/// from left to right in every language, since they name sides of the drawing. Gives the place of the one that was pressed.
 pub fn icons(ui: &mut Ui, all: &[Option<(Icon, &str, bool)>]) -> Option<usize> {
     let side = part::icon();
     let row = ui.allocate_space(vec2(ui.available_width(), side)).1;
     let look = Look::of(ui);
-    let mut left = row.left() - part::OUT;
+    let wide: f32 = all.iter().map(|one| if one.is_some() { side + part::XS / 2.0 } else { 2.0 * part::XS }).sum();
+    // All of them together begin where one begins to read.
+    let mut left = Way::of(row).rect(Rect::from_min_size(pos2(row.left() - part::OUT, row.top()), vec2(wide, side))).left();
     let mut pressed = None;
     for (nth, one) in all.iter().enumerate() {
         let Some((icon, name, off)) = one else {

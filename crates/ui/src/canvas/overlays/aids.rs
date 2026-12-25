@@ -88,7 +88,7 @@ pub fn aid_shapes(cx: &PaintCx<'_>) -> Drawn {
         let at = Pos2::new(cx.rect.right() - t.lock_badge_margin, cx.rect.top() + t.lock_badge_margin);
         out.label(at, Align2::RIGHT_TOP, cx.overlays.words.locked.as_str().to_string(), t.aid_label_size, t.lock_badge);
         // The frame around the badge's text, sized from the label's length.
-        let width = cx.overlays.words.locked.as_str().to_string().chars().count() as f32 * t.aid_label_size * 0.6;
+        let width = cx.overlays.words.locked.as_str().chars().map(|c| if c.is_ascii() { 0.6 } else { 1.0 }).sum::<f32>() * t.aid_label_size;
         let frame = Rect::from_min_max(Pos2::new(at.x - width, at.y), Pos2::new(at.x, at.y + t.aid_label_size * 1.3)).expand(t.aid_label_gap / 2.0);
         out.shapes.push(Shape::rect_stroke(frame, 2.0, Stroke::new(1.0, t.lock_badge), StrokeKind::Outside));
     }

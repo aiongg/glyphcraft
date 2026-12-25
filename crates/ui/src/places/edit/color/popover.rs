@@ -12,6 +12,7 @@ use egui::{Color32, Key, Response, Stroke, Ui, vec2};
 use glyphcraft_engine::color::Rgba;
 
 use super::{ColorWords, Paint, Scheme};
+use crate::app::appearance::in_window;
 use crate::canvas::color::swatch::{of_srgba, picked, shade};
 use crate::places::kit::panel::Turn;
 use crate::places::kit::{self, Icon};
@@ -50,7 +51,7 @@ pub enum Pick {
 pub fn swatch(ui: &mut Ui, name: &str, fill: Option<Color32>) -> Response {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(LINE, size::control())).1;
-    let response = kit::press(ui, rect, ui.scope_id().with(("swatch", name)), name, true);
+    let response = kit::press(ui, rect, ui.scope_id().with(("swatch", kit::key(ui, name))), name, true);
     if response.hovered() {
         ui.painter().rect_filled(rect, look.radius_chip, look.hover);
     }
@@ -123,10 +124,12 @@ fn over<R>(ui: &mut Ui, opener: &Response, open: &mut bool, name: &str, mut add:
         overlay
     });
     let mut entered = false;
-    let out = out.show(ui, |ui, _| {
-        // The field of the color code keeps Enter to itself, so the window does not hear of it.
-        entered |= WindowHost::of(ui.ctx()).typing() && ui.input(|i| i.key_pressed(Key::Enter));
-        add(ui)
+    let out = in_window(ui, opener.id.with("popover"), |ui| {
+        out.show(ui, |ui, _| {
+            // The field of the color code keeps Enter to itself, so the window does not hear of it.
+            entered |= WindowHost::of(ui.ctx()).typing() && ui.input(|i| i.key_pressed(Key::Enter));
+            add(ui)
+        })
     });
     if entered {
         *open = false;
@@ -152,7 +155,7 @@ fn rows(ui: &mut Ui, scheme: &Scheme, now: Paint, words: &ColorWords) -> Option<
             ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
             for (i, color) in colors.iter().enumerate().skip(at * ACROSS).take(ACROSS) {
                 let Ok(row) = u16::try_from(i) else { continue };
-                let name = words.palette_color.as_str().replace("{number}", &(i + 1).to_string());
+                let name = words.palette_color.fill(&[("number", (i + 1).to_string().as_str())]);
                 if kit::dot(ui, &name, Some(shade(*color)), now == Paint::Row(row)) {
                     pressed = Some(Paint::Row(row));
                 }
@@ -164,7 +167,8 @@ fn rows(ui: &mut Ui, scheme: &Scheme, now: Paint, words: &ColorWords) -> Option<
             line(ui, at);
         }
     } else {
-        egui::ScrollArea::vertical().id_salt("colors").max_height(LINE * LINES as f32).show_rows(ui, LINE, lines, |ui, shown| {
+        let scroll = egui::ScrollArea::vertical().id_salt(kit::scroll_id(ui, "colors")).max_height(LINE * LINES as f32);
+        scroll.show_rows(ui, LINE, lines, |ui, shown| {
             for at in shown {
                 line(ui, at);
             }

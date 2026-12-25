@@ -11,7 +11,7 @@ use super::map;
 use super::{Weights, WeightsWords, fill};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::Text;
-use crate::places::kit::{self, Icon, number, press_on, say};
+use crate::places::kit::{self, Icon, Way, number, press_on, say};
 use crate::places::shared::line::{Line, Stage};
 use crate::places::shared::pan;
 use crate::places::shared::weights::Weight;
@@ -60,6 +60,7 @@ impl Weights {
         let all = ui.allocate_space(vec2(ui.available_width(), map::HIGH + 1.0)).1;
         ui.painter().hline(all.x_range(), all.bottom() - 0.5, Stroke::new(1.0, look.split));
         let wide = if cx.view.doc.font.axes.is_empty() { 0.0 } else { map::WIDE.min(all.width() * 0.55) };
+        let way = Way::of(all);
         let on_map = Rect::from_min_size(all.min, vec2(wide, map::HIGH));
 
         let doc = Rc::clone(&cx.view.doc);
@@ -69,6 +70,7 @@ impl Weights {
         }
         let line = Line::of(&cx.view, &names);
         let room = Rect::from_min_max(pos2(on_map.right() + part::L, all.top()), pos2(all.right() - part::L, all.bottom() - 1.0));
+        let (on_map, room) = (way.rect(on_map), way.rect(room));
         let (em, long) = (cx.view.em() as f32, line.width as f32);
         if long > 0.0 && room.is_positive() {
             let scale = (SAMPLE_SIZE / em).min(room.width() / long);
@@ -126,18 +128,21 @@ impl Weights {
                 ui.painter().rect_filled(rect, 0.0, if on { look.soft } else { look.band });
             }
             ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.hair));
-            let y = rect.center().y;
+            let (way, y) = (Way::of(rect), rect.center().y);
             let left = rect.left() + SIDE;
+            let line = |y: f32| way.rect(Rect::from_min_size(pos2(left, y), vec2(NAMES - part::L, 0.0))).left_center();
             let proposed = self.proposed_at(ui, cx, row);
             let middle = if proposed.is_some() { y - part::M } else { y };
-            kit::lay_line(ui, pos2(left, middle), &row.weight.name, font(part::TEXT), look.quiet, NAMES - part::L);
+            kit::lay_line(ui, line(middle), &row.weight.name, font(part::TEXT), look.quiet, NAMES - part::L);
             if let Some((note, _)) = &proposed {
-                kit::lay_line(ui, pos2(left, y + part::M), note, font(size::SMALL), look.hold, NAMES - part::L);
+                kit::lay_line(ui, line(y + part::M), note, font(size::SMALL), look.hold, NAMES - part::L);
             }
             let line = Line::at(&cx.view, proposed.as_ref().map_or(&row.weight, |(_, weight)| weight), &names);
-            let room = Rect::from_min_max(pos2(left + NAMES, rect.top()), rect.max);
+            let room = way.rect(Rect::from_min_max(pos2(left + NAMES, rect.top()), rect.max));
+            // The text begins at the left end of its room. Beside names at the right that is the edge of the paper.
+            let from = if way.turns() { room.left() + SIDE } else { room.left() };
             let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
-            Stage { origin: pos2(room.left(), y + TEXT_SIZE * BASE), scale }.draw(&clip, look, cx.ink, &line, look.ink);
+            Stage { origin: pos2(from, y + TEXT_SIZE * BASE), scale }.draw(&clip, look, cx.ink, &line, look.ink);
             if response.clicked() || response.double_clicked() {
                 picked = Some((row.pick.clone(), response.double_clicked()));
             }

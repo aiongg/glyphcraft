@@ -696,13 +696,12 @@ fn a_ufo_source_and_the_long_spelling_keep_their_advances() {
 #[test]
 fn a_code_font_is_marked_as_one_without_a_parameter() {
     let mut f = font();
-    for name in ["space", "A", "a", "acutecomb", "Aacute", "B.alt"] {
+    // The letters of a new family, i and m among them, are 600 wide already.
+    for name in ["space", "acutecomb", "Aacute", "Abreveacute", "B.alt"] {
         f.glyph_mut(name).unwrap().layers[0].width = 600.0;
     }
     f.glyph_mut("acutecomb").unwrap().layers[0].width = 0.0;
     f.glyph_mut("space").unwrap().layers[0].width = 1200.0;
-    f.glyph_mut("A").unwrap().unicodes.push(u32::from('i'));
-    f.glyph_mut("a").unwrap().unicodes.push(u32::from('m'));
     let marks = |f: &Font| {
         let out = compile(f);
         let built = FontRef::new(&out.bytes).unwrap();

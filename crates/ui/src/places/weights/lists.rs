@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Key, Rect, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::cmd::variation_tools::usual_places;
 use glyphcraft_model::Font;
@@ -20,7 +20,7 @@ use super::add::{self, Sides, Which};
 use super::axis::{APART, Axis};
 use super::edit::{batch, step};
 use super::family::{self, Family};
-use super::{Mode, Weights, WeightsWords, fill, names};
+use super::{Mode, Weights, WeightsWords, fill, names, step_name};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_and_foot, foot, list, tabs};
 use crate::places::kit::{self, Icon, number};
@@ -532,13 +532,13 @@ impl Weights {
         );
         if let Some(turn) = turn {
             let picks = matches!(turn, Turn::Pick(..) | Turn::Axis(_));
-            self.turn(cx, turn, &listing, &words);
+            self.turn(cx, turn, &listing);
             if picks {
                 used::picks(ui.ctx(), self.lists.thing(&cx.view.doc.font));
             }
         }
         if let Some(id) = row.or(pressed) {
-            self.act(cx, id, &listing, &words, &shared);
+            self.act(cx, id, &listing, &shared);
         }
     }
 
@@ -559,11 +559,11 @@ impl Weights {
         let (_, picked) = tabs(ui, cx.slot.with("masters.properties"), &[words.properties.as_str()], 0, (words.menu.as_str(), &rows));
         if let Some(id) = picked {
             let listing = self.lists.read(cx);
-            self.act(cx, id, &listing, &words, &shared);
+            self.act(cx, id, &listing, &shared);
         }
     }
 
-    fn turn(&mut self, cx: &mut PlaceCx<'_>, turn: Turn, listing: &Listing, words: &MastersWords) {
+    fn turn(&mut self, cx: &mut PlaceCx<'_>, turn: Turn, listing: &Listing) {
         self.finish(cx);
         match turn {
             Turn::Pick(pick, open) => {
@@ -589,11 +589,11 @@ impl Weights {
                 let Some((from, there)) = at(from).zip(at(to)) else { return };
                 self.lists.style = there;
                 let params = json!({ "instances": [{ "index": from }], "toIndex": there });
-                cx.edit(batch(words.order_styles.as_str(), vec![step("font.instance.reorder", params)]));
+                cx.edit(batch(MastersWords::english().order_styles.as_str(), vec![step("font.instance.reorder", params)]));
             }
             Turn::Rename(id, name) => {
                 let params = json!({ "masters": [{ "id": id }], "name": name });
-                cx.edit(batch(words.rename_master.as_str(), vec![step("font.master.set", params)]));
+                cx.edit(batch(MastersWords::english().rename_master.as_str(), vec![step("font.master.set", params)]));
             }
         }
     }
@@ -639,7 +639,7 @@ impl Weights {
                 rows.extend(between.map(|(_, text)| MenuRow::new("between.master", text)));
                 rows.extend(calculated(cx, listing).map(|row| MenuRow::new("here", fill(words.here.as_str(), "name", &row.weight.name))));
                 let family = self.family(cx);
-                let bare = bare_place(cx, &family, shared);
+                let bare = bare_place(cx, &family);
                 rows.extend(bare.map(|(name, _)| MenuRow::new("here.master", fill(words.here.as_str(), "name", &name))));
                 rows.extend([MenuRow::Line, MenuRow::new("font", words.from_font.as_str())]);
                 let left = vec![
@@ -652,7 +652,7 @@ impl Weights {
             Tab::Styles => {
                 let mut rows: Vec<MenuRow> = choices(true).collect();
                 let family = self.family(cx);
-                if let Some((name, _)) = add::here(&cx.view.doc, &family, held, shared) {
+                if let Some((name, _)) = add::here(&cx.view.doc, &family, held) {
                     rows.push(MenuRow::new("style", fill(words.here.as_str(), "name", &name)));
                 }
                 let none = rows.is_empty();
@@ -674,11 +674,13 @@ impl Weights {
     }
 
     /// Does what an icon of the bottom row or a row of a menu stands for.
-    fn act(&mut self, cx: &mut PlaceCx<'_>, id: &'static str, listing: &Listing, words: &MastersWords, shared: &WeightsWords) {
+    fn act(&mut self, cx: &mut PlaceCx<'_>, id: &'static str, listing: &Listing, shared: &WeightsWords) {
         self.finish(cx);
+        // The names of undo steps, and those written into the font.
+        let english = MastersWords::english();
         let doc = Rc::clone(&cx.view.doc);
         if let Some(which) = added(id) {
-            self.add(cx, which, shared);
+            self.add(cx, which);
             return;
         }
         match id {
@@ -690,12 +692,12 @@ impl Weights {
             }
             "here.master" => {
                 let family = self.family(cx);
-                if let Some((name, command)) = bare_place(cx, &family, shared) {
+                if let Some((name, command)) = bare_place(cx, &family) {
                     self.expect_master(&doc);
                     cx.edit(add::drawn(&command, &name));
                 }
             }
-            "between.master" => match add::ready(&cx.view, (Which::Between, Sides::Give), cx.focus.weight, &self.stems, shared) {
+            "between.master" => match add::ready(&cx.view, (Which::Between, Sides::Give), cx.focus.weight, &self.stems, &cx.app.tongue) {
                 Some(Ok((plan, command))) => {
                     self.expect_master(&doc);
                     cx.edit(add::drawn(&command, &plan.name));
@@ -711,11 +713,11 @@ impl Weights {
                 self.lists.tab = Tab::Masters;
                 self.lists.renaming = self.lists.master.clone().map(|id| (id, false));
             }
-            "copy" => self.duplicate(cx, &doc, words),
-            "delete" => self.delete(cx, &doc, words, shared),
+            "copy" => self.duplicate(cx, &doc),
+            "delete" => self.delete(cx, &doc, shared),
             "style" => {
                 let family = self.family(cx);
-                if let Some((_, command)) = add::here(&doc, &family, cx.focus.weight, shared) {
+                if let Some((_, command)) = add::here(&doc, &family, cx.focus.weight) {
                     self.lists.next = cx.view.weight().map(|w| w.location.clone());
                     cx.edit(command);
                 }
@@ -724,13 +726,13 @@ impl Weights {
                 let letter = self.lists.letter(&doc);
                 let line = listing.of(&Pick::Style(self.lists.style)).map(|row| &row.weight).or(doc.weights.get(doc.start));
                 if let Some((letter, line)) = letter.zip(line) {
-                    self.distribute(cx, &letter, line, words.distribute.as_str(), shared);
+                    self.distribute(cx, &letter, line, english.distribute.as_str(), shared);
                 }
             }
             "create" => {
                 let steps = from_axes(&doc);
                 if !steps.is_empty() {
-                    cx.edit(batch(words.create_styles.as_str(), steps));
+                    cx.edit(batch(english.create_styles.as_str(), steps));
                 }
             }
             "open" => {
@@ -742,7 +744,7 @@ impl Weights {
             "word" => self.mode = Mode::Word,
             "axis" => cx.fire(CommandRef::new("font.addVariation")),
             tag => {
-                if let Some((tag, name)) = usual(words).into_iter().find(|(own, _)| *own == tag) {
+                if let Some((tag, name)) = usual(&english).into_iter().find(|(own, _)| *own == tag) {
                     // The masters the font has stand at the usual place of the axis, not at 0.
                     let mut steps = vec![step("font.axes.add", json!({ "tag": tag, "name": name }))];
                     let (start, _) = usual_places(tag);
@@ -751,7 +753,7 @@ impl Weights {
                     }
                     self.lists.axis = doc.font.axes.len();
                     // The list still has the axes from before in this pass.
-                    cx.edit(batch(words.add_axis.as_str().trim_end_matches('…'), steps));
+                    cx.edit(batch(english.add_axis.as_str().trim_end_matches('…'), steps));
                 }
             }
         }
@@ -762,11 +764,12 @@ impl Weights {
         self.lists.before = Some((doc.id, doc.font.masters.iter().map(|m| m.id.clone()).collect()));
     }
 
-    fn duplicate(&mut self, cx: &mut PlaceCx<'_>, doc: &Doc, words: &MastersWords) {
+    fn duplicate(&mut self, cx: &mut PlaceCx<'_>, doc: &Doc) {
+        let english = MastersWords::english();
         let font = &doc.font;
         let Some(at) = self.lists.master.as_ref().and_then(|id| font.masters.iter().position(|m| m.id == *id)) else { return };
         let Some(master) = font.masters.get(at) else { return };
-        let values = json!({ "masters": [{ "index": at + 1 }], "name": fill(words.copy_of.as_str(), "name", font.master_name(master)) });
+        let values = json!({ "masters": [{ "index": at + 1 }], "name": step_name(english.copy_of.as_str(), "name", font.master_name(master)) });
         let mut copy = json!({ "masters": [{ "id": master.id }] });
         if let Some((tag, v)) = beside(doc, &family::full(font, &master.location)) {
             crate::places::put(&mut copy, "axes", json!({ tag: v }));
@@ -774,23 +777,24 @@ impl Weights {
         self.expect_master(doc);
         // The copy comes after its master.
         let steps = vec![step("font.master.duplicate", copy), step("font.master.set", values)];
-        cx.edit(batch(words.duplicate.as_str(), steps));
+        cx.edit(batch(english.duplicate.as_str(), steps));
     }
 
-    fn delete(&mut self, cx: &mut PlaceCx<'_>, doc: &Doc, words: &MastersWords, shared: &WeightsWords) {
+    fn delete(&mut self, cx: &mut PlaceCx<'_>, doc: &Doc, shared: &WeightsWords) {
+        let english = MastersWords::english();
         match self.lists.tab {
             Tab::Masters => {
                 let Some(id) = self.lists.master.take().filter(|id| master_goes(doc, id)) else { return };
                 self.lists.seen = None;
                 let remove = step("font.master.remove", json!({ "masters": [{ "id": id }] }));
-                family::edit(cx, batch(words.delete_master.as_str(), vec![remove]), shared);
+                family::edit(cx, batch(english.delete_master.as_str(), vec![remove]));
             }
             Tab::Styles => {
                 let remove = step("font.instance.remove", json!({ "instances": [{ "index": self.lists.style }] }));
-                cx.edit(batch(words.delete_style.as_str(), vec![remove]));
+                cx.edit(batch(english.delete_style.as_str(), vec![remove]));
             }
-            Tab::Axes => match family::take_axis_out(doc, self.lists.axis, words.delete_axis.as_str()) {
-                Some(command) => family::edit(cx, command, shared),
+            Tab::Axes => match family::take_axis_out(doc, self.lists.axis, english.delete_axis.as_str()) {
+                Some(command) => family::edit(cx, command),
                 None => cx.say(shared.start_stays.as_str()),
             },
         }
@@ -831,10 +835,10 @@ fn calculated<'l>(cx: &PlaceCx<'_>, listing: &'l Listing) -> Option<&'l Listed> 
 }
 
 /// The name for a style where one looks and the command that adds it, at a place between the masters without a style.
-fn bare_place(cx: &PlaceCx<'_>, family: &Family, shared: &WeightsWords) -> Option<(String, CommandRef)> {
+fn bare_place(cx: &PlaceCx<'_>, family: &Family) -> Option<(String, CommandRef)> {
     let doc = &cx.view.doc;
     cx.view.weight().filter(|w| w.drawn.is_none() && !w.location.is_empty())?;
-    add::here(doc, family, cx.focus.weight, shared).filter(|(name, _)| !names::taken(&doc.font, name))
+    add::here(doc, family, cx.focus.weight).filter(|(name, _)| !names::taken(&doc.font, name))
 }
 
 /// Whether the font has calculated styles between masters, which can be spread.

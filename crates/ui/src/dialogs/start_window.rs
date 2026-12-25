@@ -26,13 +26,16 @@ use craft::ui::layout_components::{Row, Stack};
 use craft::ui::list::{List, ListRow};
 use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::{Env, Label, WordSet as _};
+use craft::ui::runtime::env::{Env, Label};
 use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::{Value, json};
 
 use super::windows;
+use crate::app::notices::counted;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::start::{self, NEW_FROM_GLYPH_SETS, SHOW_AT_LAUNCH};
 
@@ -48,7 +51,7 @@ craft::ui::words! {
         show_in_finder: "glyphcraftStart.showInFinder" = "Show in Finder";
         show_in_files: "glyphcraftStart.showInFiles" = "Show in File Manager";
         show_at_launch: "glyphcraftStart.showAtLaunch" = "Show window on startup";
-        version: "glyphcraftStart.version" = "Version";
+        version: template "glyphcraftStart.version" = "Version {version}";
         no_recent: "glyphcraftStart.noRecent" = "No recent documents.";
         search: "glyphcraftStart.search" = "Search scripts";
         scripts: "glyphcraftStart.scripts" = "Scripts";
@@ -56,7 +59,9 @@ craft::ui::words! {
         include: "glyphcraftStart.include" = "Include";
         no: "glyphcraftStart.no" = "No";
         yes: "glyphcraftStart.yes" = "Yes";
-        glyphs: "glyphcraftStart.glyphs" = "glyphs";
+        /// A glyph set and how many glyphs it has: `Basic (212 glyphs)`.
+        set: template "glyphcraftStart.set" = "{name} ({glyphs})";
+        glyphs: count "glyphcraftStart.glyphs" = "{n} glyphs" | "{n} glyphs";
         pick_script: "glyphcraftStart.pickScript" = "Click a script to see its glyph sets.";
         no_catalog: "glyphcraftStart.noCatalog" = "The glyph sets cannot be read.";
         create: "glyphcraftStart.create" = "Create Document";
@@ -75,7 +80,7 @@ pub struct StartModel {
     pub selected: Option<String>,
     pub show_at_launch: bool,
     pub search: String,
-    /// The scripts the search lets through: id, readable name, included.
+    /// The scripts the search lets through: id, readable name in the language of the window, included.
     pub scripts: Vec<(String, String, bool)>,
     /// The script whose glyph sets show: id, readable name, included.
     pub script: Option<(String, String, bool)>,
@@ -96,16 +101,18 @@ impl StartModel {
         let scripts = st
             .picks
             .iter()
-            .map(|p| (p.script.clone(), start::script_label(st, &p.script), p.included))
-            .filter(|(_, label, _)| needle.is_empty() || label.to_lowercase().contains(&needle))
+            .map(|p| (p, start::script_label(st, &p.script)))
+            .map(|(p, english)| (p, app.tongue.name(&english).into_owned(), english))
+            .filter(|(_, label, english)| needle.is_empty() || [label, english].iter().any(|name| name.to_lowercase().contains(&needle)))
+            .map(|(p, label, _)| (p.script.clone(), label, p.included))
             .collect();
         let pick = st.script.as_deref().and_then(|s| st.picks.iter().find(|p| p.script == s));
-        let words = StartWords::english();
+        let (words, t) = (app.tongue.words::<StartWords>(), &app.tongue);
         let sets = pick.map_or_else(Vec::new, |p| {
             start::sets(st, &p.script)
                 .into_iter()
                 .map(|g| {
-                    let label = format!("{} ({} {})", g.name, g.glyphs, words.glyphs.as_str());
+                    let label = words.set.fill(&[("name", &t.name(&g.name)), ("glyphs", &counted(t, &words.glyphs, g.glyphs))]);
                     let on = p.glyph_sets.contains(&g.id);
                     (g.id, label, on)
                 })
@@ -119,7 +126,7 @@ impl StartModel {
             show_at_launch: app.session.settings().get_bool(SHOW_AT_LAUNCH).unwrap_or(true),
             search: st.search.clone(),
             scripts,
-            script: pick.map(|p| (p.script.clone(), start::script_label(st, &p.script), p.included)),
+            script: pick.map(|p| (p.script.clone(), t.name(&start::script_label(st, &p.script)).into_owned(), p.included)),
             sets,
             create: any.then(|| start::picks_param(&st.picks)),
             error: st.error.clone(),
@@ -193,7 +200,7 @@ fn recent_body(ui: &mut Ui, model: &StartModel, sent: &mut Vec<Msg>, words: &Sta
             sent.push(Msg::run("settings.set", json!({ "id": SHOW_AT_LAUNCH, "value": on })));
         }
     });
-    Text::new(format!("{} {}", words.version.as_str(), crate::app::APP.version)).shade(Shade::Muted).show(ui);
+    Text::new(words.version.fill(&[("version", crate::app::APP.version)])).shade(Shade::Muted).show(ui);
 }
 
 fn chooser_body(ui: &mut Ui, model: &StartModel, sent: &mut Vec<Msg>, words: &StartWords) {
@@ -248,7 +255,7 @@ fn chooser_body(ui: &mut Ui, model: &StartModel, sent: &mut Vec<Msg>, words: &St
         });
     });
     if let Some(error) = &model.error {
-        Text::new(error.clone()).shade(Shade::Muted).show(ui);
+        Text::new(plain_text::refusal(&Tongue::of(ui), error, None)).shade(Shade::Muted).show(ui);
     }
 }
 

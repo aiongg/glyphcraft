@@ -52,7 +52,10 @@ use glyphcraft_engine::model::PaletteEntry;
 use serde_json::{Value, json};
 
 use crate::app::models::layers::{ColorEntry, LayerRow, LayersModel, MAX_CHOOSER_ROWS, Part};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
+use crate::dialogs::fields::shown;
 use crate::icons;
 
 craft::ui::words! {
@@ -181,7 +184,7 @@ fn done<T>(event: &EditEvent<T>) -> Option<&T> {
 }
 
 fn view(props: &mut Props<'_>, ui: &mut Ui) {
-    let words = Env::of(ui).words::<LayersWords>();
+    let (words, t) = (Env::of(ui).words::<LayersWords>(), Tongue::of(ui));
     let model: &LayersModel = props.model;
     if model.glyphs.is_empty() {
         ListRow::new(words.no_glyph.clone()).show(ui);
@@ -235,6 +238,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
                     item = item.trailing_part(BRACE, TrailingFace::Strong(brace.clone().into()), words.edit_coordinates.clone());
                     braces.push((row.id.clone(), icx.part_opener(BRACE.part())));
                 } else if row.bracket.is_none() && row.brace.is_none() {
+                    let named = |label: &str| shown(&t, label).into_owned();
                     match &row.color {
                         Some(ColorEntry::Palette { label, current, palette }) => {
                             let color = current.and_then(|i| palette.get(usize::from(i))).map(|c| rgba(*c));
@@ -242,7 +246,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
                                 Some(color) => IconSpec::swatch(color),
                                 None => IconSpec::initial("*"),
                             };
-                            item = item.trailing_strong(label.clone(), label.clone()).trailing_part(
+                            item = item.trailing_strong(named(label), named(label)).trailing_part(
                                 SWATCH,
                                 TrailingFace::Icon(face),
                                 words.choose_color.clone(),
@@ -253,14 +257,14 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
                             let field = NumberField::new(words.icolor_size.clone(), Bind::given(Some(f64::from(*size))))
                                 .id_salt(("glyphcraftLayers.size", row.id.as_str()));
                             let (id, sizes) = (row.id.clone(), &sizes);
-                            item = item.trailing_strong(label.clone(), label.clone()).trailing_field(field, move |out| {
+                            item = item.trailing_strong(named(label), named(label)).trailing_field(field, move |out| {
                                 if let Some(Some(value)) = out.edit.events.committed() {
                                     sizes.borrow_mut().push((id, *value));
                                 }
                             });
                         }
-                        Some(ColorEntry::Full { label } | ColorEntry::Svg { label }) => item = item.trailing_strong(label.clone(), label.clone()),
-                        None if !row.is_backup() => item = item.trailing_strong(row.kind.clone(), row.kind.clone()),
+                        Some(ColorEntry::Full { label } | ColorEntry::Svg { label }) => item = item.trailing_strong(named(label), named(label)),
+                        None if !row.is_backup() => item = item.trailing_strong(named(&row.kind), named(&row.kind)),
                         None => {}
                     }
                 }
@@ -326,7 +330,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
             sent.extend(on_each(model, &[row], "layer.setColorPaletteIndex", &json!({ "index": index })));
         }
         if let Some(row) = menu_row.as_deref().and_then(|id| model.row(id)) {
-            let mut entries = row_entries(model, row, &words);
+            let mut entries = row_entries(model, row, &words, &t);
             entries.extend(color::image_entry(model, row, &Env::of(ui).words::<color::ColorWords>(), &words));
             let menu = Menu::context(words.row_menu.clone(), &out.response).pick(ui, &entries);
             let open = menu.closed.is_none() && menu.picked.is_none();
@@ -467,13 +471,14 @@ enum PaletteChoice {
 /// The palette colour chooser of a Color Palette layer, hung from its swatch.
 fn chooser(ui: &mut Ui, words: &LayersWords, row: &LayerRow, button: &egui::Response) -> Option<PaletteChoice> {
     let Some(ColorEntry::Palette { current, palette, .. }) = &row.color else { return None };
+    let t = Tongue::of(ui);
     let mut entries: Vec<Entry<PaletteChoice>> = palette
         .iter()
         .take(MAX_CHOOSER_ROWS)
         .zip(0u16..)
         .map(|(c, i)| {
             let label = color_layers::label(&ColorLayerKind::Palette(PaletteEntry::Index(i)));
-            Entry::new(PaletteChoice::Index(i), label).swatch(rgba(*c)).checked(*current == Some(i))
+            Entry::new(PaletteChoice::Index(i), shown(&t, &label).into_owned()).swatch(rgba(*c)).checked(*current == Some(i))
         })
         .collect();
     entries.push(Entry::new(PaletteChoice::Text, words.text_color.clone()).checked(current.is_none()));
@@ -562,18 +567,23 @@ fn row_refuses(model: &LayersModel, id: &str, row: &LayerRow, rows: &[&LayerRow]
 }
 
 /// The row menu of `row`: one entry per command, the status commands ticked while the layer has that status.
-fn row_entries(model: &LayersModel, row: &LayerRow, words: &LayersWords) -> Vec<Entry<String>> {
+fn row_entries(model: &LayersModel, row: &LayerRow, words: &LayersWords, t: &Tongue) -> Vec<Entry<String>> {
     let rows = menu_rows(model, row);
     model
         .row_menu
         .iter()
         .filter(|c| !STATUSES.iter().any(|(_, clear, _)| *clear == c.id))
         .map(|c| {
-            let mut entry = Entry::new(c.id.clone(), c.label.clone());
+            let mut entry = Entry::new(c.id.clone(), t.command(&c.id, &c.label).into_owned());
             if let Some((_, _, part)) = STATUSES.iter().find(|(set, _, _)| *set == c.id) {
                 entry = entry.checked(row.has(*part));
             }
-            match c.refused.clone().map(Label::from).or_else(|| row_refuses(model, &c.id, row, &rows, words)) {
+            match c
+                .refused
+                .as_deref()
+                .map(|why| Label::from(plain_text::refusal(t, why, None)))
+                .or_else(|| row_refuses(model, &c.id, row, &rows, words))
+            {
                 Some(why) => entry.disabled_reason(why),
                 None => entry,
             }

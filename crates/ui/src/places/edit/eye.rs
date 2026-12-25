@@ -96,6 +96,20 @@ impl Eye {
         CanvasView::new(self.paper, Point::new(-f64::from(off.x) / zoom, top - f64::from(off.y) / zoom), zoom)
     }
 
+    /// Moves a view that was lent up or down so that the baseline of its letter is on a whole pixel, where the letters beside it
+    /// and the height lines have theirs. Returns what to add to the `y` of its center, whatever is done to it meanwhile, for the
+    /// view that was lent: a slow pan of less than half a pixel would be lost otherwise.
+    pub fn to_pixels(view: &mut CanvasView, top: f64, pixels: f32) -> f64 {
+        let pixels = if pixels.is_finite() && pixels > 0.0 { f64::from(pixels) } else { 1.0 };
+        let base = f64::from(view.rect.center().y) + (top - view.center.y) * view.zoom;
+        let off = ((base * pixels).round() / pixels - base) / view.zoom;
+        if !off.is_finite() {
+            return 0.0;
+        }
+        view.center.y -= off;
+        off
+    }
+
     /// Takes over what the person did to the view of today's canvas while it drew `letter`.
     pub fn take_back(&mut self, view: &CanvasView, line: &Line, letter: &Letter, top: f64) {
         let zoom = view.zoom / line.scale;

@@ -47,8 +47,11 @@ use serde_json::{Map, Value, json};
 
 use super::late_text::LateText;
 use super::windows;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::widgets::{self, labelled};
+use crate::places::kit::way::{self, Way};
 use crate::shell::commands::{Module, UiCommand};
 
 craft::ui::words! {
@@ -73,7 +76,8 @@ craft::ui::words! {
         selected_only: "glyphcraftPrint.selectedOnly" = "Selected Glyphs Only";
         text: "glyphcraftPrint.text" = "Text";
         point_size: "glyphcraftPrint.pointSize" = "Point Size";
-        preview: "glyphcraftPrint.preview" = "Page preview";
+        /// For a screen reader.
+        preview: template "glyphcraftPrint.preview" = "Page preview: {font} {page}";
         preview_note: "glyphcraftPrint.previewNote" = "The preview leaves out the labels set in the printer's own font.";
         making: "glyphcraftPrint.making" = "Making the pages…";
         previous: "glyphcraftPrint.previous" = "Previous Page";
@@ -475,6 +479,8 @@ pub struct PrintState {
     pub pages: Option<Pages>,
     /// Why there are no pages.
     pub error: Option<String>,
+    /// `error` is about pages made for the person.
+    error_persons: bool,
     /// Moves whenever the pages are made again.
     generation: u64,
     /// The job that makes the pages.
@@ -549,7 +555,8 @@ fn land(app: &mut GlyphCraftApp) {
         return;
     }
     let made = if std::mem::take(&mut app.printing.again) {
-        match app.printing.scope.clone().run(|| make_pages(app)) {
+        let scope = app.printing.scope.clone();
+        match crate::control::within(app, &scope, make_pages) {
             Ok(()) => return,
             Err(e) => Err(e),
         }
@@ -562,6 +569,7 @@ fn land(app: &mut GlyphCraftApp) {
 fn show(app: &mut GlyphCraftApp, made: Result<Pages, String>) {
     let st = &mut app.printing;
     st.generation = st.generation.wrapping_add(1);
+    st.error_persons = st.scope.run(|| file_access::current().is_none());
     (st.pages, st.error) = match made {
         Ok(pages) => (Some(pages), None),
         Err(e) => (None, Some(e)),
@@ -651,7 +659,7 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
         "making": st.making.is_some(),
         "pages": pages.map_or(0, |p| p.count),
         "font": pages.map(|p| p.font.as_str()),
-        "error": st.error.as_deref(),
+        "error": st.error.as_deref().map(|error| crate::control::as_told(error, st.error_persons)),
     });
     state.insert("print".into(), value);
 }
@@ -754,16 +762,16 @@ fn post(params: Value) -> Msg {
 
 /// The preview half: the page, its place among the pages, and the buttons to the pages beside it.
 pub fn preview_view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview) {
-    let words = Env::of(ui).words::<PrintWords>();
+    let (words, t) = (Env::of(ui).words::<PrintWords>(), Tongue::of(ui));
     let Some(pages) = &m.pages else {
         let waiting = if m.making { words.making.clone() } else { Label::from(String::new()) };
-        Text::new(m.error.clone().map_or(waiting, Label::from)).show(ui);
+        Text::new(m.error.as_ref().map_or(waiting, |error| Label::from(plain_text::refusal(&t, error, None)))).show(ui);
         return;
     };
     match preview.picture(pages, m.generation) {
         Ok(picture) => {
             let (rect, response) = ui.allocate_exact_size(PREVIEW, Sense::hover());
-            let name = format!("{}: {} {}", words.preview.as_str(), pages.font, preview.page.saturating_add(1));
+            let name = words.preview.fill(&[("font", &pages.font), ("page", &t.count(preview.page.saturating_add(1)))]);
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, name.clone()));
             if ui.is_rect_visible(rect) {
                 let [w, h] = picture.size.map(|s| s as f32);
@@ -776,7 +784,7 @@ pub fn preview_view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview) {
                 ui.painter().image(texture, page, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
             }
         }
-        Err(why) => _ = Text::new(why).show(ui),
+        Err(why) => _ = Text::new(t.message(&why).into_owned()).show(ui),
     }
     if m.making {
         Text::new(words.making.clone()).shade(Shade::Muted).show(ui);
@@ -786,7 +794,7 @@ pub fn preview_view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview) {
         if Button::new(words.previous.clone()).enabled(preview.page > 0).show(ui).clicked() {
             preview.page = preview.page.saturating_sub(1);
         }
-        let (page, count) = (preview.page.saturating_add(1).to_string(), pages.count.to_string());
+        let (page, count) = (t.count(preview.page.saturating_add(1)), t.count(pages.count));
         Text::new(words.page.fill(&[("page", page.as_str()), ("pages", count.as_str())])).show(ui);
         if Button::new(words.next.clone()).enabled(preview.page < last).show(ui).clicked() {
             preview.page = preview.page.saturating_add(1).min(last);
@@ -887,6 +895,7 @@ mod printer {
     use super::PrintWords;
     use crate::app::GlyphCraftApp;
     use crate::app::print_host::PrintHost;
+    use crate::app::tongue::Tongue;
 
     pub struct PrinterHalf {
         state: State,
@@ -912,7 +921,7 @@ mod printer {
             let discover: Discover = Box::new(move || service.printers());
             let _ = self.state.run(ui, &discover);
             if let Some(message) = &self.state.message {
-                Text::new(feedback(&words, message)).show(ui);
+                Text::new(feedback(&words, &Tongue::of(ui), message)).show(ui);
             }
             self.state.ready()
         }
@@ -926,14 +935,14 @@ mod printer {
         }
     }
 
-    fn feedback(words: &PrintWords, message: &Feedback) -> Label {
+    fn feedback(words: &PrintWords, t: &Tongue, message: &Feedback) -> Label {
         match message {
             Feedback::FindingPrinters => words.finding.clone(),
             Feedback::NoPrinters => words.no_printers.clone(),
             Feedback::DiscoveryFailed => words.discovery_failed.clone(),
             Feedback::Submitting => words.sending.clone(),
             Feedback::Submitted(receipt) => words.sent.fill(&[("receipt", receipt.as_str())]).into(),
-            Feedback::Failed(error) => words.failed.fill(&[("error", error.as_str())]).into(),
+            Feedback::Failed(error) => words.failed.fill(&[("error", &t.message(error.as_str()))]).into(),
             Feedback::WorkerStopped => words.stopped.clone(),
             _ => Label::from(String::new()),
         }
@@ -979,7 +988,8 @@ pub fn view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview, text: &mut LateT
     let mut low = room.bottom();
     let mut column = |ui: &mut Ui, left: f32, wide: f32, name: &str, add: &mut dyn FnMut(&mut Ui)| {
         let rect = Rect::from_min_size(room.min + Vec2::new(left, 0.0), Vec2::new(wide, HEIGHT));
-        let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)).id_salt(name));
+        let layout = way::layout(Layout::top_down(Align::Min));
+        let mut child = ui.new_child(UiBuilder::new().max_rect(Way::of(room).rect(rect)).layout(layout).id_salt(name));
         let _ = Stack::new().show(&mut child, |ui, _| add(ui));
         low = low.max(child.min_rect().bottom());
     };
@@ -1208,6 +1218,24 @@ mod tests {
         jobs.run_next();
         land(&mut app);
         assert!(!app.printing.open && app.printing.pages.is_none() && app.printing.making.is_none());
+    }
+
+    /// Why there are no pages is for whom they were to be made.
+    #[test]
+    fn why_the_persons_pages_failed_is_not_told_to_a_request() {
+        let request = Scope::request(file_access::AutomationRoots::new(Some(&std::env::temp_dir()), None).unwrap());
+        let mut app = app_with_pages();
+        for (whose, hidden) in [(Scope::PERSON, true), (request.clone(), false)] {
+            whose.run(|| execute(&mut app, json!({"master": "No such master"}))).unwrap();
+            let told = |asks: &Scope| {
+                let mut state = Map::new();
+                asks.run(|| inspect(&app, &mut state));
+                state["print"]["error"].as_str().unwrap().to_string()
+            };
+            assert!(told(&Scope::PERSON).contains("No such master"));
+            let text = told(&request);
+            assert_eq!((text.contains("No such master"), text == control::TO_THE_PERSON), (!hidden, hidden), "{text}");
+        }
     }
 
     /// The window takes its size from the body as it opens, while the pages are made: the body has its room already, and

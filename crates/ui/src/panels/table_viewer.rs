@@ -15,6 +15,7 @@
 use std::borrow::Cow;
 
 use craft::behavior::{ColumnKey, ColumnWidth, DisplayOrder, ItemSource, Selection};
+use craft::i18n::fmt;
 use craft::ui::buttons::Button;
 use craft::ui::choice::Segmented;
 use craft::ui::contract::{
@@ -33,6 +34,8 @@ use serde_json::{Value, json};
 
 use crate::app::Msg;
 use crate::app::models::table_viewer::{TableItem, TableViewerModel, TextPane, TreeRow};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::shell::table_viewer::MAX_HELD_NODES;
 
 craft::ui::words! {
@@ -50,7 +53,7 @@ craft::ui::words! {
         second_file: "glyphcraftTableViewer.secondFile" = "Second font file";
         stop: "glyphcraftTableViewer.stop" = "Stop Comparing";
         same_tables: "glyphcraftTableViewer.sameTables" = "The fonts have the same tables.";
-        differ: "glyphcraftTableViewer.differ" = "Tables that differ:";
+        differ: template "glyphcraftTableViewer.differ" = "Tables that differ: {tables}";
         tables: "glyphcraftTableViewer.tables" = "Tables";
         tag: "glyphcraftTableViewer.tag" = "Tag";
         size: "glyphcraftTableViewer.size" = "Size";
@@ -73,12 +76,14 @@ craft::ui::words! {
         name: "glyphcraftTableViewer.name" = "Name";
         kind: "glyphcraftTableViewer.kind" = "Type";
         value: "glyphcraftTableViewer.value" = "Value";
-        more: "glyphcraftTableViewer.more" = "more";
+        /// A record whose rows past the first are left out.
+        more: count "glyphcraftTableViewer.more" = "{name}  ({n} more)" | "{name}  ({n} more)";
         no_records: "glyphcraftTableViewer.noRecords" = "The table has no records.";
         no_match: "glyphcraftTableViewer.noMatch" = "No record matches the search.";
-        left_out: "glyphcraftTableViewer.leftOut" = "Some records are left out; the viewer holds up to";
+        left_out: template "glyphcraftTableViewer.leftOut" = "Some records are left out; the viewer holds up to {n}.";
         bytes: "glyphcraftTableViewer.bytes" = "Bytes";
-        to: "glyphcraftTableViewer.to" = "to";
+        /// Where the selected record is in the table, and its size.
+        range: count "glyphcraftTableViewer.range" = "Bytes {start} to {end} ({n} bytes)" | "Bytes {start} to {end} ({n} bytes)";
         hex: "glyphcraftTableViewer.hex" = "Hex";
         lines: "glyphcraftTableViewer.lines" = "Lines";
         empty_text: "glyphcraftTableViewer.emptyText" = "The text is empty.";
@@ -165,7 +170,7 @@ fn files(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel, sent: 
             Text::new(words.same_tables.clone()).shade(Shade::Muted).show(ui);
         }
         Some(false) => {
-            Text::new(format!("{} {}", words.differ.as_str(), model.differing.join(", "))).show(ui);
+            Text::new(words.differ.fill(&[("tables", model.differing.join(", ").as_str())])).show(ui);
         }
         None => {}
     }
@@ -220,6 +225,7 @@ fn table_list(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel, s
     let before = Selection::new(current.into_iter().collect(), current, current);
     let mut after = before.clone();
     let tables = &model.tables;
+    let tongue = Tongue::of(ui);
     let _ = Table::<usize>::new(words.tables.clone(), columns)
         .empty(words.no_tables.clone())
         .max_rows(LIST_ROWS)
@@ -227,7 +233,9 @@ fn table_list(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel, s
         .selection(Bind::bound(&mut after))
         .show_items(ui, &Positions(tables.len()), &mut |at, icx| {
             let Some(t) = tables.get(*at) else { return ListRow::new("") };
-            let row = ListRow::new(t.tag.clone()).cells(icx.cells()).role(TypeRole::Mono).cell(STATUS, status_text(words, t));
+            let error = t.error.as_deref().map(|error| tongue.message(error).into_owned());
+            let status = if error.is_some() { status_text(words, &TableItem { error, ..t.clone() }) } else { status_text(words, t) };
+            let row = ListRow::new(t.tag.clone()).cells(icx.cells()).role(TypeRole::Mono).cell(STATUS, status);
             if t.in_font { row.cell(SIZE, t.length.to_string()).cell(CHECKSUM, t.checksum.clone()) } else { row }
         });
     if after.items != before.items
@@ -294,19 +302,14 @@ impl ItemSource<u32> for Tree<'_> {}
 
 fn fields(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel, sent: &mut Vec<Msg>) {
     if let Some(note) = &model.tree_note {
-        Text::new(note.clone()).shade(Shade::Muted).show(ui);
+        Text::new(Tongue::of(ui).message(note).into_owned()).shade(Shade::Muted).show(ui);
     } else {
         record_tree(ui, words, model, sent);
     }
     let bytes = match model.bytes {
         Some((start, end)) => {
-            format!(
-                "{} {start} {} {end} ({} {})",
-                words.bytes.as_str(),
-                words.to.as_str(),
-                end.saturating_sub(start),
-                words.bytes.as_str().to_lowercase()
-            )
+            let size = counted(&Tongue::of(ui), &words.range, end.saturating_sub(start) as usize);
+            fmt(&size, &[("start", start.to_string().as_str()), ("end", end.to_string().as_str())])
         }
         None => words.bytes.as_str().to_string(),
     };
@@ -337,9 +340,10 @@ fn record_tree(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel, 
     if let Some(id) = model.selected {
         list = list.reveal(id);
     }
+    let t = Tongue::of(ui);
     let out = list.show_items(ui, &Tree(rows), &mut |id, icx| {
         let Some(row) = rows.iter().find(|r| r.id == *id) else { return ListRow::new("") };
-        let label = if row.more > 0 { format!("{}  ({} {})", row.name, row.more, words.more.as_str()) } else { row.name.clone() };
+        let label = if row.more > 0 { fmt(&counted(&t, &words.more, row.more as usize), &[("name", row.name.as_str())]) } else { row.name.clone() };
         let mut item = ListRow::new(label).cells(icx.cells()).state(icx.row.clone()).depth(row.depth).cell(KIND, row.kind.clone());
         if row.has_children {
             item = item.group(row.open);
@@ -365,7 +369,7 @@ fn record_tree(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel, 
         }
     }
     if model.rows_cut {
-        Text::new(format!("{} {MAX_HELD_NODES}.", words.left_out.as_str())).shade(Shade::Muted).show(ui);
+        Text::new(words.left_out.fill(&[("n", &t.count(MAX_HELD_NODES))])).shade(Shade::Muted).show(ui);
     }
 }
 
@@ -413,7 +417,7 @@ fn text_pane(
     marked: Option<(usize, usize)>,
 ) {
     let Some(text) = &pane.text else {
-        let note = pane.note.clone().unwrap_or_else(|| words.reading.as_str().to_string());
+        let note = pane.note.as_deref().map_or_else(|| words.reading.as_str().to_string(), |note| Tongue::of(ui).message(note).into_owned());
         Text::new(note).shade(Shade::Muted).show(ui);
         return;
     };

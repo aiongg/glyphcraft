@@ -7,7 +7,7 @@
 
 use craft::ui::contract::{Entry, Props as _, Show as _, Trigger};
 use craft::ui::menu::Menu;
-use craft::ui::runtime::env::{Env, Label};
+use craft::ui::runtime::env::{Env, Label, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::fontinfo::{Scope, fields};
 use serde_json::{Value, json};
@@ -81,7 +81,7 @@ pub fn font(ui: &mut Ui, present: &[RowModel], sent: &mut Vec<Msg>) {
         Some(ADD_RELEASE_FIELDS) => {
             let step = |key: &&str| json!({ "command": "font.info.addField", "params": { "scope": "font", "key": key } });
             let steps: Vec<Value> = missing.iter().map(step).collect();
-            sent.push(Msg::run("command.batch", json!({ "label": words.release_fields.as_str(), "steps": steps })));
+            sent.push(Msg::run("command.batch", json!({ "label": ToolsWords::english().release_fields.as_str(), "steps": steps })));
         }
         Some(dialog) => sent.push(open_dialog(dialog, json!({}))),
         None => {}

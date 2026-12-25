@@ -151,3 +151,13 @@ fn a_dialog_for_a_version_stays_on_it() {
         assert_eq!(changed, [version], "{dialog}");
     }
 }
+
+/// What a change left out goes to the status line and the control channel: no marks of direction there.
+#[test]
+fn a_hebrew_weight_brings_no_marks_into_the_status() {
+    let every = super::Everywhere {
+        command: craft::ui::runtime::commands::CommandRef::new("path.makeArc"),
+        left_out: vec![("שחור".into(), "is locked".into())],
+    };
+    assert_eq!(every.notice().as_deref(), Some("Not changed: שחור (is locked)"));
+}

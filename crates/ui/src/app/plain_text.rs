@@ -1,28 +1,54 @@
 //! Messages as the window shows them: a failed command's message starts with the command's id, which the status line
 //! turns into the command's name and a dialog leaves out, since its title says it.
+//!
+//! [`said`] and [`refusal`] give them in the language of the window, at the place that draws them; [`status`] and
+//! [`message`] in English, as the control channel has them. All of them take a message apart in the same order.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use glyphcraft_engine::interp::labels::layer_title;
 use glyphcraft_model::Font;
 
+use super::names;
+use super::tongue::Tongue;
+use crate::shell::every_master;
+
 /// The name of the command `id`.
-fn label_of(id: &str) -> Option<&'static str> {
+pub(super) fn label_of(id: &str) -> Option<&'static str> {
     let label = glyphcraft_engine::find_command(id).map(|spec| spec.label).or_else(|| crate::shell::commands::find(id).map(|(_, c)| c.label));
     label.map(|label| label.trim_end_matches('…'))
 }
 
-/// The label of the command whose id `text` starts with, and the rest of `text`. No label when it starts with none, and
-/// for a command whose menu row has the name of what it runs (`(script name)`): the rest then says which.
-fn split(text: &str) -> (Option<&'static str>, &str) {
-    let mut label = None;
+/// Every name the app writes in front of a colon: the labels of all commands, the titles of the dialogs, those they take from
+/// the button that opens them, and the labels of their actions; as the engine writes them and as the window does, without a final "…".
+static OURS: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    let engine = glyphcraft_engine::command_specs().iter().map(|c| (c.id, c.label));
+    let window = crate::shell::commands::MODULES.iter().flat_map(|module| module.commands).map(|c| (c.id, c.label));
+    let labels = engine.chain(window).flat_map(|(id, label)| [label.to_owned(), names::label(id, label).into_owned()]);
+    let titles = crate::dialogs::titles().into_iter().flat_map(|title| [title.to_owned(), names::step(title).into_owned()]);
+    let buttons = crate::places::glyphs::dialog_titles();
+    labels.chain(titles).chain(buttons).map(|name| name.trim_end_matches('…').to_owned()).collect()
+});
+
+/// Whether `text` is the label of a command, or the title or an action of a dialog. A word of the app that is neither, such as Bold, may
+/// be the name of something in a font.
+pub fn is_ours(text: &str) -> bool {
+    OURS.contains(text.trim_end_matches('…'))
+}
+
+/// The id and the label of the command whose id `text` starts with, and the rest of `text`. No command when it starts with
+/// none, and for one whose menu row has the name of what it runs (`(script name)`): the rest then says which.
+fn split(text: &str) -> (Option<(&str, &'static str)>, &str) {
+    let mut command = None;
     let mut rest = text;
     while let Some((id, after)) = rest.split_once(": ") {
         let Some(known) = label_of(id) else { break };
-        label = Some(known).filter(|label| !label.starts_with('('));
+        command = Some((id, known)).filter(|(_, label)| !label.starts_with('('));
         rest = after;
     }
-    (label, rest)
+    (command, rest)
 }
 
 /// What stands for a command the app does not have.
@@ -119,6 +145,10 @@ fn without_steps(text: &str) -> Cow<'_, str> {
 /// `text` with the drawings of `font` by name: a layer or a master stands in the messages of commands by its id, as in
 /// layer `m01`.
 pub fn with_names<'t>(text: &'t str, font: &Font) -> Cow<'t, str> {
+    replace_ids(text, font, |name| format!("“{name}”"))
+}
+
+fn replace_ids<'t>(text: &'t str, font: &Font, shown: impl Fn(&str) -> String) -> Cow<'t, str> {
     let name = |id: &str| {
         let master = font.masters.iter().find(|m| m.id == id).map(|m| font.master_name(m).to_string());
         master.or_else(|| font.glyphs.iter().flat_map(|g| &g.layers).find(|l| l.id == id).map(|l| layer_title(font, l)))
@@ -132,7 +162,7 @@ pub fn with_names<'t>(text: &'t str, font: &Font) -> Cow<'t, str> {
         match name(id).filter(|name| !name.is_empty() && ["layer ", "master "].iter().any(|word| before.ends_with(word))) {
             Some(name) => {
                 changed = true;
-                out.push_str(&format!("“{name}”"));
+                out.push_str(&shown(&name));
             }
             None => out.push_str(&format!("`{id}`")),
         }
@@ -142,8 +172,9 @@ pub fn with_names<'t>(text: &'t str, font: &Font) -> Cow<'t, str> {
     if changed { Cow::Owned(out) } else { Cow::Borrowed(text) }
 }
 
-/// `text` as [`status`] and [`message`] go on with it: without what only a request can use.
-fn for_a_person(text: &str) -> Cow<'_, str> {
+/// `text` as [`status`] and [`message`] go on with it: without what only a request can use. The list of texts to translate
+/// takes its templates through this too.
+pub fn for_a_person(text: &str) -> Cow<'_, str> {
     match without_steps(text) {
         Cow::Borrowed(text) => without_parameters(text),
         Cow::Owned(text) => Cow::Owned(without_parameters(&text).into_owned()),
@@ -165,13 +196,17 @@ pub fn status(text: &str) -> Cow<'_, str> {
     }
 }
 
+/// Begins what a command says without its name in front: it tells what was not done.
+const SAYS_ITSELF: &str = "Nothing pasted.";
+
 fn status_of(text: &str) -> Cow<'_, str> {
-    let (label, rest) = split(text);
+    let (command, rest) = split(text);
     if names_no_command(rest) {
         return Cow::Borrowed(NOT_HERE);
     }
-    match label {
-        Some(label) => Cow::Owned(format!("{label}: {}", named(rest))),
+    match command {
+        Some(_) if rest.starts_with(SAYS_ITSELF) => named(rest),
+        Some((_, label)) => Cow::Owned(format!("{label}: {}", named(rest))),
         None => named(rest),
     }
 }
@@ -189,6 +224,126 @@ fn message_of(text: &str) -> Cow<'_, str> {
     if names_no_command(rest) { Cow::Borrowed(NOT_HERE) } else { named(rest) }
 }
 
+/// Stands before a name that was put in place of an id, between the backticks of the id: a template of a translation still
+/// fits, and [`in_quotes`] tells the name from a command.
+const NAMED: char = '\u{F8F2}';
+
+/// `text` with the names of layers and masters in place of their ids, still in backticks.
+fn held_names<'t>(text: &'t str, font: Option<&Font>) -> Cow<'t, str> {
+    let Some(font) = font else { return Cow::Borrowed(text) };
+    // A backtick in the name would end it there.
+    replace_ids(text, font, |name| format!("`{NAMED}{}`", name.replace('`', "'")))
+}
+
+/// The quotation marks of a language, as the row of its catalog has them.
+pub const QUOTED: &str = "“{name}”";
+
+/// `name` in the quotation marks of the language of `t`.
+fn in_marks(t: &Tongue, name: &str) -> String {
+    let template = t.name(QUOTED);
+    if template.contains("{name}") { template.replace("{name}", name) } else { QUOTED.replace("{name}", name) }
+}
+
+/// `text` with the names in backticks in quotation marks, those of commands in the language of `t`.
+fn in_quotes(t: &Tongue, text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, quoted)) = rest.split_once('`') {
+        let Some((part, after)) = quoted.split_once('`') else { break };
+        out.push_str(before);
+        // A right-to-left language has marks of direction around the value.
+        let (open, inner, close) = match part.strip_prefix('\u{2068}').and_then(|inner| inner.strip_suffix('\u{2069}')) {
+            Some(inner) => ("\u{2068}", inner, "\u{2069}"),
+            None => ("", part, ""),
+        };
+        match (inner.strip_prefix(NAMED), label_of(inner)) {
+            (Some(name), _) => out.push_str(&in_marks(t, &format!("{open}{name}{close}"))),
+            (None, Some(label)) => out.push_str(&in_marks(t, &t.command(inner, label))),
+            (None, None) => out.push_str(&format!("`{part}`")),
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether `text` is a name `font` has, of itself, a master, a style, an axis or a glyph: no language changes it, also where
+/// the app has a word that reads the same, such as Bold.
+fn is_of_the_font(text: &str, font: Option<&Font>) -> bool {
+    font.is_some_and(|font| {
+        font.family_name == text
+            || font.masters.iter().any(|master| font.master_name(master) == text)
+            || font.instances.iter().any(|style| style.name == text)
+            || font.axes.iter().any(|axis| axis.name == text)
+            || font.glyph(text).is_some()
+    })
+}
+
+/// What went wrong, in the language of `t`, without the command it went wrong in.
+fn body(t: &Tongue, text: &str, font: Option<&Font>) -> String {
+    if is_of_the_font(text, font) {
+        return text.to_owned();
+    }
+    if names_no_command(text) {
+        return t.message(NOT_HERE).into_owned();
+    }
+    in_quotes(t, &t.message(&held_names(text, font)))
+}
+
+/// The name of an undo step, a batch or a dialog as `t` has it, for its English `name`: a name of the app, which the window
+/// calls by `called`, such a name kept to one master, or a name with a value in it (`Add SemiBold`).
+pub fn step_name(t: &Tongue, name: &str, called: fn(&str) -> Cow<'_, str>) -> String {
+    if !t.is_english()
+        && let Some((own, master)) = every_master::kept_to_one(name)
+    {
+        return every_master::only_in_drawn(t, &t.name(&called(own)), master);
+    }
+    let name = called(name);
+    let shown = t.name(&name);
+    if *shown == *name { t.message(&name).into_owned() } else { shown.into_owned() }
+}
+
+/// `text` for the line of the window that says what happened: the command as the window calls it (`called`), then what
+/// it says, in the language of `t`. The names of `font` stand for its ids.
+pub fn said(t: &Tongue, text: &str, font: Option<&Font>, called: fn(&str) -> Cow<'_, str>) -> String {
+    // What a batch calls itself is no command's label. The app puts it in front of what the batch says.
+    let batch = text.split_once(": ").filter(|(_, rest)| rest.starts_with(BATCH)).map(|(name, _)| name);
+    let text = for_a_person(text);
+    let (known, rest) = split(&text);
+    let (command, why) = match known {
+        Some((_, label)) => (label, rest),
+        // A notice begins with the label itself, and one of a macro with its name.
+        None => match rest.split_once(": ") {
+            Some((head, why)) if !names_no_command(rest) => (head, why),
+            _ => return body(t, rest, font),
+        },
+    };
+    if names_no_command(why) || (known.is_some() && why.starts_with(SAYS_ITSELF)) {
+        return body(t, why, font);
+    }
+    if known.is_none() && !t.is_english() {
+        let ours = batch == Some(command) || is_ours(command) || every_master::kept_to_one(command).is_some();
+        if !ours || is_of_the_font(command, font) {
+            // No command: a sentence with a colon in it, or what a style of the font has to say.
+            return body(t, rest, font);
+        }
+        let name = step_name(t, command, called);
+        return match t.of_command_whole(command, &name, &held_names(rest, font)) {
+            Some(whole) => in_quotes(t, &whole),
+            None => t.of_command(&name, &body(t, why, font)),
+        };
+    }
+    let command = called(command);
+    let command = known.map_or(Cow::Borrowed(&*command), |(id, _)| t.command(id, &command));
+    t.of_command(&command, &body(t, why, font))
+}
+
+/// `text` for the dialog or the field of the command that failed, in the language of `t`: without the command.
+pub fn refusal(t: &Tongue, text: &str, font: Option<&Font>) -> String {
+    let text = for_a_person(text);
+    body(t, split(&text).1, font)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{message, status, with_names};
@@ -198,6 +353,8 @@ mod tests {
         assert_eq!(status("path.insertNodeAt: path.insertNodeAt: no"), "Insert Node at Coordinate: no");
         assert_eq!(message("path.insertNodeAt: the segment does not reach x = 5"), "the segment does not reach x = 5");
         assert_eq!(status("Saved: a.glyphs"), "Saved: a.glyphs");
+        let unpasted = "Nothing pasted. The copied glyph has no drawing in Regular.";
+        assert_eq!(status(&format!("edit.paste: {unpasted}")), unpasted);
         let nothing = "Mirror: nothing is chosen: choose glyphs first";
         assert_eq!(status(&format!("script.run: script.run: {nothing}")), nothing, "a macro has its own name");
     }

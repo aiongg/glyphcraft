@@ -190,7 +190,11 @@ fn a_paste_elsewhere_gives_each_master_its_own() {
     assert_eq!(nodes(&glyph(&s, "w"), 5), moved((-300.0, 50.0)), "each as far as the one in hand");
 
     // An empty glyph, also one that has no layer for two of the masters.
-    s.edit("one layer", |font| Ok(font.glyph_mut("e")?.layers.truncate(1))).unwrap();
+    s.edit("one layer", |font| {
+        font.glyph_mut("e")?.layers.truncate(1);
+        Ok(())
+    })
+    .unwrap();
     let (_, matched, skipped) = every(&mut s, "edit.paste", on("e", "m01", &json!({"json": text})));
     assert_eq!((matched.len(), skipped), (2, vec![]));
     let made = glyph(&s, "e");
@@ -198,14 +202,22 @@ fn a_paste_elsewhere_gives_each_master_its_own() {
     assert_eq!(["m01", "m02", "m03"].map(|id| nodes(&made, 0)[at(id)].clone()).to_vec(), own);
 
     let mut large = font(&PLACES);
-    large.edit("em", |font| Ok(font.units_per_em = 2000)).unwrap();
+    large
+        .edit("em", |font| {
+            font.units_per_em = 2000;
+            Ok(())
+        })
+        .unwrap();
     every(&mut large, "edit.paste", on("e", "m01", &json!({"json": text})));
     let twice: Vec<Vec<(f64, f64)>> = own.iter().map(|list| list.iter().map(|(x, y)| (x * 2.0, y * 2.0)).collect()).collect();
     assert_eq!(nodes(&glyph(&large, "e"), 0), twice);
 
     // Inside a path that runs the same way it is turned to be a hole, in every master.
     large
-        .edit("a field", |font| Ok(font.glyph_mut("e")?.layers.iter_mut().for_each(|l| l.shapes = vec![rectangle(-900.0, -900.0, 9000.0, 9000.0)])))
+        .edit("a field", |font| {
+            font.glyph_mut("e")?.layers.iter_mut().for_each(|l| l.shapes = vec![rectangle(-900.0, -900.0, 9000.0, 9000.0)]);
+            Ok(())
+        })
         .unwrap();
     every(&mut large, "edit.paste", on("e", "m01", &json!({"json": text, "holes": true})));
     let holed = glyph(&large, "e");
@@ -229,7 +241,11 @@ fn a_paste_of_anything_else_stays_in_the_master_in_hand() {
     let one = copy(&mut s, json!({"shapes": [1]}));
     let unmatched = {
         let mut s = font(&PLACES);
-        s.edit("apart", |font| Ok(font.glyph_mut("n")?.layers.iter_mut().skip(1).for_each(|l| l.shapes.truncate(2)))).unwrap();
+        s.edit("apart", |font| {
+            font.glyph_mut("n")?.layers.iter_mut().skip(1).for_each(|l| l.shapes.truncate(2));
+            Ok(())
+        })
+        .unwrap();
         second(&mut s)
     };
     let other_axis = edited(|v| v["masters"]["axes"] = json!(["wdth"]));
@@ -285,7 +301,11 @@ fn a_paste_of_anything_else_stays_in_the_master_in_hand() {
 #[test]
 fn a_master_that_can_not_take_part_is_named() {
     let mut s = font(&PLACES);
-    s.edit("apart", |font| Ok(font.glyph_mut("n")?.layers[1].shapes.truncate(2))).unwrap();
+    s.edit("apart", |font| {
+        font.glyph_mut("n")?.layers[1].shapes.truncate(2);
+        Ok(())
+    })
+    .unwrap();
     let before = glyph(&s, "n");
     let (cut, matched, skipped) = every(&mut s, "edit.cut", on("n", "m01", &json!({"shapes": [1]})));
     assert_eq!((matched, skipped), (vec!["m03".to_string()], vec![("m02".into(), "shapes".into())]));
@@ -302,13 +322,21 @@ fn a_master_that_can_not_take_part_is_named() {
 
     // An empty one is named as such.
     let mut s = font(&PLACES);
-    s.edit("empty", |font| Ok(font.glyph_mut("n")?.layers[1].shapes.clear())).unwrap();
+    s.edit("empty", |font| {
+        font.glyph_mut("n")?.layers[1].shapes.clear();
+        Ok(())
+    })
+    .unwrap();
     let (_, matched, skipped) = every(&mut s, "edit.cut", on("n", "m01", &json!({"shapes": [1]})));
     assert_eq!((matched, skipped), (vec!["m03".to_string()], vec![("m02".into(), "empty".into())]));
 
     // An anchor that a master lacks is lacking there afterwards too.
     let mut s = font(&PLACES);
-    s.edit("no anchor", |font| Ok(font.glyph_mut("n")?.layers[1].anchors.clear())).unwrap();
+    s.edit("no anchor", |font| {
+        font.glyph_mut("n")?.layers[1].anchors.clear();
+        Ok(())
+    })
+    .unwrap();
     let before = glyph(&s, "n");
     let (cut, _, skipped) = every(&mut s, "edit.cut", on("n", "m01", &json!({"anchors": ["top"]})));
     assert!(skipped.is_empty(), "{skipped:?}");
@@ -345,7 +373,11 @@ fn layers_between_and_alternates_are_found_by_their_place() {
             Some(at) => layer.info.attrs.coordinates = vec![Some(at)],
             None => layer.info.attrs.axis_rules = vec![AxisRule { min: Some(150.0), max: None }],
         }
-        s.edit("layer", |font| Ok(font.glyph_mut(name)?.layers.push(layer))).unwrap();
+        s.edit("layer", |font| {
+            font.glyph_mut(name)?.layers.push(layer);
+            Ok(())
+        })
+        .unwrap();
     };
     add(&mut s, "n", "between", (0, 5.0), Some(150.0));
     add(&mut s, "w", "same place", (0, 1005.0), Some(150.0));
@@ -419,14 +451,19 @@ fn a_copy_names_more_masters_than_it_holds() {
 #[test]
 fn a_cut_from_one_layer_names_the_masters() {
     // What m02 lacks before the cut, what is cut, and of how many other layers the copy holds it.
-    let cases: [(fn(&mut Layer), Value, usize); 3] = [
+    type Lacks = fn(&mut Layer);
+    let cases: [(Lacks, Value, usize); 3] = [
         (|layer| drop(layer.shapes.remove(1)), json!({"shapes": [1]}), 1),
         (|layer| layer.shapes.clear(), json!({"shapes": [0, 1, 2]}), 1),
         (|_| {}, json!({"anchors": ["top"]}), 2),
     ];
     for (lacks, parts, count) in cases {
         let mut s = font(&PLACES);
-        s.edit("lacks", |font| Ok(lacks(&mut font.glyph_mut("n")?.layers[1]))).unwrap();
+        s.edit("lacks", |font| {
+            lacks(&mut font.glyph_mut("n")?.layers[1]);
+            Ok(())
+        })
+        .unwrap();
         let before = glyph(&s, "n");
         let mut only = parts.clone();
         only["everyMaster"] = json!(true);
@@ -443,13 +480,15 @@ fn a_cut_from_one_layer_names_the_masters() {
 #[test]
 fn in_another_glyph_the_others_can_get_the_shape_in_hand() {
     type Prepare = fn(&mut Glyph);
+    /// Glyph, preparation, a second document, `fillOthers`, and why m02 and m03 are skipped.
+    type Case = (&'static str, Prepare, bool, bool, [Option<&'static str>; 2]);
     let as_it_is: Prepare = |_| {};
     let anchors_alone: Prepare = |glyph| glyph.layers.iter_mut().skip(1).for_each(|layer| layer.anchors = vec![Anchor::new("top", 1.0, 2.0)]);
     let no_layer: Prepare = |glyph| glyph.layers.truncate(2);
     let empty: Prepare = |glyph| glyph.layers.iter_mut().for_each(|layer| layer.shapes.clear());
     let in_one_only: Prepare = |glyph| glyph.layers.iter_mut().skip(1).for_each(|layer| layer.shapes.clear());
     // The glyph, what is done to it, whether it is in another document, `fillOthers`, and why m02 and m03 are left alone.
-    let cases: [(&str, Prepare, bool, bool, [Option<&str>; 2]); 11] = [
+    let cases: [Case; 11] = [
         ("e", as_it_is, false, true, [None, None]),
         ("e", as_it_is, false, false, [None, Some("nothing")]),
         ("e", anchors_alone, false, true, [None, None]),
@@ -464,7 +503,11 @@ fn in_another_glyph_the_others_can_get_the_shape_in_hand() {
     ];
     for (nth, (name, prepare, elsewhere, fill, why)) in cases.into_iter().enumerate() {
         let mut s = font(&PLACES);
-        s.edit("empty", |font| Ok(font.glyph_mut("n")?.layers[2].shapes.clear())).unwrap();
+        s.edit("empty", |font| {
+            font.glyph_mut("n")?.layers[2].shapes.clear();
+            Ok(())
+        })
+        .unwrap();
         let own = nodes(&glyph(&s, "n"), 1);
         let text = second(&mut s);
         if elsewhere {
@@ -491,7 +534,7 @@ fn in_another_glyph_the_others_can_get_the_shape_in_hand() {
             } else {
                 let there = |glyph: &Glyph| glyph.layers.iter().find(|layer| layer.id == id).cloned();
                 assert!(there(&after) == there(&before), "case {nth}, {id}");
-                assert_eq!(left.unwrap()["name"], format!("Master {}", &id[2..]), "case {nth}");
+                assert_eq!(left.unwrap()["name"], format!("Master {}", id.get(2..).unwrap()), "case {nth}");
             }
         }
         let filled = reply["results"][0]["matched"].as_array().unwrap().iter().filter(|entry| entry["filled"] == true);
@@ -501,7 +544,11 @@ fn in_another_glyph_the_others_can_get_the_shape_in_hand() {
 
     // A copy that doesn't name its glyph.
     let mut s = font(&PLACES);
-    s.edit("empty", |font| Ok(font.glyph_mut("n")?.layers[2].shapes.clear())).unwrap();
+    s.edit("empty", |font| {
+        font.glyph_mut("n")?.layers[2].shapes.clear();
+        Ok(())
+    })
+    .unwrap();
     let mut copy: Value = serde_json::from_str(second(&mut s).as_str().unwrap()).unwrap();
     copy["masters"].as_object_mut().unwrap().remove("glyph");
     let (_, _, skipped) = every(&mut s, "edit.paste", on("e", "m01", &json!({"json": copy.to_string(), "fillOthers": true})));
@@ -512,7 +559,11 @@ fn in_another_glyph_the_others_can_get_the_shape_in_hand() {
 #[test]
 fn an_anchor_that_a_master_lacked_is_filled_in_another_glyph() {
     let mut s = font(&PLACES);
-    s.edit("no anchor", |font| Ok(font.glyph_mut("n")?.layers[1].anchors.clear())).unwrap();
+    s.edit("no anchor", |font| {
+        font.glyph_mut("n")?.layers[1].anchors.clear();
+        Ok(())
+    })
+    .unwrap();
     let before = glyph(&s, "n");
     let text = copy(&mut s, json!({"anchors": ["top"], "everyMaster": true}));
     every(&mut s, "edit.paste", on("n", "m01", &json!({"json": text, "fillOthers": true})));
@@ -528,7 +579,11 @@ fn an_anchor_that_a_master_lacked_is_filled_in_another_glyph() {
 #[test]
 fn a_master_out_of_range_holds_back_no_other() {
     let mut s = font(&PLACES);
-    s.edit("far", |font| Ok(font.glyph_mut("n")?.layers[2].shapes[1] = rectangle(999_000.0, 0.0, 100.0, 100.0))).unwrap();
+    s.edit("far", |font| {
+        font.glyph_mut("n")?.layers[2].shapes[1] = rectangle(999_000.0, 0.0, 100.0, 100.0);
+        Ok(())
+    })
+    .unwrap();
     let text = second(&mut s);
     let before = glyph(&s, "w");
     let (_, matched, skipped) = every(&mut s, "edit.paste", on("w", "m01", &json!({"json": text, "at": [2000, 0]})));
@@ -557,7 +612,11 @@ fn one_layer_without_the_batch() {
 #[test]
 fn an_anchor_comes_back_where_it_was() {
     let mut s = font(&PLACES);
-    s.edit("no anchor", |font| Ok(font.glyph_mut("n")?.layers[1].anchors.retain(|a| a.name != "top"))).unwrap();
+    s.edit("no anchor", |font| {
+        font.glyph_mut("n")?.layers[1].anchors.retain(|a| a.name != "top");
+        Ok(())
+    })
+    .unwrap();
     let before = glyph(&s, "n");
     let (cut, ..) = every(&mut s, "edit.cut", on("n", "m01", &json!({"anchors": ["top"]})));
     let (_, matched, skipped) = every(&mut s, "edit.paste", on("n", "m02", &json!({"json": cut["json"]})));
@@ -567,14 +626,22 @@ fn an_anchor_comes_back_where_it_was() {
     let mut s = font(&PLACES);
     let before = glyph(&s, "n");
     let text = copy(&mut s, json!({"anchors": ["top"], "everyMaster": true}));
-    s.edit("lost in one", |font| Ok(font.glyph_mut("n")?.layers[1].anchors.retain(|a| a.name != "top"))).unwrap();
+    s.edit("lost in one", |font| {
+        font.glyph_mut("n")?.layers[1].anchors.retain(|a| a.name != "top");
+        Ok(())
+    })
+    .unwrap();
     let (_, matched, _) = every(&mut s, "edit.paste", on("n", "m01", &json!({"json": text})));
     assert_eq!(matched, ["m02"], "the one in hand has it already");
     assert_eq!(drawn(&glyph(&s, "n")), drawn(&before));
     let (_, matched, _) = every(&mut s, "edit.paste", on("n", "m01", &json!({"json": text})));
     assert!(matched.is_empty(), "nothing is left to do");
 
-    s.edit("locked", |font| Ok(font.glyph_mut("n")?.info.locked = true)).unwrap();
+    s.edit("locked", |font| {
+        font.glyph_mut("n")?.info.locked = true;
+        Ok(())
+    })
+    .unwrap();
     let steps = json!([{"command": "edit.paste", "params": on("n", "m01", &json!({"json": text}))}]);
     assert!(s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).is_err());
 }
@@ -584,7 +651,11 @@ fn an_anchor_comes_back_where_it_was() {
 #[test]
 fn no_master_gets_the_shape_of_another() {
     let mut s = font(&PLACES);
-    s.edit("empty", |font| Ok(font.glyph_mut("n")?.layers[2].shapes.clear())).unwrap();
+    s.edit("empty", |font| {
+        font.glyph_mut("n")?.layers[2].shapes.clear();
+        Ok(())
+    })
+    .unwrap();
     let before = glyph(&s, "n");
     let (cut, ..) = every(&mut s, "edit.cut", on("n", "m01", &json!({"shapes": [0, 1, 2]})));
     let (_, matched, skipped) = every(&mut s, "edit.paste", on("n", "m01", &json!({"json": cut["json"]})));
@@ -594,7 +665,11 @@ fn no_master_gets_the_shape_of_another() {
     // The copy knows m01 and m02. In w only m02 and m03 match.
     let own = nodes(&before, 1);
     let text = second(&mut s);
-    s.edit("apart", |font| Ok(font.glyph_mut("w")?.layers[0].shapes.truncate(2))).unwrap();
+    s.edit("apart", |font| {
+        font.glyph_mut("w")?.layers[0].shapes.truncate(2);
+        Ok(())
+    })
+    .unwrap();
     let whole = glyph(&s, "w");
     let (_, matched, skipped) = every(&mut s, "edit.paste", on("w", "m02", &json!({"json": text})));
     assert_eq!((matched.len(), skipped.len()), (0, 2));
@@ -610,7 +685,11 @@ fn a_layer_the_copy_does_not_know_stays_in_step() {
     let mut between = drawing(0, 1005.0);
     between.id = "between".into();
     between.info.attrs.coordinates = vec![Some(150.0)];
-    s.edit("between", |font| Ok(font.glyph_mut("w")?.layers.push(between))).unwrap();
+    s.edit("between", |font| {
+        font.glyph_mut("w")?.layers.push(between);
+        Ok(())
+    })
+    .unwrap();
     let own = nodes(&glyph(&s, "n"), 1);
     let text = second(&mut s);
     let (_, matched, skipped) = every(&mut s, "edit.paste", on("w", "between", &json!({"json": text})));
@@ -626,10 +705,19 @@ fn a_layer_the_copy_does_not_know_stays_in_step() {
 #[test]
 fn what_can_not_be_scaled_is_named_so() {
     let mut s = font(&PLACES);
-    s.edit("far", |font| Ok(font.glyph_mut("n")?.layers[1].shapes[1] = rectangle(30000.0, 0.0, 100.0, 100.0))).unwrap();
+    s.edit("far", |font| {
+        font.glyph_mut("n")?.layers[1].shapes[1] = rectangle(30000.0, 0.0, 100.0, 100.0);
+        Ok(())
+    })
+    .unwrap();
     let text = second(&mut s);
     let mut large = font(&PLACES);
-    large.edit("em", |font| Ok(font.units_per_em = 2000)).unwrap();
+    large
+        .edit("em", |font| {
+            font.units_per_em = 2000;
+            Ok(())
+        })
+        .unwrap();
     let batch = |layer: &str| json!({"steps": [{"command": "edit.paste", "params": on("w", layer, &json!({"json": text}))}], "everyMaster": true});
     let before = glyph(&large, "w");
     assert!(large.execute("command.batch", &batch("m02")).is_err());
@@ -746,7 +834,7 @@ fn many_sided() -> Session {
 }
 
 /// A glyph copied whole, in Glyphs or in Edit, pastes with `intoGlyph` as its drawing, just as a copy of the drawing that was shown
-/// does which holds what all masters draw there. The width and the kerning groups stay.
+/// does which holds what all masters draw there, but the anchors that are there stay. So do the width and the kerning groups.
 #[test]
 fn a_glyph_copied_whole_pastes_as_its_drawing() {
     // What was shown, and the copy of the glyph that shows it.
@@ -761,7 +849,11 @@ fn a_glyph_copied_whole_pastes_as_its_drawing() {
     ];
     let large = || {
         let mut s = font(&PLACES);
-        s.edit("em", |font| Ok(font.units_per_em = 2000)).unwrap();
+        s.edit("em", |font| {
+            font.units_per_em = 2000;
+            Ok(())
+        })
+        .unwrap();
         s
     };
     let mut from = many_sided();
@@ -792,13 +884,142 @@ fn a_glyph_copied_whole_pastes_as_its_drawing() {
                     (got, after)
                 };
                 let (as_drawing, as_glyph) = (paste(&drawn["json"]), paste(&whole["json"]));
-                assert!(as_glyph == as_drawing, "{case}: {:?} and not {:?}", as_glyph.0, as_drawing.0);
-                let after = as_glyph.1;
+                let ((reply, matched, skipped), after) = as_glyph;
+                let ((of_drawing, _, skipped_too), mut wanted) = as_drawing;
+                for layer in &mut Arc::make_mut(&mut wanted).layers {
+                    let there = before.layers.iter().find(|was| was.id == layer.id).map(|was| was.anchors.as_slice()).unwrap_or_default();
+                    for anchor in &mut layer.anchors {
+                        if let Some(was) = there.iter().find(|was| was.name == anchor.name) {
+                            anchor.clone_from(was);
+                        }
+                    }
+                }
+                assert!(after == wanted, "{case}: {reply} and not {of_drawing}");
+                assert_eq!((&reply["selection"]["shapes"], &skipped), (&of_drawing["selection"]["shapes"], &skipped_too), "{case}");
+                let changed = after.layers.iter().filter(|now| !before.layers.iter().any(|was| was == *now)).map(|now| now.id.to_string());
+                let mut told: Vec<String> = std::iter::once("m01".into()).chain(matched).collect();
+                let mut changed: Vec<String> = changed.collect();
+                told.sort();
+                changed.sort();
+                assert_eq!(told, changed, "{case}");
                 assert!(after.layers[0] != before.layers[0], "{case}");
                 assert_eq!(after.kern_groups, before.kern_groups, "{case}");
                 assert!(after.layers.iter().zip(&before.layers).all(|(now, was)| now.width == was.width), "{case}");
             }
         }
+    }
+}
+
+/// The anchors that a layer has stay where they are when a glyph is pasted that was copied whole, and it gets those it lacks from
+/// its own master. A copy of the anchors themselves replaces them.
+#[test]
+fn a_glyph_copied_whole_leaves_the_anchors_that_are_there() {
+    let place = |glyph: &Glyph, layer: usize, name: &str| glyph.layers[layer].anchors.iter().find(|a| a.name == name).map(|a| (a.x, a.y));
+    let here = Some((1.0, 2.0));
+    // w has top alone in the first master, bottom alone in the second, neither in the third.
+    let into = |s: &mut Session| {
+        s.edit("other anchors", |font| {
+            for (nth, layer) in font.glyph_mut("w")?.layers.iter_mut().enumerate() {
+                layer.anchors = ["top", "bottom"].get(nth).map(|name| Anchor::new(*name, 1.0, 2.0)).into_iter().collect();
+            }
+            Ok(())
+        })
+        .unwrap();
+    };
+    let whole = |s: &mut Session| s.execute("edit.copy", &json!({"glyphs": ["n"], "shown": {"layer": "m01"}})).unwrap()["json"].clone();
+    let whole_into = |text: &Value| json!({"text": text, "intoGlyph": true, "fillOthers": true});
+
+    let mut s = font(&PLACES);
+    into(&mut s);
+    let (n, text) = (glyph(&s, "n"), whole(&mut s));
+    let (reply, ..) = every(&mut s, "edit.paste", on("w", "m01", &whole_into(&text)));
+    let w = glyph(&s, "w");
+    for (layer, top, bottom) in [(0, here, place(&n, 0, "bottom")), (1, place(&n, 1, "top"), here), (2, place(&n, 2, "top"), place(&n, 2, "bottom"))]
+    {
+        assert_eq!((place(&w, layer, "top"), place(&w, layer, "bottom")), (top, bottom), "{layer}");
+        assert_eq!((w.layers[layer].shapes.len(), w.layers[layer].anchors.len()), (6, 2), "{layer}");
+    }
+    assert_eq!(reply["selection"]["anchors"], json!(["bottom"]));
+
+    // The anchors themselves, copied from every master.
+    let anchors = copy(&mut s, json!({"anchors": ["top"], "everyMaster": true}));
+    every(&mut s, "edit.paste", on("w", "m01", &json!({"json": anchors})));
+    let w = glyph(&s, "w");
+    assert!((0..3).all(|layer| place(&w, layer, "top") == place(&n, layer, "top")));
+
+    // The copy has nothing for the second master, which gets the drawing of the first, also the anchor that the first one keeps.
+    let mut s = font(&PLACES);
+    into(&mut s);
+    s.edit("a glyph drawn in two masters", |font| {
+        let layer = &mut font.glyph_mut("n")?.layers[1];
+        (layer.shapes, layer.anchors) = (Vec::new(), Vec::new());
+        Ok(())
+    })
+    .unwrap();
+    let text = whole(&mut s);
+    every(&mut s, "edit.paste", on("w", "m01", &whole_into(&text)));
+    let w = glyph(&s, "w");
+    assert_eq!((place(&w, 0, "top"), place(&w, 1, "top"), place(&w, 1, "bottom")), (here, place(&n, 0, "top"), here));
+
+    // One master alone, and a background.
+    for side in ["foreground", "background"] {
+        let mut s = font(&[100.0]);
+        s.edit("a background", |font| {
+            let anchors = vec![Anchor::new("top", 1.0, 2.0)];
+            let layer = &mut font.glyph_mut("w")?.layers[0];
+            layer.anchors.clone_from(&anchors);
+            layer.info.background = Some(Background { anchors, ..Background::default() });
+            Ok(())
+        })
+        .unwrap();
+        let text = whole(&mut s);
+        s.execute("edit.paste", &on("w", "m01", &json!({"text": text, "intoGlyph": true, "side": side}))).unwrap();
+        let w = glyph(&s, "w");
+        let of_background = w.layers[0].info.background.as_ref().unwrap();
+        let (pasted, other) =
+            if side == "background" { (&of_background.anchors, &w.layers[0].anchors) } else { (&w.layers[0].anchors, &of_background.anchors) };
+        assert_eq!((pasted.len(), other.len()), (2, 1), "{side}");
+        assert_eq!((pasted[0].x, pasted[0].y), (1.0, 2.0), "{side}");
+    }
+
+    // Of a glyph with anchors alone nothing is left to paste where all of them are.
+    let mut s = font(&PLACES);
+    s.edit("anchors alone", |font| {
+        font.glyph_mut("n")?.layers.iter_mut().for_each(|layer| layer.shapes.clear());
+        Ok(())
+    })
+    .unwrap();
+    let (text, before) = (whole(&mut s), s.font().unwrap().clone());
+    let (reply, matched, _) = every(&mut s, "edit.paste", on("w", "m01", &whole_into(&text)));
+    assert_eq!((&reply["pasted"], matched.len()), (&json!(0), 0));
+    assert!(s.font().unwrap().same_as(&before));
+    // It is no step to undo: that goes back to the one before.
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert!(!glyph(&s, "n").layers[0].shapes.is_empty());
+
+    // Moved to a place, and scaled to other units per em, what is there stays too.
+    let mut s = font(&PLACES);
+    let (n, text) = (glyph(&s, "n"), whole(&mut s));
+    into(&mut s);
+    s.edit("em", |font| {
+        font.units_per_em = 2000;
+        Ok(())
+    })
+    .unwrap();
+    let mut params = whole_into(&text);
+    params["at"] = json!([0, 0]);
+    every(&mut s, "edit.paste", on("w", "m01", &params));
+    let w = glyph(&s, "w");
+    assert_eq!((place(&w, 0, "top"), place(&w, 1, "bottom")), (here, here));
+    // As far from the shapes as in the copy.
+    let from_shape = |glyph: &Glyph, layer: usize, shape: usize, name: &str| {
+        let (x, y) = place(glyph, layer, name).unwrap();
+        let first = nodes(glyph, shape)[layer][0];
+        (x - first.0, y - first.1)
+    };
+    for (layer, name) in [(0, "bottom"), (1, "top"), (2, "top"), (2, "bottom")] {
+        let (dx, dy) = from_shape(&n, layer, 0, name);
+        assert_eq!(from_shape(&w, layer, 3, name), (2.0 * dx, 2.0 * dy), "{layer} {name}");
     }
 }
 
@@ -839,8 +1060,30 @@ fn an_empty_or_broken_copied_glyph_pastes_no_drawing() {
     };
     let far = edited(|clip| clip["glyphs"][0]["glyph"]["layers"][0]["anchors"][0]["x"] = json!(1e9));
     let gone = edited(|clip| clip["activeLayer"] = json!("no such layer"));
+    let behind = s.execute("edit.copy", &json!({"glyphs": ["n"], "shown": {"layer": "m01", "side": "background"}})).unwrap()["json"].clone();
+    let long = edited(|clip| {
+        clip["glyphs"][0]["glyph"]["layers"] = json!([]);
+        clip["masters"][0]["name"] = json!("x".repeat(1_000_000));
+    });
+    // A master without a name is called as elsewhere.
+    s.edit("no name", |font| {
+        Arc::make_mut(&mut font.masters)[0].name.clear();
+        Ok(())
+    })
+    .unwrap();
+    let unnamed = s.execute("edit.copy", &json!({"glyphs": ["e"], "shown": {"layer": "m01"}})).unwrap()["json"].clone();
+    let called = s.font().map(|font| font.master_label(&font.masters[0]).to_string()).unwrap();
+    let called = format!("Nothing pasted. The copied glyph has no drawing in {called}.");
+    let nowhere = "Nothing pasted. The copied glyph has no drawing on the layer it was copied from.";
     let before = s.font().unwrap().clone();
-    for (text, why) in [(&copied["json"], "Paste Special"), (&far, "beyond"), (&gone, "Paste Special")] {
+    for (text, why) in [
+        (&copied["json"], "Nothing pasted. The copied glyph has no drawing in Master 1."),
+        (&unnamed, called.as_str()),
+        (&far, "beyond"),
+        (&gone, nowhere),
+        (&behind, nowhere),
+        (&long, nowhere),
+    ] {
         let refused = s.execute("edit.paste", &on("w", "m01", &json!({"text": text, "intoGlyph": true}))).unwrap_err().to_string();
         assert!(refused.contains(why), "{refused}");
         assert!(s.font().unwrap().same_as(&before));
@@ -951,7 +1194,8 @@ fn a_filled_layer_keeps_the_anchors_it_has() {
                     n.layers[2].shapes.clear();
                 }
             }
-            Ok(font.glyph_mut("w")?.layers[2].anchors.retain(|anchor| anchor.name != lacks))
+            font.glyph_mut("w")?.layers[2].anchors.retain(|anchor| anchor.name != lacks);
+            Ok(())
         })
         .unwrap();
         let text = copy(&mut s, parts.clone());
@@ -1004,7 +1248,11 @@ fn a_font_that_is_opened_again_holds_the_same_glyph() {
     // Whether the font is closed after the copy, whether it is opened once more, and whether m02 and m03 get the shape in hand.
     for (closed, again, filled) in [(false, false, false), (false, true, true), (true, true, false)] {
         let mut s = font(&PLACES);
-        s.edit("in one alone", |font| Ok(font.glyph_mut("n")?.layers.iter_mut().skip(1).for_each(|layer| layer.shapes.clear()))).unwrap();
+        s.edit("in one alone", |font| {
+            font.glyph_mut("n")?.layers.iter_mut().skip(1).for_each(|layer| layer.shapes.clear());
+            Ok(())
+        })
+        .unwrap();
         let text = second(&mut s);
         let copy = s.font().unwrap().clone();
         if closed {
@@ -1013,7 +1261,11 @@ fn a_font_that_is_opened_again_holds_the_same_glyph() {
         if again {
             s.add_document(copy, None).unwrap();
         }
-        s.edit("empty", |font| Ok(font.glyph_mut("n")?.layers[0].shapes.clear())).unwrap();
+        s.edit("empty", |font| {
+            font.glyph_mut("n")?.layers[0].shapes.clear();
+            Ok(())
+        })
+        .unwrap();
         let params = on("n", "m01", &json!({"json": text, "fillOthers": true}));
         let told = pastes_into_others(s.font().unwrap(), params.as_object().unwrap(), &Open::of(&s));
         let (_, matched, skipped) = every(&mut s, "edit.paste", params);
@@ -1024,7 +1276,11 @@ fn a_font_that_is_opened_again_holds_the_same_glyph() {
     for whole in [false, true] {
         for (from, filled) in [("this session", true), ("another session", false), ("no session named", false)] {
             let mut s = font(&PLACES);
-            s.edit("in one alone", |font| Ok(font.glyph_mut("n")?.layers.iter_mut().skip(1).for_each(|layer| layer.shapes.clear()))).unwrap();
+            s.edit("in one alone", |font| {
+                font.glyph_mut("n")?.layers.iter_mut().skip(1).for_each(|layer| layer.shapes.clear());
+                Ok(())
+            })
+            .unwrap();
             let text = if whole {
                 s.execute("edit.copy", &json!({"glyphs": ["n"], "shown": {"layer": "m01"}})).unwrap()["json"].clone()
             } else {
@@ -1040,7 +1296,11 @@ fn a_font_that_is_opened_again_holds_the_same_glyph() {
             // Its first document has the number of the one that was copied from.
             let mut into = if from == "another session" { font(&PLACES) } else { s };
             into.add_document(same, None).unwrap();
-            into.edit("empty", |font| Ok(font.glyph_mut("n")?.layers[0].shapes.clear())).unwrap();
+            into.edit("empty", |font| {
+                font.glyph_mut("n")?.layers[0].shapes.clear();
+                Ok(())
+            })
+            .unwrap();
             let params = on("n", "m01", &json!({"text": copied.to_string(), "fillOthers": true, "intoGlyph": true}));
             let told = pastes_into_others(into.font().unwrap(), params.as_object().unwrap(), &Open::of(&into));
             let (_, matched, skipped) = every(&mut into, "edit.paste", params);
@@ -1050,7 +1310,11 @@ fn a_font_that_is_opened_again_holds_the_same_glyph() {
     }
     // An anchor that the others have is nothing for them.
     let mut s = font(&PLACES);
-    s.edit("in one alone", |font| Ok(font.glyph_mut("n")?.layers.iter_mut().skip(1).for_each(|layer| layer.anchors.clear()))).unwrap();
+    s.edit("in one alone", |font| {
+        font.glyph_mut("n")?.layers.iter_mut().skip(1).for_each(|layer| layer.anchors.clear());
+        Ok(())
+    })
+    .unwrap();
     let text = copy(&mut s, json!({"anchors": ["top"], "everyMaster": true}));
     for (name, told) in [("w", false), ("e", true)] {
         let params = on(name, "m01", &json!({"json": text, "fillOthers": true}));

@@ -1279,7 +1279,8 @@ pub(crate) mod tests {
         };
         let past = |from: f64, to: f64| Some((AxisFaultKind::PastMasters, from, to));
         let turned = |from: f64, to: f64| Some((AxisFaultKind::Mapping, from, to));
-        let cases: [(&str, &[f64], Points, Option<(AxisFaultKind, f64, f64)>); 9] = [
+        type Case<'a> = (&'a str, &'a [f64], Points<'a>, Option<(AxisFaultKind, f64, f64)>);
+        let cases: [Case; 9] = [
             ("no map", &[200.0, 400.0], &[], None),
             ("the last master was deleted", &[200.0, 400.0], &[(200.0, 200.0), (400.0, 400.0), (700.0, 710.0)], past(400.0, 700.0)),
             ("from the bold end", &[400.0, 200.0], &[(100.0, 100.0), (200.0, 200.0), (400.0, 400.0)], past(200.0, 100.0)),

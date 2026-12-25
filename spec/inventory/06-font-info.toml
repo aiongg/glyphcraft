@@ -839,7 +839,7 @@ summary = "Changes where an axis begins and ends, in the numbers a user of the f
 ref = "docs/spec/10-interpolation.md"
 status = "inferred"
 own = true
-notes = "The reference app has no field for the range of an axis: it follows from Axis Mappings, Axis Location or the instances. Up to the mapping point beside it an end only gets the new number, as axisMappings.setPoint gives it. Refused for an axis with a list of values, an axis with a single place, and an end that leaves out the default. The rules are in crates/interp/src/reach.rs and shared with font.master.remove."
+notes = "The reference app has no field for the range of an axis: it follows from Axis Mappings, Axis Location or the instances. Up to the mapping point beside it an end only gets the new number, as axisMappings.setPoint gives it; a stated range without a mapping is in internal coordinates and is cut at any number inside it. Refused for an axis with a list of values, an axis with a single place, and an end that leaves out the default. The rules are in crates/interp/src/reach.rs and shared with font.master.remove."
 guesses = [
   "An axis is cut at the number typed, and the instances beyond it are switched off instead of deleted, since a master may be drawn there later.",
 ]

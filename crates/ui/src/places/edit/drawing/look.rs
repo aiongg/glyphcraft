@@ -5,9 +5,26 @@ use egui::Color32;
 use glyphcraft_engine::settings::UserSettings;
 
 use crate::canvas::hinting::tokens::HintTokens;
-use crate::canvas::tokens::{Hollow, Tokens};
+use crate::canvas::tokens::{Hollow, Tokens, chosen};
 use crate::places::edit::layers::{self, DrawsOn};
 use crate::places::tokens::{Look, size};
+
+/// What Edit draws the colour items `items` with under `settings` in `look`, for the settings to show: the colours of
+/// [`tokens`], and for the canvas the chosen one, which Edit lays on the paper, else the paper's. `None` for an item Edit
+/// has no use for.
+pub fn drawn<const N: usize>(settings: &UserSettings, look: &Look, items: [&str; N]) -> [Option<Color32>; N] {
+    let t = tokens(&Tokens::in_look(settings, look), look, false);
+    items.map(|item| match item {
+        "canvas" => Some(chosen(settings, "canvas", look.dark).unwrap_or(look.paper)),
+        "foregroundStroke" => Some(t.outline),
+        "cornerNodes" => Some(t.node_corner),
+        "smoothNodes" => Some(t.node_smooth),
+        "metricLines" => Some(t.metric_line),
+        "backgroundStroke" => Some(t.background_outline),
+        "otherLayersStroke" => Some(t.visible_layer_outline),
+        _ => None,
+    })
+}
 
 /// `from`, the canvas's tokens, with the colours and weights of the window. `rulers`: they show.
 pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
@@ -20,7 +37,7 @@ pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
     // Under this look a node has the accent, of whatever kind it is, until the person chooses a colour for the kind.
     t.node_corner = own(from.node_corner, plain.node_corner, look.hold);
     t.node_smooth = own(from.node_smooth, plain.node_smooth, look.hold);
-    t.metric_name = look.quiet.gamma_multiply(from.guide_opacity);
+    t.metric_name = look.quiet.gamma_multiply(from.height_opacity);
     t.label_size = size::CAPTION;
     t.metric_name_inset = if rulers { crate::places::shared::rulers::band() } else { 0.0 };
     t.source_outline = look.pale;
@@ -180,5 +197,8 @@ mod tests {
         settings.set("appearance.color.smoothNodes.light", json!("#ff0000")).unwrap();
         assert_eq!(edges(&settings, &LIGHT), (LIGHT.hold, Color32::from_rgb(0xff, 0, 0)));
         assert_eq!(edges(&settings, &DARK), (DARK.hold, DARK.hold));
+        // A stored colour that is the one the code falls back to counts as none.
+        settings.set("appearance.color.cornerNodes.light", json!("#2d6cdf")).unwrap();
+        assert_eq!(edges(&settings, &LIGHT).0, LIGHT.hold);
     }
 }

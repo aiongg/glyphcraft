@@ -16,20 +16,22 @@ use serde_json::{Value, json};
 use super::report_list::{self, Line};
 use super::windows;
 use crate::app::file_questions::{self, LossQuestion, Question};
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 
 craft::ui::words! {
     /// The words of the question before a save that leaves data out.
     pub struct LossQuestionWords {
         title: "glyphcraftLossQuestion.title" = "Some Data Will Be Left Out";
-        /// After the document's title, before the format's name.
-        cannot_hold: "glyphcraftLossQuestion.cannotHold" = "has data that cannot be kept in this format:";
+        /// `{title}` is the document's, `{format}` the name of the format.
+        cannot_hold: template "glyphcraftLossQuestion.cannotHold" = "{title} has data that cannot be kept in this format: {format}";
         kept: "glyphcraftLossQuestion.kept" = "The open document keeps it until it is closed.";
         list: "glyphcraftLossQuestion.list" = "Data left out";
         what: "glyphcraftLossQuestion.what" = "What";
         count: "glyphcraftLossQuestion.count" = "Count";
         place: "glyphcraftLossQuestion.where" = "Where";
-        outlines: "glyphcraftLossQuestion.outlines" = "Draw smart components as outlines";
+        /// `{count}`: how many there are.
+        outlines: template "glyphcraftLossQuestion.outlines" = "Draw smart components as outlines ({count})";
         save: "glyphcraftLossQuestion.save" = "Save Anyway";
         export: "glyphcraftLossQuestion.export" = "Export Anyway";
     }
@@ -77,10 +79,11 @@ impl StackDialog for LossDialog {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
-        let words = Env::of(ui).words::<LossQuestionWords>();
+        let (words, t) = (Env::of(ui).words::<LossQuestionWords>(), Tongue::of(ui));
+        let count = |n: u64| usize::try_from(n).map_or_else(|_| n.to_string(), |n| t.count(n));
         let LossDialog { question, outlines, open, .. } = self;
         let question = &*question;
-        let message = format!("{} {} {}", question.title, words.cannot_hold.as_str(), question.format);
+        let message = words.cannot_hold.fill(&[("title", &question.title), ("format", &question.format)]);
         let ok = if question.export() { words.export.clone() } else { words.save.clone() };
         let shown = FormDialog::new(words.title.clone(), Bind::bound(outlines))
             .shaped(windows::listing(ui, "lossQuestion", SIZE))
@@ -96,11 +99,11 @@ impl StackDialog for LossDialog {
                 let lines: Vec<Line> = question
                     .losses
                     .iter()
-                    .map(|l| Line::new(l.what.clone()).cell(COUNT, l.entries.to_string()).cell(PLACE, l.details.clone()))
+                    .map(|l| Line::new(t.message(&l.what)).cell(COUNT, count(l.entries)).cell(PLACE, l.details.clone()))
                     .collect();
                 let _ = report_list::show(ui, words.list.clone(), columns, &lines, None);
                 if question.smart > 0 {
-                    let label = format!("{} ({})", words.outlines.as_str(), question.smart);
+                    let label = words.outlines.fill(&[("count", &count(question.smart))]);
                     let _ = Checkbox::new(Bind::bound(outlines)).label(label).show(ui);
                 }
                 Text::new(words.kept.clone()).shade(Shade::Muted).show(ui);

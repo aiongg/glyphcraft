@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Color32, Painter, Rect, Ui, pos2};
 
 use super::{Of, Thing};
@@ -68,10 +68,10 @@ impl Form {
             let there = at_part(&known.places_on(&weight, &base, &m), part).cloned()?;
             Some((composed(&known, cx, &base, &m).unwrap_or_else(|| Arc::clone(&m)), (m, there)))
         };
-        let (names, marks): (Vec<Arc<str>>, Vec<(Arc<str>, Arc<str>)>) =
-            cells::listed(&known).iter().map(|m| cells::form(&known, m, &base)).filter_map(sits).unzip();
+        type Pair = (Arc<str>, Arc<str>);
+        let (names, marks): (Vec<Arc<str>>, Vec<Pair>) = cells::listed(&known).iter().map(|m| cells::form(&known, m, &base)).filter_map(sits).unzip();
         if !names.is_empty() {
-            let title = words.marks_section.as_str().replace("{glyph}", &base);
+            let title = craft::i18n::fmt(words.marks_section.as_str(), &[("glyph", &base)]);
             let picked = &mut self.picked;
             let on = composed(&known, cx, &base, mark).unwrap_or_else(|| Arc::clone(mark));
             Section::new("p27.marks", &title).show(ui, cx, |ui, cx| {
@@ -87,7 +87,7 @@ impl Form {
                 }
             });
         }
-        let label = words.edit_glyph.as_str().replace("{glyph}", &base);
+        let label = craft::i18n::fmt(words.edit_glyph.as_str(), &[("glyph", &base)]);
         Section::bare(ui, "p27.edit", |ui| {
             let room = panel::one(ui);
             if Button::new(&label).key("Enter").show(ui, room).clicked() {
@@ -127,7 +127,7 @@ impl Form {
         spot: &Arc<str>,
     ) {
         let here = live(&cx.view.doc.font, &known.data, weight, glyph).into_iter().find(|s| s.name == *spot);
-        let title = words.anchor_section.as_str().replace("{glyph}", glyph);
+        let title = craft::i18n::fmt(words.anchor_section.as_str(), &[("glyph", glyph)]);
         let mut section = Section::new(id, &title).empty(here.is_none());
         if here.is_none() {
             section = section.icon(HeadIcon::new("add", Icon::Plus, words.give_one.as_str()));
@@ -159,7 +159,7 @@ impl Form {
             }
         });
         if pressed == Some("add")
-            && let Some(command) = edit::give(known, std::slice::from_ref(glyph), spot, words.give_one.as_str())
+            && let Some(command) = edit::give(known, std::slice::from_ref(glyph), spot, MarksWords::english().give_one.as_str())
         {
             cx.edit(command);
         }

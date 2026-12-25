@@ -6,19 +6,20 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Rect, ScrollArea, Ui, pos2, vec2};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, Side as Stored, facing};
 use serde_json::{Value, json};
 
 use super::super::panel::draw_pair;
 use super::super::values::{self, LARGEST, Pair};
-use super::super::{KernToolWords, fill, locked, show as called, whole_units};
+use super::super::{KernToolWords, locked, show as called, step_name, whole_units};
 use super::{Act, GroupWords, Page};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{IconButton, MIXED, Number, Turn, follow};
 use crate::places::kit::text::lay_line;
-use crate::places::kit::{self, Icon, icon, say};
+use crate::places::kit::{self, Icon, Way, icon, say};
 use crate::places::properties::p28_groups::{Both, Group, draw_row, group_side};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
@@ -243,7 +244,8 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, all: &Both, cx: &mut PlaceCx<'_
     let look = Look::of(ui);
     if list.is_empty() {
         let at = ui.max_rect().min + vec2(part::DIALOG_SIDE, part::DIALOG_SIDE);
-        say(ui, at, Align2::LEFT_TOP, words.no_pairs.as_str(), font(part::TEXT), look.quiet);
+        let way = Way::of(ui.max_rect());
+        say(ui, way.pos(at), way.anchor(Align2::LEFT_TOP), words.no_pairs.as_str(), font(part::TEXT), look.quiet);
         return None;
     }
     let mut rows: Vec<(&Partner, Option<&Entry>)> = Vec::with_capacity(list.len());
@@ -281,12 +283,12 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, all: &Both, cx: &mut PlaceCx<'_
             None
         }
         Did::Value(one, turn) => {
-            let label = fill(kern.kern_of.as_str(), "pair", &called(&view, &one.pair));
+            let label = step_name(KernToolWords::english().kern_of.as_str(), "pair", &called(&view, &one.pair));
             follow(cx, &label, turn, |to| one.set(to, &label));
             None
         }
         Did::Delete(one) => {
-            cx.edit(one.delete(kern.delete_exception.as_str()));
+            cx.edit(one.delete(KernToolWords::english().delete_exception.as_str()));
             None
         }
         Did::Line(glyph) => Some(Act::Line(Some(Arc::clone(glyph)))),
@@ -313,7 +315,7 @@ impl Rows<'_> {
             ui.painter().rect_filled(rect, 0.0, look.band);
         }
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
-        let middle = rect.center().y;
+        let (way, middle) = (Way::of(rect), rect.center().y);
         let button = |left: f32| Rect::from_min_size(pos2(left, middle - part::row_icon() / 2.0), vec2(part::row_icon(), part::row_icon()));
         let over = ui.rect_contains_pointer(rect);
         let mut did = None;
@@ -322,25 +324,25 @@ impl Rows<'_> {
         if one.is_none() && !partner.exceptions.is_empty() {
             let open = self.open == Some(&partner.key);
             let (icon, name) = if open { (Icon::Down, &self.words.hide_exceptions) } else { (Icon::Fold, &self.words.show_exceptions) };
-            if IconButton::new(icon, name.as_str()).show(ui, fold).clicked() {
+            if IconButton::new(icon, name.as_str()).show(ui, way.rect(fold)).clicked() {
                 did = Some(Did::Fold(&partner.key));
             }
         }
         let [large, small] = LETTERS;
         let letters = Rect::from_min_max(pos2(fold.right() + GAP, rect.top()), pos2(fold.right() + GAP + PAIR, rect.bottom()));
         let (pair, high) = one.map_or((&partner.pair, large), |one| (&one.pair, small));
-        draw_pair(ui, self.view, self.ink, pair, (letters, high, true), look.ink);
+        draw_pair(ui, self.view, self.ink, pair, (way.rect(letters), high, true), look.ink);
 
         let last = button(rect.right() - GAP - part::row_icon());
         if over {
             match one {
                 Some(one) => {
-                    if IconButton::new(Icon::Trash, self.kern.delete_exception.as_str()).off(self.off).show(ui, last).clicked() {
+                    if IconButton::new(Icon::Trash, self.kern.delete_exception.as_str()).off(self.off).show(ui, way.rect(last)).clicked() {
                         did = Some(Did::Delete(one));
                     }
                 }
                 None => {
-                    if IconButton::new(Icon::LineAdd, self.words.add_line.as_str()).show(ui, last).clicked() {
+                    if IconButton::new(Icon::LineAdd, self.words.add_line.as_str()).show(ui, way.rect(last)).clicked() {
                         did = Some(Did::Line(partner.glyph(self.side)));
                     }
                 }
@@ -350,24 +352,26 @@ impl Rows<'_> {
         match one.or(partner.whole.as_ref()) {
             Some(entry) => {
                 let number = Number::new(self.kern.kerning.as_str(), Some(entry.value)).range(-LARGEST..=LARGEST).decimals(0).off(self.off);
-                if let Some(turn) = number.show(ui, value) {
+                if let Some(turn) = number.show(ui, way.rect(value)) {
                     did = Some(Did::Value(entry, turn));
                 }
             }
             None => {
-                say(ui, value.center(), Align2::CENTER_CENTER, MIXED, font(part::TEXT), look.quiet);
+                say(ui, way.pos(value.center()), Align2::CENTER_CENTER, MIXED, font(part::TEXT), look.quiet);
             }
         }
         let count = Rect::from_min_max(pos2(value.left() - GAP - COUNT, rect.top()), pos2(value.left() - GAP, rect.bottom()));
         if one.is_none() && !partner.exceptions.is_empty() {
             let at = Rect::from_min_size(pos2(count.left(), middle - size::icon() / 2.0), vec2(size::icon(), size::icon()));
-            icon::paint(ui.painter(), at, Icon::Exception, size::icon(), look.quiet);
-            let text = partner.exceptions.len().to_string();
-            say(ui, pos2(at.right() + part::XS, middle), Align2::LEFT_CENTER, &text, font(part::TEXT), look.quiet);
-            kit::tip(ui, "exceptions", count, self.kern.exceptions.as_str());
+            icon::paint(ui.painter(), way.rect(at), Icon::Exception, size::icon(), look.quiet);
+            let text = Tongue::of(ui).count(partner.exceptions.len());
+            let (from, start) = (way.pos(pos2(at.right() + part::XS, middle)), way.anchor(Align2::LEFT_CENTER));
+            say(ui, from, start, &text, font(part::TEXT), look.quiet);
+            kit::tip(ui, "exceptions", way.rect(count), self.kern.exceptions.as_str());
         }
         let from = letters.right() + GAP;
         let room = Rect::from_min_max(pos2(from, rect.top()), pos2((count.left() - GAP).max(from), rect.bottom()));
+        let room = way.rect(room);
         match one {
             Some(one) => {
                 let name = format!("{} {}", one.pair.0, one.pair.1);

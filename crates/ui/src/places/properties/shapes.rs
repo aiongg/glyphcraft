@@ -4,7 +4,7 @@
 
 use craft::behavior::kurbo::{BezPath, PathEl, Rect as Box2, Shape as _};
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Shape, Stroke, Ui, pos2};
 use glyphcraft_model::attach::CAP_PREFIX;
 use glyphcraft_model::{Font, Hint, Layer, LayerSide, Node, NodeKind, Path};
@@ -246,7 +246,7 @@ impl Shapes {
         if let (Some((name, ready)), Some(at)) = (picked, takes) {
             self.adding = false;
             nodes.keep(hand, at);
-            put(cx, hand, at, hung.iter().find(|one| one.sort.list == CORNER.list), (&name, ready), &words);
+            put(cx, hand, at, hung.iter().find(|one| one.sort.list == CORNER.list), (&name, ready));
         }
         match pressed {
             Some("add") => self.adding = !self.adding,
@@ -259,7 +259,7 @@ impl Shapes {
                     let hints: Vec<usize> = hung.iter().flat_map(|one| there(hand, layer, &one.hints)).collect();
                     (!hints.is_empty()).then(|| step("edit.delete", hand.on(&layer.id, &json!({ "hints": hints }))))
                 });
-                cx.edit(batch(words.delete_shape.as_str(), steps.collect()));
+                cx.edit(batch(NodeWords::english().delete_shape.as_str(), steps.collect()));
             }
             _ => {}
         }
@@ -291,7 +291,7 @@ fn choices(ui: &mut Ui, font: &Font, words: &NodeWords) -> Option<(String, Optio
 
 /// Hangs the shape `name` on the node `at` in every master that matches, in place of the one that hangs there; a new one is
 /// mirrored where the corner is a mirrored one. One to begin with is drawn into the font first, in the same step.
-fn put(cx: &mut PlaceCx<'_>, hand: &Hand, at: (usize, usize), now: Option<&Hung>, (name, ready): (&str, Option<&'static Ready>), words: &NodeWords) {
+fn put(cx: &mut PlaceCx<'_>, hand: &Hand, at: (usize, usize), now: Option<&Hung>, (name, ready): (&str, Option<&'static Ready>)) {
     let (id, extra) = match now {
         Some(now) => (CORNER.set, json!({ "corners": now.hints, "corner": name })),
         None => ("cornerComponent.add", json!({ "points": [[at.0, at.1]], "corner": name, "mirrored": "auto" })),
@@ -307,7 +307,7 @@ fn put(cx: &mut PlaceCx<'_>, hand: &Hand, at: (usize, usize), now: Option<&Hung>
     let paths = font.masters.iter().map(|m| step("path.addPath", json!({ "glyph": name, "layer": m.id, "closed": false, "nodes": drawn })));
     steps.extend(paths);
     steps.push(step(id, params));
-    cx.edit(batch(words.add_shape.as_str(), steps));
+    cx.edit(batch(NodeWords::english().add_shape.as_str(), steps));
 }
 
 /// The row of a shape that hangs, and how it sits. Returns whether a command runs.
@@ -341,13 +341,16 @@ fn values(ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, hung: &Hung, still: bo
     let ([left, right], _) = pair(ui);
     let [across, up] = hung.scale;
     let fitted = hung.fit == Some(true);
-    for (rect, name, letter, key, now, off) in
-        [(left, &words.scale_across, "W", "scaleX", across, still || fitted), (right, &words.scale_up, "H", "scaleY", up, still)]
-    {
+    let english = NodeWords::english();
+    let fields = [
+        (left, (&words.scale_across, &english.scale_across), "W", "scaleX", across, still || fitted),
+        (right, (&words.scale_up, &english.scale_up), "H", "scaleY", up, still),
+    ];
+    for (rect, (name, label), letter, key, now, off) in fields {
         let number = Number::new(name.as_str(), now).letter(letter).unit("%").range(-LARGEST..=LARGEST).off(off);
         if let Some(turn) = number.show(ui, rect) {
             ran |= matches!(turn, Turn::Put(_));
-            follow(cx, name.as_str(), turn, |to| {
+            follow(cx, label.as_str(), turn, |to| {
                 // A shape without a width has no way back: the command refuses 0.
                 let to = if to == 0.0 { 1.0 } else { to };
                 CommandRef::with_params(hung.sort.scale, hand.own(&of(json!({ key: to }))))

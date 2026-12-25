@@ -109,20 +109,22 @@ fn what_is_typed_goes_to_the_glyph_it_was_begun_for() {
 #[test]
 fn an_accented_glyph_takes_its_sides_from_its_base_and_loses_a_component() {
     let mut t = at("glyphs", "n");
+    // Deleting all that is drawn would empty the master in use alone.
     run(&mut t, "glyph.addComponentAllMasters", json!({ "glyph": "x", "component": "o" }));
+    run(&mut t, "glyph.addComponentAllMasters", json!({ "glyph": "x", "component": "h" }));
     go(&mut t, json!({ "place": "glyphs", "glyph": "x" }));
     let field = shown(&mut t, "Left sidebearing");
     assert_eq!(field["enabled"], json!(false), "its parts give the room: {field}");
     // The first `o` is the letter in the grid.
     let before = steps(&t);
     let parts = |t: &TestApp| t.app.session.font().unwrap().glyph("x").unwrap().layers.iter().map(|l| l.shapes.len()).collect::<Vec<_>>();
-    assert_eq!(parts(&t), [1, 1]);
+    assert_eq!(parts(&t), [2, 2]);
     let row = called(&mut t, "o")[1]["id"].clone();
     reveal(&mut t, &row);
     t.ok("ui.click", json!({ "element": row }));
     t.frames(3);
     press(&mut t, "Delete Component");
-    assert_eq!((parts(&t), steps(&t)), (vec![0, 0], before + 1), "in every master, as one step");
+    assert_eq!((parts(&t), steps(&t)), (vec![1, 1], before + 1), "in every master, as one step");
 }
 
 #[test]

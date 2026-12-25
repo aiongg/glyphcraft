@@ -50,6 +50,7 @@ pub mod startup;
 pub mod suite;
 pub(crate) mod targets;
 pub mod timing;
+pub mod tongue;
 pub mod tooltips;
 pub mod typed;
 pub mod user_store;
@@ -76,6 +77,7 @@ use self::catalog::{Catalog, Kind, TOOL_PREFIX};
 use self::files::Picks;
 use self::models::{Models, ProjectCx, Stamp};
 pub use self::msg::{Msg, Preview, ViewMsg};
+use self::notices::Told;
 use crate::shell::dock::{self, PanelId};
 use crate::shell::every_weight;
 
@@ -201,12 +203,14 @@ pub struct ViewState {
     /// Whether the window resolves to the dark appearance: the system's mode, as the theme reads it
     /// ([`GlyphCraftApp::set_system_dark`]).
     pub system_dark: bool,
-    /// The colours of the shown theme, light and dark (`app::suite`).
+    /// The colours of what is drawn light and of what is drawn dark (`app::suite`).
     pub looks: suite::Looks,
+    /// The theme of the light ones; `None` before the first frame.
+    pub light_theme: Option<Arc<craft::theme::ThemeDef>>,
 }
 
 impl ViewState {
-    /// The shown theme's look, the dark one when `dark`.
+    /// The look of what is drawn dark when `dark`, else of what is drawn light.
     pub fn look(&self, dark: bool) -> &crate::places::tokens::Look {
         let [light, dark_look] = &self.looks;
         if dark { dark_look } else { light }
@@ -269,6 +273,7 @@ impl Default for ViewState {
             cross_axis: Default::default(),
             system_dark: false,
             looks: [crate::places::tokens::LIGHT, crate::places::tokens::DARK],
+            light_theme: None,
         }
     }
 }
@@ -385,6 +390,12 @@ pub struct GlyphCraftApp {
     /// The Exports tab's names as exported, computed off the window's thread.
     pub(crate) export_names: crate::shell::export_names::ExportNamesWork,
     pub(crate) window: Option<egui::Context>,
+    /// From the English of the app and the engine to what the window shows (`tongue`).
+    pub tongue: Arc<tongue::Tongue>,
+    /// The last notice in the language of the window, beside its English in `status`.
+    pub told: Option<notices::Told>,
+    /// The language whose faces the window has (`tongue`).
+    pub(crate) faces_for: Option<String>,
     /// The window with places, while it shows in place of the one with panels (`crate::places`).
     pub places: Option<crate::places::frame::Places>,
     /// The Mac's menu bar; `None` where the menus are drawn in the window (`native_menu`).
@@ -403,11 +414,12 @@ impl GlyphCraftApp {
     /// The app for the desktop window of `ctx`: no document yet ([`startup::launch`] opens the first), the system file
     /// pickers.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn open(ctx: &egui::Context) -> GlyphCraftApp {
+    pub fn open(ctx: &egui::Context, i18n: craft::i18n::I18n) -> GlyphCraftApp {
         let window = ctx.clone();
         let ctx = ctx.clone();
         let (files, panels) = craft::dialogs::service::FileService::new(craft::host::Wake::new(move || ctx.request_repaint()));
-        let host = Host::builder(APP).jobs(craft::host::default_jobs()).files(Arc::new(files)).build();
+        let host =
+            Host::builder(APP).i18n(Arc::new(i18n)).lang(craft::i18n::Lang::EN).jobs(craft::host::default_jobs()).files(Arc::new(files)).build();
         let mut app = GlyphCraftApp::new(Session::new(), Arc::new(host));
         app.file_panels = Some(panels);
         // The first frame already asks for the theme.
@@ -479,6 +491,9 @@ impl GlyphCraftApp {
             line_work: Default::default(),
             export_names: Default::default(),
             window: None,
+            tongue: Default::default(),
+            told: None,
+            faces_for: None,
             places: None,
             native_menu: None,
             status_failed: false,
@@ -537,6 +552,7 @@ impl GlyphCraftApp {
     }
 
     fn drain_with(&mut self, saves: fn(&mut GlyphCraftApp)) {
+        crate::control::note_status(self);
         // Before the messages: the click that closed the field may have changed what is edited.
         crate::canvas::anchor_editor::finish(self);
         let mut failed = typed::follow(self);
@@ -571,6 +587,8 @@ impl GlyphCraftApp {
             self.status_failed = true;
             self.status = last;
         }
+        // A save that waited runs in the scope it was asked for in, inside another one.
+        crate::control::note_status(self);
         crate::canvas::anchor_editor::drop_stale(self);
         // A shell command may have switched or closed the active document: its tab set shows before anything reads
         // the tabs, and again after a close the drain answered.
@@ -639,6 +657,20 @@ impl GlyphCraftApp {
     /// is applied here too, before the next message. Each command run, and each other failure, goes into the control
     /// channel's events; queries and shell getters, which change nothing, do not.
     fn apply(&mut self, msg: Msg, ask_files: bool, origin: Origin) -> Result<Value, String> {
+        // An answer of a button is its presser's, whoever acts by then, and so is what it says when it fails.
+        if msg.command_id() == Some(close::ANSWER)
+            && let Some(whose) = self.closing.from_window.clone().filter(|whose| *whose != file_access::scope())
+        {
+            return crate::control::within(self, &whose, |app| {
+                let name = failing_name(&msg);
+                let result = app.apply(msg, ask_files, origin);
+                if let Err(error) = &result {
+                    // The caller says the same once more.
+                    app.status = with_name(name, error.clone());
+                }
+                result
+            });
+        }
         let command = msg.command_id().map(str::to_owned);
         let result = self.apply_now(msg, ask_files, origin);
         match command {
@@ -646,6 +678,7 @@ impl GlyphCraftApp {
                 if id == close::ANSWER {
                     // Also when it failed before the question took it: the next answer may be somebody else's.
                     self.closing.from_window = None;
+                    self.closing.pressed_for = None;
                 }
                 if origin == Origin::Person
                     && result.is_ok()
@@ -740,7 +773,7 @@ impl GlyphCraftApp {
                 let command = if origin == Origin::Person { crate::shell::every_master::naming(self, command) } else { command };
                 let of_masters = (origin == Origin::Person && self.places.is_some()).then(|| command.clone());
                 let every = if origin == Origin::Person { every_weight::everywhere(self, &command) } else { None };
-                let left_out = every.as_ref().and_then(every_weight::Everywhere::notice);
+                let left_out = every.as_ref().and_then(|every| every.told(&self.tongue));
                 let asked = command.id.clone();
                 let command = every.map_or(command, |every| every.command);
                 let mut params = if command.params.is_null() { json!({}) } else { command.params.clone() };
@@ -843,35 +876,45 @@ impl GlyphCraftApp {
                 kept_texts::after_run(self, &command.id);
                 crate::dialogs::languages::after_run(self, &command.id, &reply);
                 crate::dialogs::word_lists::after_run(self, &command.id, &reply);
+                crate::dialogs::settings_shortcuts::after_run(self, &command.id, &reply);
                 crate::shell::project::after_run(self, &command.id, &reply);
                 crate::shell::extension_downloads::after_run(self, &command.id, &params, &reply);
                 web_store::after_run(self, &command.id, &params, &reply);
                 crate::shell::text_preview::note_export(&mut self.view.text_preview, &reply);
-                let locked = self.session.font().ok().and_then(|font| font_view::locked_notice(font, &reply));
-                let told = own.as_ref().and_then(|(one, own)| self.after_command(one, own).or_else(|| notices::notice(&one.id, own)));
-                let notice = told.or_else(|| self.after_command(&command, &reply)).or_else(|| notices::notice(&command.id, &reply));
+                let locked = self.session.font().ok().and_then(|font| Told::of(&self.tongue, |t| font_view::locked_notice(t, font, &reply)));
+                let told = own.as_ref().and_then(|(one, own)| self.after_command(one, own).or_else(|| self.notice(&one.id, own)));
+                let notice = told.or_else(|| self.after_command(&command, &reply)).or_else(|| self.notice(&command.id, &reply));
                 let notice = notice.or(locked).or(left_out);
                 let exported = if origin == Origin::Person { export_results::after_run(self, &command.id, &reply) } else { None };
                 let drawing = drew || (self.tools.by_tool && self.tools.drawing());
                 let told = of_masters.filter(|_| !drawing).zip(font_before).zip(self.session.font().ok());
                 let doc = self.places.as_ref().and_then(|places| places.doc.as_deref());
                 let open = Open::of(&self.session);
-                let told = told.and_then(|((asked, before), font)| crate::shell::every_master::message((&before, font), doc, &open, &asked, &reply));
+                let told = told.and_then(|((asked, before), font)| {
+                    crate::shell::every_master::message_in(&self.tongue, (&before, font), doc, &open, &asked, &reply)
+                });
                 if let Some(mut told) = told {
                     // What the command itself warns of. The layers it left alone are in the message.
                     let warns = own
                         .as_ref()
                         .filter(|(one, own)| one.id == "edit.paste" || own.get("matched").is_none())
-                        .and_then(|(one, own)| notices::notice(&one.id, own));
+                        .and_then(|(one, own)| self.notice(&one.id, own));
                     if let Some(warns) = warns {
-                        told.words = format!("{}. {warns}", told.words.trim_end_matches('.'));
+                        told.words = format!("{}. {}", told.words.trim_end_matches('.'), warns.english);
+                        told.shown = if self.tongue.is_english() {
+                            told.words.clone()
+                        } else {
+                            crate::shell::every_master::and_then(&self.tongue, &told.shown, &warns.shown)
+                        };
                     }
                     self.tell(told);
-                } else if let Some(notice) = opened.pop().or(exported).or(notice) {
+                } else if let Some(notice) = opened.pop().or(exported) {
                     self.status = notice;
+                } else if let Some(notice) = notice {
+                    self.notify(notice);
                 }
-                if let Some(name) = first_name {
-                    self.status = first_name::says(&name);
+                if let Some(told) = first_name.and_then(|name| first_name::says(&self.tongue, &name)) {
+                    self.notify(told);
                 }
                 if let Some(left_out) = self.session.extensions_mut().take_left_out() {
                     self.status = left_out;
@@ -919,10 +962,21 @@ impl GlyphCraftApp {
 
     /// Says what a command did to the masters, with its button.
     pub(crate) fn tell(&mut self, told: crate::shell::every_master::Told) {
-        self.status.clone_from(&told.words);
+        self.notify(Told::both(&self.tongue, told.words.clone(), told.shown.clone()));
         if let Some(places) = &mut self.places {
             places.told = Some(told);
         }
+    }
+
+    /// Has the status line say `told`, which the window draws in its own language.
+    pub(crate) fn notify(&mut self, told: Told) {
+        self.status.clone_from(&told.english);
+        self.told = Some(told);
+    }
+
+    /// What the reply of the command `id` calls for ([`notices::written`]).
+    pub(crate) fn notice(&self, id: &str, reply: &Value) -> Option<Told> {
+        notices::told(&self.tongue, self.session.font().ok(), id, reply)
     }
 
     /// One step of a change a place has open. Steps after its end, which a place posted before it heard of it, do nothing.
@@ -1076,10 +1130,11 @@ impl GlyphCraftApp {
         }
         self.root = input.root.clone();
         crate::places::tokens::set_sizes(self.root.density, self.root.text_size);
-        if let Some(looks) = suite.looks(ctx, &self.root)
-            && looks != self.view.looks
+        if let Some(suite::Shown { looks, light }) = suite.looks(ctx, &self.root)
+            && (looks != self.view.looks || self.view.light_theme.as_ref() != Some(&light))
         {
             self.view.looks = looks;
+            self.view.light_theme = Some(light);
             self.view_changed();
         }
     }
@@ -1341,10 +1396,12 @@ impl GlyphCraftApp {
 impl ShellApp for GlyphCraftApp {
     fn frame_input(&mut self) -> FrameInput {
         native_menu::poll(self);
+        tongue::follow(self);
         // In the window with places the paper moves under the pointer, also while a number in a pane has the keyboard.
         let root = self.root.clone().tooltips(self.tooltips.show).pointer_scoped_field_wheel(self.places.is_some());
         let mut input = FrameInput::new(root).host(Arc::clone(&self.host)).commands(self.command_input());
         self.follow_theme(&mut input);
+        crate::places::kit::way::set(input.root.direction);
         input
     }
 
@@ -1373,7 +1430,7 @@ impl ShellApp for GlyphCraftApp {
         // Edit says it for its own Text tool.
         craft_ext::ui::runtime::keys::gate::writing(ctx, crate::canvas::text::text_mode(&self.view));
         native_menu::run_clicks(self, ctx);
-        self.set_system_dark(appearance::system_dark(&self.root, ctx, &self.view.looks));
+        self.set_system_dark(appearance::system_dark(&self.root, ctx));
         crate::control::own(self, |app| {
             models::text_preview::logic(&mut app.models.text_preview, ctx);
             models::preview::logic(&app.models.preview_cache, ctx);
@@ -1413,6 +1470,7 @@ impl ShellApp for GlyphCraftApp {
         if let Some(again) = user_store::save(self) {
             ctx.request_repaint_after(again);
         }
+        self.catalog.speak(&self.tongue);
         native_menu::sync(self, ctx);
         if self.closing.take_close_window() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

@@ -24,7 +24,6 @@ use std::sync::Arc;
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_model::MAX_NAME_LEN;
 use glyphcraft_textlayout::{Direction, Item};
 use serde_json::{Map, Value, json};
@@ -33,6 +32,7 @@ use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
 use crate::app::GlyphCraftApp;
 use crate::app::models::kerning_window::AllRows;
+use crate::app::notices::Told;
 use crate::places::edit::frame::panels::PAIRS;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -166,7 +166,8 @@ const COMMANDS: &[UiCommand] = &[
 craft::ui::words! {
     /// The status notices of the Kerning window's commands.
     pub struct KerningNoticeWords {
-        pasted: "glyphcraftKerningNotice.pasted" = "Pasted kerning pairs:";
+        /// `{n}` is how many.
+        pasted: template "glyphcraftKerningNotice.pasted" = "Pasted kerning pairs: {n}";
     }
 }
 
@@ -768,8 +769,10 @@ fn paste(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> 
     ask.insert("onConflict".into(), json!("ask"));
     let reply = app.session.execute("kerning.pastePairs", &Value::Object(ask)).map_err(|e| e.to_string())?;
     if reply.get("asked").and_then(Value::as_bool) != Some(true) {
-        let added = reply.get("added").and_then(Value::as_u64).unwrap_or(0);
-        app.status = format!("{} {added}", KerningNoticeWords::english().pasted.as_str());
+        let added = reply.get("added").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
+        if let Some(told) = Told::of(&app.tongue, |t| Some(t.words::<KerningNoticeWords>().pasted.fill(&[("n", &t.count(added))]))) {
+            app.notify(told);
+        }
         return Ok(());
     }
     let listed = reply.get("conflicts").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();

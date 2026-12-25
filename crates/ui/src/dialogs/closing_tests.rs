@@ -67,6 +67,12 @@ fn info(dialog: &'static str, kind: &'static str, name: &'static str) -> Row {
     shell(dialog, "font.info.openDialog", json!({"dialog": kind, "scope": "font", "name": name, "index": 0}))
 }
 
+/// A question before a save, about the font in front.
+fn ask(t: &mut TestApp, typed: bool) {
+    let doc = t.app.session.active().map_or(0, |doc| doc.id);
+    t.app.view.file_questions.ask_for_test(typed, doc);
+}
+
 fn send(t: &mut TestApp, msg: Msg) {
     t.app.sent.push(msg);
 }
@@ -139,6 +145,7 @@ fn session() -> Session {
         ("font.customParameters.add", json!({"scope": "master", "targets": 1, "name": "Axis Location"})),
         ("font.customParameters.add", json!({"scope": "master", "targets": 0, "name": "Master Color", "value": "0,0,0,255"})),
         ("fontView.addListFilter", json!({"name": "Wanted", "glyphs": ["A", "Z.alt"]})),
+        ("fontView.addFilterFolder", json!({"name": "Work"})),
     ] {
         s.execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e}"));
     }
@@ -268,6 +275,8 @@ fn modules(dir: &Path) -> Vec<Row> {
         shell("OverlayDialog", "dialog.overlayFonts", json!({})),
         shell("StartDialog", "window.startWindow", json!({"chooser": true})),
         shell("SettingsDialog", "app.settings", json!({})),
+        // The same command in the window with places, which has a dialog of its own for it.
+        shell("PrefsDialog", "app.settings", json!({})),
         shell("ShortcutsEditor", "settings.editShortcuts", json!({})),
         row("LossDialog", move |t| send(t, Msg::run("file.saveAs", json!({"path": designspace})))),
         row("MembersDialog", move |t| send(t, Msg::run("file.open", json!({"path": ttc})))),
@@ -294,6 +303,8 @@ fn modules(dir: &Path) -> Vec<Row> {
         })),
         shell("ManagerDialog", "window.pluginManager", json!({})),
         shell("ImportOutlinesDialog", "dialog.importOutlines", json!({"files": [svg]})),
+        row("TypedDialog", |t| ask(t, true)),
+        row("IncludeDialog", |t| ask(t, false)),
         shell("AxisMappingsDialog", "axisMappings.showDialog", json!({})),
         tool_window(shell("CrossAxisDialog", "window.crossAxisMappings", json!({}))),
         shell("PrintDialog", "file.print", json!({})),
@@ -347,7 +358,8 @@ fn needs(id: &str) -> (Value, Option<fn(&mut Session)>) {
         "dialog.bitmapWidth" => json!({"glyph": "A", "strike": strike}),
         "dialog.importFeaturesMissingGlyphs" => json!({"text": "feature liga {\n  sub f i by f_i;\n} liga;\n"}),
         "dialog.importOutlinesMissingGlyph" => json!({"files": ["Z.svg"], "onMissingGlyph": "add"}),
-        "dialog.listFilterEditor" | "dialog.filterFolder" => json!({"filter": "filters/Wanted"}),
+        "dialog.listFilterEditor" => json!({"filter": "filters/Wanted"}),
+        "dialog.filterFolder" => json!({"filter": "filters/Work"}),
         "dialog.missingGlyphs" => json!({"entry": "filters/Wanted"}),
         "dialog.pasteSpecial" => json!({"text": "", "targets": ["A"]}),
         "fontInfo.masterIconPicker" => json!({"masters": [0]}),
@@ -576,7 +588,7 @@ fn every_dialog_type_has_a_row() {
 #[test]
 fn escape_the_cross_and_cancel_close_every_module_dialog() {
     let dir = folder("modules");
-    check(false, || modules(&dir), faults);
+    check(false, || modules(&dir).into_iter().filter(|row| row.dialog != "PrefsDialog").collect(), faults);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -597,7 +609,8 @@ fn every_dialog_opens_and_closes_in_the_window_with_places() {
 
 /// The dialogs the window with places has.
 fn in_places(dir: &Path) -> Vec<Row> {
-    modules(dir).into_iter().chain(specs()).filter(|row| row.dialog != "craft: the command palette").collect()
+    let elsewhere = ["craft: the command palette", "SettingsDialog"];
+    modules(dir).into_iter().chain(specs()).filter(|row| !elsewhere.contains(&row.dialog)).collect()
 }
 
 #[test]

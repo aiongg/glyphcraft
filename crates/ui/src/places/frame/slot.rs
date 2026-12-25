@@ -1,5 +1,7 @@
 //! One place in the window: its options row, its panes, its middle and the row of weights.
 
+use craft::ui::contract::ShowContainer as _;
+use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget, KeepKeys, KeyUse};
 use egui::{Align, CursorIcon, Id, Layout, Pos2, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
@@ -7,7 +9,7 @@ use egui::{Align, CursorIcon, Id, Layout, Pos2, Rect, Role, Sense, Stroke, Ui, W
 use super::{FrameWords, Places, split_bottom, split_top, weights_row};
 use crate::app::GlyphCraftApp;
 use crate::app::timing::time;
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::tokens::{Look, gap, part, size};
 use crate::places::used::{self, Part};
 use crate::places::{Parts, def};
@@ -73,7 +75,7 @@ fn guest_head(ui: &mut Ui, head: Rect, places: &mut Places, app: &mut GlyphCraft
     let mut close = false;
     kit::part(ui, inside, "guest", Layout::left_to_right(Align::Center), |ui| {
         go = kit::pick(ui, words.place.as_str(), &now, &choices, 112.0);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.with_layout(kit::from_end(Align::Center), |ui| {
             close = kit::icon_button(ui, Icon::Close, words.close.as_str(), "", None, true).clicked();
             if let Some(setup) = &mut places.window.second {
                 if parts.right && kit::icon_button(ui, Icon::PaneRight, words.width_right.as_str(), "", Some(setup.right.open), true).clicked() {
@@ -111,12 +113,17 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
     let left = take(parts.left && setup.left.open, setup.left.width);
     let panel = places.with(app, second, |made, _| made.right_panel()).flatten();
     let right = take(parts.right && setup.right.open, setup.right.width.max(panel.unwrap_or(0.0)));
+    // The left pane is the first one: from the right it stands at the right, and the right one at the left.
+    let way = Way::of(rect);
     let left_rect = Rect::from_min_max(rect.min, pos2(rect.left() + left, rect.bottom()));
     let right_rect = Rect::from_min_max(pos2(rect.right() - right, rect.top()), rect.max);
     let middle = Rect::from_min_max(pos2(left_rect.right(), rect.top()), pos2(right_rect.left(), rect.bottom()));
-    centre(ui, middle, places, app, second, parts, clean, true);
+    centre(ui, way.rect(middle), places, app, second, parts, clean, true);
 
     if left > 0.0 {
+        // Little of it lies over the paper, where Edit has a ruler.
+        let edge = way.rect(Rect::from_x_y_ranges(left_rect.right() - 5.0..=left_rect.right() + 3.0, rect.y_range()));
+        let (line, left_rect) = (way.x(left_rect.right() - 0.5), way.rect(left_rect));
         ui.painter().rect_filled(left_rect, 0.0, look.pane);
         if !clean {
             places.with(app, second, |made, cx| {
@@ -125,14 +132,14 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
                 });
             });
         }
-        ui.painter().vline(left_rect.right() - 0.5, left_rect.y_range(), look.rule());
-        // Little of it lies over the paper, where Edit has a ruler.
-        let edge = Rect::from_x_y_ranges(left_rect.right() - 5.0..=left_rect.right() + 3.0, rect.y_range());
+        ui.painter().vline(line, left_rect.y_range(), look.rule());
         if let Some(at) = grip(ui, edge, (second, "left"), words.width_left.as_str(), CursorIcon::ResizeColumn) {
-            set_width(places, second, true, at.x - rect.left());
+            set_width(places, second, true, way.x(at.x) - rect.left());
         }
     }
     if right > 0.0 {
+        let edge = way.rect(Rect::from_x_y_ranges(right_rect.left() - 4.0..=right_rect.left() + 5.0, rect.y_range()));
+        let (line, right_rect) = (way.x(right_rect.left() + 0.5), way.rect(right_rect));
         ui.painter().rect_filled(right_rect, 0.0, look.pane);
         if !clean {
             places.with(app, second, |made, cx| {
@@ -151,10 +158,9 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
                 });
             });
         }
-        ui.painter().vline(right_rect.left() + 0.5, right_rect.y_range(), look.rule());
-        let edge = Rect::from_x_y_ranges(right_rect.left() - 4.0..=right_rect.left() + 5.0, rect.y_range());
+        ui.painter().vline(line, right_rect.y_range(), look.rule());
         if let Some(at) = grip(ui, edge, (second, "right"), words.width_right.as_str(), CursorIcon::ResizeColumn) {
-            set_width(places, second, false, rect.right() - at.x);
+            set_width(places, second, false, rect.right() - way.x(at.x));
         }
     }
 }
@@ -182,7 +188,15 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
     }
 
     ui.painter().rect_filled(middle, 0.0, look.paper);
+    // Always use Light Mode keeps a view's paper light under a dark window. What opens over it has the window's look
+    // (`app::appearance::in_window`).
+    let appearance = app.models.appearance.clone();
     places.with(app, second, |made, cx| {
+        let scope = match cx.place {
+            "edit" => appearance.edit_view_scope(),
+            "glyphs" => appearance.font_view_scope(),
+            _ => None,
+        };
         let id = cx.slot.with("canvas");
         let canvas = ui.interact(middle, id, Sense::click_and_drag());
         canvas.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, words.paper.as_str()));
@@ -196,7 +210,17 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
         }
         let here = Part { slot: cx.slot, place: cx.place, name: used::MIDDLE };
         used::part(ui, middle, here, |ui| {
-            kit::part(ui, middle, (cx.slot, cx.place, "middle"), Layout::top_down(Align::Min), |ui| time("middle", || made.middle(ui, &canvas, cx)));
+            kit::part(ui, middle, (cx.slot, cx.place, "middle"), Layout::top_down(Align::Min), |ui| {
+                time("middle", || match scope {
+                    Some(scope) => {
+                        let _ = Stack::new().fill().theme(scope).show(ui, |ui, _| {
+                            ui.painter().rect_filled(middle, 0.0, Look::of(ui).paper);
+                            made.middle(ui, &canvas, cx);
+                        });
+                    }
+                    None => made.middle(ui, &canvas, cx),
+                });
+            });
         });
     });
 }

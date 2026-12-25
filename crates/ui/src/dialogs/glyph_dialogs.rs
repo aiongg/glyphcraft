@@ -15,7 +15,7 @@ use glyphcraft_engine::cmd::status;
 use glyphcraft_engine::model::{MAX_COORDINATE, metric};
 use serde_json::{Map, Value, json};
 
-use super::fields::Field;
+use super::fields::{Field, Names};
 use super::spec::{DialogSpec, Fields, Shaped};
 
 pub const SPECS: &[DialogSpec] = &[
@@ -64,7 +64,7 @@ fn scope_field(targets: &Map<String, Value>, every: &str) -> Option<Field> {
     let selected = match chosen(targets).as_slice() {
         [] => return None,
         [one] => format!("Glyph {one}"),
-        several => format!("{} Selected Glyphs", several.len()),
+        several => format!("{n} Selected Glyphs", n = several.len()),
     };
     Some(Field::choice("scope", "Make Them From", &[("selected", selected.as_str()), ("every", every)], "selected", "The glyphs that are copied"))
 }
@@ -90,7 +90,8 @@ fn status_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<
     let now = chosen(targets).first().and_then(|glyph| status::stored_status(font, glyph)).map(|code| code.to_string());
     let now = now.filter(|code| words.iter().any(|(word, _)| word == code)).unwrap_or_else(|| NO_STATUS.into());
     let choices: Vec<(&str, &str)> = words.iter().map(|(word, label)| (word.as_str(), label.as_str())).collect();
-    Ok(vec![Field::choice("status", "Status", &choices, &now, "The font's statuses; Font › Status Definitions… changes the list")])
+    let field = Field::choice("status", "Status", &choices, &now, "The font's statuses; Font › Status Definitions… changes the list");
+    Ok(vec![field.with_names(Names::but(|word| word == NO_STATUS))])
 }
 
 fn status_params(values: &Map<String, Value>) -> Map<String, Value> {

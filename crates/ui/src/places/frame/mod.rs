@@ -59,9 +59,9 @@ use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
 use super::edit::checks::repairs::Repairs;
-use super::edit::frame::{self as edit_frame, Dock};
+use super::edit::frame::{self as edit_frame, Dock, Handed};
 use super::edit::kern::groups::GoneWords;
-use super::kit;
+use super::kit::{self, Way};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
 use super::shared::languages::Chosen;
@@ -108,7 +108,7 @@ craft::ui::words! {
         /// `{style}` can't be calculated, since the masters don't match; `{master}` is the one that differs, or a component.
         style_missing: template "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn't match";
         /// `{place}` is a place, or several with commas.
-        too_large: "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
+        too_large: template "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
     }
 }
 
@@ -392,7 +392,7 @@ impl Places {
         let untold = self.kept.borrow_mut().work.untold();
         let names: Vec<String> = untold.into_iter().filter_map(def).map(|d| (d.title)(ui)).collect();
         let words = Env::of(ui).words::<FrameWords>();
-        (!names.is_empty()).then(|| words.too_large.as_str().replace("{place}", &names.join(", ")))
+        (!names.is_empty()).then(|| words.too_large.fill(&[("place", names.join(", ").as_str())]))
     }
 
     /// The window as it was left last.
@@ -686,6 +686,7 @@ impl Places {
 
     /// Shows what the app says: a notice, or why something failed ([`said`]).
     fn listen(&mut self, app: &mut GlyphCraftApp) {
+        crate::control::note_status(app);
         let failed = std::mem::take(&mut app.status_failed);
         if let Some(told) = self.told.take().filter(|told| !failed && told.words == app.status) {
             self.status_seen.clone_from(&app.status);
@@ -721,7 +722,7 @@ impl Places {
         for (question, out) in std::mem::take(&mut self.answers) {
             if let Some(gone) = question.gone {
                 if out.is_ok() {
-                    let words = gone.told(&Env::of(ui).words::<GoneWords>());
+                    let words = gone.told(&Env::of(ui).words::<GoneWords>(), &app.tongue);
                     self.tell(app, said::Said::undoable(words, said::step_of(app), ui.input(|i| i.time)));
                 }
                 continue;
@@ -1153,8 +1154,9 @@ fn after(ui: &Ui, places: &mut Places, app: &mut GlyphCraftApp) {
 fn divide(rect: Rect, beside: Beside, share: f32) -> (Rect, Rect) {
     match beside {
         Beside::Right => {
-            let at = (rect.right() - rect.width() * share).round();
-            (Rect::from_min_max(rect.min, pos2(at, rect.bottom())), Rect::from_min_max(pos2(at, rect.top()), rect.max))
+            let (way, at) = (Way::of(rect), (rect.right() - rect.width() * share).round());
+            let first = Rect::from_min_max(rect.min, pos2(at, rect.bottom()));
+            (way.rect(first), way.rect(Rect::from_min_max(pos2(at, rect.top()), rect.max)))
         }
         Beside::Below => {
             let at = (rect.bottom() - rect.height() * share).round();
@@ -1168,19 +1170,21 @@ fn divider(ui: &mut Ui, rest: Rect, second: Rect, places: &mut Places) {
     let words = Env::of(ui).words::<FrameWords>();
     let look = Look::of(ui);
     let across = places.window.beside == Beside::Right;
+    let way = if across { Way::of(rest) } else { Way::STILL };
+    let second = way.rect(second);
     let edge = if across {
-        ui.painter().vline(second.left() + 0.5, second.y_range(), egui::Stroke::new(1.0, look.split))
+        ui.painter().vline(way.x(second.left() + 0.5), second.y_range(), egui::Stroke::new(1.0, look.split))
     } else {
         ui.painter().hline(second.x_range(), second.top() + 0.5, egui::Stroke::new(1.0, look.split))
     };
     let _ = edge;
     let (grip, cursor) = if across {
-        (Rect::from_x_y_ranges(second.left() - 5.0..=second.left() + 3.0, second.y_range()), egui::CursorIcon::ResizeColumn)
+        (way.rect(Rect::from_x_y_ranges(second.left() - 5.0..=second.left() + 3.0, second.y_range())), egui::CursorIcon::ResizeColumn)
     } else {
         (Rect::from_x_y_ranges(second.x_range(), second.top() - 4.0..=second.top() + 5.0), egui::CursorIcon::ResizeRow)
     };
     if let Some(at) = slot::grip(ui, grip, "second", words.width_second.as_str(), cursor) {
-        let share = if across { (rest.right() - at.x) / rest.width().max(1.0) } else { (rest.bottom() - at.y) / rest.height().max(1.0) };
+        let share = if across { (rest.right() - way.x(at.x)) / rest.width().max(1.0) } else { (rest.bottom() - at.y) / rest.height().max(1.0) };
         places.window.share = share.clamp(0.2, 0.8);
     }
 }
@@ -1225,6 +1229,8 @@ struct Came {
     reaches: bool,
     /// As in [`Press::handed`].
     handed: bool,
+    /// As in [`Press::control`].
+    control: bool,
 }
 
 /// Whether a text without a key goes to the place. A control that has the keyboard, such as an open menu, may have read it;
@@ -1242,8 +1248,8 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     // What came in the windows of floating panels and nothing there took is for the window too, and the keys of the search
     // and of Undo and Redo from every window one works beside.
     let mut floating = std::mem::take(&mut places.dock.keys);
-    floating.extend(crate::dialogs::windows::passed_on(&ctx).into_iter().map(|event| (event, false)));
-    let floating = floating.into_iter().map(|(event, reaches)| Came { event, reaches, handed: true });
+    floating.extend(crate::dialogs::windows::passed_on(&ctx).into_iter().map(|event| Handed { event, reaches: false, control: false }));
+    let floating = floating.into_iter().map(|Handed { event, reaches, control }| Came { event, reaches, handed: true, control });
     if places.search.open || crate::dialogs::windows::modal_open(&ctx) {
         return;
     }
@@ -1264,9 +1270,9 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let on_canvas = focus::document_focused(&ctx) || crate::canvas::text::text_mode(&app.view);
     let focused = ctx.memory(|m| m.focused()).filter(|id| !typing && !on_canvas && !kit::keeps_keys(&ctx, *id));
     let button = focused.and_then(|id| ctx.read_response(id)).filter(|response| response.sense.senses_click());
-    let own = keys::unclaimed_events(&ctx).into_iter().map(|event| Came { event, reaches: true, handed: false });
+    let own = keys::unclaimed_events(&ctx).into_iter().map(|event| Came { event, reaches: true, handed: false, control: false });
     let mut events = own.chain(floating).peekable();
-    while let Some(Came { event, reaches, handed }) = events.next() {
+    while let Some(Came { event, reaches, handed, control }) = events.next() {
         let (key, repeat, modifiers) = match event {
             Event::Key { key, pressed: true, repeat, modifiers, .. } => (key, repeat, modifiers),
             Event::Text(text) if is_for_place(&ctx, places) => {
@@ -1284,7 +1290,7 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             continue;
         }
         let text = text.and_then(|came| if let Event::Text(text) = came.event { Some(text) } else { None });
-        let press = Press { key, mods: modifiers, repeat, text: text.as_deref().and_then(one), handed };
+        let press = Press { key, mods: modifiers, repeat, text: text.as_deref().and_then(one), handed, control };
         if panels::key(places, app, press) || info::window::key(places, press) {
             continue;
         }
@@ -1416,9 +1422,9 @@ pub(crate) fn go_to_made(app: &mut GlyphCraftApp, name: &str) {
     }
 }
 
-/// Letters came into the font from outside the places, and are chosen: Glyphs shows them, or Font View in the window with
-/// panels.
-pub(crate) fn show_letters(app: &mut GlyphCraftApp) {
+/// The letters `names` came into the font from outside the places, and are chosen: Glyphs shows them, or Font View in the
+/// window with panels.
+pub(crate) fn show_letters(app: &mut GlyphCraftApp, names: &[&str]) {
     let command = match &app.places {
         None if app.font_view_shows() => return,
         None => CommandRef::new("fontView.show"),
@@ -1427,7 +1433,8 @@ pub(crate) fn show_letters(app: &mut GlyphCraftApp) {
             if places.first.place == glyphs || places.second.as_ref().is_some_and(|slot| slot.place == glyphs) {
                 return;
             }
-            CommandRef::with_params("places.go", json!({ "place": glyphs, "second": places.on_second && places.second.is_some() }))
+            let second = places.on_second && places.second.is_some();
+            CommandRef::with_params("places.go", json!({ "place": glyphs, "second": second, "choose": names }))
         }
     };
     app.sent.push(Msg::Shell(command));

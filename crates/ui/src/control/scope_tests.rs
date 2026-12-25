@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use craft::host::{Host, Picked, ScriptedFiles};
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::shell::app::ShellApp as _;
 use craft::ui::shell::embed::CloseDecision;
 use craft::ui::testing::input::key_press;
@@ -438,6 +439,59 @@ fn press_at(pressed: bool) -> egui::Event {
 /// Whether what the window does now stays inside the roots.
 fn confined(t: &mut TestApp) -> bool {
     super::act(&mut t.app, |_| glyphcraft_engine::file_access::current().is_some())
+}
+
+/// What `ui.inspect` says in the status line and in the message of the window, and the failures in `events.list`.
+fn told(t: &mut TestApp) -> Vec<String> {
+    let inspected = t.ok("ui.inspect", json!({}));
+    let events = t.ok("events.list", json!({}));
+    let failures = events["events"].as_array().unwrap().iter().filter_map(|e| e["error"].as_str().or(e["message"].as_str()));
+    let words = [&inspected["status"], &inspected["places"]["said"]].into_iter().filter_map(Value::as_str);
+    words.chain(failures).map(str::to_string).collect()
+}
+
+#[test]
+fn a_failure_of_the_persons_is_not_told_to_a_request() {
+    let folders = Folders::new("said");
+    let file = folders.outside("private");
+    std::fs::write(&file, "").unwrap();
+    let mut t = started();
+    t.ok("events.clear", json!({}));
+    t.by_person();
+    t.app.sent.push(Msg::run("file.saveAs", json!({"path": file.join("Font.glyphcraft")})));
+    t.frames(12);
+    let whole = told(&mut t);
+    assert!(whole.len() >= 3 && whole.iter().all(|text| text.contains("private")), "without roots: {whole:?}");
+    folders.confine(&mut t);
+    let confined = told(&mut t);
+    assert_eq!(confined, vec![super::TO_THE_PERSON.to_string(); whole.len()]);
+}
+
+/// The answer the person ticked for all documents fails in a drain that is a request's.
+#[test]
+fn a_failure_of_an_answer_is_for_whom_pressed_its_button() {
+    let folders = Folders::new("said-to-all");
+    let file = folders.outside("Font.glyphcraft");
+    let mut t = changed(&folders, &file);
+    let mut locked = std::fs::metadata(&file).unwrap().permissions();
+    locked.set_readonly(true);
+    std::fs::set_permissions(&file, locked).unwrap();
+    for (whose, hidden) in [(Scope::PERSON, true), (Scope::request(t.app.control.roots.clone()), false)] {
+        assert_eq!(t.app.close_requested(), CloseDecision::Hold);
+        t.ok("events.clear", json!({}));
+        t.app.closing.pressed_for = t.app.closing.asked();
+        t.app.closing.from_window = Some(whose);
+        t.app.sent.push(Msg::Shell(CommandRef::with_params("window.closePrompt", json!({"answer": "save"}))));
+        Scope::request(t.app.control.roots.clone()).run(|| t.app.drain());
+        let said = t.app.status.clone();
+        assert!(said.contains("was not saved"), "{said}");
+        assert!(!t.app.closing.is_open());
+        let events = t.ok("events.list", json!({}))["events"].clone();
+        let failed: Vec<&str> = events.as_array().unwrap().iter().filter_map(|e| e["error"].as_str()).collect();
+        assert!(failed.len() >= 2 && failed.iter().all(|error| (*error == super::TO_THE_PERSON) == hidden), "{events}");
+        let status = t.ok("ui.inspect", json!({}))["status"].clone();
+        assert_eq!(status, if hidden { json!(super::TO_THE_PERSON) } else { json!(said) });
+    }
 }
 
 /// What the window does by itself is for whoever acted last. A press of the person's counts once what a request began

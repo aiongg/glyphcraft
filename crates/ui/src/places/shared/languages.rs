@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::doc::Doc;
 use super::language_list::Listing;
 use super::order::Order;
+use crate::app::tongue::Tongue;
 
 /// Most languages chosen for one font.
 pub const MAX_FOLLOWED: usize = 64;
@@ -40,6 +41,8 @@ pub struct First {
 struct Kept {
     order: Rc<Order>,
     first: First,
+    /// The language its names are in.
+    tongue: Option<u64>,
     list: Arc<Listing>,
 }
 
@@ -91,17 +94,18 @@ impl Chosen {
         &self.first
     }
 
-    /// `all` in the order of the lists, for the font of `doc`; the same one until its letters or the languages change.
-    pub fn list(&mut self, all: Arc<Vec<Entry>>, doc: &Doc) -> Arc<Listing> {
+    /// `all` in the order of the lists, for the font of `doc`, named in the language of `t`; the same one until its letters or the languages change.
+    pub fn list(&mut self, t: &Tongue, all: Arc<Vec<Entry>>, doc: &Doc) -> Arc<Listing> {
         if let Some(kept) = &self.kept
             && Rc::ptr_eq(&kept.order, &doc.order)
             && Arc::ptr_eq(&kept.list.all, &all)
             && kept.first == self.first
+            && kept.tongue == t.generation()
         {
             return Arc::clone(&kept.list);
         }
-        let list = Arc::new(Listing::of(all, |c| doc.letter(c).is_some(), &self.first));
-        self.kept = Some(Kept { order: Rc::clone(&doc.order), first: self.first.clone(), list: Arc::clone(&list) });
+        let list = Arc::new(Listing::of_in(t, all, |c| doc.letter(c).is_some(), &self.first));
+        self.kept = Some(Kept { order: Rc::clone(&doc.order), first: self.first.clone(), tongue: t.generation(), list: Arc::clone(&list) });
         list
     }
 

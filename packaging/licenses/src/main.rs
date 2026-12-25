@@ -546,4 +546,16 @@ mod tests {
         assert!(report(&[package(None)]).is_err_and(|e| e.contains("a 1.0.0")));
         assert!(report(&[package(Some("MIT"))]).is_ok_and(|t| t.contains("a 1.0.0: MIT (without a licence text)")));
     }
+
+    /// With another commit a release has faces whose licences nobody looked at, or lacks some, with no more than a warning.
+    #[test]
+    fn a_release_takes_the_faces_at_the_commit_this_repository_names() {
+        let root = super::folder("../..");
+        let named = std::fs::read_to_string(root.join("craft-fonts.rev")).unwrap();
+        let named = named.trim();
+        assert!(named.len() == 40 && named.chars().all(|c| c.is_ascii_hexdigit()), "{named}");
+        let workflow = std::fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
+        let taken: Vec<&str> = workflow.lines().filter_map(|l| l.trim().strip_prefix("craft-fonts-ref:")).map(str::trim).collect();
+        assert_eq!(taken, [named]);
+    }
 }

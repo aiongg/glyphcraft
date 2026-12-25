@@ -48,8 +48,7 @@ fn parent_traversal_relative_paths_and_bad_input() {
     assert_eq!(roots.check(&back, Access::Read), Ok(()), "`..` that stays inside");
     let missing = format!("{}{sep}nope{sep}..{sep}..{sep}outside{sep}x.ttf", s(base.join("out")));
     let e = roots.check(&missing, Access::Write).unwrap_err();
-    // Windows resolves `..` by name first (so does opening the file there): then it's outside.
-    assert!(e.contains("parent traversal below a folder that doesn't exist") || e.contains("outside the write root"), "{e}");
+    assert!(e.contains("outside the write root"), "`..` below a folder that doesn't exist: {e}");
     // The tests' working directory is the crate's folder: not inside the roots.
     assert!(roots.check("a.glyphs", Access::Read).unwrap_err().contains("outside the read root"));
     assert!(roots.check("", Access::Read).unwrap_err().contains("path is empty"));
@@ -96,7 +95,7 @@ fn links_are_followed_before_comparing() {
     assert!(e.contains("outside the write root"), "a folder link out: {e}");
     assert!(made(&base.join("outside/gone.ttf"), &base.join("out/dangling.ttf")));
     let e = roots.check(&s(base.join("out/dangling.ttf")), Access::Write).unwrap_err();
-    assert!(e.contains("a link that leads nowhere"), "writing would create the file outside: {e}");
+    assert!(e.contains("outside the write root"), "writing would create the file outside: {e}");
     // A link to a folder inside the root stays inside.
     assert!(made(&base.join("in/sub"), &base.join("in/alias")));
     assert_eq!(roots.check(&s(base.join("in/alias/x.glyphs")), Access::Read), Ok(()));
@@ -104,6 +103,86 @@ fn links_are_followed_before_comparing() {
     assert!(made(&base.join("in"), &base.join("in-link")));
     let linked = AutomationRoots::new(Some(&base.join("in-link")), None).unwrap().unwrap();
     assert_eq!(linked.check(&s(base.join("in/a.glyphs")), Access::Read), Ok(()));
+    let _ = std::fs::remove_dir_all(base);
+}
+
+/// The refusal of a path outside, or behind a link that leads there, is the same whatever stands at it.
+#[cfg(unix)]
+#[test]
+fn a_refusal_does_not_tell_what_is_outside() {
+    use std::os::unix::fs::symlink;
+    let (base, roots) = folders("untold");
+    let away = base.join("outside/away");
+    symlink(&away, base.join("in/link")).unwrap();
+    symlink(&away, base.join("out/link")).unwrap();
+    let states: [&dyn Fn(); 6] = [
+        &|| {},
+        &|| std::fs::write(&away, "x").unwrap(),
+        &|| std::fs::create_dir(&away).unwrap(),
+        &|| symlink(base.join("outside/secret.glyphs"), &away).unwrap(),
+        &|| symlink(base.join("outside/gone"), &away).unwrap(),
+        &|| symlink(&away, &away).unwrap(),
+    ];
+    let paths = ["outside/away", "outside/away/x.fea", "outside/away/../x.fea", "in/link", "in/link/x.fea", "in/link/../x.fea"];
+    let told = || -> Vec<_> {
+        let ask = |path: &&str| [Access::Read, Access::Write].map(|access| roots.check(&s(base.join(path)), access).unwrap_err());
+        paths.iter().chain(&["out/link", "out/link/x.fea"]).map(ask).collect()
+    };
+    let nothing = told();
+    for (i, put) in states.into_iter().enumerate() {
+        put();
+        assert_eq!(told(), nothing, "state {i}");
+        let _ = std::fs::remove_dir(&away).or_else(|_| std::fs::remove_file(&away));
+    }
+    let _ = std::fs::remove_dir_all(base);
+}
+
+/// A path that comes back into the root through `..` tells nothing of the folders outside it names.
+#[cfg(unix)]
+#[test]
+fn a_way_back_into_the_root_does_not_tell_what_is_outside() {
+    use std::os::unix::fs::symlink;
+    let (base, roots) = folders("way-back");
+    let base = base.canonicalize().unwrap();
+    std::fs::create_dir_all(base.join("in/deep/er")).unwrap();
+    symlink(base.join("in/deep/er"), base.join("in/alias")).unwrap();
+    symlink(base.join("outside"), base.join("in/out")).unwrap();
+    let check = |path: &str| roots.check(&format!("{}/{path}", base.display()), Access::Read);
+    let away = base.join("away");
+    let states: [&dyn Fn(); 7] = [
+        &|| {},
+        &|| std::fs::write(&away, "x").unwrap(),
+        &|| std::fs::create_dir(&away).unwrap(),
+        &|| symlink(base.join("outside"), &away).unwrap(),
+        &|| symlink(&base, &away).unwrap(),
+        &|| symlink(base.join("in"), &away).unwrap(),
+        &|| symlink(base.join("gone"), &away).unwrap(),
+    ];
+    let name = base.file_name().unwrap().to_str().unwrap();
+    let through = ["away/../in/a.glyphs".to_string(), "in/../away/../in/a.glyphs".into(), format!("away/../{name}/in/a.glyphs")];
+    for (i, put) in states.into_iter().enumerate() {
+        put();
+        for path in &through {
+            // A link into the root is a name of the root itself, as `in-link` is one a person may give for it.
+            let refused = check(path).is_err_and(|e| e.contains("outside the read root"));
+            assert!(refused || i == 5, "state {i}: {path}");
+        }
+        let _ = std::fs::remove_dir(&away).or_else(|_| std::fs::remove_file(&away));
+    }
+    assert!(check("in/out/../in/a.glyphs").is_err(), "a link out, and back");
+    // What stays inside, and what climbs from folders that are there for certain.
+    std::fs::write(base.join("in/deep/x.fea"), "x").unwrap();
+    for path in ["in/sub/../a.glyphs", "in/../in/a.glyphs", "in/sub/../../in/sub/../a.glyphs", "in/alias/../x.fea"] {
+        assert_eq!(check(path), Ok(()), "{path}");
+    }
+    // From a folder of the one root into the other: beside it, and inside it.
+    let write = |roots: &AutomationRoots, path: &str| roots.check(&format!("{}/{path}", base.display()), Access::Write);
+    assert_eq!((write(&roots, "in/sub/../../out/x.ttf"), check("out/../in/a.glyphs")), (Ok(()), Ok(())));
+    let nested = AutomationRoots::new(Some(&base.join("in")), Some(&base.join("in/deep"))).unwrap().unwrap();
+    assert_eq!(write(&nested, "in/sub/../deep/x.ttf"), Ok(()));
+    assert!(write(&nested, "outside/../in/deep/x.ttf").is_err());
+    let up = "../".repeat(std::env::current_dir().unwrap().components().count());
+    assert_eq!(roots.check(&format!("{up}{}/in/a.glyphs", base.strip_prefix("/").unwrap().display()), Access::Read), Ok(()));
     let _ = std::fs::remove_dir_all(base);
 }
 

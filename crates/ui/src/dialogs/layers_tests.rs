@@ -64,9 +64,11 @@ fn assign_background_takes_an_open_document_and_asks_for_unmatched_masters() {
     assert_eq!(background(&app), 0, "nothing changed yet");
     let asking = call(&mut app, "ui.dialog.inspect", json!({}));
     assert_eq!(asking["dialog"], "dialog.assignBackgroundMasters");
+    assert_eq!(app.status, "", "nothing is done before the masters are chosen");
 
     call(&mut app, "ui.dialog.set", json!({"field": format!("master:{first}"), "value": "src2"}));
     let done = call(&mut app, "ui.dialog.confirm", json!({}));
+    assert_ne!(app.status, "", "the answer says how it ended");
     assert_eq!(done["result"]["glyphs"], json!(["A"]), "{done}");
     assert_eq!(background(&app), 1, "the outlines of the chosen master");
 }

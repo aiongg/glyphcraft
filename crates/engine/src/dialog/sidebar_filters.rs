@@ -222,6 +222,9 @@ fn folder_given(s: &Session, p: &Map<String, Value>) -> Result<Map<String, Value
     let mut out = p.clone();
     if let Some(filter) = p.get("filter") {
         let stored = stored_filter(s, filter, "folder")?;
+        if !matches!(stored, Filter::Folder { .. }) {
+            return Err(format!("`{}` is not a folder", path_of(filter).unwrap_or_default().join("/")));
+        }
         out.entry("name").or_insert_with(|| json!(stored.name()));
     }
     Ok(out)

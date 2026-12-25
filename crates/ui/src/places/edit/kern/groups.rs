@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 
 use super::reading::free_forms;
 use super::values;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::properties::p28_groups::Pick;
 use crate::places::shared::doc::Doc;
@@ -326,9 +327,9 @@ pub fn along(view: &View, families: &Families, side: GroupSide, glyphs: &[Arc<st
 craft::ui::words! {
     /// What the window says of groups that lost their last glyph.
     pub struct GoneWords {
-        one: "glyphcraftKernGroups.goneOne" = "Group {group} is gone, with its 1 pair. Undo brings them back.";
-        many: "glyphcraftKernGroups.goneMany" = "Group {group} is gone, with its {count} pairs. Undo brings them back.";
-        groups: "glyphcraftKernGroups.goneGroups" = "{groups} groups are gone, with {count} pairs. Undo brings them back.";
+        one: count "glyphcraftKernGroups.goneOne" =
+            "Group {group} is gone, with its {n} pair. Undo brings them back." | "Group {group} is gone, with its {n} pairs. Undo brings them back.";
+        groups: template "glyphcraftKernGroups.goneGroups" = "{groups} groups are gone, with {count} pairs. Undo brings them back.";
     }
 }
 
@@ -364,12 +365,11 @@ impl Gone {
         (!pairs.is_empty()).then(|| Gone { groups: groups.into_iter().collect(), pairs: pairs.len() })
     }
 
-    pub fn told(&self, words: &GoneWords) -> String {
-        let pairs = self.pairs.to_string();
+    pub fn told(&self, words: &GoneWords, t: &Tongue) -> String {
+        let pairs = t.count(self.pairs);
         match self.groups.as_slice() {
-            [group] if self.pairs == 1 => super::fill(words.one.as_str(), "group", group),
-            [group] => super::fill(&super::fill(words.many.as_str(), "count", &pairs), "group", group),
-            groups => super::fill(&super::fill(words.groups.as_str(), "groups", &groups.len().to_string()), "count", &pairs),
+            [group] => super::fill(&words.one.text(self.pairs as u64, &pairs), "group", group),
+            groups => words.groups.fill(&[("groups", &t.count(groups.len())), ("count", &pairs)]),
         }
     }
 }

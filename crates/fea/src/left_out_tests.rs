@@ -388,11 +388,11 @@ fn a_language_keeps_the_record_its_text_is_shaped_with() {
         let mut out = String::new();
         let mut from = 0;
         for (range, with) in cut.edits.iter().flat_map(|(_, edits)| edits) {
-            out += &code[from..range.start];
+            out += code.get(from..range.start).unwrap();
             out += with;
             from = range.end;
         }
-        (out + &code[from..]).split_whitespace().collect::<Vec<_>>().join(" ")
+        (out + code.get(from..).unwrap()).split_whitespace().collect::<Vec<_>>().join(" ")
     };
     let liga = "languagesystem latn dflt; feature liga { sub f i by c; } liga;";
     for (code, want) in [

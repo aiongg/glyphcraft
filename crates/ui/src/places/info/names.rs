@@ -10,9 +10,11 @@ use glyphcraft_model::{DEFAULT_LANGUAGE, Font, Instance, LANGUAGES, Properties, 
 use serde_json::{Value, json};
 
 use super::fields::{self, Fields};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
-use crate::places::kit;
 use crate::places::kit::panel::{self, Button, Choice, List, Section, Text};
+use crate::places::kit::{self, Way};
 use crate::places::release::work::Desk;
 use crate::places::tokens::{Look, font, part};
 
@@ -108,7 +110,7 @@ pub fn open(cx: &PlaceCx<'_>, names: Option<&[Named]>, words: &NamesWords) -> Op
         return Some(words.unnamed.as_str().to_string());
     }
     let open = names.unwrap_or_default().iter().filter(|n| !n.shares.is_empty() || n.error.is_some()).count();
-    (open > 0).then(|| words.open.fill(&[("n", open.to_string().as_str())]))
+    (open > 0).then(|| words.open.fill(&[("n", cx.app.tongue.count(open).as_str())]))
 }
 
 /// What the page remembers.
@@ -127,8 +129,8 @@ fn text_in<'a>(properties: &'a Properties, key: &str, tag: &str) -> Option<&'a s
 }
 
 /// The languages names can be given in, by their tags: those the font has names in first, then the ones most people use,
-/// then the others by name.
-fn languages(font: &Font, usual: impl Fn(&str) -> Option<usize>) -> Vec<(&'static str, String)> {
+/// then the others by name. The names are in the language of `t`; `usual` takes the English one.
+fn languages(t: &Tongue, font: &Font, usual: impl Fn(&str) -> Option<usize>) -> Vec<(&'static str, String)> {
     let lists = std::iter::once(&font.info.properties).chain(font.instances.iter().map(|i| &i.properties));
     let mut held: Vec<&str> = Vec::new();
     for property in lists.flat_map(|p| &p.0) {
@@ -138,9 +140,9 @@ fn languages(font: &Font, usual: impl Fn(&str) -> Option<usize>) -> Vec<(&'stati
     }
     // English is what every language gets.
     let tags = LANGUAGES.iter().map(|(tag, _)| *tag).filter(|tag| *tag != "ENG");
-    let mut out: Vec<(&'static str, String)> = tags.map(|tag| (tag, glyphcraft_engine::language_name(tag).unwrap_or(tag).to_string())).collect();
-    out.sort_by_cached_key(|(tag, name)| (!held.contains(tag), usual(name).unwrap_or(usize::MAX), name.clone()));
-    out
+    let mut out: Vec<(&'static str, &str)> = tags.map(|tag| (tag, glyphcraft_engine::language_name(tag).unwrap_or(tag))).collect();
+    out.sort_by_cached_key(|(tag, name)| (!held.contains(tag), usual(name).unwrap_or(usize::MAX), t.name(name).into_owned()));
+    out.into_iter().map(|(tag, name)| (tag, t.name(name).into_owned())).collect()
 }
 
 /// Writes `text` as the name `key` in the language `tag`, or takes the name away once it is empty.
@@ -210,7 +212,7 @@ fn family(ui: &mut Ui, cx: &mut PlaceCx<'_>, shown: &mut Shown, fields: &mut Fie
     let rect = panel::row(ui, words.postscript.as_str());
     Text::new(words.postscript.as_str(), Some(shared.unwrap_or_default())).off(true).show(ui, rect);
     let list = cx.language_list();
-    let all = languages(&doc.font, |name| list.usual_name(name));
+    let all = languages(&Tongue::of(ui), &doc.font, |name| list.usual_name(name));
     let every = Choice::new(None, words.every_language.as_str());
     let choices: Vec<Choice<Option<String>>> =
         std::iter::once(every).chain(all.into_iter().map(|(tag, name)| Choice::new(Some(tag.to_string()), name).note(tag))).collect();
@@ -222,8 +224,8 @@ fn family(ui: &mut Ui, cx: &mut PlaceCx<'_>, shown: &mut Shown, fields: &mut Fie
 }
 
 /// What is wrong with the names of a file, in a few words.
-pub fn fault(named: &Named, words: &NamesWords) -> Option<String> {
-    named.error.clone().or_else(|| {
+pub fn fault(t: &Tongue, named: &Named, words: &NamesWords) -> Option<String> {
+    named.error.as_deref().map(|why| plain_text::refusal(t, why, None)).or_else(|| {
         let (field, name) = named.shares.first()?;
         let words = match field.as_str() {
             "fileName" => &words.shares_file,
@@ -284,6 +286,7 @@ fn slants(font: &Font) -> bool {
 /// A row for every style: its name to type over, and the styles it is the bold and the italic one of.
 fn styles(ui: &mut Ui, cx: &mut PlaceCx<'_>, language: Option<&str>, fields: &mut Fields, names: &[Named], words: &NamesWords) {
     let look = Look::of(ui);
+    let t = Tongue::of(ui);
     let doc = Rc::clone(&cx.view.doc);
     let mut keys = vec![(Key::Bold, &words.bold_of, &words.bold)];
     if slants(&doc.font) {
@@ -292,12 +295,13 @@ fn styles(ui: &mut Ui, cx: &mut PlaceCx<'_>, language: Option<&str>, fields: &mu
     // The field of the name keeps half of the row.
     let wide = LINK.min(((ui.available_width() / 2.0) / keys.len() as f32 - part::M).max(0.0));
     let cells = |row: Rect| -> (Rect, Vec<Rect>) {
+        let way = Way::of(row);
         let left = row.right() - keys.len() as f32 * (wide + part::M);
         let lists = (0..keys.len()).map(|nth| {
             let x = left + part::M + nth as f32 * (wide + part::M);
-            Rect::from_min_size(pos2(x, row.top()), vec2(wide, row.height()))
+            way.rect(Rect::from_min_size(pos2(x, row.top()), vec2(wide, row.height())))
         });
-        (Rect::from_min_max(row.min, pos2(left, row.bottom())), lists.collect())
+        (way.rect(Rect::from_min_max(row.min, pos2(left, row.bottom()))), lists.collect())
     };
     let (title, heads) = cells(panel::one(ui));
     let head = |rect: Rect, words: &str| kit::lay_line(ui, rect.left_center(), words, font(part::TEXT), look.quiet, rect.width());
@@ -308,7 +312,7 @@ fn styles(ui: &mut Ui, cx: &mut PlaceCx<'_>, language: Option<&str>, fields: &mu
     for (index, style) in doc.font.instances.iter().enumerate().take(STYLES) {
         let row = panel::one(ui);
         let key = format!("style {index}");
-        let wrong = names.iter().find(|n| n.index == index).filter(|_| style.exports).and_then(|named| fault(named, words));
+        let wrong = names.iter().find(|n| n.index == index).filter(|_| style.exports).and_then(|named| fault(&t, named, words));
         if ui.is_rect_visible(row) {
             let (place, lists) = cells(row);
             {
@@ -360,6 +364,7 @@ mod tests {
     use serde_json::json;
 
     use super::{Key, for_all, languages, link, text_in};
+    use crate::app::tongue::Tongue;
 
     fn font() -> Font {
         let mut font = Font::new("Test");
@@ -372,7 +377,7 @@ mod tests {
     /// The languages the font has names in come first, then those the list of languages puts at the top.
     #[test]
     fn languages_with_names_come_first() {
-        let all = languages(&font(), |name| (name == "Greek").then_some(0));
+        let all = languages(&Tongue::default(), &font(), |name| (name == "Greek").then_some(0));
         let tags: Vec<&str> = all.iter().map(|(tag, _)| *tag).collect();
         assert_eq!(tags.first().copied(), Some("THA"));
         assert_eq!(all.get(1).map(|(_, name)| name.as_str()), Some("Greek"));

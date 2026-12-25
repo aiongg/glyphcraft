@@ -7,13 +7,13 @@ use std::collections::{HashMap, HashSet};
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::model::glyph_order;
 use serde_json::{Map, Value, json};
 
 use super::GlyphCraftApp;
 use super::models::ProjectCx;
-use super::notices;
+use super::notices::{self, Told, because, counted, of_command};
+use super::tongue::Tongue;
 
 /// Smallest and largest grid cell, in points (`fontView.setCellSize`).
 pub const MIN_CELL_SIZE: f64 = 16.0;
@@ -277,18 +277,18 @@ impl Column {
 craft::ui::words! {
     /// The status notices the app layer writes after a command.
     pub struct NoticeWords {
-        /// After Tidy up Paths or Round Coordinates, before the glyphs whose masters no longer interpolate.
-        incompatible: "glyphcraftNotice.incompatible" = "No longer compatible across masters";
-        /// Before the locked glyphs a command on several glyphs left out.
-        locked: "glyphcraftNotice.locked" = "Locked, left as they were";
-        /// After a command that added glyphs, each after a count.
-        added: "glyphcraftNotice.added" = "added";
-        replaced: "glyphcraftNotice.replaced" = "replaced";
-        existing: "glyphcraftNotice.existing" = "already in the font";
-        renamed: "glyphcraftNotice.renamed" = "renamed";
-        left_out: "glyphcraftNotice.leftOut" = "skipped";
-        /// Before the other forms that were made: the set that switches them on.
-        alternates: "glyphcraftNotice.alternates" = "Stylistic Set {set} ({feature})";
+        /// After Tidy up Paths or Round Coordinates: the glyphs whose masters no longer interpolate.
+        incompatible: template "glyphcraftNotice.incompatible" = "No longer compatible across masters: {names}";
+        /// The locked glyphs a command on several glyphs left out.
+        locked: template "glyphcraftNotice.locked" = "Locked, left as they were: {names}";
+        /// After a command that added glyphs.
+        added: count "glyphcraftNotice.added" = "{n} added" | "{n} added";
+        replaced: count "glyphcraftNotice.replaced" = "{n} replaced" | "{n} replaced";
+        existing: count "glyphcraftNotice.existing" = "{n} already in the font" | "{n} already in the font";
+        renamed: count "glyphcraftNotice.renamed" = "{n} renamed" | "{n} renamed";
+        left_out: count "glyphcraftNotice.leftOut" = "{n} skipped" | "{n} skipped";
+        /// The other forms that were made, after the set that switches them on.
+        alternates: template "glyphcraftNotice.alternates" = "Stylistic Set {set} ({feature}): {names}";
     }
 }
 
@@ -300,7 +300,7 @@ pub(super) const MAX_NOTICE_NAMES: usize = 20;
 
 /// The status message for `reply` of command `id`: the glyphs it left incompatible across masters, when there are
 /// any.
-pub fn incompatible_notice(id: &str, reply: &Value) -> Option<String> {
+pub fn incompatible_notice(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     if !REPORTS_INCOMPATIBLE.contains(&id) {
         return None;
     }
@@ -308,23 +308,22 @@ pub fn incompatible_notice(id: &str, reply: &Value) -> Option<String> {
     if names.is_empty() {
         return None;
     }
-    Some(listed(NoticeWords::english().incompatible.as_str(), &names))
+    Some(t.words::<NoticeWords>().incompatible.fill(&[("names", listed(&names).as_str())]))
 }
 
 /// `Stylistic Set 1 (ss01): O.ss01, A.ss01`: the forms Make an Alternate made and the feature that switches them on.
-fn alternates_notice(id: &str, reply: &Value) -> Option<String> {
+fn alternates_notice(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     let feature = reply.get("feature").and_then(Value::as_str).filter(|_| id == ALTERNATE)?;
     let names: Vec<&str> = reply.get("glyphs")?.as_array()?.iter().filter_map(Value::as_str).collect();
     let set = feature.trim_start_matches("ss").trim_start_matches('0');
-    let words = NoticeWords::english();
-    let what = words.alternates.as_str().replace("{set}", set).replace("{feature}", feature);
-    (!names.is_empty()).then(|| listed(&what, &names))
+    let names = (!names.is_empty()).then(|| listed(&names))?;
+    Some(t.words::<NoticeWords>().alternates.fill(&[("set", set), ("feature", feature), ("names", names.as_str())]))
 }
 
 /// [`incompatible_notice`] of `command`, or of the steps of a batch.
-fn incompatible_after(command: &CommandRef, reply: &Value) -> Option<String> {
+fn incompatible_after(t: &Tongue, command: &CommandRef, reply: &Value) -> Option<String> {
     if command.id != super::targets::BATCH {
-        return incompatible_notice(&command.id, reply);
+        return incompatible_notice(t, &command.id, reply);
     }
     let steps = command.params.get("steps").and_then(Value::as_array)?;
     let results = reply.get("results").and_then(Value::as_array)?;
@@ -338,21 +337,21 @@ fn incompatible_after(command: &CommandRef, reply: &Value) -> Option<String> {
         .filter_map(Value::as_str)
         .filter(|name| seen.insert(*name))
         .collect();
-    (!names.is_empty()).then(|| listed(NoticeWords::english().incompatible.as_str(), &names))
+    (!names.is_empty()).then(|| t.words::<NoticeWords>().incompatible.fill(&[("names", listed(&names).as_str())]))
 }
 
-/// `what: A, B`, with at most [`MAX_NOTICE_NAMES`] names.
-fn listed(what: &str, names: &[&str]) -> String {
+/// `A, B`, with at most [`MAX_NOTICE_NAMES`] names.
+fn listed(names: &[&str]) -> String {
     let mut list = names.iter().take(MAX_NOTICE_NAMES).copied().collect::<Vec<_>>().join(", ");
     if names.len() > MAX_NOTICE_NAMES {
         list.push_str(", …");
     }
-    format!("{what}: {list}")
+    list
 }
 
 /// The status message for `reply` of a command that ran on several glyphs: the locked ones among those it lists under
 /// `skipped`, as names or as objects with a `glyph`.
-pub(super) fn locked_notice(font: &glyphcraft_engine::model::Font, reply: &Value) -> Option<String> {
+pub(crate) fn locked_notice(t: &Tongue, font: &glyphcraft_engine::model::Font, reply: &Value) -> Option<String> {
     let batched = reply.get("results").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let skipped = std::iter::once(reply).chain(batched).filter_map(|r| r.get("skipped").and_then(Value::as_array)).flatten();
     let mut seen = HashSet::new();
@@ -360,7 +359,7 @@ pub(super) fn locked_notice(font: &glyphcraft_engine::model::Font, reply: &Value
         .filter_map(|entry| entry.as_str().or_else(|| entry.get("glyph").and_then(Value::as_str)))
         .filter(|name| font.glyph(name).is_some_and(|g| g.info.locked) && seen.insert(*name))
         .collect();
-    (!names.is_empty()).then(|| listed(NoticeWords::english().locked.as_str(), &names))
+    (!names.is_empty()).then(|| t.words::<NoticeWords>().locked.fill(&[("names", listed(&names).as_str())]))
 }
 
 const OUTLINES: &str = "file.importOutlines";
@@ -400,7 +399,7 @@ pub fn results(id: &str, reply: &Value) -> Vec<String> {
 
 /// `Add Glyphs: 3 added, 1 renamed, 2 skipped (reason)`: what a command that adds glyphs did; `None` for another
 /// command, for New Glyph (its one glyph shows selected) and when nothing happened.
-pub fn added_notice(id: &str, reply: &Value) -> Option<String> {
+pub fn added_notice(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     if !matches!(
         id,
         "glyph.addGlyphs"
@@ -415,7 +414,7 @@ pub fn added_notice(id: &str, reply: &Value) -> Option<String> {
     {
         return None;
     }
-    let words = NoticeWords::english();
+    let words = t.words::<NoticeWords>();
     let count = |key: &str| reply.get(key).and_then(Value::as_array).map_or(0, Vec::len);
     let added = match id {
         "glyph.duplicateGlyph" | "edit.paste" => count("glyphs"),
@@ -423,23 +422,23 @@ pub fn added_notice(id: &str, reply: &Value) -> Option<String> {
     };
     let changed = if id == "edit.pasteSpecial" { count("glyphs") } else { count("replaced") };
     let parts = [
-        (added, words.added.as_str()),
-        (changed, words.replaced.as_str()),
-        (count("renamed"), words.renamed.as_str()),
-        (count("existing"), words.existing.as_str()),
-        (count("skipped"), words.left_out.as_str()),
+        (added, &words.added),
+        (changed, &words.replaced),
+        (count("renamed"), &words.renamed),
+        (count("existing"), &words.existing),
+        (count("skipped"), &words.left_out),
     ];
-    let mut said: Vec<String> = parts.iter().filter(|(n, _)| *n > 0).map(|(n, word)| format!("{n} {word}")).collect();
+    let mut said: Vec<String> = parts.iter().filter(|(n, _)| *n > 0).map(|(n, word)| counted(t, word, *n)).collect();
     let reason = reply.get("skipped").and_then(Value::as_array).and_then(|l| l.first()).and_then(|s| s.get("reason")).and_then(Value::as_str);
     if let (Some(last), Some(reason)) = (said.last_mut(), reason) {
-        last.push_str(&format!(" ({reason})"));
+        *last = because(t, last, reason);
     }
     if said.is_empty() {
         return None;
     }
+    let said = said.join(", ");
     // The menu row says it in the submenu Import.
-    let label = if id == OUTLINES { "Import Outlines" } else { glyphcraft_engine::find_command(id).map_or(id, |spec| spec.label) };
-    Some(format!("{label}: {}", said.join(", ")))
+    Some(if id == OUTLINES { t.of_command(&t.name("Import Outlines"), &said) } else { of_command(t, id, &said) })
 }
 
 /// What `edit.selectAll`, `edit.deselectAll` and `edit.invertSelection` make of `selected` among the `visible` glyphs.
@@ -462,7 +461,7 @@ impl GlyphCraftApp {
 
     /// What follows engine command `command` that returned `reply`: a new glyph becomes the Font View selection;
     /// returns the status notice the reply calls for.
-    pub(super) fn after_command(&mut self, command: &CommandRef, reply: &Value) -> Option<String> {
+    pub(super) fn after_command(&mut self, command: &CommandRef, reply: &Value) -> Option<Told> {
         // A refused value waits for a new one, Escape or another selection.
         if self.view.font_view.draft.take_if(|d| d.error.is_none()).is_some() {
             self.view_revision += 1;
@@ -474,15 +473,16 @@ impl GlyphCraftApp {
             }
             self.select_and_reveal(made);
         }
-        let added = || {
-            let added = added_notice(&command.id, reply).or_else(|| alternates_notice(&command.id, reply))?;
+        let font = self.session.font().ok();
+        let added = |t: &Tongue| {
+            let added = added_notice(t, &command.id, reply).or_else(|| alternates_notice(t, &command.id, reply))?;
             // What a save in the document's format would lose is said too.
-            Some(match notices::notice(&command.id, reply) {
+            Some(match notices::written(t, font, &command.id, reply) {
                 Some(warning) => format!("{added} · {warning}"),
                 None => added,
             })
         };
-        incompatible_after(command, reply).or_else(added)
+        Told::of(&self.tongue, |t| incompatible_after(t, command, reply).or_else(|| added(t)))
     }
 
     /// What follows an engine command that failed: the List View value it was to set stays in its cell with `error`.

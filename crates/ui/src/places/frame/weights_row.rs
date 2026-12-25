@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align, Align2, Galley, Id, Painter, Rect, ScrollArea, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use glyphcraft_model::{Font, axes};
 use serde_json::json;
@@ -19,6 +19,7 @@ use crate::app::GlyphCraftApp;
 use crate::places::edit::missing::MissingWords;
 use crate::places::kit::controls::shortcut;
 use crate::places::kit::text::lay_in;
+use crate::places::kit::way::{self, Way};
 use crate::places::kit::{Icon, icon, icon_button, lay, part, press_on};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::{Line, Stage};
@@ -26,7 +27,7 @@ use crate::places::shared::missing;
 use crate::places::shared::part_names::PartWords;
 use crate::places::shared::weights::{self, APART, Weight};
 use crate::places::tokens::{Look, font, gap, size};
-use crate::places::weights::{WeightsWords, add, fill, names};
+use crate::places::weights::{WeightsWords, add, names};
 use crate::places::{Place, PlaceCx, edit};
 
 /// The least room of a stop at the usual size of words, and the room that is asked for it; more stops than fit scroll with
@@ -139,8 +140,10 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     let to = places.with(app, second, |made, cx| {
         let tools = Rect::from_min_max(pos2((row.right() - TOOLS).max(row.left()), row.top() + 1.0), row.max);
         let at = made.drawn_at(cx);
-        let area = Rect::from_min_max(pos2(row.left(), row.top() + 1.0), pos2(tools.left(), row.bottom()));
-        let to = strip(ui, area, &bad, at.as_deref(), &*made, cx);
+        let room = Rect::from_min_max(pos2(row.left(), row.top() + 1.0), pos2(tools.left(), row.bottom()));
+        let (room, tools) = (Way::of(row).rect(room), Way::of(row).rect(tools));
+        // An axis runs to the right in every language, and so do the weights on it.
+        let to = way::as_it_is(|| strip(ui, room, &bad, at.as_deref(), &*made, cx));
         let below = add_style(ui, tools, cx);
         let swept = animate(ui, below, cx, to.is_some());
         to.or(swept).map(|to| (to, at))
@@ -173,6 +176,8 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     {
         *slot = v;
         places.stand(app, second, &location);
+        // The canvas is drawn after the row, at the new place.
+        places.store.follow(&mut app.session, places.held_places());
         ui.ctx().request_repaint();
     }
 }
@@ -424,7 +429,7 @@ fn around(painter: &Painter, cell: Rect, stroke: Stroke) {
 }
 
 /// The command that makes the held place a style; `None` where one is, and in a font without axes.
-fn style_here(doc: &Doc, held: &Weight, words: &WeightsWords) -> Option<CommandRef> {
+fn style_here(doc: &Doc, held: &Weight) -> Option<CommandRef> {
     let font = &doc.font;
     let here = |location: &[f64]| held.location.iter().enumerate().all(|(i, v)| (axes::design_value(location, i) - v).abs() < APART);
     if font.axes.is_empty() || font.instances.iter().any(|style| style.kind.is_none() && here(&style.location)) {
@@ -438,20 +443,19 @@ fn style_here(doc: &Doc, held: &Weight, words: &WeightsWords) -> Option<CommandR
     if steps.is_empty() || held.drawn.is_none() {
         steps.extend(add::named_style(font, &name, add::places(font, &held.location), class.round()));
     }
-    let label = fill(words.add_step.as_str(), "name", &name);
+    let label = craft::i18n::fmt_plain(WeightsWords::english().add_step.as_str(), &[("name", &name)]);
     Some(CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps })))
 }
 
 /// The command that makes the held place a style, for a button elsewhere; `None` where it is one.
-pub fn new_style(ui: &Ui, cx: &PlaceCx<'_>) -> Option<CommandRef> {
-    let words = Env::of(ui).words::<WeightsWords>();
-    cx.view.weight().and_then(|held| style_here(&cx.view.doc, held, &words))
+pub fn new_style(cx: &PlaceCx<'_>) -> Option<CommandRef> {
+    cx.view.weight().and_then(|held| style_here(&cx.view.doc, held))
 }
 
 /// The button at the right end that makes a style of the held weight. Gives the room under it.
 fn add_style(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>) -> Rect {
     let frame = Env::of(ui).words::<FrameWords>();
-    let command = new_style(ui, cx);
+    let command = new_style(cx);
     let inside = Rect::from_min_max(pos2(rect.left(), (rect.top() + TOP).min(rect.bottom())), rect.max);
     let pressed = part(ui, inside, (cx.slot, "axes tools"), egui::Layout::top_down(Align::Center), |ui| {
         icon_button(ui, Icon::Plus, frame.add_style.as_str(), "", None, command.is_some()).clicked()

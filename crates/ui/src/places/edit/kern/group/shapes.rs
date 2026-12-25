@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align, Layout, Rect, ScrollArea, Ui, UiBuilder, pos2, vec2};
 use serde_json::{Value, json};
 
@@ -12,11 +12,12 @@ use super::super::Kern;
 use super::super::groups::{Families, along, from_shapes};
 use super::super::reading::has_own_shape;
 use super::{GroupWords, Open, Page, by_letter, count};
+use crate::app::plain_text;
 use crate::dialogs::windows;
 use crate::places::PlaceCx;
 use crate::places::glyphs::dialog;
 use crate::places::kit::panel::{self, Button, DialogPress, Number, Section, Segment, Slider, Strip, StripPick, Turn};
-use crate::places::kit::{self, say};
+use crate::places::kit::{self, Way, say};
 use crate::places::properties::p28_groups::{ALIKE, Both, Group, group_side, picture};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
@@ -56,8 +57,7 @@ craft::ui::words! {
         only: "glyphcraftShapeKernGroups.only" = "Only glyphs without group";
         /// The check of a group.
         create: "glyphcraftShapeKernGroups.create" = "Create Group";
-        create_all: "glyphcraftShapeKernGroups.createAll" = "Create {count} Groups";
-        create_one: "glyphcraftShapeKernGroups.createOne" = "Create 1 Group";
+        create_all: count "glyphcraftShapeKernGroups.createAll" = "Create {n} Group" | "Create {n} Groups";
         none: "glyphcraftShapeKernGroups.none" = "No Similar Shapes";
     }
 }
@@ -247,9 +247,11 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, mut state: Box<Shaping>, cx: &m
     let (view, ink, all) = (cx.view.clone(), cx.ink, page.groups.all(cx));
     let chosen = state.chosen();
     let glyphs: usize = chosen.iter().map(Vec::len).sum();
-    let main = match chosen.len() {
-        1 => own.create_one.as_str().to_string(),
-        many => super::super::fill(own.create_all.as_str(), "count", &many.to_string()),
+    let t = &cx.app.tongue;
+    let main = own.create_all.text(chosen.len() as u64, &t.count(chosen.len()));
+    let beside = match state.refused.as_deref() {
+        Some(why) => plain_text::refusal(t, why, Some(&view.doc.font)),
+        None => count(t, words, glyphs),
     };
     let off = chosen.is_empty() || state.waits;
     let window = ui.ctx().content_rect().size() - vec2(AROUND[0], AROUND[1]);
@@ -264,13 +266,15 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, mut state: Box<Shaping>, cx: &m
         let over = Rect::from_min_max(whole.min + vec2(0.0, 1.0), whole.max);
         let how = Rect::from_min_max(over.min, pos2(over.left() + HOW.min(over.width() / 2.0), over.bottom()));
         let list = Rect::from_min_max(pos2(how.right() + 1.0, over.top()), over.max);
-        ui.painter().vline(how.right() + 0.5, over.y_range(), look.rule());
+        let way = Way::of(whole);
+        ui.painter().vline(way.x(how.right() + 0.5), over.y_range(), look.rule());
+        let [how, list] = [how, list].map(|at| way.rect(at));
         ui.painter().rect_filled(list, 0.0, look.paper);
         kit::part(ui, how, "shapes how", Layout::top_down(Align::Min), |ui| state.how(ui, &view, words, &own, &mut done));
         kit::part(ui, list, "shapes list", Layout::top_down(Align::Min), |ui| state.list(ui, (&view, ink), &all, (words, &own), &mut done));
         let foot = ui.cursor().top();
         done.press = panel::dialog_foot(ui, None, Button::new(words.cancel.as_str()), Button::new(&main).off(off));
-        dialog::beside_buttons(ui, foot, state.refused.as_deref().unwrap_or(&count(words, glyphs)));
+        dialog::beside_buttons(ui, foot, &beside);
         done
     });
     let done = done.unwrap_or_default();
@@ -282,7 +286,7 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, mut state: Box<Shaping>, cx: &m
         if let Some(first) = chosen.first().and_then(|glyphs| glyphs.first()) {
             page.want_after(first, cx);
         }
-        if let Some(change) = from_shapes(&view, group_side(state.side), &chosen, words.shaped.as_str()) {
+        if let Some(change) = from_shapes(&view, group_side(state.side), &chosen, GroupWords::english().shaped.as_str()) {
             change.make(cx);
         }
         return None;
@@ -327,7 +331,7 @@ impl Shaping {
         Section::bare(ui, "kern.groups.how", |ui| {
             let rect = panel::one(ui);
             let sides = [Segment::words(Side::Left, words.left_side.as_str()), Segment::words(Side::Right, words.right_side.as_str())];
-            done.side = panel::segments(ui, rect, Some(self.side), &sides);
+            done.side = kit::way::as_it_is(|| panel::segments(ui, rect, Some(self.side), &sides));
             panel::over_list(ui, own.allowed.as_str(), "");
             let [least, largest] = ALLOWED.map(|share| (share * view.em() / step(view)).round() * step(view));
             let number = Number::new(own.allowed.as_str(), Some(self.slides)).range(least..=largest).step(step(view)).decimals(1);
@@ -343,7 +347,8 @@ impl Shaping {
         if self.offered.is_empty() {
             if !self.waits {
                 let at = ui.max_rect().min + vec2(part::DIALOG_SIDE, part::DIALOG_SIDE);
-                say(ui, at, egui::Align2::LEFT_TOP, own.none.as_str(), font(part::TEXT), look.quiet);
+                let way = Way::of(ui.max_rect());
+                say(ui, way.pos(at), way.anchor(egui::Align2::LEFT_TOP), own.none.as_str(), font(part::TEXT), look.quiet);
             }
             return;
         }
@@ -370,18 +375,20 @@ impl Shaping {
                     }
                     let row = Rect::from_min_size(room.min + vec2(0.0, top), vec2(room.width(), known.unwrap_or(ROW)));
                     let on = !self.off.contains(&one.lead);
-                    let left = row.left() + part::DIALOG_SIDE;
+                    let (way, left) = (Way::of(row), row.left() + part::DIALOG_SIDE);
                     let check = Rect::from_min_size(pos2(left, row.center().y - part::check() / 2.0), vec2(part::check(), part::check()));
+                    let check = way.rect(check);
                     if ui.push_id(("group", &one.lead), |ui| panel::check_at(ui, check, own.create.as_str(), Some(on), false)).inner.is_some() {
                         done.group = Some(Arc::clone(&one.lead));
                     }
-                    let lead = Rect::from_min_size(pos2(check.right() + part::M, row.top()), vec2(LEAD, row.height()));
-                    picture(ui, view, ink, &one.lead, (lead, LETTER));
+                    let lead = Rect::from_min_size(pos2(left + part::check() + part::M, row.top()), vec2(LEAD, row.height()));
+                    picture(ui, view, ink, &one.lead, (way.rect(lead), LETTER));
 
                     let from = pos2(lead.right() + part::L, row.top() + part::S);
                     let strip = vec2((row.right() - COUNT - part::L - from.x).max(2.0 * part::STRIP_LEAST), DEEP);
                     let strip = Rect::from_min_size(from, strip);
-                    let builder = UiBuilder::new().max_rect(strip).layout(Layout::top_down(Align::Min)).id_salt(("glyphs", &one.lead));
+                    let down = kit::way::layout(Layout::top_down(Align::Min));
+                    let builder = UiBuilder::new().max_rect(way.rect(strip)).layout(down).id_salt(("glyphs", &one.lead));
                     let mut child = ui.new_child(builder);
                     if !on {
                         child.multiply_opacity(part::OFF);
@@ -391,8 +398,8 @@ impl Shaping {
                         done.glyph = Some(name);
                     }
                     let high = (child.min_rect().height() + 2.0 * part::S).max(ROW);
-                    let end = pos2(row.right() - part::L, row.center().y);
-                    say(ui, end, egui::Align2::RIGHT_CENTER, &self.taken(&one.glyphs).to_string(), font(part::TEXT), look.quiet);
+                    let end = way.pos(pos2(row.right() - part::L, row.center().y));
+                    say(ui, end, way.anchor(egui::Align2::RIGHT_CENTER), &self.taken(&one.glyphs).to_string(), font(part::TEXT), look.quiet);
                     ui.painter().hline(room.x_range(), room.top() + top + high - 0.5, look.rule());
                     if known.is_none_or(|known| (known - high).abs() > 0.5) {
                         ui.ctx().request_repaint();

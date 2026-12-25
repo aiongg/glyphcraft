@@ -111,6 +111,8 @@ pub struct Press {
     pub text: Option<char>,
     /// It came in the window of a panel: nothing in the main window heard it, whatever has the keyboard there.
     pub handed: bool,
+    /// With `handed`: a control in that window had the keyboard, and may have a use for the key.
+    pub control: bool,
 }
 
 /// A place: one instance per slot of the window. Every method has a default, so a place says only what it has.
@@ -573,12 +575,13 @@ impl PlaceCx<'_> {
 
     /// Begins a change that is shown while it is made: any number of [`PlaceCx::preview`], then [`PlaceCx::commit`] or
     /// [`PlaceCx::cancel`]. Each preview starts from the font as it was at the beginning, so it states the whole change.
-    /// Whatever else happens to the font, the letter, the weight or the window commits it first ([`Place::settle`]).
+    /// Whatever else happens to the font, the letter, the weight or the window commits it first ([`Place::settle`]). `label` is
+    /// the English name of the undo step.
     pub fn begin(&mut self, label: &str) {
         self.end();
         *self.change = Some(self.slot);
         self.ended = false;
-        self.app.sent.push(Msg::Change(Preview::Begin(label.to_string())));
+        self.app.sent.push(Msg::Change(Preview::Begin(craft::i18n::strip_isolates(label))));
     }
 
     /// Shows the change as `command` makes it. Nothing happens once the change ended.
@@ -843,7 +846,7 @@ pub(crate) fn put(object: &mut Value, key: &str, value: impl Into<Value>) {
 pub fn inset<R>(ui: &mut Ui, side: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     let room = ui.available_rect_before_wrap();
     let rect = Rect::from_min_max(egui::pos2(room.left() + side, room.top()), egui::pos2(room.right() - side, room.bottom()));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(kit::way::layout(egui::Layout::top_down(egui::Align::Min))));
     child.spacing_mut().item_spacing = egui::Vec2::ZERO;
     let out = add(&mut child);
     let used = child.min_rect().height();
@@ -851,6 +854,8 @@ pub fn inset<R>(ui: &mut Ui, side: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     out
 }
 
+#[cfg(test)]
+mod from_right_tests;
 #[cfg(test)]
 pub(crate) mod panels_tests;
 #[cfg(test)]

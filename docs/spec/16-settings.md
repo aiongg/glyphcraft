@@ -18,6 +18,51 @@ Source: Glyphs 4 Handbook, chapter "Settings". Inventory: `spec/inventory/16-set
   whole screen: the sections in order, and each preference's label, help line, group and order. It marks the preference that
   takes a restart and the ones stored without effect.
 
+### Settings in the window with places
+
+The window with places has its own Settings window (`crates/ui/src/dialogs/prefs/`); it reads and writes the same
+settings. The window without places keeps the one above.
+
+- 760 × 620. A search field and the list of sections at the left, the section at the right, Cancel and OK below. Below
+  640 points wide the list is a field at the top.
+- Sections: General, Theme, Appearance, Canvas, Editing, Export, Keyboard Shortcuts; Sample Texts, Word Lists,
+  Languages; Device Preview, Extensions. `app.settings {section}` takes `theme` and `canvas` here too.
+- A change applies at once. OK keeps the changes; Cancel, Escape and the close box put everything back.
+- Escape while one types leaves the field, and the next one is Cancel. During a drag of a slider, a number or a colour it
+  gives up the drag: what the row writes is stored as it was before, and a setting nobody set is unset again.
+- A row whose value differs from its default has Reset beside it, and the sign beside the section's title resets the
+  section. The two sets of themes have no Reset of their own: one picks another, or resets the section. In Keyboard
+  Shortcuts a command's default is taken back from another command that has it by now, and a line under the table names
+  that command until the next change of a shortcut.
+- Search finds rows by title, group, section and keywords, in the window's language and in English. A section that holds a
+  list is found as one row that opens it. The search of the window leads to the same sections and rows, by the names of the
+  window without places too.
+- `settings.editShortcuts` while this window is open shows its section Keyboard Shortcuts, at the command it names.
+- Files compressed above another size than the ones offered show it in MB, KB or bytes; Slow drag and Sidebearings show the
+  decimals that are stored.
+- Theme holds mode, contrast, which apps the choice is for, the themes as pictures (one for light, one for dark) and
+  import. Appearance holds text size, control spacing and motion. While Paper in dark mode is on, the themes for light
+  show in mode Dark too: they colour the paper there.
+- Sample Texts, Word Lists and Languages: the list at the left, its signs below it (add; bring back and remove), what the
+  shown one holds at the right. Up and Down on a row pick the one beside it. More Languages is the last row of the
+  languages.
+- Canvas holds node size, one opacity for guides and hints, marks at the selected anchor, Paper in dark mode and seven
+  colours: Canvas, Outline, Corner nodes, Smooth nodes, Height lines, Background, Other layers. A colour field and the
+  drawing (beside the fields where there is room, else below them) show what Edit draws with, for light and for dark; Reset takes the choice away for light and dark together.
+- The height lines show with `appearance.guideOpacity.metricLines`. A colour picked for them is drawn as picked: the opacity
+  goes into the colours of both sets and its setting is cleared. Reset clears it too, and is offered for it alone.
+- Guides and hints writes `appearance.guideOpacity` and clears its values for local guides, global guides and hint
+  bands.
+- Paper in dark mode writes both `appearance.alwaysLightModeEditView` and `…FontView`; neither choice is marked while
+  they differ. It keeps the middle of Edit and of Glyphs light under a dark window: the paper and what is drawn on it, in
+  the theme chosen for light, or in GlyphCraft's own light look where that theme has no light side. Menus, popovers and
+  dialogs opened there stay as dark as the window.
+- General ends with New window design while the window without places exists. It shows the window that is up, takes effect
+  with OK and has no Reset.
+- Not in this window: Display Unicode Value and Power Nudge (they stand in Glyphs' display options and the Path menu),
+  Text View Width, the opacity of each kind of line, the colours of alignment zones and of the old Kerning window, and
+  the settings stored without effect.
+
 ## Updates
 
 | Item | Id | Notes |
@@ -71,12 +116,12 @@ before the settings existed, the same for light and dark, except the dark canvas
 the dark foreground stroke (`#e6e6e6`). The canvas tokens (`crates/ui/src/canvas/tokens.rs`) read
 the set for the appearance content is drawn in, and scale node, handle, anchor and Extra Node
 sizes by the `appearance.handleSize` step (0.75, 1 and 1.5). `appearance.guideOpacity` (a number
-from 0 to 100) fades metric lines, zones, guides and hint bands. Each of those item types also has
-a setting of its own: `appearance.guideOpacity.metricLines`, `.zones`, `.localGuides`,
-`.globalGuides` and `.hintBands`. One that was never set reads as `appearance.guideOpacity`, so a
-settings file holding only the shared value gives five equal values; `null` returns it to the
-shared value. `view.getDisplayOptions` reports the five under `guideOpacity`. The canvas still
-paints by the shared value alone.
+from 0 to 100) fades zones, guides and hint bands. Those item types and the metric lines also have
+a setting of their own: `appearance.guideOpacity.metricLines`, `.zones`, `.localGuides`,
+`.globalGuides` and `.hintBands`. `.metricLines` is 100 until set, and the shared value does not
+fade the metric lines. One of the other four that was never set reads as `appearance.guideOpacity`;
+`null` returns it to the shared value. `view.getDisplayOptions` reports the five under
+`guideOpacity`. The canvas paints the metric lines by their own value and the rest by the shared one.
 
 `appearance.resolve {view, dark?, master?}` gives the colours, canvas, handle size and guide
 opacities a view is drawn with, by the rules below and the master's background parameters.
@@ -102,13 +147,14 @@ default and leaves the other Appearance settings as they are.
 |---|---|---|
 | Keep Glyph Names from Imported Files | `user.keepGlyphNamesFromImportedFiles` | opened files keep their glyph names instead of being renamed to the default scheme; in GlyphCraft this is about compiled fonts, since a UFO or designspace always keeps its names |
 | Disable Automatic Alignment for Imported Files | `user.disableAutomaticAlignmentForImportedFiles` | components of imported fonts are not auto-aligned |
+| Language | `user.language` | GlyphCraft's own: the language of the window, `system` or a code such as `de`; it changes at once |
 | Disable Localization | `user.disableLocalization` | UI stays English; needs a restart |
 | Use Versions | `user.useVersions` | system versioned saving: autosave on close, browsable history; off avoids writes on open/close |
 | Send Crash Reports | `user.sendCrashReports` | send diagnostics after a crash |
 | name, email | `user.crashReportName`, `user.crashReportEmail` | contact details attached to crash reports |
 
 GlyphCraft stores Disable Localization, Send Crash Reports and the two contact fields without
-effect: there are no translations and no crash-report service. The window has no control for the crash-report
+effect: Language has English, and there is no crash-report service. The window has no control for the crash-report
 settings; a line says that reports are saved on this computer and nothing is sent.
 
 Use Versions works as follows. Each save of a document that has a file first keeps what the file

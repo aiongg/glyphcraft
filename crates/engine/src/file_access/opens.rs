@@ -30,6 +30,7 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("engine/src/recovery/store.rs", 14, OWN),
     ("engine/src/settings_file.rs", 4, OWN),
     ("engine/src/versions.rs", 5, OWN),
+    ("ui/src/app/tongue.rs", 1, "the catalog named on the command line (`--language-file`), which no request reaches"),
 ];
 
 const OPENS: &[&str] = &[

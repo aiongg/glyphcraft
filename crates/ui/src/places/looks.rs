@@ -18,6 +18,10 @@ use super::tokens::{DARK, LIGHT, Look};
 const LETTERS: f64 = 7.0;
 /// The least contrast of the letters of a weight nobody drew: lighter, but still a shape to judge.
 const BETWEEN: f64 = 3.0;
+/// The shades of the height lines between the paper and the letters: the first that has [`ON_PANE`] on the pane.
+const LEVELS: [f32; 5] = [0.205, 0.25, 0.3, 0.35, 0.4];
+/// The least contrast of a height line on the pane.
+const ON_PANE: f64 = 1.12;
 /// The largest corner a control gets; a theme of capsules asks for more than any control has.
 const ROUNDEST: f32 = 14.0;
 /// How many looks are remembered. One takes about 200 bytes.
@@ -160,6 +164,8 @@ fn mixed(tokens: &Tokens, mode: Mode, contrast: Contrast) -> Look {
     let shade = |t: f32| mix(paper, ink, if high { (t * 1.6).min(1.0) } else { t });
     let [pale, track] = if dark { [0.28, 0.27] } else { [0.24, 0.23] };
     let between = readable(shade(0.545), &[paper], if high { least } else { BETWEEN }, end);
+    // The heights go on over the pane of the line in use, which in some themes is as dark as they are.
+    let level = LEVELS.map(shade).into_iter().find(|c| contrast_ratio(*c, pane) >= ON_PANE).unwrap_or_else(|| shade(LEVELS[0]));
     let accent = |t: f32| mix(paper, hold, t);
     let warn = tokens.color(T::StatusWarnSolid);
 
@@ -180,7 +186,7 @@ fn mixed(tokens: &Tokens, mode: Mode, contrast: Contrast) -> Look {
         soft: colour(soft),
         on_hold: colour(on_hold),
         hair: colour(shade(0.093)),
-        level: colour(shade(0.205)),
+        level: colour(level),
         pale: colour(shade(pale)),
         between: colour(between),
         side: colour(accent(if dark { 0.34 } else { 0.28 })),

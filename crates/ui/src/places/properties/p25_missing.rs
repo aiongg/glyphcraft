@@ -4,6 +4,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::ui::runtime::env::Env;
 use egui::{Rect, Ui};
 use glyphcraft_model::{Font, Glyph};
 use serde_json::json;
@@ -11,9 +12,10 @@ use serde_json::json;
 use super::p02_glyph::Way;
 use super::p28_groups::picture;
 use super::{Of, Thing};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::lacks;
-use crate::places::glyphs::data::{Known, Wish};
+use crate::places::glyphs::data::{Cover, Known, Wish};
 use crate::places::glyphs::menu::{Like, like};
 use crate::places::glyphs::{self, Glyphs};
 use crate::places::kit::Icon;
@@ -23,6 +25,17 @@ use crate::places::tokens::{Look, part, size};
 
 /// The form shows. Until then the place shows what it did before.
 pub const READY: bool = true;
+
+craft::ui::words! {
+    /// The words of the form of a glyph the font lacks.
+    pub(crate) struct MissingGlyphWords {
+        add: "glyphcraftMissingGlyph.add" = "Add Glyph";
+        components: "glyphcraftMissingGlyph.components" = "Components";
+        /// The languages that need the glyph.
+        languages: "glyphcraftMissingGlyph.languages" = "Languages";
+        similar: "glyphcraftMissingGlyph.similar" = "Similar glyphs";
+    }
+}
 
 /// The size of the sign in the head, in points per em.
 const SIGN: f32 = 22.0;
@@ -98,8 +111,8 @@ impl Adder {
 /// What stands around a glyph the font lacks.
 #[derive(Default)]
 struct Around {
-    /// The languages that need it, by their keys and names, those most people use first.
-    languages: Vec<(String, String)>,
+    /// The languages that need it, those most people use first.
+    languages: Vec<Cover>,
     similar: Vec<Arc<str>>,
 }
 
@@ -140,19 +153,20 @@ impl Lacking {
         head(ui, cx, wish.as_ref().map_or(name, |wish| &wish.name), code);
         let Some(wish) = wish else { return };
 
+        let words = Env::of(ui).words::<MissingGlyphWords>();
         let key = if on_canvas { "" } else { "Enter" };
-        self.adder.button(ui, cx, ("Add Glyph", key), std::slice::from_ref(&wish), on_canvas.then_some(lacks::TAG));
+        self.adder.button(ui, cx, (words.add.as_str(), key), std::slice::from_ref(&wish), on_canvas.then_some(lacks::TAG));
         let mut way = None;
         if !wish.parts.is_empty() {
-            way = components(ui, cx, &wish);
+            way = components(ui, cx, &wish, words.components.as_str());
         }
         let around = self.around(cx, &wish);
         let mut language = None;
         if !around.languages.is_empty() {
-            Section::new("missing.languages", "Languages").show(ui, cx, |ui, _| language = self.languages(ui, &wish, &around.languages));
+            Section::new("missing.languages", words.languages.as_str()).show(ui, cx, |ui, _| language = self.languages(ui, &wish, &around.languages));
         }
         if !around.similar.is_empty() {
-            Section::new("missing.similar", "Similar glyphs").show(ui, cx, |ui, cx| {
+            Section::new("missing.similar", words.similar.as_str()).show(ui, cx, |ui, cx| {
                 let [_, whole] = &mut self.whole;
                 let strip = Strip::new("missing.similar", &around.similar);
                 let strip = if whole.as_ref() == Some(&wish.name) { strip.wrap() } else { strip };
@@ -187,7 +201,7 @@ impl Lacking {
             let every = self.adder.known.languages(cx);
             let mut need: Vec<_> = every.iter().filter(|language| language.all.contains(&code)).collect();
             need.sort_by_key(|language| std::cmp::Reverse(language.speakers));
-            around.languages = need.into_iter().map(|language| (language.key.clone(), language.name.clone())).collect();
+            around.languages = need.into_iter().cloned().collect();
             if wish.parts.is_empty() {
                 around.similar = similar(cx, code);
             }
@@ -199,11 +213,13 @@ impl Lacking {
 
     /// The names of `languages`, with the number of those that don't show at the end. Gives the key of the one that was
     /// pressed.
-    fn languages(&mut self, ui: &mut Ui, wish: &Wish, languages: &[(String, String)]) -> Option<String> {
+    fn languages(&mut self, ui: &mut Ui, wish: &Wish, languages: &[Cover]) -> Option<String> {
         let [whole, _] = &mut self.whole;
         let most = if whole.as_ref() == Some(&wish.name) { languages.len() } else { LANGUAGES };
         let rest = format!("+{}", languages.len().saturating_sub(most));
-        let mut all: Vec<(&str, bool)> = languages.iter().take(most).map(|(_, name)| (name.as_str(), false)).collect();
+        let t = Tongue::of(ui);
+        let names: Vec<_> = languages.iter().take(most).map(|one| one.called(&t)).collect();
+        let mut all: Vec<(&str, bool)> = names.iter().map(|name| (&**name, false)).collect();
         if languages.len() > most {
             all.push((rest.as_str(), false));
         }
@@ -212,7 +228,7 @@ impl Lacking {
             *whole = Some(Arc::clone(&wish.name));
             return None;
         }
-        languages.get(nth).map(|(key, _)| key.clone())
+        languages.get(nth).map(|one| one.key.clone())
     }
 }
 
@@ -231,10 +247,10 @@ fn head(ui: &mut Ui, cx: &mut PlaceCx<'_>, name: &str, code: Option<u32>) {
     what(ui, Kind::Paint(&paint), name, &code, Vec::new());
 }
 
-/// What `wish` is made of. A press goes to a glyph the font has.
-fn components(ui: &mut Ui, cx: &mut PlaceCx<'_>, wish: &Wish) -> Option<Way> {
+/// What `wish` is made of, in a section called `title`. A press goes to a glyph the font has.
+fn components(ui: &mut Ui, cx: &mut PlaceCx<'_>, wish: &Wish, title: &str) -> Option<Way> {
     let mut way = None;
-    Section::new("missing.components", "Components").count(wish.parts.len()).show(ui, cx, |ui, cx| {
+    Section::new("missing.components", title).count(wish.parts.len()).show(ui, cx, |ui, cx| {
         let (view, ink) = (cx.view.clone(), cx.ink);
         list(ui, |ui| {
             for (nth, name) in wish.parts.iter().enumerate() {

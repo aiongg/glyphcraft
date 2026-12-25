@@ -24,6 +24,7 @@ use serde_json::{Map, Value};
 
 use super::layers::PaintCx;
 use crate::app::GlyphCraftApp;
+use crate::app::tongue::Tongue;
 
 /// Most screen points the shown drawings of one frame flatten into, all paths together.
 pub const MAX_DRAWN_POINTS: usize = 1_000_000;
@@ -147,9 +148,10 @@ pub fn front(cx: &PaintCx<'_>) {
     let t = cx.tokens.overlays;
     let size = cx.tokens.label_size;
     let mut at = cx.rect.left_top() + Vec2::splat(size);
+    let tongue = Tongue::of_ctx(cx.painter.ctx());
     for shown in reporters {
         if let Some(error) = &shown.error {
-            cx.painter.text(at, Align2::LEFT_TOP, format!("{}: {error}", shown.name), FontId::proportional(size), t.audit_fail);
+            cx.painter.text(at, Align2::LEFT_TOP, format!("{}: {}", shown.name, tongue.message(error)), FontId::proportional(size), t.audit_fail);
             at.y += size * ERROR_LINE;
         }
     }

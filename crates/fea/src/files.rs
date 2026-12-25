@@ -58,7 +58,9 @@ impl FromIterator<(PathBuf, Arc<str>)> for IncludeTexts {
 }
 
 /// Decides whether an included file on disk may be read: given its path with links followed, an
-/// `Err` refuses it with that message. Two are equal when they are the same check.
+/// `Err` refuses it, with a message for the caller of the check. The compiler doesn't pass that on:
+/// what it says of a refused file is what it says of one that is not there. Two are equal when they
+/// are the same check.
 #[derive(Clone)]
 pub struct IncludeCheck(pub Arc<IncludeCheckFn>);
 
@@ -113,7 +115,7 @@ impl VirtualFiles {
         self
     }
 
-    /// Reads an included file on disk only when `check` allows it.
+    /// Reads an included file on disk only when `check` allows it; any other is as if it were not there.
     pub fn with_include_check(mut self, check: IncludeCheck) -> Self {
         self.include_check = Some(check);
         self

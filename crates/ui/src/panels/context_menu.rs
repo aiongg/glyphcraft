@@ -18,8 +18,11 @@ use craft_ext::ui::menu::{EntryMark, MarkedEntry, entry_rows as marked_entry_row
 use egui::{Response, Ui};
 
 use crate::app::context_menu::glyph_menu::{COPY_FORMATS, GlyphMenu, HINTING, Mark};
-use crate::app::context_menu::{CANVAS, CanvasMenu, ContextItem, DESTRUCTIVE};
+use crate::app::context_menu::{CANVAS, CanvasMenu, ContextItem, DESTRUCTIVE, ItemChoice};
 use crate::app::models::font_view::COLOR_LABEL_NAMES;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
+use crate::shell::every_master::label_drawn;
 
 craft::ui::words! {
     /// The words of the context menus.
@@ -120,6 +123,7 @@ pub struct Answer {
 /// The canvas menu, hanging from `opener` at the point it opened at.
 pub fn canvas_menu(ui: &mut Ui, opener: &Response, menu: &CanvasMenu, alt: bool) -> Answer {
     let words = Env::of(ui).words::<ContextMenuWords>();
+    let t = Tongue::of(ui);
     let mut open = true;
     let at = egui::pos2(menu.screen[0], menu.screen[1]);
     let shown = Menu::context(words.canvas.clone(), opener).anchor(Anchor::Point(at)).open(Bind::bound(&mut open)).show(ui, |ui, _| {
@@ -138,12 +142,12 @@ pub fn canvas_menu(ui: &mut Ui, opener: &Response, menu: &CanvasMenu, alt: bool)
                 if (item.alternate && !alt) || (replaced && alt) {
                     continue;
                 }
-                let mut entry = Entry::new(item.command, item.label.to_string());
+                let mut entry = Entry::new(item.command, label_drawn(&t, item.command, &item.label));
                 if let Some(on) = item.checked {
                     entry = entry.checked(on);
                 }
                 entry = match &item.disabled_reason {
-                    Some(why) => entry.disabled_reason(Label::from(why.clone())),
+                    Some(why) => entry.disabled_reason(Label::from(plain_text::refusal(&t, why, None))),
                     None => entry.enabled(item.enabled),
                 };
                 if item.enabled && !item.choices.is_empty() {
@@ -152,7 +156,7 @@ pub fn canvas_menu(ui: &mut Ui, opener: &Response, menu: &CanvasMenu, alt: bool)
                         picked = picked.or(entries.get(i).and_then(MarkedEntry::value).map(|id| Pick::Item(id)));
                     }
                     entries.clear();
-                    picked = picked.or(choices(ui, item));
+                    picked = picked.or(choices(ui, item, &t));
                     continue;
                 }
                 entries.push(MarkedEntry::new(entry).danger(DESTRUCTIVE.contains(&item.command)));
@@ -168,11 +172,13 @@ pub fn canvas_menu(ui: &mut Ui, opener: &Response, menu: &CanvasMenu, alt: bool)
 }
 
 /// A submenu item of the canvas menu: its values, the one its targets share checked.
-fn choices(ui: &mut Ui, item: &ContextItem) -> Option<Pick> {
+fn choices(ui: &mut Ui, item: &ContextItem, t: &Tongue) -> Option<Pick> {
     let mut picked = None;
-    let _ = Menu::submenu_row(ui, Label::from(item.label.to_string()), |ui, _| {
+    // The value of a stem of the font is its name.
+    let name = |c: &ItemChoice| if c.label == c.value { c.label.clone() } else { t.command(&c.value, &c.label).into_owned() };
+    let _ = Menu::submenu_row(ui, Label::from(label_drawn(t, item.command, &item.label)), |ui, _| {
         let entries: Vec<MarkedEntry<usize>> =
-            item.choices.iter().enumerate().map(|(i, c)| MarkedEntry::new(Entry::new(i, Label::from(c.label.clone())).checked(c.checked))).collect();
+            item.choices.iter().enumerate().map(|(i, c)| MarkedEntry::new(Entry::new(i, Label::from(name(c))).checked(c.checked))).collect();
         if let Some(i) = marked_entry_rows(ui, &entries) {
             picked = item.choices.get(i).map(|c| Pick::Choice(item.command, c.value.clone()));
         }
@@ -276,6 +282,7 @@ fn entry_mark(mark: Mark) -> EntryMark {
 /// The swatches' submenu: the twelve label colours and No Color.
 fn swatches(ui: &mut Ui, caption: Label, words: &ContextMenuWords) -> Option<Pick> {
     let tokens = LabelTokens::standard();
+    let t = Tongue::of(ui);
     let mut picked = None;
     let _ = Menu::submenu_row(ui, caption, |ui, _| {
         let mut entries: Vec<Entry<Option<u8>>> = tokens
@@ -284,7 +291,12 @@ fn swatches(ui: &mut Ui, caption: Label, words: &ContextMenuWords) -> Option<Pic
             .zip(COLOR_LABEL_NAMES)
             .zip(0u8..)
             .map(|(([r, g, b], name), i)| {
-                Entry::new(Some(i), name).swatch(Srgba::new(f32::from(*r) / 255.0, f32::from(*g) / 255.0, f32::from(*b) / 255.0, 1.0))
+                Entry::new(Some(i), t.name(name).into_owned()).swatch(Srgba::new(
+                    f32::from(*r) / 255.0,
+                    f32::from(*g) / 255.0,
+                    f32::from(*b) / 255.0,
+                    1.0,
+                ))
             })
             .collect();
         entries.push(Entry::new(None, words.no_color.clone()).empty_swatch());

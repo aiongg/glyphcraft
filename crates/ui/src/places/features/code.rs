@@ -2,7 +2,7 @@
 //! the caret in the code chooses the rule it stands in.
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Layout, Pos2, Rect, ScrollArea, Ui, Vec2, pos2, vec2};
 use glyphcraft_model::Features;
 use serde_json::{Value, json};
@@ -12,11 +12,12 @@ use super::files::Filed;
 use super::words::RuleWords;
 use super::{FeaturesPlace, FeaturesWords, fill};
 use crate::app::models::font_features::{DiagnosticModel, EntryPane, FeaturesModel};
+use crate::app::tongue::Tongue;
 use crate::panels::font_info::code_editor::{self, ReadOnly, Room};
 use crate::places::PlaceCx;
 use crate::places::glyphs::data::STANDARD;
 use crate::places::kit::panel::{Button, IconButton, Segment, segments};
-use crate::places::kit::{self, Icon, lay_line, say};
+use crate::places::kit::{self, Icon, Way, lay_line, say, way};
 use crate::places::proof::effects;
 use crate::places::shared::doc::Doc;
 use crate::places::tokens::{Look, bold, font, part};
@@ -41,13 +42,13 @@ fn problems<'a>(model: &'a FeaturesModel, entry: &'a EntryPane) -> Vec<&'a Diagn
 
 /// Lists `problems` below each other from `at`, the end of the code.
 pub(super) fn problem_lines(ui: &Ui, problems: &[&DiagnosticModel], at: Pos2, width: f32, words: &FeaturesWords) {
-    let look = Look::of(ui);
+    let (look, t) = (Look::of(ui), Tongue::of(ui));
     for (i, problem) in problems.iter().enumerate() {
         let y = at.y + (i as f32 + 0.5) * PROBLEM;
         // What is about no line of its own says only what is wrong.
         let line = match problem.line {
-            0 => problem.message.clone(),
-            line => fill(&fill(words.problem.as_str(), "line", &line.to_string()), "message", &problem.message),
+            0 => t.message(&problem.message).into_owned(),
+            line => fill(&fill(words.problem.as_str(), "line", &line.to_string()), "message", &t.message(&problem.message)),
         };
         lay_line(ui, pos2(at.x, y), &line, font(part::TEXT), if problem.error { look.bad } else { look.warn }, width);
     }
@@ -78,10 +79,10 @@ impl FeaturesPlace {
             top += part::S;
             let name = says(&words, joined, &single);
             let button = Button::new(&name).icon(Icon::Joined);
-            let rect = Rect::from_min_size(pos2(room.left() + part::L, top), vec2(button.width(ui), part::field()));
+            let rect = Way::of(room).rect(Rect::from_min_size(pos2(room.left() + part::L, top), vec2(button.width(ui), part::field())));
             if button.show(ui, rect).clicked() {
                 self.rules.cancel();
-                let command = renamed(&cx.view.doc.font.features, &entry.key, (joined, single.as_str()), &words);
+                let command = renamed(&cx.view.doc.font.features, &entry.key, (joined, single.as_str()));
                 cx.edit(command);
             }
             top = rect.bottom();
@@ -137,25 +138,29 @@ impl FeaturesPlace {
     /// The choice between the rules and the code, and the lock of what the app writes.
     fn entry_head(&mut self, ui: &mut Ui, entry: &EntryPane, rect: Rect, cx: &mut PlaceCx<'_>, (words, rule_words): (&FeaturesWords, &RuleWords)) {
         let look = Look::of(ui);
-        let y = rect.center().y;
+        let (way, y) = (Way::of(rect), rect.center().y);
         let mut left = rect.left() + part::L;
         if entry.key.kind == EntryKind::Class {
-            left = say(ui, pos2(left, y), Align2::LEFT_CENTER, &format!("@{}", entry.key.name), bold(part::TITLE), look.text).right();
+            let (at, anchor) = (way.pos(pos2(left, y)), way.anchor(Align2::LEFT_CENTER));
+            left = way.rect(say(ui, at, anchor, &format!("@{}", entry.key.name), bold(part::TITLE), look.text)).right();
         } else {
             let at = Rect::from_min_size(pos2(left, y - part::field() / 2.0), vec2(VIEWS, part::field()));
             let making = self.rules.draft.is_some();
-            let views = [Segment::words(false, words.rules.as_str()).key("→"), Segment::words(true, words.code.as_str()).key("C").off(making)];
-            if let Some(code) = segments(ui, at, Some(self.rules.code && !making), &views) {
+            let key = if way.turns() { "←" } else { "→" };
+            let views = [Segment::words(false, words.rules.as_str()).key(key), Segment::words(true, words.code.as_str()).key("C").off(making)];
+            if let Some(code) = segments(ui, way.rect(at), Some(self.rules.code && !making), &views) {
                 self.rules.code = code;
             }
             left = at.right();
         }
         if self.rules.book.cut {
-            lay_line(ui, pos2(left + part::L, y), rule_words.cut.as_str(), font(part::TEXT), look.quiet, rect.right() - left - 60.0);
+            let wide = rect.right() - left - 60.0;
+            let at = way.rect(Rect::from_min_size(pos2(left + part::L, y), vec2(wide, 0.0))).left_center();
+            lay_line(ui, at, rule_words.cut.as_str(), font(part::TEXT), look.quiet, wide);
         }
         if entry.automatic {
             let at = Rect::from_center_size(pos2(rect.right() - part::L - part::slot() / 2.0, y), Vec2::splat(part::slot()));
-            if IconButton::new(Icon::Lock, words.by_hand.as_str()).show(ui, at).clicked() {
+            if IconButton::new(Icon::Lock, words.by_hand.as_str()).show(ui, way.rect(at)).clicked() {
                 cx.run("font.features.setAutomatic", entry.key.with(&[("automatic", json!(false))]));
             }
         }
@@ -172,14 +177,16 @@ impl FeaturesPlace {
         (words, rule_words): (&FeaturesWords, &RuleWords),
     ) {
         let look = Look::of(ui);
-        let (left, y) = (head.left() + part::L, head.center().y);
+        let (way, left, y) = (Way::of(head), head.left() + part::L, head.center().y);
         let views = Rect::from_min_size(pos2(left, y - part::field() / 2.0), vec2(VIEWS, part::field()));
-        let both = [Segment::words(false, words.rules.as_str()).key("→"), Segment::words(true, words.code.as_str()).key("C")];
-        if let Some(code) = segments(ui, views, Some(self.rules.code), &both) {
+        let key = if way.turns() { "←" } else { "→" };
+        let both = [Segment::words(false, words.rules.as_str()).key(key), Segment::words(true, words.code.as_str()).key("C")];
+        if let Some(code) = segments(ui, way.rect(views), Some(self.rules.code), &both) {
             self.rules.code = code;
         }
-        let title = effects::name(&filed.tag);
-        let end = say(ui, pos2(views.right() + part::L, y), Align2::LEFT_CENTER, title, bold(part::TITLE), look.text).right();
+        let title = effects::name_in(&cx.app.tongue, &filed.tag);
+        let (from, anchor) = (way.pos(pos2(views.right() + part::L, y)), way.anchor(Align2::LEFT_CENTER));
+        let end = way.rect(say(ui, from, anchor, &title, bold(part::TITLE), look.text)).right();
         let mark = match &self.rules.book.beyond.file {
             Some(file) => file.as_str(),
             None if filed.file => words.in_file.as_str(),
@@ -190,9 +197,11 @@ impl FeaturesPlace {
         let button = Button::new(if in_file { words.go_file.as_str() } else { words.go_shared.as_str() });
         let wide = button.width(ui);
         let at = Rect::from_min_size(pos2(head.right() - part::L - wide, y - part::field() / 2.0), vec2(wide, part::field()));
-        lay_line(ui, pos2(end + part::M, y), mark, font(part::TEXT), look.quiet, at.left() - end - 2.0 * part::M);
+        let free = at.left() - end - 2.0 * part::M;
+        let from = way.rect(Rect::from_min_size(pos2(end + part::M, y), vec2(free, 0.0))).left_center();
+        lay_line(ui, from, mark, font(part::TEXT), look.quiet, free);
         ui.painter().hline(head.x_range(), head.bottom() - 0.5, look.rule());
-        if button.show(ui, at).clicked() {
+        if button.show(ui, way.rect(at)).clicked() {
             if in_file && let Some((name, at)) = self.included.holding(&filed.tag) {
                 self.open_file(name, Some(at), cx);
                 return;
@@ -205,7 +214,10 @@ impl FeaturesPlace {
         let body = Rect::from_min_max(pos2(room.left(), head.bottom()), room.max);
         if self.rules.code && self.rules.book.beyond.refused.is_none() {
             let inside = Rect::from_min_max(pos2(body.left() + part::L, body.top() + part::M), pos2(body.right() - part::L, body.bottom()));
-            kit::part(ui, inside, "code of a file", Layout::top_down(egui::Align::Min), |ui| read_only(ui, &self.rules.book.beyond.code));
+            // Code is written from the left in every language.
+            way::as_it_is(|| {
+                kit::part(ui, inside, "code of a file", Layout::top_down(egui::Align::Min), |ui| read_only(ui, &self.rules.book.beyond.code));
+            });
         } else {
             self.rules.list(ui, body, cx, rule_words);
         }
@@ -215,9 +227,12 @@ impl FeaturesPlace {
     fn code(&mut self, ui: &mut Ui, entry: &EntryPane, rect: Rect, cx: &mut PlaceCx<'_>) {
         let chosen = self.rules.chosen.as_ref().filter(|c| c.rule.entry == entry.key);
         let mark = chosen.map(|c| c.rule.range);
-        let out = kit::part(ui, rect, "code", Layout::top_down(egui::Align::Min), |ui| {
-            let room = Room { top: ui.cursor().min.y, height: rect.height(), under: 0.0, mark, because: ReadOnly::Automatic };
-            code_editor::view(ui, entry, room)
+        // Code is written from the left in every language.
+        let out = way::as_it_is(|| {
+            kit::part(ui, rect, "code", Layout::top_down(egui::Align::Min), |ui| {
+                let room = Room { top: ui.cursor().min.y, height: rect.height(), under: 0.0, mark, because: ReadOnly::Automatic };
+                code_editor::view(ui, entry, room)
+            })
         });
         cx.old_window().sent.extend(out.sent);
         let caret = out.selection.map(|s| s.caret);
@@ -269,7 +284,7 @@ fn says(words: &FeaturesWords, joined: &str, single: &str) -> String {
 
 /// Gives the letter `joined` the name `single` and brings what the app writes up to date, in one step. Standard Ligatures
 /// without code of its own is written by the app from then on.
-fn renamed(features: &Features, liga: &EntryKey, (joined, single): (&str, &str), words: &FeaturesWords) -> CommandRef {
+fn renamed(features: &Features, liga: &EntryKey, (joined, single): (&str, &str)) -> CommandRef {
     let step = |command: &str, params: Value| json!({ "command": command, "params": params });
     let mut steps = vec![step("glyph.rename", json!({ "glyph": joined, "newName": single, "updateFeatureCode": true }))];
     let empty = liga.snippet(features).is_some_and(|entry| !entry.automatic && entry.code.trim().is_empty());
@@ -279,5 +294,5 @@ fn renamed(features: &Features, liga: &EntryKey, (joined, single): (&str, &str),
     if empty || features.prefixes.iter().chain(&features.classes).chain(&features.features).any(|entry| entry.automatic) {
         steps.push(step(due::UPDATE, due::params()));
     }
-    CommandRef::with_params("command.batch", json!({ "label": says(words, joined, single), "steps": steps }))
+    CommandRef::with_params("command.batch", json!({ "label": says(&FeaturesWords::english(), joined, single), "steps": steps }))
 }

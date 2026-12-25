@@ -18,6 +18,11 @@ use crate::places::testing::{choose, chord, drag, go, key, masters, numbers, pre
 use crate::testing::TestApp;
 use crate::testing::native::NativeApp;
 
+/// Opens the app.
+type Start = fn() -> TestApp;
+/// One thing that is done in the app.
+type Step = fn(&mut TestApp);
+
 fn run(t: &mut TestApp, command: &str, params: Value) {
     t.ok("engine.execute", json!({"command": command, "params": params}));
     t.frames(3);
@@ -367,7 +372,7 @@ fn undo(t: &mut TestApp) {
 /// canvas, until something is picked again.
 #[test]
 fn delete_takes_the_very_thing_that_was_picked_or_nothing() {
-    let between: [(&str, fn(&mut TestApp)); 5] = [
+    let between: [(&str, Step); 5] = [
         ("another weight", turn_weight),
         ("another glyph", turn_glyph),
         ("undo", undo),
@@ -488,7 +493,7 @@ fn delete_takes_what_is_selected_in_the_panel_used_last() {
 /// Nothing is selected in what one pressed: neither the pair nor the glyph on the canvas goes, with the key or the command.
 #[test]
 fn delete_never_goes_from_a_panel_to_the_canvas() {
-    let presses: [(&str, fn(&mut TestApp)); 4] = [
+    let presses: [(&str, Step); 4] = [
         ("a group, which is asked about", |_| {}),
         ("a tab of Kerning", |t| press(t, "Collisions")),
         ("a trash can that is off", |t| {
@@ -528,7 +533,7 @@ fn the_command_delete_is_for_the_panel_too() {
 /// in the panel.
 #[test]
 fn after_the_canvas_was_used_delete_acts_there() {
-    let ways: [(&str, fn(&mut TestApp)); 2] = [
+    let ways: [(&str, Step); 2] = [
         ("a press on the gap", |t| {
             let gap = rect(t, "\u{2212}30 at the gap");
             click(t, pos2(gap.center().x, gap.top() - 30.0), &[]);
@@ -571,7 +576,7 @@ fn typing() -> TestApp {
 /// first key after it moves the caret, takes a letter or writes one.
 #[test]
 fn a_press_in_a_panel_leaves_the_keyboard_with_the_text() {
-    let presses: [(&str, fn(&mut TestApp)); 4] = [
+    let presses: [(&str, Step); 4] = [
         ("a trash can that is off", use_layers),
         ("the empty room of a panel", |t| {
             let trash = rect(t, "Delete Layer").center();
@@ -696,19 +701,30 @@ fn a_text_without_a_key_goes_to_the_caret_from_a_button_too() {
     }
 }
 
-/// The keyboard is in the window of a panel, on nothing there. What one types is written once at the caret on the canvas,
-/// although that has the keyboard of the main window, and Backspace takes it back.
+/// The keyboard is in the window of a panel, on nothing there or on its tab, as the window opened and after a press in it. What
+/// one types is written once at the caret on the canvas, although that has the keyboard of the main window, and Backspace takes
+/// it back.
 #[test]
 fn what_is_typed_in_the_window_of_a_panel_goes_to_the_caret() {
+    for pressed in [false, true] {
+        types_from_a_window(pressed);
+    }
+}
+
+fn types_from_a_window(pressed: bool) {
     let mut t = NativeApp::places();
     t.app.session = with_text();
     t.frames(2);
-    t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "tool": "text"}}));
+    // Without a letter of the text the glyph this window began with is offered in a line of its own, which has the caret then.
+    t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "tool": "text", "glyph": "n"}}));
     let window = own_window(&mut t);
     for key in [Key::End, Key::ArrowLeft] {
         t.press(ViewportId::ROOT, key, Modifiers::NONE);
     }
     t.focus(window);
+    if pressed {
+        press_in(&mut t, window);
+    }
     let down = |pressed| Event::Key { key: Key::N, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
     let steps: [(Vec<Event>, &str); 3] = [
         (vec![down(true), Event::Text("n".into())], "nhno"),
@@ -718,15 +734,27 @@ fn what_is_typed_in_the_window_of_a_panel_goes_to_the_caret() {
     for (events, wanted) in steps {
         t.window_frame(window, events);
         t.frames(2);
-        assert_eq!(written_in(&t.app)[0]["text"], wanted);
+        assert_eq!(written_in(&t.app)[0]["text"], wanted, "a press in the window: {pressed}");
     }
     t.press(window, Key::Backspace, Modifiers::NONE);
-    assert_eq!(written_in(&t.app)[0]["text"], "nhnhoo");
+    assert_eq!(written_in(&t.app)[0]["text"], "nhnhoo", "a press in the window: {pressed}");
+}
+
+/// Presses the middle of the window `id`.
+fn press_in(t: &mut NativeApp, id: ViewportId) {
+    let pos = Rect::from_min_size(Pos2::ZERO, t.place(id).size()).center();
+    let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.window_frame(id, vec![Event::PointerMoved(pos), button(true)]);
+    t.window_frame(id, vec![button(false)]);
 }
 
 /// Opens a panel in a window of its own.
 fn own_window(t: &mut NativeApp) -> ViewportId {
-    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.tables"}}));
+    own_window_of(t, "edit.tables")
+}
+
+fn own_window_of(t: &mut NativeApp, panel: &str) -> ViewportId {
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": panel}}));
     t.frames(8);
     t.windows()[0]
 }
@@ -744,10 +772,7 @@ fn keys_in_the_window_of_a_panel_reach_the_canvas_that_was_used_last() {
         t.app.tools.selection = Selection::from_items((0..4).map(|node| Item::Point(0, node)));
         t.frames(4);
         if used {
-            let pos = Rect::from_min_size(Pos2::ZERO, t.place(window).size()).center();
-            let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
-            t.window_frame(window, vec![Event::PointerMoved(pos), button(true)]);
-            t.window_frame(window, vec![button(false)]);
+            press_in(&mut t, window);
         }
         let before = corner(&t.app);
         t.press(window, key, Modifiers::NONE);
@@ -756,6 +781,52 @@ fn keys_in_the_window_of_a_panel_reach_the_canvas_that_was_used_last() {
         if key == Key::ArrowRight {
             assert_eq!(corner(&t.app), before.map(|x| x + 1.0), "one step");
         }
+    }
+}
+
+/// The nodes of n are selected, the canvas is what was used last, and one goes with Tab to the control `name` in the window of
+/// Bitmaps. A key that control has a use for is its own, and Delete is nobody's there.
+#[test]
+fn a_control_one_went_to_in_the_window_of_a_panel_has_its_keys_alone() {
+    let open = |name: &str| {
+        let mut t = NativeApp::places();
+        t.app.session = crate::places::testing::font();
+        t.frames(2);
+        t.ok("engine.execute", json!({"command": "bitmap.setStrikes", "params": {"add": [{"ppem": 12, "depth": 4}]}}));
+        t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "glyph": "n"}}));
+        let window = own_window_of(&mut t, "edit.bitmaps");
+        t.app.tools.selection = Selection::from_items((0..4).map(|node| Item::Point(0, node)));
+        t.frames(4);
+        let focused = |t: &NativeApp| t.window(window, |w| w.tree.as_ref().and_then(|tree| tree.name_of(tree.focused_key()).map(str::to_string)));
+        for _ in 0..12 {
+            if focused(&t).as_deref() == Some(name) {
+                return (t, window);
+            }
+            t.press(window, Key::Tab, Modifiers::NONE);
+        }
+        panic!("Tab does not lead to {name}");
+    };
+    let (mut t, window) = open("Shade");
+    let before = corner(&t.app);
+    let steps = [
+        (Key::ArrowLeft, Modifiers::NONE, 14),
+        (Key::ArrowDown, Modifiers::NONE, 13),
+        (Key::ArrowLeft, Modifiers::SHIFT, 3),
+        (Key::ArrowUp, Modifiers::NONE, 4),
+        (Key::ArrowRight, Modifiers::SHIFT, 14),
+        (Key::ArrowRight, Modifiers::NONE, 15),
+        (Key::ArrowRight, Modifiers::NONE, 15),
+    ];
+    for (key, modifiers, shade) in steps {
+        t.press(window, key, modifiers);
+        assert_eq!(t.app.view.bitmap_editor.level, Some(shade), "{key:?} {modifiers:?}");
+        assert_eq!(corner(&t.app), before, "{key:?} {modifiers:?}: the nodes stay");
+    }
+    drop(t);
+    for key in [Key::Delete, Key::Backspace, Key::ArrowRight] {
+        let (mut t, window) = open("Redraw from Outline");
+        t.press(window, key, Modifiers::NONE);
+        assert_eq!((shapes_in(&t.app)[0], corner(&t.app)), (1, before), "{key:?} on a button");
     }
 }
 
@@ -771,7 +842,7 @@ fn corner(app: &GlyphCraftApp) -> Option<f64> {
 /// What is always selected, or shows what the canvas has selected, stays after a press on something else in its panel.
 #[test]
 fn delete_takes_nothing_that_was_not_picked() {
-    let cases: [(&str, fn() -> TestApp, fn(&mut TestApp)); 6] = [
+    let cases: [(&str, Start, Step); 6] = [
         ("a style after a press on its tab", || lists("masters"), |t| click_first(t, "Styles")),
         ("an axis after a press on its tab", || lists("masters"), |t| click_first(t, "Axes")),
         (
@@ -849,7 +920,7 @@ fn select_all_after_a_press_in_layers_leaves_the_layer_to_the_canvas() {
 /// A panel that is no longer drawn is not what was used last: it was closed, or one went to another place and came back.
 #[test]
 fn delete_is_the_canvas_s_once_the_panel_is_gone() {
-    let ways: [(&str, fn(&mut TestApp)); 2] = [
+    let ways: [(&str, Step); 2] = [
         ("closed", |t| run(t, "window.togglePanel", json!({"panel": "edit.layers", "show": false}))),
         ("another place", |t| {
             go(t, json!({"place": "weights"}));
@@ -890,7 +961,7 @@ fn delete_on_the_canvas_beside_a_panel_that_came_out_of_its_icon() {
 /// Delete and moves with the arrows, once, and nobody has to press on the canvas.
 #[test]
 fn a_panel_that_comes_out_of_its_icon_leaves_the_keys_to_the_canvas() {
-    let opened: [(&str, fn(&mut TestApp)); 2] = [("its icon", |t| click_first(t, "Palettes")), ("a command", |t| panel(t, "edit.palettes", true))];
+    let opened: [(&str, Step); 2] = [("its icon", |t| click_first(t, "Palettes")), ("a command", |t| panel(t, "edit.palettes", true))];
     let mut wrong = Vec::new();
     for (by, open) in opened {
         for first in [true, false] {
@@ -922,7 +993,7 @@ fn a_panel_that_comes_out_of_its_icon_leaves_the_keys_to_the_canvas() {
 /// After Select All a field that is pressed and a question that opens have the keyboard: the canvas asks for it no more.
 #[test]
 fn a_field_and_a_question_keep_the_keys_after_select_all() {
-    let takes: [(&str, fn(&mut TestApp)); 2] = [
+    let takes: [(&str, Step); 2] = [
         ("a field", |t| {
             let field = rect(t, "Find glyph").center();
             tap(t, field);

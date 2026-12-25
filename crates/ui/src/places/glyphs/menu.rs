@@ -8,16 +8,20 @@ use craft::ui::contract::overlay::Anchor;
 use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _};
 use craft::ui::menu::{Menu, entry_rows};
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Response, Ui};
 use glyphcraft_model::{Font, Glyph, Shape};
 use serde_json::json;
 
 use super::data::{Set, Shown, width_of};
 use super::{Glyphs, GlyphsWords, fill};
+use crate::app::appearance::in_window;
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::space::alike::alike;
 use crate::places::edit::space::links::Links;
+use crate::places::kit::KitWords;
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
 
@@ -163,7 +167,11 @@ impl Glyphs {
             cx.say(fill(words.like_none.as_str(), "letter", &letter));
             return;
         }
-        let title = format!("{}: {}", fill(words.like_title.as_str(), "letter", &letter), how.words(words));
+        let title = {
+            let english = GlyphsWords::english();
+            let like = craft::i18n::fmt_plain(english.like_title.as_str(), &[("letter", &letter)]);
+            craft::i18n::fmt_plain(KitWords::english().named.as_str(), &[("name", &like), ("value", how.words(&english))])
+        };
         self.show_set(Set::Shown(Rc::new(Shown { title, names })), ui);
     }
 
@@ -180,11 +188,10 @@ impl Glyphs {
         let exports = glyphs.iter().all(|g| g.export);
         let stale = names.iter().filter(|n| self.known.stale.contains(*n)).count();
         let mut open = true;
-        let shown = Menu::context(words.menu.as_str().to_string(), canvas)
-            .id_salt("glyphs.menu")
-            .anchor(Anchor::Point(at))
-            .open(Bind::bound(&mut open))
-            .show(ui, |ui, _| {
+        let menu =
+            Menu::context(words.menu.as_str().to_string(), canvas).id_salt("glyphs.menu").anchor(Anchor::Point(at)).open(Bind::bound(&mut open));
+        let shown = in_window(ui, canvas.id.with("glyphs.menu"), |ui| {
+            menu.show(ui, |ui, _| {
                 if names.is_empty() {
                     return rows(ui, &[entry(Do::Add, words.add_it.as_str())]);
                 }
@@ -194,7 +201,7 @@ impl Glyphs {
                     first.push(entry(Do::Kern, words.kern.as_str()));
                 }
                 if stale > 0 {
-                    first.push(entry(Do::SetRight, &fill(words.set_right.as_str(), "count", &stale.to_string())));
+                    first.push(entry(Do::SetRight, &counted(&Tongue::of(ui), &words.set_right, stale)));
                 }
                 first.push(Choice::separator());
                 let mut picked = rows(ui, &first);
@@ -228,7 +235,8 @@ impl Glyphs {
                     entry(Do::TakeOut, words.take_out.as_str()),
                 ];
                 picked.or(rows(ui, &last))
-            });
+            })
+        });
         let picked = shown.inner.flatten();
         if picked.is_some() || !open || shown.output.closed.is_some() {
             self.menu = None;
@@ -252,7 +260,7 @@ impl Glyphs {
             Do::Mark(mark) => self.set_mark(mark, cx),
             Do::Export(on) => self.set_export(on, cx),
             Do::Rename => self.rename(names, cx),
-            Do::Set => self.make_set(words.make_set.as_str(), cx),
+            Do::Set => self.make_set(GlyphsWords::english().make_set.as_str(), cx),
             Do::Change => self.change(cx),
             Do::Like(how) => {
                 if let Some(name) = first {

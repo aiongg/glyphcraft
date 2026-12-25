@@ -3,11 +3,13 @@
 
 use std::sync::Arc;
 
+use craft::ui::runtime::env::WordSet as _;
 use craft_ext::ui::runtime::shown::passes;
 use egui::{CursorIcon, Id, Key, LayerId, Modifiers, Order, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, vec2};
 
 use super::super::groups::{self, Families};
 use super::{GroupWords, Page};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::say;
 use crate::places::properties::p28_groups::{Pick, group_side, picture};
@@ -58,7 +60,8 @@ impl Page {
     }
 
     /// [`Page::put`] for `glyphs` and the accented forms that go along.
-    pub(super) fn put_along(&mut self, glyphs: &[Arc<str>], to: &Pick, cx: &mut PlaceCx<'_>, words: &GroupWords) {
+    pub(super) fn put_along(&mut self, glyphs: &[Arc<str>], to: &Pick, cx: &mut PlaceCx<'_>) {
+        let words = GroupWords::english();
         let label = match to {
             Pick::New => &words.new_group,
             Pick::Out => &words.remove,
@@ -69,10 +72,10 @@ impl Page {
         self.put(&glyphs, to, label.as_str(), cx);
     }
 
-    pub(super) fn put_selected(&mut self, to: &Pick, cx: &mut PlaceCx<'_>, words: &GroupWords) {
+    pub(super) fn put_selected(&mut self, to: &Pick, cx: &mut PlaceCx<'_>) {
         if !self.glyphs.is_empty() {
             let glyphs = self.glyphs.clone();
-            self.put_along(&glyphs, to, cx, words);
+            self.put_along(&glyphs, to, cx);
         }
     }
 
@@ -122,13 +125,14 @@ impl Page {
 
     /// Lets the dragged glyphs go where the pointer is once the button comes up, and draws them at the pointer until then.
     /// The list calls it after its rows.
-    pub(super) fn drop_or_draw(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &GroupWords) {
+    pub(super) fn drop_or_draw(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let Some(dragged) = &self.dragged else { return };
         let alone = ui.input(|i| i.modifiers.alt);
         if ui.input(|i| i.pointer.any_released()) {
             let onto = dragged.onto.as_ref().filter(|(_, pass)| *pass == passes(ui.ctx())).map(|(pick, _)| pick.clone());
             let Some(dragged) = self.dragged.take() else { return };
             if let Some(pick) = onto {
+                let words = GroupWords::english();
                 let label = if pick == Pick::New { &words.new_group } else { &words.moved };
                 self.put(if alone { &dragged.glyphs } else { &dragged.along }, &pick, label.as_str(), cx);
             }
@@ -154,7 +158,7 @@ impl Dragged {
         if count > 1 {
             let middle = card.right_top();
             above.painter().add(Shape::circle_filled(middle, COUNT / 2.0, look.hold));
-            say(&above, middle, egui::Align2::CENTER_CENTER, &count.to_string(), bold(part::OVER_LIST), look.on_hold);
+            say(&above, middle, egui::Align2::CENTER_CENTER, &Tongue::of(ui).count(count), bold(part::OVER_LIST), look.on_hold);
         }
     }
 }

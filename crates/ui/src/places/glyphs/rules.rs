@@ -15,11 +15,13 @@ use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::data::{self, OwnSet, Set};
-use super::{Glyphs, GlyphsWords, dialog, fill};
+use super::{Glyphs, GlyphsWords, dialog};
+use crate::app::notices::counted;
 use crate::app::sidebar::path_value;
+use crate::app::tongue::Tongue;
 use crate::dialogs::sidebar_filters::new_set_name;
 use crate::places::kit::panel::{self, Button, Choice, DialogPress, IconButton, List, Segment, Text};
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::shared::letters::LetterWords;
 use crate::places::shared::mine::{self, Shelf};
 use crate::places::tokens::part;
@@ -28,89 +30,89 @@ use crate::places::{PlaceCx, put};
 craft::ui::words! {
     /// The words of the rules.
     pub struct RuleWords {
-        title: "glyphcraftRules.title" = "New Smart Set";
-        change: "glyphcraftRules.change" = "Change Smart Set";
-        set_name: "glyphcraftRules.setName" = "Name";
-        matching: "glyphcraftRules.match" = "Match";
-        all: "glyphcraftRules.all" = "All rules";
-        any_rule: "glyphcraftRules.any" = "Any rule";
-        no_rule: "glyphcraftRules.none" = "No rule";
-        add: "glyphcraftRules.add" = "Add Rule";
-        delete: "glyphcraftRules.remove" = "Delete Rule";
-        group: "glyphcraftRules.group" = "Group of rules";
-        save_in: "glyphcraftRules.saveIn" = "Save in";
-        font: "glyphcraftRules.font" = "Font";
-        computer: "glyphcraftRules.computer" = "Computer";
-        cancel: "glyphcraftRules.cancel" = "Cancel";
-        add_set: "glyphcraftRules.addSet" = "Add Set";
-        save: "glyphcraftRules.save" = "Save";
-        unread: "glyphcraftRules.unread" = "Invalid rule";
+        title: "glyphcraftSetRules.title" = "New Smart Set";
+        change: "glyphcraftSetRules.change" = "Change Smart Set";
+        set_name: "glyphcraftSetRules.setName" = "Name";
+        matching: "glyphcraftSetRules.match" = "Match";
+        all: "glyphcraftSetRules.all" = "All rules";
+        any_rule: "glyphcraftSetRules.any" = "Any rule";
+        no_rule: "glyphcraftSetRules.none" = "No rule";
+        add: "glyphcraftSetRules.add" = "Add Rule";
+        delete: "glyphcraftSetRules.remove" = "Delete Rule";
+        group: "glyphcraftSetRules.group" = "Group of rules";
+        save_in: "glyphcraftSetRules.saveIn" = "Save in";
+        font: "glyphcraftSetRules.font" = "Font";
+        computer: "glyphcraftSetRules.computer" = "Computer";
+        cancel: "glyphcraftSetRules.cancel" = "Cancel";
+        add_set: "glyphcraftSetRules.addSet" = "Add Set";
+        save: "glyphcraftSetRules.save" = "Save";
+        unread: "glyphcraftSetRules.unread" = "Invalid rule";
         // The parts of a rule.
-        property: "glyphcraftRules.property" = "Property";
-        find_property: "glyphcraftRules.findProperty" = "Find Property";
-        comparison: "glyphcraftRules.comparison" = "Comparison";
-        value: "glyphcraftRules.value" = "Value";
-        yes: "glyphcraftRules.yes" = "Yes";
-        no: "glyphcraftRules.no" = "No";
-        any: "glyphcraftRules.anyValue" = "Any";
-        nothing: "glyphcraftRules.noValue" = "None";
-        is: "glyphcraftRules.is" = "is";
-        is_not: "glyphcraftRules.isNot" = "is not";
-        contains: "glyphcraftRules.contains" = "contains";
-        lacks: "glyphcraftRules.lacks" = "does not contain";
-        begins: "glyphcraftRules.begins" = "begins with";
-        ends: "glyphcraftRules.ends" = "ends with";
-        matches: "glyphcraftRules.matches" = "matches";
-        less: "glyphcraftRules.less" = "is less than";
-        at_most: "glyphcraftRules.atMost" = "is at most";
-        greater: "glyphcraftRules.greater" = "is greater than";
-        at_least: "glyphcraftRules.atLeast" = "is at least";
+        property: "glyphcraftSetRules.property" = "Property";
+        find_property: "glyphcraftSetRules.findProperty" = "Find Property";
+        comparison: "glyphcraftSetRules.comparison" = "Comparison";
+        value: "glyphcraftSetRules.value" = "Value";
+        yes: "glyphcraftSetRules.yes" = "Yes";
+        no: "glyphcraftSetRules.no" = "No";
+        any: "glyphcraftSetRules.anyValue" = "Any";
+        nothing: "glyphcraftSetRules.noValue" = "None";
+        is: "glyphcraftSetRules.is" = "is";
+        is_not: "glyphcraftSetRules.isNot" = "is not";
+        contains: "glyphcraftSetRules.contains" = "contains";
+        lacks: "glyphcraftSetRules.lacks" = "does not contain";
+        begins: "glyphcraftSetRules.begins" = "begins with";
+        ends: "glyphcraftSetRules.ends" = "ends with";
+        matches: "glyphcraftSetRules.matches" = "matches";
+        less: "glyphcraftSetRules.less" = "is less than";
+        at_most: "glyphcraftSetRules.atMost" = "is at most";
+        greater: "glyphcraftSetRules.greater" = "is greater than";
+        at_least: "glyphcraftSetRules.atLeast" = "is at least";
         // What a rule looks at.
-        empty: "glyphcraftRules.empty" = "Empty";
-        since: "glyphcraftRules.since" = "Changed since";
-        width: "glyphcraftRules.width" = "Width";
-        name: "glyphcraftRules.name" = "Glyph name";
-        paths: "glyphcraftRules.paths" = "Path count";
-        parts: "glyphcraftRules.parts" = "Component count";
-        tag: "glyphcraftRules.tag" = "Tag";
-        script: "glyphcraftRules.script" = "Script";
-        kind: "glyphcraftRules.kind" = "Category";
-        case: "glyphcraftRules.case" = "Case";
-        in_files: "glyphcraftRules.inFiles" = "Export";
-        code: "glyphcraftRules.code" = "Unicode";
-        composed: "glyphcraftRules.composed" = "Components";
-        hints: "glyphcraftRules.hints" = "Hints";
-        ps_hints: "glyphcraftRules.psHints" = "PostScript hints";
-        tt_hints: "glyphcraftRules.ttHints" = "TrueType hints";
-        corners: "glyphcraftRules.corners" = "Corner components";
-        anchors: "glyphcraftRules.anchors" = "Anchors";
-        with_part: "glyphcraftRules.withPart" = "Component";
-        own_data: "glyphcraftRules.ownData" = "Own glyph data";
-        notes: "glyphcraftRules.notes" = "Annotations";
-        aligned: "glyphcraftRules.aligned" = "Aligned components";
-        follows: "glyphcraftRules.follows" = "Linked sidebearings";
-        stale: "glyphcraftRules.stale" = "Out of step";
-        lost: "glyphcraftRules.lost" = "Broken links";
-        picture: "glyphcraftRules.picture" = "Background image";
-        grouped: "glyphcraftRules.grouped" = "Kerning group";
-        paired: "glyphcraftRules.paired" = "Kerning pairs";
-        blends: "glyphcraftRules.blends" = "Masters match";
-        special: "glyphcraftRules.special" = "Special layers";
-        mark: "glyphcraftRules.mark" = "Label";
-        layer_mark: "glyphcraftRules.layerMark" = "Master label";
-        custom: "glyphcraftRules.custom" = "Expression";
+        empty: "glyphcraftSetRules.empty" = "Empty";
+        since: "glyphcraftSetRules.since" = "Changed since";
+        width: "glyphcraftSetRules.width" = "Width";
+        name: "glyphcraftSetRules.name" = "Glyph name";
+        paths: "glyphcraftSetRules.paths" = "Path count";
+        parts: "glyphcraftSetRules.parts" = "Component count";
+        tag: "glyphcraftSetRules.tag" = "Tag";
+        script: "glyphcraftSetRules.script" = "Script";
+        kind: "glyphcraftSetRules.kind" = "Category";
+        case: "glyphcraftSetRules.case" = "Case";
+        in_files: "glyphcraftSetRules.inFiles" = "Export";
+        code: "glyphcraftSetRules.code" = "Unicode";
+        composed: "glyphcraftSetRules.composed" = "Components";
+        hints: "glyphcraftSetRules.hints" = "Hints";
+        ps_hints: "glyphcraftSetRules.psHints" = "PostScript hints";
+        tt_hints: "glyphcraftSetRules.ttHints" = "TrueType hints";
+        corners: "glyphcraftSetRules.corners" = "Corner components";
+        anchors: "glyphcraftSetRules.anchors" = "Anchors";
+        with_part: "glyphcraftSetRules.withPart" = "Component";
+        own_data: "glyphcraftSetRules.ownData" = "Own glyph data";
+        notes: "glyphcraftSetRules.notes" = "Annotations";
+        aligned: "glyphcraftSetRules.aligned" = "Aligned components";
+        follows: "glyphcraftSetRules.follows" = "Linked sidebearings";
+        stale: "glyphcraftSetRules.stale" = "Out of step";
+        lost: "glyphcraftSetRules.lost" = "Broken links";
+        picture: "glyphcraftSetRules.picture" = "Background image";
+        grouped: "glyphcraftSetRules.grouped" = "Kerning group";
+        paired: "glyphcraftSetRules.paired" = "Kerning pairs";
+        blends: "glyphcraftSetRules.blends" = "Masters match";
+        special: "glyphcraftSetRules.special" = "Special layers";
+        mark: "glyphcraftSetRules.mark" = "Label";
+        layer_mark: "glyphcraftSetRules.layerMark" = "Master label";
+        custom: "glyphcraftSetRules.custom" = "Expression";
         // The categories and the cases.
-        letter: "glyphcraftRules.letter" = "Letter";
-        upper: "glyphcraftRules.upper" = "Uppercase";
-        lower: "glyphcraftRules.lower" = "Lowercase";
-        small_caps: "glyphcraftRules.smallCaps" = "Small caps";
-        minor: "glyphcraftRules.minor" = "Minor";
-        figure: "glyphcraftRules.figure" = "Figure";
-        punctuation: "glyphcraftRules.punctuation" = "Punctuation";
-        symbol: "glyphcraftRules.symbol" = "Symbol";
-        accent: "glyphcraftRules.accent" = "Mark";
-        space: "glyphcraftRules.space" = "Space";
-        other: "glyphcraftRules.other" = "Other";
+        letter: "glyphcraftSetRules.letter" = "Letter";
+        upper: "glyphcraftSetRules.upper" = "Uppercase";
+        lower: "glyphcraftSetRules.lower" = "Lowercase";
+        small_caps: "glyphcraftSetRules.smallCaps" = "Small caps";
+        minor: "glyphcraftSetRules.minor" = "Minor";
+        figure: "glyphcraftSetRules.figure" = "Figure";
+        punctuation: "glyphcraftSetRules.punctuation" = "Punctuation";
+        symbol: "glyphcraftSetRules.symbol" = "Symbol";
+        accent: "glyphcraftSetRules.accent" = "Mark";
+        space: "glyphcraftSetRules.space" = "Space";
+        other: "glyphcraftSetRules.other" = "Other";
     }
 }
 
@@ -337,7 +339,7 @@ fn columns(ui: &mut Ui) -> [Rect; 4] {
     let property = Rect::from_min_size(rect.min, vec2(PROPERTY.min(half), rect.height()));
     let comparison = Rect::from_min_size(pos2(property.right() + part::S, rect.top()), vec2(COMPARISON.min(half), rect.height()));
     let value = Rect::from_min_max(pos2(comparison.right() + part::S, rect.top()), pos2(right, rect.bottom()));
-    [property, comparison, value, trash]
+    [property, comparison, value, trash].map(|at| Way::of(rect).rect(at))
 }
 
 impl Page<'_> {
@@ -367,7 +369,7 @@ impl Page<'_> {
         }
         let button = Button::new(self.words.add.as_str()).icon(Icon::Plus).off(!self.room);
         let row = panel::one(ui);
-        let rect = Rect::from_min_size(row.min, vec2(button.width(ui).min(row.width()), row.height()));
+        let rect = Way::of(row).rect(Rect::from_min_size(row.min, vec2(button.width(ui).min(row.width()), row.height())));
         if ui.push_id(("add", depth), |ui| button.show(ui, rect).clicked()).inner {
             tree.rules.push(RuleNode::Rule(rule(About::Is(Property::HasUnicode), self.day)));
         }
@@ -393,8 +395,8 @@ impl Page<'_> {
                 RuleNode::Group(group) => {
                     self.matching(ui, comparison.union(value), group);
                     if depth + 1 < MAX_GROUP_DEPTH {
-                        let mut room = ui.available_rect_before_wrap();
-                        room.min.x += INWARD;
+                        let all = ui.available_rect_before_wrap();
+                        let room = Way::of(all).rect(all.with_min_x(all.left() + INWARD));
                         ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| self.group(ui, group, depth + 1));
                     }
                 }
@@ -580,7 +582,7 @@ impl Glyphs {
             smart.found = Some(Found { font, tree: smart.tree.clone(), count });
         }
         let line = match &smart.found {
-            Some(found) if read => fill(glyphs.letters.as_str(), "count", &found.count.to_string()),
+            Some(found) if read => counted(&Tongue::of(ui), &glyphs.letters, found.count),
             _ => String::new(),
         };
         let day = self.known.facts.day.clone().unwrap_or_else(|| LONG_AGO.to_string());
@@ -627,13 +629,13 @@ impl Glyphs {
             return None;
         }
         if press == Some(DialogPress::Main) && !off {
-            return self.keep_smart(smart, ui, cx);
+            return self.keep_smart(smart, cx);
         }
         Some(smart)
     }
 
     /// Makes the set, or changes it. The dialog waits for the answer; `None` where it need not.
-    fn keep_smart(&mut self, mut smart: Box<Smart>, ui: &Ui, cx: &mut PlaceCx<'_>) -> Option<Box<Smart>> {
+    fn keep_smart(&mut self, mut smart: Box<Smart>, cx: &mut PlaceCx<'_>) -> Option<Box<Smart>> {
         let name = smart.name.trim().to_string();
         match &smart.own {
             None => {
@@ -651,7 +653,7 @@ impl Glyphs {
                 let own = OwnSet { name, path: path.clone(), names: Vec::new(), rules: Some(smart.tree.clone()), folder: false };
                 let (steps, there) = self.known.moved_set(&own);
                 self.moving = Some(there);
-                cx.ask("moved", "command.batch", json!({ "label": mine::label(ui, smart.shelf), "steps": steps }));
+                cx.ask("moved", "command.batch", json!({ "label": mine::step(smart.shelf), "steps": steps }));
             }
         }
         smart.waits = true;

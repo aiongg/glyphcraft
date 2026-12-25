@@ -594,7 +594,7 @@ fn a_letter_a_feature_puts_in_has_the_width_of_its_form_for_a_range() {
             let mut layer = g.layer(master).unwrap().clone();
             layer.id = format!("{master}-range");
             layer.width = width;
-            layer.anchors = vec![Anchor::new("top", width / 2.0, 900.0)];
+            layer.anchors = vec![Anchor::new("bottom", width / 2.0, -100.0)];
             layer.info.attrs.axis_rules = vec![glyphcraft_engine::model::AxisRule { min: Some(600.0), max: None }];
             g.layers.push(layer);
         }
@@ -602,8 +602,9 @@ fn a_letter_a_feature_puts_in_has_the_width_of_its_form_for_a_range() {
     alternates(&mut f.glyph_mut("a.alt").unwrap());
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
+    // With an acute the letter would be the one the font has for both.
     let ask = |place: Place| {
-        let mut ask = LinesAsk::new(vec![LineText::Text("a\u{301}V".into())], place);
+        let mut ask = LinesAsk::new(vec![LineText::Text("a\u{323}V".into())], place);
         ask.features =
             vec![glyphcraft_textlayout::shaping::FeatureSetting { tag: glyphcraft_textlayout::tag("ss01").unwrap(), value: 1, range: None }];
         ask
@@ -611,7 +612,7 @@ fn a_letter_a_feature_puts_in_has_the_width_of_its_form_for_a_range() {
     let widths = |s: &mut Session, ask: &LinesAsk| -> Vec<(String, f64)> {
         let out = lines(s, ask).unwrap();
         assert!(out.shaped, "{:?}", out.message);
-        out.lines[0].glyphs.iter().filter(|g| name_of(&g.shown) != "acutecomb").map(|g| (name_of(&g.shown), g.advance)).collect()
+        out.lines[0].glyphs.iter().filter(|g| name_of(&g.shown) != "dotbelowcomb").map(|g| (name_of(&g.shown), g.advance)).collect()
     };
     let row = |a: f64, v: f64| vec![("a.alt".to_string(), a), ("V".to_string(), v)];
     let black = ask(Place::Master("black".into()));
@@ -630,4 +631,26 @@ fn a_letter_a_feature_puts_in_has_the_width_of_its_form_for_a_range() {
     })
     .unwrap();
     assert_eq!(widths(&mut s, &black), row(1100.0, 640.0), "beside a letter that cannot be made");
+}
+
+/// Between masters a mark sits on a letter whose anchors come from a pinned part, as it does at a master, and the letter
+/// itself sits on nothing: the accent that is still a component doesn't make a mark of it.
+#[test]
+fn a_mark_sits_on_a_letter_with_a_pinned_part_between_masters() {
+    let mut f = font();
+    for l in &mut f.glyph_mut("aacute").unwrap().layers {
+        l.anchors.clear();
+        if let Some(Shape::Component(a)) = l.shapes.first_mut() {
+            a.info.master_id = Some("black".into());
+        }
+    }
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let names = ["a", "aacute", "dotbelowcomb"].map(String::from).to_vec();
+    for place in [Place::Master("thin".into()), Place::Location(vec![400.0]), Place::Instance(0)] {
+        let out = lines(&mut s, &LinesAsk::new(vec![LineText::Glyphs(names.clone())], place.clone())).unwrap();
+        let on: Vec<(String, bool)> = out.lines[0].glyphs.iter().map(|g| (name_of(&g.shown), g.on.is_some())).collect();
+        let want = [("a", false), ("aacute", false), ("dotbelowcomb", true)].map(|(n, on)| (n.to_string(), on));
+        assert_eq!(on, want, "{place:?}");
+    }
 }
