@@ -109,7 +109,7 @@ impl Page {
             Page::WordLists => "words spacing kerning proof",
             Page::Languages => "letters alphabet marks script",
             Page::Devices => "external preview phone address show other devices network browser",
-            Page::Agents => "ai agents assistant mcp automation control port folder connect",
+            Page::Agents => "ai agents assistant mcp script automation control port folder connect",
             Page::Extensions => "extension plugin manager scripts modules folder index sources log terminal",
             _ => "",
         }
