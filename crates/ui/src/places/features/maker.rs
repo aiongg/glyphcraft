@@ -18,6 +18,7 @@ use super::picture::Pen;
 use super::rules::{Rules, paragraph, says_refused};
 use super::trial::Want;
 use super::words::{KINDS, RuleWords};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::follow::Then;
@@ -523,7 +524,7 @@ impl Rules {
         }
         for warning in &warned {
             ui.add_space(gap::XS);
-            paragraph(ui, &cx.app.tongue.message(warning), look.warn);
+            paragraph(ui, &plain_text::refusal(&cx.app.tongue, warning, None), look.warn);
         }
         act
     }

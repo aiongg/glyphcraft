@@ -112,7 +112,7 @@ pub(super) fn loss(ui: &mut Ui, warning: &str, shown: usize, words: &FilesWords)
     let (first, list) = warning.split_once('\n').unwrap_or((warning, ""));
     let t = Tongue::of(ui);
     head(ui, Icon::Warning, &plain_text::refusal(&t, first, None));
-    list.lines().take(shown).for_each(|line| parts::note(ui, &t.message(line)));
+    list.lines().take(shown).for_each(|line| parts::note(ui, &plain_text::reason(&t, line, None)));
     let more = list.lines().count().saturating_sub(shown);
     if more > 0 {
         parts::note(ui, &words.more.fill(&[("n", t.count(more).as_str())]));

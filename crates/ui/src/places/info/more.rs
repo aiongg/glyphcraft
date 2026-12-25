@@ -22,7 +22,6 @@ use serde_json::{Value, json};
 use super::fields::{self, Fields};
 use super::{Where, carry_out};
 use crate::app::Msg;
-use crate::app::models::font_exports::sentence;
 use crate::app::models::font_info::{Editor, RowModel, RowSort, builtin, rows as rows_of};
 use crate::app::models::font_lists::{self, FontLists};
 use crate::app::plain_text;
@@ -465,7 +464,7 @@ impl More {
             }
             ui.push_id((row.sort == RowSort::Param, row.key.as_str(), row.occurrence), |ui| of.show(ui, cx, fields, row, &key));
             for warning in &row.warnings {
-                fields::lines(ui, &sentence(&plain_text::refusal(&t, warning, None)), Look::of(ui).warn);
+                fields::lines(ui, &plain_text::refusal(&t, warning, None), Look::of(ui).warn);
             }
             fields.fault(ui, &key);
         }

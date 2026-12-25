@@ -45,6 +45,7 @@ pub mod top;
 pub mod weights_row;
 pub mod work;
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -86,6 +87,7 @@ use super::{Ask, Parts, Place, PlaceCx, PlaceDef, Press, Reads, def};
 use super::{info, moved, used};
 use crate::app::about::About;
 use crate::app::carry::Names;
+use crate::app::plain_text;
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 
 craft::ui::words! {
@@ -755,8 +757,10 @@ impl Places {
         if !failed && crate::app::open_report::first_warning(app).is_some_and(|w| app.status.starts_with(w)) {
             return;
         }
-        let words = crate::app::plain_text::status(&app.status);
-        let words = app.session.font().map_or_else(|_| words.to_string(), |font| crate::app::plain_text::with_names(&words, font).into_owned());
+        // The names go in first: they are found by the backticks around the ids.
+        let font = app.session.font().ok();
+        let named = font.map_or(Cow::Borrowed(app.status.as_str()), |font| plain_text::with_names(&app.status, font));
+        let words = plain_text::status(&named, font).into_owned();
         // A message begins with the label of its command.
         let words = match words.split_once(": ") {
             Some((head, rest)) => format!("{}: {rest}", crate::app::names::step(head)),

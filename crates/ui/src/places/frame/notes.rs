@@ -86,8 +86,7 @@ impl Places {
                             log::warn!("cannot keep `{name}` in the font: {error}");
                             let error = error.to_string();
                             refused = Told::of(&app.tongue, |t| {
-                                let why =
-                                    if t.is_english() { plain_text::message(&error).into_owned() } else { plain_text::refusal(t, &error, None) };
+                                let why = plain_text::reason(t, &error, None);
                                 Some(t.words::<NotesWords>().refused.fill(&[("font", title.as_str()), ("why", why.as_str())]))
                             });
                         }

@@ -193,7 +193,7 @@ pub fn lacks(app: &GlyphCraftApp) -> Option<String> {
 
 fn refused(app: &GlyphCraftApp, question: &Question) -> Option<String> {
     let why = app.makes.answer(question)?.as_ref().err()?;
-    Some(plain_text::message(why).into_owned())
+    Some(plain_text::without_command(why).into_owned())
 }
 
 /// The name of the row for `question`, in the language of `t`.

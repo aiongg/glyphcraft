@@ -15,6 +15,7 @@ use egui::Ui;
 
 use super::settings_rows::{group, note};
 use crate::app::GlyphCraftApp;
+use crate::app::plain_text;
 use crate::app::suite::Suite;
 use crate::app::tongue::Tongue;
 
@@ -104,7 +105,7 @@ impl LookGroup {
                 asked.extend(notice.show(ui).action.map(|at| if at == 0 { Asked::ApplyMine } else { Asked::Dismiss }));
             }
             if let Some(why) = failure {
-                let notice = Notice::new(Tone::Bad, words.not_kept.fill(&[("why", &t.message(why))])).layout(NoticeLayout::Inline);
+                let notice = Notice::new(Tone::Bad, words.not_kept.fill(&[("why", &plain_text::reason(&t, why, None))])).layout(NoticeLayout::Inline);
                 let notice = notice.action(NoticeAction::new(words.retry.clone())).action(NoticeAction::new(words.dismiss.clone()));
                 asked.extend(notice.show(ui).action.map(|at| if at == 0 { Asked::Retry } else { Asked::Dismiss }));
             }

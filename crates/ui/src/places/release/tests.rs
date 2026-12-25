@@ -608,13 +608,13 @@ fn an_axis_that_turns_back_stops_the_variable_font_and_a_style_there_is_warned_o
     export(&mut t, &dir);
     wait(&mut t, "Export 4 of 5 Files");
     assert!(there(&mut t, "Stops the Export") && there(&mut t, "HarborVF.ttf"));
-    assert!(there(&mut t, "the last master on the Weight axis stands at"));
+    assert!(there(&mut t, "The last master on the Weight axis stands at"));
     assert!(there(&mut t, "Far: beyond the masters on Weight"));
     click(&mut t, "Export 4 of 5 Files");
     click(&mut t, "Export Anyway");
     wait(&mut t, "Files exported: 4");
     assert!(!files(&dir).contains(&"HarborVF.ttf".to_string()));
-    assert!(there(&mut t, "instance `Far` lies outside the masters"), "a warning a screen reader finds");
+    assert!(there(&mut t, "Instance “Far” lies outside the masters"), "a warning a screen reader finds");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -633,7 +633,7 @@ fn a_code_on_two_letters_leads_to_each_of_them() {
         })
         .unwrap();
     export(&mut t, &dir);
-    let cause = "U+006E is mapped to both `n` and `o`";
+    let cause = "U+006E is mapped to both “n” and “o”";
     wait(&mut t, cause);
     assert!(there(&mut t, "Stops the Export") && there(&mut t, "HarborVF.ttf") && there(&mut t, "Harbor-Medium.ttf"));
     for letter in ["o", "n"] {

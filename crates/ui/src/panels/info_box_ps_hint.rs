@@ -23,6 +23,7 @@ use super::widgets;
 use crate::app::Msg;
 use crate::app::models::hint_canvas::{PsHintBox, PsHintKind};
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 
 craft::ui::words! {
@@ -80,7 +81,7 @@ pub fn view(ui: &mut Ui, h: &PsHintBox, sent: &mut Vec<Msg>) {
                 }
             });
             for w in &h.warnings {
-                Text::new(t.message(w).into_owned()).tone(Tone::Warn).show(ui);
+                Text::new(plain_text::refusal(&t, w, None)).tone(Tone::Warn).show(ui);
             }
         });
     });

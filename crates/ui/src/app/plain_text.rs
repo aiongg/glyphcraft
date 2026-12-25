@@ -1,8 +1,9 @@
 //! Messages as the window shows them: a failed command's message starts with the command's id, which the status line
 //! turns into the command's name and a dialog leaves out, since its title says it.
 //!
-//! [`said`] and [`refusal`] give them in the language of the window, at the place that draws them; [`status`] and
-//! [`message`] in English, as the control channel has them. All of them take a message apart in the same order.
+//! [`said`], [`refusal`] and [`reason`] give them in the language of the window, at the place that draws them; [`status`] in
+//! English. All of them take a message apart in the same order. The engine writes names in backticks and begins with a
+//! small letter; here a name stands in the quotation marks of the language, and a message on its own has a capital.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -54,33 +55,70 @@ fn split(text: &str) -> (Option<(&str, &'static str)>, &str) {
 /// What stands for a command the app does not have.
 const NOT_HERE: &str = "This cannot be done here";
 
-/// `text` with every command id in backticks as the command's name: `\`path.makeArc\`` reads “Make Arc”.
+/// Whether the backticks of `text` are pairs around names. In a name with a backtick of its own, or with one left open, they
+/// are not: then nothing tells where a name ends.
+fn has_whole_pairs(text: &str) -> bool {
+    let letter = |c: char| c.is_ascii_alphanumeric();
+    let last = text.matches('`').count();
+    let mut around = text.split('`').enumerate().filter(|(at, _)| at % 2 == 0);
+    last % 2 == 0 && around.all(|(at, part)| (at == 0 || !part.starts_with(letter)) && (at == last || !part.ends_with(letter)))
+}
+
+/// `text` without the backticks around names: `known` writes those the app knows, `other` the rest, which stay as they are
+/// unless the backticks are pairs ([`has_whole_pairs`]).
+fn without_backticks(text: &str, known: impl Fn(&str) -> Option<String>, other: impl Fn(&str) -> String) -> String {
+    let whole = has_whole_pairs(text);
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, quoted)) = rest.split_once('`') {
+        let Some((part, after)) = quoted.split_once('`') else { break };
+        out.push_str(before);
+        match known(part) {
+            Some(name) => out.push_str(&name),
+            None if whole => out.push_str(&other(part)),
+            None => out.push_str(&format!("`{part}`")),
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `text` with the names in backticks in English quotation marks, a command by its label: `\`path.makeArc\`` reads “Make Arc”.
 fn named(text: &str) -> Cow<'_, str> {
     if !text.contains('`') {
         return Cow::Borrowed(text);
     }
-    let mut out = String::with_capacity(text.len());
-    let mut changed = false;
-    let mut parts = text.split('`').enumerate().peekable();
-    while let Some((at, part)) = parts.next() {
-        // Every second part stands between two backticks, but for one the text never closes.
-        let quoted = at % 2 == 1 && parts.peek().is_some();
-        match label_of(part).filter(|_| quoted) {
-            Some(label) => {
-                changed = true;
-                out.push_str(&format!("“{label}”"));
-            }
-            None if at % 2 == 1 => {
-                out.push('`');
-                out.push_str(part);
-                if quoted {
-                    out.push('`');
-                }
-            }
-            None => out.push_str(part),
-        }
+    let marks = |name: &str| QUOTED.replace("{name}", name);
+    Cow::Owned(without_backticks(text, |id| label_of(id).map(marks), marks))
+}
+
+/// What follows a name that an English message begins with: `n has no outline`.
+const AFTER_A_NAME: [&str; 10] = ["is", "has", "was", "had", "does", "got", "and", "lacks", "needs", "breaks"];
+
+/// The name that `english` begins with outside backticks: one with a colon or a comma behind it, a single letter such as `x`,
+/// or a glyph of `font`. An `a` is a name only where it is or has something.
+fn name_in_front<'t>(english: &'t str, font: Option<&Font>) -> Option<&'t str> {
+    let (word, rest) = english.split_once(' ')?;
+    if let Some(name) = word.strip_suffix([':', ',']) {
+        return Some(name);
     }
-    if changed { Cow::Owned(out) } else { Cow::Borrowed(text) }
+    let acts = rest.split(' ').next().is_some_and(|next| AFTER_A_NAME.contains(&next));
+    let named = if word == "a" { acts } else { word.chars().count() == 1 || (acts && font.is_some_and(|font| font.glyph(word).is_some())) };
+    named.then_some(word)
+}
+
+/// `shown`, which says `english` in the language of the window, with a capital, as a message on a line of its own has. What
+/// begins with a name, a file or a number stays as it is, and so does a single word, which may be a name.
+fn with_capital<'t>(shown: Cow<'t, str>, english: &str, font: Option<&Font>) -> Cow<'t, str> {
+    let first = shown.split_once(char::is_whitespace).map_or("", |(first, _)| first).trim_end_matches([',', ';']);
+    let is_word = !first.is_empty() && first.chars().all(|c| c.is_lowercase() || matches!(c, '-' | '\'' | '’'));
+    if !is_word || is_of_the_font(english, font) || name_in_front(english, font) == Some(first) {
+        return shown;
+    }
+    let mut letters = shown.chars();
+    let capital = letters.next().map(char::to_uppercase);
+    Cow::Owned(capital.into_iter().flatten().chain(letters).collect())
 }
 
 /// The first place in `text` that names a parameter to give: what stands before it, and what follows it.
@@ -172,7 +210,7 @@ fn replace_ids<'t>(text: &'t str, font: &Font, shown: impl Fn(&str) -> String) -
     if changed { Cow::Owned(out) } else { Cow::Borrowed(text) }
 }
 
-/// `text` as [`status`] and [`message`] go on with it: without what only a request can use. The list of texts to translate
+/// `text` as the functions below go on with it: without what only a request can use. The list of texts to translate
 /// takes its templates through this too.
 pub fn for_a_person(text: &str) -> Cow<'_, str> {
     match without_steps(text) {
@@ -188,18 +226,18 @@ fn names_no_command(text: &str) -> bool {
 }
 
 /// `text` for the status line: `path.makeArc: …` reads `Make Arc: …`. No id of a command is left in it, no step of a batch
-/// and no parameter to give.
-pub fn status(text: &str) -> Cow<'_, str> {
+/// and no parameter to give. A glyph of `font` that it begins with keeps its small letter.
+pub fn status<'t>(text: &'t str, font: Option<&Font>) -> Cow<'t, str> {
     match for_a_person(text) {
-        Cow::Borrowed(text) => status_of(text),
-        Cow::Owned(text) => Cow::Owned(status_of(&text).into_owned()),
+        Cow::Borrowed(text) => status_of(text, font),
+        Cow::Owned(text) => Cow::Owned(status_of(&text, font).into_owned()),
     }
 }
 
 /// Begins what a command says without its name in front: it tells what was not done.
 const SAYS_ITSELF: &str = "Nothing pasted.";
 
-fn status_of(text: &str) -> Cow<'_, str> {
+fn status_of<'t>(text: &'t str, font: Option<&Font>) -> Cow<'t, str> {
     let (command, rest) = split(text);
     if names_no_command(rest) {
         return Cow::Borrowed(NOT_HERE);
@@ -207,21 +245,16 @@ fn status_of(text: &str) -> Cow<'_, str> {
     match command {
         Some(_) if rest.starts_with(SAYS_ITSELF) => named(rest),
         Some((_, label)) => Cow::Owned(format!("{label}: {}", named(rest))),
-        None => named(rest),
+        None => with_capital(named(rest), rest, font),
     }
 }
 
-/// `text` for a dialog of the command that failed: without the command.
-pub fn message(text: &str) -> Cow<'_, str> {
+/// `text` without the command that failed, still as the engine writes it: for keeping it until [`refusal`] shows it.
+pub fn without_command(text: &str) -> Cow<'_, str> {
     match for_a_person(text) {
-        Cow::Borrowed(text) => message_of(text),
-        Cow::Owned(text) => Cow::Owned(message_of(&text).into_owned()),
+        Cow::Borrowed(text) => Cow::Borrowed(split(text).1),
+        Cow::Owned(text) => Cow::Owned(split(&text).1.to_owned()),
     }
-}
-
-fn message_of(text: &str) -> Cow<'_, str> {
-    let (_, rest) = split(text);
-    if names_no_command(rest) { Cow::Borrowed(NOT_HERE) } else { named(rest) }
 }
 
 /// Stands before a name that was put in place of an id, between the backticks of the id: a template of a translation still
@@ -244,27 +277,20 @@ fn in_marks(t: &Tongue, name: &str) -> String {
     if template.contains("{name}") { template.replace("{name}", name) } else { QUOTED.replace("{name}", name) }
 }
 
-/// `text` with the names in backticks in quotation marks, those of commands in the language of `t`.
+/// `text` with the names in backticks in the quotation marks of the language of `t`, a command by its name there.
 fn in_quotes(t: &Tongue, text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((before, quoted)) = rest.split_once('`') {
-        let Some((part, after)) = quoted.split_once('`') else { break };
-        out.push_str(before);
+    let known = |part: &str| {
         // A right-to-left language has marks of direction around the value.
         let (open, inner, close) = match part.strip_prefix('\u{2068}').and_then(|inner| inner.strip_suffix('\u{2069}')) {
             Some(inner) => ("\u{2068}", inner, "\u{2069}"),
             None => ("", part, ""),
         };
-        match (inner.strip_prefix(NAMED), label_of(inner)) {
-            (Some(name), _) => out.push_str(&in_marks(t, &format!("{open}{name}{close}"))),
-            (None, Some(label)) => out.push_str(&in_marks(t, &t.command(inner, label))),
-            (None, None) => out.push_str(&format!("`{part}`")),
+        match inner.strip_prefix(NAMED) {
+            Some(name) => Some(in_marks(t, &format!("{open}{name}{close}"))),
+            None => label_of(inner).map(|label| in_marks(t, &t.command(inner, label))),
         }
-        rest = after;
-    }
-    out.push_str(rest);
-    out
+    };
+    without_backticks(text, known, |part| in_marks(t, part))
 }
 
 /// Whether `text` is a name `font` has, of itself, a master, a style, an axis or a glyph: no language changes it, also where
@@ -288,6 +314,11 @@ fn body(t: &Tongue, text: &str, font: Option<&Font>) -> String {
         return t.message(NOT_HERE).into_owned();
     }
     in_quotes(t, &t.message(&held_names(text, font)))
+}
+
+/// [`body`] on a line of its own.
+fn line(t: &Tongue, text: &str, font: Option<&Font>) -> String {
+    with_capital(Cow::Owned(body(t, text, font)), text, font).into_owned()
 }
 
 /// The name of an undo step, a batch or a dialog as `t` has it, for its English `name`: a name of the app, which the window
@@ -315,17 +346,17 @@ pub fn said(t: &Tongue, text: &str, font: Option<&Font>, called: fn(&str) -> Cow
         // A notice begins with the label itself, and one of a macro with its name.
         None => match rest.split_once(": ") {
             Some((head, why)) if !names_no_command(rest) => (head, why),
-            _ => return body(t, rest, font),
+            _ => return line(t, rest, font),
         },
     };
     if names_no_command(why) || (known.is_some() && why.starts_with(SAYS_ITSELF)) {
-        return body(t, why, font);
+        return line(t, why, font);
     }
     if known.is_none() && !t.is_english() {
         let ours = batch == Some(command) || is_ours(command) || every_master::kept_to_one(command).is_some();
         if !ours || is_of_the_font(command, font) {
             // No command: a sentence with a colon in it, or what a style of the font has to say.
-            return body(t, rest, font);
+            return line(t, rest, font);
         }
         let name = step_name(t, command, called);
         return match t.of_command_whole(command, &name, &held_names(rest, font)) {
@@ -338,20 +369,36 @@ pub fn said(t: &Tongue, text: &str, font: Option<&Font>, called: fn(&str) -> Cow
     t.of_command(&command, &body(t, why, font))
 }
 
-/// `text` for the dialog or the field of the command that failed, in the language of `t`: without the command.
+/// `text` for the dialog or the field of the command that failed, in the language of `t`: without the command, as a line of
+/// its own.
 pub fn refusal(t: &Tongue, text: &str, font: Option<&Font>) -> String {
-    let text = for_a_person(text);
-    body(t, split(&text).1, font)
+    line(t, &without_command(text), font)
+}
+
+/// [`refusal`] for a place inside a sentence, such as behind a colon: a small letter at its start stays.
+pub fn reason(t: &Tongue, text: &str, font: Option<&Font>) -> String {
+    body(t, &without_command(text), font)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{message, status, with_names};
+    use std::borrow::Cow;
+
+    use super::{reason, refusal, with_names};
+    use crate::app::tongue::Tongue;
+
+    fn status(text: &str) -> Cow<'_, str> {
+        super::status(text, None)
+    }
+
+    fn message(text: &str) -> String {
+        refusal(&Tongue::default(), text, None)
+    }
 
     #[test]
     fn a_failed_command_is_named_by_its_label() {
         assert_eq!(status("path.insertNodeAt: path.insertNodeAt: no"), "Insert Node at Coordinate: no");
-        assert_eq!(message("path.insertNodeAt: the segment does not reach x = 5"), "the segment does not reach x = 5");
+        assert_eq!(message("path.insertNodeAt: the segment does not reach x = 5"), "The segment does not reach x = 5");
         assert_eq!(status("Saved: a.glyphs"), "Saved: a.glyphs");
         let unpasted = "Nothing pasted. The copied glyph has no drawing in Regular.";
         assert_eq!(status(&format!("edit.paste: {unpasted}")), unpasted);
@@ -369,11 +416,11 @@ mod tests {
             ),
             ("a.ufo was not read here: save elsewhere, or pass force: true to file.save", "a.ufo was not read here: save elsewhere"),
             ("b.ufo is already there: choose another folder, or pass force: true to replace it", "b.ufo is already there: choose another folder"),
-            ("module \"a\" is installed already: pass replace: true to replace it with a, b.toml", "module \"a\" is installed already"),
-            ("drops 3 keys; pass dropNewer: true to save without them; nothing was written", "drops 3 keys; nothing was written"),
-            ("`a` has unsaved changes: save it first, or pass discard: true", "`a` has unsaved changes: save it first"),
+            ("module \"a\" is installed already: pass replace: true to replace it with a, b.toml", "Module \"a\" is installed already"),
+            ("drops 3 keys; pass dropNewer: true to save without them; nothing was written", "Drops 3 keys; nothing was written"),
+            ("`a` has unsaved changes: save it first, or pass discard: true", "“a” has unsaved changes: save it first"),
             ("The paths pass over: true", "The paths pass over: true"),
-            ("draw the line, or pass : true", "draw the line, or pass : true"),
+            ("draw the line, or pass : true", "Draw the line, or pass : true"),
         ];
         for (text, plain) in cases {
             assert_eq!(message(text), plain);
@@ -388,16 +435,16 @@ mod tests {
         let why = "layers.reInterpolate: layer `m02` of glyph `n`: no";
         let batch = format!("command.batch: step 0 (`layers.reInterpolate`) failed: {why}");
         for (text, plain) in [
-            (format!("Begin again: {batch}"), "Begin again: layer `m02` of glyph `n`: no"),
-            (format!("command.batch: {batch}"), "Re-Interpolate: layer `m02` of glyph `n`: no"),
-            (format!("Begin again: command.batch: step 12 (`command.batch`) failed: {batch}"), "Begin again: layer `m02` of glyph `n`: no"),
+            (format!("Begin again: {batch}"), "Begin again: layer “m02” of glyph “n”: no"),
+            (format!("command.batch: {batch}"), "Re-Interpolate: layer “m02” of glyph “n”: no"),
+            (format!("Begin again: command.batch: step 12 (`command.batch`) failed: {batch}"), "Begin again: layer “m02” of glyph “n”: no"),
             ("Begin again: command.batch: step 1 (`path.makeArc`) failed: cancelled".into(), "Begin again: cancelled"),
         ] {
             assert_eq!(status(&text), plain);
         }
-        assert_eq!(message(&batch), "layer `m02` of glyph `n`: no");
+        assert_eq!(message(&batch), "Layer “m02” of glyph “n”: no");
         // A macro has the steps its author wrote.
-        assert!(status("script.run: step 2 (`path.makeArc`) failed: no").contains("step 2"));
+        assert!(status("script.run: step 2 (`path.makeArc`) failed: no").to_lowercase().contains("step 2"));
     }
 
     #[test]
@@ -410,13 +457,42 @@ mod tests {
         }
     }
 
-    /// No message shows the id of a command, neither one the app has nor one it lacks; other names stay as they are.
+    /// No message shows the id of a command, neither one the app has nor one it lacks.
     #[test]
     fn no_message_shows_the_id_of_a_command() {
         for lacking in ["toolOpacity.second_seven: unknown command", "unknown command `blendMode.previous`"] {
             assert_eq!((status(lacking), message(lacking)), ("This cannot be done here".into(), "This cannot be done here".into()));
         }
         assert_eq!(status("`path.insertNodeAt` is not available: nothing is open"), "“Insert Node at Coordinate” is not available: nothing is open");
-        assert_eq!(status("glyph `a.alt` is locked, and `b"), "glyph `a.alt` is locked, and `b");
+    }
+
+    /// A pair of backticks reads as quotation marks and a message on its own begins with a capital. What is no pair stays, and so
+    /// does the small letter of a name, a file or a message inside a sentence.
+    #[test]
+    fn a_message_has_quotation_marks_and_a_capital() {
+        let s = crate::places::testing::font();
+        let font = s.font().unwrap();
+        let t = Tongue::default();
+        for (text, shown) in [
+            ("glyph `a.alt` is locked", "Glyph “a.alt” is locked"),
+            ("a glyph needs a name", "A glyph needs a name"),
+            ("layer `m02` of `n`: `x`, `y`", "Layer “Bold” of “n”: “x”, “y”"),
+            ("glyph `a.alt` is locked, and `b", "Glyph `a.alt` is locked, and `b"),
+            ("glyph `a`b` is locked", "Glyph `a`b` is locked"),
+            ("glyphs `a`b` and `c`d` are locked", "Glyphs `a`b` and `c`d` are locked"),
+            ("`n` is locked", "“n” is locked"),
+            ("n is locked", "n is locked"),
+            ("n, o and p are locked", "n, o and p are locked"),
+            ("x must be a number", "x must be a number"),
+            ("a.ufo is not there", "a.ufo is not there"),
+            ("m02 is not there", "m02 is not there"),
+            ("liga: no such glyph", "liga: no such glyph"),
+            ("locked", "locked"),
+            ("2 glyphs are locked", "2 glyphs are locked"),
+            ("", ""),
+        ] {
+            assert_eq!(refusal(&t, text, Some(font)), shown, "{text}");
+        }
+        assert_eq!(reason(&t, "glyph.rename: glyph `n` is locked", None), "glyph “n” is locked");
     }
 }

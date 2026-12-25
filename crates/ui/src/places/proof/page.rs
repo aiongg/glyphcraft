@@ -20,6 +20,7 @@ use glyphcraft_textlayout::shaping::FeatureSetting;
 use super::lacking::{self, Lacking};
 use super::set::{self, Letter, Room, SetLine, Setting, sooner};
 use super::{Made, MadeKey, Page, Paper, Proof, ProofWords, Wording, colors, language, pairs, styles, texts};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::kit::text::say_on;
 use crate::places::kit::{self, Way, lay_line, number};
@@ -735,7 +736,7 @@ impl Proof {
             }
         });
         let error = sheet.key.settings.iter().find_map(|s| s.error.as_ref()).and_then(|error| error.lines().next());
-        for (i, line) in error.map(|error| t.message(error).into_owned()).into_iter().chain(lacking.says(&words)).enumerate() {
+        for (i, line) in error.map(|error| plain_text::refusal(&t, error, None)).into_iter().chain(lacking.says(&words)).enumerate() {
             // The page scrolls under it, and its bar beside it.
             let rect = Rect::from_min_size(room.left_top() + vec2(0.0, i as f32 * NOTICE), vec2(room.width() - 16.0, NOTICE));
             ui.painter().rect_filled(rect, 0.0, look.pane);

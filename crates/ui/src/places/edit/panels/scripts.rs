@@ -25,6 +25,7 @@ use crate::app::console::{CONSOLE_COMMAND, ConsoleState, MAX_LINE_BYTES, Suggest
 use crate::app::menus_dynamic::runs_macro;
 use crate::app::models::console::ConsoleModel;
 use crate::app::notices::written;
+use crate::app::plain_text;
 use crate::app::script_texts::Which;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
@@ -265,7 +266,7 @@ fn did(entry: &LogEntry, typed: bool, font: Option<&Font>, words: &ScriptWords, 
     if let Some(error) = error {
         // It begins with the id of the command that ran the script, which says nothing about the script.
         let why = error.strip_prefix(command.as_str()).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(error);
-        return Some(t.message(&why.replace(['\n', '\r'], " ")).into_owned());
+        return Some(plain_text::refusal(t, &why.replace(['\n', '\r'], " "), None));
     }
     let reply = result.as_ref()?;
     written(t, font, command, reply).or_else(|| {
@@ -461,7 +462,7 @@ fn scripts(ui: &mut Ui, words: &ScriptWords, state: &State, texts: &ConsoleState
         if let Some((folder, _)) = entry.and_then(|entry| entry.path.rsplit_once('/')) {
             row = row.quiet(folder);
         }
-        let why = entry.and_then(|entry| entry.error.as_deref()).map(|why| Tongue::of(ui).message(why));
+        let why = entry.and_then(|entry| entry.error.as_deref()).map(|why| plain_text::refusal(&Tongue::of(ui), why, None));
         if let Some(why) = &why {
             row = row.off(true).sign(Icon::Fault, Look::of(ui).bad, why);
         } else if (on && state.unsaved) || (!on && texts.scripts.waits(&which)) {

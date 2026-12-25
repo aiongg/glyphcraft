@@ -34,7 +34,9 @@ of languages. `app::plain_text` prepares a refusal in this order:
    command and the reason stay apart until they are drawn, through the one row `{command}: {why}`.
 2. The ids of layers and masters in backticks become their names. The backticks stay, so that the template still fits.
 3. `Tongue::message` translates the reason.
-4. The ids of commands in backticks become their names in the language of the window.
+4. The ids of commands in backticks become their names in the language of the window, and every pair of backticks
+   becomes its quotation marks. Where the backticks are not whole pairs, as with a name that has one in it, they stay.
+5. A message on a line of its own gets a capital, unless it begins with a name, a file or a number.
 
 A message no template fits is tried in parts: its lines, what `; ` joins, and what stands before and after the first
 `: `. So `{file}: {why}` needs no row. The report leaves out templates with no words of their own, such as `{a} and {b}`

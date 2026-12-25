@@ -11,6 +11,7 @@ use serde_json::json;
 use super::columns::Source;
 use super::faults::{Fault, Flaw, What};
 use super::{Weights, WeightsWords, edit, fill, step_name};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::edit::missing::MissingWords;
 use crate::places::kit::controls::shortcut;
@@ -99,7 +100,7 @@ fn tell_own(Telling { own: words, t, .. }: &Telling, doc: &Doc, fault: &Fault) -
         What::Broken(Flaw::Crosses) => say(words.fault_crosses.as_str()),
         What::Broken(Flaw::Closed) => say(words.fault_closed.as_str()),
         What::Broken(Flaw::Handle) => say(words.fault_handle.as_str()),
-        What::Said(text) => t.message(text).into_owned(),
+        What::Said(text) => plain_text::refusal(t, text, None),
     }
 }
 
