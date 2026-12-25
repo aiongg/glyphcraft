@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{feature: tag (made when the font has none) | above: rule id | below: rule id, input: [letter] (what changes; a letter is a glyph name, \"@Class\" or a list of them), results?: [letter] (one for several, several for one, or one for one; [] takes the letters away; needed unless exception), choice?: bool (default false: the results are one list to choose from), before?: [letter], after?: [letter] (change it only beside these), exception?: bool (default false: leave the letters as they are beside before and after), script?: tag, language?: tag (with script; default: every language), maker?: string (default \"Features\": the part of the app the rule belongs to), takeOver?: bool (default false: make a generated feature one written by hand)} write a rule into the feature's code, between comments that name its maker: a rule beside certain letters before the general ones, a longer one before a shorter one; above and below put it beside a rule instead. A rule of the app that changes a letter an exception before it keeps is marked and stands in the lookup of the exception, so that it keeps to it; warnings name the rules on which an exception has no effect. The rest of the code stays as it is. The code is compiled first; when it does not compile, nothing changes and the message says why → {id, entry: {kind, name, index}, range: [from, to], line, column, text, warnings: [string], added: bool (the feature is new), tookOver: bool, disabled: bool (the feature is turned off)}",
             has_doc,
             add_rule
-        ),
+        ).own_text(const { &["text"] }),
         cmd!(
             "font.features.setRule",
             "Change Feature Rule",
@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{id: rule id, before?: [letter], input?: [letter], after?: [letter], results?: [letter], choice?: bool, takeOver?: bool (default false)} change parts of one rule (letters as for font.features.addRule); a part left out stays as it is written, [] takes it away. Everything else in the code stays as it is. Moving and spacing rules, rules that run named lookups on their letters and statements that are no rules are refused, and so is a rule in generated code without takeOver. The code is compiled first; when it does not compile, nothing changes and the message says why → {id (a changed rule has a new one), entry, range, line, column, text, warnings: [string], tookOver: bool, disabled: bool}",
             has_doc,
             set_rule
-        ),
+        ).own_text(const { &["text"] }),
         cmd!(
             "font.features.moveRule",
             "Move Feature Rule",
@@ -69,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{id: rule id, above: rule id | below: rule id, takeOver?: bool (default false)} put a rule above or below another one of the same lookup, language, flags and condition: of two rules that could change a letter the first one does. The code is compiled first; when it does not compile, nothing changes and the message says why → {id, entry, range, line, column, text, warnings: [string], tookOver: bool, disabled: bool}",
             has_doc,
             move_rule
-        ),
+        ).own_text(const { &["text"] }),
         cmd!(
             "font.features.removeRules",
             "Remove Feature Rules",
@@ -87,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{id: rule id of an exception that has no effect (idle in font.features.rules), takeOver?: bool (default false)} mark the replacements that change its letters for the same language, lookup and flags, those written by hand included, and bring them behind it into its lookup, so that they keep to it. Refused when that would change what another rule does. The code is compiled first; when it does not compile, nothing changes and the message says why → {id, entry, range, line, column, text, warnings: [string], tookOver: bool, disabled: bool}",
             has_doc,
             hold_exception
-        ),
+        ).own_text(const { &["text"] }),
     ]
 }
 

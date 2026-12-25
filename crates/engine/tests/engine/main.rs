@@ -90,6 +90,7 @@ mod compile_project_values;
 mod component_describe;
 mod component_edits;
 mod component_instance;
+mod confined_told;
 mod console;
 mod construction;
 mod context_menu;

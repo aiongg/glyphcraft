@@ -116,7 +116,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{project?: id|path|title, instances: [id|name|index], row: {kind: 'field'|'param', key: string, occurrence?: integer}, edit: {kind: 'value'|'enabled'|'remove'|'addLanguage'|'removeLanguage'|'changeLanguage', value?, language?, to?, entry?}, dryRun?: bool} one edit of a General field or custom parameter row of the selected project instances, as font.info.editRow makes it on a font's instances (the same edit kinds and value rules) → {project, changed: bool, steps: [{command, params}], warnings: [text]}",
             has_project,
             edit_row
-        ),
+        ).own_text(const { &["steps"] }),
         cmd!(
             "project.setExportDestination",
             "Export Destination",
@@ -179,7 +179,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{project?: id|path|title (default: the active project), select?: [index|name] (the entries whose fields are listed; default: the first)} what the Project panel shows for one project: its font link, destination and saved state, its entries, the fields and custom parameters of the selected ones, and why Export is not possible yet → {project: {id, title, path, font, fontRead, destination, instances, modified}, selected: [index], fields: [{index, id, type, name, active, weightClass, widthClass, axes, isBold, isItalic, linkStyle, warnings, visible, properties, customParameters}], blocked: [{code: \"noFont\"|\"fontUnread\"|\"noDestination\"|\"noActiveInstance\"|\"neverSaved\"|\"unsaved\", message}], canExport: bool}. Refused: no project open, a project or entry that does not exist",
             has_project,
             describe_project
-        ),
+        ).own_text(const { &["properties"] }),
     ]
 }
 
@@ -939,7 +939,7 @@ fn export_blocks(doc: &ProjectDoc) -> Vec<Value> {
     let mut add = |code: &str, message: &str| out.push(json!({"code": code, "message": message}));
     if doc.data.font.is_none() {
         add("noFont", "no font is linked");
-    } else if doc.font.is_none() {
+    } else if !doc.font_read() {
         add("fontUnread", "the linked font could not be read");
     }
     if doc.data.destination.is_none() {

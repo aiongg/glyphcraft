@@ -45,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], shapes?: [index], tags?: bool} the attributes of the first path in `shapes`, or of the first path whose on-curve nodes are all in `points`: stroke, fill, colors, gradient, shadows and mask. Else, with one on-curve node in `points`, the node's type, whether it is super-smooth, and its name; else the attributes of the first point's path. With `tags: true` (and no `points`, `shapes`, `layer` or `side`) the glyph's tags instead → {text: string (for edit.pasteAttributes), kind: \"path\" | \"node\" | \"tags\", tags?: [string]}",
             has_doc,
             copy
-        )
+        ).own_text(const { &["text"] })
         .targets(TARGETS),
         cmd!(
             "edit.pasteAttributes",

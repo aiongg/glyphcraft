@@ -56,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{kind: \"prefix\"|\"class\"|\"feature\", name: string (a feature's tag, a class name with or without @), index?: position in the group (default: the first entry of that name)} one entry → {kind, name, index, code, automatic, disabled, notes, errors: bool, labels?: [{language, name}] (stylistic sets ss01–ss20), variantNames?: {name: [{language, name}], sample: [{language, name}], forms: [[{language, name}]]} (character variants cv01–cv99)}",
             has_doc,
             get
-        ),
+        ).own_text(const { &["code", "notes"] }),
         cmd!(
             query "font.features.listAvailable",
             "Search Feature Tags",
@@ -137,7 +137,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?, automatic: bool} turn automatic code on or off for one entry. Off keeps the code as manual text that Update leaves alone; on regenerates it at once and is refused for an entry no generator writes (such as calt) → {kind, name, index, automatic, code}",
             has_doc,
             set_automatic
-        ),
+        ).own_text(const { &["code"] }),
         cmd!(
             "font.features.setNotes",
             "Set Feature Notes",
@@ -146,7 +146,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?, notes: string (\"\" clears)} the free-text note kept with one entry → {kind, name, index, notes}",
             has_doc,
             set_notes
-        ),
+        ).own_text(const { &["notes"] }),
         cmd!(
             "font.features.update",
             "Update",
@@ -164,7 +164,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?} regenerate the code of one automatic entry, as its update button does; a manual entry is refused → {kind, name, index, code}",
             has_doc,
             update_entry
-        ),
+        ).own_text(const { &["code"] }),
         cmd!(
             "font.features.setLabel",
             "Set Stylistic Set Name",
@@ -209,7 +209,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{target?: {master: id|name} | {instance: index|id|name} | {variable: true} (default: the first master), includeImplicit?: bool (default: false)} the complete standard feature file of one build after tokens, conditional blocks and syntax extensions are resolved, every included entry written in place: an instance with its Add, Replace and Remove feature parameters applied and its interpolated values, the variable font with its `#ifdef VARIABLE` blocks. includeImplicit gives the code an export of that build compiles (font.compile's debugFile): the automatic code regenerated for the glyphs it exports, the code of the generated contextual mark attachment at the end; kerning and the other mark attachment are generated as lookups, not as code → {target, name, code, refused: [string] (an instance's feature parameters that cannot be applied)}",
             has_doc,
             super::features_expand::expand_code
-        ),
+        ).own_text(const { &["code"] }),
     ]
 }
 

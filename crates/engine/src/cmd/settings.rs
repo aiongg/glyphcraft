@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::params::Params;
+use crate::settings_text::told;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -52,7 +53,8 @@ pub fn specs() -> Vec<CommandSpec> {
             "{} every preference as TOML text: a [settings] table with one quoted id per line, and a comment above each saying what it takes and its default. The ids other commands write are left out → {text}",
             always,
             export_text
-        ),
+        )
+        .own_text(const { &["text"] }),
         cmd!(
             "settings.importText",
             "Import Settings from Text",
@@ -68,8 +70,14 @@ pub fn specs() -> Vec<CommandSpec> {
 fn get(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("settings.get", v)?;
     match p.opt_str("id")? {
-        Some(id) => Ok(json!({ "id": id, "value": s.settings().get(id).map_err(|e| p.bad(e.to_string()))? })),
-        None => Ok(json!({ "settings": s.settings().all() })),
+        Some(id) => Ok(json!({ "id": id, "value": told(id, s.settings().get(id).map_err(|e| p.bad(e.to_string()))?) })),
+        None => {
+            let mut all = s.settings().all();
+            for (id, value) in &mut all {
+                *value = told(id, value.take());
+            }
+            Ok(json!({ "settings": all }))
+        }
     }
 }
 
@@ -103,7 +111,7 @@ fn schema(s: &mut Session, v: &Value) -> Result<Value> {
                 if let DefaultValue::Setting(other) = def.default {
                     m.insert("defaultFrom".into(), json!(other));
                 }
-                m.insert("value".into(), store.get(def.id).unwrap_or(Value::Null));
+                m.insert("value".into(), told(def.id, store.get(def.id).unwrap_or(Value::Null)));
                 m.insert("isSet".into(), json!(store.stored().contains_key(def.id)));
             }
             entry
@@ -164,7 +172,7 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
     let value = v.get("value").cloned().ok_or_else(|| p.bad("`value` is required (null returns the setting to its default)"))?;
     confined(&id, &value).map_err(|e| p.bad(e))?;
     s.settings_mut().set(&id, value).map_err(|e| p.bad(e.to_string()))?;
-    let value = s.settings().get(&id).map_err(|e| p.bad(e.to_string()))?;
+    let value = told(&id, s.settings().get(&id).map_err(|e| p.bad(e.to_string()))?);
     Ok(json!({ "id": id, "value": value }))
 }
 

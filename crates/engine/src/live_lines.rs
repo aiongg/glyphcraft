@@ -19,6 +19,7 @@ use glyphcraft_model::{Font, Target};
 use glyphcraft_textlayout::PreviewShaper;
 
 use crate::cmd::preview_line::Place;
+use crate::file_access::{PerReader, Reader};
 use crate::kept_files::IncludesSeen;
 use crate::preview_shapers::{build_options, shaper_of};
 use crate::{EngineError, Result, Session};
@@ -63,12 +64,17 @@ struct Live {
     made: Made,
 }
 
-/// Newest last.
 #[derive(Default)]
 struct Slot {
+    lines: PerReader<Lines>,
+    built: usize,
+}
+
+/// What was made for one reader, newest last.
+#[derive(Default)]
+struct Lines {
     bases: VecDeque<KeptBase>,
     live: VecDeque<Live>,
-    built: usize,
 }
 
 /// How many times this session built a whole preview font for lines of text.
@@ -104,6 +110,7 @@ pub struct Wanted {
 
 /// What came of a [`Wanted`].
 pub struct Built {
+    reader: Reader,
     doc: u64,
     /// The revision and the included files it read.
     state: (u64, u64),
@@ -160,7 +167,7 @@ fn live_place(place: &Place) -> LivePlace {
 /// The shapers there are for the active document at `place`, whether or not they follow the font as it is now: the last
 /// one made for the place, which holds only the glyphs named beside it, then the last build, of the place if there is one.
 pub(crate) fn shapers_before(s: &Session, place: &Place) -> Vec<(Arc<PreviewShaper>, Option<BTreeSet<u16>>)> {
-    let (Some(doc), Some(slot)) = (s.active().map(|d| d.id), s.slot::<Slot>()) else { return Vec::new() };
+    let (Some(doc), Some(slot)) = (s.active().map(|d| d.id), s.slot::<Slot>().and_then(|slot| slot.lines.get())) else { return Vec::new() };
     let place = live_place(place);
     let made = slot.live.iter().rev().filter(|l| l.doc == doc && l.place == place);
     let made = made.filter_map(|l| Some((Arc::clone(l.made.as_ref().ok()?), l.gids.clone())));
@@ -181,12 +188,12 @@ impl Wanted {
         };
         // A stopped build says nothing of the document.
         crate::work::check()?;
-        Ok(Built { doc: now.doc, state: now.state(), at: at.clone(), base })
+        Ok(Built { reader: Reader::here(), doc: now.doc, state: now.state(), at: at.clone(), base })
     }
 
     /// What to keep when the build stopped for the reason `why`: the lines of this revision stay unshaped.
     pub fn failed(&self, why: String) -> Built {
-        Built { doc: self.now.doc, state: self.now.state(), at: self.place.clone(), base: Err(why) }
+        Built { reader: Reader::here(), doc: self.now.doc, state: self.now.state(), at: self.place.clone(), base: Err(why) }
     }
 }
 
@@ -197,17 +204,22 @@ impl Base {
 }
 
 /// Keeps `built` for the lines of its document, however far the document has moved on: a build is asked at each
-/// revision whether it follows the font as it is now, and a reason why there is none holds for its revision only.
+/// revision whether it follows the font as it is now, and a reason why there is none holds for its revision only. One that
+/// was made for another reader than the calling thread works for is dropped.
 pub fn keep_built(s: &mut Session, built: Built) {
+    if built.reader != Reader::here() {
+        return;
+    }
     let Some(state) = s.documents().iter().find(|d| d.id == built.doc).map(|d| (d.revision, s.includes_seen(d).key)) else { return };
     let slot = s.slot_mut::<Slot>();
     slot.built += 1;
+    let lines = slot.lines.get_mut();
     match built.base {
         Ok(base) => {
-            while slot.bases.len() >= MAX_BASES {
-                slot.bases.pop_front();
+            while lines.bases.len() >= MAX_BASES {
+                lines.bases.pop_front();
             }
-            slot.bases.push_back(KeptBase { doc: built.doc, base, answer: (built.state, true) });
+            lines.bases.push_back(KeptBase { doc: built.doc, base, answer: (built.state, true) });
         }
         Err(why) if state == built.state => {
             let _ = keep(s, (built.doc, built.state), built.at, None, Err(why));
@@ -270,11 +282,11 @@ fn find(s: &mut Session, now: &Now, place: &LivePlace, shown: &mut dyn FnMut(&Pr
 
 /// What is kept for the revision and the included files at `place`.
 fn kept<'a>(s: &'a mut Session, now: &'a Now, place: &'a LivePlace) -> impl DoubleEndedIterator<Item = &'a Live> {
-    s.slot_mut::<Slot>().live.iter().filter(move |l| l.doc == now.doc && l.state == now.state() && l.place == *place)
+    s.slot_mut::<Slot>().lines.get_mut().live.iter().filter(move |l| l.doc == now.doc && l.state == now.state() && l.place == *place)
 }
 
 fn keep(s: &mut Session, (doc, state): (u64, (u64, u64)), place: LivePlace, gids: Option<BTreeSet<u16>>, made: Made) -> Made {
-    let live = &mut s.slot_mut::<Slot>().live;
+    let live = &mut s.slot_mut::<Slot>().lines.get_mut().live;
     // An older revision is not asked for again, but for an undo, which is as quick to make.
     live.retain(|l| l.doc != doc || l.state == state);
     while live.len() >= MAX_LIVE {
@@ -286,7 +298,7 @@ fn keep(s: &mut Session, (doc, state): (u64, (u64, u64)), place: LivePlace, gids
 
 /// The kept build made at `at` that follows the document as it is now.
 fn kept_base(s: &mut Session, now: &Now, at: &LivePlace) -> Option<Arc<Base>> {
-    let bases = &mut s.slot_mut::<Slot>().bases;
+    let bases = &mut s.slot_mut::<Slot>().lines.get_mut().bases;
     let follows = |k: &mut KeptBase| {
         if k.doc != now.doc || k.base.live.place() != at {
             return false;

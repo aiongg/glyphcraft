@@ -412,6 +412,8 @@ fn clear_cache(s: &mut Session, v: &Value) -> Result<Value> {
             if path.is_empty() {
                 return Err(p.bad("`target` is \"document\" or a file path"));
             }
+            // Whether two paths lead to one file is told only of files that may be read.
+            crate::file_access::check_read(std::path::Path::new(path)).map_err(|e| p.bad(e))?;
             return Ok(json!({"cleared": super::audit::clear_file_run(s, path)}));
         }
     }

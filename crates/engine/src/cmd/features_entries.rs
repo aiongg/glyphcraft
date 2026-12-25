@@ -74,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{entries: [{kind, name, index?}]} the entries as clipboard text: feature code with a `# entry:` line before each entry that keeps its kind, name, automatic and disabled flags, notes and stylistic-set names; classes first, then prefixes, then features, each group in its order; a disabled entry's code is commented out. The shell puts `text` on the clipboard. More than 16 MB of text is refused → {text, count}",
             has_doc,
             copy_entries
-        ),
+        ).own_text(const { &["text"] }),
         cmd!(
             "font.features.pasteEntries",
             "Paste Feature Entries",

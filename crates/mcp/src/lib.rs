@@ -311,7 +311,7 @@ impl Server {
             }
             last.set(Some(now));
             sent.set((count + 1, done));
-            let message: String = message.chars().take(MAX_PROGRESS_MESSAGE).collect();
+            let message: String = file_access::told_error(message.to_string()).chars().take(MAX_PROGRESS_MESSAGE).collect();
             notify(&json!({
                 "jsonrpc": "2.0",
                 "method": "notifications/progress",
@@ -1151,7 +1151,7 @@ mod tests {
         std::fs::write(dir.join("in/ds.designspace"), doc).unwrap();
         let mut s = confined(Headless::with_document(), &roots);
         let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.open", "params": {"path": at(&dir, "in/ds.designspace")}}));
-        assert!(is_error && text.contains("outside the read root") && text.contains("A.ufo"), "{text}");
+        assert!(is_error && text.contains("outside the read root") && text.contains("ds.designspace") && !text.contains("A.ufo"), "{text}");
 
         // A project inside the read root whose linked font lies outside it.
         let mut h = Headless::with_document();

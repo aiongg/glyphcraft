@@ -4,7 +4,7 @@
 //! a request of an agent, which the roots confine. Whatever opens a file asks here, at the place where it opens it:
 //! every write goes through [`crate::output`], and reads through [`open`], [`read`], [`read_to_string`] and [`read_dir`].
 //! Work that goes on later, or on another thread, takes along the scope it was asked for under ([`scope`],
-//! [`Scope::run`]).
+//! [`Scope::run`]), and what is kept for a later look knows for whom it was made ([`Reader`]).
 //!
 //! The app's own folders (settings, modules, macros, recovery copies, kept versions) are outside of this: a request
 //! changes them only through commands that say what goes there. [`unguarded`] marks where the app does so.
@@ -25,8 +25,11 @@
 //! win that race. The roots keep an agent to the files it was given; they don't guard against other
 //! programs on the computer.
 
+mod reader;
 #[cfg(test)]
 mod tests;
+
+pub use reader::{PerReader, Reader};
 
 use std::cell::RefCell;
 use std::ffi::OsString;

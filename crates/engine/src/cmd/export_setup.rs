@@ -16,6 +16,7 @@ use serde_json::{Map, json};
 use super::transform::{Transformations, matching_export, parse_transformations, transformations_from_params, write_transformations};
 use super::transform_metrics::Shift;
 use super::*;
+use crate::file_access::may_tell;
 use crate::params::Params;
 
 const VARIABLE: &str = "variable";
@@ -62,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Font Folder of Design Apps",
             [],
             None,
-            "{} the folder that design apps on this computer read fonts from → {folder: path|null (null: none is known for this system), exists: bool}. It is never created",
+            "{} the folder that design apps on this computer read fonts from → {folder: path|null (null: none is known for this system, or it lies outside the folders of a confined request), exists: bool}. It is never created",
             always,
             design_folder
         ),
@@ -453,6 +454,8 @@ pub(super) fn system_folder() -> Option<PathBuf> {
 
 fn design_folder(s: &mut Session, _: &Value) -> Result<Value> {
     let folder = s.slot_mut::<DesignFontFolder>().0.clone().or_else(system_folder);
+    // Whether a folder is there that a request may not be told of is nothing to tell either.
+    let folder = folder.filter(|folder| may_tell(folder));
     let exists = folder.as_deref().is_some_and(std::path::Path::is_dir);
     Ok(json!({"folder": folder.as_deref().and_then(std::path::Path::to_str), "exists": exists}))
 }
