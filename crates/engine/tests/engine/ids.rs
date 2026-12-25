@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, AxisId, Font, Instance, PerAxis, StyleId};
+use glyphcraft_model::{Axis, AxisId, AxisRule, Font, Glyph, Instance, Layer, PerAxis, StyleId};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -207,6 +207,52 @@ fn one_master(family: &str, (master, at): (&str, [f64; 2]), (style, there): (&st
     f
 }
 
+/// The letter only the other font has.
+const LETTER: &str = "wynn.test";
+
+/// What a layer says of one axis: the place of an intermediate one, and the ends of the range of an alternate one.
+type Says = (Option<f64>, Option<f64>, Option<f64>);
+
+/// The layers of [`LETTER`] beside its master's, told apart by their widths, with what they say of the weight and of the width.
+const SPECIAL: [(f64, [Says; 2]); 3] = [
+    (510.0, [(Some(500.0), None, None), (None, None, None)]),
+    (520.0, [(None, None, None), (Some(80.0), None, None)]),
+    (530.0, [(None, Some(600.0), None), (None, None, Some(90.0))]),
+];
+
+fn letter(font: &Font, axes: Axes) -> Glyph {
+    let master = font.masters[0].id.as_str();
+    let mut glyph = Glyph::new(LETTER);
+    glyph.layers.push(Layer::new(master, 500.0));
+    for (width, mut says) in SPECIAL {
+        if !matches!(axes, Axes::Read) {
+            says.reverse();
+        }
+        let mut layer = Layer { id: format!("special-{width}"), ..Layer::new(master, width) };
+        if says.iter().any(|(at, ..)| at.is_some()) {
+            layer.info.attrs.coordinates = PerAxis::as_read(says.iter().map(|(at, ..)| *at).collect());
+        } else {
+            layer.info.attrs.axis_rules = PerAxis::as_read(says.iter().map(|&(_, min, max)| AxisRule { min, max }).collect());
+        }
+        glyph.layers.push(layer);
+    }
+    glyph
+}
+
+/// What the layers of [`LETTER`] say, by the tags of the axes; none without the letter.
+fn special(s: &Session) -> Vec<(f64, BTreeMap<String, Says>)> {
+    let font = s.font().unwrap();
+    let says = |layer: &Layer, place: usize| {
+        let rule = layer.info.attrs.axis_rules.at_place(&font.axes, place);
+        (layer.info.attrs.coordinates.at_place(&font.axes, place), rule.min, rule.max)
+    };
+    let layers = font.glyph(LETTER).into_iter().flat_map(|glyph| &glyph.layers).filter(|layer| !layer.is_master_layer());
+    let by_tag = |layer: &Layer| font.axes.iter().enumerate().map(|(place, axis)| (axis.tag.clone(), says(layer, place))).collect();
+    let mut all: Vec<_> = layers.map(|layer| (layer.width, by_tag(layer))).collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    all
+}
+
 /// Adds `f` to the documents, with its axes in the order somebody put them in.
 fn open(s: &mut Session, f: Font, axes: Axes) {
     s.add_document(f, None).unwrap();
@@ -220,21 +266,29 @@ fn open(s: &mut Session, f: Font, axes: Axes) {
 #[test]
 fn what_comes_from_another_font_stands_at_its_own_place() {
     // What is done with the other font, which is the second document and the file `path`; `path` is also where the first one is
-    // saved for the last three.
+    // saved where the file on disk is taken from.
     type Take = fn(&mut Session, &std::path::Path);
     fn accept(s: &mut Session, parts: Value) {
         run(s, "file.reviewExternalChanges", json!({ "accept": parts }));
     }
     let (regular, heavy) = (("Regular", [400.0, 100.0]), ("Heavy", [900.0, 75.0]));
     let (light, caption) = (("Light", [300.0, 110.0]), ("Caption", [650.0, 85.0]));
-    let cases: [(&str, bool, Take, &[(&str, [f64; 2])]); 7] = [
+    fn copied(s: &mut Session) -> Value {
+        run(s, "document.activate", json!({"index": 1}));
+        let text = run(s, "edit.copy", json!({"glyphs": [LETTER]}))["json"].clone();
+        run(s, "document.activate", json!({"index": 0}));
+        text
+    }
+    // The last says whether the letter of the other font comes along.
+    let cases: [(&str, bool, Take, &[(&str, [f64; 2])], bool); 11] = [
         (
             "add a master",
             false,
             |s, _| drop(run(s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": 0}]}))),
             &[regular, heavy, light],
+            false,
         ),
-        ("merge a file", false, |s, path| drop(run(s, "document.mergeFromFile", json!({"path": path, "take": "all"}))), &[heavy, caption]),
+        ("merge a file", false, |s, path| drop(run(s, "document.mergeFromFile", json!({"path": path, "take": "all"}))), &[heavy, caption], true),
         (
             "a font between two",
             false,
@@ -244,16 +298,52 @@ fn what_comes_from_another_font_stands_at_its_own_place() {
                 run(s, "font.interpolateFonts", two);
             },
             &[regular, light],
+            false,
         ),
-        ("all of the file on disk", true, |s, _| accept(s, json!("all")), &[heavy, caption]),
-        ("the masters on disk", true, |s, _| accept(s, json!([{"part": "masters"}])), &[heavy, light]),
-        ("the styles on disk", true, |s, _| accept(s, json!([{"part": "instances"}])), &[regular, caption]),
-        ("the axes on disk", true, |s, _| accept(s, json!([{"part": "axes"}])), &[regular, light]),
+        (
+            "paste a letter",
+            false,
+            |s, _| {
+                let text = copied(s);
+                run(s, "edit.paste", json!({ "json": text }));
+            },
+            &[regular, light],
+            true,
+        ),
+        (
+            "paste a letter by its name",
+            false,
+            |s, _| {
+                let text = copied(s);
+                run(s, "edit.pasteSpecial", json!({"mode": "sameName", "json": text}));
+            },
+            &[regular, light],
+            true,
+        ),
+        ("take a letter", false, |s, path| drop(run(s, "document.takeFrom", json!({"path": path, "glyphs": [LETTER]}))), &[regular, light], true),
+        (
+            "use a letter of the comparison",
+            false,
+            |s, _| {
+                let row = json!({"category": "glyph", "key": LETTER});
+                run(s, "compareFonts.useRight", json!({"left": {"document": 0}, "right": {"document": 1}, "row": row}));
+            },
+            &[regular, light],
+            true,
+        ),
+        ("all of the file on disk", true, |s, _| accept(s, json!("all")), &[heavy, caption], true),
+        ("the masters on disk", true, |s, _| accept(s, json!([{"part": "masters"}])), &[heavy, light], false),
+        ("the styles on disk", true, |s, _| accept(s, json!([{"part": "instances"}])), &[regular, caption], false),
+        ("the axes on disk", true, |s, _| accept(s, json!([{"part": "axes"}])), &[regular, light], false),
     ];
     let mut wrong = Vec::new();
-    for (nth, (what, on_disk, take, expected)) in cases.into_iter().enumerate() {
+    for (nth, (what, on_disk, take, expected, comes)) in cases.into_iter().enumerate() {
         for mine in [Axes::Read, Axes::Reordered, Axes::Swapped] {
             for theirs in [Axes::Read, Axes::Reordered, Axes::Swapped] {
+                // Use Left and Use Right refuse such layers when the axes of the two fonts are not in the same order.
+                if what.contains("comparison") && matches!(mine, Axes::Read) != matches!(theirs, Axes::Read) {
+                    continue;
+                }
                 let dir = std::env::temp_dir().join(format!("glyphcraft-ids-two-{nth}-{mine:?}-{theirs:?}-{}", std::process::id()));
                 std::fs::create_dir_all(&dir).unwrap();
                 let path = dir.join("Test.glyphcraft");
@@ -268,7 +358,12 @@ fn what_comes_from_another_font_stands_at_its_own_place() {
                 } else {
                     open(&mut s, first, mine);
                 }
-                open(&mut s, one_master("Second", heavy, caption, theirs), theirs);
+                let mut second = one_master("Second", heavy, caption, theirs);
+                if comes {
+                    let letter = letter(&second, theirs);
+                    second.glyphs.push(letter);
+                }
+                open(&mut s, second, theirs);
                 let file = if on_disk { dir.join("Other.glyphcraft") } else { path.clone() };
                 run(&mut s, "file.saveAs", json!({ "path": file }));
                 if on_disk {
@@ -284,11 +379,18 @@ fn what_comes_from_another_font_stands_at_its_own_place() {
                 if now != expected {
                     wrong.push(format!("{what}, {mine:?} and {theirs:?}: {now:?}"));
                 }
+                let says = |[weight, width]: [Says; 2]| BTreeMap::from([("wght".to_string(), weight), ("wdth".to_string(), width)]);
+                let expected = SPECIAL.into_iter().filter(|_| comes).map(|(width, on)| (width, says(on)));
+                let layers = special(&s);
+                if layers != expected.collect::<Vec<_>>() {
+                    wrong.push(format!("{what}, {mine:?} and {theirs:?}: {layers:?}"));
+                }
                 // What is written is the same again.
                 let kept = dir.join("Kept.glyphcraft");
                 run(&mut s, "file.saveAs", json!({ "path": kept, "force": true }));
-                if places(&read(&kept)) != now {
-                    wrong.push(format!("{what}, {mine:?} and {theirs:?}, saved: {:?}", places(&read(&kept))));
+                let again = read(&kept);
+                if (places(&again), special(&again)) != (now, layers) {
+                    wrong.push(format!("{what}, {mine:?} and {theirs:?}, saved: {:?}, {:?}", places(&again), special(&again)));
                 }
                 let _ = std::fs::remove_dir_all(&dir);
             }

@@ -470,7 +470,7 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glyphcraft_model::Param;
+    use glyphcraft_model::{Axis, Param};
 
     fn font_with(names: &[&str]) -> Font {
         let mut f = Font::new("Host");
@@ -504,6 +504,36 @@ mod tests {
         host.check().unwrap();
         let saved = unlinked(&host);
         assert_eq!(*saved, before, "saving writes the host as it was");
+    }
+
+    /// The host's axes are Weight and Width, those of the linked file Width and Weight.
+    #[test]
+    fn the_layers_of_a_linked_file_stand_on_the_axes_with_the_same_tags() {
+        let with_axes = |names: &[&str], tags: [&str; 2], place: [f64; 2]| {
+            let mut f = font_with(names);
+            f.axes = tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
+            let location = f.axes.at(place);
+            Arc::make_mut(&mut f.masters).iter_mut().for_each(|m| m.location = location.clone());
+            f
+        };
+        let mut host = with_axes(&["A"], ["wght", "wdth"], [400.0, 100.0]);
+        let mut other = with_axes(&["A", "B"], ["wdth", "wght"], [75.0, 900.0]);
+        let master = other.masters.first().unwrap().id.clone();
+        for name in ["A", "B"] {
+            let mut between = Layer { id: "between".into(), ..Layer::new(master.as_str(), 500.0) };
+            between.info.attrs.coordinates = other.axes.at([Some(80.0), Some(500.0)]);
+            other.glyph_mut(name).unwrap().layers.push(between);
+        }
+        let mut warnings = Vec::new();
+        link_glyphs(&mut host, &other, "Other.glyphs", &mut warnings);
+        link_master(&mut host, &other, None, "Other.glyphs", &mut warnings);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(*host.masters.get(1).unwrap().location.in_order(&host.axes), [900.0, 75.0]);
+        for name in ["A", "B"] {
+            let glyph = host.glyph(name).unwrap();
+            let between = glyph.layers.iter().find(|l| l.id == "between").unwrap();
+            assert_eq!(*between.info.attrs.coordinates.in_order(&host.axes), [Some(500.0), Some(80.0)], "{name}");
+        }
     }
 
     #[test]
