@@ -76,6 +76,191 @@ fn the_rules_of_a_file_are_those_of_its_changed_text() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The exported file holds the code of included files, with what was changed in them here, or says that it needs them.
+#[test]
+fn an_exported_feature_file_stands_on_its_own_or_names_what_it_needs() {
+    let (mut s, dir) = including("includes-export", "rules.fea");
+    run(&mut s, "font.features.setIncluded", json!({"include": "rules.fea", "code": "sub b by a;\n"}));
+    let whole = run(&mut s, "file.exportFeatures", json!({}));
+    let text = whole["text"].as_str().unwrap();
+    assert!(text.contains("sub b by a;") && !text.contains("include"), "{text}");
+    assert_eq!((&whole["includes"], &whole["dependsOn"], &whole["warnings"]), (&json!(["rules.fea"]), &json!([]), &json!([])));
+
+    let kept = run(&mut s, "file.exportFeatures", json!({"includes": "keep"}));
+    assert!(kept["text"].as_str().unwrap().contains("include(rules.fea);"), "{kept}");
+    assert_eq!(kept["dependsOn"], json!(["rules.fea"]));
+    assert!(kept["warnings"][0].as_str().unwrap().contains("rules.fea"), "{kept}");
+
+    run(&mut s, "edit.undo", json!({}));
+    std::fs::remove_file(dir.join("rules.fea")).unwrap();
+    let e = refused(&mut s, "file.exportFeatures", json!({"path": dir.join("out.fea")}));
+    assert!(e.contains("rules.fea") && !dir.join("out.fea").exists(), "{e}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A block in an included file is not the font's to replace: the reply names the file, and both apply.
+#[test]
+fn a_feature_in_an_included_file_is_not_replaced_by_an_import() {
+    let (mut s, dir) = including("includes-import", "rules.fea");
+    std::fs::write(dir.join("case.fea"), "feature case {\n  sub a by b;\n} case;\n").unwrap();
+    run(&mut s, "font.features.addPrefix", json!({"name": "Files", "code": "include(case.fea);"}));
+    let r = run(&mut s, "file.importFeatures", json!({"text": "feature case { sub b by a; } case;", "onSameTag": "replace"}));
+    assert_eq!(r["sameTags"], json!([{"tag": "case", "entry": false, "sharedCode": true, "file": "case.fea"}]));
+    assert_eq!((&r["replaced"], &r["sharedTags"]), (&json!([]), &json!(["case"])));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The font's own export holds the text of the files and nothing of what is turned off, or, with the include statements kept, the
+/// files beside it are read again. Either way it brings in nothing, and the font goes on following its files.
+#[test]
+fn an_export_of_the_font_brings_nothing_in_whatever_its_code_includes() {
+    let (mut s, dir) = including("includes-round-trip", "rules.fea");
+    std::fs::write(dir.join("lookups.fea"), "lookup L {\n  sub a by b;\n} L;\nfeature calt {\n  lookup L;\n} calt;\n").unwrap();
+    run(&mut s, "font.features.addPrefix", json!({"name": "Files", "code": "include(lookups.fea);"}));
+    s.edit("a feature that is turned off", |font| {
+        let features = std::sync::Arc::make_mut(&mut font.features);
+        let mut off = features.features[0].clone();
+        (off.code, off.disabled) = ("sub b by a;".into(), true);
+        features.features.push(off);
+        Ok(())
+    })
+    .unwrap();
+    let before = s.font().unwrap().features.clone();
+    let file = dir.join("out.fea");
+    for includes in ["inline", "keep"] {
+        run(&mut s, "file.exportFeatures", json!({"path": file, "includes": includes}));
+        let r = run(&mut s, "file.importFeatures", json!({"file": file, "onSameTag": "ask"}));
+        assert_eq!((r.get("counts"), &r["sameTags"]), (Some(&json!({"prefixes": 0, "classes": 0, "features": 0})), &json!([])), "{includes}");
+        assert_eq!(s.font().unwrap().features, before, "{includes}");
+    }
+    let r = run(&mut s, "file.importFeatures", json!({"text": "feature liga { sub b by b; } liga;", "onSameTag": "ask"}));
+    assert_eq!(r["sameTags"], json!([{"tag": "liga", "entry": true, "sharedCode": false, "file": "rules.fea"}]), "it names the file");
+    run(&mut s, "file.importFeatures", json!({"text": "feature liga { sub b by b; } liga;", "onSameTag": "replace"}));
+    let features = s.font().unwrap().features.clone();
+    let left: Vec<(&str, bool)> = features.features.iter().map(|entry| (entry.code.trim(), entry.disabled)).collect();
+    assert_eq!(left, [("sub b by b;", false), ("sub b by a;", true)], "what is turned off stays");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Whatever the code is written with, the font knows its own export for every master, and the form a UFO holds, with and without
+/// the text of included files; and code with one other value in it is other code.
+#[test]
+fn the_font_knows_its_code_in_every_form_and_for_every_master() {
+    use glyphcraft_engine::model::{Axis, Features, Font, Glyph, GlyphTable, NumberDef, Snippet, feature_text};
+    use std::sync::Arc;
+    let entry = |name: &str, code: &str| Snippet { name: name.into(), code: code.into(), ..Default::default() };
+    let off = |name: &str, code: &str| Snippet { disabled: true, ..entry(name, code) };
+    let of = |prefixes: Vec<Snippet>, classes: Vec<Snippet>, features: Vec<Snippet>| Features { prefixes, classes, features };
+    // The code, whether the masters give different texts, and whether it includes files.
+    let table = [
+        (
+            "as it is",
+            false,
+            false,
+            of(vec![entry("Lookups", "lookup L {\n  sub a by b;\n} L;")], vec![entry("Small", "a b")], vec![entry("liga", "sub @Small by c;")]),
+        ),
+        (
+            "turned off",
+            false,
+            false,
+            of(
+                vec![entry("On", "lookup L { sub a by b; } L;"), off("Off", "lookup M { sub b by a; } M;")],
+                vec![entry("Small", "a b"), off("Large", "A B")],
+                vec![entry("liga", "sub a by b;"), off("liga", "sub b by a;"), off("case", "sub a by c;")],
+            ),
+        ),
+        ("a number", true, false, of(vec![], vec![], vec![entry("kern", "pos a b $gap;"), entry("liga", "sub a by b;")])),
+        ("a list of glyphs", false, false, of(vec![], vec![entry("Found", "$[name endswith \".sc\"]")], vec![entry("liga", "sub @Found by b;")])),
+        ("a variable value", true, false, of(vec![], vec![], vec![entry("kern", "pos a b 10 (wght:700) 20;")])),
+        ("a condition", true, false, of(vec![], vec![], vec![entry("rlig", "sub a by c;\ncondition 600 < wght;\nsub a by b;")])),
+        (
+            "an extension block",
+            false,
+            false,
+            of(vec![entry("Forms", "feature calt useExtension {\n  sub a by b;\n} calt;")], vec![], vec![entry("liga", "sub b by a;")]),
+        ),
+        ("files", false, true, of(vec![entry("Files", "include(lookups.fea);")], vec![], vec![entry("liga", "include(rules.fea);")])),
+        (
+            "a file beside a value",
+            true,
+            true,
+            of(vec![entry("Files", "include(lookups.fea);")], vec![], vec![entry("kern", "pos a b 10 (wght:700) 20;")]),
+        ),
+    ];
+    for (name, differs, files, code) in table {
+        let dir = glyphcraft_testkit::temp_dir("includes-every-form").join("font");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("rules.fea"), "sub a by b;\n").unwrap();
+        std::fs::write(dir.join("lookups.fea"), "lookup N {\n  sub a by b;\n} N;\nfeature case {\n  lookup N;\n} case;\n").unwrap();
+        let mut font = Font::new("Forms Sans");
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
+        font.numbers = vec![NumberDef { name: "gap".into(), ..Default::default() }].into();
+        let masters = Arc::make_mut(&mut font.masters);
+        (masters[0].location, masters[0].number_values) =
+            (glyphcraft_model::PerAxis::as_read(vec![400.0]), glyphcraft_model::Keyed::as_read(vec![-100.0]));
+        for (id, place, gap) in [("m02", 550.0, 0.0), ("m03", 700.0, 100.0)] {
+            let mut other = masters[0].clone();
+            (other.id, other.name, other.location, other.number_values) =
+                (id.into(), id.into(), glyphcraft_model::PerAxis::as_read(vec![place]), glyphcraft_model::Keyed::as_read(vec![gap]));
+            masters.push(other);
+        }
+        let masters: Vec<String> = masters.iter().map(|master| master.id.to_string()).collect();
+        let drawn_in_all = |glyph: &Arc<Glyph>| {
+            let mut glyph = Glyph::clone(glyph);
+            for id in ["m02", "m03"] {
+                let mut layer = glyph.layers[0].clone();
+                (layer.id, layer.master) = (id.into(), id.into());
+                glyph.layers.push(layer);
+            }
+            Arc::new(glyph)
+        };
+        font.glyphs = GlyphTable::from_glyphs(font.glyphs.iter().map(drawn_in_all).collect());
+        font.features = Arc::new(code);
+        let mut s = Session::new();
+        s.add_document(font, None).unwrap();
+        run(&mut s, "glyph.newGlyph", json!({"name": "a.sc"}));
+        run(&mut s, "file.saveAs", json!({"path": dir.join("Font.glyphcraft")}));
+        let before = s.font().unwrap().features.clone();
+
+        let file = dir.join("out.fea");
+        let mut texts = Vec::new();
+        for master in &masters {
+            for includes in ["inline", "keep"] {
+                run(&mut s, "file.exportFeatures", json!({"path": file, "master": master, "includes": includes}));
+                texts.push((format!("{name}, {master}, {includes}"), std::fs::read_to_string(&file).unwrap()));
+            }
+        }
+        assert_eq!(texts[0].1 != texts[4].1, differs, "{name}: the first and the last master");
+        assert_eq!(texts[0].1 != texts[1].1, files, "{name}: with and without files");
+        texts.push((format!("{name}, as a UFO holds it"), feature_text::write(&before)));
+        for (form, text) in &texts {
+            std::fs::write(&file, text).unwrap();
+            let r = run(&mut s, "file.importFeatures", json!({"file": file, "onSameTag": "ask"}));
+            let nothing = json!({"prefixes": 0, "classes": 0, "features": 0});
+            assert_eq!((r.get("counts"), &r["sameTags"]), (Some(&nothing), &json!([])), "{form}: {text}");
+            assert_eq!(s.font().unwrap().features, before, "{form}");
+        }
+        let changed =
+            texts[4].1.replacen("sub a by b;", "sub a by d;", 1).replacen("pos a b 20;", "pos a b 25;", 1).replacen("pos a b 100;", "pos a b 25;", 1);
+        if changed != texts[4].1 {
+            let r = run(&mut s, "file.importFeatures", json!({"text": changed}));
+            assert_ne!(r["counts"], json!({"prefixes": 0, "classes": 0, "features": 0}), "{name}: {changed}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// A font that is not saved has no folder its files could lie in.
+#[test]
+fn an_export_that_cannot_read_the_files_says_how_it_can_be_written() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "include(rules.fea);"}));
+    let e = refused(&mut s, "file.exportFeatures", json!({}));
+    assert!(e.contains("save the font") && e.contains("keep"), "{e}");
+    run(&mut s, "file.exportFeatures", json!({"includes": "keep"}));
+}
+
 /// The compiler goes on to the next file of that name too.
 #[cfg(unix)]
 #[test]
