@@ -156,10 +156,10 @@ pub fn pick_knob(app: &mut GlyphCraftApp, pos: Point) -> bool {
     true
 }
 
-/// Brings the tools in line with the app before they see an event.
-pub fn sync(app: &mut GlyphCraftApp) {
+/// Ends what the tools have open where they no longer work, and takes up the glyph that shows. Whatever empties the
+/// toolbox comes here first, so nothing is added to another font.
+pub(crate) fn follow(app: &mut GlyphCraftApp) {
     let target = super::target(&app.session, &app.view);
-    crate::canvas::compatibility::sync(app);
     let document = app.session.active().map(|d| d.id);
     // Where the tools worked last, which a tab that comes to the front does not bring back with its selection.
     let drawn_in = std::mem::replace(&mut app.tools.document, document);
@@ -185,6 +185,12 @@ pub fn sync(app: &mut GlyphCraftApp) {
         app.tools.target = target;
     }
     finish(app, left, elsewhere);
+}
+
+/// Brings the tools in line with the app before they see an event.
+pub fn sync(app: &mut GlyphCraftApp) {
+    crate::canvas::compatibility::sync(app);
+    follow(app);
     if app.tools.before.is_some() && app.session.interaction().is_none() {
         // The interaction ended elsewhere: the gesture ends, and the selection is what it was.
         let _ = app.tools.toolbox.cancel();
@@ -503,6 +509,7 @@ pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
 
 /// Makes `tool` the toolbox's tool; a gesture in progress is cancelled.
 pub fn select_tool(app: &mut GlyphCraftApp, tool: &'static str) -> Result<(), String> {
+    follow(app);
     let switch = app.tools.toolbox.select(tool)?;
     apply(app, switch.output).pop().map_or(Ok(()), Err)
 }

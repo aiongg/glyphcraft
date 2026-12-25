@@ -296,6 +296,11 @@ impl ToolSession {
                 }
                 self.kept.selection = selection;
             }
+            if elsewhere {
+                // The same numbers name other things in this font.
+                self.kept.selection = Selection::new();
+                self.edit.focus = None;
+            }
         }
         if self.before.is_some() && session.interaction().is_none() {
             let _ = self.toolbox.cancel();
