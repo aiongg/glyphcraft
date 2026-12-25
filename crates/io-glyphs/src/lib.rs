@@ -84,7 +84,8 @@ pub fn read_reporting(text: &str) -> Result<(Font, Vec<String>)> {
 }
 
 /// The document a root dictionary holds, in whichever format version it states.
-fn read_root(root: Dict) -> Result<(Font, Vec<String>)> {
+fn read_root(mut root: Dict) -> Result<(Font, Vec<String>)> {
+    unread::drop_records(&mut root);
     let mut font = read_font(root)?;
     let mut warnings = Vec::new();
     lenient::close_paths(&mut font, &mut warnings);
@@ -92,6 +93,7 @@ fn read_root(root: Dict) -> Result<(Font, Vec<String>)> {
     ds_axes::take(&mut font);
     path_attributes::take(&mut font, &mut warnings);
     ufo_records::take(&mut font, &mut warnings);
+    unread::count_definitions(&mut font);
     unread::warn(&font, &mut warnings);
     Ok((font, warnings))
 }
@@ -107,7 +109,7 @@ pub fn write(font: &Font) -> Result<String> {
 /// for it, one line each: zones beyond the overshoots (versions 3 and 4), glyph metadata the
 /// version has no key for, and what versions 2 and 3 cannot hold of a version 4 `Color Palettes`
 /// dictionary; a list kept from a UFO that zones or stems set since replace; and what the reader
-/// could not read of the file and values set since replace. The axis data only a designspace states
+/// could not read of the file and the version has no place for or values set since replace. The axis data only a designspace states
 /// travels in the font user data (`org.glyphcraft.designspace`), and what the UFO and designspace
 /// readers keep about their files under `com.glyphcraft.ufoRecords`.
 pub fn info_losses(font: &Font) -> Vec<String> {
@@ -161,6 +163,7 @@ fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
         v => return Err(GlyphsError::Unsupported(format!("writing format version {v}"))),
     };
     let font = replaced_lists::without(font, version);
+    let font = unread::for_version(&font, version);
     let font = ufo_records::with_records(path_attributes::with_keys(&font, version));
     let root = if version == 2 { v2::write_font(&font)? } else { write_font(&font, version)? };
     Ok((root, dialect))
@@ -683,7 +686,8 @@ fn kern_table(v: &Value) -> Option<KernTable> {
     rest.is_empty().then_some(table)
 }
 
-/// The kerning a table holds, and the table of its other entries.
+/// The kerning a table holds, and the table of its other entries. A side or master with nothing but
+/// other entries is in that table alone; an empty one is a side or master without pairs.
 fn split_kern_table(masters: &Dict) -> (KernTable, Dict) {
     let mut out = Vec::with_capacity(masters.len());
     let mut rest = Dict::new();
@@ -710,12 +714,16 @@ fn split_kern_table(masters: &Dict) -> (KernTable, Dict) {
             if !seconds_rest.is_empty() {
                 firsts_rest.entries.push((first.clone(), Value::Dict(seconds_rest)));
             }
-            read.push(KernFirst { first: first.as_str().to_string(), seconds: pairs });
+            if !pairs.is_empty() || seconds.is_empty() {
+                read.push(KernFirst { first: first.as_str().to_string(), seconds: pairs });
+            }
         }
         if !firsts_rest.is_empty() {
             rest.entries.push((master.clone(), Value::Dict(firsts_rest)));
         }
-        out.push(MasterKerning { master: master.as_str().to_string(), firsts: read });
+        if !read.is_empty() || firsts.is_empty() {
+            out.push(MasterKerning { master: master.as_str().to_string(), firsts: read });
+        }
     }
     (KernTable::new(out), rest)
 }

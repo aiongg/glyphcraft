@@ -29,8 +29,8 @@ use std::sync::Arc;
 
 use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME, ORIGIN_READ, design_value, named_origin};
 use glyphcraft_model::{
-    Family, Font, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Master, MasterKerning, MetricDef, MetricValue, NumberDef, Param,
-    Property, StemDef, metric, side_group, ufo_side,
+    Axis, Family, Font, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Master, MasterKerning, MetricDef, MetricValue, NumberDef,
+    Param, Property, StemDef, metric, side_group, ufo_side,
 };
 use glyphcraft_plist::{Dict, Str, Value};
 
@@ -51,6 +51,8 @@ const FONT_PARAMS: &str = "com.glyphcraft.font.customParameters";
 const FONT_PROPERTIES: &str = "com.glyphcraft.font.properties";
 const DATE: &str = "com.glyphcraft.font.date";
 const FONT_EXTRA: &str = "com.glyphcraft.font.extra";
+/// The axes' extra data, in a designspace: its `<axis>` elements have no lib.
+const AXIS_EXTRA: &str = "com.glyphcraft.font.axes";
 const FEATURES: &str = "com.glyphcraft.features";
 const CONTEXTUAL: &str = "com.glyphcraft.kerning.contextual";
 const FLIPPED: &str = "com.glyphcraft.kerning.flippedGlyphs";
@@ -72,12 +74,13 @@ const VERTICAL: &str = "com.glyphcraft.kerning.vertical";
 const INSTANCE: &str = "com.glyphcraft.instance";
 
 /// Every key of a `lib.plist`.
-const LIB_KEYS: [&str; 20] = [
+const LIB_KEYS: [&str; 21] = [
     SETTINGS,
     FONT_PARAMS,
     FONT_PROPERTIES,
     DATE,
     FONT_EXTRA,
+    AXIS_EXTRA,
     FEATURES,
     CONTEXTUAL,
     FLIPPED,
@@ -96,7 +99,7 @@ const LIB_KEYS: [&str; 20] = [
 ];
 
 /// The keys of the font's own data, which one source of a designspace holds.
-const FONT_KEYS: [&str; 8] = [SETTINGS, FONT_PARAMS, FONT_PROPERTIES, DATE, FONT_EXTRA, FEATURES, CONTEXTUAL, FLIPPED];
+const FONT_KEYS: [&str; 9] = [SETTINGS, FONT_PARAMS, FONT_PROPERTIES, DATE, FONT_EXTRA, AXIS_EXTRA, FEATURES, CONTEXTUAL, FLIPPED];
 
 /// The font's record (UFO family) of the entries a file has in another form than this version
 /// stores: owner → key → `{"now": what this version stores, "file": what the file has}`, either
@@ -245,6 +248,44 @@ fn back_master<'a>(back: &'a Font, i: usize, doc: Doc<'_>) -> Option<&'a Master>
     back.masters.get(if doc == Doc::Designspace { i } else { 0 })
 }
 
+/// What [`AXIS_EXTRA`] holds: the axes' names, tags and extra data, when any has extra data.
+fn axis_extras(axes: &[Axis]) -> Option<Value> {
+    if axes.iter().all(|a| extra_value(&a.extra).is_none()) {
+        return None;
+    }
+    let bare: Vec<Axis> =
+        axes.iter().map(|a| Axis { name: a.name.clone(), tag: a.tag.clone(), extra: a.extra.clone(), ..Default::default() }).collect();
+    axes_value(&bare)
+}
+
+/// Gives `axes` the extra data of `kept`, read from [`AXIS_EXTRA`]: each entry's to the axis with its
+/// name and tag, else to one with its name or its tag, for one that another tool renamed.
+fn give_axis_extras(axes: &mut [Axis], kept: Vec<Axis>) {
+    let mut given: HashSet<usize> = HashSet::new();
+    let (mut rest, mut found) = (Vec::new(), Vec::new());
+    for k in kept {
+        match axes.iter().enumerate().find(|(i, a)| !given.contains(i) && a.name == k.name && a.tag == k.tag) {
+            Some((i, _)) => {
+                given.insert(i);
+                found.push((i, k));
+            }
+            None => rest.push(k),
+        }
+    }
+    for k in rest {
+        let renamed = |a: &Axis| (!k.name.is_empty() && a.name == k.name) || (!k.tag.is_empty() && a.tag == k.tag);
+        if let Some(i) = axes.iter().enumerate().find(|(i, a)| !given.contains(i) && renamed(a)).map(|(i, _)| i) {
+            given.insert(i);
+            found.push((i, k));
+        }
+    }
+    for (i, k) in found {
+        if let Some(a) = axes.get_mut(i) {
+            k.extra.iter().for_each(|e| a.extra.insert(e.family, e.key.clone(), e.value.clone()));
+        }
+    }
+}
+
 // ── writing: what the files lose ───────────────────────────────────────────────────────────────
 
 /// The entries to store: per master and per instance (by place), key → value.
@@ -376,6 +417,12 @@ fn records(font: &Font, back: &Font, doc: Doc<'_>) -> Records {
     let extra = extra_value(&font.extra);
     if extra != extra_value(&back.extra) {
         out.put(default, FONT_EXTRA, extra);
+    }
+    if doc == Doc::Designspace {
+        let extras = axis_extras(&font.axes);
+        if extras != axis_extras(&back.axes) {
+            out.put(default, AXIS_EXTRA, extras);
+        }
     }
     let family = holds_family(font, doc);
     if family {
@@ -984,6 +1031,11 @@ fn restore(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
         let extra = Arc::make_mut(&mut font.extra);
         x.iter().for_each(|e| extra.insert(e.family, e.key.clone(), e.value.clone()));
     }
+    if doc == Doc::Designspace
+        && let Some(kept) = claim(font, default, AXIS_EXTRA, bad, |_, v| axes_of(v))
+    {
+        give_axis_extras(Arc::make_mut(&mut font.axes), kept);
+    }
     if holds_family(font, doc) {
         if let Some(a) = claim(font, default, AXES, bad, |_, v| axes_of(v)) {
             font.axes = Arc::new(a);
@@ -1513,7 +1565,7 @@ fn remember(font: &mut Font, read: &Font, doc: Doc<'_>) {
 pub(crate) struct Carried {
     /// Properties, parameters and the date, of the font and the masters.
     pub info: bool,
-    /// The font's settings and the masters' names and flags.
+    /// The font's settings, the masters' names and flags and a designspace's axes' extra data.
     pub settings: bool,
     /// Metrics, alignment zones, stems, numbers and the masters' guides.
     pub design: bool,
@@ -1562,7 +1614,7 @@ pub(crate) fn carried(font: &Font, files: FilesFrom) -> Carried {
         let Some(back) = back else { return Carried { features, ..Carried::NONE } };
         let left = records(&bare, &back, doc);
         out.info &= !left.any(&[FONT_PARAMS, FONT_PROPERTIES, DATE, MASTER_PARAMS, MASTER_PROPERTIES]);
-        out.settings &= !left.any(&[SETTINGS, FONT_EXTRA, MASTER]);
+        out.settings &= !left.any(&[SETTINGS, FONT_EXTRA, AXIS_EXTRA, MASTER]);
         out.design &= !left.any(&[METRICS, ZONES, STEMS, NUMBERS, GUIDES]);
         let same = |a: &Instance, b: &Instance| instance_record(a, b, bare.axes.len(), None, false).is_none();
         out.instances &= !matches!(doc, Doc::Part(_))

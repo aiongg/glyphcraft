@@ -15,10 +15,10 @@
 //! | background | `background` `{shapes, anchors, guides, hints, annotations, backgroundImage}` | `paths` and `components` for `shapes`, `guideLines` for `guides` |
 //! | user data | `userData` | the same |
 //!
-//! A key becomes a field only when writing the field back says the same ([`crate::same_value`]); a
-//! list only when every item does; the background only as a whole. When the text differs (quotes,
-//! key order, layout), the value as read stays beside the field and is written while the field
-//! still says it. Anything else stays
+//! A key becomes a field only when writing the field back says the same ([`crate::same_value`]), and
+//! so does each item of a list, the other items being kept beside it ([`crate::unread`]); the
+//! background only as a whole. When the text differs (quotes, key order, layout), the value as read
+//! stays beside the field and is written while the field still says it. Anything else stays
 //! in the layer's `Extra` as written, and so does a value the writer leaves out (`visible = 0`, an
 //! empty list or dictionary), which the writer then writes from there. Version 2 names stay names:
 //! the attributes read from them are the model's view, and a change to the attributes that the

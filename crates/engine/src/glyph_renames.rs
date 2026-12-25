@@ -74,6 +74,8 @@ pub(crate) struct SinceSaved {
     /// The names at the start of the removed glyphs whose names others took, by that name, the last one taken last: an
     /// undo brings the glyphs back.
     covered: HashMap<String, Vec<String>>,
+    /// The renames of the running batch since it began or the document was saved in it.
+    in_batch: GlyphRenames,
 }
 
 impl SinceSaved {
@@ -82,6 +84,17 @@ impl SinceSaved {
         for (name, start) in self.renames.add_known(renamed, |name| saved.glyph(name).is_some()) {
             self.covered.entry(name).or_default().push(start);
         }
+    }
+
+    /// Keeps the renames of an edit of a running batch for [`SinceSaved::end_batch`].
+    pub(crate) fn add_to_batch(&mut self, renamed: &[Renamed]) {
+        self.in_batch.add(renamed);
+    }
+
+    /// Adds the renames of the batch that ends as those of one edit, which its undo takes back.
+    pub(crate) fn end_batch(&mut self, saved: &Font) {
+        let renamed = std::mem::take(&mut self.in_batch).pairs();
+        self.add(&renamed, saved);
     }
 
     /// Takes back the renames of an undone step.
@@ -157,6 +170,16 @@ mod tests {
         assert_eq!(since.pairs().to_vec(), b_x);
         since.undo(&b_x, &saved);
         assert_eq!(since.pairs().to_vec(), a_x, "the undo brings the saved `A` back as `x`");
+        since.undo(&a_x, &saved);
+        assert_eq!(since.pairs().to_vec(), list(&[]));
+
+        // One batch: `x`, the saved `A`, is removed, `B` takes its name and then another.
+        since.add(&a_x, &saved);
+        since.add_to_batch(&b_x);
+        since.add_to_batch(&list(&[("x", "y")]));
+        since.end_batch(&saved);
+        since.undo(&list(&[("B", "y")]), &saved);
+        assert_eq!(since.pairs().to_vec(), a_x, "the undo of the batch brings the saved `A` back as `x`");
         since.undo(&a_x, &saved);
         assert_eq!(since.pairs().to_vec(), list(&[]));
 

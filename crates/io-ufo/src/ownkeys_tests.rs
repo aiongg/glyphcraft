@@ -273,6 +273,28 @@ fn a_designspace_saved_and_opened_again_is_the_document() {
     assert_eq!(designspace::info_losses(&font), Vec::<String>::new());
 }
 
+/// What a `.glyphs` file has on its axes beyond the model's fields, an item it could not read too.
+#[test]
+fn the_axes_extra_data_comes_back_from_a_designspace() {
+    let mut font = two_masters();
+    let mut odd = Axis::default();
+    odd.extra.push(Family::Glyphs, "com.glyphcraft.glyphsUnreadItem", text("Odd"));
+    let axes = Arc::make_mut(&mut font.axes);
+    axes[0].extra.push(Family::Glyphs, "hidden", plist("2"));
+    axes.push(odd);
+    for m in Arc::make_mut(&mut font.masters) {
+        m.location.push(50.0);
+    }
+    let extras = |f: &Font| f.axes.iter().map(|a| (a.name.clone(), a.extra.clone())).collect::<Vec<_>>();
+    let out = designspace::write(&font).unwrap();
+    let (back, warnings) = designspace::read_reporting(&out.document, &out.ufos).unwrap();
+    assert_eq!(warnings, Vec::<String>::new());
+    assert_eq!(extras(&back), extras(&font));
+    assert_eq!(designspace::info_losses(&font), Vec::<String>::new());
+    let again = designspace::write(&back).unwrap();
+    assert_eq!((again.document, again.ufos), (out.document, out.ufos), "saved again unedited, it is the same");
+}
+
 /// The older origin parameter has no element and no glyphsLib key in a designspace: our own key
 /// brings it back, so it is no loss.
 #[test]
