@@ -147,17 +147,7 @@ fn every_letter_has_the_ends_it_should() {
     // An A in part: a leaning stem on a serif that reaches far and is thin, as in Newsreader 6pt ExtraBold.
     let wide_serif = poly(&[(0.0, 0.0), (460.0, 0.0), (460.0, 55.0), (340.0, 80.0), (440.0, 700.0), (220.0, 700.0), (120.0, 80.0), (0.0, 55.0)]);
     // One that reaches a sixth of the em, as that of its one.
-    let far_serif = poly(&[
-        (-20.0, 0.0),
-        (470.0, 0.0),
-        (470.0, 70.0),
-        (300.0, 100.0),
-        (300.0, 700.0),
-        (40.0, 600.0),
-        (150.0, 560.0),
-        (150.0, 100.0),
-        (-20.0, 70.0),
-    ]);
+    let far_serif = poly(&[(-157.0, 0.0), (413.0, 0.0), (413.0, 70.0), (263.0, 102.0), (263.0, 700.0), (0.0, 700.0), (0.0, 102.0), (-157.0, 70.0)]);
     // From the stem straight to a point on the line.
     let wedge = poly(&[(-130.0, 0.0), (280.0, 0.0), (150.0, 90.0), (150.0, 700.0), (0.0, 700.0), (0.0, 90.0)]);
     let cases: [Case; 22] = [
@@ -263,6 +253,50 @@ fn an_end_that_is_none_has_its_reason() {
         &[(120.0, 185.0)],
         &[(120.0, 100.0), (100.0, 80.0), (0.0, 80.0)],
     ]);
+    // One of a light weight, thin and crossing the stem, and one of a heavy weight, that reaches no farther than a slab.
+    let light_hook = drawn(&[
+        &[(10.0, 0.0)],
+        &[(38.0, 0.0)],
+        &[(174.0, 0.0), (192.0, 58.0), (192.0, 190.0)],
+        &[(192.0, 700.0)],
+        &[(138.0, 700.0)],
+        &[(138.0, 195.0)],
+        &[(138.0, 66.0), (129.0, 43.0), (10.0, 43.0)],
+    ]);
+    let heavy_hook = drawn(&[
+        &[(12.0, 0.0)],
+        &[(98.0, 0.0)],
+        &[(246.0, 0.0), (288.0, 66.0), (288.0, 198.0)],
+        &[(288.0, 700.0)],
+        &[(108.0, 700.0)],
+        &[(108.0, 206.0)],
+        &[(108.0, 136.0), (84.0, 124.0), (12.0, 124.0)],
+    ]);
+    let bowl_foot = drawn(&[
+        &[(290.0, 0.0)],
+        &[(290.0, 700.0)],
+        &[(200.0, 700.0)],
+        &[(200.0, 160.0)],
+        &[(200.0, 110.0), (180.0, 80.0), (130.0, 80.0)],
+        &[(110.0, 80.0), (90.0, 100.0), (90.0, 160.0)],
+        &[(90.0, 500.0)],
+        &[(0.0, 500.0)],
+        &[(0.0, 120.0)],
+        &[(0.0, 40.0), (40.0, 0.0), (100.0, 0.0)],
+    ]);
+    // The end of its bowl is cut level, above the line.
+    let open_bowl = drawn(&[
+        &[(330.0, 0.0), (376.0, 70.0), (376.0, 186.0)],
+        &[(376.0, 208.0)],
+        &[(272.0, 208.0)],
+        &[(272.0, 174.0)],
+        &[(272.0, 116.0), (262.0, 78.0), (212.0, 78.0)],
+        &[(168.0, 78.0), (150.0, 108.0), (150.0, 178.0)],
+        &[(150.0, 700.0)],
+        &[(42.0, 700.0)],
+        &[(42.0, 230.0)],
+        &[(42.0, 80.0), (78.0, 0.0), (212.0, 0.0)],
+    ]);
     // Clockwise, as a counter runs.
     let counter = drawn(&[
         &[(180.0, 535.0)],
@@ -287,13 +321,17 @@ fn an_end_that_is_none_has_its_reason() {
     ]);
     // A contour of off-curve nodes alone.
     let blob: Vec<Node> = [(0.0, 0.0), (80.0, 0.0), (80.0, 700.0), (0.0, 700.0)].map(|(x, y)| Node::new(Point::new(x, y), NodeKind::OffCurve)).into();
-    let cases: [(&str, Vec<Contour>, NoEnd); 17] = [
+    let cases: [(&str, Vec<Contour>, NoEnd); 21] = [
         ("the point of a sharp V", vec![sharp_v], NoEnd::Joined),
         ("the bar of Z is no serif of the diagonal", vec![z], NoEnd::Joined),
         ("off-curve nodes only", vec![Contour::new(true, blob)], NoEnd::Round),
         ("a narrow heavy T: its bar is no serif", vec![t], NoEnd::Joined),
         ("a bowl with straight sides", vec![straight_o, turned(bar(100.0, 150.0, 220.0, 450.0))], NoEnd::Round),
         ("the hook of J", vec![hook], NoEnd::Round),
+        ("the hook of a light J", vec![light_hook], NoEnd::Round),
+        ("the hook of a heavy J", vec![heavy_hook], NoEnd::Round),
+        ("a flat foot that a bowl runs into, as in a", vec![bowl_foot], NoEnd::Joined),
+        ("the open bowl of e", vec![open_bowl], NoEnd::Round),
         ("a narrow T whose bar has round tips", vec![round_tips], NoEnd::Joined),
         ("a T whose bar is joined by a small curve", vec![bracketed], NoEnd::Joined),
         ("a heavy bowl with a narrow counter", vec![heavy_o, counter], NoEnd::Round),
