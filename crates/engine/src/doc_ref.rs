@@ -14,6 +14,8 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
+use crate::macros::MAX_MACRO_BYTES;
+use crate::macros::text::{line_of, parse_line, run_line_of};
 use crate::{DocState, Session};
 
 /// What a reference starts with; the document's id follows.
@@ -203,6 +205,7 @@ fn keywords_of(command: &str, place: &str) -> &'static [&'static str] {
 /// Deepest nesting looked through: as deep as JSON text may nest.
 const MAX_NESTED: u32 = 128;
 
+/// Whether `value` may hold a reference. Macro text (`text`) may spell one in escapes or in quoted pieces, so it always may.
 fn holds_reference(value: &Value, depth: u32) -> bool {
     if depth > MAX_NESTED {
         return false;
@@ -210,7 +213,7 @@ fn holds_reference(value: &Value, depth: u32) -> bool {
     match value {
         Value::String(text) => text.contains(PREFIX),
         Value::Array(items) => items.iter().any(|v| holds_reference(v, depth + 1)),
-        Value::Object(map) => map.values().any(|v| holds_reference(v, depth + 1)),
+        Value::Object(map) => map.iter().any(|(key, v)| (key == "text" && v.is_string()) || holds_reference(v, depth + 1)),
         _ => false,
     }
 }
@@ -227,7 +230,7 @@ fn name_fonts(docs: &[DocState], command: &str, params: &mut Value, depth: u32) 
     if command.starts_with("script.") {
         name_in_script(docs, params, depth, 0);
         if let Some(Value::String(text)) = params.get_mut("text") {
-            *text = named_in_text(docs, text);
+            *text = named_in_text(docs, text, depth);
         }
         return;
     }
@@ -284,30 +287,44 @@ fn name_in_script(docs: &[DocState], value: &mut Value, depth: u32, nested: u32)
     }
 }
 
-/// Macro text with the references in it named: one in quotes, as JSON writes it, by the font's name; one without quotes
-/// (`font=document:2`) by what names no font, since a name may not fit there.
-fn named_in_text(docs: &[DocState], text: &str) -> String {
+/// Macro text with the fonts named in the steps its lines give, however a line quotes them. Every line stays one line, since
+/// a run counts them. A line that cannot be read runs nothing; the references in it are made to name no font.
+fn named_in_text(docs: &[DocState], text: &str, depth: u32) -> String {
+    let read = text.len() <= MAX_MACRO_BYTES && depth < crate::MAX_DEPTH;
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((before, after)) = rest.split_once(PREFIX) {
-        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
-        let (number, tail) = after.split_at_checked(digits).unwrap_or((after, ""));
-        out.push_str(before);
-        match (number.parse::<u64>(), before.strip_suffix('"'), tail.strip_prefix('"')) {
-            (Ok(id), Some(_), Some(_)) => {
-                let quoted = Value::String(name_of(docs, id)).to_string();
-                out.push_str(quoted.strip_prefix('"').and_then(|q| q.strip_suffix('"')).unwrap_or_default());
+    for whole in text.split_inclusive('\n') {
+        let line = whole.trim_end_matches(['\n', '\r']);
+        let steps = if read { parse_line(line).ok() } else { None };
+        match steps {
+            Some(steps) => {
+                let mut named = steps.clone();
+                for step in &mut named {
+                    name_fonts(docs, &step.command, &mut step.params, depth + 1);
+                }
+                match named.as_slice() {
+                    same if same == steps.as_slice() => out.push_str(line),
+                    [one] => out.push_str(&line_of(one)),
+                    several => out.push_str(&run_line_of(several)),
+                }
             }
-            (Ok(_), ..) if before.is_empty() || before.ends_with(['=', ' ', '\t', '\n']) => {
-                out.push_str(PREFIX);
-                out.push_str("closed");
-            }
-            _ => {
-                out.push_str(PREFIX);
-                out.push_str(number);
-            }
+            None => out.push_str(&closed_in(line)),
         }
-        rest = tail;
+        out.push_str(whole.strip_prefix(line).unwrap_or_default());
+    }
+    out
+}
+
+/// `line` with every reference in it naming no font.
+fn closed_in(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some((before, after)) = rest.split_once(PREFIX) {
+        rest = after.trim_start_matches(|c: char| c.is_ascii_digit());
+        out.push_str(before);
+        out.push_str(PREFIX);
+        if rest.len() < after.len() {
+            out.push_str("closed");
+        }
     }
     out.push_str(rest);
     out
@@ -436,9 +453,55 @@ mod tests {
         );
         let text = format!("path.assignBackground {{\"font\": \"{b}\"}}\npath.assignBackground font={b} glyph=a\n# {PREFIX} {b}x");
         let named = format!(
-            "path.assignBackground {{\"font\": \"{path}\"}}\npath.assignBackground font=document:closed glyph=a\n# {PREFIX} document:closedx"
+            "path.assignBackground {{\"font\":\"{path}\"}}\npath.assignBackground {{\"font\":\"{path}\",\"glyph\":\"a\"}}\n# {PREFIX} document:closedx"
         );
         assert_eq!(kept("script.runText", json!({ "text": text })), json!({ "text": named }));
+    }
+
+    #[test]
+    fn macro_text_names_the_font_however_a_line_quotes_it() {
+        let mut s = session();
+        let path = r#"/fonts/Rosa's "new" fonts/A \ B.glyphcraft"#;
+        let id = s.add_document(Font::new("Four"), Some(path.into())).map(|_| s.documents().last().unwrap().id).unwrap();
+        let lines: Vec<String> = [
+            r#"path.assignBackground {"font": "REF", "glyphs": ["A"]}"#,
+            r#"path.assignBackground {"font": "document\u003aID"}"#,
+            r#"path.assignBackground font=REF glyphs='["A"]'"#,
+            r#"path.assignBackground font='REF'"#,
+            r#"path.assignBackground font="REF""#,
+            r#"path.assignBackground font='"REF"'"#,
+            r#"path.assignBackground font=docu"ment:ID""#,
+            "",
+            r#"run --cmd path.assignBackground --params '{"font": "REF"}'"#,
+            r#"run --cmd path.assignBackground --params "{\"font\": \"REF\"}""#,
+            r#"glyphcraft-cli run --cmd path.assignBackground --params '{"font":"REF"}' --cmd glyph.newGlyph --cmd path.assignBackground --params '{"font":"REF"}'"#,
+            r#"font.overlayFonts {"layers": [{"font": "REF"}, {"font": "Untitled"}]}"#,
+            r#"command.batch {"steps": [{"command": "path.assignBackground", "params": {"font": "REF"}}]}"#,
+        ]
+        .iter()
+        .map(|line| line.replace("REF", &of(id)).replace("ID", &id.to_string()))
+        .collect();
+        for end in ["\n", "\r\n"] {
+            let kept = lasting(s.documents(), "script.runText", &json!({ "text": lines.join(end) })).into_owned();
+            let kept: Vec<&str> = kept["text"].as_str().unwrap().split(end).collect();
+            assert_eq!(kept.len(), lines.len());
+            for (line, kept) in lines.iter().zip(kept) {
+                let mut wanted = parse_line(line).unwrap();
+                for step in &mut wanted {
+                    for at in ["/font", "/layers/0/font", "/steps/0/params/font"] {
+                        if let Some(font) = step.params.pointer_mut(at) {
+                            *font = json!(path);
+                        }
+                    }
+                }
+                assert_eq!(parse_line(kept).unwrap(), wanted, "{line}\n{kept}");
+            }
+        }
+        for unread in ["path.assignBackground font='REF", r#"path.assignBackground {"font": "REF""#] {
+            let text = json!({ "text": unread.replace("REF", &of(id)) });
+            let kept = lasting(s.documents(), "script.runText", &text).into_owned();
+            assert_eq!(kept, json!({ "text": unread.replace("REF", "document:closed") }));
+        }
     }
 
     /// Whatever way a font is named, a dialog holds its reference; words, empty values and other parameters stay.
