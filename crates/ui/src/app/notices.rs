@@ -87,7 +87,7 @@ pub struct Told {
 impl Told {
     /// The notice `write` writes, once in English and once in the language of `t`.
     pub fn of(t: &Tongue, write: impl Fn(&Tongue) -> Option<String>) -> Option<Told> {
-        let english = write(&Tongue::default())?;
+        let english = plain(write(&Tongue::default())?);
         let shown = if t.is_english() { None } else { write(t) }.unwrap_or_else(|| english.clone());
         Some(Told::both(t, english, shown))
     }
@@ -99,7 +99,7 @@ impl Told {
 
     /// Why the command `id` failed, for an error `write` writes: the status line has it after the command's name.
     pub fn refused(t: &Tongue, id: &str, write: impl Fn(&Tongue) -> String) -> Told {
-        let english = write(&Tongue::default());
+        let english = plain(write(&Tongue::default()));
         let shown = if t.is_english() { english.clone() } else { of_command(t, id, &write(t)) };
         Told { english, shown, language: t.generation(), refused: true }
     }
@@ -112,6 +112,12 @@ impl Told {
         };
         says && self.language == t.generation()
     }
+}
+
+/// The English `text` as the status line and the control channel have it: without the marks of direction that filling a
+/// template puts around a Hebrew or Arabic value.
+pub fn plain(text: String) -> String {
+    if text.is_ascii() { text } else { craft::i18n::strip_isolates(&text) }
 }
 
 /// The commands whose reply lists, under `skipped`, the glyphs, layers or components they left alone.
@@ -158,7 +164,7 @@ pub fn because(t: &Tongue, name: &str, reason: &str) -> String {
 
 /// The notice for `reply` of command `id` in English, or `None` when it has nothing to say.
 pub fn notice(id: &str, reply: &Value) -> Option<String> {
-    written(&Tongue::default(), None, id, reply)
+    written(&Tongue::default(), None, id, reply).map(plain)
 }
 
 /// [`notice`] in English and in the language of `t`; `font` is the font the command ran on.

@@ -26,7 +26,7 @@ use serde_json::{Map, Value, json};
 use super::commands::{Module, UiCommand};
 use super::every_weight::{Everywhere, glyphs_in, stays};
 use crate::app::GlyphCraftApp;
-use crate::app::notices::counted;
+use crate::app::notices::{self, counted};
 use crate::app::targets::BATCH;
 use crate::app::tongue::Tongue;
 use crate::places::edit::missing::MissingWords;
@@ -447,7 +447,9 @@ pub fn step_name(font: &Font, command: &CommandRef) -> Option<String> {
 /// masters, and for one that changed nothing: then what the command itself says counts, such as that a glyph is locked.
 /// In English.
 pub fn message(before: &Font, font: &Font, asked: &CommandRef, reply: &Value) -> Option<Told> {
-    written(&Tongue::default(), before, font, asked, reply)
+    let told = written(&Tongue::default(), before, font, asked, reply)?;
+    let button = told.button.map(|(name, runs)| (notices::plain(name), runs));
+    Some(Told { words: notices::plain(told.words), shown: notices::plain(told.shown), button })
 }
 
 /// [`message`] in English and in the language of `t`, for `GlyphCraftApp::tell`.
@@ -557,13 +559,7 @@ const NAMED: usize = 3;
 
 /// [`message`] for a step on `glyphs` glyphs, on the layer `own` of each, of which some did not change in every master: how many
 /// did, and for the first master that was left alone in which glyphs. `None` when all of them changed, or for a single glyph.
-fn several(
-    t: &Tongue,
-    (before, font, own): (&Font, &Font, &str),
-    reply: &Value,
-    (id, done): (&str, &str),
-    glyphs: usize,
-) -> Option<Told> {
+fn several(t: &Tongue, (before, font, own): (&Font, &Font, &str), reply: &Value, (id, done): (&str, &str), glyphs: usize) -> Option<Told> {
     if glyphs < 2 || id == FROM_SELECTION {
         return None;
     }

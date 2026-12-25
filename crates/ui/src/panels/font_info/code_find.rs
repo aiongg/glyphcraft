@@ -40,6 +40,8 @@ craft::ui::words! {
         close: "glyphcraftFeatureFind.close" = "Close Find";
         no_matches: "glyphcraftFeatureFind.noMatches" = "No matches";
         matches: count "glyphcraftFeatureFind.matches" = "{n} matches" | "{n} matches";
+        /// When the search stopped at its limit.
+        more_matches: template "glyphcraftFeatureFind.moreMatches" = "{n}+ matches";
         /// The matches in all entries, then those in the shown one.
         here: template "glyphcraftFeatureFind.here" = "{matches}, {n} here";
     }
@@ -152,8 +154,8 @@ fn count_text(found: &FindModel, words: &CodeFindWords, t: &Tongue) -> String {
     if found.total == 0 {
         return words.no_matches.as_str().to_string();
     }
-    let more = if found.truncated { "+" } else { "" };
-    let mut text = words.matches.text(found.total as u64, &format!("{}{more}", t.count(found.total)));
+    let total = t.count(found.total);
+    let mut text = if found.truncated { words.more_matches.fill(&[("n", &total)]) } else { words.matches.text(found.total as u64, &total) };
     if found.state.all_entries {
         text = words.here.fill(&[("matches", &text), ("n", &t.count(found.here.len()))]);
     }

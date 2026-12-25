@@ -50,6 +50,8 @@ craft::ui::words! {
         next: "glyphcraftExpandedCode.next" = "Next";
         /// Which match is chosen, and how many there are.
         matches: count "glyphcraftExpandedCode.matches" = "{at}/{n} matches" | "{at}/{n} matches";
+        /// When the search stopped at its limit.
+        more_matches: template "glyphcraftExpandedCode.moreMatches" = "{at}/{n}+ matches";
         no_matches: "glyphcraftExpandedCode.noMatches" = "No matches";
         copy: "glyphcraftExpandedCode.copy" = "Copy";
         close: "glyphcraftExpandedCode.close" = "Close";
@@ -159,8 +161,12 @@ fn find_row(ui: &mut Ui, model: &ExpandedModel, words: &ExpandedWords, at: &mut 
             0 => words.no_matches.as_str().to_string(),
             _ => {
                 let t = Tongue::of(ui);
-                let all = format!("{}{}", t.count(count), if count >= MAX_FOUND { "+" } else { "" });
-                fmt(&words.matches.text(count as u64, &all), &[("at", &t.count(at.index.min(count - 1) + 1))])
+                let (all, at) = (t.count(count), t.count(at.index.min(count - 1) + 1));
+                if count >= MAX_FOUND {
+                    words.more_matches.fill(&[("at", &at), ("n", &all)])
+                } else {
+                    fmt(&words.matches.text(count as u64, &all), &[("at", &at)])
+                }
             }
         };
         Text::new(text).shade(Shade::Muted).show(ui);

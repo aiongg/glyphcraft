@@ -15,7 +15,12 @@ const SCRIPTS: [&str; 6] = ["Arab", "Deva", "Hans", "Hant", "Hebr", "Jpan"];
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
-    let locales = match craft_i18n_build::Catalogs::new(CATALOG).app_dir(OWN).write("craft_i18n.rs") {
+    // A source package leaves an empty folder out.
+    let mut own = craft_i18n_build::Catalogs::new(CATALOG);
+    if std::path::Path::new(OWN).is_dir() {
+        own = own.app_dir(OWN);
+    }
+    let locales = match own.write("craft_i18n.rs") {
         Ok(locales) => locales,
         Err(e) => {
             println!("cargo::error={e}");

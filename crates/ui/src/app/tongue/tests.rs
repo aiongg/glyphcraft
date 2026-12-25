@@ -3,7 +3,7 @@ use std::sync::Arc;
 use craft::host::Host;
 use craft::i18n::{Digits, I18n, Lang, Region};
 
-use super::{CRAFT_FONTS, Extra, Tongue, catalogs, choices, chosen, drawable, has_faces};
+use super::{CRAFT_FONTS, Extra, Tongue, choices, chosen, drawable, has_faces, only};
 use crate::app::{APP, plain_text};
 
 /// A German catalog with every kind of row, one of them broken and one without its value.
@@ -11,8 +11,12 @@ const GERMAN: &str = "@id\tlanguage.name\tDeutsch\n\
     \tMake Arc\tBogen bilden\n\
     \tExport Font\tSchrift exportieren\n\
     \tnode\tPunkt\n\
+    \tBold\tFett\n\
     \t“{name}”\t„{name}“\n\
-    @msg\t{command}: {why}\t{command} – {why}\n\
+    \t{command}: {why}\t{command} – {why}\n\
+    @msg\tskipped {list}\t{list} ausgelassen\n\
+    @msg\t{label}: select a glyph first\t{label}: zuerst eine Glyphe wählen\n\
+    @msg\t{label}: wrote {n} files\t{label}: {n} Dateien geschrieben\n\
     @msg\tselect a glyph first\twählen Sie zuerst eine Glyphe\n\
     @msg\tglyph `{glyph}` has no layer `{layer}`\tdie Ebene `{layer}` fehlt der Glyphe `{glyph}`\n\
     @msg\tglyph `{name}` is locked: unlock it to change it\tdie Glyphe `{name}` ist gesperrt\n\
@@ -26,7 +30,7 @@ const GERMAN: &str = "@id\tlanguage.name\tDeutsch\n\
     @msgplural\tthe file has {n} error; nothing was written|the file has {n} errors; nothing was written\tdie Datei hat {n} Fehler; nichts geschrieben|die Datei hat {n} Fehler; es wurde nichts geschrieben\n";
 
 fn i18n(code: &str, text: &str) -> Arc<I18n> {
-    let i18n = catalogs(vec![Extra { code: code.into(), text: text.into() }]);
+    let i18n = only(vec![Extra { code: code.into(), text: text.into() }]);
     i18n.set_region(&Region::from_tag("de-DE"), Digits::Latin);
     Arc::new(i18n)
 }
@@ -45,7 +49,7 @@ fn numbers_in_english_do_not_follow_the_region() {
     assert_eq!(count(Lang::EN), "1.234 things", "without the rule");
     super::write_numbers(&i18n, Lang::EN);
     assert_eq!(count(Lang::EN), "1234 things");
-    assert_eq!(catalogs(Vec::new()).trn(Lang::EN, 1234, "{n} thing", "{n} things"), "1234 things");
+    assert_eq!(only(Vec::new()).trn(Lang::EN, 1234, "{n} thing", "{n} things"), "1234 things");
     super::write_numbers(&i18n, i18n.from_code("de").expect("German"));
     assert_eq!(i18n.format().integer(1234_u64), craft::i18n::Format::new(&Region::system(), Digits::Locale).integer(1234_u64));
 }
@@ -69,6 +73,7 @@ fn messages_of_every_shape_are_translated() {
         ("the file has 2 errors; nothing was written", "die Datei hat 2 Fehler; es wurde nichts geschrieben"),
         ("select a glyph first; no such file", "wählen Sie zuerst eine Glyphe; die Datei fehlt"),
         ("run `path.makeArc` first", "zuerst „Bogen bilden“ ausführen"),
+        ("Make Arc: select a glyph first", "Bogen bilden – wählen Sie zuerst eine Glyphe"),
         ("something nobody translated: at all", "something nobody translated: at all"),
         ("broken row", "broken row"),
         ("the value 7 is too large", "the value 7 is too large"),
@@ -77,6 +82,55 @@ fn messages_of_every_shape_are_translated() {
         assert_eq!(plain_text::said(&t, english, None, |head| head.into()), german, "{english}");
     }
     assert_eq!(plain_text::refusal(&t, "path.makeArc: node is locked", None), "node ist gesperrt");
+}
+
+/// A name out of the font that reads like a word of the app stays, wherever it stands in a message: in front of a colon or
+/// after one, in a list, among several sentences, as a value.
+#[test]
+fn names_of_the_font_stay_where_they_read_like_ours() {
+    let t = tongue("de", GERMAN);
+    let s = crate::places::testing::font();
+    let font = s.font().expect("a font");
+    assert!(font.masters.iter().any(|m| font.master_name(m) == "Bold"), "the name of the cases");
+    for (english, german) in [
+        ("Bold: no such file", "Bold – die Datei fehlt"),
+        ("Bold: 1 shape kept", "Bold: 1 shape kept"),
+        ("Bold: wrote 1200 files", "Bold: 1.200 Dateien geschrieben"),
+        ("no such file; Bold", "die Datei fehlt; Bold"),
+        ("no such file: Bold", "die Datei fehlt – Bold"),
+        ("skipped Bold, node", "Bold, node ausgelassen"),
+        ("Bold\nno such file", "Bold\ndie Datei fehlt"),
+    ] {
+        assert_eq!(t.message(english), german, "{english}");
+        assert_eq!(plain_text::said(&t, english, Some(font), |head| head.into()), german, "{english}");
+    }
+    assert_eq!(plain_text::said(&t, "path.makeArc: Bold", Some(font), |head| head.into()), "Bogen bilden – Bold");
+    assert_eq!(t.message("Make Arc: select a glyph first"), "Bogen bilden: zuerst eine Glyphe wählen", "a label that is ours");
+    assert_eq!(t.name("Bold"), "Fett", "the word of the app");
+}
+
+/// A message of very many parts shows as it is, whole.
+#[test]
+fn a_message_of_too_many_parts_stays_english() {
+    let t = tongue("de", GERMAN);
+    let few = vec!["no such file"; 20].join("; ");
+    assert_eq!(t.message(&few), vec!["die Datei fehlt"; 20].join("; "));
+    let many = vec!["no such file"; 2 * super::PIECES].join("; ");
+    assert_eq!(t.message(&many), many);
+}
+
+/// The status line and the control channel have no marks of direction, in no language.
+#[test]
+fn the_english_of_a_notice_has_no_marks_of_direction() {
+    use crate::app::first_name::FirstNameWords;
+    use crate::app::notices::Told;
+    let write = |t: &Tongue| t.words::<FirstNameWords>().called.fill(&[("name", "גופן")]);
+    assert!(write(&Tongue::default()).contains('\u{2068}'), "what craft does with it");
+    for t in [Tongue::default(), tongue("de", GERMAN)] {
+        for told in [Told::of(&t, |t| Some(write(t))).expect("a notice"), Told::refused(&t, "path.makeArc", write)] {
+            assert!(told.english.contains("גופן") && !told.english.contains(['\u{2068}', '\u{2069}']), "{told:?}");
+        }
+    }
 }
 
 /// In English the window says what the control channel says.

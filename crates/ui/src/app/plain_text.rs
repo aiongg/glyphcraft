@@ -206,7 +206,8 @@ const NAMED: char = '\u{F8F2}';
 /// `text` with the names of layers and masters in place of their ids, still in backticks.
 fn held_names<'t>(text: &'t str, font: Option<&Font>) -> Cow<'t, str> {
     let Some(font) = font else { return Cow::Borrowed(text) };
-    replace_ids(text, font, |name| format!("`{NAMED}{name}`"))
+    // A backtick in the name would end it there.
+    replace_ids(text, font, |name| format!("`{NAMED}{}`", name.replace('`', "'")))
 }
 
 /// The quotation marks of a language, as the row of its catalog has them.
@@ -241,8 +242,23 @@ fn in_quotes(t: &Tongue, text: &str) -> String {
     out
 }
 
+/// Whether `text` is a name `font` has, of itself, a master, a style, an axis or a glyph: no language changes it, also where
+/// the app has a word that reads the same, such as Bold.
+fn is_of_the_font(text: &str, font: Option<&Font>) -> bool {
+    font.is_some_and(|font| {
+        font.family_name == text
+            || font.masters.iter().any(|master| font.master_name(master) == text)
+            || font.instances.iter().any(|style| style.name == text)
+            || font.axes.iter().any(|axis| axis.name == text)
+            || font.glyph(text).is_some()
+    })
+}
+
 /// What went wrong, in the language of `t`, without the command it went wrong in.
 fn body(t: &Tongue, text: &str, font: Option<&Font>) -> String {
+    if is_of_the_font(text, font) {
+        return text.to_owned();
+    }
     if names_no_command(text) {
         return t.message(NOT_HERE).into_owned();
     }
@@ -265,8 +281,8 @@ pub fn said(t: &Tongue, text: &str, font: Option<&Font>, called: fn(&str) -> Cow
     if names_no_command(why) {
         return body(t, why, font);
     }
-    if label.is_none() && t.name(command) == command && !t.is_english() {
-        // No command: a sentence with a colon in it.
+    if label.is_none() && !t.is_english() && (t.name(command) == command || is_of_the_font(command, font)) {
+        // No command: a sentence with a colon in it, or what a style of the font has to say.
         return body(t, rest, font);
     }
     let command = called(command);

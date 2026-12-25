@@ -49,6 +49,8 @@ pub struct Said {
     runs: Option<(String, Vec<CommandRef>)>,
     /// The font it belongs to; `None`: no font was open.
     of: Option<u64>,
+    /// The language the name of its button is in (`Tongue::generation`).
+    language: Option<u64>,
 }
 
 /// A button that runs a command, which was made for the font at this step ([`step_of`]).
@@ -85,7 +87,7 @@ enum Stands {
 impl Places {
     /// Says `said` about the font that shows.
     pub(super) fn tell(&mut self, app: &GlyphCraftApp, said: Said) {
-        self.said = Some(Said { of: step_of(app).map(|(font, _)| font), ..said });
+        self.said = Some(Said { of: step_of(app).map(|(font, _)| font), language: app.tongue.generation(), ..said });
     }
 
     /// Says nothing any more. The same words said again are news again.
@@ -112,7 +114,7 @@ fn stands(said: &Said, app: &GlyphCraftApp) -> Stands {
 
 impl Said {
     pub fn passing(words: String, now: f64) -> Said {
-        Said { words, status: None, since: now, goes: Goes::ByItself, undoes: None, opens: Vec::new(), runs: None, of: None }
+        Said { words, status: None, since: now, goes: Goes::ByItself, undoes: None, opens: Vec::new(), runs: None, of: None, language: None }
     }
 
     /// What `step` did, with a button that takes it back.
@@ -234,7 +236,10 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
     if app.held.waits() && !saves {
         let words = FrameWords::english().saving.as_str().to_string();
         places.said = Some(Said { goes: Goes::WithSave, ..Said::passing(words, 0.0) });
-    } else if (saves && !app.held.waits()) || places.said.as_ref().is_some_and(|said| said.is_past(step_of(app))) {
+    } else if (saves && !app.held.waits())
+        // The name of a button is written once: after a change of language it would stay in the other one.
+        || places.said.as_ref().is_some_and(|said| said.is_past(step_of(app)) || (said.runs.is_some() && said.language != app.tongue.generation()))
+    {
         places.said = None;
     } else if places.said.as_ref().is_some_and(|said| stands(said, app) == Stands::Gone) {
         places.drop_said(app);

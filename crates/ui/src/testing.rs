@@ -57,7 +57,7 @@ impl TestApp {
 
     /// The app over `session` with one Edit View tab showing, after its first frame.
     pub fn with(session: Session) -> TestApp {
-        let i18n = crate::app::tongue::catalogs(Vec::new());
+        let i18n = crate::app::tongue::only(Vec::new());
         let host = Arc::new(Host::builder(APP).i18n(Arc::new(i18n)).lang(craft::i18n::Lang::EN).build());
         let mut app = GlyphCraftApp::with_edit_tab(session, host);
         app.line_work.at_once = true;
