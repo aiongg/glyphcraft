@@ -27,7 +27,8 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   under them, so it moves none. The next offer replaces it, until somebody writes in it or changes it at its label. Until then no save
   has it (`Stack::kept`).
 - **An empty line** goes when one leaves it, without an undo step, and with Backspace (`Stack::sweep`).
-- **Height lines** are all the font has for every letter, on the line in use when it shows them. They have no names there.
+- **Height lines** are all the font has for every letter, on the line in use when it shows them. They have no names there. Their
+  color is Metric Lines of the settings, else `Look::level`, under Guide Opacity (`metric_line` in `canvas/tokens.rs`).
 - **A line has a label** over it (`label.rs`). Size, weight, the place on every other axis and line spacing are fields: a click,
   the list and the arrow keys change them there. A drag changes no number: one that begins on the label is that of the canvas
   under it, and draws the selection box. At its left the grip moves the line, at its right it is copied and deleted; the short
@@ -445,9 +446,12 @@ The plain keys of a screen (`Place::key`) stand in the same file, in a group wit
 list stays open for several switches; a press elsewhere or Escape closes it. `IDLE_ROWS` are
 the rows of that menu that do nothing here and are left out.
 
-**Another letter** opens with a click on its black, or a double click in its room. One click in the room is enough
-while no letter is open, for one that is not drawn, and in another line. In the line of the held letter a single click in the room of a letter
-lets go of the points; beside all lines a click deselects everything.
+**Another letter** opens with a click of Select anywhere in its room, on its black or in its white, in every line and also
+with points selected (`next_spot` in `outline/mod.rs`). What belongs to the open letter goes before it: what the tool picks
+there (`sight::takes_press`). Then comes the black of another letter, then its image, then the room of the open letter,
+where a click lets go of the points, then the room of another one. A drag draws the selection box of the open letter
+wherever it begins. With Lasso and Hint the black counts, and a double click in the room (`spot_at`). Beside all lines a
+click deselects everything.
 
 **Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
 field, a click selects a letter and a drag moves nothing. A double click, a press of a tool that draws, and a part of it

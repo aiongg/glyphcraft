@@ -45,14 +45,15 @@ and anchor is defined by the glyph info database.
 The published data defines none, so a glyph without a list in a custom database shows every
 exporting mark with the anchor's underscore partner (a guess).
 
-Colours: nine colours, each stored for the light and for the dark appearance
-(`appearance.color.<name>.light` / `.dark`, 18 settings):
+Colours: twelve colours, each stored for the light and for the dark appearance
+(`appearance.color.<name>.light` / `.dark`, 24 settings):
 
 | `<name>` | Used for |
 |---|---|
 | `cornerNodes` | corner nodes |
 | `smoothNodes` | smooth nodes |
 | `alignmentZones` | alignment zones |
+| `metricLines` | the lines at the baseline, x-height, cap height, ascender and descender, wherever they are drawn (ours); with the theme until chosen |
 | `foregroundStroke` | outline of the foreground layer |
 | `backgroundStroke` | outline of the background layer |
 | `otherLayersStroke` | outlines of other layers made visible with the eye toggle |
@@ -64,7 +65,7 @@ Colours: nine colours, each stored for the light and for the dark appearance
 
 `settings.resetColors` (the Standard button) restores all of them.
 
-In GlyphCraft all 18 are live settings (`crates/engine-core/src/settings.rs`) that take `#rrggbb` or
+In GlyphCraft all 24 are live settings (`crates/engine-core/src/settings.rs`) that take `#rrggbb` or
 `#rrggbbaa` and refuse anything else with a message. Their defaults are the colours the canvas drew
 before the settings existed, the same for light and dark, except the dark canvas (`#1e1e1e`) and
 the dark foreground stroke (`#e6e6e6`). The canvas tokens (`crates/ui/src/canvas/tokens.rs`) read

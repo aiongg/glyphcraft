@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use craft::behavior::CanvasView;
 use craft::ui::runtime::env::{Env, Label};
-use egui::{Align, Key, Layout, Order, Painter, PointerButton, Rect, Ui, pos2, vec2};
+use egui::{Align, Key, Layout, Order, Painter, PointerButton, Pos2, Rect, Ui, pos2, vec2};
 use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
 
@@ -23,7 +23,8 @@ use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, letter_area};
 use crate::app::catalog::SELECT_TOOL;
 use crate::canvas::hinting::INSTRUCTOR;
-use crate::places::edit::drawing::{Draw, select_tool, selects};
+use crate::canvas::tools::tokens::ToolTokens;
+use crate::places::edit::drawing::{Draw, is_select, on_image, select_tool, selects, takes_press};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, size};
@@ -74,6 +75,7 @@ pub const DEF: ToolDef = ToolDef {
             tried: None,
             left: None,
             parts: None,
+            pressed: None,
         })
     },
 };
@@ -126,6 +128,8 @@ struct Outline {
     left: Option<Left>,
     /// The held letter in the last pass, and what was selected in it.
     parts: Option<(Spot, Selection)>,
+    /// Where the button went down last on the paper.
+    pressed: Option<Pos2>,
 }
 
 /// The view of today's canvas at the end of a pass, and what it was made from.
@@ -313,12 +317,22 @@ impl Outline {
 }
 
 /// The letter whose black a press was on. The one whose room it was in counts too with `room` set, when it has nothing drawn,
-/// and in another text than that of the held letter: elsewhere such a click lets go of the points.
+/// and in another text than that of the held letter.
 fn spot_at(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
     let line = canvas.laid.lines.get(hit.line)?;
     let empty = hit.letter.and_then(|at| line.letters.get(at)).is_some_and(|letter| letter.drawn.bounds.is_none());
     let room = room || empty || canvas.held_spot().is_some_and(|held| held.text != line.text);
     line.spot(line.ink_at(hit.x, hit.y).or(hit.letter.filter(|_| room))?)
+}
+
+/// The letter a click of Select opens while one is open: the one whose black it was on, else the one in whose room it was.
+/// In the room of the held letter, also where that of another one lies over it, it lets go of the points and no more. `room`:
+/// nothing of the held letter lies there that a click in the room of another one would take.
+fn next_spot(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
+    let line = canvas.laid.lines.get(hit.line)?;
+    let held = canvas.held_spot().and_then(|spot| canvas.laid.find(spot)).filter(|(l, _)| *l == hit.line);
+    let own = held.and_then(|(_, i)| line.letters.get(i)).is_some_and(|held| hit.x >= held.x && hit.x < held.x + held.drawn.width);
+    if own { line.spot(line.ink_at(hit.x, hit.y)?) } else { spot_at(hit, canvas, room) }
 }
 
 impl Tool for Outline {
@@ -429,7 +443,9 @@ impl Tool for Outline {
             ui.ctx().request_repaint();
         }
         self.left = Some(Left { held, eye: canvas.eye, view: after, moves: moves(cx) });
-        // Another letter of any text opens with a click ([`spot_at`]), while one selects or hints.
+        let pressed = ui.input(|i| i.pointer.interact_pos().filter(|_| i.pointer.primary_pressed()));
+        self.pressed = pressed.or(self.pressed);
+        // Another letter of any text opens with a click ([`next_spot`], [`spot_at`]), while one selects or hints.
         let app = cx.old_window();
         if !(selects(app.view.tool) || app.view.tool == glyphcraft_tools::hint::ID) {
             return;
@@ -440,13 +456,23 @@ impl Tool for Outline {
             (i.pointer.interact_pos().filter(|_| clicked), i.pointer.button_double_clicked(PointerButton::Primary))
         });
         let at = at.filter(|at| paper.contains(*at) && ui.ctx().layer_id_at(*at).is_none_or(|l| l.order == Order::Background));
+        // The tool begins its selection box sooner than the window calls a press a drag.
+        let drags = |at: Pos2| self.pressed.is_some_and(|from| from.distance(at) >= ToolTokens::standard().drag_threshold);
+        let at = at.filter(|at| twice || !drags(*at));
         let Some(at) = at.filter(|at| !canvas.is_covered(*at) && !self.draw.takes_click(app, *at)) else { return };
         if canvas.is_beside(at) {
             canvas.click_beside(at, cx);
-        } else if let Some(hit) = Hit::of(&laid, &canvas.eye, at)
-            && let Some(spot) = spot_at(&hit, canvas, twice).filter(|spot| *spot != held)
-        {
-            canvas.hold(spot, cx);
+        } else if let Some(hit) = Hit::of(&laid, &canvas.eye, at) {
+            let spot = if twice || !is_select(app.view.tool) {
+                spot_at(&hit, canvas, twice)
+            } else if takes_press(app, at) {
+                None
+            } else {
+                next_spot(&hit, canvas, !on_image(app, at))
+            };
+            if let Some(spot) = spot.filter(|spot| *spot != held) {
+                canvas.hold(spot, cx);
+            }
         }
     }
 

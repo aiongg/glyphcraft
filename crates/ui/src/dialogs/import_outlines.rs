@@ -21,7 +21,7 @@ use std::sync::Arc;
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{Color32, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::cmd::import_drawings::{Drawings, Existing, Item, Kind, MAX_IMPORT_FILES, Part, Plan, Settings, Size, Width, room_in};
 use glyphcraft_engine::cmd::stroke::shown_layer_outline;
 use glyphcraft_engine::model::glyphdata::GlyphData;
@@ -30,6 +30,7 @@ use glyphcraft_engine::params::codepoint;
 use serde_json::Value;
 
 use crate::app::{GlyphCraftApp, Msg};
+use crate::canvas::tokens::metric_line;
 use crate::canvas::tools;
 use crate::places::glyphs::dialog;
 use crate::places::kit::panel::{self, Button, Choice, DialogPress, List, Number, Segment, Text, Turn};
@@ -168,6 +169,8 @@ struct Stand {
     /// Of the master that shows.
     metrics: Metrics,
     step: f64,
+    /// The color of the lines of the heights in a light window and in a dark one.
+    lines: [Color32; 2],
     /// The open letter, when there is one file for it.
     part: Option<Part>,
 }
@@ -179,7 +182,8 @@ impl Stand {
         let data = app.session.glyph_data().ok()?;
         let (metrics, step) = room_in(&font, crate::shell::masters::current_master(&font, &app.view.layers)?);
         let part = if importing.files.files.len() == 1 { open_part(app) } else { None };
-        Some(Stand { font, data, metrics, step, part })
+        let lines = [false, true].map(|dark| metric_line(app.session.settings(), app.view.look(dark)));
+        Some(Stand { font, data, metrics, step, lines, part })
     }
 
     /// What the open letter has on the layer and the side in use.
@@ -552,8 +556,10 @@ fn paint(ui: &Ui, room: Rect, at: usize, item: &Item, work: &Work) {
     }
     let high = |y: f64| room.top() + MARGIN + (metrics.ascender - y) as f32 * scale;
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
+    let [light, dark] = work.stand.lines;
+    let line = Stroke::new(1.0, if look.dark { dark } else { light });
     for y in [metrics.cap_height, 0.0, metrics.descender] {
-        painter.hline(room.x_range(), high(y), Stroke::new(1.0, look.hair));
+        painter.hline(room.x_range(), high(y), line);
     }
     let outline = work.files.files.get(at).and_then(|one| one.outline.as_ref().ok());
     let fit = outline.and_then(|outline| outline.fit(&work.settings, metrics, work.stand.step).ok());
