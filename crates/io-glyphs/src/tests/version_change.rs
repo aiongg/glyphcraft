@@ -211,7 +211,7 @@ fn from_2() -> Vec<Kind> {
             text: palette("red"),
             edit: no_edit,
             seen: palettes,
-            to: [("(('red'))", &["a colour that could not be read"]), ("(('red'))", &["a colour that could not be read"])],
+            to: [("(('red'))", &["a color that could not be read"]), ("(('red'))", &["a color that could not be read"])],
         },
         Kind {
             what: "a key the app does not know",
@@ -512,8 +512,8 @@ fn from_4() -> Vec<Kind> {
             edit: no_edit,
             seen: palettes,
             to: [
-                ("(('255,0,0,255','0,128,0,255'))", &["`Color Palettes`: colours finer than 8 bits, rounded (1)"]),
-                ("(((255,0,0,255),(0,128,0,255)))", &["`Color Palettes`: colours finer than 8 bits, rounded (1)"]),
+                ("(('255,0,0,255','0,128,0,255'))", &["`Color Palettes`: colors finer than 8 bits, rounded (1)"]),
+                ("(((255,0,0,255),(0,128,0,255)))", &["`Color Palettes`: colors finer than 8 bits, rounded (1)"]),
             ],
         },
         Kind {

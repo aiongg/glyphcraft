@@ -113,6 +113,23 @@ pub(crate) fn color_needs_floats(c: &ColorLabel) -> bool {
     }
 }
 
+/// Whether rounding a component to 8 bits changes what it says: not for one of the 256 steps, nor for a
+/// step written with fewer digits (`0.502`, `0.50196`). For the reports; whether the number is the same is
+/// [`color_needs_floats`].
+pub(crate) fn component_rounds(c: f64) -> bool {
+    let step = f64::from(u8::try_from(to_byte(c)).unwrap_or(u8::MAX)) / 255.0;
+    let digits = |scale: f64| (step * scale).round() / scale;
+    ![step, digits(1e3), digits(1e4), digits(1e5), digits(1e6)].contains(&c)
+}
+
+/// [`component_rounds`] for any component of a color.
+pub(crate) fn color_rounds(c: &ColorLabel) -> bool {
+    match c {
+        ColorLabel::Index(_) => false,
+        ColorLabel::Rgba(parts) => parts.iter().any(|p| component_rounds(*p)),
+    }
+}
+
 fn write_tags(tags: &[String]) -> Value {
     list(tags.iter().map(|t| string(t)).collect())
 }
@@ -247,7 +264,7 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
         ]);
     }
     if version < 4 {
-        checks.push(("the glyphs' colours, rounded to 8 bits", count(&|i| i.color.as_ref().is_some_and(color_needs_floats))));
+        checks.push(("the glyphs' colors, rounded to 8 bits", count(&|i| i.color.as_ref().is_some_and(color_rounds))));
     }
     checks.into_iter().filter(|(_, n)| *n > 0).map(|(what, n)| format!("{what} ({n})")).collect()
 }
@@ -356,7 +373,17 @@ mod tests {
         let mut g = glyphcraft_model::Glyph::new("a");
         g.info.color = Some(ColorLabel::Rgba([0.5, 0.0, 0.0, 1.0]));
         let glyphs = vec![std::sync::Arc::new(g)];
-        assert_eq!(losses(&glyphs, 3), ["the glyphs' colours, rounded to 8 bits (1)"]);
+        assert_eq!(losses(&glyphs, 3), ["the glyphs' colors, rounded to 8 bits (1)"]);
         assert!(losses(&glyphs, 4).is_empty());
+    }
+
+    #[test]
+    fn a_step_written_with_fewer_digits_does_not_round() {
+        for step in [0.0, 1.0, 128.0 / 255.0, 0.502, 0.50196, 0.2, 0.004] {
+            assert!(!component_rounds(step), "{step}");
+        }
+        for finer in [0.5, 0.5021, 0.5015, 0.001, 0.999, -0.1, 1.1, f64::NAN] {
+            assert!(component_rounds(finer), "{finer}");
+        }
     }
 }

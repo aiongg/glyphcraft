@@ -675,10 +675,10 @@ pub(crate) fn write_shape(s: &Shape, at: &str, version: u32) -> Result<Value> {
     }
 }
 
-/// Whether version 3 cannot hold all of a path's or component's paint attributes.
+/// Whether the report names a path's or component's paint attributes for version 3.
 fn paint_needs_v4(a: &ShapeAttrs) -> bool {
     let colors = a.fill_color.iter().chain(&a.stroke_color).chain(a.shadow.iter().chain(&a.shadow_in).map(|s| &s.color));
-    a.gradient.as_ref().is_some_and(paint::gradient_needs_v4) || colors.into_iter().any(paint::color_needs_v4)
+    a.gradient.as_ref().is_some_and(|g| paint::gradient_needs_v4(g, paint::color_rounds)) || colors.into_iter().any(paint::color_rounds)
 }
 
 /// Makes the attributes of a shape as written (`w`) and as read back (`r`) equal in what [`losses`]
@@ -692,15 +692,15 @@ pub(crate) fn settle_attrs(w: &mut ShapeAttrs, r: &mut ShapeAttrs, version: u32)
     }
     for (w, r) in [(&w.fill_color, &mut r.fill_color), (&w.stroke_color, &mut r.stroke_color)] {
         if r.is_some() && w.as_ref().is_some_and(paint::color_needs_v4) {
-            *r = w.clone();
+            *r = *w;
         }
     }
     for (w, r) in [(&w.shadow, &mut r.shadow), (&w.shadow_in, &mut r.shadow_in)] {
         if r.is_some() && w.as_ref().is_some_and(|s| paint::color_needs_v4(&s.color)) {
-            *r = w.clone();
+            *r = *w;
         }
     }
-    if w.gradient.as_ref().is_some_and(paint::gradient_needs_v4) {
+    if w.gradient.as_ref().is_some_and(|g| paint::gradient_needs_v4(g, paint::color_needs_v4)) {
         r.gradient = w.gradient.clone();
     }
     if w.stroke_pos.as_ref().is_some_and(paint::stroke_pos_unconvertible) {
@@ -775,15 +775,15 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
     let what = [
         "the identifiers of paths and nodes",
         "the identifiers of components",
-        "the colours and identifiers of anchors",
+        "the colors and identifiers of anchors",
         "tangent nodes, written as smooth",
         "node locks and orientations",
         "the paths' drawing attributes",
-        "the paths' conic gradients, extend modes, gradient radii and colours finer than 8 bits",
+        "the paths' conic gradients, extend modes, gradient radii and colors finer than 8 bits",
         "stroke positions given as expressions, written without conversion to the version 3 convention",
         "the nodes' higher-order interpolation curves",
         "the components' drawing attributes",
-        "the components' conic gradients, extend modes, gradient radii and colours finer than 8 bits",
+        "the components' conic gradients, extend modes, gradient radii and colors finer than 8 bits",
         "the forced axes of axis-aligned caps",
         if version == 2 {
             "intersecting masks, left out with the other drawing attributes"

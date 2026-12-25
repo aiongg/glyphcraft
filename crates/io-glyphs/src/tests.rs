@@ -779,7 +779,7 @@ fn a_version_4_palette_dictionary_is_written_as_lists_before_version_4_and_its_n
             continue;
         }
         let what = format!(
-            "parameter `Color Palettes`: palette names (2), palettes with background styles (2), colour names (2) (format version {version} stores only the colours)"
+            "parameter `Color Palettes`: palette names (2), palettes with background styles (2), color names (2) (format version {version} stores only the colors)"
         );
         let master = format!("master `{}`: {what}", if font.masters[0].name.is_empty() { &font.masters[0].id } else { &font.masters[0].name });
         assert_eq!(lost, [what, master], "version {version}");
