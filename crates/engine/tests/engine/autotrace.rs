@@ -151,6 +151,12 @@ fn the_traced_outline_is_what_autotrace_image_adds() {
     run(&mut s, "image.getTracedOutline", settings(0.0));
     run_err(&mut s, "image.getTracedOutline", settings(2.0));
     assert!(run_err(&mut s, "image.getTracedOutline", json!({"glyph": "B"})).contains("no image"));
+    // Why there is no outline: all of the picture is lighter than ink must be, or the file is gone.
+    run(&mut s, "glyph.addImage", json!({"files": [png_of(&dir, "blank.png", &BezPath::new(), 120, 120)], "glyphs": ["B"]}));
+    let none = run(&mut s, "image.getTracedOutline", json!({"glyph": "B"}));
+    assert_eq!((&none["contours"], &none["outline"], &none["reason"]), (&json!(0), &json!(""), &json!("empty")));
+    std::fs::remove_file(dir.join("dot.png")).unwrap();
+    assert_eq!(run(&mut s, "image.getTracedOutline", settings(1.0))["reason"], "unreadable");
 }
 
 #[test]

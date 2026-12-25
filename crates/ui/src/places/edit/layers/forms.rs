@@ -37,6 +37,10 @@ craft::ui::words! {
         /// How dark a point of the picture must be to count as ink.
         threshold: "glyphcraftLayerForms.threshold" = "Threshold";
         smoothness: "glyphcraftLayerForms.smoothness" = "Smoothness";
+        /// Why there is no outline to add.
+        not_found: "glyphcraftLayerForms.pictureNotFound" = "Picture not found";
+        nothing_dark: "glyphcraftLayerForms.nothingDark" = "Nothing dark enough";
+        too_detailed: "glyphcraftLayerForms.tooDetailed" = "Picture too detailed";
         crop: "glyphcraftLayerForms.crop" = "Crop Picture";
         replace: "glyphcraftLayerForms.replace" = "Replace Picture\u{2026}";
         edit_glyph: "glyphcraftLayerForms.editGlyph" = "Edit Glyph";
