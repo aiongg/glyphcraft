@@ -1,7 +1,10 @@
 //! Rules that need glyphs the font is made without (`compile.rulesWithoutGlyphs`).
 //!
 //! The code is written for the whole source, and a font may be made without some of its glyphs
-//! ([`GlyphOrder::with_left_out`]). [`cut`] finds what the code loses then, as rewrites of its text:
+//! ([`GlyphOrder::with_left_out`]). [`cut`] finds what the code loses then, as rewrites of its text.
+//!
+//! **Every rule that stays acts on the glyphs that stay exactly as in the full font.** So text is shaped as
+//! in the full font whenever all its glyphs are in the font at every step of the shaping.
 //!
 //! | Code | Without the glyph |
 //! |---|---|
@@ -9,28 +12,41 @@
 //! | `sub [a b] by [a.sc b.sc];` | loses the pair, so the other pairs stay together |
 //! | a rule with an empty place in its sequence or its result | goes |
 //! | `<anchor …> mark @TOP` of a mark class left empty | goes; the rule goes with the last one |
-//! | a lookup or feature block that has lost a rule and does nothing more | goes, with the class and anchor definitions in it kept |
+//! | a lookup or feature block that has lost a rule and does nothing more | goes, with the class and anchor definitions in it kept, and what a lookup block set for the rules of its feature behind it: `script`, `language` and `lookupflag` |
 //! | a call of such a lookup | goes; a contextual rule left without any becomes an `ignore` rule, as its text still keeps the later rules of its lookup from applying |
+//! | `except … sub …;` whose rule goes | becomes the `ignore` rule it begins with |
 //! | `lookupflag` with an empty set of marks | `IgnoreMarks`, which skips the same glyphs |
 //! | `GlyphClassDef`, `Attach`, ligature carets, `vmtx` values | lose the glyph |
 //!
-//! A name neither the font nor its source has stays, and is the error it always is, unless the rule
-//! goes for another glyph. So text whose glyphs all are in the font at every step of its shaping is
-//! shaped as in the font with every glyph.
+//! Two things are written so that what is left acts as it did (`joins.rs`):
+//!
+//! - Rules of two lookups that would come to be in one are kept apart by a lookup block without rules
+//!   ([`lookup_break`]), in a lookup block by an `ignore` rule of the other kind, which does nothing. Rules
+//!   of one lookup that would come apart are held together by `sub [] by NULL;` before them.
+//! - Where kerned classes overlap, the first subtable that has the first glyph settles the pair. A first glyph
+//!   that never reached a rule for that reason goes from the rule, or the rule would begin to apply when
+//!   the one before it goes; and a pair without a value keeps two subtables apart.
+//!
+//! A rule that stays keeps its errors: a name neither the font nor its source has, and classes whose sizes do
+//! not fit each other, which are left as long as they were. A rule that goes takes its own with it.
+//!
+//! What the classes hold together and what is written are counted against [`Limits::class_members`] and
+//! [`Limits::text_bytes`], before it is made.
 //!
 //! The pass reads tokens, not a parsed tree, and leaves what it cannot read to the compiler. It runs
 //! after includes in blocks and CIDs are written out (`splice.rs`) and before anything else.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
+use crate::joins::{self, Grouping, Insert, Keys, Pairs, RuleKind, Start, Step, What, sorted};
 use crate::lift::{Kind, Tok, anonymous_block, expand, next_token, split_range, word};
 use crate::resolve::{Loaded, byte_order_mark, parent, resolve};
-use crate::{Diagnostic, GlyphOrder, Limits, VirtualFiles};
+use crate::{Diagnostic, GlyphOrder, Limits, Severity, VirtualFiles, lookup_break};
 
-/// Most bytes of a rule's text a report quotes.
+/// Most bytes of a rule's text, and of a glyph's name, a report quotes.
 const MAX_QUOTED: usize = 160;
 /// Most missing glyphs a report names for one rule.
 const MAX_NEEDS: usize = 8;
@@ -94,7 +110,8 @@ pub struct LeftOutRule {
     /// Where it is written, as [`crate::Diagnostic`] places it.
     pub file: String,
     pub span: Range<usize>,
-    /// The rule as written, on one line, its end cut off when it is long.
+    /// The rule as written, on one line, its end cut off when it is long. Empty, as `file` and `needs` are,
+    /// behind so many rules that their texts would take more than [`Limits::text_bytes`].
     pub text: String,
     /// The glyphs it needs that the font is made without, or the lookups (`lookup name`) it calls
     /// that are gone; the first few.
@@ -115,7 +132,16 @@ pub struct Cut {
 /// places in the files as written. A file included in a block is not read.
 pub fn left_out_rules(files: &VirtualFiles, order: &GlyphOrder, limits: &Limits) -> Result<Cut, Vec<Diagnostic>> {
     let (root, files) = crate::resolve::load(files, limits)?;
-    Ok(cut(&root, &files, order, limits))
+    cut(&root, &files, order, limits, Purpose::Source)
+}
+
+/// What the rewritten code is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    /// To stand in the source. It may use classes of code that is not among the files.
+    Source,
+    /// To be compiled, with [`crate::CompileRequest::lookup_per_rule_type`] or without.
+    Compile { lookup_per_rule_type: bool },
 }
 
 /// A glyph name as code.
@@ -123,15 +149,17 @@ fn plain(name: &str) -> String {
     if RESERVED.contains(&name) { format!("\\{name}") } else { name.to_string() }
 }
 
-/// What the code reached from `root` loses without the glyphs `order` leaves out. Nothing for code
-/// whose classes hold more than the limit, which the compile refuses.
-pub(crate) fn cut(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits) -> Cut {
+/// What the code reached from `root` loses without the glyphs `order` leaves out. Refused: classes that hold
+/// more than the limit together, and more rewritten code than the files may hold.
+pub(crate) fn cut(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits, purpose: Purpose) -> Result<Cut, Vec<Diagnostic>> {
     if !order.leaves_out() {
-        return Cut::default();
+        return Ok(Cut::default());
     }
     let mut pass = Pass {
         files,
         order,
+        limits,
+        purpose,
         root_dir: parent(root),
         seen: HashSet::new(),
         texts: Vec::new(),
@@ -141,10 +169,25 @@ pub(crate) fn cut(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limit
         classes: HashMap::new(),
         lookups: HashSet::new(),
         rules: Vec::new(),
-        room: limits.class_members,
+        room: limits.class_members.saturating_add(1),
+        written: 0,
+        reported: 0,
+        others: HashMap::new(),
+        lookup_names: HashSet::new(),
+        grouped: false,
+        noted: false,
+        grouping: Grouping::default(),
+        steps: Vec::new(),
+        pairs: Pairs::default(),
+        flags: (0, 0),
+        flag_ids: HashMap::from([(Flags::default(), 0)]),
+        first_system: None,
+        system: (String::new(), true),
+        marked: HashSet::new(),
     };
     pass.file(root, 0);
-    if pass.room == 0 { Cut::default() } else { pass.finish() }
+    pass.refused()?;
+    pass.finish()
 }
 
 /// A glyph of a class.
@@ -161,11 +204,13 @@ struct Class {
     gone: usize,
     /// It holds something this pass does not read.
     unread: bool,
+    /// It holds a name that neither the font nor its source has, which is an error.
+    unknown: bool,
 }
 
 impl Class {
     fn one(name: &str, gone: bool) -> Self {
-        Self { members: vec![Member { name: name.into(), gone }], gone: usize::from(gone), unread: false }
+        Self { members: vec![Member { name: name.into(), gone }], gone: usize::from(gone), ..Self::default() }
     }
 
     fn unread() -> Self {
@@ -181,19 +226,19 @@ impl Class {
         self.members.extend(other.members.iter().cloned());
         self.gone = self.gone.saturating_add(other.gone);
         self.unread |= other.unread;
+        self.unknown |= other.unknown;
     }
 
     fn is_gone(&self, at: usize) -> bool {
         self.members.get(at).is_none_or(|m| m.gone)
     }
 
-    /// The names left of the members at `rows`, as code.
-    fn names(&self, rows: impl Iterator<Item = usize>) -> String {
-        let names: Vec<String> = rows.filter_map(|at| self.members.get(at)).filter(|m| !m.gone).map(|m| plain(&m.name)).collect();
-        names.join(" ")
+    /// The names left of the members at `rows`.
+    fn names<'c>(&'c self, rows: impl Iterator<Item = usize> + Clone + 'c) -> impl Iterator<Item = &'c str> + Clone + 'c {
+        rows.filter_map(move |at| self.members.get(at)).filter(|m| !m.gone).map(|m| &*m.name)
     }
 
-    fn left(&self) -> impl Iterator<Item = usize> + '_ {
+    fn left(&self) -> impl Iterator<Item = usize> + Clone + '_ {
         self.members.iter().enumerate().filter(|(_, m)| !m.gone).map(|(at, _)| at)
     }
 }
@@ -210,9 +255,13 @@ struct Element {
 struct Item {
     /// Its text, without the mark behind it.
     range: Range<usize>,
+    /// Behind its mark, when it has one.
+    end: usize,
     class: Rc<Class>,
     /// The pieces, for a class in brackets.
     elements: Vec<Element>,
+    /// It is written as a class, if only of one glyph.
+    is_class: bool,
     marked: bool,
     /// The lookups called at it, each with the range of its `lookup name`.
     calls: Vec<(String, Range<usize>)>,
@@ -249,6 +298,15 @@ impl Rule {
         self.items().map(|item| &*item.class).chain(self.attached.iter().map(|a| &*a.class))
     }
 
+    fn marked(&self) -> bool {
+        self.input.iter().any(|item| item.marked)
+    }
+
+    /// Whether it has a place without a glyph.
+    fn lost(&self) -> bool {
+        self.classes().any(Class::lost)
+    }
+
     /// The missing glyphs it names.
     fn needs(&self) -> Vec<String> {
         needs(self.classes())
@@ -262,11 +320,51 @@ fn needs<'c>(classes: impl Iterator<Item = &'c Class>) -> Vec<String> {
         if out.len() >= MAX_NEEDS {
             break;
         }
-        if !out.iter().any(|name| **name == *member.name) {
-            out.push(member.name.to_string());
+        let name = quoted(&member.name);
+        if !out.contains(&name) {
+            out.push(name);
         }
     }
     out
+}
+
+/// `text`, its end cut off when it is long.
+fn quoted(text: &str) -> String {
+    if text.len() <= MAX_QUOTED {
+        return text.to_string();
+    }
+    let end = (0..=MAX_QUOTED).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
+    format!("{}…", text.get(..end).unwrap_or_default())
+}
+
+/// What a `lookupflag` statement sets: the keywords' bits, and the glyphs of its two classes.
+#[derive(Default, PartialEq, Eq, Hash)]
+struct Flags {
+    bits: u16,
+    attachment: Option<Vec<u32>>,
+    filter: Option<Vec<u32>>,
+}
+
+/// The bits that are read of a number; the others say nothing here.
+const FLAG_BITS: u16 = 0x1F;
+const IGNORE_MARKS: u16 = 8;
+
+/// What becomes of the patterns of an `ignore` rule.
+struct Patterns {
+    /// None is left, for want of these glyphs. Nothing is changed then.
+    lost: Option<Vec<String>>,
+    /// Behind the first glyph of each that is left and has no mark.
+    unmarked: Vec<usize>,
+}
+
+/// Where a rule stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Excepted {
+    /// By itself.
+    No,
+    /// Behind `except`, whose patterns stay or go. Without a mark every glyph of a `by` rule is marked.
+    Kept,
+    Lost,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -290,7 +388,11 @@ struct Block {
     cut: bool,
     marker: bool,
     /// The definitions in it, which hold behind it too.
+    /// The definitions in it, which hold behind it too.
     definitions: Vec<Range<usize>>,
+    /// The `script`, `language` and `lookupflag` statements of a lookup block, in order, with whether each is
+    /// a `lookupflag`: in a feature they hold behind the block.
+    states: Vec<(Range<usize>, bool)>,
     /// The `feature tag;` statements in it.
     features: Vec<(String, Range<usize>)>,
     gone: bool,
@@ -315,6 +417,8 @@ struct Pass<'a> {
     files: &'a Loaded,
     order: &'a GlyphOrder,
     root_dir: &'a str,
+    limits: &'a Limits,
+    purpose: Purpose,
     seen: HashSet<&'a str>,
     /// The path and text of each file read.
     texts: Vec<(&'a str, &'a str)>,
@@ -328,8 +432,32 @@ struct Pass<'a> {
     /// The lookups that are gone.
     lookups: HashSet<String>,
     rules: Vec<LeftOutRule>,
-    /// How many more class members may be read; none left ends the pass.
+    /// How many more class members may be read; none left ends the pass, as does more text than fits.
     room: usize,
+    /// The bytes written in place of others, and those of the reports.
+    written: usize,
+    reported: usize,
+    /// The numbers of the names that are no glyph of the font.
+    others: HashMap<Rc<str>, u32>,
+    /// The names of all lookup blocks.
+    lookup_names: HashSet<String>,
+    /// The rules being read are put into lookups; those of `aalt` are not.
+    grouped: bool,
+    /// The last step is a rule of the statement being read.
+    noted: bool,
+    grouping: Grouping,
+    steps: Vec<Step>,
+    /// The subtables of the last pair lookup.
+    pairs: Pairs,
+    /// The numbers of the lookup flags in force in the full font and in the smaller one.
+    flags: (usize, usize),
+    flag_ids: HashMap<Flags, usize>,
+    /// The script of the first `languagesystem`, and whether its language is the default one.
+    first_system: Option<(String, bool)>,
+    /// The same of the language system in force.
+    system: (String, bool),
+    /// The features whose `# Automatic Code` has been read: a second one is a comment like any other.
+    marked: HashSet<String>,
 }
 
 impl<'a> Pass<'a> {
@@ -350,8 +478,11 @@ impl<'a> Pass<'a> {
         let mut closing: Option<usize> = None;
         let around = self.stack.len();
         while let Some(tok) = next_token(bytes, pos) {
-            if self.room == 0 {
+            if self.stopped() {
                 return;
+            }
+            if text.get(pos..tok.start).is_some_and(|gap| gap.contains(MARKER)) {
+                self.marker(file, pos);
             }
             pos = tok.end.max(pos.saturating_add(1));
             match tok.kind {
@@ -392,6 +523,22 @@ impl<'a> Pass<'a> {
         self.stack.truncate(around);
     }
 
+    /// Whether the limits have ended the pass.
+    fn stopped(&self) -> bool {
+        self.room == 0 || self.written > self.limits.text_bytes
+    }
+
+    fn refused(&self) -> Result<(), Vec<Diagnostic>> {
+        let message = if self.room == 0 {
+            format!("glyph classes expand to more than {} glyphs in all", self.limits.class_members)
+        } else if self.stopped() {
+            format!("the feature code is larger than {} bytes", self.limits.text_bytes)
+        } else {
+            return Ok(());
+        };
+        Err(vec![Diagnostic::request(Severity::Error, message)])
+    }
+
     // ── Blocks ──
 
     fn open(&mut self, file: usize, text: &str, head: &[Tok]) {
@@ -403,7 +550,19 @@ impl<'a> Pass<'a> {
         };
         let name = head.get(1).and_then(|t| text.get(t.start..t.end)).unwrap_or_default().trim_matches('"').to_string();
         let start = head.first().map_or(0, |t| t.start);
-        self.stack.push(self.blocks.len());
+        let number = self.blocks.len();
+        if self.stack.is_empty() {
+            self.grouped = kind != BlockKind::Other && !matches!(name.as_str(), "aalt" | "size");
+            self.flags = (0, 0);
+            self.system = self.first_system.clone().unwrap_or_else(|| ("DFLT".into(), true));
+            self.ends(file, start, What::Root(number));
+        } else if kind == BlockKind::Lookup {
+            self.ends(file, start, What::Open(number));
+        }
+        if kind == BlockKind::Lookup {
+            self.lookup_names.insert(name.trim_start_matches('\\').to_string());
+        }
+        self.stack.push(number);
         self.blocks.push(Block {
             kind,
             name,
@@ -413,6 +572,7 @@ impl<'a> Pass<'a> {
             cut: false,
             marker: false,
             definitions: Vec::new(),
+            states: Vec::new(),
             features: Vec::new(),
             gone: false,
         });
@@ -421,20 +581,147 @@ impl<'a> Pass<'a> {
     /// The block `at`, taken off the stack, ends at `end`. Whether a lookup is gone is known here,
     /// before the code that may call it.
     fn close(&mut self, at: usize, text: &str, end: usize) {
+        let in_block = !self.stack.is_empty();
         let Some(block) = self.blocks.get_mut(at) else { return };
         block.range.end = end;
         block.marker = text.get(block.range.clone()).is_some_and(|t| t.contains(MARKER));
         let is_lookup = block.kind == BlockKind::Lookup;
         block.gone = is_lookup && block.spent();
-        let (gone, definitions) = (block.gone, block.definitions.clone());
+        let (file, gone, definitions) = (block.file, block.gone, block.definitions.clone());
+        if gone && in_block {
+            let last = |i: usize| !block.states.get(i.saturating_add(1)).is_some_and(|(_, flags)| *flags);
+            let states = block.states.iter().enumerate().filter(|(i, (_, flags))| !flags || last(*i));
+            block.definitions.extend(states.map(|(_, (range, _))| range.clone()));
+        }
         if gone {
             self.lookups.insert(block.name.clone());
+        } else if is_lookup {
+            self.lookups.remove(&block.name);
+        }
+        if is_lookup && in_block {
+            self.ends(file, end, What::Close(at));
         }
         if let Some(around) = self.around() {
             around.definitions.extend(definitions);
             around.cut |= gone;
             around.effects = around.effects.saturating_add(usize::from(is_lookup && !gone));
         }
+    }
+
+    /// `# Automatic Code` in the text from `at` on, where the rules made for the font go.
+    fn marker(&mut self, file: usize, at: usize) {
+        let [block] = self.stack.as_slice() else { return };
+        let Some(block) = self.blocks.get(*block).filter(|b| b.kind == BlockKind::Feature) else { return };
+        if self.marked.insert(block.name.clone()) {
+            self.ends(file, at, What::Ends);
+        }
+    }
+
+    // ── Lookups ──
+
+    /// The lookup before the place `at` ends there in the full font, for `what`.
+    fn ends(&mut self, file: usize, at: usize, what: What) {
+        self.grouping.end();
+        self.steps.push(Step { file, at, what });
+    }
+
+    /// Notes a rule that stands from `start` on.
+    fn note(&mut self, file: usize, start: usize, kind: RuleKind) {
+        self.noted = self.grouped;
+        if !self.grouped {
+            return;
+        }
+        let inside = self.around().is_some_and(|block| block.kind == BlockKind::Lookup);
+        let apart = !inside && self.purpose == Purpose::Compile { lookup_per_rule_type: true };
+        let (group, begins) = self.grouping.rule(kind, self.flags.0, apart);
+        if begins && kind == RuleKind::PosPair {
+            self.pairs = Pairs::default();
+        }
+        self.steps.push(Step { file, at: start, what: What::Rule { kind, kept: true, group, flags: self.flags.1, apart, inside } });
+    }
+
+    /// The rule noted last goes.
+    fn leaves(&mut self) {
+        if let Some(Step { what: What::Rule { kept, .. }, .. }) = self.steps.last_mut().filter(|_| self.noted) {
+            *kept = false;
+        }
+    }
+
+    /// `script TAG;` or `language TAG …;`, `rest` from the tag on.
+    fn language_system(&mut self, at: &At<'_>, is_script: bool, rest: &[Tok]) {
+        let tag = rest.first().and_then(|t| at.text.get(t.start..t.end)).unwrap_or_default().trim_matches('"').to_string();
+        if is_script {
+            // The script in force with the default language keeps the lookup flags.
+            let system = (tag, true);
+            if self.system != system {
+                self.flags = (0, 0);
+            }
+            self.system = system;
+        } else {
+            self.system.1 = tag == "dflt";
+        }
+        self.state(at, false);
+        self.ends(at.file, at.span.start, What::Ends);
+    }
+
+    /// The statement at `at` holds for the rules behind it.
+    fn state(&mut self, at: &At<'_>, is_flags: bool) {
+        if let Some(block) = self.around().filter(|block| block.kind == BlockKind::Lookup) {
+            block.states.push((at.span.clone(), is_flags));
+        }
+    }
+
+    fn flags_number(&mut self, flags: Flags) -> usize {
+        let next = self.flag_ids.len();
+        *self.flag_ids.entry(flags).or_insert(next)
+    }
+
+    /// The members of `class` by number: a glyph of the font by its place in it.
+    fn keys(&mut self, class: &Class) -> Keys {
+        let mut out = Vec::with_capacity(class.members.len());
+        for member in &class.members {
+            let key = match self.order.id(&member.name).filter(|_| !member.gone) {
+                Some(id) => u32::from(id.to_u16()),
+                None => {
+                    let next = u32::try_from(self.others.len()).unwrap_or(u32::MAX).saturating_add(1 << 16);
+                    *self.others.entry(Rc::clone(&member.name)).or_insert(next)
+                }
+            };
+            out.push((key, member.gone));
+        }
+        out
+    }
+
+    /// The members of the first class of the pair rule at `at` that it still kerns; `None` when it
+    /// says of them what it did.
+    fn pair(&mut self, at: &At<'_>, rule: &Rule, enumerated: bool) -> Option<Vec<usize>> {
+        let [first, second] = rule.input.as_slice() else { return None };
+        self.pairs.unread |= [first, second].iter().any(|item| item.class.unread || item.class.unknown);
+        if self.pairs.unread {
+            return None;
+        }
+        let classes = !enumerated && (first.is_class || second.is_class);
+        let (one, two) = (self.keys(&first.class), self.keys(&second.class));
+        let start = |rows: &[usize]| Start {
+            file: at.file,
+            at: at.span.start,
+            first: rows.iter().filter_map(|row| first.class.members.get(*row)).map(|m| Rc::clone(&m.name)).collect(),
+        };
+        let reached = self.pairs.rule(&one, &two, classes, start);
+        if let Some(start) = reached.split {
+            // A pair of the very classes of this rule has its value, where that is a number.
+            let value = |range: Range<usize>| at.text.get(range).filter(|text| !text.contains(['<', '(']));
+            let rows = reached.rows.iter().flatten().filter_map(|row| first.class.members.get(*row));
+            let same = rows.map(|m| &m.name).eq(&start.first);
+            let (between, behind) = match (value(first.range.end..second.range.start), value(second.range.end..at.span.end)) {
+                (Some(between), Some(behind)) if same => (between, behind),
+                _ => (" ", " 0;"),
+            };
+            let left = self.list(start.first.iter().map(|name| &**name));
+            let right = self.list(second.class.names(second.class.left()));
+            self.edit(start.file, start.at..start.at, format!("pos [{left}]{between}[{right}]{behind} "));
+        }
+        reached.rows
     }
 
     /// The innermost open block.
@@ -456,29 +743,34 @@ impl<'a> Pass<'a> {
     }
 
     fn edit(&mut self, file: usize, range: Range<usize>, with: impl Into<String>) {
-        if let Some(edits) = self.edits.get_mut(file) {
-            edits.push((range, with.into()));
+        let with = with.into();
+        self.written = self.written.saturating_add(with.len());
+        if let Some(edits) = self.edits.get_mut(file).filter(|_| self.written <= self.limits.text_bytes) {
+            edits.push((range, with));
         }
     }
 
     /// Reports the rule at `at` as left out, for want of `needs`.
     fn report(&mut self, at: &At<'_>, needs: Vec<String>) {
-        let words = at.text.get(at.span.clone()).unwrap_or_default().split_whitespace();
-        let mut text = words.collect::<Vec<_>>().join(" ");
-        if text.len() > MAX_QUOTED {
-            let end = (0..=MAX_QUOTED).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
-            text.truncate(end);
-            text.push('…');
-        }
-        let file = self.texts.get(at.file).map(|(path, _)| path.to_string()).unwrap_or_default();
-        self.rules.push(LeftOutRule { file, span: at.span.clone(), text, needs });
         if let Some(block) = self.around() {
             block.cut = true;
         }
+        let span = at.span.clone();
+        if self.reported > self.limits.text_bytes {
+            self.rules.push(LeftOutRule { file: String::new(), span, text: String::new(), needs: Vec::new() });
+            return;
+        }
+        let words = at.text.get(at.span.clone()).unwrap_or_default().split_whitespace();
+        let text = quoted(&words.collect::<Vec<_>>().join(" "));
+        let file = self.texts.get(at.file).map(|(path, _)| path.to_string()).unwrap_or_default();
+        self.reported =
+            needs.iter().fold(self.reported.saturating_add(file.len()).saturating_add(text.len()), |n, need| n.saturating_add(need.len()));
+        self.rules.push(LeftOutRule { file, span, text, needs });
     }
 
     /// Takes out the rule at `at`.
     fn goes(&mut self, at: &At<'_>, needs: Vec<String>) {
+        self.leaves();
         self.report(at, needs);
         self.edit(at.file, at.span.clone(), " ");
     }
@@ -491,7 +783,14 @@ impl<'a> Pass<'a> {
         match word(at.text, *first) {
             name if name.starts_with('@') => self.class_definition(at, name, rest),
             "markClass" => self.mark_class(at, rest),
-            "anchorDef" | "valueRecordDef" => self.define(at.span.clone()),
+            "anchorDef" | "valueRecordDef" | "locationDef" => self.define(at.span.clone()),
+            "languagesystem" if self.first_system.is_none() => {
+                let tag = |i: usize| rest.get(i).and_then(|t| at.text.get(t.start..t.end)).unwrap_or_default().trim_matches('"');
+                self.first_system = Some((tag(0).to_string(), tag(1) == "dflt"));
+            }
+            "script" => self.language_system(at, true, rest),
+            "language" => self.language_system(at, false, rest),
+            "subtable" => self.pairs.subtable(),
             "lookup" => {
                 let name = rest.first().map_or("", |t| word(at.text, *t));
                 if self.lookups.contains(name) {
@@ -510,16 +809,16 @@ impl<'a> Pass<'a> {
                 }
             }
             "parameters" => self.effect(),
-            "sub" | "substitute" | "rsub" | "reversesub" => self.substitution(at, *first, rest),
-            "pos" | "position" => self.position(at, *first, rest),
+            "sub" | "substitute" | "rsub" | "reversesub" => self.substitution(at, *first, rest, Excepted::No),
+            "pos" | "position" => self.position(at, *first, rest, false),
             "enum" | "enumerate" if is_second(&["pos", "position"]) => {
                 if let Some((head, rest)) = rest.split_first() {
-                    self.position(at, *head, rest);
+                    self.position(at, *head, rest, true);
                 }
             }
             "ignore" => {
-                let patterns = rest.get(1..).unwrap_or_default();
-                if let Some(needs) = self.patterns(at, patterns) {
+                self.note(at.file, at.span.start, if is_second(&["pos", "position"]) { RuleKind::PosContext } else { RuleKind::Context });
+                if let Some(needs) = self.patterns(at, rest.get(1..).unwrap_or_default()).lost {
                     self.goes(at, needs);
                 }
             }
@@ -577,62 +876,144 @@ impl<'a> Pass<'a> {
             self.trim(at.file, &item);
             self.define(at.span.clone());
         }
-        self.room = self.room.saturating_sub(item.class.members.len());
         Rc::make_mut(self.classes.entry(name.to_string()).or_default()).add(&item.class);
     }
 
     fn lookup_flag(&mut self, at: &At<'_>, rest: &[Tok]) {
+        self.state(at, true);
+        let (mut full, mut left) = (Flags::default(), Flags::default());
+        if let [number] = rest
+            && let Ok(number) = word(at.text, *number).parse::<u16>()
+        {
+            full.bits = number & FLAG_BITS;
+        }
         // Marks outside an empty set are all marks.
         let mut ignored = rest.iter().any(|t| word(at.text, *t) == "IgnoreMarks");
         for (i, tok) in rest.iter().enumerate() {
-            if !matches!(word(at.text, *tok), "MarkAttachmentType" | "UseMarkFilteringSet") {
-                continue;
-            }
+            let keyword = word(at.text, *tok);
+            full.bits |= match keyword {
+                "RightToLeft" => 1,
+                "IgnoreBaseGlyphs" => 2,
+                "IgnoreLigatures" => 4,
+                "IgnoreMarks" => IGNORE_MARKS,
+                _ => 0,
+            };
+            let is_attachment = match keyword {
+                "MarkAttachmentType" => true,
+                "UseMarkFilteringSet" => false,
+                _ => continue,
+            };
             let Some((item, _)) = self.item(at.text, rest, i.saturating_add(1)) else { continue };
-            if item.class.lost() {
+            let keys = self.keys(&item.class);
+            let lost = item.class.lost();
+            if lost {
                 self.edit(at.file, tok.start..item.range.end, if ignored { " " } else { "IgnoreMarks" });
                 ignored = true;
+                left.bits |= IGNORE_MARKS;
             } else {
                 self.trim(at.file, &item);
             }
+            let kept = (!lost).then(|| sorted(&keys, false));
+            if is_attachment {
+                (full.attachment, left.attachment) = (Some(sorted(&keys, true)), kept);
+            } else {
+                (full.filter, left.filter) = (Some(sorted(&keys, true)), kept);
+            }
         }
+        left.bits |= full.bits;
+        self.flags = (self.flags_number(full), self.flags_number(left));
     }
 
     // ── Rules ──
 
     /// The substitution at `at`, which `head` begins and `rest` goes on.
-    fn substitution(&mut self, at: &At<'_>, head: Tok, rest: &[Tok]) {
+    fn substitution(&mut self, at: &At<'_>, head: Tok, rest: &[Tok], excepted: Excepted) {
         let Some(rule) = self.rule(at.text, rest, false) else { return self.effect() };
-        if rule.classes().any(Class::lost) {
+        let reverse = matches!(word(at.text, head), "rsub" | "reversesub");
+        // As `lift.rs` marks the glyphs.
+        let marks = excepted != Excepted::No && rule.by && !reverse && !rule.marked();
+        let kind = match (rule.input.len(), rule.output.len()) {
+            _ if reverse => RuleKind::Reverse,
+            _ if marks || rule.marked() => RuleKind::Context,
+            _ if rule.from => RuleKind::Alternate,
+            (0 | 1, 0) => RuleKind::Delete,
+            (0 | 1, 1) => RuleKind::Single,
+            (0 | 1, _) => RuleKind::Multiple,
+            _ => RuleKind::Ligature,
+        };
+        self.note(at.file, at.span.start, kind);
+        if rule.lost() {
             return self.goes(at, rule.needs());
         }
-        if let Some((paired, rows)) = pairs(&rule) {
-            if rows.is_empty() {
-                return self.goes(at, rule.needs());
-            }
-            for item in rule.items() {
-                if paired.iter().any(|p| std::ptr::eq(*p, item)) {
-                    self.pick(at.file, item, &rows);
-                } else {
+        match pairing(&rule) {
+            Pairing::None => {
+                for item in rule.items() {
                     self.trim(at.file, item);
                 }
+                self.calls(at, head, &rule);
             }
-            return self.effect();
+            Pairing::Rows(paired, rows) => {
+                if rows.is_empty() {
+                    return self.goes(at, rule.needs());
+                }
+                for item in rule.items() {
+                    if paired.iter().any(|p| std::ptr::eq(*p, item)) {
+                        self.pick(at.file, item, &rows);
+                    } else {
+                        self.trim(at.file, item);
+                    }
+                }
+                self.effect();
+            }
+            Pairing::Uneven(held) => {
+                for item in rule.items() {
+                    if held.iter().any(|p| std::ptr::eq(*p, item)) {
+                        self.hold(at.file, item);
+                    } else {
+                        self.trim(at.file, item);
+                    }
+                }
+                self.effect();
+            }
         }
-        for item in rule.items() {
-            self.trim(at.file, item);
+        if marks && excepted == Excepted::Lost {
+            for item in &rule.input {
+                self.edit(at.file, item.range.end..item.range.end, "'");
+            }
         }
-        self.calls(at, head, &rule);
     }
 
-    fn position(&mut self, at: &At<'_>, head: Tok, rest: &[Tok]) {
+    fn position(&mut self, at: &At<'_>, head: Tok, rest: &[Tok], enumerated: bool) {
         let Some(rule) = self.rule(at.text, rest, true) else { return self.effect() };
+        let kind = match rest.first().map_or("", |t| word(at.text, *t)) {
+            _ if rule.marked() => RuleKind::PosContext,
+            "cursive" => RuleKind::Cursive,
+            "base" => RuleKind::MarkToBase,
+            "ligature" => RuleKind::MarkToLigature,
+            "mark" => RuleKind::MarkToMark,
+            _ if rule.input.len() == 1 => RuleKind::PosSingle,
+            _ => RuleKind::PosPair,
+        };
+        self.note(at.file, at.span.start, kind);
+        let kerned = if kind == RuleKind::PosPair && self.grouped { self.pair(at, &rule, enumerated) } else { None };
         let marks_lost = !rule.attached.is_empty() && rule.attached.iter().all(|a| a.class.lost());
         if marks_lost || rule.items().any(|item| item.class.lost()) {
             return self.goes(at, rule.needs());
         }
-        for item in rule.items() {
-            self.trim(at.file, item);
+        if kerned.as_ref().is_some_and(Vec::is_empty) {
+            // No glyph reaches it in the full font either.
+            self.leaves();
+            self.edit(at.file, at.span.clone(), " ");
+            if let Some(block) = self.around() {
+                block.cut = true;
+            }
+            return;
+        }
+        for (i, item) in rule.items().enumerate() {
+            match &kerned {
+                Some(rows) if i == 0 => self.pick(at.file, item, rows),
+                _ => self.trim(at.file, item),
+            }
         }
         let mut emptied: HashSet<usize> = HashSet::new();
         for lost in rule.attached.iter().filter(|a| a.class.lost()) {
@@ -666,19 +1047,29 @@ impl<'a> Pass<'a> {
     }
 
     /// Takes out the patterns, separated by commas, that can match nothing any more. When none is
-    /// left nothing is changed, and the missing glyphs come back.
-    fn patterns(&mut self, at: &At<'_>, tokens: &[Tok]) -> Option<Vec<String>> {
+    /// left nothing is changed, and the missing glyphs come back. One with a name that no glyph has loses only
+    /// what is missing, for the rule stays and the name is an error.
+    fn patterns(&mut self, at: &At<'_>, tokens: &[Tok]) -> Patterns {
         let read: Vec<(Range<usize>, Option<Rule>)> =
             tokens.split(|t| t.is(b',')).filter_map(|p| Some((p.first()?.start..p.last()?.end, self.rule(at.text, p, false)))).collect();
-        let lost = |rule: &Option<Rule>| rule.as_ref().is_some_and(|r| r.classes().any(Class::lost));
+        let lost = |rule: &Option<Rule>| rule.as_ref().is_some_and(Rule::lost);
         let Some(kept) = read.iter().position(|(_, rule)| !lost(rule)) else {
-            return (!read.is_empty()).then(|| needs(read.iter().flat_map(|(_, rule)| rule).flat_map(Rule::classes)));
+            let missing = (!read.is_empty()).then(|| needs(read.iter().flat_map(|(_, rule)| rule).flat_map(Rule::classes)));
+            return Patterns { lost: missing, unmarked: Vec::new() };
         };
+        let mut unmarked: Vec<usize> = Vec::new();
         for (i, (range, rule)) in read.iter().enumerate() {
-            if !lost(rule) {
+            let is_lost = lost(rule);
+            if !is_lost || rule.as_ref().is_some_and(|r| r.classes().any(|c| c.unknown)) {
                 for item in rule.iter().flat_map(Rule::items) {
-                    self.trim(at.file, item);
+                    if item.class.lost() {
+                        self.edit(at.file, item.range.start..item.end, " ");
+                    } else {
+                        self.trim(at.file, item);
+                    }
                 }
+                let first = rule.as_ref().filter(|r| !is_lost && !r.marked()).and_then(|r| r.input.first());
+                unmarked.extend(first.map(|item| item.range.end));
                 continue;
             }
             // With the comma on the side of a pattern that stays.
@@ -689,20 +1080,35 @@ impl<'a> Pass<'a> {
             };
             self.edit(at.file, range, " ");
         }
-        None
+        Patterns { lost: None, unmarked }
     }
 
-    /// `except patterns sub …;`: patterns, then a rule.
+    /// `except patterns sub …;`: an `ignore` rule of the patterns, then the rule.
     fn except(&mut self, at: &At<'_>, head: Tok, rest: &[Tok]) {
-        let verbs = ["sub", "substitute", "rsub", "reversesub", "pos", "position", "enum", "enumerate"];
-        let Some(verb) = rest.iter().position(|t| verbs.contains(&word(at.text, *t))) else { return };
+        let Some(verb) = rest.iter().position(|t| matches!(word(at.text, *t), "sub" | "substitute" | "rsub" | "reversesub")) else { return };
         let (patterns, rule) = rest.split_at(verb);
-        let Some(start) = rule.first().map(|t| t.start) else { return };
+        let Some((verb, body)) = rule.split_first() else { return };
+        self.note(at.file, head.start, RuleKind::Context);
+        let ignored = self.patterns(at, patterns);
+        if ignored.lost.is_some() {
+            self.leaves();
+        }
         let reported = self.rules.len();
-        self.statement(&At { span: start..at.span.end, ..at.clone() }, rule);
-        // Without its rule an exception has nothing to except.
-        let range = if self.rules.len() > reported || self.patterns(at, patterns).is_some() { head.start..start } else { return };
-        self.edit(at.file, range, " ");
+        let excepted = if ignored.lost.is_some() { Excepted::Lost } else { Excepted::Kept };
+        self.substitution(&At { span: verb.start..at.span.end, ..at.clone() }, *verb, body, excepted);
+        if ignored.lost.is_some() {
+            self.edit(at.file, head.start..verb.start, " ");
+        } else if self.rules.len() > reported {
+            // The rule is gone, or an `ignore` rule by now; the patterns still keep the later rules of
+            // the lookup from applying.
+            self.edit(at.file, head.start..head.end, "ignore sub");
+            for end in ignored.unmarked {
+                self.edit(at.file, end..end, "'");
+            }
+            if let Some(last) = patterns.last() {
+                self.edit(at.file, last.end..last.end, ";");
+            }
+        }
     }
 
     // ── Reading ──
@@ -724,6 +1130,7 @@ impl<'a> Pass<'a> {
                 Kind::Punct(b'\'') => {
                     if let Some(item) = rule.input.last_mut().filter(|_| !(rule.by || rule.from)) {
                         item.marked = true;
+                        item.end = tok.end;
                     }
                     i = behind;
                 }
@@ -746,6 +1153,7 @@ impl<'a> Pass<'a> {
                         }
                         "mark" if positions && anchor.is_some() && next_word.starts_with('@') => {
                             let class = self.named(next_word);
+                            self.charge(class.members.len());
                             let range = anchor.take().unwrap_or(tok.start)..next.map_or(tok.end, |t| t.end);
                             rule.attached.push(Attached { range, component, class });
                             i = behind.saturating_add(1);
@@ -780,24 +1188,43 @@ impl<'a> Pass<'a> {
     /// The glyph or class at `tokens[at]`, and the index behind it.
     fn item(&mut self, text: &str, tokens: &[Tok], at: usize) -> Option<(Item, usize)> {
         let first = tokens.get(at).copied()?;
-        let item = |range, class, elements| Item { range, class, elements, marked: false, calls: Vec::new() };
+        let item = |range: Range<usize>, class, elements, is_class| Item {
+            end: range.end,
+            range,
+            class,
+            elements,
+            is_class,
+            marked: false,
+            calls: Vec::new(),
+        };
         if first.is(b'[') {
             let close = tokens.iter().enumerate().skip(at).find(|(_, t)| t.is(b']')).map(|(i, _)| i)?;
             let elements = self.elements(text, tokens.get(at.saturating_add(1)..close)?);
             let class = self.join(&elements);
-            return Some((item(first.start..tokens.get(close)?.end, class, elements), close.saturating_add(1)));
+            return Some((item(first.start..tokens.get(close)?.end, class, elements, true), close.saturating_add(1)));
         }
         if first.kind != Kind::Word {
             return None;
         }
         let name = word(text, first);
-        let class = if name.starts_with('@') { self.named(name) } else { Rc::new(self.glyph(name)) };
-        Some((item(first.start..first.end, class, Vec::new()), at.saturating_add(1)))
+        let named = name.starts_with('@');
+        let class = if named { self.named(name) } else { Rc::new(self.glyph(name)) };
+        if named {
+            self.charge(class.members.len());
+        }
+        Some((item(first.start..first.end, class, Vec::new(), named), at.saturating_add(1)))
+    }
+
+    /// So many more members of classes are read: what `check.rs` counts too, each class once where it
+    /// is defined and once for each use.
+    fn charge(&mut self, members: usize) {
+        self.room = self.room.saturating_sub(members);
     }
 
     /// The class called `name`; one that is not defined is left to the compiler.
     fn named(&self, name: &str) -> Rc<Class> {
-        self.classes.get(name).cloned().unwrap_or_else(|| Rc::new(Class::unread()))
+        let undefined = || Rc::new(Class { unknown: self.purpose != Purpose::Source, ..Class::unread() });
+        self.classes.get(name).cloned().unwrap_or_else(undefined)
     }
 
     /// The class of the one glyph a word names.
@@ -807,7 +1234,8 @@ impl<'a> Pass<'a> {
         if name.starts_with('$') || (bare.len() < name.len() && bare.starts_with(|c: char| c.is_ascii_digit())) {
             return Class::unread();
         }
-        Class::one(bare, self.order.is_left_out(bare))
+        let gone = self.order.is_left_out(bare);
+        Class { unknown: !gone && self.order.id(bare).is_none(), ..Class::one(bare, gone) }
     }
 
     /// The pieces of a class, from the tokens in its brackets.
@@ -815,7 +1243,7 @@ impl<'a> Pass<'a> {
         let mut out = Vec::new();
         let mut i = 0usize;
         while let Some(tok) = tokens.get(i).copied() {
-            if self.room == 0 {
+            if self.stopped() {
                 break;
             }
             let first = i;
@@ -825,7 +1253,9 @@ impl<'a> Pass<'a> {
                 continue;
             }
             if name.starts_with('@') {
-                out.push(Element { range: tok.start..tok.end, class: self.named(name), named: true });
+                let class = self.named(name);
+                self.charge(class.members.len());
+                out.push(Element { range: tok.start..tok.end, class, named: true });
                 continue;
             }
             let bare = name.strip_prefix('\\').unwrap_or(name);
@@ -836,7 +1266,7 @@ impl<'a> Pass<'a> {
                 to if to.len() > 1 && to.starts_with('-') && !self.order.knows(to) => (expand(bare, to.trim_start_matches('-')), i),
                 _ if bare.contains('-') && !self.order.knows(bare) && !name.starts_with('$') => (split_range(self.order, bare), first),
                 _ => {
-                    self.room = self.room.saturating_sub(1);
+                    self.charge(1);
                     out.push(Element { range: tok.start..tok.end, class: Rc::new(self.glyph(name)), named: false });
                     continue;
                 }
@@ -845,7 +1275,7 @@ impl<'a> Pass<'a> {
             i = last.saturating_add(1);
             let class = match range {
                 Some(range) => {
-                    self.room = self.room.saturating_sub(range.names.len());
+                    self.charge(range.names.len());
                     // A range stands for the glyphs of it that the source has.
                     let mut class = Class::default();
                     for name in range.names.iter().filter(|name| self.order.knows(name)) {
@@ -867,8 +1297,7 @@ impl<'a> Pass<'a> {
         }
         let mut class = Class::default();
         for element in elements {
-            self.room = self.room.saturating_sub(element.class.members.len());
-            if self.room == 0 {
+            if self.stopped() {
                 break;
             }
             class.add(&element.class);
@@ -877,6 +1306,24 @@ impl<'a> Pass<'a> {
     }
 
     // ── Writing ──
+
+    /// `names` as code, with a space between two. Nothing, and the end of the pass, when they are more
+    /// than the code may hold: their length is counted before they are written.
+    fn list<'n>(&mut self, names: impl Iterator<Item = &'n str> + Clone) -> String {
+        let size = names.clone().fold(0usize, |n, name| n.saturating_add(name.len()).saturating_add(1));
+        if self.written.saturating_add(size.saturating_sub(1)) > self.limits.text_bytes {
+            self.written = usize::MAX;
+            return String::new();
+        }
+        let mut out = String::with_capacity(size);
+        for name in names {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(&plain(name));
+        }
+        out
+    }
 
     /// Takes the missing glyphs out of a class written in place.
     fn trim(&mut self, file: usize, item: &Item) {
@@ -888,7 +1335,8 @@ impl<'a> Pass<'a> {
             if element.class.lost() {
                 self.edit(file, element.range.clone(), " ");
             } else if !element.named {
-                self.edit(file, element.range.clone(), element.class.names(element.class.left()));
+                let left = self.list(element.class.names(element.class.left()));
+                self.edit(file, element.range.clone(), left);
             }
         }
     }
@@ -898,12 +1346,52 @@ impl<'a> Pass<'a> {
         if item.class.left().eq(rows.iter().copied()) {
             self.trim(file, item);
         } else {
-            self.edit(file, item.range.clone(), format!("[{}]", item.class.names(rows.iter().copied())));
+            let names = self.list(item.class.names(rows.iter().copied()));
+            self.edit(file, item.range.clone(), format!("[{names}]"));
+        }
+    }
+
+    /// Writes `item` as long as it was, so that the compiler finds the error in it: with a glyph of the
+    /// font for each missing one, or in the source with the missing ones.
+    fn hold(&mut self, file: usize, item: &Item) {
+        if item.class.gone == 0 {
+            return;
+        }
+        if item.elements.is_empty() {
+            let names = self.held(&item.class);
+            return self.edit(file, item.range.clone(), format!("[{names}]"));
+        }
+        for element in item.elements.iter().filter(|e| e.class.gone > 0) {
+            let names = self.held(&element.class);
+            self.edit(file, element.range.clone(), names);
+        }
+    }
+
+    fn held(&mut self, class: &Class) -> String {
+        let stand_in = self.order.names().first().map(String::as_str).filter(|_| self.purpose != Purpose::Source);
+        self.list(class.members.iter().map(move |m| stand_in.filter(|_| m.gone).unwrap_or(&m.name)))
+    }
+
+    /// The text of what `joins.rs` asks for, `ends` lookup blocks without rules having been written.
+    fn inserted(&self, insert: Insert, ends: &mut usize) -> String {
+        match insert {
+            Insert::End => loop {
+                *ends = ends.saturating_add(1);
+                let name = format!("lookup_end_{ends}");
+                if !self.lookup_names.contains(&name) {
+                    break lookup_break(&name);
+                }
+            },
+            Insert::Ignore { positioning } => {
+                let glyph = self.order.names().first().map(|name| plain(name)).unwrap_or_default();
+                format!("ignore {} {glyph}'; ", if positioning { "pos" } else { "sub" })
+            }
+            Insert::OneToMany => "sub [] by NULL; ".into(),
         }
     }
 
     /// Which features go, and every rewrite in order.
-    fn finish(mut self) -> Cut {
+    fn finish(mut self) -> Result<Cut, Vec<Diagnostic>> {
         let is = |block: &Block, kind: BlockKind| block.kind == kind;
         for block in self.blocks.iter_mut().filter(|b| is(b, BlockKind::Feature) && b.features.is_empty()) {
             block.gone = block.spent();
@@ -936,6 +1424,16 @@ impl<'a> Pass<'a> {
             block.gone = !varied.contains(&block.name);
         }
 
+        let mut steps = std::mem::take(&mut self.steps);
+        let mut ends = 0usize;
+        let mut inserts: BTreeMap<(usize, usize), String> = BTreeMap::new();
+        for (place, insert) in joins::inserts(&mut steps, |block| self.blocks.get(block).is_some_and(|b| b.gone)) {
+            let text = self.inserted(insert, &mut ends);
+            self.written = self.written.saturating_add(text.len());
+            self.refused()?;
+            inserts.entry(place).or_default().push_str(&text);
+        }
+
         let mut out = Cut { rules: self.rules, features: features.into_iter().collect(), edits: Vec::new() };
         for (file, ((path, _), mut edits)) in self.texts.iter().zip(self.edits).enumerate() {
             let mut taken: Vec<Range<usize>> = Vec::new();
@@ -961,35 +1459,52 @@ impl<'a> Pass<'a> {
                 before.checked_sub(1).and_then(|i| taken.get(i)).is_none_or(|t| range.end > t.end)
             });
             edits.extend(taken.into_iter().map(|t| (t, " ".to_string())));
+            // In place of what goes there, else before all that is written at the place.
+            let mut inserted: BTreeMap<usize, String> =
+                inserts.range((file, 0)..=(file, usize::MAX)).map(|((_, at), text)| (*at, text.clone())).collect();
+            for (range, with) in edits.iter_mut().filter(|(_, with)| with == " ") {
+                if let Some(text) = inserted.remove(&range.start) {
+                    *with = text;
+                }
+            }
+            let mut edits: Vec<(Range<usize>, String)> = inserted.into_iter().map(|(at, text)| (at..at, text)).chain(edits).collect();
             edits.sort_by_key(|(range, _)| (range.start, range.end));
             if !edits.is_empty() {
                 out.edits.push((path.to_string(), edits));
             }
         }
-        out
+        Ok(out)
     }
 }
 
-/// Of a `by` rule with one place to replace: that place and those of the result with as many
-/// glyphs, which go in pairs, and the rows of them that keep every glyph. `None` for another rule,
-/// and for classes that cannot be paired, which the compiler reports.
-fn pairs(rule: &Rule) -> Option<(Vec<&Item>, Vec<usize>)> {
-    if !rule.by || rule.output.is_empty() || rule.items().any(|item| item.class.unread) {
-        return None;
+/// How the glyphs a substitution replaces go with those it makes of them.
+enum Pairing<'r> {
+    /// All become the same, or it replaces nothing itself.
+    None,
+    /// One for one: the place replaced and the classes of the result, and the rows of them that keep
+    /// every glyph.
+    Rows(Vec<&'r Item>, Vec<usize>),
+    /// The sizes of these do not fit each other, or are not known.
+    Uneven(Vec<&'r Item>),
+}
+
+fn pairing(rule: &Rule) -> Pairing<'_> {
+    let is_class = |item: &&Item| item.class.members.len() != 1 || item.class.unread;
+    if !rule.by || !rule.output.iter().any(|item| is_class(&item)) {
+        return Pairing::None;
     }
-    let marked = rule.input.iter().any(|item| item.marked);
-    let mut targets = rule.input.iter().filter(|item| item.marked == marked);
-    let (target, None) = (targets.next()?, targets.next()) else { return None };
-    let count = target.class.members.len();
-    let mut paired = vec![target];
-    for item in rule.output.iter().filter(|item| item.class.members.len() != 1) {
-        if item.class.members.len() != count {
-            return None;
-        }
-        paired.push(item);
+    let marked = rule.marked();
+    let mut paired: Vec<&Item> = rule.input.iter().filter(|item| item.marked == marked).collect();
+    let count = match paired.as_slice() {
+        [target] => Some(target.class.members.len()),
+        _ => None,
+    };
+    paired.extend(rule.output.iter().filter(is_class));
+    if paired.iter().any(|item| item.class.unread || item.class.unknown || Some(item.class.members.len()) != count) {
+        return Pairing::Uneven(paired);
     }
-    let rows = (0..count).filter(|row| paired.iter().all(|item| !item.class.is_gone(*row))).collect();
-    Some((paired, rows))
+    let rows = (0..count.unwrap_or(0)).filter(|row| paired.iter().all(|item| !item.class.is_gone(*row))).collect();
+    Pairing::Rows(paired, rows)
 }
 
 /// The index behind the group that `open` (`<` or `(`) opens at `tokens[at]`.

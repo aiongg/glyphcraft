@@ -324,10 +324,16 @@ fn rules_left_out(entries: &Features, map: &SourceMap, rules: &[LeftOutRule]) ->
     Some(text)
 }
 
-/// The warning about the rules that a font of `glyphs`, made at `resolved`'s master of `font`, loses
-/// with the other glyphs of `font` (what [`build`] warns of), without its other tables. `None` when
+/// The warning about the rules that the variable font of `glyphs`, made at `resolved`'s master of `font`,
+/// loses with the other glyphs of `font` (what [`build`] warns of), without its other tables. `None` when
 /// there are none, or when the code does not compile, which its own check reports.
-pub(crate) fn rules_left_out_of(font: &Font, resolved: &Resolved, glyphs: Vec<ResolvedGlyph>, options: &crate::Options) -> Option<String> {
+pub(crate) fn rules_left_out_of(
+    font: &Font,
+    resolved: &Resolved,
+    glyphs: Vec<ResolvedGlyph>,
+    variable: &VariableLayout<'_>,
+    options: &crate::Options,
+) -> Option<String> {
     let data = crate::compile_glyph_data(options);
     let input = LayoutInput {
         font: Some(font),
@@ -340,7 +346,7 @@ pub(crate) fn rules_left_out_of(font: &Font, resolved: &Resolved, glyphs: Vec<Re
         include_dir: options.feature_dir.as_deref(),
         include_check: options.include_check.as_ref(),
         include_texts: &options.include_texts,
-        variable: None,
+        variable: Some(variable),
         feature_axes: None,
     };
     let mut warnings = Vec::new();

@@ -85,6 +85,7 @@ mod generated;
 mod glyphs;
 #[cfg(test)]
 mod hotconv_tests;
+mod joins;
 mod kerned_scripts;
 mod left_out;
 mod lift;
