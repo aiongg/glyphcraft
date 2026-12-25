@@ -12,6 +12,8 @@ use std::collections::HashMap;
 use glyphcraft_components::align::{self, Hold, Step};
 use glyphcraft_model::{Font, Layer, Shape};
 
+use super::mark_giving::{ROUNDING, apart};
+
 /// What a command changes in a glyph.
 pub(super) enum Change<'a> {
     /// Parts have the glyph `to` for another one, at the same place in the list of shapes.
@@ -25,6 +27,13 @@ impl Change<'_> {
     pub fn same_hold(&self, host: &str, was: &Hold, now: &Hold) -> bool {
         if was.anchor != now.anchor {
             return false;
+        }
+        if let Change::Marks(_) = self
+            && now.by.len() < was.by.len()
+            && was.by.starts_with(&now.by)
+        {
+            // A glyph on the way got an anchor of its own for the one it had from its parts: the same one, at the same place.
+            return !apart(was.at, now.at, ROUNDING);
         }
         let mut host = host;
         for at in 0..was.by.len().max(now.by.len()) {

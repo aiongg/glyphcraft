@@ -856,3 +856,62 @@ fn a_letter_without_a_layer_for_a_master_gets_one_with_the_accent() {
         assert_eq!(entry(&mut s, "acutecomb", "eacute").0, "has", "{case}");
     }
 }
+
+/// Where a part of the letter has no layer for a master, the letter needs none either.
+#[test]
+fn a_letter_gets_no_layer_for_a_master_its_parts_lack() {
+    for lacking in [&["e"][..], &["acutecomb"][..], &["e", "acutecomb"][..]] {
+        let (mut s, ids) = accent_font([Holds::Letter(0.0); 2], Says::Anchors);
+        s.edit("one master", |f| {
+            for name in lacking.iter().copied().chain(["eacute"]) {
+                f.glyph_mut(name).unwrap().layers.truncate(1);
+            }
+            Ok(())
+        })
+        .unwrap();
+        let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute"]}));
+        assert_eq!(names(&out["changed"]), ["eacute"], "{lacking:?}: {out}");
+        assert_eq!(s.font().unwrap().glyph("eacute").unwrap().layers.len(), 1, "{lacking:?}");
+        assert_eq!(held(&s, "eacute", &ids[0]), ["e", "acutecomb"], "{lacking:?}");
+        assert_eq!(entry(&mut s, "acutecomb", "eacute").0, "has", "{lacking:?}");
+    }
+}
+
+/// `ohorn` gets a `bottom`, and with it an anchor of its own at the `top` it has from `o`: the acute on it stands as before.
+#[test]
+fn an_anchor_that_becomes_the_parts_own_at_the_same_place_is_the_same_one() {
+    let mut s = Session::with_document();
+    for (name, code) in
+        [("horncomb", 0x31B), ("acutecomb", 0x301), ("dotbelowcomb", 0x323), ("ohorn", 0x1A1), ("ohornacute", 0x1EDB), ("ohorndotbelow", 0x1EE3)]
+    {
+        run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": [code]}));
+    }
+    let id = s.font().unwrap().masters[0].id.clone();
+    for (name, x, y, width, height) in
+        [("o", 50, 0, 400, 500), ("horncomb", 0, 400, 80, 120), ("acutecomb", 150, 560, 100, 120), ("dotbelowcomb", 150, -190, 100, 90)]
+    {
+        run(&mut s, "path.addRectangle", json!({"glyph": name, "layer": id, "x": x, "y": y, "width": width, "height": height}));
+    }
+    s.edit("fixture", |f| {
+        for name in ["o", "horncomb", "acutecomb", "dotbelowcomb"] {
+            f.glyph_mut(name).unwrap().layers[0].anchors.clear();
+        }
+        anchor(f, "o", "top", 250.0, 500.0);
+        anchor(f, "o", "topright", 440.0, 480.0);
+        anchor(f, "horncomb", "_topright", 0.0, 480.0);
+        anchor(f, "acutecomb", "_top", 200.0, 500.0);
+        anchor(f, "dotbelowcomb", "_bottom", 200.0, 0.0);
+        set_parts(f, "ohorn", &["o", "horncomb"]);
+        set_parts(f, "ohornacute", &["ohorn", "acutecomb"]);
+        set_parts(f, "ohorndotbelow", &["ohorn"]);
+        align(f, &["ohorn", "ohornacute", "ohorndotbelow"], std::slice::from_ref(&id));
+        Ok(())
+    })
+    .unwrap();
+    let before = s.font().unwrap().glyph("ohornacute").unwrap().clone();
+    let out = run(&mut s, "glyph.addMark", json!({"mark": "dotbelowcomb", "glyphs": ["ohorndotbelow"]}));
+    assert_eq!(names(&out["changed"]), ["ohorndotbelow"], "{out}");
+    let has = |name: &str| s.font().unwrap().glyph("ohorn").unwrap().layers[0].anchors.iter().any(|a| a.name == name);
+    assert!(has("bottom") && has("top"), "the font is one that shows it");
+    assert_eq!(s.font().unwrap().glyph("ohornacute"), Some(&before));
+}
