@@ -48,7 +48,7 @@ fn an_axis_and_a_style_stay_the_same_ones_through_every_command() {
         ("font.axes.set", json!({"axis": 0, "name": "Boldness", "tag": "BOLD"}), vec![Some(0), Some(1)], vec![Some(0), Some(1)]),
         ("font.axes.add", json!({"tag": "opsz"}), vec![Some(0), Some(1), None], vec![Some(0), Some(1)]),
         ("font.axes.remove", json!({"axis": 0}), vec![Some(1)], vec![Some(0), Some(1)]),
-        ("font.instance.set", json!({"instance": 0, "name": "Thin"}), vec![Some(0), Some(1)], vec![Some(0), Some(1)]),
+        ("font.instance.set", json!({"instances": [0], "styleName": "Thin"}), vec![Some(0), Some(1)], vec![Some(0), Some(1)]),
         ("font.instance.duplicate", json!({"instances": [1], "to": 0}), vec![Some(0), Some(1)], vec![None, Some(0), Some(1)]),
         ("font.instance.remove", json!({"instances": [0]}), vec![Some(0), Some(1)], vec![Some(1)]),
     ];
