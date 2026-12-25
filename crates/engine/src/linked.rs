@@ -414,10 +414,14 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
         there.and_then(|l| src.number_values.on(l.id)).copied().unwrap_or(0.0)
     }));
     mark(&mut master.user_data, source);
-    // What it states itself stays.
+    // What it states itself stays. It names the axes as its own file does, and the font may call an axis otherwise.
     let stated = glyphcraft_interp::params::axis_location(&master.params).ok().flatten().unwrap_or_default();
-    let users: Vec<(String, f64)> =
-        stated.iter().filter_map(|e| Some((font.axes.iter().find(|a| a.name == e.axis)?.tag.clone(), e.location))).collect();
+    let tag_of = |name: &str| -> Option<String> {
+        let theirs = linked.axes.iter().find(|a| a.name == name);
+        let by_tag = theirs.and_then(|theirs| font.axes.iter().find(|a| a.tag == theirs.tag));
+        by_tag.or_else(|| font.axes.iter().find(|a| a.name == name)).map(|a| a.tag.clone())
+    };
+    let users: Vec<(String, f64)> = stated.iter().filter_map(|e| Some((tag_of(&e.axis)?, e.location))).collect();
     if let Err(e) = crate::cmd::variation_tools::state_place(font, &mut master, &users) {
         warnings.push(format!("{IMPORT_MASTER} `{source}`: {e}"));
     }

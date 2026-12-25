@@ -39,7 +39,7 @@ fn metric_parameters_with_a_fraction_are_rounded_not_ignored() {
 #[test]
 fn the_metrics_of_a_master_are_those_of_its_build() {
     let number = |v: f64| Value::Number(Number::float(v).unwrap());
-    let mut f = Font::new("Two");
+    let mut f = Font { glyphs: GlyphTable::default(), ..Font::new("Two") };
     let mut second = f.masters[0].clone();
     second.id = "second".into();
     second.params.set("typoAscender", number(880.0));
