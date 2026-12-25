@@ -161,10 +161,6 @@ fn styles(t: &mut TestApp, change: impl FnOnce(&mut Vec<Instance>)) {
         .unwrap();
 }
 
-fn style(t: &TestApp, name: &str) -> Option<usize> {
-    t.app.session.font().unwrap().instances.iter().position(|style| style.name == name)
-}
-
 fn press(t: &mut TestApp, view: &View, row: &Pick) {
     pass(t, |cx| {
         let mut view = view.borrow_mut();
@@ -173,23 +169,32 @@ fn press(t: &mut TestApp, view: &View, row: &Pick) {
     });
 }
 
-/// Does `step`. What the font lacks by then is not pressed.
-fn act(t: &mut TestApp, view: &View, step: Step) {
+/// Does `step`. What the font lacks by then, or the window does not show, is not pressed: then it is `false`.
+fn act(t: &mut TestApp, view: &View, step: Step) -> bool {
+    let font = t.app.session.font().unwrap();
+    let there = match step {
+        Step::Style(name) => font.instances.iter().any(|style| style.name == name),
+        Step::Master(id) | Step::Picture(id) => font.master(id).is_ok(),
+        _ => true,
+    };
+    let presses = matches!(
+        step,
+        Step::Style(_) | Step::Master(_) | Step::Picture(_) | Step::Column(_) | Step::Drag(..) | Step::Trash | Step::Front(_) | Step::Mode(_)
+    );
+    let shows = t.app.places.as_ref().unwrap().second.as_ref().unwrap().place == "weights";
+    if !there || (presses && !shows) {
+        return false;
+    }
     let run = |t: &mut TestApp, command: &str, params: Value| {
         t.call("engine.execute", json!({"command": command, "params": params}));
     };
     let stand = |a: f64, b: f64| Stand::new(vec![a, b], None);
     match step {
         Step::Style(name) => {
-            if let Some(i) = style(t, name) {
-                press(t, view, &Pick::Style(i));
-            }
+            let i = font.instances.iter().position(|style| style.name == name).unwrap();
+            press(t, view, &Pick::Style(i));
         }
-        Step::Master(id) => {
-            if t.app.session.font().unwrap().master(id).is_ok() {
-                press(t, view, &Pick::Master(id.into()));
-            }
-        }
+        Step::Master(id) => press(t, view, &Pick::Master(id.into())),
         Step::Picture(id) => pass(t, |cx| view.borrow_mut().select_master(id, cx)),
         Step::Column(at) => pass(t, |cx| {
             let mut view = view.borrow_mut();
@@ -247,6 +252,7 @@ fn act(t: &mut TestApp, view: &View, step: Step) {
         Step::FirstFont => run(t, "document.activate", json!({"index": 0})),
     }
     t.frames(2);
+    true
 }
 
 /// What Trash would delete now: its commands are taken out before they run.
@@ -306,10 +312,12 @@ fn agreed(t: &mut TestApp, view: &View, note: &str) -> (Option<String>, Vec<f64>
         if let Some(Pick::Master(id)) = &marked {
             assert_eq!(opens.settled(&cx.view.doc.font).master(), Some(id.as_str()), "{note}: the master D opens");
         }
-        // The master the font starts from stays.
-        let goes = trash(view, cx);
-        let stays = marked == Some(Pick::Master("m01".into())) && goes.is_none();
-        assert!(goes == marked || stays, "{note}: Trash deletes {goes:?}, and {marked:?} is marked");
+        // The list of the axes has no such row. The master the font starts from stays.
+        if view.lists.tab != Tab::Axes {
+            let goes = trash(view, cx);
+            let stays = marked == Some(Pick::Master("m01".into())) && goes.is_none();
+            assert!(goes == marked || stays, "{note}: Trash deletes {goes:?}, and {marked:?} is marked");
+        }
         let name = marked.map(|row| match row {
             Pick::Master(id) => id,
             Pick::Style(i) => cx.view.doc.font.instances[i].name.clone(),
@@ -386,8 +394,8 @@ fn what_is_marked_written_opened_and_deleted_is_one_thing_after_every_step() {
             agreed(&mut t, &view, "at the beginning");
             let mut now = (None, Vec::new());
             for (nth, (step, marks)) in steps.iter().enumerate() {
-                act(&mut t, &view, *step);
                 let note = format!("linked: {linked}, {steps:?}, step {nth}");
+                assert!(act(&mut t, &view, *step), "{note}: there is nothing to press");
                 now = agreed(&mut t, &view, &note);
                 assert!(*marks == ANY || now.0.as_deref().unwrap_or_default() == *marks, "{note}: {:?} is marked", now.0);
             }
@@ -446,7 +454,9 @@ fn any_order_of_steps_leaves_one_thing_selected() {
         for _ in 0..120 {
             dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
             let step = steps[(dice >> 33) as usize % steps.len()];
-            act(&mut t, &view, step);
+            if !act(&mut t, &view, step) {
+                continue;
+            }
             done.push(step);
             let note = format!("linked: {linked}, {done:?}");
             if let Style(name) | Master(name) | Picture(name) = step {
