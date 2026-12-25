@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glyphcraft_compile::info::{DEFAULT_LANGUAGES, StyleFamily, linked_family, names_only, style_family};
+use glyphcraft_fontinfo::made_names::follow_style_names;
 use glyphcraft_fontinfo::target::instance_name;
 use glyphcraft_fontinfo::warnings::family_of;
 use glyphcraft_model::plist::{Str, Value as PlistValue};
@@ -35,6 +36,7 @@ use glyphcraft_model::{Font, Instance, PropertyValue, is_ufo_family};
 use serde_json::{Value, json};
 
 use super::instances::is_static;
+use super::made_names;
 
 /// The Link Style of a style whose base's name says nothing else. An export reads it as none.
 const REGULAR: &str = "Regular";
@@ -190,7 +192,7 @@ fn write(font: &mut Font, read: &mut Font, changes: BTreeMap<usize, String>) -> 
             } else {
                 "another setting states its family"
             };
-            warnings.push(format!("`{}` no longer exports in one style-linked family with the styles it was linked to: {why}", name_of(&found)));
+            warnings.push(format!("`{}` no longer exports in one style-linked family with the instances it was linked to: {why}", name_of(&found)));
         }
         if let Some(inst) = Arc::make_mut(&mut font.instances).get_mut(i) {
             inst.link_style = found.link_style;
@@ -283,8 +285,23 @@ impl StyleLinks {
 
     /// [`Self::follow`] after a merge. `all_of` is the other font when everything of it was taken: where the
     /// styles have the families they have there, each stays as it came.
+    ///
+    /// The stated names that are made from a style name or the family name go with a new one ([`made_names::follow`]), but
+    /// not where everything of the other font was taken.
     #[must_use]
     pub(super) fn follow_merge(&self, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
+        if all_of.is_none() {
+            follow_style_names(&self.before, font);
+        }
+        let mut warnings = self.link(font, said, all_of);
+        if all_of.is_none() {
+            warnings.extend(made_names::follow(&self.before, font));
+        }
+        warnings
+    }
+
+    /// Keeps the styles of each style-linked family in one, for [`Self::follow_merge`].
+    fn link(&self, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
         let mut read = names_only(font);
         let same = read.instances == self.before.instances && read.info == self.before.info && read.family_name == self.before.family_name;
         if same || read.instances.len() != self.before.instances.len() {

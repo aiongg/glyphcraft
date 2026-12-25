@@ -607,14 +607,42 @@ fn default_vf_filename(inst: &Instance, family: &str) -> String {
     f.replace(' ', "")
 }
 
-/// A `<variable-font>` element as a variable instance.
+/// The endings a `<variable-font>`'s file name may have that are no part of the font's name: fontmake puts the ending of
+/// the format it builds in their place, and varLib for a written `{ext}`.
+const FONT_ENDINGS: [&str; 5] = [".ttf", ".otf", ".woff", ".woff2", ".{ext}"];
+
+/// The `filename` of a `<variable-font>` as its folder, the name of the file and its ending ([`FONT_ENDINGS`], else none).
+fn split_filename(filename: &str) -> (&str, &str, &str) {
+    let at = filename.rfind(['/', '\\']).map_or(0, |i| i + 1);
+    let (folder, file) = filename.split_at_checked(at).unwrap_or(("", filename));
+    let ending = FONT_ENDINGS.iter().find_map(|e| {
+        let (name, end) = file.split_at_checked(file.len().checked_sub(e.len())?)?;
+        (!name.is_empty() && end.eq_ignore_ascii_case(e)).then_some((name, end))
+    });
+    let (name, ending) = ending.unwrap_or((file, ""));
+    (folder, name, ending)
+}
+
+/// The file name of a variable font without folder and ending: its parameter's, else glyphsLib's.
+fn vf_name(inst: &Instance, family: &str) -> String {
+    match inst.params.get(FILE_NAME).and_then(Value::as_str) {
+        Some(f) => split_filename(f).1.to_string(),
+        None => default_vf_filename(inst, family),
+    }
+}
+
+/// A `<variable-font>` element as a variable instance. Its `fileName` is the name of the file alone, as an export adds
+/// the ending of the format it writes.
 pub(super) fn read_variable(el: &Element, ctx: &Ctx<'_>) -> Result<Instance> {
     let mut inst = Instance { name: el.attr("name").unwrap_or("").to_string(), kind: Some("variable".into()), ..Default::default() };
     read_lib(el, ctx.unit, &mut inst)?;
     if let Some(f) = el.attr("filename")
         && inst.params.get(FILE_NAME).and_then(Value::as_str).map_or_else(|| default_vf_filename(&inst, ctx.family), str::to_string) != f
     {
-        inst.params.set(FILE_NAME, text(f));
+        let (_, name, _) = split_filename(f);
+        if !name.is_empty() {
+            inst.params.set(FILE_NAME, text(name));
+        }
     }
     Ok(inst)
 }
@@ -667,7 +695,8 @@ pub(super) fn static_element(font: &Font, inst: &Instance, names: &[String], axe
 }
 
 /// A new `<variable-font>` element: the whole range of every axis, as glyphsLib writes it.
-pub(super) fn variable_element(font: &Font, inst: &Instance, names: &[String]) -> Element {
+/// `axes` are the axes as the document states them.
+pub(super) fn variable_element(font: &Font, inst: &Instance, names: &[String], axes: &[AxisInfo]) -> Element {
     let filename = inst.params.get(FILE_NAME).and_then(Value::as_str).map_or_else(|| default_vf_filename(inst, &font.family_name), str::to_string);
     let mut el = Element::new("variable-font").with_attr("name", &inst.name).with_attr("filename", filename);
     // fontTools refuses a variable font without the list; an empty one passes.
@@ -675,11 +704,12 @@ pub(super) fn variable_element(font: &Font, inst: &Instance, names: &[String]) -
     for (i, n) in names.iter().enumerate() {
         let mut subset = Element::new("axis-subset").with_attr("name", n);
         // A discrete axis takes one value: fontTools refuses a subset that names no value.
-        if let Some(axis) = font.axes.get(i).filter(|a| !a.values.is_empty()) {
-            let value = match inst.location.on(axis.id) {
-                Some(&design) => glyphcraft_model::axes::mapping(font, i).to_user(design),
-                None => axis.range.map_or_else(|| axis.values.first().copied().unwrap_or(0.0), |r| r.default),
-            };
+        if let Some(own) = font.axes.get(i).filter(|a| !a.values.is_empty())
+            && let Some(axis) = axes.get(i)
+        {
+            // A user coordinate: designspaceLib finds the sources of the value through the axis's `<map>`.
+            let map = Mapping::new(axis.map.clone(), axis.user_default);
+            let value = inst.location.on(own.id).map_or(axis.user_default, |&design| map.to_user(design));
             subset.set_attr("uservalue", value.to_string());
         }
         subsets = subsets.with_child(subset);
@@ -829,7 +859,15 @@ pub(super) fn patch_static(el: &mut Element, kept: &Instance, model: &Instance, 
         el.set_attr("filename", file);
     }
     let linking = |i: &Instance| (i.is_bold, i.is_italic, i.link_style.clone());
-    let changed = if had_map { stylemap(kept, &kept_family) != stylemap(model, &family) } else { linking(kept) != linking(model) };
+    // A style-map name the instance states in a parameter, which only the attributes hold.
+    let stated = |i: &Instance, param: &str| i.params.get(param).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string);
+    let newly_stated = |param: &str| stated(model, param).is_some_and(|name| stated(kept, param) != Some(name));
+    let changed = if had_map {
+        stylemap(kept, &kept_family) != stylemap(model, &family)
+    } else {
+        // Names the element leaves out stay out while only the names they are made of change.
+        linking(kept) != linking(model) || [STYLE_MAP_FAMILY, STYLE_MAP_STYLE].into_iter().any(newly_stated)
+    };
     if changed {
         let (smfn, smsn) = stylemap(model, &family);
         el.set_attr("stylemapfamilyname", smfn);
@@ -838,15 +876,16 @@ pub(super) fn patch_static(el: &mut Element, kept: &Instance, model: &Instance, 
     patch_lib(el, model, &derived_classes(axes, &model.location.in_order(&font.axes)), unit, level)
 }
 
-/// Brings a kept `<variable-font>` to the model's variable instance.
+/// Brings a kept `<variable-font>` to the model's variable instance. Another file name keeps the folder and the ending.
 pub(super) fn patch_variable(el: &mut Element, kept: &Instance, model: &Instance, font: &Font, unit: &str) -> Result<()> {
     if kept.name != model.name {
         el.set_attr("name", &model.name);
     }
-    let file =
-        |i: &Instance| i.params.get(FILE_NAME).and_then(Value::as_str).map_or_else(|| default_vf_filename(i, &font.family_name), str::to_string);
-    if file(kept) != file(model) {
-        el.set_attr("filename", file(model));
+    let name = vf_name(model, &font.family_name);
+    if vf_name(kept, &font.family_name) != name {
+        let (folder, _, ending) = split_filename(el.attr("filename").unwrap_or(""));
+        let filename = format!("{folder}{name}{ending}");
+        el.set_attr("filename", filename);
     }
     // The file name parameter is the attribute; the lib does not repeat it.
     let strip = |i: &Instance| {
@@ -876,6 +915,28 @@ mod tests {
         assert_eq!(stylemap(&thin, "Fam").1, "thin");
         thin.is_bold = true;
         assert_eq!(stylemap(&thin, "Fam").1, "bold");
+    }
+
+    #[test]
+    fn a_variable_font_s_file_name_has_a_folder_a_name_and_an_ending() {
+        for (filename, parts) in [
+            ("DuoVF", ("", "DuoVF", "")),
+            ("DuoVF.ttf", ("", "DuoVF", ".ttf")),
+            ("DuoVF.OTF", ("", "DuoVF", ".OTF")),
+            ("DuoVF.woff2", ("", "DuoVF", ".woff2")),
+            ("DuoVF.{ext}", ("", "DuoVF", ".{ext}")),
+            ("out/vf/DuoVF.ttf", ("out/vf/", "DuoVF", ".ttf")),
+            ("out\\DuoVF.ttf", ("out\\", "DuoVF", ".ttf")),
+            // Only an ending of a font file is one.
+            ("Duo1.5VF", ("", "Duo1.5VF", "")),
+            ("Duo[wght].ttf", ("", "Duo[wght]", ".ttf")),
+            ("Düo.é", ("", "Düo.é", "")),
+            (".ttf", ("", ".ttf", "")),
+            ("out/", ("out/", "", "")),
+            ("", ("", "", "")),
+        ] {
+            assert_eq!(split_filename(filename), parts, "{filename}");
+        }
     }
 
     #[test]

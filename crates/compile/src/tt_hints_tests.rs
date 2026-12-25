@@ -784,6 +784,15 @@ fn with_hint_composites_a_composite_is_hinted_as_one_outline() {
     runs_everywhere(&out.bytes);
     assert!(!simple(&compile_ttf(&font(""), &autohinted()).unwrap()), "off by default");
     assert!(!simple(&compile_ttf(&font("--composites"), &Options::default()).unwrap()), "only an autohinted build");
+    // A font the autohinter may not hint keeps its composites.
+    let restricted = |options: &str| {
+        let mut f = font(options);
+        let bits = Array { items: vec![Value::Number(Number::int(1))], ..Default::default() };
+        std::sync::Arc::make_mut(&mut f.info).params.set("fsType", Value::Array(bits));
+        simple(&compile_ttf(&f, &autohinted()).unwrap())
+    };
+    assert!(!restricted("--composites"));
+    assert!(restricted("--composites --ignore-restrictions"));
 }
 
 #[test]

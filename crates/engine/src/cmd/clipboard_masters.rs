@@ -43,7 +43,6 @@ use glyphcraft_interp::labels::layer_title;
 use glyphcraft_io_svg::clipboard::{
     Fragment, FragmentLayer, FragmentMaster, FragmentMasters, FragmentPlace, FragmentShape, MAX_FRAGMENT_LAYERS, MAX_FRAGMENT_MASTERS,
 };
-use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Anchor, AxisRule, Font, Glyph, Layer, LayerSide, Master};
 
 use super::every_master::{blends_with, takers};
@@ -94,6 +93,11 @@ impl CopiedFrom {
     /// The active document of `s`.
     pub fn active(s: &Session) -> crate::Result<Self> {
         Ok(Self { document: Some(s.doc()?.id), session: s.mark.0.clone() })
+    }
+
+    /// Whether it is the active document of `s`. In the browser, where sessions have no mark, that is not known.
+    pub fn is_active(&self, s: &Session) -> bool {
+        self.session.is_some() && self.session == s.mark.0 && self.document.is_some() && self.document == s.active().map(|doc| doc.id)
     }
 }
 

@@ -150,6 +150,7 @@ const WINDOW_DIALOGS: &[(&str, Answer)] = &[
     ("status_definitions.rs", Dialogs(&["dialog.statusDefinitions"])),
     ("stem_width.rs", Query("autometer.measure")),
     ("strike_properties.rs", Dialogs(&["dialog.strikeProperties", "dialog.bitmapWidth"])),
+    ("style_name.rs", Query("font.instance.list")),
     ("tt/debugger.rs", Query("hint.tt.debugPlan")),
     ("tt/deltas.rs", Query("hint.tt.listInstructions")),
     ("tt/instructions.rs", Query("hint.tt.listInstructions")),
@@ -405,7 +406,7 @@ fn overlay_fonts_takes_source_rows_of_the_stated_shape() {
     let d = run(&mut s, "dialog.describe", json!({"command": "font.overlayFonts"}));
     assert_eq!(field(&d, "layers")["custom"], "overlaySources");
     assert!(field(&d, "layers")["row"]["font"].is_string(), "{d}");
-    assert_eq!(d["values"]["layers"][0]["font"], 0);
+    assert_eq!(d["values"]["layers"][0]["font"], glyphcraft_engine::doc_ref::of(s.doc().unwrap().id));
 
     for bad in [
         json!([]),

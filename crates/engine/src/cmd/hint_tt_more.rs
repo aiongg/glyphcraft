@@ -170,8 +170,9 @@ fn shift_points(s: &mut Session, v: &Value) -> Result<Value> {
             [_] => return Err(p.bad("`nodes` holds no untouched point: Shift needs one touched origin and at least one untouched target")),
             _ => {
                 return Err(p.bad(format!(
-                    "`nodes` holds {} touched points: Shift needs exactly one touched point, the origin, and untouched targets",
-                    touched.len()
+                    "`nodes` holds {} {points}: Shift needs exactly one touched point, the origin, and untouched targets",
+                    touched.len(),
+                    points = glyphcraft_model::noun(touched.len(), "touched point", "touched points")
                 )));
             }
         }
@@ -201,19 +202,29 @@ fn interpolate(s: &mut Session, v: &Value) -> Result<Value> {
     let (a, b, target) = if one_form(&p, &["references", "target"])? {
         let refs = points_in(&p, "references", layer)?;
         let [a, b] = refs.as_slice() else {
-            return Err(p.bad(format!("`references` lists {} points: Interpolate needs two", refs.len())));
+            return Err(p.bad(format!(
+                "`references` lists {} {points}: Interpolate needs two",
+                refs.len(),
+                points = glyphcraft_model::noun(refs.len(), "point", "points")
+            )));
         };
         (*a, *b, one_point(&p, "target", layer)?)
     } else {
         let nodes = points(&p, layer)?;
         if nodes.len() != 3 {
-            return Err(p.bad(format!("`nodes` lists {} points: Interpolate needs two touched references and one untouched target", nodes.len())));
+            return Err(p.bad(format!(
+                "`nodes` lists {} {points}: Interpolate needs two touched references and one untouched target",
+                nodes.len(),
+                points = glyphcraft_model::noun(nodes.len(), "point", "points")
+            )));
         }
         let (touched, untouched): (Vec<TtPoint>, Vec<TtPoint>) = nodes.into_iter().partition(|n| state.is_touched(n, dir));
         let ([a, b], [target]) = (touched.as_slice(), untouched.as_slice()) else {
-            return Err(
-                p.bad(format!("`nodes` holds {} touched points: Interpolate needs two touched references and one untouched target", touched.len()))
-            );
+            return Err(p.bad(format!(
+                "`nodes` holds {} {points}: Interpolate needs two touched references and one untouched target",
+                touched.len(),
+                points = glyphcraft_model::noun(touched.len(), "touched point", "touched points")
+            )));
         };
         (*a, *b, *target)
     };
@@ -438,7 +449,12 @@ fn move_instruction(s: &mut Session, v: &Value) -> Result<Value> {
     let mut list = std::mem::take(&mut r.list);
     let count = list.len();
     let unmet_before: BTreeSet<usize> = unmet_needs(&list).into_iter().map(|(k, _)| k).collect();
-    let t = list.get_mut(i).ok_or_else(|| p.bad(format!("`instruction`: {i} does not resolve: the layer has {count} instructions")))?;
+    let t = list.get_mut(i).ok_or_else(|| {
+        p.bad(format!(
+            "`instruction`: {i} does not resolve: the layer has {count} {instructions}",
+            instructions = glyphcraft_model::noun(count, "instruction", "instructions")
+        ))
+    })?;
     let name = type_name(t);
     let slot = match p.opt_str("end")?.unwrap_or("target") {
         "target" => Some(&mut t.target),
@@ -573,8 +589,8 @@ fn list_instructions(s: &mut Session, v: &Value) -> Result<Value> {
     let r = read(&p, font)?;
     let layer = r.target.resolve(font)?.layer;
     let hs = settings(&p, font)?;
-    let zones: Vec<String> = hs.tt_zones.iter().map(|z| z.name.clone()).collect();
-    let stems: Vec<String> = hs.tt_stems.iter().map(|z| z.name.clone()).collect();
+    let zones = hs.zone_references();
+    let stems = hs.stem_references();
     let names = column_names(font);
     let drops = variable_drops(font, p.str("glyph")?, layer, &r.list);
     let items: Vec<Value> = r

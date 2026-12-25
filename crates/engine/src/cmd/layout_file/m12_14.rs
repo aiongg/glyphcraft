@@ -497,22 +497,19 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
         super::refuse_input(&p, "output", &out, &read)?;
     }
     read.push(&font_path);
+    let fea_request = OutputRequest { no_clobber: req.no_clobber, ..OutputRequest::default() };
     if let Some(fea) = &emit_fea {
         super::refuse_input(&p, "emitFea", fea, &read)?;
         // Checked before the font is written, so a refused second file leaves nothing behind.
-        file_io::check_write(fea)?;
-        if req.no_clobber && glyphcraft_format::output::exists(fea) {
-            return Err(EngineError::Io(format!("{} exists and noClobber is set", fea.display())));
-        }
+        file_io::check_output(fea, &fea_request)?;
         if file_io::resolved(fea) == file_io::resolved(&out) {
             return Err(p.bad("`emitFea` is the output file: give another path"));
         }
     }
-    file_io::write_output(&out, &bytes, &req)?;
-    if let Some(fea) = &emit_fea {
-        let fea_request = OutputRequest { no_clobber: req.no_clobber, ..OutputRequest::default() };
-        file_io::write_output(fea, code.as_bytes(), &fea_request)?;
-    }
+    file_io::write_together(|| {
+        file_io::write_output(&out, &bytes, &req)?;
+        emit_fea.as_ref().map_or(Ok(()), |fea| file_io::write_output(fea, code.as_bytes(), &fea_request))
+    })?;
 
     let features: Vec<Value> = compiled
         .features

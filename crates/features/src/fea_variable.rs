@@ -25,7 +25,8 @@
 //!   `condition` statements becomes the block with its unconditional rules, then a
 //!   `conditionset` and `variation` blocks per region, overlapping regions split into
 //!   non-overlapping ones, most specific first. Condition limits are internal coordinates
-//!   mapped to external ones; a missing limit, or one past the axis's end, is the axis's end; an
+//!   mapped to external ones, on a falling map the lower to the upper; a limit on a flat piece of the map
+//!   takes in the piece; a missing limit, or one past the axis's end, is the axis's end; an
 //!   inverted range is dropped with a warning. Condition sets are numbered across every call on one [`VariableSyntax`].
 //!   A shaper gets the ordinary rules and those of the blocks whose conditions hold, so each
 //!   `variation` block repeats the `script`, `language` and `lookupflag` statements in force before
@@ -57,6 +58,7 @@ use std::ops::Range;
 
 use glyphcraft_geom::variation::{VariationModel, normalize_value};
 use glyphcraft_interp::overlay::{AxisSpan, OverlayRule, RegionBox, overlay};
+use glyphcraft_model::axes::Mapping;
 use glyphcraft_model::{AxisRange, Font};
 
 use crate::source_map::OffsetMap;
@@ -95,21 +97,54 @@ pub struct FeatureAxis {
 }
 
 impl FeatureAxis {
+    fn mapping(&self) -> Mapping {
+        Mapping::new(self.map.clone(), self.external.default)
+    }
+
+    /// Whether the internal values fall as the external ones rise.
+    fn falls(&self) -> bool {
+        let AxisRange { minimum, maximum, .. } = self.internal;
+        minimum > maximum || (minimum == maximum && self.mapping().falls())
+    }
+
     /// Internal coordinate `v` normalized to −1…1, clamped to the range. On an axis whose internal
     /// values fall as its external ones rise, the external minimum is still −1.
     fn normalize(&self, v: f64) -> f64 {
-        let sign = if self.internal.minimum > self.internal.maximum { -1.0 } else { 1.0 };
+        let sign = if self.falls() { -1.0 } else { 1.0 };
         let AxisRange { minimum, default, maximum } = self.internal;
         normalize_value(sign * v, sign * minimum, sign * default, sign * maximum, false).unwrap_or(0.0)
     }
 
-    /// The external coordinate of internal coordinate `v`: the map read backwards, a later
-    /// point winning where two share an internal value.
+    /// The external coordinate of a place at internal coordinate `v`: the default where the origin stands, else the map
+    /// read backwards ([`Mapping::to_user`]), within the axis for a place on it, as the font's named instances have it
+    /// (`glyphcraft_interp::designspace::AxisInfo::to_external`).
     fn to_external(&self, v: f64) -> f64 {
-        if self.map.is_empty() {
-            return v;
+        let AxisRange { minimum, default, maximum } = self.internal;
+        if same(v, default) {
+            return self.external.default;
         }
-        glyphcraft_model::axes::Mapping::new(self.map.clone(), self.external.default).to_user(v)
+        let user = short(if self.map.is_empty() { v } else { self.mapping().to_user(v) });
+        let on_axis = (minimum.min(maximum)..=minimum.max(maximum)).contains(&v) || same(v, minimum) || same(v, maximum);
+        if on_axis { user.max(self.external.minimum).min(self.external.maximum) } else { user }
+    }
+
+    /// The external range in which the internal coordinate is `low` or more and `high` or less, a missing limit being the
+    /// axis's end. Where the map falls, `low` limits the external values from above. Of the external values a flat piece of
+    /// the map has for one limit, the range takes in all. A limit past the axis's end is the end; one past the other end
+    /// stays, for the range to come out inverted.
+    fn external_range(&self, low: Option<f64>, high: Option<f64>) -> (f64, f64) {
+        let ends = |v: f64| {
+            let (lowest, highest) = if self.map.is_empty() { (v, v) } else { self.mapping().user_ends(v) };
+            // Rounding a limit at the axis's end must not take it off the axis.
+            let there = [(self.internal.minimum, self.external.minimum), (self.internal.maximum, self.external.maximum)];
+            let there = there.into_iter().filter(|(internal, _)| same(*internal, v)).map(|(_, external)| external);
+            there.fold((short(lowest), short(highest)), |(lowest, highest), end| (lowest.min(end), highest.max(end)))
+        };
+        let (from, to) = if self.falls() { (high, low) } else { (low, high) };
+        (
+            from.map_or(self.external.minimum, |v| ends(v).0.max(self.external.minimum)),
+            to.map_or(self.external.maximum, |v| ends(v).1.min(self.external.maximum)),
+        )
     }
 }
 
@@ -132,8 +167,18 @@ pub struct FeatureAxes {
 
 impl FeatureAxes {
     /// The axes and masters of `font`, with the axis maps and ranges the designspace export
-    /// derives (`glyphcraft_model::axes::mapping`).
+    /// derives (`glyphcraft_model::axes::mapping`), drawn out to masters outside a range the source states.
     pub fn from_font(font: &Font) -> FeatureAxes {
+        Self::reaching(font, |_| true)
+    }
+
+    /// [`FeatureAxes::from_font`] for the variable font whose masters `layout` holds: one that a setting turns off draws no
+    /// axis out.
+    pub fn of_layout(font: &Font, layout: &crate::var_layout::VarLayout) -> FeatureAxes {
+        Self::reaching(font, |id| layout.masters().iter().any(|m| m.id == id))
+    }
+
+    fn reaching(font: &Font, kept: impl Fn(&str) -> bool) -> FeatureAxes {
         let axes = font
             .axes
             .iter()
@@ -141,7 +186,8 @@ impl FeatureAxes {
             .take(MAX_CONDITION_AXES)
             .map(|(i, axis)| {
                 let mapping = glyphcraft_model::axes::mapping(font, i);
-                let external = glyphcraft_model::axes::range(font, i);
+                let masters = font.masters.iter().filter(|m| kept(&m.id)).map(|m| m.location.design(&font.axes, i));
+                let external = drawn_out(glyphcraft_model::axes::range(font, i), &mapping, masters);
                 let internal = AxisRange {
                     minimum: mapping.to_design(external.minimum),
                     default: mapping.to_design(external.default),
@@ -182,11 +228,8 @@ impl FeatureAxes {
                 .iter()
                 .enumerate()
                 .map(|(i, a)| {
-                    format!(
-                        "{}={}",
-                        a.tag,
-                        number_text(user_coordinate(a, master.location.in_order(&font.axes).get(i).copied().unwrap_or(a.internal.default)))
-                    )
+                    let at = master.location.get(i).copied().unwrap_or(a.internal.default);
+                    format!("{}={}", a.tag, number_text(a.to_external(at)))
                 })
                 .collect::<Vec<_>>()
                 .join(",");
@@ -703,7 +746,7 @@ impl VariableSyntax {
     fn external_location(&self, location: &[(usize, f64)]) -> String {
         location
             .iter()
-            .filter_map(|(i, v)| self.axes.axes.get(*i).map(|a| format!("{}={}", a.tag, number_text(user_coordinate(a, *v)))))
+            .filter_map(|(i, v)| self.axes.axes.get(*i).map(|a| format!("{}={}", a.tag, number_text(a.to_external(*v)))))
             .collect::<Vec<_>>()
             .join(",")
     }
@@ -1128,17 +1171,9 @@ impl VariableSyntax {
             if limits.iter().any(|l| l.axis == axis) {
                 return Err(refusal(range.clone(), format!("the condition gives axis `{tag}` twice")));
             }
-            limits.push(Limit {
-                axis,
-                tag: found.tag.clone(),
-                // The compiler refuses a bound past the axis's end, where nothing more is limited.
-                // A lower limit past the maximum (or an upper one below the minimum) stays, for the
-                // range to come out inverted.
-                user_min: int_min.map_or(found.external.minimum, |v| user_coordinate(found, v).max(found.external.minimum)),
-                user_max: int_max.map_or(found.external.maximum, |v| user_coordinate(found, v).min(found.external.maximum)),
-                int_min,
-                int_max,
-            });
+            // The compiler refuses a bound past the axis's end, where nothing more is limited.
+            let (user_min, user_max) = found.external_range(int_min, int_max);
+            limits.push(Limit { axis, tag: found.tag.clone(), user_min, user_max, int_min, int_max });
         }
         Ok(Some(limits))
     }
@@ -2174,10 +2209,26 @@ fn number_text(v: f64) -> String {
     if v == 0.0 { "0".into() } else { format!("{v}") }
 }
 
-/// The external coordinate of internal `v` on `axis`, at the precision of a 16.16 fixed-point
-/// number and with the fewest decimals that keep it (fontTools' `floatToFixedToStr`).
-fn user_coordinate(axis: &FeatureAxis, v: f64) -> f64 {
-    let user = axis.to_external(v);
+/// `range` (external) drawn out to `masters` (internal coordinates) outside it, as the designspace draws an axis out to
+/// its masters (`glyphcraft_interp::designspace`). Virtual masters are not among them.
+fn drawn_out(range: AxisRange, mapping: &Mapping, masters: impl Iterator<Item = f64>) -> AxisRange {
+    let (a, b) = (mapping.to_design(range.minimum), mapping.to_design(range.maximum));
+    let outside = |v: &f64| (*v < a.min(b) || *v > a.max(b)) && !same(*v, a) && !same(*v, b);
+    masters.filter(outside).map(|v| mapping.to_user(v)).fold(range, |r, user| AxisRange {
+        minimum: r.minimum.min(user),
+        maximum: r.maximum.max(user),
+        ..r
+    })
+}
+
+/// Whether two coordinates are the same, to the rounding of a computed one.
+fn same(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-9 * (1.0 + a.abs().max(b.abs()))
+}
+
+/// The external coordinate `user` at the precision of a 16.16 fixed-point number and with the fewest
+/// decimals that keep it (fontTools' `floatToFixedToStr`).
+fn short(user: f64) -> f64 {
     fixed_shortest(user).parse::<f64>().unwrap_or(user)
 }
 

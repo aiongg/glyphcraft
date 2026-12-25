@@ -1,4 +1,4 @@
-use glyphcraft_model::{Anchor, AxisRule, Component, Dimension, Path, ShapeAttrs};
+use glyphcraft_model::{Anchor, AxisRule, Component, Dimension, Path, PerAxis, ShapeAttrs};
 
 use super::*;
 use crate::colorkeys::COLOR_LAYERS;
@@ -67,7 +67,7 @@ fn has_loss(font: &Font, part: &str) -> bool {
 /// not name it.
 #[test]
 fn an_alternate_palette_layer_is_not_in_the_layer_mapping_of_a_ufo() {
-    let rules = vec![AxisRule { min: Some(500.0), max: None }];
+    let rules = PerAxis::as_read(vec![AxisRule { min: Some(500.0), max: None }]);
     let font = font_with(|m| {
         let mut alternate = palette_layer(m, 1, rect(ShapeAttrs::default()), false);
         alternate.info.attrs.axis_rules = rules.clone();

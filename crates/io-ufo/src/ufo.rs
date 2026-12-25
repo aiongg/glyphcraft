@@ -546,14 +546,15 @@ pub(crate) fn read_master_as(files: &Files, master_id: &str, named: Option<Named
         ufo1_lib = Some(lib);
     }
     // A lib that is not a well-formed property list (some old tools wrote keys without values)
-    // is kept as a file and written back as it is.
+    // is kept as a file and written back as it is while the font has no lib of its own to write; a save that
+    // replaces it says so before ([`unread_files_replaced`]).
     let lib = match ufo1_lib {
         Some(lib) => lib,
         None => plists.dict(LIB).ok().flatten(),
     };
     if lib.is_none() && files.contains_key(LIB) {
         warnings
-            .push(format!("{LIB} is not a property list of a dictionary and was not read; it is kept, and replaced when the font's lib is written"));
+            .push(format!("{LIB} is not a property list of a dictionary and was not read; it stays as it is until the font has data to save in it"));
     }
     // A style-map style outside the four that the writer moved to the lib ([`write_master`]).
     if let (Some(info), Some(v)) = (&mut info, lib.as_ref().and_then(|d| d.get(STYLE_MAP_STYLE_LIB)))
@@ -1718,6 +1719,48 @@ pub(crate) fn own_files_replaced(font: &Font) -> Vec<String> {
     lines.into_iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{what} ({n})")).collect()
 }
 
+/// The files of the UFOs of `font` that could not be read and that a save has something to write in place of, one line
+/// each. The UFO specification has a dictionary in `lib.plist` and UTF-8 text in `features.fea`; a file that holds
+/// something else stays as it is while the font has nothing for it.
+fn unread_files_replaced(font: &Font, files: FilesFrom) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if !glyphcraft_model::is_ufo_family(font.source.format) {
+        return out;
+    }
+    let mut sources: Option<BTreeMap<String, Files>> = None;
+    for m in font.masters.iter().filter(|m| m.extra.get(Family::Designspace, "layer").is_none()) {
+        let Some(prefix) = files_prefix(font, files, &m.id) else { continue };
+        // A file that was read is not among the font's files.
+        let unread: Vec<(&str, String, &[u8])> = [LIB, FEATURES]
+            .into_iter()
+            .filter_map(|name| {
+                let path = format!("{prefix}{name}");
+                let bytes = font.files.0.get(&path)?;
+                Some((name, path, &**bytes))
+            })
+            .collect();
+        if unread.is_empty() {
+            continue;
+        }
+        // Whether there is anything to write depends on all that goes into the lib, so the save is tried.
+        let written = match files {
+            FilesFrom::Single => write(font).ok(),
+            FilesFrom::PerMaster => write_one(font, &m.id).ok(),
+            FilesFrom::Designspace => sources
+                .get_or_insert_with(|| crate::designspace::write(font).map(|w| w.ufos).unwrap_or_default())
+                .remove(prefix.trim_end_matches('/')),
+        };
+        let Some(written) = written else { continue };
+        for (name, path, bytes) in unread {
+            let line = format!("`{path}` as it was, which could not be read: the font's own data replaces it");
+            if written.get(name).is_some_and(|now| now.as_slice() != bytes) && !out.contains(&line) {
+                out.push(line);
+            }
+        }
+    }
+    out
+}
+
 /// Sets a font lib dictionary that maps glyph names to one glyph field (`public.postscriptNames`,
 /// `public.openTypeCategories`). `field` gives the model's value; `read_field` the same as the UFO a
 /// glyph's value was read from states it, which tells whether it was edited ([`Scopes`]). The kept
@@ -1969,26 +2012,46 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         }
         patch(&mut info, key, value.map(num_value));
     }
-    // The rest of the font information. As above, a master whose file differed from the default
-    // master's keeps its own value while the default master's is unchanged and this master has
-    // none of its own.
+    // The rest of the font information. A master's file states the master's value wherever a reader would take another
+    // without it. What the model holds no difference for (an unusable value, a part of a list) stays as the file has it
+    // while the master's value is the one the reader made of the two files. A key the file lacks stays out of it only where
+    // the document's default master now, whose value a reader takes instead, says the same, in whatever form its file does.
     let (read_info, _) = kept_dict(master, FONTINFO);
     let mine_now = info_entries(font, master, &read_info).0;
-    let default_now = if is_default { mine_now.clone() } else { info_entries(font, read_default, &default_info).0 };
+    let default_now = if is_default { BTreeMap::new() } else { info_entries(font, default, &read_info).0 };
+    // What the master itself states, without the font's.
+    let own = Info { properties: master.properties.clone(), params: master.params.clone(), ..Default::default() };
+    let own_now = fontinfo::write(&own, f64::from(font.units_per_em), Some(&read_info)).0;
+    let (as_read, own_read) = if is_default || !from_ufo { Default::default() } else { entries_as_read(read_default, master) };
     let mut keys: Vec<&str> = read_info.entries.iter().map(|(k, _)| k.as_str()).chain(mine_now.keys().map(String::as_str)).collect();
     keys.retain(|k| !fontinfo::ELSEWHERE.contains(k));
     keys.dedup();
     for key in keys {
         let mut value = mine_now.get(key).cloned();
+        let same_as_default = value.as_ref() == default_now.get(key);
         // A master's design values are its own, never the font's.
         if !is_default
             && from_ufo
             && !design::KEYS.contains(&key)
-            && value.as_ref() == default_now.get(key)
-            && default_info.get(key) == default_now.get(key)
+            && value.as_ref() == as_read.get(key)
+            && own_now.get(key) == own_read.get(key)
             && read_info.get(key) != default_info.get(key)
+            && (read_info.get(key).is_some() || same_as_default)
         {
             value = read_info.get(key).cloned();
+        }
+        // What only the default master's file states stays there, also with another value, unless this master states it by now
+        // or a file without the key means the format's default.
+        if !is_default
+            && from_ufo
+            && !design::KEYS.contains(&key)
+            && same_as_default
+            && default_info.get(key).is_some()
+            && read_info.get(key).is_none()
+            && !fontinfo::DEFAULTED.contains(&key)
+            && !own_now.contains_key(key)
+        {
+            value = None;
         }
         patch(&mut info, key, value);
     }
@@ -2516,6 +2579,25 @@ fn info_entries(font: &Font, master: &Master, read: &Dict) -> fontinfo::Written 
     fontinfo::write(&fontinfo::effective(&font_info, &own), f64::from(font.units_per_em), Some(read))
 }
 
+/// The entries ([`info_entries`]) that `master` had when its file was read beside the one of `default`, and those of them it
+/// stated itself. The design values are left out.
+fn entries_as_read(default: &Master, master: &Master) -> (BTreeMap<String, Value>, BTreeMap<String, Value>) {
+    let upm = |info: &Dict| units_per_em(info.get("unitsPerEm").and_then(as_f64)).map_or(1000.0, f64::from);
+    // The keys a file may hold depend on its format. The files of a UFO 1 are kept as those of a UFO 3.
+    let version = |m: &Master| if kept_dict(m, METAINFO).0.get("formatVersion").and_then(as_f64) == Some(2.0) { 2 } else { 3 };
+    let read = |info: &Dict, m: &Master| {
+        let mut read = fontinfo::read_checked(info, upm(info), &valid::bad_keys(info, version(m)));
+        read.design = Design::default();
+        read.params.0.retain(|p| !design::KEYS.contains(&p.name.as_str()));
+        read
+    };
+    let (theirs, mine) = (kept_dict(default, FONTINFO).0, kept_dict(master, FONTINFO).0);
+    let font = read(&theirs, default);
+    let own = fontinfo::split(&font, read(&mine, master));
+    let entries = |info: &Info| fontinfo::write(info, upm(&theirs), Some(&mine)).0;
+    (entries(&fontinfo::effective(&font, &own)), entries(&own))
+}
+
 /// A master's design values as a UFO holds them: as zones, the overshoots of every metric except
 /// the italic angle, then the master's other zones (glyphsLib's alignment zones of a format 3
 /// master); its stem values split by their definitions' direction; its guides. A guide referenced to
@@ -2934,6 +3016,7 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom, carried: Option<Carried
         out.extend(crate::features::losses(&font.features));
     }
     out.extend(ownkeys::kerning_losses(font, designspace));
+    out.extend(unread_files_replaced(original, files));
     match carried {
         Some(carried) => out.extend(libkeys::losses(font, designspace, carried)),
         // What is alike with nothing and with everything brought back is alike in the cases between.
@@ -4438,6 +4521,39 @@ mod tests {
         let out = write(&font).unwrap();
         let info = s(&out[FONTINFO]);
         assert!(info.contains("<integer>-1</integer>") && info.contains("<key>versionMinor</key>\n    <integer>5</integer>"), "{info}");
+    }
+
+    /// An unreadable `lib.plist` stays while the font has nothing to save there, and the save says when it goes.
+    #[test]
+    fn an_unreadable_lib_stays_until_the_font_has_one() {
+        let bad = format!("{PLIST_HEAD}  <dict>\n    <key>org.example.kept</key>\n  </dict>\n</plist>\n").into_bytes();
+        let mut files = write(&Font::new("Odd")).unwrap();
+        files.insert(LIB.into(), bad.clone());
+        let (mut font, warnings) = unchanged(&files);
+        one(&warnings, "lib.plist is not a property list of a dictionary and was not read; it stays as it is");
+        let named = |font: &Font| info_losses(font).into_iter().filter(|l| l.contains("`lib.plist`")).count();
+        assert_eq!(named(&font), 0);
+
+        font.note = "beside".into();
+        let out = write(&font).unwrap();
+        assert!(out[LIB] == bad, "{}", s(&out[LIB]));
+        assert_eq!(named(&font), 0);
+        let (mut font, warnings) = read_reporting(&out).unwrap();
+        one(&warnings, "lib.plist");
+        assert_eq!(font.note, "beside");
+
+        let without = font.clone();
+        Arc::make_mut(&mut font.masters)[0].user_data.0.insert("org.example.new", str_value("ours"));
+        assert_eq!(named(&font), 1, "{:?}", info_losses(&font));
+        let (back, warnings) = read_reporting(&write(&font).unwrap()).unwrap();
+        assert_eq!(warnings, Vec::<String>::new());
+        assert_eq!(back.masters[0].user_data.get("org.example.new").and_then(Value::as_str), Some("ours"));
+
+        // An edit of a glyph can give the font a lib too, which the comparison after an edit has to see.
+        let mut hidden = without.clone();
+        hidden.glyph_mut("A").unwrap().export = false;
+        assert!(info_losses_may_differ(&without, &hidden, FilesFrom::Single));
+        assert_eq!(named(&hidden), 1);
     }
 
     #[test]

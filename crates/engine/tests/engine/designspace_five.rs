@@ -173,6 +173,14 @@ fn a_discrete_axis_gives_a_variable_font_per_value() {
 }
 
 #[test]
+fn the_hint_preview_builds_the_variable_font_export_writes_first() {
+    let mut session = glyphcraft_engine::Session::with_document();
+    session.add_document(read(""), None).unwrap();
+    let p = serde_json::json!({ "variable": true, "glyphs": ["A"], "ppem": 20 });
+    assert_eq!(session.execute("hint.tt.renderPreview", &p).unwrap()["instance"], "VF-ital0");
+}
+
+#[test]
 fn font_compile_writes_one_variable_font_per_discrete_value() {
     let mut session = glyphcraft_engine::Session::with_document();
     session.add_document(read(""), None).unwrap();

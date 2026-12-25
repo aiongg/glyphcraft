@@ -249,7 +249,11 @@ fn propagated(font: Option<&Font>, data: Option<&GlyphData>, master: &str, scope
         Ok(master) => {
             if let Some((glyph, e)) = master.failed.first() {
                 let more = master.failed.len().saturating_sub(1);
-                let others = if more == 0 { String::new() } else { format!(" (and {more} more glyphs)") };
+                let others = if more == 0 {
+                    String::new()
+                } else {
+                    format!(" (and {more} {glyphs})", glyphs = glyphcraft_model::noun(more, "more glyph", "more glyphs"))
+                };
                 warnings.push(format!(
                     "anchors were not passed on from components to `{glyph}`{others}, so it uses its own anchors for mark attachment: {e}"
                 ));

@@ -113,6 +113,13 @@ pub fn written(expr: &Expr, names: Names, depth: usize) -> Option<Vec<Piece>> {
             let then = written(tail(&e.then_branch)?, names, depth)?;
             Some(vec![Piece::Either(vec![(then_when, then), (else_when, written(other, names, depth)?)])])
         }
+        // `glyphcraft_model::noun(n, "path", "paths")`
+        Expr::Call(call) if called(&call.func) == "noun" && call.args.len() == 3 => {
+            let mut args = call.args.iter();
+            let of = key(args.next()?);
+            let (one, many) = (written(args.next()?, names, depth)?, written(args.next()?, names, depth)?);
+            Some(vec![Piece::Either(vec![(When::One(of.clone()), one), (When::Many(of), many)])])
+        }
         Expr::Match(e) => {
             let of = key(&e.expr);
             let by_count = e.arms.iter().any(|arm| arm_number(&arm.pat) == Some(1));
@@ -601,6 +608,10 @@ mod tests {
             (
                 r#"let s = if bad.len() != 1 { "s" } else { "" }; format!("{} glyph{s} of {font}", bad.len())"#,
                 one_and_more("{n} glyph of {font}", "{n} glyphs of {font}"),
+            ),
+            (
+                r#"format!("{} open {paths} left out", open.len(), paths = glyphcraft_model::noun(open.len(), "path was", "paths were"))"#,
+                one_and_more("{n} open path was left out", "{n} open paths were left out"),
             ),
             (r#"if n == 1 { "1 link".to_string() } else { format!("{n} links") }"#, one_and_more("{n} link", "{n} links")),
             (

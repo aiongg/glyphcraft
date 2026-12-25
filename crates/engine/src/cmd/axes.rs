@@ -31,9 +31,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_fontinfo::target;
-use glyphcraft_model::axes::{AXIS_LOCATION, AXIS_MAPPINGS, VIRTUAL_MASTER, design_value, number_value};
+use glyphcraft_model::axes::{AXIS_LOCATION, AXIS_MAPPINGS, VIRTUAL_MASTER, number_value};
 use glyphcraft_model::plist::{Dict, Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Instance, MAX_AXIS_VALUES, MAX_COORDINATE, MAX_NAME_LEN, Params as ModelParams, PerAxis};
+use glyphcraft_model::{Axes, Axis, Font, Instance, MAX_AXIS_VALUES, MAX_COORDINATE, MAX_NAME_LEN, Params as ModelParams, PerAxis};
 use serde_json::{Map, json};
 
 use super::axis_refs::{self, TagEdit};
@@ -105,7 +105,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "font.axes.remove",
-            "Remove Axis",
+            "Delete Axis",
             [],
             None,
             "{axis: index|tag|name} delete an axis and its coordinate from every master, instance, virtual master, intermediate layer and alternate range, with its axis parameter entries, Local Interpolation values, cross-axis mapping values, interpolation curves and component locations. A cross-axis mapping whose input is away from the axis's default goes. An alternate layer left without ranges stays an alternate layer `[]`. Feature code is not changed: the warnings list what names the axis → {removed: {index, name, tag, hidden}, warnings: [string]}",
@@ -117,7 +117,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reorder Axes",
             [],
             None,
-            "{order: [index|tag]} put the axes in this order, every axis once, each by its index or its tag (a tag two axes share is refused: give indexes); every location, special-layer coordinate and range list and Local Interpolation value is permuted with them, so no location changes. A Local Interpolation without a value for an axis that now comes first takes the export's coordinate there → {axes: [tag], warnings: [string]}",
+            "{order: [index|tag]} put the axes in this order, every axis once, each by its index or its tag (a tag two axes share is refused: give indexes); every location, special-layer coordinate and range list and Local Interpolation value is permuted with them, so no location changes. A Local Interpolation without a value for an axis that now comes first takes the instance's coordinate there → {axes: [tag], warnings: [string]}",
             has_doc,
             reorder
         ),
@@ -316,7 +316,11 @@ fn read_location(p: &Params, font: &Font) -> Result<Vec<(usize, f64)>> {
         Value::Object(map) => {
             let map: &Map<String, Value> = map;
             if map.len() > n {
-                return Err(p.bad(format!("`location` names {} axes; the font has {n}", map.len())));
+                return Err(p.bad(format!(
+                    "`location` names {} {axes}; the font has {n}",
+                    map.len(),
+                    axes = glyphcraft_model::noun(map.len(), "axis", "axes")
+                )));
             }
             for (tag, v) in map {
                 out.push((tag_position(p, font, tag)?, coordinate(p, &format!(".{tag}"), v)?));
@@ -324,7 +328,7 @@ fn read_location(p: &Params, font: &Font) -> Result<Vec<(usize, f64)>> {
         }
         Value::Array(list) => {
             if list.len() > n {
-                return Err(p.bad(format!("`location` has {} entries; the font has {n} axes", list.len())));
+                return Err(p.bad(format!("`location` has more entries than the font has axes: {} against {n}", list.len())));
             }
             for (i, v) in list.iter().enumerate() {
                 if !v.is_null() {
@@ -708,7 +712,7 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     let code_warning = if shares.tag { None } else { axis_refs::feature_code_warning(font, &axis.tag) };
     let origin = axis_refs::origin_value(font, i);
     let user_default = glyphcraft_model::axes::mapping(font, i).default;
-    let notes = s.edit("Remove Axis", |font| {
+    let notes = s.edit("Delete Axis", |font| {
         let mut notes = axis_refs::move_local_interpolation(font, &from);
         fill_positions(font);
         if i < font.axes.len() {
@@ -749,7 +753,7 @@ fn reorder(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let n = font.axes.len();
     if order.len() != n {
-        return Err(p.bad(format!("`order` must list each of the font's {n} axes once; it has {} entries", order.len())));
+        return Err(p.bad(format!("`order` needs one entry for each axis of the font: it has {} for {n}", order.len())));
     }
     let mut perm: Vec<usize> = Vec::with_capacity(n);
     for entry in order {
@@ -824,7 +828,14 @@ fn set_instance_location(s: &mut Session, v: &Value) -> Result<Value> {
     if warnings.len() > MAX_NAMED_IN_WARNING {
         let more = warnings.len() - MAX_NAMED_IN_WARNING;
         warnings.truncate(MAX_NAMED_IN_WARNING);
-        warnings.push(format!("and {more} more instances lie beyond the masters; they are extrapolated"));
+        warnings.push(format!(
+            "and {more} {instances}",
+            instances = glyphcraft_model::noun(
+                more,
+                "more instance lies beyond the masters; it is extrapolated",
+                "more instances lie beyond the masters; they are extrapolated"
+            )
+        ));
     }
     Ok(json!({"instances": indices, "warnings": warnings}))
 }

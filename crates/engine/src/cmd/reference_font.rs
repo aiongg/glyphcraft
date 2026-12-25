@@ -55,12 +55,7 @@ struct Kept(Vec<Arc<Reference>>);
 
 impl Reference {
     fn new(path: &Path, stamp: Option<Stamp>, font: Font) -> Self {
-        let mut by_code = BTreeMap::new();
-        for g in font.glyphs.iter() {
-            for &u in &g.unicodes {
-                by_code.entry(u).or_insert_with(|| g.name.clone());
-            }
-        }
+        let by_code = font.encoded_glyphs().into_iter().map(|(code, glyph)| (code, glyph.name.clone())).collect();
         Self { path: path.to_path_buf(), stamp, font, by_code }
     }
 

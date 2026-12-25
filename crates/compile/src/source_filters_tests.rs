@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_model::plist::openstep::parse_value;
-use glyphcraft_model::{Axis, Component, Glyph, Hint, Instance, Master, PerAxis, SourceFormat, StyleClass, UserData};
+use glyphcraft_model::{Axis, Component, Glyph, Hint, Hoi, HoiAxis, Instance, Master, PerAxis, SourceFormat, StyleClass, UserData};
 use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider;
@@ -277,6 +277,7 @@ fn filters_with_unusable_options_are_reported_and_change_nothing() {
 }
 
 #[test]
+<<<<<<< HEAD
 fn a_stem_hint_stored_as_a_position_goes_with_the_transformation() {
     let mut f = letters();
     let hint = |text: &str| Hint::new(Family::Glyphs, parse_value(text).unwrap());
@@ -284,6 +285,37 @@ fn a_stem_hint_stored_as_a_position_goes_with_the_transformation() {
         vec![hint("{place = (0, 300); type = Stem;}"), hint("{origin = (0, 0); target = (0, 1); type = Stem;}")];
     let (f, _) = filtered(&with_filters(f, "({name = transformations; kwargs = {OffsetX = 10;};})"));
     assert_eq!(layer(&f, "a").info.hints.len(), 1, "a hint attached to nodes follows them");
+||||||| merged common ancestors
+fn a_stem_hint_stored_as_a_position_goes_with_the_transformation() {
+    let mut f = letters();
+    let hint = |text: &str| Hint { family: Family::Glyphs, value: parse_value(text).unwrap() };
+    f.glyph_mut("a").unwrap().layers[0].info.hints =
+        vec![hint("{place = (0, 300); type = Stem;}"), hint("{origin = (0, 0); target = (0, 1); type = Stem;}")];
+    let (f, _) = filtered(&with_filters(f, "({name = transformations; kwargs = {OffsetX = 10;};})"));
+    assert_eq!(layer(&f, "a").info.hints.len(), 1, "a hint attached to nodes follows them");
+=======
+fn what_a_drawing_keeps_as_positions_goes_with_the_transformation() {
+    let hint = |text: &str| Hint { family: Family::Glyphs, value: parse_value(text).unwrap() };
+    let run = |options: &str| {
+        let mut f = letters();
+        {
+            let mut a = f.glyph_mut("a").unwrap();
+            a.layers[0].info.hints = vec![hint("{place = (0, 300); type = Stem;}"), hint("{origin = (0, 0); target = (0, 1); type = Stem;}")];
+            let Shape::Path(p) = &mut a.layers[0].shapes[0] else { panic!("not a path") };
+            p.nodes[0].info.hoi = Hoi(vec![HoiAxis { axis: "wght".into(), curve: HoiCurve::Point { x: 40.0, y: 60.0 } }]);
+        }
+        let (f, _) = filtered(&with_filters(f, &format!("({{name = transformations; kwargs = {{{options}}};}})")));
+        let a = layer(&f, "a");
+        let Shape::Path(p) = &a.shapes[0] else { panic!("not a path") };
+        (a.info.hints.clone(), p.nodes[0].info.hoi.get("wght").cloned())
+    };
+    let (hints, curve) = run("OffsetX = 10; ScaleX = 50;");
+    assert_eq!((hints.len(), hint_place::get(&hints[0])), (2, Some((10.0, 150.0))));
+    assert_eq!(curve, Some(HoiCurve::Point { x: 30.0, y: 60.0 }));
+    // The stem no longer stands upright; a hint attached to nodes follows them.
+    let (hints, _) = run("Slant = 10;");
+    assert_eq!(hints, [hint("{origin = (0, 0); target = (0, 1); type = Stem;}")]);
+>>>>>>> e40686b
 }
 
 /// `a` and `c` with the outline widths and anchors of ufo2ft's `DottedCircleTest.ufo`, and its two marks.

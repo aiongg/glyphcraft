@@ -180,13 +180,13 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
             match ColorRenderer::new(Arc::clone(&font.bytes), &font.glyph_order) {
                 Ok(renderer) => Some(renderer),
                 Err(e) => {
-                    warnings.add(format!("Drawn from the document's outlines, without colour: {e}"));
+                    warnings.add(format!("Drawn from the document's outlines, without color: {e}"));
                     None
                 }
             }
         }
         Err(why) => {
-            warnings.add(format!("Drawn from the document's outlines, without colour: {why}"));
+            warnings.add(format!("Drawn from the document's outlines, without color: {why}"));
             None
         }
     };
