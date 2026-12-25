@@ -409,7 +409,7 @@ fn added_glyphs_become_the_selection() {
 fn added_glyphs_and_save_losses_share_the_notice() {
     let mut app = app();
     let reply = json!({"glyphs": ["A"], "warnings": ["smart settings are not saved"]});
-    let notice = app.after_command(&CommandRef::new("glyph.duplicateGlyph"), &reply).expect("a notice");
+    let notice = app.after_command(&CommandRef::new("glyph.duplicateGlyph"), &reply).expect("a notice").english;
     assert!(notice.contains("1 ") && notice.ends_with("smart settings are not saved"), "{notice}");
 }
 

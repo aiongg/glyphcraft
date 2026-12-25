@@ -100,6 +100,16 @@ fn messages_of_the_engine_show_in_the_test_language() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// The missing rows of a language are not those that show through its parent.
+#[test]
+fn a_region_has_the_rows_of_its_language() {
+    let parents =
+        [("pt-br", Some("pt")), ("es-419", Some("es")), ("zh-hant-hk", Some("zh-hant")), ("zh-hant", None), ("sr-latn", None), ("de", None)];
+    for (code, of) in parents {
+        assert_eq!(parent(code), of, "{code}");
+    }
+}
+
 /// What a person asks the list: is a text of each table in it, is a kept one not, does a row hold only what craft reads.
 #[test]
 fn the_list_has_the_tables_and_no_kept_text() {
@@ -113,10 +123,12 @@ fn the_list_has_the_tables_and_no_kept_text() {
     rows.add(Kind::Error, Context::Message, "{glyph} is locked".into(), "a.rs:4".into(), true);
     rows.add(Kind::Message, Context::Message, "Select".into(), "a.rs:5".into(), false);
     let list = rows.finish();
-    let by_source = by_source(&list);
+    let of = |text: &str, message: bool| list.entries.iter().find(|entry| entry.source == text && entry.is_message() == message);
     for (text, old) in [("Select", false), ("File", false), ("Fix Faults", false), ("Language", false), ("Vendor ID", false), (OF_COMMAND, false)] {
-        assert_eq!(by_source.get(text).map(|entry| (entry.old, entry.is_message())), Some((old, false)), "{text}");
+        assert_eq!(of(text, false).map(|entry| entry.old), Some(old), "{text}");
     }
+    assert!(of("Select", true).is_some(), "a message that reads like a name has a row of its own: a name in a message stays");
+    let by_source = by_source(&list);
     let locked = by_source.get("{glyph} is locked").expect("the name most places have");
     assert_eq!((locked.kind, locked.old, locked.places.len()), (Kind::Error, false, 3));
     assert!(!list.entries.iter().any(|entry| entry.source.ends_with('…') || tongue::kept(&entry.source)));

@@ -240,10 +240,10 @@ impl Last {
 }
 
 impl Said {
-    fn of(pairs: &[Pair], out: &Outcome, last: Last, words: &BatchWords) -> Said {
+    fn of(pairs: &[Pair], out: &Outcome, last: Last, words: &BatchWords, t: &Tongue) -> Said {
         let Outcome { wrong, font, .. } = out;
         let new = last.report.new;
-        let text = if wrong.is_empty() { last.report.words(words) } else { words.to_check.fill(&[("n", wrong.len().to_string().as_str())]) };
+        let text = if wrong.is_empty() { last.report.words(words, t) } else { words.to_check.fill(&[("n", t.count(wrong.len()).as_str())]) };
         let shows = |pair: &&Pair| if wrong.is_empty() { new && font.glyph(&pair.to).is_some() } else { wrong.contains(&pair.to) };
         let opens = pairs.iter().filter(shows).take(OPENED).map(|pair| pair.to.to_string()).collect();
         Said { words: text, opens, last }
@@ -585,12 +585,12 @@ impl Batch {
         self.unseen = true;
         if out.changed == 0 {
             // Nothing to undo.
-            cx.say(report.words(words));
+            cx.say(report.words(words, &t));
             self.last = Some(Last::new(report, Weak::new(), &t));
             ui.ctx().request_repaint();
             return;
         }
-        let said = Said::of(&work.pairs, &out, Last::new(report, Arc::downgrade(&work.base), &t), words);
+        let said = Said::of(&work.pairs, &out, Last::new(report, Arc::downgrade(&work.base), &t), words, &t);
         if out.ran.len() <= COMMANDS && work.pairs.len().saturating_mul(work.order.masters.len()) <= BY_COMMAND {
             // The same commands again, so that they can be recorded and repeated like any others.
             let steps: Vec<Value> = out.ran.iter().map(|(id, params)| json!({ "command": id, "params": params })).collect();

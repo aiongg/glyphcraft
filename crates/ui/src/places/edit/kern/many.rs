@@ -159,7 +159,8 @@ impl Kern {
         match copied.map(|out| out.get("text").and_then(Value::as_str).map(str::to_string)) {
             Ok(text) => {
                 cx.old_window().clipboard.out = text;
-                cx.say(fill(words.copied.as_str(), "count", &count.to_string()));
+                let count = cx.app.tongue.count(count);
+                cx.say(fill(words.copied.as_str(), "count", &count));
             }
             Err(why) => cx.say(plain_text::refusal(&cx.app.tongue, &why, Some(&cx.view.doc.font))),
         }

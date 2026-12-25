@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use super::{Draw, DrawWords, build};
 use crate::app::timing::time;
+use crate::app::tongue::Tongue;
 use crate::places::edit::outline::is_between;
 use crate::places::edit::space::links::{self, Entered};
 use crate::places::kit::{self, Chip, number, press_on, way};
@@ -320,7 +321,7 @@ impl Draw {
         cx.section(ui, "clean", words.clean_up.as_str(), None, false, |ui, cx| {
             let found = [(&faults.doubled, faults.counts.0, words.doubled.as_str()), (&faults.slanted, faults.counts.1, words.slanted.as_str())];
             for (points, count, name) in found {
-                if count > 0 && kit::row(ui, None, name, &count.to_string(), false).clicked() {
+                if count > 0 && kit::row(ui, None, name, &Tongue::of(ui).count(count), false).clicked() {
                     select(cx, Selection::from_items(points.iter().map(|(s, n)| Item::Point(*s, *n))));
                 }
             }

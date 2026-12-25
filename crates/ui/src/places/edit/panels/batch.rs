@@ -143,8 +143,10 @@ fn which(ui: &mut Ui, cx: &PlaceCx<'_>, batch: &Batch, recipe: &mut Recipe, word
         Choice::new(Who::Selected, words.selected.as_str()),
         Choice::new(Who::All, words.all.as_str()).note(doc.order.letters().count().to_string()),
     ];
-    glyphs.extend(doc.order.sections.iter().map(|(kind, range)| Choice::new(Who::Kind(*kind), kinds.kind(*kind)).note(range.len().to_string())));
-    glyphs.extend(batch.own_sets().map(|(path, name, count)| Choice::new(Who::Own(path.clone()), name).note(count.to_string())));
+    glyphs.extend(
+        doc.order.sections.iter().map(|(kind, range)| Choice::new(Who::Kind(*kind), kinds.kind(*kind)).note(cx.app.tongue.count(range.len()))),
+    );
+    glyphs.extend(batch.own_sets().map(|(path, name, count)| Choice::new(Who::Own(path.clone()), name).note(cx.app.tongue.count(count))));
     let several = doc.font.masters.len() > 1 && !recipe.makes_new();
     let held = cx.view.weight().and_then(|w| w.nearest()).filter(|_| several);
     let held = held.and_then(|id| doc.font.masters.iter().find(|m| m.id == id)).map(|m| doc.font.master_name(m).to_string());
@@ -279,7 +281,7 @@ fn result(ui: &mut Ui, cx: &mut PlaceCx<'_>, batch: &Batch, recipe: &mut Recipe,
 fn counted(ui: &mut Ui, name: &str, count: usize) {
     let rect = row(ui, name);
     let way = way::Way::of(rect);
-    say(ui, way.pos(rect.left_center()), way.anchor(Align2::LEFT_CENTER), &count.to_string(), font(part::TEXT), Look::of(ui).text);
+    say(ui, way.pos(rect.left_center()), way.anchor(Align2::LEFT_CENTER), &Tongue::of(ui).count(count), font(part::TEXT), Look::of(ui).text);
 }
 
 /// What the last run did, and the glyphs it skipped with the reason. A press on one holds it. A `fresh` one comes into view.

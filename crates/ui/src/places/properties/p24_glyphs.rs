@@ -13,6 +13,8 @@ use super::p02_glyph::{Begun, Way, show_groups};
 use super::p25_missing::Adder;
 use super::p28_groups::{Groups, Went};
 use super::{Of, Thing};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::glyphs::Glyphs;
 use crate::places::glyphs::data::Wish;
@@ -25,8 +27,9 @@ pub const READY: bool = true;
 craft::ui::words! {
     /// The words of the form of several glyphs.
     pub(crate) struct SeveralGlyphsWords {
-        /// How many there are; `{n}` is a number, or 3 + 2 where the font lacks two of them.
         glyphs: count "glyphcraftSeveralGlyphs.glyphs" = "{n} glyph" | "{n} glyphs";
+        /// `{has}` glyphs of the font and `{lacks}` that it lacks.
+        mixed: template "glyphcraftSeveralGlyphs.mixed" = "{has} + {lacks} glyphs";
         add: "glyphcraftSeveralGlyphs.add" = "Add Glyphs";
         rename: "glyphcraftSeveralGlyphs.rename" = "Rename Glyphs…";
         /// The button that makes a set of the glyphs, which the dialog for its name is called after.
@@ -52,12 +55,13 @@ impl Form {
         let Thing::Glyphs(names) = thing else { return };
         let doc = Rc::clone(&cx.view.doc);
         let (has, lacks): (Vec<Arc<str>>, Vec<Arc<str>>) = names.iter().cloned().partition(|name| doc.font.glyph(name).is_some());
-        let count = match (has.len(), lacks.len()) {
-            (_, 0) | (0, _) => cx.app.tongue.count(names.len()),
-            (has, lacks) => format!("{has} + {lacks}"),
+        let (words, t) = (Env::of(ui).words::<SeveralGlyphsWords>(), Tongue::of(ui));
+        let title = if has.is_empty() || lacks.is_empty() {
+            counted(&t, &words.glyphs, names.len())
+        } else {
+            words.mixed.fill(&[("has", t.count(has.len()).as_str()), ("lacks", t.count(lacks.len()).as_str())])
         };
-        let words = Env::of(ui).words::<SeveralGlyphsWords>();
-        what(ui, Kind::Icon(Icon::Grid), &words.glyphs.text(names.len() as u64, &count), "", Vec::new());
+        what(ui, Kind::Icon(Icon::Grid), &title, "", Vec::new());
         if !lacks.is_empty() {
             self.adder.refresh(cx);
             let wishes: Vec<Rc<Wish>> = lacks.iter().filter_map(|name| self.adder.named(cx, name)).collect();

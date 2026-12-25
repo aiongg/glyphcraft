@@ -909,7 +909,7 @@ impl Glyphs {
             Set::Empty => words.empty.as_str().to_string(),
             Set::Stale => words.stale.as_str().to_string(),
             Set::Unmatched => words.unmatched.as_str().to_string(),
-            Set::Language(key) => self.known.covers.iter().find(|c| c.key == *key).map_or_else(|| key.clone(), |c| t.name(&c.name).into_owned()),
+            Set::Language(key) => self.known.covers.iter().find(|c| c.key == *key).map_or_else(|| key.clone(), |c| c.called(t).into_owned()),
             Set::Ready(id) => self.known.sets_have.iter().find(|one| one.id == *id).map_or_else(|| id.clone(), |one| t.name(&one.name).into_owned()),
             Set::Own(path) => self.known.own.iter().find(|o| o.path == *path).map(|o| o.name.clone()).unwrap_or_default(),
             Set::Shown(shown) => t.message(&shown.title).into_owned(),

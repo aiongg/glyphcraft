@@ -12,6 +12,7 @@ use super::Of;
 use super::corners::Corners;
 use super::hand::Hand;
 use super::nodes::{self, NodeWords, Nodes, matched, node_of};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::drawing::change_every;
 use crate::places::kit::panel::{HeadIcon, MIXED, Number, Section, banner, check_at, follow, list, pair, salted};
@@ -57,7 +58,7 @@ impl Form {
         let head = if chosen.len() == lines.len() {
             words.all_masters.as_str().to_string()
         } else {
-            words.some_masters.fill(&[("some", &chosen.len().to_string()), ("all", &lines.len().to_string())])
+            words.some_masters.fill(&[("some", &Tongue::of(ui).count(chosen.len())), ("all", &Tongue::of(ui).count(lines.len()))])
         };
         let one = HeadIcon::new("one", Icon::Close, words.one_master.as_str()).key("Ctrl Shift E");
         if banner(ui, Icon::AllMasters, &head, vec![one]).is_some() {

@@ -50,10 +50,12 @@ scripts of the window's languages (`crates/ui/build.rs`):
 | Hebrew | Noto Sans Hebrew Regular | 65 KB |
 | Japanese, Chinese | craft-fonts' interface faces, cut to the characters of the catalogs: BIZ UDPGothic, Noto Sans SC UI and TC UI | grows with the catalogs |
 
-**The interface faces are not in craft-fonts yet** ([craft-fonts#46](https://github.com/storytold/craft-fonts/pull/46)). Until
-`craft-fonts.rev` names a commit that has them, the build warns and the system draws Chinese and Japanese: PingFang and Hiragino on
-macOS; Microsoft YaHei, JhengHei, Yu Gothic or Meiryo on Windows; Noto Sans CJK, WenQuanYi, IPA Gothic or Takao on Linux.
-craft looks for the system's faces by itself, also for a character that a cut face lacks and for names in any other script.
+craft-fonts also has faces for Hong Kong (`Hant-HK`) and Korean. The build leaves them out: a reader in Hong Kong gets the
+catalog and the face for Traditional Chinese. A catalog `zh-hant-hk` or `ko` needs its script in `SCRIPTS` of `build.rs`.
+
+A build without the faces lets the system draw Chinese and Japanese: PingFang and Hiragino on macOS; Microsoft YaHei, JhengHei,
+Yu Gothic or Meiryo on Windows; Noto Sans CJK, WenQuanYi, IPA Gothic or Takao on Linux. craft looks for the system's faces by
+itself, also for a character that a cut face lacks and for names in any other script.
 
 A language that no face can show, such as Japanese on a Linux system without a Japanese font, is off in Settings and says
 that it needs a font; a window that would open in it is in English (`app::tongue::drawable`).

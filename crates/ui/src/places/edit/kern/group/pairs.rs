@@ -15,6 +15,7 @@ use super::super::panel::draw_pair;
 use super::super::values::{self, LARGEST, Pair};
 use super::super::{KernToolWords, locked, show as called, step_name, whole_units};
 use super::{Act, GroupWords, Page};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{IconButton, MIXED, Number, Turn, follow};
 use crate::places::kit::text::lay_line;
@@ -363,7 +364,7 @@ impl Rows<'_> {
         if one.is_none() && !partner.exceptions.is_empty() {
             let at = Rect::from_min_size(pos2(count.left(), middle - size::icon() / 2.0), vec2(size::icon(), size::icon()));
             icon::paint(ui.painter(), way.rect(at), Icon::Exception, size::icon(), look.quiet);
-            let text = partner.exceptions.len().to_string();
+            let text = Tongue::of(ui).count(partner.exceptions.len());
             let (from, start) = (way.pos(pos2(at.right() + part::XS, middle)), way.anchor(Align2::LEFT_CENTER));
             say(ui, from, start, &text, font(part::TEXT), look.quiet);
             kit::tip(ui, "exceptions", way.rect(count), self.kern.exceptions.as_str());

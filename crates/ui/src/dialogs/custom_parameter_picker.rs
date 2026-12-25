@@ -70,6 +70,8 @@ pub struct ParameterPicker {
     pub query: String,
     /// The search text the list was made for; `None` before the first listing.
     pub listed: Option<String>,
+    /// The language the list was made in, whose words the search finds too.
+    language: Option<u64>,
     pub choices: Vec<ParamChoice>,
     pub selection: Selection<usize>,
     pub error: Option<String>,
@@ -84,6 +86,7 @@ impl ParameterPicker {
             project: None,
             query: String::new(),
             listed: None,
+            language: None,
             choices: Vec::new(),
             selection: Selection::default(),
             error: None,
@@ -195,6 +198,11 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     }
     if let Some((project, instances)) = app.view.project.picker.take() {
         host.open(ParameterPicker::for_project(project, instances));
+    }
+    if let Some(picker) = host.get_mut::<ParameterPicker>()
+        && picker.language != app.tongue.generation()
+    {
+        (picker.language, picker.listed) = (app.tongue.generation(), None);
     }
     if let Some(picker) = host.get_mut::<ParameterPicker>()
         && picker.needs_listing()

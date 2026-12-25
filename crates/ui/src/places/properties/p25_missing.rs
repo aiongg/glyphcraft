@@ -15,7 +15,7 @@ use super::{Of, Thing};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::lacks;
-use crate::places::glyphs::data::{Known, Wish};
+use crate::places::glyphs::data::{Cover, Known, Wish};
 use crate::places::glyphs::menu::{Like, like};
 use crate::places::glyphs::{self, Glyphs};
 use crate::places::kit::Icon;
@@ -111,8 +111,8 @@ impl Adder {
 /// What stands around a glyph the font lacks.
 #[derive(Default)]
 struct Around {
-    /// The languages that need it, by their keys and names, those most people use first.
-    languages: Vec<(String, String)>,
+    /// The languages that need it, those most people use first.
+    languages: Vec<Cover>,
     similar: Vec<Arc<str>>,
 }
 
@@ -201,7 +201,7 @@ impl Lacking {
             let every = self.adder.known.languages(cx);
             let mut need: Vec<_> = every.iter().filter(|language| language.all.contains(&code)).collect();
             need.sort_by_key(|language| std::cmp::Reverse(language.speakers));
-            around.languages = need.into_iter().map(|language| (language.key.clone(), language.name.clone())).collect();
+            around.languages = need.into_iter().cloned().collect();
             if wish.parts.is_empty() {
                 around.similar = similar(cx, code);
             }
@@ -213,12 +213,12 @@ impl Lacking {
 
     /// The names of `languages`, with the number of those that don't show at the end. Gives the key of the one that was
     /// pressed.
-    fn languages(&mut self, ui: &mut Ui, wish: &Wish, languages: &[(String, String)]) -> Option<String> {
+    fn languages(&mut self, ui: &mut Ui, wish: &Wish, languages: &[Cover]) -> Option<String> {
         let [whole, _] = &mut self.whole;
         let most = if whole.as_ref() == Some(&wish.name) { languages.len() } else { LANGUAGES };
         let rest = format!("+{}", languages.len().saturating_sub(most));
         let t = Tongue::of(ui);
-        let names: Vec<_> = languages.iter().take(most).map(|(_, name)| t.name(name)).collect();
+        let names: Vec<_> = languages.iter().take(most).map(|one| one.called(&t)).collect();
         let mut all: Vec<(&str, bool)> = names.iter().map(|name| (&**name, false)).collect();
         if languages.len() > most {
             all.push((rest.as_str(), false));
@@ -228,7 +228,7 @@ impl Lacking {
             *whole = Some(Arc::clone(&wish.name));
             return None;
         }
-        languages.get(nth).map(|(key, _)| key.clone())
+        languages.get(nth).map(|one| one.key.clone())
     }
 }
 

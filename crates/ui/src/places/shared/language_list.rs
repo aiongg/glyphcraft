@@ -280,7 +280,7 @@ impl Finder {
     pub fn more(&mut self, ui: &mut Ui, count: usize) {
         let words = Env::of(ui).words::<LanguageListWords>();
         let icon = if self.open { Icon::Down } else { Icon::Fold };
-        if kit::row(ui, Some(icon), words.more.as_str(), &count.to_string(), false).clicked() {
+        if kit::row(ui, Some(icon), words.more.as_str(), &Tongue::of(ui).count(count), false).clicked() {
             self.open = !self.open;
             ui.ctx().request_repaint();
         }

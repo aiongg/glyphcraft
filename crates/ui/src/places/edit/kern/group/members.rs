@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::super::reading::has_own_shape;
 use super::{GroupWords, Page};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Icon, Way, icon, say};
@@ -103,7 +104,7 @@ impl Page {
             let head = Rect::from_min_size(corner + vec2(0.0, own), vec2(ui.max_rect().width() - 2.0 * AROUND, HEAD));
             let (from, start) = (way.pos(pos2(head.left() + part::S, head.center().y)), way.anchor(Align2::LEFT_CENTER));
             let title = way.rect(say(ui, from, start, words.similar.as_str(), bold(part::TEXT), look.text));
-            say(ui, way.pos(pos2(title.right() + part::M, head.center().y)), start, &near.len().to_string(), font(part::TEXT), look.quiet);
+            say(ui, way.pos(pos2(title.right() + part::M, head.center().y)), start, &Tongue::of(ui).count(near.len()), font(part::TEXT), look.quiet);
             let there = all.of(self.side);
             for (nth, name) in near.iter().enumerate() {
                 let group = there.of(name).and_then(|nth| there.groups.get(nth));

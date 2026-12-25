@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use craft::host::Host;
-use craft::i18n::{Direction, I18n, Lang, MessageMatch, WordSet, Words};
+use craft::i18n::{Digits, Direction, Format, I18n, Lang, MessageMatch, Region, WordSet, Words};
 use craft::ui::fonts::{EmbeddedFace, I18nScripts, UiFonts};
 use egui::{Context, Ui};
 use glyphcraft_engine::settings::UserSettings;
@@ -66,12 +66,38 @@ pub fn catalogs(extra: Vec<Extra>) -> I18n {
         let shared = CRAFT_I18N.iter().find(|(code, ..)| *code == e.code).map_or("", |(_, shared, _)| shared);
         (e.code.clone(), shared.to_owned(), e.text.clone())
     }));
-    let (i18n, problems) = I18n::from_owned(all, &offered);
+    let i18n = made_of(all, &offered);
+    EXTRA.lock().unwrap_or_else(PoisonError::into_inner).extend(extra);
+    i18n
+}
+
+/// Only `extra`, for tests: they say the same whichever catalogs the build has and whatever language the computer speaks.
+#[cfg(test)]
+pub fn only(extra: Vec<Extra>) -> I18n {
+    let offered: Vec<&str> = extra.iter().map(|e| e.code.as_str()).collect();
+    let i18n = made_of(extra.iter().map(|e| (e.code.clone(), String::new(), e.text.clone())).collect(), &offered);
+    EXTRA.lock().unwrap_or_else(PoisonError::into_inner).extend(extra);
+    i18n
+}
+
+/// The catalogs `all` (language, shared texts, the app's), with numbers as an English window has them.
+fn made_of(all: Vec<(String, String, String)>, offered: &[&str]) -> I18n {
+    let (i18n, problems) = I18n::from_owned(all, offered);
     for problem in problems {
         log::warn!("translation catalog: {problem}");
     }
-    EXTRA.lock().unwrap_or_else(PoisonError::into_inner).extend(extra);
+    write_numbers(&i18n, Lang::EN);
     i18n
+}
+
+/// Numbers in a window in `lang`: in English as the code writes them, without grouping, whatever the region of the computer
+/// is; in every other language as the region writes them.
+fn write_numbers(i18n: &I18n, lang: Lang) {
+    if lang == Lang::EN {
+        i18n.set_format(Format::new(&Region { grouping: Some(None), decimal: None, ..Region::from_tag("en-US") }, Digits::Latin));
+    } else {
+        i18n.reset_format();
+    }
 }
 
 /// The language the settings choose among those of `i18n`. A code it has no catalog for counts as [`SYSTEM`].
@@ -112,9 +138,13 @@ pub(super) fn follow(app: &mut GlyphCraftApp) {
     let lang = chosen(&i18n, app.session.settings());
     let lang = if drawable(i18n.code(lang)) { lang } else { i18n.from_code("en").unwrap_or(lang) };
     if lang != app.host.lang() {
+        write_numbers(&i18n, lang);
         app.host = Arc::new(app.host.with_lang(lang));
         app.tongue = Arc::new(Tongue::new(&app.host));
         app.view_changed();
+    }
+    if let Some(ctx) = &app.window {
+        app.tongue.share(ctx);
     }
     app.root.direction = if i18n.rtl(lang) { Direction::Rtl } else { Direction::Ltr };
     let code = app.host.language_code();
@@ -143,14 +173,20 @@ pub struct Tongue {
     back: OnceLock<HashMap<String, Vec<String>>>,
 }
 
+/// The name of the place in a context where its [`Tongue`] is.
+const IN_CONTEXT: &str = "glyphcraft tongue";
+
 /// How many messages are kept; the next one starts over.
 const KEPT: usize = 2048;
 
 /// How deep a message is taken apart: a reason in a reason, a list in a line.
 const DEPTH: usize = 6;
 
-/// The longest message taken apart, in bytes; the start of a longer one stands for it nowhere.
+/// The longest message that is translated, in bytes. A longer one shows in English.
 const MAX_MESSAGE: usize = 64 << 10;
+
+/// The most pieces of one message that are looked up: each is compared with every template of the catalogs.
+const PIECES: usize = 400;
 
 /// Stand around a value while the message it goes into is filled: craft takes marks of direction off the values.
 const VALUE: [char; 2] = ['\u{F8F0}', '\u{F8F1}'];
@@ -170,10 +206,9 @@ pub enum ValueKind {
 }
 
 /// The placeholders whose values do not stay as they are. What is not here stays, so that no name of the font is ever
-/// translated by mistake.
+/// translated by mistake: `{label}` and `{title}` are often the name of a style or a file.
 pub const KINDS: &[(&str, ValueKind)] = &[
     ("command", ValueKind::Name),
-    ("label", ValueKind::Name),
     ("what", ValueKind::Name),
     ("why", ValueKind::Message),
     ("e", ValueKind::Message),
@@ -191,7 +226,16 @@ pub const KINDS: &[(&str, ValueKind)] = &[
 ];
 
 /// Templates in which a placeholder is of another kind: the English template, the placeholder, its kind.
-pub const EXCEPTIONS: &[(&str, &str, ValueKind)] = &[];
+pub const EXCEPTIONS: &[(&str, &str, ValueKind)] = &[
+    ("{label}: select a glyph first", "label", ValueKind::Name),
+    ("{title}: select a glyph first", "title", ValueKind::Name),
+    ("{label}: the components it moved are placed by hand from now on", "label", ValueKind::Name),
+    ("{label}: the layer scope names no layer", "label", ValueKind::Name),
+    ("{title}: choose a file for {label} first", "title", ValueKind::Name),
+    ("{title}: choose a file for {label} first", "label", ValueKind::Name),
+    ("`{key}`: {label} is required", "label", ValueKind::Name),
+    ("While closed, {label} takes the value of {what}", "label", ValueKind::Name),
+];
 
 /// What the value of `{key}` in the English `template` is.
 pub fn kind(template: &str, key: &str) -> ValueKind {
@@ -239,7 +283,7 @@ impl Tongue {
     pub fn of_ctx(ctx: &Context) -> Arc<Tongue> {
         let host = Host::try_of_ctx(ctx);
         let generation = host.as_ref().map(|host| host.generation());
-        let id = egui::Id::unique("glyphcraft tongue");
+        let id = egui::Id::unique(IN_CONTEXT);
         if let Some(tongue) = ctx.data(|d| d.get_temp::<Arc<Tongue>>(id))
             && tongue.generation == generation
         {
@@ -248,6 +292,13 @@ impl Tongue {
         let tongue = Arc::new(host.map_or_else(Tongue::default, |host| Tongue::new(&host)));
         ctx.data_mut(|d| d.insert_temp(id, Arc::clone(&tongue)));
         tongue
+    }
+
+    /// Has the views of `ctx` draw with this one, so that it knows what they drew ([`Self::english_of`]).
+    fn share(self: &Arc<Self>, ctx: &Context) {
+        if self.generation.is_some() {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique(IN_CONTEXT), Arc::clone(self)));
+        }
     }
 
     /// Whether the texts show as they are written in the code.
@@ -280,15 +331,8 @@ impl Tongue {
 
     /// The name `english` of the command `id`, which a catalog can translate for this command alone.
     pub fn command<'a>(&'a self, id: &str, english: &'a str) -> Cow<'a, str> {
-        let Some((i18n, lang)) = &self.speaks else { return Cow::Borrowed(english) };
-        // The row of the whole name first: a shared catalog has some with their "…".
-        let whole = if id.is_empty() { i18n.t(*lang, english) } else { i18n.tid(*lang, id, english) };
-        if whole != english {
-            return Cow::Borrowed(whole);
-        }
-        let Some(bare) = english.strip_suffix('…') else { return Cow::Borrowed(english) };
-        let shown = i18n.t(*lang, bare);
-        if shown == bare { Cow::Borrowed(english) } else { Cow::Owned(format!("{shown}…")) }
+        let shown = self.speaks.as_ref().and_then(|(i18n, lang)| name_in(i18n, *lang, id, english));
+        shown.unwrap_or(Cow::Borrowed(english))
     }
 
     /// `english`, a finished message of the app or the engine with its values in it.
@@ -301,7 +345,10 @@ impl Tongue {
         if let Some(shown) = said.get(english) {
             return Cow::Owned(shown.to_string());
         }
-        let shown = match translated(i18n, *lang, &english.replace(VALUE, ""), DEPTH) {
+        let work = Work { i18n, lang: *lang, left: Cell::new(PIECES) };
+        // A message with more parts than that shows as a whole in English, not half of it.
+        let shown = work.translated(&english.replace(VALUE, ""), Whose::Ours, DEPTH).filter(|_| work.left.get() > 0);
+        let shown = match shown {
             Some(shown) => isolated(&shown, i18n.rtl(*lang)),
             None => english.to_owned(),
         };
@@ -333,57 +380,99 @@ impl Tongue {
     }
 }
 
-/// `text` in `lang`, its values between the marks [`VALUE`]; `None` where the catalogs have nothing for any part of it.
-fn translated(i18n: &I18n, lang: Lang, text: &str, depth: usize) -> Option<String> {
-    let depth = depth.checked_sub(1)?;
-    if let Some(shown) = i18n.message_exact(lang, text) {
-        return Some(shown);
+/// The name `english` of the command `id`, or with no `id` of another thing of the app, in `lang`. `None` where the
+/// catalogs have no row for it. One row serves a name with and without a "…".
+fn name_in<'a>(i18n: &'a I18n, lang: Lang, id: &str, english: &'a str) -> Option<Cow<'a, str>> {
+    // The row of the whole name first: a shared catalog has some with their "…".
+    let whole = if id.is_empty() { i18n.t(lang, english) } else { i18n.tid(lang, id, english) };
+    if whole != english {
+        return Some(Cow::Borrowed(whole));
     }
-    let plain = i18n.t(lang, text);
-    if plain != text {
-        return Some(plain.to_owned());
-    }
-    // A value that is a sentence, where a name belongs, comes of a template that fits by chance.
-    let wrong = Cell::new(false);
-    let value = |found: &MessageMatch<'_>, key: &str, value: &str| {
-        let shown = match kind(found.english, key) {
-            ValueKind::Kept => {
-                wrong.set(wrong.get() || value.contains(": ") || value.contains("; "));
-                None
-            }
-            ValueKind::Name | ValueKind::Message => translated(i18n, lang, value, depth),
-            ValueKind::Number => number(i18n, value),
-            ValueKind::List => parts(i18n, lang, value, ", ", depth),
-        };
-        Some(format!("{}{}{}", VALUE[0], shown.as_deref().unwrap_or(value), VALUE[1]))
-    };
-    let shown = i18n.message_with(lang, text, &value);
-    if shown != text && !wrong.get() {
-        return Some(shown);
-    }
-    if text.contains('\n') {
-        return parts(i18n, lang, text, "\n", depth);
-    }
-    if let Some(shown) = parts(i18n, lang, text, "; ", depth) {
-        return Some(shown);
-    }
-    let (head, why) = text.split_once(": ")?;
-    let (command, reason) = (translated(i18n, lang, head, depth), translated(i18n, lang, why, depth));
-    if command.is_none() && reason.is_none() {
-        return None;
-    }
-    let args = [("command", command.as_deref().unwrap_or(head)), ("why", reason.as_deref().unwrap_or(why))];
-    Some(craft::i18n::fmt_plain(i18n.t(lang, OF_COMMAND), &args))
+    let bare = english.strip_suffix('…')?;
+    let shown = i18n.t(lang, bare);
+    (shown != bare).then(|| Cow::Owned(format!("{shown}…")))
 }
 
-/// The parts of `text` that `between` joins, each translated; `None` when it has one part, or nothing for any of them.
-fn parts(i18n: &I18n, lang: Lang, text: &str, between: &str, depth: usize) -> Option<String> {
-    let found: Vec<Option<String>> = text.split(between).map(|part| translated(i18n, lang, part, depth)).collect();
-    if found.iter().all(Option::is_none) || (found.len() < 2 && between != ", ") {
-        return None;
+/// Whose words a text is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    /// The app's: the name of a command or another thing of the app may stand for the whole of it.
+    Ours,
+    /// Nobody knows, as in a message taken apart at its colon or its commas: `Bold` may be the name of a style or a word of
+    /// the app. Only the rows of messages count.
+    Unknown,
+}
+
+/// The work on one message.
+struct Work<'a> {
+    i18n: &'a I18n,
+    lang: Lang,
+    /// How many more pieces it may look up.
+    left: Cell<usize>,
+}
+
+impl Work<'_> {
+    /// `text` in the language, its values between the marks [`VALUE`]; `None` where the catalogs have nothing for any part
+    /// of it.
+    fn translated(&self, text: &str, whose: Whose, depth: usize) -> Option<String> {
+        let depth = depth.checked_sub(1)?;
+        self.left.set(self.left.get().checked_sub(1)?);
+        let (i18n, lang) = (self.i18n, self.lang);
+        if let Some(shown) = i18n.message_exact(lang, text) {
+            return Some(shown);
+        }
+        if whose == Whose::Ours
+            && let Some(shown) = name_in(i18n, lang, "", text)
+        {
+            return Some(shown.into_owned());
+        }
+        // A value that is a sentence, where a name belongs, comes of a template that fits by chance.
+        let wrong = Cell::new(false);
+        let value = |found: &MessageMatch<'_>, key: &str, value: &str| {
+            let shown = match kind(found.english, key) {
+                ValueKind::Kept => {
+                    wrong.set(wrong.get() || value.contains(": ") || value.contains("; "));
+                    None
+                }
+                ValueKind::Name | ValueKind::Message => self.translated(value, Whose::Ours, depth),
+                ValueKind::Number => number(i18n, value),
+                ValueKind::List => self.parts(value, ", ", depth),
+            };
+            Some(format!("{}{}{}", VALUE[0], shown.as_deref().unwrap_or(value), VALUE[1]))
+        };
+        let shown = i18n.message_with(lang, text, &value);
+        if shown != text && !wrong.get() {
+            return Some(shown);
+        }
+        if text.contains('\n') {
+            return self.parts(text, "\n", depth);
+        }
+        if let Some(shown) = self.parts(text, "; ", depth) {
+            return Some(shown);
+        }
+        let (head, why) = text.split_once(": ")?;
+        let (command, reason) = (self.translated(head, Whose::Unknown, depth), self.translated(why, Whose::Unknown, depth));
+        if command.is_none() && reason.is_none() {
+            return None;
+        }
+        let args = [("command", command.as_deref().unwrap_or(head)), ("why", reason.as_deref().unwrap_or(why))];
+        Some(craft::i18n::fmt_plain(i18n.t(lang, OF_COMMAND), &args))
     }
-    let shown: Vec<&str> = found.iter().zip(text.split(between)).map(|(shown, part)| shown.as_deref().unwrap_or(part)).collect();
-    Some(shown.join(between))
+
+    /// The parts of `text` that `between` joins, each translated; `None` when it has one part, or the catalogs have nothing for any
+    /// of them.
+    fn parts(&self, text: &str, between: &str, depth: usize) -> Option<String> {
+        // A list may have one entry.
+        if between != ", " && !text.contains(between) {
+            return None;
+        }
+        let found: Vec<Option<String>> = text.split(between).map(|part| self.translated(part, Whose::Unknown, depth)).collect();
+        if found.iter().all(Option::is_none) {
+            return None;
+        }
+        let shown: Vec<&str> = found.iter().zip(text.split(between)).map(|(shown, part)| shown.as_deref().unwrap_or(part)).collect();
+        Some(shown.join(between))
+    }
 }
 
 /// A number in a message as the region writes it, with the decimals it has.
@@ -425,15 +514,22 @@ fn backwards(code: &str) -> HashMap<String, Vec<String>> {
     let extra = EXTRA.lock().unwrap_or_else(PoisonError::into_inner);
     let given = extra.iter().filter(|e| e.code == code).map(|e| e.text.as_str());
     let embedded = CRAFT_I18N.iter().filter(|(of, ..)| *of == code).flat_map(|(_, shared, app)| [*shared, *app]);
+    // A row for one command or one control counts where no other row has its translation.
+    let mut of_one = Vec::new();
     for text in embedded.chain(given) {
         for row in craft::i18n::catalog::parse(text, forms).0 {
-            if !row.context.starts_with("@id") && !row.context.contains("plural") {
+            if row.context.starts_with("@id") {
+                of_one.push(row);
+            } else if !row.context.contains("plural") {
                 let english = back.entry(row.translation).or_default();
                 if !english.contains(&row.source) {
                     english.push(row.source);
                 }
             }
         }
+    }
+    for row in of_one {
+        back.entry(row.translation).or_insert_with(|| vec![row.source]);
     }
     back
 }

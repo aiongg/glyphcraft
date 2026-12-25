@@ -535,6 +535,7 @@ fn suggestions_take_turns_between_scripts_and_between_what_is_there_and_nearly_t
     let cover = |key: &str, all: usize, undrawn: usize| Cover {
         key: key.to_string(),
         name: key.to_string(),
+        built_in: true,
         speakers: 0,
         all: (0..all as u32).collect(),
         lack: Vec::new(),
@@ -555,6 +556,7 @@ fn suggestions_go_by_speakers_and_variants_of_a_language_share_a_place() {
     let cover = |key: &str, speakers: u32, all: usize, undrawn: usize| Cover {
         key: key.to_string(),
         name: key.to_string(),
+        built_in: true,
         speakers,
         all: (0..all as u32).collect(),
         lack: Vec::new(),
@@ -586,6 +588,7 @@ fn two_places_go_to_the_languages_that_need_the_most_letters() {
     let cover = |key: &str, speakers: u32, all: usize, undrawn: usize| Cover {
         key: key.to_string(),
         name: key.to_string(),
+        built_in: true,
         speakers,
         all: (0..all as u32).collect(),
         lack: Vec::new(),

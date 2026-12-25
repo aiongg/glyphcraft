@@ -238,7 +238,7 @@ impl Glyphs {
         let mut go = None;
         let mut row = |ui: &mut Ui, set: Set, id: &str, name: &str, count: usize, names: Vec<Arc<str>>, on: bool| {
             let paint = |ui: &Ui, rect: Rect| letters(ui, cx, rect, &names);
-            let count = count.to_string();
+            let count = Tongue::of(ui).count(count);
             let (response, _) = Row::new(("kind", id), name).paint(BEFORE, &paint).quiet(&count).on(on).show(ui);
             if response.clicked() {
                 go = Some(set);
@@ -286,7 +286,7 @@ impl Glyphs {
         Section::new("glyphs.status", words.state.as_str()).show(ui, cx, |ui, _| {
             panel::list(ui, |ui| {
                 for (set, name, icon, count) in rows {
-                    let quiet = count.to_string();
+                    let quiet = Tongue::of(ui).count(count);
                     let id = kit::key(ui, name);
                     let (mut response, _) = Row::new(("state", &*id), name).icon(icon).quiet(&quiet).on(self.shows(&set)).show(ui);
                     if set == Set::Missing && response.hovered() && !self.known.followed().is_empty() {
@@ -322,7 +322,7 @@ impl Glyphs {
                 for (i, (count, colour)) in facts.marks.iter().zip(marks).enumerate() {
                     let set = Set::Mark(i);
                     let paint = |ui: &Ui, rect: Rect| dot(ui, rect, colour);
-                    let quiet = count.to_string();
+                    let quiet = Tongue::of(ui).count(*count);
                     let row = Row::new(("label", i), kinds.mark(i)).paint(BEFORE, &paint).quiet(&quiet).on(self.shows(&set));
                     if row.show(ui).0.clicked() {
                         go = Some(set);
@@ -379,9 +379,9 @@ impl Glyphs {
                     let (icon, count) = if one.folder {
                         (Icon::Folder, String::new())
                     } else if one.rules.is_some() {
-                        (Icon::Filter, one.names.len().to_string())
+                        (Icon::Filter, Tongue::of(ui).count(one.names.len()))
                     } else {
-                        (Icon::Set, share(own_drawn.get(i).copied().unwrap_or(0), one.names.len()))
+                        (Icon::Set, share(&Tongue::of(ui), own_drawn.get(i).copied().unwrap_or(0), one.names.len()))
                     };
                     let inset = deep as f32 * INDENT;
                     // In a folder the icon stands in with the name.
@@ -524,7 +524,7 @@ impl Glyphs {
                     if !query.as_ref().map_or(one.usual || on, |q| ready.finds(q, &t)) {
                         continue;
                     }
-                    let quiet = share(one.drawn, one.all);
+                    let quiet = share(&t, one.drawn, one.all);
                     let (mut response, _) = Row::new(("ready", &one.id), &t.name(&one.name)).quiet(&quiet).on(on).show(ui);
                     bar(ui, &response, one.drawn, one.all);
                     if response.hovered() {
@@ -567,8 +567,8 @@ impl Glyphs {
                 for cover in covers.iter() {
                     let set = Set::Language(cover.key.clone());
                     let (all, drawn) = (cover.all.len(), cover.all.len().saturating_sub(cover.undrawn));
-                    let quiet = share(drawn, all);
-                    let name = t.name(&cover.name);
+                    let quiet = share(&t, drawn, all);
+                    let name = cover.called(&t);
                     let (response, _) = Row::new(("language", &cover.key), &name).quiet(&quiet).on(self.shows(&set)).show(ui);
                     bar(ui, &response, drawn, all);
                     let is = followed.contains(&cover.key);

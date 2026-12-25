@@ -8,6 +8,7 @@ use super::super::text::{lay, lay_in, say};
 use super::super::way::{self, Way};
 use super::super::{part as room, press_on};
 use super::{IconButton, MenuRow, Reach, form, menu, salted};
+use crate::app::tongue::Tongue;
 use crate::places::tokens::{Look, bold, font, part, size};
 use crate::places::used::Thing;
 use crate::places::{Ask, PlaceCx};
@@ -212,7 +213,7 @@ impl<'a> Section<'a> {
             let title = way.rect(Rect::from_min_max(pos2(rect.left(), line.top()), pos2(end, line.bottom())));
             let response = press_on(ui, title, ui.scope_id().with("panel.fold"), self.title, !self.empty, !shut && !self.empty);
             focus_ring(ui, &response, title.shrink(part::XS), look);
-            let count = self.count.map(|count| lay(ui.painter(), &count.to_string(), font(part::TEXT), look.quiet));
+            let count = self.count.map(|count| lay(ui.painter(), &Tongue::of(ui).count(count), font(part::TEXT), look.quiet));
             let kept = count.as_ref().map_or(0.0, |count| count.size().x + part::S);
             let words = lay_in(ui.painter(), self.title, bold(part::TEXT), look.text, end - line.left() - kept - part::XS);
             let (at, wide, cut) = (way.rect(Align2::LEFT_CENTER.anchor_size(line.left_center(), words.size())).min, words.size().x, words.elided);

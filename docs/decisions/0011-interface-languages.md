@@ -1,6 +1,6 @@
 # 0011: Interface languages: English in the app, translated where it is drawn
 
-Status: accepted 2026-12-24, reviewed before it was applied
+Status: accepted 2026-12-24; the sections Values, Numbers and From the right were revised while it was applied
 
 ## Decision
 
@@ -34,24 +34,34 @@ of languages. `app::plain_text` prepares a refusal in this order:
    command and the reason stay apart until they are drawn, through the one row `{command}: {why}`.
 2. The ids of layers and masters in backticks become their names. The backticks stay, so that the template still fits.
 3. `Tongue::message` translates the reason.
-4. The ids of commands in backticks become their names in the language of the window, and a first letter becomes a capital.
+4. The ids of commands in backticks become their names in the language of the window.
 
 A message no template fits is tried in parts: its lines, what `; ` joins, and what stands before and after the first
 `: `. So `{file}: {why}` needs no row. The report leaves out templates with no words of their own, which would catch each
-other's messages.
+other's messages. A message of more than 400 parts shows in English.
+
+A message or a part of it can read like a name of the app: `Bold` is a word of the window, and a style of the font. So
+the plain rows, those of names, count only where the code knows that the text is the app's: for a whole message, and for a
+value whose placeholder says so. For a part found by its `: `, `; ` or commas only `@msg` rows count. Before the first `: ` of the
+status line a name of the app counts, unless the open font has a master, style, axis or glyph of that name.
 
 **Values.** The name of a placeholder says what its value is (`tongue::KINDS`), with exceptions per template:
 
 | Kind | Placeholders such as | Shown |
 |---|---|---|
 | kept | `{name}`, `{glyph}`, `{path}`, `{tag}`, and every one the table does not list | as it is |
-| name | `{command}`, `{label}`, `{what}` | through `Tongue::name` |
+| name | `{command}`, `{what}` | through `Tongue::name` |
 | message | `{why}`, `{error}` | translated in turn |
-| number | `{n}`, `{limit}` | as the region writes numbers |
+| number | `{n}`, `{limit}` | as the region writes numbers; in English as the code writes them |
 | list | `{list}` | each part as a message |
 
-A value in quotes or backticks always stays. A kept value with a `: ` or `; ` in it is a sign of the wrong template: the
+`{label}` and `{title}` are kept, since they are often the name of a style or a file; the templates in which they name
+something of the app are exceptions (`tongue::EXCEPTIONS`). A value in quotes or backticks always stays. A kept value with a `: ` or `; ` in it is a sign of the wrong template: the
 message is then tried in parts. In a right-to-left language each value stands in marks that keep its direction.
+
+**Numbers.** An English window writes `1234` on every computer; every other language writes it as the region of the
+computer does (`tongue::write_numbers`). `Tongue::count` and the count words of `words!` give the same digits. Values one
+works with, such as coordinates and kerning, stay as they are typed.
 
 **Notices** made from a command's reply (`app::notices`) need no comparing: the function that writes the notice takes the
 words, and writes it once in English for the status line and once in the language of the window where it is drawn.
@@ -76,13 +86,17 @@ In a message these are kept values.
 ### What goes back into the app is English
 
 A word of `words!` is translated when a view reads it. A view must not send it back: the `label` of a `command.batch`
-(the undo step), a name given to a new master, the title of a picker, a word compared with another word, an egui `Id`
+(the undo step), a name given to a new master, a word compared with another word, an egui `Id`
 made of a label. These take the English (`SomeWords::english()`, a key, the index). `Tongue` translates the undo step
-where the history draws it.
+where the history draws it. The system's file picker gets its title and the names of its filters translated: it is drawn
+outside the window, and nothing of them comes back.
 
 What the window keeps between frames (what it says, the fault at a field, a note) is the English text or its parts, never
 a translation, so that it follows a change of language. A test runs the window in the test language and looks for its
 brackets in the journal, in undo steps and in parameters.
+
+Three texts are written once and keep the language they were written in: a line a place says itself (`PlaceCx::say`), which
+goes after a few seconds, the message after Match Kerning, and the question about a device in the settings.
 
 ### The control channel
 

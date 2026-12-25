@@ -14,6 +14,7 @@ use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::GroupSide;
 use serde_json::{Value, json};
 
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::kern::groups;
 use crate::places::glyphs::fields::same;
@@ -412,7 +413,7 @@ pub(crate) fn draw_row<'n>(ui: &Ui, view: &View, ink: &Ink, names: impl IntoIter
 fn group_row(ui: &mut Ui, view: &View, ink: &Ink, group: &Group, (at, on): (&'static str, bool)) -> bool {
     let Some(lead) = group.lead() else { return false };
     let name = others(view, group);
-    let count = group.members.len().to_string();
+    let count = Tongue::of(ui).count(group.members.len());
     let paint = |ui: &Ui, rect: Rect| picture(ui, view, ink, lead, (rect, part::STRIP_GLYPH));
     let drawn = |ui: &Ui, room: Rect| draw_others(ui, view, ink, group, room);
     let row = Row::new((at, &group.name), &name).paint(LEAD, &paint).drawn(&drawn).quiet(&count).on(on).plain();

@@ -230,7 +230,7 @@ impl Checks {
                 }
                 let empty = self.empty(cx);
                 if self.shows == Shows::Font && !empty.is_empty() {
-                    let (count, title) = (empty.len().to_string(), words.empty.as_str());
+                    let (count, title) = (Tongue::of(ui).count(empty.len()), words.empty.as_str());
                     let paint = |ui: &Ui, rect: Rect| {
                         kit::mark(ui, rect.left_center(), sign(Severity::Info), "", tint(look, Severity::Info));
                     };
@@ -268,7 +268,7 @@ impl Checks {
         let paint = |ui: &Ui, rect: Rect| {
             kit::mark(ui, rect.left_center(), icon, "", colour);
         };
-        let count = if row.count > 0 { row.count.to_string() } else { String::new() };
+        let count = if row.count > 0 { Tongue::of(ui).count(row.count) } else { String::new() };
         let t = Tongue::of(ui);
         let label = self.label(kind, &t);
         let line = panel::Row::new(("fault", &key), &label).paint(size::icon(), &paint).quiet(&count).icons(icons);

@@ -469,7 +469,7 @@ fn ways(pieces: &[Piece], count: Count) -> Option<Vec<Vec<Flat>>> {
         if next.len().checked_mul(out.len()).is_none_or(|all| all > MAX_WAYS) {
             return None;
         }
-        out = out.iter().flat_map(|before| next.iter().map(|after| [before.as_slice(), after.as_slice()].concat())).collect();
+        out = out.iter().flat_map(|before| next.iter().map(move |after| [before.as_slice(), after.as_slice()].concat())).collect();
     }
     Some(out)
 }
