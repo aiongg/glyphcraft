@@ -124,6 +124,7 @@ craft::ui::words! {
         add_export: "glyphcraftBatch.addExport" = "Add to Export";
         all_instances: "glyphcraftBatch.allInstances" = "All Instances";
         added_export: "glyphcraftBatch.addedExport" = "Added to export";
+        one_master: "glyphcraftBatch.oneMaster" = "One master only";
         kind: "glyphcraftBatch.kind" = "Kind";
         copies: "glyphcraftBatch.copies" = "Copies";
         small_caps: "glyphcraftBatch.smallCaps" = "Small Caps";
@@ -634,7 +635,7 @@ impl Batch {
     }
 
     /// The glyphs the recipe is for, without those switched off; `None` where that is every glyph of the font.
-    pub fn kept(&self, cx: &mut PlaceCx<'_>) -> Option<Vec<String>> {
+    pub fn limited_to(&self, cx: &mut PlaceCx<'_>) -> Option<Vec<String>> {
         if self.who == Who::All && self.turned.values().all(|on| *on) {
             return None;
         }

@@ -64,6 +64,8 @@ pub struct State {
     chosen: Rc<Cell<Option<usize>>>,
     /// What is said once the steps are added.
     added: String,
+    /// The font has more than one master.
+    several: bool,
 }
 
 impl State {
@@ -121,6 +123,9 @@ fn add_row(state: &State, words: &BatchWords) -> MenuRow {
     // Filters change the glyphs the font has: a recipe that makes new ones has no place there.
     let why = if recipe.makes_new() {
         Some(words.new_glyphs.as_str().to_string())
+    } else if recipe.one_weight && state.several {
+        // A filter of an instance reshapes it whatever master its outlines come from.
+        Some(words.one_master.as_str().to_string())
     } else {
         cannot_run(&recipe.steps).map(|step| step.title(words).to_string())
     };
@@ -155,7 +160,7 @@ fn add_to_export(state: &mut State, cx: &mut PlaceCx<'_>) {
     let mut params = Map::new();
     params.insert("instances".into(), json!(instances));
     params.insert("steps".into(), json!(export_steps(&state.batch.recipe().steps, &cx.view.doc.font)));
-    if let Some(names) = state.batch.kept(cx) {
+    if let Some(names) = state.batch.limited_to(cx) {
         params.insert("include".into(), json!(names));
     }
     cx.ask(ADDED, "filter.addToExport", Value::Object(params));
@@ -174,7 +179,7 @@ impl State {
 }
 
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let State { batch, lists, begun, seen, stood, instances, added, .. } = &mut edit.panels.batch;
+    let State { batch, lists, begun, seen, stood, instances, added, several, .. } = &mut edit.panels.batch;
     let words = Env::of(ui).words::<BatchWords>();
     if !is_recent(ui.ctx(), *seen) {
         batch.shown_again();
@@ -186,6 +191,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let styles = cx.view.doc.font.instances.iter().enumerate().filter(|(_, style)| style.kind.is_none());
     *instances = styles.map(|(at, style)| (at, if style.name.is_empty() { format!("#{at}") } else { style.name.clone() })).collect();
     words.added_export.as_str().clone_into(added);
+    *several = cx.view.doc.font.masters.len() > 1;
     let mut recipe = batch.recipe().clone();
     let (going, ready, last) = (batch.progress(), batch.can_go(), batch.report(&cx.view.doc.font));
     let fresh = last.is_some() && batch.take_unseen();

@@ -724,5 +724,10 @@ fn the_font_folder_of_design_apps_is_offered_and_never_made() {
     std::fs::remove_dir(&fonts).unwrap();
     click(&mut t, "Export 3 Files");
     assert_eq!((said(&mut t), fonts.exists()), (json!("No folder"), false));
+    // A folder in it would make it too.
+    enter(&mut t, "Folder", fonts.join("Harbor").to_str().unwrap());
+    wait(&mut t, "Export 3 Files");
+    click(&mut t, "Export 3 Files");
+    assert_eq!((said(&mut t), fonts.exists()), (json!("No folder"), false));
     let _ = std::fs::remove_dir_all(&dir);
 }

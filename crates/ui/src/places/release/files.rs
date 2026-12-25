@@ -778,6 +778,12 @@ fn design_folder(cx: &mut PlaceCx<'_>) -> (Option<String>, bool) {
     (reply.get("folder").and_then(Value::as_str).map(str::to_string), reply.get("exists").and_then(Value::as_bool) == Some(true))
 }
 
+/// Whether `folder` is `outer` or lies in it. Case counts for nothing: on many disks two such paths are one folder.
+fn within(folder: &Path, outer: &Path) -> bool {
+    let parts = |path: &Path| path.components().map(|part| part.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>();
+    parts(folder).starts_with(&parts(outer))
+}
+
 /// The font's own file.
 fn own_file<'c>(cx: &'c mut PlaceCx<'_>) -> Option<Cow<'c, str>> {
     cx.old_window().session.active().and_then(|doc| doc.path.as_deref()).map(Path::to_string_lossy)
@@ -954,7 +960,7 @@ impl Files {
         }
         // An export makes the folders that are missing, and this one is never made.
         if let (Some(design), false) = design_folder(cx)
-            && self.folder.as_deref() == Some(Path::new(&design))
+            && self.folder.as_deref().is_some_and(|folder| within(folder, Path::new(&design)))
         {
             self.type_folder("");
             self.not_a_folder = Some(design);

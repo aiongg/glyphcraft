@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::cmd::export_setup::DesignFontFolder;
 use glyphcraft_engine::{EngineError, Session};
-use glyphcraft_model::{Axis, Font, Instance, Master, PerAxis};
+use glyphcraft_model::{Axis, Component, Font, Instance, Master, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -118,6 +118,28 @@ fn steps_are_kept_as_filters_of_the_instances() {
     assert_eq!((&again["instances"], &again["unchanged"], filters_of(&s, 0).len()), (&json!([]), &json!([0, 1]), 4));
     run(&mut s, "edit.undo", json!({}));
     assert!(filters_of(&s, 0).is_empty() && filters_of(&s, 1).is_empty(), "one undo step");
+}
+
+/// A filter limited to some glyphs runs on drawn outlines: a glyph built from one of them is not among them.
+#[test]
+fn a_glyph_built_from_a_chosen_one_is_named_where_the_step_reshapes_it() {
+    let mut s = thin_bold();
+    s.edit("parts", |font| {
+        for (of, part) in [("c", "a"), ("d", "c")] {
+            for layer in &mut font.glyph_mut(of)?.layers {
+                layer.shapes.push(Shape::Component(Component::new(part, 0.0, 0.0)));
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let corners = json!([{"command": "filter.roundCorners", "params": {"radius": 20}}]);
+    let out = run(&mut s, "filter.addToExport", json!({"instances": [0], "steps": corners, "include": ["a"]}));
+    let warnings = out["warnings"].to_string();
+    assert!(warnings.contains("does not name them: c, d"), "{warnings}");
+    let sides = json!([{"command": "spacing.increaseLeftSidebearing", "params": {"amount": 5}}]);
+    let out = run(&mut s, "filter.addToExport", json!({"instances": [1], "steps": sides, "include": ["a"]}));
+    assert_eq!(out["warnings"], json!([]));
 }
 
 #[test]

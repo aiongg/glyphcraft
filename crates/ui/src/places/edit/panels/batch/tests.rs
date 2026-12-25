@@ -834,7 +834,7 @@ fn the_steps_are_added_to_the_export_of_an_instance() {
     pick_row(&mut t, "Medium");
     t.frames(4);
     let params = &t.app.session.font().unwrap().instances[0].params.0;
-    let filters: Vec<&str> = params.iter().filter(|p| p.name == "Filter").filter_map(|p| p.value.as_str()).collect();
+    let filters: Vec<String> = params.iter().filter(|p| p.name == "Filter").filter_map(|p| p.value.as_str().map(str::to_string)).collect();
     let [filter] = filters.as_slice() else { panic!("{filters:?}: {}", crate::places::testing::said(&mut t)) };
     assert!(filter.starts_with("Transformations;LSB:+10;") && filter.ends_with("include:n,o;"), "{filter}");
     assert_eq!((width(&t, "n", 0), steps(&t)), (n, before + 1));
