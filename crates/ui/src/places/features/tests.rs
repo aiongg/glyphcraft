@@ -618,7 +618,7 @@ fn an_included_file_outside_the_roots_shows_whoever_acted_last() {
     assert!(shown(&mut t));
     let root = folder.join("root");
     std::fs::create_dir_all(&root).unwrap();
-    t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    t.confine(AutomationRoots::new(Some(&root), Some(&root)).unwrap());
     t.by_person();
     t.frames(4);
     assert!(crate::control::act(&mut t.app, |_| current().is_none()), "the person acted last");

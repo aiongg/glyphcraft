@@ -182,7 +182,7 @@ fn a_pressed_button_writes_inside_the_automation_roots() {
     let to_files = CommandRef::with_params("places.go", json!({"place": "release", "page": "files", "folder": dir}));
     t.app.run_now(Msg::Shell(to_files), false).unwrap();
     t.frames(3);
-    t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    t.confine(AutomationRoots::new(Some(&root), Some(&root)).unwrap());
     wait(&mut t, "Export 3 Files");
     click(&mut t, "Export 3 Files");
     click(&mut t, "Export Anyway");
@@ -218,7 +218,7 @@ fn files_the_person_asked_for_are_written_while_a_request_is_carried() {
     t.by_person();
     let write = CommandRef::with_params("places.go", json!({"place": "release", "page": "files", "folder": dir, "write": true}));
     t.app.run_now(Msg::Shell(write), false).unwrap();
-    t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    t.confine(AutomationRoots::new(Some(&root), Some(&root)).unwrap());
     t.ok("ui.move", json!({"x": 5, "y": 5}));
     wait(&mut t, "Files exported: 3");
     assert_eq!(files(&dir).len(), 3);
@@ -243,7 +243,7 @@ fn the_plan_reads_what_the_person_may_read() {
     }
     go(&mut t, json!({"place": "release", "page": "files"}));
     wait(&mut t, "Export 3 Files");
-    t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    t.confine(AutomationRoots::new(Some(&root), Some(&root)).unwrap());
     t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["n"], "value": 600}}));
     t.frames(40);
     wait(&mut t, "Export 3 Files");

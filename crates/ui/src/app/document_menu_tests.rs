@@ -175,7 +175,7 @@ fn open_recent_tells_a_request_of_its_own_files_only() {
         assert_eq!(recent(&mut t).iter().filter(|(label, _)| label.to_string().contains("Same")).count(), if outside { 2 } else { 1 });
         let mut told = Vec::new();
         for folder in ["in", "none"] {
-            t.app.control.roots = AutomationRoots::new(Some(&base.join(folder)), None).unwrap();
+            t.confine(AutomationRoots::new(Some(&base.join(folder)), None).unwrap());
             told.push(recent(&mut t));
         }
         assert!(told[1].iter().all(|(label, _)| !label.to_string().contains("Same")), "{told:?}");

@@ -44,7 +44,7 @@ impl Folders {
 
     pub(super) fn confine(&self, t: &mut TestApp) {
         let root = self.0.join("root");
-        t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+        t.confine(AutomationRoots::new(Some(&root), Some(&root)).unwrap());
     }
 }
 

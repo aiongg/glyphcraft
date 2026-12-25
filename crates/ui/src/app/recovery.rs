@@ -248,7 +248,7 @@ mod tests {
         let mut all = vec![(json!("a"), json!(original.to_string_lossy()))];
         all.extend(never_saved.clone());
         assert_eq!(shown(&mut t), all);
-        t.app.control.roots = file_access::AutomationRoots::new(Some(&inside), Some(&inside)).unwrap();
+        t.confine(file_access::AutomationRoots::new(Some(&inside), Some(&inside)).unwrap());
         assert_eq!(shown(&mut t), never_saved, "the work of a file outside is not named");
         for params in [json!({}), json!({"answer": "recover"}), json!({"answer": "discard"})] {
             let error = t.error("engine.execute", json!({"command": RECOVER, "params": params}));
