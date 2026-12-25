@@ -22,7 +22,7 @@ use glyphcraft_pathops::{intersection, run_with_time_limit};
 use crate::components_opt::SplitGlyphs;
 use crate::outline::{Flavour, Prepared, decomposed, has_open_contour, merged, points};
 use crate::preflight::transformed;
-use crate::{Expansion, Options};
+use crate::{CompileError, Expansion, Options};
 
 /// The yes-or-no parameter that keeps overlapping components as components.
 pub const KEEP_OVERLAPPING_COMPONENTS: &str = "Keep Overlapping Components";
@@ -95,11 +95,13 @@ pub(crate) struct Components<'a> {
     memo: HashMap<usize, Vec<BezPath>>,
     extents: HashMap<usize, Extent>,
     expansion: Expansion,
+    /// The budget did not suffice for a glyph; none is drawn from then on.
+    spent: bool,
 }
 
 impl<'a> Components<'a> {
     pub(crate) fn new(glyphs: &'a [ResolvedGlyph], index: &'a HashMap<&'a str, usize>, decompose: &'a [bool], limit: usize) -> Self {
-        Self { glyphs, index, decompose, memo: HashMap::new(), extents: HashMap::new(), expansion: Expansion::new(limit) }
+        Self { glyphs, index, decompose, memo: HashMap::new(), extents: HashMap::new(), expansion: Expansion::new(limit), spent: false }
     }
 
     /// Whether two components of `g` are close enough to overlap, by their boxes; they are then
@@ -125,19 +127,24 @@ impl<'a> Components<'a> {
         if !close {
             return Some(false);
         }
-        if size > MAX_COMPOSITE_ELEMENTS {
+        if size > MAX_COMPOSITE_ELEMENTS || self.spent {
             return None;
         }
+        self.spent = self.draw(g, size).is_err();
+        (!self.spent).then_some(true)
+    }
+
+    /// Draws the bases of `g`, which draws `size` elements with them.
+    fn draw(&mut self, g: &ResolvedGlyph, size: usize) -> Result<(), CompileError> {
         for c in &g.components {
             if let Some(&j) = self.index.get(c.base.as_str())
                 && !self.memo.contains_key(&j)
             {
-                decomposed(self.glyphs, self.index, self.decompose, j, 0, &mut self.memo, &mut self.expansion).ok()?;
+                decomposed(self.glyphs, self.index, self.decompose, j, 0, &mut self.memo, &mut self.expansion)?;
             }
         }
         // `drawn` makes as many again.
-        self.expansion.take(size, &g.name).ok()?;
-        Some(true)
+        self.expansion.take(size, &g.name)
     }
 
     fn extent(&mut self, j: usize, depth: usize) -> Extent {

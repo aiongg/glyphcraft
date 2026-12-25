@@ -209,8 +209,39 @@ fn joined_glyphs_that_lose_the_instructions_of_their_components_are_named() {
     assert_eq!(named.len(), 1, "{:?}", out.warnings);
     // G is joined from A and B; C is joined from A alone, which has no program.
     assert!(named[0].contains("`G`") && !named[0].contains("`C`"), "{named:?}");
+    // D is contours without B's program whatever becomes of K, which draws it over A.
+    f.glyph_mut("D").unwrap().layers[0].shapes = vec![Shape::Path(Path::rect(300.0, 0.0, 400.0, 100.0)), at("B", 0.0, 0.0)];
+    f.glyph_mut("K").unwrap().layers[0].shapes = vec![at("D", 0.0, 0.0), at("A", 350.0, 50.0)];
+    let out = compile_ttf(&f, &Options::default()).unwrap();
+    assert!(matches!(held(&out, "K"), Simple(_)));
+    assert!(lost(&out).iter().all(|w| w.contains("`G`") && !w.contains("`K`")), "{:?}", out.warnings);
     keep(&mut Arc::make_mut(&mut f.info).params, 1);
     assert!(lost(&compile_ttf(&f, &Options::default()).unwrap()).is_empty());
+}
+
+/// A variable font draws a composite as contours for other reasons, and joins none.
+#[test]
+fn a_variable_font_has_no_joined_glyphs_to_name() {
+    let mut f = font();
+    glyphcraft_hinting::imported::set_imported_program(&mut f.glyph_mut("A").unwrap().layers[0], "SVTCA[0]".into());
+    Arc::make_mut(&mut f.axes).push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+    let mut bold = f.masters[0].clone();
+    (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), vec![1000.0]);
+    let masters = Arc::make_mut(&mut f.masters);
+    masters[0].location = vec![400.0];
+    masters.push(bold);
+    let names: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();
+    for name in names {
+        let mut g = f.glyph_mut(&name).unwrap();
+        let mut l = g.layers[0].clone();
+        (l.id, l.master) = ("m02".into(), "m02".into());
+        g.layers.push(l);
+    }
+    // One component of another size in the second master.
+    f.glyph_mut("E").unwrap().layers[1].shapes[1] = placed("A", [0.5, 0.0, 0.0, 0.5, 300.0, 0.0]);
+    let out = crate::var::compile_variable(&f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap().compiled;
+    assert!(matches!(held(&out, "E"), Simple(_)));
+    assert!(!out.warnings.iter().any(|w| w.contains("were joined into one outline")), "{:?}", out.warnings);
 }
 
 /// Squares that do not overlap, more of them than two components of one glyph may draw for the test.

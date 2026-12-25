@@ -232,7 +232,9 @@ pub(crate) fn prepare_filtered(
                         Some(false) => Drawn::Done(done),
                         Some(true) => Drawn::Meeting(done),
                         None => {
-                            untested.push(&g.name);
+                            if !held.contains(&g.name) {
+                                untested.push(&g.name);
+                            }
                             Drawn::Done(overlapping::marked(&done))
                         }
                     }
