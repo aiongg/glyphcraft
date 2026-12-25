@@ -160,9 +160,11 @@ pub fn pick_knob(app: &mut GlyphCraftApp, pos: Point) -> bool {
 pub fn sync(app: &mut GlyphCraftApp) {
     let target = super::target(&app.session, &app.view);
     crate::canvas::compatibility::sync(app);
+    let document = app.session.active().map(|d| d.id);
+    let drawn_in = std::mem::replace(&mut app.tools.document, document);
     if target != app.tools.target {
         // Another glyph, layer or side: a gesture in progress ends without touching the new one.
-        let _ = app.tools.toolbox.cancel();
+        let left = app.tools.toolbox.cancel();
         app.compat_press = None;
         if app.tools.before.take().is_some() && app.session.interaction().is_some() {
             let _ = app.session.cancel();
@@ -174,6 +176,7 @@ pub fn sync(app: &mut GlyphCraftApp) {
         app.tools.vetted = Selection::new();
         app.tools.image = false;
         app.tools.target = target;
+        finish(app, left, drawn_in != document);
     }
     if app.tools.before.is_some() && app.session.interaction().is_none() {
         // The interaction ended elsewhere: the gesture ends, and the selection is what it was.
@@ -225,6 +228,24 @@ pub fn sync(app: &mut GlyphCraftApp) {
     }
     let base = app.tools.toolbox.base_id();
     app.active_tool.set_tool(base);
+}
+
+/// Adds what leaving finished, such as a contour drawn so far. Its command names the glyph and the layer but not the
+/// document, so it is not run once another one shows.
+fn finish(app: &mut GlyphCraftApp, mut left: Output, elsewhere: bool) {
+    left.actions.retain(|action| matches!(action, Action::Run { .. }));
+    if left.actions.is_empty() {
+        return;
+    }
+    if elsewhere {
+        app.status = glyphcraft_editing::selection::NOT_ADDED.to_string();
+        app.status_failed = true;
+        return;
+    }
+    // It is a tool's work, for the master it was drawn in.
+    let by_tool = std::mem::replace(&mut app.tools.by_tool, true);
+    let _ = apply(app, left);
+    app.tools.by_tool = by_tool;
 }
 
 /// Hands `input` to the toolbox and carries out its answer; the shortcut of a macro or a filter module runs that

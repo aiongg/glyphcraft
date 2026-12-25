@@ -123,6 +123,8 @@ pub struct Tools {
     pub by_tool: bool,
     /// That Backspace works now.
     pub by_key: bool,
+    /// The document the tools were last brought in line with, which what they have open belongs to.
+    document: Option<u64>,
     /// The document revision the selection was last checked against.
     checked: Option<(u64, u64)>,
     /// The selection as the last check left it: another one is looked through for what is locked.
@@ -165,6 +167,7 @@ impl Default for Tools {
             left_out: None,
             by_tool: false,
             by_key: false,
+            document: None,
             checked: None,
             vetted: Selection::new(),
             shown: None,
