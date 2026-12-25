@@ -391,7 +391,14 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
         .glyphs
         .iter()
         .filter(|g| written.as_ref().is_none_or(|names| names.contains(g.name.as_str())))
-        .filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers))
+        // A listed composite of a glyph that goes is written as outlines.
+        .filter(|g| {
+            before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)
+                || written.as_ref().is_some_and(|names| {
+                    let goes = |c: &str| !names.contains(c) && before.glyph(c).is_some();
+                    g.layers.iter().flat_map(|l| &l.shapes).any(|s| matches!(s, Shape::Component(c) if goes(&c.glyph)))
+                })
+        })
         .count();
     if let Some(entries) = table {
         font = keep_listed(font, entries)?;
