@@ -520,7 +520,7 @@ fn at_weight(code: &str, weight: f64) -> String {
     use crate::fea_variable::{FeatureAxes, FeatureAxis, LowerTarget, lower_variable_syntax};
     let range = glyphcraft_model::AxisRange { minimum: 400.0, default: 400.0, maximum: 900.0 };
     let axis = FeatureAxis { tag: "wght".into(), name: "Weight".into(), internal: range, external: range, map: Vec::new() };
-    let axes = FeatureAxes { axes: vec![axis], masters: Vec::new() };
+    let axes = FeatureAxes { axes: vec![axis], masters: Vec::new(), part: None };
     lower_variable_syntax(&static_text(code), &axes, &LowerTarget::Static(vec![weight])).unwrap().text
 }
 

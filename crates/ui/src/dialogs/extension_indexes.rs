@@ -94,7 +94,7 @@ pub fn show(ui: &mut Ui, model: &IndexesModel, new_index: &mut String, sent: &mu
                 IndexState::Unread => words.unread.as_str().to_string(),
                 IndexState::Downloading => words.downloading.as_str().to_string(),
                 IndexState::Entries(n) => counted(&t, &words.entries, usize::try_from(*n).unwrap_or(usize::MAX)),
-                IndexState::Error(e) => t.message(e).into_owned(),
+                IndexState::Error(e) => plain_text::refusal(&t, e, None),
             };
             Text::new(state).shade(Shade::Muted).show(ui);
             let check = Checkbox::new(Bind::given(row.automatic))

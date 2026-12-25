@@ -131,6 +131,11 @@ impl Recipe {
         (self.one_weight || self.takes_one_master()) && !self.takes_every_master()
     }
 
+    /// Whether a step gives glyphs their first sidebearings.
+    pub fn spaces(&self) -> bool {
+        self.steps.iter().any(|step| step.kind == Kind::Space)
+    }
+
     /// Whether a step makes copies impossible: an accent makes the letters themselves.
     pub fn keeps_glyphs(&self) -> bool {
         self.steps.iter().any(|step| matches!(step.kind, Kind::Accent | Kind::Redraw))
@@ -318,7 +323,7 @@ mod tests {
 
     use glyphcraft_model::{Font, Glyph};
 
-    use super::super::steps::{Height, Side};
+    use super::super::steps::{Height, Side, Way};
     use super::*;
 
     #[test]
@@ -400,6 +405,8 @@ mod tests {
 
         assert_eq!(back(&of(&[&shape])), of(&[&shape]));
         assert_eq!(back(&of(&[&shape, &replace])), Recipe { one_weight: false, ..of(&[&shape, &replace]) });
+        let space = Step { b: 7.0, way: Way::Tight, like: vec!["h".into()], white: Some(40.0), ..Step::new(Kind::Space, 12.0) };
+        assert_eq!(back(&of(&[&space])), of(&[&space]));
         assert_eq!(back(&of(&[&accent])), Recipe { one_weight: false, make: Make::Same, ..of(&[&accent]) });
 
         let plain = of(&[&Step::new(Kind::Slant, 7.0)]);

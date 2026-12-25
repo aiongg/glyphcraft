@@ -948,7 +948,56 @@ fn a_picture_gets_its_opacity_in_properties_also_while_it_is_locked() {
         chord(&mut t, "z");
     }
     t.frames(4);
-    assert!(layers(&t)[0].info.image.is_none() && !elements(&mut t).iter().any(|e| e["label"] == "Trace Image\u{2026}"));
+    assert!(layers(&t)[0].info.image.is_none() && !elements(&mut t).iter().any(|e| e["label"] == "Trace"));
+    let _ = std::fs::remove_file(file);
+}
+
+/// The section Trace shows the outline without a step of the font, by the settings, and its button adds it in one step.
+#[test]
+fn a_picture_is_looked_at_as_an_outline_before_it_is_traced() {
+    let mut t = at(LIGHT);
+    let file = picture_in_n(&mut t, "trace");
+    choose(&mut t, "Picture");
+    let shapes = layers(&t)[0].shapes.len();
+    let done = steps(&t);
+    let hold = ColorMode::Solid(LOOK.hold);
+    let line = |s: &egui::Shape| matches!(s, egui::Shape::Path(p) if p.stroke.color == hold && p.stroke.width == super::trace::LINE);
+    let traced = |t: &mut TestApp, wanted: bool| {
+        for _ in 0..200 {
+            t.frames(2);
+            if paint(t).iter().any(line) == wanted {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        false
+    };
+    assert!(traced(&mut t, false), "the section begins folded");
+    tap(&mut t, "Trace");
+    assert!(traced(&mut t, true), "the outline shows");
+    // The picture is of one color, of a darkness of about two thirds.
+    set(&mut t, "Threshold", "0.95");
+    assert!(traced(&mut t, false), "nothing is that dark");
+    let says = |t: &mut TestApp, wanted: bool| {
+        (0..200).any(|_| {
+            t.frames(2);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            elements(t).iter().any(|e| e["label"] == "Trace Image" && e["enabled"] == json!(!wanted))
+        })
+    };
+    assert!(says(&mut t, true), "the button is off while there is nothing to add");
+    set(&mut t, "Threshold", "0.3");
+    assert!(traced(&mut t, true));
+    assert_eq!((layers(&t)[0].shapes.len(), steps(&t)), (shapes, done), "only looked at");
+    tap(&mut t, "Trace Image");
+    assert_eq!((layers(&t)[0].shapes.len(), steps(&t)), (shapes + 1, done + 1));
+    assert!(layers(&t)[0].info.image.is_some(), "the picture stays");
+    tap(&mut t, "Trace");
+    assert!(traced(&mut t, false), "folding takes the outline away");
+    t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
+    t.frames(2);
+    pick_in(&mut t, "Picture", "Trace Image\u{2026}");
+    assert!(t.app.tools.selection.is_empty() && traced(&mut t, true), "the menu opens the section, whatever was selected");
     let _ = std::fs::remove_file(file);
 }
 

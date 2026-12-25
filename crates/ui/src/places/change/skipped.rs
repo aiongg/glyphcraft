@@ -87,6 +87,14 @@ pub enum Stop {
     Unused,
     /// The search ended before it.
     Unsearched,
+    /// It is a mark, which takes no room of its own.
+    NoWidth,
+    /// Its width or both its sidebearings are linked to those of other glyphs.
+    Linked,
+    /// The master has none of the glyphs whose spacing the others follow.
+    NoPattern,
+    /// The master takes its widths from another one.
+    OtherWidths,
 }
 
 impl Stop {
@@ -112,6 +120,10 @@ impl Stop {
             Stop::NoAccent => words.no_accent.as_str(),
             Stop::Unused => words.unused.as_str(),
             Stop::Unsearched => words.unsearched.as_str(),
+            Stop::NoWidth => words.no_width.as_str(),
+            Stop::Linked => words.linked.as_str(),
+            Stop::NoPattern => words.no_pattern.as_str(),
+            Stop::OtherWidths => words.other_widths.as_str(),
         }
     }
 }
@@ -188,14 +200,9 @@ impl Why {
         }
     }
 
-    /// As the window shows it: what a command said in the language of `t`, with a capital.
+    /// As the window shows it: what a command said in the language of `t`.
     fn drawn(&self, t: &Tongue) -> Why {
-        let shown = |text: &str| {
-            let text = plain_text::refusal(t, text, None);
-            let mut rest = text.chars();
-            let first = rest.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-            first + rest.as_str()
-        };
+        let shown = |text: &str| plain_text::refusal(t, text, None);
         match self {
             Why::Told(stop, text) if !text.is_empty() => Why::Told(*stop, shown(text)),
             Why::Said(text) => Why::Said(shown(text)),

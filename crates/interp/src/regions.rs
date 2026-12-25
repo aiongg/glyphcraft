@@ -525,7 +525,7 @@ impl Designspace {
                 Keep::Point(p) => self.pinned.push((a.font_axis, p)),
                 Keep::Span { design: (lo, def, hi), user: (ulo, udef, uhi) } => {
                     let (lo, hi) = (end_at_origin(lo, o), end_at_origin(hi, o));
-                    let default = user_default(&a.map, o, [(ulo, lo), (uhi, hi)], Some(udef).filter(|_| same(o, def)));
+                    let default = user_default(&a.map, o, [(ulo, lo), (uhi, hi)], same(o, def).then_some(udef));
                     // A part inside a flat piece of the map has one design value, so nothing varies between its ends.
                     let (ulo, uhi) = if same(lo, hi) { (default, default) } else { (ulo, uhi) };
                     a.internal = glyphcraft_model::AxisRange { minimum: lo, default: o, maximum: hi };
@@ -537,7 +537,7 @@ impl Designspace {
                     if o != a.internal.default && !same(a.internal.minimum, a.internal.maximum) {
                         let (lo, hi) = (end_at_origin(a.internal.minimum, o), end_at_origin(a.internal.maximum, o));
                         // A master nearly where the origin stood takes its place, and its user value.
-                        let stated = Some(a.external.default).filter(|_| same(o, a.internal.default));
+                        let stated = same(o, a.internal.default).then_some(a.external.default);
                         let default = user_default(&a.map, o, [(a.external.minimum, lo), (a.external.maximum, hi)], stated);
                         a.internal = glyphcraft_model::AxisRange { minimum: lo, default: o, maximum: hi };
                         a.external.default = default;

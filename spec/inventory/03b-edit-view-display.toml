@@ -3461,7 +3461,7 @@ milestone = "M14"
 summary = "Exporting OTFs into /Library/Application Support/Adobe/Fonts (created by hand if absent) makes them available at once in Adobe apps only, bypassing the system font cache and showing all positioning features and the style menu order. Each export overwrites the previous file; the apps may need one restart the first time the folder is used."
 ref = "Edit View › Previewing & Testing › Previewing in Adobe Applications"
 status = "handbook"
-notes = "Moved from M12 to M14 by the M12 planning pass: testing advice that belongs with Test Install and the export destination (export.testInstall, M14), not with the command-line tools; docs/plans/M12.md § 7, question 2."
+notes = "Moved from M12 to M14 by the M12 planning pass: testing advice that belongs with Test Install and the export destination (export.testInstall, M14), not with the command-line tools; docs/plans/M12.md § 7, question 2. Built: `file.designAppsFontFolder` names the folder, and the chevron of the Folder field in Export offers it where it exists; it is not created. The folder on macOS and on Windows comes from public documentation that is not current; to check on a Mac: that an app of the vendor reads fonts from there, and that a person without administrator rights can write into it."
 
 [[behavior]]
 id = "proofing.webfontPreview"

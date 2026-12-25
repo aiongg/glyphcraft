@@ -169,8 +169,9 @@ pub trait ActiveTool: CanvasTool {
     /// tool's own, something else has the pointer (a ruler a guide is pulled out of), and the tool hears nothing.
     fn set_button_down(&mut self, _down: bool) {}
 
-    /// The arrows pressed since the last pass, first to last. craft hands on one nudge a pass, and a slow pass has several.
-    fn set_arrows(&mut self, _presses: Vec<(glyphcraft_tools::Key, glyphcraft_tools::Modifiers)>) {}
+    /// The keys pressed since the last pass that [`tools::bridge::presses`] gives, first to last. craft hands on one nudge
+    /// a pass, and a slow pass has several; Enter, Escape and the deletes come from it without the modifiers of the press.
+    fn set_presses(&mut self, _presses: Vec<(glyphcraft_tools::Key, glyphcraft_tools::Modifiers)>) {}
 
     /// Whether Escape came, since the last call, for what has the pointer instead of the tool. craft gives a key the
     /// canvas has to its tool alone, so the tool hands it on.
@@ -274,7 +275,7 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
     tool.set_covered(!overlay::open_popups(ui.ctx()).is_empty());
     tool.set_cursor(props.tools.cursor);
     tool.set_button_down(ui.input(|i| i.pointer.any_down() || i.pointer.any_released()));
-    tool.set_arrows(ui.input(|i| tools::bridge::arrows(&i.raw.events)));
+    tool.set_presses(ui.input(|i| tools::bridge::presses(&i.raw.events)));
     let mut reply = None;
     let extent = scroll_bars::extent(document, text::text_rect(text, top, glyph.map_or(0.0, |g| g.descender)), top).filter(|_| !props.in_place);
     let mut scrolled = None;

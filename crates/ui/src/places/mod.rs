@@ -154,6 +154,11 @@ pub trait Place {
         let _ = (ui, cx);
     }
 
+    /// Told in every pass, before the middle is drawn: whether the right pane shows. In a narrow window an open one may not.
+    fn right_shows(&mut self, shows: bool) {
+        let _ = shows;
+    }
+
     /// The least width of a right pane that is one panel: it has the whole height, scrolls by itself and can have a bottom
     /// row ([`kit::panel::body_and_foot`]). `None` for a pane the window scrolls.
     fn right_panel(&self) -> Option<f32> {
@@ -299,6 +304,13 @@ pub trait Place {
     fn copy_text(&mut self, takes: bool, cx: &mut PlaceCx<'_>) -> Option<Option<String>> {
         let _ = (takes, cx);
         None
+    }
+
+    /// Copy, Cut, Paste or Delete (`id`) was asked for with nothing named. `true` when the place holds something else
+    /// than a drawing or a text that the command is about, such as a kerning pair: it has done what there is to do.
+    fn edit_held(&mut self, id: &str, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (id, cx);
+        false
     }
 
     /// Whether Paste goes to the caret of a text ([`Place::paste_text`]).

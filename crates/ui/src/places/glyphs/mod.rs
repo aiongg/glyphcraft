@@ -62,6 +62,7 @@ use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
 use crate::app::carry::{NO_GLYPH, Names};
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 
 craft::ui::words! {
@@ -292,6 +293,8 @@ pub struct Glyphs {
     focus_find: bool,
     /// The left pane with the search field showed in the last pass.
     left_showed: bool,
+    /// Properties shows in this pass.
+    right_shows: bool,
     /// The search field has the keyboard, and Enter was pressed in it in this pass.
     in_find: bool,
     enter_find: bool,
@@ -349,6 +352,7 @@ impl Default for Glyphs {
             dialog: false,
             focus_find: false,
             left_showed: false,
+            right_shows: false,
             in_find: false,
             enter_find: false,
             run: None,
@@ -557,6 +561,11 @@ impl Glyphs {
         }
     }
 
+    /// Whether Enter adds the chosen letters, for which Properties has a button too. The sign of the search need not be chosen.
+    fn adds_chosen(&self) -> bool {
+        !self.in_find || self.sought_lacks().is_some_and(|wish| matches!(self.picked.as_slice(), [name] if *name == wish.name))
+    }
+
     /// What Enter adds where the keyboard is: over the letters the chosen ones, when the font lacks them all, and in the
     /// search field the sign it has ([`Glyphs::open_found`]). In any other field (`typing`) Enter adds nothing.
     fn says_adds(&mut self, typing: bool, cx: &mut PlaceCx<'_>, words: &GlyphsWords) -> Option<String> {
@@ -602,7 +611,7 @@ impl Glyphs {
         };
         // Such as a feature that does not lead to the new joined forms, or what a save in the font's format leaves out.
         if let Some(warning) = crate::app::notices::written(&cx.app.tongue, None, "glyph.addGlyphs", reply) {
-            line = format!("{line}. {warning}");
+            line = format!("{line}. {}", plain_text::notice(&cx.app.tongue, &warning, Some(&cx.view.doc.font)));
         }
         cx.say_undo(line);
     }
@@ -1319,7 +1328,8 @@ impl Place for Glyphs {
         self.adds_held = !up && (self.adds_held || pressed.zip(self.adds_at).is_some_and(|(at, button)| button.contains(at)));
         if !self.adds_held || self.enter_adds.is_none() {
             self.adds_found = self.in_find;
-            self.enter_adds = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
+            let says = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
+            self.enter_adds = says.filter(|_| !(self.right_shows && self.adds_chosen()));
         }
         let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale, unmatched: &unmatched };
         let whole = ui.available_rect_before_wrap();
@@ -1355,6 +1365,10 @@ impl Place for Glyphs {
         }
         self.letter_menu(ui, canvas, cx, &words);
         self.table_menus(ui, canvas, cx, &words, &kinds);
+    }
+
+    fn right_shows(&mut self, shows: bool) {
+        self.right_shows = shows;
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
@@ -1574,7 +1588,13 @@ impl Place for Glyphs {
                 if name != typed
                     && let Some(words) = &self.words
                 {
-                    cx.say(fill(&fill(words.usual_name.as_str(), "name", name), "typed", typed));
+                    let usual = fill(&fill(words.usual_name.as_str(), "name", name), "typed", typed);
+                    // This stands in the place of the command's own notice.
+                    let said = match cx.app.notice("glyph.rename", reply) {
+                        Some(told) => format!("{usual} · {}", told.shown),
+                        None => usual,
+                    };
+                    cx.say(said);
                 }
             }
             "made" => {

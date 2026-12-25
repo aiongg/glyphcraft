@@ -12,7 +12,8 @@ use std::sync::Arc;
 
 use egui::{Color32, Painter, pos2};
 pub use glyphcraft_engine::features::registry::{default_on, optional};
-use glyphcraft_model::{Features, Font};
+use glyphcraft_model::feature_text::{noted_names, written_name};
+use glyphcraft_model::{Features, Font, Snippet};
 use glyphcraft_textlayout::preview::{self, PreviewText};
 use glyphcraft_textlayout::shaping::FeatureSetting;
 use glyphcraft_textlayout::{Layout, Placed, PreviewShaper, Text, shape_line_with, tag};
@@ -53,15 +54,31 @@ pub fn name_in<'a>(t: &'a Tongue, tag: &'a str) -> Cow<'a, str> {
     if name == tag { Cow::Borrowed(tag) } else { t.name(name) }
 }
 
-/// The name `tag` was given in this font.
-pub fn own_name<'a>(doc: &'a Doc, tag: &str) -> Option<&'a str> {
-    let own = doc.font.features.features.iter().filter(|entry| entry.name.trim() == tag).filter_map(|entry| entry.labels.first());
-    own.map(|label| label.value.trim()).find(|name| !name.is_empty())
+/// The name `tag` was given in this font: a label, else for a set or a variant the name its notes or its code give it, as
+/// the compiler reads them.
+pub fn own_name<'a>(doc: &'a Doc, tag: &str) -> Option<Cow<'a, str>> {
+    named_in(&doc.font.features.features, tag)
+}
+
+fn named_in<'a>(features: &'a [Snippet], tag: &str) -> Option<Cow<'a, str>> {
+    let all = || features.iter().filter(|entry| entry.name.trim() == tag);
+    // The compiler leaves turned-off code out. A feature with nothing turned on still has its name in its own panel.
+    let on = all().any(|entry| !entry.disabled);
+    let entries = || all().filter(move |entry| entry.disabled != on);
+    let label = entries().filter_map(|entry| entry.labels.first()).map(|label| label.value.trim()).find(|name| !name.is_empty());
+    if let Some(label) = label {
+        return Some(Cow::Borrowed(label));
+    }
+    if !(tag.starts_with("ss") || tag.starts_with("cv")) {
+        return None;
+    }
+    let noted = |entry: &Snippet| entry.labels.is_empty().then(|| written_name(&noted_names(&entry.notes).0.join("\n"))).flatten();
+    entries().find_map(|entry| noted(entry).or_else(|| written_name(&entry.code))).map(Cow::Owned)
 }
 
 /// What a feature is called in this font: the name it was given there, else [`name`].
 pub fn title(doc: &Doc, tag: &str) -> String {
-    own_name(doc, tag).unwrap_or_else(|| name(tag)).to_string()
+    own_name(doc, tag).map_or_else(|| name(tag).to_string(), Cow::into_owned)
 }
 
 /// [`title`] in the language of `t`: a name the font gives stays.
@@ -104,6 +121,7 @@ pub struct Effects {
     tried: Option<Tried>,
     /// The letters the rules of a feature take, as words, for the code they were read from and the order, which says what
     /// character each glyph is.
+    #[allow(clippy::type_complexity)]
     letters: Option<(Arc<Features>, Rc<Order>, HashMap<String, String>)>,
 }
 
@@ -347,6 +365,18 @@ mod tests {
     fn placed(glyph: Option<&str>) -> Placed {
         let glyph = glyph.map(Arc::from);
         Placed { glyph, x: 0.0, y: 0.0, advance: 0.0, offset: 0.0, kern: 0.0, line: 0, extra: Vec::new(), cursive: false }
+    }
+
+    #[test]
+    fn a_turned_off_entry_names_a_feature_only_when_none_is_on() {
+        let entry = |name: &str, disabled| {
+            let code = format!("featureNames {{ name \"{name}\"; }};");
+            Snippet { name: "ss01".into(), code, disabled, ..Snippet::default() }
+        };
+        let plain = Snippet { name: "ss01".into(), code: "sub a by a.ss01;".into(), ..Snippet::default() };
+        assert_eq!(named_in(&[entry("Off", true), entry("On", false)], "ss01").as_deref(), Some("On"));
+        assert_eq!(named_in(&[entry("Off", true), plain], "ss01"), None);
+        assert_eq!(named_in(&[entry("Off", true)], "ss01").as_deref(), Some("Off"));
     }
 
     /// A ligature stands at its first letter and leaves the others empty.

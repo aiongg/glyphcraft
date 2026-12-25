@@ -286,7 +286,7 @@ pub fn view(ui: &mut Ui, st: &DebuggerState, sent: &mut Vec<Msg>) {
 fn status_line(words: &DebuggerWords, t: &Tongue, r: &Value) -> String {
     let step = r.get("step").and_then(Value::as_u64).unwrap_or(0).to_string();
     if let Some(e) = r.get("error").and_then(Value::as_str) {
-        return words.failed.fill(&[("step", step.as_str()), ("error", &t.message(e))]).to_string();
+        return words.failed.fill(&[("step", step.as_str()), ("error", &plain_text::reason(t, e, None))]).to_string();
     }
     if r.get("hinting") == Some(&Value::Bool(false)) {
         return words.hinting_off.as_str().to_string();

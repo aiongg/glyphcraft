@@ -166,6 +166,8 @@ struct Laid {
     /// The master whose widths the rows are made from, and the em they are scaled by.
     start: Option<String>,
     em: u64,
+    /// The language the titles are in ([`Tongue::generation`]).
+    tongue: Option<u64>,
 }
 
 /// Whether every letter of `new` takes the room it took in `old`: `wide` says of an advance at the master the rows are
@@ -244,7 +246,7 @@ impl Letters {
         let line = ui.allocate_space(vec2(width, part::field())).1.shrink2(vec2(part::SIDE, 0.0));
         self.sets(ui, line, view, &words);
         ui.add_space(gap::S);
-        self.lay_out(view, width, &words, caption.is_some());
+        self.lay_out(view, width, &words, caption.is_some(), Tongue::of(ui).generation());
         if self.held.as_ref() != Some(held) {
             self.held = Some(Arc::clone(held));
             self.reveal.get_or_insert_with(|| Arc::clone(held));
@@ -428,7 +430,8 @@ impl Letters {
         }
     }
 
-    fn lay_out(&mut self, view: &View, width: f32, words: &LetterWords, captions: bool) {
+    /// `tongue`: the language of `words`.
+    fn lay_out(&mut self, view: &View, width: f32, words: &LetterWords, captions: bool, tongue: Option<u64>) {
         let marked = matches!(self.set, Set::Mark(_));
         // The advance as drawn at the weight the font starts from: reading it costs no outline, and the rows stay
         // where they are when the weight changes.
@@ -443,6 +446,7 @@ impl Letters {
             size: self.letter().to_bits(),
             start: start.clone(),
             em: view.em().to_bits(),
+            tongue,
         };
         let (scale, past) = self.measure;
         let as_wide = self.of.as_ref().is_some_and(|(font, _)| same_room(font, &view.doc.font, start.as_deref(), |w| w as f32 * scale > past));

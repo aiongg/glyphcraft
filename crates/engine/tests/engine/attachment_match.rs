@@ -159,8 +159,8 @@ fn cap_settings_find_the_cap_on_the_same_nodes() {
     let bottom = caps(&s, "black")[0].clone();
 
     for (id, params) in [
-        ("capComponent.setFit", json!({"fit": true})),
-        ("capComponent.setAlignment", json!({"mode": "both"})),
+        ("capComponent.setFit", json!({"fit": false})),
+        ("capComponent.setAlignment", json!({"mode": "right"})),
         ("capComponent.setGlyph", json!({"cap": "_cap.dot"})),
         ("capComponent.setScale", json!({"scaleX": 50})),
         ("capComponent.setScale", json!({"flip": "vertical"})),
@@ -173,7 +173,7 @@ fn cap_settings_find_the_cap_on_the_same_nodes() {
     }
     let (thin, black) = (caps(&s, "thin")[0].clone(), caps(&s, "black")[1].clone());
     for c in [&thin, &black] {
-        assert_eq!((c.name.as_str(), c.fit, c.alignment, c.scale.x), ("_cap.dot", true, CornerAlignment::Both, 0.5));
+        assert_eq!((c.name.as_str(), c.fit, c.alignment, c.scale.x), ("_cap.dot", false, CornerAlignment::Right, 0.5));
     }
     // Each layer's own vertical scale is flipped.
     assert_eq!((thin.scale.y, black.scale.y), (-1.0, -2.0));
@@ -201,7 +201,6 @@ fn mirroring_flips_corners_and_caps_together_and_twice_restores_them() {
     run(&mut s, "cornerComponent.add", json!({"glyph": "h", "points": [[0, 0]], "corner": "_corner.one", "matchLayers": true}));
     run(&mut s, "capComponent.add", json!({"glyph": "h", "points": [[0, 2], [0, 3]], "cap": "_cap.flag", "matchLayers": true}));
     run(&mut s, "capComponent.setScale", json!({"glyph": "h", "caps": [1], "scaleX": 150, "matchLayers": true}));
-    run(&mut s, "capComponent.setFit", json!({"glyph": "h", "caps": [1], "fit": true, "matchLayers": true}));
     let before = [hints(&s, "thin"), hints(&s, "black")];
     let drawn = s.font().unwrap().outline("h", "thin").unwrap();
     let steps = undo_steps(&s);

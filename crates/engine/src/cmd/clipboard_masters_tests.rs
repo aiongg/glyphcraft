@@ -1,9 +1,12 @@
 //! Cut, Copy and Paste for all masters over the states a glyph and a font can be in.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use glyphcraft_model::{Alignment, Anchor, Axis, AxisRule, Background, Component, Glyph, Guide, Layer, Node, NodeKind, Path, PerAxis, Shape};
+use glyphcraft_model::{
+    Alignment, Anchor, Axis, AxisRule, Background, Component, Glyph, Guide, Layer, Node, NodeId, NodeKind, Path, PerAxis, Shape, ShapeId,
+};
 use serde_json::{Value, json};
 
 use super::super::node::differs;
@@ -69,9 +72,21 @@ fn glyph(s: &Session, name: &str) -> Arc<Glyph> {
     Arc::clone(s.font().unwrap().glyph(name).unwrap())
 }
 
-/// What stands on each layer, whatever its order.
+/// Each shape of a layer and each node in it has an id that no other has there.
+fn has_own_ids(layer: &Layer) -> bool {
+    let shapes: HashSet<ShapeId> = layer.shapes.iter().map(Shape::id).filter(|id| !id.is_none()).collect();
+    let paths = layer.shapes.iter().filter_map(|shape| if let Shape::Path(path) = shape { Some(path) } else { None });
+    let all: Vec<NodeId> = paths.flat_map(|path| path.nodes.iter().map(|node| node.id)).collect();
+    let nodes: HashSet<NodeId> = all.iter().copied().filter(|id| !id.is_none()).collect();
+    (shapes.len(), nodes.len()) == (layer.shapes.len(), all.len())
+}
+
+/// What stands on each layer, whatever its order and its ids: what is pasted is something new.
 fn drawn(glyph: &Glyph) -> Vec<(String, Vec<String>)> {
     let on = |layer: &Layer| {
+        assert!(has_own_ids(layer), "{layer:?}");
+        let mut layer = layer.clone();
+        layer.forget_ids();
         let mut parts: Vec<String> = layer.shapes.iter().map(|shape| format!("{shape:?}")).collect();
         parts.extend(layer.anchors.iter().map(|anchor| format!("{anchor:?}")));
         parts.sort();
@@ -82,6 +97,7 @@ fn drawn(glyph: &Glyph) -> Vec<(String, Vec<String>)> {
 
 /// The nodes of the path at `shape` of each layer.
 fn nodes(glyph: &Glyph, shape: usize) -> Vec<Vec<(f64, f64)>> {
+    assert!(glyph.layers.iter().all(has_own_ids), "{glyph:?}");
     let of = |layer: &Layer| match layer.shapes.get(shape) {
         Some(Shape::Path(path)) => path.nodes.iter().map(|n| (n.x, n.y)).collect(),
         _ => Vec::new(),

@@ -230,9 +230,11 @@ fn rename_source(
         }
     }
     let renames: Vec<(String, String)> = names.iter().filter_map(|n| after.get(n).filter(|t| *t != n).map(|t| (n.clone(), t.clone()))).collect();
+    let files = crate::include_files::texts(&font, Some(path), &crate::include_files::IncludeTexts::default());
     // No Update runs on the file, so automatic entries are rewritten too.
-    let report =
-        super::rename_code::glyphs(p.command(), &mut font, &renames, Scope::All, |font| Ok(glyphcraft_model::rename_glyphs(font, &renames)?))?;
+    let report = super::rename_code::glyphs(p.command(), &mut font, &renames, Scope::All, &files, |font| {
+        Ok(glyphcraft_model::rename_glyphs(font, &renames)?)
+    })?;
     if update_unicodes && let Some(g) = &goadb {
         for e in g.entries.iter().filter(|e| !e.code_points.is_empty()) {
             let Some(name) = renamed_to(e, reverse, &after) else { continue };

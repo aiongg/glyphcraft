@@ -40,30 +40,41 @@ const MAX_TAGS: usize = 100;
 /// How far a set stands in for each folder it is in.
 const INDENT: f32 = 12.0;
 
-/// The letters `names` in `rect`, a list from where one begins to read, in the weight the font starts from, whatever weight
-/// one holds.
+/// The letters `names` in `rect`, at the side where one begins to read, in the weight the font starts from, whatever weight
+/// one holds. They keep their order in a window that reads from the right, as text of the font does.
 fn letters(ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, names: &[Arc<str>]) {
     let look = Look::of(ui);
     let view = cx.view.at(cx.view.doc.start);
     let scale = SAMPLE / (view.em() as f32).max(1.0);
     let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
-    let way = Way::of(rect);
-    let mut at = rect.left();
+    let mut taken = 0.0;
+    let mut placed = Vec::new();
     for name in names.iter().filter(|name| view.doc.font.glyph(name).is_some()) {
-        if !cell::stands(&view, name) {
-            let wide = cell::width(&clip, look, &view, name, SAMPLE, scale).min((rect.right() - at).max(0.0));
-            cell::pale(&clip, look, &view, name, way.rect(Rect::from_min_size(pos2(at, rect.top()), vec2(wide, rect.height()))));
-            at += wide.max(4.0);
-            continue;
-        }
-        let letter = view.shown(name).0;
-        // A mark without a width stands left of its origin.
-        let back = letter.bounds.map_or(0.0, |b| b.x0.min(0.0)) as f32 * scale;
-        let wide = (letter.width as f32 * scale - back).max(4.0);
-        let left = way.rect(Rect::from_x_y_ranges(at..=at + wide, rect.y_range())).left();
-        cx.ink.letter(&clip, &letter, pos2(left - back, rect.center().y + SAMPLE * 0.3), scale, look.text);
-        at += wide;
+        let letter = cell::stands(&view, name).then(|| view.shown(name).0);
+        let wide = match &letter {
+            // A mark without a width stands left of its origin.
+            Some(letter) => letter.width as f32 * scale - before(letter.bounds.map(|b| b.x0), scale),
+            None => cell::width(&clip, look, &view, name, SAMPLE, scale).min((rect.width() - taken).max(0.0)),
+        };
+        placed.push((name, letter, taken, wide));
+        taken += wide.max(4.0);
     }
+    let start = Way::of(rect).rect(Rect::from_min_size(rect.min, vec2(taken.min(rect.width()), rect.height()))).left();
+    for (name, letter, at, wide) in placed {
+        let left = start + at;
+        match letter {
+            Some(letter) => {
+                let back = before(letter.bounds.map(|b| b.x0), scale);
+                cx.ink.letter(&clip, &letter, pos2(left - back, rect.center().y + SAMPLE * 0.3), scale, look.text);
+            }
+            None => cell::pale(&clip, look, &view, name, Rect::from_min_size(pos2(left, rect.top()), vec2(wide, rect.height()))),
+        }
+    }
+}
+
+/// How far a letter whose drawing begins at `x0` reaches to the left of its origin: 0 or less.
+fn before(x0: Option<f64>, scale: f32) -> f32 {
+    x0.map_or(0.0, |x0| x0.min(0.0)) as f32 * scale
 }
 
 /// How much of a list is drawn, drawn under its row where something is still to do or nothing is.

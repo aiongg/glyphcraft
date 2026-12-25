@@ -25,6 +25,7 @@ use super::reading::reads;
 use super::values::{self, Alone, Pair};
 use super::wide::{At, Wide, at_of};
 use super::{Kern, KernToolWords, Target, fill, pair_of, show};
+use crate::app::plain_text;
 use crate::places::kit::panel::{self, Button, Choice, HeadIcon, List, Section, Segment};
 use crate::places::kit::{self, Icon, Way, number, press_on, say};
 use crate::places::release::parts;
@@ -385,7 +386,9 @@ impl Kern {
                 return self.gap_rows(ui, cx, (view, held), &shown, words);
             }
             let said = match scope {
-                _ if !whole => cx.app.tongue.message(self.sheet.wide.failure().filter(|_| scope == Scope::Font).unwrap_or_default()).into_owned(),
+                _ if !whole => {
+                    plain_text::refusal(&cx.app.tongue, self.sheet.wide.failure().filter(|_| scope == Scope::Font).unwrap_or_default(), None)
+                }
                 _ if looked_at == 0 => words.no_pairs.as_str().to_string(),
                 _ if self.sheet.shows == Shows::Far => own.none_far.as_str().to_string(),
                 Scope::Line => own.none_in_line.as_str().to_string(),

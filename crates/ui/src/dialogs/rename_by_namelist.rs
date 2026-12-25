@@ -236,7 +236,7 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
         let _ = Table::<String>::new(words.renames.clone(), columns).max_rows(LIST_ROWS).striped(true).show_items(ui, &source, &mut |from, icx| {
             let Some(r) = renames.iter().find(|r| r.from == *from) else { return ListRow::new(from.clone()) };
             let mut list_row =
-                ListRow::new(r.from.clone()).cells(icx.cells()).cell(TO, r.to.clone()).cell(PROBLEM, t.message(&r.problem).into_owned());
+                ListRow::new(r.from.clone()).cells(icx.cells()).cell(TO, r.to.clone()).cell(PROBLEM, plain_text::refusal(&t, &r.problem, None));
             // A rename that cannot be made: its old and new names are muted beside the problem.
             if !r.problem.is_empty() {
                 list_row = list_row.cell_muted(TO);

@@ -172,7 +172,7 @@ fn condition_set(conditions: &[Condition], axes: &[Tag]) -> ConditionSet {
 }
 
 /// What orders feature variation records: each condition's axis index and range.
-fn condition_key(set: &ConditionSet) -> Vec<(u16, i16, i16)> {
+pub(crate) fn condition_key(set: &ConditionSet) -> Vec<(u16, i16, i16)> {
     set.conditions
         .iter()
         .map(|c| match &**c {

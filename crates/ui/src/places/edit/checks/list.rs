@@ -12,6 +12,7 @@ use glyphcraft_model::Font;
 use super::found::{About, Kind, Letter};
 use super::plain::PlainWords;
 use super::{Act, Answer, At, Checks, ChecksWords, Shows, dents, found, now, tint};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::controls::focus_ring;
@@ -205,7 +206,7 @@ impl Checks {
     fn body(&self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &ChecksWords, list: &List, acts: &mut Vec<Act>) {
         let look = Look::of(ui);
         if let Some(why) = failure(if self.shows == Shows::Files { &self.files } else { &self.whole }) {
-            panel::banner(ui, Icon::Fault, &Tongue::of(ui).message(why), Vec::new());
+            panel::banner(ui, Icon::Fault, &plain_text::refusal(&Tongue::of(ui), why, None), Vec::new());
         }
         ui.add_space(part::M);
         Section::bare(ui, "checks.list", |ui| {

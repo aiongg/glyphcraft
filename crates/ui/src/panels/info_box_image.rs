@@ -28,6 +28,7 @@ use serde_json::json;
 use super::widgets;
 use crate::app::Msg;
 pub use crate::app::models::image_box::ImageBox;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::icons;
 
@@ -96,7 +97,7 @@ pub fn view(ui: &mut Ui, b: &ImageBox, sent: &mut Vec<Msg>) {
                 }
             });
             if let Some(problem) = &b.problem {
-                Text::new(Tongue::of(ui).message(problem).into_owned()).tone(Tone::Warn).show(ui);
+                Text::new(plain_text::refusal(&Tongue::of(ui), problem, None)).tone(Tone::Warn).show(ui);
             }
         });
     });

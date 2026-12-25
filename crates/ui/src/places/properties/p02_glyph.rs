@@ -4,6 +4,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`spacing`] | the sides and the width, and what they follow |
+//! | [`tall`] | the height and the vertical origin, in the same section |
 //! | [`parts`] | components and anchors |
 //! | [`facts`] | name, Unicode values, category, script, label, tags, export; Advanced; the note |
 //! | [`kin`] | the glyphs built from it, and the similar ones |
@@ -15,6 +16,7 @@ pub(crate) mod facts;
 pub(crate) mod kin;
 pub(crate) mod parts;
 pub(crate) mod spacing;
+mod tall;
 #[cfg(test)]
 mod tests;
 
@@ -28,6 +30,7 @@ use glyphcraft_engine::components::placed::{At, Opens, copy_at, opens};
 use glyphcraft_model::{Glyph, Layer};
 use serde_json::{Value, json};
 
+use super::alternate::Alternate;
 use super::ligature::Ligature;
 use super::p28_groups::{Groups, Went, picture};
 use super::{Of, Thing};
@@ -110,6 +113,10 @@ craft::ui::words! {
         left: "glyphcraftGlyphForm.left" = "Left sidebearing";
         width: "glyphcraftGlyphForm.width" = "Advance width";
         right: "glyphcraftGlyphForm.right" = "Right sidebearing";
+        /// The advance of a glyph in a line from top to bottom, and how far below the ascender it begins.
+        height: "glyphcraftGlyphForm.height" = "Height";
+        vertical_origin: "glyphcraftGlyphForm.verticalOrigin" = "Vertical origin";
+        reset_vertical: "glyphcraftGlyphForm.resetVertical" = "Reset Height and Vertical Origin";
         /// The glyphs built from this one; `using` is what their list is called in Glyphs.
         used_in: "glyphcraftGlyphForm.usedIn" = "Used in";
         using: template "glyphcraftGlyphForm.using" = "Glyphs using {glyph}";
@@ -287,6 +294,7 @@ pub(super) struct OneGlyph {
     pub(super) facts: facts::Facts,
     kin: kin::Kin,
     ligature: Ligature,
+    alternate: Alternate,
 }
 
 impl OneGlyph {
@@ -312,6 +320,7 @@ impl OneGlyph {
         what(ui, Kind::Paint(&paint), name, &code, Vec::new());
 
         let mut way = self.ligature.of_glyph(ui, cx, name, of.canvas.as_deref_mut());
+        way = self.alternate.of_glyph(ui, cx, name, of.canvas.as_deref_mut()).or(way);
         self.spacing.section(ui, cx, &names, &to);
         match self.groups.section(ui, cx, &names) {
             Some(Went::Glyph(member)) => way = Some(Way::Member(Arc::clone(name), member)),

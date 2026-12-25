@@ -2106,7 +2106,7 @@ status = "inferred"
 own = true
 guesses = [
   "A copy is named after its original with ` copy`, then ` copy 2`; where the style name is a property, its default language is renamed, and another language that says the same goes along.",
-  "A stated name of the copy that an export would build itself becomes the one it builds for the copy's name; every other name and the file name stay, with a warning that names them.",
+  "A stated name of the copy that an export would build itself becomes the one it builds for the copy's name; another full name, PostScript name, unique identifier or file name gets the ending of the copy's name. Another family or style name stays, with a warning that lists the style names among them.",
   "A copy of a style with a Link Style or a styleMapFamilyNames field comes without them, and is bold only when its own name says Bold: with them its family would have two bolds. Duplicating a linked bold in the running app would settle it.",
 ]
 
@@ -3391,6 +3391,7 @@ status = "inferred"
 notes = "fileFormatVersion 4 is accepted only where M1's writer supports it, else refused with a message. M7 plan § 4: M7.3."
 guesses = [
   "Grid spacing is accepted from 0 to 10000, subdivision from 1 to 1000 and the keyboard increments above 0 up to 10000, and a value equal to the current one (stated or default) is not stored; typing the ends of each range in the reference app settles them.",
+  "Another format version gives the family and each instance the name an export takes, with a warning, where the file states two and that version has one place; switching a font with a Family Name and another familyNames text to version 2 or 4 in the reference app settles it.",
 ]
 
 [[behavior]]

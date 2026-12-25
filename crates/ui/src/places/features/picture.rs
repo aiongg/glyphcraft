@@ -84,7 +84,7 @@ impl Pen<'_> {
         }
         let more = set.count.saturating_sub(set.glyphs.len().min(few));
         if more > 0 {
-            end += self.words(&format!("+{more}"), end + CLOSE, y) + CLOSE;
+            end += CLOSE + self.words(&format!("+{more}"), end + CLOSE, y) + CLOSE;
         }
         (end - CLOSE - x).max(0.0)
     }

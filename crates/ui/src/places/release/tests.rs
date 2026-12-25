@@ -8,11 +8,12 @@ use std::time::Duration;
 
 use craft::host::{Host, Picked, ScriptedFiles};
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::cmd::export_setup::DesignFontFolder;
 use glyphcraft_engine::file_access::AutomationRoots;
 use serde_json::json;
 
 use crate::app::{APP, Msg};
-use crate::places::testing::{drag, element, enter, found, go, key, rect, started, steps};
+use crate::places::testing::{drag, element, enter, found, go, key, pick_row, rect, said, started, steps};
 use crate::shell::dock::PanelId;
 use crate::testing::TestApp;
 
@@ -608,13 +609,13 @@ fn an_axis_that_turns_back_stops_the_variable_font_and_a_style_there_is_warned_o
     export(&mut t, &dir);
     wait(&mut t, "Export 4 of 5 Files");
     assert!(there(&mut t, "Stops the Export") && there(&mut t, "HarborVF.ttf"));
-    assert!(there(&mut t, "the last master on the Weight axis stands at"));
+    assert!(there(&mut t, "The last master on the Weight axis stands at"));
     assert!(there(&mut t, "Far: beyond the masters on Weight"));
     click(&mut t, "Export 4 of 5 Files");
     click(&mut t, "Export Anyway");
     wait(&mut t, "Files exported: 4");
     assert!(!files(&dir).contains(&"HarborVF.ttf".to_string()));
-    assert!(there(&mut t, "instance `Far` lies outside the masters"), "a warning a screen reader finds");
+    assert!(there(&mut t, "Instance “Far” lies outside the masters"), "a warning a screen reader finds");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -633,7 +634,7 @@ fn a_code_on_two_letters_leads_to_each_of_them() {
         })
         .unwrap();
     export(&mut t, &dir);
-    let cause = "U+006E is mapped to both `n` and `o`";
+    let cause = "U+006E is mapped to both “n” and “o”";
     wait(&mut t, cause);
     assert!(there(&mut t, "Stops the Export") && there(&mut t, "HarborVF.ttf") && there(&mut t, "Harbor-Medium.ttf"));
     for letter in ["o", "n"] {
@@ -661,5 +662,88 @@ fn an_old_result_says_it_is_checked_again_and_a_press_waits_for_the_new_one() {
     wait(&mut t, "Export Anyway");
     click(&mut t, "Export Anyway");
     wait(&mut t, "Files exported: 3");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The element called exactly `name` with the role `role` that stands lowest: the panel has a format and a row of one name,
+/// and a field and its chevron.
+fn lowest(t: &mut TestApp, name: &str, role: &str) -> (String, egui::Pos2) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let of = |e: &serde_json::Value| {
+        let [x0, y0, x1, y1]: [f32; 4] = serde_json::from_value(e["rect"].clone()).ok()?;
+        Some((e["id"].as_str()?.to_string(), egui::pos2((x0 + x1) / 2.0, (y0 + y1) / 2.0)))
+    };
+    let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name && e["role"] == role);
+    let lowest = named.filter_map(of).max_by(|a, b| a.1.y.total_cmp(&b.1.y));
+    lowest.unwrap_or_else(|| panic!("no {role} `{name}` in {all}"))
+}
+
+/// The gear shows while the pointer is on the row of the variable font.
+fn press_gear(t: &mut TestApp) {
+    let row = lowest(t, "Variable font", "button").1;
+    t.ok("ui.move", json!({"x": row.x, "y": row.y}));
+    t.frames(3);
+    click(t, "Variable Font Settings");
+}
+
+#[test]
+fn the_gear_unfolds_the_settings_of_the_variable_font_and_they_reach_its_file() {
+    let dir = folder("settings");
+    let mut t = harbor();
+    export(&mut t, &dir);
+    wait(&mut t, "Export 3 Files");
+    assert!(!there(&mut t, "File name"));
+    press_gear(&mut t);
+    let before = steps(&t);
+    enter(&mut t, "File name", "Harbor-Var");
+    click(&mut t, "CFF2");
+    assert_eq!(steps(&t), before + 1, "the name is kept in the font, the outlines are of the export");
+    press_gear(&mut t);
+    assert!(!there(&mut t, "File name"));
+    wait(&mut t, "Export 3 Files");
+    click(&mut t, "Export 3 Files");
+    click(&mut t, "Export Anyway");
+    wait(&mut t, "Files exported: 3");
+    assert_eq!(files(&dir), ["Harbor-Medium.ttf", "Harbor-Medium.woff2", "Harbor-Var.otf"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn with_several_variable_fonts_the_outlines_stand_once_below_their_rows() {
+    let dir = folder("several");
+    let mut t = harbor();
+    export(&mut t, &dir);
+    wait(&mut t, "Export 3 Files");
+    assert!(!there(&mut t, "CFF2"), "folded away with the one setting");
+    for name in ["Upright", "Slanted"] {
+        t.ok("engine.execute", json!({"command": "font.instance.addVariableFontSetting", "params": {"name": name}}));
+    }
+    t.frames(6);
+    assert!(there(&mut t, "CFF2") && !there(&mut t, "File name"), "once, with no gear pressed");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_font_folder_of_design_apps_is_offered_and_never_made() {
+    let dir = folder("design");
+    let fonts = dir.join("Fonts");
+    std::fs::create_dir_all(&fonts).unwrap();
+    let mut t = harbor();
+    t.app.session.slot_mut::<DesignFontFolder>().0 = Some(fonts.clone());
+    go(&mut t, json!({"place": "release"}));
+    let chevron = lowest(&mut t, "Folder", "button").0;
+    t.ok("ui.click", json!({"element": chevron}));
+    t.frames(4);
+    pick_row(&mut t, fonts.to_str().unwrap());
+    wait(&mut t, "Export 3 Files");
+    std::fs::remove_dir(&fonts).unwrap();
+    click(&mut t, "Export 3 Files");
+    assert_eq!((said(&mut t), fonts.exists()), (json!("No folder"), false));
+    // A folder in it would make it too.
+    enter(&mut t, "Folder", fonts.join("Harbor").to_str().unwrap());
+    wait(&mut t, "Export 3 Files");
+    click(&mut t, "Export 3 Files");
+    assert_eq!((said(&mut t), fonts.exists()), (json!("No folder"), false));
+    assert!(!there(&mut t, "Export Anyway"), "refused before anything is asked");
     let _ = std::fs::remove_dir_all(&dir);
 }

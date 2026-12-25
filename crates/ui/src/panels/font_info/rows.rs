@@ -32,8 +32,8 @@ use serde_json::{Map, Value as Json, json};
 use super::FontInfoWords;
 use super::param_value::{self, Edit};
 use crate::app::Msg;
-use crate::app::models::font_exports::sentence;
 use crate::app::models::font_info::{Editor, FieldWarning, RowDialog, RowMark, RowModel, RowSort};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::icons;
 use crate::shell::font_info::{COPY_ROWS, CUT_ROWS, DELETE_ROWS, InfoDialog, PASTE_ROWS, RowKey, Target, open_params, select_rows};
@@ -75,7 +75,7 @@ pub fn section_with(ui: &mut Ui, salt: &str, title: Label, plus: Label, mut cont
 /// The warnings of `list` that belong under the field `field`, one line each.
 pub fn warnings(ui: &mut Ui, list: &[FieldWarning], field: &str) {
     for warning in list.iter().filter(|w| w.field == field) {
-        Text::new(sentence(&Tongue::of(ui).message(&warning.message))).tone(Tone::Warn).show(ui);
+        Text::new(plain_text::refusal(&Tongue::of(ui), &warning.message, None)).tone(Tone::Warn).show(ui);
     }
 }
 
@@ -170,7 +170,7 @@ pub fn rows(ui: &mut Ui, rows: &[RowModel], target: &Target, masters: &[(String,
             sent.extend(commands(target, row, &action));
         }
         for warning in &row.warnings {
-            Text::new(sentence(&Tongue::of(ui).message(warning))).tone(Tone::Warn).show(ui);
+            Text::new(plain_text::refusal(&Tongue::of(ui), warning, None)).tone(Tone::Warn).show(ui);
         }
         // A run that only measures shows nothing to click.
         if !ui.is_sizing_pass() {

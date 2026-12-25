@@ -18,6 +18,7 @@ use super::language::{self, Languages};
 use super::picture::With;
 use super::trial::{Trials, Want, warnings};
 use super::words::RuleWords;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::follow::Then;
 use crate::places::kit::panel::{Button, IconButton, MenuRow, context_menu};
@@ -690,7 +691,7 @@ impl Rules {
         let warned = self.warnings_of(rule);
         for warning in warned {
             ui.add_space(part::XS);
-            paragraph(ui, &cx.app.tongue.message(warning), look.warn);
+            paragraph(ui, &plain_text::refusal(&cx.app.tongue, warning, None), look.warn);
         }
         if let Some(mends) = rule.idle {
             // A warning that names the rules says it already.
