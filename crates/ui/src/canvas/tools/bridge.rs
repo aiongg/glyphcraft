@@ -157,8 +157,8 @@ pub struct ToolBridge {
     pressed: bool,
     /// Escape came while something else had the pointer.
     escaped: bool,
-    /// The arrows pressed in this pass.
-    arrows: Vec<(Key, Modifiers)>,
+    /// The keys pressed in this pass that [`presses`] gives.
+    presses: Vec<(Key, Modifiers)>,
 }
 
 /// An arrow, Delete or Backspace as the tools know it, with its modifiers as [`key_mods`] gives them.
@@ -172,16 +172,29 @@ pub fn tool_key(key: egui::Key, m: egui::Modifiers) -> Option<(Key, Modifiers)> 
         egui::Key::Backspace => Key::Backspace,
         _ => return None,
     };
-    Some((key, Modifiers { shift: m.shift, alt: m.alt, cmd: m.command, ctrl: cfg!(target_os = "macos") && m.ctrl }))
+    Some((key, event_mods(m)))
 }
 
-/// The presses of arrows among `events`, as [`tool_key`] gives them.
-pub fn arrows(events: &[egui::Event]) -> Vec<(Key, Modifiers)> {
+/// The modifiers of a key event as [`key_mods`] gives them.
+fn event_mods(m: egui::Modifiers) -> Modifiers {
+    Modifiers { shift: m.shift, alt: m.alt, cmd: m.command, ctrl: cfg!(target_os = "macos") && m.ctrl }
+}
+
+/// The presses of arrows, Delete, Backspace, Enter and Escape among `events`, each with the modifiers it came with.
+pub fn presses(events: &[egui::Event]) -> Vec<(Key, Modifiers)> {
     let press = |event: &egui::Event| {
         let egui::Event::Key { key, pressed: true, modifiers, .. } = event else { return None };
-        tool_key(*key, *modifiers).filter(|(key, _)| !matches!(key, Key::Delete | Key::Backspace))
+        match key {
+            egui::Key::Enter => Some((Key::Return, event_mods(*modifiers))),
+            egui::Key::Escape => Some((Key::Escape, event_mods(*modifiers))),
+            _ => tool_key(*key, *modifiers),
+        }
     };
     events.iter().filter_map(press).collect()
+}
+
+fn is_arrow(key: Key) -> bool {
+    matches!(key, Key::Left | Key::Right | Key::Up | Key::Down)
 }
 
 /// Modifiers of a pointer event. Off the Mac, Control is the command key and also counts as `ctrl`, which suspends
@@ -217,6 +230,12 @@ impl ToolBridge {
         let mods = pointer_mods(pointer.mods);
         self.mods = Some(mods);
         self.post(ToolInput::Pointer(PointerEvent { kind, pos, mods }));
+    }
+
+    /// The modifiers `key` was pressed with in this pass. craft tells those at the end of the pass, when a quick press
+    /// has let go of them already; `now` counts only where the press is not known.
+    fn pressed_with(&self, key: Key, now: Mods) -> Modifiers {
+        self.presses.iter().rev().find(|(pressed, _)| *pressed == key).map_or_else(|| key_mods(now), |(_, mods)| *mods)
     }
 
     fn key(&mut self, key: Key, mods: Modifiers, pressed: bool) {
@@ -295,7 +314,13 @@ impl CanvasTool for ToolBridge {
         if self.covered && matches!(key, ToolKey::Cancel) {
             return false;
         }
-        let mods = key_mods(cx.mods);
+        let mods = match key {
+            ToolKey::Delete { forward, .. } => self.pressed_with(if *forward { Key::Delete } else { Key::Backspace }, cx.mods),
+            ToolKey::Submit => self.pressed_with(Key::Return, cx.mods),
+            ToolKey::Cancel => self.pressed_with(Key::Escape, cx.mods),
+            ToolKey::Kept(chord) => key_mods(chord.mods),
+            _ => key_mods(cx.mods),
+        };
         if deletes && self.aside {
             self.deleted |= !(mods.shift || mods.alt || mods.cmd || mods.ctrl);
             return true;
@@ -311,7 +336,8 @@ impl CanvasTool for ToolBridge {
                 } else {
                     Key::Down
                 };
-                let pressed = std::mem::take(&mut self.arrows);
+                let (pressed, others): (Vec<_>, Vec<_>) = self.presses.drain(..).partition(|(key, _)| is_arrow(*key));
+                self.presses = others;
                 if pressed.is_empty() {
                     self.key(arrow, key_mods(*mods), true);
                 }
@@ -327,7 +353,7 @@ impl CanvasTool for ToolBridge {
                 if k == Key::Space {
                     self.space = true;
                 }
-                self.key(k, key_mods(chord.mods), true);
+                self.key(k, mods, true);
             }
             _ => return false,
         }
@@ -399,8 +425,8 @@ impl ActiveTool for ToolBridge {
         self.pressed &= down;
     }
 
-    fn set_arrows(&mut self, presses: Vec<(Key, Modifiers)>) {
-        self.arrows = presses;
+    fn set_presses(&mut self, presses: Vec<(Key, Modifiers)>) {
+        self.presses = presses;
     }
 
     fn take_escape(&mut self) -> bool {
