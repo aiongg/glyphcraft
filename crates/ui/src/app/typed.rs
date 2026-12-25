@@ -19,6 +19,8 @@
 //!   code it began from. Over newer code it is refused; the person may put it there all the same ([`put`]).
 //! - What a field reported before it saw that its text was given goes on from the text that was given ([`Given`]): while
 //!   a save waits, whole passes of typing wait behind it.
+//! - A request gives no text, since the person may be in the middle of a word ([`only_typed`]). Its Close and Quit are
+//!   refused unless they discard, and then name what was lost; its Save writes the font as it is and names what is missing.
 //! - A refused text becomes the base its field goes on from, with the reason beside it. It is given again by the next Save
 //!   or when it is typed on. One whose entry is gone, or whose field does not show, is listed over the code.
 
@@ -29,6 +31,7 @@ use std::borrow::Cow;
 use craft::ui::runtime::commands::CommandRef;
 use egui::Id;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::held_texts::HeldText;
 use glyphcraft_engine::include_files::File;
 use glyphcraft_model::{Features, Snippet};
 use serde_json::json;
@@ -346,6 +349,7 @@ fn waits(app: &GlyphCraftApp) -> bool {
 
 const GONE: &str = "the font has no such entry any more";
 const AGAIN: &str = "its entry was taken out of the font and put back meanwhile";
+const ONLY_TYPED: &str = "it is typed in the window and not in its font yet";
 const CHANGED: &str = "its code was changed meanwhile";
 
 /// Whether another entry of the group of `draft` has its name and its code, or its code alone, as the text began.
@@ -539,16 +543,17 @@ pub(super) fn discard(app: &mut GlyphCraftApp, id: u64) {
     app.view_changed();
 }
 
+/// Whether the entry of `draft` has its very code.
+fn is_there(session: &Session, draft: &FeatureDraft) -> bool {
+    let doc = session.documents().iter().find(|doc| doc.id == draft.document && !draft.gone);
+    doc.and_then(|doc| draft.key.snippet(&doc.font.features)).is_some_and(|entry| entry.code == draft.code)
+}
+
 /// An entry got new code: a draft that says the same is in the font.
 pub(super) fn settled(app: &mut GlyphCraftApp) {
     relocate(app);
-    let documents = app.session.documents();
-    let has = |draft: &FeatureDraft| {
-        let doc = documents.iter().find(|doc| doc.id == draft.document && !draft.gone);
-        doc.and_then(|doc| draft.key.snippet(&doc.font.features)).is_some_and(|entry| entry.code == draft.code)
-    };
     let drafts = std::mem::take(&mut app.view.font_info.features.drafts);
-    let (there, held): (Vec<FeatureDraft>, Vec<FeatureDraft>) = drafts.into_iter().partition(has);
+    let (there, held): (Vec<FeatureDraft>, Vec<FeatureDraft>) = drafts.into_iter().partition(|draft| is_there(&app.session, draft));
     app.view.font_info.features.drafts = held;
     for draft in &there {
         note_given(app, draft);
@@ -597,6 +602,30 @@ pub(super) fn keep(app: &mut GlyphCraftApp, of: Option<u64>) -> Vec<Unkept> {
         unkept.extend(give(app, id));
     }
     unkept
+}
+
+/// The texts that no document has, each once. Unlike [`keep`] it gives none.
+pub(super) fn only_typed(app: &mut GlyphCraftApp) -> Vec<Unkept> {
+    relocate(app);
+    let session = &app.session;
+    let why = |refused: &Option<String>| refused.clone().unwrap_or_else(|| ONLY_TYPED.into());
+    let files = app.view.typed_files.list.iter().filter(|text| is_open(session, text.document));
+    let files = files.map(|text| Unkept::file(session, text, why(&text.refused)));
+    let drafts = app.view.font_info.features.drafts.iter().filter(|draft| !is_there(session, draft));
+    let drafts = drafts.map(|draft| Unkept::entry(session, draft, why(&draft.refused)));
+    let mut texts: Vec<Unkept> = Vec::new();
+    for text in files.chain(drafts) {
+        // Two fields may hold texts of one file.
+        if !texts.iter().any(|t| t.document == text.document && t.of == text.of) {
+            texts.push(text);
+        }
+    }
+    texts
+}
+
+/// [`only_typed`] for the engine, whose commands answer a request with it.
+pub(super) fn held(app: &mut GlyphCraftApp) -> Vec<HeldText> {
+    only_typed(app).into_iter().map(|text| HeldText { document: text.document, name: text.name }).collect()
 }
 
 /// Before a person's `command` saves or closes the document `of`, or every one: [`keep`]. Whether it has to wait, because

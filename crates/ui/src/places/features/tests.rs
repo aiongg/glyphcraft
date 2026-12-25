@@ -10,7 +10,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Snippet;
 use serde_json::{Value, json};
 
-use crate::app::{Msg, ViewMsg};
+use crate::app::{GlyphCraftApp, Msg, ViewMsg};
 use crate::places::testing::{drag, element, enter, font, go, key, masters, press, rect, started, steps, typed_at_the_start};
 use crate::shell::font_info_tabs::FeatureDraft;
 use crate::testing::TestApp;
@@ -810,7 +810,7 @@ fn quitting_with_discard_says_that_a_refused_text_is_asked_about() {
         type_in_code(&mut t, "# typed");
         from_elsewhere(&mut t, "ss01", "sub h by o;");
         let quit = Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true})));
-        let error = t.app.run_request(quit).unwrap_err();
+        let error = t.app.run_now(quit, false).unwrap_err();
         assert!(error.contains("ss01") && error.contains("window.fileQuestion"), "{error}");
         assert!(!t.app.closing.quitting());
         assert_eq!((&question(&t)["kind"], held(&t).len()), (&json!("typed"), 1), "nothing is lost before the answer");
@@ -832,9 +832,65 @@ fn quitting_with_too_many_questions_open_says_that_they_come_first() {
     for _ in 0..crate::app::file_questions::MAX_WAITING {
         t.app.view.file_questions.ask_for_test(false, doc);
     }
-    let error = t.app.run_request(Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true})))).unwrap_err();
+    let error = t.app.run_now(Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true}))), false).unwrap_err();
     assert!(error.contains("ss01") && error.contains("Too many questions"), "{error}");
     assert_eq!((t.app.closing.quitting(), held(&t).len()), (false, 1));
+}
+
+/// For a request, a text that is only typed is unsaved work: Close and Quit are refused with its name, or name what they threw
+/// away. A save leaves it in the field and says so.
+#[test]
+fn a_request_never_loses_what_is_only_typed_without_saying_so() {
+    let cases = [("file.save", false), ("file.close", false), ("file.close", true), ("app.quit", false), ("app.quit", true)];
+    for (command, discard) in cases {
+        for (typed, changed) in [(false, false), (false, true), (true, false), (true, true)] {
+            let case = format!("{command}, discard: {discard}, typed: {typed}, changed: {changed}");
+            let mut t = feature("ss01", "sub n by o;");
+            let path = saved_as("request");
+            t.app.session.execute("file.saveAs", &json!({"path": path})).unwrap();
+            if typed {
+                type_in_code(&mut t, "# typed");
+            }
+            if changed {
+                t.app.session.execute("font.info.set", &json!({"values": {"familyName": "Harbor"}})).unwrap();
+            }
+            assert_eq!(t.app.session.active().unwrap().modified(), changed, "{case}");
+            let params = if discard { json!({"discard": true}) } else { json!({}) };
+            let reply = t.app.run_request(GlyphCraftApp::route(CommandRef::with_params(command, params)));
+            let names = if typed { json!(["ss01"]) } else { Value::Null };
+            let there = !t.app.session.documents().is_empty();
+            let gone = if command == "app.quit" { t.app.closing.quitting() } else { !there };
+            if command == "file.save" {
+                assert_eq!((&reply.unwrap()["stillTyped"], held(&t).len(), gone), (&names, usize::from(typed), false), "{case}");
+                let mut saved = Session::new();
+                saved.execute("file.open", &json!({"path": path})).unwrap();
+                assert!(!saved.font().unwrap().features.features[0].code.contains("# typed"), "{case}");
+            } else if discard || !typed && !changed {
+                assert_eq!((&reply.unwrap()["discardedTyped"], held(&t).len(), gone), (&names, 0, true), "{case}");
+            } else {
+                let error = reply.unwrap_err();
+                assert_eq!((error.contains("ss01"), error.contains("unsaved changes")), (typed, changed), "{case}: {error}");
+                assert_eq!((held(&t).len(), gone), (usize::from(typed), false), "{case}");
+            }
+            if there {
+                assert!(!code(&t).contains("# typed"), "{case}: a request gives the font no text");
+            }
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// A script may have given the font the very text.
+#[test]
+fn a_typed_text_that_the_font_has_already_is_not_told_as_missing() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed");
+    let same = t.app.view.font_info.features.drafts[0].code.clone();
+    t.app.session.execute("font.features.setCode", &json!({"kind": "feature", "name": "ss01", "code": same})).unwrap();
+    let path = saved_as("request-same");
+    let reply = t.app.run_request(Msg::run("file.saveAs", json!({"path": path}))).unwrap();
+    assert!(reply.get("stillTyped").is_none(), "{reply}");
+    let _ = std::fs::remove_file(&path);
 }
 
 /// Without `discard` the typed text of a saved font is asked about.

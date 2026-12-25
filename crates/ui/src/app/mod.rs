@@ -855,14 +855,15 @@ impl GlyphCraftApp {
                 let font_before = of_masters.as_ref().and(before.as_ref()).map(|(_, font)| Arc::clone(font));
                 crate::canvas::tools::apply::follow(self);
                 let work = if origin == Origin::Control { self.control.work.take() } else { None };
-                let result = match work {
-                    Some(work) => glyphcraft_engine::work::with(work.token, work.report, || self.session.execute(&command.id, &params)),
-                    None => self.session.execute(&command.id, &params),
-                };
+                let held = if origin == Origin::Control { typed::held(self) } else { Vec::new() };
+                let result = self.session.with_held_texts(held.clone(), |session| match work {
+                    Some(work) => glyphcraft_engine::work::with(work.token, work.report, || session.execute(&command.id, &params)),
+                    None => session.execute(&command.id, &params),
+                });
                 let result = match result {
                     // Another program wrote the same again: there is nothing to ask about.
                     Err(e) if crate::dialogs::changed_on_disk::only_touched(self, &command.id, &params, &e.to_string()) => {
-                        self.session.execute(&command.id, &params)
+                        self.session.with_held_texts(held, |session| session.execute(&command.id, &params))
                     }
                     other => other,
                 };
@@ -1010,7 +1011,9 @@ impl GlyphCraftApp {
                 }
                 // Shell commands change view state, which the projection reads.
                 self.view_revision += 1;
-                crate::shell::commands::run(self, &command).map(|()| Value::Null)
+                let given_up = if origin == Origin::Control && command.id == "app.quit" { close::without_typed(self, &command)? } else { Vec::new() };
+                crate::shell::commands::run(self, &command)?;
+                Ok(if given_up.is_empty() { Value::Null } else { json!({ "discardedTyped": given_up }) })
             }
             Msg::Preview(step) => crate::canvas::tools::apply::preview(self, step).map(|()| Value::Null),
             Msg::Tool(input) => timing::time("tool", || crate::canvas::tools::apply::input(self, input)).pop().map_or(Ok(Value::Null), Err),
