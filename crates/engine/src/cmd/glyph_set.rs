@@ -56,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Glyphs…",
             ["Glyph"],
             Some("Cmd+Shift+G"),
-            "{text: string, onExisting?: \"ask\" | \"replace\" | \"keep\" | \"cancel\" (default keep), keepNames?: bool (default false), joins?: bool (default false)} adds a glyph for every item of the text, items separated by spaces, tabs or line breaks: a glyph name (a legacy or production name becomes the nice name, unless the font uses custom naming or `keepNames` is true: then a name, uniXXXX among them, stays as typed and still gets its code point), a single character, uniXXXX or uXXXXX, or a range first:last of two such items (code points Unicode does not assign are left out; at most 65,536 code points per range), or a recipe: component=glyph, base+mark=glyph or base+base=glyph builds the glyph after `=` from the components named before it, marks aligned to their base by anchors (at most 4,096 bytes and 64 components; the components may be glyphs the same text adds). New glyphs get the code points the glyph data gives their names and their place in the default sort order; a new glyph the glyph data describes as a composite is built from its components when the font has all of them, and stays empty otherwise. Names already in the font: keep leaves them; replace makes each a fresh empty glyph in its place (a recipe's glyph is rebuilt from the recipe) and skips locked glyphs; ask and cancel change nothing when there are any. Invalid names and recipes that cannot be built are listed in `skipped`. A glyph built from components also gets bitmaps referring to its parts' in every strike that has them all, as glyph.createComposite gives them. With `joins`, the features init, medi, med2, fina, fin2 and fin3 lead to the added joined forms of the font's letters (`beh-ar.init`), in the same undo step: a feature the font lacks or generates is generated, one written by hand gets a rule where it does not change the letter yet; a feature that refuses is named in `warnings`. Text at most 512 KB, 65,535 items → {added: [names], replaced: [names], existing: [names], skipped: [{item, glyph? (a locked one), reason}], composed: [names built from components], notComposed: [{glyph, reason}], warnings?: [string]}",
+            "{text: string, onExisting?: \"ask\" | \"replace\" | \"keep\" | \"cancel\" (default keep), keepNames?: bool (default false), joins?: bool (default false), ligatures?: bool (default false)} adds a glyph for every item of the text, items separated by spaces, tabs or line breaks: a glyph name (a legacy or production name becomes the nice name, unless the font uses custom naming or `keepNames` is true: then a name, uniXXXX among them, stays as typed and still gets its code point), a single character, uniXXXX or uXXXXX, or a range first:last of two such items (code points Unicode does not assign are left out; at most 65,536 code points per range), or a recipe: component=glyph, base+mark=glyph or base+base=glyph builds the glyph after `=` from the components named before it, marks aligned to their base by anchors (at most 4,096 bytes and 64 components; the components may be glyphs the same text adds). New glyphs get the code points the glyph data gives their names and their place in the default sort order; a new glyph the glyph data describes as a composite is built from its components when the font has all of them, and stays empty otherwise. Names already in the font: keep leaves them; replace makes each a fresh empty glyph in its place (a recipe's glyph is rebuilt from the recipe) and skips locked glyphs; ask and cancel change nothing when there are any. Invalid names and recipes that cannot be built are listed in `skipped`. A glyph built from components also gets bitmaps referring to its parts' in every strike that has them all, as glyph.createComposite gives them. With `joins`, the features init, medi, med2, fina, fin2 and fin3 lead to the added joined forms of the font's letters (`beh-ar.init`), in the same undo step: a feature the font lacks or generates is generated, one written by hand gets a rule where it does not change the letter yet; a feature that refuses is named in `warnings`. With `ligatures`, the same holds for the added glyphs whose names join letters of the font (`t_t.liga`), in the feature the name says; `offByDefault` names those that programs show only when somebody turns their feature on. Text at most 512 KB, 65,535 items → {added: [names], replaced: [names], existing: [names], skipped: [{item, glyph? (a locked one), reason}], composed: [names built from components], notComposed: [{glyph, reason}], offByDefault?: [names] (with ligatures), warnings?: [string]}",
             has_doc,
             add_glyphs
         ),
@@ -245,12 +245,20 @@ fn add_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     replaced.extend(replaced_by_recipe);
     let mut warnings = super::bitmap_region::reference_composites(&mut next, &composed);
     let joins = p.bool_or("joins", false)?;
-    let refused = s.one_step("Add Glyphs", |s| {
+    let ligatures = p.bool_or("ligatures", false)?;
+    let (hidden, refused) = s.one_step("Add Glyphs", |s| {
         s.edit("Add Glyphs", |f| {
             *f = next;
             Ok(())
         })?;
-        Ok(if joins { super::joined_forms::lead_to(s, &added) } else { Vec::new() })
+        let mut refused = if joins { super::joined_forms::lead_to(s, &added) } else { Vec::new() };
+        let mut hidden = Vec::new();
+        if ligatures {
+            let (off, more) = super::ligature::lead_to(s, &p, &added)?;
+            hidden = off;
+            refused.extend(more);
+        }
+        Ok((hidden, refused))
     })?;
     warnings.extend(refused);
     let mut out = json!({
@@ -261,6 +269,9 @@ fn add_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         "composed": composed,
         "notComposed": not_composed,
     });
+    if let (true, Some(out)) = (ligatures, out.as_object_mut()) {
+        out.insert("offByDefault".into(), json!(hidden));
+    }
     warn(&mut out, warnings);
     Ok(out)
 }

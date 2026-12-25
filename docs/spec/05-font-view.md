@@ -549,7 +549,7 @@ custom files again.
 |---|---|---|---|
 | Glyph → Remove Glyph | Cmd+Delete | | |
 | Glyph → Duplicate Glyph | Cmd+D | | |
-| Glyph → Make an Alternate | | | |
+| Glyph → Make Alternate | | | |
 | Glyph → Update Glyph Info | | | |
 | Glyph → Update Metrics | Cmd+Ctrl+M | ✓ | |
 | Glyph → Transform Metrics | | | |

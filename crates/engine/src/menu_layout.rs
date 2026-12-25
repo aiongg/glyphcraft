@@ -185,6 +185,7 @@ const GLYPH: &[Entry] = &[
     Row("glyph.addGlyphs"),
     Row("glyph.duplicateGlyph"),
     Row("glyph.makeAlternate"),
+    Row("glyph.makeLigature"),
     Row("glyph.removeGlyph"),
     Line,
     Row("glyph.updateGlyphInfo"),
