@@ -424,7 +424,10 @@ mod tests {
             let map = fixture.by_label("Designspace map").expect("the map").rect;
             let from = Frame::new(&shown.borrow(), map, (0, 1)).unwrap().pos(&[900.0, 100.0]).unwrap();
             fixture.drag_hold_at(from, Vec2::new(-60.0, 20.0));
-            let at = app.session.font().unwrap().masters.iter().position(|m| m.location == goes).unwrap();
+            let at = {
+                let font = app.session.font().unwrap();
+                font.masters.iter().position(|m| *m.location.in_order(&font.axes) == goes).unwrap()
+            };
             app.run_now(Msg::run("font.master.remove", json!({"masters": [at]})), false).unwrap();
             app.drain();
             *shown.borrow_mut() = model(&app);

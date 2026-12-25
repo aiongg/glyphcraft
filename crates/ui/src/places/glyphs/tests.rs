@@ -597,6 +597,22 @@ fn renamed_letters_stay_chosen() {
     assert_eq!(sides(&t, "o.new", 0).0, 45.0);
 }
 
+/// Not what was chosen before it: the letter is still there, only its name is another.
+#[test]
+fn undo_and_redo_of_a_rename_keep_the_letter_chosen() {
+    let mut t = glyphs();
+    key(&mut t, "ArrowRight", json!({}));
+    t.frames(3);
+    assert_eq!(chosen(&t), ["o"]);
+    t.ok("engine.execute", json!({"command": "glyph.rename", "params": {"glyph": "o", "newName": "o.new"}}));
+    t.frames(3);
+    for (step, name) in [("edit.undo", "o"), ("edit.redo", "o.new"), ("edit.undo", "o")] {
+        t.ok("ui.menu.invoke", json!({"command": step}));
+        t.frames(3);
+        assert_eq!(chosen(&t), [name], "{step}");
+    }
+}
+
 #[test]
 fn undo_of_an_added_letter_chooses_what_was_chosen_before_it() {
     let mut t = glyphs();

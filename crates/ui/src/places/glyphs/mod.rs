@@ -684,6 +684,11 @@ impl Glyphs {
         let lists = [&mut self.picked, &mut self.to_choose, &mut self.arrived].into_iter().flatten();
         let ones = [&mut self.lead, &mut self.anchor, &mut self.held].into_iter();
         lists.chain(ones).chain(self.band.iter_mut().flatten()).chain(&mut self.grid.reveal).for_each(|name| names.shared(name));
+        // What Undo and Redo go back to ([`Glyphs::step_back`]), which passes over what is no glyph any more.
+        self.stepped.iter_mut().flatten().for_each(|name| names.shared(name));
+        for (before, lead) in &mut self.past {
+            before.iter_mut().chain([lead]).for_each(|name| names.shared(name));
+        }
         for list in [&mut self.picked, &mut self.to_choose, &mut self.arrived] {
             list.retain(|name| &**name != NO_GLYPH);
         }
@@ -1167,7 +1172,6 @@ const CHIP_ROOM: f32 = 40.0;
 const COMMON: [f64; 6] = [24.0, 36.0, 48.0, 72.0, 96.0, 144.0];
 
 impl Place for Glyphs {
-    /// The rest goes when the font shows here ([`Glyphs::begin`]).
     fn carry(&mut self, change: &FontChange) {
         self.properties.carry(change);
         if self.doc == Some(change.document)
@@ -1178,6 +1182,7 @@ impl Place for Glyphs {
         }
     }
 
+    /// The rest goes when the font shows here ([`Glyphs::begin`]).
     fn another_font(&mut self) {
         self.properties = Properties::default();
         (self.menu, self.band) = (None, None);
