@@ -54,6 +54,7 @@ fn every_command_that_builds_a_glyph_puts_it_in_the_groups_of_its_parts() {
         (vec![rules("de = d & e")], "de", ["d", "e"]),
         (vec![rules("*de = d & e")], "de", ["d", "e"]),
         (vec![rules("ed = e & d\nded = d & ed")], "ded", ["d", "d"]),
+        (vec![add("d+e=host"), ("glyph.componentFromSelection", json!({"glyph": "host", "name": "part"}))], "part", ["d", "e"]),
         (vec![("glyph.duplicateGlyph", json!({"glyphs": ["e"]}))], "e.001", ["e", "e"]),
     ];
     for (commands, glyph, [left, right]) in cases {
@@ -104,6 +105,6 @@ fn a_glyph_that_was_there_keeps_its_groups_or_none() {
     assert_eq!([groups(&s, "aacute"), groups(&s, "eacute")], [["own", ""], ["", ""]]);
 
     // Add Glyphs with Replace empties a glyph or builds it anew; it stays where it was kerned.
-    run(&mut s, "glyph.addGlyphs", json!({"text": "a e+acutecomb=aacute", "onExisting": "replace"}));
-    assert_eq!([groups(&s, "a"), groups(&s, "aacute")], [["a.l", "a.r"], ["own", ""]]);
+    run(&mut s, "glyph.addGlyphs", json!({"text": "a e+acutecomb=aacute e+acutecomb=eacute", "onExisting": "replace"}));
+    assert_eq!(["a", "aacute", "eacute"].map(|g| groups(&s, g)), [["a.l", "a.r"], ["own", ""], ["", ""]]);
 }
