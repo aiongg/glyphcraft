@@ -499,20 +499,45 @@ fn a_new_master_keeps_the_map_of_the_axis_locations() {
     assert_eq!(map(&s), [light, (500.0, 110.0), bold]);
 }
 
-/// On an axis without a map the class is taken for the place. Far from the other masters the axis has numbers of another kind.
+/// On an axis without a map the class is taken for the place. Far from the other masters the axis has numbers of another kind,
+/// unless those are classes too.
 #[test]
 fn a_class_far_from_the_masters_of_an_axis_without_a_map_is_reported() {
-    let mut s = located_fonts();
-    s.edit("no map", |font| {
-        for m in Arc::make_mut(&mut font.masters) {
-            m.params.remove("Axis Location");
+    let cases: [(&str, &[f64], f64, Option<&str>); 9] = [
+        ("wght", &[40.0, 180.0], 500.0, Some("masters at 40 to 180")),
+        ("wght", &[100.0, 200.0], 400.0, Some("masters at 100 to 200")),
+        ("wght", &[90.0], 700.0, Some("master at 90")),
+        ("wght", &[400.0, 500.0], 700.0, None),
+        ("wght", &[400.0], 900.0, None),
+        ("wdth", &[500.0], 75.0, Some("master at 500")),
+        ("wdth", &[100.0], 200.0, None),
+        ("slnt", &[0.0], -10.0, None),
+        ("ital", &[0.0], 1.0, None),
+    ];
+    for (tag, places, at, others) in cases {
+        let mut sans = Font::new("Sans");
+        sans.axes.edit().push(Axis { name: "The Axis".into(), tag: tag.into(), ..Default::default() });
+        Arc::make_mut(&mut sans.masters)[0].location = PerAxis::as_read(vec![places[0]]);
+        let mut loose = Font::new("Loose");
+        let m = &mut Arc::make_mut(&mut loose.masters)[0];
+        let stated = [glyphcraft_engine::interp::params::AxisLocationEntry { axis: "The Axis".into(), location: at }];
+        m.name = "Loose".into();
+        m.params = glyphcraft_engine::interp::params::set_axis_location(&m.params, &stated).unwrap();
+        let mut s = Session::new();
+        s.add_document(sans, None).unwrap();
+        for place in &places[1..] {
+            run(&mut s, "font.master.add", json!({"name": "Second", "axes": {tag: place}}));
         }
-        Ok(())
-    })
-    .unwrap();
-    let out = run(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": 0}]}));
-    let told = "master `Regular` stands at 500 on `Weight`, far from the masters at 40 to 180, and the axis has no map: check its place in Masters";
-    assert_eq!(out["warnings"][0], told);
+        s.add_document(loose, None).unwrap();
+        run(&mut s, "document.activate", json!({"index": 0}));
+        let out = run(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": 0}]}));
+        assert_eq!(font(&s).masters.last().unwrap().location.design(&font(&s).axes, 0), at, "{tag} {places:?}");
+        let expected = others.map(|others| {
+            format!("master `Loose` stands at {at} on `The Axis`, far from the {others}, and the axis has no map: check its place in Masters")
+        });
+        let told = out["warnings"].as_array().unwrap().iter().filter_map(Value::as_str).find(|w| w.contains("far from"));
+        assert_eq!(told, expected.as_deref(), "{tag} {places:?} and {at}");
+    }
 }
 
 /// With the axis in both fonts its place there counts; a name that is taken is numbered like other copies.

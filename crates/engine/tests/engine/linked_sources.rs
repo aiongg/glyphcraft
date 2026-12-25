@@ -216,6 +216,37 @@ fn import_master_adds_the_named_master_with_its_layers_and_saving_leaves_it_out(
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Where Axis Locations make the axis map, a linked master keeps the one it states, whatever the host calls the axis, and one that
+/// states none gets the one of its place.
+#[test]
+fn an_import_master_keeps_its_axis_location_under_the_name_the_host_gives_the_axis() {
+    let location = |axis: &str, at: i64| {
+        format!("customParameters = (\n{{\nname = \"Axis Location\";\nvalue = (\n{{\nAxis = {axis};\nLocation = {at};\n}}\n);\n}}\n);\n")
+    };
+    // The host's name of the axis, the tag of the axis Weight in the linked file, what Bold at 700 states there, and what it has.
+    let cases =
+        [("Weight", "wght", Some(600), 600.0), ("Wt", "wght", Some(600), 600.0), ("Weight", "GRAD", Some(600), 600.0), ("Wt", "wght", None, 700.0)];
+    for (n, (name, tag, stated, expected)) in cases.into_iter().enumerate() {
+        let dir = temp(&format!("master-location-{n}"));
+        let host = dir.join("Host.glyphs");
+        let own = format!("axesValues = (\n400\n);\n{}", location(name, 400));
+        let text = HOST.replace("name = Weight;", &format!("name = {name};")).replace("axesValues = (\n400\n);\n", &own);
+        std::fs::write(&host, text).unwrap();
+        let bold = format!("axesValues = (\n700\n);\n{}", stated.map(|at| location("Weight", at)).unwrap_or_default());
+        let text = LINKED.replace("tag = wght;", &format!("tag = {tag};")).replace("axesValues = (\n700\n);\n", &bold);
+        std::fs::write(dir.join("Linked.glyphs"), text).unwrap();
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({ "path": host }));
+        let font = s.doc().unwrap().font.clone();
+        let bold = font.masters.get(1).unwrap();
+        assert_eq!(&*bold.location.in_order(&font.axes), [700.0].as_slice(), "case {n}");
+        let has = glyphcraft_engine::interp::params::axis_location(&bold.params).unwrap().unwrap();
+        let has: Vec<(&str, f64)> = has.iter().map(|e| (e.axis.as_str(), e.location)).collect();
+        assert_eq!(has, [(name, expected)], "case {n}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
 #[test]
 fn a_missing_linked_file_is_a_warning_naming_it() {
     let dir = temp("missing");
