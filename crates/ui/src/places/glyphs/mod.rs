@@ -29,6 +29,7 @@ pub mod joins;
 pub mod left;
 pub mod menu;
 pub mod new;
+pub mod order;
 pub mod pane;
 pub mod rename;
 pub mod rules;
@@ -970,6 +971,7 @@ impl Glyphs {
                     }
                     self.menu = Some(at);
                 }
+                Hit::Move(names, side, beside) => cx.run("glyph.reorder", json!({ "glyphs": strings(&names), (side): &*beside })),
                 Hit::Band(cells, adds) => {
                     let picked = &self.picked;
                     let mut names = self.band.get_or_insert_with(|| if adds { picked.clone() } else { Vec::new() }).clone();
@@ -1265,7 +1267,7 @@ impl Place for Glyphs {
     /// The rest goes when the font shows here ([`Glyphs::begin`]).
     fn another_font(&mut self) {
         self.properties = Properties::default();
-        (self.menu, self.band) = (None, None);
+        (self.menu, self.band, self.grid.moving) = (None, None, None);
     }
 
     fn options(&mut self, ui: &mut Ui, _: &mut PlaceCx<'_>) {
@@ -1476,6 +1478,10 @@ impl Place for Glyphs {
         if press.mods.command || ((press.mods.ctrl || press.mods.alt) && !sign) {
             self.run = None;
             return false;
+        }
+        if self.grid.holds_keys(press.key, cx.now()) {
+            ui.ctx().request_repaint();
+            return true;
         }
         // Shift makes other signs of the keys that zoom, add and search.
         let types = |c: char| press.text.is_none_or(|text| text == c);

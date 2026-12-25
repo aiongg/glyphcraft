@@ -29,7 +29,15 @@ status = "inferred"
 id = "places.glyphs.choice"
 area = "ui-chrome"
 milestone = "M5"
-summary = "What is chosen in Glyphs is the selection of Font View, so the commands of the menus act on it. Shift chooses a range, Cmd (Ctrl) one more or one less, a drag all it touches. A typed letter goes to that letter; one the font lacks shows in pale."
+summary = "What is chosen in Glyphs is the selection of Font View, so the commands of the menus act on it. Shift chooses a range, Cmd (Ctrl) one more or one less, a drag all it touches, but for one that moves glyphs (places.glyphs.order). A typed letter goes to that letter; one the font lacks shows in pale."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.glyphs.order"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Sorted by Font order, the glyphs in the grid and in lines are moved by dragging. A drag that begins on a selected glyph, with no key held, takes all selected glyphs that show along, in their order; any other drag draws the frame that selects, and so does every drag in another order, during a search and in the table. The pointer is a hand over a selected glyph. While one drags, the first three hang at the pointer, with the number from four on, their old places are pale, and a bar shows where they land: before or after the glyph under the pointer, by the half the pointer is on, and behind the last one of a row past its end. They go right after the glyph that shows before the bar, or before the one after it where none does, whatever a set hides between. Nothing goes before .notdef, which is not moved, and a glyph the font lacks is no place to land. At the upper and the lower edge the glyphs scroll. Escape gives the drag up and leaves the view where it is. Glyphs let go where they already stand change nothing."
 ref = "docs/ui-places.md"
 status = "inferred"
 

@@ -3,7 +3,7 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::input::key_press;
-use egui::{Event, Key, Modifiers, PointerButton, Rect, pos2};
+use egui::{CursorIcon, Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use glyphcraft_engine::model::Shape;
 use serde_json::{Value, json};
 
@@ -13,7 +13,7 @@ use crate::places::Place as _;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
 use crate::places::testing::{
-    characters, element, enter, font_of, go, hover, kept, key, press, rect, reveal, said, sides, started, steps, wheel, written,
+    characters, drag, element, enter, font_of, go, hover, kept, key, press, rect, reveal, said, sides, started, steps, wheel, written,
 };
 use crate::places::tokens::size;
 use crate::testing::TestApp;
@@ -322,6 +322,51 @@ fn font_order_is_the_order_of_the_export() {
     };
     assert_eq!(order(json!(["o", "H", "n", "h"])), ["o", "H", "n", "h"]);
     assert_eq!(order(json!(["h", "n", "o", "H"])), ["h", "n", "o", "H"]);
+}
+
+/// In Font order a drag from a selected glyph moves the selected ones, Escape gives it up, and a drag from any other glyph
+/// draws the frame that selects.
+#[test]
+fn glyphs_are_dragged_to_another_place_in_the_font_order() {
+    let mut t = glyphs();
+    display(&mut t, &["Sort by", "Font order"]);
+    t.ok("ui.key", json!({"key": "Escape"}));
+    t.frames(3);
+    let cell = |t: &mut TestApp, name: &str| -> Rect {
+        let ids = called(t, name);
+        ids.iter().map(|id| rect_of(t, id)).find(|rect| rect.left() > size::LEFT).unwrap_or_else(|| panic!("no {name}"))
+    };
+    let order = |t: &TestApp| -> String {
+        let font = t.app.session.font().unwrap();
+        font.glyphs.iter().map(|g| g.name.as_str()).filter(|name| ["l", "m", "n", "o", "p", "q"].contains(name)).collect()
+    };
+    let m = called(&mut t, "m").into_iter().find(|id| rect_of(&mut t, id).left() > size::LEFT).unwrap();
+    click(&mut t, &m);
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    assert_eq!((order(&t).as_str(), chosen(&t)), ("lmnopq", vec!["m".to_string(), "n".to_string()]));
+    let (from, onto, before) = (cell(&mut t, "m").center(), cell(&mut t, "p"), steps(&t));
+    assert_eq!(hover(&mut t, from), CursorIcon::Grab);
+    assert_ne!(hover(&mut t, onto.center()), CursorIcon::Grab);
+    drag(&mut t, PointerButton::Primary, from, onto.center() + vec2(onto.width() / 4.0, 0.0));
+    assert_eq!((order(&t).as_str(), steps(&t)), ("lopmnq", before + 1));
+    assert_eq!(chosen(&t), ["m", "n"]);
+
+    let from = cell(&mut t, "o").center();
+    drag(&mut t, PointerButton::Primary, from, from + vec2(8.0, 8.0));
+    assert_eq!((order(&t).as_str(), chosen(&t), steps(&t)), ("lopmnq", vec!["o".to_string()], before + 1));
+
+    let to = cell(&mut t, "q").right_center() - vec2(4.0, 0.0);
+    let press = |pos: Pos2, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.frame_with(vec![Event::PointerMoved(from)]);
+    t.frame_with(vec![press(from, true)]);
+    t.frame_with(vec![Event::PointerMoved(from.lerp(to, 0.5))]);
+    t.frame_with(vec![Event::PointerMoved(to)]);
+    let escape = |pressed| Event::Key { key: Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    t.frame_with(vec![escape(true)]);
+    t.frame_with(vec![escape(false)]);
+    t.frame_with(vec![press(to, false)]);
+    t.frames(3);
+    assert_eq!((order(&t).as_str(), chosen(&t), steps(&t)), ("lopmnq", vec!["o".to_string()], before + 1));
 }
 
 #[test]

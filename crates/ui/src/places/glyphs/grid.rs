@@ -12,6 +12,7 @@ use glyphcraft_model::{Font, FontInfo};
 
 use super::GlyphsWords;
 use super::data::{Item, Section, Showing, Sort, width_of};
+use super::order::{Moving, PALE, movable};
 use super::table::{self, Col, Extra, To};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
@@ -39,8 +40,8 @@ const CAPTION_LINE: f32 = 15.0;
 const WIDE: f32 = 1.45;
 const NAMED: f32 = 64.0;
 /// The room of the letter itself is this many times the size high, and its baseline stands this far down.
-const TALL: f32 = 1.5;
-const BASE: f32 = 1.1;
+pub(super) const TALL: f32 = 1.5;
+pub(super) const BASE: f32 = 1.1;
 /// The width of a row of the table for a drag over the rows: more than any table has.
 const WHOLE: f32 = 1.0e6;
 
@@ -118,10 +119,10 @@ impl Laid {
     }
 }
 
-struct Cell {
-    item: Item,
-    x: f32,
-    width: f32,
+pub(super) struct Cell {
+    pub(super) item: Item,
+    pub(super) x: f32,
+    pub(super) width: f32,
     row: usize,
 }
 
@@ -137,9 +138,9 @@ enum What {
     Letters(std::ops::Range<usize>),
 }
 
-struct Row {
-    y: f32,
-    height: f32,
+pub(super) struct Row {
+    pub(super) y: f32,
+    pub(super) height: f32,
     what: What,
 }
 
@@ -175,6 +176,8 @@ pub enum Hit {
     Menu(usize, Pos2),
     /// Dragged over these; `true` adds them to what was selected when the drag began.
     Band(Vec<usize>, bool),
+    /// These letters were dragged to another place in the order of the font: `before` or `after` this one.
+    Move(Vec<Arc<str>>, &'static str, Arc<str>),
     /// A press on a cell of the table.
     Cell(usize, Col, How),
     /// Typing in a cell of this row ended: with a text when it differs, and where the keyboard goes.
@@ -206,7 +209,7 @@ pub struct Style {
 #[derive(Default)]
 pub struct Grid {
     rows: Vec<Row>,
-    cells: Vec<Cell>,
+    pub(super) cells: Vec<Cell>,
     /// Where each letter stands first.
     at: HashMap<Arc<str>, usize>,
     height: f32,
@@ -219,6 +222,10 @@ pub struct Grid {
     pub reveal_column: bool,
     /// Where a drag over the letters began, in the grid's own points, and whether it adds.
     band: Option<(Pos2, bool)>,
+    /// The letters that are dragged to another place in the order of the font.
+    pub(super) moving: Option<Moving>,
+    /// When such a drag was given up: the same Escape does nothing else.
+    pub(super) escaped: Option<f64>,
     /// How much of the grid was in view last.
     seen: f32,
     /// From one row of letters to the next.
@@ -237,7 +244,7 @@ pub struct Grid {
     over: Option<f32>,
 }
 
-fn scale_of(view: &View, size: f32) -> f32 {
+pub(super) fn scale_of(view: &View, size: f32) -> f32 {
     size / (view.em() as f32).max(1.0)
 }
 
@@ -361,7 +368,7 @@ impl Grid {
         self.at.get(name).copied()
     }
 
-    fn row_of(&self, at: usize) -> Option<&Row> {
+    pub(super) fn row_of(&self, at: usize) -> Option<&Row> {
         self.cells.get(at).and_then(|c| self.rows.get(c.row))
     }
 
@@ -384,12 +391,23 @@ impl Grid {
     /// The letter at `at`, measured from the top of what one sees and from the side one begins to read at, and how far down
     /// its row that is.
     fn letter_at(&self, at: Pos2) -> Option<(usize, f32)> {
-        let y = at.y + self.offset;
+        self.letter_on(pos2(at.x, at.y + self.offset))
+    }
+
+    /// As [`Grid::letter_at`], for a point in the grid's own points. Past the end of a row it is the last one.
+    pub(super) fn letter_on(&self, at: Pos2) -> Option<(usize, f32)> {
+        let y = at.y;
         let row = self.rows.get(self.rows.partition_point(|r| r.y + r.height < y)).filter(|r| r.y <= y)?;
         let What::Letters(range) = &row.what else { return None };
         let past = |i: &usize| self.cells.get(*i).is_some_and(|c| c.x + c.width >= at.x);
         let cell = range.clone().find(past).or_else(|| range.clone().last())?;
         Some((cell, (y - row.y) / row.height.max(1.0)))
+    }
+
+    /// Whether the letters stand in the order of the font, all of them and not what a search finds.
+    pub(super) fn in_font_order(&self) -> bool {
+        let is = |l: &Laid| l.way != Way::Table && l.show.sort == Sort::Font && l.show.find.trim().is_empty();
+        self.laid.as_ref().is_some_and(is)
     }
 
     /// Keeps what is under the pointer at `at`, measured as for [`Grid::letter_at`], else `lead`.
@@ -587,12 +605,17 @@ impl Grid {
                             let rect = way.rect(Rect::from_min_size(origin + vec2(cell.x, row.y), vec2(cell.width, row.height)));
                             let on = picked.contains(cell.item.name());
                             let signs = (extra.stale.contains(cell.item.name()), extra.unmatched.contains(cell.item.name()));
+                            let opacity = ui.opacity();
+                            if self.moving.is_some() && movable(&cell.item, picked) {
+                                ui.set_opacity(opacity * PALE);
+                            }
                             letter(ui, cx, rect, i, &cell.item, style, cap, on, signs, words, &mut hits);
+                            ui.set_opacity(opacity);
                         }
                     }
                 }
             }
-            self.drag(ui, canvas, (origin, way), &mut hits);
+            self.drag(ui, canvas, cx, (origin, way), picked, &mut hits);
             if table {
                 let rect = way.rect(Rect::from_min_size(origin + seen.min.to_vec2(), vec2(seen.width(), top)));
                 extra.table.head(ui, (rect, origin.x, way), words, &mut hits);
@@ -601,15 +624,31 @@ impl Grid {
         hits
     }
 
-    /// A drag over the letters selects what it touches.
-    fn drag(&mut self, ui: &mut Ui, canvas: &Response, (origin, way): (Pos2, kit::Way), hits: &mut Vec<Hit>) {
+    /// A drag over the letters selects what it touches. In the order of the font one that begins on a selected letter moves
+    /// the selected ones instead ([`super::order`]).
+    fn drag(
+        &mut self,
+        ui: &mut Ui,
+        canvas: &Response,
+        cx: &PlaceCx<'_>,
+        (origin, way): (Pos2, kit::Way),
+        picked: &HashSet<Arc<str>>,
+        hits: &mut Vec<Hit>,
+    ) {
         let here = |p: Pos2| (way.pos(p) - origin).to_pos2();
         let (press, now, mods) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.modifiers));
         if canvas.drag_started_by(egui::PointerButton::Primary)
             && let Some(press) = press
         {
-            self.band = Some((here(press), mods.shift || mods.command));
+            let adds = mods.shift || mods.command;
+            self.moving = if adds { None } else { self.begin_move(here(press), press, picked) };
+            self.band = self.moving.is_none().then(|| (here(press), adds));
         }
+        if self.moving.is_some() {
+            self.move_on(ui, canvas, cx, (origin, way), hits);
+            return;
+        }
+        self.show_hand(ui, (origin, way), picked);
         if !canvas.dragged_by(egui::PointerButton::Primary) {
             self.band = None;
             return;
@@ -620,12 +659,16 @@ impl Grid {
         let look = Look::of(ui);
         let on_screen = way.rect(band.translate(origin.to_vec2()));
         ui.painter().rect(on_screen, 2.0, look.hold.gamma_multiply(0.10), Stroke::new(1.0, look.hold), egui::StrokeKind::Inside);
-        // Held at the edge, the letters go on scrolling.
-        let clip = ui.clip_rect();
-        if now.y < clip.top() + gap::M || now.y > clip.bottom() - gap::M {
-            ui.scroll_to_rect_animation(Rect::from_center_size(now, vec2(1.0, 2.0 * gap::XL)), None, egui::style::ScrollAnimation::none());
-            ui.ctx().request_repaint();
-        }
+        scroll_at_edge(ui, now);
+    }
+}
+
+/// While a drag is held at the upper or lower edge, the letters go on scrolling.
+pub(super) fn scroll_at_edge(ui: &Ui, now: Pos2) {
+    let clip = ui.clip_rect();
+    if now.y < clip.top() + gap::M || now.y > clip.bottom() - gap::M {
+        ui.scroll_to_rect_animation(Rect::from_center_size(now, vec2(1.0, 2.0 * gap::XL)), None, egui::style::ScrollAnimation::none());
+        ui.ctx().request_repaint();
     }
 }
 
