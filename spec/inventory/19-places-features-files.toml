@@ -14,6 +14,9 @@ milestone = "M5"
 summary = "Lists the files on disk the feature code includes, directly or through another file, with what is changed and not written, what changed on disk since, and why one can't be read or changed. With a name it gives that file's text and the last compile's problems in it."
 ref = "docs/ui-places.md"
 status = "inferred"
+guesses = [
+  "The text of an included file can be changed here and is kept beside the font until it is written; what the reference offers for the text of included files has not been observed.",
+]
 
 [[command]]
 id = "font.features.setIncluded"
@@ -41,6 +44,9 @@ milestone = "M5"
 summary = "Writes the changed texts of included files to disk, all or those named. Every file is checked before the first is written; one that changed on disk since it was read is replaced only when `force` names it. When a file cannot be written all the same, the others are, and the error names both."
 ref = "docs/ui-places.md"
 status = "inferred"
+guesses = [
+  "Changed included files are written by a step of their own, all checked before the first is written, and one that changed on disk only when it is named; whether the reference writes included files at all has not been observed.",
+]
 
 [[behavior]]
 id = "features.includedFiles.edit"

@@ -475,6 +475,7 @@ milestone = "M5"
 summary = "Shows all lines of text of the canvas in Edit, never larger than at 100 %. In other places it is the usual view."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+own = true
 notes = "GlyphCraft's own command; the reference has no counterpart."
 
 [[command]]
@@ -664,6 +665,7 @@ milestone = "M3"
 summary = "Shows an arrowhead in the middle of every segment of the edited layer's paths, in the direction of the path. Off in a new session."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+own = true
 notes = "GlyphCraft's own command; the reference has no counterpart. Segments shorter than 48 points on the screen have no arrowhead (`crates/ui/src/canvas/paint/directions.rs`). The start node of a path shows its direction without this switch."
 
 [[command]]
