@@ -214,7 +214,8 @@ pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>, nine: Ni
         Nine::Origin => words.origin.as_str(),
     };
     let frame = hand.and_then(|hand| Frame::of(hand, cx, &reference));
-    let picked = panel::reference(ui, rooms.reference, name, nth, frame.is_none());
+    // With none marked they are the way back to the box, also where there is nothing to measure.
+    let picked = panel::reference(ui, rooms.reference, name, nth, frame.is_none() && nth.is_some());
     let mut turned: Option<(&str, Turn<CommandRef>)> = None;
     for (axis, (rect, letter, name, key)) in [(rooms.x, "X", &words.x, "x"), (rooms.y, "Y", &words.y, "y")].into_iter().enumerate() {
         let now = frame.as_ref().and_then(|frame| frame.at.get(axis).copied().flatten());

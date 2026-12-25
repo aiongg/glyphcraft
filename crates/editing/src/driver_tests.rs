@@ -556,6 +556,8 @@ fn a_scale_tool_click_places_the_reference_point_the_drag_scales_about() {
     let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("down", 0.0, 0.0), ("up", 0.0, 0.0)]));
     assert_eq!(reply["errors"], json!([]), "{reply}");
     assert_eq!(reply["options"]["reference"], json!([0.0, 0.0]), "{reply}");
+    let origin = s.query("transform.getSettings", &json!({})).unwrap()["origin"].clone();
+    assert_eq!((&origin["mode"], &origin["point"]), (&json!("reference"), &json!([0.0, 0.0])));
     // Twice as wide about x = 0: the left edge moves from 100 to 200 (about the box's centre it would go to -200).
     let reply = drag(&mut tools, &mut s, (300.0, 300.0), (600.0, 300.0));
     assert_eq!(reply["errors"], json!([]), "{reply}");

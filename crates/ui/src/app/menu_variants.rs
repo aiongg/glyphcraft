@@ -20,6 +20,7 @@ use glyphcraft_engine::menu_tables::variants;
 use serde_json::{Value, json};
 
 use super::{GlyphCraftApp, item_targets};
+use crate::shell::palette::OriginMode;
 
 const AGAIN: &str = "transform.again";
 
@@ -87,7 +88,11 @@ fn turned(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<Option<Comman
         return Ok(Some(CommandRef::with_params(id, corners.with(json!({})))));
     }
     if command.id != AGAIN {
-        told.insert("origin".into(), app.view.palette.transform.origin_param());
+        let origin = &app.view.palette.transform;
+        // Whole glyphs chosen in Glyphs turn each about its own center: a point placed in one drawing means nothing to them,
+        // and nothing shows it there.
+        let placed = origin.mode == OriginMode::Reference && app.font_view_shows();
+        told.insert("origin".into(), if placed { json!({"mode": "box", "boxPoint": "center"}) } else { origin.origin_param() });
     }
     let mut targeted = app.with_targets(CommandRef::new(id));
     // Glyphs of several layers are a batch, a step for each layer.
