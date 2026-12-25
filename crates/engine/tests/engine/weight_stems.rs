@@ -55,7 +55,7 @@ fn session() -> Session {
 }
 
 fn places(s: &Session) -> Vec<f64> {
-    s.font().unwrap().instances.iter().map(|i| i.location.as_written()[0]).collect()
+    s.font().unwrap().instances.iter().map(|i| i.location.in_order(&s.font().unwrap().axes)[0]).collect()
 }
 
 #[test]

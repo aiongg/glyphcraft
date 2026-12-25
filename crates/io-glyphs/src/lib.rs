@@ -949,14 +949,14 @@ fn write_numbers(n: &[f64], at: &str) -> Result<Value> {
     Ok(list(n.iter().map(|v| num(*v, at)).collect::<Result<_>>()?))
 }
 
-fn write_instance(i: &Instance, version: u32) -> Result<Value> {
+fn write_instance(i: &Instance, axes: &[Axis], version: u32) -> Result<Value> {
     let mut e = Vec::new();
     let in_properties = version >= 4 && i.extra.get(Family::Glyphs, "name").is_none();
     if !i.name.is_empty() && !in_properties {
         e.push(("name".into(), string(&i.name)));
     }
     if !i.location.is_empty() {
-        e.push(("axesValues".into(), write_numbers(&i.location.as_written(), "instance")?));
+        e.push(("axesValues".into(), write_numbers(&i.location.in_order(axes), "instance")?));
     }
     if !i.exports {
         e.push(("exports".into(), int(0)));
@@ -1323,10 +1323,10 @@ fn write_font(font: &Font, version: u32) -> Result<Dict> {
     push_features(&mut e, font, "tag");
     push_ui_and_note(&mut e, font);
     if !font.instances.is_empty() {
-        e.push(("instances".into(), list(font.instances.iter().map(|i| write_instance(i, version)).collect::<Result<_>>()?)));
+        e.push(("instances".into(), list(font.instances.iter().map(|i| write_instance(i, &font.axes, version)).collect::<Result<_>>()?)));
     }
     let metrics = lenient::metric_ids(&font.metrics);
-    e.push(("fontMaster".into(), list(font.masters.iter().map(|m| write_master(m, &metrics, version)).collect::<Result<_>>()?)));
+    e.push(("fontMaster".into(), list(font.masters.iter().map(|m| write_master(m, &font.axes, &metrics, version)).collect::<Result<_>>()?)));
     e.push(("glyphs".into(), list(font.glyphs.iter().map(|g| write_glyph(g, version).map(Value::Dict)).collect::<Result<_>>()?)));
     let tables = [(ltr_key, &font.kerning.ltr), (Some("kerningRTL"), &font.kerning.rtl), (Some("kerningVertical"), &font.kerning.vertical)];
     for (key, table) in tables {
@@ -1356,13 +1356,13 @@ fn write_metric(m: &MetricDef) -> Value {
     Value::Dict(finish(e, &m.extra))
 }
 
-fn write_master(m: &Master, metrics: &[String], version: u32) -> Result<Value> {
+fn write_master(m: &Master, axes: &[Axis], metrics: &[String], version: u32) -> Result<Value> {
     let mut e = vec![("id".into(), string(&m.id))];
     if !m.name.is_empty() {
         e.push(("name".into(), string(&m.name)));
     }
     if !m.location.is_empty() {
-        e.push(("axesValues".into(), write_numbers(&m.location.as_written(), "axesValues")?));
+        e.push(("axesValues".into(), write_numbers(&m.location.in_order(axes), "axesValues")?));
     }
     if !m.metric_values.is_empty() {
         // Values the file has none for are written as it has them while nothing set them.

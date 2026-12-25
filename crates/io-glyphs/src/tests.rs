@@ -103,7 +103,7 @@ fn a_version_3_file_round_trips_through_the_model() {
     assert_eq!(font.source.glyphs_version, Some(3));
     let m = font.default_master().unwrap();
     assert_eq!(font.metric_pos(m, glyphcraft_model::metric::ASCENDER, 0.0), 800.0);
-    assert_eq!((font.axes.len(), font.axes[0].tag.as_str(), m.location.as_written().into_owned()), (1, "wght", vec![400.0]));
+    assert_eq!((font.axes.len(), font.axes[0].tag.as_str(), m.location.in_order(&font.axes).into_owned()), (1, "wght", vec![400.0]));
     assert!(font.extra.get(Family::Glyphs, "axes").is_none(), "typed, not carried");
     let a = font.glyph("A").unwrap();
     assert_eq!(a.unicodes, [65]);
@@ -653,7 +653,7 @@ fn version_2_axis_values_name_parts_stems_and_instances_are_fields() {
     let axes: Vec<(&str, &str)> = font.axes.iter().map(|a| (a.name.as_str(), a.tag.as_str())).collect();
     assert_eq!(axes, [("Weight", "wght"), ("Width", "wdth"), ("Custom", "XXXX")], "as many as the highest key used");
     let m = font.default_master().unwrap();
-    assert_eq!(*m.location.as_written(), [180.0, 100.0, 12.0]);
+    assert_eq!(*m.location.in_order(&font.axes), [180.0, 100.0, 12.0]);
     assert!(m.extra.get(Family::Glyphs, "widthValue").is_some(), "a default written anyway stays as written");
     assert_eq!((m.name.as_str(), m.name_parts.weight.as_deref(), m.name_parts.custom.as_deref()), ("Bold Italic", Some("Bold"), Some("Italic")));
     let stems: Vec<bool> = font.stems.iter().map(|s| s.horizontal).collect();
@@ -663,7 +663,7 @@ fn version_2_axis_values_name_parts_stems_and_instances_are_fields() {
     let i = &font.instances[0];
     assert!(!i.exports && i.is_bold);
     assert_eq!(
-        (i.location.as_written().into_owned(), i.weight_class.clone()),
+        (i.location.in_order(&font.axes).into_owned(), i.weight_class.clone()),
         (vec![180.0, 100.0, 12.0], Some(glyphcraft_model::StyleClass::Name("Bold".into())))
     );
     assert!(m.extra.get(Family::Glyphs, "alignmentZones").is_none() && font.extra.get(Family::Glyphs, "instances").is_none());
@@ -681,7 +681,7 @@ fn version_2_writes_axis_values_except_defaults() {
     assert!(out.contains("widthValue = 120;") && !out.contains("widthValue = 100;"));
     assert!(out.contains("active = 1;"), "the kept key is overwritten: {out}");
     let back = read(&out).unwrap();
-    assert_eq!(*back.masters[0].location.as_written(), [100.0, 120.0, 12.0]);
+    assert_eq!(*back.masters[0].location.in_order(&back.axes), [100.0, 120.0, 12.0]);
     assert!(back.instances[0].exports);
 }
 
@@ -690,7 +690,7 @@ fn a_version_2_axes_parameter_names_the_axes_and_stays_a_parameter() {
     let param = "customParameters = (\n{\nname = Axes;\nvalue = (\n{\nName = Optical;\nTag = opsz;\n}\n);\n}\n);\n";
     let text = V2.replace("familyName = Old;\n", &format!("{param}familyName = Old;\n"));
     let mut font = read(&text).unwrap();
-    assert_eq!((font.axes.len(), font.axes[0].tag.as_str(), font.masters[0].location.as_written().into_owned()), (1, "opsz", vec![180.0]));
+    assert_eq!((font.axes.len(), font.axes[0].tag.as_str(), font.masters[0].location.in_order(&font.axes).into_owned()), (1, "opsz", vec![180.0]));
     assert!(font.info.params.get("Axes").is_some());
     assert_eq!(write(&font).unwrap(), text);
     font.axes.edit()[0].tag = "OPSZ".into();

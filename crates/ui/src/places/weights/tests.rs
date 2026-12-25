@@ -532,7 +532,14 @@ fn pick(t: &mut TestApp, button: &str, row: &str) {
 }
 
 fn drawings(t: &TestApp) -> Vec<(String, Vec<f64>)> {
-    t.app.session.font().unwrap().masters.iter().map(|m| (m.name.clone(), m.location.as_written().into_owned())).collect()
+    t.app
+        .session
+        .font()
+        .unwrap()
+        .masters
+        .iter()
+        .map(|m| (m.name.clone(), m.location.in_order(&t.app.session.font().unwrap().axes).into_owned()))
+        .collect()
 }
 
 /// Where one looks, and what is drawn there.
@@ -570,7 +577,7 @@ fn a_place_has_the_value_everywhere_and_the_source_value_beside_it() {
     let set = |points: serde_json::Value| json!({"scope": "font", "name": "Axis Mappings", "value": {"wght": points}, "addMissing": true});
     t.app.session.execute("font.customParameters.set", &set(json!({"100": 100, "700": 900}))).unwrap();
     t.frames(4);
-    let place = |t: &TestApp| t.app.session.font().unwrap().instances[0].location.as_written()[0];
+    let place = |t: &TestApp| t.app.session.font().unwrap().instances[0].location.in_order(&t.app.session.font().unwrap().axes)[0];
     assert!(t.frames.texts().iter().any(|run| run.text == "400"), "Medium, drawn at 500");
     enter(&mut t, "Weight", "550");
     assert_eq!(place(&t), 700.0, "along the map");
@@ -727,7 +734,7 @@ fn a_style_gets_a_name_a_class_and_a_place() {
     assert_eq!((steps(&t), looks_at(&t).0), (before + 3, vec![600.0]));
     // It lies between the masters.
     enter(&mut t, "Weight", "950");
-    assert_eq!(*t.app.session.font().unwrap().instances[0].location.as_written(), [900.0]);
+    assert_eq!(*t.app.session.font().unwrap().instances[0].location.in_order(&t.app.session.font().unwrap().axes), [900.0]);
 }
 
 #[test]
@@ -869,7 +876,7 @@ fn styles_of_l() -> TestApp {
 }
 
 fn medium(t: &TestApp) -> f64 {
-    t.app.session.font().unwrap().instances[0].location.as_written()[0]
+    t.app.session.font().unwrap().instances[0].location.in_order(&t.app.session.font().unwrap().axes)[0]
 }
 
 #[test]
@@ -1088,7 +1095,8 @@ fn styles_stand_in_order_of_weight_however_they_are_added() {
         ("of a drawing", from_list("Add Style", "Here: Regular")),
         ("at any place", any_place()),
     ] {
-        let places: Vec<f64> = t.app.session.font().unwrap().instances.iter().map(|i| i.location.as_written()[0]).collect();
+        let places: Vec<f64> =
+            t.app.session.font().unwrap().instances.iter().map(|i| i.location.in_order(&t.app.session.font().unwrap().axes)[0]).collect();
         assert!(places.len() == 2 && places[0] < places[1], "{way}: {places:?}");
     }
 }
@@ -1101,7 +1109,15 @@ fn the_first_style_of_a_font_brings_one_for_every_drawing() {
     go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "styles"}));
     let before = steps(&t);
     pick(&mut t, "Add Style", "In between");
-    let styles: Vec<_> = t.app.session.font().unwrap().instances.iter().map(|i| (i.name.clone(), i.location.as_written()[0])).collect();
+    let styles: Vec<_> = t
+        .app
+        .session
+        .font()
+        .unwrap()
+        .instances
+        .iter()
+        .map(|i| (i.name.clone(), i.location.in_order(&t.app.session.font().unwrap().axes)[0]))
+        .collect();
     assert_eq!(styles, [("Regular".to_string(), 100.0), ("Medium".to_string(), 500.0), ("Bold".to_string(), 900.0)]);
     assert_eq!(steps(&t), before + 1);
 }
@@ -1119,8 +1135,16 @@ fn a_place_without_a_style_is_made_one() {
     click(&mut t, "Master Narrow Regular");
     go(&mut t, json!({"place": "weights", "view": "styles"}));
     pick(&mut t, "Add Style", "Here: Narrow Regular");
-    let styles: Vec<_> =
-        t.app.session.font().unwrap().instances.iter().skip(1).map(|i| (i.name.clone(), i.location.as_written().into_owned())).collect();
+    let styles: Vec<_> = t
+        .app
+        .session
+        .font()
+        .unwrap()
+        .instances
+        .iter()
+        .skip(1)
+        .map(|i| (i.name.clone(), i.location.in_order(&t.app.session.font().unwrap().axes).into_owned()))
+        .collect();
     assert_eq!(styles, [("Narrow Regular".to_string(), vec![100.0, 75.0]), ("Narrow Bold".to_string(), vec![900.0, 75.0])]);
 }
 
@@ -1133,7 +1157,7 @@ fn a_font_with_one_weight_gets_a_second_one() {
     assert_eq!(font.axes.iter().map(|a| a.tag.as_str()).collect::<Vec<_>>(), ["wght"]);
     assert_eq!((font.masters.len(), font.instances.len()), (2, 2));
     assert_eq!(font.masters[1].name, "Bold");
-    assert!(font.masters[1].location.as_written()[0] > font.masters[0].location.as_written()[0]);
+    assert!(font.masters[1].location.in_order(&font.axes)[0] > font.masters[0].location.in_order(&font.axes)[0]);
     assert_ne!(sides(&t, "n", 0), sides(&t, "n", 1), "its strokes are thicker");
     assert_eq!(steps(&t), before + 1);
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["weight"], json!(1), "the new weight is held");
@@ -1173,7 +1197,7 @@ fn a_weight_beyond_the_drawings_blends_with_them() {
     pick(&mut t, "Add Master", "Heavier");
     let font = t.app.session.font().unwrap().clone();
     assert_eq!((font.masters.len(), font.instances.len(), steps(&t)), (3, 2, before + 1));
-    assert!(font.masters[2].location.as_written()[0] > 900.0);
+    assert!(font.masters[2].location.in_order(&font.axes)[0] > 900.0);
     let shapes = |glyph: &str| font.glyph(glyph).unwrap().layers.iter().map(|l| l.shapes.len()).collect::<Vec<_>>();
     assert_eq!(shapes("n"), [1, 1, 1]);
 }

@@ -22,7 +22,10 @@ fn two_faces_become_two_masters_on_a_weight_axis() {
     let (font, _) = merge(vec![member(0, face("Regular", 500.0), 400, 5), member(1, face("Bold", 560.0), 700, 5)]).unwrap();
     assert_eq!(font.masters.iter().map(|m| (m.id.as_str(), m.name.as_str())).collect::<Vec<_>>(), [("m01", "Regular"), ("m02", "Bold")]);
     assert_eq!(font.axes.iter().map(|a| a.tag.as_str()).collect::<Vec<_>>(), ["wght"]);
-    assert_eq!((font.masters[0].location.as_written().into_owned(), font.masters[1].location.as_written().into_owned()), (vec![400.0], vec![700.0]));
+    assert_eq!(
+        (font.masters[0].location.in_order(&font.axes).into_owned(), font.masters[1].location.in_order(&font.axes).into_owned()),
+        (vec![400.0], vec![700.0])
+    );
     let a = font.glyph("A").unwrap();
     assert!(a.layer("m01").is_some() && a.layer("m02").is_some());
 }

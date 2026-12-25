@@ -593,7 +593,8 @@ fn empty_letters_are_asked_about_and_can_be_left_out() {
 fn an_axis_that_turns_back_stops_the_variable_font_and_a_style_there_is_warned_of() {
     let dir = folder("turns-back");
     let mut t = harbor();
-    let end = t.app.session.font().unwrap().masters.iter().map(|m| m.location.as_written()[0]).fold(f64::MIN, f64::max);
+    let end =
+        t.app.session.font().unwrap().masters.iter().map(|m| m.location.in_order(&t.app.session.font().unwrap().axes)[0]).fold(f64::MIN, f64::max);
     t.app.session.execute("axisMappings.addPoint", &json!({"axis": "wght", "internal": end + 100.0, "external": end + 100.0})).unwrap();
     t.app
         .session

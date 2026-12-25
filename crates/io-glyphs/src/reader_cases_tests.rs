@@ -577,11 +577,11 @@ fn locations_of_format_2() {
     let at = |location: &[f64]| (0..3).map(|i| axes::design_value(location, i)).collect::<Vec<_>>();
     let mut report = Report::default();
     for (case, got, want) in [
-        ("the first master", at(&font.masters[0].location.as_written()), [400.0, 100.0, 12.0]),
-        ("the second master", at(&font.masters[1].location.as_written()), [700.0, 80.0, 72.0]),
-        ("the first instance", at(&font.instances[0].location.as_written()), [400.0, 100.0, 12.0]),
-        ("the second instance", at(&font.instances[1].location.as_written()), [700.0, 80.0, 72.0]),
-        ("an instance without values", at(&font.instances[2].location.as_written()), [100.0, 100.0, 0.0]),
+        ("the first master", at(&font.masters[0].location.in_order(&font.axes)), [400.0, 100.0, 12.0]),
+        ("the second master", at(&font.masters[1].location.in_order(&font.axes)), [700.0, 80.0, 72.0]),
+        ("the first instance", at(&font.instances[0].location.in_order(&font.axes)), [400.0, 100.0, 12.0]),
+        ("the second instance", at(&font.instances[1].location.in_order(&font.axes)), [700.0, 80.0, 72.0]),
+        ("an instance without values", at(&font.instances[2].location.in_order(&font.axes)), [100.0, 100.0, 0.0]),
     ] {
         report.check(case, got, want.to_vec());
     }

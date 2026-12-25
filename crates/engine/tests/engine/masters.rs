@@ -111,11 +111,11 @@ fn set_writes_every_named_master_in_one_undo_step() {
     run(&mut s, "font.master.set", json!({"masters": ["Regular", "Bold"], "metrics": {"x-height": {"position": 520}}, "axes": {"wght": 450}}));
     for m in font(&s).masters.iter() {
         assert_eq!(font(&s).metric_pos(m, "x-height", 0.0), 520.0, "{}", m.name);
-        assert_eq!(*m.location.as_written(), [450.0], "{}", m.name);
+        assert_eq!(*m.location.in_order(&font(&s).axes), [450.0], "{}", m.name);
     }
     run(&mut s, "edit.undo", json!({}));
     let f = font(&s);
-    assert_eq!(f.masters.iter().map(|m| m.location.as_written()[0]).collect::<Vec<_>>(), vec![400.0, 700.0], "one undo restores both masters");
+    assert_eq!(f.masters.iter().map(|m| m.location.in_order(&f.axes)[0]).collect::<Vec<_>>(), vec![400.0, 700.0], "one undo restores both masters");
 
     run(&mut s, "font.master.set", json!({"masters": ["m02"], "name": "Black"}));
     assert_eq!(font(&s).masters[1].name, "Black");
@@ -155,7 +155,7 @@ fn add_appends_an_empty_master_with_a_layer_in_every_glyph() {
     let f = font(&s);
     let m = &f.masters[2];
     assert_eq!(m.name, "Regular");
-    assert_eq!(*m.location.as_written(), [400.0], "the first master's coordinates");
+    assert_eq!(*m.location.in_order(&f.axes), [400.0], "the first master's coordinates");
     assert_eq!(f.metric(m, "ascender"), Some(MetricValue { pos: 800.0, over: 16.0 }));
     assert_eq!(f.metric(m, "descender"), Some(MetricValue { pos: -200.0, over: -16.0 }));
     for g in f.glyphs.iter() {
@@ -164,7 +164,7 @@ fn add_appends_an_empty_master_with_a_layer_in_every_glyph() {
     }
 
     run(&mut s, "font.master.add", json!({"name": "Thin", "axes": {"wght": 100}}));
-    assert_eq!(*font(&s).masters[3].location.as_written(), [100.0]);
+    assert_eq!(*font(&s).masters[3].location.in_order(&font(&s).axes), [100.0]);
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(font(&s).masters.len(), 3);
 }

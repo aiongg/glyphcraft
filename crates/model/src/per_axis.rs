@@ -131,10 +131,9 @@ impl<T: Missing> PerAxis<T> {
         Cow::Owned(list)
     }
 
-    /// The list a file has for this position, by the numbers of the axes: the way back from [`PerAxis::as_read`]. It holds only in a
-    /// font numbered as a file is, which is one that was just read or comes from [`Font::as_file`]; readers and writers of files use
-    /// it. Everything else asks with the axes at hand ([`PerAxis::in_order`]).
-    pub fn as_written(&self) -> Cow<'_, [T]> {
+    /// The list by the numbers of the axes: the way back from [`PerAxis::as_read`]. It says what the position says only in a font
+    /// numbered as a file is, so it is for [`write`] alone; whoever else needs a list has the axes at hand ([`PerAxis::in_order`]).
+    fn as_written(&self) -> Cow<'_, [T]> {
         let place = |axis: &AxisId| usize::try_from(axis.number()).unwrap_or(usize::MAX).saturating_sub(1);
         if self.axes.iter().enumerate().all(|(at, axis)| place(axis) == at) {
             return Cow::Borrowed(&self.values);
@@ -151,9 +150,9 @@ impl<T: Missing> PerAxis<T> {
     }
 }
 
-/// How a font writes the position of a master or a style: by the numbers of the axes, which are their places in a font numbered as a
-/// file is ([`Font::as_file`]). A position by itself can't be written: whoever gives one out as a list asks for its order first
-/// ([`PerAxis::in_order`]).
+/// How the position of a master or a style is written: by the numbers of the axes, which are their places because a font is always
+/// written as a file has it ([`Font::as_file`]). A position by itself can't be written: whoever gives one out as a list asks for its
+/// order first ([`PerAxis::in_order`]). A master or a style written without its font has to be numbered as it was read.
 pub(crate) fn write<S: Serializer>(position: &PerAxis<f64>, s: S) -> Result<S::Ok, S::Error> {
     position.as_written().serialize(s)
 }
@@ -219,8 +218,8 @@ impl Font {
     }
 
     /// The font with its axes numbered 1, 2, 3 … as they stand now and every position a list from the first on, which is how a file
-    /// has it and how it is read again. Every writer of the native format goes through it, and whoever compares an open font with
-    /// one that was read by itself.
+    /// has it and how it is read again. A font is serialized through it, every writer of a file format starts with it, and so does
+    /// whoever compares an open font with one that was read by itself.
     pub fn as_file(&self) -> Cow<'_, Font> {
         let counted = |ids: &mut dyn Iterator<Item = AxisId>| ids.zip(1..).all(|(id, number)| id.number() == number);
         let positions = |font: &Font| {
@@ -343,13 +342,69 @@ mod tests {
 
             let mut moved = read.clone();
             moved.axes.edit().swap(0, 2);
-            let again: Font = serde_json::from_value(serde_json::to_value(&*moved.as_file()).unwrap()).unwrap();
+            let again: Font = serde_json::from_value(serde_json::to_value(&moved).unwrap()).unwrap();
             assert_eq!(places(&again), places(&moved), "{master:?}");
             assert_eq!(again, *moved.as_file());
             assert_ne!(again.axes, moved.axes, "the numbers of the two are not the same");
             // What the file had to fill in is told from what the open font leaves out; there is nothing of that in the longest.
             let whole = master.len() > 3;
             assert_eq!(*again.with_ids_of(&[&moved]) == moved, whole, "{master:?}");
+        }
+    }
+
+    #[test]
+    fn a_font_read_and_then_changed_is_written_with_the_right_values() {
+        type Change = fn(&mut Font);
+        let changes: [(&str, Change, &[&str], &[f64], &[f64]); 5] = [
+            ("reordered", |f| f.axes.edit().rotate_right(1), &["opsz", "wght", "wdth"], &[12.0, 400.0, 75.0], &[8.0, 700.0, 90.0]),
+            (
+                "added in front",
+                |f| {
+                    f.axes.edit().insert(0, axis("slnt"));
+                    let id = f.axes[0].id;
+                    Arc::make_mut(&mut f.masters)[0].location.set(id, -5.0);
+                    Arc::make_mut(&mut f.instances)[0].location.set(id, -9.0);
+                },
+                &["slnt", "wght", "wdth", "opsz"],
+                &[-5.0, 400.0, 75.0, 12.0],
+                &[-9.0, 700.0, 90.0, 8.0],
+            ),
+            (
+                "the first removed",
+                |f| {
+                    let gone = f.axes.edit().remove(0).id;
+                    f.forget_axis(gone);
+                },
+                &["wdth", "opsz"],
+                &[75.0, 12.0],
+                &[90.0, 8.0],
+            ),
+            (
+                "one removed, one added, reordered",
+                |f| {
+                    let gone = f.axes.edit().remove(1).id;
+                    f.forget_axis(gone);
+                    f.axes.edit().push(axis("slnt"));
+                    let id = f.axes[2].id;
+                    Arc::make_mut(&mut f.masters)[0].location.set(id, -5.0);
+                    Arc::make_mut(&mut f.instances)[0].location.set(id, -9.0);
+                    f.axes.edit().reverse();
+                },
+                &["slnt", "opsz", "wght"],
+                &[-5.0, 12.0, 400.0],
+                &[-9.0, 8.0, 700.0],
+            ),
+            ("not changed", |_| {}, &["wght", "wdth", "opsz"], &[400.0, 75.0, 12.0], &[700.0, 90.0, 8.0]),
+        ];
+        let read = font(&["wght", "wdth", "opsz"], &[400.0, 75.0, 12.0], &[700.0, 90.0, 8.0]);
+        let read: Font = serde_json::from_value(serde_json::to_value(&read).unwrap()).unwrap();
+        for (what, change, tags, master, style) in changes {
+            let mut font = read.clone();
+            change(&mut font);
+            let json = serde_json::to_value(&font).unwrap();
+            let list = |v: &serde_json::Value| v.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>();
+            assert_eq!(json["axes"].as_array().unwrap().iter().map(|a| a["tag"].as_str().unwrap()).collect::<Vec<_>>(), tags, "{what}");
+            assert_eq!((list(&json["masters"][0]["location"]), list(&json["instances"][0]["location"])), (master.to_vec(), style.to_vec()), "{what}");
         }
     }
 

@@ -140,13 +140,13 @@ fn a_designspace_keeps_the_labels_and_the_instance_that_names_one() {
     let (again, text) = rewritten(s.font().unwrap());
     assert!(!text.contains("location=\"Poster\""), "{text}");
     assert_eq!(again.info.location_labels[0].location, [("wght".to_string(), 500.0)]);
-    assert_eq!(*again.instances[0].location.as_written(), [700.0]);
+    assert_eq!(*again.instances[0].location.in_order(&again.axes), [700.0]);
 
     run(&mut s, "font.statLabels.set", json!({"name": "Poster", "remove": true}));
     let (again, text) = rewritten(s.font().unwrap());
     assert!(!text.contains("<labels>"), "{text}");
     assert!(again.info.location_labels.is_empty());
-    assert_eq!(*again.instances[0].location.as_written(), [700.0]);
+    assert_eq!(*again.instances[0].location.in_order(&again.axes), [700.0]);
 }
 
 #[test]

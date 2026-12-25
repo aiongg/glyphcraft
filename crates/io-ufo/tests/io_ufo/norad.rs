@@ -102,7 +102,7 @@ fn norad_reads_a_designspace_we_wrote() {
     assert_eq!(doc.sources.len(), 2);
     assert_eq!(doc.axes[0].tag, "wght");
     for (source, master) in doc.sources.iter().zip(font.masters.iter()) {
-        assert_eq!(source.location[0].xvalue, Some(master.location.as_written()[0]));
+        assert_eq!(source.location[0].xvalue, Some(master.location.in_order(&font.axes)[0]));
         let n = norad::Font::load(dir.join(&source.filename)).unwrap();
         same(&font, &master.id, &n);
     }
