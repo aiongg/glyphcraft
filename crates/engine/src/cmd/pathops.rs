@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use glyphcraft_geom::fit::smoothing_accuracy;
 use glyphcraft_geom::{BezPath, CubicBez, ParamCurve as _, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
-use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, ShapeId, Transform};
 use glyphcraft_pathops::{self as po, BoolOp, OpenPaths, OrderRule, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
 use serde_json::{Value, json};
 
@@ -418,7 +418,8 @@ fn model_kind(k: po::NodeKind) -> NodeKind {
 
 /// The result contours as model paths, each with the input contour it belongs to. A node that
 /// survived keeps the data of the node it was; a path keeps the data of the path it comes from.
-/// An identifier goes to the first copy only.
+/// An identifier goes to the first copy only. A contour that comes from none and that no node survived into, such as a counter
+/// between crossing bars, is a new path: with the id of another one its nodes would pass for the nodes of that.
 fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
     let mut used_tags = HashSet::new();
     let mut used_paths = HashSet::new();
@@ -442,8 +443,9 @@ fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
             }
         }
     }
-    for (at, ((_, contour), source)) in done.contours.iter().zip(sources).enumerate() {
+    for (at, ((stated, contour), source)) in done.contours.iter().zip(sources).enumerate() {
         let mut nodes = Vec::with_capacity(contour.nodes.len());
+        let mut keeps_a_node = false;
         for n in &contour.nodes {
             if !(in_range(n.point.x) && in_range(n.point.y)) {
                 return Err(format!("the result has a coordinate beyond ±{MAX_COORDINATE}"));
@@ -460,6 +462,7 @@ fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
                 if old.on_curve() == m.on_curve() && homes.get(&t) == Some(&at) {
                     m.id = old.id;
                     homes.remove(&t);
+                    keeps_a_node = true;
                 }
                 m.tangent = old.tangent && m.smooth;
                 m.locked = old.locked;
@@ -473,7 +476,7 @@ fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
         }
         let mut path = Path::new(contour.closed, nodes);
         if let Some(old) = input.paths.get(source) {
-            path.id = old.id;
+            path.id = if stated.is_some() || keeps_a_node { old.id } else { ShapeId::ANEW };
             path.info = old.info.clone();
             path.extra = old.extra.clone();
             if !used_paths.insert(source) && path.info.identifier.is_some() {
