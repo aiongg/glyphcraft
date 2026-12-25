@@ -248,7 +248,7 @@ fn a_save_elsewhere_does_not_tell_of_a_folder_outside() {
 }
 
 /// The font lies outside, and its code names a file inside through the font's folder: the save does not tell what is at
-/// the place of that folder.
+/// the place of that folder, as long as no link there leads inside.
 #[cfg(unix)]
 #[test]
 fn a_save_elsewhere_does_not_tell_what_became_of_the_folder_the_font_was_in() {
@@ -282,6 +282,25 @@ fn a_save_elsewhere_does_not_tell_what_became_of_the_folder_the_font_was_in() {
     for state in ["nothing", "file", "link", "link to nothing"] {
         assert_eq!(saved(state), before, "{state}");
     }
+}
+
+/// A font that may be written and not read is saved in place: nothing went anywhere, so no file is named as left behind.
+#[test]
+fn a_save_in_place_leaves_no_file_behind_also_where_nothing_may_be_read() {
+    let (mut s, dir) = including("includes-in-place", "rules.fea");
+    let read = dir.parent().unwrap().join("read");
+    std::fs::create_dir_all(&read).unwrap();
+    let roots = AutomationRoots::new(Some(&read), Some(&dir)).unwrap().unwrap();
+    for file in ["Font.glyphcraft", "Font.designspace", "Font.designspace"] {
+        let params = json!({"path": dir.join(file), "force": true});
+        if file == "Font.designspace" && s.active().unwrap().path.as_deref() != Some(&dir.join(file)) {
+            run(&mut s, "file.saveAs", params);
+            continue;
+        }
+        let reply = confine(Some(&roots), || run(&mut s, "file.saveAs", params));
+        assert!(reply["includedFilesLeft"].is_null(), "{file}: {reply}");
+    }
+    std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
 }
 
 /// A text changed while its file might be read waits for it still: what became of the file since is not told.
