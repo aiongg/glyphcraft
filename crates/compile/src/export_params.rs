@@ -511,10 +511,14 @@ pub(crate) fn renamed_source(font: &Font, params: &Params, data: Option<&GlyphDa
     if out.info.variation_sequences != font.info.variation_sequences {
         std::sync::Arc::make_mut(&mut out.info).variation_sequences = font.info.variation_sequences.clone();
     }
-    // So do the rules of a designspace: an instance swaps its glyphs before their names are.
+    // So do the rules of a designspace: an instance swaps its glyphs before their names are. An old name that no glyph has
+    // now would take its substitutions along, so there the rules have the new one.
     let rules = |f: &Font| f.extra.get(Family::Designspace, "document").cloned();
     if let Some(document) = rules(font).filter(|document| rules(&out).as_ref() != Some(document)) {
         std::sync::Arc::make_mut(&mut out.extra).insert(Family::Designspace, "document", document);
+        let gone: HashMap<&str, &str> =
+            pairs.iter().filter(|(old, _)| out.glyph(old).is_none()).map(|(old, new)| (old.as_str(), new.as_str())).collect();
+        glyphcraft_model::rename_in_designspace(&mut out, &gone);
     }
     let by_data = data.filter(|_| !glyphcraft_model::is_ufo_family(font.source.format));
     for (old, new) in moved {
