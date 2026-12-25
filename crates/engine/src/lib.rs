@@ -1037,6 +1037,7 @@ impl Session {
         if !renames.is_empty() {
             self.renumbered.rename_sides(&renames);
             self.renamed.entry(doc.id).or_default().add(&renames);
+            self.font_changes.renamed(doc.id, &renames);
         }
         match &mut self.batch {
             Some(batch) => batch.changed(doc.id, before, revision, &renames),
@@ -1131,8 +1132,7 @@ impl Session {
         doc.font = assets::rebased(first.font, first.path.as_deref(), doc.path.as_deref(), ufo);
         doc.bump_revision();
         let id = doc.id;
-        let all = self.renamed.entry(id).or_default();
-        renamed.iter().for_each(|renames| all.add(renames));
+        renamed.iter().for_each(|renames| self.font_changes.renamed(id, renames));
         Ok(())
     }
 
@@ -1583,6 +1583,7 @@ impl Session {
         self.depth = 1;
         self.renumbered = glyphcraft_hinting::Renumbered::default();
         self.renamed.clear();
+        self.font_changes.begin_command();
         self.saves.clear();
         self.dropped_steps.clear();
         self.elsewhere = false;
@@ -1667,6 +1668,7 @@ impl Session {
     /// the same nodes ([`hint_upkeep`]); what that removed or unlinked is returned.
     fn realign_after(&mut self, id: &str, before: Option<&[DocState]>) -> Result<glyphcraft_hinting::RemapReport> {
         let mut skip = std::mem::take(&mut self.renumbered);
+        let renamed = std::mem::take(&mut self.renamed);
         let saves = std::mem::take(&mut self.saves);
         let mut upkeep = skip.report.clone();
         let Some(before) = before else { return Ok(upkeep) };
@@ -1680,7 +1682,7 @@ impl Session {
             if let Some(font) = realigned(id, &since_saves(&old.font, doc.id, &saves), &doc.font, stamp.as_deref())? {
                 doc.font = font;
             }
-            skip.set_renames(&self.renamed.get(&doc.id).map(GlyphRenames::pairs).unwrap_or_default());
+            skip.set_renames(&renamed.get(&doc.id).map(GlyphRenames::pairs).unwrap_or_default());
             if let Some(font) = hint_upkeep(id, &old.font, &doc.font, &skip, &mut upkeep)? {
                 doc.font = font;
             }
