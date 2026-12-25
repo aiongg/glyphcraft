@@ -257,8 +257,10 @@ says how each goes to the other masters.
 - Copy with nothing selected in the open glyph copies the whole glyph, as Copy in Glyphs does: every master, the spacing, the anchors
   and the kerning groups. It knows which drawing was shown: the layer, and whether it was the background.
   - Paste in Edit adds that drawing to the open glyph, by the rules here; the width, the kerning groups and all else of the glyph
-    stay. Of a glyph copied in Glyphs it is the drawing of the master in use there. A glyph that draws nothing where it was copied
-    changes nothing, and the message says so. Several glyphs copied in Glyphs are added to the font.
+    stay. The anchors that a master has stay where they are, and it gets those it lacks. Anchors that were copied by themselves or
+    with nodes and shapes replace those of the same name. Of a glyph copied in Glyphs it is the drawing of the master in use there.
+    A glyph that draws nothing where it was copied changes nothing, and the message says so: "Nothing pasted. The copied glyph has no
+    drawing in Regular." Several glyphs copied in Glyphs are added to the font.
   - Paste Special replaces the whole glyph, in Edit and in Glyphs. With one copied glyph and one other to paste over, it begins with
     Selected Glyphs, otherwise with Glyphs With Same Name.
   - Paste in Glyphs adds a glyph.
