@@ -74,6 +74,7 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
     })?;
     let (doc, after) = (s.doc()?.id, Arc::clone(&s.doc()?.font));
     s.note_file(doc, before, after);
+    s.hints_as_put_back(doc);
     Ok(json!({"version": id, "glyphs": glyphs, "warnings": warnings}))
 }
 
@@ -127,5 +128,6 @@ fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
     // The same font as the saved one, so the document counts as unchanged.
     s.doc_mut()?.font = Arc::clone(&saved);
     s.note_file(doc, before, saved);
+    s.hints_as_put_back(doc);
     Ok(json!({"glyphs": glyphs}))
 }

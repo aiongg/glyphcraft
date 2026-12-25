@@ -26,7 +26,7 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_components::propagate::{AnchorSource, EffectiveAnchor, base_layer, effective_anchors_with};
-use glyphcraft_geom::{Affine, Point};
+use glyphcraft_geom::Affine;
 use glyphcraft_hinting::{RemapMode, Renumbered, remap_layer};
 use glyphcraft_model::ORIGIN_ANCHOR;
 use glyphcraft_model::corner::{self, CornerTarget};
@@ -260,8 +260,7 @@ impl<'f, 'b> Expander<'f, 'b> {
                 self.charge(path.nodes.len())?;
                 let mut path = path.clone();
                 for n in &mut path.nodes {
-                    let at = affine * Point::new(n.x, n.y);
-                    (n.x, n.y) = (at.x, at.y);
+                    n.map(affine);
                 }
                 if !path.nodes.iter().all(|n| in_range(n.x) && in_range(n.y)) {
                     return Err(format!("decomposing puts points beyond ±{MAX_COORDINATE}"));
@@ -631,8 +630,8 @@ fn decompose_components(s: &mut Session, value: &Value) -> Result<Value> {
 
 /// `new`, made from `old` (a layer of glyph `glyph`) by fitting corners, with its PostScript hints
 /// and TrueType instructions moved to where their nodes went. Fitting keeps the other corners and
-/// attachments on their nodes itself, so the session's hint upkeep, which compares whole hint
-/// lists, cannot follow them.
+/// attachments on their nodes itself, so the session's hint upkeep, which leaves a layer with
+/// changed hints alone, cannot follow them.
 fn keep_path_hints(old: &Layer, mut new: Layer, glyph: &str, report: &mut glyphcraft_hinting::RemapReport) -> Layer {
     // Without shapes only the hints that count paths are followed: no corner or attachment.
     let on_paths = |h: &Hint| glyphcraft_hinting::follows_nodes(h, &[]);

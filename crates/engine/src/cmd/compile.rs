@@ -881,7 +881,7 @@ fn build_with(
 ) -> Result<()> {
     let path = source.path;
     font.check()?;
-    let linked = crate::export_steps::linked(font, path, &mut report.warnings)?;
+    let linked = crate::export_steps::linked(font, path, &data, &mut report.warnings)?;
     let filtered = glyphcraft_compile::source_filters::apply(&linked, &mut report.warnings)?;
     let font: &Font = &filtered;
     let ctx = crate::export_steps::StepContext { data: &data };
@@ -1847,7 +1847,7 @@ pub(super) fn compile_into(s: &mut Session, p: &Value, staged: Option<&mut Sink>
     }
     if !picks.is_empty() || !sel.formats.masters.is_empty() {
         font.check()?;
-        let linked = crate::export_steps::linked(font, doc.path.as_deref(), &mut report.warnings)?;
+        let linked = crate::export_steps::linked(font, doc.path.as_deref(), &glyph_data, &mut report.warnings)?;
         if !picks.is_empty() {
             let build = select::VariableBuild { optimize_deltas: optimize_deltas(&p)?, output: &sel.output, data: &glyph_data };
             select::build_variable(&linked, &picks, &sel.formats.variable, &req, &build, sink, &mut report, &mut fonts, &mut table_files)?;
@@ -2068,7 +2068,7 @@ fn compile_variable_collection(
     let picks = select::variable_picks(p, font, &mut report.warnings)?;
     check_total(&req, 0, picks.len().saturating_mul(sel.formats.variable.len()))?;
     font.check()?;
-    let linked = crate::export_steps::linked(font, doc.path.as_deref(), &mut report.warnings)?;
+    let linked = crate::export_steps::linked(font, doc.path.as_deref(), &data, &mut report.warnings)?;
     let build = select::VariableBuild { optimize_deltas: optimize_deltas(p)?, output: &sel.output, data: &data };
     let mut fonts = Vec::new();
     let packed = select::pack_variable(&linked, &picks, &sel.formats.variable, &req, &build, &mut report, &mut fonts)?;
@@ -2137,7 +2137,7 @@ pub(super) fn variable_preview(s: &Session, autohint: bool) -> Result<(Option<us
     source_includes(&mut options, doc.path.as_deref(), doc.changed_includes());
     let setting = var::variable_targets(&doc.font).first().copied().flatten();
     let mut warnings = Vec::new();
-    let linked = crate::export_steps::linked(&doc.font, doc.path.as_deref(), &mut warnings)?;
+    let linked = crate::export_steps::linked(&doc.font, doc.path.as_deref(), &data, &mut warnings)?;
     let ctx = crate::export_steps::StepContext { data: &data };
     let filtered = crate::export_steps::prepare_variable(&linked, setting, &[], &ctx, &mut warnings)?;
     let mut built = var::compile_variable(&filtered, setting, &options, &VariableOptions::default())?.compiled;
@@ -2190,7 +2190,7 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
         );
     }
     let mut warnings = Vec::new();
-    let linked = crate::export_steps::linked(font, doc.path.as_deref(), &mut warnings)?;
+    let linked = crate::export_steps::linked(font, doc.path.as_deref(), &glyph_data, &mut warnings)?;
     let var_options = VariableOptions { flavour, optimize_deltas };
     let outlines = if flavour == VarFlavour::Cff2 { "cff2" } else { "truetype" };
     let kept = super::export_settings::ran_with(&p, super::export_settings::Tab::Variable, outlines, &containers, &[], &dest)?;
@@ -2366,7 +2366,7 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
     let shaped = sel.output.font(&p, font, &mut warnings)?;
     let font = shaped.as_ref().unwrap_or(font);
     font.check()?;
-    let linked = crate::export_steps::linked(font, doc.path.as_deref(), &mut warnings)?;
+    let linked = crate::export_steps::linked(font, doc.path.as_deref(), &data, &mut warnings)?;
     let filtered = glyphcraft_compile::source_filters::apply(&linked, &mut warnings)?;
     let font: &Font = &filtered;
     let ctx = crate::export_steps::StepContext { data: &data };

@@ -783,15 +783,13 @@ mod hangs {
     pub(crate) const SPIKE: &str = "M648,-423 C162,713 -615,-1 983,-825 C-978,621 216,-353 -245,468 Q493,57 -673,-576 Z \
         M-902,239 C-219,-93 -41,59 169,-315 L254,-315 Q-374,-844 273,247 Z";
 
-    /// The spike's case with the horizontal line tilted by one unit, which the engine resolves.
+    /// The spike's case with the horizontal line tilted by one unit.
     const SPIKE_TILTED: &str = "M648,-423 C162,713 -615,-1 983,-825 C-978,621 216,-353 -245,468 Q493,57 -673,-576 Z \
         M-902,239 C-219,-93 -41,59 169,-315 L254,-314 Q-374,-844 273,247 Z";
 
     /// Every operation on `svg` (alone, and against a moved copy) returns within a second.
     fn finishes(svg: &str) -> Vec<BezPath> {
         let paths = vec![BezPath::from_svg(svg).unwrap()];
-        let prepared = prepare(&paths).unwrap();
-        assert!(!topology(&prepared, &BezPath::new(), 1e-6).unwrap().is_some_and(|t| windings_agree(&t)), "the engine resolves this case now: {svg}");
         let input = paths.clone();
         let out = crate::run_with_time_limit(Duration::from_secs(1), move || crate::union(&input)).unwrap().unwrap();
         let (a, b) = (paths.clone(), vec![glyphcraft_geom::Affine::translate((37.0, 11.0)) * paths[0].clone()]);
@@ -803,11 +801,10 @@ mod hangs {
     }
 
     #[test]
-    fn inconsistent_windings_are_retried_turned_and_finish() {
+    fn self_crossing_curves_beside_a_horizontal_line_finish() {
         let out = finishes(SPIKE);
-        // The result is as close to its input as the tilted case's, which takes the normal path,
-        // is to its input. (Both differ by about 2.7% of the ink, from the first contour's
-        // self-crossing cubics.)
+        // The result is as close to its input as the tilted case's is to its input. (Both differ by
+        // about 2.7% of the ink, from the first contour's self-crossing cubics.)
         let d = coverage_difference(&[BezPath::from_svg(SPIKE).unwrap()], &out).unwrap();
         let tilted = [BezPath::from_svg(SPIKE_TILTED).unwrap()];
         let t = coverage_difference(&tilted, &crate::union(&tilted).unwrap()).unwrap();

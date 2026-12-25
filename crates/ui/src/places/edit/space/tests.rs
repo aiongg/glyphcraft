@@ -211,7 +211,8 @@ fn a_joined_side_is_known_by_its_form_and_its_anchors() {
 fn what_cannot_be_spaced_says_why() {
     let mut s = font_of(&[0x61], &[0x20]);
     let weight = weight(&masters(&s)[0]);
-    let kind = |font: &glyphcraft_model::Font, name: &str, stands, mono| rules::kind(font, &weight, name, stands, mono);
+    let data = s.glyph_data().unwrap();
+    let kind = |font: &glyphcraft_model::Font, name: &str, stands, mono| rules::kind(font, Some(&*data), &weight, name, stands, mono);
     let font = s.font().unwrap();
     assert_eq!(kind(font, "uni0061", true, false), Kind::Free);
     assert_eq!(kind(font, "uni0061", false, false), Kind::Mark);
@@ -413,9 +414,7 @@ fn a_typed_sum_counts_with_the_sides_and_widths_of_letters() {
     assert_eq!(said(&mut t), "Kept as a number: 45");
     let s = font();
     let font = s.font().unwrap();
-    let ids = masters(&s);
-    let blend = vec![(ids[0].clone(), 0.5), (ids[1].clone(), 0.5)];
-    let between = Weight { drawn: None, blend, ..weight(&ids[0]) };
+    let between = between_masters(&s, &[500.0]);
     let sum = |text: &str| rules::sum(font, &between, Field::Width, text, |n| font.glyph(n).map(|g| g.name.as_str().into()));
     assert_eq!(sum("n * 2"), Some(1020.0), "480 and 540");
     for wrong in ["n + none", "n / 0", "(n", ""] {
@@ -486,7 +485,7 @@ fn letters_whose_links_cross_change_in_one_step() {
     let names = |all: [&str; 2]| all.map(Arc::<str>::from);
     let base = |s: &glyphcraft_engine::Session| {
         let font = s.font().unwrap().clone();
-        rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font) }
+        rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font), data: s.glyph_data().ok() }
     };
 
     let mut s = keyed(&[(LEFT, "h", "=o"), (RIGHT, "h", "=n"), (WIDTH, "o", "=n")]);
@@ -567,7 +566,7 @@ fn a_drawing_moves_inside_a_width_that_follows() {
         s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": id, "value": "=n"})).unwrap();
     }
     let font = s.font().unwrap().clone();
-    let base = rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font) };
+    let base = rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font), data: s.glyph_data().ok() };
     let command = rules::slide(&base, &Kind::Free, &weight(&ids[0]), "o", 7.0, "Space of o");
     s.execute(&command.id, &command.params).unwrap();
     let font = s.font().unwrap();
@@ -942,7 +941,7 @@ fn a_number_of_the_bar_is_dragged_as_one_step() {
 
 fn based(s: &Session) -> rules::Base {
     let font = s.font().unwrap().clone();
-    rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font) }
+    rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font), data: s.glyph_data().ok() }
 }
 
 /// The drawing of `name` that the export calculates at `location`, and its left side, right side and width.

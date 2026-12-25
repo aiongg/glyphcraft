@@ -203,9 +203,9 @@ fn parts_stay_where_the_other_font_has_them() {
 
 /// The letters both the document and `there` have that differ by themselves.
 fn differences(s: &Session, there: &Font) -> Vec<String> {
-    let matched = Matched::of(s.font().unwrap(), there);
+    let (matched, data) = (Matched::of(s.font().unwrap(), there), s.glyph_data().unwrap());
     let mut black = 0;
-    let mut differs = |a: &Arc<Glyph>, b: &Arc<Glyph>| matched.what(a, b, &mut black).0 != What::default();
+    let mut differs = |a: &Arc<Glyph>, b: &Arc<Glyph>| matched.what(&data, a, b, &mut black).0 != What::default();
     matched.both.iter().filter(|(a, b)| differs(a, b)).map(|(a, _)| a.name.clone()).collect()
 }
 

@@ -266,7 +266,7 @@ fn reshape(shapes: &mut [Shape], origin: Point, n: Vec2, anchors: &[Anchor], ste
             if !(in_range(x) && in_range(y)) {
                 return Err(format!("a node would move to ({x}, {y}), beyond the coordinate limit of {MAX_COORDINATE}"));
             }
-            (node.x, node.y) = (x, y);
+            node.move_to(Point::new(x, y));
             moved += 1;
         }
     }

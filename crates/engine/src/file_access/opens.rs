@@ -14,6 +14,7 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("engine/src/cmd/compile.rs", 9, STAGED),
     ("engine/src/cmd/convert_file.rs", 17, STAGED),
     ("engine/src/cmd/dump.rs", 6, STAGED),
+    ("engine/src/cmd/every_master_measure.rs", 1, "a measurement that only tests are built with"),
     ("engine/src/cmd/features_compile.rs", 1, CHECKED),
     ("engine/src/cmd/file_io.rs", 13, STAGED),
     ("engine/src/cmd/instance/source.rs", 3, STAGED),

@@ -66,6 +66,8 @@ mod decompose;
 mod designspace_layout;
 pub(crate) mod dialog;
 mod dimensions;
+#[cfg(test)]
+mod drawing_fields_tests;
 mod drawing_layers;
 mod edit;
 mod edit_view_input;

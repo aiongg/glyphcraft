@@ -737,7 +737,7 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
         compile::source_includes(&mut req.options, source.path, source.include_texts);
         let flavours: Vec<VarFlavour> =
             req.flavours.iter().map(|f| if *f == Flavour::Cff { VarFlavour::Cff2 } else { VarFlavour::TrueType }).collect();
-        let linked = crate::export_steps::linked(&font, Some(&font_path), &mut report.warnings)?;
+        let linked = crate::export_steps::linked(&font, Some(&font_path), &data, &mut report.warnings)?;
         let output = super::compile_outlines::OutputRequest::default();
         let build = compile_select::VariableBuild { optimize_deltas: None, output: &output, data: &data };
         let subjects = [Subject {

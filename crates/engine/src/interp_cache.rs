@@ -24,7 +24,8 @@
 //!
 //! An instance view ([`InterpCache::instance_view`]) is a font the preview lays out and draws
 //! like any other: one master at the instance, named [`view_master_id`], with the instance's
-//! metrics and kerning, holding the glyphs asked for and the glyphs their components use, each
+//! metrics and kerning, holding the glyphs asked for and the glyphs they are drawn with (the ones
+//! their components use and their corners, caps, segments and brushes attach, nested ones too), each
 //! with its interpolated layer. Instance layers come from `glyphcraft_interp::instance`'s
 //! [`instance_font_with_notes`] run on a copy of the font reduced to the glyphs still missing, so
 //! the preview applies exactly what a static instance applies: intermediate and alternate layers,
@@ -70,8 +71,10 @@ use crate::EngineError;
 
 /// Most interpolated instance layers kept.
 pub const MAX_INSTANCE_LAYERS: usize = 100_000;
-/// Most glyphs one instance view holds: the glyphs asked for and the components they use.
+/// Most glyphs one instance view holds: the glyphs asked for and those they are drawn with.
 pub const MAX_VIEW_GLYPHS: usize = 10_000;
+/// Most levels of parts below a glyph: components in components, then what the last of them attaches with its components.
+const MAX_PART_DEPTH: usize = 2 * MAX_COMPONENT_DEPTH + 1;
 /// Instance views kept at once; past it they are all dropped.
 const MAX_VIEWS: usize = 64;
 /// Most pairs of layers one [`InterpCache::reason`] names.
@@ -395,7 +398,7 @@ impl InterpCache {
 
     /// A font for previewing the instance at `instance`: one master at the instance (its id is
     /// [`view_master_id`]) with the instance's metrics and kerning, holding `glyphs` and the
-    /// glyphs their components use, in that order, each with its interpolated layer as the
+    /// glyphs they are drawn with, in that order, each with its interpolated layer as the
     /// master layer. A glyph that cannot be interpolated is left out. The view is kept until the
     /// font or the glyphs asked for change.
     pub fn instance_view(&mut self, font: &Arc<Font>, revision: u64, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, InterpError> {
@@ -413,11 +416,11 @@ impl InterpCache {
         let base = self.base(font, instance)?;
         let options = options_for(font, instance)?;
 
-        // The glyphs asked for, then the components they use, one nesting level at a time.
+        // The glyphs asked for, then those they are drawn with, one nesting level at a time.
         let mut seen: HashSet<String> = HashSet::new();
         let mut level: Vec<String> = glyphs.iter().filter(|n| seen.insert((*n).clone())).cloned().collect();
         let mut order: Vec<String> = Vec::new();
-        for _ in 0..=MAX_COMPONENT_DEPTH {
+        for _ in 0..=MAX_PART_DEPTH {
             if level.is_empty() {
                 break;
             }
@@ -425,12 +428,9 @@ impl InterpCache {
             let mut next = Vec::new();
             for name in &level {
                 let Some((layer, _)) = self.instance_layers.get(&(name.clone(), instance)) else { continue };
-                for shape in &layer.shapes {
-                    if let Shape::Component(c) = shape
-                        && seen.len() < MAX_VIEW_GLYPHS
-                        && seen.insert(c.glyph.clone())
-                    {
-                        next.push(c.glyph.clone());
+                for part in parts_of(layer) {
+                    if seen.len() < MAX_VIEW_GLYPHS && seen.insert(part.to_string()) {
+                        next.push(part.to_string());
                     }
                 }
             }
@@ -460,7 +460,7 @@ impl InterpCache {
     }
 
     /// A font for previewing `location` (internal coordinates, one per font axis): one master there
-    /// with the metrics interpolated, holding `glyphs` and the glyphs their components use, each
+    /// with the metrics interpolated, holding `glyphs` and the glyphs they are drawn with, each
     /// with its interpolated layer as the master layer, and the kerning between them. A glyph that
     /// cannot be interpolated is left out. The last few views are kept.
     pub fn location_view(&mut self, font: &Arc<Font>, revision: u64, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, InterpError> {
@@ -471,7 +471,7 @@ impl InterpCache {
             return Ok(Arc::clone(view));
         }
 
-        let names = with_components(font, glyphs);
+        let names = with_parts(font, glyphs);
         let (mut probe, instance) = probe_at(font, location);
         let options = options_for(&probe, instance)?;
         probe.kerning = Arc::new(kerning_between(font, &names));
@@ -491,7 +491,7 @@ impl InterpCache {
         self.sync(font, revision);
         within_limits(location, glyphs)?;
         let base = self.location_base(font, location)?;
-        let names = with_components(font, glyphs);
+        let names = with_parts(font, glyphs);
         let source = subset(font, &names);
         let make = |names: &[String]| {
             let glyphs = GlyphTable::from_glyphs(names.iter().filter_map(|n| source.get(n).cloned()).collect());
@@ -536,13 +536,13 @@ impl InterpCache {
     }
 
     /// [`InterpCache::instance_view`] with each glyph's colour layers as the static instance has them
-    /// (`glyphcraft_compile::color::variable`), and the glyphs any layer's components use. The plain view
+    /// (`glyphcraft_compile::color::variable`), and the glyphs any layer is drawn with. The plain view
     /// for a font without colour layers, and when the colour layers cannot be interpolated.
     pub fn instance_color_view(&mut self, font: &Arc<Font>, revision: u64, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, InterpError> {
         if !has_color_layers(font) {
             return self.instance_view(font, revision, instance, glyphs);
         }
-        let names = with_components(font, glyphs);
+        let names = with_parts(font, glyphs);
         let view = self.instance_view(font, revision, instance, &names)?;
         self.color_view(font, (Place::Instance(instance), names), view, instance)
     }
@@ -553,7 +553,7 @@ impl InterpCache {
         if !has_color_layers(font) {
             return self.location_view(font, revision, location, glyphs);
         }
-        let names = with_components(font, glyphs);
+        let names = with_parts(font, glyphs);
         let view = self.location_view(font, revision, location, &names)?;
         let (probe, instance) = probe_at(font, location);
         let place = Place::Location(location.iter().map(|v| v.to_bits()).collect());
@@ -748,13 +748,19 @@ fn interpolate_glyphs(font: &Font, instance: usize, options: &InterpOptions, nam
     Ok(out.glyphs.iter().filter_map(|g| g.layers.first().map(|l| (g.name.clone(), l.clone()))).collect())
 }
 
-/// `glyphs` and the glyphs their layers' components use, one nesting level after the other, at
-/// most [`MAX_VIEW_GLYPHS`].
-pub(crate) fn with_components(font: &Font, glyphs: &[String]) -> Vec<String> {
+/// The glyphs `layer` is drawn with: those its components use, and those its corners, caps, segments and brushes attach.
+fn parts_of(layer: &Layer) -> impl Iterator<Item = &str> {
+    let components = layer.shapes.iter().filter_map(|shape| if let Shape::Component(c) = shape { Some(c.glyph.as_str()) } else { None });
+    components.chain(layer.info.hints.iter().filter_map(used_glyph).map(|(_, name)| name))
+}
+
+/// `glyphs` and the glyphs they are drawn with ([`parts_of`]) in any of their layers, one nesting level after the other, at
+/// most [`MAX_VIEW_GLYPHS`]. Each is there once.
+pub(crate) fn with_parts(font: &Font, glyphs: &[String]) -> Vec<String> {
     let mut seen: HashSet<&str> = HashSet::new();
     let mut out: Vec<String> = Vec::new();
     let mut level: Vec<&str> = glyphs.iter().map(String::as_str).filter(|n| seen.insert(*n)).collect();
-    for _ in 0..=MAX_COMPONENT_DEPTH {
+    for _ in 0..=MAX_PART_DEPTH {
         let mut next: Vec<&str> = Vec::new();
         for name in level {
             let Some(g) = font.glyphs.get(name) else { continue };
@@ -762,12 +768,9 @@ pub(crate) fn with_components(font: &Font, glyphs: &[String]) -> Vec<String> {
                 return out;
             }
             out.push(g.name.clone());
-            for shape in g.layers.iter().flat_map(|l| &l.shapes) {
-                if let Shape::Component(c) = shape
-                    && seen.len() < MAX_VIEW_GLYPHS
-                    && seen.insert(c.glyph.as_str())
-                {
-                    next.push(c.glyph.as_str());
+            for part in g.layers.iter().flat_map(parts_of) {
+                if seen.len() < MAX_VIEW_GLYPHS && seen.insert(part) {
+                    next.push(part);
                 }
             }
         }
@@ -839,12 +842,10 @@ pub fn unblended(font: &Font, view: Option<&Font>, name: &Arc<str>) -> Option<Ar
             }
             continue;
         };
-        for shape in &layer.shapes {
-            if let Shape::Component(c) = shape {
-                let part: Arc<str> = c.glyph.as_str().into();
-                if seen.insert(Arc::clone(&part)) {
-                    open.push(part);
-                }
+        for part in parts_of(layer) {
+            let part: Arc<str> = part.into();
+            if seen.insert(Arc::clone(&part)) {
+                open.push(part);
             }
         }
     }
@@ -958,7 +959,7 @@ pub(crate) fn anchors_at(
     if matches!(place, Place::Master(_)) {
         return Ok(None);
     }
-    let names = with_components(font, names);
+    let names = with_parts(font, names);
     let hosts: Vec<String> = names.iter().filter(|n| font.glyphs.get(n).is_some_and(|g| needs_layers(font, g))).cloned().collect();
     if hosts.is_empty() {
         return Ok(None);
@@ -985,8 +986,7 @@ fn parts_drawn(font: &Font, names: &[String]) -> Option<Font> {
     }
     let hosts_in_order: Vec<String> = names.iter().filter(|n| hosts.contains(n.as_str())).cloned().collect();
     let read = parts_read(font, &hosts_in_order);
-    let mut seen = HashSet::new();
-    let glyphs = read.iter().filter(|n| seen.insert(n.as_str())).filter_map(|n| font.glyphs.get(n).cloned()).collect();
+    let glyphs = read.iter().filter_map(|n| font.glyphs.get(n).cloned()).collect();
     let reduced = Font { glyphs: GlyphTable::from_glyphs(glyphs), kerning: Arc::default(), ..Font::clone(font) };
     let (drawn, _) = draw_smart_stuff(&reduced);
     let one = |name: &String| if hosts.contains(name.as_str()) { drawn.glyphs.get(name) } else { font.glyphs.get(name) };
@@ -1002,17 +1002,13 @@ fn subset(font: &Font, names: &[String]) -> GlyphTable {
     }
 }
 
-/// What drawing the parts of `hosts` reads: the hosts, their components, and what the hints of all of those attach with its
-/// components. A glyph can be there twice. A picture of a letter between masters is out of date once one of them changed. Names the font lacks are among them.
+/// What `hosts` are drawn with: [`with_parts`], and the names among those parts that the font lacks. A picture of a letter
+/// between masters is out of date once one of them changed.
 pub fn parts_read(font: &Font, hosts: &[String]) -> Vec<String> {
-    let mut read = with_components(font, hosts);
-    let hints = read.iter().filter_map(|n| font.glyphs.get(n)).flat_map(|g| &g.layers).flat_map(|l| l.info.hints.iter());
-    let attached: Vec<String> = hints.filter_map(used_glyph).map(|(_, name)| name.to_string()).collect();
-    read.extend(with_components(font, &attached));
-    let used = read.iter().filter_map(|n| font.glyphs.get(n)).flat_map(|g| &g.layers).flat_map(|l| &l.shapes);
-    let used = used.filter_map(|s| if let Shape::Component(c) = s { Some(&c.glyph) } else { None });
-    let lacks: HashSet<&String> = used.chain(&attached).filter(|n| font.glyphs.get(n).is_none()).collect();
-    let lacks: Vec<String> = lacks.into_iter().cloned().collect();
+    let mut read = with_parts(font, hosts);
+    let used = read.iter().filter_map(|n| font.glyphs.get(n)).flat_map(|g| &g.layers).flat_map(parts_of);
+    let lacks: HashSet<&str> = used.filter(|n| font.glyphs.get(n).is_none()).collect();
+    let lacks: Vec<String> = lacks.into_iter().map(str::to_string).collect();
     read.extend(lacks);
     read
 }
@@ -1384,6 +1380,60 @@ mod tests {
             }
         }
         check(&Arc::new(edited), 2, 400.0);
+    }
+
+    /// Between masters a corner and a cap are drawn as in the instance of the whole font, also on a part of the glyph asked
+    /// for, in every view.
+    #[test]
+    fn corners_and_caps_are_drawn_between_masters() {
+        use glyphcraft_model::attach::CapHint;
+        use glyphcraft_model::corner::CornerHint;
+        let mut plain = Font::clone(&font());
+        let mut c = Glyph::new("c");
+        let open = |points: [(f64, f64); 4], size: f64| {
+            let nodes = points.iter().map(|&(x, y)| glyphcraft_model::Node::new(x * size, y * size, glyphcraft_model::NodeKind::Line)).collect();
+            vec![Shape::Path(Path::new(false, nodes))]
+        };
+        let (mut corner, mut cap) = (Glyph::new("_corner.one"), Glyph::new("_cap.flag"));
+        for (master, size) in [("thin", 0.5), ("black", 1.0)] {
+            let mut l = Layer::new(master, 500.0);
+            l.shapes = vec![Shape::Component(Component::new("a", 0.0, 0.0))];
+            c.layers.push(l);
+            let mut l = Layer::new(master, 100.0);
+            l.shapes = open([(0.0, 50.0), (-50.0, 50.0), (-50.0, 0.0), (25.0, 0.0)], size);
+            corner.layers.push(l);
+            let mut l = Layer::new(master, 100.0);
+            l.shapes = open([(0.0, 20.0), (-40.0, -30.0), (100.0, -30.0), (100.0, 20.0)], size);
+            l.anchors.push(glyphcraft_model::Anchor::new("origin", 0.0, 0.0));
+            cap.layers.push(l);
+        }
+        plain.glyphs = GlyphTable::from_glyphs(plain.glyphs.iter().cloned().chain([c, corner, cap].map(Arc::new)).collect());
+        let mut f = plain.clone();
+        for (name, hint) in
+            [("a", CornerHint::new("_corner.one", 0, 3).to_hint()), ("b", CapHint { fit: true, ..CapHint::new("_cap.flag", 0, 1) }.to_hint())]
+        {
+            for l in &mut f.glyph_mut(name).unwrap().layers {
+                l.info.hints.push(hint.clone());
+            }
+        }
+        let outline = |view: &Font, name: &str| view.outline(name, &view.masters.first().unwrap().id).unwrap();
+        let whole = |f: &Font| instance_font_with_notes(f, 0, &options_for(f, 0).unwrap()).unwrap().0;
+        let (whole, plain) = (whole(&f), whole(&plain));
+        let f = Arc::new(f);
+        for name in ["a", "b", "c"] {
+            let expected = outline(&whole, name);
+            assert_ne!(expected, outline(&plain, name), "{name} has something attached");
+            let asked = [name.to_string()];
+            let mut cache = InterpCache::new();
+            let views = [
+                cache.location_drawings(&f, 1, &[500.0], &asked).unwrap(),
+                cache.location_view(&f, 1, &[500.0], &asked).unwrap(),
+                cache.instance_view(&f, 1, 0, &asked).unwrap(),
+            ];
+            for (i, view) in views.iter().enumerate() {
+                assert_eq!(outline(view, name), expected, "{name} in view {i}");
+            }
+        }
     }
 
     /// A glyph that was drawn as paths follows its part also once that needs no layers of its own any more.

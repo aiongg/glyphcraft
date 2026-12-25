@@ -181,8 +181,9 @@ impl Form {
         let (links, mono) = (Rc::clone(&read.links), read.mono);
         self.read = Some(read);
         let weight = view.weight()?.clone();
-        let kind = sides::kind(&font, &weight, name, stands, mono);
-        Some(Here { name, side, weight, mono, kind, now: side_of(&drawn, side), base: Base { font, links }, view })
+        let kind = sides::kind(&font, view.doc.data.as_deref(), &weight, name, stands, mono);
+        let base = Base { font, data: view.doc.data.clone(), links };
+        Some(Here { name, side, weight, mono, kind, now: side_of(&drawn, side), base, view })
     }
 
     /// The number and the link.
@@ -210,7 +211,7 @@ impl Form {
         }
         let mut now = usize::from(link.is_some());
         if matches!(kind, Kind::Aligned(_)) {
-            let part = links::base(&base.font, &here.weight, name, *side).unwrap_or_default();
+            let part = links::base(&base.font, base.data.as_deref(), &here.weight, name, *side).unwrap_or_default();
             choices = vec![Choice::new(0, doc.show(&part))];
             now = 0;
         }

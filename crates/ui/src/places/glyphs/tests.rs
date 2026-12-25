@@ -494,6 +494,22 @@ fn a_letter_that_is_taken_out_leaves_the_next_one_chosen() {
     assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), (json!("o"), vec!["o".to_string()]));
 }
 
+#[test]
+fn undo_of_an_added_letter_chooses_what_was_chosen_before_it() {
+    let mut t = glyphs();
+    let before = (first(&mut t)["glyph"].clone(), chosen(&t));
+    key(&mut t, "Insert", json!({}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": "é"}));
+    t.frames(3);
+    press(&mut t, "Add 1 Glyphs");
+    assert_eq!(chosen(&t), ["eacute"]);
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    t.frames(3);
+    assert!(!has(&t, "eacute"));
+    assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), before);
+}
+
 /// The languages a font with the letters `drawn` and the empty ones `empty` suggests.
 fn suggests(drawn: &[u32], empty: &[u32]) -> Vec<String> {
     let mut s = font_of(drawn, empty);

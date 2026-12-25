@@ -140,7 +140,7 @@ scope = "source"
 fixable = false
 area = "qa"
 milestone = "M3"
-summary = "A line segment is within 0.5 degrees of horizontal or vertical without being exactly so. Skipped for italic masters and for sources with more than one master, where such lines are often intended."
+summary = "A line segment is within 0.5 degrees of horizontal or vertical without being exactly so. Skipped for glyphs with an italic angle (their script's, or their master's) and for sources with more than one master, where such lines are often intended."
 ref = "fontbakery outline_semi_vertical"
 status = "docs"
 

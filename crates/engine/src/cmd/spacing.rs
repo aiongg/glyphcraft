@@ -4,6 +4,7 @@
 //! [`set_metric`]. Behaviour notes: `docs/spec/08-spacing-kerning.md`
 //! § 1 and § 2.
 
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MetricsKeys};
 use glyphcraft_spacing::{self as spacing, Entry, Field, Scope, WIDTH_RANGE};
@@ -171,6 +172,7 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
     // A composite placed by hand is measured once its bases stand where they will stay.
     let mut order = if names.len() > 1 { super::autospace::bases_first(font, names.clone()) } else { names.clone() };
     skipped.extend(take_locked(font, &mut order));
+    let data = s.glyph_data()?;
     s.edit(label, |font| {
         for name in &order {
             // The width field of a glyph without this master's layer gives it one.
@@ -179,7 +181,7 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
             }
             let (glyph, l) = find_layer(&p, font, name, &layer)?;
             if spacing::derived_field(font, l, field) {
-                let value = set_offset(&p, font, name, &layer, field, &entry)?;
+                let value = set_offset(&p, font, &data, name, &layer, field, &entry)?;
                 values.insert(name.clone(), json!(value));
                 changed.push(name.clone());
                 continue;
@@ -237,7 +239,7 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
             }
             drop(gm);
             if keep {
-                hold_parts(font, name, &layer, moved).map_err(|e| p.bad(e))?;
+                hold_parts(font, &data, name, &layer, moved).map_err(|e| p.bad(e))?;
             }
             values.insert(name.clone(), json!(target));
             changed.push(name.clone());
@@ -261,7 +263,7 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
 /// when the command ends (`Session::realign_after`). A glyph-wide `=+0` or `=-0` removes the
 /// field's offset. Anything else is refused, naming the glyph. Returns the derived value with the
 /// offset, or `None` when the components cannot be aligned.
-fn set_offset(p: &Params, font: &mut Font, name: &str, layer: &str, field: Field, entry: &Entry) -> Result<Option<f64>> {
+fn set_offset(p: &Params, font: &mut Font, data: &GlyphData, name: &str, layer: &str, field: Field, entry: &Entry) -> Result<Option<f64>> {
     let what = match field {
         Field::Left => "left sidebearing",
         Field::Right => "right sidebearing",
@@ -296,7 +298,7 @@ fn set_offset(p: &Params, font: &mut Font, name: &str, layer: &str, field: Field
             }
         }
     }
-    let derived = glyphcraft_components::metrics::derived_metrics(font, name, layer).ok().flatten();
+    let derived = glyphcraft_components::metrics::derived_metrics(font, data, name, layer).ok().flatten();
     Ok(derived.and_then(|d| match field {
         Field::Left => d.lsb,
         Field::Right => d.rsb,
@@ -428,7 +430,7 @@ pub(super) fn get_derived_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     if !spacing::derives_metrics(font, l) {
         return Ok(out);
     }
-    let derived = match glyphcraft_components::metrics::derived_metrics(font, name, &id) {
+    let derived = match glyphcraft_components::metrics::derived_metrics(font, &s.glyph_data()?, name, &id) {
         Ok(Some(d)) => d,
         Ok(None) => return Ok(out),
         Err(e) => {
@@ -491,6 +493,7 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
     let mut vertical_widths = Map::new();
     let mut moved_glyphs = Vec::new();
     let mut skipped = take_locked(font, &mut names);
+    let data = s.glyph_data()?;
     s.edit(label, |font| {
         let both = BothGuides::of(font);
         for name in &names {
@@ -531,7 +534,7 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
             moved_glyphs.push(name.clone());
             drop(g);
             if keep && !matches!(edge, Nudge::Right) {
-                hold_parts(font, name, &layer, d).map_err(|e| p.bad(e))?;
+                hold_parts(font, &data, name, &layer, d).map_err(|e| p.bad(e))?;
             }
         }
         Ok(())

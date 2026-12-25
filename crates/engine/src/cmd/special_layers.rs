@@ -16,6 +16,7 @@ use glyphcraft_interp::instance::{interpolate_drawn, interpolate_layer, is_drawn
 use glyphcraft_interp::labels::{layer_title, special_label};
 use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, RangeSet, Source};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{AxisRule, Font, Glyph, Layer, LayerAttrs, LayerSide, Shape};
 use serde_json::{Map, Value, json};
 
@@ -353,9 +354,10 @@ fn set_intermediate(s: &mut Session, value: &Value) -> Result<Value> {
         }
     }
     if !targets.all_masters_of.is_empty() {
+        let data = s.glyph_data()?;
         let of: HashSet<&str> = targets.all_masters_of.iter().map(String::as_str).collect();
         for change in changes.iter_mut().filter(|c| of.contains(c.glyph.as_str())) {
-            change.add = intermediates_of_masters(&p, font, &designspace, change, &coords)?;
+            change.add = intermediates_of_masters(&p, (font, &data), &designspace, change, &coords)?;
         }
         changes = something_to_do(&p, &targets, changes)?;
     }
@@ -372,7 +374,13 @@ fn same_place(a: &Location, b: &Location) -> bool {
 /// An intermediate layer at `coords` for each master of the glyph of `change` that would put one where the glyph has no
 /// source yet, the layers the change sets counted as already there. Masters whose coordinates complete `coords` to the
 /// same place get one layer, under the first of them.
-fn intermediates_of_masters(p: &Params, font: &Font, designspace: &Designspace, change: &Change, coords: &[Option<f64>]) -> Result<Vec<Layer>> {
+fn intermediates_of_masters(
+    p: &Params,
+    (font, data): (&Font, &GlyphData),
+    designspace: &Designspace,
+    change: &Change,
+    coords: &[Option<f64>],
+) -> Result<Vec<Layer>> {
     let glyph = &change.glyph;
     let g = font.glyph(glyph).ok_or_else(|| p.bad(format!("there is no glyph `{glyph}`")))?;
     if let Some(l) = g.layers.iter().find(|l| change.set.contains(&l.id) && !l.info.attrs.axis_rules.is_empty()) {
@@ -394,7 +402,7 @@ fn intermediates_of_masters(p: &Params, font: &Font, designspace: &Designspace, 
         sources.main.iter().chain(&sources.inactive).filter(|s| !change.set.contains(&s.layer_id)).map(|s| s.location.clone()).collect();
     let set = g.layers.iter().filter(|l| change.set.contains(&l.id));
     taken.extend(set.filter_map(|l| designspace.master(&l.master)).map(|m| at(&m.location)));
-    let mut copies = Copies::new(font, font);
+    let mut copies = Copies::new(font, font, data);
     let mut added: Vec<Layer> = Vec::new();
     for m in designspace.masters() {
         let Some(master_layer) = g.layer(&m.id) else { continue };
@@ -485,7 +493,7 @@ fn add_intermediate(s: &mut Session, value: &Value) -> Result<Value> {
     layer.shapes = new.shapes;
     layer.anchors = new.anchors;
     let weights = source_weights(font, &sources, &location, &interp_options(font)).unwrap_or_default();
-    Copies::new(font, font).place(&glyph, with_a_part(g, &weights), &mut layer);
+    Copies::new(font, font, &s.glyph_data()?).place(&glyph, with_a_part(g, &weights), &mut layer);
     layer.info.vert_width = new.info.vert_width;
     layer.info.vert_origin = new.info.vert_origin;
     let mut coords: Vec<Option<f64>> = vec![None; font.axes.len()];
@@ -559,10 +567,11 @@ fn set_alternate(s: &mut Session, value: &Value) -> Result<Value> {
     }
     let echo: Map<String, Value> = font.axes.iter().zip(&rules).map(|(a, r)| (a.tag.clone(), json!({"min": r.min, "max": r.max}))).collect();
     if !targets.all_masters_of.is_empty() {
+        let data = s.glyph_data()?;
         let designspace = Designspace::new(font).map_err(|e| p.bad(format!("the font's axes and masters cannot interpolate: {e}")))?;
         let of: HashSet<&str> = targets.all_masters_of.iter().map(String::as_str).collect();
         for change in changes.iter_mut().filter(|c| of.contains(c.glyph.as_str())) {
-            change.add = alternates_of_masters(&p, font, &designspace, change, &rules)?;
+            change.add = alternates_of_masters(&p, (font, &data), &designspace, change, &rules)?;
         }
         changes = something_to_do(&p, &targets, changes)?;
     }
@@ -572,7 +581,13 @@ fn set_alternate(s: &mut Session, value: &Value) -> Result<Value> {
 
 /// An alternate layer of `rules` for each master of the glyph of `change` that has none at its own place, the layers
 /// the change sets counted. Without bounds, for each master whose layer carries a range and has no `[]` partner.
-fn alternates_of_masters(p: &Params, font: &Font, designspace: &Designspace, change: &Change, rules: &[AxisRule]) -> Result<Vec<Layer>> {
+fn alternates_of_masters(
+    p: &Params,
+    (font, data): (&Font, &GlyphData),
+    designspace: &Designspace,
+    change: &Change,
+    rules: &[AxisRule],
+) -> Result<Vec<Layer>> {
     let glyph = &change.glyph;
     let g = font.glyph(glyph).ok_or_else(|| p.bad(format!("there is no glyph `{glyph}`")))?;
     let has_bound = |rules: &[AxisRule]| rules.iter().any(|r| r.min.is_some() || r.max.is_some());
@@ -587,7 +602,7 @@ fn alternates_of_masters(p: &Params, font: &Font, designspace: &Designspace, cha
         }
         !a.axis_rules.is_empty() && RangeSet::from_rules(designspace, &a.axis_rules).is_ok_and(|r| r == wanted)
     };
-    let mut copies = Copies::new(font, font);
+    let mut copies = Copies::new(font, font, data);
     let mut added: Vec<Layer> = Vec::new();
     for m in designspace.masters() {
         let Some(master_layer) = g.layer(&m.id) else { continue };
@@ -704,8 +719,8 @@ pub fn begins_from(font: &Font, glyph: &Glyph, id: &str) -> Begins {
 
 /// Whether `layer` holds components elsewhere than automatic alignment would put them, so that a drawing copied from it
 /// keeps its width, whatever its bases do.
-pub fn keeps_its_parts(font: &Font, glyph: &Glyph, layer: &Layer) -> bool {
-    crate::stated_placement::stays(font, glyph, layer)
+pub fn keeps_its_parts(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> bool {
+    crate::stated_placement::stays(font, data, glyph, layer)
 }
 
 /// The layers of `glyph` that have a part in an interpolation, by the weight of each layer id.
@@ -760,7 +775,8 @@ fn re_interpolate(s: &mut Session, value: &Value) -> Result<Value> {
     let designspace = Designspace::new(font).map_err(|e| p.bad(format!("the font's axes and masters cannot interpolate: {e}")))?;
     let given = location_overrides(&p, font, &designspace)?;
     let options = interp_options(font);
-    let mut copies = Copies::new(font, font);
+    let data = s.glyph_data()?;
+    let mut copies = Copies::new(font, font, &data);
     let mut out = Outcome::default();
     let mut replaced: Vec<(String, Layer)> = Vec::new();
     let mut limited: Vec<Value> = Vec::new();

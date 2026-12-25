@@ -15,7 +15,7 @@ use glyphcraft_tools::{GuideScope, Scene, Selection, guide_drag};
 use serde_json::Value;
 
 use crate::CommandSpec;
-use crate::components::align::aligned_components;
+use crate::components::align::aligned_components_with;
 use crate::components::describe::{caps_on_nodes, components_among, corners_on_nodes, is_nested, segments_on_nodes};
 use crate::model::{Font, LayerSide, Path, Shape};
 use crate::params::TargetKind;
@@ -153,7 +153,8 @@ pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selecti
     if scene.side == LayerSide::Background {
         return Some(Vec::new());
     }
-    let aligned: BTreeSet<usize> = font.map(|f| aligned_components(f, &scene.layer).into_iter().map(|(i, _)| i).collect()).unwrap_or_default();
+    let aligned: BTreeSet<usize> =
+        font.map(|f| aligned_components_with(f, scene.data(), &scene.layer).into_iter().map(|(i, _)| i).collect()).unwrap_or_default();
     let locked = |i: usize| matches!(scene.layer.shapes.get(i), Some(Shape::Component(c)) if c.info.locked);
     let alignment_off = font.is_some_and(|f| f.info.settings.disables_automatic_alignment == Some(true));
     let wanted = |i: &usize| match state {

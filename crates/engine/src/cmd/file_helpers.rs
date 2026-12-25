@@ -8,6 +8,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::guide_follow::BothGuides;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, ModelError, Shape};
@@ -210,6 +211,7 @@ fn placed_as_saved(copies: &mut Copies, old: &Glyph, glyph: &mut Glyph) {
 fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.revertGlyph", p)?;
     let saved = Arc::clone(&s.doc()?.saved);
+    let data = s.glyph_data()?;
     let font = s.font()?;
 
     let names: Vec<String> = match p.opt_strings("glyphs")? {
@@ -249,7 +251,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad("`points` go with one glyph in `glyphs` and one layer in `layers`"));
     }
 
-    let mut copies = Copies::new(&saved, font);
+    let mut copies = Copies::new(&saved, font, &data);
     let places = Places::of(font);
     // The glyphs with a layer that comes back to a place taken since.
     let mut crowded: Vec<String> = Vec::new();
@@ -352,6 +354,18 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     }
 
     if !plan.is_empty() {
+        // The hints and guides of a layer that comes back come with its drawing. Points that come back alone leave the layer
+        // its own, which follow its nodes.
+        let mut done = Renumbered::default();
+        for r in &plan {
+            match r {
+                Revert::Whole { glyph, .. } => glyph.layers.iter().for_each(|l| done.insert_replaced(&glyph.name, &l.id)),
+                Revert::Layers { name, .. } if points.is_none() => {
+                    layer_ids.iter().flatten().for_each(|id| done.insert_replaced(name, id));
+                }
+                Revert::Layers { .. } => {}
+            }
+        }
         s.edit("Revert Glyph", |font| {
             let before = font.clone();
             for r in plan {
@@ -366,6 +380,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
             }
             keep_all_own_values(p.command(), font, &before, &Along::Version(&Version::of_same(&saved)))
         })?;
+        s.hints_renumbered(done);
     }
     let mut out = json!({"reverted": reverted, "unchanged": unchanged, "skipped": skipped});
     if let (Some(warning), Some(o)) = (left_out(&crowded), out.as_object_mut()) {
@@ -395,7 +410,8 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
     let font = s.font()?;
     let names = glyph_names(&p, font)?;
 
-    let mut copies = Copies::new(font, font);
+    let data = s.glyph_data()?;
+    let mut copies = Copies::new(font, font, &data);
     // Each glyph with the id of the layer that takes the shapes.
     let mut plan: Vec<(String, String, Vec<Shape>)> = Vec::new();
     let mut skipped = Vec::new();

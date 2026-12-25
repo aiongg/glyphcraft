@@ -224,7 +224,7 @@ fn inter_speed() {
         font.masters.iter().map(|m| effective_anchors_for_master(&font, &m.id).unwrap().anchors.len()).sum::<usize>()
     }));
     ok.push(timed("aligning every eligible master layer", 200.0, || {
-        let mut cache = AnchorCache::new();
+        let mut cache = AnchorCache::new(&GlyphData::new().unwrap());
         let mut changed = 0;
         for g in font.glyphs.iter() {
             for l in g.layers.iter().filter(|l| l.is_master_layer() && l.shapes.iter().any(|s| matches!(s, Shape::Component(_)))) {
@@ -242,11 +242,12 @@ fn inter_speed() {
         }
     }
     let changed = ["A".to_string(), "o".to_string()];
-    ok.push(timed("re-aligning the dependents of A and o", 5.0, || realign_glyphs(edited.clone(), &changed).unwrap()));
+    ok.push(timed("re-aligning the dependents of A and o", 5.0, || realign_glyphs(edited.clone(), &GlyphData::new().unwrap(), &changed).unwrap()));
     ok.push(timed("naming the composites of every glyph", 500.0, || {
         font.glyphs.iter().filter(|g| components_for(&font, &data, &g.name).is_ok_and(|c| c.is_some())).count()
     }));
-    let aligned = font.glyphs.iter().filter(|g| aligned_placement(&font, &g.name, &master).is_ok_and(|p| !p.is_empty())).count();
+    let aligned =
+        font.glyphs.iter().filter(|g| aligned_placement(&font, &GlyphData::new().unwrap(), &g.name, &master).is_ok_and(|p| !p.is_empty())).count();
     eprintln!("{} glyphs, {} masters, {aligned} aligned on the first master", font.glyphs.as_arcs().len(), font.masters.len());
     // Create Composite itself, through the command.
     let mut s = Session::new();

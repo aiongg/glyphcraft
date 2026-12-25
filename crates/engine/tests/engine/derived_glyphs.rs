@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
+use glyphcraft_model::plist::{Str, Value as Plist};
 use glyphcraft_model::{Alignment, Anchor, Component, Shape, Transform};
 use serde_json::{Value, json};
 
@@ -250,4 +251,36 @@ fn a_composite_takes_the_width_of_its_derived_base_and_its_accents_are_centred_a
         assert!(near(got_width, *width, 1.0), "{wanted}: width {got_width}, not {width}");
         assert!(got.len() == offsets.len() && got.iter().zip(offsets).all(|(a, b)| near(*a, *b, 1.0)), "{wanted}: {got:?}, not {offsets:?}");
     }
+}
+
+/// The master stands upright and Cyrillic leans 10 degrees: an accent of a Cyrillic letter is kept over the middle along
+/// that lean, so it goes less far than the one of a Latin letter with the same drawing.
+#[test]
+fn an_accent_keeps_its_place_along_the_angle_of_its_letters_script() {
+    let mut s = fixture();
+    s.edit("mark", |f| Ok(f.add_glyph("mark", vec![], 0.0)?)).unwrap();
+    add_polygon(&mut s, "mark", &[(-50, 750), (50, 750), (50, 850), (-50, 850)]);
+    s.edit("two scripts", |f| {
+        std::sync::Arc::make_mut(&mut f.info).params.set("italicAngle", Plist::String(Str::new("cyrillic: 10")));
+        f.glyph_mut("H")?.layers[0].width = 600.0;
+        let outline = f.glyph("H").unwrap().layers[0].shapes.clone();
+        f.add_glyph("Ii-cy", vec![0x418], 600.0)?;
+        f.glyph_mut("Ii-cy")?.layers[0].shapes = outline;
+        for (name, unicode, base) in [("Hcircumflex", 0x124, "H"), ("Iishort-cy", 0x419, "Ii-cy")] {
+            f.add_glyph(name, vec![unicode], 600.0)?;
+            for mut part in [Component::new(base, 0.0, 0.0), Component::new("mark", 300.0, 0.0)] {
+                part.info.alignment = Alignment::Disabled;
+                f.glyph_mut(name)?.layers[0].shapes.push(Shape::Component(part));
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let glyphs = ["Hcircumflex", "Iishort-cy", "H", "Ii-cy"];
+    let out = run(&mut s, "glyph.addSmallCaps", json!({"glyphs": glyphs, "stemScale": {"v": 1.0}}));
+    let accent = |nth: usize| placement(&s, out["created"][nth].as_str().unwrap()).0[1];
+    // The middle of the mark is 571 up after scaling, and the base grew from 429 to 452 units.
+    let lean = 800.0 * 500.0 / 700.0 * 10f64.to_radians().tan();
+    assert!(near(accent(0), 226.0, 1.0), "latin: {}", accent(0));
+    assert!(near(accent(1), 226.0 - lean * (452.0 / 428.6 - 1.0), 1.0), "cyrillic: {}", accent(1));
 }
