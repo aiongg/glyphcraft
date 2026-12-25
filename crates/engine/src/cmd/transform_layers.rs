@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 
 use glyphcraft_components::align::aligned_placement;
 use glyphcraft_geom::{Affine, Point};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Alignment, Font, LayerSide, Shape};
 use serde_json::{Value, json};
 
@@ -45,16 +46,14 @@ pub(super) fn matched(
 /// Takes the components `moved` of the layer `t` names, which a change has just placed, out of automatic alignment when
 /// it would put one of them elsewhere. They go together, so that the layer looks as the change left it and keeps its
 /// width. Returns `{glyph, layer, components}` for the reply, `None` when they all go on being placed.
-pub(super) fn leave_where_put(font: &mut Font, t: &Targets, moved: &BTreeSet<usize>) -> Result<Option<Value>> {
+pub(super) fn leave_where_put(font: &mut Font, data: &GlyphData, t: &Targets, moved: &BTreeSet<usize>) -> Result<Option<Value>> {
     if t.side != LayerSide::Foreground || moved.is_empty() {
         return Ok(None);
     }
     let (layer, freed) = {
         let r = t.resolve(font)?;
-        // The transform commands hand over no session: a mark that only the document's glyph data names is not known here.
-        let data = crate::glyph_data::builtin()?;
         // A layer that cannot be laid out is not placed again either.
-        let placed = aligned_placement(font, &data, &t.glyph, &r.layer.id).unwrap_or_default();
+        let placed = aligned_placement(font, data, &t.glyph, &r.layer.id).unwrap_or_default();
         let at = |m: Affine| m * Point::ZERO;
         let elsewhere = placed.iter().filter(|a| moved.contains(&a.shape)).any(
             |a| matches!(r.parts.shapes.get(a.shape), Some(Shape::Component(c)) if at(c.affine()).distance(at(a.transform.affine())) > SAME_PLACE),
