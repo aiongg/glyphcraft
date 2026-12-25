@@ -170,9 +170,9 @@ fn several_chosen_letters_open_side_by_side_in_edit() {
             slot.place,
             t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false).to_string(),
             strip,
-            old.tabs.font_view_shows(),
-            old.glyph.clone(),
-            old.text.current().map(str::to_string),
+            old.tabs().font_view_shows(),
+            old.tab().glyph.clone(),
+            old.tab().text.current_glyph().map(str::to_string),
         ));
     }
     let now = first(&mut t);

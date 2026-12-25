@@ -129,7 +129,9 @@ fn things() -> [Thing; 6] {
     [
         Thing {
             what: "a glyph in Font View",
-            pick: |app, _| app.tab(TabAct::Cells { selected: vec!["x.two".into()], anchor: None }),
+            pick: |app, _| {
+                app.tab(TabAct::Cells { selected: vec!["x.two".into()], anchor: None });
+            },
             seen: |app| app.view.tabs().selected().first().cloned(),
             one_before_goes: remove("x.one"),
             order: None,

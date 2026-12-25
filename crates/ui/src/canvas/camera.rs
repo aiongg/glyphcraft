@@ -190,7 +190,9 @@ mod tests {
             off: 0.4,
             hangs: vec!["origin".into()],
         };
-        let mut view = ViewState { glyph: Some(copy.glyph.clone()), canvas: plain().view, ..ViewState::default() };
+        let mut font = Font::new("Placed");
+        font.glyphs.push(Glyph::new(&*copy.glyph));
+        let mut view = ViewState { canvas: plain().view, ..ViewState::of(&font, &[TabAct::Glyph(copy.glyph.to_string())]) };
         view.placed = Some(Placed { root: "n".into(), path: vec![At::Hint(3)], glyph: copy.glyph, by: copy.by, hangs: copy.hangs });
         let camera = Camera::new(view.canvas, 800.0).placed(view.place());
         let p = Point::new(35.0, 60.0);

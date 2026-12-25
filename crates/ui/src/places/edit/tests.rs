@@ -698,10 +698,10 @@ fn a_small_letter_does_not_come_near_when_its_chosen_part_gets_another_number() 
     let on = on_screen(&t, 250.0, 250.0);
     let by = 100.0 / stands(&t).0;
     pinch(&mut t, on, by as f32);
-    let (em, chosen) = (stands(&t).0, t.app.tools.selection.clone());
+    let (em, chosen) = (stands(&t).0, t.app.view.selected().selection.clone());
     assert!((em - 100.0).abs() < 2.0 && !chosen.is_empty(), "{em} {chosen:?}");
     run(&mut t, "glyph.setShapeOrder", json!({"glyph": "n", "order": [1, 0]}));
-    let now = &t.app.tools.selection;
+    let now = &t.app.view.selected().selection;
     assert!(!now.is_empty() && *now != chosen, "{chosen:?} {now:?}");
     assert!((stands(&t).0 - em).abs() < 1.0, "{em} {}", stands(&t).0);
 }
