@@ -1,7 +1,8 @@
 //! Checking feature code for every build that compiles it (M8.51): the masters, the static instances and the variable
 //! font. `font.features.compile` and `font.features.check` take `targets`.
 //!
-//! Each target's code is assembled as its export assembles it: an instance's Add, Replace and Remove parameters applied,
+//! Each target's code is assembled as its export assembles it: automatic entries written anew
+//! (`glyphcraft_compile::automatic`), an instance's Add, Replace and Remove parameters applied,
 //! tokens expanded with the target's values, `#ifdef VARIABLE` blocks kept or dropped, variable syntax lowered at its
 //! location. The assembled code is then compiled on its own, without generated kerning and marks; targets whose code is
 //! the same text share one compile. An instance between the masters is interpolated only when the code has a `$` token,
@@ -19,18 +20,20 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
 
+use glyphcraft_compile::automatic::{AutomaticCode, written_anew_at};
 use glyphcraft_fea::{CompileRequest, Diagnostic, FeaVariations, GlyphOrder, MAX_DIAGNOSTICS, Severity};
 use glyphcraft_features::params::apply_instance_params;
 use glyphcraft_features::var_info::{StaticLocation, VariableFeatures};
-use glyphcraft_features::{EntryDiagnostic, EntryRange, FeatureError, Target, TargetValues, assemble};
+use glyphcraft_features::{EntryDiagnostic, EntryRange, FeatureError, Target, TargetValues, assemble, stored_place};
 use glyphcraft_fontinfo::target as lists;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Params as FontParams};
 use serde_json::{Value, json};
 
 use super::features_check::CheckContext;
-use super::features_compile::{compiler_order, diagnostics_json, group, includes_others, master_id, request_diagnostic};
+use super::features_compile::{Entries, compiler_order, diagnostics_json, includes_others, master_id, request_diagnostic};
 use crate::Result;
 use crate::feature_state::FeatureState;
 use crate::params::Params;
@@ -164,6 +167,13 @@ pub fn check_targets(font: &Font, features: &Features, cx: &CheckContext, mut ta
     let skipped = targets.len().saturating_sub(MAX_TARGETS);
     targets.truncate(MAX_TARGETS);
     let mut out = TargetCheck { skipped, ..TargetCheck::default() };
+    // The automatic code goes by the entries checked.
+    let checked = if std::ptr::eq(features, font.features.as_ref()) {
+        Cow::Borrowed(font)
+    } else {
+        Cow::Owned(Font { features: Arc::new(features.clone()), ..font.clone() })
+    };
+    let font = checked.as_ref();
     let order = match compiler_order(font, &cx.glyph_data) {
         Ok(order) => order,
         Err(d) => {
@@ -173,7 +183,7 @@ pub fn check_targets(font: &Font, features: &Features, cx: &CheckContext, mut ta
             return Ok(out);
         }
     };
-    let mut run = Run { font, features, cx, order: &order, compiled: HashMap::new() };
+    let mut run = Run { font, cx, order: &order, compiled: HashMap::new() };
     let mut places: HashMap<(Option<EntryRangeKey>, Severity, String), usize> = HashMap::new();
     for (at, target) in targets.into_iter().enumerate() {
         crate::work::check()?;
@@ -209,7 +219,6 @@ fn range_key(place: &EntryRange) -> EntryRangeKey {
 /// One check's inputs, and the diagnostics of each assembled text compiled so far, by its hash.
 struct Run<'a> {
     font: &'a Font,
-    features: &'a Features,
     cx: &'a CheckContext,
     order: &'a GlyphOrder,
     compiled: HashMap<u64, Vec<Diagnostic>>,
@@ -218,8 +227,18 @@ struct Run<'a> {
 impl Run<'_> {
     /// The diagnostics of `target`, placed in the stored entries.
     fn target(&mut self, target: &CheckTarget) -> Vec<EntryDiagnostic> {
-        let (font, stored, cx) = (self.font, self.features, self.cx);
-        let at = at_target(font, stored, &cx.glyph_data, target, false, |made| self.compile(made));
+        let (font, stored, cx) = (self.font, self.font.features.as_ref(), self.cx);
+        let built = match target {
+            CheckTarget::Master(id) => Some(glyphcraft_model::Target::Master(id.clone())),
+            CheckTarget::Instance(i) => Some(glyphcraft_model::Target::Instance(*i)),
+            // The variable font is built from the first master's parameters.
+            CheckTarget::Variable => font.masters.first().map(|m| glyphcraft_model::Target::Master(m.id.clone())),
+        };
+        let entries = match &built {
+            Some(built) => Entries::exported(font, built, &cx.glyph_data, &cx.automatic),
+            None => Entries::as_stored(stored),
+        };
+        let at = at_target(font, entries.made(), &cx.glyph_data, target, false, |made| self.compile(made));
         let mut out: Vec<EntryDiagnostic> = at.refused.into_iter().map(request_diagnostic).collect();
         match at.read {
             Ok(found) => out.extend(found.into_iter().map(|d| stored_place(stored, &at.features, d))),
@@ -389,25 +408,6 @@ pub(crate) fn uses_tokens(f: &Features) -> bool {
     f.prefixes.iter().chain(&f.classes).chain(&f.features).any(|e| !e.disabled && e.code.contains('$'))
 }
 
-/// `d`, placed in `made` (the entries with an instance's parameters applied), placed in the stored entries: in the entry
-/// of the same name and code. A diagnostic in code a parameter wrote has no place there; its message names the entry.
-fn stored_place(stored: &Features, made: &Features, mut d: EntryDiagnostic) -> EntryDiagnostic {
-    let Some(place) = &mut d.place else { return d };
-    let kind = place.entry.kind;
-    let Some(entry) = group(made, kind).get(place.entry.index) else { return EntryDiagnostic { place: None, ..d } };
-    let list = group(stored, kind);
-    let is_it = |e: &glyphcraft_model::Snippet| e.name == entry.name && e.code == entry.code;
-    let at = if list.get(place.entry.index).is_some_and(is_it) { Some(place.entry.index) } else { list.iter().position(is_it) };
-    match at {
-        Some(index) => place.entry.index = index,
-        None => {
-            d.diagnostic.message = format!("{}: {}", entry.name, d.diagnostic.message);
-            d.place = None;
-        }
-    }
-    d
-}
-
 /// Diagnostics of targets as data: as `font.features.listErrors` gives them, with `targets` (names) and without `id` and
 /// `fixes`.
 pub(super) fn targets_json<'a>(features: &Features, check: &TargetCheck, found: impl Iterator<Item = &'a TargetDiagnostic>) -> Vec<Value> {
@@ -435,8 +435,8 @@ pub(super) fn names_json(check: &TargetCheck) -> Value {
 }
 
 /// A hash of what the check of every target reads, apart from outlines and metrics; `None` when the code has tokens,
-/// which may read those.
-pub(crate) fn targets_key(font: &Font) -> Option<u64> {
+/// which may read those, and when the automatic code as an export writes it is not kept in `automatic`.
+pub(crate) fn targets_key(font: &Font, data: &Arc<GlyphData>, automatic: &AutomaticCode) -> Option<u64> {
     if uses_tokens(&font.features) {
         return None;
     }
@@ -445,6 +445,18 @@ pub(crate) fn targets_key(font: &Font) -> Option<u64> {
         list.len().hash(&mut hasher);
         for e in list {
             (&e.name, &e.code, e.disabled).hash(&mut hasher);
+        }
+    }
+    let masters = font.masters.iter().map(|m| glyphcraft_model::Target::Master(m.id.clone()));
+    let instances = (0..font.instances.len()).map(glyphcraft_model::Target::Instance);
+    let anew: Vec<bool> = masters.chain(instances).map(|target| written_anew_at(font, &target)).collect();
+    anew.hash(&mut hasher);
+    if anew.contains(&true)
+        && let Some(written) = automatic.known(font, data, None)?
+    {
+        for list in [&written.features.prefixes, &written.features.classes, &written.features.features] {
+            list.len().hash(&mut hasher);
+            list.iter().for_each(|e| (&e.name, &e.code).hash(&mut hasher));
         }
     }
     for g in font.glyphs.as_arcs() {

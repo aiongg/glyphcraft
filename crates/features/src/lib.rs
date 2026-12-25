@@ -99,7 +99,7 @@ use glyphcraft_spacing::kerning::KernIndex;
 pub use kern::KernScripts;
 pub use properties::{is_right_to_left, is_right_to_left_script};
 use resolve::KernPair;
-pub use source_map::{EntryDiagnostic, EntryKind, EntryRange, EntryRef, OffsetMap, SourceMap};
+pub use source_map::{EntryDiagnostic, EntryKind, EntryRange, EntryRef, OffsetMap, SourceMap, stored_place};
 pub use target::{AnchorMap, AnchorSource, GlyphMetric, MasterValues, Target, TargetValues};
 use write_fonts::tables::gpos::Gpos;
 use write_fonts::types::{GlyphId16, Tag};
