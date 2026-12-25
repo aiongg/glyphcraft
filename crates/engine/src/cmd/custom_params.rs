@@ -57,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Custom Parameter",
             [],
             None,
-            "{scope: \"font\"|\"master\"|\"instance\", targets?: id|name|index or a list of them (needed when the font has more than one master or instance), name: string, value?: any} add a parameter row at the end of each target's list, as one undo step. A known parameter's value is checked against its kind and syntax and stored normalised (numbers in text read as numbers, a text for a list is split into lines); without value it gets its kind's empty value. Another spelling is stored under the catalogue's name. A name property (designers, versionString…) is written to the target's properties instead and refused where it is already set, and on a master where font.info.listFields does not offer it. An unknown name is kept as given and needs a value. In a UFO or designspace the first Name Table Entry or Prevent Name ID row of a master takes the place of all of the font's, with a warning. A value naming a master or palette the font lacks is kept with a warning → {scope, targets, name, property, value, warnings?: [string]}",
+            "{scope: \"font\"|\"master\"|\"instance\", targets?: id|name|index or a list of them (needed when the font has more than one master or instance), name: string, value?: any} add a parameter row at the end of each target's list, as one undo step. A known parameter's value is checked against its kind and syntax and stored normalised (numbers in text read as numbers, a text for a list is split into lines); without value it gets its kind's empty value. Another spelling is stored under the catalogue's name. A name property (designers, versionString…) is written to the target's properties instead and refused where it is already set, and on a master where font.info.listFields does not offer it. An unknown name is kept as given and needs a value. In a UFO or designspace the first name record of a master (a Name Table Entry, or another language of a name) takes the place of all of the font's, and its first Prevent Name ID row that of the font's rows, with a warning. A value naming a master or palette the font lacks is kept with a warning → {scope, targets, name, property, value, warnings?: [string]}",
             has_doc,
             add
         ),
@@ -344,10 +344,10 @@ pub(super) fn refused_name(scope: Scope, name: &str) -> Option<String> {
     refused.then(|| format!("`{name}` is a name property masters do not hold (font.info.listFields lists those they do)"))
 }
 
-/// What to tell when an edit gave masters of a UFO or a designspace their first name record or `Prevent Name ID` row, which
-/// take the place of all of the font's ([`glyphcraft_model::master_lists`]).
-pub(super) fn hidden_records(before: &Font, font: &Font) -> Vec<String> {
-    if !is_ufo_family(font.source.format) {
+/// What to tell when an edit in `scope` gave masters of a UFO or a designspace their first name record or `Prevent Name ID`
+/// row, which take the place of all of the font's ([`glyphcraft_model::master_lists`]).
+pub(super) fn hidden_records(before: &Font, font: &Font, scope: Scope) -> Vec<String> {
+    if scope != Scope::Master || !is_ufo_family(font.source.format) {
         return Vec::new();
     }
     let prevents = |_: &Properties, params: &Params| params.0.iter().any(|p| !p.disabled && p.name == PREVENT_NAME);
@@ -425,7 +425,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         Ok(warnings)
     })?;
     let font = s.font()?;
-    warnings.extend(hidden_records(&before, font));
+    warnings.extend(hidden_records(&before, font, scope));
     let mut out = json!({
         "scope": scope.name(),
         "targets": indexes.iter().map(|i| describe_target(font, scope, *i)).collect::<Vec<_>>(),
@@ -541,7 +541,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
         Ok(warnings)
     })?;
     let font = s.font()?;
-    warnings.extend(hidden_records(&before, font));
+    warnings.extend(hidden_records(&before, font, scope));
     let mut out = json!({
         "scope": scope.name(),
         "targets": indexes.iter().map(|i| describe_target(font, scope, *i)).collect::<Vec<_>>(),

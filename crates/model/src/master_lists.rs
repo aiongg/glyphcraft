@@ -90,6 +90,7 @@ pub fn states_records(properties: &Properties, params: &Params) -> bool {
 /// The names of a master of a UFO or a designspace: its own over the font's. The other languages of all names are those of its
 /// own records where it has some (`own_records`), else the font's.
 pub fn merged_names(font: &Properties, own: &Properties, own_records: bool) -> Properties {
+    let none: &[Localized] = &[];
     let merged = |p: &Property| {
         let stated = own.get(&p.key);
         if stated.is_none() && !own_records {
@@ -97,7 +98,7 @@ pub fn merged_names(font: &Properties, own: &Properties, own_records: bool) -> P
         }
         let (theirs, ours) = match (&p.value, stated.map(|q| &q.value)) {
             (PropertyValue::Localized(theirs), Some(PropertyValue::Localized(ours))) => (theirs, ours.as_slice()),
-            (PropertyValue::Localized(theirs), None) => (theirs, &[][..]),
+            (PropertyValue::Localized(theirs), None) => (theirs, none),
             _ => return Some(stated.unwrap_or(p).clone()),
         };
         let defaults = if ours.iter().any(is_default) { ours } else { theirs.as_slice() };
@@ -290,7 +291,7 @@ pub fn into_glyphs(font: &mut Font) -> bool {
     let info = Arc::clone(&font.info);
     for (i, names) in names.iter().enumerate() {
         let own = font.masters.get(i).map(|m| m.properties.clone()).unwrap_or_default();
-        let states = |p: &&Property| own.get(&p.key).is_some() || gone.contains(&p.key) || info.properties.get(&p.key) != Some(p);
+        let states = |p: &&Property| own.get(&p.key).is_some() || gone.contains(&p.key) || info.properties.get(&p.key) != Some(*p);
         let stated = Properties(names.0.iter().filter(states).cloned().collect());
         if stated != own
             && let Some(m) = Arc::make_mut(&mut font.masters).get_mut(i)
