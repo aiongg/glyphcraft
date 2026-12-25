@@ -1,5 +1,5 @@
 //! The tab Collisions of the panel Kerning (card K3): pairs with the gap between their letters, the closest first, those
-//! that touch in red: only these, those that stand near as well, or all. It looks at every pair of the line in use, at the
+//! that touch in red: only these, those that stand near as well, or all. Or those much too far apart, the widest first. It looks at every pair of the line in use, at the
 //! pairs that get the kerning of the held one, or at every kerned pair of the font (`wide.rs`), and works with any tool. An
 //! accented letter that collides where the plain one does not is found here.
 //!
@@ -18,7 +18,7 @@ use serde_json::json;
 
 use super::super::Canvas;
 use super::super::lay::Line;
-use super::gaps::{Gaps, Shows, touch};
+use super::gaps::{Gaps, Shows, far_from, touch};
 use super::near::Near;
 use super::panel::{draw_pair, over_foot, room};
 use super::reading::reads;
@@ -48,6 +48,9 @@ craft::ui::words! {
         /// `{pair}` is the pair, such as To.
         none_in_pair: "glyphcraftKernCollisions.noneInPair" = "No collisions in pair {pair}";
         none_in_font: "glyphcraftKernCollisions.noneInFont" = "No collisions in font";
+        /// The pairs much too far apart, beside those that touch.
+        far: "glyphcraftKernCollisions.far" = "Far";
+        none_far: "glyphcraftKernCollisions.noneFar" = "No pairs far apart";
         /// Ends the search in the font; what it found stays.
         stop: "glyphcraftKernCollisions.stop" = "Stop";
     }
@@ -129,12 +132,13 @@ fn gap_of(near: &Near, view: &View, (left, first): (&str, &Drawn), (right, secon
 }
 
 impl Found {
-    fn new(view: &View, of: Of) -> Found {
+    fn new(near: &Near, view: &View, of: Of) -> Found {
         let (lefts, rights) = match &of {
             Of::Line(pairs) => pairs.iter().cloned().unzip(),
             Of::Pair(pair, alone) => (letters_of(view, pair, Side::Left, *alone), letters_of(view, pair, Side::Right, *alone)),
         };
-        Found { font: Arc::clone(&view.doc.font), at: at_of(view), of, done: 0, waited: 0, gaps: Gaps::of(lefts, rights) }
+        let gaps = Gaps { apart_from: far_from(near, view), ..Gaps::of(lefts, rights) };
+        Found { font: Arc::clone(&view.doc.font), at: at_of(view), of, done: 0, waited: 0, gaps }
     }
 
     fn count(&self) -> usize {
@@ -215,7 +219,7 @@ impl Sheet {
     fn follow(&mut self, near: &Near, view: &View, of: Of, changes: bool) {
         let font = &view.doc.font;
         if self.found.as_ref().is_none_or(|found| !found.is_of(view, &of)) {
-            let mut new = Found::new(view, of.clone());
+            let mut new = Found::new(near, view, of.clone());
             // Another pair of the same groups keeps what is measured.
             if let Some(found) = self.found.take().filter(|found| found.has_the_letters_of(&new)) {
                 new = Found { of: new.of, ..found };
@@ -233,7 +237,7 @@ impl Sheet {
             return;
         }
         let next = self.next.take().filter(|next| next.is_of(view, &of) && Arc::ptr_eq(&next.font, font));
-        let mut next = next.unwrap_or_else(|| Found::new(view, of));
+        let mut next = next.unwrap_or_else(|| Found::new(near, view, of));
         next.go_on(near, view);
         if next.whole() {
             self.found = Some(next);
@@ -289,6 +293,9 @@ impl Kern {
         if let Some(of) = of {
             self.sheet.follow(&self.near, &view, of, changes);
         } else if self.sheet.scope == Scope::Font && !changes && !cx.changing() {
+            if self.sheet.shows == Shows::Far {
+                self.sheet.wide.with_far();
+            }
             self.sheet.wide.keep(cx, ui.ctx(), &view);
         }
         let (over, foot) = over_foot(ui);
@@ -359,11 +366,13 @@ impl Kern {
                 let all = [
                     Segment::words(Shows::Touching, words.touch.as_str()),
                     Segment::words(Shows::Near, words.near.as_str()),
+                    Segment::words(Shows::Far, own.far.as_str()),
                     Segment::words(Shows::All, words.every.as_str()),
                 ];
                 let line = panel::one(ui);
                 if let Some(shows) = panel::segments(ui, line, Some(self.sheet.shows), &all) {
                     self.sheet.shows = shows;
+                    ui.ctx().request_repaint();
                 }
                 // How many so far, and what the numbers of the rows are.
                 if !whole || !shown.is_empty() {
@@ -381,6 +390,7 @@ impl Kern {
                     plain_text::refusal(&cx.app.tongue, self.sheet.wide.failure().filter(|_| scope == Scope::Font).unwrap_or_default(), None)
                 }
                 _ if looked_at == 0 => words.no_pairs.as_str().to_string(),
+                _ if self.sheet.shows == Shows::Far => own.none_far.as_str().to_string(),
                 Scope::Line => own.none_in_line.as_str().to_string(),
                 Scope::Pair => fill(own.none_in_pair.as_str(), "pair", &held.map(|pair| show(view, pair)).unwrap_or_default()),
                 Scope::Font => own.none_in_font.as_str().to_string(),
@@ -464,7 +474,8 @@ mod tests {
         let view = crate::places::edit::kern::tests::view_of(&[("n", 'n'), ("o", 'o')]);
         let names = |n: usize| (0..n).map(|i| Arc::from(if i % 2 == 0 { "n" } else { "o" })).collect::<Vec<Arc<str>>>();
         let of = Of::Pair(("n".into(), "o".into()), Alone::default());
-        let (near, mut found) = (Near::default(), Found::new(&view, of.clone()));
+        let near = Near::default();
+        let mut found = Found::new(&near, &view, of.clone());
         (found.gaps.lefts, found.gaps.rights) = (names(100), names(65));
         let mut passes = 0;
         while !found.whole() {
@@ -478,7 +489,7 @@ mod tests {
         let (some, all) = (found.gaps.shown(Shows::Near, view.em()).len(), found.gaps.shown(Shows::All, view.em()).len());
         assert!(close <= some && some <= all && all == 6_500);
         // Nothing to compare ends at once.
-        found = Found::new(&view, of);
+        found = Found::new(&near, &view, of);
         found.gaps.rights.clear();
         found.go_on(&near, &view);
         assert!(found.whole() && found.gaps.nearest.is_empty());

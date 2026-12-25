@@ -114,6 +114,8 @@ craft::ui::words! {
         new_folder: "glyphcraftGlyphs.newFolder" = "New Folder";
         my_sets: "glyphcraftGlyphs.mySets" = "My sets";
         labels: "glyphcraftGlyphs.labels" = "Labels";
+        label_head: "glyphcraftGlyphs.labelHead" = "Label";
+        no_status: "glyphcraftGlyphs.noStatus" = "No Status";
         state: "glyphcraftGlyphs.state" = "Status";
         noted: "glyphcraftGlyphs.noted" = "With note";
         changed: "glyphcraftGlyphs.changed" = "Changed";
@@ -380,7 +382,9 @@ pub fn dialog_titles() -> [String; 3] {
 
 impl Glyphs {
     fn style(&self) -> Style {
-        Style { size: self.size, caption: self.caption, way: self.way, turn: self.table.turn, colors: self.colors }
+        // A status stands under the letters only in a font that has statuses of its own.
+        let caption = Caption { status: self.caption.status && !self.known.facts.own.is_empty(), ..self.caption };
+        Style { size: self.size, caption, way: self.way, turn: self.table.turn, colors: self.colors }
     }
 
     /// Brings what is known of the font, and the languages shown, in line with it.
@@ -1043,6 +1047,7 @@ impl Glyphs {
             Set::Own(path) => self.known.own.iter().find(|o| o.path == *path).map(|o| o.name.clone()).unwrap_or_default(),
             Set::Shown(shown) => t.message(&shown.title).into_owned(),
             Set::Tag(tag) => tag.clone(),
+            Set::Status(code) => self.known.facts.own.iter().find(|(def, _)| def.code == *code).map(|(def, _)| def.name.clone()).unwrap_or_default(),
         }
     }
 
@@ -1064,6 +1069,7 @@ impl Glyphs {
         let (sort, beside, missing, colors, caption) = (self.show.sort, self.show.beside, !self.show.hide_missing, self.colors, self.caption);
         // The heads sort the table, and its columns say what stands under the letters elsewhere.
         let (table, lines) = (self.way == Way::Table, self.way == Way::Lines);
+        let statuses = !self.known.facts.own.is_empty();
         let turned = panel::popover(ui, &opener, words.display.as_str(), part::POPOVER, |ui| {
             let mut turned = (sort, beside, missing, colors, caption);
             let field = panel::row(ui, words.sort_label.as_str());
@@ -1093,6 +1099,9 @@ impl Glyphs {
             }
             if let Some(on) = panel::check(ui, words.sidebearings.as_str(), Some(caption.sides), off) {
                 turned.4.sides = on;
+            }
+            if statuses && let Some(on) = panel::check(ui, words.state.as_str(), Some(caption.status), off) {
+                turned.4.status = on;
             }
             turned
         });
@@ -1620,7 +1629,7 @@ impl Place for Glyphs {
         let caption = self.caption;
         json!({
             "points": self.size,
-            "below": { "name": caption.name, "code": caption.code, "width": caption.width, "sides": caption.sides },
+            "below": { "name": caption.name, "code": caption.code, "width": caption.width, "sides": caption.sides, "status": caption.status },
             "sort": sort,
             "beside": self.show.beside,
             "hideMissing": self.show.hide_missing,
@@ -1635,7 +1644,8 @@ impl Place for Glyphs {
             self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());
         }
         let below = |key: &str, else_: bool| state.get("below").and_then(|b| b.get(key)).and_then(Value::as_bool).unwrap_or(else_);
-        self.caption = Caption { name: below("name", true), code: below("code", false), width: below("width", false), sides: below("sides", false) };
+        let (name, code, width) = (below("name", true), below("code", false), below("width", false));
+        self.caption = Caption { name, code, width, sides: below("sides", false), status: below("status", false) };
         let on = |key: &str| state.get(key).and_then(Value::as_bool).unwrap_or(false);
         self.show.sort = match state.get("sort").and_then(Value::as_str) {
             Some("unicode") => Sort::Unicode,

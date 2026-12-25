@@ -21,10 +21,10 @@ status = "inferred"
 id = "places.edit.kerningCollisions"
 area = "ui-chrome"
 milestone = "M5"
-summary = "The tab Collisions of the panel Kerning draws the pairs that get too close to each other, at the weight of the line in use. A list says where it looks: at every pair of that line, which it begins with, at the held pair with all glyphs of both groups, or at every kerned pair of the font with all glyphs of their groups, their accented forms among them. Each pair has its gap in units, the closest first and those that touch in red: only those that touch, those that stand near as well, or all, with their number. Letters that join may touch. A press holds the pair on the canvas with Kerning on, in a new line where no line at that weight has it. Without a collision the tab says where it looked. A brings the tab in front while Kerning is on. In large groups the pairs come a part at a time. The font is looked at beside the window's work, with a bar and Stop, which keeps what was found so far, and again after a change. Update measures anew."
+summary = "The tab Collisions of the panel Kerning draws the pairs that get too close to each other, at the weight of the line in use. A list says where it looks: at every pair of that line, which it begins with, at the held pair with all glyphs of both groups, or at every kerned pair of the font with all glyphs of their groups, their accented forms among them. Each pair has its gap in units, the closest first and those that touch in red: only those that touch, those that stand near as well, or all, with their number. Far shows instead those much too far apart, the widest first: the measure is what the font's letters usually have between them. Letters that join may touch. A press holds the pair on the canvas with Kerning on, in a new line where no line at that weight has it. Without a collision the tab says where it looked. A brings the tab in front while Kerning is on. In large groups the pairs come a part at a time. The font is looked at beside the window's work, with a bar and Stop, which keeps what was found so far, and again after a change. Update measures anew."
 ref = "docs/ui-canvas.md"
 status = "inferred"
-guesses = ["Two letters stand near each other within 3 % of the em."]
+guesses = ["Two letters stand near each other within 3 % of the em.", "Two letters stand far apart from twice the middle gap of the font's letters beside themselves without kerning, and at least 5 % of the em more than that gap."]
 
 [[behavior]]
 id = "places.edit.kernGroups"

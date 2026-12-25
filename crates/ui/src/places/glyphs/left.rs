@@ -312,6 +312,16 @@ impl Glyphs {
                         go = Some(set);
                     }
                 }
+                for (def, count) in &facts.own {
+                    let set = Set::Status(def.code);
+                    let colour = data::tint(def.color);
+                    let paint = |ui: &Ui, rect: Rect| dot(ui, rect, colour);
+                    let quiet = Tongue::of(ui).count(*count);
+                    let row = Row::new(("own status", def.code), &def.name).paint(BEFORE, &paint).quiet(&quiet).on(self.shows(&set));
+                    if row.show(ui).0.clicked() {
+                        go = Some(set);
+                    }
+                }
             });
         });
         if right {

@@ -13,6 +13,9 @@ use super::BatchWords;
 use super::recipe::Pair;
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
+use crate::places::weights::again;
+use crate::places::weights::compat::{CompatWords, reason as redraw_reason};
+use craft::ui::runtime::env::WordSet as _;
 
 /// Most characters of a reason in the row of a glyph; its tooltip has all of it.
 const BRIEF: usize = 24;
@@ -49,6 +52,8 @@ pub enum Why {
     Told(Stop, String),
     /// What the command said, in English until [`Skipped::drawn`].
     Said(String),
+    /// Why a drawing is not redrawn, with the names of masters in it, and the sentence, in English until [`Skipped::drawn`].
+    Redraw(again::Why, String),
 }
 
 /// Why a step that finds its glyphs leaves one alone.
@@ -124,6 +129,12 @@ impl Stop {
 }
 
 impl Why {
+    /// Why a drawing is not redrawn; `why` names the masters.
+    pub fn redraw(why: again::Why) -> Why {
+        let said = redraw_reason(&why, &CompatWords::english(), str::to_string);
+        Why::Redraw(why, craft::i18n::strip_isolates(&said).to_string())
+    }
+
     /// What `code`, a `why` of `glyph.shapePlaces` and `glyph.addShape`, says; `sentence` is the reason they give with it.
     pub fn of_shape(code: &str, sentence: &str) -> Why {
         let stop = match code {
@@ -177,7 +188,7 @@ impl Why {
             Why::NoChange => words.no_change.as_str(),
             Why::NotMade => words.not_made.as_str(),
             Why::Told(stop, _) => stop.words(words),
-            Why::Said(text) => text,
+            Why::Said(text) | Why::Redraw(_, text) => text,
         }
     }
 
@@ -195,6 +206,7 @@ impl Why {
         match self {
             Why::Told(stop, text) if !text.is_empty() => Why::Told(*stop, shown(text)),
             Why::Said(text) => Why::Said(shown(text)),
+            Why::Redraw(why, _) => Why::Redraw(why.clone(), redraw_reason(why, &t.words::<CompatWords>(), str::to_string)),
             _ => self.clone(),
         }
     }
@@ -376,7 +388,7 @@ impl Notes {
                 let counts = match why {
                     Why::Locked | Why::NoDrawing => true,
                     Why::Empty => !moved,
-                    Why::Told(..) | Why::Said(_) => !(follows && moved),
+                    Why::Told(..) | Why::Said(_) | Why::Redraw(..) => !(follows && moved),
                     _ => !follows,
                 };
                 if counts {

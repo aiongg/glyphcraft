@@ -146,6 +146,8 @@ craft::ui::words! {
         smooth: "glyphcraftWeights.smooth" = "Smooth Node between Masters";
         repair_order: "glyphcraftWeights.repairOrder" = "Fix Order";
         repair_again: "glyphcraftWeights.repairAgain" = "Redraw from Other Masters";
+        /// The same for several selected glyphs, which opens Batch Edit.
+        repair_several: "glyphcraftWeights.repairSeveral" = "Redraw from Other Masters\u{2026}";
         /// Said once a drawing began again as a copy.
         copied_lighter: "glyphcraftWeights.copiedLighter" = "Copied from {other}: make it lighter now.";
         copied_bolder: "glyphcraftWeights.copiedBolder" = "Copied from {other}: make it bolder now.";
@@ -603,10 +605,13 @@ impl Place for Weights {
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        let lists = self.mode == Mode::Masters;
+        if lists && press.mods == egui::Modifiers::ALT && matches!(press.key, Key::ArrowUp | Key::ArrowDown) {
+            return self.nudge_master(ui, cx, press.key == Key::ArrowUp);
+        }
         if press.mods.command || press.mods.ctrl || press.mods.alt {
             return false;
         }
-        let lists = self.mode == Mode::Masters;
         if !lists && self.pan.key(press) {
             return true;
         }

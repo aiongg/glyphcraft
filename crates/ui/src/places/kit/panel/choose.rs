@@ -9,7 +9,7 @@ use egui::{Align2, Color32, CursorIcon, Id, Key, Rect, Response, Role, Sense, St
 use super::super::controls::{focus_ring, shortcut};
 use super::super::field::{Shape, Typed, picked, typed_in, typed_live};
 use super::super::icon::{self, Icon};
-use super::super::text::{lay_in, lay_lines, say};
+use super::super::text::{lay, lay_in, lay_lines, say};
 use super::super::way::Way;
 use super::super::{KitWords, key, named, press, press_check, press_on};
 use super::popover::{find_height, find_list_at};
@@ -497,18 +497,36 @@ impl<'a, T> Segment<'a, T> {
 const SEGMENT_IN: f32 = 2.0;
 const SEGMENT_GAP: f32 = 1.0;
 
+/// How `room` is shared among segments whose words or signs take `needs`: equally, unless that would cut one. Then each
+/// has what it takes and an equal part of what is left, and where all of them take more than there is, its part of that.
+fn shares(needs: &[f32], room: f32) -> Vec<f32> {
+    let count = needs.len().max(1) as f32;
+    if needs.iter().all(|need| *need <= room / count) {
+        return vec![room / count; needs.len()];
+    }
+    let all: f32 = needs.iter().sum();
+    needs.iter().map(|need| if all <= room { need + (room - all) / count } else { need * room / all }).collect()
+}
+
 /// Two to five choices beside each other, one of them on; none while the things selected differ. Gives the one that was
 /// pressed.
 pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, rect: Rect, now: Option<T>, all: &[Segment<'_, T>]) -> Option<T> {
     let look = Look::of(ui);
     ui.painter().rect_filled(rect, look.radius, look.hover);
     let inner = rect.shrink(SEGMENT_IN);
-    let count = all.len().max(1) as f32;
-    let wide = ((inner.width() - SEGMENT_GAP * (count - 1.0)) / count).max(0.0);
+    let room = (inner.width() - SEGMENT_GAP * (all.len().max(1) as f32 - 1.0)).max(0.0);
+    let needs: Vec<f32> = all
+        .iter()
+        .map(|one| match one.icon {
+            Some(_) => size::icon(),
+            None => lay(ui.painter(), one.name, bold(part::TEXT), look.text).size().x.ceil(),
+        } + part::XS)
+        .collect();
+    let mut left = inner.left();
     let mut pressed = None;
-    for (nth, one) in all.iter().enumerate() {
-        let left = inner.left() + nth as f32 * (wide + SEGMENT_GAP);
+    for ((nth, one), wide) in all.iter().enumerate().zip(shares(&needs, room)) {
         let at = Way::of(rect).rect(Rect::from_min_size(pos2(left, inner.top()), vec2(wide, inner.height())));
+        left += wide + SEGMENT_GAP;
         let on = now == Some(one.value);
         // The first segment tells the group from another one with the same words in the panel.
         let id = ui.scope_id().with(("panel.segment", all.first().map(|first| key(ui, first.name)), nth, key(ui, one.name)));
@@ -815,4 +833,16 @@ pub fn reference(ui: &mut Ui, rect: Rect, name: &str, now: Option<usize>, off: b
         }
     }
     pressed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shares;
+
+    #[test]
+    fn segments_are_equal_until_one_would_be_cut() {
+        assert_eq!(shares(&[20.0, 30.0], 100.0), [50.0, 50.0]);
+        assert_eq!(shares(&[60.0, 20.0], 100.0), [70.0, 30.0]);
+        assert_eq!(shares(&[150.0, 50.0], 100.0), [75.0, 25.0]);
+    }
 }

@@ -408,17 +408,8 @@ impl<'a> Lister<'a> {
     pub(super) fn cell(&self, name: &str) -> Option<Cell<'_>> {
         let glyph = self.font.glyph(name)?;
         let id = self.position.get(name).copied().unwrap_or(usize::MAX);
-        Some(Cell { font: self.font, glyph, id, master: self.master, props: self.props.get(glyph), status: self.status_of(name) })
-    }
-
-    /// The status `name` is in: its stored code's definition, else the default one. A stored code the font does not
-    /// define is in none.
-    fn status_of(&self, name: &str) -> Option<&StatusDef> {
-        let code = match status::stored_status(self.font, name) {
-            Some(code) => code,
-            None => self.statuses.iter().find(|d| d.is_default)?.code,
-        };
-        self.statuses.iter().find(|d| d.code == code)
+        let status = status::status_of(&self.statuses, glyph);
+        Some(Cell { font: self.font, glyph, id, master: self.master, props: self.props.get(glyph), status })
     }
 
     /// `names` in the order the list shows them: as given without a sort.

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{BezPath, PathEl, Shape as _};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::every_master::goes;
+use glyphcraft_engine::cmd::find_command;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Shape};
 use glyphcraft_spacing::{derives_metrics_with, metrics_source};
@@ -18,7 +19,9 @@ use super::skipped::{Made, Notes, Stop, Why, on_outlines};
 use super::steps::{Command, Kind, Stems, Step, commands, giving};
 use crate::app::targets::BATCH;
 use crate::places::release::work::Desk;
+use crate::places::shared::doc::Doc;
 use crate::places::shared::store::Drawn;
+use crate::places::weights::again::{self, Again};
 use crate::shell::every_master::LISTED;
 
 /// How many letters a filter takes at once: one can stop between them.
@@ -29,6 +32,8 @@ const SAMPLE: usize = 24;
 const CLOSED: f64 = 0.04;
 /// Most points of an outline whose shapes are compared.
 const MAX_POINTS: usize = 20_000;
+/// Most rounds in which glyphs are redrawn, each after the ones it is made of.
+const MAX_ROUNDS: usize = 16;
 
 /// A change with everything it needs, for a thread of its own.
 #[derive(Clone, Debug, PartialEq)]
@@ -99,6 +104,21 @@ impl Runner<'_> {
         self.notes.take_twisted(&out);
         self.ran.push((id, params));
         Ok(())
+    }
+
+    /// Runs the commands that change one drawing, all of them or none; a refusal is the reason the glyph is left.
+    fn together(&mut self, glyph: &str, master: &str, steps: &[Value]) {
+        let mut commands: Vec<Command> = Vec::with_capacity(steps.len());
+        for step in steps {
+            let id = step.get("command").and_then(Value::as_str).and_then(find_command).map(|spec| spec.id);
+            let (Some(id), Some(params)) = (id, step.get("params")) else { return self.notes.add(glyph, master, Why::NotMade) };
+            commands.push((id, params.clone()));
+        }
+        // Not through the desk: the bar counts the glyphs.
+        match self.session.execute(BATCH, &json!({ "label": BATCH, "steps": steps, "everyMaster": false })) {
+            Ok(_) => self.ran.append(&mut commands),
+            Err(why) => self.notes.add(glyph, master, Why::Said(why.to_string())),
+        }
     }
 
     fn font(&self) -> Result<Arc<Font>, String> {
@@ -292,12 +312,22 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
     }
     let data = runner.data();
     let drawn_at = drawn_before(steps);
+    // A redraw brings parts back, which the next step that works on outlines has to meet as drawings again.
+    let mut redrawn = false;
     for (i, step) in steps.iter().enumerate() {
         desk.begin(i + 1, count);
         // What could not be made has no steps; an accent makes letters the font lacked.
         let to = there(&*runner.font()?, pairs);
-        if drawn_at == Some(i) {
+        if drawn_at == Some(i) || (redrawn && step.needs_outlines()) {
             decompose(&mut runner, order, &to)?;
+            redrawn = false;
+        }
+        if step.kind == Kind::Redraw {
+            redraw(&mut runner, order, &to)?;
+            redrawn = true;
+            // The steps after it go by the stems that are drawn now.
+            stems = stems_of(&*runner.font()?, &order.masters, &order.sample);
+            continue;
         }
         let font = runner.font()?;
         if step.kind.finds() {
@@ -355,6 +385,68 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
     Ok((runner.ran, runner.notes))
 }
 
+/// The glyphs `to` in rounds: a glyph comes after those among them that it is made of, as far as the rounds go.
+fn rounds<'t>(font: &Font, to: &'t [String]) -> Vec<Vec<&'t str>> {
+    let mut left: Vec<&str> = to.iter().map(String::as_str).collect();
+    let mut out = Vec::new();
+    while !left.is_empty() && out.len() < MAX_ROUNDS {
+        let waiting: HashSet<&str> = left.iter().copied().collect();
+        let (later, now): (Vec<&str>, Vec<&str>) =
+            left.iter().partition(|name| font.glyph(name).is_some_and(|g| parts(g).any(|p| p != **name && waiting.contains(p))));
+        if now.is_empty() {
+            break;
+        }
+        out.push(now);
+        left = later;
+    }
+    // Glyphs that are made of each other, or deeper than the rounds go.
+    if !left.is_empty() {
+        out.push(left);
+    }
+    out
+}
+
+/// Begins the drawing of each of the glyphs `to` again from the other masters, as the screen Masters does for one.
+fn redraw(runner: &mut Runner<'_>, order: &Order, to: &[String]) -> Result<(), String> {
+    // A recipe with this step has one master ([`Recipe::takes_one_master`]).
+    let [master] = order.masters.as_slice() else { return Ok(()) };
+    let font = runner.font()?;
+    let mut doc = None;
+    let mut done = 0;
+    for round in rounds(&font, to) {
+        // A glyph is made from its parts as the rounds before left them.
+        doc = Doc::read(runner.session, doc.as_ref());
+        let Some(doc) = &doc else { return Ok(()) };
+        for name in round {
+            if runner.desk.stopped() {
+                return Err(String::new());
+            }
+            runner.desk.begin(done, to.len());
+            done += 1;
+            let Some(glyph) = doc.font.glyph(name) else { continue };
+            if glyph.info.locked {
+                runner.notes.add(name, master, Why::Locked);
+                continue;
+            }
+            if glyph.layer(master).is_none() {
+                runner.notes.add(name, master, Why::NoDrawing);
+                continue;
+            }
+            let why = match again::of(doc, glyph, master) {
+                Again::Follows(steps) | Again::Copy { steps, asks: false, .. } => {
+                    runner.together(name, master, &steps);
+                    continue;
+                }
+                Again::Copy { of, .. } => again::Why::CopyOnly { of },
+                Again::Not(why) => why,
+            };
+            let named = |id: &str| doc.font.master(id).map_or_else(|_| id.to_string(), |m| doc.font.master_name(m).to_string());
+            runner.notes.add(name, master, Why::redraw(why.with_names(named)));
+        }
+    }
+    Ok(())
+}
+
 /// Brings the glyphs in line that are linked to what Auto Space changed since `before`, also those the recipe is not for. Such a
 /// glyph gets the value of every key it has in that master, not only of the one that reads the change.
 fn follow_links(runner: &mut Runner<'_>, before: &Font) -> Result<(), String> {
@@ -381,7 +473,8 @@ fn there(font: &Font, pairs: &[Pair]) -> Vec<String> {
 /// before those that work on outlines.
 fn drawn_before(steps: &[Step]) -> Option<usize> {
     let first = steps.iter().position(Step::needs_outlines)?;
-    Some(if steps.iter().take(first).any(|step| step.kind.finds()) { first } else { 0 })
+    let waits = steps.iter().take(first).any(|step| step.kind.finds() || step.kind == Kind::Redraw);
+    Some(if waits { first } else { 0 })
 }
 
 /// Makes drawings of the letters `to` that are built from letters which stay as they are, or the filters pass them by.
@@ -618,6 +711,53 @@ mod tests {
         let glyph = session.font().unwrap().glyph("nn").unwrap();
         assert_eq!(glyph.layers.len(), 2);
         assert!(glyph.layers.iter().all(|layer| matches!(layer.shapes.as_slice(), [Shape::Component(_)])));
+    }
+
+    /// Drawings that are empty in Bold are drawn again from Light, many in one run. One that nothing draws is left, and so
+    /// is one whose drawing would be lost for a plain copy: both with the reason.
+    #[test]
+    fn a_redraw_fills_a_master_and_says_of_each_glyph_what_it_cannot() {
+        let mut session = testing::font();
+        session.execute("glyph.newGlyph", &json!({"name": "blank"})).unwrap();
+        let empty = |names: &'static [&'static str]| {
+            move |font: &mut Font| -> glyphcraft_engine::Result<()> {
+                for name in names {
+                    font.glyph_mut(name)?.layers.iter_mut().filter(|l| l.id == "m02").for_each(|l| l.shapes.clear());
+                }
+                Ok(())
+            }
+        };
+        let redraw = |session: &mut Session, names: &[&str]| {
+            let recipe = Recipe { steps: vec![Step::new(Kind::Redraw, 0.0)], one_weight: true, ..Recipe::default() };
+            let names: Vec<Arc<str>> = names.iter().map(|name| Arc::from(*name)).collect();
+            let list = pairs(session.font().unwrap(), None, &recipe, &names).list;
+            let order = Order { recipe, masters: vec!["m02".into()], sample: Vec::new(), takes: Arc::default() };
+            carry_out(session, &Desk::alone(), &order, &list).unwrap().1
+        };
+        let shapes = |session: &Session, name: &str, master: &str| session.font().unwrap().glyph(name).unwrap().layer(master).unwrap().shapes.clone();
+        let why = |session: &Session, notes: &Notes, name: &str| {
+            let font = session.font().unwrap();
+            let pair = Pair { from: name.into(), to: name.into() };
+            let (_, left) = notes.outcome(font, font, &pair, &["m02".to_string()], &HashSet::new());
+            left.map(|left| left.why.into_iter().map(|(why, _)| why).collect::<Vec<_>>()).unwrap_or_default()
+        };
+
+        session.edit("empty Bold", empty(&["n", "o", "h", "H"])).unwrap();
+        let notes = redraw(&mut session, &["n", "o", "blank"]);
+        for name in ["n", "o"] {
+            assert_eq!(shapes(&session, name, "m02"), shapes(&session, name, "m01"), "{name}");
+        }
+        assert!(shapes(&session, "h", "m02").is_empty(), "it was not asked for");
+        assert!(matches!(why(&session, &notes, "blank").as_slice(), [Why::Redraw(again::Why::Alone, _)]));
+
+        // H is drawn, and no letter says how the font gets bolder.
+        session.edit("Bold H", empty(&["n", "o", "h"])).unwrap();
+        session.execute("path.addRectangle", &json!({"glyph": "H", "layer": "m02", "x": 0, "y": 0, "width": 90, "height": 90})).unwrap();
+        let before = shapes(&session, "H", "m02");
+        let notes = redraw(&mut session, &["H"]);
+        assert_eq!(shapes(&session, "H", "m02"), before);
+        let said = why(&session, &notes, "H");
+        assert!(said.iter().any(|why| matches!(why, Why::Redraw(again::Why::CopyOnly { .. }, _))), "{said:?}");
     }
 
     /// A letter whose masters have as many nodes as each other afterwards, but not the same ones, is among those to look at.
