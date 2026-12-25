@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Color32, Rect, Ui, pos2, vec2};
 use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
@@ -13,6 +13,7 @@ use super::super::panel::draw_pair;
 use super::super::{Kern, fill, signed, values};
 use super::pairs::{Partner, read};
 use super::{GroupWords, Open};
+use crate::app::plain_text;
 use crate::places::PlaceCx;
 use crate::places::glyphs::dialog;
 use crate::places::kit::panel::{self, Button, DialogPress, MIXED, Segment, Strip};
@@ -38,10 +39,10 @@ craft::ui::words! {
         drop: "glyphcraftDeleteKernGroup.drop" = "Delete Kerning";
         now: "glyphcraftDeleteKernGroup.now" = "Pairs with the group";
         afterwards: "glyphcraftDeleteKernGroup.afterwards" = "Pairs afterwards";
-        glyph_pairs: "glyphcraftDeleteKernGroup.glyphPairs" = "{count} glyph pairs";
+        glyph_pairs: count "glyphcraftDeleteKernGroup.glyphPairs" = "{n} glyph pairs" | "{n} glyph pairs";
         exceptions: "glyphcraftDeleteKernGroup.exceptions" = "Exceptions";
         /// So many exceptions stay.
-        kept: "glyphcraftDeleteKernGroup.kept" = "{count} kept";
+        kept: count "glyphcraftDeleteKernGroup.kept" = "{n} kept" | "{n} kept";
     }
 }
 
@@ -112,6 +113,8 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Deleting>, cx: &mut PlaceCx<'_>, 
     let title = fill(own.title.as_str(), "group", &state.group);
     let numbers = state.numbers(&view);
     let off = state.refused.is_some();
+    let t = &cx.app.tongue;
+    let number = |count: usize| if t.is_english() { crate::shell::text_preview::grouped(count) } else { t.count(count) };
     let (done, closed) = dialog::show(ui, "kern.groups.delete", &title, WIDE, |ui| {
         let look = Look::of(ui);
         let mut keep = None;
@@ -125,16 +128,16 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Deleting>, cx: &mut PlaceCx<'_>, 
                 let at = panel::row(ui, words);
                 lay_line(ui, at.left_center(), text.as_deref().unwrap_or(MIXED), font(part::TEXT), colour, at.width());
             };
-            let of = |nth: usize| numbers.and_then(|all| all.get(nth).copied()).map(crate::shell::text_preview::grouped);
-            row(ui, own.now.as_str(), of(0), look.text);
+            let of = |nth: usize| numbers.and_then(|all| all.get(nth).copied());
+            row(ui, own.now.as_str(), of(0).map(number), look.text);
             if state.keep {
-                row(ui, own.afterwards.as_str(), of(1).map(|count| fill(own.glyph_pairs.as_str(), "count", &count)), look.text);
+                row(ui, own.afterwards.as_str(), of(1).map(|count| own.glyph_pairs.text(count as u64, &number(count))), look.text);
             } else {
                 row(ui, own.afterwards.as_str(), Some("0".to_string()), look.bad);
             }
-            row(ui, own.exceptions.as_str(), of(2).map(|count| fill(own.kept.as_str(), "count", &count)), look.text);
+            row(ui, own.exceptions.as_str(), of(2).map(|count| own.kept.text(count as u64, &number(count))), look.text);
             if let Some(why) = state.refused.as_deref() {
-                dialog::refusal(ui, why);
+                dialog::refusal(ui, &plain_text::refusal(t, why, Some(&view.doc.font)));
             }
         });
         let press = panel::dialog_foot(ui, None, Button::new(words.cancel.as_str()), Button::new(words.deleted.as_str()).off(off));
@@ -149,7 +152,7 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Deleting>, cx: &mut PlaceCx<'_>, 
         return Some(state);
     }
     let params = json!({ "side": group_side(state.side).name(), "group": state.group, "keepKerning": state.keep });
-    cx.edit(values::batch(words.deleted.as_str(), vec![json!({ "command": "kerning.deleteGroup", "params": params })]));
+    cx.edit(values::batch(GroupWords::english().deleted.as_str(), vec![json!({ "command": "kerning.deleteGroup", "params": params })]));
     None
 }
 

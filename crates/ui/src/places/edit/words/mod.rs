@@ -19,7 +19,7 @@ use std::sync::Arc;
 use craft::behavior::kurbo::Rect as Area;
 use craft::host::PickRequest;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Key, Ui, Vec2};
 use glyphcraft_engine::sample_strings::{as_text, groups};
 use glyphcraft_model::Font;
@@ -47,7 +47,7 @@ craft::ui::words! {
         field: "glyphcraftTextPanel.field" = "Text or /glyph name";
         source: "glyphcraftTextPanel.source" = "Texts";
         words: "glyphcraftTextPanel.words" = "Words";
-        words_with: "glyphcraftTextPanel.wordsWith" = "Words with {letter}";
+        words_with: template "glyphcraftTextPanel.wordsWith" = "Words with {letter}";
         samples: "glyphcraftTextPanel.samples" = "Sample texts";
         mine: "glyphcraftTextPanel.mine" = "My texts";
         add_line: "glyphcraftTextPanel.addLine" = "Add Line";
@@ -60,7 +60,7 @@ craft::ui::words! {
         /// The kind of file texts are read from.
         files: "glyphcraftTextPanel.files" = "Text";
         no_window: "glyphcraftTextPanel.noWindow" = "No file window here";
-        not_read: "glyphcraftTextPanel.notRead" = "Texts not read: {why}";
+        not_read: template "glyphcraftTextPanel.notRead" = "Texts not read: {why}";
     }
 }
 
@@ -236,7 +236,7 @@ impl Panel {
         let entered = Section::bare(ui, "text.find", |ui| {
             let entered = self.field(ui, cx, &words);
             let letter = held.as_ref().and_then(|held| held.letter);
-            let with = letter.map(|letter| words.words_with.as_str().replace("{letter}", &letter.to_string()));
+            let with = letter.map(|letter| words.words_with.fill(&[("letter", &letter.to_string())]));
             let choices = [
                 Choice::new(Source::Words, with.unwrap_or_else(|| words.words.as_str().to_string())),
                 Choice::new(Source::Samples, words.samples.as_str()),
@@ -285,7 +285,7 @@ impl Panel {
                 self.find.clear();
                 self.source = Source::Mine;
             }
-            (Some("delete"), Some(text)) => self.delete(&text, cx, &words),
+            (Some("delete"), Some(text)) => self.delete(&text, cx),
             _ => {}
         }
         if let Some(text) = pressed.and_then(|at| rows.get(at)) {
@@ -456,12 +456,12 @@ impl Panel {
     }
 
     /// Takes a text away, on this computer and in the font, where it is an undo step.
-    fn delete(&mut self, text: &str, cx: &mut PlaceCx<'_>, words: &TextPanelWords) {
+    fn delete(&mut self, text: &str, cx: &mut PlaceCx<'_>) {
         let doc = Rc::clone(&cx.view.doc);
         for shelf in [&mut self.kept, &mut self.spaced] {
             let there = shelf.list(&doc.font).into_iter().find(|(_, one)| one == text);
             if let Some((key, _)) = there {
-                shelf.keep(cx, &key, None, words.delete.as_str());
+                shelf.keep(cx, &key, None, TextPanelWords::english().delete.as_str());
             }
         }
         self.own.retain(|own| own != text);
@@ -487,8 +487,9 @@ impl Panel {
                 self.source = Source::Mine;
             }
             Err(why) => {
-                let words = self.says.as_ref().map(|words| words.not_read.as_str().replace("{why}", &why.to_string()));
-                cx.say(words.unwrap_or_else(|| why.to_string()));
+                let why = cx.app.tongue.message(&why.to_string()).into_owned();
+                let words = self.says.as_ref().map(|words| words.not_read.fill(&[("why", &why)]));
+                cx.say(words.unwrap_or(why));
             }
         }
     }

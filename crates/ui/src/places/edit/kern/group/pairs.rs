@@ -6,14 +6,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Rect, ScrollArea, Ui, pos2, vec2};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, Side as Stored, facing};
 use serde_json::{Value, json};
 
 use super::super::panel::draw_pair;
 use super::super::values::{self, LARGEST, Pair};
-use super::super::{KernToolWords, fill, locked, show as called, whole_units};
+use super::super::{KernToolWords, locked, show as called, step_name, whole_units};
 use super::{Act, GroupWords, Page};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{IconButton, MIXED, Number, Turn, follow};
@@ -281,12 +281,12 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, all: &Both, cx: &mut PlaceCx<'_
             None
         }
         Did::Value(one, turn) => {
-            let label = fill(kern.kern_of.as_str(), "pair", &called(&view, &one.pair));
+            let label = step_name(KernToolWords::english().kern_of.as_str(), "pair", &called(&view, &one.pair));
             follow(cx, &label, turn, |to| one.set(to, &label));
             None
         }
         Did::Delete(one) => {
-            cx.edit(one.delete(kern.delete_exception.as_str()));
+            cx.edit(one.delete(KernToolWords::english().delete_exception.as_str()));
             None
         }
         Did::Line(glyph) => Some(Act::Line(Some(Arc::clone(glyph)))),

@@ -82,7 +82,7 @@ impl Kern {
             page.glyphs.clear();
         }
         if let Some(act) = act.or(more) {
-            self.act_on_group(act, ui, canvas, cx, &words);
+            self.act_on_group(act, ui, canvas, cx);
         }
         if closes {
             self.close_large();
@@ -155,7 +155,7 @@ impl Page {
         kit::lay_line(
             ui,
             pos2(left, line.center().y),
-            &count(words, many),
+            &count(&cx.app.tongue, words, many),
             font(part::TEXT),
             look.quiet,
             (segments.left() - part::M - left).max(0.0),
@@ -197,12 +197,12 @@ impl Page {
             let to = self.groups.choose(ui, &opener, words.move_to.as_str(), cx, (glyphs.as_slice(), self.side, Some(now)));
             let stays = |to: &Pick| matches!((to, self.shown()), (Pick::Into(name), Some(shown)) if name == shown);
             if let Some(to) = to.filter(|to| !stays(to)) {
-                self.put_selected(&to, cx, words);
+                self.put_selected(&to, cx);
             }
         }
         let mut right = at.left() - part::L;
         if !none {
-            let text = super::super::fill(words.selected.as_str(), "count", &self.glyphs.len().to_string());
+            let text = words.selected.text(self.glyphs.len() as u64, &cx.app.tongue.count(self.glyphs.len()));
             right = say(ui, pos2(right, line.center().y), egui::Align2::RIGHT_CENTER, &text, font(part::TEXT), look.quiet).left() - part::L;
         }
         let left = square(line.left() + part::S).right() + part::M;
@@ -217,7 +217,7 @@ impl Page {
             }
         });
         if removes {
-            self.put_selected(&Pick::Out, cx, words);
+            self.put_selected(&Pick::Out, cx);
         }
     }
 }

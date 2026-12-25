@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::ui::runtime::env::WordSet as _;
 use egui::{Key, Modifiers, Rect, Ui, pos2, vec2};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Side as Stored, obsolete_pairs};
 use serde_json::{Value, json};
@@ -56,7 +57,7 @@ impl Kern {
     }
 
     /// Deletes `rows` in every drawing.
-    pub(super) fn delete_idle(&mut self, rows: &[IdlePair], cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+    pub(super) fn delete_idle(&mut self, rows: &[IdlePair], cx: &mut PlaceCx<'_>) {
         self.finish(cx);
         let mut steps: Vec<Value> = Vec::new();
         for direction in Direction::ALL {
@@ -70,7 +71,7 @@ impl Kern {
             }
         }
         if !steps.is_empty() {
-            cx.edit(values::batch(words.delete.as_str(), steps));
+            cx.edit(values::batch(KernToolWords::english().delete.as_str(), steps));
         }
     }
 

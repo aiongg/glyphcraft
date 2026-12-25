@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align, Layout, Rect, ScrollArea, Ui, UiBuilder, pos2, vec2};
 use serde_json::{Value, json};
 
@@ -12,6 +12,7 @@ use super::super::Kern;
 use super::super::groups::{Families, along, from_shapes};
 use super::super::reading::has_own_shape;
 use super::{GroupWords, Open, Page, by_letter, count};
+use crate::app::plain_text;
 use crate::dialogs::windows;
 use crate::places::PlaceCx;
 use crate::places::glyphs::dialog;
@@ -56,8 +57,7 @@ craft::ui::words! {
         only: "glyphcraftShapeKernGroups.only" = "Only glyphs without group";
         /// The check of a group.
         create: "glyphcraftShapeKernGroups.create" = "Create Group";
-        create_all: "glyphcraftShapeKernGroups.createAll" = "Create {count} Groups";
-        create_one: "glyphcraftShapeKernGroups.createOne" = "Create 1 Group";
+        create_all: count "glyphcraftShapeKernGroups.createAll" = "Create {n} Group" | "Create {n} Groups";
         none: "glyphcraftShapeKernGroups.none" = "No Similar Shapes";
     }
 }
@@ -247,9 +247,11 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, mut state: Box<Shaping>, cx: &m
     let (view, ink, all) = (cx.view.clone(), cx.ink, page.groups.all(cx));
     let chosen = state.chosen();
     let glyphs: usize = chosen.iter().map(Vec::len).sum();
-    let main = match chosen.len() {
-        1 => own.create_one.as_str().to_string(),
-        many => super::super::fill(own.create_all.as_str(), "count", &many.to_string()),
+    let t = &cx.app.tongue;
+    let main = own.create_all.text(chosen.len() as u64, &t.count(chosen.len()));
+    let beside = match state.refused.as_deref() {
+        Some(why) => plain_text::refusal(t, why, Some(&view.doc.font)),
+        None => count(t, words, glyphs),
     };
     let off = chosen.is_empty() || state.waits;
     let window = ui.ctx().content_rect().size() - vec2(AROUND[0], AROUND[1]);
@@ -270,7 +272,7 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, mut state: Box<Shaping>, cx: &m
         kit::part(ui, list, "shapes list", Layout::top_down(Align::Min), |ui| state.list(ui, (&view, ink), &all, (words, &own), &mut done));
         let foot = ui.cursor().top();
         done.press = panel::dialog_foot(ui, None, Button::new(words.cancel.as_str()), Button::new(&main).off(off));
-        dialog::beside_buttons(ui, foot, state.refused.as_deref().unwrap_or(&count(words, glyphs)));
+        dialog::beside_buttons(ui, foot, &beside);
         done
     });
     let done = done.unwrap_or_default();
@@ -282,7 +284,7 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, mut state: Box<Shaping>, cx: &m
         if let Some(first) = chosen.first().and_then(|glyphs| glyphs.first()) {
             page.want_after(first, cx);
         }
-        if let Some(change) = from_shapes(&view, group_side(state.side), &chosen, words.shaped.as_str()) {
+        if let Some(change) = from_shapes(&view, group_side(state.side), &chosen, GroupWords::english().shaped.as_str()) {
             change.make(cx);
         }
         return None;

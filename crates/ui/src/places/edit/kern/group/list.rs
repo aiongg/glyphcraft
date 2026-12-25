@@ -110,7 +110,7 @@ impl Page {
                 });
             });
         }
-        self.drop_or_draw(ui, cx, words);
+        self.drop_or_draw(ui, cx);
         act
     }
 
@@ -245,14 +245,13 @@ impl Page {
         let selected = if self.open { self.glyphs.len() } else { 0 };
         let name = match selected {
             0 => words.new_group.as_str().to_string(),
-            1 => words.new_group_with_one.as_str().to_string(),
-            count => super::super::fill(words.new_group_with.as_str(), "count", &count.to_string()),
+            count => words.new_group_with.text(count as u64, &cx.app.tongue.count(count)),
         };
         let begins = IconButton::new(Icon::Plus, &name).show(ui, square(left));
         if selected == 0 {
             self.begin(ui, &begins, all, cx, words);
         } else if begins.clicked() {
-            self.put_selected(&Pick::New, cx, words);
+            self.put_selected(&Pick::New, cx);
         }
         let shapes = IconButton::new(Icon::Similar, words.from_shapes.as_str()).show(ui, square(left + side)).clicked();
         let joins = IconButton::new(Icon::Join, words.join.as_str()).off(self.chosen.len() != 2).show(ui, square(right - side)).clicked();
@@ -280,7 +279,7 @@ impl Page {
         match picked {
             None => self.growing = false,
             Some(Some(glyph)) => {
-                self.put_along(&[glyph], into.as_ref().unwrap_or(&Pick::New), cx, words);
+                self.put_along(&[glyph], into.as_ref().unwrap_or(&Pick::New), cx);
                 self.growing = true;
             }
             Some(None) => {}
@@ -298,7 +297,7 @@ impl Page {
         let into = into.map(|group| Pick::Into(group.name.clone()));
         self.adding = search;
         if let (Some(Some(glyph)), Some(into)) = (picked, into) {
-            self.put_along(&[glyph], &into, cx, words);
+            self.put_along(&[glyph], &into, cx);
         }
     }
 }

@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::WordSet as _;
 use craft_ext::ui::list::{EditCommand, claim_edits, take_edits};
 use egui::{Align, Key, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::Font;
@@ -462,7 +463,7 @@ impl Kern {
         if !has_value(&view, &pair) && Self::open_here(&view, cx, words) {
             let held = values::hold(&view, &pair);
             if !held.is_empty() {
-                cx.edit(values::change(&held, 0.0, words.add_pair.as_str()));
+                cx.edit(values::change(&held, 0.0, KernToolWords::english().add_pair.as_str()));
             }
         }
         self.pairs.find = text.trim().to_string();
@@ -487,7 +488,7 @@ impl Kern {
             let at = pos2(trash.left() - part::S - kit::mark_width(ui, &text), line.center().y);
             let count = kit::mark(ui, at, Icon::Checks, &text, Look::of(ui).quiet);
             let response = ui.interact(count, cx.slot.with("kern checked"), Sense::hover());
-            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{}: {text}", words.checked.as_str())));
+            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, words.checked_count.fill(&[("count", &text)])));
             response.on_hover_text(words.checked.as_str());
         }
         let delete = if idle { Act::DeleteAll } else { Act::Delete };
@@ -538,7 +539,7 @@ impl Kern {
             if matches!(act, Act::Delete | Act::DeleteAll) {
                 let list = self.idle_pairs(&cx.view);
                 let rows = self.list.idle.rows(&list);
-                self.delete_idle(&rows, cx, words);
+                self.delete_idle(&rows, cx);
             }
             return;
         }
