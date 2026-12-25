@@ -345,9 +345,9 @@ fn set_mappings(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(new.to_json())
 }
 
-/// An open document named by title or path, else a font file read from `r`.
-fn font_ref(s: &Session, r: &str) -> Result<Arc<Font>> {
-    if let Some(d) = s.documents().iter().find(|d| d.title == r || d.path.as_deref().is_some_and(|p| p == std::path::Path::new(r))) {
+/// The open document `r`, the parameter `what`, names, else a font file read from `r`.
+fn font_ref(s: &Session, p: &Params, what: &str, r: &str) -> Result<Arc<Font>> {
+    if let Some(d) = super::shared::open_document(s, p, what, r)? {
         return Ok(d.font.clone());
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -361,8 +361,8 @@ fn font_ref(s: &Session, r: &str) -> Result<Arc<Font>> {
 
 fn interpolate(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.interpolateFonts", v)?;
-    let a = font_ref(s, p.str("a")?)?;
-    let b = font_ref(s, p.str("b")?)?;
+    let a = font_ref(s, &p, "a", p.str("a")?)?;
+    let b = font_ref(s, &p, "b", p.str("b")?)?;
     let amount = p.f64("amount")?;
     if amount.abs() > MAX_INTERPOLATION_AMOUNT {
         return Err(p.bad(format!("`amount` must be from -{MAX_INTERPOLATION_AMOUNT} to {MAX_INTERPOLATION_AMOUNT} percent")));

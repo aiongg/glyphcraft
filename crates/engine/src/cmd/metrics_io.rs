@@ -399,7 +399,7 @@ fn read_file(p: &Params, path: &str) -> Result<Source> {
 fn load_source(s: &Session, p: &Params) -> Result<Source> {
     let file = p.opt_str("file")?;
     let text = p.opt_str("text")?;
-    let doc = p.opt_int("sourceDocument", 0, i64::from(u32::MAX))?;
+    let doc = p.get("sourceDocument");
     match (file, text, doc) {
         (Some(f), None, None) => read_file(p, f),
         (None, Some(t), None) => {
@@ -409,9 +409,9 @@ fn load_source(s: &Session, p: &Params) -> Result<Source> {
             }
             parse_text(p, "text", t)
         }
-        (None, None, Some(i)) => {
+        (None, None, Some(_)) => {
             let active = s.doc()?.id;
-            let doc = usize::try_from(i).ok().and_then(|i| s.documents().get(i)).ok_or_else(|| p.bad(format!("there is no open document {i}")))?;
+            let doc = super::shared::named_or_active(s, p, "sourceDocument")?;
             if doc.id == active {
                 return Err(p.bad("`sourceDocument` is the document the metrics go into; pick another open document"));
             }

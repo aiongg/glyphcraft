@@ -23,6 +23,7 @@ use glyphcraft_model::{Font, Glyph, Image, Layer, MAX_GLYPHS, MetricDef, MetricV
 use serde_json::json;
 
 use super::merged_layers::{leave_out_crowded, left_out};
+use super::shared::document_index;
 use super::style_links::{StyleLinks, is_name, with_warnings};
 use super::*;
 use crate::EngineError;
@@ -87,24 +88,6 @@ struct Side {
 fn active_index(s: &Session) -> Result<usize> {
     let id = s.doc()?.id;
     s.position_of(id).ok_or(EngineError::NoDocument)
-}
-
-/// An open document named by its position, its title or the path it was opened from.
-pub(super) fn document_index(s: &Session, p: &Params, what: &str, v: &Value) -> Result<usize> {
-    let docs = s.documents();
-    match v {
-        Value::Number(n) => n
-            .as_u64()
-            .and_then(|i| usize::try_from(i).ok())
-            .filter(|i| *i < docs.len())
-            .ok_or_else(|| p.bad(format!("`{what}`: there is no open document {n}"))),
-        Value::String(name) => docs
-            .iter()
-            .position(|d| d.title == *name || d.path.as_deref().is_some_and(|path| path == Path::new(name)))
-            .or_else(|| super::shared::find_open(s, Path::new(name)))
-            .ok_or_else(|| p.bad(format!("`{what}`: no open document is called or saved as `{name}`"))),
-        _ => Err(p.bad(format!("`{what}` must be an open document's position, title or path"))),
-    }
 }
 
 fn side(s: &Session, p: &Params, key: &str) -> Result<Side> {

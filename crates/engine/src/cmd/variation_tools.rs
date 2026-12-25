@@ -836,11 +836,11 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
 
 // ── font.mergeFontsToMasters ────────────────────────────────────────────────────────────────────
 
-/// The font of an open document named by title or path, else of the font file `r`, for a document
+/// The font of the open document `r`, the parameter `what`, names, else of the font file `r`, for a document
 /// that was never saved: its images name their files on disk. The second is how many image files
 /// have no place on disk.
-fn font_ref(s: &Session, r: &str) -> Result<(Arc<Font>, usize)> {
-    if let Some(d) = s.documents().iter().find(|d| d.title == r || d.path.as_deref().is_some_and(|p| p == std::path::Path::new(r))) {
+fn font_ref(s: &Session, p: &Params, what: &str, r: &str) -> Result<(Arc<Font>, usize)> {
+    if let Some(d) = super::shared::open_document(s, p, what, r)? {
         return Ok(with_images_on_disk(&d.font, ImageBase::of(d)));
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -876,13 +876,14 @@ fn merge_fonts_to_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let mut fonts = Vec::with_capacity(refs.len());
     let mut warnings = Vec::new();
     for r in &refs {
-        let (font, unfiled) = font_ref(s, r)?;
+        let (font, unfiled) = font_ref(s, &p, "fonts", r)?;
+        let label = crate::doc_ref::spoken(s, r);
         if unfiled > 0 {
             warnings.push(format!(
-                "`{r}`: {unfiled} image files are in a compressed or unsaved UFO, so its images of them name no file here; save that font as a .ufo folder or a .designspace first"
+                "`{label}`: {unfiled} image files are in a compressed or unsaved UFO, so its images of them name no file here; save that font as a .ufo folder or a .designspace first"
             ));
         }
-        fonts.push((r.to_string(), font));
+        fonts.push((label, font));
     }
     let (mut merged, notes) = merge_with_notes(&fonts).map_err(|e| p.bad(e))?;
     warnings.extend(notes);

@@ -1092,10 +1092,6 @@ fn compile_fonts(
     warnings: &mut Vec<String>,
 ) -> Result<Vec<Value>> {
     let mut font = font;
-    let labels: Vec<String> = jobs
-        .iter()
-        .map(|j| font.instances.get(j.index).map(|i| if i.name.is_empty() { format!("#{}", j.index) } else { i.name.clone() }).unwrap_or_default())
-        .collect();
     // font.compile chooses instances by name, and two instances can share one, so the jobs are
     // chosen by index instead: they alone export, and font.compile builds every exporting one.
     let instances = std::sync::Arc::make_mut(&mut font.instances);
@@ -1176,19 +1172,12 @@ fn compile_fonts(
         let reason = skip.get("reason").and_then(Value::as_str).unwrap_or("skipped");
         warnings.push(format!("instance `{name}` was not built: {reason}"));
     }
-    // font.compile reports its fonts in the font's order, so the n-th font labelled `label`
-    // belongs to the n-th job, by index, with that label.
-    let mut by_index: Vec<(&Job, &String)> = jobs.iter().zip(&labels).collect();
-    by_index.sort_by_key(|(j, _)| j.index);
-    let mut taken = vec![false; by_index.len()];
     // Each entry: the job's place, the result entry, the file's key, and where font.compile wrote it.
     let mut built: Vec<(usize, Value, String, PathBuf)> = Vec::new();
     for f in r.get("fonts").and_then(Value::as_array).into_iter().flatten() {
         let label = f.get("instance").and_then(Value::as_str).unwrap_or_default();
-        let found = by_index.iter().zip(taken.iter_mut()).find(|((_, l), taken)| !**taken && l.as_str() == label);
-        let Some(((job, _), taken)) = found else { continue };
-        *taken = true;
-        let order = jobs.iter().position(|j| j.index == job.index).unwrap_or(usize::MAX);
+        let index = f.get("instanceIndex").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok());
+        let Some((order, job)) = jobs.iter().enumerate().find(|(_, j)| Some(j.index) == index) else { continue };
         let entry_warnings = f.get("warnings").cloned().unwrap_or_else(|| json!([]));
         for file in f.get("files").and_then(Value::as_array).into_iter().flatten() {
             let written = PathBuf::from(file.get("path").and_then(Value::as_str).unwrap_or_default());
