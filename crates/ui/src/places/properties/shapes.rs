@@ -25,7 +25,7 @@ use crate::places::make;
 use crate::places::tokens::{Look, part};
 
 /// How the names of corner glyphs begin.
-const PREFIX: &str = "_corner.";
+pub(super) const PREFIX: &str = "_corner.";
 /// Most glyphs that are listed, and the rows one sees of them.
 const MOST: usize = 500;
 const SEEN: f32 = 7.0;
