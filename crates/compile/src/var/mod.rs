@@ -55,6 +55,7 @@ use write_fonts::tables::glyf::SimpleGlyph;
 use write_fonts::types::{NameId, Tag};
 
 pub use glyphcraft_features::var_layout::VarValue;
+use glyphcraft_features::fea_variable::FeatureAxes;
 use glyphcraft_features::var_layout::{VarLayout, VarMaster};
 pub use glyphcraft_geom::variation::{Region, RegionAxis};
 
@@ -628,10 +629,10 @@ fn horizontal_advance(points: &[(f64, f64)]) -> f64 {
     right.0
 }
 
-/// The origin master's id, and the axes and masters feature code is compiled with, in the variable font of the whole
+/// The origin master's id, and the masters and axes feature code is compiled with, in the variable font of the whole
 /// designspace: for checking the code on its own. Refused where [`compile_variable`] refuses the designspace, but not for an axis that
 /// turns back, which has nothing to do with the code.
-pub fn feature_layout(font: &Font) -> Result<(String, VarLayout), CompileError> {
+pub fn feature_layout(font: &Font) -> Result<(String, VarLayout, FeatureAxes), CompileError> {
     let designspace = glyphcraft_interp::Designspace::for_discrete(font, &[])?;
     if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || source_count(&designspace) < 2 {
         return Err(CompileError::Table { table: "fvar", message: "a variable font needs two masters and an axis with a range".into() });
@@ -642,8 +643,9 @@ pub fn feature_layout(font: &Font) -> Result<(String, VarLayout), CompileError> 
     for m in designspace.masters().iter().filter(|m| m.id != origin.id) {
         masters.push(VarMaster { id: m.id.clone(), location: designspace.to_normalized(&m.location)?.0 });
     }
+    let feature_axes = FeatureAxes::of_design(font, &designspace)?;
     let layout = VarLayout::new(axes, masters).map_err(|e| CompileError::Table { table: "GPOS", message: e.to_string() })?;
-    Ok((origin.id, layout))
+    Ok((origin.id, layout.in_part(feature_axes.part.is_some()), feature_axes))
 }
 
 /// Compiles the variable font of `setting` (an index into `Font::instances`; `None` for the
@@ -781,6 +783,7 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     // The masters the generated kerning and mark positions vary with: the origin, then each
     // other master source.
     let layout_axes: Vec<Tag> = VarAxes::from_designspace(&designspace)?.axes.into_iter().map(|a| a.tag).collect();
+    let feature_axes = FeatureAxes::of_design(font, &designspace)?;
     let mut layout_masters = vec![VarMaster { id: origin.id.clone(), location: vec![0.0; layout_axes.len()] }];
     layout_masters.extend(sources.iter().filter_map(|s| Some(VarMaster { id: s.master.clone()?, location: s.normalized.clone() })));
     // The locations of intermediate layers, where the anchors of the glyphs with a layer vary too.
@@ -792,7 +795,8 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     let intermediate = places().enumerate().map(|(k, s)| VarMaster { id: format!("{prefix}{k}"), location: s.normalized.clone() }).collect();
     let var_layout = VarLayout::new(layout_axes, layout_masters)
         .and_then(|l| l.with_intermediate(intermediate))
-        .map_err(|e| CompileError::Table { table: "GPOS", message: e.to_string() })?;
+        .map_err(|e| CompileError::Table { table: "GPOS", message: e.to_string() })?
+        .in_part(feature_axes.part.is_some());
 
     let mut resolved = crate::drawing::resolve(&expanded, &Target::Master(origin.id.clone()))?;
     vnames.apply(font, setting, &designspace, &mut resolved);
@@ -817,6 +821,7 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
             })
             .collect(),
         designspace: &designspace,
+        feature_axes: &feature_axes,
         glyph_sources: &glyph_sources,
         locations: places().map(|s| s.location.clone()).collect(),
         alternates: alternates.as_ref(),
@@ -1069,11 +1074,14 @@ pub fn rules_left_out(font: &Font, setting: Option<usize>, options: &Options) ->
         for m in designspace.masters().iter().filter(|m| m.id != origin.id) {
             masters.push(VarMaster { id: m.id.clone(), location: designspace.to_normalized(&m.location)?.0 });
         }
+        let feature_axes = FeatureAxes::of_design(font, designspace)?;
         let layout = VarLayout::new(axes, masters).map_err(|e| CompileError::Table { table: "GPOS", message: e.to_string() })?;
+        let layout = layout.in_part(feature_axes.part.is_some());
         let variable = crate::layout::VariableLayout {
             layout: &layout,
             masters: Vec::new(),
             designspace,
+            feature_axes: &feature_axes,
             glyph_sources: &HashMap::new(),
             locations: Vec::new(),
             alternates: None,

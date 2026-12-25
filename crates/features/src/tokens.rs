@@ -510,7 +510,7 @@ struct Evaluator<'v> {
 /// A target's values on one master.
 struct AtMaster<'a> {
     inner: &'a dyn TargetValues,
-    /// The master's place in [`FeatureAxes::masters`].
+    /// The master's index in the font.
     master: usize,
     numbers: &'a [(String, f64)],
 }
@@ -584,8 +584,8 @@ impl<'v> Evaluator<'v> {
             return Ok(None);
         }
         let mut values = Vec::with_capacity(axes.masters.len());
-        for (index, master) in axes.masters.iter().enumerate() {
-            let at = AtMaster { inner: self.values, master: index, numbers: &master.numbers };
+        for master in &axes.masters {
+            let at = AtMaster { inner: self.values, master: master.index, numbers: &master.numbers };
             let value = Evaluator::new(&at, self.kind).number(code, token).map_err(|e| format!("in master `{}`: {e}", master.name))?;
             values.push(value);
         }
