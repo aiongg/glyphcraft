@@ -7,7 +7,9 @@ use glyphcraft_spacing::kerning::Direction;
 use serde_json::{Value, json};
 
 use super::{RECORD, boxes, group_of, held, kern, kern_in, run, started};
-use crate::places::testing::{choose, chord, element, enter, every_row_works, font, found, go, key, masters, press, rect, said, steps, two_axes};
+use crate::places::testing::{
+    choose, choose_in_bar, chord, element, enter, every_row_works, font, found, go, key, masters, press, rect, said, steps, two_axes,
+};
 use crate::testing::TestApp;
 
 thread_local! {
@@ -184,6 +186,15 @@ fn a_cut_takes_only_pairs_that_were_picked_in_the_list() {
     row(&mut t, "ho ", json!({}));
     chord(&mut t, "X");
     assert_eq!(values(&t, 0), [Some(-10.0), None, Some(-31.0)]);
+}
+
+/// The pointer goes to the menu bar for it, which is no press somewhere else.
+#[test]
+fn cut_picked_in_the_menu_bar_takes_the_chosen_pairs() {
+    let mut t = kerned();
+    row(&mut t, "ho ", json!({}));
+    choose_in_bar(&mut t, "Edit", "Cut");
+    assert_eq!(values(&t, 0), [Some(-10.0), None, Some(-30.0)], "{}", said(&mut t));
 }
 
 #[test]

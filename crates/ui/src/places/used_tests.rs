@@ -14,7 +14,9 @@ use serde_json::{Value, json};
 
 use crate::app::GlyphCraftApp;
 use crate::places::edit::texts::RECORD;
-use crate::places::testing::{choose, chord, drag, go, key, masters, numbers, press, rect, reveal, sides, started, steps, two_axes, type_into};
+use crate::places::testing::{
+    choose, chord, drag, go, key, masters, numbers, open_in_bar, press, rect, reveal, sides, started, steps, two_axes, type_into,
+};
 use crate::testing::TestApp;
 use crate::testing::native::NativeApp;
 
@@ -464,6 +466,45 @@ fn the_list_of_pairs_deletes_once_for_a_press() {
     key(&mut t, "Delete", json!({"alt": true}));
     key(&mut t, "Delete", json!({}));
     assert_eq!(pairs(&t), 2);
+}
+
+/// A look into the menu bar leaves the pick, for the key and for the command. A press beside the menu that closes it does not.
+#[test]
+fn the_menu_bar_leaves_what_was_picked() {
+    let ways: [(&str, Step, usize); 3] = [
+        (
+            "Escape, then the key",
+            |t| {
+                key(t, "Escape", json!({}));
+                t.frames(6);
+                key(t, "Delete", json!({}));
+            },
+            1,
+        ),
+        (
+            "the command",
+            |t| {
+                t.app.fire(CommandRef::new("edit.delete"));
+            },
+            1,
+        ),
+        (
+            "a press beside it, then the key",
+            |t| {
+                press_nothing(t);
+                key(t, "Delete", json!({}));
+            },
+            2,
+        ),
+    ];
+    for (what, goes_on, left) in ways {
+        let mut t = paired();
+        press(&mut t, "ho ");
+        open_in_bar(&mut t, "Edit");
+        goes_on(&mut t);
+        t.frames(4);
+        assert_eq!(pairs(&t), left, "{what}");
+    }
 }
 
 /// What is selected in a panel goes, once, and the rest of the font stays. A second press finds nothing and does nothing.
