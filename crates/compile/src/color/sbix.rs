@@ -111,7 +111,7 @@ fn record(
         warnings.push(format!("glyph `{}`: {why}; it is left out of the {ppem} pixel sbix strike", g.glyph));
         None
     };
-    let bytes = match assets.read(&g.image) {
+    let bytes = match assets.read(&assets.on_layer(&g.master, &g.image)) {
         Ok(b) => b,
         Err(e) => return left_out(format!("the image of its iColor {ppem} layer cannot be read: {e}")),
     };
@@ -423,6 +423,7 @@ pub(crate) mod tests {
         let far = StrikeGlyph {
             glyph: "far".into(),
             layer: "l".into(),
+            master: "m".into(),
             image: "far.png".into(),
             placement: Transform::Decomposed { pos: (1.0e9, 0.0), scale: (1.0, 1.0), angle: 0.0, slant: (0.0, 0.0) },
             crop: None,
@@ -436,5 +437,49 @@ pub(crate) mod tests {
         assert!(warnings.iter().any(|w| w.contains("beyond what sbix can state")), "{warnings:#?}");
         assert!(warnings.iter().any(|w| w.contains("no strikes")), "{warnings:#?}");
         assert_eq!(Sbix::read(FontData::new(&bytes), 2).unwrap().num_strikes(), 0);
+    }
+
+    /// A store in which each master has files of its own.
+    struct ByMaster(MemoryAssets);
+
+    impl AssetStore for ByMaster {
+        fn on_layer<'a>(&self, master: &str, path: &'a str) -> std::borrow::Cow<'a, str> {
+            format!("{master}/{path}").into()
+        }
+
+        fn read(&self, path: &str) -> Result<std::sync::Arc<[u8]>, glyphcraft_color::AssetError> {
+            self.0.read(path)
+        }
+
+        fn exists(&self, path: &str) -> bool {
+            self.0.exists(path)
+        }
+    }
+
+    #[test]
+    fn an_image_is_read_as_one_of_its_layers_master() {
+        let mut files = MemoryAssets::new();
+        files.insert("m1/a.png", png(4, 4, 9));
+        let assets = ByMaster(files);
+        let glyphs: Vec<ResolvedGlyph> = [".notdef", "a"].into_iter().map(|n| ResolvedGlyph::new(n, 600.0)).collect();
+        let order = GlyphOrder::new(&glyphs, &[]).unwrap();
+        let built = |master: &str| {
+            let a = StrikeGlyph {
+                glyph: "a".into(),
+                layer: "l".into(),
+                master: master.into(),
+                image: "a.png".into(),
+                placement: Transform::default(),
+                crop: None,
+            };
+            let plan = SbixPlan { strikes: vec![glyphcraft_color::Strike { ppem: 4, glyphs: vec![a] }] };
+            let mut warnings = Vec::new();
+            let bytes = build(&plan, &order, &assets, 1000, &mut warnings).unwrap();
+            (Sbix::read(FontData::new(&bytes), 2).unwrap().num_strikes(), warnings)
+        };
+        let missing = |(_, warnings): &(u32, Vec<String>)| warnings.iter().any(|w| w.contains("cannot be read"));
+        let (own, other) = (built("m1"), built("m2"));
+        assert!(own.0 == 1 && !missing(&own), "{own:?}");
+        assert!(other.0 == 0 && missing(&other), "{other:?}");
     }
 }

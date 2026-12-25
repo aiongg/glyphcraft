@@ -9,7 +9,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::{TRACE_SMOOTHNESS, TRACE_THRESHOLD};
 use glyphcraft_engine::color::AssetStore as _;
 use glyphcraft_geom::BezPath;
-use glyphcraft_model::{Image, Transform};
+use glyphcraft_model::{Image, Layer, Transform};
 use serde_json::{Value, json};
 
 use super::behind::Thing;
@@ -106,14 +106,18 @@ impl Trace {
     }
 
     /// The section for `image` of the drawing `layer` of the held glyph.
-    pub fn section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, layer: &str, image: &Image, locked: bool, words: &FormWords) {
+    pub fn section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, layer: &Layer, image: &Image, locked: bool, words: &FormWords) {
         let mut open = false;
+        let state = |path: &str| {
+            let seen = cx.app.session.files_seen();
+            seen.version(&seen.on_layer(&layer.master, path))
+        };
         let mut asked = Asked {
             font: cx.view.doc.id,
             glyph: Arc::clone(&cx.glyph),
-            layer: layer.to_string(),
+            layer: layer.id.clone(),
             file: image.path.clone(),
-            state: image.path.as_deref().and_then(|path| cx.app.session.files_seen().version(path)),
+            state: image.path.as_deref().and_then(state),
             place: image.transform,
             crop: image.crop,
             threshold: self.threshold,
@@ -147,7 +151,7 @@ impl Trace {
                 super::note(ui, line.as_str());
             }
             if buttons(ui, &[Button::new(words.trace_image.as_str()).off(locked || line.is_some())]).is_some() {
-                let params = json!({ "glyphs": [&*cx.glyph], "layer": layer, "threshold": self.threshold, "smoothness": self.smoothness });
+                let params = json!({ "glyphs": [&*cx.glyph], "layer": layer.id, "threshold": self.threshold, "smoothness": self.smoothness });
                 cx.run("glyph.autotraceImage", params);
             }
         });

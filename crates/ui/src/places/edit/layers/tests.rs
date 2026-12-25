@@ -1063,21 +1063,21 @@ fn a_picture_is_looked_at_as_an_outline_before_it_is_traced() {
         (0..200).any(|_| {
             t.frames(2);
             std::thread::sleep(std::time::Duration::from_millis(20));
-            elements(t).iter().any(|e| e["label"] == "Trace Image" && e["enabled"] == json!(!wanted))
+            elements(t).iter().any(|e| e["label"] == "Trace Picture" && e["enabled"] == json!(!wanted))
         })
     };
     assert!(says(&mut t, true), "the button is off while there is nothing to add");
     set(&mut t, "Threshold", "0.3");
     assert!(traced(&mut t, true));
     assert_eq!((layers(&t)[0].shapes.len(), steps(&t)), (shapes, done), "only looked at");
-    tap(&mut t, "Trace Image");
+    tap(&mut t, "Trace Picture");
     assert_eq!((layers(&t)[0].shapes.len(), steps(&t)), (shapes + 1, done + 1));
     assert!(layers(&t)[0].info.image.is_some(), "the picture stays");
     tap(&mut t, "Trace");
     assert!(traced(&mut t, false), "folding takes the outline away");
     t.app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]));
     t.frames(2);
-    pick_in(&mut t, "Picture", "Trace Image\u{2026}");
+    pick_in(&mut t, "Picture", "Trace Picture\u{2026}");
     assert!(t.app.view.selected().selection.is_empty() && traced(&mut t, true), "the menu opens the section, whatever was selected");
     let _ = std::fs::remove_file(file);
 }

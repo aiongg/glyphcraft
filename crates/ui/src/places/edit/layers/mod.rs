@@ -125,7 +125,7 @@ craft::ui::words! {
         users_of: template "glyphcraftCanvasLayers.usersOf" = "Glyphs using {glyph}";
         decompose: "glyphcraftCanvasLayers.decompose" = "Decompose Component";
         to_glyph: "glyphcraftCanvasLayers.toGlyph" = "Move to Glyph";
-        trace: "glyphcraftCanvasLayers.trace" = "Trace Image\u{2026}";
+        trace: "glyphcraftCanvasLayers.trace" = "Trace Picture\u{2026}";
         crop: "glyphcraftCanvasLayers.crop" = "Crop Picture";
         replace: "glyphcraftCanvasLayers.replace" = "Replace Picture\u{2026}";
         edit_glyph: "glyphcraftCanvasLayers.editGlyph" = "Edit Glyph";

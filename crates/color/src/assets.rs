@@ -9,9 +9,13 @@
 //! | `glyphcraft_engine::assets::FsAssets` | files beside the document, cached by path and modification time | the desktop app, the CLI |
 //! | [`MemoryAssets`] | bytes held in memory | tests, the web build (uploaded files) |
 //!
+//! Whoever reads the image of a layer asks for what [`AssetStore::on_layer`] gives for the stored path: in the document of
+//! UFOs one file name stands for another file in each of them.
+//!
 //! This keeps `glyphcraft-compile` and the UI building for wasm and makes export reproducible in
 //! tests.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -37,6 +41,14 @@ pub enum AssetError {
 /// [`MAX_ASSET_BYTES`] and never panic on a path: a path they cannot resolve (an empty one,
 /// one holding a NUL, or a relative one with no document folder) is an [`AssetError`].
 pub trait AssetStore: Send + Sync {
+    /// What the other methods take for the image at the stored `path` on a layer of the master `master`: in the document of
+    /// a UFO a bare file name is first a file of the `images/` folder of that master's UFO. Any other path is given back as
+    /// it is. Two results are equal only when they name the same file. What this gives is no text to show or to store: the
+    /// errors of the other methods name the file as the layer does.
+    fn on_layer<'a>(&self, master: &str, path: &'a str) -> Cow<'a, str> {
+        let _ = master;
+        Cow::Borrowed(path)
+    }
     /// The bytes of the file at `path`, shared so a cache can hand out the same buffer.
     fn read(&self, path: &str) -> Result<Arc<[u8]>, AssetError>;
     /// Whether `path` names a file the store can read, without reading it.

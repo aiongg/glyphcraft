@@ -386,7 +386,7 @@ fn list_color_layers(s: &mut Session, v: &Value) -> Result<Value> {
                     && let Some(o) = entry.as_object_mut()
                 {
                     o.insert("image".into(), json!(path));
-                    o.insert("exists".into(), json!(assets.exists(path)));
+                    o.insert("exists".into(), json!(assets.exists(&assets.on_layer(&layer.master, path))));
                 }
                 found.push(entry);
             }

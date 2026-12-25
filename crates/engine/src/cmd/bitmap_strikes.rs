@@ -1101,7 +1101,10 @@ pub(super) fn rasterize_glyphs(
 
 /// A glyph's placed PDF, measured for a strike.
 struct PlacedPdf {
+    /// The image's stored path.
     file: String,
+    /// What the asset store takes for it.
+    asset: String,
     /// The image's own space (points from the page's bottom-left corner) to strike pixels, y up.
     to_pixels: Affine,
     /// The part of the page shown, `[x0, y0, x1, y1]` in points.
@@ -1114,7 +1117,7 @@ struct PlacedPdf {
     pixel_box: (i64, i64, i64, i64),
 }
 
-/// The page size of each placed PDF file measured so far, by stored path, or why it cannot be
+/// The page size of each placed PDF file measured so far, by what the asset store takes for it, or why it cannot be
 /// measured. Measuring hashes the whole file, so a file placed on many glyphs is measured once.
 type PageSizes = HashMap<String, std::result::Result<(f64, f64), String>>;
 
@@ -1130,7 +1133,8 @@ fn placed_pdf(
     let Some(image) = layer.info.image.as_ref() else { return Ok(None) };
     let Some(file) = image.path.as_deref() else { return Ok(None) };
     let named_pdf = Path::new(file).extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
-    let head = match assets.read_head(file, 8) {
+    let asset = assets.on_layer(&layer.master, file);
+    let head = match assets.read_head(&asset, 8) {
         Ok(head) => head,
         Err(e) if named_pdf => return Err(format!("`{file}` cannot be read: {e}")),
         Err(_) => return Ok(None),
@@ -1138,14 +1142,14 @@ fn placed_pdf(
     if !head.starts_with(b"%PDF-") {
         return Ok(None);
     }
-    let measured = match page_sizes.get(file) {
+    let measured = match page_sizes.get(&*asset) {
         Some(known) => known.clone(),
         None => {
             let measured = assets
-                .read(file)
+                .read(&asset)
                 .map_err(|e| format!("`{file}` cannot be read: {e}"))
                 .and_then(|bytes| glyphcraft_io_pdf::page_size(&bytes).map_err(|e| format!("the page cannot be read: {e}")));
-            page_sizes.insert(file.to_string(), measured.clone());
+            page_sizes.insert(asset.to_string(), measured.clone());
             measured
         }
     };
@@ -1180,6 +1184,7 @@ fn placed_pdf(
     let page_pixels = if page.is_finite() { (page as u64).min(MAX_PDF_PAGE_PIXELS) } else { MAX_PDF_PAGE_PIXELS };
     Ok(Some(PlacedPdf {
         file: file.to_string(),
+        asset: asset.into_owned(),
         to_pixels,
         shown: [x0, y0, x1, y1],
         pixels_per_point,
@@ -1192,7 +1197,7 @@ fn placed_pdf(
 type PageKey = (String, u64);
 
 fn page_key(pdf: &PlacedPdf) -> PageKey {
-    (pdf.file.clone(), pdf.pixels_per_point.to_bits())
+    (pdf.asset.clone(), pdf.pixels_per_point.to_bits())
 }
 
 /// The pages of placed PDFs kept drawn, or the reason one cannot be. The pixels of a page count whether it is drawn or
@@ -1233,7 +1238,7 @@ fn draw_placed_pdf(
     (w, h): (u32, u32),
 ) -> std::result::Result<glyphcraft_render::Image, String> {
     let raster = pages.drawn.entry(page_key(pdf)).or_insert_with(|| {
-        let bytes = assets.read(&pdf.file).map_err(|e| format!("`{}` cannot be read: {e}", pdf.file))?;
+        let bytes = assets.read(&pdf.asset).map_err(|e| format!("`{}` cannot be read: {e}", pdf.file))?;
         glyphcraft_io_pdf::render_pdf(&bytes, pdf.pixels_per_point, MAX_PDF_PAGE_PIXELS).map_err(|e| format!("the page cannot be drawn: {e}"))
     });
     let raster = raster.as_ref().map_err(Clone::clone)?;

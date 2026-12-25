@@ -49,10 +49,13 @@
 //! indicators and the Master Compatibility view (M9.22). Commands may build a designspace
 //! directly; the cache only saves work.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
+use glyphcraft_color::AssetStore;
 use glyphcraft_color::export::has_color_layers;
+use glyphcraft_color::layers::kind;
 use glyphcraft_compile::CompileError;
 use glyphcraft_compile::color::variable::interpolate_color_layers;
 use glyphcraft_components::propagate::{needs_layers, pass_part_anchors};
@@ -537,19 +540,34 @@ impl InterpCache {
 
     /// [`InterpCache::instance_view`] with each glyph's colour layers as the static instance has them
     /// (`glyphcraft_compile::color::variable`), and the glyphs any layer is drawn with. The plain view
-    /// for a font without colour layers, and when the colour layers cannot be interpolated.
-    pub fn instance_color_view(&mut self, font: &Arc<Font>, revision: u64, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, InterpError> {
+    /// for a font without colour layers, and when the colour layers cannot be interpolated. Their files are named as
+    /// `files`, the document's store, has them ([`AssetStore::on_layer`]): the view's master has no UFO of its own.
+    pub fn instance_color_view(
+        &mut self,
+        font: &Arc<Font>,
+        revision: u64,
+        instance: usize,
+        glyphs: &[String],
+        files: &dyn AssetStore,
+    ) -> Result<Arc<Font>, InterpError> {
         if !has_color_layers(font) {
             return self.instance_view(font, revision, instance, glyphs);
         }
         let names = with_parts(font, glyphs);
         let view = self.instance_view(font, revision, instance, &names)?;
-        self.color_view(font, (Place::Instance(instance), names), view, instance)
+        self.color_view(font, (Place::Instance(instance), names), view, instance, files)
     }
 
     /// [`InterpCache::location_view`] with each glyph's colour layers interpolated there, as
     /// [`InterpCache::instance_color_view`] has them.
-    pub fn location_color_view(&mut self, font: &Arc<Font>, revision: u64, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, InterpError> {
+    pub fn location_color_view(
+        &mut self,
+        font: &Arc<Font>,
+        revision: u64,
+        location: &[f64],
+        glyphs: &[String],
+        files: &dyn AssetStore,
+    ) -> Result<Arc<Font>, InterpError> {
         if !has_color_layers(font) {
             return self.location_view(font, revision, location, glyphs);
         }
@@ -557,16 +575,24 @@ impl InterpCache {
         let view = self.location_view(font, revision, location, &names)?;
         let (probe, instance) = probe_at(font, location);
         let place = Place::Location(location.iter().map(|v| v.to_bits()).collect());
-        self.color_view(&probe, (place, names), view, instance)
+        self.color_view(&probe, (place, names), view, instance, files)
     }
 
     /// `view`, of the instance at `instance` of `font`, with its glyphs' colour layers added.
-    fn color_view(&mut self, font: &Font, key: (Place, Vec<String>), view: Arc<Font>, instance: usize) -> Result<Arc<Font>, InterpError> {
+    fn color_view(
+        &mut self,
+        font: &Font,
+        key: (Place, Vec<String>),
+        view: Arc<Font>,
+        instance: usize,
+        files: &dyn AssetStore,
+    ) -> Result<Arc<Font>, InterpError> {
         if let Some((_, kept)) = self.color_views.iter().find(|(k, _)| *k == key) {
             return Ok(Arc::clone(kept));
         }
         let mut reduced = Font::clone(font);
         reduced.glyphs = subset(font, &key.1);
+        name_files(&mut reduced.glyphs, files);
         let mut out = Font::clone(&view);
         let added = match options_for(&reduced, instance) {
             Ok(options) => match interpolate_color_layers(&reduced, instance, &options, &mut out, &mut Vec::new()) {
@@ -1002,6 +1028,30 @@ fn subset(font: &Font, names: &[String]) -> GlyphTable {
     }
 }
 
+/// Names the files of the colour layers of `glyphs` as `files` has them for the master of each layer.
+fn name_files(glyphs: &mut GlyphTable, files: &dyn AssetStore) {
+    let own = |l: &Layer| {
+        kind(l)?;
+        match files.on_layer(&l.master, l.info.image.as_ref()?.path.as_deref()?) {
+            Cow::Owned(name) => Some(name),
+            Cow::Borrowed(_) => None,
+        }
+    };
+    for i in 0..glyphs.len() {
+        // Only glyphs with such files are copied.
+        if !glyphs.as_arcs().get(i).is_some_and(|g| g.layers.iter().any(|l| own(l).is_some())) {
+            continue;
+        }
+        let Some(mut glyph) = glyphs.get_mut_at(i) else { continue };
+        for layer in &mut glyph.layers {
+            let Some(name) = own(layer) else { continue };
+            if let Some(image) = &mut layer.info.image {
+                image.path = Some(name);
+            }
+        }
+    }
+}
+
 /// What `hosts` are drawn with: [`with_parts`], and the names among those parts that the font lacks. A picture of a letter
 /// between masters is out of date once one of them changed.
 pub fn parts_read(font: &Font, hosts: &[String]) -> Vec<String> {
@@ -1223,13 +1273,15 @@ impl SessionInterpExt for crate::Session {
     }
 
     fn instance_color_view(&mut self, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, ViewError> {
+        let files = self.files_seen();
         let (cache, font, revision) = interp_cache(self).ok_or(ViewError::NoDocument)?;
-        Ok(cache.instance_color_view(&font, revision, instance, glyphs)?)
+        Ok(cache.instance_color_view(&font, revision, instance, glyphs, files.as_ref())?)
     }
 
     fn location_color_view(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, ViewError> {
+        let files = self.files_seen();
         let (cache, font, revision) = interp_cache(self).ok_or(ViewError::NoDocument)?;
-        Ok(cache.location_color_view(&font, revision, location, glyphs)?)
+        Ok(cache.location_color_view(&font, revision, location, glyphs, files.as_ref())?)
     }
 }
 

@@ -55,7 +55,10 @@ fn reveal(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let image =
         side_image(layer, side).ok_or_else(|| format!("layer {} of glyph {} has no image", params::quoted(&layer.id), params::quoted(&glyph)))?;
     let stored = image.path.as_deref().ok_or("the image names no file")?;
-    let file = app.session.asset_file(stored).ok_or_else(|| format!("the image file {} cannot be found", params::quoted(stored)))?;
+    let file = app
+        .session
+        .asset_file(&app.session.assets().on_layer(&layer.master, stored))
+        .ok_or_else(|| format!("the image file {} cannot be found", params::quoted(stored)))?;
     // The opener refuses a file that does not exist, and says so when this build has no file manager.
     app.opener.reveal(&file)
 }

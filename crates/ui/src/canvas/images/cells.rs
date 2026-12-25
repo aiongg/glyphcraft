@@ -125,18 +125,19 @@ impl Pass {
     }
 }
 
-/// How `image` is drawn at a thumbnail of at most `side` pixels: its file read through the cache within the pass's
+/// How `image`, of a layer of `master`, is drawn at a thumbnail of at most `side` pixels: its file read through the cache within the pass's
 /// budget, then shrunk. A file past the budget draws nothing yet.
 fn load(
     images: &mut super::Images,
     assets: &Arc<dyn AssetStore>,
     host: &Host,
     window: Option<&egui::Context>,
-    image: &Image,
+    (image, master): (&Image, &str),
     side: u32,
     pass: &mut Pass,
 ) -> PlacedImage {
-    let loaded = match image.path.as_deref() {
+    let file = image.path.as_deref().map(|path| assets.on_layer(master, path));
+    let loaded = match file.as_deref() {
         None => None,
         Some(path) => match images.files.fresh(path) {
             Some(found) => Some(found.clone()),
@@ -151,7 +152,7 @@ fn load(
         },
     };
     // A thumbnail is drawn, never the decoded file.
-    let loaded = match (loaded, image.path.as_deref()) {
+    let loaded = match (loaded, file.as_deref()) {
         (Some(Loaded::Ready { pixels, size }), Some(path)) => match images.thumbs.kept(path, side, &pixels) {
             Some(thumb) => Some(Loaded::Ready { pixels: thumb, size }),
             None if pass.thumbs > 0 => {
@@ -195,7 +196,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
                 continue;
             }
             let Some(image) = side_image(layer, LayerSide::Foreground).filter(|_| shown(show, layer, LayerSide::Foreground)) else { continue };
-            let placed = load(&mut app.images, &assets, &app.host, app.window.as_ref(), image, side, &mut pass);
+            let placed = load(&mut app.images, &assets, &app.host, app.window.as_ref(), (image, &layer.master), side, &mut pass);
             by_glyph.insert(glyph.name.clone(), Arc::new(placed));
         }
     }
@@ -246,7 +247,7 @@ pub fn space_center(app: &mut GlyphCraftApp) {
                 continue;
             }
             let Some(image) = side_image(layer, LayerSide::Foreground) else { continue };
-            let placed = load(&mut app.images, &assets, &app.host, app.window.as_ref(), image, side, &mut pass);
+            let placed = load(&mut app.images, &assets, &app.host, app.window.as_ref(), (image, &layer.master), side, &mut pass);
             by_glyph.insert(name.clone(), Arc::new(placed));
         }
     }
