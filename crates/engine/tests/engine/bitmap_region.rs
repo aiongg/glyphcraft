@@ -120,7 +120,7 @@ fn copied_rows_paste_into_another_depth_with_darker_levels_clamped() {
 
     // Without `depth`, a digit above the strike's level still clamps.
     let out = run(&mut s, "bitmap.pasteRegion", json!({"glyph": "C", "strike": {"ppem": 12, "depth": 1}, "rows": ["9"], "at": [0, 0]}));
-    assert!(out["warnings"][0].as_str().unwrap().starts_with("1 pixel(s)"), "{out}");
+    assert!(out["warnings"][0].as_str().unwrap().starts_with("1 pixel "), "{out}");
 
     // Blank rows make no bitmap.
     let out = run(&mut s, "bitmap.pasteRegion", json!({"glyph": "D", "strike": {"ppem": 12, "depth": 4}, "rows": [".."], "at": [0, 0]}));

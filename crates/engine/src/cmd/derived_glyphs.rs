@@ -511,9 +511,10 @@ fn derive_layer(
     }
     if dropped > 0 {
         warnings.push(format!(
-            "{dropped} {image} of layer `{}` were left out",
+            "{dropped} {image} of layer `{}` {were} left out",
             src.id,
-            image = glyphcraft_model::noun(dropped, "image or unread shape", "images or unread shapes")
+            image = glyphcraft_model::noun(dropped, "image or unread shape", "images or unread shapes"),
+            were = glyphcraft_model::noun(dropped, "was", "were")
         ));
     }
     for a in &src.anchors {
