@@ -949,7 +949,9 @@ impl ExtensionState {
         }
         let mut loaded = std::mem::take(&mut self.macro_run.loaded);
         let now_listed = |name: &str| name.strip_prefix("name:").is_some_and(|name| self.find_macro(name).is_some());
-        loaded.retain(|name, m| !m.key.starts_with("folder:") && !now_listed(name));
+        let folder = self.macros_dir.as_ref().and_then(|dir| dir.canonicalize().ok());
+        let in_folder = |key: &str| key.strip_prefix("file:").zip(folder.as_ref()).is_some_and(|(file, dir)| Path::new(file).starts_with(dir));
+        loaded.retain(|name, m| !m.key.starts_with("folder:") && !in_folder(&m.key) && !now_listed(name));
         self.macro_run.loaded = loaded;
     }
 

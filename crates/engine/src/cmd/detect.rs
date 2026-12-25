@@ -1108,17 +1108,20 @@ fn fused(
             .filter_map(|((m, ..), (n, sum))| {
                 let mark = bases.list.get(m)?;
                 let s = sum / n as f64;
-                let usable = mark.rank < own && mark.name != name && !bases.composite_for(m, own.0);
+                let usable = mark.rank < own && mark.name != name;
                 let placed_ok = usable && node_box(&mark.contours, s).is_some_and(|bx| inside_box(bx, whole, slack));
                 placed_ok
                     .then(|| (Reverse(n), preference(mark, false, anchor_fit(bases, mark, s, &with_base, tol), name, &suffixes, recipe, s), m, s))
             })
             .collect();
+        tries.sort_by(|x, y| x.0.cmp(&y.0).then(pref_cmp(&x.1, &y.1)));
+        // Working out whether a base is a composite is dear, so only those that would be checked are asked about.
+        let tries: Vec<(usize, Vec2)> =
+            tries.into_iter().map(|(_, _, m, s)| (m, s)).filter(|(m, _)| !bases.composite_for(*m, own.0)).take(MAX_FUSED_TRIES).collect();
         if bases.waits() {
             return None;
         }
-        tries.sort_by(|x, y| x.0.cmp(&y.0).then(pref_cmp(&x.1, &y.1)));
-        for (_, _, m, s) in tries.into_iter().take(MAX_FUSED_TRIES) {
+        for (m, s) in tries {
             let Some(mark) = bases.list.get(m) else { continue };
             if *work == 0 {
                 return None;

@@ -1023,6 +1023,16 @@ fn walk(dir: &Path, prefix: &str, depth: usize, seen: &mut usize, out: &mut Vec<
     }
 }
 
+/// The path under which [`stamp_folder`] lists the file `file` of `dir`; `None` for one that is not in it or that it skips.
+pub fn path_in_folder(dir: &Path, file: &Path) -> Option<String> {
+    let parent = file.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let folder = parent.canonicalize().ok()?;
+    let inside = folder.strip_prefix(dir.canonicalize().ok()?).ok()?.join(file.file_name()?);
+    let names = inside.iter().map(|name| name.to_str().filter(|name| !name.starts_with('.'))).collect::<Option<Vec<_>>>()?;
+    let path = names.join("/");
+    (names.len() <= MAX_MACRO_FOLDER_DEPTH + 1 && path.len() <= MAX_MACRO_TEXT && is_macro_file(&path)).then_some(path)
+}
+
 /// One file of a folder listing: its path relative to the folder and its bytes, or why they
 /// could not be read.
 pub type FolderFile = (String, Result<Vec<u8>, String>);
