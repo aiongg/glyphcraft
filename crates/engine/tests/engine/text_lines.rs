@@ -636,7 +636,8 @@ fn a_letter_a_feature_puts_in_has_the_width_of_its_form_for_a_range() {
 
 /// Marks sit on a letter at the anchors of what is drawn there, in the shaped line and in the glyphs alike: a pinned part
 /// passes on those of its own layer, a smart one those at its value, and an ordinary one beside them those of its glyph,
-/// which has a drawing between the masters. A backup changes nothing in this, nor do layers for a range the place is not in.
+/// which has a drawing between the masters. So do one drawn at a location and one of a glyph with properties but no layers
+/// for them. A backup changes nothing in this, nor do layers for a range the place is not in.
 /// The letter itself sits on nothing: its accent makes no mark of it.
 #[test]
 fn marks_sit_at_the_anchors_of_the_parts_that_are_drawn() {
@@ -651,6 +652,11 @@ fn marks_sit_at_the_anchors_of_the_parts_that_are_drawn() {
         part
     };
     let base = || Component::new("a", 0.0, 0.0);
+    let placed = || {
+        let mut part = base();
+        part.set_location(&[("wght".to_string(), 400.0)].into());
+        part
+    };
     let accent = || Component::new("acutecomb", 130.0, 20.0);
     let of = |id: &str, master: &str, shapes: Vec<Shape>| {
         let mut l = Layer::new(master, 500.0);
@@ -671,7 +677,10 @@ fn marks_sit_at_the_anchors_of_the_parts_that_are_drawn() {
     let plain_places = [[(250.0, 0.0), (230.0, 720.0)], [(300.0, 130.0), (245.0, 750.0)]];
     // The parts in Thin and in Black, the other layers, then where the marks below and above sit in Thin and at 400.
     type Case = (&'static str, [[Component; 2]; 2], Vec<Layer>, [[(f64, f64); 2]; 2]);
-    let cases: [Case; 9] = [
+    const NO_POLES: &str = "with properties, but no layers for them";
+    let cases: [Case; 11] = [
+        ("drawn at a location", [[placed(), accent()], [placed(), accent()]], vec![], plain_places),
+        (NO_POLES, [[base(), accent()], [base(), accent()]], vec![], plain_places),
         (
             "pinned",
             [[pinned("a", 0.0, 0.0), accent()], [pinned("a", 0.0, 0.0), accent()]],
@@ -725,7 +734,7 @@ fn marks_sit_at_the_anchors_of_the_parts_that_are_drawn() {
     for (case, parts, others, places) in cases {
         let mut f = font();
         let mut bar = Glyph::new("_bar");
-        bar.info.parts = vec![PartProperty {
+        let properties = vec![PartProperty {
             name: "Width".into(),
             bottom_value: 0.0,
             top_value: 100.0,
@@ -733,6 +742,7 @@ fn marks_sit_at_the_anchors_of_the_parts_that_are_drawn() {
             top_name: None,
             extra: Default::default(),
         }];
+        bar.info.parts = properties.clone();
         for master in MASTERS {
             for (top, wide) in [(false, 100.0), (true, 300.0)] {
                 let mut l = Layer::new(master, 500.0);
@@ -751,6 +761,9 @@ fn marks_sit_at_the_anchors_of_the_parts_that_are_drawn() {
             between.info.attrs.coordinates = vec![Some(400.0)];
             between.anchors = vec![Anchor::new("top", 265.0, 550.0), Anchor::new("bottom", 300.0, 130.0)];
             a.layers.push(between);
+            if case == NO_POLES {
+                a.info.parts = properties.clone();
+            }
         }
         for (layer, parts) in f.glyph_mut("aacute").unwrap().layers.iter_mut().zip(parts) {
             layer.shapes = parts.into_iter().map(Shape::Component).collect();

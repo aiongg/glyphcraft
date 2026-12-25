@@ -293,14 +293,16 @@ enum DrawnFrom<'a> {
 #[derive(PartialEq)]
 struct Part<'a> {
     base: &'a str,
+    /// Whether it is drawn from the pole layers of its glyph, as paths alone. A smart component that cannot be drawn is
+    /// one like any other, and components among what it draws stay and are read at the location.
     smart: bool,
     from: DrawnFrom<'a>,
 }
 
-/// The components of `layer` by their index among its shapes.
-fn parts_of<'a>(font: &'a Font, layer: &'a Layer) -> BTreeMap<usize, Part<'a>> {
+/// The components of `layer` by their index among its shapes. Each smart component drawn takes from `draws_left`.
+fn parts_of<'a>(font: &'a Font, layer: &'a Layer, draws_left: &mut usize) -> BTreeMap<usize, Part<'a>> {
     let components = layer.shapes.iter().enumerate().filter_map(|(i, s)| if let Shape::Component(c) = s { Some((i, c)) } else { None });
-    let part = |c: &'a Component| {
+    let mut part = |c: &'a Component| {
         let base = font.glyph(&c.glyph);
         let from = if let Some(at) = c.location() {
             DrawnFrom::Location(at)
@@ -311,24 +313,31 @@ fn parts_of<'a>(font: &'a Font, layer: &'a Layer) -> BTreeMap<usize, Part<'a>> {
         } else {
             DrawnFrom::Place
         };
-        Part { base: &c.glyph, smart: base.is_some_and(|b| !b.info.parts.is_empty()), from }
+        let smart = matches!(
+            smart::component_shapes(font, c, &layer.master, draws_left),
+            Ok(Some(shapes)) if shapes.iter().all(|s| matches!(s, Shape::Path(_)))
+        );
+        Part { base: &c.glyph, smart, from }
     };
     components.map(|(i, c)| (i, part(c))).collect()
 }
 
 /// The indices of the smart and redirected components of `layers`, when every layer has the same components: of the same
-/// glyphs in the same places, and a redirected one drawn from the same layer in all of them.
-fn same_parts(font: &Font, layers: &[&Layer]) -> Option<HashSet<usize>> {
+/// glyphs in the same places, and a redirected one drawn from the same layer in all of them. One drawn at a location is
+/// not among them: propagation does not read the location.
+fn same_parts(font: &Font, layers: &[&Layer], draws_left: &mut usize) -> Option<HashSet<usize>> {
     let (first, others) = layers.split_first()?;
     let shapes = layers.iter().flat_map(|l| l.shapes.iter().enumerate().map(move |(i, s)| (i, *l, s)));
     let redirected: HashSet<usize> =
         shapes.filter(|(_, l, s)| matches!(s, Shape::Component(c) if is_redirected(font, c, l))).map(|(i, ..)| i).collect();
-    let wanted = parts_of(font, first);
+    let wanted = parts_of(font, first, draws_left);
     let same = |(i, a): (&usize, &Part), (j, b): (&usize, &Part)| {
         i == j && a.base == b.base && a.smart == b.smart && (!redirected.contains(i) || a.from == b.from)
     };
-    let all_same = others.iter().map(|l| parts_of(font, l)).all(|p| p.len() == wanted.len() && wanted.iter().zip(&p).all(|(a, b)| same(a, b)));
-    all_same.then(|| wanted.iter().filter(|(i, p)| p.smart || redirected.contains(i)).map(|(i, _)| *i).collect())
+    let all_same =
+        others.iter().map(|l| parts_of(font, l, draws_left)).all(|p| p.len() == wanted.len() && wanted.iter().zip(&p).all(|(a, b)| same(a, b)));
+    let from_a_layer = |i: &usize, p: &Part| redirected.contains(i) && !matches!(p.from, DrawnFrom::Location(_));
+    all_same.then(|| wanted.iter().filter(|(i, p)| p.smart || from_a_layer(i, p)).map(|(i, _)| *i).collect())
 }
 
 /// Writes into the glyphs `hosts` of `to` the anchors that smart components and components drawn from another layer pass
@@ -343,13 +352,19 @@ fn same_parts(font: &Font, layers: &[&Layer]) -> Option<HashSet<usize>> {
 /// A stored anchor goes before one passed on, so nothing is written where that would take another anchor away: an anchor
 /// that not every layer has from the same component or as its own, `_top` and its like in a glyph that is no mark, and in
 /// a mark unless it covers all that is passed on, because a mark with anchors of its own takes none from its components.
+/// Nor is anything written where only some layers have an origin anchor, which the glyph then lacks at the location.
 pub fn pass_part_anchors(font: &Font, data: Option<&GlyphData>, to: &mut Font, hosts: &[String]) {
     let mut run = Run::new(font, data);
     run.whole_master = true;
+    let mut draws_left = smart::MAX_SMART_DRAWS;
     for host in hosts.iter().filter_map(|name| font.glyph(name)) {
         let layers: Vec<&Layer> = host.layers.iter().filter(|l| l.is_source_layer()).collect();
-        let Some(parts) = same_parts(font, &layers).filter(|p| !p.is_empty()) else { continue };
+        let Some(parts) = same_parts(font, &layers, &mut draws_left).filter(|p| !p.is_empty()) else { continue };
         let Ok(lists) = layers.iter().map(|l| run.layer_anchors(&host.name, &l.id)).collect::<Result<Vec<_>, _>>() else { continue };
+        let origins = layers.iter().filter(|l| l.anchors.iter().any(|a| a.name == "*origin")).count();
+        if origins != 0 && origins != layers.len() {
+            continue;
+        }
         let mark = run.kind(host).mark;
         // How many layers have each name, and the component that passes it on in one of them.
         let mut found: HashMap<&str, (usize, Option<usize>)> = HashMap::new();
