@@ -65,7 +65,7 @@ use self::sides::Side;
 use super::edit::asked::Wish;
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock, Handed};
-use super::edit::kern::groups::GoneWords;
+use super::edit::kern::groups::RegroupWords;
 use super::kit::{self, Way};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
@@ -727,9 +727,9 @@ impl Places {
     /// Hands the replies that came to the places that asked for them.
     fn deliver(&mut self, app: &mut GlyphCraftApp, ui: &Ui) {
         for (question, out) in std::mem::take(&mut self.answers) {
-            if let Some(gone) = question.gone {
+            if let Some(regrouped) = question.regrouped {
                 if out.is_ok() {
-                    let words = gone.told(&Env::of(ui).words::<GoneWords>(), &app.tongue);
+                    let words = regrouped.told(&Env::of(ui).words::<RegroupWords>(), &app.tongue);
                     self.tell(app, said::Said::undoable(words, said::step_of(app), ui.input(|i| i.time)));
                 }
                 continue;

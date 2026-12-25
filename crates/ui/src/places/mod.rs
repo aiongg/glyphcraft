@@ -57,7 +57,7 @@ use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::shell::line_work::LinesNow;
 use edit::asked::{InUse, LineRow, Wish};
 use edit::checks::repairs::{Pressed, Repairs};
-use edit::kern::groups::Gone;
+use edit::kern::groups::Regrouped;
 use shared::doc::Doc;
 use shared::ink::Ink;
 use shared::languages::Chosen;
@@ -456,8 +456,9 @@ pub struct Question {
     /// What the place calls it.
     pub tag: &'static str,
     pub command: CommandRef,
-    /// The kerning pairs the command takes away: the window says so once it ran, in place of handing the reply to the place.
-    pub gone: Option<Gone>,
+    /// For glyphs that change their kerning group: the window says it once the command ran, in place of handing the reply to
+    /// the place.
+    pub regrouped: Option<Regrouped>,
 }
 
 /// What a place asks of the window.
@@ -562,17 +563,17 @@ impl PlaceCx<'_> {
     pub fn ask(&mut self, tag: &'static str, id: &str, params: Value) {
         self.end();
         let command = CommandRef::with_params(id, params);
-        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, tag, command, gone: None }));
+        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, tag, command, regrouped: None }));
     }
 
-    /// [`PlaceCx::edit`] for `command`, by which glyphs change their kerning group. The window says what is `gone` with it,
-    /// with a button that takes it back.
-    pub(in crate::places) fn edit_regroup(&mut self, command: CommandRef, gone: Option<Gone>) {
-        if gone.is_none() {
+    /// [`PlaceCx::edit`] for `command`, by which glyphs change their kerning group. The window says what is `regrouped`, with
+    /// a button that takes it back.
+    pub(in crate::places) fn edit_regroup(&mut self, command: CommandRef, regrouped: Option<Regrouped>) {
+        if regrouped.is_none() {
             return self.edit(command);
         }
         self.end();
-        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, tag: "", command, gone }));
+        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, tag: "", command, regrouped }));
     }
 
     /// Has faults repaired on a copy of the font beside the window. The frame puts the result in as one undo step, wherever

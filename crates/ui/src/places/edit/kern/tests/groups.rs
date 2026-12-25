@@ -6,7 +6,7 @@ use glyphcraft_model::{Component, Shape};
 use serde_json::json;
 
 use super::{group_of, kern, run, started, turned};
-use crate::places::testing::{drag, enter, font, found, hover, key, press, steps, type_into, written};
+use crate::places::testing::{drag, enter, font, found, hover, key, press, said, steps, type_into, written};
 use crate::testing::TestApp;
 
 /// n and h share their right side, and H has a group of its own; both groups are kerned with o. The tab shows the right
@@ -339,6 +339,39 @@ fn new_group_opens_the_group_of_a_glyph_that_has_one_and_changes_nothing() {
     let n = Some("n".to_string());
     assert_eq!(take("n"), ([n.clone(), n.clone(), None], 0, true));
     assert_eq!(take("o"), ([n.clone(), n, Some("o".to_string())], 1, false));
+}
+
+/// Of the accented forms of o one is in no group and one in the group of H. A new group with o takes the first along, and the
+/// window names the other one. It names none that is in the group o goes to.
+#[test]
+fn an_accented_form_in_another_group_stays_there_and_the_window_names_it() {
+    for (to, form, message) in [("New Group", "o", Some("Still in other groups: odieresis")), ("Add Glyph to Group", "H", None)] {
+        let mut s = font();
+        s.edit("accented forms", |font| {
+            for (name, code) in [("oacute", 0xF3), ("odieresis", 0xF6)] {
+                font.add_glyph(name, vec![code], 490.0)?;
+                for layer in &mut font.glyph_mut(name)?.layers {
+                    layer.shapes = vec![Shape::Component(Component::new("o", 0.0, 0.0))];
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        let mut t = started(s, "n", "o");
+        run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["H", "odieresis"], "group": "H"}));
+        key(&mut t, "G", json!({}));
+        press(&mut t, "Right side");
+        let before = steps(&t);
+        press(&mut t, to);
+        t.ok("ui.text", json!({ "text": "o" }));
+        t.frames(2);
+        key(&mut t, "Return", json!({}));
+        t.frames(3);
+        let groups = ["o", "oacute", "odieresis"].map(|name| group_of(&t, name).unwrap_or_default());
+        assert_eq!((groups, steps(&t)), ([form.to_string(), form.to_string(), "H".to_string()], before + 1), "{to}");
+        let told = said(&mut t);
+        assert_eq!(told.as_str().filter(|told| told.starts_with("Still in")), message, "{to}: {told}");
+    }
 }
 
 #[test]

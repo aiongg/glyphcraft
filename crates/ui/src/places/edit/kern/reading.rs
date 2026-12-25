@@ -125,20 +125,24 @@ fn letter_of(doc: &Doc, name: &str) -> (String, (bool, bool)) {
     of(name).map_or_else(|| (name.to_string(), (false, false)), |(letter, joined)| (letter, joined.unwrap_or_default()))
 }
 
+/// The letter whose form `name` is, one read from right to left whose side at a gap is free: such forms are kerned alike.
+pub fn free_letter(doc: &Doc, name: &str, side: GroupSide) -> Option<String> {
+    if doc.order.flow(name) != Flow::ToLeft {
+        return None;
+    }
+    let (letter, (before, after)) = letter_of(doc, name);
+    (!(if side == GroupSide::Right { before } else { after })).then_some(letter)
+}
+
 /// The other forms of the letters `names` whose side at a gap is free, as theirs is: what is kerned at that side as they
 /// are. One that is made of another one of them, as a letter with dots is, is left out.
 pub fn free_forms(doc: &Doc, names: &[Arc<str>], side: GroupSide) -> Vec<Arc<str>> {
-    let to_left = |n: &str| doc.order.flow(n) == Flow::ToLeft;
-    let free = |name: &str| {
-        let (letter, (before, after)) = letter_of(doc, name);
-        (!(if side == GroupSide::Right { before } else { after })).then_some(letter)
-    };
-    let letters: HashSet<String> = names.iter().filter(|n| to_left(n)).filter_map(|n| free(n)).collect();
+    let letters: HashSet<String> = names.iter().filter_map(|n| free_letter(doc, n, side)).collect();
     if letters.is_empty() {
         return Vec::new();
     }
     let others = doc.order.entries.iter().filter(|e| e.kind != Kind::Mark && e.flow == Flow::ToLeft && !names.contains(&e.name));
-    let found: Vec<_> = others.filter(|e| free(&e.name).is_some_and(|letter| letters.contains(&letter))).collect();
+    let found: Vec<_> = others.filter(|e| free_letter(doc, &e.name, side).is_some_and(|letter| letters.contains(&letter))).collect();
     let alone = |e: &&&Entry| e.base == e.name || !found.iter().any(|other| other.name == e.base);
     found.iter().filter(alone).map(|e| Arc::clone(&e.name)).collect()
 }
