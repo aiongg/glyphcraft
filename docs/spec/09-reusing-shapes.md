@@ -271,7 +271,8 @@ is listed under Open questions and cross-referenced as (Q-n).
   - Beside a component placed by hand, a base with alignment 0 is not in the row. Only one with 1
     (forced) or 3 (horizontal) is.
   - When the first component is not in the row, the width is the designer's: no edit of a base changes
-    it, it can be typed, and metrics keys apply.
+    it, it can be typed, and metrics keys apply. A key such as `=+20` is then a number and no offset
+    (`metricsKey.constant`).
   - Aligned marks follow their anchors in every case, also on a base placed by hand.
 
 ### 5.3 Anchor pairing and component placement (AP)

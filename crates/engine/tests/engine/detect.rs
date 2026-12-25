@@ -78,7 +78,10 @@ fn detect_composites_rebuilds_a_flattened_accented_glyph_from_its_bases() {
     assert_eq!(r["components"], json!(2));
     assert_eq!(r["stopped"], Value::Null);
     let f = s.font().unwrap();
-    assert_eq!(layer(f, "Aacute").shapes, vec![Shape::Component(placed("A", 0.0, 0.0)), Shape::Component(placed("acutecomb", 300.0, 200.0))]);
+    assert_eq!(
+        layer(f, "Aacute").shapes,
+        vec![Shape::Component(placed_as("A", 0.0, 0.0, Alignment::Default)), Shape::Component(placed("acutecomb", 300.0, 200.0))]
+    );
     assert_eq!(layer(f, "A").shapes.len(), 2, "a base keeps its paths");
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(layer(s.font().unwrap(), "Aacute").shapes.len(), 3, "one undo step gives the paths back");
@@ -97,9 +100,8 @@ fn anchored(acute_x: f64) -> Session {
     s
 }
 
-/// Without anchors the acute would sit after the `A` and widen the glyph, so both new components
-/// are left unaligned (the test above). With anchors that reproduce the drawing, both stay
-/// aligned; with anchors that would move the acute, only the acute is left unaligned.
+/// Without anchors the acute would sit after the `A` and widen the glyph, so its alignment is turned off (the test above),
+/// as with anchors that would move it. With anchors that reproduce the drawing, both stay aligned.
 #[test]
 fn detect_composites_keeps_alignment_only_where_it_reproduces_the_outline() {
     let mut s = anchored(0.0);

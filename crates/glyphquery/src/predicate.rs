@@ -340,8 +340,7 @@ pub enum Flag {
     /// Smart-glyph properties or pole layers.
     IsSmartGlyph,
     Locked,
-    /// Every master layer takes its width from automatic alignment: it holds aligned components
-    /// and no paths.
+    /// Every master layer takes its width from automatic alignment ([`derives_width`]).
     HasAlignedWidth,
 }
 

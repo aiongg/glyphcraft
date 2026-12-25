@@ -134,7 +134,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Enable Automatic Alignment",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} aligns the components again and places them: decided by the layer on a layer of aligned components only, forced on a layer that has paths or another component placed by hand. A locked component whose alignment is off is refused (unlock it first), and so is a font whose Disable Automatic Alignment setting is on → {glyph, layer, components: [index]}",
+            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} aligns the components again and places them: decided by the layer on a layer of aligned components only, forced on a layer that has paths or another component placed by hand. Once no component is placed by hand any more, the letters one had kept from being aligned are laid out too. A locked component whose alignment is off is refused (unlock it first), and so is a font whose Disable Automatic Alignment setting is on → {glyph, layer, components: [index]}",
             has_doc,
             enable_alignment
         )
@@ -1025,9 +1025,10 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
     // Enabling aligns the component whatever the layer holds: a path on the layer, a drawn shape
     // kept as read, or another component left placed by hand turns the layer's own rule off, so the
     // component is forced there.
+    let chosen: HashSet<usize> = list.iter().copied().collect();
     let forced = r.layer.shapes.iter().enumerate().any(|(i, s)| match s {
         Shape::Path(_) | Shape::Raw(_) => true,
-        Shape::Component(c) => c.info.alignment == Alignment::Disabled && !list.contains(&i) && !align::is_painted_pixel(c),
+        Shape::Component(c) => c.info.alignment == Alignment::Disabled && !chosen.contains(&i) && !align::is_painted_pixel(c),
         Shape::Image(_) => false,
     });
     let enabled = if forced { Alignment::Forced } else { Alignment::Default };
