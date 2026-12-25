@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use glyphcraft_model::corner::{CornerHint, CornerTarget, corner_hint};
 use glyphcraft_model::{Alignment, Anchor, Axis, Component, Glyph, Layer, Node, NodeKind, Path, Shape};
@@ -317,6 +318,71 @@ fn paths_are_put_in_the_order_of_the_master_in_hand() {
     }
 }
 
+/// Whether each path of each layer of n runs counter-clockwise.
+fn directions(s: &Session) -> Vec<Vec<bool>> {
+    let turns = |path: &Path| {
+        let next = path.nodes.iter().cycle().skip(1);
+        path.nodes.iter().zip(next).map(|(a, b)| a.x * b.y - b.x * a.y).sum::<f64>() > 0.0
+    };
+    let paths = |layer: &Layer| layer.shapes.iter().filter_map(|s| if let Shape::Path(path) = s { Some(turns(path)) } else { None }).collect();
+    n(s).layers.iter().map(paths).collect()
+}
+
+/// Correct Path Direction turns a path in the masters that need it, whether the one in hand does or not, and in one that is
+/// built differently as well. The masters that matched still do, and a second run changes nothing.
+#[test]
+fn directions_are_put_right_in_every_master_by_its_own_need() {
+    let wrong: [&[&str]; 6] = [&[], &["m01"], &["m02"], &["m01", "m02"], &["m02", "m03"], &["m01", "m02", "m03"]];
+    for curves in [false, true] {
+        for wrong in wrong {
+            for other in [false, true] {
+                let case = format!("curves {curves}, wrong {wrong:?}, one built differently {other}");
+                let mut s = font(3);
+                s.execute("path.correctPathDirectionForAllMasters", &json!({"glyph": "n"})).unwrap();
+                if curves {
+                    each(&mut s, |nth, layer| layer.shapes = vec![curved(10.0 * nth as f64, false)]);
+                    s.execute("path.correctPathDirectionForAllMasters", &json!({"glyph": "n"})).unwrap();
+                }
+                if other {
+                    s.execute("path.addRectangle", &json!({"glyph": "n", "layer": "m02", "x": 900, "y": 0, "width": 50, "height": 50})).unwrap();
+                    s.execute("path.correctPathDirection", &json!({"glyph": "n", "layer": "m02"})).unwrap();
+                }
+                let right = directions(&s);
+                assert!(right.iter().flatten().all(|ccw| *ccw), "{case}: to begin with");
+                for layer in wrong {
+                    s.execute("path.reverseContours", &reverse(layer)).unwrap();
+                }
+                let before = n(&s);
+                let (changed, skipped, reply) = every(&mut s, "path.correctPathDirection", json!({"glyph": "n", "layer": "m01"}));
+                assert_eq!(changed, wrong, "{case}: {reply}");
+                assert_eq!((skipped.len(), directions(&s)), (0, right), "{case}: {reply}");
+                assert_eq!(reply["matched"].as_array().unwrap().len(), wrong.iter().filter(|id| **id != "m01").count(), "{case}: {reply}");
+                assert_eq!(reply["apart"], json!([]), "{case}");
+                let steps = undo_steps(&s);
+                assert!(every(&mut s, "path.correctPathDirection", json!({"glyph": "n", "layer": "m01"})).0.is_empty(), "{case}: again");
+                assert_eq!(undo_steps(&s), steps, "{case}");
+                if !wrong.is_empty() {
+                    s.execute("edit.undo", &json!({})).unwrap();
+                    assert!(*n(&s) == *before, "{case}: one undo");
+                }
+            }
+        }
+    }
+}
+
+/// Batch Edit names all masters: each is put right by its own need there too.
+#[test]
+fn listed_layers_get_their_directions_right_each_by_its_own_need() {
+    let mut s = font(3);
+    s.execute("path.correctPathDirectionForAllMasters", &json!({"glyph": "n"})).unwrap();
+    let right = n(&s);
+    s.execute("path.reverseContours", &reverse("m03")).unwrap();
+    let steps = json!([{"command": "path.correctPathDirection", "params": {"glyphs": ["n"], "layers": ["m01", "m02", "m03"]}}]);
+    let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": "listed"})).unwrap();
+    assert!(n(&s).layers == right.layers, "{reply}");
+    assert_eq!(reply["matched"], json!([{"glyph": "n", "layer": "m03"}]));
+}
+
 /// Anchors alone make no drawing: a master the glyph has none for gets no empty one.
 #[test]
 fn anchors_are_not_set_where_nothing_is_drawn() {
@@ -367,6 +433,12 @@ fn curved(x: f64, inward: bool) -> Shape {
     Shape::Path(Path::new(true, nodes))
 }
 
+/// A clock that is a second later each time it is asked, as the app's clock is between two edits.
+fn running(s: &mut Session) {
+    let now = AtomicI64::new(1_000);
+    s.set_clock(Some(Arc::new(move || Some(now.fetch_add(1, Ordering::Relaxed)))));
+}
+
 /// Three masters that match, drawn a little apart. `locked` are the masters and the places in the list that are locked there.
 fn locks_font(parts: Parts, locked: &[(usize, usize)]) -> Session {
     let mut s = font(3);
@@ -378,6 +450,10 @@ fn locks_font(parts: Parts, locked: &[(usize, usize)]) -> Session {
         }
         for layer in &mut font.glyph_mut("nested")?.layers {
             layer.shapes = vec![Shape::Component(Component::new("part", 5.0, 0.0))];
+        }
+        if parts == Parts::Paths {
+            // One of the paths by itself, for Detect Component.
+            font.glyph_mut("part")?.layers.iter_mut().for_each(|layer| layer.shapes = vec![curved(0.0, false)]);
         }
         Ok(())
     })
@@ -446,6 +522,13 @@ fn what_is_locked_in_one_master_is_locked_in_all() {
         ("edit.delete", json!({"glyph": "n", "points": [[0, 1]]}), Components, Treats::Ignores),
         ("path.simplify", json!({"glyph": "n"}), Paths, Treats::Whole),
         ("path.erase", json!({"glyph": "n", "way": [[-50, 50], [800, 50]], "size": 20}), Paths, Treats::Whole),
+        ("path.detectComponent", json!({"glyph": "n", "shapes": [1]}), Paths, Treats::Named),
+        (
+            "path.setNodes",
+            json!({"glyph": "n", "shapes": [1], "nodes": [{"x": 250, "y": 0}, {"x": 400, "y": 0}, {"x": 300, "y": 90}]}),
+            Paths,
+            Treats::Named,
+        ),
         ("path.reverseContours", json!({"glyph": "n", "shapes": [1]}), Paths, Treats::Ignores),
         ("edit.delete", json!({"glyph": "n", "shapes": [1]}), Paths, Treats::Ignores),
         ("filter.roundCorners", json!({"glyphs": ["n"], "radius": 10}), Paths, Treats::Ignores),
@@ -457,7 +540,9 @@ fn what_is_locked_in_one_master_is_locked_in_all() {
     for (id, params, parts, treats) in commands {
         for locked in locked {
             let mut s = locks_font(parts, locked);
-            let before = n(&s);
+            running(&mut s);
+            s.execute("glyph.setNote", &json!({"glyphs": ["n"], "note": "stamped"})).unwrap();
+            let (before, start, was) = (n(&s), undo_steps(&s), Arc::clone(&s.doc().unwrap().font));
             let mut params = params.clone();
             params["layer"] = json!("m01");
             let case = format!("{id} {params}, locked {locked:?}");
@@ -491,6 +576,11 @@ fn what_is_locked_in_one_master_is_locked_in_all() {
                         assert!(now.shapes.contains(&was.shapes[*at]), "{case}: part {at} of master {nth}");
                     }
                 }
+            }
+            assert_eq!(undo_steps(&s), start + usize::from(changed[0]), "{case}: no step for nothing");
+            if !changed[0] {
+                assert!(*after == *before, "{case}: nor another time of the last change");
+                assert!(Arc::ptr_eq(&s.doc().unwrap().font, &was), "{case}: nor a font that counts as modified");
             }
             if changed[0] {
                 s.execute("edit.undo", &json!({})).unwrap();
@@ -547,6 +637,7 @@ fn a_master_in_hand_that_stays_as_it_is_leaves_the_others_alone() {
     };
     let simplify = || json!({"glyph": "n", "layer": "m01"});
     let mut s = font(&[1]);
+    running(&mut s);
     let before = n(&s);
     let steps = undo_steps(&s);
     let (changed, skipped, reply) = every(&mut s, "path.simplify", simplify());
@@ -562,6 +653,82 @@ fn a_master_in_hand_that_stays_as_it_is_leaves_the_others_alone() {
 
 fn undo_steps(s: &Session) -> usize {
     s.active().unwrap().history.undo.len()
+}
+
+/// Of two shapes that are alike, one locked in the master in hand and the other in the next, each keeps its own lock.
+#[test]
+fn two_shapes_that_are_alike_keep_each_its_lock() {
+    let mut s = locks_font(Parts::Components, &[(0, 2), (1, 1)]);
+    each(&mut s, |nth, layer| {
+        let locked = |at: usize| (nth, at) == (0, 2) || (nth, at) == (1, 1);
+        let one = layer.shapes[1].clone();
+        for at in [1, 2] {
+            layer.shapes[at] = one.clone();
+            let Shape::Component(component) = &mut layer.shapes[at] else { panic!("no component") };
+            component.info.locked = locked(at);
+        }
+    });
+    let locks = |s: &Session| -> Vec<Vec<bool>> { n(s).layers.iter().map(|layer| layer.shapes.iter().map(is_locked).collect()).collect() };
+    let before = locks(&s);
+    let (changed, _, reply) = every(&mut s, "transform.mirrorHorizontal", json!({"glyph": "n", "layer": "m01"}));
+    assert_eq!((changed.len(), locks(&s)), (3, before), "{reply}");
+}
+
+/// A path that is locked in one master gets no node where another one crosses it, in any master, and the other one gets them in all.
+#[test]
+fn intersections_leave_a_path_alone_that_is_locked_in_another_master() {
+    let mut s = font(3);
+    each(&mut s, |nth, layer| {
+        let square = |at: f64| {
+            let corner = |x: f64, y: f64| Node::new(at + x, at + y, NodeKind::Line);
+            Path::new(true, vec![corner(0.0, 0.0), corner(100.0, 0.0), corner(100.0, 100.0), corner(0.0, 100.0)])
+        };
+        let mut second = square(50.0);
+        second.info.locked = nth == 1;
+        layer.shapes = vec![Shape::Path(square(0.0)), Shape::Path(second)];
+    });
+    running(&mut s);
+    let (changed, skipped, reply) = every(&mut s, "path.findIntersections", json!({"glyph": "n", "layer": "m01"}));
+    assert_eq!((changed.len(), skipped.len()), (3, 0), "{reply}");
+    for (nth, layer) in n(&s).layers.iter().enumerate() {
+        let count = |at: usize| if let Shape::Path(path) = &layer.shapes[at] { path.nodes.len() } else { 0 };
+        assert_eq!((count(0), count(1), is_locked(&layer.shapes[1])), (6, 4, nth == 1), "master {nth}: {reply}");
+    }
+}
+
+/// Only a lock that kept the command from something is given as the reason that nothing changed.
+#[test]
+fn the_reply_blames_a_lock_only_when_it_was_in_the_way() {
+    let cases = [
+        ("component.decompose", json!({"components": [1]}), Parts::Components, true),
+        ("component.flatten", json!({"components": [1]}), Parts::Nested, true),
+        ("component.flatten", json!({"components": [1]}), Parts::Components, false),
+        ("glyph.setComponents", json!({"components": ["part"]}), Parts::Components, true),
+        ("glyph.setComponents", json!({"components": ["part", "part"]}), Parts::Components, false),
+    ];
+    for (id, params, parts, locked) in cases {
+        let mut s = locks_font(parts, &[(1, 1), (1, 2)]);
+        let mut params = params;
+        (params["glyph"], params["layer"]) = (json!("n"), json!("m01"));
+        let (changed, _, reply) = every(&mut s, id, params.clone());
+        assert!(changed.is_empty(), "{id} {params}: {reply}");
+        assert_eq!(reply["results"][0]["locked"] == true, locked, "{id} {params}: {reply}");
+    }
+}
+
+/// An anchor that is added to an empty glyph is one in the masters that had no layer as well, and they are named as changed.
+#[test]
+fn a_layer_that_gets_only_an_anchor_has_changed() {
+    let mut s = font(3);
+    s.edit("empty", |font| {
+        let mut glyph = font.glyph_mut("n")?;
+        glyph.layers.truncate(1);
+        glyph.layers[0].shapes.clear();
+        Ok(())
+    })
+    .unwrap();
+    let (.., reply) = every(&mut s, "anchor.add", json!({"glyph": "n", "layer": "m01", "name": "top", "x": 0, "y": 700}));
+    assert_eq!(reply["matched"], json!([{"glyph": "n", "layer": "m02"}, {"glyph": "n", "layer": "m03"}]), "{reply}");
 }
 
 /// Each glyph goes by its own locks: one that is all locked in another master stays in all, one with a locked part changes around it.
@@ -662,6 +829,16 @@ fn repeating_a_filter_that_builds_goes_to_all_masters() {
         s.execute("command.batch", &json!({"steps": steps, "everyMaster": false})).unwrap();
         s.execute("edit.undo", &json!({})).unwrap();
         assert_eq!(every(&mut s, "filter.repeatLastFilter", json!({"glyph": "n", "layer": "m01"})).0.len(), count, "{layers:?}");
+
+        // Another step for the other masters makes no difference to where the filter went.
+        s.execute("edit.undo", &json!({})).unwrap();
+        let steps = json!([
+            {"command": "path.reverseContours", "params": {"glyphs": ["n"], "layers": ["m01", "m02", "m03"]}},
+            {"command": "filter.roundCorners", "params": {"glyphs": ["n"], "layers": layers, "radius": 10}},
+        ]);
+        s.execute("command.batch", &json!({"steps": steps, "everyMaster": "listed"})).unwrap();
+        s.execute("edit.undo", &json!({})).unwrap();
+        assert_eq!(every(&mut s, "filter.repeatLastFilter", json!({"glyph": "n", "layer": "m01"})).0.len(), count, "listed {layers:?}");
     }
 }
 
