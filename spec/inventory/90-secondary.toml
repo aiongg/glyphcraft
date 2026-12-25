@@ -4060,13 +4060,13 @@ kind = "engine"
 params = "{glyphs?, from: id | fromName: name, to: id | toName: name, mode?: 'replace' | 'append', points?: [[shape, node]]}"
 area = "layers"
 milestone = "M13"
-summary = "Copies the paths and components of one layer into another for all selected glyphs, either replacing the target's contents or adding to them."
+summary = "Copies the paths and components of one layer into another for all selected glyphs, either replacing the target's contents or adding to them. The width comes along where nothing is drawn in the target yet."
 ref = "FontForge Edit menu › Copy Layer To Layer"
 status = "docs"
 origin = "fontforge"
 notes = "Documented in the secondary reference's manual, not yet observed. A locked glyph whose layer would change is skipped and listed in `skipped`."
 guesses = [
-  "The mode defaults to replace, and replace keeps the target's images; widths, anchors and the background are not copied. The secondary reference's dialog defaults would settle it.",
+  "The mode defaults to replace, and replace keeps the target's images; anchors and the background are not copied. The width comes along into a layer in which nothing is drawn; one with a drawing keeps its width, and the glyphs whose widths differ are named. The secondary reference's dialog defaults would settle it.",
   "A glyph without one of the two layers is skipped and listed rather than refusing the command. The secondary reference has font-wide layers, so nothing there settles it.",
   "The dialog lists the masters and the names of the glyphs' other layers; a name stands for each glyph's first layer of that name that is not a master layer, else for the master called so.",
 ]

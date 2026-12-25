@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Component, Layer, Path, Shape};
+use glyphcraft_engine::model::{Component, Image, Layer, Path, Shape};
 use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
@@ -139,6 +139,43 @@ fn copy_layer_to_layer_replaces_or_appends() {
     assert!(s.execute("edit.copyLayerToLayer", &json!({"glyphs": ["B"], "from": "m01", "to": "bk"})).is_err(), "no glyph has both layers");
     assert!(s.execute("edit.copyLayerToLayer", &json!({"from": "m01", "to": "bk", "mode": "merge"})).is_err());
     assert_eq!(snapshot(&s), before);
+}
+
+/// A layer in which nothing is drawn takes the width with the drawing. One with a drawing keeps its own, and the reply and
+/// the message name its glyph, also when the copy is a step of a batch.
+#[test]
+fn copy_layer_to_layer_brings_the_width_where_nothing_is_drawn() {
+    let mut s = Session::with_document();
+    let square = || vec![Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0))];
+    s.edit("draw", |font| {
+        for (name, width) in [("A", 321.0), ("B", 432.0), ("C", 543.0), ("D", 600.0)] {
+            let mut g = font.glyph_mut(name)?;
+            let l = g.layer_mut("m01").unwrap();
+            (l.shapes, l.width) = (square(), width);
+        }
+        Ok(())
+    })
+    .unwrap();
+    // The layer bk is 600 wide. That of C has only an image to draw over, that of D is as wide as the drawing.
+    let image = Image { path: Some("sketch.png".into()), ..Image::default() };
+    for (name, shapes) in [("A", vec![]), ("B", square()), ("C", vec![Shape::Image(Box::new(image))]), ("D", square())] {
+        add_backup(&mut s, name, shapes);
+    }
+    let widths = |s: &Session| ["A", "B", "C", "D"].map(|name| layer(s, name, "bk").width);
+
+    let copy = json!({"glyphs": ["A", "B", "C", "D"], "from": "m01", "to": "bk"});
+    let reply = run(&mut s, "edit.copyLayerToLayer", copy.clone());
+    assert_eq!(widths(&s), [321.0, 600.0, 543.0, 600.0]);
+    assert_eq!(reply["widthKept"], json!(["B"]));
+    let said = run(&mut s, "commands.describeResult", json!({"command": "edit.copyLayerToLayer", "params": copy, "reply": reply}));
+    assert_eq!(said["notice"]["text"], "Width left as it was: B");
+
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(widths(&s), [600.0; 4], "the drawing and the width are one step");
+    let steps = json!({"steps": [{"command": "edit.copyLayerToLayer", "params": copy}]});
+    let reply = run(&mut s, "command.batch", steps.clone());
+    let said = run(&mut s, "commands.describeResult", json!({"command": "command.batch", "params": steps, "reply": reply}));
+    assert_eq!(said["notice"]["text"], "Width left as it was: B");
 }
 
 #[test]
