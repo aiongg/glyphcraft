@@ -824,16 +824,18 @@ fn a_part_that_stood_on_nothing_goes_only_on_a_letter_that_was_empty() {
 }
 
 /// `late` is built with other letters in each master, and the new accent has an anchor for its `flag` that the old form has
-/// not. Refusing the letter of one master leaves the fault of the other one, or brings it about.
+/// not. Refusing the letter of one master leaves the fault of the other one; a letter that moves nothing gets the accent. The
+/// flag belongs to the letter right before it (`components.marksBelongToPrecedingBase`).
 #[test]
 fn letters_that_cannot_have_the_accent_do_not_keep_it_from_the_others() {
-    // (what `uacute` holds in the second master, what `late` is built of in each)
+    // (what `uacute` holds in the second master, what `late` is built of in each, which letters are given the accent)
     let table = [
-        (&["u", "acutecomb.001"][..], [&["eacute", "flag"][..], &["uacute", "flag"][..]]),
-        // The flag would go on `uacute`, which was empty, and without that on `eacute`.
-        (&[][..], [&["uacute", "flag"][..], &["eacute", "uacute", "flag"][..]]),
+        (&["u", "acutecomb.001"][..], [&["eacute", "flag"][..], &["uacute", "flag"][..]], &["oacute"][..]),
+        (&[][..], [&["uacute", "flag"][..], &["uacute", "eacute", "flag"][..]], &["oacute"][..]),
+        // In the second master `uacute`, though empty, stands between `eacute` and the flag.
+        (&[][..], [&["uacute", "flag"][..], &["eacute", "uacute", "flag"][..]], &["eacute", "oacute"][..]),
     ];
-    for (of_u, late) in table {
+    for (of_u, late, given) in table {
         let (mut s, ids) = accent_font([Holds::Form; 2], Says::Anchors);
         s.edit("three letters", |f| {
             for (name, code) in [("uacute", vec![0xFA]), ("oacute", vec![0xF3]), ("flag", vec![]), ("late", vec![])] {
@@ -862,14 +864,17 @@ fn letters_that_cannot_have_the_accent_do_not_keep_it_from_the_others() {
         .unwrap();
         let before = s.font().unwrap().clone();
         let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute", "uacute", "oacute"]}));
-        assert_eq!(out["changed"], json!(["oacute"]), "{late:?}: {out}");
+        assert_eq!(out["changed"], json!(given), "{late:?}: {out}");
         let mut skipped = names(&out["skipped"]);
         skipped.sort_unstable();
-        assert_eq!(skipped, ["eacute", "uacute"], "{late:?}: {out}");
-        for name in ["eacute", "uacute", "late"] {
+        let kept: Vec<&str> = ["eacute", "uacute"].into_iter().filter(|name| !given.contains(name)).collect();
+        assert_eq!(skipped, kept, "{late:?}: {out}");
+        for name in kept.into_iter().chain(["late"]) {
             assert_eq!(s.font().unwrap().glyph(name), before.glyph(name), "{late:?}, {name}: {out}");
         }
-        assert_eq!(held(&s, "oacute", &ids[1]), ["o", "acutecomb"], "{late:?}");
+        for name in given {
+            assert_eq!(held(&s, name, &ids[1])[1..], ["acutecomb"], "{late:?}, {name}");
+        }
     }
 }
 
