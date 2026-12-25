@@ -189,12 +189,13 @@ fn a_clean_up_deletes_what_the_groups_give_anyway_and_changes_no_value() {
 fn a_clean_up_keeps_a_value_given_just_before_it() {
     let mut t = started(font(), "n", "o");
     run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
-    run(&mut t, "kerning.pastePairs", json!({"pairs": [{"left": "@n", "right": "o", "value": -30}, {"left": "n", "right": "o", "value": -30}]}));
-    row(&mut t, "no ", json!({}));
+    run(&mut t, "kerning.pastePairs", json!({"pairs": [{"left": "@n", "right": "o", "value": -30}, {"left": "h", "right": "o", "value": -30}]}));
+    list(&mut t, "All pairs");
+    row(&mut t, "ho ", json!({}));
     more(&mut t, "Clean Up Kerning…");
     key(&mut t, "ArrowLeft", json!({}));
-    press(&mut t, "Clean Up ");
-    assert_eq!(kern(&t, "n", "o", 0), Some(-31.0));
+    press(&mut t, "Clean Up 1");
+    assert_eq!(kern(&t, "h", "o", 0), Some(-31.0));
 }
 
 #[test]

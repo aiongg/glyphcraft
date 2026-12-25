@@ -158,7 +158,7 @@ impl Kern {
     /// what comes back. `None` where nothing went there.
     pub(super) fn copy_rows(&mut self, rows: &[Pair], cx: &mut PlaceCx<'_>, words: &KernToolWords) -> Option<Direction> {
         self.finish(cx);
-        let Some(master) = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string) else { return None };
+        let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string)?;
         let stored = values::stored_for(&cx.view, rows, std::slice::from_ref(&master));
         let lead = self.list.chosen.lead().and_then(|p| reading::reads(&cx.view, p)).map(|r| r.direction);
         let Some(direction) = lead.filter(|d| stored.iter().any(|s| s.1 == *d)).or(stored.first().map(|s| s.1)) else {
