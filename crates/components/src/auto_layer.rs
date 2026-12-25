@@ -14,11 +14,11 @@
 //! - [`rebuild_auto_layers`] runs after every font-changing command, before re-alignment. An
 //!   automatic layer whose components all exist holds exactly one component per recipe part, in
 //!   order; until every part exists it holds nothing (pending), and it fills in once the missing
-//!   glyph is added. Positions and width come from automatic alignment, which runs next.
+//!   glyph is added. Positions and width come from automatic alignment, which runs next. It holds
+//!   nothing either while a part leads back to its glyph (a cycle), and fills in once none does.
 //! - A layer is only rewritten when its shapes differ from what the recipe gives, so a layer
 //!   that is already built keeps its components (and the positions alignment gave them).
-//! - Locked glyphs, recipes that cannot be read and recipes whose parts lead back to the glyph
-//!   (a cycle) are left as they are.
+//! - Locked glyphs and recipes that cannot be read are left as they are.
 //! - [`stops_anchor_inheritance`] is read by anchor propagation ([`crate::propagate`]).
 
 use std::collections::HashSet;
@@ -27,6 +27,7 @@ use glyphcraft_model::fc_keys::AUTO_LAYER_RECIPE;
 use glyphcraft_model::plist::{Str, Value};
 use glyphcraft_model::{Component, Font, Glyph, Layer, Shape};
 
+use crate::metrics::component_names;
 use crate::recipe::parse_recipe;
 use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_BYTES};
 
@@ -192,9 +193,15 @@ pub fn rebuild_glyph(font: &mut Font, glyph: &str) -> bool {
     true
 }
 
+/// What the recipe of each automatic layer of `glyph` gives in `font` ([`wanted_parts`]).
+fn wanted_layers(font: &Font, glyph: &str) -> Vec<Option<Vec<String>>> {
+    font.glyph(glyph).into_iter().flat_map(|g| g.layers.iter()).filter_map(layer_recipe).map(|text| wanted_parts(font, glyph, text)).collect()
+}
+
 /// `new` with the automatic layers that follow its changes since `old` rebuilt: those of the
-/// glyphs that changed, and, when glyphs were added, removed or renamed, those whose recipes
-/// name one of them. Pointer-equal to `new` when nothing is rebuilt. Never fails: a layer that
+/// glyphs that changed, when glyphs were added, removed or renamed, those whose recipes
+/// name one of them, and, when a glyph has other components, those whose recipes give something
+/// else than in `old`: a cycle that is gone or new can close anywhere below a part. Pointer-equal to `new` when nothing is rebuilt. Never fails: a layer that
 /// cannot be rebuilt keeps what it has.
 pub fn rebuild_auto_layers(old: &Font, new: Font) -> Font {
     let changed = crate::metrics::changed_glyphs(old, &new);
@@ -202,7 +209,7 @@ pub fn rebuild_auto_layers(old: &Font, new: Font) -> Font {
 }
 
 /// [`rebuild_auto_layers`] with the glyphs that changed since `old` already known; also returns
-/// the glyphs whose automatic layers it tried to rebuild.
+/// the glyphs whose automatic layers it rebuilt or tried to.
 pub(crate) fn rebuild_auto_layers_for(old: &Font, mut new: Font, changed: &[String]) -> (Font, Vec<String>) {
     if changed.is_empty() {
         return (new, Vec::new());
@@ -226,8 +233,30 @@ pub(crate) fn rebuild_auto_layers_for(old: &Font, mut new: Font, changed: &[Stri
             }
         }
     }
+    let parts = |font: &Font, name: &str| font.glyph(name).map(|g| component_names(g).map(str::to_string).collect::<Vec<_>>());
+    let mut other_parts = changed.iter().any(|n| parts(old, n) != parts(&new, n));
     for name in &targets {
-        rebuild_glyph(&mut new, name);
+        other_parts |= rebuild_glyph(&mut new, name);
+    }
+    if !other_parts {
+        return (new, targets);
+    }
+    let mut automatic: Vec<String> = new.glyphs.iter().filter(|g| has_auto_layer(g)).map(|g| g.name.clone()).collect();
+    automatic.retain(|name| !targets.contains(name));
+    // A layer that is rebuilt can end or close a cycle for one looked at before it.
+    for _ in 0..MAX_COMPONENT_DEPTH {
+        let mut rebuilt = false;
+        for name in &automatic {
+            if wanted_layers(old, name) != wanted_layers(&new, name) && rebuild_glyph(&mut new, name) {
+                rebuilt = true;
+                if !targets.contains(name) {
+                    targets.push(name.clone());
+                }
+            }
+        }
+        if !rebuilt {
+            break;
+        }
     }
     (new, targets)
 }
