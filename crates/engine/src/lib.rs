@@ -1518,7 +1518,8 @@ impl Session {
             Ok(v)
         });
         if record {
-            let run = extensions::Ran { command: id, params, marked, journal: spec.journal, elsewhere: self.elsewhere };
+            let window = self.host_steps.is_some();
+            let run = extensions::Ran { command: id, params, marked, journal: spec.journal, elsewhere: self.elsewhere, window };
             if let Some(left_out) = self.extensions.after_command(run, &result) {
                 self.events.error(&left_out);
             }
@@ -1533,11 +1534,7 @@ impl Session {
                     self.events.error(&message);
                 }
                 if spec.journal && record {
-                    self.journal.push((id.to_string(), params.clone()));
-                    if self.journal.len() > JOURNAL_LIMIT {
-                        let extra = self.journal.len() - JOURNAL_LIMIT;
-                        self.journal.drain(..extra);
-                    }
+                    self.keep_in_journal(id, params);
                 }
                 Ok(value)
             }
@@ -1554,6 +1551,16 @@ impl Session {
                 }
                 Err(e)
             }
+        }
+    }
+
+    /// The journal holds no tab of the window, whose ids are good for one command.
+    fn keep_in_journal(&mut self, id: &str, params: &Value) {
+        let params = if self.host_steps.is_some() { text_session::without_window_tabs(params).into_owned() } else { params.clone() };
+        self.journal.push((id.to_string(), params));
+        if self.journal.len() > JOURNAL_LIMIT {
+            let extra = self.journal.len() - JOURNAL_LIMIT;
+            self.journal.drain(..extra);
         }
     }
 
@@ -1806,15 +1813,12 @@ impl Session {
         if let Some(entry) = it.last {
             // The interaction counts as one top-level command, its last preview's: the command
             // log and a running macro recording see it once.
-            let run = extensions::Ran { command: &entry.0, params: &entry.1, marked, journal: true, elsewhere: it.elsewhere };
+            let (command, params) = (&entry.0, &entry.1);
+            let run = extensions::Ran { command, params, marked, journal: true, elsewhere: it.elsewhere, window: self.host_steps.is_some() };
             if let Some(left_out) = self.extensions.after_command(run, &Ok(Value::Null)) {
                 self.events.error(&left_out);
             }
-            self.journal.push(entry);
-            if self.journal.len() > JOURNAL_LIMIT {
-                let extra = self.journal.len() - JOURNAL_LIMIT;
-                self.journal.drain(..extra);
-            }
+            self.keep_in_journal(command, params);
         }
         Ok(true)
     }
