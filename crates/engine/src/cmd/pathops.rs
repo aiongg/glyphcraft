@@ -938,7 +938,7 @@ pub(super) const NEARER: f64 = 0.5;
 /// them, when they are also well within the distance from one node to the next ([`OF_A_STEP`]).
 const NEAR: f64 = 0.0025;
 /// The part of the mean square between neighbouring nodes that counts as near: a list that is off by one node is a whole one away.
-pub(super) const OF_A_STEP: f64 = 0.25;
+const OF_A_STEP: f64 = 0.25;
 
 /// A path or component in its new place among the shapes.
 struct Put {

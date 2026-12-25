@@ -7,10 +7,10 @@
 
 use std::collections::HashMap;
 
-use glyphcraft_geom::Point;
-use glyphcraft_model::{Layer, Path, Shape};
+use glyphcraft_geom::{CubicBez, Line, ParamCurveNearest as _, Point, QuadBez};
+use glyphcraft_model::{Layer, Node, Path, Shape};
 
-use super::super::pathops::{NEARER, OF_A_STEP, PAIRING_WORK};
+use super::super::pathops::{NEARER, PAIRING_WORK};
 use super::marks::{Places, marks, places};
 
 /// Where the shapes of a layer go: for each place, the shape that comes there and by how many nodes its list is turned.
@@ -93,23 +93,19 @@ pub(super) fn order_of(own: &Layer, other: &Layer, guide: &Guide) -> Option<Orde
     };
     let mut work = PAIRING_WORK;
     let single = (places(own), places(other));
-    // The paths that aren't surely in their places.
+    // The paths of which the marks don't say that they are in their places.
     let mut open: Vec<(usize, Wanted)> = Vec::new();
     for (at, (shape, there)) in own.shapes.iter().zip(&other.shapes).enumerate() {
         match shape {
             Shape::Path(path) => {
                 let there = if let Shape::Path(there) = there { Some(there).filter(|there| path.same_structure(there)) } else { None };
-                let begins = there.and_then(|there| agreed((at, path), (at, there), &single));
-                if begins == Some(0) {
+                if there.and_then(|there| agreed((at, path), (at, there), &single)) == Some(0) {
                     continue;
                 }
                 if !guide.holds(path.nodes.len(), &mut work) {
                     return as_it_is();
                 }
-                let wanted = Wanted { path, nodes: spots(path).into_iter().map(|spot| guide.at(spot)).collect() };
-                if begins.is_some() || !there.is_some_and(|there| stays(&wanted, there)) {
-                    open.push((at, wanted));
-                }
+                open.push((at, Wanted { path, nodes: spots(path).into_iter().map(|spot| guide.at(spot)).collect() }));
             }
             // No step changes the order of these.
             _ if built_alike(shape, there) => {}
@@ -166,13 +162,6 @@ fn far(wanted: &[Point], have: &[Point], by: usize) -> f64 {
     pairs.map(|(a, b)| (*a - *b).hypot2()).sum::<f64>() / wanted.len().max(1) as f64
 }
 
-/// Whether `there`, which is built like the path that is `wanted`, is surely the one that belongs there, as it is listed.
-fn stays(wanted: &Wanted, there: &Path) -> bool {
-    let next = wanted.nodes.iter().cycle().skip(1);
-    let steps = wanted.nodes.iter().zip(next).map(|(a, b)| (*a - *b).hypot2()).sum::<f64>() / wanted.nodes.len().max(1) as f64;
-    far(&wanted.nodes, &spots(there), 0) <= steps * OF_A_STEP * OF_A_STEP
-}
-
 /// By how many of the nodes that are marked the list of `other` begins later than that of `own`, when marks that stand once in both layers
 /// say so: at least [`AGREE`], and more than half of them.
 fn agreed((nth, own): (usize, &Path), (place, other): (usize, &Path), (here, there): &(Places, Places)) -> Option<usize> {
@@ -224,6 +213,119 @@ fn turn_to((nth, wanted): (usize, &Wanted), (place, other): (usize, &Path), sing
     let mut found: Vec<(f64, usize)> = (0..starts).map(|by| (far(by), by)).collect();
     found.sort_by(|a, b| a.0.total_cmp(&b.0));
     found.into_iter().find_map(|(far, by)| Some((far, turned(by)?)))
+}
+
+/// The commands after which each node is one that was there or lies where two lines of the outline met.
+const CROSSINGS: &[&str] = &[
+    "path.eraseOpenCorners",
+    "path.removeOverlap",
+    "transform.booleanExclude",
+    "transform.booleanIntersect",
+    "transform.booleanSubtract",
+    "transform.booleanUnion",
+];
+/// Those that draw new nodes along the outline or across it, wherever that is in each master.
+const ALONG: &[&str] = &["filter.extrude", "filter.hatchOutline"];
+/// How far a node that is on the outline can be from it, since it is rounded to the grid, in units.
+const ON_OUTLINE: f64 = 1.5;
+/// How much further than the nearest line another one can be to count as nearest too, in units.
+const AS_NEAR: f64 = 2.0;
+
+/// The lines and curves of the paths of a layer that pair up with those of another, handles included, in the same order for both.
+struct Outline(Vec<Vec<Point>>);
+
+impl Outline {
+    fn both(own: &Layer, other: &Layer) -> (Self, Self) {
+        let (mut here, mut there) = (Vec::new(), Vec::new());
+        for pair in own.shapes.iter().zip(&other.shapes) {
+            if let (Shape::Path(own), Shape::Path(other)) = pair
+                && own.same_structure(other)
+            {
+                here.extend(segments(own));
+                there.extend(segments(other));
+            }
+        }
+        (Self(here), Self(there))
+    }
+
+    /// The lines that are nearest to `at`, by their places, and how far the nearest is.
+    fn nearest(&self, at: Point) -> (f64, Vec<usize>) {
+        let mut found: Vec<(usize, f64)> = Vec::new();
+        let mut nearest = f64::INFINITY;
+        for (nth, line) in self.0.iter().enumerate() {
+            if away_from_box(line, at) > nearest + AS_NEAR {
+                continue;
+            }
+            let far = away(line, at);
+            nearest = nearest.min(far);
+            found.push((nth, far));
+        }
+        (nearest, found.into_iter().filter(|(_, far)| *far <= (nearest + AS_NEAR).max(ON_OUTLINE)).map(|(nth, _)| nth).collect())
+    }
+}
+
+/// The lines and curves of `path` from the start node on, each by its nodes. A path without nodes on the curve is one of lines.
+fn segments(path: &Path) -> Vec<Vec<Point>> {
+    let all = !path.nodes.iter().any(Node::on_curve);
+    let mut nodes = path.from_start().chain(path.from_start().take(usize::from(path.closed)));
+    let Some(first) = nodes.next() else { return Vec::new() };
+    let (mut out, mut line) = (Vec::new(), vec![first.point()]);
+    for node in nodes {
+        line.push(node.point());
+        if all || node.on_curve() {
+            out.push(std::mem::replace(&mut line, vec![node.point()]));
+        }
+    }
+    out
+}
+
+/// How far `at` is from the box round `line` at least.
+fn away_from_box(line: &[Point], at: Point) -> f64 {
+    let out = |of: fn(&Point) -> f64| {
+        let (low, high) = line.iter().map(of).fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), v| (low.min(v), high.max(v)));
+        (low - of(&at)).max(of(&at) - high).max(0.0)
+    };
+    out(|p| p.x).hypot(out(|p| p.y))
+}
+
+fn away(line: &[Point], at: Point) -> f64 {
+    let squared = match line {
+        [a, b] => Line::new(*a, *b).nearest(at, 0.1).distance_sq,
+        [a, b, c] => QuadBez::new(*a, *b, *c).nearest(at, 0.1).distance_sq,
+        [a, b, c, d] => CubicBez::new(*a, *b, *c, *d).nearest(at, 0.1).distance_sq,
+        // Several handles in a row stay near the lines from one to the next.
+        _ => line.iter().zip(line.iter().skip(1)).map(|(a, b)| Line::new(*a, *b).nearest(at, 0.1).distance_sq).fold(f64::INFINITY, f64::min),
+    };
+    squared.sqrt()
+}
+
+/// Whether each node of the paths of `own` surely belongs to the one at its place in `other`, after the step `id`: they have the same
+/// mark, which no other node of the two layers has, or they come from the same lines of the outline before the step, where both
+/// lines meet for a command of [`CROSSINGS`]. `was` are the two layers before it.
+pub(super) fn is_sure(id: &str, (own, other): (&Layer, &Layer), was: (&Layer, &Layer)) -> bool {
+    if ALONG.contains(&id) {
+        return true;
+    }
+    let single = (places(own), places(other));
+    let (here, there) = Outline::both(was.0, was.1);
+    let mut work = PAIRING_WORK;
+    let mut sure = |own: &Path, other: &Path| {
+        let mut nodes = marks(own).into_iter().zip(marks(other)).zip(spots(own).into_iter().zip(spots(other)));
+        nodes.all(|(((mark, _), (other_mark, _)), (at, other_at))| {
+            let alone = |places: &Places| mark.is_some_and(|mark| places.get(&mark).is_some_and(Option::is_some));
+            if mark == other_mark && alone(&single.0) && alone(&single.1) {
+                return true;
+            }
+            if !take(&mut work, here.0.len().saturating_add(there.0.len())) {
+                return false;
+            }
+            let ((far, lines), (other_far, other_lines)) = (here.nearest(at), there.nearest(other_at));
+            let shared = lines.iter().filter(|line| other_lines.contains(line)).count();
+            let crossing = CROSSINGS.contains(&id) && far <= ON_OUTLINE && other_far <= ON_OUTLINE;
+            shared >= if crossing { 2 } else { 1 }
+        })
+    };
+    own.shapes.iter().zip(&other.shapes).all(|pair| if let (Shape::Path(own), Shape::Path(other)) = pair { sure(own, other) } else { true })
 }
 
 pub(super) fn put_in_order(shapes: &mut Vec<Shape>, order: &Order) {

@@ -568,14 +568,11 @@ fn a_list_that_is_off_by_one_node_is_put_right() {
 }
 
 /// What is made of crossings alone, meets itself, or begins at a node that is left over in one master only: the shapes and nodes are
-/// listed as they stand in the layer in hand. A node left over on a straight side pairs up with another on that side, which bends
-/// nothing worth a word.
+/// listed as they stand in the layer in hand.
 #[test]
 fn shapes_and_nodes_are_listed_by_where_they_stand() {
     let lines = |points: &[(f64, f64)]| Path::new(true, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
     let bar = |x: f64, y: f64, w: f64, h: f64| lines(&[(x, y), (x + w, y), (x + w, y + h), (x, y + h)]);
-    // Each path of the frame begins at its corner at the top right.
-    let late = |x: f64, y: f64, w: f64, h: f64| lines(&[(x + w, y + h), (x, y + h), (x, y), (x + w, y)]);
     let ring = |end: f64| {
         let outside = [(300.0, 0.0), (300.0, 300.0), (0.0, 300.0), (0.0, end), (80.0, end)];
         vec![lines(&[&outside[..], &[(80.0, 220.0), (220.0, 220.0), (220.0, 80.0), (0.0, 80.0), (0.0, 0.0)]].concat())]
@@ -595,7 +592,6 @@ fn shapes_and_nodes_are_listed_by_where_they_stand() {
                 lines(&[(50.0, 174.0), (600.0, 170.0), (600.0, 280.0), (50.0, 284.0)]),
                 bar(50.0, 420.0, 550.0, 110.0),
             ],
-            0,
         ),
         (
             "two counters",
@@ -613,17 +609,27 @@ fn shapes_and_nodes_are_listed_by_where_they_stand() {
                 bar(50.0, 170.0, 600.0, 110.0),
                 lines(&[(50.0, 424.0), (650.0, 418.0), (650.0, 528.0), (50.0, 534.0)]),
             ],
-            0,
         ),
-        ("a band that meets itself", ring(0.0), ring(20.0), 0),
+        ("a band that meets itself", ring(0.0), ring(20.0)),
         (
-            "a frame",
-            vec![late(0.0, 0.0, 60.0, 700.0), late(440.0, 0.0, 60.0, 700.0), late(10.0, 0.0, 480.0, 60.0), late(10.0, 640.0, 480.0, 60.0)],
-            vec![late(0.0, 10.0, 110.0, 680.0), late(390.0, 10.0, 110.0, 680.0), late(0.0, 0.0, 500.0, 110.0), late(0.0, 590.0, 500.0, 110.0)],
-            1,
+            "tall counters side by side",
+            vec![
+                bar(88.0, 12.0, 24.0, 676.0),
+                bar(198.0, 12.0, 24.0, 676.0),
+                bar(308.0, 12.0, 24.0, 676.0),
+                bar(68.0, 0.0, 284.0, 24.0),
+                lines(&[(68.0, 676.0), (352.0, 680.0), (352.0, 704.0), (68.0, 700.0)]),
+            ],
+            vec![
+                bar(75.0, 25.0, 50.0, 650.0),
+                bar(185.0, 25.0, 50.0, 650.0),
+                bar(295.0, 25.0, 50.0, 650.0),
+                bar(55.0, 0.0, 310.0, 50.0),
+                lines(&[(55.0, 650.0), (365.0, 646.0), (365.0, 696.0), (55.0, 700.0)]),
+            ],
         ),
     ];
-    for (what, regular, bold, left_over) in cases {
+    for (what, regular, bold) in cases {
         for hand in 0..2 {
             let mut s = font(2);
             each(&mut s, |nth, layer| layer.shapes = [&regular, &bold][nth].iter().cloned().map(Shape::Path).collect());
@@ -635,8 +641,64 @@ fn shapes_and_nodes_are_listed_by_where_they_stand() {
                 paths.flat_map(|path| path.from_start().map(Node::point).collect::<Vec<_>>()).collect::<Vec<_>>()
             };
             let far = nodes(0).iter().zip(nodes(1)).filter(|(a, b)| a.distance(*b) > 90.0).count();
-            assert_eq!(far, left_over, "{what}, hand {hand}: {:?} {:?}", nodes(0), nodes(1));
+            assert_eq!(far, 0, "{what}, hand {hand}: {:?} {:?}", nodes(0), nodes(1));
         }
+    }
+}
+
+/// Where as many nodes come out in both masters, but one more here and one less there, the other master is put back as it was and
+/// named.
+#[test]
+fn a_master_whose_nodes_may_not_pair_up_stays_as_it_was() {
+    let lines = |points: &[(f64, f64)]| Path::new(true, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
+    let bars =
+        |bars: &[[f64; 4]]| -> Vec<Path> { bars.iter().map(|&[x, y, w, h]| lines(&[(x, y), (x + w, y), (x + w, y + h), (x, y + h)])).collect() };
+    // Each path of the frame begins at its corner at the top right.
+    let late =
+        |bars: &[[f64; 4]]| -> Vec<Path> { bars.iter().map(|&[x, y, w, h]| lines(&[(x + w, y + h), (x, y + h), (x, y), (x + w, y)])).collect() };
+    let overlap = ("path.removeOverlap", json!({"glyph": "n", "layer": "m01"}));
+    let offset = ("filter.offsetCurve", json!({"glyph": "n", "layer": "m01", "horizontal": 10, "vertical": 10}));
+    let cases = [
+        (
+            "a frame",
+            &overlap,
+            late(&[[0.0, 0.0, 60.0, 700.0], [440.0, 0.0, 60.0, 700.0], [10.0, 0.0, 480.0, 60.0], [10.0, 640.0, 480.0, 60.0]]),
+            late(&[[0.0, 10.0, 110.0, 680.0], [390.0, 10.0, 110.0, 680.0], [0.0, 0.0, 500.0, 110.0], [0.0, 590.0, 500.0, 110.0]]),
+        ),
+        (
+            "a box twice as wide",
+            &overlap,
+            bars(&[[60.0, 620.0, 480.0, 80.0], [60.0, 0.0, 480.0, 80.0], [460.0, 0.0, 80.0, 700.0], [60.0, 0.0, 80.0, 700.0]]),
+            bars(&[[130.0, 530.0, 1060.0, 170.0], [130.0, 0.0, 1060.0, 170.0], [910.0, 0.0, 370.0, 700.0], [30.0, 0.0, 370.0, 700.0]]),
+        ),
+        (
+            "an I with serifs",
+            &offset,
+            bars(&[
+                [260.0, 0.0, 80.0, 700.0],
+                [150.0, 0.0, 300.0, 80.0],
+                [150.0, 620.0, 300.0, 80.0],
+                [150.0, 0.0, 32.0, 120.0],
+                [418.0, 0.0, 32.0, 120.0],
+            ]),
+            bars(&[
+                [250.0, 0.0, 100.0, 700.0],
+                [150.0, 0.0, 300.0, 100.0],
+                [150.0, 604.0, 300.0, 100.0],
+                [150.0, 0.0, 40.0, 140.0],
+                [410.0, 0.0, 40.0, 140.0],
+            ]),
+        ),
+    ];
+    for (what, (id, params), regular, bold) in cases {
+        let mut s = font(2);
+        each(&mut s, |nth, layer| layer.shapes = [&regular, &bold][nth].iter().cloned().map(Shape::Path).collect());
+        let before = n(&s);
+        let (changed, skipped, reply) = every(&mut s, id, params.clone());
+        assert_eq!((changed, skipped), (vec!["m01".to_string()], vec![("m02".to_string(), "unsure".to_string())]), "{what}: {reply}");
+        assert_eq!(reply["matched"], json!([]), "{what}: {reply}");
+        assert!(n(&s).layers[1] == before.layers[1], "{what}");
+        assert!(!json!(n(&s).layers).to_string().contains(super::marks::KEY), "{what}");
     }
 }
 
