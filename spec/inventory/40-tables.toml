@@ -1085,7 +1085,7 @@ status = "docs"
 id = "compile.cmapConflict"
 area = "compile"
 milestone = "M2"
-summary = "One codepoint mapped to two different glyphs is an error that names the codepoint and both glyphs (write-fonts names their ids; GlyphCraft names the glyphs, checked in preflight); identical duplicate mappings are merged silently. One glyph may carry several codepoints."
+summary = "One codepoint mapped to two different glyphs is an error that names the codepoint and both glyphs (write-fonts names their ids; GlyphCraft names the glyphs, checked in preflight). In an export of several fonts only those that hold both glyphs are left out, listed in skipped with error true. Identical duplicate mappings are merged silently. One glyph may carry several codepoints."
 ref = "write-fonts src/tables/cmap.rs (CmapConflict)"
 status = "docs"
 
@@ -2017,6 +2017,19 @@ summary = "fontmake subsets an instance when it carries a Keep Glyphs parameter,
 ref = "fontmake USAGE.md (--subset / --no-subset)"
 status = "docs"
 notes = "Built in M12.42: font.compile's subset (CLI --subset, --no-subset; on by default). Off ignores Keep Glyphs and Remove Glyphs, as fontmake's --no-subset skips its subsetting step; the export flags and Export Glyphs still apply. GlyphCraft applies the lists in the export-parameter stage instead of subsetting the built font, so the subset switch on has the same effect as fontmake's default whether or not the lists are set."
+
+[[behavior]]
+id = "compile.rulesWithoutGlyphs"
+area = "compile"
+milestone = "M12"
+summary = "A font has only the glyphs its export flags, Export Glyphs, Keep Glyphs and Remove Glyphs leave, and the feature code loses what needs the others: the glyph leaves its classes (parallel classes lose the pair), a rule that needs it goes, and a lookup or feature left empty goes with what calls it. The source stays as it is. One warning before and after the export gives the number of rules and lists them. A name no glyph of the source has is one error, at its first place, and stops only the fonts whose code uses it."
+ref = "fontmake USAGE.md (--subset); fontTools subset (layout closure); fontc fontbe/src/features.rs; docs/spec/40-compile.md § 1.6"
+status = "inferred"
+notes = "R21, fault 44. `crates/fea/src/left_out.rs` rewrites the code before fea-rs reads it, for the export, its check and the Features area alike; `glyphcraft_features::left_out` tells it the glyphs and takes the rules out of the source for glyph.removeGlyph. Test of the shaping against the full font: `crates/engine/tests/engine/fewer_glyphs.rs`."
+guesses = [
+  "Glyphs that kept glyphs lead to by substitution are not added, as fontmake's subsetter adds them. Settled by exporting a font in the reference app with an f_i ligature that is not in Keep Glyphs, and looking for f_i in it.",
+  "A contextual rule whose lookups are all gone still keeps the later rules of its lookup from applying. Settled by the same export with such a rule before another one.",
+]
 
 [[behavior]]
 id = "compile.oracleComparison"

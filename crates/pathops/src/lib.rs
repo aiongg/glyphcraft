@@ -17,6 +17,7 @@
 //! | Add Extremes, Force Extremes | [`add_extremes`] |
 //! | Add Inflections | [`add_inflections`] |
 //! | Tidy up Paths | [`tidy_up`] |
+//! | Simplify Path | [`simplify()`] |
 //! | Open Corner, Reconnect Nodes | [`open_corners()`], [`reconnect_nodes`] |
 //! | Invisible open corners erased, open corners found | [`erase_invisible_corners`], [`erase_invisible_corners_in`], [`find_open_corners`] |
 //! | Cut with Line (the Knife) | [`cut_with_line`] |
@@ -25,6 +26,7 @@
 //! | Stroke outlines | [`stroke_outline`] |
 //! | Cubic segments as quadratic splines | [`make_quadratic`] |
 //! | A layer's shapes in order: strokes expanded, masks applied | [`composite`] |
+//! | Handles that follow moved nodes; the flaws a moved drawing got | [`weight::refit`], [`weight::flaws`] |
 //! | One operation on a worker thread with a time limit | [`run_with_time_limit`] |
 //!
 //! Every function works on one layer's contours and holds no state, so a caller can run one
@@ -41,6 +43,7 @@ pub mod corner_helpers;
 mod cursivy;
 mod cut;
 mod direction;
+mod erase;
 mod extremes;
 pub mod filters;
 pub mod geometry_helpers;
@@ -53,15 +56,19 @@ mod open_corners;
 mod quadratic;
 #[cfg(test)]
 mod reference_tests;
+mod simplify;
 pub mod stem_filters;
 pub mod stems;
 mod stroke;
 mod stroke_compatible;
+mod stroke_ends;
+mod stroke_redraw;
 mod stroker;
 pub mod tension;
 pub mod thickness;
 mod tidy;
 pub mod trace;
+pub mod weight;
 
 use std::fmt;
 
@@ -73,7 +80,8 @@ pub use contour_order::{MAX_ORDER_WORK, OrderContour, OrderRule, contour_order};
 pub use corner::{MAX_RECONNECT_NODES, Opened, Reconnection, open_corners, reconnect_nodes, reconnect_nodes_paired, reconnect_pairs};
 pub use cursivy::{CursivyOptions, cursivy};
 pub use cut::{Cuts, cut_at, cut_with_line, find_cuts};
-pub use direction::{Directed, MAX_NESTING_CONTOURS, correct_direction, shape_order, turned_inside};
+pub use direction::{Directed, MAX_NESTING_CONTOURS, correct_direction, outermost, shape_order, turned_inside};
+pub use erase::{ERASER_SIZES, Erased, EraserTip, MAX_ERASER_WAY, erase, eraser_area, eraser_step};
 pub use extremes::{
     ExtremesOptions, MAX_EXTREME_SHIFT, MIN_EXTREME_SEGMENT, NEAR_EXTREME_DEGREES, NEAR_EXTREME_DISTANCE, NEAR_EXTREME_SHARE, SHORT_EXTREME_SEGMENT,
     SHORT_EXTREME_SHARE, add_extremes,
@@ -87,11 +95,13 @@ pub use open_corners::{
     find_open_corners,
 };
 pub use quadratic::{QUADRATIC_TOLERANCE, contours_quadratic, make_quadratic};
+pub use simplify::{MAX_SIMPLIFY, simplify};
 pub use stroke::{
     Cap, CapAxis, Join, MAX_PEN_RATIO, MAX_STROKE_SEGMENTS, MAX_STROKE_WIDTH, MITER_LIMIT, STROKE_TOLERANCE, StrokeStyle, position_from_stored,
     position_to_stored, stroke_outline,
 };
 pub use stroke_compatible::{MAX_SPLITS, MAX_STROKE_SOURCE_SEGMENTS, MAX_STROKE_SOURCES, StrokeSource, stroke_outlines_compatible};
+pub use stroke_redraw::redraw_stroke;
 pub use tidy::{MAX_STRAIGHTEN, TIDY_TOLERANCE, tidy_up, tidy_up_straightening};
 
 /// Largest coordinate magnitude, in font units, an operation accepts. Equal to the model's limit.

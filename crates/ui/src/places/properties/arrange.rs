@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Rect, Ui, pos2, vec2};
+use glyphcraft_engine::cmd::transform::moved_as_one;
 use glyphcraft_model::{LayerParts, Path, Shape};
 use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
@@ -30,6 +31,9 @@ craft::ui::words! {
         y: "glyphcraftArrange.y" = "Vertical position";
         width: "glyphcraftArrange.width" = "Width";
         height: "glyphcraftArrange.height" = "Height";
+        /// Under the name of a field: what one can type beside a number.
+        moves_by: "glyphcraftArrange.movesBy" = "+10 moves it by 10, +-10 moves it back by 10";
+        grows_by: "glyphcraftArrange.growsBy" = "+10 or -10 changes it by 10, 105% makes it larger by 5%";
         keep: "glyphcraftArrange.keep" = "Keep proportions";
         /// The steps in the history.
         moved: "glyphcraftArrange.moved" = "Move";
@@ -41,6 +45,9 @@ craft::ui::words! {
         align_top: "glyphcraftArrange.alignTop" = "Align Top";
         align_down: "glyphcraftArrange.alignDown" = "Align Vertical Centers";
         align_bottom: "glyphcraftArrange.alignBottom" = "Align Bottom";
+        distribute: "glyphcraftArrange.distribute" = "Distribute";
+        distribute_across: "glyphcraftArrange.distributeAcross" = "Distribute Horizontally";
+        distribute_down: "glyphcraftArrange.distributeDown" = "Distribute Vertically";
         pathfinder: "glyphcraftArrange.pathfinder" = "Pathfinder";
         unite: "glyphcraftArrange.unite" = "Unite";
         subtract: "glyphcraftArrange.subtract" = "Subtract";
@@ -51,6 +58,8 @@ craft::ui::words! {
 
 /// The largest side a field gives.
 const LARGEST: f64 = 100_000.0;
+/// Of more shapes than this it is not looked at each pass which lie in which: Align finds that when it is pressed.
+const MOST_GROUPED: usize = 200;
 
 /// What Align brings things to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -175,7 +184,7 @@ pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
     let mut turned: Option<(&str, Turn<CommandRef>)> = None;
     for (axis, (rect, letter, name, key)) in [(rooms.x, "X", &words.x, "x"), (rooms.y, "Y", &words.y, "y")].into_iter().enumerate() {
         let now = frame.as_ref().and_then(|frame| frame.at.get(axis).copied().flatten());
-        let turn = Number::new(name.as_str(), now).letter(letter).off(frame.is_none()).show(ui, rect);
+        let turn = Number::new(name.as_str(), now).letter(letter).relative(words.moves_by.as_str()).off(frame.is_none()).show(ui, rect);
         if let (Some(turn), Some(frame)) = (turn, &frame) {
             let off = frame.off.get(axis).copied().unwrap_or(0.0);
             let command = |to: f64| {
@@ -189,7 +198,8 @@ pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
     {
         let now = frame.as_ref().and_then(|frame| frame.size.get(axis).copied().flatten());
         let least = if frame.as_ref().is_some_and(|frame| frame.flat) { 0.0 } else { 0.1 };
-        let turn = Number::new(name.as_str(), now).letter(letter).range(least..=LARGEST).off(now.is_none()).show(ui, rect);
+        let turn =
+            Number::new(name.as_str(), now).letter(letter).relative(words.grows_by.as_str()).range(least..=LARGEST).off(now.is_none()).show(ui, rect);
         if let (Some(turn), Some(frame)) = (turn, &frame) {
             let command = |to: f64| {
                 let extra = json!({ key: to, "lock": locked, "referencePoint": reference });
@@ -234,14 +244,18 @@ pub fn icons(ui: &mut Ui, all: &[Option<(Icon, &str, bool)>]) -> Option<usize> {
     pressed
 }
 
-/// How many things Align and Distribute have to do with: every component, every path that is selected whole, and the
-/// other nodes and handles one by one. Without a selection, everything that is drawn.
-pub fn things(hand: &Hand) -> usize {
+/// How many things Align and Distribute have to do with: every component, every shape of which a path is selected whole, with
+/// what lies in it ([`moved_as_one`]), and the other nodes and handles one by one. Without a selection, everything that is
+/// drawn.
+pub fn things(hand: &Hand, to: To) -> usize {
     let Some(layer) = hand.layer() else { return 0 };
     let parts = layer.parts(hand.side);
     let selection = &hand.selection;
+    let wholes = |picked: &BTreeSet<usize>, free: bool| {
+        if picked.len() > MOST_GROUPED { picked.iter().map(|shape| BTreeSet::from([*shape])).collect() } else { moved_as_one(parts, picked, free) }
+    };
     if !drawn(selection) {
-        return parts.shapes.len();
+        return wholes(&(0..parts.shapes.len()).collect(), false).len();
     }
     let mut nodes: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     for &(shape, node) in &selection.points {
@@ -250,15 +264,29 @@ pub fn things(hand: &Hand) -> usize {
         }
     }
     let alone = nodes.len() == 1 && selection.shapes.is_empty();
-    let of_paths = nodes.iter().filter_map(|(shape, nodes)| Some(in_path(parts.path(*shape)?, nodes, alone))).sum::<usize>();
-    selection.shapes.len().saturating_add(of_paths)
+    let mut picked: BTreeSet<usize> = selection.shapes.iter().copied().collect();
+    let mut single = Vec::new();
+    for (shape, nodes) in &nodes {
+        let Some(path) = parts.path(*shape) else { continue };
+        match in_path(path, nodes, alone) {
+            Some(count) => single.push((*shape, count)),
+            None => {
+                picked.insert(*shape);
+            }
+        }
+    }
+    let wholes = wholes(&picked, to == To::Selection && single.is_empty());
+    let moves_along = |shape: &usize| wholes.iter().any(|whole| whole.contains(shape));
+    let single: usize = single.iter().filter(|(shape, _)| !moves_along(shape)).map(|(_, count)| count).sum();
+    wholes.len().saturating_add(single)
 }
 
-/// [`things`] of the nodes `nodes` of `path`. The two ends of a line that is selected `alone` line up with each other.
-fn in_path(path: &Path, nodes: &BTreeSet<usize>, alone: bool) -> usize {
+/// [`things`] of the nodes `nodes` of `path`; `None` when they are the whole path. The two ends of a line that is selected
+/// `alone` line up with each other.
+fn in_path(path: &Path, nodes: &BTreeSet<usize>, alone: bool) -> Option<usize> {
     let on: BTreeSet<usize> = path.nodes.iter().enumerate().filter(|(_, node)| node.on_curve()).map(|(nth, _)| nth).collect();
     if on.is_subset(nodes) && !(alone && !path.closed && on.len() == 2) {
-        return 1;
+        return None;
     }
     // A handle goes with its node when that is selected too.
     let last = path.nodes.len().saturating_sub(1);
@@ -268,14 +296,14 @@ fn in_path(path: &Path, nodes: &BTreeSet<usize>, alone: bool) -> usize {
         let after = if **nth >= last { 0 } else { **nth + 1 };
         on.contains(*nth) || !(held(before) || held(after))
     };
-    nodes.iter().filter(free).count()
+    Some(nodes.iter().filter(free).count())
 }
 
 /// The row of Align. A press brings the things to an edge or the middle of `to`.
 pub fn align(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>, to: To) {
     let words = Env::of(ui).words::<ArrangeWords>();
     let least = if to == To::Selection { 2 } else { 1 };
-    let off = hand.map_or(0, things) < least;
+    let off = hand.map_or(0, |hand| things(hand, to)) < least;
     let all = [
         Some((Icon::AlignLeft, &words.align_left, "transform.alignLeft")),
         Some((Icon::AlignAcross, &words.align_across, "transform.alignCenterHorizontal")),
@@ -290,6 +318,22 @@ pub fn align(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>, to: To) {
     if let (Some(id), Some(hand)) = (id, hand) {
         let address = reach(hand, cx, false);
         cx.run(id, with(&address, &json!({ "to": to.name() })));
+    }
+}
+
+/// The two buttons of Distribute. A press makes the distances between the things equal, or as large as `distance`.
+pub fn distribute(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>, distance: Option<f64>) {
+    let words = Env::of(ui).words::<ArrangeWords>();
+    let least = if distance.is_some() { 2 } else { 3 };
+    let off = hand.map_or(0, |hand| things(hand, To::Selection)) < least;
+    let all = [Some((Icon::DistributeH, words.distribute_across.as_str(), off)), Some((Icon::DistributeV, words.distribute_down.as_str(), off))];
+    if let (Some(nth), Some(hand)) = (icons(ui, &all), hand) {
+        let mut extra = json!({ "axis": if nth == 0 { "horizontal" } else { "vertical" } });
+        if let (Some(distance), Some(extra)) = (distance, extra.as_object_mut()) {
+            extra.insert("gap".into(), json!(distance));
+        }
+        let address = reach(hand, cx, false);
+        cx.run("transform.distribute", with(&address, &extra));
     }
 }
 

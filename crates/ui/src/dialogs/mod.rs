@@ -59,6 +59,7 @@ pub mod guide_scope;
 mod hint_tools;
 mod host;
 pub mod import;
+pub mod import_outlines;
 pub mod interp;
 pub mod kerning_audit;
 pub mod kerning_batch;
@@ -94,6 +95,7 @@ pub mod settings_shortcuts;
 pub mod settings_text;
 pub mod shape_order;
 pub mod sidebar_filters;
+mod simplify;
 pub mod smart_settings;
 pub mod spec;
 pub mod start_window;
@@ -148,6 +150,7 @@ pub const MODULES: &[Module] = &[
     smart_settings::run,
     sample_strings::run_dialog,
     find_glyphs::run_dialog,
+    import_outlines::run,
     external_changes::run,
     extension_manager::run,
     axis_mappings::run_dialog,
@@ -285,6 +288,9 @@ fn filter_entry(command: &str) -> Option<Value> {
 pub(crate) mod closing_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+pub(crate) mod whole_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]

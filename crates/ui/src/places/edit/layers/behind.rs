@@ -1,6 +1,6 @@
 //! What stands behind the glyph only to look at: glyphs of this font, of another open one or of a font file, chosen
 //! styles, the glyph as saved, and kept versions. A glyph named stays when one goes to the next one; the rest follow the
-//! glyph one holds.
+//! glyph one holds. What was put behind in a font belongs to that font ([`Behind::show_font`]).
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -8,24 +8,26 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{BezPath, PathEl, Point};
 use egui::{Color32, Painter, Stroke};
 use glyphcraft_engine::cmd::stroke::shown_layer_outline;
-use glyphcraft_model::Font;
-use serde_json::{Value, json};
+use glyphcraft_model::{Font, Layer, LayerSide};
+use serde_json::{Map, Value, json};
 
 use super::SAVED;
 use crate::canvas::camera::Camera;
 use crate::places::PlaceCx;
 use crate::places::edit::drawing::stems;
+use crate::places::frame::work;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::order::Flow;
-use crate::places::shared::store::Drawn;
+use crate::places::shared::store::{Drawn, WeightKey};
 use crate::places::tokens::Look;
 use crate::shell::reference_font::Reference;
 
-/// Most things listed behind, outlines kept, font files read, and other fonts offered.
+/// Most things listed behind, outlines kept, and other fonts offered.
 const ENTRIES: usize = 16;
 const KEPT: usize = 256;
-const FILES: usize = 8;
 pub(super) const FONTS: usize = 8;
+/// Most fonts that do not show whose things behind are kept.
+const AWAY: usize = 32;
 /// Heights a shape is compared at, letters compared, and letters suggested.
 const HEIGHTS: usize = 12;
 const COMPARED: usize = 500;
@@ -89,7 +91,16 @@ struct Kept {
     font: Arc<Font>,
     letter: Arc<str>,
     layer: String,
+    side: LayerSide,
     drawn: Rc<Drawn>,
+}
+
+/// What stands behind in a font that does not show.
+struct Away {
+    /// Its number while it is open: one that is closed is known by its file.
+    font: Option<u64>,
+    file: Option<String>,
+    entries: Vec<Entry>,
 }
 
 /// An outline behind the letter.
@@ -114,15 +125,21 @@ impl Thing {
     }
 }
 
-/// The glyphs that look like a glyph on the left, on the right and in width, after the font and that glyph.
-type AlikeFor = (Arc<Font>, Arc<str>, Alike);
+/// The glyphs that look like a glyph on the left, on the right and in width, after the font, the weight and that glyph.
+type AlikeFor = (Arc<Font>, WeightKey, Arc<str>, Alike);
 
 /// Glyphs with the same left side, the same right side and the same width.
 pub(super) type Alike = [Vec<Arc<str>>; 3];
 
 #[derive(Default)]
 pub struct Behind {
+    /// What stands behind in the font that shows.
     pub(super) entries: Vec<Entry>,
+    /// The font that shows, and its file.
+    font: Option<u64>,
+    file: Option<String>,
+    /// The other fonts, the one that showed last at the end.
+    away: Vec<Away>,
     /// Versions shown behind, by layer, the last one that was turned on at the end; [`SAVED`] is the letter in the file.
     compare: Vec<String>,
     kept: Vec<Kept>,
@@ -202,6 +219,11 @@ fn outline_lines(path: &BezPath, mut each: impl FnMut((f64, f64), (f64, f64))) {
     });
 }
 
+/// The name of the file at `path`.
+pub(super) fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or_default()
+}
+
 impl Behind {
     /// What goes with the letter one left.
     pub fn leave(&mut self) {
@@ -224,9 +246,64 @@ impl Behind {
         }
     }
 
+    /// The font `id` with the file `file` shows from here on, with what was put behind in it; what was put behind in another
+    /// one goes with that one. `open` gives the fonts that are open. Whether another font showed before.
+    pub(super) fn show_font(&mut self, id: u64, file: Option<&str>, open: impl FnOnce() -> Vec<u64>) -> bool {
+        if self.font == Some(id) {
+            if self.file.as_deref() != file {
+                self.file = file.map(str::to_string);
+            }
+            return false;
+        }
+        let entries = std::mem::take(&mut self.entries);
+        let before = self.file.take();
+        if let Some(font) = self.font.replace(id)
+            && !entries.is_empty()
+        {
+            self.away.push(Away { font: Some(font), file: before, entries });
+        }
+        self.file = file.map(str::to_string);
+        let open = open();
+        for away in &mut self.away {
+            away.font = away.font.filter(|font| open.contains(font));
+        }
+        self.away.retain(|away| away.font.is_some() || away.file.is_some());
+        let same_file = |away: &Away| away.font.is_none() && away.file.as_deref() == file;
+        let mine = self.away.iter().position(|away| away.font == Some(id)).or_else(|| self.away.iter().rposition(same_file));
+        if let Some(at) = mine {
+            self.entries = self.away.remove(at).entries;
+        }
+        if self.away.len() > AWAY {
+            self.away.remove(0);
+        }
+        true
+    }
+
+    /// What stands behind in each font by its file, the fonts that showed last as far as there is room. A font without a file
+    /// could not be known again.
     pub fn save(&self) -> Value {
+        let here = self.file.as_deref().map(|file| (file, &self.entries));
+        let away = self.away.iter().rev().filter_map(|away| Some((away.file.as_deref()?, &away.entries)));
+        let mut room = work::BEHIND.saturating_sub(2);
+        let mut fonts = Map::new();
+        for (file, entries) in here.into_iter().chain(away.filter(|(file, _)| self.file.as_deref() != Some(*file))) {
+            let list = Behind::kept(entries);
+            if list.as_array().is_none_or(Vec::is_empty) || fonts.contains_key(file) {
+                continue;
+            }
+            // The colon and the comma.
+            let takes = work::written(file) + work::size(&list) + 2;
+            if takes <= room || fonts.is_empty() {
+                room = room.saturating_sub(takes);
+                fonts.insert(file.to_string(), list);
+            }
+        }
+        Value::Object(fonts)
+    }
+
+    fn kept(entries: &[Entry]) -> Value {
         // An open font is told by a number that means nothing next time.
-        let kept = self.entries.iter().filter_map(|e| {
+        let kept = entries.iter().filter_map(|e| {
             let from = match &e.from {
                 Source::Here => json!("here"),
                 Source::Style(name) => json!({ "style": &**name }),
@@ -239,7 +316,19 @@ impl Behind {
         Value::Array(kept.collect())
     }
 
+    /// Takes back what [`Behind::save`] gave.
     pub fn restore(&mut self, state: &Value) {
+        self.away.retain(|away| away.file.is_none());
+        let fonts = state.as_object().into_iter().flatten();
+        let read = |(file, list): (&String, &Value)| Away { font: None, file: Some(file.clone()), entries: Behind::read(list) };
+        self.away.extend(fonts.map(read).filter(|away| !away.entries.is_empty()).take(AWAY));
+        if self.file.is_some() {
+            let mine = self.away.iter().position(|away| away.file == self.file);
+            self.entries = mine.map(|at| self.away.remove(at).entries).unwrap_or_default();
+        }
+    }
+
+    fn read(list: &Value) -> Vec<Entry> {
         let read = |v: &Value| {
             let from = v.get("from")?;
             let from = match from.as_str() {
@@ -263,37 +352,58 @@ impl Behind {
                 opacity: v.get("opacity").and_then(Value::as_f64).filter(|n| n.is_finite()).unwrap_or(OPACITY).clamp(0.0, 100.0),
             })
         };
-        self.entries = state.as_array().map(|all| all.iter().filter_map(read).take(ENTRIES).collect()).unwrap_or_default();
+        list.as_array().map(|all| all.iter().filter_map(read).take(ENTRIES).collect()).unwrap_or_default()
     }
 
     /// The letter `letter` of `font` as its layer `layer` has it.
     pub fn outline(&mut self, font: &Arc<Font>, letter: &str, layer: &str) -> Option<Rc<Drawn>> {
-        let same = |k: &&Kept| Arc::ptr_eq(&k.font, font) && *k.letter == *letter && k.layer == layer;
+        self.outline_of(font, letter, layer, LayerSide::Foreground)
+    }
+
+    /// The outline in the background of the layer `layer`; `None` when it has none.
+    pub(super) fn sketch(&mut self, font: &Arc<Font>, letter: &str, layer: &str) -> Option<Rc<Drawn>> {
+        self.outline_of(font, letter, layer, LayerSide::Background)
+    }
+
+    fn outline_of(&mut self, font: &Arc<Font>, letter: &str, layer: &str, side: LayerSide) -> Option<Rc<Drawn>> {
+        let same = |k: &&Kept| Arc::ptr_eq(&k.font, font) && *k.letter == *letter && k.layer == layer && k.side == side;
         if let Some(kept) = self.kept.iter().find(same) {
             return Some(Rc::clone(&kept.drawn));
         }
         let glyph = font.glyph(letter)?;
         let from = glyph.layers.iter().find(|l| l.id == layer)?;
-        let drawn = Rc::new(Drawn::new(shown_layer_outline(font, glyph, from).ok()?, from.width));
+        let outline = match side {
+            LayerSide::Foreground => shown_layer_outline(font, glyph, from),
+            LayerSide::Background => {
+                let shapes = from.info.background.as_ref().map(|b| b.shapes.clone()).filter(|shapes| !shapes.is_empty())?;
+                shown_layer_outline(font, glyph, &Layer { shapes, ..Layer::new(from.master.clone(), from.width) })
+            }
+        };
+        let drawn = Rc::new(Drawn::new(outline.ok()?, from.width));
         if self.kept.len() >= KEPT {
             self.kept.drain(..KEPT / 2);
         }
-        self.kept.push(Kept { font: Arc::clone(font), letter: letter.into(), layer: layer.to_string(), drawn: Rc::clone(&drawn) });
+        self.kept.push(Kept { font: Arc::clone(font), letter: letter.into(), layer: layer.to_string(), side, drawn: Rc::clone(&drawn) });
         Some(drawn)
     }
 
-    /// Reads the font file at `path` again if it could not be read before.
+    /// The font file at `path`, read once: every pass asks for the files of all [`ENTRIES`].
     pub(super) fn file(&mut self, path: &Arc<str>) -> Option<Arc<Font>> {
-        self.files.retain(|(p, font)| p != path || font.is_some());
         if let Some((_, font)) = self.files.iter().find(|(p, _)| p == path) {
             return font.clone();
         }
         let font = Reference::read(path).ok().map(|r| Arc::new(r.font));
-        if self.files.len() >= FILES {
-            self.files.remove(0);
+        if self.files.len() >= ENTRIES {
+            let entries = &self.entries;
+            self.files.retain(|(p, _)| entries.iter().any(|e| matches!(&e.from, Source::File(listed) if listed == p)));
         }
         self.files.push((Arc::clone(path), font.clone()));
         font
+    }
+
+    /// The files that could not be read are tried again: they may be there now.
+    pub(super) fn reread(&mut self) {
+        self.files.retain(|(_, font)| font.is_some());
     }
 
     /// The outline of `entry`, its scale against the held letter's em, and the letter's name.
@@ -342,7 +452,13 @@ impl Behind {
         for entry in self.entries.clone().into_iter().filter(|e| e.on) {
             // A letter behind itself would only hide the drawing.
             let same = entry.letter.as_ref().is_none_or(|letter| *letter == held);
-            if same && (entry.from == Source::Here || matches!(&entry.from, Source::Style(name) if **name == *style)) {
+            let here = match &entry.from {
+                Source::Here => true,
+                Source::Open(id) => *id == cx.view.doc.id,
+                Source::Style(name) => **name == *style,
+                Source::Saved | Source::File(_) => false,
+            };
+            if same && here {
                 continue;
             }
             let Ok((drawn, ratio, _)) = self.resolve(cx, &entry) else { continue };
@@ -395,14 +511,16 @@ impl Behind {
     pub(super) fn similar(&mut self, cx: &PlaceCx<'_>) -> Alike {
         let doc = &cx.view.doc;
         let held = &cx.focus.glyph;
-        if let Some((font, name, alike)) = &self.similar
+        // In a weight that is drawn: between two of them the outlines come a pass later.
+        let view = cx.view.at(doc.start);
+        let weight = view.key();
+        if let Some((font, at, name, alike)) = &self.similar
             && Arc::ptr_eq(font, &doc.font)
+            && *at == weight
             && name == held
         {
             return alike.clone();
         }
-        // In a weight that is drawn: between two of them the outlines come a pass later.
-        let view = cx.view.at(doc.start);
         let em = view.em();
         let mut found: [Vec<(f64, Arc<str>)>; 3] = Default::default();
         if let Some(own) = shape(&view.get(held), em)
@@ -426,7 +544,7 @@ impl Behind {
             list.sort_by(|a, b| a.0.total_cmp(&b.0));
             list.into_iter().take(SUGGESTED).map(|(_, n)| n).collect::<Vec<_>>()
         });
-        self.similar = Some((Arc::clone(&doc.font), Arc::clone(held), alike.clone()));
+        self.similar = Some((Arc::clone(&doc.font), weight, Arc::clone(held), alike.clone()));
         alike
     }
 }

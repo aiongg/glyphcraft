@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use craft_ext::ui::runtime::shown::passes;
 use egui::style::ScrollAnimation;
-use egui::{Rect, Response, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Key, Rect, Response, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::super::Kern;
 use super::super::panel::{over_foot, room};
@@ -241,8 +241,19 @@ impl Page {
         let (line, side) = (ui.available_rect_before_wrap(), part::slot());
         let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
         let (left, right) = (line.left() + part::S, line.right() - part::S - side);
-        let begins = IconButton::new(Icon::Plus, words.new_group.as_str()).show(ui, square(left));
-        self.begin(ui, &begins, all, cx, words);
+        // With glyphs selected in the large view it makes the group of those at once.
+        let selected = if self.open { self.glyphs.len() } else { 0 };
+        let name = match selected {
+            0 => words.new_group.as_str().to_string(),
+            1 => words.new_group_with_one.as_str().to_string(),
+            count => super::super::fill(words.new_group_with.as_str(), "count", &count.to_string()),
+        };
+        let begins = IconButton::new(Icon::Plus, &name).show(ui, square(left));
+        if selected == 0 {
+            self.begin(ui, &begins, all, cx, words);
+        } else if begins.clicked() {
+            self.put_selected(&Pick::New, cx, words);
+        }
         let shapes = IconButton::new(Icon::Similar, words.from_shapes.as_str()).show(ui, square(left + side)).clicked();
         let joins = IconButton::new(Icon::Join, words.join.as_str()).off(self.chosen.len() != 2).show(ui, square(right - side)).clicked();
         let trash = IconButton::new(Icon::Trash, words.delete.as_str()).key("Del").off(self.chosen.is_empty());
@@ -251,17 +262,28 @@ impl Page {
         act.or(deletes.then_some(Act::Delete))
     }
 
-    /// The popover of New Group: the glyph it begins with, one without a group until another one is searched.
+    /// The popover of New Group: the glyph it begins with, one without a group until another one is searched. It stays
+    /// open, and the next glyphs go into the group it made.
     fn begin(&mut self, ui: &mut Ui, opener: &Response, all: &Both, cx: &mut PlaceCx<'_>, words: &GroupWords) {
         let mut search = std::mem::take(&mut self.beginning);
         let there = all.of(self.side);
-        let free = |name: &str, find: &str| !find.is_empty() || there.of(name).is_none();
-        let name = words.new_group.as_str();
-        let picked = choose_glyph(ui, opener, (name, words.first_glyph.as_str()), &mut search, free, cx, words);
+        let into = self.group(all).filter(|_| self.growing);
+        let of = |name: &str| there.of(name).and_then(|nth| there.groups.get(nth));
+        let free = |name: &str, find: &str| match into {
+            Some(into) => of(name).is_none_or(|group| group.name != into.name),
+            None => !find.is_empty() || there.of(name).is_none(),
+        };
+        let into = into.map(|group| Pick::Into(group.name.clone()));
+        let title = if into.is_some() { "" } else { words.first_glyph.as_str() };
+        let picked = choose_glyph(ui, opener, (words.new_group.as_str(), title), &mut search, free, cx, words);
         self.beginning = search;
-        if let Some(glyph) = picked {
-            panel::shut(ui, opener);
-            self.put_along(&[glyph], &Pick::New, cx, words);
+        match picked {
+            None => self.growing = false,
+            Some(Some(glyph)) => {
+                self.put_along(&[glyph], into.as_ref().unwrap_or(&Pick::New), cx, words);
+                self.growing = true;
+            }
+            Some(None) => {}
         }
     }
 
@@ -275,7 +297,7 @@ impl Page {
         let picked = choose_glyph(ui, opener, (words.add_glyph.as_str(), ""), &mut search, other, cx, words);
         let into = into.map(|group| Pick::Into(group.name.clone()));
         self.adding = search;
-        if let (Some(glyph), Some(into)) = (picked, into) {
+        if let (Some(Some(glyph)), Some(into)) = (picked, into) {
             self.put_along(&[glyph], &into, cx, words);
         }
     }
@@ -295,7 +317,7 @@ fn frame(ui: &Ui, response: &Response, on: bool) {
 }
 
 /// The popover called `name` with `title` over a search and the glyphs `fits` lets through, by their names and what is
-/// searched.
+/// searched. `None` while it is closed; what was chosen while it is open.
 fn choose_glyph(
     ui: &mut Ui,
     opener: &Response,
@@ -304,7 +326,7 @@ fn choose_glyph(
     fits: impl Fn(&str, &str) -> bool,
     cx: &PlaceCx<'_>,
     words: &GroupWords,
-) -> Option<Arc<str>> {
+) -> Option<Option<Arc<str>>> {
     let id = opener.id.with("find glyph");
     let doc = &cx.view.doc;
     let (text, held) = search;
@@ -312,8 +334,11 @@ fn choose_glyph(
         if !title.is_empty() {
             panel::over_list(ui, title, "");
         }
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
         let rect = panel::one(ui);
         *held |= kit::find(ui, rect, id, words.find_glyph.as_str(), text, !*held).has_focus;
+        // Enter leaves the field, which takes the keyboard again.
+        *held &= !enter;
         let find = text.trim();
         let entries = &doc.order.entries;
         let found: Vec<Arc<str>> = if find.is_empty() {
@@ -327,13 +352,18 @@ fn choose_glyph(
         if found.is_empty() {
             panel::empty(ui, words.no_results.as_str());
         }
-        match Strip::new("glyphs to choose", &found).wrap().show(ui, &cx.view, cx.ink) {
+        // The first match is marked, and Enter takes it: the glyph called as searched, else the first of those found.
+        let first = (!find.is_empty()).then(|| found.iter().find(|name| &***name == find).or(found.first())).flatten();
+        let marked = first.map_or(&[][..], std::slice::from_ref);
+        let pressed = match Strip::new("glyphs to choose", &found).held(marked).wrap().show(ui, &cx.view, cx.ink) {
             Some(StripPick::Glyph(name)) => Some(name),
             _ => None,
-        }
+        };
+        pressed.or_else(|| first.filter(|_| enter).cloned())
     });
-    if picked.is_none() {
+    // A box that stays open is empty for the next search, and takes the keyboard again.
+    if !matches!(picked, Some(None)) {
         *search = (String::new(), false);
     }
-    picked.flatten()
+    picked
 }

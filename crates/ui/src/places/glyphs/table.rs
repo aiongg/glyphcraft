@@ -23,12 +23,14 @@ use super::menu::parts_of;
 use super::pane::{DIRECTIONS, KindOf};
 use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
+use crate::places::edit::missing;
 use crate::places::kit::{self, Icon, icon, number, press, say};
-use crate::places::properties::p02_glyph::{facts::Taken, hex};
+use crate::places::properties::p02_glyph::{facts::Taken, hex, shown_codes};
 use crate::places::shared::cell::{Cell, pale, stand, stands};
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Order;
+use crate::places::shared::store::WeightKey;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// The height of the head at the text size of Compact.
@@ -233,6 +235,8 @@ pub struct Extra<'a> {
     pub kinds: &'a LetterWords,
     /// The letters with a side that no longer agrees with what it follows.
     pub stale: &'a HashSet<Arc<str>>,
+    /// The letters whose masters don't match.
+    pub unmatched: &'a HashSet<Arc<str>>,
 }
 
 /// The state of the table.
@@ -242,7 +246,7 @@ pub struct Table {
     sort: Option<(Col, bool)>,
     /// Where each letter stands in that order, and what it was made for.
     ranks: Rc<HashMap<Arc<str>, usize>>,
-    ranked: Option<(Rc<Order>, Col, bool)>,
+    ranked: Option<(Rc<Order>, WeightKey, Col, bool)>,
     /// Counts the orders made.
     pub turn: u64,
     /// The column of the cell one stands on; the row is the letter one holds.
@@ -297,7 +301,7 @@ fn text(col: Col, glyph: &Glyph, props: Option<&GlyphProps>, words: &GlyphsWords
     let info = &glyph.info;
     match col {
         Col::Name => glyph.name.clone(),
-        Col::Code => hex(&glyph.unicodes),
+        Col::Code => hex(&shown_codes(&glyph.unicodes)),
         Col::LeftGroup => text_of(glyph.kern_groups.left.as_ref()),
         Col::RightGroup => text_of(glyph.kern_groups.right.as_ref()),
         Col::TopGroup => text_of(glyph.kern_groups.top.as_ref()),
@@ -366,7 +370,8 @@ impl Table {
             return;
         };
         let order = Rc::clone(&cx.view.doc.order);
-        if self.ranked.as_ref().is_some_and(|(o, c, u)| Rc::ptr_eq(o, &order) && (*c, *u) == (col, up)) {
+        let weight = cx.view.key();
+        if self.ranked.as_ref().is_some_and(|(o, w, c, u)| Rc::ptr_eq(o, &order) && *w == weight && (*c, *u) == (col, up)) {
             return;
         }
         let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
@@ -380,7 +385,7 @@ impl Table {
         };
         let names = listed.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
         self.ranks = Rc::new(names.enumerate().map(|(i, n)| (Arc::from(n), i)).collect());
-        self.ranked = Some((order, col, up));
+        self.ranked = Some((order, weight, col, up));
         self.turn += 1;
     }
 
@@ -565,6 +570,14 @@ impl Table {
                         icon::paint(ui.painter(), at, Icon::Chain, side, look.warn);
                         rest.max.x = at.left();
                     }
+                    if extra.unmatched.contains(item.name()) {
+                        let side = size::icon();
+                        let at = Rect::from_center_size(pos2(rest.right() - side, cell.center().y), vec2(side, side));
+                        icon::paint(ui.painter(), at, Icon::Warning, side, look.warn);
+                        let sign = ui.interact(at, ui.scope_id().with(("unmatched", i)), Sense::hover());
+                        let _ = missing::tell(ui, sign, &cx.view.doc.font, item.name());
+                        rest.max.x = at.left();
+                    }
                     write_in(ui, rest, &shown, font(size::TEXT), look.text, false);
                 }
                 _ => {
@@ -577,7 +590,7 @@ impl Table {
                     if matches!(col, Col::LeftGroup | Col::RightGroup) && font_now.glyph(&shown).is_some() && stands(&cx.view, &shown) {
                         let inside = ui.painter().with_clip_rect(ui.clip_rect().intersect(cell));
                         let place = Rect::from_min_size(pos2(cell.left() + gap::XS, cell.top()), vec2(GLYPH, cell.height()));
-                        small(&inside, cx, &shown, place, look.ink);
+                        small(&inside, cx, &shown, place, look, look.ink);
                         response.clone().on_hover_text(&shown);
                     } else {
                         write_in(ui, cell, &shown, font(size::TEXT), colour, col.number());
@@ -644,12 +657,15 @@ fn write_in(ui: &Ui, cell: Rect, words: &str, face: egui::FontId, colour: egui::
     let inner = cell.shrink2(vec2(gap::S, 0.0));
     let galley = kit::text::lay_in(ui.painter(), words, face, colour, inner.width());
     let (anchor, at) = if at_end { (Align2::RIGHT_CENTER, inner.right_center()) } else { (Align2::LEFT_CENTER, inner.left_center()) };
-    ui.painter().galley(anchor.anchor_size(at, galley.size()).min, galley, colour);
+    let text = anchor.anchor_size(at, galley.size());
+    kit::tell_cut(ui, text, &galley, words);
+    ui.painter().galley(text.min, galley, colour);
 }
 
-/// The glyph `name` in the middle of `cell`, at the size of the table.
-fn small(painter: &Painter, cx: &PlaceCx<'_>, name: &str, cell: Rect, colour: Color32) {
-    let drawn = cx.view.get(name);
+/// The glyph `name` in the middle of `cell`, at the size of the table; pale where another weight stands in.
+fn small(painter: &Painter, cx: &PlaceCx<'_>, name: &str, cell: Rect, look: &Look, colour: Color32) {
+    let (drawn, instead) = cx.view.shown(name);
+    let colour = if instead.is_some() { look.pale } else { colour };
     let scale = GLYPH / (cx.view.em() as f32).max(1.0);
     let base = cell.center().y + GLYPH * 0.35;
     let (at, scale) = stand(&drawn, Cell { room: cell, base, scale }, 1.0);
@@ -665,7 +681,7 @@ fn picture(ui: &Ui, cx: &PlaceCx<'_>, cell: Rect, item: &Item, style: &Style, ex
             let inside = ui.painter().with_clip_rect(ui.clip_rect().intersect(cell));
             if stands(&cx.view, name) {
                 let room = cell.shrink2(vec2(gap::S / 2.0, 1.0));
-                small(&inside, cx, name, room, if exports { look.ink } else { look.between });
+                small(&inside, cx, name, room, look, if exports { look.ink } else { look.between });
             } else {
                 pale(&inside, look, &cx.view, name, cell.shrink(2.0));
             }

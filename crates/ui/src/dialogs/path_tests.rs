@@ -151,6 +151,22 @@ fn each_stem_filter_dialog_gives_its_commands_font() {
     );
 }
 
+#[test]
+fn simplify_path_gives_its_commands_font() {
+    // A stem whose round top has more nodes than it needs.
+    let app = || {
+        let mut app = drawn("A", &[]);
+        let on = |x: i32, y: i32, kind: &str| json!({"x": x, "y": y, "type": kind, "smooth": kind == "curve"});
+        let off = |x: i32, y: i32| json!({"x": x, "y": y, "type": "offcurve"});
+        let mut nodes = vec![on(0, 0, "line"), on(100, 0, "line"), on(100, 300, "line")];
+        nodes.extend([off(100, 314), off(94, 327), on(85, 335, "curve"), off(76, 344), off(64, 350), on(50, 350, "curve")]);
+        nodes.extend([off(36, 350), off(24, 344), on(15, 335, "curve"), off(6, 327), off(0, 314), on(0, 300, "curve")]);
+        app.session.execute("path.addPath", &json!({"glyph": "A", "nodes": nodes})).unwrap();
+        app
+    };
+    same_as_command(app, "dialog.simplifyPath", json!({"smoothing": 80}), "path.simplify", json!({"glyph": "A", "smoothing": 80}));
+}
+
 fn dotted() -> GlyphCraftApp {
     let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     let square = |x: i32, y: i32| -> Vec<Value> {

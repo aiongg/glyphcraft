@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use unicode_normalization::UnicodeNormalization as _;
 
-use super::known::Known;
+use super::known::{Known, part_of};
 use super::{for_marks, stem};
 use crate::places::shared::order::Kind;
 use crate::places::shared::weights::Weight;
@@ -58,6 +58,18 @@ pub struct Cell {
     pub partly: bool,
 }
 
+impl Cell {
+    /// The part of a ligature it is about.
+    pub fn part(&self) -> Option<usize> {
+        part_of(&self.at).1
+    }
+
+    /// Whether it is the cell `other`, which may be of the font before a change.
+    pub fn is(&self, other: &Cell) -> bool {
+        self.base == other.base && self.mark == other.mark && self.at == other.at
+    }
+}
+
 /// The form of `mark` that goes on `base`: the one for capitals on a capital, where the font has it.
 pub fn form(known: &Known, mark: &Arc<str>, base: &str) -> Arc<str> {
     let case = (Head::of(known, base) == Head::Uppercase).then(|| form_for_capitals(known, mark)).flatten();
@@ -101,9 +113,10 @@ fn written_out(known: &Known, name: &str) -> bool {
     })
 }
 
-/// Where an anchor stands in a list of them: `top`, `bottom`, then the others by name. `UCtop` is the top of capitals.
+/// Where an anchor stands in a list of them: `top`, `bottom`, then the others by name. `UCtop` is the top of capitals, and
+/// `top_2` that of the second part of a ligature.
 pub fn rank(at: &str) -> (bool, bool) {
-    let plain = at.strip_prefix("UC").unwrap_or(at);
+    let plain = part_of(at.strip_prefix("UC").unwrap_or(at)).0;
     (plain != "top", plain != "bottom")
 }
 
@@ -127,27 +140,44 @@ pub fn missing(known: &Known, weight: &Weight, lacking: &mut Lacking, mark: &Arc
     for at in std::iter::once(mark).chain(case.as_ref()).flat_map(|m| sits_at(known, m)) {
         bases.extend(lacking.at(known, &at, script.as_ref()).iter().cloned());
     }
+    bases.extend(known.parted.iter().cloned());
     bases
         .iter()
         .filter(|base| *base != mark && is_base(known, base) && form(known, mark, base) != **base)
-        .filter(|base| cell(known, weight, lacking, base, mark).is_some_and(|c| c.missing || c.partly))
-        .count()
+        .map(|base| on(known, weight, lacking, base, mark).iter().filter(|c| c.missing || c.partly).count())
+        .sum()
 }
 
-/// `mark` on `base`: where the font puts it, or missing where it should go.
-fn cell(known: &Known, weight: &Weight, lacking: &mut Lacking, base: &Arc<str>, mark: &Arc<str>) -> Option<Cell> {
+/// `mark` on `base`: where the font puts it, on each part of a ligature, or missing where it should go.
+pub fn on(known: &Known, weight: &Weight, lacking: &mut Lacking, base: &Arc<str>, mark: &Arc<str>) -> Vec<Cell> {
     let used = form(known, mark, base);
     let script = known.bound(mark).cloned();
     if script.is_some() && known.script(base) != script {
-        return None;
+        return Vec::new();
     }
-    let names = [Arc::clone(base), Arc::clone(&used)];
-    if let Some(on) = known.compose(weight, &names).and_then(|puts| puts.into_iter().nth(1)).and_then(|put| put.on) {
-        let partly = lacking.at(known, &on.at, script.as_ref()).contains(base);
-        return for_marks(&on.at).then(|| Cell { base: Arc::clone(base), mark: used, at: on.at, missing: false, partly });
+    let cell =
+        |at: &Arc<str>, missing: bool, partly: bool| Cell { base: Arc::clone(base), mark: Arc::clone(&used), at: Arc::clone(at), missing, partly };
+    let places = known.places_on(weight, base, &used);
+    let Some(first) = places.first() else {
+        let at = sits_at(known, &used).into_iter().find(|at| lacking.at(known, at, script.as_ref()).contains(base));
+        return at.map(|at| cell(&at, true, false)).into_iter().collect();
+    };
+    if !for_marks(first) {
+        return Vec::new();
     }
-    let at = sits_at(known, &used).into_iter().find(|at| lacking.at(known, at, script.as_ref()).contains(base))?;
-    Some(Cell { base: Arc::clone(base), mark: used, at, missing: true, partly: false })
+    let mut out = Vec::with_capacity(places.len());
+    for at in &places {
+        // What one part of a ligature lacks, its kin don't tell.
+        let partly = if part_of(at).1.is_some() { known.lacks(base, at) } else { lacking.at(known, at, script.as_ref()).contains(base) };
+        out.push(cell(at, false, partly));
+    }
+    if let (plain, Some(_)) = part_of(first)
+        && !written_out(known, base)
+    {
+        out.extend(known.usual_parts(base, plain).iter().filter(|at| !places.contains(at)).map(|at| cell(at, true, false)));
+        out.sort_by_key(Cell::part);
+    }
+    out
 }
 
 /// Whether marks may stand on `name`: a letter, or a mark that carries another one.
@@ -157,6 +187,7 @@ pub fn is_base(known: &Known, name: &str) -> bool {
 
 /// The cells of the screen in their groups: `chosen` on every base glyph, or every mark on `chosen`.
 pub fn build(known: &Known, weight: &Weight, lacking: &mut Lacking, by: By, chosen: &Arc<str>, only_missing: bool) -> Vec<(Head, Vec<Cell>)> {
+    let shows = |cell: &Cell| !only_missing || cell.missing || cell.partly;
     match by {
         By::Mark => {
             let mut groups: [(Head, Vec<Cell>); 4] = [Head::Uppercase, Head::Lowercase, Head::Letters, Head::Marks].map(|head| (head, Vec::new()));
@@ -164,28 +195,25 @@ pub fn build(known: &Known, weight: &Weight, lacking: &mut Lacking, by: By, chos
                 if e.name == *chosen || !is_base(known, &e.name) || form(known, chosen, &e.name) == e.name {
                     continue;
                 }
-                let Some(cell) = cell(known, weight, lacking, &e.name, chosen) else { continue };
-                if only_missing && !(cell.missing || cell.partly) {
-                    continue;
-                }
                 let head = Head::of(known, &e.name);
                 if let Some((_, cells)) = groups.iter_mut().find(|(h, _)| *h == head) {
-                    cells.push(cell);
+                    cells.extend(on(known, weight, lacking, &e.name, chosen).into_iter().filter(shows));
                 }
             }
             groups.into_iter().filter(|(_, cells)| !cells.is_empty()).collect()
         }
         By::Base => {
-            let mut groups: BTreeMap<((bool, bool), Arc<str>), Vec<Cell>> = BTreeMap::new();
+            // The cells of each anchor, by its rank, its name and the part of a ligature it is for.
+            type ByAnchor = BTreeMap<((bool, bool), String, Option<usize>), (Arc<str>, Vec<Cell>)>;
+            let mut groups: ByAnchor = BTreeMap::new();
             for mark in listed(known).iter().filter(|m| *m != chosen && stem(m) != &**chosen) {
-                let Some(cell) = cell(known, weight, lacking, chosen, mark) else { continue };
-                if only_missing && !(cell.missing || cell.partly) {
-                    continue;
+                for cell in on(known, weight, lacking, chosen, mark).into_iter().filter(shows) {
+                    let (plain, part) = part_of(&cell.at);
+                    let group = groups.entry((rank(&cell.at), plain.to_string(), part));
+                    group.or_insert_with(|| (Arc::clone(&cell.at), Vec::new())).1.push(cell);
                 }
-                let key = (rank(&cell.at), Arc::clone(&cell.at));
-                groups.entry(key).or_default().push(cell);
             }
-            groups.into_iter().map(|((_, at), cells)| (Head::At(Some(at)), cells)).collect()
+            groups.into_values().map(|(at, cells)| (Head::At(Some(at)), cells)).collect()
         }
     }
 }

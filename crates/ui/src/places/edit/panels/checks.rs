@@ -12,7 +12,8 @@ use crate::shell::dock::PanelId;
 
 pub const DEF: PanelDef = PanelDef::new("edit.checks", |w| &w.edit_checks, |w| &w.edit_checks_for, "checks", Stands::Dock, Body::Own(show))
     .replaces(&[PanelId::FontAudit])
-    .menu(rows, picked);
+    .menu(rows, picked)
+    .dot(dot);
 
 /// What the panel keeps from pass to pass is kept with the checks, in `Edit::checks`.
 #[derive(Default)]
@@ -20,6 +21,10 @@ pub struct State {}
 
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     edit.checks.show(ui, cx, false);
+}
+
+fn dot(edit: &mut Edit, ui: &Ui, cx: &mut PlaceCx<'_>) -> Option<String> {
+    edit.checks.dot(&Env::of(ui).words::<ChecksWords>(), ui.ctx(), cx)
 }
 
 fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {

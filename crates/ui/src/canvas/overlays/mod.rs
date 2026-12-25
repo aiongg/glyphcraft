@@ -318,7 +318,7 @@ fn read_base(session: &mut Session, key: &BaseKey, data: &mut OverlayData, audit
     if key.guides {
         if let Ok(font) = session.font() {
             data.out_of_scope = guides::out_of_scope(session, font, &key.target);
-            let master = font.glyph(&key.target.glyph).and_then(|g| g.layer(&key.target.layer)).map(|l| l.master.clone());
+            let master = key.target.layer_in(font).map(|l| l.master.clone());
             data.global_guides = font.masters.iter().find(|m| Some(&m.id) == master.as_ref()).map(|m| m.guides.clone()).unwrap_or_default();
         }
         data.lines = query(session, "guide.displayLines", Value::Object(target.clone())).map(|v| guides::DisplayLines::read(&v));

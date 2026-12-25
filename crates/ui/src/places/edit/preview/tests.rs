@@ -42,7 +42,7 @@ fn the_preview_follows_the_line_until_one_chooses_otherwise() {
     let before = shows(&mut t);
     let words = before.split(" · ").next().unwrap().to_string();
     assert!(words.contains("hoho"), "{before}");
-    key(&mut t, "3", json!({}));
+    chord(&mut t, "2");
     assert_eq!(shows(&mut t), format!("{words} · Bold · 48"));
     for switch in ["Turn Upside Down", "Invert", "Blur", "Show Pixels"] {
         press(&mut t, switch);

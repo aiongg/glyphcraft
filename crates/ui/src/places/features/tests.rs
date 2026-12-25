@@ -110,6 +110,35 @@ fn make(t: &mut TestApp, kind: &str) {
     press(t, kind);
 }
 
+/// An exception before a plain rule does nothing by itself: the window says so and mends it with one press.
+#[test]
+fn an_exception_without_effect_is_said_and_mended_with_one_press() {
+    let mut t = feature("calt", "ignore sub n' o;\nsub n by h;\n");
+    set(&mut t, TEXT, "nonh");
+    assert!(comes(&mut t, "On: h o h h"));
+    assert_eq!(count(&mut t, "Apply to These Rules"), 0, "the row alone only marks it");
+    select(&mut t, "(n) o =");
+    assert!(comes(&mut t, "No effect: other rules still replace these glyphs"));
+    let before = steps(&t);
+    press(&mut t, "Apply to These Rules");
+    assert_eq!((code(&t), steps(&t)), ("ignore sub n' o;\nsub n' by h;\n".to_string(), before + 1));
+    assert!(comes(&mut t, "On: n o h h"));
+    assert_eq!(count(&mut t, "Apply to These Rules"), 0);
+
+    // The same two rules made here need no repair.
+    let mut t = feature("calt", "");
+    set(&mut t, TEXT, "nonh");
+    make(&mut t, "Keep in Context");
+    set(&mut t, "Unchanged", "n");
+    set(&mut t, "After", "o");
+    press(&mut t, "Add Rule");
+    make(&mut t, "Replace Glyph");
+    set(&mut t, FROM, "n");
+    set(&mut t, TO, "h");
+    press(&mut t, "Add Rule");
+    assert!(comes(&mut t, "On: n o h h"), "{}", code(&t));
+}
+
 /// Job 96: the shapes are drawn, one press makes the feature, another switches it off.
 #[test]
 fn a_set_the_font_has_shapes_for_is_added_and_switched_with_one_press_each() {
@@ -165,6 +194,60 @@ fn the_first_press_in_the_code_puts_the_caret_there() {
     let mut t = feature("ss01", "sub n by o;\nsub h by o;");
     click(&mut t, "Code");
     assert_eq!(typed_at_the_start(&mut t, "Feature Code"), "~sub n by o;\nsub h by o;");
+}
+
+/// What the code field shows while one types.
+fn typed(t: &mut TestApp, text: &str) -> String {
+    t.ok("ui.text", json!({"text": text}));
+    t.frames(6);
+    code_field(t)
+}
+
+fn code_field(t: &mut TestApp) -> String {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let field = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Feature Code");
+    field.unwrap_or_else(|| panic!("no code in {all}"))["value"].as_str().unwrap().to_string()
+}
+
+/// The row of the completion list that offers `name`: its left and right end and its middle.
+fn offered(t: &mut TestApp, name: &str) -> Option<[f64; 3]> {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let is = |e: &&Value| e["label"] == name && e["role"].as_str().is_some_and(|role| role.to_lowercase().contains("option"));
+    let rect = all["elements"].as_array().unwrap().iter().find(is)?["rect"].clone();
+    let side = |i: usize| rect[i].as_f64().unwrap();
+    Some([side(0), side(2), (side(1) + side(3)) / 2.0])
+}
+
+/// Return behind a whole name begins a new line, although other names begin like it.
+#[test]
+fn return_after_a_whole_name_begins_a_new_line() {
+    let mut t = feature("ss01", "");
+    add_letter(&mut t.app.session, "o.alt", None);
+    click(&mut t, "Code");
+    let field = element(&mut t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    assert_eq!(typed(&mut t, "sub n by o"), "sub n by o");
+    assert!(offered(&mut t, "o.alt").is_none(), "the name is there");
+    key(&mut t, "Return", json!({}));
+    assert_eq!(typed(&mut t, "x"), "sub n by o\nx");
+}
+
+/// The list is as wide as the field. A press beside its names is one that wants it gone.
+#[test]
+fn a_press_beside_the_names_of_the_list_leaves_the_code_alone() {
+    let mut t = feature("ss01", "");
+    add_letter(&mut t.app.session, "o.alt", None);
+    click(&mut t, "Code");
+    let field = element(&mut t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    typed(&mut t, "sub n by o.");
+    let [_, right, y] = offered(&mut t, "o.alt").expect("the list");
+    t.ok("ui.click", json!({"x": right - 12.0, "y": y}));
+    t.frames(4);
+    assert_eq!(code_field(&mut t), "sub n by o.");
+    assert!(offered(&mut t, "o.alt").is_none(), "the list is closed");
 }
 
 #[test]
@@ -374,8 +457,47 @@ fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
     assert!(comes(&mut t, "n.sc"));
     set(&mut t, TEXT, "noh");
     assert!(comes(&mut t, "On: n.sc o h"));
+    // Its rules and its code are there to read, not to change.
+    select(&mut t, "n → n.sc");
+    assert!(comes(&mut t, "Editable only in its file"));
+    assert_eq!((count(&mut t, "Delete Rule"), count(&mut t, "Edit Rule"), count(&mut t, "Add Rule")), (0, 0, 0));
+    let before = steps(&t);
+    key(&mut t, "Delete", json!({}));
+    click(&mut t, "Code");
+    assert!(comes(&mut t, "feature smcp { sub n by n.sc; } smcp;"));
+    assert_eq!(steps(&t), before);
+    assert_eq!(std::fs::read_to_string(folder.join("caps.fea")).unwrap(), "feature smcp { sub n by n.sc; } smcp;");
     press(&mut t, "Show Shared Code");
     element(&mut t, "Feature Code");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Two features of a file change one letter: the one that is off leaves the lines of the other alone.
+#[test]
+fn a_feature_of_a_file_is_switched_off_in_the_lines() {
+    let folder = std::env::temp_dir().join(format!("glyphcraft-preview-off-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("all.fea"), "feature liga { sub n by h; } liga;\nfeature ss01 { sub o by h; } ss01;").unwrap();
+    let mut s = font();
+    s.edit("an included file", |font| {
+        std::sync::Arc::make_mut(&mut font.features).prefixes.push(Snippet { code: "include(all.fea);".into(), ..Snippet::default() });
+        Ok(())
+    })
+    .unwrap();
+    let with_file = s.font().unwrap().clone();
+    let mut t = started();
+    t.app.session = Session::new();
+    t.app.session.add_document(with_file, Some(folder.join("Test.glyphcraft"))).unwrap();
+    t.frames(2);
+    go(&mut t, json!({"place": "features"}));
+    set(&mut t, TEXT, "no");
+    assert!(comes(&mut t, "Standard Ligatures"));
+    press(&mut t, "Stylistic Set 1");
+    assert!(comes(&mut t, "On: h h"));
+    press(&mut t, "Standard Ligatures");
+    press(&mut t, "Preview");
+    press(&mut t, "Stylistic Set 1");
+    assert!(comes(&mut t, "On: n h"));
     let _ = std::fs::remove_dir_all(&folder);
 }
 

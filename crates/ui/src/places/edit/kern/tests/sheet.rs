@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 use super::form::exception;
 use super::{held, kern, kern_by, run, started};
 use crate::places::edit::frame::panels::PAIRS;
-use crate::places::testing::{font, font_of, found, go, key, press};
+use crate::places::edit::texts::RECORD;
+use crate::places::testing::{choose, font, font_of, found, go, key, press};
 use crate::testing::TestApp;
 
 /// The pairs of the tab that touch, by their names.
@@ -43,10 +44,86 @@ fn hebrew() -> Session {
     s
 }
 
-fn shown(session: Session, first: &str, second: &str) -> TestApp {
+/// The tab, looking at `scope`.
+fn shown(session: Session, first: &str, second: &str, scope: &str) -> TestApp {
     let mut t = started(session, first, second);
     press(&mut t, "Collisions");
+    choose(&mut t, "Which pairs", scope);
     t
+}
+
+fn says(t: &TestApp, words: &str) -> bool {
+    t.frames.texts().iter().any(|run| run.text == words)
+}
+
+/// Runs frames until `there` holds: the font is looked at on another thread.
+fn wait(t: &mut TestApp, there: impl Fn(&mut TestApp) -> bool) {
+    for _ in 0..600 {
+        if there(t) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        t.frames(2);
+    }
+    panic!("nothing came: {:?}", t.frames.texts().iter().map(|run| run.text.clone()).collect::<Vec<_>>());
+}
+
+/// The tab begins with every pair of the line, not only the held one: n and i stand free, i and î collide. Every pair has its
+/// gap, and a press on one takes it in that line.
+#[test]
+fn the_line_is_looked_at_as_a_whole() {
+    let mut s = latin();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "niî", "size": 200.0}]}})).unwrap();
+    let mut t = started(s, "uni006E", "uni0069");
+    let line = t.ok("ui.inspect", json!({}))["editText"].clone();
+    press(&mut t, "Collisions");
+    assert_eq!(touching(&mut t), ["iî \u{2212}250, Touching"]);
+    assert!(says(&t, "Gap"));
+    press(&mut t, "All");
+    cell(&mut t, "ni 100");
+    let id = cell(&mut t, "iî");
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(6);
+    assert_eq!((held(&mut t), t.ok("ui.inspect", json!({}))["editText"].clone()), ("iî".to_string(), line));
+    press(&mut t, "Touching");
+    kern_by(&mut t, "800");
+    assert_eq!((touching(&mut t), says(&t, "No collisions in line")), (Vec::new(), true));
+}
+
+/// Every kerned pair of the font is looked at with the accented forms of its groups, also one that stands in no line, and no
+/// pair without kerning. A press shows it, and the search follows a change.
+#[test]
+fn the_font_is_looked_at_beside_the_window() {
+    let pairs = [
+        (latin(), ["uni006E", "uni0069"], json!({"left": "uni006E", "right": "@i", "value": -10}), "nî", "\u{2212}260"),
+        (
+            hebrew(),
+            ["uni05E8", "uni05D0"],
+            json!({"left": "uni05E8", "right": "@alef", "value": -10, "direction": "rtl"}),
+            "\u{5E8}\u{5D1}",
+            "\u{2212}460",
+        ),
+    ];
+    for (mut session, [first, second], pair, collides, gap) in pairs {
+        session.execute("kerning.setPair", &pair).unwrap();
+        let mut t = shown(session, first, second, "Font");
+        wait(&mut t, |t| !touching(t).is_empty());
+        assert_eq!(touching(&mut t), [format!("{collides} {gap}, Touching")]);
+        let id = cell(&mut t, collides);
+        t.ok("ui.click", json!({"element": id}));
+        t.frames(6);
+        assert_eq!(held(&mut t), collides);
+        kern_by(&mut t, "800");
+        wait(&mut t, |t| says(t, "No collisions in font"));
+        assert_eq!(touching(&mut t), Vec::<String>::new());
+    }
+}
+
+/// Without kerning there is nothing to look at in the font, which is not the same as no collision.
+#[test]
+fn a_font_without_kerning_has_no_pairs() {
+    let mut t = shown(latin(), "uni006E", "uni0069", "Font");
+    wait(&mut t, |t| says(t, "No pairs"));
 }
 
 /// An accented letter that collides is found although the plain one of its group stands free, in both directions.
@@ -55,7 +132,7 @@ fn a_letter_of_the_group_that_collides_is_red_and_counted() {
     for (session, first, second, free, collides) in
         [(latin(), "uni006E", "uni0069", 'i', 'î'), (hebrew(), "uni05E8", "uni05D0", '\u{5D0}', '\u{5D1}')]
     {
-        let mut t = shown(session, first, second);
+        let mut t = shown(session, first, second, "Pair");
         let bad = touching(&mut t);
         let pair = bad.first().and_then(|name| name.split(' ').next()).unwrap_or_default();
         assert!(bad.len() == 1 && pair.contains(collides) && !pair.contains(free), "{bad:?}");
@@ -67,7 +144,7 @@ fn a_letter_of_the_group_that_collides_is_red_and_counted() {
         press(&mut t, "Touching");
         // Kerned far enough apart nothing touches any more, and the panel follows.
         kern_by(&mut t, "800");
-        let free = t.frames.texts().iter().any(|run| run.text == "No collisions");
+        let free = t.frames.texts().iter().any(|run| run.text.starts_with("No collisions in pair "));
         assert_eq!((touching(&mut t), free), (Vec::new(), true), "{collides}");
     }
 }
@@ -76,7 +153,7 @@ fn a_letter_of_the_group_that_collides_is_red_and_counted() {
 /// the panel is there once one brings it in front.
 #[test]
 fn a_press_holds_the_pair_and_properties_make_an_exception() {
-    let mut t = shown(latin(), "uni006E", "uni0069");
+    let mut t = shown(latin(), "uni006E", "uni0069", "Pair");
     go(&mut t, json!({"place": "edit", "tool": "select"}));
     run(&mut t, "window.togglePanel", json!({"panel": PAIRS.id(), "show": true}));
     let id = cell(&mut t, "nî");

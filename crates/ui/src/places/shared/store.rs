@@ -6,7 +6,12 @@
 //! A drawn weight is read straight from its master. A weight between masters is interpolated by the engine, many
 //! letters at once: [`View::get`] answers with what it has (the letter before the change, or an empty one) and notes
 //! the wish; [`Store::fulfil`] works the wishes off after the pass, and the frame runs the pass again. A letter that was
-//! asked for before and changed since is made ahead of the pass ([`Store::renew`]), so a drag lays out the window once.
+//! asked for before and changed since is made ahead of the pass ([`Store::renew`]), and so are the letters of a weight one
+//! holds as it moves along its axes: a drag, or an axis that runs by itself, lays out the window once in a frame.
+//!
+//! A letter with another form for a range of weights ([`switches_at`]) is made by the engine at a drawn weight in that
+//! range too, so that every place shows the form a font has there. [`View::own`] gives the drawing of the master, for
+//! what reads or sets its numbers.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -18,7 +23,8 @@ use craft::behavior::kurbo::{BezPath, Rect, Shape as _};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::interp_cache::{SessionInterpExt as _, unblended};
-use glyphcraft_model::{Font, Glyph, Shape, metric};
+use glyphcraft_model::alternates::switches_at;
+use glyphcraft_model::{Font, Glyph, Shape, axes, metric};
 
 use super::doc::Doc;
 use super::weights::Weight;
@@ -80,6 +86,28 @@ impl Drawn {
 /// A place on the axes, as a key.
 type At = Vec<u64>;
 
+/// What a weight stands for: its place on the axes, its drawing and the masters it blends. What a place remembers of the
+/// weight one looks at is kept with it and holds while it is equal. The place in the row, [`View::weight`], does not do for
+/// that: once the row stands elsewhere on a further axis, another weight has it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct WeightKey {
+    location: At,
+    drawn: Option<String>,
+    blend: Vec<(String, u64)>,
+}
+
+impl WeightKey {
+    pub fn of(weight: &Weight) -> WeightKey {
+        // 0 and -0 are one place.
+        let bits = |v: f64| (v + 0.0).to_bits();
+        WeightKey {
+            location: weight.location.iter().map(|v| bits(*v)).collect(),
+            drawn: weight.drawn.clone(),
+            blend: weight.blend.iter().map(|(master, part)| (master.clone(), bits(*part))).collect(),
+        }
+    }
+}
+
 struct Kept {
     drawn: Rc<Drawn>,
     /// The glyph and every glyph it is made of.
@@ -88,13 +116,23 @@ struct Kept {
     masters: usize,
 }
 
+/// A letter to make at a place on the axes. At a drawn weight, `master` is what draws it when it cannot be made there.
+#[derive(Clone, PartialEq)]
+struct Wish {
+    location: Vec<f64>,
+    name: Arc<str>,
+    master: Option<String>,
+}
+
 /// The kept letters of one document.
 #[derive(Default)]
 pub struct Store {
     kept: RefCell<HashMap<(At, Arc<str>), Kept>>,
-    wishes: RefCell<Vec<(Vec<f64>, Arc<str>)>>,
+    wishes: RefCell<Vec<Wish>>,
     /// The letters between masters that were asked for since the last [`Store::renew`].
     asked: RefCell<HashSet<(At, Arc<str>)>>,
+    /// Where the weights one holds stood at the last [`Store::renew`], one for each slot.
+    held: RefCell<Vec<Vec<f64>>>,
     empty: RefCell<Option<Rc<Drawn>>>,
 }
 
@@ -128,23 +166,61 @@ pub fn parts(font: &Font, glyph: &Arc<Glyph>, depth: usize, out: &mut Vec<Arc<Gl
     }
 }
 
+/// `glyph` as `master` has it, or what it lacks there.
+fn own(font: &Font, glyph: &Glyph, master: &str) -> Drawn {
+    let lacks = glyph.layer(master).is_none().then_some(Lacks::Drawing);
+    Drawn { lacks, ..Drawn::of(font, glyph, master) }
+}
+
+/// Whether `glyph` has another form at the drawn weight `weight` than its master has.
+fn switches(font: &Font, glyph: &Glyph, weight: &Weight) -> bool {
+    weight.drawn.is_some() && !weight.location.is_empty() && switches_at(font, glyph, &weight.location)
+}
+
+/// Where a letter asked for at `location` is asked for once a held weight went from `from` to `to`; `None` when that does not
+/// move it.
+fn gone_on(location: &[f64], from: &[f64], to: &[f64]) -> Option<Vec<f64>> {
+    if from.len() != location.len() || to.len() != location.len() {
+        return None;
+    }
+    let there: Vec<f64> = location.iter().zip(from.iter().zip(to)).map(|(at, (from, to))| if at == from { *to } else { *at }).collect();
+    (there != location).then_some(there)
+}
+
 fn masters_of(font: &Font) -> usize {
     Arc::as_ptr(&font.masters) as usize
 }
 
 impl Store {
-    /// Makes the letters between masters anew that the last pass asked for and that changed since, before a pass asks for
-    /// them again.
-    pub fn renew(&self, session: &mut Session) {
+    /// Makes the letters between masters that a pass will ask for before it does: those the last one asked for that changed
+    /// since, and the same letters where a held weight stands now. `held` is where they stand, one place for each slot. What
+    /// was asked for at the old value of an axis goes along on it, such as the letter at the ends of another axis.
+    pub fn renew(&self, session: &mut Session, held: Vec<Vec<f64>>) {
         let asked = std::mem::take(&mut *self.asked.borrow_mut());
+        let before = self.held.replace(held.clone());
         if asked.is_empty() {
             return;
         }
         let Ok(font) = session.doc().map(|d| Arc::clone(&d.font)) else { return };
         {
             let kept = self.kept.borrow();
-            let changed = asked.into_iter().filter(|key| kept.get(key).is_some_and(|k| !k.holds(&font)));
-            self.wishes.borrow_mut().extend(changed.map(|(at, name)| (at.into_iter().map(f64::from_bits).collect(), name)));
+            let mut wishes = self.wishes.borrow_mut();
+            for (at, name) in asked {
+                let location: Vec<f64> = at.iter().copied().map(f64::from_bits).collect();
+                for there in before.iter().zip(&held).filter_map(|(from, to)| gone_on(&location, from, to)) {
+                    let key: (At, Arc<str>) = (there.iter().map(|v| v.to_bits()).collect(), Arc::clone(&name));
+                    let same = |i: usize, master: &[f64]| axes::design_value(master, i) == axes::design_value(&there, i);
+                    // A drawn weight is read from its master.
+                    let drawn = font.masters.iter().any(|m| (0..there.len()).all(|i| same(i, &m.location)));
+                    if !drawn && !kept.get(&key).is_some_and(|k| k.holds(&font)) {
+                        wishes.push(Wish { location: there, name: Arc::clone(&name), master: None });
+                    }
+                }
+                let key = (at, name);
+                if kept.get(&key).is_some_and(|k| !k.holds(&font)) {
+                    wishes.push(Wish { location, name: key.1, master: None });
+                }
+            }
         }
         self.fulfil(session);
     }
@@ -156,25 +232,31 @@ impl Store {
             return false;
         }
         let Ok(font) = session.doc().map(|d| Arc::clone(&d.font)) else { return false };
-        wishes.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.1.cmp(&b.1)));
+        wishes.sort_by(|a, b| {
+            a.location
+                .partial_cmp(&b.location)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.name.cmp(&b.name))
+                .then_with(|| a.master.cmp(&b.master))
+        });
         wishes.dedup();
-        for same in wishes.chunk_by(|a, b| a.0 == b.0) {
-            let Some((location, _)) = same.first() else { continue };
+        for same in wishes.chunk_by(|a, b| a.location == b.location) {
+            let Some(Wish { location, .. }) = same.first() else { continue };
             for batch in same.chunks(BATCH) {
-                let names: Vec<String> = batch.iter().map(|(_, n)| n.to_string()).collect();
+                let names: Vec<String> = batch.iter().map(|wish| wish.name.to_string()).collect();
                 let view = session.location_drawings(location, &names).ok();
                 // One letter that cannot be interpolated must not keep the others from showing.
                 let alone = |session: &mut Session, name: &String| session.location_drawings(location, std::slice::from_ref(name)).ok();
-                for (name, (_, short)) in names.iter().zip(batch) {
+                for (name, wish) in names.iter().zip(batch) {
                     let from = view.clone().or_else(|| alone(session, name));
-                    self.keep(&font, location, short, from.as_deref());
+                    self.keep(&font, wish, from.as_deref());
                 }
             }
         }
         true
     }
 
-    fn keep(&self, font: &Font, location: &[f64], name: &Arc<str>, view: Option<&Font>) {
+    fn keep(&self, font: &Font, Wish { location, name, master }: &Wish, view: Option<&Font>) {
         let Some(glyph) = font.glyph(name) else { return };
         let made = view.and_then(|view| {
             let master = view.masters.first()?;
@@ -185,7 +267,11 @@ impl Store {
         let mut made_of = Vec::new();
         parts(font, glyph, 0, &mut made_of);
         let lacks = unblended(font, view, name).map(Lacks::Blend);
-        let drawn = Rc::new(Drawn { lacks, ..made.unwrap_or_else(|| Drawn::new(BezPath::new(), 0.0)) });
+        let drawn = match master {
+            Some(master) if made.is_none() || lacks.is_some() => own(font, glyph, master),
+            _ => Drawn { lacks, ..made.unwrap_or_else(|| Drawn::new(BezPath::new(), 0.0)) },
+        };
+        let drawn = Rc::new(drawn);
         let at = location.iter().map(|v| v.to_bits()).collect();
         let mut kept = self.kept.borrow_mut();
         if kept.len() > MAX_KEPT {
@@ -207,16 +293,18 @@ impl Store {
             return Rc::clone(&old.drawn);
         }
         let Some(master) = &weight.drawn else {
-            self.wishes.borrow_mut().push((weight.location.clone(), Arc::clone(&at.1)));
+            self.wishes.borrow_mut().push(Wish { location: weight.location.clone(), name: Arc::clone(&at.1), master: None });
             return old.map_or_else(|| self.nothing(), |k| Rc::clone(&k.drawn));
         };
+        if switches(font, glyph, weight) {
+            let wish = Wish { location: weight.location.clone(), name: Arc::clone(&at.1), master: Some(master.clone()) };
+            self.wishes.borrow_mut().push(wish);
+            return old.map_or_else(|| Rc::new(own(font, glyph, master)), |k| Rc::clone(&k.drawn));
+        }
         if kept.len() > MAX_KEPT {
             kept.clear();
         }
-        let layer = glyph.layer(master);
-        let lacks = layer.is_none().then_some(Lacks::Drawing);
-        let width = layer.map_or(0.0, |l| l.width);
-        let drawn = Rc::new(Drawn { lacks, ..Drawn::new(shown_outline(font, glyph, master).unwrap_or_default(), width) });
+        let drawn = Rc::new(own(font, glyph, master));
         let mut made_of = Vec::new();
         parts(font, glyph, 0, &mut made_of);
         kept.insert(at, Kept { drawn: Rc::clone(&drawn), made_of, masters: masters_of(font) });
@@ -225,8 +313,8 @@ impl Store {
 
     /// Whether [`Store::get`] has the letter as the font has it now. One it does not have yet is made after the pass.
     fn ready(&self, font: &Font, weight: &Weight, name: &str) -> bool {
-        weight.drawn.is_some()
-            || font.glyph(name).is_none()
+        let Some(glyph) = font.glyph(name) else { return true };
+        (weight.drawn.is_some() && !switches(font, glyph, weight))
             || self.kept.borrow().get(&(key(weight), Arc::from(name))).is_some_and(|kept| kept.holds(font))
     }
 
@@ -249,6 +337,11 @@ impl View {
         self.doc.weights.get(self.weight)
     }
 
+    /// What the weight stands for, to remember something with.
+    pub fn key(&self) -> WeightKey {
+        self.weight().map(WeightKey::of).unwrap_or_default()
+    }
+
     /// The same font at another weight.
     pub fn at(&self, weight: usize) -> View {
         View { weight, ..self.clone() }
@@ -262,14 +355,68 @@ impl View {
         }
     }
 
+    /// [`View::shown_at`] at the weight of this view.
+    pub fn shown(&self, name: &str) -> (Rc<Drawn>, Option<Arc<str>>) {
+        self.weight().map_or_else(|| (self.store.nothing(), None), |weight| self.shown_at(weight, name))
+    }
+
     /// Whether [`View::get`] gives the letter `name` as the font has it now, and not one from before or an empty one.
     pub fn ready(&self, name: &str) -> bool {
         self.weight().is_none_or(|weight| self.store.ready(&self.doc.font, weight, name))
     }
 
+    /// Whether [`View::get`] gives the letter `name` in another form than the master of this weight has.
+    pub fn switches(&self, name: &str) -> bool {
+        let glyph = self.weight().zip(self.doc.font.glyph(name));
+        glyph.is_some_and(|(weight, glyph)| switches(&self.doc.font, glyph, weight))
+    }
+
+    /// The letter `name` as the master of this weight has it: what a change of its sides or its width changes. As
+    /// [`View::get`] at a weight between masters.
+    pub fn own(&self, name: &str) -> Rc<Drawn> {
+        let master = self.weight().and_then(|weight| weight.drawn.as_deref());
+        match (master, self.doc.font.glyph(name)) {
+            (Some(master), Some(glyph)) if self.switches(name) => Rc::new(own(&self.doc.font, glyph, master)),
+            _ => self.get(name),
+        }
+    }
+
     /// The letter `name` at a place that need not stand in the row: between two weights, or at a drawing beside the row.
     pub fn letter_at(&self, weight: &Weight, name: &str) -> Rc<Drawn> {
         self.store.get(&self.doc.font, weight, name)
+    }
+
+    /// The letter `name` at `weight` as a line, a list or a sample shows it, and the glyph whose drawings do not blend where
+    /// it has no picture there. It then stands as the nearest master has it, so that it keeps its room; who draws it draws
+    /// it pale. Without a drawing in that master it is what [`View::letter_at`] gives.
+    pub fn shown_at(&self, weight: &Weight, name: &str) -> (Rc<Drawn>, Option<Arc<str>>) {
+        let letter = self.letter_at(weight, name);
+        let part = if let Some(Lacks::Blend(part)) = &letter.lacks { Some(Arc::clone(part)) } else { None };
+        let near = part.as_ref().and_then(|_| self.nearest_to(weight)).map(|near| self.letter_at(&near, name));
+        (near.filter(|near| near.bounds.is_some()).unwrap_or(letter), part)
+    }
+
+    /// The place of the master nearest to `weight`: the weight of the row it is drawn at, or its own place beside the row.
+    pub fn nearest_to(&self, weight: &Weight) -> Option<Weight> {
+        let id = weight.nearest()?;
+        if let Some(there) = self.doc.weights.iter().find(|w| w.drawn.as_deref() == Some(id)) {
+            return Some(there.clone());
+        }
+        let font = &self.doc.font;
+        let master = font.master(id).ok()?;
+        Some(Weight {
+            name: master.name.clone(),
+            location: (0..font.axes.len()).map(|i| axes::design_value(&master.location, i)).collect(),
+            drawn: Some(id.to_string()),
+            blend: vec![(id.to_string(), 1.0)],
+            ..weight.clone()
+        })
+    }
+
+    /// The letter `name` as the master nearest to this weight has it, when that has something drawn.
+    pub fn nearest(&self, name: &str) -> Option<Rc<Drawn>> {
+        let near = self.nearest_to(self.weight()?)?;
+        Some(self.letter_at(&near, name)).filter(|drawn| drawn.bounds.is_some())
     }
 
     /// The kerning between two letters that stand side by side, `left` being the left one. Letters read from right to
@@ -283,7 +430,7 @@ impl View {
         let Some(index) = &self.doc.kerning else { return 0.0 };
         let Some(reads) = self.doc.order.reads(left, right) else { return 0.0 };
         let of = |master: &str| index.lookup(reads.direction, master, reads.first, reads.second).ok().flatten().map_or(0.0, |a| a.value);
-        weight.blend.iter().map(|(master, part)| of(master) * part).sum()
+        weight.blended(of)
     }
 
     /// Font units per em, at least 1.
@@ -305,5 +452,57 @@ impl View {
         let (kind, or) = if small { (metric::X_HEIGHT, 0.5) } else { (metric::CAP_HEIGHT, 0.7) };
         let high = self.level(kind, or);
         if high > 0.0 { high } else { or * self.em() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::places::shared::weights::Beside;
+    use crate::places::testing::two_axes;
+
+    /// Light has the first place in the row at every breadth.
+    #[test]
+    fn a_weight_has_another_key_at_another_stop_and_keeps_it_through_an_edit() {
+        let mut s = two_axes();
+        let key = |s: &mut Session, breadth: f64| {
+            let doc = Doc::read_at(s, None, &Beside::from([("wdth".to_string(), breadth)])).unwrap();
+            View { doc, weight: 0, store: Rc::default() }.key()
+        };
+        let [wide, narrow] = [100.0, 75.0].map(|breadth| key(&mut s, breadth));
+        assert_ne!(wide, narrow);
+        s.execute("spacing.setWidth", &serde_json::json!({"glyphs": ["n"], "value": 600})).unwrap();
+        assert_eq!([100.0, 75.0].map(|breadth| key(&mut s, breadth)), [wide, narrow]);
+    }
+
+    /// A held weight that moves along an axis has its letters before the pass, and the letters of the other weights in the row
+    /// go along. Where it comes to a drawing, nothing is made in the place of that.
+    #[test]
+    fn the_letters_of_a_weight_that_moves_are_made_before_the_pass() {
+        let mut s = two_axes();
+        let store = Rc::new(Store::default());
+        let at = |s: &mut Session, breadth: f64| {
+            let doc = Doc::read_at(s, None, &Beside::from([("wdth".to_string(), breadth)])).unwrap();
+            let last = doc.weights.len() - 1;
+            store.renew(s, vec![doc.weights[0].location.clone()]);
+            [0, last].map(|weight| View { doc: Rc::clone(&doc), weight, store: Rc::clone(&store) })
+        };
+        for view in at(&mut s, 95.0) {
+            assert!(!view.ready("n"), "nobody asked for it yet");
+            view.get("n");
+        }
+        store.fulfil(&mut s);
+        for breadth in [90.0, 85.0, 80.0] {
+            for view in at(&mut s, breadth) {
+                assert!(view.ready("n"), "{breadth}");
+                assert!(view.get("n").width > 0.0);
+            }
+            assert!(!store.fulfil(&mut s), "{breadth}: the pass runs once");
+        }
+        let made = store.kept.borrow().len();
+        at(&mut s, 75.0);
+        assert_eq!(store.kept.borrow().len(), made, "the drawings are read from their masters");
     }
 }

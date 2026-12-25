@@ -145,8 +145,10 @@ fn a_new_version_is_kept_in_every_master_and_new_layer_adds_one_to_draw_on() {
 #[test]
 fn what_stands_behind_is_read_back_only_as_far_as_it_makes_sense() {
     let mut layers = Layers::default();
-    layers.restore(&json!({"behind": [{"letter": "o"}, {"from": {"file": 3}}, {"from": {"style": "Bold"}, "edge": "up"}]}));
-    let kept = json!({"behind": [{"from": {"style": "Bold"}, "letter": null, "on": true, "tint": 0, "edge": "left", "offset": 0.0, "fill": false, "opacity": 60.0, "group": null}]});
+    let list = json!([{"letter": "o"}, {"from": {"file": 3}}, {"from": {"style": "Bold"}, "edge": "up"}]);
+    layers.restore(&json!({"behind": {"/a.glyphs": list, "/b.glyphs": 3}}));
+    let bold = json!([{"from": {"style": "Bold"}, "letter": null, "on": true, "tint": 0, "edge": "left", "offset": 0.0, "fill": false, "opacity": 60.0, "group": null}]);
+    let kept = json!({"behind": {"/a.glyphs": bold}});
     assert_eq!(layers.save(), kept);
 }
 
@@ -323,6 +325,42 @@ fn an_intermediate_drawing_made_between_two_masters_has_its_place_in_properties(
     assert_eq!(place(&t), Some(400.0));
 }
 
+/// Where an intermediate drawing stands, Layers has it by its name and shows it, and offers no second one.
+#[test]
+fn an_intermediate_drawing_that_stands_at_a_weight_is_shown_there_and_not_added_again() {
+    let mut t = at(MEDIUM);
+    press(&mut t, "Add Intermediate Layer");
+    t.frames(8);
+    let (count, done) = (drawings(&t), steps(&t));
+    go(&mut t, json!({"place": "edit", "glyph": "n", "weight": MEDIUM}));
+    t.frames(4);
+    assert!(!elements(&mut t).iter().any(|e| e["label"] == "Add Intermediate Layer"));
+    press(&mut t, "Intermediate: Weight 500");
+    t.frames(8);
+    let on = t.app.view.layers.layers.get("n").cloned();
+    let shown = layers(&t).into_iter().find(|l| Some(&l.id) == on.as_ref()).unwrap();
+    assert!(!shown.info.attrs.coordinates.is_empty());
+    assert_eq!((drawings(&t), steps(&t)), (count, done));
+}
+
+/// The row of an intermediate drawing is not pale while one draws on it, though its eye is off.
+#[test]
+fn the_row_of_the_drawing_on_the_canvas_is_not_pale() {
+    let mut t = at(MEDIUM);
+    press(&mut t, "Add Intermediate Layer");
+    t.frames(8);
+    let pale = |t: &mut TestApp| {
+        let at = row(t, "Intermediate");
+        let color = LOOK.text.gamma_multiply(crate::places::tokens::part::HIDDEN);
+        let here = |s: &egui::Shape| matches!(s, egui::Shape::Text(text) if text.fallback_color == color && at.contains(text.visual_bounding_rect().center()));
+        paint(t).iter().any(here)
+    };
+    assert!(!layers(&t).iter().any(|l| !l.info.attrs.coordinates.is_empty() && l.info.visible));
+    assert!(!pale(&mut t));
+    choose(&mut t, "n");
+    assert!(pale(&mut t), "its eye is off");
+}
+
 #[test]
 fn a_range_on_one_axis_keeps_that_on_the_other() {
     let mut t = started();
@@ -377,6 +415,31 @@ fn a_full_color_layer_gets_gradients_their_angle_and_its_opacity_in_every_master
     assert!(painted(&t).iter().all(|a| a.gradient.is_none() && (alpha(&a.fill_color.unwrap()) - 0.5).abs() < 0.01));
     chord(&mut t, "z");
     assert!(painted(&t).iter().all(|a| a.gradient.is_some()), "one step");
+}
+
+/// A layer whose colors differ in opacity goes to 0 and to 1 % and comes back as it was, each time as a step of its own.
+#[test]
+fn a_layer_that_was_faded_out_comes_back_with_its_proportions() {
+    let mut t = at(LIGHT);
+    pick(&mut t, "Add Full-Color Layer");
+    let id = layers(&t).into_iter().find(|l| kind(l) == Some(ColorLayerKind::FullColor)).unwrap().id;
+    let stops = json!([{"offset": 0.0, "color": "#FF0000FF"}, {"offset": 1.0, "color": "#0000FF80"}]);
+    let params = json!({"glyph": "n", "layer": id, "shapes": [0], "type": "linear", "stops": stops});
+    t.ok("engine.execute", json!({"command": "attributes.addGradient", "params": params}));
+    t.frames(4);
+    tap(&mut t, "Full color");
+    let shares = |t: &TestApp| -> Vec<f64> {
+        let layer = layers(t).into_iter().find(|l| l.id == id).unwrap();
+        let Shape::Path(path) = &layer.shapes[0] else { panic!("no path") };
+        path.info.attrs.gradient.as_ref().unwrap().stops.iter().map(|s| (alpha(&s.color) * 100.0).round()).collect()
+    };
+    assert_eq!(shares(&t), [100.0, 50.0]);
+    for low in ["0", "1"] {
+        set(&mut t, "Opacity", low);
+        assert!(shares(&t)[0] <= 1.0);
+        set(&mut t, "Opacity", "100");
+        assert_eq!(shares(&t), [100.0, 50.0], "from {low} %");
+    }
 }
 
 #[test]
@@ -470,10 +533,20 @@ fn rename(t: &mut TestApp, name: &str) {
     t.frames(6);
 }
 
-/// What stands behind, as the window keeps it.
+/// What stands behind in the font that shows, as the window keeps it by the font's file: see [`filed`].
 fn behind(t: &TestApp) -> Vec<Value> {
     let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
-    state["layers"]["behind"].as_array().unwrap().clone()
+    let file = t.app.session.active().unwrap().path.as_ref().expect("a font with a file").to_string_lossy().into_owned();
+    state["layers"]["behind"][file].as_array().cloned().unwrap_or_default()
+}
+
+/// Saves the font as `Own.glyphcraft` in a folder for the test `name`, which removes it at its end.
+fn filed(t: &mut TestApp, name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-layers-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": dir.join("Own.glyphcraft")}}));
+    t.frames(4);
+    dir
 }
 
 #[test]
@@ -518,6 +591,29 @@ fn a_group_of_layers_hides_and_locks_takes_a_row_in_and_is_taken_apart() {
     assert_eq!(groups(&t), [None, None]);
     chord(&mut t, "z");
     assert_eq!(groups(&t), [stems(), stems()], "one step");
+}
+
+/// The row of a locked shape shows as selected, the canvas selects nothing, and neither Delete nor the trash can takes it.
+#[test]
+fn a_locked_shape_is_lit_in_its_row_and_stays() {
+    let mut t = at(LIGHT);
+    t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "o"}}));
+    t.frames(4);
+    let shapes = |t: &TestApp| layers(t)[0].shapes.len();
+    let count = shapes(&t);
+    let trash = |t: &mut TestApp| control(t, "Delete Layer", false)["enabled"] == true;
+    choose(&mut t, "o");
+    assert!(trash(&mut t));
+    sign(&mut t, "o", "Lock Layer");
+    choose(&mut t, "o");
+    assert!(t.app.tools.selection.is_empty());
+    assert!(!trash(&mut t));
+    key(&mut t, "Delete", json!({}));
+    assert_eq!(shapes(&t), count);
+    sign(&mut t, "o", "Unlock Layer");
+    choose(&mut t, "o");
+    key(&mut t, "Delete", json!({}));
+    assert_eq!(shapes(&t), count - 1);
 }
 
 #[test]
@@ -569,6 +665,7 @@ fn every_row_of_the_menus_of_layers_does_something() {
 #[test]
 fn a_key_and_the_eye_of_its_row_are_one_state() {
     let mut t = at(LIGHT);
+    let dir = filed(&mut t, "saved");
     let eyes = |t: &TestApp| -> Vec<bool> { behind(t).iter().map(|e| e["on"] == true).collect() };
     key(&mut t, "u", json!({}));
     assert!(behind(&t).is_empty() && said(&mut t).to_string().contains("Same as saved"), "{}", said(&mut t));
@@ -589,9 +686,6 @@ fn a_key_and_the_eye_of_its_row_are_one_state() {
     key(&mut t, "w", json!({}));
     assert_eq!((eyes(&t), steps(&t)), (vec![false; 2], done), "nothing of it is in the font");
 
-    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-layers-saved-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": dir.join("Saved.glyphcraft")}}));
     let params = json!({"glyph": "n", "x": 0, "y": 600, "width": 50, "height": 50});
     t.ok("engine.execute", json!({"command": "path.addRectangle", "params": params}));
     t.frames(4);
@@ -626,6 +720,7 @@ fn put_style_behind(t: &mut TestApp, name: &str) {
 #[test]
 fn w_opens_the_list_of_styles_and_later_hides_and_shows_the_ones_one_added() {
     let mut t = at(LIGHT);
+    let dir = filed(&mut t, "styles");
     let styles = |t: &TestApp| -> Vec<(Value, bool)> { behind(t).iter().map(|e| (e["from"]["style"].clone(), e["on"] == true)).collect() };
     let bold = |on: bool| vec![(json!("Bold"), on)];
     t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.layers", "show": false}}));
@@ -646,6 +741,7 @@ fn w_opens_the_list_of_styles_and_later_hides_and_shows_the_ones_one_added() {
     t.ok("engine.execute", json!({"command": "places.showStyles", "params": {}}));
     t.frames(4);
     assert_eq!((styles(&t), style_box(&mut t, "Medium")), (bold(false), None), "the list opens only while there is none");
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -680,11 +776,7 @@ fn the_menu_and_search_have_what_stands_behind_with_its_state() {
 #[test]
 fn a_picture_is_moved_scaled_turned_and_locked_in_properties() {
     let mut t = at(LIGHT);
-    let file = std::env::temp_dir().join(format!("glyphcraft-ui-layers-{}.png", std::process::id()));
-    let pixels = [0x30u8, 0x60, 0x90, 0xff].repeat(100 * 50);
-    std::fs::write(&file, imagery::to_png(&Rgba8 { width: 100, height: 50, pixels }).unwrap()).unwrap();
-    t.ok("engine.execute", json!({"command": "glyph.addImage", "params": {"files": [file], "glyphs": ["n"]}}));
-    t.frames(4);
+    let file = picture_in_n(&mut t, "place");
     choose(&mut t, "Picture");
     let done = steps(&t);
     set(&mut t, "Horizontal position", "40");
@@ -702,9 +794,110 @@ fn a_picture_is_moved_scaled_turned_and_locked_in_properties() {
     let _ = std::fs::remove_file(file);
 }
 
+/// The eye of the picture and that of the whole background hide it, also in a glyph with nothing else in it.
+#[test]
+fn both_eyes_over_a_picture_hide_it_on_the_canvas() {
+    let mut t = at(LIGHT);
+    let file = picture_in_n(&mut t, "eyes");
+    let there = |t: &TestApp| t.app.tools.view.images.placed.len();
+    assert_eq!(there(&t), 1);
+    for name in ["Picture", "Background"] {
+        choose(&mut t, "Picture");
+        assert!(t.app.tools.image);
+        sign(&mut t, name, "Hide Layer");
+        assert_eq!((there(&t), t.app.tools.image), (0, false), "{name}: hidden, and no longer to be dragged");
+        sign(&mut t, name, "Show Layer");
+        assert_eq!(there(&t), 1, "{name}");
+    }
+    let shapes = (0..layers(&t)[0].shapes.len()).collect::<Vec<_>>();
+    t.ok("engine.execute", json!({"command": "edit.delete", "params": {"glyph": "n", "side": "foreground", "shapes": shapes}}));
+    t.frames(4);
+    sign(&mut t, "Picture", "Hide Layer");
+    assert_eq!(there(&t), 0, "nothing else in the glyph");
+    let _ = std::fs::remove_file(file);
+}
+
+#[test]
+fn a_picture_gets_its_opacity_in_properties_also_while_it_is_locked() {
+    let mut t = at(LIGHT);
+    let file = picture_in_n(&mut t, "opacity");
+    choose(&mut t, "Picture");
+    let shown = control(&mut t, "Opacity", true)["value"].to_string();
+    assert!(shown.contains("50"), "{shown}");
+    tap(&mut t, "Lock Picture");
+    let done = steps(&t);
+    set(&mut t, "Opacity", "20");
+    assert_eq!((layers(&t)[0].info.image.as_ref().unwrap().alpha, steps(&t)), (Some(20.0), done + 1));
+    assert!((t.app.tools.view.images.placed[0].alpha - 0.2).abs() < 1e-6);
+    // Properties shows no picture that is gone.
+    for _ in 0..3 {
+        chord(&mut t, "z");
+    }
+    t.frames(4);
+    assert!(layers(&t)[0].info.image.is_none() && !elements(&mut t).iter().any(|e| e["label"] == "Trace Image\u{2026}"));
+    let _ = std::fs::remove_file(file);
+}
+
+/// Picks Font File… in the list of Add Glyph to Background: the host answers with a file.
+fn choose_font_file(t: &mut TestApp) {
+    tap(t, "Add Glyph to Background");
+    let row = elements(t).into_iter().find(|e| e["label"] == "Font File\u{2026}").unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": row}));
+    t.frames(8);
+}
+
+#[test]
+fn a_font_file_is_chosen_in_the_list_of_glyphs_and_stands_behind() {
+    let mut t = at(LIGHT);
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-layers-font-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (font, broken) = (dir.join("Other.glyphcraft"), dir.join("Broken.ttf"));
+    std::fs::write(&broken, "no font").unwrap();
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": font}}));
+    let answers = [&broken, &font].map(|file| Picked::Paths(vec![file.clone()])).to_vec();
+    t.app.host = Arc::new(Host::builder(APP).files(Arc::new(ScriptedFiles::answering(answers))).build());
+    choose_font_file(&mut t);
+    assert!(behind(&t).is_empty() && said(&mut t).to_string().contains("Broken.ttf cannot be read"), "{}", said(&mut t));
+    choose_font_file(&mut t);
+    assert_eq!(behind(&t)[0]["from"]["file"], json!(font));
+    assert!(row(&mut t, "Other.glyphcraft").is_positive());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Every pass asks for the files of all that stands behind.
+#[test]
+fn a_font_file_behind_is_read_once_until_the_window_comes_back() {
+    let mut t = at_n();
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-layers-files-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = |i: usize| dir.join(format!("{i}.glyphcraft")).to_string_lossy().into_owned();
+    let mut kept = super::behind::Behind::default();
+    // As many as can stand behind, none of them there.
+    let files: Vec<Arc<str>> = (0..16).map(|i| path(i).into()).collect();
+    assert!(files.iter().all(|file| kept.file(file).is_none()));
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": path(0)}}));
+    assert!(kept.file(&files[0]).is_none(), "read again");
+    kept.reread();
+    assert!(kept.file(&files[0]).is_some());
+    std::fs::rename(path(0), path(16)).unwrap();
+    assert!(files[1..].iter().all(|file| kept.file(file).is_none()) && kept.file(&files[0]).is_some(), "each keeps its place");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A PNG file as the picture of n.
+fn picture_in_n(t: &mut TestApp, name: &str) -> PathBuf {
+    let file = std::env::temp_dir().join(format!("glyphcraft-ui-layers-{name}-{}.png", std::process::id()));
+    let pixels = [0x30u8, 0x60, 0x90, 0xff].repeat(100 * 50);
+    std::fs::write(&file, imagery::to_png(&Rgba8 { width: 100, height: 50, pixels }).unwrap()).unwrap();
+    t.ok("engine.execute", json!({"command": "glyph.addImage", "params": {"files": [file], "glyphs": ["n"]}}));
+    t.frames(4);
+    file
+}
+
 #[test]
 fn a_style_behind_gets_its_look_in_properties_without_a_step_of_the_font() {
     let mut t = at(LIGHT);
+    let dir = filed(&mut t, "look");
     put_style_behind(&mut t, "Bold");
     choose(&mut t, "Bold");
     let done = steps(&t);
@@ -718,6 +911,124 @@ fn a_style_behind_gets_its_look_in_properties_without_a_step_of_the_font() {
     let look = ["offset", "edge", "fill", "tint", "opacity"].map(|name| bold[name].clone());
     assert_eq!(look, [json!(30.0), json!("right"), json!(true), json!(3), json!(40.0)]);
     assert_eq!(steps(&t), done);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// What one puts behind in a font shows in no other one, also for a glyph of the same name, and is there again with its font.
+#[test]
+fn what_stands_behind_stays_with_its_font() {
+    let mut t = at(LIGHT);
+    let dir = filed(&mut t, "fonts");
+    let other = dir.join("Other.glyphcraft");
+    std::fs::copy(dir.join("Own.glyphcraft"), &other).unwrap();
+    put_style_behind(&mut t, "Bold");
+    let listed = |t: &mut TestApp| elements(t).iter().any(|e| e["label"] == "Background" && place(e).left() > 1100.0);
+    let n = || json!({"place": "edit", "glyph": "n", "weight": LIGHT});
+    assert!(listed(&mut t) && behind(&t).len() == 1);
+
+    t.ok("engine.execute", json!({"command": "file.open", "params": {"path": other}}));
+    go(&mut t, n());
+    t.frames(4);
+    assert!(!listed(&mut t) && behind(&t).is_empty());
+
+    t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 0}}));
+    go(&mut t, n());
+    t.frames(4);
+    assert!(listed(&mut t) && behind(&t)[0]["from"]["style"] == "Bold");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The picture in the row `name` of the panel, whose shape has the color `color`.
+fn thumb(t: &mut TestApp, name: &str, color: Color32) -> Option<Rect> {
+    let line = row(t, name);
+    painted_in(t, color).into_iter().find(|at| line.contains_rect(*at))
+}
+
+/// A glyph of a font with 2000 units to the em, drawn as high in units as that of this font with 1000, is half as high.
+#[test]
+fn the_picture_of_a_glyph_of_another_font_is_scaled_to_the_em() {
+    let mut t = at(LIGHT);
+    let em = |t: &mut TestApp, units: u16| {
+        let set = |font: &mut glyphcraft_model::Font| {
+            font.units_per_em = units;
+            Ok(())
+        };
+        t.app.session.edit("em", set).unwrap();
+    };
+    let own = t.app.session.font().unwrap().units_per_em;
+    em(&mut t, own * 2);
+    let dir = filed(&mut t, "em");
+    let font = dir.join("Other.glyphcraft");
+    std::fs::copy(dir.join("Own.glyphcraft"), &font).unwrap();
+    em(&mut t, own);
+    t.frames(4);
+    t.app.host = Arc::new(Host::builder(APP).files(Arc::new(ScriptedFiles::answering(vec![Picked::Paths(vec![font])]))).build());
+    choose_font_file(&mut t);
+    let high = thumb(&mut t, "n", LOOK.ink).expect("the glyph").height();
+    let behind = thumb(&mut t, "Other.glyphcraft", LOOK.side).expect("the glyph of the file").height();
+    assert!((0.35..0.65).contains(&(behind / high)), "{behind} beside {high}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_row_of_the_outline_in_the_background_has_its_picture() {
+    let mut t = at(LIGHT);
+    t.ok("engine.execute", json!({"command": "path.assignBackground", "params": {"glyphs": ["n"]}}));
+    t.frames(4);
+    let glyph = thumb(&mut t, "n", LOOK.ink).expect("the glyph");
+    let outline = thumb(&mut t, "Outline", LOOK.ink).expect("its outline in the background");
+    assert!((outline.height() - glyph.height()).abs() < 1.0, "{outline} beside {glyph}");
+}
+
+/// The names of the rows of Layers that are pale.
+fn pale_rows(t: &mut TestApp) -> Vec<String> {
+    let color = LOOK.text.gamma_multiply(crate::places::tokens::part::HIDDEN);
+    let name = |s: egui::Shape| match s {
+        egui::Shape::Text(text) if text.fallback_color == color && text.pos.x > 1100.0 => Some(text.galley.text().to_string()),
+        _ => None,
+    };
+    paint(t).into_iter().filter_map(name).collect()
+}
+
+/// Every row under one whose eye is off is as hidden as that one, and the eye of a row brings back what it stands in.
+#[test]
+fn rows_under_a_hidden_one_look_hidden() {
+    const ROWS: [&str; 4] = ["Stems", "Layer 1", "Bold", "Picture"];
+    let mut t = at(LIGHT);
+    let file = picture_in_n(&mut t, "under");
+    put_style_behind(&mut t, "Bold");
+    press(&mut t, "New Layer");
+    t.frames(6);
+    choose(&mut t, "Layer 1");
+    press(&mut t, "New Group");
+    rename(&mut t, "Stems");
+    choose(&mut t, "n");
+    let hidden = |t: &mut TestApp| {
+        let (pale, all) = (pale_rows(t), elements(t));
+        let mut shut = |name: &str| {
+            let line = row(t, name).y_range();
+            all.iter().any(|e| e["label"] == "Show Layer" && line.contains(place(e).center().y))
+        };
+        ROWS.map(|name| (pale.iter().any(|p| p == name), shut(name)))
+    };
+    assert_eq!(hidden(&mut t), [(false, false); 4]);
+    sign(&mut t, "Background", "Hide Layer");
+    assert_eq!(hidden(&mut t), [(true, true); 4], "{ROWS:?}");
+    sign(&mut t, "Picture", "Show Layer");
+    assert_eq!(hidden(&mut t), [(false, false); 4], "{ROWS:?}");
+    assert_eq!(t.app.tools.view.images.placed.len(), 1, "what the eye shows is on the canvas");
+
+    // A path of a version that does not show has no eye, and is pale with its version.
+    t.ok("engine.execute", json!({"command": "layers.addBackupLayer", "params": {"glyphs": ["n"], "name": "old"}}));
+    t.frames(4);
+    let line = row(&mut t, "old").y_range();
+    let fold = elements(&mut t).into_iter().filter(|e| e["label"] == "old" && line.contains(place(e).center().y));
+    let fold = fold.min_by(|a, b| place(a).width().total_cmp(&place(b).width())).unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": fold}));
+    t.frames(6);
+    let pale = pale_rows(&mut t);
+    assert_eq!(["old", "Path 1"].map(|name| pale.iter().filter(|p| *p == name).count()), [1, 1], "{pale:?}");
+    let _ = std::fs::remove_file(file);
 }
 
 #[test]

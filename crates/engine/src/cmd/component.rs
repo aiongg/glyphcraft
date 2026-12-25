@@ -71,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Component",
             ["Glyph"],
             Some("Cmd+Shift+C"),
-            "{glyph: name, layer?: id (default the first master's layer), component: name | unicode (a code point as a number or \"U+00C1\"), allMasters?: bool = false} appends a component of that glyph at offset zero (aligned when the layer allows it); allMasters adds it on every master layer. A component that would make a glyph contain itself is refused → {glyph, base, layers: [ids], shape: index on the addressed layer}",
+            "{glyph: name, layer?: id (default the first master's layer), component: name | unicode (a code point as a number or \"U+00C1\"), allMasters?: bool = false} appends a component of that glyph at offset zero (aligned when the layer allows it), or, for a mark whose underscore anchor has its counterpart on the layer or on a component before it, on that anchor; allMasters adds it on every master layer. A component that would make a glyph contain itself is refused → {glyph, base, layers: [ids], shape: index on the addressed layer}",
             has_doc,
             add_component
         )
@@ -517,6 +517,7 @@ fn run_add_component(s: &mut Session, v: &Value, id: &'static str, all: Option<b
                 Ok(())
             })?;
         }
+        stand_on_anchors(f, &t.glyph, &changed)?;
         Ok((changed, shape))
     })?;
     Ok(json!({ "glyph": t.glyph, "base": base, "layers": layers, "shape": shape }))
@@ -530,6 +531,23 @@ fn append(p: &Params, layer: &mut Layer, base: &str) -> Result<usize> {
     }
     layer.shapes.push(Shape::Component(Component::new(base, 0.0, 0.0)));
     Ok(layer.shapes.len().saturating_sub(1))
+}
+
+/// Puts the component that stands last on each of `layers` where its anchors belong, on what each layer holds before it. One
+/// that attaches to nothing keeps its place.
+fn stand_on_anchors(f: &mut Font, glyph: &str, layers: &[String]) -> Result<()> {
+    for id in layers {
+        let last = f.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id)).and_then(|l| l.shapes.len().checked_sub(1));
+        // What the layer lacks for the layout is said when alignment runs after the edit.
+        let Some((shape, at)) = last.and_then(|i| Some((i, align::anchored_place(f, glyph, id, i).ok()??))) else { continue };
+        let mut g = f.glyph_mut(glyph)?;
+        if let Some(layer) = g.layers.iter_mut().find(|l| l.id == *id)
+            && let Some(Shape::Component(c)) = layer.shapes.get_mut(shape)
+        {
+            c.transform = Transform::translate(at.x, at.y);
+        }
+    }
+    Ok(())
 }
 
 // ── Transform ───────────────────────────────────────────────────────────────────────────────────
@@ -1333,6 +1351,25 @@ mod tests {
         refused(&mut s, "glyph.addComponent", json!({"glyph": "C", "component": "nosuchglyph"}));
         refused(&mut s, "glyph.addComponent", json!({"glyph": "A", "component": "Acomp"}));
         refused(&mut s, "glyph.addComponent", json!({"glyph": "A", "component": "A"}));
+    }
+
+    /// A mark that is added to a drawn glyph stands on the glyph's anchor, and stays there as Automatic Alignment comes on
+    /// and as the anchor moves.
+    #[test]
+    fn a_mark_added_to_a_drawing_stands_on_its_anchor() {
+        let mut s = session();
+        run(&mut s, "glyph.addComponent", json!({"glyph": "A", "component": "acutecomb"}));
+        assert_eq!(offset(&comp(&s, "A", 1)), (300.0, 200.0));
+        assert_eq!(comp(&s, "A", 1).info.alignment, Alignment::Default, "beside a path it is free to move");
+        run(&mut s, "component.enableAutomaticAlignment", json!({"glyph": "A", "components": [1]}));
+        assert_eq!(offset(&comp(&s, "A", 1)), (300.0, 200.0));
+        s.edit("anchor", |f| {
+            f.glyph_mut("A")?.layers[0].anchors[0].x = 320.0;
+            Ok(())
+        })
+        .unwrap();
+        s.execute("component.enableAutomaticAlignment", &json!({"glyph": "A", "components": [1]})).unwrap();
+        assert_eq!(offset(&comp(&s, "A", 1)), (320.0, 200.0));
     }
 
     #[test]

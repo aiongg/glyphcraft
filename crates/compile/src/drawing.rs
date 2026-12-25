@@ -118,7 +118,21 @@ pub fn layer_outline(font: &Font, layer: &Layer) -> Result<Vec<BezPath>, String>
 
 /// [`layer_outline`] for a list of shapes on `master` (a layer's background, for one).
 pub fn shapes_outline(font: &Font, shapes: &[Shape], master: &str) -> Result<Vec<BezPath>, String> {
-    let mut composer = Composer { font, master, memo: HashMap::new(), budget: MAX_OUTLINE_ELEMENTS, trim: None, shown: None };
+    let mut composer = Composer { font, master, memo: HashMap::new(), budget: MAX_OUTLINE_ELEMENTS, trim: None, shown: None, settings: None };
+    composer.shapes(shapes, 0, None)
+}
+
+/// [`layer_outline`] as the canvas draws the layer one edits: each component by its own settings, as
+/// [`Font::component_outline`] reads them (the values of a smart component, the layer or the location it is pinned to).
+/// A build applies those before it comes to [`layer_outline`].
+pub fn drawn_outline(font: &Font, layer: &Layer) -> Result<Vec<BezPath>, String> {
+    drawn_shapes(font, layer.parts(LayerSide::Foreground).shapes, &layer.master)
+}
+
+/// [`drawn_outline`] for a list of shapes on `master` (a layer's background, for one).
+pub fn drawn_shapes(font: &Font, shapes: &[Shape], master: &str) -> Result<Vec<BezPath>, String> {
+    let settings = Some(MAX_SMART_DRAWS_PER_LAYER);
+    let mut composer = Composer { font, master, memo: HashMap::new(), budget: MAX_OUTLINE_ELEMENTS, trim: None, shown: None, settings };
     composer.shapes(shapes, 0, None)
 }
 
@@ -139,8 +153,15 @@ pub fn shown_outline(font: &Font, glyph: &Glyph, master: &str) -> Result<BezPath
 pub fn shown_layer_outline(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<BezPath, ModelError> {
     let mut shown = Shown { styled: HashMap::new(), smart_draws: MAX_SMART_DRAWS_PER_LAYER };
     if shown.styled_shapes(font, &layer.shapes, 0) {
-        let mut composer =
-            Composer { font, master: &layer.master, memo: HashMap::new(), budget: MAX_OUTLINE_ELEMENTS, trim: None, shown: Some(shown) };
+        let mut composer = Composer {
+            font,
+            master: &layer.master,
+            memo: HashMap::new(),
+            budget: MAX_OUTLINE_ELEMENTS,
+            trim: None,
+            shown: Some(shown),
+            settings: None,
+        };
         if let Ok(parts) = composer.layer(&glyph.name, layer, &fitted(font, glyph, layer), 0) {
             return Ok(parts.into_iter().fold(BezPath::new(), |mut all, part| {
                 all.extend(part);
@@ -202,11 +223,13 @@ fn contours(path: &BezPath) -> Vec<BezPath> {
 /// whole drawing of the layer, components included.
 pub type Trim<'a> = dyn FnMut(&str, &Layer, Option<usize>, Vec<BezPath>) -> Vec<BezPath> + 'a;
 
-/// [`layer_outline`] of `layer` of `glyph`, with `trim` applied where a build trims contours: to
+/// [`drawn_outline`] of `layer` of `glyph`, with `trim` applied where a build trims contours: to
 /// each path of a glyph compiled as paths and components, before a component places it, and to the
 /// whole drawing of a glyph compiled as one composite (one with strokes, masks or reversed paths).
 pub fn trimmed_outline(font: &Font, glyph: &str, layer: &Layer, trim: &mut Trim<'_>) -> Result<Vec<BezPath>, String> {
-    let mut composer = Composer { font, master: &layer.master, memo: HashMap::new(), budget: MAX_OUTLINE_ELEMENTS, trim: Some(trim), shown: None };
+    let settings = Some(MAX_SMART_DRAWS_PER_LAYER);
+    let mut composer =
+        Composer { font, master: &layer.master, memo: HashMap::new(), budget: MAX_OUTLINE_ELEMENTS, trim: Some(trim), shown: None, settings };
     composer.layer(glyph, layer, layer.parts(LayerSide::Foreground).shapes, 0)
 }
 
@@ -342,6 +365,9 @@ struct Composer<'f, 't, 'd> {
     trim: Option<&'t mut Trim<'d>>,
     /// Set for a drawing on the screen, where the font's attachments and smart components are not yet part of its paths.
     shown: Option<Shown>,
+    /// Set for the drawing of the layer one edits: components follow their own settings, and this many smart ones may
+    /// still be drawn. Everything else is as in a build.
+    settings: Option<usize>,
 }
 
 impl Composer<'_, '_, '_> {
@@ -351,9 +377,18 @@ impl Composer<'_, '_, '_> {
             return self.shapes(shapes, depth, Some((glyph, layer)));
         }
         // A composite takes its components as they are drawn and is trimmed as a whole.
-        let mut whole = Composer { font: self.font, master: self.master, memo: HashMap::new(), budget: self.budget, trim: None, shown: None };
+        let mut whole = Composer {
+            font: self.font,
+            master: self.master,
+            memo: HashMap::new(),
+            budget: self.budget,
+            trim: None,
+            shown: None,
+            settings: self.settings,
+        };
         let drawn = whole.shapes(shapes, depth, None)?;
         self.budget = whole.budget;
+        self.settings = whole.settings;
         Ok(match self.trim.as_mut() {
             Some(trim) => trim(glyph, layer, None, drawn),
             None => drawn,
@@ -386,6 +421,28 @@ impl Composer<'_, '_, '_> {
         composite(&list).map_err(|e| e.to_string())
     }
 
+    /// The drawing of `c` where its own settings make it another than its glyph's in this master, placed. `None` for
+    /// every other component, and in a drawing that does not read them.
+    fn by_settings(&mut self, c: &Component, depth: usize) -> Result<Option<Vec<BezPath>>, String> {
+        let font = self.font;
+        let Some(smart_draws) = &mut self.settings else { return Ok(None) };
+        let Some(base) = font.glyph(&c.glyph) else { return Ok(None) };
+        if let Ok(Some(shapes)) = component_shapes(font, c, self.master, smart_draws) {
+            let drawn = self.shapes(&shapes, depth + 1, None)?;
+            return Ok(Some(match (self.trim.as_mut(), base.layer(self.master)) {
+                (Some(trim), Some(layer)) => trim(&c.glyph, layer, None, drawn),
+                _ => drawn,
+            }));
+        }
+        if c.location().is_none() && c.pinned_layer(base).is_none() {
+            return Ok(None);
+        }
+        let drawn = font.component_outline(c, self.master).map_err(|e| e.to_string())?;
+        // As below: a mirrored component keeps the direction of its contours.
+        let turned = (c.affine().determinant() < 0.0) != c.is_reversed();
+        Ok(Some(contours(&if turned { drawn.reverse_subpaths() } else { drawn })))
+    }
+
     fn component(&mut self, c: &Component, depth: usize) -> Result<Vec<BezPath>, String> {
         if depth >= MAX_COMPONENT_DEPTH {
             return Err(format!("components nest more than {MAX_COMPONENT_DEPTH} deep (a component refers back to its own glyph?)"));
@@ -401,6 +458,9 @@ impl Composer<'_, '_, '_> {
             if let Ok(Some(shapes)) = component_shapes(self.font, c, self.master, &mut shown.smart_draws) {
                 return self.shapes(&shapes, depth + 1, None);
             }
+        }
+        if let Some(drawn) = self.by_settings(c, depth)? {
+            return Ok(drawn);
         }
         let base = match self.memo.get(&c.glyph) {
             Some(outline) => outline.clone(),

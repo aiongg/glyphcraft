@@ -208,6 +208,20 @@ pub(crate) fn on_glyphs(command: CommandRef, font: &glyphcraft_engine::model::Fo
     }
 }
 
+/// `groups` with each glyph once, in the layer that comes first: for the command `id` when it goes to every master of a
+/// glyph, which would otherwise get it once for each master the text shows the glyph in.
+pub(crate) fn once_each(app: &GlyphCraftApp, id: &str, mut groups: Vec<GlyphLayers>) -> Vec<GlyphLayers> {
+    if app.places.is_none() || !crate::shell::every_master::offered(id, &Value::Null) {
+        return groups;
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    for group in &mut groups {
+        group.glyphs.retain(|glyph| seen.insert(glyph.clone()));
+    }
+    groups.retain(|group| !group.glyphs.is_empty());
+    groups
+}
+
 /// `command`, one of [`hinting::GLYPH_COMMANDS`], on the glyphs of `groups`, each once, with [`hinting::glyphs_layer`].
 fn hint_command(command: CommandRef, font: &glyphcraft_engine::model::Font, groups: &[GlyphLayers]) -> CommandRef {
     let mut seen = HashSet::new();
@@ -275,6 +289,34 @@ pub(crate) fn target_sets(command: &CommandRef, id: &str) -> Vec<Map<String, Val
     steps.iter().filter(|s| s.get("command").and_then(Value::as_str) == Some(id)).filter_map(|s| s.get("params").and_then(object)).collect()
 }
 
+/// Whether `spec` changes one drawing: it acts on a layer or on things in one, and takes the layer that shows for it.
+fn changes_a_drawing(spec: &CommandSpec) -> bool {
+    let hints = spec.id.starts_with("hint.ps.") || spec.id.starts_with("hint.tt.");
+    spec.journal && (hints || layer_param(spec).is_some() || item_state::objects_wanted(spec).is_some())
+}
+
+/// Why `spec`, fired without targets, does not run at the weight one holds: that is calculated from masters, and the change
+/// would go into one of them that doesn't show.
+pub(super) fn off_between(app: &GlyphCraftApp, spec: &CommandSpec) -> Option<String> {
+    let weight = app.view.between.as_ref()?;
+    changes_a_drawing(spec).then(|| no_drawing(weight))
+}
+
+/// What to say of a weight without a drawing where something would change one.
+pub(crate) fn no_drawing(weight: &str) -> String {
+    format!("{weight} has no drawing of its own: choose a master, or draw {weight} first")
+}
+
+/// [`off_between`] for a command as it was fired. One that names its glyph or master itself says what it changes, and runs.
+pub(super) fn between_masters(app: &GlyphCraftApp, fired: &CommandRef) -> Option<String> {
+    let names = |key: &&str| fired.params.get(*key).is_some_and(|value| !value.is_null());
+    if ["glyph", "glyphs", "layer", "layers", "master"].iter().any(|key| names(key)) || text::text_mode(&app.view) {
+        return None;
+    }
+    let spec = glyphcraft_engine::find_command(&fired.id)?;
+    off_between(app, spec).map(|why| format!("{}: {why}", spec.label))
+}
+
 impl GlyphCraftApp {
     /// `command` with the targets it acts on filled in (module doc), when it takes targets and was given none. While
     /// Font View is in front with nothing selected, it stays as it is.
@@ -285,7 +327,7 @@ impl GlyphCraftApp {
         if glyphcraft_engine::find_command(&command.id).is_some_and(takes_glyphs)
             && let Ok(font) = self.session.font()
         {
-            let groups = text_selection(font, &self.view);
+            let groups = once_each(self, &command.id, text_selection(font, &self.view));
             if !groups.is_empty() {
                 return on_glyphs(command, font, &groups);
             }

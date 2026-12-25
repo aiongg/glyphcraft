@@ -1,7 +1,5 @@
 //! A smooth node (card P5, [`Thing::Smooth`](super::Thing::Smooth)), and the curvature that all forms with curves show.
 
-use std::rc::Rc;
-
 use craft::behavior::kurbo::CubicBez;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
@@ -15,6 +13,7 @@ use super::Of;
 use super::corners::Corners;
 use super::hand::Hand;
 use super::nodes::{self, NodeWords, Nodes, node_of};
+use super::p04_corner::corner_and_handles;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Number, Section, Slider, follow};
 
@@ -35,19 +34,13 @@ pub struct Form {
 
 impl Form {
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
-        let Some(hand) = Hand::of(of.canvas.as_deref(), cx).map(Rc::new) else { return };
+        let Some(hand) = Hand::of(of.canvas.as_deref(), cx) else { return };
         let Some(at) = node_of(&hand) else { return };
         nodes::head(ui, true);
         self.nodes.kind(ui, cx, &hand, at, (false, None));
         nodes::position(ui, cx, &hand, at, false);
-        self.nodes.handles(ui, cx, &hand, at, false);
-        self.corners.show(ui, cx, &hand);
+        corner_and_handles(ui, cx, &hand, at, (&mut self.corners, &mut self.nodes));
         curvature(ui, &hand, cx);
-    }
-
-    /// Nothing one can take back is open any more.
-    pub(super) fn settle(&mut self) {
-        self.corners.settle();
     }
 
     /// Before anything asks what is selected: see [`Properties::tend`](super::Properties::tend).

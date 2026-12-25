@@ -782,12 +782,11 @@ fn feature_code_names_start_above_the_axis_and_instance_names() {
     assert_eq!(params.ui_name_id().to_u16(), swash);
 }
 
-/// An axis may reach past its masters, below, above and on both sides, and a stated range holds where no master moves:
-/// the advances are those fontc's and fontmake 3.12.1's fonts have there, on `AxisMappingsBeyondMasters.glyphs` and on
-/// designspaces of ours. Below the origin nothing changes; past the last master the letter goes back to the origin's,
-/// which the export says.
+/// An axis may reach past the origin where no master stands, and a stated range holds where no master moves: the advances
+/// are those fontc's and fontmake 3.12.1's fonts have there, on designspaces of ours. Past the last master the letter would
+/// go back to the origin's, as it does in their fonts of `AxisMappingsBeyondMasters.glyphs`: no font is written.
 #[test]
-fn an_axis_that_reaches_past_its_masters_is_built() {
+fn an_axis_that_goes_on_past_its_last_master_is_not_built() {
     use glyphcraft_model::AxisRange;
     const MAP: [(f64, f64); 4] = [(300.0, 30.0), (400.0, 80.0), (700.0, 200.0), (900.0, 250.0)];
     let family = |map: &[(f64, f64)]| {
@@ -806,20 +805,19 @@ fn an_axis_that_reaches_past_its_masters_is_built() {
         let axes = font.fvar().unwrap().axes().unwrap();
         axes.iter().map(|a| (a.min_value().to_f64(), a.default_value().to_f64(), a.max_value().to_f64())).collect()
     };
-    let cases = [
-        ("both", &MAP[..], (300.0, 900.0), &[(300.0, 200.0), (350.0, 200.0), (550.0, 250.0), (700.0, 300.0), (800.0, 250.0), (900.0, 200.0)][..]),
-        ("below", &MAP[..3], (300.0, 700.0), &[(300.0, 200.0), (400.0, 200.0), (700.0, 300.0)][..]),
-        ("above", &MAP[1..], (400.0, 900.0), &[(400.0, 200.0), (700.0, 300.0), (900.0, 200.0)][..]),
-    ];
-    for (what, map, (min, max), advances) in cases {
-        let v = build(&family(map), None);
-        assert_eq!(ends(&v), [(min, 400.0, max)], "{what}");
-        for (wght, advance) in advances {
-            let got = at(&v, "a", &[("wght", *wght)]).1;
-            assert!((got - advance).abs() <= 1.0, "{what} at {wght}: {got}, not {advance}");
+    let v = build(&family(&MAP[..3]), None);
+    assert_eq!(ends(&v), [(300.0, 400.0, 700.0)]);
+    for (wght, advance) in [(300.0, 200.0), (400.0, 200.0), (550.0, 250.0), (700.0, 300.0)] {
+        let got = at(&v, "a", &[("wght", wght)]).1;
+        assert!((got - advance).abs() <= 1.0, "at {wght}: {got}, not {advance}");
+    }
+    for map in [&MAP[..], &MAP[1..]] {
+        for flavour in [VarFlavour::TrueType, VarFlavour::Cff2] {
+            let var = VariableOptions { flavour, ..VariableOptions::default() };
+            let e = compile_variable(&family(map), None, &Options::default(), &var).unwrap_err();
+            assert!(matches!(&e, CompileError::AxisTurnsBack(faults) if faults.len() == 1 && faults[0].axis == 0), "{map:?}: {e}");
+            assert!(e.to_string().contains("the last master on the Weight axis stands at 700, but the axis goes on to 900"), "{e}");
         }
-        let told = v.compiled.warnings.iter().any(|w| w.contains("the last master on the Weight axis stands at 700, but the axis goes on to 900"));
-        assert_eq!(told, max > 700.0, "{what}: {:?}", v.compiled.warnings);
     }
 
     // A second axis: no master moves on it, then one that moves on both axes at once.

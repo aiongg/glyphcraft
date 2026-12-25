@@ -26,7 +26,7 @@ const AROUND: Vec2 = vec2(24.0, 48.0);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Window {
     pub open: bool,
-    front: bool,
+    pub(in crate::places) front: bool,
 }
 
 /// Opens the window at `at`.
@@ -59,7 +59,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         places.info = Window::default();
         return;
     }
-    if windows::waits(ui) {
+    if windows::waits(ui, "fontInfo") {
         return;
     }
     let pressed = ui.ctx().input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());

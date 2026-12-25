@@ -1,8 +1,9 @@
 //! The panel Scripts (card B3): the scripts of the scripts folder, the text of the one that is chosen, a line that runs one
 //! command, and what the scripts and that line did. A script is a macro file; its text, its run and recording are the
 //! Macro Panel's (`shell::macro_editor`).
-
-use std::collections::BTreeMap;
+//!
+//! The editor is one for the window, and so is what it says of its text (`app::script_texts`): a text that the folder
+//! lacks stands in the list until one saves or deletes it, also after a restart.
 
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::commands::CommandRef;
@@ -12,15 +13,16 @@ use craft::ui::text::TextField;
 use egui::{Align, FontFamily, FontId, Key, Layout, Modifiers, Rect, Role, ScrollArea, Sense, Shape, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_engine::extensions::MacroEntry;
 use glyphcraft_engine::log::{LogEntry, LogKind};
-use glyphcraft_engine::macros::Macro;
+use glyphcraft_engine::macros::{Macro, file_stem};
 use serde_json::{Value, json};
 
 use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
-use crate::app::console::{CONSOLE_COMMAND, MAX_LINE_BYTES, Suggestion, complete};
+use crate::app::console::{CONSOLE_COMMAND, ConsoleState, MAX_LINE_BYTES, Suggestion, complete};
 use crate::app::menus_dynamic::runs_macro;
 use crate::app::models::console::ConsoleModel;
 use crate::app::notices::notice;
+use crate::app::script_texts::Which;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::command_console::{ConsoleWords, editor_field};
 use crate::panels::font_info::code_editor::paint_numbers;
@@ -56,6 +58,8 @@ craft::ui::words! {
         copy: "glyphcraftScripts.copy" = "Copy Log";
         /// A text that is no script of the folder.
         untitled: "glyphcraftScripts.untitled" = "Untitled Script";
+        /// The second such text and those after it.
+        untitled_more: template "glyphcraftScripts.untitledMore" = "Untitled Script {n}";
         unsaved: "glyphcraftScripts.unsaved" = "Not saved";
         none: "glyphcraftScripts.none" = "No scripts";
         /// What a script did, after its name.
@@ -91,19 +95,13 @@ const WAITS: u8 = 6;
 /// What the panel keeps from pass to pass.
 #[derive(Default)]
 pub struct State {
-    /// The script whose text is in the editor, by its path in the folder; empty for a text that is no script there.
-    on: String,
-    /// The text as its file has it, and what else the file says.
-    saved: String,
-    header: Macro,
-    /// Texts one left without saving them, by their scripts.
-    drafts: BTreeMap<String, (String, Macro)>,
     /// The script that was made and is chosen as soon as the folder lists it.
     made: Option<String>,
     /// The name in the popover of a new script.
     name: String,
     /// What the menu says, which is asked for without the session at hand.
     recording: bool,
+    script: bool,
     unsaved: bool,
     steps: bool,
     /// What the scripts did, oldest first, and the state of the window's log it was read from.
@@ -130,8 +128,8 @@ struct CommandLine {
 
 /// What was done in the panel.
 enum Act {
-    Choose(String),
-    Run(String),
+    Choose(Which),
+    Run(Which),
     New,
     Delete,
 }
@@ -143,7 +141,7 @@ fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
         MenuRow::new(RECORD, words.record.as_str()).on(state.recording),
         MenuRow::new(FOLDER, words.folder.as_str()).key("Ctrl Shift Y"),
         MenuRow::Line,
-        MenuRow::new(SAVE, words.save.as_str()).off(state.on.is_empty() || !state.unsaved || !state.steps),
+        MenuRow::new(SAVE, words.save.as_str()).off(!state.script || !state.unsaved || !state.steps),
         MenuRow::new(SAVE_AS, words.save_as.as_str()).off(!state.steps),
         MenuRow::new(OPEN, words.open.as_str()),
         MenuRow::Line,
@@ -164,13 +162,7 @@ fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
             }
         }
         SAVE_AS => cx.edit(CommandRef::new("macroPanel.save")),
-        OPEN => {
-            // The file takes the place of the text that is no script of the folder.
-            if let Err(why) = state.choose("", cx.old_window()) {
-                cx.say(why);
-            }
-            cx.edit(CommandRef::new("macroPanel.open"));
-        }
+        OPEN => cx.edit(CommandRef::new("macroPanel.open")),
         RUN_LINES => {
             if let Some((first, last)) = state.lines {
                 cx.edit(CommandRef::with_params("macroPanel.runSelection", json!({ "first": first, "last": last })));
@@ -187,46 +179,19 @@ fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
 }
 
 impl State {
-    /// Puts the script at `path` into the editor; an empty path is the text that is no script. The text that was there is
-    /// kept while it is not saved.
-    fn choose(&mut self, path: &str, app: &mut GlyphCraftApp) -> Result<(), String> {
-        if self.on == path {
-            return Ok(());
-        }
-        let (saved, header) = if path.is_empty() { Default::default() } else { read(path, app)? };
-        let (text, over) = self.drafts.remove(path).unwrap_or_else(|| (saved.clone(), header));
-        let console = &mut app.view.commands.console;
-        let left = (std::mem::replace(&mut console.editor, text), std::mem::replace(&mut console.editor_macro, over.clone()));
-        let on = std::mem::replace(&mut self.on, path.to_string());
-        if left.0 != self.saved {
-            self.drafts.insert(on, left);
-        }
-        self.saved = saved;
-        self.header = over;
-        Ok(())
-    }
-
-    /// Goes along with what happened outside of the panel: a file was opened, a script went from the folder or came to it.
+    /// Goes along with what happened outside of the panel: a script went from the folder or came to it.
     fn follow(&mut self, app: &mut GlyphCraftApp) -> Result<(), String> {
-        if app.view.commands.console.editor_macro != self.header {
-            self.header = app.view.commands.console.editor_macro.clone();
-            self.on.clear();
-            self.saved.clear();
-        }
-        if !self.on.is_empty() && !lists(app, &self.on) {
-            if app.view.commands.console.editor == self.saved {
-                self.drop_text(app);
-            }
-            self.on.clear();
-            self.saved.clear();
+        if matches!(app.view.commands.console.scripts.on(), Which::Script(path) if !lists(app, path)) {
+            app.view.commands.console.lost_file();
         }
         match self.made.take() {
             Some(path) if lists(app, &path) => {
-                if self.on.is_empty() {
+                let on = script(&app.session.extensions().macros, app.view.commands.console.scripts.on());
+                if on.is_none_or(|on| on == path) && has_text(&path, app) {
                     // The script was made of this text.
-                    self.drop_text(app);
+                    app.view.commands.console.drop_text();
                 }
-                self.choose(&path, app)
+                choose(&Which::Script(path), app)
             }
             made => {
                 self.made = made;
@@ -248,22 +213,13 @@ impl State {
         self.log.drain(..over);
     }
 
-    /// Empties the editor, which is then on no script.
-    fn drop_text(&mut self, app: &mut GlyphCraftApp) {
-        let console = &mut app.view.commands.console;
-        console.editor.clear();
-        console.editor_macro = Macro::default();
-        self.header = Macro::default();
-        self.on.clear();
-        self.saved.clear();
-    }
-
     /// Writes the text to the file of its script.
     fn save(&mut self, app: &mut GlyphCraftApp) -> Result<(), String> {
-        let folder = app.session.extensions().macros_dir.clone().ok_or("There is no script folder")?;
-        let file = folder.join(&self.on);
+        let extensions = app.session.extensions();
+        let path = script(&extensions.macros, app.view.commands.console.scripts.on()).ok_or("The text is no script of the folder")?;
+        let file = extensions.macros_dir.as_ref().ok_or("There is no script folder")?.join(path);
         macro_editor::save(app, file.to_str().ok_or("The name of the script folder can't be read")?)?;
-        self.saved = app.view.commands.console.editor.clone();
+        app.view.commands.console.wrote_file();
         // What runs is what was read from the folder.
         app.session.execute("script.reloadScripts", &json!({})).map(drop).map_err(|e| e.to_string())
     }
@@ -276,26 +232,12 @@ impl State {
         }
         let app = cx.old_window();
         let console = &app.view.commands.console;
-        let steps = if self.on.is_empty() && line_count(&console.editor) > 0 {
-            macro_editor::steps(&console.editor, &console.editor_macro)?
-        } else {
-            Vec::new()
-        };
+        let loose = script(&app.session.extensions().macros, console.scripts.on()).is_none() && line_count(&console.editor) > 0;
+        let steps = if loose { macro_editor::steps(&console.editor, &console.editor_macro)? } else { Vec::new() };
         let path = format!("{name}.{EXTENSION}");
         // One that is there already stays: the command says so.
         self.made = (!lists(app, &path)).then_some(path);
         cx.run("script.saveActionSet", json!({ "name": name, "steps": steps }));
-        Ok(())
-    }
-
-    fn run(&mut self, path: &str, cx: &mut PlaceCx<'_>) -> Result<(), String> {
-        let app = cx.old_window();
-        self.choose(path, app)?;
-        if path.is_empty() || app.view.commands.console.editor != self.saved {
-            cx.edit(CommandRef::new("macroPanel.runAll"));
-        } else {
-            cx.fire(CommandRef::with_params("script.run", json!({ "macro": path })));
-        }
         Ok(())
     }
 }
@@ -308,7 +250,9 @@ fn did(entry: &LogEntry, typed: bool, words: &ScriptWords) -> Option<String> {
         return typed.then(|| entry.to_line());
     }
     if let Some(error) = error {
-        return Some(error.replace(['\n', '\r'], " "));
+        // It begins with the id of the command that ran the script, which says nothing about the script.
+        let why = error.strip_prefix(command.as_str()).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(error);
+        return Some(why.replace(['\n', '\r'], " "));
     }
     let reply = result.as_ref()?;
     notice(command, reply).or_else(|| {
@@ -321,6 +265,84 @@ fn did(entry: &LogEntry, typed: bool, words: &ScriptWords) -> Option<String> {
 /// Whether the folder has the script at `path`.
 fn lists(app: &GlyphCraftApp, path: &str) -> bool {
     app.session.extensions().macros.iter().any(|entry| entry.path == path)
+}
+
+/// The path of the script `which`, when it is one of `entries` that can be read. Any other text is loose.
+fn script<'a>(entries: &[MacroEntry], which: &'a Which) -> Option<&'a str> {
+    let Which::Script(path) = which else { return None };
+    entries.iter().any(|entry| entry.path == *path && entry.error.is_none()).then_some(path.as_str())
+}
+
+/// Puts the text of `which` into the editor. The text that was there waits while it is not saved.
+fn choose(which: &Which, app: &mut GlyphCraftApp) -> Result<(), String> {
+    if app.view.commands.console.scripts.on() == which {
+        return Ok(());
+    }
+    let file = match which {
+        Which::Script(path) if lists(app, path) => match read(path, app) {
+            // The text one left is there without its file.
+            Err(_) if app.view.commands.console.scripts.waits(which) => Default::default(),
+            read => read?,
+        },
+        _ => Default::default(),
+    };
+    app.view.commands.console.choose(which, file)
+}
+
+/// Runs `which` as its text says, saved or not.
+fn run(which: &Which, cx: &mut PlaceCx<'_>) -> Result<(), String> {
+    let app = cx.old_window();
+    choose(which, app)?;
+    let unsaved = app.view.commands.console.unsaved();
+    match script(&app.session.extensions().macros, which).filter(|_| !unsaved) {
+        Some(path) => cx.fire(CommandRef::with_params("script.run", json!({ "macro": path }))),
+        None => cx.edit(CommandRef::new("macroPanel.runAll")),
+    }
+    Ok(())
+}
+
+/// Whether the script at `path` does what the text in the editor says.
+fn has_text(path: &str, app: &mut GlyphCraftApp) -> bool {
+    let console = &app.view.commands.console;
+    let Ok(steps) = macro_editor::steps(&console.editor, &console.editor_macro) else { return false };
+    let lines: Vec<String> = steps.iter().map(macro_editor::line_of).collect();
+    read(path, app).is_ok_and(|(text, _)| text == lines.join("\n"))
+}
+
+/// What was typed in this pass goes into the text it was typed in, before another one takes its place.
+fn settle(app: &mut GlyphCraftApp) {
+    let mut typed = None;
+    app.sent.retain(|msg| match msg {
+        Msg::Shell(command) if command.id.as_str() == "macroPanel.setText" => {
+            typed = command.params.get("text").and_then(Value::as_str).map(str::to_string);
+            false
+        }
+        _ => true,
+    });
+    if let Some(typed) = typed {
+        app.view.commands.console.editor = typed;
+    }
+}
+
+/// The texts that stand over the scripts of the folder, each with what its file said.
+fn loose<'a>(texts: &'a ConsoleState, entries: &[MacroEntry]) -> Vec<(&'a Which, &'a Macro)> {
+    let on = (!texts.editor.trim().is_empty()).then_some((texts.scripts.on(), &texts.editor_macro));
+    let waiting = texts.scripts.waiting().iter().map(|text| (&text.which, &text.header));
+    let mut all: Vec<_> = waiting.chain(on).filter(|(which, _)| script(entries, which).is_none()).collect();
+    all.sort_by(|one, other| one.0.cmp(other.0));
+    all
+}
+
+/// What a text that is no script of the folder is called.
+fn title(which: &Which, header: &Macro, words: &ScriptWords) -> String {
+    if !header.title.trim().is_empty() {
+        return header.title.clone();
+    }
+    match which {
+        Which::Script(path) => file_stem(path).to_string(),
+        Which::Loose(0 | 1) => words.untitled.as_str().to_string(),
+        Which::Loose(n) => words.untitled_more.fill(&[("n", n.to_string().as_str())]),
+    }
 }
 
 /// The text of the script at `path`, a line for each step, and what else its file says.
@@ -344,19 +366,20 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let app = cx.old_window();
     state.read_log(app, &words);
     let model: &ConsoleModel = &app.models.console;
-    let text = &app.view.commands.console.editor;
+    let texts = &app.view.commands.console;
+    let entries = &app.session.extensions().macros;
     state.recording = model.recording;
-    state.unsaved = *text != state.saved;
-    state.steps = !text.trim().is_empty();
+    state.script = script(entries, texts.scripts.on()).is_some();
+    state.unsaved = texts.unsaved();
+    state.steps = !texts.editor.trim().is_empty();
 
     let mut sent = Vec::new();
     let mut lines = None;
-    let entries = &app.session.extensions().macros;
     let mut name = std::mem::take(&mut state.name);
     let mut line = std::mem::take(&mut state.line);
     let body = |ui: &mut Ui| {
-        let act = inset(ui, part::SIDE, |ui| scripts(ui, &words, state, entries));
-        lines = code(ui, &console, model, &state.on, &mut sent);
+        let act = inset(ui, part::SIDE, |ui| scripts(ui, &words, state, texts, entries));
+        lines = code(ui, &console, model, texts.scripts.on(), &mut sent);
         inset(ui, part::SIDE, |ui| {
             ui.add_space(part::M);
             line.show(ui, &console, model, &mut sent);
@@ -365,25 +388,26 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         log(ui, &state.log);
         act
     };
-    let (act, pressed) = body_and_foot(ui, "edit.scripts", body, |ui| below(ui, &words, state, &mut name));
+    let (act, pressed) = body_and_foot(ui, "edit.scripts", body, |ui| below(ui, &words, state, texts.scripts.on(), &mut name));
     state.name = name;
     state.line = line;
     state.lines = lines;
     app.sent.extend(sent);
 
-    let done = match act.or(pressed) {
-        Some(Act::Choose(path)) => state.choose(&path, app),
-        Some(Act::Run(path)) => state.run(&path, cx),
-        Some(Act::New) => state.make(cx),
-        Some(Act::Delete) => {
-            let path = state.on.clone();
-            state.drop_text(app);
-            if !path.is_empty() {
+    let Some(act) = act.or(pressed) else { return };
+    settle(app);
+    let done = match act {
+        Act::Choose(which) => choose(&which, app),
+        Act::Run(which) => run(&which, cx),
+        Act::New => state.make(cx),
+        Act::Delete => {
+            let path = script(&app.session.extensions().macros, app.view.commands.console.scripts.on()).map(str::to_string);
+            app.view.commands.console.drop_text();
+            if let Some(path) = path {
                 cx.run("pluginManager.remove", json!({ "id": path }));
             }
             Ok(())
         }
-        None => return,
     };
     if let Err(why) = done {
         cx.say(why);
@@ -392,31 +416,32 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     ui.ctx().request_repaint();
 }
 
-/// The scripts of the folder, under the text that is none of them.
-fn scripts(ui: &mut Ui, words: &ScriptWords, state: &State, entries: &[MacroEntry]) -> Option<Act> {
-    let loose = if state.on.is_empty() { state.steps } else { state.drafts.contains_key("") };
-    let count = entries.len() + usize::from(loose);
+/// The scripts of the folder, under the texts that are none of them.
+fn scripts(ui: &mut Ui, words: &ScriptWords, state: &State, texts: &ConsoleState, entries: &[MacroEntry]) -> Option<Act> {
+    let loose = loose(texts, entries);
+    let count = entries.len() + loose.len();
     if count == 0 {
         empty(ui, words.none.as_str());
         return None;
     }
     let mut act = None;
     long_list(ui, "scripts", part::row() * LISTED as f32, count, |ui, nth| {
-        let entry = nth.checked_sub(usize::from(loose)).and_then(|at| entries.get(at));
-        let path = entry.map_or("", |entry| entry.path.as_str());
-        let title = match entry {
-            Some(entry) => entry.title.as_str(),
-            None if state.on.is_empty() && !state.header.title.is_empty() => state.header.title.as_str(),
-            None => words.untitled.as_str(),
+        let entry = nth.checked_sub(loose.len()).and_then(|at| entries.get(at));
+        let (which, title) = match (entry, loose.get(nth)) {
+            (Some(entry), _) => (Which::Script(entry.path.clone()), entry.title.clone()),
+            (None, Some((which, header))) => ((*which).clone(), title(which, header, words)),
+            (None, None) => return,
         };
-        let on = state.on == path;
-        let mut row = Row::new(path, title).icon(Icon::Script).on(on).icons(vec![HeadIcon::new(RUN, Icon::Play, words.run.as_str())]);
-        if let Some((folder, _)) = path.rsplit_once('/') {
+        // One that cannot be read is off: a text one has of it stands over the scripts.
+        let on = *texts.scripts.on() == which && entry.is_none_or(|entry| entry.error.is_none());
+        let id = (entry.is_some(), &which);
+        let mut row = Row::new(id, &title).icon(Icon::Script).on(on).icons(vec![HeadIcon::new(RUN, Icon::Play, words.run.as_str())]);
+        if let Some((folder, _)) = entry.and_then(|entry| entry.path.rsplit_once('/')) {
             row = row.quiet(folder);
         }
         if let Some(why) = entry.and_then(|entry| entry.error.as_deref()) {
             row = row.off(true).sign(Icon::Fault, Look::of(ui).bad, why);
-        } else if (on && state.unsaved) || (!on && state.drafts.contains_key(path)) {
+        } else if (on && state.unsaved) || (!on && texts.scripts.waits(&which)) {
             row = row.sign(Icon::Changed, Look::of(ui).unsaved, words.unsaved.as_str());
         }
         let (response, turn) = row.show(ui);
@@ -424,8 +449,8 @@ fn scripts(ui: &mut Ui, words: &ScriptWords, state: &State, entries: &[MacroEntr
             let _ = response.on_hover_text(about);
         }
         match turn {
-            Some(RowTurn::Icon(_)) => act = Some(Act::Run(path.to_string())),
-            Some(RowTurn::Press(_) | RowTurn::Open) => act = Some(Act::Choose(path.to_string())),
+            Some(RowTurn::Icon(_)) => act = Some(Act::Run(which)),
+            Some(RowTurn::Press(_) | RowTurn::Open) => act = Some(Act::Choose(which)),
             _ => {}
         }
     });
@@ -524,8 +549,8 @@ fn mono() -> FontId {
     FontId::new(font(part::TEXT).size, FontFamily::Monospace)
 }
 
-/// The text of the script `on` with the numbers of its lines. Gives the lines its last selection touches.
-fn code(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, on: &str, sent: &mut Vec<Msg>) -> Option<(usize, usize)> {
+/// The text of `on` with the numbers of its lines. Gives the lines its last selection touches.
+fn code(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, on: &Which, sent: &mut Vec<Msg>) -> Option<(usize, usize)> {
     let look = Look::of(ui);
     let count = line_count(&model.editor).max(1);
     let face = mono();
@@ -576,7 +601,7 @@ fn log(ui: &mut Ui, lines: &[String]) {
 }
 
 /// The bottom row: a new script, running and deleting the one that is chosen.
-fn below(ui: &mut Ui, words: &ScriptWords, state: &State, name: &mut String) -> Option<Act> {
+fn below(ui: &mut Ui, words: &ScriptWords, state: &State, on: &Which, name: &mut String) -> Option<Act> {
     let line = ui.available_rect_before_wrap();
     let side = part::slot();
     let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
@@ -601,9 +626,9 @@ fn below(ui: &mut Ui, words: &ScriptWords, state: &State, name: &mut String) -> 
         act = Some(Act::New);
     }
     if IconButton::new(Icon::Play, words.run.as_str()).off(!state.steps).show(ui, square(left + side)).clicked() {
-        act = Some(Act::Run(state.on.clone()));
+        act = Some(Act::Run(on.clone()));
     }
-    let nothing = state.on.is_empty() && !state.steps;
+    let nothing = matches!(on, Which::Loose(_)) && !state.steps;
     if IconButton::new(Icon::Trash, words.delete.as_str()).off(nothing).show(ui, square(line.right() - part::S - side)).clicked() {
         act = Some(Act::Delete);
     }
@@ -613,14 +638,21 @@ fn below(ui: &mut Ui, words: &ScriptWords, state: &State, name: &mut String) -> 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
 
-    use serde_json::json;
+    use craft::ui::runtime::commands::CommandRef;
+    use glyphcraft_engine::Session;
+    use serde_json::{Value, json};
 
-    use crate::places::testing::{element, enter, found, go, press, started};
+    use crate::app::Msg;
+    use crate::app::user_store::UserStore;
+    use crate::places::testing::{element, enter, font, found, go, press, started};
     use crate::testing::TestApp;
 
     const WIDE: &str = r#"spacing.setWidth {"glyphs":["n"],"value":710}"#;
+    /// A text that belongs to no script.
+    const NOTE: &str = r#"spacing.setWidth {"glyphs":["o"],"value":333}"#;
 
     /// The panel over a scripts folder of its own with the scripts `Qa Wide` and `Qa Empty`.
     fn panel(name: &str) -> (TestApp, PathBuf) {
@@ -628,14 +660,59 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         let mut t = started();
-        go(&mut t, json!({"place": "edit", "glyph": "n"}));
-        t.app.session.extensions_mut().macros_dir = Some(folder.clone());
-        let step = json!({"command": "spacing.setWidth", "params": {"glyphs": ["n"], "value": 710}});
-        t.ok("engine.execute", json!({"command": "script.saveActionSet", "params": {"name": "Qa Wide", "steps": [step]}}));
-        t.ok("engine.execute", json!({"command": "script.saveActionSet", "params": {"name": "Qa Empty", "steps": []}}));
-        t.ok("engine.execute", json!({"command": "window.macroPanel", "params": {}}));
-        t.frames(6);
+        show(&mut t, &folder);
         (t, folder)
+    }
+
+    /// Shows the panel over `folder`, with the two scripts in it.
+    fn show(t: &mut TestApp, folder: &Path) {
+        go(t, json!({"place": "edit", "glyph": "n"}));
+        t.app.session.extensions_mut().macros_dir = Some(folder.to_path_buf());
+        if folder.join("Qa Wide.fcmacro").exists() {
+            t.ok("engine.execute", json!({"command": "script.reloadScripts", "params": {}}));
+        } else {
+            let step = json!({"command": "spacing.setWidth", "params": {"glyphs": ["n"], "value": 710}});
+            t.ok("engine.execute", json!({"command": "script.saveActionSet", "params": {"name": "Qa Wide", "steps": [step]}}));
+            t.ok("engine.execute", json!({"command": "script.saveActionSet", "params": {"name": "Qa Empty", "steps": []}}));
+        }
+        t.frames(3);
+        // The window may have opened with the panel, and the command would close it.
+        if found(t, "New Script").is_none() {
+            t.ok("engine.execute", json!({"command": "window.macroPanel", "params": {}}));
+        }
+        t.frames(6);
+    }
+
+    /// The layout file of one computer.
+    #[derive(Clone, Default)]
+    struct Disk(Arc<Mutex<Option<Value>>>);
+
+    impl UserStore for Disk {
+        fn load(&mut self, _: &mut Session) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn load_layout(&mut self) -> (Option<Value>, Vec<String>) {
+            (self.0.lock().unwrap().clone(), Vec::new())
+        }
+
+        fn keep_layout(&mut self, layout: Value) {
+            *self.0.lock().unwrap() = Some(layout);
+        }
+
+        fn save_if_changed(&mut self, _: &Session) -> Option<String> {
+            None
+        }
+    }
+
+    /// The app started on `disk`, with the panel over `folder`.
+    fn start(disk: &Disk, folder: &Path) -> TestApp {
+        let options = crate::Options { new_window: true, user_store: Some(Box::new(disk.clone())), ..crate::Options::default() };
+        let mut t = TestApp::window(options);
+        t.app.session = font();
+        t.frames(2);
+        show(&mut t, folder);
+        t
     }
 
     fn text(t: &TestApp) -> String {
@@ -747,6 +824,82 @@ mod tests {
         press(&mut t, "Delete Script");
         t.frames(3);
         assert!(!file.exists() && text(&t).is_empty());
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// What was typed and not saved is there when the app starts again, until one deletes it: a text of no script, and what
+    /// one changed in a script. The app may end without closing its window.
+    #[test]
+    fn what_was_not_saved_outlives_the_window() {
+        let (t, folder) = panel("restart");
+        drop(t);
+        let disk = Disk::default();
+        let mut t = start(&disk, &folder);
+        write(&mut t, NOTE);
+        press(&mut t, "Qa Wide");
+        let changed = format!("{WIDE}\n{WIDE}");
+        write(&mut t, &changed);
+        drop(t);
+
+        let mut t = start(&disk, &folder);
+        press(&mut t, "Qa Wide");
+        assert_eq!(text(&t), changed);
+        press(&mut t, "Untitled Script");
+        assert_eq!(text(&t), NOTE);
+        drop(t);
+
+        let mut t = start(&disk, &folder);
+        assert_eq!(text(&t), NOTE, "it was in the editor");
+        press(&mut t, "Delete Script");
+        t.frames(3);
+        drop(t);
+
+        let mut t = start(&disk, &folder);
+        assert!(text(&t).is_empty() && found(&mut t, "Untitled Script").is_none());
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// Open Macro puts what no file has aside, and the list has it: a text of no script, and what one changed in a script.
+    #[test]
+    fn opening_a_file_leaves_the_text_that_was_there() {
+        let (mut t, folder) = panel("open");
+        let path = folder.join("Qa Wide.fcmacro");
+        let open = |t: &mut TestApp| {
+            let command = CommandRef::with_params("macroPanel.open", json!({ "path": path }));
+            t.app.run_now(Msg::Shell(command), false).unwrap();
+            t.frames(3);
+            assert_eq!(text(t), WIDE);
+        };
+        write(&mut t, NOTE);
+        open(&mut t);
+        press(&mut t, "Qa Empty");
+        let changed = NOTE.replace("333", "444");
+        write(&mut t, &changed);
+        open(&mut t);
+        press(&mut t, "Untitled Script");
+        assert_eq!(text(&t), NOTE);
+        press(&mut t, "Qa Empty");
+        assert_eq!(text(&t), changed);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// A script that goes from the folder leaves what one changed in it, beside the text of no script that waits.
+    #[test]
+    fn a_changed_script_that_goes_from_the_folder_takes_no_text_with_it() {
+        let (mut t, folder) = panel("gone");
+        write(&mut t, NOTE);
+        press(&mut t, "Qa Wide");
+        let changed = format!("{WIDE}\n{WIDE}");
+        write(&mut t, &changed);
+        std::fs::remove_file(folder.join("Qa Wide.fcmacro")).unwrap();
+        t.ok("engine.execute", json!({"command": "script.reloadScripts", "params": {}}));
+        t.frames(3);
+        assert_eq!(text(&t), changed);
+        press(&mut t, "Qa Empty");
+        press(&mut t, "Untitled Script");
+        assert_eq!(text(&t), NOTE);
+        press(&mut t, "Qa Wide");
+        assert_eq!(text(&t), changed);
         let _ = std::fs::remove_dir_all(folder);
     }
 }

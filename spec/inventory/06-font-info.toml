@@ -827,6 +827,24 @@ guesses = [
 ]
 
 [[command]]
+id = "font.axes.setEnds"
+label = "Change Axis Range"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{axis: index|tag|name, minimum?: number, maximum?: number}"
+area = "interpolation"
+milestone = "M15"
+summary = "Changes where an axis begins and ends, in the numbers a user of the font sees. An end typed inside the axis cuts it there: mapping points beyond go, and instances beyond stay in the list, switched off for export."
+ref = "docs/spec/10-interpolation.md"
+status = "inferred"
+own = true
+notes = "The reference app has no field for the range of an axis: it follows from Axis Mappings, Axis Location or the instances. Up to the mapping point beside it an end only gets the new number, as axisMappings.setPoint gives it. Refused for an axis with a list of values, an axis with a single place, and an end that leaves out the default. The rules are in crates/interp/src/reach.rs and shared with font.master.remove."
+guesses = [
+  "An axis is cut at the number typed, and the instances beyond it are switched off instead of deleted, since a master may be drawn there later.",
+]
+
+[[command]]
 id = "font.axes.remove"
 label = "Remove Axis"
 menu = []
@@ -1330,8 +1348,9 @@ milestone = "M7"
 summary = "Deletes the selected masters together with their layers; this is the minus button at the bottom-left of the window. A font needs at least one master, so removing the last one must be refused (file-format rule, not stated in the handbook)."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
-notes = "Documented, not yet observed. Removing the last master is refused (the file format needs one). M7 plan § 4: M7.5."
+notes = "Documented, not yet observed. Removing the last master is refused (the file format needs one). M7 plan § 4: M7.5. An axis whose outermost master goes ends at the last one that stays, since a variable font has no drawing to go on to: its outlines turn back to the default there."
 guesses = [
+  "Where the masters that stay no longer reach the end of an axis, the axis ends at the last of them: points of Axis Mappings beyond it go, a stated range gets smaller, and exported instances that lie beyond now are switched off for export. A master placed further out later has the axis go on to it, by the user values the instances there state; they stay switched off. Settle by removing Bold in a font with Axis Mappings in the reference app and exporting the variable font.",
   "Removing a master removes its layers in every glyph, the special layers tied to it and its kerning; instances stay; parameters that name it (Disable Masters, Link Metrics With Master, Get Hints From Master, Variable Font Origin, Variation Font Origin) stay, as do components pinned to it, and the command's result names them in a warning; removing such a master in the reference app settles both.",
   "An instance's manual interpolation weight for a removed master is dropped with it; removing a master an instance with manual interpolation uses in the reference app settles it.",
   "When another master becomes the one hints are taken from (the first is removed or moved, or Get Hints From Master changes), TrueType instructions stay on the zone or stem of the same metric or name, and turn to automatic when the new master has none; removing the first master of a font whose masters have zones on different metrics in the reference app settles it.",
@@ -2644,6 +2663,7 @@ ref = "Font Info › Features › Editing Feature Code"
 status = "inferred"
 guesses = [
   "A tag is offered as generatable when one of our generators can write an entry of that name in this font; the Add Feature picker in the running app would settle which tags it marks.",
+  "A tag whose generated rules all lead to a glyph drawn like the one they take is not offered as generatable; for the features about spacing another width is enough, and a glyph that is not drawn yet counts as different.",
 ]
 
 [[command]]
@@ -3206,7 +3226,7 @@ milestone = "M8"
 summary = "Typing where a glyph, class or lookup name is expected opens a suggestion menu. Up and Down move through it, further typing narrows it and Return inserts the highlighted suggestion."
 ref = "Font Info › Features › Manual Feature Code"
 status = "handbook"
-notes = "Documented, not yet observed. The suggestions come from `font.features.complete`. Typing a name character, `@`, `$` or `{` asks for them; Tab, Return or a click inserts the highlighted one, Escape closes the list until the code changes."
+notes = "Documented, not yet observed. The suggestions come from `font.features.complete`. Typing a name character, `@`, `$` or `{` asks for them; Tab, Return or a click inserts the highlighted one, Escape or a press beside the names closes the list until the code changes. A name that is typed whole has no list, so Return begins a new line behind it."
 
 [[behavior]]
 id = "fontInfo.features.inlineErrors"

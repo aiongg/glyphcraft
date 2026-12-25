@@ -13,7 +13,7 @@
 //! | Same Width, Same Height | the paths selected as a whole, without the components | a path |
 //! | Set Guide Thickness, Add Guide Markers | the selected guide | one guide that is not locked |
 //! | Set Status | | a glyph, and statuses in the font |
-//! | Non-Linear Transform | | a glyph |
+//! | Non-Linear Transform, the turns of Path › Transform | | a glyph |
 //! | Autotrace Image | | an image on the layer of a chosen glyph |
 //! | Regenerate Bitmap Glyphs, Remove Bitmap Glyphs | | bitmap strikes in the font |
 
@@ -69,7 +69,9 @@ pub(crate) fn refusal(app: &GlyphCraftApp, at: Option<&(Scene<'_>, &Selection)>,
         "filter.nonLinearTransform" if at.is_some() && app.view.edit_background => {
             Some("this changes the foreground: leave the background first".into())
         }
-        "glyph.setStatus" | "filter.nonLinearTransform" => (!app.targets_chosen()).then(|| SELECT_GLYPH.into()),
+        "glyph.setStatus" | "filter.nonLinearTransform" | "transform.rotateClockwise" | "transform.rotateCounterclockwise" => {
+            (!app.targets_chosen()).then(|| SELECT_GLYPH.into())
+        }
         "glyph.autotraceImage" => {
             let has = |glyph: &str, layer: &str| font.glyph(glyph).is_some_and(|g| g.layers.iter().any(|l| l.id == layer && l.info.image.is_some()));
             let groups = targets::chosen_glyphs(font, &app.view);

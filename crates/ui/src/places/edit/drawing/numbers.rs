@@ -205,9 +205,16 @@ fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: 
         one.or_else(|| doc.font.glyph(n).map(|g| g.name.as_str().into()))
     };
     let base = Base { font: Arc::clone(&doc.font), links: Rc::new(Links::read(&doc.font)) };
-    let parts = links::base(&doc.font, &weight, &held);
+    let parts: Vec<String> = match side {
+        Some(side) => links::base(&doc.font, &weight, &held, side).into_iter().collect(),
+        None => {
+            let mut both = links::bases(&doc.font, &weight, &held).map_or_else(Vec::new, Vec::from);
+            both.dedup();
+            both
+        }
+    };
     let label = words.space_of.as_str().replace("{letter}", &doc.show(&held));
-    let (to, kept) = match sides::take(&base, &weight, &held, side, text, parts.is_none(), letter) {
+    let (to, kept) = match sides::take(&base, &weight, &held, side, text, parts.is_empty(), letter) {
         Taken::Number { value, named } => (value, named.then_some(value)),
         Taken::More(more) => {
             let beyond = side.and_then(|side| links::offset(&doc.font, &weight, &held, side));
@@ -221,7 +228,10 @@ fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: 
             return;
         }
         Taken::Loops => return cx.say(words.loops.as_str()),
-        Taken::Cannot => return cx.say(words.aligned.as_str().replace("{base}", &doc.show(&parts.unwrap_or_default()))),
+        Taken::Cannot => {
+            let shown: Vec<String> = parts.iter().map(|part| doc.show(part)).collect();
+            return cx.say(words.aligned.as_str().replace("{base}", &shown.join(", ")));
+        }
         Taken::Unknown => return cx.say(words.no_number.as_str()),
     };
     if side.is_none() && to < 0.0 {

@@ -14,15 +14,18 @@ use super::{Edit, shows};
 use crate::app::Msg;
 use crate::canvas::tools::options::SET;
 use crate::places::PlaceCx;
-use crate::places::kit::panel::{Button, IconButton, Number, Segment, Turn, segments};
+use crate::places::kit::panel::{Button, IconButton, Number, Reach, Segment, Turn, segments};
 use crate::places::kit::{self, Icon, say};
 use crate::places::shared::turned;
 use crate::places::tokens::{Look, bold, font, part};
+use crate::shell::every_master;
 
 craft::ui::words! {
     /// The buttons every bar has.
     pub struct BarWords {
         every: "glyphcraftEditBar.every" = "Edit All Masters";
+        /// The same beside its icon.
+        all: "glyphcraftEditBar.all" = "All Masters";
         stems: "glyphcraftEditBar.stems" = "Show Stems";
         grid: "glyphcraftEditBar.grid" = "Snap to Grid";
         outlines: "glyphcraftEditBar.outlines" = "Snap to Outlines";
@@ -36,6 +39,8 @@ const LINE: f32 = 18.0;
 const BESIDE: f32 = 4.0;
 /// The buttons at the right end.
 const COMMON: usize = 5;
+/// The narrowest window in which Edit All Masters has words.
+const WITH_WORDS: f32 = 1280.0;
 /// The grid of a font that sets none.
 const GRID: f64 = 1.0;
 
@@ -65,6 +70,12 @@ pub fn number(ui: &mut Ui, number: Number<'_>, wide: f32) -> Option<Turn<f64>> {
 /// Whether the button was pressed.
 pub fn icon(ui: &mut Ui, button: IconButton<'_>) -> bool {
     button.next(ui, part::icon()).clicked()
+}
+
+/// A button that changes how a glyph is built, and for which masters it was pressed; `only` as in [`IconButton::reach`].
+pub fn builder(ui: &mut Ui, button: IconButton<'_>, only: Option<&str>) -> Option<Reach> {
+    let rect = ui.allocate_space(vec2(part::icon(), part::icon())).1;
+    button.reach(ui, rect, only)
 }
 
 /// Whether the button was pressed.
@@ -154,9 +165,22 @@ pub fn act(cx: &mut PlaceCx<'_>, message: Option<Msg>) {
     }
 }
 
+/// [`act`] for a button of [`builder`].
+pub fn build(cx: &mut PlaceCx<'_>, message: Option<Msg>, reach: Reach) {
+    if let Some(Msg::Run(command)) = message {
+        cx.edit(every_master::reaching(command, reach));
+    }
+}
+
 /// The spacing of the font's grid; 0 where nothing is rounded.
 pub fn grid(cx: &PlaceCx<'_>) -> f64 {
     cx.view.doc.font.info.settings.grid_length.unwrap_or(GRID)
+}
+
+/// The button Edit All Masters, with words where the window has room for them.
+fn every_button<'a>(ui: &Ui, words: &'a BarWords) -> IconButton<'a> {
+    let button = IconButton::new(Icon::AllMasters, words.every.as_str()).key("Ctrl Shift E");
+    if ui.ctx().content_rect().width() < WITH_WORDS { button } else { button.words(words.all.as_str()) }
 }
 
 impl Edit {
@@ -164,7 +188,9 @@ impl Edit {
     /// scrolls under the right one.
     pub(super) fn bar(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let whole = ui.available_rect_before_wrap();
-        let wide = COMMON as f32 * part::icon() + (COMMON - 1) as f32 * part::S;
+        let words = Env::of(ui).words::<BarWords>();
+        let every = every_button(ui, &words).width(ui, part::icon());
+        let wide = every + (COMMON - 1) as f32 * (part::icon() + part::S);
         let middle = (whole.right() - wide).max(whole.left());
         let left = Rect::from_min_max(whole.min, pos2((middle - part::L).max(whole.left()), whole.bottom()));
         let right = Rect::from_min_max(pos2(middle, whole.top()), whole.max);
@@ -188,7 +214,9 @@ impl Edit {
         let words = Env::of(ui).words::<BarWords>();
         let many = several(cx);
         let every = many && cx.old_window().view.display.match_when_editing;
-        if icon(ui, IconButton::new(Icon::AllMasters, words.every.as_str()).key("Ctrl Shift E").on(every).off(!many)) {
+        let button = every_button(ui, &words);
+        let rect = ui.allocate_space(vec2(button.width(ui, part::icon()), part::icon())).1;
+        if button.on(every).off(!many).show(ui, rect).clicked() {
             change_every(cx);
         }
         // The tools that draw measure the strokes; the others have no glyph open.

@@ -627,7 +627,7 @@ fn double_clicks_toggle_a_node_or_select_a_path() {
 }
 
 #[test]
-fn locked_points_select_but_do_not_move() {
+fn a_press_goes_through_a_locked_path_which_shows_that_it_is_locked() {
     let mut layer = test_layer();
     if let Some(Shape::Path(p)) = layer.shapes.get_mut(0) {
         p.info.locked = true;
@@ -639,8 +639,10 @@ fn locked_points_select_but_do_not_move() {
     h.pointer(&mut t, Down, 100.0, 0.0, NONE);
     h.pointer(&mut t, Drag, 150.0, 50.0, NONE);
     h.pointer(&mut t, Up, 150.0, 50.0, NONE);
-    assert_eq!(h.selection, points(&[(0, 1)]));
+    assert!(h.selection.is_empty());
     assert_eq!(h.count(|a| matches!(a, Action::Begin { .. } | Action::Preview { .. })), 0);
+    h.pointer(&mut t, DoubleClick, 50.0, 0.0, NONE);
+    assert!(h.selection.is_empty(), "a double click near a segment selects no locked path");
 }
 
 #[test]
@@ -1444,4 +1446,114 @@ fn a_box_dragged_back_to_nothing_adds_no_shape() {
     let out = h.pointer(&mut t, Up, 320.0, 480.0, NONE);
     assert_eq!(out.actions, [Action::Cancel], "no width, no rectangle");
     assert!(!t.busy());
+}
+
+/// Locks the path or component at `at`.
+fn lock_shape(layer: &mut Layer, at: usize) {
+    match layer.shapes.get_mut(at) {
+        Some(Shape::Path(p)) => p.info.locked = true,
+        Some(Shape::Component(c)) => c.info.locked = true,
+        _ => {}
+    }
+}
+
+/// What is locked is not picked, not taken by a selection box, Select All, Invert or Tab, and leaves a selection made
+/// before it was locked.
+#[test]
+fn what_is_locked_cannot_be_selected() {
+    type Lock = fn(&mut Layer, &mut [Guide]);
+    let guide_item = |scope| Item::Guide(GuideRef { scope, index: 0 });
+    let kinds: [(&str, Lock, Point, Item); 5] = [
+        ("path", |l, _| lock_shape(l, 2), Point::new(400.0, 0.0), Item::Point(2, 0)),
+        ("component", |l, _| lock_shape(l, 3), Point::new(650.0, 50.0), Item::Shape(3)),
+        ("anchor", |l, _| l.anchors[0].info.locked = true, Point::new(50.0, 150.0), Item::Anchor("top".into())),
+        ("local guide", |l, _| l.info.guides[0].locked = true, Point::new(750.0, 300.0), guide_item(GuideScope::Local)),
+        ("global guide", |_, g| g[0].locked = true, Point::new(750.0, 400.0), guide_item(GuideScope::Global)),
+    ];
+    let view = View::default();
+    let everything = [Point::new(-10.0, -10.0), Point::new(800.0, -10.0), Point::new(800.0, 800.0), Point::new(-10.0, 800.0)];
+    for (name, lock, at, item) in kinds {
+        for locked in [false, true] {
+            let mut layer = test_layer();
+            layer.shapes.push(Shape::Component(Component::new("B", 600.0, 0.0)));
+            let mut global = [guide(0.0, 400.0, 0.0)];
+            if locked {
+                lock(&mut layer, &mut global);
+            }
+            let mut scene = Scene::new("A", "m01", &layer);
+            scene.global_guides = &global;
+            scene.add_component(3, &Path::rect(600.0, 0.0, 100.0, 100.0).to_bez().unwrap(), false);
+            let mut kept = Selection::from_items([item.clone(), Item::Point(0, 0)]);
+            kept.retain_shown(&scene);
+            assert!(kept.contains(&Item::Point(0, 0)), "{name}: the rest stays selected");
+            let all = select_all(&scene, &select_all(&scene, &Selection::new()));
+            let boxed = in_region(&scene, &everything, false, true);
+            let picked = pick_test(&scene, &view, at, 4.0, true).is_some_and(|h| h.items().contains(&item));
+            let ways = [picked, kept.contains(&item), tab_order(&scene).contains(&item)];
+            assert_eq!(ways, [!locked; 3], "{name}: pressed, kept, Tab; locked: {locked}");
+            // Neither takes a guide.
+            let takes = !locked && !matches!(item, Item::Guide(_));
+            assert_eq!([all.contains(&item), boxed.contains(&item)], [takes; 2], "{name}: Select All, box; locked: {locked}");
+            assert!(hit_test_with_corners(&scene, &view, at, 4.0).is_some_and(|h| h.items().contains(&item)), "{name}: the menu finds it");
+        }
+    }
+}
+
+/// A kind of thing on the canvas: how it is hidden, where it lies and its item.
+type Hidden = (&'static str, fn(&mut Scene<'_>), Point, Item);
+
+/// What the canvas does not draw is not hit, not taken by a selection box, Select All or Tab, and leaves the selection.
+#[test]
+fn what_is_not_drawn_is_neither_hit_nor_selected() {
+    let mut layer = test_layer();
+    let note = glyphcraft_model::Annotation { kind: "Plus".into(), x: 700.0, y: 500.0, ..Default::default() };
+    layer.info.annotations.push(note);
+    let global = [guide(0.0, 400.0, 0.0), guide(0.0, 450.0, 0.0)];
+    let guide_item = |scope, index| Item::Guide(GuideRef { scope, index });
+    let kinds: [Hidden; 6] = [
+        ("node", |s| s.nodes_shown = false, Point::new(400.0, 0.0), Item::Point(2, 0)),
+        ("handle", |s| s.nodes_shown = false, Point::new(200.0, 50.0), Item::Point(1, 1)),
+        ("anchor", |s| s.anchors_shown = false, Point::new(50.0, 150.0), Item::Anchor("top".into())),
+        ("local guide", |s| s.guides_shown = false, Point::new(650.0, 300.0), guide_item(GuideScope::Local, 0)),
+        ("global guide", |s| s.guides_shown = false, Point::new(650.0, 400.0), guide_item(GuideScope::Global, 0)),
+        ("filtered guide", |s| s.hidden_global_guides = vec![1], Point::new(650.0, 450.0), guide_item(GuideScope::Global, 1)),
+    ];
+    let view = View::default();
+    let everything = [Point::new(-10.0, -10.0), Point::new(800.0, -10.0), Point::new(800.0, 800.0), Point::new(-10.0, 800.0)];
+    for (name, hide, at, item) in kinds {
+        let mut scene = Scene::new("A", "m01", &layer);
+        scene.global_guides = &global;
+        let hit = |scene: &Scene<'_>| hit_test_with_corners(scene, &view, at, 4.0).is_some_and(|h| h.items() == [item.clone()]);
+        let one = Selection::from_items([item.clone()]);
+        let kept = |scene: &Scene<'_>| {
+            let mut s = one.clone();
+            s.retain_shown(scene);
+            s == one
+        };
+        assert!(hit(&scene) && kept(&scene) && tab_order(&scene).contains(&item), "{name} while it shows");
+        hide(&mut scene);
+        assert!(hit_test_with_corners(&scene, &view, at, 4.0).is_none(), "{name}: hit");
+        assert!(!kept(&scene), "{name}: stays selected");
+        assert!(!tab_order(&scene).contains(&item), "{name}: reached by Tab");
+        assert!(!in_region(&scene, &everything, false, true).contains(&item), "{name}: in a selection box");
+        let all = select_all(&scene, &select_all(&scene, &Selection::new()));
+        assert!(!all.contains(&item) && !crate::selection::invert(&scene, &Selection::new()).contains(&item), "{name}: in Select All");
+    }
+
+    let mut scene = Scene::new("A", "m01", &layer);
+    let mut notes = Selection::from_items([Item::Annotation(0)]);
+    notes.retain_shown(&scene);
+    assert_eq!(notes.len(), 1);
+    scene.annotations_shown = false;
+    notes.retain_shown(&scene);
+    assert!(notes.is_empty() && scene.shown_annotations().is_empty(), "a hidden note");
+
+    let mut scene = Scene::new("A", "m01", &layer);
+    scene.nodes_shown = false;
+    assert!(crate::hit::segment_test(&scene, &view, Point::new(450.0, 0.0), 4.0).is_none(), "a segment stands for its two nodes");
+    let mut scene = Scene::new("A", "m01", &layer);
+    scene.focus = Some(vec![0]);
+    let mut held = points(&[(0, 0), (2, 0)]);
+    held.retain_shown(&scene);
+    assert_eq!(held, points(&[(0, 0)]), "a path outside the focus shows no nodes");
 }

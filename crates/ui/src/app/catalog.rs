@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use craft::keymap::keymap::Overrides;
-use craft::menu::{ItemKind, MenuBar, Row};
+use craft::menu::{Alternate, ItemKind, MenuBar, Row};
 use craft::ui::canvas::ViewCommands;
 use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::{
@@ -32,6 +32,7 @@ use super::names;
 use super::shortcuts::ModuleKey;
 use crate::places::edit::shows::{IDLE_ROWS, ShowWords, menu_name};
 use crate::shell::commands::{self as shell_commands, UiCommand};
+use crate::shell::every_master;
 
 /// The menus of the menu bar, in order. A row whose path starts elsewhere is not shown.
 pub use glyphcraft_engine::menu_tables::MENU_ORDER;
@@ -50,11 +51,20 @@ pub const SELECT_TOOL: &str = "tool.select";
 /// panel or a dialog, works everywhere: the panel or dialog that has the keyboard keeps its own keys.
 pub fn shortcut_works(id: &str, font_view: bool, tool: &str) -> bool {
     let when = glyphcraft_engine::cmd::command_specs().iter().find(|spec| spec.id == id).and_then(|spec| spec.when);
+    in_view(when, font_view)
+        && match when {
+            Some("textMode") => tool == crate::canvas::text::TEXT_TOOL,
+            Some(when) => when.strip_prefix("tool:").is_none_or(|own| own == tool),
+            None => true,
+        }
+}
+
+/// Whether a key with this `when` can work with Font View shown (`font_view`) or the edit view, in some tool.
+fn in_view(when: Option<&str>, font_view: bool) -> bool {
     match when {
         Some("fontView") => font_view,
-        Some("editView") => !font_view,
-        Some("textMode") => !font_view && tool == crate::canvas::text::TEXT_TOOL,
-        Some(when) => when.strip_prefix("tool:").is_none_or(|own| !font_view && own == tool),
+        Some("editView" | "textMode") => !font_view,
+        Some(when) => !(font_view && when.starts_with("tool:")),
         None => true,
     }
 }
@@ -98,6 +108,8 @@ pub struct Catalog {
     /// Why the catalog could not be built.
     pub error: Option<String>,
     generation: u64,
+    /// Font View shows, whose commands come before those of the edit view that have the same key.
+    font_view: bool,
     /// Each engine command's enabled state, in `command_specs()` order, as last asked.
     enabled: Vec<bool>,
     /// The rows that come from the extensions (`menus_dynamic`), after the catalog's own, and what they were made for.
@@ -122,6 +134,8 @@ pub struct Catalog {
     greyed_key: Option<u64>,
     /// The window with places shows, not the one with panels.
     places: bool,
+    /// The name of the master in use, where a command can be kept to it.
+    master: Option<String>,
     /// The commands that open a dialog when fired without parameters (`dialogs::for_command`), asked once.
     dialogs: Vec<&'static str>,
 }
@@ -130,7 +144,7 @@ impl Catalog {
     /// The catalog of every engine command, shell command and tool, with every command enabled.
     pub fn build() -> Catalog {
         let generation = 1;
-        let (app, error) = match app_catalog(&[], generation) {
+        let (app, error) = match app_catalog(&[], false, generation) {
             Ok(app) => (Some(app), None),
             Err(e) => (None, Some(e)),
         };
@@ -146,6 +160,7 @@ impl Catalog {
             menu: Tracked::new(menu(|_| true, &MenuStates { dialogs: &dialogs, ..MenuStates::default() }, &[], &[], &[], &[])),
             error,
             generation,
+            font_view: false,
             enabled: Vec::new(),
             dynamic: Vec::new(),
             dynamic_key: None,
@@ -161,6 +176,7 @@ impl Catalog {
             greyed: Vec::new(),
             greyed_key: None,
             places: false,
+            master: None,
             dialogs,
         }
     }
@@ -237,8 +253,22 @@ impl Catalog {
             return;
         }
         self.module_keys = module_keys;
+        self.remake();
+    }
+
+    /// Says whether Font View shows. A key that a command of Font View and one of the edit view have belongs to the one
+    /// that works there, in the menus too.
+    pub fn set_font_view(&mut self, shows: bool) {
+        if self.font_view != shows {
+            self.font_view = shows;
+            self.remake();
+        }
+    }
+
+    /// Makes the definitions again.
+    fn remake(&mut self) {
         self.generation += 1;
-        match app_catalog(&self.module_keys, self.generation) {
+        match app_catalog(&self.module_keys, self.font_view, self.generation) {
             Ok(app) => {
                 self.input = self.input.clone().catalog(app.clone());
                 self.app = Some(app);
@@ -330,6 +360,20 @@ impl Catalog {
         }
     }
 
+    /// Says which master is in use, by name, for the submenu of the commands kept to it; `None`: they can't be. The menu bar
+    /// is rebuilt only when it changed.
+    pub fn set_master(&mut self, master: Option<String>) {
+        if self.master != master {
+            self.master = master;
+            self.rebuild_menu();
+        }
+    }
+
+    /// The name of the master in use, where a command can be kept to it.
+    pub fn master(&self) -> Option<&str> {
+        self.master.as_deref()
+    }
+
     /// Whether the window with places shows, which calls things by its own names ([`names`]).
     pub fn in_places(&self) -> bool {
         self.places
@@ -365,6 +409,7 @@ impl Catalog {
             dialogs: &self.dialogs,
             places: self.places,
             own_select_all: self.custom.iter().any(|(id, _)| id == SELECT_ALL),
+            master: self.master.as_deref(),
         };
         let rebuilt = menu(|at| enabled.get(at).copied().unwrap_or(true), &states, &self.lists, &self.recent, &self.panels, &extra);
         if *self.menu != rebuilt {
@@ -402,12 +447,16 @@ pub fn chosen_tool(own: &'static str, command: &CommandRef) -> Result<&'static s
     }
 }
 
-/// The catalog of `module_keys` and [`definitions`]. Of two definitions with one combination the keymap runs the first,
-/// and the user's own shortcut comes before a built-in one. craft's canvas has zoom keys of its own, which it would take
+/// The catalog of `module_keys` and [`definitions`]. Of two definitions with one combination the keymap runs and shows the
+/// first: the user's own shortcut comes before a built-in one, and the commands whose keys can't work in the view that
+/// shows (`font_view`) come last. craft's canvas has zoom keys of its own, which it would take
 /// while it has the keyboard; they are dropped, so that they run the View menu's commands and the master keys.
 /// The keys of [`foreign`] commands are dropped too.
-fn app_catalog(module_keys: &[ModuleKey], generation: u64) -> Result<AppCatalog, String> {
-    let defs = module_keys.iter().filter_map(ModuleKey::definition).chain(definitions()).collect();
+fn app_catalog(module_keys: &[ModuleKey], font_view: bool, generation: u64) -> Result<AppCatalog, String> {
+    let specs = glyphcraft_engine::cmd::command_specs().iter();
+    let idle: std::collections::BTreeSet<&str> = specs.filter(|spec| !in_view(spec.when, font_view)).map(|spec| spec.id).collect();
+    let (elsewhere, here): (Vec<CommandDef>, Vec<CommandDef>) = definitions().into_iter().partition(|def| idle.contains(&*def.command.id));
+    let defs = module_keys.iter().filter_map(ModuleKey::definition).chain(here).chain(elsewhere).collect();
     let catalog = AppCatalog::new(defs, generation).map_err(|e| format!("command catalog: {e:?}"))?;
     let taken = [ViewCommands::ZoomIn, ViewCommands::ZoomOut, ViewCommands::FitOnScreen, ViewCommands::ActualPixels];
     let taken = taken.into_iter().map(|command| command.id().to_string());
@@ -458,7 +507,15 @@ pub(crate) fn definitions() -> Vec<CommandDef> {
                 .with_icon(crate::icons::for_tool(tool.id)),
         );
     }
-    defs
+    // Close is for the dialog's own window (`dialogs::windows::closes_window`).
+    let from_dialogs = |def: &CommandDef| def.command.id.as_str() == crate::dialogs::windows::CLOSE || is_for_the_file(&def.command.id);
+    defs.into_iter().map(|def| if from_dialogs(&def) { def.with_modal(ModalRule::InDialogs) } else { def }).collect()
+}
+
+/// Whether the command `id` is about the whole file or the app, so that its key works in a window beside the font too, such as
+/// Font Info. While a dialog waits for an answer it does nothing (`GlyphCraftApp::take_fired`).
+pub(super) fn is_for_the_file(id: &str) -> bool {
+    matches!(id, "file.new" | "file.open" | "file.save" | "file.saveAs" | "app.quit")
 }
 
 fn engine_def(spec: &CommandSpec) -> CommandDef {
@@ -472,10 +529,6 @@ fn engine_def(spec: &CommandSpec) -> CommandDef {
     let shortcut = shortcut.map(|text| built_in(spec.id, text, Platform::here()));
     if let Some(binding) = shortcut.and_then(|text| Binding::parse(text).ok()) {
         def = def.with_default(binding);
-    }
-    if spec.id == crate::dialogs::windows::CLOSE {
-        // It closes the dialog's own window (`dialogs::windows::closes_window`).
-        def = def.with_modal(ModalRule::InDialogs);
     }
     def
 }
@@ -504,7 +557,12 @@ struct MenuStates<'a> {
     places: bool,
     /// The user gave Select All a shortcut of their own, which is the app's command's.
     own_select_all: bool,
+    /// The name of the master in use, where a command can be kept to it (`shell::every_master`).
+    master: Option<&'a str>,
 }
+
+/// The menus that end in the submenu of the commands for the master in use alone.
+const WITH_ONLY: [&str; 2] = ["Glyph", "Path"];
 
 impl MenuStates<'_> {
     /// `row` with its check mark when it is a switch's.
@@ -524,10 +582,45 @@ impl MenuStates<'_> {
     fn has_row(&self, id: &str) -> bool {
         use crate::places::commands::{PANELS_ROW, ROWS};
         if self.places {
-            id != PANELS_ROW && !crate::places::edit::frame::REPLACED_ROWS.contains(&id) && !IDLE_ROWS.contains(&id)
+            id != PANELS_ROW && !every_master::left_out(id) && !crate::places::edit::frame::REPLACED_ROWS.contains(&id) && !IDLE_ROWS.contains(&id)
         } else {
             !ROWS.contains(&id)
         }
+    }
+
+    /// The command the row of `id` runs while Alt is held.
+    fn alternate(&self, id: &str) -> Option<Alternate> {
+        super::menu_alternates::menu_alternate(id).filter(|alt| !(self.places && every_master::left_out(&alt.command.id)))
+    }
+
+    /// The rows of the submenu for the master in use, each like its own among `rows`, without a key; none where the font
+    /// has one master.
+    fn only(&self, rows: &[(&'static str, &'static [&'static str], Row)]) -> Vec<Row> {
+        let Some(master) = self.master.filter(|_| self.places) else { return Vec::new() };
+        let name = every_master::only_name(master);
+        let mut out = Vec::new();
+        for top in WITH_ONLY {
+            let mut own: Vec<Row> = Vec::new();
+            for (_, _, row) in rows.iter().filter(|(_, menu, _)| menu.first() == Some(&top)) {
+                if !every_master::offered(&row.command.id, &row.command.params) {
+                    continue;
+                }
+                let mut params = serde_json::json!({ "command": row.command.id });
+                if let (Some(params), false) = (params.as_object_mut(), row.command.params.is_null()) {
+                    params.insert("params".into(), row.command.params.clone());
+                }
+                let mut row = row.clone();
+                row.path = vec![top.to_string(), name.clone()];
+                row.command = CommandRef::with_params(every_master::ONLY, params);
+                (row.alternate, row.shortcut) = (None, None);
+                own.push(row);
+            }
+            if !own.is_empty() {
+                out.push(Row::separator(&[top]));
+                out.append(&mut own);
+            }
+        }
+        out
     }
 
     /// Why the selection greys out the row of `id`, if it does.
@@ -558,7 +651,7 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
             row.enabled = false;
             row.tooltip = Some(why.to_string());
         }
-        row.alternate = super::menu_alternates::menu_alternate(spec.id);
+        row.alternate = states.alternate(spec.id);
         match super::menu_variants::rows(&row) {
             Some(variants) => listed.extend(variants.into_iter().map(|mut row| {
                 if states.places {
@@ -580,7 +673,7 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
             row.enabled = false;
             row.tooltip = Some(why.to_string());
         }
-        row.alternate = super::menu_alternates::menu_alternate(command.id);
+        row.alternate = states.alternate(command.id);
         listed.push((command.id, command.menu, row));
     }
     for row in lists {
@@ -594,6 +687,7 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
             row.label = names::words(&row.label).into_owned();
         }
     }
+    let only = states.only(&listed);
     let mut rows: Vec<Row> = arrange(listed, recent.to_vec(), panels)
         .into_iter()
         .map(|placed| match placed {
@@ -605,9 +699,10 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
         rows.extend(extra.iter().cloned());
         return craft::menu::from_items(MENU_ORDER, &rows);
     }
-    // The names of macros, of their folders and of open fonts are their own.
+    // The names of macros, of their folders, of masters and of open fonts are their own.
     let own = rows.len();
     rows.extend(extra.iter().cloned());
+    rows.extend(only);
     for (at, row) in rows.iter_mut().enumerate() {
         for part in row.path.iter_mut().take(if at < own { usize::MAX } else { 1 }) {
             let ours = names::words(part).into_owned();

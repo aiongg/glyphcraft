@@ -125,6 +125,27 @@ fn import_features_equals_the_command() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A file that names glyphs the font does not have changes nothing until its list was seen.
+#[test]
+fn features_for_missing_glyphs_come_in_after_a_list_of_them() {
+    let dir = temp("foreign-features");
+    let file = dir.join("foreign.fea");
+    std::fs::write(&file, "feature liga {\n  sub f i by f_i;\n} liga;\n\nfeature smcp {\n  sub a by A;\n} smcp;\n").unwrap();
+    let mut app = plain();
+    let before = app.session.font().unwrap().features.clone();
+    form_open(&mut app, json!({"command": "file.importFeatures"}));
+    call(&mut app, "ui.dialog.set", json!({"field": "file", "value": file}));
+    call(&mut app, "ui.dialog.confirm", json!({}));
+    assert_eq!(app.session.font().unwrap().features, before, "nothing is imported yet");
+    let asked = call(&mut app, "ui.dialog.inspect", json!({}));
+    assert_eq!(asked["dialog"], "dialog.importFeaturesMissingGlyphs");
+    assert_eq!(asked["params"]["onMissingGlyphs"], "leaveOut");
+    call(&mut app, "ui.dialog.confirm", json!({}));
+    let names: Vec<String> = app.session.font().unwrap().features.features.iter().map(|f| f.name.clone()).collect();
+    assert_eq!(names, ["smcp"], "the rule for f_i stays out");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// OK waits for the file a dialog reads, and not for one it can do without: another source, typed rules, an optional
 /// CMap. Confirming before that names the field in plain words.
 #[test]

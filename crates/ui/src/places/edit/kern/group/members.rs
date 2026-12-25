@@ -8,7 +8,7 @@ use egui::{Align2, PointerButton, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo,
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
-use super::super::reading::measured;
+use super::super::reading::has_own_shape;
 use super::{GroupWords, Page};
 use crate::places::PlaceCx;
 use crate::places::kit::text::lay_in;
@@ -16,7 +16,6 @@ use crate::places::kit::{self, Icon, icon, say};
 use crate::places::properties::p28_groups::{ALIKE, Both, Group, Pick, group_side};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::line::Side;
-use crate::places::shared::order::Kind;
 use crate::places::tokens::{Look, bold, font, part, size};
 
 /// A cell is so many times as wide and as high as its glyph is large, at least this wide, with the line of its name below.
@@ -165,11 +164,10 @@ impl Page {
         }
         let there = all.of(self.side);
         let is_in = |name: &str| there.of(name).and_then(|nth| there.groups.get(nth)).is_some_and(|of: &Group| of.name == group.name);
-        let entries = doc.order.entries.iter().filter(|entry| matches!(entry.kind, Kind::Upper | Kind::Lower | Kind::Letter | Kind::Figure));
-        let free = entries.filter(|entry| entry.base == entry.name && !is_in(&entry.name) && measured(&doc, &entry.name));
-        let glyphs: Vec<&str> = free.map(|entry| &*entry.name).take(COMPARED).collect();
+        let others = doc.order.entries.iter().filter(|entry| has_own_shape(entry) && !is_in(&entry.name));
+        let glyphs: Vec<&str> = others.map(|entry| &*entry.name).take(COMPARED).collect();
         let mut names = Vec::new();
-        if !glyphs.is_empty() && measured(&doc, lead) {
+        if !glyphs.is_empty() {
             let most = ALIKE * cx.view.em();
             let params = json!({ "glyph": &**lead, "side": group_side(self.side).name(), "maxDifference": most, "glyphs": glyphs });
             // A glyph that cannot be measured, as one without an outline, has none that are similar.

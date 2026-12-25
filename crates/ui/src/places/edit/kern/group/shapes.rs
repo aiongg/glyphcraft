@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::super::Kern;
 use super::super::groups::{Families, along, from_shapes};
-use super::super::reading::measured;
+use super::super::reading::has_own_shape;
 use super::{GroupWords, Open, Page, by_letter, count};
 use crate::dialogs::windows;
 use crate::places::PlaceCx;
@@ -20,7 +20,6 @@ use crate::places::kit::{self, say};
 use crate::places::properties::p28_groups::{ALIKE, Both, Group, group_side, picture};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
-use crate::places::shared::order::Kind;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, font, part};
 
@@ -147,10 +146,8 @@ impl Shaping {
         }
         self.asked = Some(wanted);
         let view = cx.view.clone();
-        let entries = view.doc.order.entries.iter().filter(|entry| entry.base == entry.name);
-        let entries = entries.filter(|entry| matches!(entry.kind, Kind::Upper | Kind::Lower | Kind::Letter | Kind::Figure));
         let free = |name: &str| !self.only || is_free(&view, self.side, name);
-        let letters = entries.filter(|entry| free(&entry.name) && measured(&view.doc, &entry.name));
+        let letters = view.doc.order.entries.iter().filter(|entry| has_own_shape(entry) && free(&entry.name));
         self.compared = letters.map(|entry| Arc::clone(&entry.name)).take(MEASURED).collect();
         if self.compared.is_empty() {
             self.alike.clear();
@@ -260,6 +257,7 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, mut state: Box<Shaping>, cx: &m
     let (done, closed) = dialog::show(ui, "kern.groups.shapes", words.shaped.as_str(), wide, |ui| {
         let mut done = Done::default();
         let high = if windows::is_apart(ui) { HIGH } else { most_high };
+        let high = panel::dialog_room(ui).map_or(high, |room| high.min(room));
         let whole = ui.allocate_space(vec2(ui.available_width(), high)).1;
         let look = Look::of(ui);
         ui.painter().hline(whole.x_range(), whole.top() + 0.5, look.rule());

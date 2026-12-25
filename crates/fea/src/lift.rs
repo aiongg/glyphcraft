@@ -5,7 +5,8 @@
 //! H4.fea.1: `fea.table.vmtx`).
 //!
 //! First the code of includes inside blocks is put in place, and CIDs
-//! are written as glyph names (`splice.rs`).
+//! are written as glyph names (`splice.rs`); then what needs a glyph the font is made without is
+//! taken out (`left_out.rs`).
 //!
 //! | Statement | What happens |
 //! |---|---|
@@ -54,6 +55,7 @@ use write_fonts_052::tables::layout::DeviceOrVariationIndex;
 
 use crate::alias::Rewrites;
 use crate::dialect::{System, Systems};
+use crate::left_out::LeftOutRule;
 use crate::resolve::{Loaded, byte_order_mark, skip_comment, skip_string};
 use crate::revision::RevisionRule;
 use crate::splice::{SpliceMap, Spliced};
@@ -120,6 +122,12 @@ pub(crate) struct Lifted {
     pub(crate) files: Loaded,
     /// Where the text came from before anything else was rewritten.
     spliced: SpliceMap,
+    /// Per file that lost rules, which happens before the other rewrites: where, in order.
+    cuts: HashMap<String, Vec<Placed>>,
+    /// The rules it lost, placed in the files as written.
+    pub(crate) rules_left_out: Vec<LeftOutRule>,
+    /// The tags of the features of which nothing is left.
+    pub(crate) features_left_out: Vec<String>,
     /// Per file whose production names were replaced, which happens last: where, in order.
     aliases: HashMap<String, Vec<Placed>>,
     /// Per file [`crate::dialect`] rewrote, which happens before that: where, in order.
@@ -305,7 +313,8 @@ impl Lifted {
         let pos = self.aliases.get(file).map_or(pos, |edits| source_of(edits, pos));
         let pos = self.dialect.get(file).map_or(pos, |edits| source_of(edits, pos));
         let pos = self.edits.get(file).map_or(pos, |edits| source_of(edits, pos));
-        self.values.get(file).map_or(pos, |edits| source_of(edits, pos))
+        let pos = self.values.get(file).map_or(pos, |edits| source_of(edits, pos));
+        self.cuts.get(file).map_or(pos, |edits| source_of(edits, pos))
     }
 
     /// The file as written, and the byte offset in it, of `pos` in the rewritten text of `file`.
@@ -495,11 +504,30 @@ fn os2_field<'a>(values: &'a mut Os2Values, keyword: &str) -> Option<&'a mut Opt
 }
 
 /// The code reached from `root` without the statements of this module: includes inside blocks
-/// put in place, CIDs written as names, variable values read with `scope`. Errors name the files
-/// as written.
+/// put in place, CIDs written as names, the rules that need a glyph `order` leaves out taken out,
+/// variable values read with `scope`. Errors name the files as written.
 pub(crate) fn lift(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
     let Spliced { files, map, warnings } = crate::splice::splice(root, files, order, limits)?;
-    let place = |d: &mut Diagnostic| (d.file, d.span) = map.locate(&d.file, d.span.clone());
+    let cut = crate::left_out::cut(root, &files, order, limits);
+    let (mut texts, mut cuts) = (BTreeMap::new(), HashMap::new());
+    for (path, edits) in cut.edits {
+        let Some(text) = files.get(&path) else { continue };
+        let (text, placed) = rewrite(text, edits.into_iter().map(|(range, with)| Edit { range, with }).collect());
+        texts.insert(path.clone(), Arc::from(text));
+        cuts.insert(path, placed);
+    }
+    let files = with_texts(&files, texts, limits)?;
+    let origin = |file: &str, span: Range<usize>| {
+        let span = match cuts.get(file) {
+            Some(edits) => {
+                let start = source_of(edits, span.start);
+                start..source_of(edits, span.end).max(start)
+            }
+            None => span,
+        };
+        map.locate(file, span)
+    };
+    let place = |d: &mut Diagnostic| (d.file, d.span) = origin(&d.file, d.span.clone());
     let mut out = lift_spliced(root, &files, order, limits, scope).map_err(|mut errors| {
         errors.iter_mut().for_each(place);
         errors
@@ -507,8 +535,14 @@ pub(crate) fn lift(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limi
     out.warnings.iter_mut().chain(&mut out.anonymous_warnings).for_each(place);
     out.warnings.splice(0..0, warnings);
     for variable in &mut out.variables {
-        (variable.file, variable.span) = map.locate(&variable.file, variable.span.clone());
+        (variable.file, variable.span) = origin(&variable.file, variable.span.clone());
     }
+    out.rules_left_out = cut.rules;
+    for rule in &mut out.rules_left_out {
+        (rule.file, rule.span) = map.locate(&rule.file, rule.span.clone());
+    }
+    out.features_left_out = cut.features;
+    out.cuts = cuts;
     out.spliced = map;
     Ok(out)
 }
@@ -709,7 +743,7 @@ pub(crate) fn expand(from: &str, to: &str) -> Option<RangeNames> {
 /// is no range, or could be more than one.
 pub(crate) fn split_range(order: &GlyphOrder, name: &str) -> Option<RangeNames> {
     let splits = || name.match_indices('-').filter_map(|(at, _)| Some((name.get(..at)?, name.get(at + 1..)?)));
-    let known: Vec<(&str, &str)> = splits().filter(|(from, to)| order.has_name(from) && order.has_name(to)).take(2).collect();
+    let known: Vec<(&str, &str)> = splits().filter(|(from, to)| order.knows(from) && order.knows(to)).take(2).collect();
     match known.as_slice() {
         [] => splits().find_map(|(from, to)| expand(from, to)),
         [(from, to)] => expand(from, to),
@@ -956,6 +990,9 @@ impl<'a> Lifter<'a> {
             out: Lifted {
                 files: files.clone(),
                 spliced: SpliceMap::default(),
+                cuts: HashMap::new(),
+                rules_left_out: Vec::new(),
+                features_left_out: Vec::new(),
                 aliases: HashMap::new(),
                 dialect: HashMap::new(),
                 values: HashMap::new(),

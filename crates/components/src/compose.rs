@@ -323,7 +323,25 @@ pub(crate) fn case_of(font: &Font, data: &GlyphData, name: &str) -> Option<Case>
     }
 }
 
-pub(crate) fn is_mark(font: &Font, data: &GlyphData, name: &str) -> bool {
+/// Whether the glyph takes the `.case` form of a mark: a capital, also a form of one, and no small capital.
+pub fn is_capital(font: &Font, data: &GlyphData, name: &str) -> bool {
+    case_of(font, data, name) == Some(Case::Upper)
+}
+
+/// [`is_capital`] for a glyph that is there already: one whose case nobody knows, as a ligature with an accent on each
+/// part, is a capital when every letter it is built of is one.
+pub fn stands_as_capital(font: &Font, data: &GlyphData, glyph: &Glyph) -> bool {
+    if let Some(case) = case_of(font, data, &glyph.name) {
+        return case == Case::Upper;
+    }
+    let layers = glyph.layers.iter().filter(|l| !l.is_backup_layer());
+    let parts = layers.flat_map(|l| &l.shapes).filter_map(|shape| if let Shape::Component(c) = shape { Some(c.glyph.as_str()) } else { None });
+    let mut letters = parts.filter(|part| !is_mark(font, data, part)).peekable();
+    letters.peek().is_some() && letters.all(|part| is_capital(font, data, part))
+}
+
+/// Whether the glyph is a mark, by the category stored in the font, else by the glyph database.
+pub fn is_mark(font: &Font, data: &GlyphData, name: &str) -> bool {
     category_of(font, data, name) == Some(Category::Mark)
 }
 
@@ -490,7 +508,7 @@ fn resolve(
         dotted_fallback = Some(first);
     }
     let narrow = kind == Kind::Decomposition && slots.first().and_then(|s| s.names.first()).is_some_and(|n| n == "idotless" || n == "jdotless");
-    let upper = case_of(font, data, base) == Some(Case::Upper);
+    let upper = is_capital(font, data, base);
     let mark_candidates = |names: &[String]| -> Vec<String> {
         let mut out = Vec::new();
         for n in names {

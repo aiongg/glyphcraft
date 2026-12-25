@@ -136,7 +136,8 @@ pub struct Tokens {
 
 /// Marks with an edge: a square for a corner, a circle for a smooth node, a small circle for a handle, a diamond for an
 /// anchor, all with the same inside. A selected one is filled with the tools' `selection`, without a ring. The start of
-/// a path, metric lines under a node and its zones are not marked, and the inside of the edited glyph is tinted.
+/// a path is an arrowhead in its direction in place of the square or circle. Metric lines under a node and its zones are
+/// not marked, and the inside of the edited glyph is tinted.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hollow {
     pub inside: Color32,
@@ -152,6 +153,8 @@ pub struct Hollow {
     pub anchor_name: Color32,
     /// The inside of the edited glyph.
     pub glyph: Color32,
+    /// What keeps the masters from matching ([`super::Unlike`]).
+    pub warn: Color32,
     /// The glyph is small: handles only at selected nodes, and the name of an anchor only under the pointer or when it is
     /// selected.
     pub apart: bool,
@@ -359,12 +362,6 @@ pub struct CompatTokens {
     pub end_ring_radius: f32,
     /// The lines of the selected nodes and the line end being dragged.
     pub probe: Color32,
-    /// The incompatibility bar: its height, how far above the ascender it sits and its least width.
-    pub bar_height: f32,
-    pub bar_gap: f32,
-    pub bar_min_width: f32,
-    /// Widest line of the reason shown under the pointer.
-    pub reason_width: f32,
 }
 
 impl CompatTokens {
@@ -393,10 +390,6 @@ impl CompatTokens {
             end_radius: 3.5,
             end_ring_radius: 7.0,
             probe: Color32::from_rgb(0xf0, 0x8c, 0x1e),
-            bar_height: 5.0,
-            bar_gap: 3.0,
-            bar_min_width: 12.0,
-            reason_width: 320.0,
         }
     }
 

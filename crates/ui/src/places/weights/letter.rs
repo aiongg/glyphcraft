@@ -13,7 +13,7 @@ use super::columns::{self, Column, Source};
 use super::edit::{Edit, batch, step};
 use super::family::same;
 use super::faults::{Fault, What as Broken};
-use super::{Change, Drag, Show, Typing, Weights, WeightsWords, What, fill};
+use super::{Change, Drag, Show, THICKER, Typing, Weights, WeightsWords, What, fill};
 use crate::places::edit::space::links::{self, Entered};
 use crate::places::kit::{self, lay, number, press, say};
 use crate::places::shared::line::{Side, Stage};
@@ -116,9 +116,9 @@ impl Weights {
                 Broken::Kink(kink) => same(&cell.column.weight.location, &kink.location),
                 _ => cell.column.layer() == Some(f.layer.as_str()),
             };
-            if let Some(fault) = fault.as_ref().filter(|f| here(f))
-                && let Some((x, y)) = fault.at
-            {
+            let marked = self.marked.as_ref().and_then(|marked| marked.on(cx.view.doc.font.glyph(&name)?, &cell.column.weight));
+            let told = fault.as_ref().filter(|f| here(f)).and_then(|fault| fault.at);
+            if let Some((x, y)) = marked.or(told) {
                 ui.painter().with_clip_rect(ui.clip_rect().intersect(cell.rect)).circle_stroke(
                     cell.stage.point(x, y),
                     13.0,
@@ -296,8 +296,11 @@ impl Weights {
             // A width is given by the room on the right.
             What::Width => edit.set_side(Side::Right, delta),
         };
-        if let Some(command) = command {
-            cx.edit(command);
+        match command {
+            // It may find no room for all of it, which its reply says.
+            Some(command) if what == What::Stem => cx.ask(THICKER, &command.id, command.params),
+            Some(command) => cx.edit(command),
+            None => {}
         }
     }
 

@@ -15,6 +15,7 @@ pub fn mirror(app: &mut GlyphCraftApp) {
         nodes: now.nodes,
         nodes_in_background: now.nodes_in_background,
         extra_nodes: now.extra_nodes,
+        path_direction: now.path_direction,
         metrics: now.metrics,
         metrics_names: now.metrics_names,
         background: now.background,
@@ -33,6 +34,7 @@ pub fn mirror(app: &mut GlyphCraftApp) {
         match_when_editing: now.match_when_editing,
         color: true,
         coordinates: true,
+        unlike: None,
     };
     if app.view.display != display {
         if app.view.display.hints && !display.hints {

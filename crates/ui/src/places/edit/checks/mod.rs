@@ -1,9 +1,9 @@
-//! The panel Checks (card C1): what is wrong in the font, the held glyph or the files, and the sign at the held letter while
-//! one draws.
+//! The panel Checks (card C1): what is wrong in the font, the held glyph or the files.
 //!
 //! | Module | Holds |
 //! |---|---|
 //! | [`blending`] | the button for letters whose shapes stand in another order from weight to weight |
+//! | [`dents`] | the kinks between two drawings: which ones, and the place halfway |
 //! | [`found`] | a run of the checks and its answer, sorted for the list |
 //! | [`list`] | what shows: a row for each kind of fault, the strip of its glyphs, the bottom row |
 //! | [`plain`] | the common faults in few words |
@@ -11,11 +11,10 @@
 //!
 //! The checks run on a copy of the font on a thread of their own (`release::work`), again when the font stood still for
 //! a moment, and examine only the drawings that changed ([`glyphcraft_engine::AuditMemory`]). The whole font is looked at
-//! while the list shows; the sign asks for the held letter alone. Those that need the finished files compile them, so
-//! they run when one asks.
+//! while the list shows. Those that need the finished files compile them, so they run when one asks. For the dot at the icon
+//! of the panel ([`Checks::dot`]) the held letter alone is looked at, in a large font too.
 //!
-//! In a large font ([`found::large`]) nothing but the held letter is looked at before somebody presses Check Again, and
-//! again after each change of the font; Fix All is not tried there.
+//! In a large font ([`found::large`]) nothing but the held letter is looked at before somebody presses Check Again, and again after each change of the font; Fix All is not tried there.
 //!
 //! What Fix All does is tried on such a copy first ([`found::try_all`]), so it is off where nothing can be repaired. The press takes the font from there, and the repair of one kind is
 //! made on a copy too: nothing is checked or compiled in the window. A look or a trial ends as soon as the font is another
@@ -25,20 +24,21 @@
 //! checks and letters instead of results, and finds them again in the font as it is then.
 
 pub mod blending;
+mod dents;
 pub mod found;
 mod list;
 mod plain;
 pub mod repairs;
 pub mod unattached;
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::host::PickRequest;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::is_recent;
-use egui::{Context, Pos2, Rect, StrokeKind, Ui, pos2, vec2};
+use egui::Context;
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
@@ -49,9 +49,8 @@ use self::repairs::{Pressed, nothing_done};
 use crate::app::Msg;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::MenuRow;
-use crate::places::kit::{self, Icon};
 use crate::places::release::work::{Checked, Desk};
-use crate::places::tokens::{Look, gap};
+use crate::places::tokens::Look;
 use crate::shell::font_audit::reveal::font_info_tab;
 use crate::shell::font_audit::run::Severity;
 use crate::shell::font_info_tabs::show_code;
@@ -97,8 +96,11 @@ craft::ui::words! {
         more_faults: "glyphcraftChecks.moreFaults" = "Not fixed: that would make more faults than it repairs. Press the glyph to draw it.";
         other_shape: "glyphcraftChecks.otherShape" = "Not fixed: the glyph would look different. Press the glyph to draw it.";
         no_blend: "glyphcraftChecks.noBlend" = "Not fixed: the weights would no longer match. Press the glyph to draw it.";
-        /// The sign at the held letter.
-        faults: "glyphcraftChecks.faults" = "Faults";
+        /// The tooltip of a kink, whose line has only the names of the glyph and of the two masters.
+        kink: template "glyphcraftChecks.kink" = "A node is smooth in {one} and in {other}, and makes a corner between them.";
+        /// At the icon of the panel, which has a dot then.
+        problem: "glyphcraftChecks.problem" = "1 problem in this glyph";
+        problems: template "glyphcraftChecks.problems" = "{n} problems in this glyph";
     }
 }
 
@@ -115,6 +117,8 @@ pub const FIXED: &str = "checks.fixed";
 const LINES: [&str; 2] = ["check.metrics.hheaMatchesTypo", "check.metrics.winAscentDescent"];
 /// How long a letter stays pale after its repair, at least, in seconds: until the font has changed.
 const PALE: f64 = 0.6;
+/// Most entries of the list of what is ignored that one press makes or takes out.
+const MAX_ENTRIES: usize = 60_000;
 /// Passes a letter that is gone to has to show before its points are selected, and the most one waits for it.
 const SETTLED: u8 = 3;
 const PATIENCE: u8 = 60;
@@ -145,14 +149,13 @@ struct Wanted {
     there: u8,
 }
 
-/// The sum the sign shows, and what it is of: the font and, once they were checked, its files, or the letter alone.
-struct Counted {
+/// What the dot at the icon of the panel says, and what that was read from.
+struct Said {
     font: At,
-    files: Option<At>,
-    whole: bool,
+    /// Whether the files were checked as well.
+    files: bool,
     glyph: Arc<str>,
     count: usize,
-    worst: Severity,
 }
 
 /// How the checks of the font and its files stand.
@@ -164,8 +167,8 @@ pub enum State {
     Waiting,
     /// Some of it could not be looked at.
     Failed,
-    /// So many errors, as the list shows them.
-    Errors { font: usize, files: usize },
+    /// All of it is known.
+    Known,
 }
 
 /// What the list is about.
@@ -183,6 +186,8 @@ pub enum Shows {
 enum Act {
     Show(Shows),
     Go(Arc<Kind>, Option<usize>),
+    /// The place of a kink: the letter, by its place in the kind, and which of its kinks.
+    Dent(Arc<Kind>, usize, usize),
     /// All of a kind, or the letters named.
     Fix(Arc<Kind>, Option<Vec<usize>>),
     /// Every fault the list shows that can be repaired without changing how a letter looks, as it was tried; the details
@@ -202,9 +207,12 @@ enum Act {
 #[derive(Default)]
 pub struct Checks {
     whole: Checked<At, Answer>,
-    /// The held letter, while the list does not show.
+    /// The held letter of a large font, while the list is about it alone.
     held: Checked<(u64, u64, Arc<str>), Answer>,
     files: Checked<At, Answer>,
+    /// How many faults the held letter has, while the font was not looked at as it is now.
+    dot: Checked<(u64, u64, Arc<str>), Result<usize, String>>,
+    said: Option<Said>,
     /// What Fix All does with what is known of the font and its files, or with one letter.
     tried: Checked<TryKey, Result<Tried, String>>,
     /// What the buttons of the single kinds in the list do.
@@ -216,6 +224,8 @@ pub struct Checks {
     /// The repairs that had ended without a change when the list last looked ([`repairs::Repairs::vain`]).
     vain: u64,
     shows: Shows,
+    /// Somebody asked for the font or its files ([`Checks::turn_to`]) since the list showed last.
+    led: bool,
     ignored: bool,
     list: Option<(ListKey, Rc<List>)>,
     /// The sets of checks to choose from, of the font as it was then.
@@ -224,7 +234,6 @@ pub struct Checks {
     selected: Option<KindKey>,
     waits: Vec<Wait>,
     wanted: Option<Wanted>,
-    counted: Option<Counted>,
     /// The pass the list showed in last.
     shown: Option<u64>,
     /// The words of the window, for what is said when a repair changed nothing.
@@ -281,6 +290,48 @@ impl Checks {
         }
     }
 
+    /// What the dot at the icon of the panel says: how many faults the held letter has. `None`, and no dot, without one; what
+    /// makes no file wrong is none. Called in every pass that shows the icon. The look at the whole font counts while it is of
+    /// the font as it is now. Else the letter is looked at alone, away from the window, once the font stood still. Another
+    /// letter or a change ends that look, and while something is dragged none begins and the dot stays.
+    pub fn dot(&mut self, words: &ChecksWords, ctx: &Context, cx: &mut PlaceCx<'_>) -> Option<String> {
+        let at = now(cx);
+        let glyph = Arc::clone(&cx.focus.glyph);
+        let (key, changing) = ((at.0, at.1, Arc::clone(&glyph)), cx.changing());
+        self.dot.halt(|of| changing || *of != key);
+        if let Some((_, whole)) = known(&self.whole, at.0).filter(|(of, _)| **of == at) {
+            let files = known(&self.files, at.0).filter(|(of, _)| **of == at).map(|(_, found)| found);
+            let same = |said: &Said| said.font == at && said.files == files.is_some() && said.glyph == glyph;
+            if !self.said.as_ref().is_some_and(same) {
+                let count = found::troubles(whole.kinds.iter().chain(files.iter().flat_map(|files| &files.kinds)), &glyph);
+                self.said = Some(Said { font: at, files: files.is_some(), glyph: Arc::clone(&glyph), count });
+            }
+        } else if !changing && !self.comes(ctx, cx) && cx.view.doc.font.glyph(&glyph).is_some() {
+            let name = Arc::clone(&glyph);
+            self.dot.keep(cx, ctx, &key, "check for the dot", move |session: &mut Session, desk: &Desk| found::troubled(session, desk, &name));
+            if let Some((_, Ok(count))) = self.dot.known().filter(|(of, _)| **of == key) {
+                self.said = Some(Said { font: at, files: false, glyph: Arc::clone(&glyph), count: *count });
+            }
+        }
+        match self.troubles(cx) {
+            0 => None,
+            1 => Some(words.problem.as_str().to_string()),
+            n => Some(words.problems.fill(&[("n", n.to_string().as_str())])),
+        }
+    }
+
+    /// How many faults the dot knows of the held letter, which may be of the font before the last change.
+    fn troubles(&self, cx: &PlaceCx<'_>) -> usize {
+        let said = self.said.as_ref().filter(|said| said.font.0 == cx.view.doc.id && said.glyph == cx.focus.glyph);
+        said.map_or(0, |said| said.count)
+    }
+
+    /// Whether the list shows and has the whole font looked at, so that nobody needs to look at a letter alone.
+    fn comes(&self, ctx: &Context, cx: &PlaceCx<'_>) -> bool {
+        let goes = !found::large(&cx.view.doc.font) || self.agreed == Some(now(cx));
+        goes && self.shown.is_some_and(|shown| is_recent(ctx, shown))
+    }
+
     /// Has the held letter looked at alone.
     fn look_at_held(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>) {
         let at = now(cx);
@@ -335,6 +386,7 @@ impl Checks {
     pub fn stop(&mut self) {
         self.whole.halt(|_| true);
         self.held.halt(|_| true);
+        self.dot.halt(|_| true);
         self.files.halt(|_| true);
         self.tried.halt(|_| true);
         self.alone.halt(|_| true);
@@ -476,6 +528,7 @@ impl Checks {
 
     /// The list is about the font or its files from now on, when `what` is `font` or `files`.
     pub fn turn_to(&mut self, what: &str, cx: &PlaceCx<'_>) {
+        self.led = true;
         match what {
             "font" => self.shows = Shows::Font,
             "files" => (self.shows, self.asked) = (Shows::Files, Some(now(cx))),
@@ -483,7 +536,7 @@ impl Checks {
         }
     }
 
-    /// How the font as it is now stands, and its files. A number only when nothing is left to look at, so that it stays.
+    /// How the font as it is now stands, and its files. Known only when nothing is left to look at, so that a number stays.
     pub fn state(&self, cx: &PlaceCx<'_>) -> State {
         let at = now(cx);
         if !self.whole.fresh(&at) || !self.files.fresh(&at) {
@@ -493,10 +546,19 @@ impl Checks {
         match (known(&self.whole, at.0), known(&self.files, at.0)) {
             (Some((_, whole)), Some((_, files))) => match (found::errors(&whole.kinds), found::errors(&files.kinds)) {
                 (0, 0) if !files.unmade.is_empty() => State::Failed,
-                (font, files) => State::Errors { font, files },
+                _ => State::Known,
             },
             _ => State::Failed,
         }
+    }
+
+    /// How many faults there are in the font and in its files, as the list counts them, without those `apart` is true of: it
+    /// gets the check and, for a fault in a letter, the letter. `None` while either was not looked at.
+    pub fn faults_but(&self, cx: &PlaceCx<'_>, apart: impl Fn(&str, Option<&str>) -> bool) -> Option<(usize, usize)> {
+        let id = cx.view.doc.id;
+        let (_, whole) = known(&self.whole, id)?;
+        let (_, files) = known(&self.files, id)?;
+        Some((found::faults_but(&whole.kinds, &apart), found::faults_but(&files.kinds, &apart)))
     }
 
     /// The letters without a drawing.
@@ -519,7 +581,6 @@ impl Checks {
             shows: self.shows,
             here: self.here().then(|| Arc::clone(&cx.focus.glyph)),
             ignored: self.ignored,
-            details: true,
         };
         if let Some((of, list)) = &self.list
             && *of == key
@@ -542,9 +603,21 @@ impl Checks {
         self.waits.push(Wait { check: kind.check.clone(), about: kind.about, name, since: cx.now() });
     }
 
+    /// Runs `command` for each of `entries`, as one undo step.
+    fn each(&self, cx: &mut PlaceCx<'_>, command: &str, mut entries: Vec<Value>, label: impl Fn(&ChecksWords) -> &str) {
+        if entries.len() > 1 {
+            let label = self.words.as_ref().map(|words| label(&**words).to_string()).unwrap_or_default();
+            let steps: Vec<Value> = entries.into_iter().take(MAX_ENTRIES).map(|entry| json!({ "command": command, "params": entry })).collect();
+            cx.run("command.batch", json!({ "label": label, "steps": steps }));
+        } else if let Some(entry) = entries.pop() {
+            cx.run(command, entry);
+        }
+    }
+
     fn act(&mut self, act: Act, cx: &mut PlaceCx<'_>) {
         match act {
             Act::Go(kind, letter) => self.go(&kind, letter, cx),
+            Act::Dent(kind, letter, nth) => self.go_between(&kind, letter, nth, cx),
             Act::Fix(kind, letters) => {
                 let (params, names) = found::fix(&kind, letters.as_deref());
                 if names.is_empty() {
@@ -575,12 +648,28 @@ impl Checks {
             }
             Act::Ignore(kind, letter) => {
                 let name = letter.and_then(|i| kind.letters.get(i)).map(|letter| Arc::clone(&letter.name));
-                let mut params = json!({ "check": kind.check });
-                if let (Some(name), Some(o)) = (&name, params.as_object_mut()) {
-                    o.insert("glyph".into(), json!(&**name));
-                }
+                // The checks behind a cause find letters with other causes as well: only its own are ignored.
+                let whole = name.is_none() && blending::by_cause(&kind.check);
+                let names: Vec<Option<&Arc<str>>> =
+                    if whole { kind.letters.iter().map(|letter| Some(&letter.name)).collect() } else { vec![name.as_ref()] };
+                let entries = names.into_iter().flat_map(|name| kind.checks().into_iter().map(move |check| entry(check, name.map(|n| &**n))));
+                let entries: Vec<Value> = entries.collect();
                 self.wait(&kind, name, cx);
-                cx.run("audit.ignoreIssue", params);
+                self.each(cx, "audit.ignoreIssue", entries, |words| words.ignore.as_str());
+            }
+            Act::Unignore(kind, letter) if blending::by_cause(&kind.check) => {
+                let name = letter.and_then(|i| kind.letters.get(i)).map(|letter| &*letter.name);
+                let ours = |glyph: &str| name.map_or_else(|| kind.letters.iter().any(|l| *l.name == *glyph), |name| name == glyph);
+                let listed = cx.query("audit.listIgnored", &json!({})).unwrap_or_default();
+                let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+                let entries = listed.get("entries").and_then(Value::as_array).into_iter().flatten();
+                let mut all: BTreeSet<(String, String)> = entries.map(|e| (text(e, "check"), text(e, "glyph"))).collect();
+                all.retain(|(check, _)| kind.checks().contains(&check.as_str()));
+                // Without an entry of its own a letter is ignored with all that a check finds.
+                let own = all.iter().any(|(_, glyph)| !glyph.is_empty() && ours(glyph));
+                all.retain(|(_, glyph)| if own { !glyph.is_empty() && ours(glyph) } else { glyph.is_empty() });
+                let entries = all.iter().map(|(check, glyph)| entry(check, Some(glyph.as_str()).filter(|g| !g.is_empty()))).collect();
+                self.each(cx, "audit.unignoreIssue", entries, |words| words.unignore.as_str());
             }
             Act::Unignore(kind, letter) => {
                 let name = letter.and_then(|i| kind.letters.get(i)).map(|letter| Arc::clone(&letter.name));
@@ -676,6 +765,19 @@ impl Checks {
         }
     }
 
+    /// Goes to Masters, at the place between two drawings where a node makes a corner, with a ring around it.
+    fn go_between(&mut self, kind: &Kind, letter: usize, nth: usize, cx: &mut PlaceCx<'_>) {
+        let font = Arc::clone(&cx.view.doc.font);
+        let there = kind.letters.get(letter).and_then(|letter| {
+            let (glyph, dent) = (font.glyph(&letter.name)?, letter.dents.get(nth)?);
+            Some((&letter.name, dent.place(&font, glyph)?, dent.at(glyph)))
+        });
+        let Some((name, place, at)) = there else { return self.go(kind, Some(letter), cx) };
+        cx.hold(name);
+        cx.hold_at(&place);
+        cx.go("weights", json!({ "view": "letter", "glyph": &**name, "node": { "location": place, "at": at } }));
+    }
+
     /// What a kind is called: in our words where there are some.
     fn label<'k>(&'k self, kind: &'k Kind) -> &'k str {
         self.plain.as_ref().and_then(|plain| plain.of(kind)).unwrap_or(kind.label.as_str())
@@ -726,86 +828,20 @@ impl Checks {
             cx.say(why);
         }
     }
-
-    /// How many faults the letter `glyph` has, and the worst, by the numbers of the list. Before the font was checked as a
-    /// whole, those one repairs in the letter. Details don't count.
-    fn of_letter(&mut self, glyph: &Arc<str>, listed: bool, cx: &PlaceCx<'_>) -> Option<(usize, Severity)> {
-        let id = cx.view.doc.id;
-        let listed = listed && !self.alone_here(cx);
-        let whole = known(&self.whole, id).filter(|_| listed || self.whole.fresh(&now(cx)));
-        let held = || self.held.known().filter(|((doc, _, name), _)| *doc == id && name == glyph);
-        let (font, found) = match whole {
-            Some((at, found)) => (*at, found),
-            None => held().and_then(|((doc, revision, _), found)| Some(((*doc, *revision), found.as_ref().ok()?)))?,
-        };
-        let whole = whole.is_some();
-        let files = known(&self.files, id).filter(|_| whole);
-        let at_files = files.map(|(at, _)| *at);
-        if let Some(c) = self.counted.as_ref().filter(|c| c.font == font && c.files == at_files && c.whole == whole && c.glyph == *glyph) {
-            return Some((c.count, c.worst));
-        }
-        let key = ListKey { whole: Some(font), files: at_files, shows: Shows::Glyph, here: Some(Arc::clone(glyph)), ignored: false, details: false };
-        let list = List::of(found.kinds.iter().chain(files.iter().flat_map(|(_, files)| &files.kinds)), &key);
-        let count = list.rows.iter().map(|row| row.count).sum();
-        let letters = list.rows.iter().flat_map(|row| row.letters.iter().filter_map(|i| row.kind.letters.get(*i)));
-        let worst = letters.map(|letter| letter.worst).max().unwrap_or(Severity::Info);
-        self.counted = Some(Counted { font, files: at_files, whole, glyph: Arc::clone(glyph), count, worst });
-        Some((count, worst))
-    }
-
-    /// The sign at the held letter: how many faults it has. It stands at `corner`, as far as `room` shows it, and off the
-    /// `boxes` of parts to draw. A press opens the list at this letter.
-    pub fn sign(&mut self, ui: &Ui, corner: Pos2, (room, boxes): (Rect, &[Rect]), cx: &mut PlaceCx<'_>) {
-        let glyph = Arc::clone(&cx.focus.glyph);
-        let listed = self.shown.is_some_and(|shown| is_recent(ui.ctx(), shown));
-        if !listed && !cx.changing() && cx.view.doc.font.glyph(&glyph).is_some() && !self.whole.fresh(&now(cx)) {
-            self.look_at_held(ui.ctx(), cx);
-        }
-        let Some((count, worst)) = self.of_letter(&glyph, listed, cx).filter(|(count, _)| *count > 0) else { return };
-        let words = Env::of(ui).words::<ChecksWords>();
-        let look = Look::of(ui);
-        let text = count.to_string();
-        let size = kit::badge_size(ui, &text);
-        let inner = room.shrink2(size / 2.0 + vec2(gap::S, gap::S));
-        if !inner.is_positive() {
-            return;
-        }
-        let rect = Rect::from_center_size(inner.clamp(pos2(corner.x - size.x / 2.0, corner.y - size.y / 2.0)), size);
-        // The numbers under the letter stand at the same corner.
-        let above = |rect: Rect| kit::text::above(ui.ctx(), cx.slot, rect);
-        let rect = above(clear_of(above(rect), boxes, room));
-        let response = kit::press(ui, rect, cx.slot.with("checks.sign"), &format!("{}: {text}", words.faults.as_str()), true);
-        ui.painter().rect(rect, look.radius, look.paper, look.control_edge(response.hovered()), StrokeKind::Inside);
-        kit::controls::focus_ring(ui, &response, rect, look);
-        kit::mark(ui, pos2(rect.left() + gap::XS + 2.0, rect.center().y), Icon::Warning, &text, tint(look, worst));
-        if response.on_hover_text(words.faults.as_str()).clicked() {
-            self.shows = Shows::Glyph;
-            cx.run("audit.showPanel", json!({ "visible": true }));
-        }
-    }
-}
-
-/// `rect` moved to the right until it covers none of `boxes`, or to the left where `room` ends before that. Where neither
-/// side has a place it stays.
-fn clear_of(rect: Rect, boxes: &[Rect], room: Rect) -> Rect {
-    let covered = |rect: Rect| boxes.iter().copied().find(|over| over.intersects(rect));
-    let moved = |right: bool| {
-        let mut rect = rect;
-        for _ in 0..boxes.len() {
-            let Some(over) = covered(rect) else { break };
-            let by = if right { over.right() + gap::XS - rect.left() } else { over.left() - gap::XS - rect.right() };
-            rect = rect.translate(vec2(by, 0.0));
-        }
-        let within = if right { rect.right() <= room.right() - gap::S } else { rect.left() >= room.left() + gap::S };
-        (within && covered(rect).is_none()).then_some(rect)
-    };
-    if covered(rect).is_none() { rect } else { moved(true).or_else(|| moved(false)).unwrap_or(rect) }
 }
 
 /// Shows `names` in Glyphs, under `title`.
 fn in_grid(title: &str, names: &[Arc<str>], cx: &mut PlaceCx<'_>) {
     let names: Vec<&str> = names.iter().map(|name| &**name).collect();
     cx.go("glyphs", json!({ "show": { "title": title, "names": names } }));
+}
+
+/// What `audit.ignoreIssue` and `audit.unignoreIssue` take: a check, in one glyph or in all.
+fn entry(check: &str, glyph: Option<&str>) -> Value {
+    match glyph {
+        Some(glyph) => json!({ "check": check, "glyph": glyph }),
+        None => json!({ "check": check }),
+    }
 }
 
 /// Whether a macro is being recorded, which takes commands.

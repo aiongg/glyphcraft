@@ -74,7 +74,7 @@ impl Weights {
             let scale = (SAMPLE_SIZE / em).min(room.width() / long);
             let origin = pos2(room.center().x - long * scale / 2.0, room.center().y + em * scale * BASE);
             let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
-            Stage { origin, scale }.draw(&clip, cx.ink, &line, |_| look.ink);
+            Stage { origin, scale }.draw(&clip, look, cx.ink, &line, look.ink);
         }
         if wide > 0.0 { self.map.show(ui, cx, on_map, listing, words) } else { None }
     }
@@ -137,7 +137,7 @@ impl Weights {
             let line = Line::at(&cx.view, proposed.as_ref().map_or(&row.weight, |(_, weight)| weight), &names);
             let room = Rect::from_min_max(pos2(left + NAMES, rect.top()), rect.max);
             let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
-            Stage { origin: pos2(room.left(), y + TEXT_SIZE * BASE), scale }.draw(&clip, cx.ink, &line, |_| look.ink);
+            Stage { origin: pos2(room.left(), y + TEXT_SIZE * BASE), scale }.draw(&clip, look, cx.ink, &line, look.ink);
             if response.clicked() || response.double_clicked() {
                 picked = Some((row.pick.clone(), response.double_clicked()));
             }

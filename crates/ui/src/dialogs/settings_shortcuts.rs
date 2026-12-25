@@ -35,6 +35,7 @@ use serde_json::{Value, json};
 use super::settings::SettingsDialog;
 use crate::app::catalog::{Kind, definitions, kind};
 use crate::app::{GlyphCraftApp, Msg, shortcuts};
+use crate::places::edit::kern::caret;
 use crate::places::frame::Places;
 use crate::places::held_keys;
 use crate::shell::commands::{Module, UiCommand};
@@ -157,6 +158,19 @@ fn accepts(def: &CommandDef, binding: &Binding) -> Result<(), String> {
     }
 }
 
+/// The commands as the dialog lists them: one that kerns at the caret says wider or closer after its name, which its arrow
+/// does not tell.
+fn named(ui: &Ui) -> Vec<CommandDef> {
+    let words = Env::of(ui).words::<caret::KernKeyWords>();
+    let mut defs = definitions();
+    for def in &mut defs {
+        if let Some(label) = caret::named(&words, &def.command.id, &def.label) {
+            def.label = label;
+        }
+    }
+    defs
+}
+
 /// The dialog's rows for keys that stay where they are.
 /// `rail`: the tools' letters are those of the rail, which has rows of its own.
 fn fixed_rows(rail: bool) -> Vec<FixedRow> {
@@ -268,7 +282,7 @@ impl ShortcutsEditor {
     pub fn pass(&mut self, ui: &mut Ui) {
         let platform = craft::keymap::egui::platform(ui.ctx());
         let stored = &self.stored;
-        let keymap = self.keymap.get_or_insert_with(|| Keymap::new(definitions(), Scopes::new(), platform).with_overrides(stored.clone()));
+        let keymap = self.keymap.get_or_insert_with(|| Keymap::new(named(ui), Scopes::new(), platform).with_overrides(stored.clone()));
         // Made per pass: the host's dialogs are `Send`, and the options hold a closure that is not.
         let tools = self.rail.then(|| held_keys::rows(ui, self.tool));
         let options = options(tools);
@@ -441,6 +455,32 @@ mod tests {
         assert!(rows.iter().any(|row| row.group == "Kerning" && row.keys == "G" && row.label == "All groups"));
         let does = |group: &str, keys: &str| rows.iter().find(|row| row.group == group && row.keys == keys).map(|row| row.label.as_str());
         assert_eq!((does("Kerning", "Tab"), does("Spacing", "Tab")), (Some("Next group member, second glyph"), Some("Next glyph")));
+    }
+
+    /// Ctrl Alt Left and Alt Left do the opposite of each other at the caret, and their rows say so.
+    #[test]
+    fn the_rows_of_the_kerning_keys_say_wider_or_closer() {
+        let seen = Rc::new(RefCell::new((Vec::new(), Vec::new())));
+        let out = Rc::clone(&seen);
+        let mut fixture = Fixture::new(move |ui: &mut egui::Ui| *out.borrow_mut() = (named(ui), held_keys::rows(ui, None)));
+        fixture.settle();
+        let (defs, rows) = seen.take();
+        for (id, does) in [
+            ("kerning.increaseLeft", ": wider"),
+            ("kerning.increaseLeftBy10", ": wider"),
+            ("kerning.decreaseLeft", ": closer"),
+            ("kerning.decreaseLeftBy10", ": closer"),
+            ("kerning.increaseRight", ": wider"),
+            ("kerning.increaseRightBy10", ": wider"),
+            ("kerning.decreaseRight", ": closer"),
+            ("kerning.decreaseRightBy10", ": closer"),
+            ("spacing.increaseLeftSidebearing", ""),
+        ] {
+            let row = defs.iter().find(|def| def.command.id == id).unwrap();
+            assert_eq!(row.label, format!("{}{does}", def(id).label));
+        }
+        let key = |label: &str| rows.iter().find(|row| row.label == label).unwrap_or_else(|| panic!("{label}")).keys.clone();
+        assert!(key("Kerning: closer").ends_with('\u{2190}') && key("Kerning: wider").ends_with('\u{2192}'));
     }
 
     /// Cancel puts the set back as it was when the dialog opened, in the settings too: the edits went there as they were

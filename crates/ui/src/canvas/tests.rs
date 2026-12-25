@@ -9,6 +9,7 @@ use craft::ui::runtime::commands::CommandRef;
 use egui::epaint::ColorMode;
 use egui::{Color32, LayerId, Painter, Pos2, Rect, Shape};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Node, NodeKind, Path, Shape as ModelShape};
 use serde_json::{Value, json};
 
 use super::camera::Camera;
@@ -681,4 +682,150 @@ fn the_users_of_a_glyph_open_in_a_tab() {
     app.sent.push(Msg::Shell(CommandRef::with_params("glyph.showGlyphsUsingAsComponent", json!({"glyph": "comp"}))));
     app.drain();
     assert!(app.status.contains("no glyph uses"), "{}", app.status);
+}
+
+/// The canvas as Edit draws it: nodes are marks with an edge.
+fn hollow(app: &mut GlyphCraftApp) -> super::tokens::Hollow {
+    let mark = super::tokens::Hollow {
+        inside: Color32::WHITE,
+        node: Color32::BLUE,
+        handle: Color32::GRAY,
+        node_width: 1.2,
+        handle_width: 1.1,
+        selected_scale: 1.15,
+        anchor: Color32::GREEN,
+        anchor_width: 1.5,
+        anchor_name: Color32::GRAY,
+        glyph: Color32::TRANSPARENT,
+        warn: Color32::ORANGE,
+        apart: false,
+    };
+    app.models.canvas_tokens.hollow = Some(mark);
+    mark
+}
+
+/// The start marks among `shapes`, whose edge has `color`: the middle of the back and the way to the tip.
+fn starts(shapes: &[Shape], color: Color32) -> Vec<(Pos2, egui::Vec2)> {
+    shapes
+        .iter()
+        .filter_map(|s| match s {
+            Shape::Path(p) if p.closed && p.stroke.color == ColorMode::Solid(color) => {
+                let rest = &p.points[1..];
+                let back = rest.iter().fold(egui::Vec2::ZERO, |sum, p| sum + p.to_vec2()) / rest.len() as f32;
+                Some((back.to_pos2(), (p.points[0] - back.to_pos2()).normalized()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_start_of_a_path_is_an_arrowhead_that_moves_and_turns_with_it() {
+    let mut app = app();
+    run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 200, "height": 300}));
+    edit(&mut app, "A");
+    let node = hollow(&mut app).node;
+    let squares = |app: &GlyphCraftApp| painted(app, paint::nodes::shapes).iter().filter(|s| matches!(s, Shape::Rect(_))).count();
+    let path = |app: &GlyphCraftApp| match &app.models.canvas.glyph.as_ref().unwrap().layer.shapes[0] {
+        ModelShape::Path(p) => p.clone(),
+        _ => panic!("a path"),
+    };
+    // On the screen y runs down.
+    let along = |app: &GlyphCraftApp| {
+        let (path, at) = (path(app), path(app).start());
+        let next = path.nodes[(at + 1) % path.nodes.len()].point() - path.nodes[at].point();
+        egui::vec2(next.x as f32, -next.y as f32).normalized()
+    };
+    let mut seen = Vec::new();
+    for step in ["", "path.makeNodeFirst", "path.reverseContours"] {
+        match step {
+            "" => {}
+            "path.makeNodeFirst" => run(&mut app, step, json!({"glyph": "A", "point": [0, 2]})),
+            _ => run(&mut app, step, json!({"glyph": "A"})),
+        }
+        hollow(&mut app);
+        let found = starts(&painted(&app, paint::nodes::shapes), node);
+        assert_eq!((found.len(), squares(&app)), (1, 3), "{step}: one arrowhead in place of one square");
+        assert!((found[0].1 - along(&app)).length() < 1e-3, "{step}: {found:?}, {:?}", along(&app));
+        seen.push(found[0]);
+    }
+    assert!((seen[0].0 - seen[1].0).length() > 20.0, "it stands at the new first node: {seen:?}");
+    assert!((seen[1].1 - seen[2].1).length() > 0.5, "it points the other way: {seen:?}");
+}
+
+#[test]
+fn a_smooth_start_is_a_drop_and_a_path_of_one_node_has_none() {
+    let mut app = app();
+    run(&mut app, "path.addEllipse", json!({"glyph": "A", "x": 0, "y": 0, "width": 300, "height": 300}));
+    edit(&mut app, "A");
+    let node = hollow(&mut app).node;
+    let shapes = painted(&app, paint::nodes::shapes);
+    let round = shapes.iter().any(|s| matches!(s, Shape::Path(p) if p.points.len() > 8));
+    assert_eq!((starts(&shapes, node).len(), round), (1, true));
+
+    let one = |closed: bool, count: usize| {
+        let nodes = (0..count).map(|n| Node::new(100.0 * n as f64, 0.0, NodeKind::Line)).collect();
+        ModelShape::Path(Path::new(closed, nodes))
+    };
+    for (closed, count, marks) in [(false, 1, 0), (true, 1, 0), (false, 2, 1)] {
+        app.session
+            .edit("a path", |font| {
+                font.glyph_mut("A")?.layers[0].shapes = vec![one(closed, count)];
+                Ok(())
+            })
+            .unwrap();
+        app.drain();
+        edit(&mut app, "A");
+        hollow(&mut app);
+        assert_eq!(starts(&painted(&app, paint::nodes::shapes), node).len(), marks, "{count} nodes, closed: {closed}");
+    }
+}
+
+/// A path that was cut at a node shows it: a stroke lies across each end, although both are at one place.
+#[test]
+fn the_ends_of_an_open_path_have_strokes_across_them() {
+    let mut app = app();
+    run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 200, "height": 300}));
+    edit(&mut app, "A");
+    for (closed, count) in [(true, 0), (false, 2)] {
+        let nodes = [(0.0, 0.0), (200.0, 0.0), (200.0, 300.0), (0.0, 0.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line)).to_vec();
+        app.session
+            .edit("a path", |font| {
+                font.glyph_mut("A")?.layers[0].shapes = vec![ModelShape::Path(Path::new(closed, nodes))];
+                Ok(())
+            })
+            .unwrap();
+        app.drain();
+        edit(&mut app, "A");
+        hollow(&mut app);
+        let color = app.models.canvas_tokens.open_end;
+        let strokes =
+            painted(&app, paint::nodes::shapes).iter().filter(|s| matches!(s, Shape::LineSegment { stroke, .. } if stroke.color == color)).count();
+        assert_eq!(strokes, count, "closed: {closed}");
+    }
+}
+
+/// Path Direction marks the long segments of every path. A path that keeps the masters from matching shows without it.
+#[test]
+fn the_direction_shows_on_every_long_segment_and_a_fault_shows_by_itself() {
+    let mut app = app();
+    run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 200, "height": 10}));
+    run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 200, "width": 200, "height": 200}));
+    edit(&mut app, "A");
+    shell(&mut app, "view.setZoom", json!({"size": 1000, "center": [100, 200]}));
+    let mark = hollow(&mut app);
+    assert!(painted(&app, paint::directions::shapes).is_empty(), "off at the start");
+    app.view.display.unlike = Some(super::Unlike::Direction { shape: 1 });
+    let warned = painted(&app, paint::directions::shapes);
+    assert_eq!((warned.len(), count(&warned, mark.warn)), (4, 4), "only the path that is named");
+    shell(&mut app, "view.showPathDirection", json!({}));
+    let mark = hollow(&mut app);
+    let all = painted(&app, paint::directions::shapes);
+    assert_eq!((count(&all, mark.handle), count(&all, mark.warn)), (6, 0), "the short sides of the first have none");
+
+    app.view.display.unlike = Some(super::Unlike::Start { shape: 1, begin: Some(2) });
+    let nodes = painted(&app, paint::nodes::shapes);
+    assert_eq!((starts(&nodes, mark.node).len(), starts(&nodes, mark.warn).len()), (1, 1));
+    let dashes = nodes.iter().filter(|s| matches!(s, Shape::LineSegment { stroke, .. } if stroke.color == mark.warn)).count();
+    assert!(dashes > 6, "a dashed ring where the others begin: {dashes}");
 }

@@ -368,7 +368,8 @@ impl FeaturesPlace {
             let name = effects::name(&filed.tag);
             let tag = if name == filed.tag { "" } else { filed.tag.as_str() };
             let sample = self.effects.of(&filed.tag);
-            let paint = |ui: &Ui, rect: Rect| example(ui, right_of(rect), sample, cx, look.ink);
+            let ink = if self.files.off.contains(&filed.tag) { look.quiet } else { look.ink };
+            let paint = |ui: &Ui, rect: Rect| example(ui, right_of(rect), sample, cx, ink);
             let on = self.files.chosen.as_ref() == Some(&filed.tag);
             let row = Row::new(("filed", &filed.tag), name).quiet(tag).paint(GRIP + PICTURE, &paint).on(on);
             if row.show(ui).1.is_some() {

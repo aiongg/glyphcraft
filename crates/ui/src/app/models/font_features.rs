@@ -411,13 +411,14 @@ fn diagnostic_list(r: &Value, key: &str) -> Vec<(Option<EntryKey>, DiagnosticMod
         .collect()
 }
 
-/// The answer to the code editor's completion question, when it asks about the shown entry.
+/// The answer to the code editor's completion question, when it asks about the shown entry: the names that would
+/// complete the one at the caret.
 fn completion(cx: &mut ProjectCx<'_>, e: &EntryPane) -> Option<CompletionModel> {
     let ask = cx.view.font_info.features.completion.as_ref().filter(|a| a.key == e.key)?;
     let params = ask.key.with(&[("code", json!(ask.code)), ("position", json!(ask.position))]);
     let result = cx.session.query("font.features.complete", &params).ok()?;
     let list = result.get("completions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    let items = list
+    let items: Vec<CompletionItem> = list
         .iter()
         .take(craft_ext::ui::text::MAX_COMPLETIONS)
         .filter_map(|c| {
@@ -425,6 +426,9 @@ fn completion(cx: &mut ProjectCx<'_>, e: &EntryPane) -> Option<CompletionModel> 
             Some(CompletionItem { label: c.get("label")?.as_str()?.to_string(), start, end })
         })
         .collect();
+    // A name that stands there whole needs no list, which would take Return and a press for its own.
+    let whole = items.iter().any(|item| ask.code.get(item.start..item.end) == Some(item.label.as_str()));
+    let items = if whole { Vec::new() } else { items };
     Some(CompletionModel { code: ask.code.clone(), position: ask.position, items })
 }
 

@@ -13,7 +13,8 @@
 //! | way from the last node to the pointer | dashed line, `draw_preview` |
 //! | node a click or a cut makes | dot, `adds` |
 //! | sign of what a click does | [`SIGN`] points at the lower right of the pointer, `adds` or `removes` |
-//! | eraser | its outline, `eraser`; over something it takes out `removes`, filled |
+//! | eraser | its outline, `eraser`; over something it takes out `removes` |
+//! | what the eraser takes out | filled, `removes` at 15 % |
 //! | lock of a handle ([`locked_handle`]) | a small button beside the handle, `selection` |
 //! | handle a drawing tool pulls out | handle line and dot, as the outline's handles |
 
@@ -25,7 +26,8 @@ use glyphcraft_tools::node_facts::{LOCK_OFFSET, LOCK_SIZE, locked_handle};
 use glyphcraft_tools::{Overlay, OverlayKind, Sign};
 
 use crate::canvas::layers::PaintCx;
-use crate::canvas::paint::nodes::selected;
+use crate::canvas::paint::fill_shapes;
+use crate::canvas::paint::nodes::{selected, start_direction};
 
 /// Points sampled along each piece of a selected segment.
 const SEGMENT_SAMPLES: usize = 24;
@@ -42,7 +44,9 @@ const DASH_GAP: f32 = 4.0;
 const NEW_NODE: f32 = 3.5;
 /// The height of the beam that says that a hint is set.
 const SIGN_BEAM: f32 = 5.0;
-/// How much of its color the eraser is filled with over something it takes out.
+/// The line of the eraser.
+const ERASER_LINE: f32 = 1.5;
+/// How much of its color what the eraser takes out is filled with.
 const ERASES: f32 = 0.15;
 /// Most selected extra nodes that get a ring.
 const MAX_EXTRA_RINGS: usize = 256;
@@ -158,13 +162,13 @@ pub fn selection_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
         .iter()
         .filter(|(s, _)| shown(cx, *s))
         .filter_map(|&(s, n)| match glyph.layer.shapes.get(s)? {
-            ModelShape::Path(p) => p.nodes.get(n),
+            ModelShape::Path(p) => p.nodes.get(n).map(|node| (node, start_direction(p, n, &cx.camera))),
             _ => None,
         })
-        .map(|node| (cx.camera.to_screen(node.point()), node.on_curve(), node.smooth));
+        .map(|(node, begins)| (cx.camera.to_screen(node.point()), node, begins));
     match &cx.tokens.hollow {
         Some(mark) => {
-            let full = nodes.filter(|(at, ..)| usable(*at)).map(|(at, on, smooth)| selected(at, on, smooth, cx.tokens, mark));
+            let full = nodes.filter(|(at, ..)| usable(*at)).map(|(at, node, begins)| selected(at, node, begins, cx.tokens, mark));
             full.chain(extra.filter(|p| usable(*p)).map(ring)).collect()
         }
         None => nodes.map(|(at, ..)| at).chain(extra).filter(|p| usable(*p)).map(ring).collect(),
@@ -194,14 +198,16 @@ pub fn overlay_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
                 let edge = Stroke::new(t.snap_line_width, t.marquee_stroke);
                 match kind {
                     OverlayKind::Eraser | OverlayKind::Erases if !pointed => {}
-                    OverlayKind::Eraser => out.push(Shape::closed_line(screen, Stroke::new(t.snap_line_width, t.eraser))),
-                    OverlayKind::Erases => {
-                        out.push(Shape::convex_polygon(screen, t.removes.gamma_multiply(ERASES), Stroke::new(t.snap_line_width, t.removes)));
-                    }
+                    OverlayKind::Eraser => out.push(Shape::closed_line(screen, Stroke::new(ERASER_LINE, t.eraser))),
+                    OverlayKind::Erases => out.push(Shape::closed_line(screen, Stroke::new(ERASER_LINE, t.removes))),
                     // A marquee and a zoom rectangle are convex; a lasso need not be.
                     OverlayKind::Marquee | OverlayKind::ZoomRect => out.push(Shape::convex_polygon(screen, t.marquee_fill, edge)),
                     _ => out.push(Shape::closed_line(screen, edge)),
                 }
+            }
+            Overlay::Area { kind, path } => {
+                let color = if *kind == OverlayKind::Erases { t.removes } else { t.eraser };
+                out.extend(fill_shapes(cx, path, color.gamma_multiply(ERASES)));
             }
             Overlay::Line { kind, from, to } => {
                 let (a, b) = (to_screen(*from), to_screen(*to));
@@ -245,7 +251,6 @@ pub fn overlay_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
                 let color = match kind {
                     OverlayKind::SnapTarget | OverlayKind::SnapLine => t.snap_line,
                     OverlayKind::HoverLocked => t.locked_point,
-                    OverlayKind::Erases => t.removes,
                     _ => t.hover_point,
                 };
                 out.push(Shape::circle_stroke(at, t.marker_radius, Stroke::new(t.selection_width, color)));

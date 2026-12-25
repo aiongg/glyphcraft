@@ -9,13 +9,15 @@ use egui::{Align2, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
 use super::columns::{self, Source};
-use super::faults::{Fault, What};
+use super::faults::{Fault, Flaw, What};
 use super::{Weights, WeightsWords, edit, fill};
+use crate::places::edit::missing::MissingWords;
 use crate::places::kit::controls::shortcut;
 use crate::places::kit::{self, number, press, say};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::heading;
 use crate::places::shared::order::Kind;
+use crate::places::shared::part_names::PartWords;
 use crate::places::shared::scripts;
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
@@ -35,8 +37,31 @@ pub(super) fn named(words: &WeightsWords, doc: &Doc, id: &str) -> String {
     Some(called(doc, id)).filter(|n| !n.is_empty()).unwrap_or_else(|| words.single.as_str().to_string())
 }
 
-/// The fault in words.
-pub fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
+/// The words a fault is told in: those that every place of the window has for a cause, and the own ones of Masters.
+pub struct Telling {
+    pub own: Arc<WeightsWords>,
+    pub missing: Arc<MissingWords>,
+    pub parts: Arc<PartWords>,
+}
+
+impl Telling {
+    pub fn of(ui: &Ui) -> Telling {
+        let env = Env::of(ui);
+        Telling { own: env.words(), missing: env.words(), parts: env.words() }
+    }
+}
+
+/// The fault as a sentence, with the styles that come out distorted by it.
+pub fn tell(words: &Telling, doc: &Doc, fault: &Fault) -> String {
+    let why = match &fault.cause {
+        Some(cause) => words.missing.because(&words.parts, cause),
+        None => tell_own(&words.own, doc, fault),
+    };
+    if fault.breaks.is_empty() { why } else { format!("{}. {}", why.trim_end_matches('.'), words.missing.distorted(&fault.breaks)) }
+}
+
+/// A fault that the engine names no cause for.
+fn tell_own(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
     let name = named(words, doc, &fault.layer);
     let other = named(words, doc, &fault.against);
     let say = |text: &str| fill(&fill(text, "weight", &name), "other", &other);
@@ -45,9 +70,9 @@ pub fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
         What::Points | What::Types => say(words.fault_points.as_str()),
         What::Shapes(own, others) => fill(&fill(&say(words.fault_shapes.as_str()), "count", &own.to_string()), "others", &others.to_string()),
         What::Parts => say(words.fault_parts.as_str()),
-        What::Mixed | What::Order(_) => say(words.fault_order.as_str()),
-        What::Start { reverse: true, .. } => say(words.fault_reverse.as_str()),
-        What::Start { .. } => say(words.fault_start.as_str()),
+        What::Order => say(words.fault_order.as_str()),
+        What::Direction => say(words.fault_reverse.as_str()),
+        What::Start => say(words.fault_start.as_str()),
         What::Anchors(Some(anchor)) => fill(words.fault_anchor.as_str(), "anchor", anchor),
         What::Anchors(None) => say(words.fault_anchors.as_str()),
         What::Kink(kink) => {
@@ -55,6 +80,9 @@ pub fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
             let text = fill(&fill(words.fault_kink.as_str(), "weight", &named(words, doc, a)), "other", &named(words, doc, b));
             fill(&text, "angle", &number(kink.angle.round()))
         }
+        What::Broken(Flaw::Crosses) => say(words.fault_crosses.as_str()),
+        What::Broken(Flaw::Closed) => say(words.fault_closed.as_str()),
+        What::Broken(Flaw::Handle) => say(words.fault_handle.as_str()),
         What::Said(text) => text.clone(),
     }
 }

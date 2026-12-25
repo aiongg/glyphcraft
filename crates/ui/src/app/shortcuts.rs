@@ -154,6 +154,19 @@ pub fn pressed_command(app: &GlyphCraftApp, chord: &Chord) -> Option<CommandRef>
     Some(CommandRef::with_params(found.command, found.params.unwrap_or_default()))
 }
 
+/// The command that the key of `command` runs where the window is, when its own does not work there: Cmd+D copies glyphs in
+/// Glyphs and turns again in Edit. The keymap gives the first command of a key.
+pub fn instead(app: &GlyphCraftApp, command: &CommandRef) -> Option<CommandRef> {
+    let spec = glyphcraft_engine::find_command(&command.id)?;
+    let text = app.catalog.shortcut(spec.id, spec.shortcut)?;
+    pressed_command(app, &Chord::parse(&text).ok()?).filter(|other| other.id != command.id)
+}
+
+/// Whether the key of the engine command `id` runs another command where the window is, so that it is not shown with `id`.
+pub fn taken(app: &GlyphCraftApp, id: &str) -> bool {
+    !super::catalog::shortcut_works(id, app.font_view_shows(), app.view.tool) && instead(app, &CommandRef::new(id)).is_some()
+}
+
 /// Runs a macro or filter module as its menu row does. Returns the errors.
 pub fn run_module(app: &mut GlyphCraftApp, command: CommandRef) -> Vec<String> {
     let result = match app.fired(command) {

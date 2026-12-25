@@ -42,6 +42,18 @@ pub struct State {
     seen: u64,
 }
 
+impl State {
+    /// Adds a step that scales, unless one that scales, slants or moves is there.
+    pub fn offer_transform(&mut self) {
+        let mut recipe = self.batch.recipe().clone();
+        let there = recipe.steps.iter().any(|step| matches!(step.kind, Kind::Size | Kind::Slant | Kind::Move));
+        if !there && recipe.steps.len() < MAX_STEPS {
+            recipe.steps.push(Step::neutral(Kind::Size, 0.0));
+            self.batch.set(recipe);
+        }
+    }
+}
+
 /// What was pressed in the bottom row.
 #[derive(Clone, Copy)]
 enum Pressed {

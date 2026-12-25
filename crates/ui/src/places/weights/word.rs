@@ -106,7 +106,7 @@ impl Weights {
             let stage = self.pan.in_cell(usual(rect), room(rect).center(), zooms.1);
             let painter = if self.pan.moved() { ui.painter().with_clip_rect(ui.clip_rect().intersect(room(rect))) } else { ui.painter().clone() };
             let ink = if row.drawn || on { look.ink } else { look.between };
-            stage.draw(&painter, cx.ink, &row.line, |_| ink);
+            stage.draw(&painter, look, cx.ink, &row.line, ink);
             // A held letter that is not in the word leaves it unmarked.
             if on && let Some(p) = row.line.letters.get(self.at).filter(|p| p.name == cx.focus.glyph) {
                 let foot = (rect.bottom() - 6.0).round();

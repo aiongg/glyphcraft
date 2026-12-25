@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 
 use super::data::own_of;
+use crate::dialogs::whole_tests::{WINDOWS, cut_off, resize};
 use crate::places::testing::{chord, go, kept, key, started, steps};
 use crate::testing::TestApp;
 
@@ -97,6 +98,68 @@ fn a_smart_set_is_made_of_rules_and_shows() {
 }
 
 #[test]
+fn a_new_smart_set_of_this_computer_shows() {
+    let mut t = glyphs();
+    press(&mut t, "New Smart Set…");
+    press(&mut t, "Add Set");
+    assert_eq!(called(&mut t, "Remove Filter: New Set").len(), 1);
+}
+
+/// The three dialogs in windows of every size: the form scrolls where it is higher, and the buttons stay in sight.
+#[test]
+fn the_buttons_of_a_dialog_stay_in_sight_in_a_small_window() {
+    type Open = fn(&mut TestApp);
+    let dialogs: [(&str, Open); 3] = [
+        ("Add Glyphs", |t| {
+            go(t, json!({"place": "glyphs", "add": true}));
+            write(t, "0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz ÄÖÜäöüß");
+        }),
+        ("New Smart Set", |t| {
+            press(t, "New Smart Set…");
+            (0..4).for_each(|_| press(t, "Add Rule"));
+        }),
+        ("Rename Glyphs", |t| {
+            t.app.view.font_view.selected = ('a'..='z').map(String::from).collect();
+            t.app.view_changed();
+            t.frames(4);
+            key(t, "F2", json!({}));
+        }),
+    ];
+    let mut wrong = Vec::new();
+    for (name, open) in dialogs {
+        for window in WINDOWS {
+            let mut t = glyphs();
+            open(&mut t);
+            resize(&mut t, window);
+            wrong.extend(cut_off(&mut t, window.0, &["Cancel"]).into_iter().map(|cut| format!("{name} in {window:?}: {cut}")));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_changed_set_that_the_font_refuses_keeps_its_dialog() {
+    let mut t = glyphs();
+    for params in [json!({"name": "Taken", "folder": "fontFilters"}), json!({"name": "Mine"})] {
+        t.ok("engine.execute", json!({"command": "fontView.addSmartFilter", "params": params}));
+    }
+    t.frames(4);
+    // The set of this computer gets the name the font has, and moves there.
+    let row = called(&mut t, "Mine").pop().unwrap();
+    t.ok("ui.click", json!({"element": row, "button": "right"}));
+    t.frames(4);
+    press(&mut t, "Change Set…");
+    press(&mut t, "Name");
+    chord(&mut t, "a");
+    write(&mut t, "Taken");
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(3);
+    press(&mut t, "Font");
+    press(&mut t, "Save");
+    assert!(reads(&t, "Change Smart Set"), "the dialog stays with its rules");
+}
+
+#[test]
 fn several_glyphs_are_renamed_in_one_step_and_stay_chosen() {
     let mut t = glyphs();
     t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": "n.alt o.alt", "onExisting": "keep"}}));
@@ -117,4 +180,18 @@ fn several_glyphs_are_renamed_in_one_step_and_stay_chosen() {
     assert!(has(&t, "n.ss01") && has(&t, "o.ss01") && !has(&t, "n.alt"));
     assert_eq!((steps(&t), t.app.view.font_view.selected.clone()), (before + 1, vec!["n.ss01".to_string(), "o.ss01".to_string()]));
     assert!(called(&mut t, "Replace with").is_empty(), "the dialog closes");
+}
+
+#[test]
+fn new_glyph_asks_for_one_name_and_shows_what_it_made() {
+    let mut t = glyphs();
+    let before = steps(&t);
+    t.ok("ui.menu.invoke", json!({"command": "glyph.newGlyph"}));
+    t.frames(4);
+    write(&mut t, "æ");
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(4);
+    assert!(has(&t, "ae"), "a character names its glyph");
+    assert_eq!((steps(&t), t.app.view.font_view.selected.clone()), (before + 1, vec!["ae".to_string()]));
+    assert!(called(&mut t, "Add Glyph").is_empty(), "the window closes");
 }
