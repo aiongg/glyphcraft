@@ -26,7 +26,7 @@ use glyphcraft_cff::BoundsPen;
 use glyphcraft_components::align::{aligned_components_cached, derives_width_cached};
 use glyphcraft_geom::{PathSeg, Point};
 use glyphcraft_glyphdata::is_blank;
-use glyphcraft_model::{Glyph, GlyphProps, Layer, Shape};
+use glyphcraft_model::{Font, Glyph, GlyphProps, Layer, Shape};
 
 use regex::{Regex, RegexBuilder};
 
