@@ -578,3 +578,18 @@ fn proof_of_a_type_1_font_shows_its_glyphs() {
     assert_eq!(shown(&svg), [".notdef", "A", "V"]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_placed_page_does_not_fill_an_open_path() {
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": [{"x": 60, "y": 0}, {"x": 560, "y": 0}, {"x": 560, "y": 700}]}));
+    let page = |s: &mut Session| {
+        let line = json!({"size": 100, "at": [50, 200], "glyphs": ["A"], "offsets": [0]});
+        let placed = json!({"styles": [{"master": "Regular"}], "sheets": [{"lines": [line]}]});
+        let r = run(s, "font.proof", json!({"document": true, "layout": "placed", "placed": placed}));
+        r["proofs"][0]["dataBase64"].as_str().unwrap().to_string()
+    };
+    let closed_only = page(&mut s);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": [{"x": 100, "y": 100}, {"x": 400, "y": 100}, {"x": 250, "y": 600}]}));
+    assert_eq!(page(&mut s), closed_only);
+}

@@ -145,7 +145,7 @@ pub fn assemble(font: &Font, entries: &Features, target: &Target, values: &dyn T
     let groups = [(EntryKind::Class, &entries.classes), (EntryKind::Prefix, &entries.prefixes), (EntryKind::Feature, &entries.features)];
     let lower_target = if target.is_variable() { LowerTarget::Variable } else { LowerTarget::Static(values.location()) };
     let mut syntax = VariableSyntax::new(values.feature_axes(), lower_target);
-    let mut state = FileState::new(values.glyphs().iter().map(String::as_str));
+    let mut state = FileState::new(values.glyphs().iter().map(String::as_str).chain(font.glyphs.iter().map(|g| g.name.as_str())));
     for entry in groups.iter().flat_map(|(_, list)| list.iter()) {
         state.avoid_names(&entry.code);
         syntax.avoid_names(&entry.code);
@@ -311,8 +311,9 @@ fn feature_names(labels: &[Localized]) -> Vec<String> {
 }
 
 /// Definitions of the `@MMK_L_`/`@MMK_R_` classes the prepared code refers to and no class entry
-/// defines, with the target's glyphs of each kerning group in font order. A group without
-/// glyphs is not defined, so the compiler reports the reference to it.
+/// defines, with the target's glyphs of each kerning group in font order. A group none of whose
+/// glyphs is exported has them all, so that the rules with it go as those with the glyphs do. A
+/// group without glyphs is not defined, so the compiler reports the reference to it.
 fn kerning_groups(font: &Font, entries: &Features, pieces: &[(EntryRef, String, OffsetMap)], values: &dyn TargetValues) -> String {
     let defined: HashSet<&str> = entries.classes.iter().filter(|c| !c.disabled).map(|c| c.name.strip_prefix('@').unwrap_or(&c.name)).collect();
     // (side letter, group name)
@@ -334,19 +335,29 @@ fn kerning_groups(font: &Font, entries: &Features, pieces: &[(EntryRef, String, 
         return String::new();
     }
     let exported: HashSet<&str> = values.glyphs().iter().map(String::as_str).collect();
-    let mut members: BTreeMap<(char, String), Vec<&str>> = BTreeMap::new();
-    for glyph in font.glyphs.iter().filter(|g| exported.contains(g.name.as_str())) {
+    // The exported members, then the others.
+    let mut members: BTreeMap<(char, String), [Vec<&str>; 2]> = BTreeMap::new();
+    for glyph in font.glyphs.iter() {
+        let hidden = !exported.contains(glyph.name.as_str());
         // A glyph's right group holds it when it is the left member of a pair: `@MMK_L_`.
         for (side, group) in [('L', &glyph.kern_groups.right), ('R', &glyph.kern_groups.left)] {
             if let Some(group) = group {
                 let key = (side, group.clone());
                 if wanted.contains(&key) {
-                    members.entry(key).or_default().push(glyph.name.as_str());
+                    let [shown, others] = members.entry(key).or_default();
+                    let list = if hidden { others } else { shown };
+                    list.push(glyph.name.as_str());
                 }
             }
         }
     }
-    let lines: Vec<String> = members.iter().map(|((side, group), glyphs)| format!("@MMK_{side}_{group} = [{}];", glyphs.join(" "))).collect();
+    let lines: Vec<String> = members
+        .iter()
+        .map(|((side, group), [shown, others])| {
+            let glyphs = if shown.is_empty() { others } else { shown };
+            format!("@MMK_{side}_{group} = [{}];", glyphs.join(" "))
+        })
+        .collect();
     lines.join("\n")
 }
 

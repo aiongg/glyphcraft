@@ -10,32 +10,17 @@
 //! member in glyph order. Outlines are the measured ones (slanted back in an italic master), as
 //! auto-spacing takes them.
 //!
-//! - The **optical gap** is [`profile::optical_gap`] between the left glyph's right profile and
-//!   the right glyph's left profile, each clipped to `depth` (20% of the x-height by default)
-//!   inward from its extreme: a mean of the row distances that leans toward the closest rows.
-//!   Both are taken over the lowercase band (baseline to x-height, overshoots included), or over
-//!   the cap-height band when both glyphs are capitals or figures: the bands of
-//!   `spacing.autoSpace`. The depth is deeper than auto-spacing's, as the corpus measure
-//!   (`docs/plans/M13.md` § 5) shows kerning needs more of a counter or a diagonal's white to
-//!   tell pairs apart.
 //! - The **closest approach** is the smallest horizontal distance between the two outlines at a
 //!   height both reach: the minimum over rows at most one unit apart, refined between the
 //!   neighbouring rows by a golden-section search on the outlines' exact crossings.
 //!
 //! # Auto Kern
-//! value = target − gap, rounded to `round` units. The target is `separation`, else the mean of
-//! the two glyphs' reference gaps: the gap of n n (lowercase) or H H (capitals and figures)
-//! without kerning; a group of glyphs without its reference takes the other's. With `touching`,
-//! gap and reference gaps are closest approaches.
+//! In the module `auto`, with its own measure.
 //!
 //! # Build Kerning Groups
-//! Per side, each glyph's clipped profile becomes, per row, its depth inward from the extreme. Two
-//! glyphs differ by the root mean square of the depth differences: rows where both have ink
-//! compare depths; rows between the baseline and the x-height (cap height) where only one has
-//! ink count as the full clipping depth; rows in the overshoot zones where only one has ink are
-//! left out. Over several masters the largest difference counts. In glyph order each glyph joins
-//! the group whose members all lie within `maxDifference` (the closest such group), else starts
-//! one; only glyphs of the same band are compared.
+//! How far the sides of two glyphs differ is measured in `autokern/shapes.rs`. In glyph order each
+//! glyph joins the group whose members all lie within `maxDifference` (the closest such group), else
+//! starts one; only glyphs of the same kind are compared.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -50,13 +35,18 @@ use glyphcraft_spacing::{self as spacing, SIDEBEARING_RANGE, metrics_source, rou
 use serde_json::{Map, Value, json};
 
 use super::autospace::{default_glyphs, master_ids, opt_in};
-use super::common::master_metrics;
 use super::kerning_group_edits::{Along, keep_own_values};
 use super::shared::{MAX_KERN_VALUE, direction as any_direction};
 use super::*;
 use crate::params::{Params, TargetKind};
 
+mod auto;
+mod shapes;
 mod similar;
+
+pub(super) use self::auto::auto_kern;
+pub use self::auto::default_round;
+use shapes::{Candidate, Kind, Shapes, difference, tells_apart};
 
 /// Most pairs one call measures or changes, over all its masters.
 pub const MAX_PAIRS: usize = 1_000_000;
@@ -64,10 +54,6 @@ pub const MAX_PAIRS: usize = 1_000_000;
 pub const MAX_GROUP_COMPARISONS: usize = 20_000_000;
 /// Sampling step of the optical profiles by default, in units.
 const DEFAULT_STEP: f64 = 5.0;
-/// Clipping depth of Auto Kern by default, as a share of the master's x-height: on the corpus
-/// measure (`docs/plans/M13.md` § "M13.21c") the smallest differences from the sources' values among
-/// the shares that agree in sign in at least 80% of pairs of every master.
-const KERN_DEPTH_SHARE: f64 = 0.20;
 /// Clipping depth of Build Kerning Groups and of the glyphs with a similar side by default, as a share of the master's
 /// x-height: past the serifs. At half of it a serif covers most of the depth, and H and X, or U and V, count as alike.
 pub const GROUP_DEPTH_SHARE: f64 = 0.40;
@@ -75,14 +61,11 @@ pub const GROUP_DEPTH_SHARE: f64 = 0.40;
 pub const GROUP_DIFFERENCE: f64 = 0.015;
 /// Largest `depthShare`, in x-heights.
 const MAX_DEPTH_SHARE: f64 = 10.0;
-/// Auto-kerning values are rounded to this many units by default.
-const DEFAULT_ROUND: f64 = 5.0;
 /// Most rows of the fine profiles the closest approach samples.
 const FINE_ROWS: f64 = 4_000.0;
 /// Golden-section steps that refine the closest approach between two sampled rows.
 const REFINE_STEPS: usize = 40;
-/// The reference glyph of each band: lowercase, then capitals and figures.
-const REFERENCES: [&str; 2] = ["n", "H"];
+/// The two bands: lowercase, then capitals and figures.
 const LOWER: usize = 0;
 const CAPS: usize = 1;
 
@@ -94,7 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Auto Kern",
             ["Font", "Kerning"],
             None,
-            "{pairs?: [[left, right]] (glyph names or \"@group\", logical order), glyphsLeft?: [names], glyphsRight?: [names] (every pair of a first glyph from glyphsLeft and a second from glyphsRight; give pairs, both lists, or both), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), separation?: target gap in units (default: the gap of n n for lowercase and H H for capitals and figures, averaged over the pair's two glyphs), minKern?: values smaller than this in size are dropped (default 0), onlyCloser?: bool, drop values that would loosen a pair (default false), touching?: bool, measure gaps at the outlines' closest approach instead of optically (default false), keepExisting?: bool, leave pairs that are stored already (default true), round?: units the values are rounded to (default 5), step?: units between profile samples (default 5), depth?: units each profile is clipped to inward from its extreme, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.2), skip?: [{left, right, master: id}] (pairs that stay as they are), apply?: bool, store the values (default true; false only proposes)} propose and store kerning for each pair from the optical gap between the two glyphs: target minus the distance between the left glyph's right profile and the right glyph's left profile, averaged over the rows so the closest rows count most, over the band from the baseline to the x-height (cap height when both are capitals or figures), overshoots included. A group side is measured on the member named like the group, else its first member. A value of 0, below minKern, or positive with onlyCloser stores nothing, and removes the stored pair when keepExisting is false. Masters that take their kerning from another are skipped → {pairs: [{left, right, master, value, gap, target, previous, result: \"set\" | \"kept\" | \"dropped\" | \"removed\" | \"skipped\"}], targets: {master id: {lowercase, capitals}}, skipped: [{left?, right?, master, reason}], rows?: [{left, right, master, gap, now, new: number|null, classValue}] (with apply false: the pairs that change)}",
+            "{pairs?: [[left, right]] (glyph names or \"@group\", logical order), glyphsLeft?: [names], glyphsRight?: [names] (every pair of a first glyph from glyphsLeft and a second from glyphsRight; give pairs, both lists, or both), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), separation?: target gap in units (default: from the gap of n n for lowercase and H H for capitals and figures), minKern?: values smaller than this in size are dropped (default 0), onlyCloser?: bool, drop values that would loosen a pair (default false), touching?: bool, measure gaps at the outlines' closest approach instead of optically (default false), keepExisting?: bool, leave pairs that have a value already, of their own or through their groups (default true), round?: units the values are rounded to (default 5; less below 1000 units per em), step?: units between the heights measured (default 1/200 of the em), depth?: the most white one height counts, in units, depthShare?: the same as a share of each master's x-height (give one of the two, default 1), skip?: [{left, right, master: id}] (pairs that stay as they are; so does the stored pair they come to), apply?: bool, store the values (default true; false only proposes)} propose and store kerning for each pair from the white between its two glyphs, from the baseline to the cap height, where close heights count more than open ones. The value goes about half of the way from the pair's gap to its target (30% with touching), half of that when it loosens, and stops where the two glyphs come closer than most letters stand. A punctuation mark or symbol is compared with the white it has itself beside a straight stem. A new value replaces the pair's value where that is stored; a pair without a value gets it for the groups of its two glyphs, measured on the member named like the group, else its first member, and on the first that takes kerning when that one is a mark that takes none. A value of 0, below minKern, or positive with onlyCloser stores nothing, and removes the stored pair when keepExisting is false; an exception is set to 0 instead, so that its groups' value does not come back. Non-spacing and enclosing marks, letters that join and masters that take their kerning from another are skipped → {pairs: [{left, right (the stored pair), for: [[left, right]] (the pairs asked for that it answers), master, value, gap, target, previous (the value the pair has now), result: \"set\" | \"kept\" | \"dropped\" | \"removed\" | \"skipped\"}], targets: {master id: {lowercase, capitals}}, skipped: [{left?, right?, master, reason}], rows?: [{left, right, master, gap, now, new: number|null, classValue}] (with apply false: the pairs that change)}",
             has_doc,
             auto_kern
         ),
@@ -112,7 +95,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Build Kerning Groups…",
             ["Font", "Kerning"],
             None,
-            "{maxDifference?: units (default 1.5% of the em), glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master; the largest difference counts), side?: \"left\" | \"right\" | \"both\" (default both), replaceExisting?: bool (default false: glyphs that have a group on a side keep it), step?: units between profile samples (default 5), depth?: units each profile is clipped to, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.4), apply?: bool (default false: only propose)} group glyphs whose side profiles match: per row, each profile's depth inward from its extreme (clipped); two glyphs differ by the root mean square of the depth differences over the band (rows inside the x-height or cap height where only one has ink count as the full depth). In glyph order each glyph joins the closest group whose members all differ from it by at most maxDifference, else starts one. Lowercase and capitals with figures are never mixed. Groups of two or more glyphs are named after their first member (with `.2`, `.3`… when that name is taken); a glyph left alone keeps what it has. Locked glyphs are skipped → {groups: {left?: [{name, glyphs}], right?: [{name, glyphs}]}, glyphs: [names changed], skipped: [{glyph, side?, reason}]}",
+            "{maxDifference?: units (default 1.5% of the em), glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master; the largest difference counts), side?: \"left\" | \"right\" | \"both\" (default both), replaceExisting?: bool (default false: glyphs that have a group on a side keep it), step?: units between profile samples (default 5), depth?: units each profile is clipped to, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.4), apply?: bool (default false: only propose)} group glyphs whose side profiles match: per row, each profile's depth inward from its extreme (clipped); two glyphs differ by the root mean square of the depth differences over the band (rows inside the x-height or cap height where only one has ink count as the full depth). Glyphs of a script without these heights, and all glyphs of a master that has none, are compared over their whole height, each script for itself. In glyph order each glyph joins the closest group whose members all differ from it by at most maxDifference, else starts one. Lowercase and capitals with figures are never mixed, nor sides where an Arabic form joins the next letter with free ones. Groups of two or more glyphs are named after their first member (with `.2`, `.3`… when that name is taken); a glyph left alone keeps what it has. Where the depth is too small to tell sides apart by maxDifference, no group is made. Locked glyphs are skipped → {groups: {left?: [{name, glyphs}], right?: [{name, glyphs}]}, glyphs: [names changed], skipped: [{glyph, side?, reason}]}",
             has_doc,
             build_groups
         )
@@ -384,98 +367,45 @@ type Profiles = (SideProfile, SideProfile);
 
 struct Measured {
     outline: std::result::Result<Outline, String>,
-    /// Clipped profiles per band: `None` until taken, `Some(None)` without ink in the band.
-    clipped: [Option<Option<Profiles>>; 2],
-    /// Profiles over the master's fine band, for closest approaches.
+    /// Profiles over a band that holds every outline.
     fine: Option<Profiles>,
 }
 
-/// What one master needs to measure a set of glyphs.
+/// What one master needs to measure closest approaches of a set of glyphs.
 pub(super) struct Kit {
-    cores: [(f64, f64); 2],
-    depth: f64,
     glyphs: HashMap<String, Measured>,
 }
 
 impl Kit {
-    /// Takes the outlines of every glyph in `needs`; with `step`, their clipped profiles over
-    /// the band each is paired with; with `fine`, profiles at most a unit apart over a band that
-    /// holds every outline. `Err` when the bands cannot be sampled at `step`.
-    pub(super) fn new(
-        font: &Font,
-        m: &Master,
-        step: Option<f64>,
-        depth: Option<f64>,
-        depth_share: f64,
-        needs: &[(String, usize)],
-        fine: bool,
-    ) -> std::result::Result<Kit, String> {
-        let metrics = master_metrics(font, m);
-        let (lower, lower_core) = band(font, m, metric::X_HEIGHT, metrics.x_height);
-        let (caps, caps_core) = band(font, m, metric::CAP_HEIGHT, metrics.cap_height);
-        let bands = [lower, caps];
-        if let Some(step) = step {
-            for b in bands {
-                profile::profiles(&BezPath::new(), b, step).map_err(|e| format!("master `{}`: {e}", font.master_label(m)))?;
-            }
-        }
-        let depth = depth.unwrap_or((depth_share * metrics.x_height).max(0.0));
+    /// Takes the outlines of the glyphs `names`, and their profiles at most a unit apart over a band that holds them all.
+    pub(super) fn new<'n>(font: &Font, m: &Master, names: impl IntoIterator<Item = &'n str>) -> Kit {
         let mut glyphs: HashMap<String, Measured> = HashMap::new();
-        for (name, band_index) in needs {
-            let entry = glyphs.entry(name.clone()).or_insert_with(|| Measured {
+        for name in names {
+            glyphs.entry(name.to_string()).or_insert_with(|| Measured {
                 outline: font.glyph(name).ok_or_else(|| "there is no such glyph".to_string()).and_then(|g| Outline::of(font, g, &m.id)),
-                clipped: [None, None],
                 fine: None,
             });
-            let (Some(step), Ok(outline), Some(slot), Some(band)) =
-                (step, &entry.outline, entry.clipped.get_mut(*band_index), bands.get(*band_index))
-            else {
-                continue;
-            };
-            if slot.is_some() {
-                continue;
-            }
-            let (l, r) = profile::profiles(&outline.path, *band, step).map_err(|e| format!("master `{}`: {e}", font.master_label(m)))?;
-            *slot = Some((l.inked_rows() > 0).then(|| (profile::clip_depth(&l, depth), profile::clip_depth(&r, depth))));
         }
-        if fine {
-            let (lo, hi) = glyphs
-                .values()
-                .filter_map(|g| g.outline.as_ref().ok())
-                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), o| (lo.min(o.y0), hi.max(o.y1)));
-            if lo <= hi {
-                let band = Band { bottom: lo, top: hi };
-                let step = ((hi - lo) / FINE_ROWS).max(profile::MIN_PROFILE_STEP);
-                for g in glyphs.values_mut() {
-                    if let Ok(o) = &g.outline {
-                        g.fine = profile::profiles(&o.path, band, step).ok();
-                    }
+        let (lo, hi) = glyphs
+            .values()
+            .filter_map(|g| g.outline.as_ref().ok())
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), o| (lo.min(o.y0), hi.max(o.y1)));
+        if lo <= hi {
+            let band = Band { bottom: lo, top: hi };
+            let step = ((hi - lo) / FINE_ROWS).max(profile::MIN_PROFILE_STEP);
+            for g in glyphs.values_mut() {
+                if let Ok(o) = &g.outline {
+                    g.fine = profile::profiles(&o.path, band, step).ok();
                 }
             }
         }
-        Ok(Kit { cores: [lower_core, caps_core], depth, glyphs })
+        Kit { glyphs }
     }
 
     fn outline(&self, name: &str) -> std::result::Result<(&Measured, &Outline), String> {
         let m = self.glyphs.get(name).ok_or_else(|| format!("glyph `{name}` was not measured"))?;
         let o = m.outline.as_ref().map_err(|e| format!("glyph `{name}`: {e}"))?;
         Ok((m, o))
-    }
-
-    fn clipped(&self, name: &str, band: usize) -> std::result::Result<(&Profiles, &Outline), String> {
-        let (m, o) = self.outline(name)?;
-        match m.clipped.get(band) {
-            Some(Some(Some(p))) => Ok((p, o)),
-            Some(Some(None)) => Err(format!("glyph `{name}` has no ink between the band's heights")),
-            _ => Err(format!("glyph `{name}` was not measured over this band")),
-        }
-    }
-
-    /// The optical gap between `left` and `right` standing side by side without kerning.
-    fn optical(&self, left: &str, right: &str, band: usize) -> std::result::Result<f64, String> {
-        let ((_, r), lo) = self.clipped(left, band)?;
-        let ((l, _), _) = self.clipped(right, band)?;
-        profile::optical_gap(r, l, lo.width).ok_or_else(|| format!("`{left}` and `{right}` have no height in common within the band"))
     }
 
     /// The smallest horizontal distance between `left` and `right` standing side by side
@@ -507,20 +437,6 @@ impl Kit {
         };
         Ok(if lo < hi { golden_min(gap, lo, hi, d0) } else { d0 })
     }
-
-    /// The gap of each band's reference pair (n n, H H) without kerning; a band without its
-    /// reference glyph takes the other's.
-    fn references(&self, touching: bool) -> [Option<f64>; 2] {
-        let mut out = [None, None];
-        for (i, name) in REFERENCES.iter().enumerate() {
-            let v = if touching { self.closest(name, name) } else { self.optical(name, name, i) };
-            if let Some(slot) = out.get_mut(i) {
-                *slot = v.ok();
-            }
-        }
-        let [lower, caps] = out;
-        [lower.or(caps), caps.or(lower)]
-    }
 }
 
 /// The smallest value of `f` found by a golden-section search over `lo..hi`, or `start` when
@@ -551,37 +467,6 @@ fn golden_min(f: impl Fn(f64) -> f64, lo: f64, hi: f64, start: f64) -> f64 {
     best
 }
 
-/// The glyphs a kit must measure for `jobs`, each with the band its pairs use, plus the
-/// reference glyphs the font has.
-fn needs_of(font: &Font, data: &GlyphData, jobs: &[Job]) -> (Vec<(String, usize)>, HashMap<String, usize>) {
-    let mut bands: HashMap<String, usize> = HashMap::new();
-    let mut band = |name: &str| -> usize {
-        if let Some(b) = bands.get(name) {
-            return *b;
-        }
-        let b = font.glyph(name).map_or(LOWER, |g| band_of(g, data));
-        bands.insert(name.to_string(), b);
-        b
-    };
-    let mut seen = HashSet::new();
-    let mut needs = Vec::new();
-    for (i, name) in REFERENCES.iter().enumerate() {
-        if font.glyph(name).is_some() && seen.insert((name.to_string(), i)) {
-            needs.push((name.to_string(), i));
-        }
-    }
-    for j in jobs {
-        let shared = if band(&j.left) == CAPS && band(&j.right) == CAPS { CAPS } else { LOWER };
-        for name in [&j.left, &j.right] {
-            if seen.insert((name.clone(), shared)) {
-                needs.push((name.clone(), shared));
-            }
-        }
-    }
-    (needs, bands)
-}
-
-/// `skip: [{left, right, master}]`: the pairs a call leaves as they are, by master, at most [`MAX_PAIRS`].
 /// A preview (`apply: false`) also lists its changes as `rows` (`kerning_batch_plan::preview_rows`).
 fn with_preview_rows(command: &str, apply: bool, reply: &mut Value) {
     if apply {
@@ -593,6 +478,7 @@ fn with_preview_rows(command: &str, apply: bool, reply: &mut Value) {
     }
 }
 
+/// `skip: [{left, right, master}]`: the pairs a call leaves as they are, by master, at most [`MAX_PAIRS`].
 fn skips(p: &Params) -> Result<HashSet<(String, Side, Side)>> {
     let Some(list) = p.opt_array("skip")? else { return Ok(HashSet::new()) };
     if list.len() > MAX_PAIRS {
@@ -610,114 +496,6 @@ fn skips(p: &Params) -> Result<HashSet<(String, Side, Side)>> {
     Ok(out)
 }
 
-// ── Auto Kern ──────────────────────────────────────────────────────────────────────────────────
-
-pub(super) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
-    let p = Params::new("kerning.autoKern", v)?;
-    let direction = horizontal(&p)?;
-    let step = opt_in(&p, "step", profile::MIN_PROFILE_STEP..=MAX_COORDINATE)?.unwrap_or(DEFAULT_STEP);
-    let (depth, share) = clipping(&p, KERN_DEPTH_SHARE)?;
-    let separation = opt_in(&p, "separation", SIDEBEARING_RANGE)?;
-    let min_kern = opt_in(&p, "minKern", 0.0..=MAX_KERN_VALUE)?.unwrap_or(0.0);
-    let unit = opt_in(&p, "round", 1.0..=1_000.0)?.unwrap_or(DEFAULT_ROUND);
-    let only_closer = p.bool_or("onlyCloser", false)?;
-    let touching = p.bool_or("touching", false)?;
-    let keep_existing = p.bool_or("keepExisting", true)?;
-    let apply = p.bool_or("apply", true)?;
-    let skip = skips(&p)?;
-    let data = s.glyph_data()?;
-    let font = s.font()?;
-    let index = KernIndex::new(font);
-    let pairs = read_pairs(&p, font, &index, direction)?.ok_or_else(|| p.bad("give `pairs`, or `glyphsLeft` and `glyphsRight`"))?;
-    if pairs.is_empty() {
-        return Err(p.bad("there are no pairs to kern"));
-    }
-    let masters = master_ids(&p, font)?;
-    if pairs.len().saturating_mul(masters.len()) > MAX_PAIRS {
-        return Err(p.bad(format!("{} pairs in {} masters are more than {MAX_PAIRS}", pairs.len(), masters.len())));
-    }
-    let mut skipped = Vec::new();
-    let mut jobs = Vec::new();
-    for (first, second) in pairs {
-        match job(&index, first, second, direction) {
-            Ok(j) => jobs.push(j),
-            Err((f, sd, reason)) => skipped.push(json!({"left": f.command(), "right": sd.command(), "reason": reason})),
-        }
-    }
-    let (needs, bands) = needs_of(font, &data, &jobs);
-    let band_of_glyph = |name: &str| bands.get(name).copied().unwrap_or(LOWER);
-    let mut out = Vec::new();
-    let mut targets = Map::new();
-    let mut changes = Vec::new();
-    for id in &masters {
-        let m = font.master(id)?;
-        if let Some(reason) = linked(font, m) {
-            skipped.push(json!({"master": id, "reason": reason}));
-            continue;
-        }
-        let kit = Kit::new(font, m, Some(step), depth, share, &needs, touching).map_err(|e| p.bad(e))?;
-        let refs = kit.references(touching);
-        let [lower, caps] = refs;
-        targets.insert(id.clone(), json!({"lowercase": lower, "capitals": caps}));
-        if separation.is_none() && refs.iter().any(Option::is_none) {
-            return Err(p.bad(format!("master `{}` has neither n nor H to measure the target on; give `separation`", font.master_label(m))));
-        }
-        let stored = stored_by_sides(font, direction, id);
-        crate::work::plan(jobs.len());
-        for j in &jobs {
-            crate::work::check()?;
-            crate::work::advance(1, "pairs");
-            let (bl, br) = (band_of_glyph(&j.left), band_of_glyph(&j.right));
-            let shared = if bl == CAPS && br == CAPS { CAPS } else { LOWER };
-            let gap = if touching { kit.closest(&j.left, &j.right) } else { kit.optical(&j.left, &j.right, shared) };
-            let gap = match gap {
-                Ok(g) => g,
-                Err(reason) => {
-                    skipped.push(pair_skip(&j.first, &j.second, id, reason));
-                    continue;
-                }
-            };
-            let target = match separation {
-                Some(t) => t,
-                None => (refs.get(bl).copied().flatten().unwrap_or(0.0) + refs.get(br).copied().flatten().unwrap_or(0.0)) / 2.0,
-            };
-            let value = round_to(target - gap, unit);
-            if !(value.is_finite() && value.abs() <= MAX_KERN_VALUE) {
-                skipped.push(pair_skip(&j.first, &j.second, id, format!("the value would be {value}, beyond ±{MAX_KERN_VALUE}")));
-                continue;
-            }
-            let previous = stored.get(&(j.first.clone(), j.second.clone()));
-            let dropped = value == 0.0 || value.abs() < min_kern || (only_closer && value > 0.0);
-            let result = match (previous, keep_existing, dropped) {
-                _ if skip.contains(&(id.clone(), j.first.clone(), j.second.clone())) => "skipped",
-                (Some(_), true, _) => "kept",
-                (_, _, false) => {
-                    changes.push(Change::set(&stored, direction, id, &j.first, &j.second, value));
-                    "set"
-                }
-                (Some((f, s, _)), false, true) => {
-                    changes.push(Change { master: id.clone(), first: f.clone(), second: s.clone(), value: None });
-                    "removed"
-                }
-                (None, _, true) => "dropped",
-            };
-            out.push(json!({
-                "left": j.first.command(), "right": j.second.command(), "master": id, "value": value,
-                "gap": gap, "target": target, "previous": previous.map(|(_, _, v)| *v), "result": result,
-            }));
-        }
-    }
-    if apply && !changes.is_empty() {
-        s.edit("Auto Kern", |font| {
-            apply_changes(font, direction, &changes);
-            Ok(())
-        })?;
-    }
-    let mut reply = json!({"pairs": out, "targets": targets, "skipped": skipped});
-    with_preview_rows("kerning.autoKern", apply, &mut reply);
-    Ok(reply)
-}
-
 // ── Kern to Distance ───────────────────────────────────────────────────────────────────────────
 
 fn kern_to_distance(s: &mut Session, v: &Value) -> Result<Value> {
@@ -726,7 +504,6 @@ fn kern_to_distance(s: &mut Session, v: &Value) -> Result<Value> {
     let distance = opt_in(&p, "distance", SIDEBEARING_RANGE)?.ok_or_else(|| p.bad("`distance` is required"))?;
     let apply = p.bool_or("apply", true)?;
     let skip = skips(&p)?;
-    let data = s.glyph_data()?;
     let font = s.font()?;
     let index = KernIndex::new(font);
     let given = read_pairs(&p, font, &index, direction)?;
@@ -765,8 +542,7 @@ fn kern_to_distance(s: &mut Session, v: &Value) -> Result<Value> {
                 Err((f, sd, reason)) => skipped.push(pair_skip(&f, &sd, id, reason)),
             }
         }
-        let (needs, _) = needs_of(font, &data, &jobs);
-        let kit = Kit::new(font, m, None, None, KERN_DEPTH_SHARE, &needs, true).map_err(|e| p.bad(e))?;
+        let kit = Kit::new(font, m, jobs.iter().flat_map(|j| [j.left.as_str(), j.right.as_str()]));
         let table = index.table(direction, id).map_err(|e| p.bad(e.to_string()))?;
         crate::work::plan(jobs.len());
         for j in &jobs {
@@ -826,58 +602,6 @@ fn kern_to_distance(s: &mut Session, v: &Value) -> Result<Value> {
 
 // ── Build Kerning Groups ───────────────────────────────────────────────────────────────────────
 
-/// One glyph's side, ready to compare: per master, each row's depth inward from the extreme
-/// (`None` without ink) and whether the row lies inside the band's core.
-struct Candidate {
-    name: String,
-    band: usize,
-    rows: Vec<Vec<(Option<f64>, bool)>>,
-}
-
-impl Candidate {
-    /// `side` of a glyph that every one of `kits` measured over `band`.
-    fn of(kits: &[Kit], name: &str, band: usize, side: GroupSide) -> Candidate {
-        let mut rows: Vec<Vec<(Option<f64>, bool)>> = Vec::with_capacity(kits.len());
-        for k in kits {
-            let Ok(((l, r), _)) = k.clipped(name, band) else { continue };
-            let (core0, core1) = k.cores.get(band).copied().unwrap_or((0.0, 0.0));
-            let prof = if side == GroupSide::Left { l } else { r };
-            let extreme = prof.extreme().unwrap_or(0.0);
-            let depth_of = |x: f64| if side == GroupSide::Left { x - extreme } else { extreme - x };
-            let row = |(i, x): (usize, &Option<f64>)| (x.map(depth_of), (core0..=core1).contains(&prof.height(i)));
-            rows.push(prof.samples.iter().enumerate().map(row).collect());
-        }
-        Candidate { name: name.to_string(), band, rows }
-    }
-}
-
-/// How far two rows differ: `a` with whether it lies in the core of the band, and `b`. `None` where nothing is compared:
-/// neither has ink, or only one has outside of the core.
-fn row_difference((a, core): (Option<f64>, bool), b: Option<f64>, depth: f64) -> Option<f64> {
-    match (a, b) {
-        (Some(x), Some(y)) => Some((x - y).abs()),
-        (None, None) => None,
-        _ => core.then_some(depth),
-    }
-}
-
-/// The difference between two candidates: the root mean square of their depth differences,
-/// the largest over the masters.
-fn difference(a: &Candidate, b: &Candidate, depths: &[f64]) -> f64 {
-    let mut worst: f64 = 0.0;
-    for ((ra, rb), depth) in a.rows.iter().zip(&b.rows).zip(depths) {
-        let mut sum = 0.0;
-        let mut n = 0usize;
-        for d in ra.iter().zip(rb).filter_map(|(a, (b, _))| row_difference(*a, *b, *depth)) {
-            sum += d * d;
-            n += 1;
-        }
-        let rms = if n == 0 { *depth } else { (sum / n as f64).sqrt() };
-        worst = worst.max(rms);
-    }
-    worst
-}
-
 pub(super) fn group_slot(groups: &mut KernGroups, side: GroupSide) -> &mut Option<String> {
     match side {
         GroupSide::Left => &mut groups.left,
@@ -916,28 +640,30 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
     names.sort_by_key(|n| order.get(n.as_str()).copied().unwrap_or(usize::MAX));
     let masters = master_ids(&p, font)?;
     let mut skipped = Vec::new();
-    // Each glyph with its band; locked glyphs are left out.
-    let mut glyphs: Vec<(String, usize)> = Vec::new();
+    // Each glyph with its kind; locked glyphs are left out.
+    let mut glyphs: Vec<(String, Kind)> = Vec::new();
     for name in &names {
         let Some(g) = font.glyph(name) else { continue };
         if g.info.locked {
             skipped.push(json!({"glyph": name, "reason": "the glyph is locked"}));
             continue;
         }
-        glyphs.push((name.clone(), band_of(g, &data)));
+        glyphs.push((name.clone(), Kind::of(g, &data)));
     }
-    let mut kits = Vec::new();
+    let mut shapes = Vec::new();
     for id in &masters {
-        let m = font.master(id)?;
-        kits.push(Kit::new(font, m, Some(step), depth, share, &glyphs, false).map_err(|e| p.bad(e))?);
+        shapes.push(Shapes::new(font, font.master(id)?, step, (depth, share), &glyphs).map_err(|e| p.bad(e))?);
     }
-    let depths: Vec<f64> = kits.iter().map(|k| k.depth).collect();
+    let depths: Vec<f64> = shapes.iter().map(|one| one.depth).collect();
+    let shallow = depths.iter().zip(&masters).find(|(depth, _)| !tells_apart(**depth, max_difference)).map(|(depth, id)| {
+        format!("master `{id}` compares sides only {depth:.0} units deep, too little to tell them apart by {max_difference:.0} units")
+    });
     // Glyphs that cannot be measured in some master are left out of every side.
     let mut usable = Vec::new();
-    for (name, band) in &glyphs {
-        match kits.iter().map(|k| k.clipped(name, *band).map(|_| ())).find_map(std::result::Result::err) {
+    for (name, kind) in &glyphs {
+        match shallow.clone().or_else(|| shapes.iter().find_map(|one| one.unmeasured(name))) {
             Some(reason) => skipped.push(json!({"glyph": name, "reason": reason})),
-            None => usable.push((name.clone(), *band)),
+            None => usable.push((name.clone(), kind.clone())),
         }
     }
     let mut groups_json = Map::new();
@@ -946,29 +672,29 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
     for side in &sides {
         let mut candidates: Vec<Candidate> = Vec::new();
         crate::work::plan(usable.len());
-        for (name, band) in &usable {
+        for (name, kind) in &usable {
             crate::work::check()?;
             crate::work::advance(1, "glyph profiles");
             if !replace && let Some(existing) = font.glyph(name).and_then(|g| side.of(&g.kern_groups)) {
                 skipped.push(json!({"glyph": name, "side": side.name(), "reason": format!("it keeps its {} group `{existing}`", side.name())}));
                 continue;
             }
-            candidates.push(Candidate::of(&kits, name, *band, *side));
+            candidates.push(Candidate::of(&shapes, name, kind, *side));
         }
         // Clusters of candidate indices, in glyph order.
-        let mut clusters: Vec<(usize, Vec<usize>)> = Vec::new();
+        let mut clusters: Vec<(&Kind, Vec<usize>)> = Vec::new();
         crate::work::plan(candidates.len());
         for (ci, cand) in candidates.iter().enumerate() {
             crate::work::check()?;
             crate::work::advance(1, "grouping");
             let mut best: Option<(f64, usize)> = None;
-            for (k, (band, members)) in clusters.iter().enumerate() {
-                if *band != cand.band {
+            for (k, (kind, members)) in clusters.iter().enumerate() {
+                if !kind.goes_with(&cand.kind, *side) {
                     continue;
                 }
                 let mut worst: f64 = 0.0;
                 for other in members.iter().filter_map(|mi| candidates.get(*mi)) {
-                    comparisons = comparisons.saturating_add(kits.len());
+                    comparisons = comparisons.saturating_add(shapes.len());
                     if comparisons > MAX_GROUP_COMPARISONS {
                         return Err(p.bad(format!(
                             "grouping these glyphs needs more than {MAX_GROUP_COMPARISONS} profile comparisons; give fewer glyphs or masters"
@@ -985,7 +711,7 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
             }
             match best.and_then(|(_, k)| clusters.get_mut(k)) {
                 Some((_, members)) => members.push(ci),
-                None => clusters.push((cand.band, vec![ci])),
+                None => clusters.push((&cand.kind, vec![ci])),
             }
         }
         let grouped: HashSet<&str> = clusters

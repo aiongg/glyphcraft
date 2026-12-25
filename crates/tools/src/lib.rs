@@ -47,6 +47,7 @@ pub mod convert;
 pub mod cycling;
 pub mod drag_aids;
 pub mod draw;
+pub mod drawn;
 pub mod erase;
 pub mod event;
 pub mod extra_nodes;
@@ -94,7 +95,7 @@ pub mod zoom;
 
 pub use event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 pub use glyphcraft_components::describe::{SmartAxis, SmartHandle, SmartSize};
-pub use hit::{Hit, HitResult, hit_test, hit_test_with_corners};
+pub use hit::{Hit, HitResult, hit_test, hit_test_with_corners, pick_test};
 pub use options::ToolOptions;
 pub use output::{Action, Invocation, Output, Overlay, OverlayKind, Sign, ViewChange};
 pub use scene::{Scene, placeholder_box, side_view};

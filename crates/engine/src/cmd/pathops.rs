@@ -1,6 +1,6 @@
 //! Path operations (M3.6): Remove Overlap and the boolean operations, Correct Path Direction,
-//! Add and Force Extremes, Tidy up Paths, Open Corner and Reconnect Nodes, Cut with Line (the
-//! Knife tool's command), conversion between cubic and quadratic curves, and Round Coordinates
+//! Add and Force Extremes, Tidy up Paths, Simplify Path, Open Corner and Reconnect Nodes, Cut with Line (the
+//! Knife tool's command), Erase (the Eraser's), conversion between cubic and quadratic curves, and Round Coordinates
 //! (`docs/spec/03a-edit-view-drawing.md` §§ 8 and 12–15, `docs/spec/11-filters.md`,
 //! `docs/spec/05-font-view.md` › Batch-Processing).
 //!
@@ -25,7 +25,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use glyphcraft_geom::{BezPath, CubicBez, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
+use glyphcraft_geom::fit::smoothing_accuracy;
+use glyphcraft_geom::{BezPath, CubicBez, ParamCurve as _, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
 use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::{self as po, BoolOp, OpenPaths, OrderRule, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
 use serde_json::{Value, json};
@@ -33,7 +34,8 @@ use serde_json::{Value, json};
 use super::common::{Outcome, each_layer, grid, in_range, scope};
 use super::contour_order;
 use super::corner_helpers::handles_of;
-use super::node::{Plan, group, segments_of_handles, undo_label, with_matched};
+use super::corner_made::{self, CornerKind};
+use super::node::{Plan, group, is_together, segments_of_handles, undo_label, with_matched};
 use super::*;
 use crate::EngineError;
 use crate::interp_cache::InterpCache;
@@ -47,6 +49,8 @@ const MAX_OVERLAP: f64 = 10_000.0;
 /// Range of the cubic-to-quadratic tolerance, in units.
 const MIN_TOLERANCE: f64 = 0.001;
 const MAX_TOLERANCE: f64 = 1_000.0;
+/// The smoothing of Simplify Path when none is given.
+const SMOOTHING: f64 = 25.0;
 /// The keys that address things inside one layer; they go with one `glyph`.
 const LIST_KEYS: [&str; 7] = ["points", "segments", "segment", "shapes", "anchors", "guides", "annotations"];
 
@@ -185,6 +189,16 @@ pub fn specs() -> Vec<CommandSpec> {
         )
         .targets(&[K::Glyphs]),
         cmd!(
+            "path.simplify",
+            "Simplify Path…",
+            ["Path"],
+            None,
+            "{glyph: name, layer?: id, side?, shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}, smoothing?: 0 to 100 (default 25), tolerance?: units, more than 0 and at most 100 (instead of `smoothing`: how far a curve may move; smoothing 0 gives 0.5, 25 gives 1 and 100 gives 8 thousandths of the em). Draws the curves again with as few nodes as stay near them. Corners, straight segments, the ends of an open path and the first node of a closed one stay, and so do strokes and locked paths. New points on the grid. Removing nodes can break compatibility with other masters: `incompatible` lists the glyphs whose layers could interpolate before and no longer can → {glyphs, skipped, incompatible: [names], selection?: {glyph, layer, shapes}}",
+            has_doc,
+            simplify
+        )
+        .targets(&[K::Glyphs, K::Layer, K::Shapes]),
+        cmd!(
             "path.openCorner",
             "Open Corner",
             [],
@@ -214,6 +228,16 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyph: name, layer?: id, side?, from: [x, y], to: [x, y], shapes?: [index] (default every path)} cuts the paths the line crosses: closed paths are closed again along the line (pieces of overlapping paths join one another, each on its side of the line; a stretch where the line ends inside a shape is not cut); open paths are split. New points on the grid → {selection: {glyph, layer, points}} (the nodes made on the line)",
             has_doc,
             cut_with_line
+        )
+        .targets(&[K::Layer, K::Shapes]),
+        cmd!(
+            "path.erase",
+            "Erase",
+            [],
+            None,
+            "{glyph: name, layer?: id, side?, way: [[x, y]] (the positions of the eraser, 1 to 20,000), size: 1 to 1000 units across, square?: bool = false (a circle), tolerance?: units = 1 (how closely the way is followed), shapes?: [index] (default every path), matchLayers?: bool = false (the same area in every matching master, intermediate and alternate layer)}. Takes the area an eraser covers on its way out of the paths. A closed path stays closed, a piece cut off becomes a path of its own, and a path wholly covered goes; an open path is cut where the eraser passes and loses that part. New points on the grid. Locked paths and components stay. Nothing covered: nothing changes → {changed: bool, selection: {glyph, layer, shapes} (with `shapes`, what is left of them), matched?, skipped?}",
+            has_doc,
+            erase
         )
         .targets(&[K::Layer, K::Shapes]),
         cmd!(
@@ -651,7 +675,7 @@ fn each_glyph(
     font: &mut Font,
     glyphs: &[String],
     single: bool,
-    which: fn(&Layer) -> bool,
+    which: impl Fn(&Layer) -> bool,
     mut f: impl FnMut(&str, Vec<&mut Layer>, &mut Outcome) -> Result<bool>,
 ) -> Result<Outcome> {
     let mut out = Outcome::default();
@@ -693,6 +717,34 @@ fn run_all_masters(
             }
             Ok(changed)
         })
+    })?;
+    Ok(out.to_json())
+}
+
+/// Runs `f` once per glyph on the layers `layers` lists, the first of them the one in hand: what is worked out for all of
+/// them at once keeps them alike (`matchLayers: "together"`, sent by [`super::every_master`]). `f` returns whether it changed
+/// the glyph and may add skips.
+fn run_together(s: &mut Session, p: &Params, label: &str, f: impl Fn(&str, &mut [&mut Layer], &mut Outcome) -> Op<bool>) -> Result<Value> {
+    let scope = scope(p, s.font()?)?;
+    let place = |l: &Layer| scope.layers.iter().position(|id| *id == l.id);
+    let out = s.edit(label, |font| {
+        each_glyph(
+            font,
+            &scope.glyphs,
+            scope.single,
+            |l| place(l).is_some(),
+            |name, mut layers, out| {
+                layers.sort_by_key(|l| place(l));
+                match f(name, &mut layers, out) {
+                    Err(why) if scope.single => Err(p.bad(why)),
+                    Err(why) => {
+                        out.skip(name, None, why);
+                        Ok(false)
+                    }
+                    Ok(changed) => Ok(changed),
+                }
+            },
+        )
     })?;
     Ok(out.to_json())
 }
@@ -876,9 +928,17 @@ fn bounds_of(path: &BezPath) -> Option<Rect> {
     (!path.elements().is_empty()).then(|| path.bounding_box())
 }
 
-fn correct_direction_in(layer: &mut Layer, side: LayerSide, outlines: &Outlines) -> Op<Option<Picked>> {
-    let master = layer.master.clone();
-    let shapes = layer.parts_mut(side).shapes;
+/// A path or component in its new place among the shapes.
+struct Put {
+    /// The shape it was.
+    from: usize,
+    /// Of a path: its nodes in their new order, each by the index it had and its kind now. One without an index is the
+    /// start a path of off-curve nodes only gets, between its last node and its first.
+    nodes: Vec<(Option<usize>, NodeKind)>,
+}
+
+/// Where Correct Path Direction puts the paths and components of `shapes`, drawn in `master`; `None` without a path.
+fn corrected(shapes: &[Shape], master: &str, outlines: &Outlines) -> Op<Option<Vec<Put>>> {
     let mut input = Input::new(shapes, |_| true);
     if input.contours.is_empty() {
         return Ok(None);
@@ -886,19 +946,51 @@ fn correct_direction_in(layer: &mut Layer, side: LayerSide, outlines: &Outlines)
     let contours = std::mem::take(&mut input.contours);
     let directed =
         run_with_time_limit(TIME_LIMIT, move || po::correct_direction(&contours)).map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
-    let done = Done { contours: directed.order.into_iter().map(Some).zip(directed.contours).collect(), selection: Vec::new() };
-    let paths = to_paths(&input, &done)?;
     // Paths and components sorted together, as the paths among themselves are sorted.
-    let mut items: Vec<((f64, f64), Shape)> =
-        paths.into_iter().map(|(_, path)| (po::shape_order(path.to_bez().ok().as_ref().and_then(bounds_of)), Shape::Path(path))).collect();
-    for shape in shapes.iter() {
+    let mut items: Vec<((f64, f64), Put)> = Vec::with_capacity(shapes.len());
+    for (source, contour) in directed.order.into_iter().zip(directed.contours) {
+        let (Some(path), Some(&from)) = (input.paths.get(source), input.slots.get(source)) else { continue };
+        let was = |n: &po::Node| n.tag.and_then(|t| input.origin.get(t)).map(|&(_, k)| k);
+        let nodes = contour.nodes.iter().map(|n| (was(n), model_kind(n.kind))).collect();
+        items.push((po::shape_order(bounds_of(&path.to_bez()?)), Put { from, nodes }));
+    }
+    for (from, shape) in shapes.iter().enumerate() {
         if let Shape::Component(c) = shape {
-            let b = serde_json::to_string(c).ok().and_then(|json| outlines.get(&(json, master.clone()))).and_then(bounds_of);
-            items.push((po::shape_order(b), shape.clone()));
+            let b = serde_json::to_string(c).ok().and_then(|json| outlines.get(&(json, master.to_string()))).and_then(bounds_of);
+            items.push((po::shape_order(b), Put { from, nodes: Vec::new() }));
         }
     }
     items.sort_by(|a, b| a.0.0.total_cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)));
-    let mut items = items.into_iter().map(|(_, shape)| shape);
+    Ok(Some(items.into_iter().map(|(_, put)| put).collect()))
+}
+
+/// Puts `shapes`, built like `edited` (the shapes `order` was worked out for), in that order; the other shapes keep their
+/// places. Fails, and changes nothing, when they are built differently.
+fn put_in_order(shapes: &mut Vec<Shape>, order: &[Put], edited: &[Shape]) -> Op<()> {
+    let moved = |put: &Put| match (shapes.get(put.from)?, edited.get(put.from)?) {
+        (Shape::Path(path), Shape::Path(like)) => {
+            let mut path = path.clone();
+            path.list_like(like);
+            let start = |kind: NodeKind| {
+                let at = path.nodes.last()?.point().midpoint(path.nodes.first()?.point());
+                Some(Node::new(at.x, at.y, kind))
+            };
+            let node = |&(was, kind): &(Option<usize>, NodeKind)| match was {
+                Some(was) => path.nodes.get(was).cloned().map(|mut node| {
+                    node.kind = kind;
+                    node
+                }),
+                None => start(kind),
+            };
+            let nodes = put.nodes.iter().map(node).collect::<Option<Vec<Node>>>()?;
+            path.nodes = nodes;
+            Some(Shape::Path(path))
+        }
+        (own @ Shape::Component(_), Shape::Component(_)) => Some(own.clone()),
+        _ => None,
+    };
+    let items = order.iter().map(moved).collect::<Option<Vec<Shape>>>().filter(|_| shapes.len() == edited.len());
+    let mut items = items.ok_or("its shapes or node types differ from the edited layer's")?.into_iter();
     let mut out = Vec::with_capacity(shapes.len());
     for shape in std::mem::take(shapes) {
         if matches!(shape, Shape::Path(_) | Shape::Component(_)) {
@@ -909,13 +1001,41 @@ fn correct_direction_in(layer: &mut Layer, side: LayerSide, outlines: &Outlines)
     }
     out.extend(items);
     *shapes = out;
+    Ok(())
+}
+
+fn correct_direction_in(layer: &mut Layer, side: LayerSide, outlines: &Outlines) -> Op<Option<Picked>> {
+    let master = layer.master.clone();
+    let shapes = layer.parts_mut(side).shapes;
+    let edited = shapes.clone();
+    let Some(order) = corrected(&edited, &master, outlines)? else { return Ok(None) };
+    put_in_order(shapes, &order, &edited)?;
     Ok(Some(Picked::default()))
+}
+
+/// Correct Path Direction on `layers`, all of which are built the same way: worked out on the first, and the same order,
+/// directions and start nodes on the others.
+fn correct_together(glyph: &str, layers: &mut [&mut Layer], outlines: &Outlines, out: &mut Outcome) -> Op<bool> {
+    let Some((first, others)) = layers.split_first_mut() else { return Ok(false) };
+    let edited = first.shapes.clone();
+    let Some(order) = corrected(&edited, &first.master, outlines)? else { return Ok(false) };
+    put_in_order(&mut first.shapes, &order, &edited)?;
+    for other in others {
+        if let Err(why) = put_in_order(&mut other.shapes, &order, &edited) {
+            out.skip(glyph, Some(other.id.as_str()), why);
+        }
+    }
+    Ok(true)
 }
 
 fn correct_path_direction(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.correctPathDirection", v)?;
+    const LABEL: &str = "Correct Path Direction";
     let outlines = component_outlines(s.font()?, &named_glyphs(&p, s.font()?));
-    run_layers(s, &p, "Correct Path Direction", &[], |layer, side, _| correct_direction_in(layer, side, &outlines))
+    if is_together(&p) {
+        return run_together(s, &p, LABEL, |glyph, layers, out| correct_together(glyph, layers, &outlines, out));
+    }
+    run_layers(s, &p, LABEL, &[], |layer, side, _| correct_direction_in(layer, side, &outlines))
 }
 
 fn correct_path_direction_for_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
@@ -995,6 +1115,32 @@ fn tidy_up_paths_for_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(note_incompatible(s, before, out))
 }
 
+fn simplify(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("path.simplify", v)?;
+    let font = s.font()?;
+    let (step, em) = (grid(font), f64::from(font.units_per_em));
+    let tolerance = match (p.opt_f64("smoothing")?, p.opt_f64("tolerance")?) {
+        (Some(_), Some(_)) => return Err(p.bad("give `smoothing` or `tolerance`, not both")),
+        (_, Some(t)) if !(t > 0.0 && t <= po::MAX_SIMPLIFY) => {
+            return Err(p.bad(format!("`tolerance` must be more than 0 and at most {}", po::MAX_SIMPLIFY)));
+        }
+        (_, Some(t)) => t,
+        (Some(s), _) if !(0.0..=100.0).contains(&s) => return Err(p.bad("`smoothing` must be between 0 and 100")),
+        (smoothing, _) => (smoothing_accuracy(smoothing.unwrap_or(SMOOTHING)) * em / 1000.0).clamp(MIN_TOLERANCE, po::MAX_SIMPLIFY),
+    };
+    let before = font_before(s)?;
+    let out = run_layers(s, &p, "Simplify Path", &["shapes"], |layer, side, t| {
+        let shapes = layer.parts_mut(side).shapes;
+        let chosen = chosen_paths(t, shapes)?;
+        let free = |i: usize| matches!(shapes.get(i), Some(Shape::Path(path)) if !path.info.locked);
+        let input = Input::new(shapes, |i| free(i) && chosen.as_ref().is_none_or(|c| c.contains(&i)));
+        apply(shapes, input, TIME_LIMIT, move |contours| {
+            Ok(Done::in_place(contours.iter().map(|c| po::simplify(c, tolerance, step)).collect::<std::result::Result<_, _>>()?))
+        })
+    })?;
+    Ok(note_incompatible(s, before, out))
+}
+
 /// The active document's font and revision, before an edit [`note_incompatible`] reports on.
 fn font_before(s: &Session) -> Result<(Arc<Font>, u64)> {
     let doc = s.doc()?;
@@ -1066,6 +1212,8 @@ type Corners = BTreeMap<usize, BTreeSet<usize>>;
 fn open_corners_in(shapes: &mut Vec<Shape>, corners: &Corners, overlap: Vec2, step: f64) -> Op<Option<(Picked, Corners)>> {
     let input = Input::new(shapes, |i| corners.contains_key(&i));
     let slots = input.slots.clone();
+    let before: Vec<Option<Path>> =
+        slots.iter().map(|s| if let Some(Shape::Path(path)) = shapes.get(*s) { Some(path.clone()) } else { None }).collect();
     let lists: Vec<Vec<usize>> = slots.iter().map(|s| corners.get(s).map(|n| n.iter().copied().collect()).unwrap_or_default()).collect();
     let done = apply_with(shapes, input, TIME_LIMIT, move |contours| {
         let mut done = Done { contours: Vec::new(), selection: Vec::new() };
@@ -1078,7 +1226,17 @@ fn open_corners_in(shapes: &mut Vec<Shape>, corners: &Corners, overlap: Vec2, st
         }
         Ok((done, open))
     })?;
-    Ok(done.map(|(picked, open)| (picked, slots.into_iter().zip(open.into_iter().map(|list| list.into_iter().collect())).collect())))
+    let Some((picked, open)) = done else { return Ok(None) };
+    // Sides that go past the corner by different lengths have no one size.
+    if overlap.x == overlap.y {
+        for ((slot, sharp), corners) in slots.iter().zip(&before).zip(&open) {
+            if let (Some(sharp), Some(Shape::Path(cut))) = (sharp, shapes.get_mut(*slot)) {
+                let corners: Vec<usize> = corners.iter().copied().collect();
+                corner_made::remember(sharp, cut, &corners, CornerKind::Open, |_| overlap.x);
+            }
+        }
+    }
+    Ok(Some((picked, slots.into_iter().zip(open.into_iter().map(|list| list.into_iter().collect())).collect())))
 }
 
 pub(super) fn open_corner_as(s: &mut Session, v: &Value, command: &'static str) -> Result<Value> {
@@ -1130,6 +1288,15 @@ pub(super) fn open_corner_as(s: &mut Session, v: &Value, command: &'static str) 
     Ok(with_matched(json!({ "selection": selection_json(&p, &t, &layer, picked) }), plan))
 }
 
+/// Takes the records of cut corners off the nodes in `picked` that are sharp corners now.
+fn drop_corner_records(shapes: &mut [Shape], picked: &Picked) {
+    for &(shape, node) in &picked.points {
+        if let Some(Shape::Path(path)) = shapes.get_mut(shape) {
+            corner_made::drop_gone(path, &[node]);
+        }
+    }
+}
+
 fn reconnect_nodes(s: &mut Session, v: &Value) -> Result<Value> {
     reconnect_nodes_as(s, v, "path.reconnectNodes")
 }
@@ -1155,18 +1322,26 @@ pub(super) fn reconnect_nodes_as(s: &mut Session, v: &Value, command: &'static s
                 .iter()
                 .map(|&(shape, node)| at.get(&shape).map(|&c| (c, node)).ok_or_else(|| p.bad(format!("point [{shape}, {node}] is not on a path"))))
                 .collect::<Result<Vec<_>>>()?;
-            apply_with(shapes, input, TIME_LIMIT, move |c| {
+            let done = apply_with(shapes, input, TIME_LIMIT, move |c| {
                 let (rewired, pairs) = po::reconnect_nodes_paired(&c, &nodes, step)?;
                 Ok((Done::rewired(rewired), pairs))
             })
-            .map_err(|m| p.bad(m))
+            .map_err(|m| p.bad(m))?;
+            if let Some((picked, _)) = &done {
+                drop_corner_records(shapes, picked);
+            }
+            Ok(done)
         })?;
         let Some((picked, pairs)) = done else { return Ok(None) };
         if let Some(plan) = &plan {
             plan.apply(font, &p, |_, parts| {
                 let pairs = pairs.clone();
                 let input = Input::new(parts.shapes, |_| true);
-                apply(parts.shapes, input, TIME_LIMIT, move |c| Ok(Done::rewired(po::reconnect_pairs(&c, &pairs, step)?))).map(|_| ())
+                let picked = apply(parts.shapes, input, TIME_LIMIT, move |c| Ok(Done::rewired(po::reconnect_pairs(&c, &pairs, step)?)))?;
+                if let Some(picked) = &picked {
+                    drop_corner_records(parts.shapes, picked);
+                }
+                Ok(())
             })?;
         }
         Ok(Some(picked))
@@ -1233,6 +1408,88 @@ pub(super) fn cut_with_line_as(s: &mut Session, v: &Value, command: &'static str
         picked
     });
     Ok(with_matched(json!({ "selection": selection_json(&p, &t, &layer, picked) }), plan))
+}
+
+/// Takes what the eraser covers out of one layer's paths; the paths left of those it may change, or `None` when it covers
+/// nothing.
+fn erase_in(
+    shapes: &mut Vec<Shape>,
+    chosen: Option<&BTreeSet<usize>>,
+    way: Vec<Point>,
+    tip: po::EraserTip,
+    by: (f64, f64),
+) -> Op<Option<Vec<usize>>> {
+    let free = |i: usize| matches!(shapes.get(i), Some(Shape::Path(path)) if !path.info.locked);
+    let mut input = Input::new(shapes, |i| free(i) && chosen.is_none_or(|c| c.contains(&i)));
+    if input.contours.is_empty() {
+        return Ok(None);
+    }
+    let contours = std::mem::take(&mut input.contours);
+    let (tolerance, step) = by;
+    let erased = run_with_time_limit(TIME_LIMIT, move || po::erase(&contours, &po::eraser_area(&way, tip, tolerance)?, step))
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    if !erased.changed {
+        return Ok(None);
+    }
+    let done = Done { contours: erased.contours.into_iter().map(|(from, c)| (Some(from), c)).collect(), selection: Vec::new() };
+    let paths = to_paths(&input, &done)?;
+    let mut left = place(shapes, &input, paths);
+    left.sort_unstable();
+    Ok(Some(left))
+}
+
+fn erase(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("path.erase", v)?;
+    let t = one_glyph(&p)?;
+    takes_only(&p, &t, &["shapes"])?;
+    let bad = || p.bad(format!("`way` must hold 1 to {} positions [x, y], finite numbers within ±{MAX_COORDINATE}", po::MAX_ERASER_WAY));
+    let list = p.array("way")?;
+    if list.is_empty() || list.len() > po::MAX_ERASER_WAY {
+        return Err(bad());
+    }
+    let way: Vec<Point> = list
+        .iter()
+        .map(|at| match at.as_array().map(Vec::as_slice) {
+            Some([x, y]) => x.as_f64().zip(y.as_f64()).filter(|(x, y)| in_range(*x) && in_range(*y)).map(|(x, y)| Point::new(x, y)),
+            _ => None,
+        })
+        .collect::<Option<_>>()
+        .ok_or_else(bad)?;
+    let tip = po::EraserTip { size: p.f64("size")?, square: p.bool_or("square", false)? };
+    if !po::ERASER_SIZES.contains(&tip.size) {
+        return Err(p.bad(format!("`size` must be {} to {}", po::ERASER_SIZES.start(), po::ERASER_SIZES.end())));
+    }
+    let tolerance = p.opt_f64("tolerance")?.unwrap_or(1.0);
+    if !(tolerance > 0.0 && tolerance <= MAX_TOLERANCE) {
+        return Err(p.bad(format!("`tolerance` must be more than 0 and at most {MAX_TOLERANCE}")));
+    }
+    let font = s.font()?;
+    let step = grid(font);
+    let layer = t.layer_id(font)?;
+    let plan = Plan::of(font, &p, &t)?;
+    let left = s.edit("Erase", |font| {
+        let on = |font: &mut Font, t: &Targets| {
+            t.edit_layer(font, |l| {
+                if t.side == LayerSide::Background && l.info.background.is_none() {
+                    return Ok(None);
+                }
+                let shapes = l.parts_mut(t.side).shapes;
+                let chosen = chosen_paths(Some(t), shapes).map_err(|m| p.bad(m))?;
+                erase_in(shapes, chosen.as_ref(), way.clone(), tip, (tolerance, step)).map_err(|m| p.bad(m))
+            })
+        };
+        let left = on(font, &t)?;
+        if let Some(plan) = &plan {
+            plan.apply_targets(font, &p, &t, |font, at| on(font, at).map(|_| ()))?;
+        }
+        Ok(left)
+    })?;
+    // What was selected stays selected; the indices of the other shapes may have moved.
+    let changed = left.is_some();
+    let shapes = if t.shapes.is_empty() { Vec::new() } else { left.unwrap_or_else(|| t.shapes.clone()) };
+    let selection = selection_json(&p, &t, &layer, Some(Picked { points: Vec::new(), shapes }));
+    Ok(with_matched(json!({ "changed": changed, "selection": selection }), plan))
 }
 
 // ── Cubic and quadratic ─────────────────────────────────────────────────────────────────────────
@@ -1356,6 +1613,18 @@ fn compatible(paths: &[&Path]) -> bool {
     })
 }
 
+/// `c` as `pieces` quadratic curves, each for an equal share of its parameter: the control and the end point of each.
+fn in_quads(c: &CubicBez, pieces: usize) -> Vec<(Point, Point)> {
+    let share = |k: usize| k as f64 / pieces.max(1) as f64;
+    let quad = |k: usize| {
+        let part = c.subsegment(share(k)..share(k + 1));
+        // The control point that is nearest to both handles.
+        let twice = |handle: Point, end: Point| 3.0 * handle.to_vec2() - end.to_vec2();
+        (((twice(part.p1, part.p0) + twice(part.p2, part.p3)) / 4.0).to_point(), part.p3)
+    };
+    (0..pieces).map(quad).collect()
+}
+
 /// The cubic segments of compatible `paths` as quadratic splines within `tolerance`, converted
 /// together so the paths stay compatible; new off-curve points rounded to `step`. Returns the
 /// new paths and how many segments of each changed; `None` when there is nothing to convert. The
@@ -1403,22 +1672,25 @@ fn quadratic_paths(paths: &[&Path], tolerance: f64, step: f64, mixed: bool) -> O
                     points.get(1..points.len().saturating_sub(1)).unwrap_or(&[]).iter().map(|&q| off(q)).collect()
                 })
                 .collect(),
-            // No common spline: each curve on its own, with an on-curve node between its pieces.
-            None => cubics
-                .iter()
-                .map(|c| {
-                    let quads: Vec<_> = c.to_quads(tolerance).map(|(_, _, q)| q).collect();
-                    let mut nodes = Vec::new();
-                    for (k, q) in quads.iter().enumerate() {
-                        nodes.push(off(q.p1));
-                        if k + 1 < quads.len() {
-                            let p = round_point(q.p2, step);
-                            nodes.push(Node::new(p.x, p.y, NodeKind::QCurve));
+            // No common spline: each curve in pieces, with an on-curve node between them, as many as the curve takes that
+            // needs most.
+            None => {
+                let pieces = cubics.iter().map(|c| c.to_quads(tolerance).count()).max().unwrap_or(1);
+                cubics
+                    .iter()
+                    .map(|c| {
+                        let mut nodes = Vec::new();
+                        for (k, (control, end)) in in_quads(c, pieces).into_iter().enumerate() {
+                            nodes.push(off(control));
+                            if k + 1 < pieces {
+                                let p = round_point(end, step);
+                                nodes.push(Node::new(p.x, p.y, NodeKind::QCurve));
+                            }
                         }
-                    }
-                    nodes
-                })
-                .collect(),
+                        nodes
+                    })
+                    .collect()
+            }
         };
         if per_path.iter().all(|n| !n.is_empty())
             && let Some(slot) = splines.get_mut(g)
@@ -1533,6 +1805,12 @@ fn convert(s: &mut Session, v: &Value, id: &'static str, label: &str, quadratic:
             })
         })?
         .to_json()
+    } else if is_together(&p) {
+        run_together(s, &p, label, |_, layers, _| {
+            let n = convert_layers(layers, quadratic, tolerance, step, mixed);
+            count.set(count.get().saturating_add(n));
+            Ok(n > 0)
+        })?
     } else {
         run_layers(s, &p, label, &[], |layer, side, _| {
             let n = convert_shapes(layer.parts_mut(side).shapes, quadratic, tolerance, step, mixed);
@@ -1743,6 +2021,21 @@ mod tests {
         let named: Vec<&Node> = paths.iter().flat_map(|p| &p.nodes).filter(|n| n.info.name.is_some()).collect();
         assert_eq!(named.len(), 1);
         assert_eq!((named[0].x, named[0].y), (0.0, 0.0));
+    }
+
+    /// These curves need 60 and 58 pieces each by itself, and more than a common spline may have.
+    #[test]
+    fn curves_without_a_common_spline_get_as_many_nodes_in_every_master() {
+        let wave = |size: f64| {
+            let nodes = [(0.0, 0.0, Line), (size, 0.0, OffCurve), (0.0, size, OffCurve), (size, size, Curve)];
+            Path::new(false, nodes.into_iter().map(|(x, y, kind)| Node::new(x, y, kind)).collect())
+        };
+        let (large, small) = (wave(1000.0), wave(900.0));
+        let (made, count) = quadratic_paths(&[&small, &large], 0.001, 0.001, false).unwrap();
+        assert_eq!((count, made.len()), (1, 2));
+        assert_eq!(made[0].nodes.len(), 121, "a start, 60 controls and 60 ends");
+        assert!(made[0].same_structure(&made[1]));
+        assert!((made[0].nodes[2].x - small.to_bez().unwrap().segments().next().unwrap().eval(1.0 / 60.0).x).abs() < 0.01);
     }
 
     #[test]

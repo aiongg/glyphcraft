@@ -9,6 +9,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use glyphcraft_features::evaluate::script_tags;
+use glyphcraft_model::alternates::switches_at;
+use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Font, GlyphTable};
 use glyphcraft_textlayout::shaping::{FeatureSetting, Tag};
 use glyphcraft_textlayout::strings::{self, AnchorAt, Held, Look, MAX_STRING_ITEMS, Reach, Shown, StringGlyph, StringLine};
@@ -19,6 +21,7 @@ use super::preview_line::{Place, place};
 use super::text_preview::features_of;
 use super::*;
 use crate::EngineError;
+use crate::interp_cache::{SessionInterpExt as _, unblended};
 use crate::live_lines::Wanted;
 use crate::params::Params;
 
@@ -49,12 +52,15 @@ pub struct LinesAsk {
     pub features: Vec<FeatureSetting>,
     /// The direction of every line; `None`: that of its first letter.
     pub rtl: Option<bool>,
+    /// At a master, a glyph with another form for a range of weights that holds there counts as that form, as the window
+    /// draws it; `false`: as the master has it.
+    pub forms: bool,
 }
 
 impl LinesAsk {
-    /// `lines` at `place` with the default features.
+    /// `lines` at `place` with the default features, in the forms a font has there.
     pub fn new(lines: Vec<LineText>, place: Place) -> Self {
-        Self { lines, place, script: None, language: None, locale: None, features: Vec::new(), rtl: None }
+        Self { lines, place, script: None, language: None, locale: None, features: Vec::new(), rtl: None, forms: true }
     }
 }
 
@@ -72,7 +78,10 @@ pub struct Lines {
 pub fn lines(s: &mut Session, ask: &LinesAsk) -> Result<Lines> {
     let shape = Shape::of(s, ask)?;
     let made = crate::live_lines::shaper(s, &ask.place, &mut |finder| gids_of(&shape.lines(finder, &|_| None), finder))?;
-    shape.finish(s, made)
+    match shape.taken(s, made)? {
+        Taken::Lines(lines) => Ok(lines),
+        Taken::At(ask) => lines(s, &ask),
+    }
 }
 
 /// [`lines`] for a window, which must not wait while a whole font is built: `Err` is the build the lines take. It runs
@@ -80,7 +89,10 @@ pub fn lines(s: &mut Session, ask: &LinesAsk) -> Result<Lines> {
 pub fn lines_now(s: &mut Session, ask: &LinesAsk) -> Result<std::result::Result<Lines, Box<Wanted>>> {
     let shape = Shape::of(s, ask)?;
     match crate::live_lines::shaper_now(s, &ask.place, &mut |finder| gids_of(&shape.lines(finder, &|_| None), finder))? {
-        Ok(made) => shape.finish(s, made).map(Ok),
+        Ok(made) => match shape.taken(s, made)? {
+            Taken::Lines(lines) => Ok(Ok(lines)),
+            Taken::At(ask) => lines_now(s, &ask),
+        },
         Err(wanted) => Ok(Err(wanted)),
     }
 }
@@ -110,13 +122,32 @@ pub fn lines_before(s: &mut Session, ask: &LinesAsk) -> Result<Vec<Option<String
             continue;
         }
         let dress = Dress::of(s, &ask.place, &[names_of(&shown)])?;
-        let lines = shape.lines(&shaper, &|gid| shaper.glyph_name(gid).and_then(|name| dress.advance(name)));
+        let widths = shape.forms(s, &shown)?.map(|forms| forms.widths).unwrap_or_default();
+        let advance = |name: &str| widths.get(name).copied().or_else(|| dress.advance(name));
+        let lines = shape.lines(&shaper, &|gid| shaper.glyph_name(gid).and_then(|name| advance(name)));
         for ((mut line, slot), _) in lines.into_iter().zip(&mut out).zip(good).filter(|(_, good)| *good) {
             strings::hold(&mut line, &|name| dress.anchors(name));
             *slot = Some(line);
         }
     }
     Ok(out)
+}
+
+/// What a shaper gives for an ask.
+enum Taken {
+    Lines(Lines),
+    /// The same lines asked for at the location of their master, where every glyph can be made.
+    At(LinesAsk),
+}
+
+/// The glyphs of some lines at a master that have another form there.
+struct Forms {
+    /// The location of the master, in design coordinates.
+    location: Vec<f64>,
+    /// Every glyph of the lines can be made there.
+    whole: bool,
+    /// The widths of the other forms.
+    widths: HashMap<String, i32>,
 }
 
 /// An ask within the limits, ready to be shaped.
@@ -189,8 +220,53 @@ impl<'a> Shape<'a> {
         self.ask.lines.iter().map(|line| strings::shape_string(&reaches(&self.font, shaper, line), self.ask.rtl, &look)).collect()
     }
 
-    /// The lines as `made` shapes them, or side by side when there is no shaper.
-    fn finish(&self, s: &mut Session, made: crate::live_lines::Made) -> Result<Lines> {
+    /// What takes another form at the master of the ask than the master has it, among the glyphs `lines` show: those a
+    /// feature put there too. A window draws a glyph by the same rule ([`switches_at`]): made at the location, and as the
+    /// master has it when it, or a part of it, cannot be made.
+    fn forms(&self, s: &mut Session, lines: &[StringLine]) -> Result<Option<Forms>> {
+        let Place::Master(id) = &self.ask.place else { return Ok(None) };
+        let Ok(master) = self.font.master(id) else { return Ok(None) };
+        if !self.ask.forms {
+            return Ok(None);
+        }
+        let location: Vec<f64> = (0..self.font.axes.len()).map(|i| design_value(&master.location, i)).collect();
+        let names: BTreeSet<Arc<str>> = names_of(lines).into_iter().flatten().collect();
+        let switches = |name: &&Arc<str>| self.font.glyph(name).is_some_and(|glyph| switches_at(&self.font, glyph, &location));
+        let other: Vec<&Arc<str>> = names.iter().filter(switches).collect();
+        if other.is_empty() {
+            return Ok(None);
+        }
+        let all: Vec<String> = names.iter().map(|name| name.to_string()).collect();
+        let refuse = |message: String| EngineError::BadParams { command: "textPreview.layout".into(), message };
+        let view = match s.location_drawings(&location, &all).map_err(|e| e.refusing(refuse)) {
+            Ok(view) => view,
+            Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
+            Err(_) => return Ok(None),
+        };
+        let made = |name: &Arc<str>| unblended(&self.font, Some(&view), name).is_none();
+        let width = |name: &Arc<str>| {
+            let layer = view.glyph(name)?.layer(&view.masters.first()?.id)?;
+            Some((name.to_string(), layer.width)).filter(|(_, width)| width.is_finite()).map(|(name, width)| (name, width.round() as i32))
+        };
+        let widths = other.into_iter().filter(|name| made(name)).filter_map(width).collect();
+        Ok(Some(Forms { whole: names.iter().all(made), location, widths }))
+    }
+
+    /// The lines as `made` shapes them. With other forms at a master they are asked for at its location, where marks and
+    /// kerning go by the forms too; where a glyph cannot be made there, the forms give their widths alone.
+    fn taken(&self, s: &mut Session, made: crate::live_lines::Made) -> Result<Taken> {
+        let forms = match &made {
+            Ok(shaper) => self.forms(s, &self.lines(shaper, &|_| None))?,
+            Err(_) => None,
+        };
+        match forms {
+            Some(forms) if forms.whole => Ok(Taken::At(LinesAsk { place: Place::Location(forms.location), ..self.ask.clone() })),
+            forms => self.finish(s, made, &forms.map(|forms| forms.widths).unwrap_or_default()).map(Taken::Lines),
+        }
+    }
+
+    /// The lines as `made` shapes them, or side by side when there is no shaper; `widths` go before those of the shaper.
+    fn finish(&self, s: &mut Session, made: crate::live_lines::Made, widths: &HashMap<String, i32>) -> Result<Lines> {
         let (ask, units_per_em) = (self.ask, self.units_per_em);
         let shaper = match made {
             Ok(shaper) => shaper,
@@ -201,7 +277,7 @@ impl<'a> Shape<'a> {
                 return Ok(Lines { units_per_em, shaped: false, message: Some(format!("The text is not shaped: {why}")), lines });
             }
         };
-        let mut lines = self.lines(&shaper, &|_| None);
+        let mut lines = self.lines(&shaper, &|gid| shaper.glyph_name(gid).and_then(|name| widths.get(name.as_ref())).copied());
         let dress = Dress::of(s, &ask.place, &[names_of(&lines)])?;
         for line in &mut lines {
             strings::hold(line, &|name| dress.anchors(name));
@@ -358,6 +434,7 @@ pub(super) fn query(s: &mut Session, p: &Params) -> Result<Value> {
         locale: None,
         features: features_of(p)?,
         rtl,
+        forms: false,
     };
     Ok(self::lines(s, &ask)?.json())
 }

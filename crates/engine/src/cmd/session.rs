@@ -2,6 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
+use super::every_master::EveryMaster;
 use super::shared::find_open;
 use super::*;
 use crate::params::Params;
@@ -16,7 +17,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Run Commands as One Step",
             [],
             None,
-            "{label?: string, steps: [{command: id, params?: object}], matchAdded?: {glyphs: [names], layer: id}} run the steps in order as one transaction: if one fails, none takes effect (files the steps before it wrote are removed or put back; one that cannot be is named in the error). The edits are one undo step per document, labelled `label` (default \"Batch\"); undo and redo cannot be steps. With `matchAdded`, what the steps add to the foreground of that layer of each glyph is added, in the same undo step, to every other master, intermediate and alternate layer that had the same shapes and node types before them (two empty layers match, and a master without a layer gets one): new shapes and points at the same place, while what was there stays as each layer has it; a master or intermediate layer that differed is left alone and listed in `skipped` → {results: [value], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{label?: string, steps: [{command: id, params?: object}], matchAdded?: {glyphs: [names], layer: id}, everyMaster?: bool = false} run the steps in order as one transaction: if one fails, none takes effect (files the steps before it wrote are removed or put back; one that cannot be is named in the error). The edits are one undo step per document, labelled `label` (default \"Batch\"); undo and redo cannot be steps. With `matchAdded`, what the steps add to the foreground of that layer of each glyph is added, in the same undo step, to every other master, intermediate and alternate layer that had the same shapes and node types before them (two empty layers match, and a master without a layer gets one): new shapes and points at the same place, while what was there stays as each layer has it; a master or intermediate layer that differed is left alone and listed in `skipped`. With `everyMaster`, each step that changes how a glyph is built (the number, kind or order of its shapes, nodes, components or anchors, the direction or start of a path, a flip, a quarter or half turn) is made, in the same undo step, on the other layers that blend with the one it names: the masters and intermediate layers, or the alternates of the same range. A layer that was built differently is left alone and listed in `skipped` (`why`: \"empty\", \"start\", \"shapes\" or \"refused\"); a step on a background, on several layers or with `matchLayers: false`, and a deletion of all there is, stay on their layer; `apart` lists the layers that matched before the batch and do not after it, `replaced` those that did not match and got a new drawing from Create Composite. It does not go with `matchAdded` → {results: [value] (of the layers the steps name), matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason, name?, why?}], apart?: [{glyph, layer, name}], replaced?: [{glyph, layer, name}]}",
             always,
             batch
         ),
@@ -61,8 +62,15 @@ fn batch(s: &mut Session, p: &Value) -> Result<Value> {
     let mut results = Vec::with_capacity(steps.len());
     let mut reply = Map::new();
     let before = super::node::before_added(s, &p)?;
+    let mut every = if p.bool_or("everyMaster", false)? { Some(EveryMaster::new(s)?) } else { None };
+    if before.is_some() && every.is_some() {
+        return Err(p.bad("give either `matchAdded` or `everyMaster`"));
+    }
     one_step_naming_files(s, label, "command.batch", |s| {
-        run_steps(s, &p, steps, &mut results)?;
+        run_steps(s, &p, steps, every.as_mut(), &mut results)?;
+        if let Some(every) = every.take() {
+            every.report(s, &mut reply)?;
+        }
         before.map_or(Ok(()), |before| super::node::carry_added(s, &p, before, &mut reply))
     })?;
     reply.insert("results".into(), Value::Array(results));
@@ -123,7 +131,7 @@ fn run_naming_files<T>(s: &mut Session, label: &str, command: &str, f: impl FnOn
     }
 }
 
-fn run_steps(s: &mut Session, p: &Params, steps: &[Value], results: &mut Vec<Value>) -> Result<()> {
+fn run_steps(s: &mut Session, p: &Params, steps: &[Value], mut every: Option<&mut EveryMaster>, results: &mut Vec<Value>) -> Result<()> {
     crate::work::plan(steps.len());
     for (i, step) in steps.iter().enumerate() {
         let id = step.get("command").and_then(Value::as_str).ok_or_else(|| p.bad(format!("step {i} has no `command`")))?;
@@ -135,8 +143,13 @@ fn run_steps(s: &mut Session, p: &Params, steps: &[Value], results: &mut Vec<Val
         if let (Some(roots), Some(spec)) = (crate::file_access::current(), super::registry::find(id)) {
             params = crate::file_access::command::check(s, spec, &params, &roots).map_err(|e| p.bad(format!("step {i} (`{id}`) failed: {e}")))?;
         }
+        s.note_target(id, &params);
         // A cancel stays a cancel, so the caller can tell it from a step that failed.
-        let value = s.execute(id, &params).map_err(|e| match e {
+        let run = match every.as_deref_mut() {
+            Some(every) => every.run(s, id, &params),
+            None => s.execute(id, &params),
+        };
+        let value = run.map_err(|e| match e {
             crate::EngineError::Cancelled => e,
             e => p.bad(format!("step {i} (`{id}`) failed: {e}")),
         })?;

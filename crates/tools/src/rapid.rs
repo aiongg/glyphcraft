@@ -38,8 +38,8 @@ use serde_json::{Map, Value, json};
 use crate::draw::params;
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
-use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
-use crate::stroked::{self, curved, stroked};
+use crate::output::{Invocation, Output, Overlay, OverlayKind};
+use crate::stroked::{self, curved};
 use crate::tool::{Context, Tool, ToolSettings};
 
 /// The tension used when nothing else gives one, in percent (the engine's default too).
@@ -357,7 +357,7 @@ impl RapidTool {
         match commit(&self.target, self.shapes, &segs, closed, |i| !self.quadratic && tension_of(i).is_none()) {
             Some(invocation) => {
                 let add = curved(invocation, &self.settings);
-                Output::with(Action::Run { invocation: stroked(add, &self.target, self.shapes, stroked::pen(&self.settings)) })
+                stroked::drawn(add, &self.target, self.shapes, stroked::pen(&self.settings))
             }
             None => Output::handled(),
         }
@@ -446,7 +446,7 @@ impl Tool for RapidTool {
         self.settings = cx.settings;
         self.set_default_tension(cx.settings.curve_tension);
         let adds = ev.kind == PointerKind::Move && !cx.scene.locked && self.press_at(cx, ev.pos).is_none();
-        self.hover = Some(ev.pos).filter(|_| adds);
+        self.hover = adds.then_some(ev.pos);
         self.aim(cx.settings.options.rapid.held(ev.mods));
         match ev.kind {
             PointerKind::Down => {
@@ -567,6 +567,7 @@ mod tests {
     use glyphcraft_model::{Layer, Path, Shape};
 
     use super::*;
+    use crate::output::Action;
     use crate::scene::Scene;
     use crate::{Selection, ToolSettings, View};
 
@@ -601,6 +602,11 @@ mod tests {
     fn run(out: &Output) -> Invocation {
         match out.actions.as_slice() {
             [Action::Run { invocation }] => invocation.clone(),
+            // The path a batch adds comes after the one of `layer`.
+            [Action::Run { invocation }, Action::Select { selection }] => {
+                assert_eq!(*selection, Selection::from_items([crate::selection::Item::Shape(1)]));
+                invocation.clone()
+            }
             other => panic!("expected one run, got {other:?}"),
         }
     }

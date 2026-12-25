@@ -625,7 +625,8 @@ fn horizontal_advance(points: &[(f64, f64)]) -> f64 {
 }
 
 /// The origin master's id, and the axes and masters feature code is compiled with, in the variable font of the whole
-/// designspace: for checking the code on its own. Refused where [`compile_variable`] refuses the designspace.
+/// designspace: for checking the code on its own. Refused where [`compile_variable`] refuses the designspace, but not for an axis that
+/// turns back, which has nothing to do with the code.
 pub fn feature_layout(font: &Font) -> Result<(String, VarLayout), CompileError> {
     let designspace = glyphcraft_interp::Designspace::for_discrete(font, &[])?;
     if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || source_count(&designspace) < 2 {
@@ -642,8 +643,8 @@ pub fn feature_layout(font: &Font) -> Result<(String, VarLayout), CompileError> 
 }
 
 /// Compiles the variable font of `setting` (an index into `Font::instances`; `None` for the
-/// whole designspace). Refuses incompatible glyphs, a designspace without a usable origin, and
-/// everything the static compile refuses.
+/// whole designspace). Refuses incompatible glyphs, a designspace without a usable origin, an axis
+/// that turns back ([`turned_axes`]), and everything the static compile refuses.
 pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, var: &VariableOptions) -> Result<VariableFont, CompileError> {
     crate::parallel::with(options.threads, || variable_font(font, setting, options, var))
 }
@@ -657,8 +658,11 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     let font = setting_font(&filtered, setting);
     let font: &Font = &font;
     let designspace = variable_designspace(font, setting)?;
+    let faults = designspace.axis_faults(font);
+    if !faults.is_empty() {
+        return Err(CompileError::AxisTurnsBack(faults));
+    }
     notes.extend(designspace.warnings().iter().cloned().chain(designspace.origin_gap()));
-    notes.extend(designspace.past_masters(font).into_iter().map(|(_, warning)| warning));
     let cross_axis = avar::cross_axis_mappings(font, &designspace, &mut notes);
     // Layers left out of interpolation are no sources of their glyph; where another glyph draws
     // it at that master, its interpolated drawing stands in.
@@ -1004,7 +1008,25 @@ fn incompatible(
 /// found first: what [`compile_variable`] refuses the font for with the default options (Keep
 /// and Remove Glyphs applied).
 pub fn incompatible_glyphs(font: &Font, setting: Option<usize>) -> Result<Vec<(String, Vec<glyphcraft_interp::Mismatch>)>, CompileError> {
-    in_designspace(font, setting, |font, designspace, output| incompatible(font, designspace, output))
+    in_designspace(font, setting, incompatible)
+}
+
+/// The axes of the variable font of `setting` that turn back, each with the reason
+/// ([`glyphcraft_interp::Designspace::axis_faults`]): [`compile_variable`] refuses the font while there is one. Refused where
+/// no designspace can be built.
+pub fn turned_axes(font: &Font, setting: Option<usize>) -> Result<Vec<glyphcraft_interp::AxisFault>, CompileError> {
+    let font = setting_font(font, setting);
+    Ok(variable_designspace(&font, setting)?.axis_faults(&font))
+}
+
+/// The code points two glyphs of the variable font of `setting` share ([`crate::left_out::shared_codes`]):
+/// [`compile_variable`] refuses the font while there is one. Refused where no designspace can be built.
+pub fn shared_codes(font: &Font, setting: Option<usize>, options: &Options) -> Result<Vec<crate::preflight::SharedCode>, CompileError> {
+    font.check()?;
+    let font = setting_font(font, setting);
+    let designspace = variable_designspace(&font, setting)?;
+    let origin = designspace.origin().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
+    crate::left_out::shared_codes(&font, font.resolve(&Target::Master(origin.id.clone()))?, options)
 }
 
 /// The paths that go astray between the drawings of the variable font of `setting`
@@ -1020,6 +1042,21 @@ pub fn astray_paths(font: &Font, setting: Option<usize>) -> Result<Vec<glyphcraf
             out.extend(glyphcraft_interp::astray::of_glyph(font, &sources, &scope));
         }
         Ok(out)
+    })
+}
+
+/// The warning about the feature rules that the variable font of `setting` loses with the glyphs it
+/// is made without, as [`compile_variable`] gives it; `None` without such rules, or when the code
+/// does not compile.
+pub fn rules_left_out(font: &Font, setting: Option<usize>, options: &Options) -> Result<Option<String>, CompileError> {
+    in_designspace(font, setting, |font, designspace, output| {
+        let target = match designspace.origin() {
+            Some(origin) => Target::Master(origin.id.clone()),
+            None => font.default_target()?,
+        };
+        let mut resolved = font.resolve(&target)?;
+        let glyphs = std::mem::take(&mut resolved.glyphs).into_iter().filter(|g| output.exported.contains(&g.name)).collect();
+        Ok(crate::layout::rules_left_out_of(font, &resolved, glyphs, options))
     })
 }
 

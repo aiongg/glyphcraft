@@ -234,6 +234,12 @@ runs. These stay names:
 - a glyph the recorded steps make;
 - the targets of commands from MCP, the control channel and the command line, which know no choice.
 
+The number this session gave an open document or project means nothing in another session. A step whose command named the
+document or project that was active as it ran is recorded without the number, and works on the active one. A command for
+any other document or project is not recorded, also when it is one step of a batch or macro: the app says so as it
+runs, and `stop` counts it in `leftOut` with a message. The numbers are left out of the command log as well. Positions,
+titles and paths of documents stay in both.
+
 A recording holds at most 100,000 steps and 64 MiB of step parameters. Past either limit it
 stops taking steps, and `stop` reports `full: true` with a message; the steps it has are kept.
 

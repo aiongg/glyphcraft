@@ -178,6 +178,10 @@ pub enum CompileError {
     /// (`compatibility.exportBlocked`); the text names them.
     #[error("the layers of these glyphs are not compatible, so the variable font cannot be made: {0}")]
     Incompatible(String),
+    /// Axes that turn back ([`glyphcraft_interp::Designspace::axis_faults`]), so that the variable font would show wrong
+    /// drawings; never empty.
+    #[error("{}", glyphcraft_interp::designspace::faults_text(.0))]
+    AxisTurnsBack(Vec<glyphcraft_interp::AxisFault>),
     /// A stage or table builder whose package has not been written yet.
     #[error("{0} is not available yet")]
     NotYetImplemented(&'static str),
@@ -236,6 +240,8 @@ pub struct Options {
     /// Which included files on disk may be read; `None` reads any (see
     /// [`glyphcraft_fea::VirtualFiles`]).
     pub include_check: Option<glyphcraft_fea::IncludeCheck>,
+    /// Texts that stand for included files on disk: changed in the open document and not written.
+    pub include_texts: glyphcraft_fea::IncludeTexts,
     /// Append `;GlyphCraft <version>` to a generated version string (name ID 5), as the reference
     /// app appends its own name; a versionString parameter is written as it is
     /// (`fontInfo.version.headAndNameId5`). Exports turn it on; the default leaves it off.
@@ -433,6 +439,7 @@ impl Default for Options {
             skip_features: false,
             feature_dir: None,
             include_check: None,
+            include_texts: glyphcraft_fea::IncludeTexts::default(),
             version_stamp: false,
             feature_axes: None,
             subroutinize: None,
@@ -915,6 +922,7 @@ pub(crate) fn layout_tables(
     };
     let input = layout::LayoutInput {
         font,
+        whole: None,
         data,
         resolved,
         order,
@@ -922,6 +930,7 @@ pub(crate) fn layout_tables(
         first_name_id,
         include_dir: options.feature_dir.as_deref(),
         include_check: options.include_check.as_ref(),
+        include_texts: &options.include_texts,
         variable,
         feature_axes: options.feature_axes.as_ref(),
     };
@@ -933,7 +942,10 @@ pub(crate) fn layout_tables(
         debug_lookups: options.debug_lookups,
         ..Default::default()
     };
-    let mut tables = layout::build(&input, &layout_options, warnings)?;
+    let mut tables = layout::build(&input, &layout_options, warnings).map_err(|e| match e {
+        CompileError::Features(found) => CompileError::Features(glyphcraft_features::left_out::one_per_name(found)),
+        e => e,
+    })?;
     if options.stub_gsub && tables.compiled.gsub.is_none() {
         tables.compiled.gsub = Some(STUB_GSUB.to_vec());
     }

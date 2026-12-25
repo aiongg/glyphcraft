@@ -582,3 +582,52 @@ fn timing_of_a_file() {
         .unwrap();
     }
 }
+
+/// A letter with another form from 600 on, which only a feature puts into the line, has at a master in that range the
+/// width and the anchors of the form that is drawn: as the line at the location of the master has it. A letter that
+/// cannot be made there keeps the width of the master and takes nothing from the others.
+#[test]
+fn a_letter_a_feature_puts_in_has_the_width_of_its_form_for_a_range() {
+    let mut f = font();
+    let alternates = |g: &mut Glyph| {
+        for (master, width) in [("thin", 1000.0), ("black", 1100.0)] {
+            let mut layer = g.layer(master).unwrap().clone();
+            layer.id = format!("{master}-range");
+            layer.width = width;
+            layer.anchors = vec![Anchor::new("top", width / 2.0, 900.0)];
+            layer.info.attrs.axis_rules = vec![glyphcraft_engine::model::AxisRule { min: Some(600.0), max: None }];
+            g.layers.push(layer);
+        }
+    };
+    alternates(&mut f.glyph_mut("a.alt").unwrap());
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let ask = |place: Place| {
+        let mut ask = LinesAsk::new(vec![LineText::Text("a\u{301}V".into())], place);
+        ask.features =
+            vec![glyphcraft_textlayout::shaping::FeatureSetting { tag: glyphcraft_textlayout::tag("ss01").unwrap(), value: 1, range: None }];
+        ask
+    };
+    let widths = |s: &mut Session, ask: &LinesAsk| -> Vec<(String, f64)> {
+        let out = lines(s, ask).unwrap();
+        assert!(out.shaped, "{:?}", out.message);
+        out.lines[0].glyphs.iter().filter(|g| name_of(&g.shown) != "acutecomb").map(|g| (name_of(&g.shown), g.advance)).collect()
+    };
+    let row = |a: f64, v: f64| vec![("a.alt".to_string(), a), ("V".to_string(), v)];
+    let black = ask(Place::Master("black".into()));
+    assert_eq!(widths(&mut s, &black), row(1100.0, 640.0));
+    assert_eq!(widths(&mut s, &ask(Place::Master("thin".into()))), row(480.0, 560.0), "outside the range");
+    let there = lines(&mut s, &ask(Place::Location(vec![900.0]))).unwrap();
+    assert_eq!(places_of(&lines(&mut s, &black).unwrap().lines), places_of(&there.lines), "the mark stands on the form too");
+    let as_drawn = LinesAsk { forms: false, ..black.clone() };
+    assert_eq!(widths(&mut s, &as_drawn), row(560.0, 640.0), "a caller that draws the master itself");
+
+    s.edit("V no longer blends", |font| {
+        let mut glyph = font.glyph_mut("V")?;
+        let Some(Shape::Path(path)) = glyph.layer_mut("thin").unwrap().shapes.first_mut() else { panic!("no path") };
+        path.nodes.pop();
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(widths(&mut s, &black), row(1100.0, 640.0), "beside a letter that cannot be made");
+}

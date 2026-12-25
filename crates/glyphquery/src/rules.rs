@@ -97,6 +97,8 @@ pub enum Property {
     /// A placed image on any layer of the glyph or its background.
     HasBackgroundImage,
     HasKerningGroups,
+    /// The glyph, or a group it is in, is a side of a horizontal kerning pair in some master.
+    HasKerningPairs,
     /// Read from the set the caller gives `Env::with_incompatible`.
     MasterCompatible,
     /// Intermediate, alternate, colour or smart-glyph layers, on any layer of the glyph.
@@ -161,6 +163,7 @@ impl Property {
         Property::MetricsKeysInvalid,
         Property::HasBackgroundImage,
         Property::HasKerningGroups,
+        Property::HasKerningPairs,
         Property::MasterCompatible,
         Property::HasSpecialLayers,
         Property::ColorLabel,
@@ -194,6 +197,7 @@ impl Property {
             Property::MetricsKeysInvalid => "metricsKeysInvalid",
             Property::HasBackgroundImage => "hasBackgroundImage",
             Property::HasKerningGroups => "hasKerningGroups",
+            Property::HasKerningPairs => "hasKerningPairs",
             Property::MasterCompatible => "masterCompatible",
             Property::HasSpecialLayers => "hasSpecialLayers",
             Property::ColorLabel => "colorLabel",
@@ -233,6 +237,7 @@ impl Property {
             Property::MetricsKeysInvalid => "Metrics Keys Invalid",
             Property::HasBackgroundImage => "Has Background Image",
             Property::HasKerningGroups => "Has Kerning Groups",
+            Property::HasKerningPairs => "Has Kerning Pairs",
             Property::MasterCompatible => "Master Compatible",
             Property::HasSpecialLayers => "Has Special Layers",
             Property::ColorLabel => "Color Label",
@@ -304,6 +309,7 @@ impl Property {
             | Property::MetricsKeysInvalid
             | Property::HasBackgroundImage
             | Property::HasKerningGroups
+            | Property::HasKerningPairs
             | Property::MasterCompatible
             | Property::HasSpecialLayers => Kind::Bool,
             Property::ColorLabel | Property::LayerColorLabel => Kind::Color,
@@ -686,6 +692,7 @@ impl Rule {
                     Property::MetricsKeysInvalid => Attr::MetricsKeysInvalid,
                     Property::HasBackgroundImage => Attr::HasBackgroundImage,
                     Property::HasKerningGroups => Attr::HasKerningGroups,
+                    Property::HasKerningPairs => Attr::HasKerningPairs,
                     Property::MasterCompatible => Attr::MasterCompatible,
                     Property::HasSpecialLayers => Attr::Flag(Flag::HasSpecialLayers),
                     Property::HasComponents => Attr::Layer(LayerAttr::HasComponents),

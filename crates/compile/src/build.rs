@@ -178,6 +178,20 @@ fn reuses_metrics(width: f64, component_width: f64, transform: &Affine) -> bool 
 
 /// Sets every composite's box (`compile.compositeBounds`): the written points of the simple
 /// glyphs it reaches, under the written transforms, rounded half up.
+/// Whether the widths are those of a code font: a narrow letter and a wide one have the same
+/// advance, and every other glyph has that advance, twice it, or none. `.notdef` is not asked.
+fn monospaced(order: &[ResolvedGlyph]) -> bool {
+    let width_of = |letters: &str| {
+        order.iter().find(|g| g.unicodes.iter().any(|&c| char::from_u32(c).is_some_and(|c| letters.contains(c)))).map(|g| u16_of(g.width))
+    };
+    let Some(cell) = width_of("iIl.").filter(|w| *w > 0) else { return false };
+    width_of("mMW") == Some(cell)
+        && order.iter().filter(|g| g.name != ".notdef").all(|g| {
+            let w = u16_of(g.width);
+            w == 0 || w == cell || u32::from(w) == 2 * u32::from(cell)
+        })
+}
+
 fn composite_boxes(built: &mut [Built], order: &[ResolvedGlyph]) -> Result<(), CompileError> {
     let mut boxes: Vec<(usize, Bbox)> = Vec::new();
     for (i, b) in built.iter().enumerate() {
@@ -609,6 +623,11 @@ pub fn assemble(
     warnings: &mut Vec<String>,
 ) -> Result<Vec<u8>, CompileError> {
     let mut info = info::derive(font, &options.style_name, warnings);
+    if !info.fixed_pitch_stated && monospaced(order) {
+        info.fixed_pitch = true;
+        // Latin text, monospaced proportion.
+        info.panose.get_or_insert([2, 0, 0, 9, 0, 0, 0, 0, 0, 0]);
+    }
     if options.project.as_ref().is_some_and(|p| p.no_windows_style) {
         info.names.retain(|r| (r.platform, r.id) != (3, 17));
     }

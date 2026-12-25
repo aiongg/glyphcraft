@@ -197,6 +197,33 @@ pub fn instance_user_value(font: &Font, i: usize, inst: &Instance) -> f64 {
     user_value(font, i, &inst.location, class, default, &inst.params)
 }
 
+/// The user value on axis `i` that a master's or an instance's own name or numbers state: its weight or width
+/// (`class`), the parameter for it, or an `Axis Location`. `None` where they state none and [`master_user_value`] and
+/// [`instance_user_value`] fall back on the design coordinate or the normal weight or width.
+fn stated_value(font: &Font, i: usize, location: &[f64], class: Option<&StyleClass>, params: &Params) -> Option<f64> {
+    let axis = font.axes.get(i)?;
+    let (tag, param) = (axis.tag.as_str(), if axis.tag == "wght" { "weightClass" } else { "widthClass" });
+    let named = class.and_then(|c| style_value(tag, c)).is_some();
+    let numbered = matches!(tag, "wght" | "wdth") && params.get(param).and_then(number_of).and_then(|c| class_value(tag, c)).is_some();
+    let located = axis_location(params, &axis.name).is_some();
+    let value = (named || numbered || located).then(|| user_value(font, i, location, class, "", params))?;
+    value.is_finite().then_some(value)
+}
+
+/// The user value a master states for itself on axis `i`, by its weight or width, their parameters or its `Axis Location`.
+pub fn master_stated_value(font: &Font, i: usize, m: &Master) -> Option<f64> {
+    let tag = font.axes.get(i)?.tag.as_str();
+    let part = if tag == "wght" { m.name_parts.weight.as_ref() } else { m.name_parts.width.as_ref() };
+    let class = part.map(|p| StyleClass::Name(p.clone()));
+    stated_value(font, i, &m.location, class.as_ref(), &m.params)
+}
+
+/// The same of an instance.
+pub fn instance_stated_value(font: &Font, i: usize, inst: &Instance) -> Option<f64> {
+    let class = if font.axes.get(i)?.tag == "wght" { inst.weight_class.as_ref() } else { inst.width_class.as_ref() };
+    stated_value(font, i, &inst.location, class, &inst.params)
+}
+
 /// An instance's weight (`wght`: the value an OS/2 weight class holds) or width (`wdth`: percent
 /// of the normal width) from its Weight Class or Width Class (absent meaning `Regular` or
 /// `Medium (normal)`), then its `weightClass` or `widthClass` parameter, as the handbook says the
@@ -593,6 +620,14 @@ fn virtual_locations(font: &Font, axis: &str) -> Vec<f64> {
     font.info.params.all(VIRTUAL_MASTER).filter_map(virtual_master_coordinates).flatten().filter(|(name, _)| *name == axis).map(|(_, v)| v).collect()
 }
 
+/// The lowest and highest design coordinate on axis `i` that the masters and the switched-on virtual
+/// masters reach; `None` without either.
+pub fn drawn_span(font: &Font, i: usize) -> Option<(f64, f64)> {
+    let axis = font.axes.get(i)?;
+    let masters = font.masters.iter().map(|m| design_value(&m.location, i));
+    ends(masters.chain(virtual_locations(font, &axis.name)).filter(|v| v.is_finite()))
+}
+
 /// The lowest and highest design coordinate of each axis that the masters, the switched-on virtual
 /// masters and the `Axis Mappings` parameter reach.
 pub fn design_spans(font: &Font) -> Vec<(f64, f64)> {
@@ -633,6 +668,11 @@ pub fn range(font: &Font, i: usize) -> AxisRange {
     }
     let m = mapping(font, i);
     AxisRange { minimum: m.minimum(), default: m.default, maximum: m.maximum() }
+}
+
+/// The user value of `design` on axis `i` in the numbers its stated range is in ([`Axis::range`]).
+pub fn stated_range_value(font: &Font, i: usize, design: f64) -> f64 {
+    stated_user_value(&stated_map(font, i), design)
 }
 
 /// The user value of `design` in the numbers a stated range is in: through the axis's `Axis Mappings`
@@ -679,8 +719,7 @@ fn widened(font: &Font, before: &Font, i: usize) -> Option<(AxisRange, Vec<(f64,
     if before.axes.get(was).and_then(|a| a.range) != Some(range) {
         return None;
     }
-    let drawn = font.masters.iter().map(|m| design_value(&m.location, i));
-    let reach = ends(drawn.chain(virtual_locations(font, &axis.name)).filter(|v| v.is_finite()))?;
+    let reach = drawn_span(font, i)?;
     let map = stated_map(font, i);
     let outside = |v: &f64| *v < range.minimum - SAME_PLACE || *v > range.maximum + SAME_PLACE;
     let mut now = places(font, i, &map, Some(reach));

@@ -1170,18 +1170,15 @@ pub(crate) fn size_feature(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink)
 }
 
 /// `check.layout.undefinedGlyphInFeatures`: a glyph the enabled feature code names that does not
-/// exist or does not export, once for each name and entry. The engine reads the code; included
-/// files are not read.
+/// exist, once for each name and entry. The engine reads the code; included files are not read.
 pub(crate) fn undefined_glyph_in_features(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let found = match ctx.services.undefined_feature_glyphs(ctx.audit.font) {
         Ok(found) => found,
         Err(e) => return sink.skip(e.reason),
     };
     for u in found {
-        let why = if u.not_exported { "which does not export" } else { "which is not in the font" };
-        let message = format!("Line {} of the {} '{}' names the glyph '{}', {why}.", u.line, u.kind, u.entry, u.glyph);
-        let glyph = if u.not_exported { u.glyph } else { String::new() };
-        let place = Location { glyph, feature: Some(u.entry), ..Location::default() };
+        let message = format!("Line {} of the {} '{}' names the glyph '{}', which is not in the font.", u.line, u.kind, u.entry, u.glyph);
+        let place = Location { feature: Some(u.entry), ..Location::default() };
         // Numbers, as all data: which group, and the entry in it.
         let group = ["prefix", "class", "feature"].iter().position(|kind| *kind == u.kind).unwrap_or_default();
         let hit = Hit::new("undefined-glyph", message).place(place).data("line", u.line as f64);

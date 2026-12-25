@@ -94,7 +94,12 @@ const WINDOW_DIALOGS: &[(&str, Answer)] = &[
     ("guide_properties.rs", Dialogs(&["dialog.guideProperties"])),
     ("guide_scope.rs", Dialogs(&["dialog.guideScope"])),
     ("hint_tools.rs", Query("hint.tt.getProgramText")),
-    ("import.rs", Dialogs(&["dialog.importFeatures", "dialog.importMetrics", "dialog.importOutlinesMissingGlyph"])),
+    (
+        "import.rs",
+        Dialogs(&["dialog.importFeatures", "dialog.importFeaturesMissingGlyphs", "dialog.importMetrics", "dialog.importOutlinesMissingGlyph"]),
+    ),
+    ("import_outlines.rs", Query("file.importPlan")),
+    ("include_question.rs", Query("file.questions")),
     ("interp/corner_size.rs", Dialogs(&["popover.cornerLayerSize"])),
     ("interp/fonts.rs", Dialogs(&["dialog.generateInstances", "dialog.interpolateFonts"])),
     ("interp/location.rs", Dialogs(&["dialog.axisLocation", "dialog.virtualMaster"])),
@@ -130,6 +135,7 @@ const WINDOW_DIALOGS: &[(&str, Answer)] = &[
     ("settings_text.rs", Query("settings.exportText")),
     ("shape_order.rs", Dialogs(&["dialog.shapeOrder"])),
     ("sidebar_filters.rs", Dialogs(&["dialog.listFilterEditor", "dialog.missingGlyphs", "dialog.smartFilterEditor"])),
+    ("simplify.rs", Dialogs(&["dialog.simplifyPath"])),
     ("smart_settings.rs", Query("smartGlyph.listProperties")),
     ("start_window.rs", Query("glyphData.glyphSets")),
     ("status_definitions.rs", Dialogs(&["dialog.statusDefinitions"])),
@@ -141,6 +147,8 @@ const WINDOW_DIALOGS: &[(&str, Answer)] = &[
     // The address is the host's to give: the page it serves is this query's.
     ("tt/preview_address.rs", Query("hint.tt.renderPreview")),
     ("tt/zones.rs", Query("hint.tt.zonesList")),
+    // The typed text is the window's own; why a file can't take it is this query's.
+    ("typed_question.rs", Query("font.features.includedFiles")),
     ("settings_rows.rs", Query("settings.schema")),
     ("unsaved.rs", Query("app.closePlan")),
     ("word_lists.rs", Query("settings.listWordLists")),
@@ -176,6 +184,7 @@ const NOT_DIALOGS: &[&str] = &[
     "tests.rs",
     "tt/mod.rs",
     "tt/wire_tests.rs",
+    "whole_tests.rs",
     "windows.rs",
     "windows_tests.rs",
     // The arrangement is the window's own: no other host has it.

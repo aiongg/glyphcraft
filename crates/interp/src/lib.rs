@@ -14,6 +14,7 @@
 //! | [`sources`] | M9.3 | a glyph's master, intermediate and alternate layers with their locations |
 //! | [`places`] | UI.20 | the copied layers and new masters that stand where a glyph has a source already |
 //! | [`compat`] | M9.3 | the compatibility check and its scope |
+//! | [`missing`] | GL-1.585 | the styles a glyph has no picture for, and the nearest master |
 //! | [`astray`] | UI.35 | paths that join and run opposite ways, or begin elsewhere and fold in between |
 //! | [`repair`] | P12.cli.9 | lines made curves where the other sources of a glyph have curves |
 //! | [`compat_view`] | H3.q.2 | the Master Compatibility view as data: placed layers, segment states, joining lines |
@@ -23,6 +24,7 @@
 //! | [`hoi`] | M9.29 | higher-order interpolation curves: positions, timing, the handles of a Point curve |
 //! | [`overlay`] | M9.8 | non-overlapping feature-variation records from alternate boxes |
 //! | [`labels`] | M9.16 | the brace and bracket labels of special layers |
+//! | [`reach`] | R21.7 | the ends of the axes at the last masters, and the styles beyond them |
 //!
 //! Who calls what: the engine keeps one [`Designspace`] and one compatibility table per font
 //! revision (`glyphcraft_engine::interp_cache`); commands use every module; the compiler reads
@@ -44,10 +46,12 @@ pub mod instance;
 pub mod kern_groups;
 pub mod labels;
 pub mod mapping;
+pub mod missing;
 pub mod overlay;
 pub mod params;
 pub mod places;
 pub mod problems;
+pub mod reach;
 pub mod regions;
 pub mod repair;
 pub mod rules;
@@ -55,7 +59,10 @@ pub mod sources;
 mod stroke;
 
 pub use compat::{AngleWarning, Compat, MasterPairs, Mismatch, MismatchKind};
-pub use designspace::{AxisInfo, Designspace, Location, MasterInfo, NormLocation, Placement, Space, UserLocation, VirtualMasterInfo};
+pub use designspace::{
+    AxisFault, AxisFaultKind, AxisInfo, Designspace, Location, MasterInfo, NormLocation, Placement, Space, UserLocation, VirtualMasterInfo,
+    axes_that_turn_back, axis_faults,
+};
 pub use error::{
     ANGLE_WARNING_DEGREES, InterpError, MAX_AXES, MAX_CACHED_MODELS, MAX_COORDINATE, MAX_GENERATED_INSTANCES, MAX_GLYPHS, MAX_INSTANCES,
     MAX_KERN_PAIRS, MAX_LAYER_NUMBERS, MAX_MAPPING_POINTS, MAX_OVERLAY_RECORDS, MAX_OVERLAY_WORK, MAX_RANGE_SETS, MAX_SOURCES, MAX_VIRTUAL_MASTERS,

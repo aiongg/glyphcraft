@@ -529,6 +529,7 @@ impl Job<'_> {
             lookup_debug,
             anonymous: Vec::new(),
             warnings,
+            left_out: self.lifted.rules_left_out.clone(),
         };
         self.lifted.finish(&mut compiled, &self.resolved.values);
         Ok(compiled)
@@ -597,6 +598,11 @@ fn first_pass(
                 Some(found) => found.1 |= marker,
                 None => features.push((tag, marker)),
             }
+        }
+    }
+    for tag in job.lifted.features_left_out.iter().filter_map(|tag| crate::dialect::tag(tag)) {
+        if !features.iter().any(|(known, _)| *known == tag) {
+            features.push((tag, false));
         }
     }
     Ok(FirstPass { language_systems: language_systems(tree, &job.dialect), features, gsub, gdef_classes, warnings: messages })
@@ -684,7 +690,9 @@ fn convert(tree: &ParseTree, set: &DiagnosticSet, max: usize) -> Vec<Diagnostic>
         .map(|d| {
             let file = tree.get_source(d.message.file).map(|s| s.path().to_string_lossy().into_owned()).unwrap_or_default();
             let severity = if d.is_error() { Severity::Error } else { Severity::Warning };
-            Diagnostic::at(file, d.span(), severity, worded(d.text()))
+            let glyph =
+                (d.text() == Diagnostic::NO_GLYPH).then(|| tree.get_source(d.message.file)?.text().get(d.span()).map(str::to_string)).flatten();
+            Diagnostic { glyph, ..Diagnostic::at(file, d.span(), severity, worded(d.text())) }
         })
         .collect()
 }

@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use glyphcraft_compile::hinted_instance_font;
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, MAX_MASTERS, target};
-use glyphcraft_interp::instance::options_for;
+use glyphcraft_interp::instance::{master_weights, options_for};
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, MAX_GENERATED_INSTANCES};
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_io_ufo::ufo::FilesFrom;
@@ -30,6 +30,7 @@ use serde_json::json;
 use super::*;
 use crate::EngineError;
 use crate::assets::ImageBase;
+use crate::carried_on;
 use crate::params::Params;
 use crate::stated_placement::Copies;
 
@@ -61,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Instance as Master",
             [],
             None,
-            "{instance: id|name|index} add a master at the end of the list, named after the static instance and at its coordinates, holding the instance's interpolated outlines, metrics, stems, numbers and kerning. Instances on either side then interpolate with the new master and the instance itself uses it unchanged. An intermediate layer at the same location is replaced by the new master's layer. Metrics keys are applied in the new master, as glyph.updateMetrics with `keepComposites` does. Refused for a variable font setting, and when a master already sits at the instance's location → {master: {index, id, name}, removedLayers: [{glyph, layer}], warnings: [string]}",
+            "{instance: id|name|index} add a master at the end of the list, named after the static instance and at its coordinates, holding the instance's interpolated outlines, metrics, stems, numbers and kerning. Instances on either side then interpolate with the new master and the instance itself uses it unchanged. An intermediate layer at the same location is replaced by the new master's layer. Metrics keys are applied in the new master, as glyph.updateMetrics with `keepComposites` does. Beyond the masters the outlines lie on the font's grid; where a handle would point back, the handles are stretched with their segments instead, and a glyph that would cross itself or close up goes three, two or one quarter of the way from the nearest master, else none, and is named in `limited` with that share. Refused for a variable font setting, and when a master already sits at the instance's location → {master: {index, id, name}, removedLayers: [{glyph, layer}], warnings: [string], limited?: [{glyph, layer, share: 0 to 0.75}]}",
             has_doc,
             instance_to_master
         ),
@@ -267,6 +268,12 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     crate::linked::unmark(&mut master.user_data);
     let origin_id = interpolated.id.clone();
 
+    // Beyond the masters, the one each drawing is carried on from.
+    let weights = master_weights(&designspace, &location, &options).unwrap_or_default();
+    let near = carried_on::nearest(&weights).map(str::to_string);
+    let (step, em) = (super::common::grid(font), f64::from(font.units_per_em));
+    let mut limited: Vec<Value> = Vec::new();
+
     let mut warnings = notes;
     warnings.extend(alternates.iter().map(|g| format!("glyph `{g}` has alternate layers; the new master has none of its own")));
     let first_id = font.default_master()?.id.clone();
@@ -280,6 +287,10 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
             let layer = match instance_font.glyph(&g.name).and_then(|ig| ig.layers.iter().find(|l| l.master == origin_id && l.is_master_layer())) {
                 Some(l) => {
                     let mut l = l.clone();
+                    if let Some(near) = near.as_deref().and_then(|near| g.layer(near)) {
+                        let share = carried_on::settle(near, &mut l, step, em);
+                        limited.extend(carried_on::limited(&g.name, &id, share));
+                    }
                     copies.place(&g.name, g.layers.iter().filter(|l| l.is_master_layer() || !l.info.attrs.coordinates.is_empty()), &mut l);
                     l.id = id.clone();
                     l.master = id.clone();
@@ -304,7 +315,9 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
         super::metrics_keys::settle_new(s, &id)
     })?;
     warnings.extend(unsettled);
-    Ok(json!({"master": {"index": master_index, "id": id, "name": name}, "removedLayers": removed, "warnings": warnings}))
+    let mut reply = json!({"master": {"index": master_index, "id": id, "name": name}, "removedLayers": removed, "warnings": warnings});
+    carried_on::report(&mut reply, limited);
+    Ok(reply)
 }
 
 // ── Add Variable Font Setting ───────────────────────────────────────────────────────────────────

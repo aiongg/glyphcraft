@@ -288,7 +288,7 @@ impl Session {
         state.focus_lost = focus_lost && busy;
         let unsaved = |id: u64| match id.checked_sub(PROJECT_BASE) {
             Some(project) => projects.iter().any(|d| d.id == project && d.modified()),
-            None => documents.iter().any(|d| d.id == id && d.modified()),
+            None => documents.iter().any(|d| d.id == id && d.font_modified()),
         };
         let done: Vec<u64> = state.copied.keys().copied().filter(|id| !unsaved(*id)).collect();
         for id in done {
@@ -300,7 +300,7 @@ impl Session {
         let mut next: Option<Duration> = None;
         let changed = documents
             .iter()
-            .filter(|d| d.modified())
+            .filter(|d| d.font_modified())
             .map(|d| {
                 let read_as = (Some(d.file_format()), d.ext::<OpenedThrough>());
                 (d.id, &d.title, &d.path, read_as, d.revision, Content::Font(Arc::clone(&d.font)))

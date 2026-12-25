@@ -1,0 +1,8 @@
+GlyphCraft without an installer
+
+Unpack this folder anywhere and start glyphcraft.exe. glyphcraft-cli.exe is the command line.
+
+Settings are kept in %APPDATA%\GlyphCraft, the same folder the installed app uses. To keep them somewhere else, such as
+beside the program on a USB drive, set the variable GLYPHCRAFT_SETTINGS_DIR to that folder before you start it.
+
+To remove GlyphCraft, delete this folder. Delete %APPDATA%\GlyphCraft too if you want the settings gone.

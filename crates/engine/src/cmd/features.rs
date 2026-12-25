@@ -14,7 +14,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use glyphcraft_features::auto::{self, AutoContext};
+use glyphcraft_features::auto::{self, AutoContext, AutoEntry};
 use glyphcraft_features::rename::Subject;
 use glyphcraft_features::{EntryKind, EntryRef, FeatureError, MAX_ENTRIES, MAX_ENTRY_BYTES, registry};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Features, Font, Localized, MAX_NAME_LEN, Snippet, language_id};
@@ -33,6 +33,8 @@ pub(super) const MAX_LABELS: usize = 1_000;
 pub(super) const MAX_LABEL_CHARS: usize = 8_000;
 /// Most characters of a class name (the feature file specification's limit).
 const MAX_CLASS_NAME: usize = 63;
+/// Access All Alternates, which only lists other features.
+const ALTERNATES: &str = "aalt";
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -59,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Search Feature Tags",
             [],
             None,
-            "{query?: string (matched against the tag and the name, ignoring case; default: every feature)} the registered feature tags, as the Add Feature picker lists them: the one named in full first, then those that begin with the query → {features: [{tag, name, url: the specification's section, inFont: bool, canGenerate: bool (Update could write its code for this font)}]}",
+            "{query?: string (matched against the tag and the name, ignoring case; default: every feature)} the registered feature tags, as the Add Feature picker lists them: the one named in full first, then those that begin with the query → {features: [{tag, name, url: the specification's section, inFont: bool, canGenerate: bool (Update could write its code for this font, and a rule of it leads to another drawing, or for a feature about spacing to another width)}]}",
             has_doc,
             list_available
         ),
@@ -122,7 +124,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Feature Code",
             [],
             None,
-            "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?, code: string (at most 4 MB)} replace the code of one entry. An automatic entry is refused: turn off Generate Feature Automatically (font.features.setAutomatic) first → {kind, name, index}",
+            "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?, code: string (at most 4 MB), document?: number (the session id of the document that has the entry; default the active one)} replace the code of one entry. An automatic entry is refused: turn off Generate Feature Automatically (font.features.setAutomatic) first → {kind, name, index}",
             has_doc,
             set_code
         ),
@@ -430,9 +432,15 @@ fn list_available(s: &mut Session, raw: &Value) -> Result<Value> {
     let query = p.opt_str("query")?.unwrap_or("");
     let cx = auto_context(s, &p)?;
     // A generator that fails on this font cannot write its features here.
-    let can: HashSet<String> =
-        auto::generators().iter().filter_map(|g| g.generate(&cx).ok()).flatten().filter(|e| e.kind == EntryKind::Feature).map(|e| e.name).collect();
+    let written: Vec<AutoEntry> =
+        auto::generators().iter().filter_map(|g| g.generate(&cx).ok()).flatten().filter(|e| e.kind == EntryKind::Feature).collect();
     let f = &s.font()?.features;
+    let mut can: HashSet<&str> = written.iter().filter(|e| e.name != ALTERNATES && cx.changes_anything(e)).map(|e| e.name.as_str()).collect();
+    // Access All Alternates has one line per other feature, and does nothing where none of them does.
+    let lists = |tag: &str| can.contains(tag) || f.features.iter().any(|e| e.name == tag);
+    if written.iter().any(|e| e.name == ALTERNATES && e.code.lines().filter_map(auto::listed_feature).any(lists)) {
+        can.insert(ALTERNATES);
+    }
     let features: Vec<Value> = registry::search(query)
         .map(|t| {
             json!({
@@ -651,9 +659,13 @@ fn reorder(s: &mut Session, raw: &Value) -> Result<Value> {
 
 fn set_code(s: &mut Session, raw: &Value) -> Result<Value> {
     let p = Params::new("font.features.setCode", raw)?;
+    super::edit::in_document(s, &p, |s| set_active_code(s, &p))
+}
+
+fn set_active_code(s: &mut Session, p: &Params) -> Result<Value> {
     let f = &s.font()?.features;
-    let entry = entry_param(&p, f)?;
-    let e = snippet(&p, f, entry)?;
+    let entry = entry_param(p, f)?;
+    let e = snippet(p, f, entry)?;
     if e.automatic {
         return Err(p.bad(format!(
             "the {} `{}` is generated automatically: turn off Generate Feature Automatically to edit its code",
@@ -663,7 +675,7 @@ fn set_code(s: &mut Session, raw: &Value) -> Result<Value> {
     }
     let name = e.name.clone();
     let code = p.str("code")?.to_string();
-    check_code(&p, &code)?;
+    check_code(p, &code)?;
     let command = p.command();
     s.edit("Set Feature Code", |font| {
         snippet_mut(Arc::make_mut(&mut font.features), entry, command)?.code = code;

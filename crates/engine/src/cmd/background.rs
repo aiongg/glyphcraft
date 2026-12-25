@@ -13,6 +13,7 @@ use glyphcraft_model::{Anchor, Background, Font, Layer, LayerSide, Shape, Transf
 use serde_json::{Value, json};
 
 use super::common::{Outcome, Scope, each_layer, grid, scope};
+use super::paste_scale::{self, PasteScale};
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
 
@@ -70,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Assign Background…",
             ["Path"],
             None,
-            "{file?: path (a font source) | font?: index|title|path (an open document); default: this font, which keeps a copy of the current outlines, glyphs?: [names] (default: every glyph), master?: id (default: every master), masterMap?: {master id: the source master's id or name}, onUnmatchedMaster?: \"position\" | \"ask\" (default position)} replace the shapes and anchors of the master layers' backgrounds with the foreground of the glyph of the same name in the source. A master takes the source master `masterMap` gives it, else the one of the same name, else the one at the same position, else the first. With `ask` nothing changes when a master has no source master of its name and none in `masterMap`: the reply lists those masters. Glyphs the source lacks, and locked glyphs, are skipped and listed → {glyphs: [names], skipped: [{glyph, layer?, reason}], unmatched?: [{master, name, source: the source master's id by position}]}",
+            "{file?: path (a font source) | font?: index|title|path (an open document); default: this font, which keeps a copy of the current outlines, glyphs?: [names] (default: every glyph), master?: id (default: every master), masterMap?: {master id: the source master's id or name}, onUnmatchedMaster?: \"position\" | \"ask\" (default position), scale?: bool (default true)} replace the shapes and anchors of the master layers' backgrounds with the foreground of the glyph of the same name in the source. A master takes the source master `masterMap` gives it, else the one of the same name, else the one at the same position, else the first. Outlines of a source with other units per em are scaled to this font's; `scale: false` copies the numbers as they are. With `ask` nothing changes when a master has no source master of its name and none in `masterMap`: the reply lists those masters. Glyphs the source lacks, and locked glyphs, are skipped and listed → {glyphs: [names], skipped: [{glyph, layer?, reason}], unmatched?: [{master, name, source: the source master's id by position}], scaled?: {from, to}, warnings?: [text]}",
             has_doc,
             assign_background
         ).files(const { &[FileParam::read("file")] })
@@ -286,6 +287,7 @@ fn assign_background(s: &mut Session, p: &Value) -> Result<Value> {
     if ask && !unmatched.is_empty() {
         return Ok(json!({"glyphs": [], "skipped": [], "unmatched": unmatched}));
     }
+    let scale = PasteScale::new(&p, Some(source.units_per_em), font)?;
     let scope = Scope { glyphs, layers: pairs.iter().map(|(id, _)| id.clone()).collect(), single: false };
     let out = s.edit("Assign Background", |font| {
         let mut out = Outcome::default();
@@ -307,10 +309,16 @@ fn assign_background(s: &mut Session, p: &Value) -> Result<Value> {
                     out.skip(name, Some(layer.id.as_str()), format!("the source glyph has no layer for master `{from}`"));
                     continue;
                 };
+                let mut copy = Layer::new(from.as_str(), 0.0);
+                copy.shapes.clone_from(&src_layer.shapes);
+                copy.anchors.clone_from(&src_layer.anchors);
+                if let Some(scale) = &scale {
+                    scale.scaler.layer(&mut copy, &format!("glyph `{name}`")).map_err(|e| paste_scale::refused(&p, &e))?;
+                }
                 let had = layer.info.background.is_some();
                 let b = layer.parts_mut(LayerSide::Background);
-                *b.shapes = src_layer.shapes.clone();
-                *b.anchors = src_layer.anchors.clone();
+                *b.shapes = copy.shapes;
+                *b.anchors = copy.anchors;
                 tidy_background(layer, had);
                 changed = true;
             }
@@ -320,7 +328,11 @@ fn assign_background(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(out)
     })?;
-    Ok(out.to_json())
+    let mut out = out.to_json();
+    if let Some(scale) = &scale {
+        scale.report(&mut out);
+    }
+    Ok(out)
 }
 
 /// The source `path.assignBackground` copies from: the font file, the open document, or the font itself.

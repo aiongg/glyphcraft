@@ -303,7 +303,7 @@ pub(crate) fn expand(first: &str, last: &str, budget: &mut usize) -> Expanded {
     }
 }
 
-/// A name the feature code uses that the compiled font will not have.
+/// A name the feature code uses that no glyph of the source has.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Undefined {
     pub name: String,
@@ -316,13 +316,11 @@ pub struct Undefined {
     pub span: Range<usize>,
     /// The line of the entry's code, from 1: where the entry first names it.
     pub line: usize,
-    /// The source has the glyph, but it does not export.
-    pub not_exported: bool,
     /// The entry holds automatic code, which an export writes anew.
     pub automatic: bool,
 }
 
-/// The production names of the exported glyphs, by which the code may name them too, as the compiler takes them
+/// The production names of the glyphs, by which the code may name them too, as the compiler takes them
 /// (`Resolved::apply_glyph_data`): a UFO has only those it states.
 fn production_names(font: &Font, data: &GlyphData) -> HashSet<String> {
     let known = !is_ufo_family(font.source.format);
@@ -330,7 +328,7 @@ fn production_names(font: &Font, data: &GlyphData) -> HashSet<String> {
         Some(stated) => Some(stated.to_string()),
         None => known.then(|| data.production_name(&g.name, &g.unicodes)),
     };
-    font.glyphs.iter().filter(|g| g.export).filter_map(|g| of(g)).collect()
+    font.glyphs.iter().filter_map(|g| of(g)).collect()
 }
 
 /// The entries of the source's feature code, with their kind, form and place in their group.
@@ -342,13 +340,14 @@ fn entries(font: &Font) -> impl Iterator<Item = (&'static str, Form, usize, &Sni
     prefixes.chain(classes).chain(features)
 }
 
-/// The glyphs the enabled feature code names that the compiler refuses, because the font lacks or does not export them,
+/// The glyphs the enabled feature code names that the compiler refuses, because the source lacks them,
 /// once for each name and entry, at most [`MAX_UNDEFINED`]. The rest it takes: `.notdef`, which it adds; a glyph's
-/// production name; and the members of a range the font does not have, which it leaves out.
+/// production name; a glyph that does not export, whose rules it leaves out ([`crate::left_out`]); and the members of a
+/// range the font does not have, which it leaves out.
 /// `Err` says why part of the code was not read.
 pub fn undefined_glyphs(font: &Font, data: &GlyphData) -> Result<Vec<Undefined>, String> {
-    let export: HashMap<&str, bool> = font.glyphs.iter().map(|g| (g.name.as_str(), g.export)).collect();
-    let known = |n: &str| export.contains_key(n);
+    let names: HashSet<&str> = font.glyphs.iter().map(|g| g.name.as_str()).collect();
+    let known = |n: &str| names.contains(n);
     let production = std::cell::OnceCell::new();
     let mut budget = MAX_RANGE_NAMES;
     let mut out: Vec<Undefined> = Vec::new();
@@ -373,8 +372,7 @@ pub fn undefined_glyphs(font: &Font, data: &GlyphData) -> Result<Vec<Undefined>,
             line += s.code.get(at..span.start).map_or(0, |c| c.matches('\n').count());
             at = span.start;
             for name in names {
-                let found = export.get(name.as_str()).copied();
-                if found == Some(true) || name == ".notdef" || !seen.insert(name.clone()) {
+                if known(&name) || name == ".notdef" || !seen.insert(name.clone()) {
                     continue;
                 }
                 if production.get_or_init(|| production_names(font, data)).contains(&name) {
@@ -383,16 +381,7 @@ pub fn undefined_glyphs(font: &Font, data: &GlyphData) -> Result<Vec<Undefined>,
                 if out.len() >= MAX_UNDEFINED {
                     return Ok(out);
                 }
-                out.push(Undefined {
-                    name,
-                    kind,
-                    entry: s.name.clone(),
-                    index,
-                    span: span.clone(),
-                    line,
-                    not_exported: found.is_some(),
-                    automatic: s.automatic,
-                });
+                out.push(Undefined { name, kind, entry: s.name.clone(), index, span: span.clone(), line, automatic: s.automatic });
             }
         }
     }
