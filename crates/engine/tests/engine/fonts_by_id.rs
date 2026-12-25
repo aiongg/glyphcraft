@@ -516,6 +516,75 @@ fn a_lone_name_is_a_list_and_a_number_no_document() {
     }
 }
 
+/// The comparisons take one name for a list too, and go on taking positions.
+#[test]
+fn a_comparison_takes_a_lone_name() {
+    let world = World::new("lone-compared");
+    let mut s = world.open(as_it_is);
+    for (id, key, more) in
+        [("compareFamily.report", "documents", json!({"attribute": "glyphs"})), ("font.compareTable", "fonts", json!({"property": "width"}))]
+    {
+        let mut read = |given: Value| {
+            let mut p = more.clone();
+            p[key] = given;
+            run(&mut s, id, p)
+        };
+        let one = read(json!("Decoy"));
+        assert_eq!(one, read(json!(["Decoy"])), "{id}");
+        assert_eq!(one, read(json!([DECOY])), "{id}");
+        assert_ne!(one, read(json!("Own")), "{id}");
+    }
+}
+
+/// An action set runs on the font that is active then: the number of the one active now is left out, wherever the step
+/// stands, and a step for another font is refused by its place.
+#[test]
+fn a_saved_action_set_keeps_no_document_number() {
+    let world = World::new("set-number");
+    let mut s = world.open(as_it_is);
+    std::fs::create_dir_all(world.out()).unwrap();
+    let path = FsPath::new(&world.out()).join("numbered.fcmacro").display().to_string();
+    let number = |at: usize| doc_ref::id_in(&world.refs[at]).unwrap();
+    let forms: [fn(Value) -> Value; 7] = [
+        |step| step,
+        |step| json!({"command": "command.batch", "params": {"steps": [step]}}),
+        |step| json!({"command": "script.run", "params": {"macro": {"steps": [step]}}}),
+        |step| json!({"command": "script.runActionSet", "params": {"set": [step]}}),
+        |step| json!({"command": "script.runActionSet", "params": {"set": {"steps": [step]}}}),
+        |step| json!({"command": "script.saveActionSet", "params": {"name": "inner", "steps": [step]}}),
+        |step| json!({"command": "script.runText", "params": {"text": format!("{} {}", step["command"].as_str().unwrap(), step["params"])}}),
+    ];
+    for form in forms {
+        let step = |at: usize| form(json!({"command": "glyph.newGlyph", "params": {"name": "new", "document": number(at)}}));
+        let first = json!({"command": "path.reverseDirection", "params": {}});
+        let set = |at: usize| json!({"name": "numbered", "path": path, "replace": true, "steps": [first, step(at)]});
+        let e = s.execute("script.saveActionSet", &set(SECOND)).unwrap_err().to_string();
+        assert!(e.contains("step 2 (`"), "{e}");
+        assert!(!FsPath::new(&path).exists(), "a refused set is not written");
+        run(&mut s, "script.saveActionSet", set(OWN));
+        let kept = std::fs::read_to_string(&path).unwrap();
+        assert!(kept.contains("glyph.newGlyph") && !kept.contains("document"), "{kept}");
+        std::fs::remove_file(&path).unwrap();
+    }
+}
+
+/// A list of documents to close is refused like one document, when any of them is not the active one.
+#[test]
+fn a_saved_action_set_refuses_a_list_of_other_documents() {
+    let world = World::new("set-list");
+    let mut s = world.open(as_it_is);
+    std::fs::create_dir_all(world.out()).unwrap();
+    let path = FsPath::new(&world.out()).join("closing.fcmacro").display().to_string();
+    let number = |at: usize| doc_ref::id_in(&world.refs[at]).unwrap();
+    for (ids, refused) in [(vec![number(OWN)], false), (vec![number(OWN), number(SECOND)], true)] {
+        let step = json!({"command": "file.close", "params": {"discard": ids}});
+        let r = s.execute("script.saveActionSet", &json!({"name": "closing", "path": path, "replace": true, "steps": [step]}));
+        assert_eq!(r.is_err(), refused, "{ids:?}: {r:?}");
+    }
+    let kept = std::fs::read_to_string(&path).unwrap();
+    assert!(kept.contains("file.close") && !kept.contains("discard"), "{kept}");
+}
+
 /// An action set is kept in a file, so its steps name the font, not its id in this session.
 #[test]
 fn a_saved_action_set_names_its_font() {

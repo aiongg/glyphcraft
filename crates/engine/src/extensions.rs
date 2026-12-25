@@ -769,11 +769,14 @@ pub(crate) fn names_another(command: &str, params: &Value, document: Option<u64>
     other("document", document) || other("project", project)
 }
 
-/// Where the parameters of `command` hold the steps it runs, as the keys that lead there.
-pub(crate) fn steps_at(command: &str) -> &'static [&'static str] {
+/// Where `params` of `command` hold the steps it runs or keeps, as the keys that lead there. An action set is given as its
+/// steps or as a macro.
+pub(crate) fn steps_at(command: &str, params: &Value) -> &'static [&'static str] {
     match command {
-        "command.batch" => &["steps"],
+        "command.batch" | "script.saveActionSet" => &["steps"],
         "script.run" => &["macro", "steps"],
+        "script.runActionSet" if params.get("set").is_some_and(Value::is_array) => &["set"],
+        "script.runActionSet" => &["set", "steps"],
         _ => &[],
     }
 }
@@ -781,7 +784,7 @@ pub(crate) fn steps_at(command: &str) -> &'static [&'static str] {
 /// The steps in `params` of `command` ([`steps_at`]) with the parameters each has without its session's, when that
 /// changes one.
 fn steps_without_session_params(command: &str, params: &Value, log: bool, depth: u32) -> Option<Value> {
-    let path = steps_at(command);
+    let path = steps_at(command, params);
     if path.is_empty() {
         return None;
     }
@@ -799,6 +802,51 @@ fn steps_without_session_params(command: &str, params: &Value, log: bool, depth:
     });
     let kept: Vec<Value> = kept.collect();
     changed.then_some(Value::Array(kept))
+}
+
+/// Takes the ids of this session ([`names_session_ids`]) out of `steps` that are kept in a file, also out of the batches
+/// and macros among them: they run on the font and project that are active then. A step for another document or project
+/// than the active ones is an error, which names the step. In macro text ([`crate::doc_ref::lasting`] takes the ids out of
+/// it) the steps are only looked at.
+pub(crate) fn settle_steps(steps: &mut [Value], document: Option<u64>, project: Option<u64>, depth: u32) -> std::result::Result<(), String> {
+    for (i, step) in steps.iter_mut().enumerate() {
+        let Some(command) = step.get("command").and_then(Value::as_str).map(str::to_string) else { continue };
+        let Some(params) = step.get_mut("params") else { continue };
+        settle_params(&command, params, document, project, depth).map_err(|e| format!("step {} (`{command}`): {e}", i + 1))?;
+    }
+    Ok(())
+}
+
+fn settle_params(command: &str, params: &mut Value, document: Option<u64>, project: Option<u64>, depth: u32) -> std::result::Result<(), String> {
+    let lists_another = ID_LISTS.iter().filter(|(c, _)| *c == command).any(|(_, key)| {
+        let active = if *key == "projects" { project } else { document };
+        let other = |id: &Value| id.is_number() && (active.is_none() || id.as_u64() != active);
+        params.get(*key).and_then(Value::as_array).is_some_and(|ids| ids.iter().any(other))
+    });
+    if lists_another || names_another(command, params, document, project) {
+        return Err("it is for a document or project that is not the active one, and its number means another one in another session".into());
+    }
+    if let Some(map) = params.as_object_mut() {
+        map.retain(|key, value| !names_session_ids(command, key, value));
+    }
+    if depth >= crate::MAX_DEPTH {
+        return Ok(());
+    }
+    if command == "script.runText" {
+        for (i, line) in params.get("text").and_then(Value::as_str).unwrap_or_default().lines().enumerate() {
+            for mut step in crate::macros::text::parse_line(line).unwrap_or_default() {
+                settle_params(&step.command, &mut step.params, document, project, depth + 1).map_err(|e| format!("line {}: {e}", i + 1))?;
+            }
+        }
+    }
+    let path = steps_at(command, params);
+    if path.is_empty() {
+        return Ok(());
+    }
+    match path.iter().try_fold(params, |at, key| at.get_mut(*key)).and_then(Value::as_array_mut) {
+        Some(steps) => settle_steps(steps, document, project, depth + 1),
+        None => Ok(()),
+    }
 }
 
 /// `params` without the ids of this session ([`names_session_ids`]), also in the steps of a batch or macro, without the
@@ -830,7 +878,7 @@ fn without_params<'a>(command: &str, params: &'a Value, log: bool, depth: u32) -
     }
     let mut kept = params.clone();
     if let Some(steps) = steps
-        && let Some(at) = steps_at(command).iter().try_fold(&mut kept, |at, key| at.get_mut(*key))
+        && let Some(at) = steps_at(command, params).iter().try_fold(&mut kept, |at, key| at.get_mut(*key))
     {
         *at = steps;
     }

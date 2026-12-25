@@ -95,7 +95,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save Action Set",
             ["Script"],
             None,
-            "{name: string, steps: [{command: id, params?: object}], title?: string, description?: string, args?: object, requires?: [module id], scope?: {glyphs?: \"shown\" | \"selection\" | \"category\" | \"font\", category?: string, layers?: \"active\" | \"visible\" | \"masters\"} (the letters and drawings the set runs on when a run names none), path?: path, replace?: bool} write the steps as a macro file: `path`, or `name`.fcmacro in the Macros folder. Every step's command and placeholder is checked first; an existing file is replaced only with replace: true → {path}",
+            "{name: string, steps: [{command: id, params?: object}], title?: string, description?: string, args?: object, requires?: [module id], scope?: {glyphs?: \"shown\" | \"selection\" | \"category\" | \"font\", category?: string, layers?: \"active\" | \"visible\" | \"masters\"} (the letters and drawings the set runs on when a run names none), path?: path, replace?: bool} write the steps as a macro file: `path`, or `name`.fcmacro in the Macros folder. Every step's command and placeholder is checked first; an existing file is replaced only with replace: true. A step that names the active document or project by its number is written without it; one for another is refused → {path}",
             always,
             save_action_set
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -591,7 +591,13 @@ fn save_in_folder(s: &mut Session, p: &Params, name: &str, m: &Macro, replace: b
 
 fn save_action_set(s: &mut Session, value: &Value) -> Result<Value> {
     // Another session gives the ids of the open fonts to other fonts.
-    let value = crate::doc_ref::lasting(s.documents(), "script.saveActionSet", value);
+    let mut settled = value.clone();
+    if let Some(steps) = settled.get_mut("steps").and_then(Value::as_array_mut) {
+        let (document, project) = (s.doc().ok().map(|d| d.id), s.active_project().map(|p| p.id));
+        crate::extensions::settle_steps(steps, document, project, 1)
+            .map_err(|e| Params::new("script.saveActionSet", value).map_or_else(|bad| bad, |p| p.bad(e)))?;
+    }
+    let value = crate::doc_ref::lasting(s.documents(), "script.saveActionSet", &settled);
     let p = Params::new("script.saveActionSet", &value)?;
     let name = p.str("name")?;
     check_name(&p, name)?;
