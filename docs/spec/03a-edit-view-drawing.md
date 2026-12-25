@@ -493,7 +493,8 @@ A per-node state whose effect depends on the neighbouring segments:
 
 - **Bounding box** (`view.showBoundingBox`, `Cmd+Alt+Shift+B`): shown for multi-node selections,
   eight knobs. Drag a knob: scale about the opposite knob; `Shift` proportional; `Alt` about the
-  box centre (`boundingBox.scaleKnobs`). Drag just outside the box: rotate about the opposite
+  box centre (`boundingBox.scaleKnobs`). `Cmd` on the knob of a side: skew, the opposite side stays,
+  with `Alt` the box centre (`boundingBox.skewSides`). Drag just outside the box: rotate about the opposite
   knob; `Alt` about the selection centre (`boundingBox.rotateOutside`).
 - **Rotate tool** (`rotate`, `R`) and **Scale tool** (`scale`, `S`): click sets the origin, drag
   transforms the selection. `Shift` = 90° steps (rotate) or proportional (scale).
