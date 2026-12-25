@@ -1,7 +1,7 @@
 //! Every direction between the format versions with every kind of value: it is there when the file is
 //! opened, or a line names it.
 
-use glyphcraft_model::{MetricValue, Path, SmartPole, UserData};
+use glyphcraft_model::{MetricValue, Path, Properties, SmartPole, UserData};
 
 use super::as_read::{replaced, v3_instance};
 use super::other_version::v2_instance;
@@ -88,6 +88,25 @@ fn first_instance(f: &Font) -> String {
 fn attrs(f: &Font) -> String {
     let a = &path(f).info.attrs;
     format!("hidden {} opacity {:?} mask {:?}", a.hidden, a.opacity, a.mask)
+}
+
+/// `properties` with one entry: `key` with its values as `(language, text)`.
+fn property(key: &str, values: &[(&str, &str)]) -> String {
+    let values: Vec<String> = values.iter().map(|(language, text)| format!("{{\nlanguage = {language};\nvalue = {text};\n}}")).collect();
+    format!("properties = (\n{{\nkey = {key};\nvalues = (\n{}\n);\n}}\n);", values.join(",\n"))
+}
+
+/// The languages and values of a property: `dflt Bar, DEU Schrift`.
+fn names(properties: &Properties, key: &str) -> String {
+    match properties.get(key).map(|p| &p.value) {
+        Some(PropertyValue::Localized(values)) => values.iter().map(|l| format!("{} {}", l.language, l.value)).collect::<Vec<_>>().join(", "),
+        Some(PropertyValue::Single(value)) => value.clone(),
+        None => "-".into(),
+    }
+}
+
+fn family_names(f: &Font) -> String {
+    format!("{} | {}", f.family_name, names(&f.info.properties, "familyNames"))
 }
 
 fn user_data(u: &UserData) -> String {
@@ -307,6 +326,25 @@ fn from_3_and_4() -> Vec<Kind> {
         "[10.0, 20.0]",
     );
     add(
+        "a name of the font in one language that is not the default",
+        shape("unitsPerEm", &format!("{}\nunitsPerEm", property("designers", &[("DEU", "Anna")]))),
+        no_edit,
+        |f| names(&f.info.properties, "designers"),
+        ("dflt Anna", &["property `designers`: languages other than the default (1)"]),
+        "DEU Anna",
+    );
+    add(
+        "a name of an instance in one language that is not the default",
+        v3_instance(&format!("name = Bold;\n{}", property("familyNames", &[("DEU", "Schrift")]))),
+        no_edit,
+        |f| {
+            let i = &f.instances[0];
+            format!("{} {}", names(&i.properties, "familyNames"), i.params.get("familyName").map(plain).unwrap_or_default())
+        },
+        ("- 'Schrift'", &["instance `Bold`: property `familyNames`: languages other than the default (1)"]),
+        "DEU Schrift ",
+    );
+    add(
         "a metric value without a metric",
         V3.to_string(),
         |f| Arc::make_mut(&mut f.masters)[0].metric_values.push(MetricValue { pos: 7.0, over: 0.0 }),
@@ -320,6 +358,7 @@ fn from_3_and_4() -> Vec<Kind> {
 fn from_3() -> Vec<Kind> {
     let glyph = |instead: &str| replaced(V3, "unicode = 65;", instead);
     let palette = "customParameters = (\n{\nname = \"Color Palettes\";\nvalue = (\n(\n(255,0,0,255),\n(51,255)\n)\n);\n}\n);\nfamilyName";
+    let family = |values: &[(&str, &str)]| replaced(V3, "unitsPerEm", &format!("{}\nunitsPerEm", property("familyNames", values)));
     let part = "partsSettings = (\n{\nbottomName = Low;\nbottomValue = 0;\nname = Width;\ntopValue = 100;\n}\n);\nunicode = 65;";
     vec![
         Kind {
@@ -356,6 +395,36 @@ fn from_3() -> Vec<Kind> {
             edit: no_edit,
             seen: |f| f.glyph("A").unwrap().info.parts[0].bottom_name.clone().unwrap_or_default(),
             to: [("Low", &[]), ("Low", &["the names of a smart glyph's lowest and highest values: version 4 files have no place"])],
+        },
+        Kind {
+            what: "a family name the font information replaces",
+            from: 3,
+            text: family(&[("dflt", "Bar"), ("DEU", "Schrift")]),
+            edit: no_edit,
+            seen: family_names,
+            to: [
+                ("Test Sans | -", &["property `familyNames` (no key in format version 2)"]),
+                ("Bar | dflt Bar, DEU Schrift", &["the family name `Test Sans`, which the familyNames field replaces with `Bar`"]),
+            ],
+        },
+        Kind {
+            what: "a family name replaced in English, after another language",
+            from: 3,
+            text: family(&[("DEU", "Schrift"), ("ENG", "Bar")]),
+            edit: no_edit,
+            seen: family_names,
+            to: [
+                ("Test Sans | -", &["property `familyNames` (no key in format version 2)"]),
+                ("Bar | DEU Schrift, ENG Bar", &["the family name `Test Sans`, which the familyNames field replaces with `Bar`"]),
+            ],
+        },
+        Kind {
+            what: "a family name in one other language",
+            from: 3,
+            text: family(&[("DEU", "Schrift")]),
+            edit: no_edit,
+            seen: family_names,
+            to: [("Test Sans | -", &["property `familyNames` (no key in format version 2)"]), ("Test Sans | dflt Test Sans, DEU Schrift", &[])],
         },
         Kind {
             what: "an anchor's user data",

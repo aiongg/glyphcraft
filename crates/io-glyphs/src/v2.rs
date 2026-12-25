@@ -316,6 +316,15 @@ pub(crate) fn palettes_v2(v: &Value) -> Option<Value> {
     changed.then(|| list(palettes))
 }
 
+/// How many of a property's values are for a language version 2 cannot state: it has the default one
+/// alone, which takes the first value where no other is the default.
+fn other_languages(p: &glyphcraft_model::Property) -> usize {
+    match &p.value {
+        glyphcraft_model::PropertyValue::Single(_) => 0,
+        glyphcraft_model::PropertyValue::Localized(values) => values.iter().filter(|l| l.language != glyphcraft_model::DEFAULT_LANGUAGE).count(),
+    }
+}
+
 /// The font's properties version 2 cannot hold, one line each: those without a key or
 /// parameter, other languages than the default, and those whose parameter the font already has.
 pub(crate) fn property_losses(font: &Font) -> Vec<String> {
@@ -335,10 +344,9 @@ pub(crate) fn property_losses(font: &Font) -> Vec<String> {
             out.push(format!("property `{}` (the `{n}` parameter is already set)", p.key));
             continue;
         }
-        if let glyphcraft_model::PropertyValue::Localized(values) = &p.value
-            && values.len() > 1
-        {
-            out.push(format!("property `{}`: languages other than the default ({})", p.key, values.len() - 1));
+        let others = other_languages(p);
+        if others > 0 {
+            out.push(format!("property `{}`: languages other than the default ({others})", p.key));
         }
     }
     out
@@ -1349,10 +1357,9 @@ pub(crate) fn instance_property_losses(font: &Font) -> Vec<String> {
             out.push(format!("instance `{}`: property `{}` (no parameter in format version 2)", i.name, p.key));
         }
         for p in i.properties.0.iter().filter(|p| !properties.0.iter().any(|q| q.key == p.key)) {
-            if let glyphcraft_model::PropertyValue::Localized(values) = &p.value
-                && values.len() > 1
-            {
-                out.push(format!("instance `{}`: property `{}`: languages other than the default ({})", i.name, p.key, values.len() - 1));
+            let others = other_languages(p);
+            if others > 0 {
+                out.push(format!("instance `{}`: property `{}`: languages other than the default ({others})", i.name, p.key));
             }
         }
     }
