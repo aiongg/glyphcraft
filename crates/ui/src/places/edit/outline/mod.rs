@@ -281,6 +281,24 @@ impl Outline {
         }
     }
 
+    /// The second click of two ends while the letter that the first one selected is on its way. Its press may have been the drawing's,
+    /// of the letter before, and then the canvas does not hear of this end ([`Outline::press`]).
+    fn open_on_its_way(&mut self, ui: &Ui, up: Pos2, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let twice = ui.input(|i| i.pointer.button_double_clicked(PointerButton::Primary) && i.modifiers.is_none());
+        let selects = is_select(cx.old_window().view.tool);
+        if !twice || !selects || canvas.is_alone() || canvas.has_part() || canvas.is_covered(up) || !canvas.eye.paper.contains(up) {
+            return;
+        }
+        let Some(held) = canvas.held_spot().filter(|held| self.came == Some(*held)) else { return };
+        let on_paper = ui.ctx().layer_id_at(up).is_none_or(|layer| layer.order == Order::Background);
+        if on_paper && canvas.hit(up).is_some_and(|hit| spot_at(&hit, canvas, true) == Some(held)) {
+            self.came = None;
+            drop_inside(cx);
+            canvas.go_alone(cx);
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// Offers a drawing at a weight between two drawings, under the letter one tried to draw there.
     fn offer_drawing(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let here = self.tried.as_ref().is_some_and(|(glyph, weight)| *glyph == cx.glyph && *weight == cx.view.key());
@@ -438,6 +456,9 @@ impl Tool for Outline {
             }
         });
         if !self.ready {
+            if let Some(up) = up {
+                self.open_on_its_way(ui, up, canvas, cx);
+            }
             self.offer_drawing(ui, canvas, cx);
             return;
         }

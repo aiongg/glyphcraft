@@ -135,6 +135,28 @@ fn both_clicks_in_one_pass_open_another_glyph() {
     assert_eq!((held(&t).as_str(), is_alone(&t), written(&t).as_str()), ("o", true, "no"));
 }
 
+/// The glyph that the first click selects is not open in the next pass, wherever the passes part the two clicks, in its black and
+/// in its white.
+#[test]
+fn two_clicks_open_another_glyph_however_the_passes_part_them() {
+    for (text, name, x) in [("no", "o", 700.0), ("nH", "H", 480.0 + 45.0)] {
+        for parts in 0..8_u8 {
+            let mut t = lines(text, "n");
+            let pos = on_screen(&t, x, 250.0);
+            t.frame_with(vec![Event::PointerMoved(pos)]);
+            let mut pass = Vec::new();
+            for nth in 0..4_u8 {
+                pass.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed: nth % 2 == 0, modifiers: Modifiers::NONE });
+                if nth == 3 || parts & (1 << nth) != 0 {
+                    t.frame_with(std::mem::take(&mut pass));
+                }
+            }
+            t.frames(6);
+            assert_eq!((held(&t).as_str(), is_alone(&t), written(&t).as_str()), (name, true, text), "parted {parts:03b}");
+        }
+    }
+}
+
 /// The second click opens the glyph that the first one selected, whatever node lies there, and changes none.
 #[test]
 fn a_double_click_on_a_node_of_another_glyph_opens_it_and_leaves_the_node() {
