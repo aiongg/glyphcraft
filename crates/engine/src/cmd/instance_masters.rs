@@ -417,19 +417,25 @@ struct Imported {
     far: Vec<String>,
 }
 
-/// What to tell of a master that its class puts at `at` on the axis `i` of `font`, an axis without a map: that it is further from the
-/// masters than those are apart, or from a single one that stands at no weight or width there is.
+/// What to tell of a master that its class puts at `at` on the weight or width axis `i` of `font`, an axis without a map: that it is
+/// further from the masters than those are apart. Nothing where the masters themselves stand at classes. Weights that all lie
+/// below 300 may be the widths of stems.
 fn far_away(font: &Font, i: usize, at: f64) -> Option<String> {
     let axis = font.axes.get(i)?;
+    let (usual, least_high) = match axis.tag.as_str() {
+        "wght" => (100.0..=1000.0, 300.0),
+        "wdth" => (50.0..=200.0, 50.0),
+        _ => return None,
+    };
     let mapped = mapping_parameter(font, &axis.tag).is_some_and(|pairs| !pairs.is_empty()) || uses_axis_locations(font);
     if mapped || !mapping(font, i).is_identity() {
         return None;
     }
     let places = || font.masters.iter().map(|m| m.location.design(&font.axes, i));
     let (low, high) = (places().fold(f64::INFINITY, f64::min), places().fold(f64::NEG_INFINITY, f64::max));
-    let usual = if axis.tag == "wght" { 100.0..=1000.0 } else { 50.0..=200.0 };
     let beyond = (low - at).max(at - high);
-    if beyond <= high - low || beyond <= 0.0 || (low == high && usual.contains(&low)) {
+    let classes = usual.contains(&low) && usual.contains(&high) && high >= least_high;
+    if classes || beyond <= high - low || beyond <= 0.0 {
         return None;
     }
     let others = if low == high { format!("master at {low}") } else { format!("masters at {low} to {high}") };

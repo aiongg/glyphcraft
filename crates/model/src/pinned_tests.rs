@@ -134,7 +134,8 @@ fn what_a_component_reads_is_counted() {
     assert!(more >= spent + 100 * 500, "{more} after {spent}");
 }
 
-/// A glyph drawn from some of its layers only would have another shape, so it is not drawn.
+/// A glyph drawn from some of its layers only would have another shape, so an export says why it cannot draw the component at its
+/// location, and an outline has it as it is without one.
 #[test]
 fn a_glyph_with_more_locations_than_are_read_is_refused() {
     let mut font = font();
@@ -152,7 +153,7 @@ fn a_glyph_with_more_locations_than_are_read_is_refused() {
         l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 100.0 + 2.0 * at, 50.0))];
         g.layers.push(l);
         drop(g);
-        font.component_outline_counted(&c, "m01").0.map(|o| o.bounding_box().width()).map_err(|e| e.to_string())
+        component_paths(&font, &c, "m01").map(|paths| paths[0].to_bez().unwrap().bounding_box().width())
     };
     // The two masters and these are the most that are read; one at a master's place adds none.
     for i in 1..MAX_LOCATION_SOURCES - 1 {
@@ -161,4 +162,5 @@ fn a_glyph_with_more_locations_than_are_read_is_refused() {
     assert!(add(100.0).is_ok());
     let refused = add(99.0).unwrap_err();
     assert!(refused.contains("more than 64 locations"), "{refused}");
+    assert_eq!(font.component_outline(&c, "m01").unwrap().bounding_box().width(), 100.0);
 }

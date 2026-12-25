@@ -443,10 +443,9 @@ fn the_ids_of_a_layer_are_in_no_file_and_no_part_of_what_it_says() {
     ];
     layer.info.guides = vec![Guide::default()];
     layer.info.hints = vec![Hint::new(Family::Glyphs, plist::Value::String("hint".into()))];
-    let mut font = Font::new("Ids");
     let mut glyph = Glyph::new("A");
     glyph.layers = vec![layer];
-    font.glyphs.push(glyph);
+    let mut font = Font { glyphs: GlyphTable::from_glyphs(vec![Arc::new(glyph)]), ..Font::new("Ids") };
     let bare = font.clone();
     Ids::of_opened(&mut font, false);
     let (with, without) = (&font.glyphs[0].layers[0], &bare.glyphs[0].layers[0]);
