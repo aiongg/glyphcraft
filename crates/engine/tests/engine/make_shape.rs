@@ -480,9 +480,11 @@ fn every_drawing_becomes_a_shape_and_the_glyph_stays_as_it_was() {
 
         // One step, which goes back and forth, and a file that keeps it.
         assert_eq!(s.doc().unwrap().history.undo.len(), steps + 1, "{what}");
-        let (after, looks) = (snapshot(&s)["fonts"].clone(), outlines(&s, "l"));
+        let looks = outlines(&s, "l");
         let path = temp_dir("make-shape").join(format!("{}.glyphs", what.replace(' ', "-"))).to_string_lossy().into_owned();
         run(&mut s, "file.saveAs", json!({"path": path}));
+        // The font knows the format of its file from here on, so what Redo brings back is taken after saving.
+        let after = snapshot(&s)["fonts"].clone();
         let mut opened = Session::new();
         run(&mut opened, "file.open", json!({"path": path}));
         assert_eq!(outlines(&opened, "l"), looks, "{what}, opened");
