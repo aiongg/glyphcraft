@@ -271,19 +271,20 @@ fn fea_axis(axis: &Axis) -> Result<fontdrasil::types::Axis, String> {
     })
 }
 
-/// `x` through the piecewise linear map `points` (sorted by input), held flat past the ends.
+/// `x` through the piecewise linear map `points` (sorted by input), shifted by the nearest end's offset past the ends, as
+/// fontTools' `piecewiseLinearMap` and fontdrasil's converters do.
 fn piecewise(points: &[(f64, f64)], x: f64) -> f64 {
     let mut previous: Option<(f64, f64)> = None;
     for &(px, py) in points {
         if x <= px {
             return match previous {
                 Some((qx, qy)) if px > qx => qy + (py - qy) * (x - qx) / (px - qx),
-                _ => py,
+                _ => py + (x - px),
             };
         }
         previous = Some((px, py));
     }
-    previous.map_or(x, |(_, y)| y)
+    previous.map_or(x, |(px, py)| py + (x - px))
 }
 
 /// `location` with every axis of `tags` listed, in `tags` order.
