@@ -544,7 +544,7 @@ pub fn shift_as(font: &Font, links: &Links, weight: &Weight, typed: &str, name: 
 pub fn shift_steps(font: &Font, links: &Links, weight: &Weight, typed: &str, name: &str, side: Side, delta: f64, steps: &mut Vec<Value>) {
     let own = moved(font, weight, typed, name).unwrap_or_default();
     // The key a drawing goes by, where a difference can be added to it.
-    let theirs = |id: &str| {
+    let theirs = |id: &str| -> Option<Link> {
         let glyph = font.glyph(name)?;
         let drawing = layer(glyph, id).filter(|layer| !derives_metrics(font, layer))?;
         link_of(font, glyph, drawing, Some(side)).filter(|link| !link.scaled)
