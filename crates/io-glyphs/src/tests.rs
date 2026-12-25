@@ -6,6 +6,7 @@ mod other_version;
 mod package_files;
 mod read_back;
 mod unread_items;
+mod version_change;
 
 const V3: &str = "{
 .appVersion = \"3343\";

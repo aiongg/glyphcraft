@@ -271,6 +271,57 @@ also be an alternate).
 | Placed image | layer `backgroundImage {imagePath, imageURL, pos, scale, angle, slant, crop [x, y, w, h], alpha, locked}`, `[4]` `attr`; `[4]` images may also be shapes `[2: transform, crop as strings]` | `<image fileName xScale xyScale yxScale yScale xOffset yOffset color>`; the file must be a PNG inside `images/` | Reference by relative path (any image type the reference can draw) versus an embedded PNG. UFO has no crop, alpha or lock, and one image per GLIF. `imageURL` is an application bookmark and is only written by the application itself. |
 | Image store | none (external files) | `images/` directory, flat, PNG only | |
 
+### 2.16 Saving in another format version
+
+A `.glyphs` file or package saved in another version than it was read in holds every value, or the save report
+names it. The code is in `crates/io-glyphs/src`. Nothing here runs when the version stays the same.
+
+**What is converted** (`convert.rs`, on every write whose kept values are in another version than the file; the document
+records that version, natively as `glyphsKeptVersion`):
+
+| Value | Version 2 | Version 3 | Version 4 |
+|---|---|---|---|
+| Hints | points as `"{0, 1}"`, side bearings as `"{lsb}"` | lists, `lsb` | as 3 |
+| Weight and width classes | names | numbers | numbers |
+| Instance off | `active = 0` or `exports = 0` | `exports = 0` | as 3 |
+| Metric without a value (9223372036854775808) | on the metric's key | as `pos` | as 3 |
+| Axis values | six slots (`weightValue`, …) | `axesValues` | as 3 |
+| Smart-glyph poles | user data `PartSelection` | `partSelection` | as 3 |
+| `Color Palettes` | lists of `"r,g,b,a"` strings | lists of numbers, 0 to 255 | dictionary, numbers from 0 to 1 |
+| Places of shapes in hints, guide links, stored selections | paths come before components | one list | one list |
+
+A slot beyond the font's axes is no axis value: it is kept as it was read and named. Poles or palettes that cannot be read
+stay in the older form and are named. A color in a palette is rounded to 8 bits below version 4 and named, except one that is
+such a step written with three decimals (`0.502`).
+
+**What is checked.** The document is written, read again and compared (`read_back.rs`), 200 glyphs at a time, and
+every difference is a line. The cost is one write and one read of the file; the save can be cancelled between the parts, before
+anything is on disk. A glyph that the new file would not give back is named.
+
+**What the comparison cannot see:**
+
+- Values the reader kept without reading them, and keys it does not know: each is named (`unread.rs`).
+- Keys a version lacks and this app writes and reads all the same (`version_keys.rs`, from the format documents' schemas). Other apps may
+  not read them:
+
+| Version | Object | Keys |
+|---|---|---|
+| 2 | font | `note`, `fontType`, `previewRemoveOverlap`, `snapToObjects` |
+| 2 | master | `properties` |
+| 2 | instance | `type`, `visible` |
+| 2 | path | `locked` |
+| 2 | component | `masterId`, `orientation` |
+| 2 | anchor | `locked`, `orientation`, `userData` |
+| 3 | `attr` of a path or component | `opacity`, `hidden` |
+| 4 | item of `partsSettings` | `bottomName`, `topName` |
+
+A value that states what the version assumes without it (`locked = 0`, an instance's `visible = 1`, `orientation = left`,
+`opacity = 1`) gives no line. Nor does an instance's `id`, which only version 4 has and nobody sets by hand.
+
+**Same data, other behavior.** Two things follow the rule of the file's version and are not named, because the data is the same in every
+version: a guide that refers to both side bearings when the width is edited later, and the contour order of smart components inside
+smart components.
+
 ## 3. Concepts that exist in only one format
 
 What a lossless superset has to hold, and where each item travels when written to the other family.

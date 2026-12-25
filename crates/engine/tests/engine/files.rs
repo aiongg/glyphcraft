@@ -1345,6 +1345,37 @@ fn a_version_set_in_the_font_settings_converts_after_a_native_save_too() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The save in another version that does not come to its end: cancelled while the new file is checked, or refused by
+/// the disk after that.
+#[test]
+fn a_save_in_another_version_that_stops_leaves_the_file_and_the_document_as_they_were() {
+    use glyphcraft_engine::{EngineError, io, work};
+    let dir = temp("version-stops");
+    let path = dir.join("Test.glyphs");
+    let text = v3_with_hint_and_background();
+    std::fs::write(&path, &text).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let before = s.font().unwrap().clone();
+
+    let mut font = before.clone();
+    font.source.set_glyphs_version(2);
+    let token = work::Token::new();
+    token.cancel();
+    let cancelled = work::with(token, None, || io::save(&font, &path, io::SaveFormat::Glyphs).map(|_| ()));
+    assert!(matches!(cancelled, Err(EngineError::Cancelled)), "{cancelled:?}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+
+    // No file system here takes a name this long.
+    let long = dir.join(format!("{}.glyphs", "x".repeat(300)));
+    assert!(s.execute("file.saveAs", &json!({ "path": long, "version": 2 })).is_err());
+    assert_eq!(*s.font().unwrap(), before);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing is left beside the file");
+    run(&mut s, "file.save", json!({}));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "the document is still a version 3 file");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn contextual_kerning_is_reported_going_from_version_4_to_3() {
     let dir = temp("version4");
