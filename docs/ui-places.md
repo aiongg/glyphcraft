@@ -358,8 +358,9 @@ the ranking by speakers are the owner's decision; keep them.
   already choose another letter.
 - **The dialogs** (`glyphs/dialog.rs`): Add Glyphs, New Smart Set and Rename Glyphs. One is open at a time (`Glyphs::open`).
   Its body may run twice in a pass, so it gives back what was pressed and changes nothing itself. A set or new names wait
-  for the engine's answer: the dialog closes with it, or says why not. `{"add": true}`, `"languages"` or `"sets"` opens Add
-  Glyphs from another place.
+  for the engine's answer: the dialog closes with it, or says why not. `{"add": true}`, `"languages"`, `"sets"` or `"font"` (with a
+  file at `path`) opens Add Glyphs from another place. From Font (`glyphs/add/from_font.rs`) compares the fonts on a thread of
+  its own and takes the glyphs with `document.takeFrom`.
 - **Rules** (`glyphs/rules.rs`) are the engine's `RuleTree` and make a set of one's own that fills itself. Empty, Changed
   since and Width have no property of the engine and are kept as rules in its rule language. Empty means still to be drawn:
   it leaves out what is meant to be blank (`isBlank` there, `glyphdata::is_blank` for a character), as Checks and Export do.
