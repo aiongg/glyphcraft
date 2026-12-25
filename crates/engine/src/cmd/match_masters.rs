@@ -351,7 +351,7 @@ fn direction(path: &Path) -> Option<bool> {
 
 /// The new shapes of `target` matched to `base`, `None` when they already follow it, or why it
 /// cannot be matched.
-fn match_layer(base: &Layer, target: &Layer) -> Op<Option<Vec<Shape>>> {
+pub(super) fn match_layer(base: &Layer, target: &Layer) -> std::result::Result<Option<Vec<Shape>>, String> {
     let (rs, ts): (Vec<&Shape>, Vec<&Shape>) = (outline(base).collect(), outline(target).collect());
     if rs.iter().chain(&ts).any(|s| matches!(s, Shape::Raw(_))) {
         return Err("holds a shape that cannot be read (a shape group or a path with unsupported nodes)".into());
