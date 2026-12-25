@@ -1,7 +1,7 @@
 //! Image and gradient-knob gestures before the toolbox ([`crate::handles`]).
 
 use glyphcraft_geom::Point;
-use glyphcraft_model::plist::parse_value;
+use glyphcraft_model::plist::openstep::parse_value;
 use glyphcraft_model::{Family, Font, Gradient, GradientKind, Hint, Ids, Image, Layer, Path, Shape, ShapeId, Transform};
 use serde_json::json;
 

@@ -180,7 +180,7 @@ fn numbered(hints: &[Hint]) -> impl Iterator<Item = (usize, &Hint)> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 mod tests {
-    use glyphcraft_model::plist::parse_value;
+    use glyphcraft_model::plist::openstep::parse_value;
     use glyphcraft_model::{Annotation, Background, Component, Extra, Family, Font, Ids, Node, NodeKind, Path};
 
     use super::*;
