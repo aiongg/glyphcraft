@@ -6,15 +6,16 @@
 //! - `userData`: a dictionary.
 //! - `settings` (version 3 and later; top-level keys in version 2).
 //!
-//! A list or dictionary becomes model fields only when all of it reads cleanly and the writer
-//! would spell it the same way; otherwise it stays in `Extra` as written. Empty containers stay in
+//! A list item or a dictionary becomes a model field only when all of it reads cleanly; a list's
+//! other items are kept beside those ([`crate::unread`]), and a dictionary stays in `Extra` as
+//! written. Empty containers stay in
 //! `Extra` too, since the model does not tell an empty one from none.
 
 use glyphcraft_model::{Localized, Param, Params, Properties, Property, PropertyValue, Settings, UserData};
 use glyphcraft_plist::openstep::canonical_number;
 use glyphcraft_plist::{Dict, Str, Value};
 
-use crate::{Result, as_bool01, finish, int, into_extra, list, num, string, take};
+use crate::{Result, as_bool01, finish, int, into_extra, list, num, string, take, unread};
 
 /// A dictionary's entries as model `Extra`, or `None` if `v` is not a dictionary.
 fn dict(v: &Value) -> Option<Dict> {
@@ -92,19 +93,9 @@ fn read_param(v: &Value) -> Option<Param> {
     Some(Param { name, value, disabled, extra: into_extra(d) })
 }
 
-/// `customParameters`, when every entry reads as a parameter.
+/// The entries of `customParameters` that read as a parameter.
 pub(crate) fn take_params(d: &mut Dict) -> Params {
-    let Some(Value::Array(a)) = d.get("customParameters") else { return Params::default() };
-    if a.items.is_empty() {
-        return Params::default();
-    }
-    match a.items.iter().map(read_param).collect::<Option<Vec<_>>>() {
-        Some(p) => {
-            take(d, "customParameters");
-            Params(p)
-        }
-        None => Params::default(),
-    }
+    Params(unread::take_items(d, "customParameters", false, |v| read_param(v).map(|p| (p, true))))
 }
 
 pub(crate) fn write_param(p: &Param) -> Value {
@@ -162,19 +153,9 @@ fn read_property(v: &Value) -> Option<Property> {
     Some(Property { key, value, extra: into_extra(d) })
 }
 
-/// `properties`, when every entry reads as a property.
+/// The entries of `properties` that read as a property.
 pub(crate) fn take_properties(d: &mut Dict) -> Properties {
-    let Some(Value::Array(a)) = d.get("properties") else { return Properties::default() };
-    if a.items.is_empty() {
-        return Properties::default();
-    }
-    match a.items.iter().map(read_property).collect::<Option<Vec<_>>>() {
-        Some(p) => {
-            take(d, "properties");
-            Properties(p)
-        }
-        None => Properties::default(),
-    }
+    Properties(unread::take_items(d, "properties", false, |v| read_property(v).map(|p| (p, true))))
 }
 
 pub(crate) fn write_localized(l: &Localized) -> Value {
