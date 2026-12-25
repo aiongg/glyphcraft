@@ -1106,12 +1106,7 @@ mod module_checks {
                 if scopes.is_some_and(|s| !s.contains(&row_scope(manifest.scope))) {
                     continue;
                 }
-                let by_default = profile.checks.iter().any(|c| match manifest.scope {
-                    Scope::Layer => c.scope == CheckScope::Layer,
-                    Scope::Source => c.scope.row_scope() == CheckScope::Layer.row_scope(),
-                    Scope::Binary => c.scope == CheckScope::Binary,
-                    Scope::Family => c.scope == CheckScope::Family,
-                });
+                let by_default = profile.checks.iter().any(|c| c.scope.row_scope() == row_scope(manifest.scope));
                 let own = format!("{MODULE_CHECK_PREFIX}{}.", manifest.id);
                 let wanted = if manifest.checks.is_empty() {
                     // The names are not known before the module runs.

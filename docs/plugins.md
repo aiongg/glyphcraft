@@ -271,7 +271,7 @@ must fit in half of the module's memory; past a limit the module fails.
 
 A check returns at most 10,000 findings per call. Turned-on check modules run in `audit.run`
 next to the built-in checks of their scope, under any profile that has checks of that scope
-(layer checks for `layer`). An audit profile can leave a module check out (`exclude`), run it
+(a `layer` or `source` module: any check of the source; `binary` and `family`: the same). An audit profile can leave a module check out (`exclude`), run it
 whatever its other checks are (`checks`) and change its severity (`overrides`), by its id or a
 `check.plugin.…*` pattern (`overrides` takes ids only). Their results are in the group `plugin`
 and have no automatic fix. A check module that fails is listed
