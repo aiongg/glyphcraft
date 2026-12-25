@@ -75,16 +75,26 @@ pub fn selectable_kind(kind: AttachmentKind) -> bool {
 
 /// Whether every path the attachment `hint` sits on can be selected in `scene` (path focus).
 pub fn host_editable(scene: &Scene, hint: &Hint) -> bool {
+    hosts(hint).into_iter().flatten().all(|shape| scene.shape_editable(shape))
+}
+
+/// Whether a path the attachment `hint` sits on is locked.
+pub fn on_locked_path(scene: &Scene, hint: &Hint) -> bool {
+    hosts(hint).into_iter().flatten().any(|shape| scene.shape_locked(shape))
+}
+
+/// The shapes the attachment `hint` sits on: two for a corner where two paths cross, none for another hint.
+fn hosts(hint: &Hint) -> [Option<usize>; 2] {
     if let Ok(Some(corner)) = corner_hint(hint) {
         return match corner.target {
-            CornerTarget::Node { shape, .. } => scene.shape_editable(shape),
-            CornerTarget::Intersection { shape, other_shape, .. } => scene.shape_editable(shape) && scene.shape_editable(other_shape),
+            CornerTarget::Node { shape, .. } => [Some(shape), None],
+            CornerTarget::Intersection { shape, other_shape, .. } => [Some(shape), Some(other_shape)],
         };
     }
     match attachment(hint) {
-        Ok(Some(Attachment::Cap(c))) => scene.shape_editable(c.shape),
-        Ok(Some(Attachment::Segment(s) | Attachment::Brush(s))) => scene.shape_editable(s.shape),
-        _ => true,
+        Ok(Some(Attachment::Cap(c))) => [Some(c.shape), None],
+        Ok(Some(Attachment::Segment(s) | Attachment::Brush(s))) => [Some(s.shape), None],
+        _ => [None, None],
     }
 }
 
@@ -293,13 +303,16 @@ fn append(
 }
 
 /// The selectable attachment of `scene` whose own outline passes nearest `pos`, within `tol`
-/// font units: its hint index, the distance and the nearest point.
-pub fn nearest(scene: &Scene, pos: Point, tol: f64) -> Option<(usize, f64, Point)> {
+/// font units: its hint index, the distance and the nearest point. `free` leaves out those on a locked path.
+pub fn nearest(scene: &Scene, pos: Point, tol: f64, free: bool) -> Option<(usize, f64, Point)> {
     if !finite(pos) || tol.is_nan() {
         return None;
     }
     let mut best: Option<(usize, f64, Point)> = None;
     for m in scene.attachments.iter().filter(|m| selectable_kind(m.kind) && scene.shape_editable(m.shape)) {
+        if free && scene.item_locked(&Item::Hint(m.hint)) {
+            continue;
+        }
         for seg in m.outline.segments() {
             if !seg.bounding_box().inflate(tol, tol).contains(pos) {
                 continue;
