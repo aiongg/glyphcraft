@@ -958,7 +958,7 @@
 "fontView.openGlyphMenu" = "Opens Font View's context menu for some glyphs."
 "fontView.showTags" = "Shows the sidebar, where you can edit the tags of the selected glyphs."
 "window.closePrompt" = "Answers the question about unsaved changes: save, don't save or cancel."
-"window.fileQuestion" = "Answers the question asked before saving with data left out, before going on without typed text that can't be kept, or before opening a font collection."
+"window.fileQuestion" = "Answers the question asked before saving with data left out, before going on without typed text or unsaved scripts that can't be kept, or before opening a font collection."
 "file.openReport" = "Lists what could not be read, or was left out, when the current document was opened."
 "file.exportResults" = "Shows what the last export reported and takes you to the item behind a row."
 "file.showInFinder" = "Shows a file in your system's file manager."

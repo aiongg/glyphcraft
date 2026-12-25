@@ -258,7 +258,8 @@ one comes back to the window.
   - The panel Scripts shows the one editor of the Macro Panel wherever it stands, so no place gives its texts:
     `app/script_texts.rs` has them, and `user_store` puts those the scripts folder lacks into the part `edit.scripts`.
   - A part that is too large costs only itself. Marks drop the oldest, lists of texts leave out what does not fit, and
-    of anything else the last value that fitted stays. The window says so once, until all of it fits again.
+    of anything else the last value that fitted stays. The window says so once, until all of it fits again. Quit names the
+    unsaved scripts that are left out, each time (`app/close.rs`).
   - When both sides of the window have the part, the rule says what is kept: marks and texts are joined, lists of
     entries by name (`Rule::Each`) follow the side that changed the entry last, and of anything else the side that changed
     it last counts. A place that is made later, on either side, is handed the work as it is then. `work` gives only what
