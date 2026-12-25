@@ -288,7 +288,9 @@ fn name_in_script(docs: &[DocState], value: &mut Value, depth: u32, nested: u32)
 }
 
 /// Macro text with the fonts named in the steps its lines give, however a line quotes them. Every line stays one line, since
-/// a run counts them. A line that cannot be read runs nothing; the references in it are made to name no font.
+/// a run counts them. What else of a step means nothing in another session is left out, as from a batch
+/// ([`crate::extensions::without_session_params`]). A line that cannot be read runs nothing; the references written out in
+/// it are made to name no font.
 fn named_in_text(docs: &[DocState], text: &str, depth: u32) -> String {
     let read = text.len() <= MAX_MACRO_BYTES && depth < crate::MAX_DEPTH;
     let mut out = String::with_capacity(text.len());
@@ -300,6 +302,14 @@ fn named_in_text(docs: &[DocState], text: &str, depth: u32) -> String {
                 let mut named = steps.clone();
                 for step in &mut named {
                     name_fonts(docs, &step.command, &mut step.params, depth + 1);
+                    // The steps of a batch lose the ids given as numbers where the recording and the log are written.
+                    let clean = match crate::extensions::without_session_params(&step.command, &step.params) {
+                        Cow::Owned(clean) => Some(clean),
+                        Cow::Borrowed(_) => None,
+                    };
+                    if let Some(clean) = clean {
+                        step.params = clean;
+                    }
                 }
                 match named.as_slice() {
                     same if same == steps.as_slice() => out.push_str(line),
@@ -497,6 +507,10 @@ mod tests {
                 assert_eq!(parse_line(kept).unwrap(), wanted, "{line}\n{kept}");
             }
         }
+        // An id given as a number is left out, as in a batch: the step was for the active font.
+        let numbered = json!({"text": format!("font.features.setCode name=liga document={id}\nfile.save {{\"document\":{id}}}")});
+        let kept = lasting(s.documents(), "script.runText", &numbered).into_owned();
+        assert_eq!(kept, json!({"text": "font.features.setCode {\"name\":\"liga\"}\nfile.save"}));
         for unread in ["path.assignBackground font='REF", r#"path.assignBackground {"font": "REF""#] {
             let text = json!({ "text": unread.replace("REF", &of(id)) });
             let kept = lasting(s.documents(), "script.runText", &text).into_owned();
