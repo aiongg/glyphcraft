@@ -19,7 +19,7 @@
 //! poles left in version 2's user data for their spelling become a field ([`crate::layer::convert_poles`]).
 //!
 //! Below version 4 a file can state the family name twice, as `familyName` and among its `familyNames`;
-//! a version 4 document gets the one its exports have ([`crate::join_family_names`]).
+//! version 4 has one ([`crate::join_family_names`]).
 //!
 //! What the reader kept without reading it cannot be rewritten: [`convert`] names each such value.
 
@@ -92,9 +92,7 @@ pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
     if from < to {
         out.extend(crate::palettes::to_newer(font, to));
     }
-    if from < 4 && to >= 4 {
-        out.extend(crate::join_family_names(font));
-    }
+    out.extend(crate::join_family_names(font, from, to));
     let rule = Rule { hints: (from == 2) != (to == 2), raw: from == 2 || to == 2 || from > to, to };
     let mut hints = 0usize;
     for i in 0..font.glyphs.len() {
