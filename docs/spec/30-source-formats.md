@@ -290,17 +290,34 @@ records that version, natively as `glyphsKeptVersion`):
 | Smart-glyph poles | user data `PartSelection` | `partSelection` | as 3 |
 | `Color Palettes` | lists of `"r,g,b,a"` strings | lists of numbers, 0 to 255 | dictionary, numbers from 0 to 1 |
 | Places of shapes in hints, guide links, stored selections | paths come before components | one list | one list |
-| Family name | `familyName` | `familyName`, and `familyNames` among the properties, which the export of a static instance takes first | `familyNames` alone |
 
 A slot beyond the font's axes is no axis value: it is kept as it was read and named. Poles or palettes that cannot be read
 stay in the older form and are named. Colors are rounded to 8 bits below version 4 and named, except one that is
 such a step written with fewer digits (`0.502`, `0.50196`).
 
-The default value of a name is the one for `dflt`, else `default`, else `ENG`. Where a version 3 file states two family names, the
-version 4 file has the default value of `familyNames`, which the export of a static instance takes, and the other is named. Out of version 4 the font's
-family name replaces that value. An instance's name and its `styleNames` go by the same default value. Other languages stay, and where there are
-others alone the name is added as the default one. Version 2 has a place for one value of a name: every other value is named, and also a single one
-for another language, which is written as the default.
+**Names** (`names.rs`). The default value of a name is the last one for `dflt`, else for `default`, else for `ENG`; an empty one states
+nothing. The export of a static instance takes the default value of the property where one is stated, else the field. An instance
+without either has its master's name.
+
+| Version | Family | Instance |
+|---|---|---|
+| 2 | `familyName` | `name`; `styleNames` among the properties, which only this app reads |
+| 3 | `familyName`, and `familyNames` among the properties | `name`, and `styleNames` among the properties |
+| 4 | `familyNames` | `styleNames`; a `name` key counts where `styleNames` has no default value, and stays as written until a rename |
+
+- A document whose version has one place has one name, and the field and the default value both say it.
+- Names and masks go by the version of the document, not by the one its kept values are in. They change when the version
+  does, in Font Settings or for a save (`set_format_version`).
+- When a document gets version 2 or 4, the field takes the default value, so that an export names the same as before. A line names
+  the name that goes. A version 4 document without a name takes the first one in another language, with a line.
+- When a document gets version 3, both places stay as they are.
+- In a document with one name, an edit of either place is one of both (`follow_names`). In version 3 they are two: a new name in the field
+  leaves an export as it is where the property states another one.
+- Other languages stay. Version 4 gets the field as the default value beside them.
+- Version 2 has a place for one value of any other name: the default one, else the first that says something. Every other value is
+  named, and also a single one for another language, which is written as the default. An instance's `familyNames`,
+  `styleMapFamilyNames` and `styleMapStyleNames` without a default value stay among its properties: as a parameter they would hold
+  for all languages.
 
 **What is checked.** The document is written, read again and compared (`read_back.rs`), 200 glyphs at a time, and
 every difference is a line. The cost of a check is one write and one read of the file; a loss report asked for first and the save

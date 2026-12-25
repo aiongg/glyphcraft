@@ -53,6 +53,7 @@ mod version_keys;
 
 pub use convert::{convert, images_to_layer_images, keep_attrs_mask_mode, keep_layer_mask_modes, keep_mask_modes};
 pub use kept::without_stale_layouts;
+pub use names::{follow_names, set_format_version};
 pub use package::{Files, glyph_file_stem, read_package, read_package_reporting, write_package};
 pub use read_back::{NoComparison, read_back_losses};
 
@@ -121,7 +122,7 @@ pub fn write(font: &Font) -> Result<String> {
 /// travels in the font user data (`org.glyphcraft.designspace`), and what the UFO and designspace
 /// readers keep about their files under `com.glyphcraft.ufoRecords`.
 ///
-/// What a change of the format version costs is not here: [`in_written_version`] names it.
+/// What a change of the format version costs is not here: [`set_format_version`] and [`in_written_version`] name it.
 pub fn info_losses(font: &Font) -> Vec<String> {
     let font = &*font.as_file();
     let mut out = glyph::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3));

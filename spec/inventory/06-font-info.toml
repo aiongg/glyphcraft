@@ -3391,6 +3391,7 @@ status = "inferred"
 notes = "fileFormatVersion 4 is accepted only where M1's writer supports it, else refused with a message. M7 plan § 4: M7.3."
 guesses = [
   "Grid spacing is accepted from 0 to 10000, subdivision from 1 to 1000 and the keyboard increments above 0 up to 10000, and a value equal to the current one (stated or default) is not stored; typing the ends of each range in the reference app settles them.",
+  "Another format version gives the family and each instance the name an export takes, with a warning, where the file states two and that version has one place; switching a font with a Family Name and another familyNames text to version 2 or 4 in the reference app settles it.",
 ]
 
 [[behavior]]

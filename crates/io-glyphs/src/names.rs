@@ -11,19 +11,21 @@
 //! | 3 | the field and the property | the field and the property |
 //! | 4 | the property | the property |
 //!
-//! Where a version has one place, the document has one name, and the field is it:
+//! Where a version has one place, the document has one name, and both places say it:
 //!
 //! - Read from version 4, the field has the default value, else that of the first other language ([`Name::in_property`]).
+//! - When the document gets such a version, the field takes the default value, as an export does ([`set_format_version`]). A line
+//!   names the name that goes, and one that came from another language. A name goes by the version the document has, as a mask
+//!   does, and not by the one its kept values are in.
+//! - An edit of one of the places is one of both ([`follow_names`]).
 //! - Written in version 4, the property has the field ([`Name::written`]), whoever set it.
-//! - From version 3 to 2 or 4, the field takes the name an export takes. From 4 to an older version the default value, where
-//!   one is stated, takes the field ([`convert`]). A line names the name that goes, and one that came from another language.
 //!
 //! For every other name of the font information version 2 has one place too ([`one_text`]).
 
 use std::sync::Arc;
 
 use glyphcraft_model::master_lists::{FAMILY_NAMES, default_at, default_text, other_languages};
-use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Family, Font, Instance, Localized, Properties, Property, PropertyValue};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Family, Font, Instance, Localized, Properties, Property, PropertyValue, is_ufo_family};
 
 use crate::usable_name;
 
@@ -42,6 +44,11 @@ impl Name {
             Name::Family => FAMILY_NAMES,
             Name::Style => STYLE_NAMES,
         }
+    }
+
+    /// Whether a document of format version `version` has one name, and not one in each place.
+    fn is_one(self, version: u32) -> bool {
+        version >= 4 || (version == 2 && self == Name::Family)
     }
 
     /// Whether the field can hold `text`: the model refuses some family names.
@@ -89,18 +96,9 @@ impl Name {
         out
     }
 
-    /// What going from version `from` to another one, `to`, changes of a name.
-    fn change(self, field: &str, properties: &Properties, from: u32, to: u32) -> Change {
+    /// What the names of a document change when it gets format version `to`.
+    fn change(self, field: &str, properties: &Properties, to: u32) -> Change {
         let mut change = Change::default();
-        let raw = properties.get(self.key()).and_then(default_text);
-        if from >= 4 {
-            // The document has one name. A default value that says another is not it.
-            if let Some(gone) = raw.filter(|text| !field.is_empty() && *text != field) {
-                change.properties = Some(self.with_default(properties, field));
-                change.value_gone = Some(gone.to_string());
-            }
-            return change;
-        }
         if to == 3 {
             return change;
         }
@@ -115,21 +113,36 @@ impl Name {
                 change.from_other_language = change.field.is_some();
             } else {
                 // One the field cannot hold, which the file has no other place for.
-                change.value_gone = raw.map(str::to_string);
+                change.value_gone = properties.get(self.key()).and_then(default_text).map(str::to_string);
             }
         }
         change
     }
+
+    /// What an edit that left `field` and `properties` changes besides, so that both places say one name. A new field goes before
+    /// a new default value. `was` has the field and the properties before the edit.
+    fn joined(self, was: (&str, &Properties), field: &str, properties: &Properties) -> Option<Joined> {
+        let stated = self.stated(properties).filter(|stated| *stated != field)?;
+        if field != was.0 && !field.is_empty() {
+            return Some(Joined::Properties(self.with_default(properties, field)));
+        }
+        (Some(stated) != self.stated(was.1)).then(|| Joined::Field(stated.to_string()))
+    }
+}
+
+/// What [`Name::joined`] found.
+enum Joined {
+    Field(String),
+    Properties(Properties),
 }
 
 /// What [`Name::change`] found.
 #[derive(Default)]
 struct Change {
     field: Option<String>,
-    properties: Option<Properties>,
     /// The field had another name, which is lost.
     field_gone: bool,
-    /// The default value the field replaces.
+    /// The default value the field will replace.
     value_gone: Option<String>,
     from_other_language: bool,
 }
@@ -146,20 +159,24 @@ impl Change {
         if self.field_gone {
             return Some(format!("{whose}{what} `{field}`, which the {key} field replaces with `{new}`"));
         }
-        let empty = || format!("{whose}{what} was empty and is `{new}` in the version {to} file, from the {key} field in another language");
+        let empty = || format!("{whose}{what} was empty and is `{new}` in version {to}, from the {key} field in another language");
         self.from_other_language.then(empty)
     }
 }
 
-/// Takes the names of a document from version `from` to version `to`, another one. Returns a line for each name that is lost or
-/// new.
-pub(crate) fn convert(font: &mut Font, from: u32, to: u32) -> Vec<String> {
-    let mut out = Vec::new();
-    let family = Name::Family.change(&font.family_name, &font.info.properties, from, to);
-    out.extend(family.line(Name::Family, "", &font.family_name, to));
-    if let Some(properties) = family.properties {
-        Arc::make_mut(&mut font.info).properties = properties;
+/// Makes `to` the format version of a document, and its masks ([`crate::keep_mask_modes`]) and names what they are in that
+/// version. The other values it keeps stay in the form they have until they are written ([`crate::convert`]). Returns a line for each
+/// name that is lost or new.
+pub fn set_format_version(font: &mut Font, to: u32) -> Vec<String> {
+    let from = font.source.glyphs_version.unwrap_or(3);
+    crate::keep_mask_modes(font, from, to);
+    font.source.set_glyphs_version(to);
+    if from == to {
+        return Vec::new();
     }
+    let mut out = Vec::new();
+    let family = Name::Family.change(&font.family_name, &font.info.properties, to);
+    out.extend(family.line(Name::Family, "", &font.family_name, to));
     if let Some(field) = family.field {
         font.family_name = field;
     }
@@ -170,23 +187,59 @@ pub(crate) fn convert(font: &mut Font, from: u32, to: u32) -> Vec<String> {
         if let Some(gone) = kept.as_deref().filter(|gone| !gone.trim().is_empty() && *gone != i.name) {
             out.push(format!("{whose}another name the version {from} file had for it, `{gone}`"));
         }
-        let style = Name::Style.change(&i.name, &i.properties, from, to);
+        let style = Name::Style.change(&i.name, &i.properties, to);
         out.extend(style.line(Name::Style, &whose, &i.name, to));
-        if kept.is_none() && style.field.is_none() && style.properties.is_none() {
+        if kept.is_none() && style.field.is_none() {
             continue;
         }
         let Some(i) = Arc::make_mut(&mut font.instances).get_mut(at) else { continue };
         if kept.is_some() {
             i.extra.remove(Family::Glyphs, KEY);
         }
-        if let Some(properties) = style.properties {
-            i.properties = properties;
-        }
         if let Some(field) = style.field {
             i.name = field;
         }
     }
     out
+}
+
+/// After an edit of a document whose format version has one place for a name: a new default value of the property is the name, and
+/// a new name is the default value. `before` is the font before the edit, with the instances at the places they have in `font`. A
+/// UFO has places of its own.
+pub fn follow_names(before: &Font, font: &mut Font) {
+    let version = font.source.glyphs_version.unwrap_or(3);
+    if is_ufo_family(font.source.format) {
+        return;
+    }
+    if Name::Family.is_one(version) {
+        match Name::Family.joined((before.family_name.as_str(), &before.info.properties), &font.family_name, &font.info.properties) {
+            Some(Joined::Field(name)) => font.family_name = name,
+            Some(Joined::Properties(properties)) => Arc::make_mut(&mut font.info).properties = properties,
+            None => {}
+        }
+    }
+    if !Name::Style.is_one(version) || before.instances.len() != font.instances.len() {
+        return;
+    }
+    for at in 0..font.instances.len() {
+        let (Some(old), Some(now)) = (before.instances.get(at), font.instances.get(at)) else { continue };
+        let joined = Name::Style.joined((old.name.as_str(), &old.properties), &now.name, &now.properties);
+        let renamed = now.name != old.name || matches!(joined, Some(Joined::Field(_)));
+        // A name under the key of the older versions, which the file has all the same, is the old one.
+        let stale = renamed && kept_key(now).is_some();
+        if joined.is_none() && !stale {
+            continue;
+        }
+        let Some(i) = Arc::make_mut(&mut font.instances).get_mut(at) else { continue };
+        if stale {
+            i.extra.remove(Family::Glyphs, KEY);
+        }
+        match joined {
+            Some(Joined::Field(name)) => i.name = name,
+            Some(Joined::Properties(properties)) => i.properties = properties,
+            None => {}
+        }
+    }
 }
 
 // ── an instance of version 4 ───────────────────────────────────────────────────────────────────
