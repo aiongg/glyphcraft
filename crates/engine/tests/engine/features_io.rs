@@ -378,10 +378,10 @@ fn a_feature_is_known_with_all_its_parts_or_not_at_all() {
     assert!(fx.prefixes[1].code.contains("lookup L") && !fx.prefixes[1].code.contains("useExtension"), "{}", fx.prefixes[1].code);
 }
 
-/// What of a file is left to import beside the font's code, whichever way the file and the font divide it among entries, blocks
-/// and shared code.
+/// What of a file is left to import beside the font's code: entries and blocks each count by themselves, and shared code without
+/// the blocks in it as a whole.
 #[test]
-fn code_added_beside_the_fonts_never_stands_in_the_font_twice() {
+fn what_the_font_has_of_a_file_is_not_added_beside_it() {
     let off = |name: &str, code: &str| Snippet { disabled: true, ..snippet(name, code) };
     let block = |code: &str| format!("feature calt useExtension {{\n  {code}\n}} calt;");
     let font = || {
@@ -431,6 +431,82 @@ fn code_added_beside_the_fonts_never_stands_in_the_font_twice() {
         let new = is.prefixes.iter().skip(was.prefixes.len()).chain(is.features.iter().skip(was.features.len()));
         let new: Vec<String> = new.map(|entry| format!("{}: {}", entry.name, entry.code.trim())).collect();
         assert_eq!(new.join("\n"), comes, "{name}");
+    }
+}
+
+/// The same file again changes nothing more, whatever was chosen and whatever parts the font and the file have: an entry, one that
+/// is turned off, a block in shared code. With `replace` the font has the file's parts then, each once, and of its own those that
+/// can't be replaced.
+#[test]
+fn the_same_file_twice_is_the_file_once() {
+    let block = |code: &str| format!("feature calt useExtension {{\n  {code}\n}} calt;");
+    // An entry, one that is turned off and a block, each missing, the same in both or another one.
+    let pick = |n: usize, same: &'static str, other: &'static str| [None, Some(same), Some(other)][n];
+    for case in 0..729_usize {
+        let at = |place: u32| case / 3_usize.pow(place) % 3;
+        let parts = |first: u32| {
+            (
+                pick(at(first), "sub a by b;", "sub a by c;"),
+                pick(at(first + 1), "sub b by a;", "sub b by c;"),
+                pick(at(first + 2), "sub c by a;", "sub c by b;"),
+            )
+        };
+        let features_of = |(entry, off, shared): (Option<&str>, Option<&str>, Option<&str>)| Features {
+            prefixes: shared.map(|code| snippet("Forms", &block(code))).into_iter().collect(),
+            classes: Vec::new(),
+            features: entry
+                .map(|code| snippet("calt", code))
+                .into_iter()
+                .chain(off.map(|code| Snippet { disabled: true, ..snippet("calt", code) }))
+                .collect(),
+        };
+        let (have, file) = (parts(0), parts(3));
+        if file == (None, None, None) {
+            continue;
+        }
+        let text = glyphcraft_engine::model::feature_text::write(&features_of(file));
+        for how in ["add", "replace", "leaveOut"] {
+            let mut f = Font::new("Features Test");
+            f.features = Arc::new(features_of(have));
+            let mut s = session(f);
+            let mut import = || {
+                run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": how}));
+                features(&s)
+            };
+            let (once, twice) = (import(), import());
+            assert_eq!(once, twice, "{how}: {have:?} and {file:?}");
+            let on: Vec<&str> = once.features.iter().filter(|entry| !entry.disabled).map(|entry| entry.code.trim()).collect();
+            let off: Vec<&str> = once.features.iter().filter(|entry| entry.disabled).map(|entry| entry.code.trim()).collect();
+            let shared = once.prefixes.iter().map(|entry| entry.code.as_str()).collect::<String>();
+            for code in ["sub c by a;", "sub c by b;"] {
+                assert!(shared.matches(code).count() <= 1, "{how}: {have:?} and {file:?}: {shared}");
+            }
+            // Everything the font can't give up is there still, and nothing twice.
+            assert!(have.1.is_none_or(|code| off.contains(&code)) && have.2.is_none_or(|code| shared.contains(code)), "{how}: {have:?} and {file:?}");
+            assert!([&on, &off].iter().all(|list| list.len() < 2 || list[0] != list[1]), "{how}: {have:?} and {file:?}: {on:?} {off:?}");
+            if how == "replace" {
+                // Only turned-off code of the file replaces nothing.
+                let entries: Vec<&str> =
+                    if file.0.is_none() && file.2.is_none() { have.0.into_iter().collect() } else { file.0.into_iter().collect() };
+                assert_eq!(on, entries, "{have:?} and {file:?}");
+                assert!(file.1.is_none_or(|code| off.contains(&code)) && file.2.is_none_or(|code| shared.contains(code)), "{have:?} and {file:?}");
+            }
+        }
+    }
+}
+
+/// An `anon` block and comments beside a block that stays out come in: only the block goes.
+#[test]
+fn what_stands_beside_a_known_block_comes_in() {
+    let block = "feature calt useExtension {\n  sub a by b;\n} calt;";
+    for how in ["add", "replace", "leaveOut"] {
+        let mut f = Font::new("Features Test");
+        Arc::make_mut(&mut f.features).prefixes = vec![snippet("Forms", block)];
+        let mut s = session(f);
+        run(&mut s, "file.importFeatures", json!({"text": format!("anon TEST {{\nx\n}} TEST;\n# a remark\n{block}\n"), "onSameTag": how}));
+        let fx = features(&s);
+        assert_eq!(names(&fx.prefixes), ["Forms", "Prefix"], "{how}");
+        assert_eq!(fx.prefixes[1].code.trim(), "anon TEST {\nx\n} TEST;\n# a remark", "{how}");
     }
 }
 
