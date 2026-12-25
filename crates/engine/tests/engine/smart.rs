@@ -338,3 +338,44 @@ fn the_canvas_draws_and_fills_a_letter_by_the_values_of_its_smart_components() {
     let (a, area) = drawn(&s, "A");
     assert_eq!((a.x0, a.x1, area), (-400.0, 0.0, upright), "mirrored, in the direction it had");
 }
+
+/// The canvas draws a component by the layer it is pinned to and at the location it has of its own, not as its glyph is in
+/// the edited master, and a mirrored one keeps the direction of its contours.
+#[test]
+fn the_canvas_draws_a_pinned_component_from_its_layer_or_location() {
+    use glyphcraft_engine::cmd::layer_display::canvas_outline;
+    use glyphcraft_engine::model::{Axis, Font, GlyphTable, Master, Transform};
+    let mut font = Font::new("Pinned");
+    font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+    font.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
+    let mut part = Glyph::new("part");
+    let mut whole = Glyph::new("whole");
+    for (id, width) in [("thin", 100.0), ("black", 500.0)] {
+        let mut l = Layer::new(id, 600.0);
+        l.shapes.push(Shape::Path(Path::rect(0.0, 0.0, width, 100.0)));
+        part.layers.push(l);
+        let mut l = Layer::new(id, 600.0);
+        l.shapes.push(Shape::Component(Component::new("part", 10.0, 0.0)));
+        whole.layers.push(l);
+    }
+    font.glyphs = GlyphTable::from_glyphs(vec![Arc::new(part), Arc::new(whole)]);
+    let drawn = |font: &Font| {
+        let outline = canvas_outline(font, font.glyph("whole").unwrap().layer("thin").unwrap());
+        (outline.bounding_box().x0, outline.bounding_box().x1, outline.area())
+    };
+    let set = |font: &mut Font, change: &dyn Fn(&mut Component)| {
+        let mut whole = font.glyph_mut("whole").unwrap();
+        let Some(Shape::Component(c)) = whole.layer_mut("thin").unwrap().shapes.first_mut() else { panic!("no component") };
+        change(c);
+    };
+    let (x0, x1, area) = drawn(&font);
+    assert_eq!((x0, x1), (10.0, 110.0));
+    let mut pinned = font.clone();
+    set(&mut pinned, &|c| c.info.master_id = Some("black".into()));
+    assert_eq!(drawn(&pinned), (10.0, 510.0, area * 5.0), "pinned to a layer");
+    set(&mut pinned, &|c| c.transform = Transform::Matrix([-1.0, 0.0, 0.0, 1.0, 10.0, 0.0]));
+    assert_eq!(drawn(&pinned), (-490.0, 10.0, area * 5.0), "mirrored");
+    set(&mut font, &|c| c.set_location(&[("wght".to_string(), 500.0)].into_iter().collect()));
+    assert_eq!(drawn(&font), (10.0, 310.0, area * 3.0), "at a location of its own");
+}
