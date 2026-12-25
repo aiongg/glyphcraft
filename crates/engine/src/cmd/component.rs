@@ -71,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Component",
             ["Glyph"],
             Some("Cmd+Shift+C"),
-            "{glyph: name, layer?: id (default the first master's layer), component: name | unicode (a code point as a number or \"U+00C1\"), allMasters?: bool = false} appends a component of that glyph, aligned when the layer allows it, and at offset zero otherwise. A mark whose underscore anchor has its counterpart on the layer or on a component before it goes on that anchor. One that alignment leaves in its place, such as a period, begins where the layer ends and widens it, unless something is drawn or placed by hand there; allMasters adds it on every master layer. A component that would make a glyph contain itself is refused → {glyph, base, layers: [ids], shape: index on the addressed layer}",
+            "{glyph: name, layer?: id (default the first master's layer), component: name | unicode (a code point as a number or \"U+00C1\"), allMasters?: bool = false} appends a component of that glyph, aligned when the layer allows it, and at offset zero otherwise. A mark whose underscore anchor has its counterpart on the layer or on a component before it goes on that anchor. One that alignment leaves in its place, such as a period, joins the row with a forced alignment where alignment gives the layer its width; elsewhere it begins where the layer ends and widens it, unless something is drawn or placed by hand there; allMasters adds it on every master layer. A component that would make a glyph contain itself is refused → {glyph, base, layers: [ids], shape: index on the addressed layer}",
             has_doc,
             add_component
         )

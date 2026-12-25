@@ -92,6 +92,8 @@ fn scan_into<'a>(ctx: &mut Ctx<'a>, glyph: &'a Glyph, out: &mut Vec<Finding>, ow
             let problem = match check(ctx, own, glyph, (index, layer), field, scope, text) {
                 Ok(None) => continue,
                 Ok(Some(p)) => p,
+                // Nothing to compare with: alignment leaves the components in their place.
+                Err(EvalError::NothingToOffset(_)) => continue,
                 Err(EvalError::Unlinked(name)) => Problem::Unlinked { glyph: name },
                 Err(e) => Problem::Error(e),
             };

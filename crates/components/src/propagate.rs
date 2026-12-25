@@ -88,7 +88,7 @@ use glyphcraft_glyphdata::{Category, GlyphData, SubCategory};
 use glyphcraft_model::pinned::{LocationError, LocationSources, MAX_LOCATION_SOURCES, intermediate_location, is_outline_layer, is_redirected};
 use glyphcraft_model::{Anchor, Axes, Component, Font, FontInfo, Glyph, Layer, Master, Shape, param_flag, smart};
 
-use crate::align::{Kind, in_range, kind_of};
+use crate::align::{Kind as AlignKind, in_range, kind_of};
 use crate::{ComponentsError, MAX_ANCHOR_NAME_LEN, MAX_COMPONENT_DEPTH, MAX_LAYER_ANCHORS, MAX_LAYER_COMPONENTS};
 
 /// The font custom parameter that turns propagation off when its checkbox is off.
@@ -419,7 +419,7 @@ pub struct AnchorCache {
     /// Keyed by (glyph, layer id).
     entries: HashMap<(String, String), CacheEntry>,
     /// What each glyph is to alignment, with the category and code points it was worked out from.
-    kinds: HashMap<String, (Option<String>, Vec<u32>, Kind)>,
+    kinds: HashMap<String, (Option<String>, Vec<u32>, AlignKind)>,
 }
 
 impl AnchorCache {
@@ -434,7 +434,7 @@ impl AnchorCache {
     }
 
     /// What the glyph called `name` is to alignment.
-    pub(crate) fn kind(&mut self, font: &Font, name: &str) -> Kind {
+    pub(crate) fn kind(&mut self, font: &Font, name: &str) -> AlignKind {
         let glyph = font.glyph(name);
         let category = glyph.and_then(|g| g.info.category.as_deref());
         let unicodes = glyph.map_or(&[][..], |g| g.unicodes.as_slice());
@@ -480,11 +480,11 @@ impl AnchorCache {
 
     /// How many results are kept.
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.entries.len().max(self.kinds.len())
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.len() == 0
     }
 }
 

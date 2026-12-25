@@ -88,7 +88,8 @@ blocks A and B), with their suffixed variants.
   character pale. `editView.chooseGlyph` takes a `title`: the words of the button that opened the picker.
 - The component is appended to the layer's shapes; order matters for alignment (section 5). One that
   alignment leaves in its place (AA-9), such as a second period, begins where the layer ends, and the
-  layer grows by its width.
+  layer grows by its width. Where alignment gives the layer its width, as in a row of forced periods, it
+  joins the row with a forced alignment.
 
 ### 2.4 Component from Selection (`glyph.componentFromSelection`, `dialog.componentFromSelection`)
 
@@ -260,7 +261,8 @@ is listed under Open questions and cross-referenced as (Q-n).
   counts as placed by hand: colon, quotedblleft, hyphen.case. Only alignment 1 or 3 places it. The
   category set in the font counts before the glyph data. A number alone on its layer counts as placed by
   hand too when its glyph has a metrics key other than an offset or is named as a tabular or full-width
-  figure (`.tf`, `.tosf`, `.tnum`, `.full`).
+  figure (`.tf`, `.tosf`, `.tnum`, `.full`). When it loses that key or name its alignment is turned off, so
+  a width typed over the key stays. On an automatic layer alignment 0 covers every category.
 
 ### 5.2 Metrics of an auto-aligned composite (AM)
 
@@ -282,8 +284,8 @@ is listed under Open questions and cross-referenced as (Q-n).
   - Beside a component placed by hand, or one that counts as such (AA-9), a base with alignment 0 is not in the row. Only one with 1
     (forced) or 3 (horizontal) is.
   - When the first component is not in the row, the width is the designer's: no edit of a base changes
-    it, it can be typed, and metrics keys apply. A key such as `=+20` is then a number and no offset
-    (`metricsKey.constant`).
+    it, it can be typed, and metrics keys apply. A key such as `=+20` gives no value then, and is a number
+    (`metricsKey.constant`) where the alignment of the first component is off.
   - Aligned marks follow their anchors in every case, also on a base placed by hand.
 
 ### 5.3 Anchor pairing and component placement (AP)

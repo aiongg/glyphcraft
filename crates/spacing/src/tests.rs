@@ -631,6 +631,31 @@ fn keys_on_an_aligned_composite_leave_its_derived_metrics_alone() {
     assert_eq!(evaluate(&font, &data(), "n.alt", "m01", Field::Right), Ok(Some(18.0)), "an offset off alignment is a constant");
 }
 
+/// Alignment leaves a hyphen in its place, so an offset has nothing to add to; every other key applies, and with the alignment
+/// of the component off the offset is a number.
+#[test]
+fn an_offset_beside_components_that_keep_their_place_gives_no_value() {
+    let mut f = font();
+    if let Shape::Component(c) = &mut f.glyph_mut("n.alt").unwrap().layers[0].shapes[0] {
+        c.glyph = "hyphen".into();
+    }
+    assert!(!derives_metrics(&f, &data(), f.glyph("n.alt").unwrap(), &f.glyph("n.alt").unwrap().layers[0]));
+    set_glyph_key(&mut f, "n.alt", Field::Right, "=+18");
+    set_glyph_key(&mut f, "n.alt", Field::Left, "=o");
+    let listed = |f: &Font| scan(f, &data()).iter().filter(|x| x.glyph == "n.alt" && x.layer == "m01").map(|x| x.field).collect::<Vec<_>>();
+    assert_eq!(evaluate(&f, &data(), "n.alt", "m01", Field::Right), Ok(None));
+    assert_eq!(evaluate(&f, &data(), "n.alt", "m01", Field::Left), Ok(Some(40.0)));
+    assert_eq!(listed(&f), [Field::Left]);
+    let typed = key(&f, "=+18", Field::Right);
+    assert_eq!(evaluate_key(&f, &data(), "n.alt", "m01", Field::Right, &typed), Err(EvalError::NothingToOffset("n.alt".into())));
+    set_glyph_key(&mut f, "n.alt", Field::Width, "=+18");
+    assert_eq!(evaluate(&f, &data(), "n.alt", "m01", Field::Width), Ok(None), "a file can hold one there");
+    if let Shape::Component(c) = &mut f.glyph_mut("n.alt").unwrap().layers[0].shapes[0] {
+        c.info.alignment = Alignment::Disabled;
+    }
+    assert_eq!(evaluate(&f, &data(), "n.alt", "m01", Field::Right), Ok(Some(18.0)));
+}
+
 /// Gives a glyph "interpolated" as its first layer shifted right by `self.0`, so a test can tell
 /// the interpolated reading from the master's.
 struct Shifted(f64);

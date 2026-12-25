@@ -144,3 +144,48 @@ fn added_punctuation_stands_beside_the_rest_and_can_be_aligned() {
     run(&mut s, "component.enableAutomaticAlignment", json!({"glyph": "ndot", "components": [2]}));
     assert_eq!(placed(&s, "ndot"), (1200.0, vec![(0.0, 0.0), (400.0, 0.0), (800.0, 0.0)]), "the first two are still placed by hand");
 }
+
+/// Into a row that alignment sets, what is added joins it.
+#[test]
+fn a_period_added_to_forced_periods_joins_their_row() {
+    let mut s = session();
+    let forced = Alignment::Forced;
+    add(&mut s, "ellipsis", &[("period", 0.0, 0.0, forced), ("period", 400.0, 0.0, forced), ("period", 800.0, 0.0, forced)]);
+    for _ in 0..2 {
+        run(&mut s, "glyph.addComponent", json!({"glyph": "ellipsis", "component": "period"}));
+    }
+    assert_eq!(placed(&s, "ellipsis"), (2000.0, (0..5).map(|i| (400.0 * f64::from(i), 0.0)).collect()));
+    add(&mut s, "ndot", &[("n", 0.0, 0.0, forced)]);
+    run(&mut s, "glyph.setComponents", json!({"glyph": "ndot", "components": ["n", "period", "period"]}));
+    assert_eq!(placed(&s, "ndot"), (1200.0, vec![(0.0, 0.0), (400.0, 0.0), (800.0, 0.0)]));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["period"], "value": 60}));
+    assert_eq!(placed(&s, "ndot").0, 1220.0, "they follow from then on");
+}
+
+/// A number typed over the key that kept a figure from being aligned is what the layer has afterwards.
+#[test]
+fn a_width_typed_over_the_key_of_a_figure_stays() {
+    let mut s = session();
+    add(&mut s, "six.wide", &[("six", 9.0, 0.0, Alignment::Default)]);
+    s.edit("key", |f| {
+        f.glyph_mut("six.wide")?.info.metrics_keys.width = Some("=670".into());
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "spacing.setWidth", json!({"glyphs": ["six.wide"], "value": 600}));
+    assert_eq!(out["values"]["six.wide"], json!(600.0));
+    assert_eq!(placed(&s, "six.wide"), (600.0, vec![(9.0, 0.0)]));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["six"], "value": 60}));
+    assert_eq!(placed(&s, "six.wide"), (600.0, vec![(9.0, 0.0)]), "it is placed by hand");
+}
+
+/// An offset beside a component that keeps its place is refused, and changes nothing.
+#[test]
+fn an_offset_has_nothing_to_add_to_beside_punctuation() {
+    let mut s = session();
+    add(&mut s, "Ldot", &[("L", 0.0, 0.0, Alignment::Default), ("periodcentered", 300.0, 40.0, Alignment::Default)]);
+    let before = s.doc().unwrap().font.clone();
+    let e = s.execute("spacing.setRightSidebearing", &json!({"glyphs": ["Ldot"], "value": "=+10"})).unwrap_err().to_string();
+    assert!(e.contains("in their place"), "{e}");
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+}
