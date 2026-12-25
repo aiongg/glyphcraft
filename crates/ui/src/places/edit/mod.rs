@@ -341,6 +341,8 @@ pub struct Canvas {
     undone: Option<undone::Undone>,
     /// Where the labels of the lines stand on the screen, as they were painted last.
     labelled: Vec<Rect>,
+    /// How much of the lower part of the paper the row lies over that says which styles can't be used.
+    covered: f32,
     /// What has the keyboard while the paper does.
     pub paper: Option<Id>,
     /// The shapes of this pass that are the ground, the letters and what a tool shows under them.
@@ -422,6 +424,13 @@ impl Canvas {
             Some(id) => self.choose_line(id, cx),
             None => self.deselect(cx),
         }
+    }
+
+    /// Where something under a line goes that begins at `y` on the screen and reaches `need` further down: it stays over the
+    /// row that covers the lower part of the paper. What is below the paper stays there.
+    fn uncovered(&self, y: f32, need: f32) -> f32 {
+        let end = self.eye.paper.bottom();
+        if self.covered <= 0.0 || y >= end { y } else { y.min(end - self.covered - need) }
     }
 
     /// Whether a point of the screen is on a label or on what else stands over the canvas.

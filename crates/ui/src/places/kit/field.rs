@@ -164,6 +164,26 @@ fn leave(ui: &Ui, key: Id, at: Rect) -> Option<bool> {
     Some(held.front || front)
 }
 
+/// Where it is kept which field of the window asked for the keyboard last, and in which pass.
+fn taker(ctx: &Context) -> Id {
+    Id::unique(("places.field.taker", ctx.viewport_id()))
+}
+
+/// `field`, which asks for the keyboard.
+fn taking<'a>(field: TextField<'a>, ctx: &Context, id: Id) -> TextField<'a> {
+    let (key, pass) = (taker(ctx), passes(ctx));
+    ctx.data_mut(|d| d.insert_temp(key, (id, pass)));
+    ctx.request_repaint();
+    field.request_focus(FocusRequest::Take)
+}
+
+/// Whether a field other than `id` asked for the keyboard in the pass `since` or later. Tab moves the keyboard to the next
+/// control before a row of numbers says where the typing goes on ([`after_tab`]): what opened there for typing gives way.
+pub fn taken_since(ctx: &Context, id: Id, since: u64) -> bool {
+    let key = taker(ctx);
+    ctx.data(|d| d.get_temp::<(Id, u64)>(key)).is_some_and(|(by, pass)| by != id && pass >= since)
+}
+
 /// How much text a field takes and how it stands in it.
 #[derive(Clone, Copy, Debug)]
 pub struct Shape {
@@ -346,8 +366,7 @@ fn show(
         let field = TextField::new(name.to_string(), Bind::given(text.to_string()));
         let mut field = shape.of(field.placeholder(placeholder.to_string()).id_salt(id));
         if take {
-            field = field.request_focus(FocusRequest::Take);
-            ui.ctx().request_repaint();
+            field = taking(field, ui.ctx(), id);
         }
         if steps.is_some() {
             field = field.up_down_reports();
@@ -395,8 +414,7 @@ pub fn typed_live(ui: &mut Ui, rect: Rect, id: Id, (name, placeholder): (&str, &
             field = field.caret(Bind::bound(at));
         }
         if take {
-            field = field.request_focus(FocusRequest::Take);
-            ui.ctx().request_repaint();
+            field = taking(field, ui.ctx(), id);
         }
         let enter = !shape.long() && ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show_at(ui, at);
@@ -433,8 +451,7 @@ pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take
             field = field.caret(Bind::bound(at));
         }
         if take {
-            field = field.request_focus(FocusRequest::Take);
-            ui.ctx().request_repaint();
+            field = taking(field, ui.ctx(), id);
         }
         let leaves = before.is_empty() && escape(ui);
         let ends = leaves || ui.input(|i| i.key_pressed(Key::Enter));

@@ -477,9 +477,10 @@ fn the_paper_moves_while_a_number_is_typed() {
     chord(&mut t, "a");
     click_in_pane(&mut t, "Horizontal position");
     let corner = on_screen(&t, 50.0, 500.0);
-    swipe(&mut t, corner, egui::vec2(20.0, -30.0));
+    // Down: a line smaller than half the paper stops at its upper edge.
+    swipe(&mut t, corner, egui::vec2(20.0, 30.0));
     let now = on_screen(&t, 50.0, 500.0);
-    assert!((now - corner - egui::vec2(20.0, -30.0)).length() < 1.0, "{corner:?} {now:?}");
+    assert!((now - corner - egui::vec2(20.0, 30.0)).length() < 1.0, "{corner:?} {now:?}");
 }
 
 #[test]
@@ -515,6 +516,9 @@ fn a_small_letter_has_only_the_handles_of_its_selected_node() {
             s.execute("path.addEllipse", &ring).unwrap();
         }
         let mut t = sized(s, "l", size);
+        // A small letter was fitted to the paper as it was opened.
+        t.ok("engine.execute", json!({"command": "view.zoomToActualSize", "params": {}}));
+        t.frames(4);
         let left_out = |t: &TestApp| crate::app::context_menu::scene_of(&t.app).unwrap().0.hidden_handles.len();
         hold(&mut t, []);
         assert_eq!(left_out(&t), if all { 0 } else { 8 }, "{size}: nothing selected");
