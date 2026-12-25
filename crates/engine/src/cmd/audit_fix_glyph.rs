@@ -83,6 +83,12 @@ fn erase_open_corners(s: &mut Session, v: &Value) -> Result<Value> {
             Ok((erased, skipped))
         })
     })?;
+    if erased > 0 {
+        // Both nodes of a corner went and the crossing came, as when Remove Overlap erases it.
+        let mut done = Renumbered::default();
+        done.insert_merged(&t.glyph, &t.layer_id(s.font()?)?, t.side);
+        s.hints_renumbered(done);
+    }
     let mut sel = Targets::new("path.eraseOpenCorners", t.glyph.clone(), t.layer.clone());
     sel.side = t.side;
     Ok(json!({"erased": erased, "skipped": skipped, "selection": sel.to_json()}))

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use glyphcraft_components::align::{Standing, standing};
+use glyphcraft_components::align::Standing;
 use glyphcraft_model::signature::signature;
 use glyphcraft_model::{Glyph, Layer, LayerSide, Shape};
 use serde_json::{Value, json};
@@ -53,7 +53,7 @@ impl Freed {
                 }
             }
         }
-        let held: BTreeSet<usize> = standing(font, glyph, layer).ok()?.into_iter().map(|(shape, _)| shape).filter(|s| !shapes.contains(s)).collect();
+        let held: BTreeSet<usize> = scene.standing(glyph, layer)?.into_iter().map(|(shape, _)| shape).filter(|s| !shapes.contains(s)).collect();
         let mut moves = selection.clone();
         moves.shapes.retain(|shape| !held.contains(shape));
         Some(Self { shapes, moves, steps })
@@ -73,7 +73,7 @@ impl Freed {
 /// The unlocked components of `layer` that alignment only sets beside others.
 fn beside(scene: &Scene, glyph: &Glyph, layer: &Layer) -> BTreeSet<usize> {
     let unlocked = |shape: usize| matches!(layer.shapes.get(shape), Some(Shape::Component(c)) if !c.info.locked);
-    let all = scene.font().and_then(|font| standing(font, glyph, layer).ok()).unwrap_or_default();
+    let all = scene.standing(glyph, layer).unwrap_or_default();
     all.into_iter().filter(|(shape, why)| *why == Standing::Beside && unlocked(*shape)).map(|(shape, _)| shape).collect()
 }
 

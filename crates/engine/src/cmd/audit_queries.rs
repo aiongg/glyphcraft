@@ -76,6 +76,7 @@ fn quick_outline_errors(s: &mut Session, v: &Value) -> Result<Value> {
     if !(0.0..=MAX_MAX_ANGLE).contains(&max) {
         return Err(p.bad(format!("`maxAngle` must be between 0 and {MAX_MAX_ANGLE} degrees, got {max}")));
     }
+    let data = s.glyph_data()?;
     let font = &s.doc()?.font;
     let name = p.str("glyph")?;
     let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
@@ -87,7 +88,7 @@ fn quick_outline_errors(s: &mut Session, v: &Value) -> Result<Value> {
     let italic = font
         .master(&layer.master)
         .ok()
-        .and_then(|m| shown_metrics::glyph_italic_angle(font, m, Some(glyph), None))
+        .and_then(|m| shown_metrics::glyph_italic_angle(font, m, Some(glyph), Some(&*data)))
         .filter(|a| a.is_finite())
         .unwrap_or(0.0);
     let (overlaps, segments, truncated) = scan(layer, max, italic);

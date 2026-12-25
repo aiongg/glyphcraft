@@ -302,7 +302,7 @@ fn a_copy_says_that_no_letter_gives_its_width() {
     let font = s.font().unwrap();
     for (name, .., keeps) in cases {
         let g = font.glyph(name).unwrap();
-        assert_eq!(glyphcraft_engine::cmd::special_layers::keeps_its_parts(font, g, &g.layers[0]), keeps, "{name}");
+        assert_eq!(glyphcraft_engine::cmd::special_layers::keeps_its_parts(font, &s.glyph_data().unwrap(), g, &g.layers[0]), keeps, "{name}");
     }
 }
 
