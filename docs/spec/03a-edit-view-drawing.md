@@ -342,7 +342,8 @@ node, segment or path (rows `path.reconnectNodes`, `path.openCorner`, `path.shar
   `Ctrl`+drag still reaches the tool.
 - The click is hit-tested like a tool click. An object that is not selected becomes the
   selection; a selected one keeps the whole selection. A click on empty canvas keeps the
-  selection.
+  selection, and so does one on something locked: its section (`canvas.locked`) holds only the
+  command that unlocks it.
 - Sections, split by a separator: first the object's (`canvas.node` for a node or handle,
   `canvas.segment`, `canvas.anchor`, `canvas.component`, `canvas.guide`; `canvas.path` when the
   object's path has every on-curve node selected), then the glyph's (`canvas`). On empty canvas
@@ -641,7 +642,7 @@ Definitions in `extremes.definitions`.
 | Feature | Commands | Effect |
 |---|---|---|
 | Path focus | `path.focusOnSelectedPath`, `path.clearFocusOnPaths` | View state: only paths with a selected point keep their on-canvas controls. Scripts and filters unaffected. |
-| Path lock | `path.lockPath`, `path.unlockPath` | Stored on the path: its points cannot be selected or edited in Edit View. Scripts and filters can still change it. |
+| Path lock | `path.lockPath`, `path.unlockPath` | Stored on the path: its points cannot be selected or edited in Edit View. Scripts and filters can still change it. The same holds for a locked component, guide, anchor and image: a press goes through it to what lies beside or under it, Select All, Invert Selection, Tab and a selection box leave it out, and what is locked while it is selected leaves the selection, so no key reaches it. |
 | Glyph lock | `glyph.toggleLocked` ("Locked" in the glyph context menu) | Stored on the glyph: **nothing** may modify it, including filters, plug-ins and scripts. Lock icon top-right in Edit View and Font View. |
 
 Path focus ends when the edited glyph, layer or side changes. A headless session reports it as `focus`.

@@ -128,9 +128,16 @@ fn component_items_follow_the_state_of_the_selected_components() {
         layer(app).shapes.iter().filter_map(of).collect()
     };
     assert_eq!(locked(&app), [true, true, false], "only the selected components");
-    let both = items(&mut app);
-    assert!(has(&both, "component.unlock") && !has(&both, "component.lock"), "{both:?}");
-
+    app.drain();
+    assert!(app.tools.selection.is_empty(), "what is locked is not selected");
+    let menu = call(&mut app, "ui.contextMenu.list", json!({"x": 450, "y": 550}));
+    assert_eq!((menu["sections"][0]["context"].as_str(), commands(&menu, 0)), (Some("canvas.locked"), vec!["component.unlock".to_string()]));
+    assert!(app.tools.selection.is_empty(), "nor by the click");
+    call(&mut app, "ui.contextMenu.invoke", json!({"command": "component.unlock"}));
+    assert_eq!(locked(&app), [true, false, false], "only the one under the click");
+    app.session.execute("component.unlock", &json!({"glyph": "A"})).unwrap();
+    app.drain();
+    items(&mut app);
     call(&mut app, "ui.contextMenu.invoke", json!({"command": "component.setBaseGlyph"}));
     app.drain();
     let picker = app.view.components.picker.clone().expect("the picker opens");
@@ -182,6 +189,28 @@ fn reverse_paths_turns_on_and_off_again() {
         call(&mut app, "ui.contextMenu.invoke", json!({"command": "path.setReversePaths"}));
         assert_eq!(matches!(&layer(&app).shapes[0], Shape::Path(p) if p.info.attrs.reverse_paths), on);
     }
+}
+
+/// A locked path and a locked guide are not selected by the click, and their menu unlocks them; the rest of the menu is the
+/// glyph's.
+#[test]
+fn a_click_on_something_locked_only_unlocks_it() {
+    let mut app = edit_app();
+    app.session.execute("guide.add", &json!({"glyph": "A", "x": 50, "y": 700, "angle": 0})).unwrap();
+    app.session.execute("guide.lock", &json!({"glyph": "A", "guides": [{"scope": "local", "index": 0}]})).unwrap();
+    app.session.execute("path.lockPath", &json!({"glyph": "A", "shapes": [0]})).unwrap();
+    app.drain();
+    for (at, unlock) in [([300, 300], "path.unlockPath"), ([600, 700], "guide.unlock")] {
+        let before = app.tools.selection.clone();
+        let menu = call(&mut app, "ui.contextMenu.list", json!({"x": at[0], "y": at[1]}));
+        assert_eq!(commands(&menu, 0), [unlock], "{menu}");
+        assert_eq!(menu["sections"][1]["context"], "canvas", "{menu}");
+        assert_eq!(app.tools.selection, before, "the click selects nothing");
+        call(&mut app, "ui.contextMenu.invoke", json!({"command": unlock}));
+        app.drain();
+    }
+    let layer = layer(&app);
+    assert!(!layer.info.guides[0].locked && matches!(&layer.shapes[0], Shape::Path(p) if !p.info.locked));
 }
 
 /// The menu of one guide cuts the paths along it.

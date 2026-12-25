@@ -110,7 +110,7 @@ pub struct Layers {
     new: Option<special::New>,
     /// The rows that are selected, the one pressed first at the start. Empty: the drawing on the canvas is.
     rows: Vec<Key>,
-    /// The shape whose row was pressed last. The canvas selects it, so it is not among the rows.
+    /// The shape whose row was pressed last. The canvas selects it unless it is locked, so it is not among the rows.
     shape: Option<Key>,
     /// The rows that are folded otherwise than they begin.
     turned: HashSet<Key>,
@@ -120,6 +120,8 @@ pub struct Layers {
     users: Option<Arc<str>>,
     /// The glyph can have a range or an intermediate drawing: the masters of the font blend.
     blends: bool,
+    /// The name of the intermediate drawing that stands where a new one would go: it is shown, and none is added.
+    stands: Option<String>,
     /// What the menu of the panel was asked for, done when the panel shows.
     asked: Option<&'static str>,
     /// What is to be shown or hidden behind the glyph in the next pass.
@@ -162,6 +164,7 @@ impl Default for Layers {
             dragged: None,
             users: None,
             blends: false,
+            stands: None,
             asked: None,
             wanted: Vec::new(),
             chosen: None,
@@ -217,6 +220,11 @@ impl Layers {
         if let Some((glyph, master)) = font.glyph(&cx.focus.glyph).zip(cx.view.weight().and_then(|w| w.drawn.as_deref())) {
             let there = |id: &str| id == master || glyph.layers.iter().any(|l| l.id == id && l.master == master);
             self.rows.retain(|row| act::layer_of(row, master).is_none_or(there));
+            // A locked shape, which only its row shows as selected, gives way to what is selected on the canvas.
+            let locked = |row: &Key| matches!(row, Key::Shape(..)) && act::is_locked(glyph, master, "", row);
+            if self.shape.as_ref().is_some_and(locked) && !cx.old_window().tools.selection.is_empty() {
+                self.shape = None;
+            }
         }
         if self.new.is_some()
             && let Some(glyph) = cx.view.doc.font.glyph(&cx.focus.glyph).cloned()
@@ -316,6 +324,8 @@ impl Layers {
         let reaches = special::reaches(&font);
         self.blends = glyph.is_some() && !reaches.is_empty();
         let between = self.blends && master.is_none();
+        let standing = glyph.as_deref().and_then(|glyph| special::standing(&font, glyph, cx, &reaches));
+        self.stands = standing.map(|layer| special::name(&font, &reaches, layer, &words));
         let here = glyph.zip(master).filter(|(g, m)| g.layer(m).is_some());
         match (self.asked.take(), &here) {
             (Some(asked), Some((glyph, master))) => self.act_menu(ui, cx, asked, glyph, master, &words),
@@ -332,7 +342,9 @@ impl Layers {
             "layers",
             |ui| {
                 let (layers, cx) = &mut *both.borrow_mut();
-                if between && panel::Section::bare(ui, "layers.between", |ui| wide(ui, Icon::Plus, words.add_between.as_str())) {
+                let stands = layers.stands.clone();
+                let (icon, name) = stands.as_deref().map_or((Icon::Plus, words.add_between.as_str()), |name| (Icon::Axis, name));
+                if between && panel::Section::bare(ui, "layers.between", |ui| wide(ui, icon, name)) {
                     layers.add_special(ui, cx, "between", &words);
                 }
                 if let Some(last) = &last {

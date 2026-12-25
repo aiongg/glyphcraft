@@ -280,7 +280,8 @@ impl Layers {
         self.new = Some(New { layers, passes: PASSES });
     }
 
-    /// Shows the drawing that was just made. One made at a calculated weight is shown at the drawn weight it belongs to.
+    /// Shows the drawing that was just made or asked for. One of another weight, as one made at a calculated weight is, is
+    /// shown at the drawn weight it belongs to.
     pub(super) fn show_new(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, glyph: &Glyph) {
         let Some(new) = self.new.take() else { return };
         let Some((drawn, nearest)) = cx.view.weight().map(|w| (w.drawn.clone(), w.nearest().map(str::to_string))) else { return };
@@ -293,9 +294,7 @@ impl Layers {
             self.selected = is_special(layer).then(|| Chosen::Range(layer.id.clone()));
             return;
         }
-        if drawn.is_none()
-            && let Some(layer) = nearest.as_deref().and_then(|master| of(Some(master))).or_else(|| of(None))
-        {
+        if let Some(layer) = nearest.as_deref().and_then(|master| of(Some(master))).or_else(|| of(None)) {
             cx.hold_drawing(&layer.master);
         }
         if let Some(passes) = new.passes.checked_sub(1) {
@@ -343,6 +342,12 @@ pub(super) enum Add {
     Show(Vec<String>),
 }
 
+/// The in-between drawing that stands already where [`place_between`] would put a new one.
+pub(super) fn standing<'g>(font: &Font, glyph: &'g Glyph, cx: &PlaceCx<'_>, reaches: &[Reach]) -> Option<&'g Layer> {
+    let place = place_between(cx, reaches, cx.view.weight()?)?;
+    glyph.layers.iter().find(|layer| stands_at(font, layer, &place))
+}
+
 /// The in-between drawing and the alternate one can add at the held weight, by their names.
 pub(super) fn adds(cx: &PlaceCx<'_>, reaches: &[Reach], words: &PaneWords) -> Vec<(Add, String)> {
     let mut out = Vec::new();
@@ -357,7 +362,9 @@ pub(super) fn adds(cx: &PlaceCx<'_>, reaches: &[Reach], words: &PaneWords) -> Ve
         if let (Some(master), Some(params)) = (weight.nearest(), params.as_object_mut()) {
             params.insert("master".into(), json!(master));
         }
-        out.push((Add::Ask("layers.addIntermediate", params), words.add_between.as_str().to_string()));
+        let there = standing(font, glyph, cx, reaches).map(|layer| Add::Show(vec![layer.id.clone()]));
+        let add = there.unwrap_or(Add::Ask("layers.addIntermediate", params));
+        out.push((add, words.add_between.as_str().to_string()));
     }
     if glyph.layers.iter().any(Layer::is_master_layer)
         && let Some(rules) = range_here(font, reaches, weight, cx.view.doc.along)

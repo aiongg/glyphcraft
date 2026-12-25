@@ -74,7 +74,8 @@ pub struct HitResult {
     /// The object's position: the node or anchor itself, the nearest point of a segment or guide,
     /// the pointer for a component.
     pub at: Point,
-    /// The glyph, the path, the node or the object is locked: it can be selected, not moved.
+    /// The glyph, the path, the node or the object is locked: it cannot be moved. Nor can it be selected when the lock
+    /// is that of the path or the object ([`Scene::item_locked`]); [`pick_test`] finds none of those.
     pub locked: bool,
 }
 
@@ -101,18 +102,27 @@ impl HitResult {
 
 /// The object under `pos` (font units) within `tolerance` screen points, or `None`.
 pub fn hit_test(scene: &Scene, view: &View, pos: Point, tolerance: f64) -> Option<HitResult> {
-    hit(scene, view, pos, tolerance, false)
+    hit(scene, view, pos, tolerance, false, false)
 }
 
 /// [`hit_test`] that also finds corner components ([`Hit::Attachment`]), extra nodes ([`Hit::ExtraNode`]) and implied nodes ([`Hit::Implied`]).
 pub fn hit_test_with_corners(scene: &Scene, view: &View, pos: Point, tolerance: f64) -> Option<HitResult> {
-    hit(scene, view, pos, tolerance, true)
+    hit(scene, view, pos, tolerance, true, false)
 }
 
-/// The segment nearest to `pos` within `tol` font units, and how far away it is.
-fn nearest_segment(scene: &Scene, pos: Point, tol: f64) -> Option<(f64, HitResult)> {
+/// What a press at `pos` selects: as [`hit_test`], or with `corners` as [`hit_test_with_corners`], but through what is
+/// locked to what lies beside or under it.
+pub fn pick_test(scene: &Scene, view: &View, pos: Point, tolerance: f64, corners: bool) -> Option<HitResult> {
+    hit(scene, view, pos, tolerance, corners, true)
+}
+
+/// The segment nearest to `pos` within `tol` font units, and how far away it is. `free` leaves out locked paths.
+fn nearest_segment(scene: &Scene, pos: Point, tol: f64, free: bool) -> Option<(f64, HitResult)> {
     let mut nearest: Option<(f64, HitResult)> = None;
     for (shape, path) in scene.shown_paths() {
+        if free && path.info.locked {
+            continue;
+        }
         let locked = scene.locked || path.info.locked;
         for seg in segments(shape, path) {
             if !near_box(pos, seg.bounds, tol) {
@@ -133,17 +143,17 @@ pub fn segment_test(scene: &Scene, view: &View, pos: Point, tolerance: f64) -> O
     if !finite(pos) {
         return None;
     }
-    nearest_segment(scene, pos, view.units(tolerance)).map(|(_, hit)| hit)
+    nearest_segment(scene, pos, view.units(tolerance), false).map(|(_, hit)| hit)
 }
 
-fn hit(scene: &Scene, view: &View, pos: Point, tolerance: f64, selecting: bool) -> Option<HitResult> {
+fn hit(scene: &Scene, view: &View, pos: Point, tolerance: f64, selecting: bool, free: bool) -> Option<HitResult> {
     if !finite(pos) {
         return None;
     }
     let tol = view.units(tolerance);
     let mut best: Option<(f64, u8, HitResult)> = None;
     let mut consider = |d: f64, rank: u8, hit: HitResult| {
-        if d.is_nan() || d > tol {
+        if d.is_nan() || d > tol || (free && hit.items().iter().any(|item| scene.item_locked(item))) {
             return;
         }
         let better = match &best {
@@ -196,9 +206,9 @@ fn hit(scene: &Scene, view: &View, pos: Point, tolerance: f64, selecting: bool) 
         return Some(hit);
     }
 
-    let nearest = nearest_segment(scene, pos, tol);
+    let nearest = nearest_segment(scene, pos, tol, free);
     if selecting
-        && let Some((hint, d, at)) = crate::attachment::nearest(scene, pos, tol)
+        && let Some((hint, d, at)) = crate::attachment::nearest(scene, pos, tol, free)
         && nearest.as_ref().is_none_or(|(sd, _)| d <= *sd)
     {
         return Some(HitResult { hit: Hit::Attachment { hint }, at, locked: scene.locked });
@@ -209,7 +219,7 @@ fn hit(scene: &Scene, view: &View, pos: Point, tolerance: f64, selecting: bool) 
 
     // The frontmost component is the one drawn last; a component without an outline is hit in its placeholder's box.
     for c in scene.components().iter().rev() {
-        if scene.shape_editable(c.shape) && c.contains(pos) {
+        if scene.shape_editable(c.shape) && !(free && scene.shape_locked(c.shape)) && c.contains(pos) {
             let locked = scene.locked || c.locked;
             return Some(HitResult { hit: Hit::Component { shape: c.shape }, at: pos, locked });
         }
@@ -222,6 +232,9 @@ fn hit(scene: &Scene, view: &View, pos: Point, tolerance: f64, selecting: bool) 
     let global = scene.shown_global_guides().map(|(i, g)| (GuideScope::Global, i, g));
     let mut guide: Option<(f64, HitResult)> = None;
     for (scope, index, g) in local.chain(global) {
+        if free && g.locked {
+            continue;
+        }
         let Some((d, at)) = line_distance(pos, scene.knob(scope, g), g.angle) else { continue };
         if d <= tol && guide.as_ref().is_none_or(|(bd, _)| d < *bd) {
             let hit = Hit::Guide { guide: GuideRef { scope, index } };

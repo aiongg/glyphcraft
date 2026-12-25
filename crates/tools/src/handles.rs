@@ -25,7 +25,7 @@ use glyphcraft_model::{GradientKind, Layer, LayerSide, Shape};
 use serde_json::{Map, Value, json};
 
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
-use crate::hit::hit_test;
+use crate::hit::pick_test;
 use crate::image::{DragKind, ImageDrag, ImageGeom};
 use crate::output::{Action, Invocation, Output};
 use crate::selection::Selection;
@@ -401,7 +401,7 @@ impl Handles {
                     return Some(Output::handled());
                 }
                 // The layer's own objects lie above the image.
-                if hit_test(cx.scene, &cx.view, ev.pos, tolerance).is_some() || !geom.contains(ev.pos) {
+                if pick_test(cx.scene, &cx.view, ev.pos, tolerance, false).is_some() || !geom.contains(ev.pos) {
                     self.image_selected = false;
                     return None;
                 }

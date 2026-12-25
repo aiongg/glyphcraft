@@ -422,6 +422,41 @@ fn a_locked_guide_stays_and_says_so() {
     assert!(said(&mut t).to_string().contains("locked"));
 }
 
+/// Select All, an arrow and Delete leave a locked path alone, also when it was selected before it was locked.
+#[test]
+fn no_key_reaches_a_locked_path() {
+    let mut t = at("n");
+    let layer = masters(&t.app.session)[0].clone();
+    let other = json!({"glyph": "n", "layer": layer, "x": 100, "y": 600, "width": 100, "height": 100});
+    t.ok("engine.execute", json!({"command": "path.addRectangle", "params": other}));
+    t.frames(4);
+    let left = |t: &TestApp| -> Vec<f64> {
+        let font = t.app.session.font().unwrap();
+        let shapes = &font.glyph("n").unwrap().layer(&masters(&t.app.session)[0]).unwrap().shapes;
+        shapes.iter().filter_map(|s| if let Shape::Path(p) = s { p.nodes.iter().map(|n| n.x).reduce(f64::min) } else { None }).collect()
+    };
+    let before = left(&t);
+    hold(&mut t, (0..2).flat_map(|shape| (0..4).map(move |node| Item::Point(shape, node))));
+    let lock = t.app.session.edit("lock", |font| {
+        if let Some(Shape::Path(p)) = font.glyph_mut("n")?.layer_mut(&layer).and_then(|l| l.shapes.get_mut(1)) {
+            p.info.locked = true;
+        }
+        Ok(())
+    });
+    lock.unwrap();
+    t.frames(4);
+    key(&mut t, "ArrowRight", json!({}));
+    assert_eq!(left(&t), [before[0] + 1.0, before[1]], "selected before it was locked");
+    chord(&mut t, "a");
+    key(&mut t, "ArrowRight", json!({}));
+    assert_eq!(left(&t), [before[0] + 2.0, before[1]], "after Select All");
+    hold(&mut t, [Item::Point(1, 0)]);
+    assert!(t.app.tools.selection.is_empty(), "whoever selects it");
+    chord(&mut t, "a");
+    key(&mut t, "Delete", json!({}));
+    assert_eq!(left(&t), [before[1]]);
+}
+
 #[test]
 fn an_anchor_a_box_and_a_shape_are_dragged_on_the_paper() {
     let mut t = at("n");
