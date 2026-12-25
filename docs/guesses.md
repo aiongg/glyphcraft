@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4805 guesses on 2211 rows (956 of them live commands).**
+**4806 guesses on 2211 rows (956 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -1215,6 +1215,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `font.settings.get` | M7 | inferred | yes | keyboardIncrementShift is the format's keyboardIncrementBig and keyboardIncrementCmd its keyboardIncrementHuge, with 10 and 100 when the font sets none; saving after changing the two fields in the reference app settles the keys. |
 | `font.settings.schema` | M7 | inferred | yes | Our own query; the reference has no headless access to these settings, so there is nothing to settle. |
 | `font.settings.set` | M7 | inferred | yes | Grid spacing is accepted from 0 to 10000, subdivision from 1 to 1000 and the keyboard increments above 0 up to 10000, and a value equal to the current one (stated or default) is not stored; typing the ends of each range in the reference app settles them. |
+| `font.settings.set` | M7 | inferred | yes | Another format version gives the family and each instance the name an export takes, with a warning, where the file states two and that version has one place; switching a font with a Family Name and another familyNames text to version 2 or 4 in the reference app settles it. |
 | `font.note.get` | M7 | inferred | yes | The note is returned as plain text, as stored; the Notes tab in the running app would settle whether formatting is kept. |
 | `font.note.set` | M7 | inferred | yes | Setting the note replaces it whole in one undo step; editing the Notes tab in the running app would settle how undo groups typing. |
 | `font.instance.preview` | M7 | inferred | yes | `problems` lists missing glyphs of the parameter and of a request but not characters of the default string the font lacks, which the reference app skips silently. |
