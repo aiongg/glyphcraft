@@ -49,6 +49,7 @@ impl PartView {
 impl Edit {
     /// The bar. `hidden` while Space shows the letters alone.
     pub(in crate::places::edit) fn part_bar(&mut self, ui: &mut Ui, hidden: bool, cx: &mut PlaceCx<'_>) {
+        self.canvas.part_view.bar = None;
         let Some(name) = self.canvas.open_name().filter(|_| !hidden).cloned() else { return };
         let (look, words) = (Look::of(ui), Env::of(ui).words::<OpenPartWords>());
         let count = self.canvas.part_view.count(&name, cx);
@@ -62,6 +63,7 @@ impl Edit {
 
         // A press on it is not one on the canvas under it.
         self.canvas.labelled.push(bar);
+        self.canvas.part_view.bar = Some(bar);
         let cover = ui.interact(bar, cx.slot.with("open part"), Sense::click_and_drag());
         cover.widget_info(|| WidgetInfo::labeled(Role::Label, true, &*name));
         ui.painter().rect(bar, look.radius, look.pane, look.control_edge(false), StrokeKind::Inside);

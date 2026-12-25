@@ -106,6 +106,8 @@ pub(super) struct PartView {
     around: Option<around::Around>,
     /// The glyphs that use what is open.
     users: Option<bar::Users>,
+    /// Where the bar over it stood on the screen in the last pass.
+    bar: Option<egui::Rect>,
 }
 
 /// A glyph on the way, with the copy in it that is open.
@@ -262,6 +264,11 @@ impl Canvas {
         self.point_canvas(cx);
         self.come_near(cx);
         true
+    }
+
+    /// Whether a point of the screen is on the bar over what is open. It lies over the labels of the lines.
+    pub(super) fn is_on_part_bar(&self, at: egui::Pos2) -> bool {
+        self.has_part() && self.part_view.bar.is_some_and(|bar| bar.contains(at))
     }
 
     /// Goes back one level: the glyph over it is edited again, in the view from before, with the copy selected. `false` when
