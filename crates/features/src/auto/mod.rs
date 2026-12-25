@@ -469,15 +469,15 @@ pub fn place_of(snippets: &[Snippet], kind: EntryKind, name: &str) -> usize {
     }
 }
 
-/// Puts `entry` into `entries` by Update's rules for one entry: an automatic entry of that name
-/// takes its code (all of them, when the name is repeated); a new entry goes where [`place_of`]
-/// says.
 /// The code `entry` gets when Update writes `code`: the names of a character variant stay in front of its rules, as
 /// nothing else holds them.
 fn written_over(kind: EntryKind, entry: &Snippet, code: &str) -> String {
     if kind == EntryKind::Feature && variant_names::is_variant(&entry.name) { variant_names::kept(&entry.code, code) } else { code.to_string() }
 }
 
+/// Puts `entry` into `entries` by Update's rules for one entry: an automatic entry of that name
+/// takes its code (all of them, when the name is repeated); a new entry goes where [`place_of`]
+/// says.
 fn merge_one(entries: &mut Features, entry: AutoEntry, report: &mut UpdateReport) {
     let kind = entry.kind;
     let snippets = list_mut(entries, kind);
@@ -622,7 +622,8 @@ pub fn update_entry(entries: &Features, entry: EntryRef, cx: &AutoContext) -> Re
             let report = update(entries, cx)?;
             // A manual entry of the same name may stand before this one.
             let written = list(&report.features, entry.kind).iter().find(|s| s.automatic && s.name == snippet.name);
-            written.map(|s| s.code.clone()).unwrap_or_default()
+            // Its names are those of the first entry of the name, which may be another one.
+            written.map(|s| variant_names::without_block(&s.code)).unwrap_or_default()
         }
     };
     let code = written_over(entry.kind, snippet, &code);

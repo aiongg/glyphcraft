@@ -187,7 +187,7 @@ pub fn composite_glyph_among(pairs: &first_places::Pairs, data: &GlyphData, name
         }
     };
     if figures::in_a_circle(font, data, name, parts) {
-        return Ok(figures::circle_around(font, glyph, parts));
+        return figures::circle_around(font, glyph, parts);
     }
     for master in font.masters.iter() {
         // Bases side by side, each mark over the base before it; alignment then places them.

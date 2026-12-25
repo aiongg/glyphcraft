@@ -4,8 +4,7 @@
 //! - A fraction is the figures of its numerator, `fraction` and the figures of its denominator, side by side. A
 //!   numerator takes the `.numr` figures, else the superior ones, else `.sups`; a denominator `.dnom`, else the
 //!   inferior ones, else `.sinf`, else `.subs`.
-//! - A circled number is a circle with its figures in the middle: `_part.circle`, else the glyph of U+25EF, U+20DD or
-//!   U+25CB; the figures `.numr`, else superior, else plain. The black circles are not built.
+//! - A circled number is a circle with its figures in the middle: `_part.circle`, else the glyph of U+25EF or U+25CB; the figures `.numr`, else superior, else plain. The black circles are not built.
 //!
 //! All figures of one number come from the same set. A suffix of the name (`onehalf.sc`) is taken by each part that
 //! has a glyph with it.
@@ -23,7 +22,7 @@ const UPRIGHT: f64 = 0.6;
 
 /// The circle a person draws for the purpose, and the circles of Unicode that serve without one.
 const CIRCLE: &str = "_part.circle";
-const CIRCLES: [u32; 3] = [0x25EF, 0x20DD, 0x25CB];
+const CIRCLES: [u32; 2] = [0x25EF, 0x25CB];
 const FRACTION_SLASH: u32 = 0x2044;
 
 /// The superior and the inferior figures, 0 to 9.
@@ -219,9 +218,15 @@ fn fixed(part: &str, transform: Transform) -> Shape {
 }
 
 /// Puts `parts`, a circle and figures, on every master layer of `glyph`: the figures side by side in the middle of the
-/// circle, made smaller where they would not fit, and the glyph as wide as the circle.
-pub(crate) fn circle_around(font: &Font, mut glyph: Glyph, parts: &[String]) -> Glyph {
-    let Some((circle, figures)) = parts.split_first() else { return glyph };
+/// circle, made smaller where they would not fit, and the glyph as wide as the circle. The places are worked out once,
+/// so a part without a drawing is refused: nothing would move the figures when it is drawn.
+pub(crate) fn circle_around(font: &Font, mut glyph: Glyph, parts: &[String]) -> Result<Glyph, ComponentsError> {
+    let Some((circle, figures)) = parts.split_first() else { return Ok(glyph) };
+    let undrawn: Vec<&str> =
+        parts.iter().filter(|part| font.masters.iter().any(|master| drawn(font, part, &master.id).is_none())).map(String::as_str).collect();
+    if !undrawn.is_empty() {
+        return Err(ComponentsError::BadRecipe(format!("`{}` is built once these are drawn in every master: {}", glyph.name, undrawn.join(", "))));
+    }
     for master in font.masters.iter() {
         let width = advance(font, circle, &master.id);
         let (mut next, mut ink): (f64, Option<Rect>) = (0.0, None);
@@ -234,7 +239,7 @@ pub(crate) fn circle_around(font: &Font, mut glyph: Glyph, parts: &[String]) -> 
             at.push(next);
             next += advance(font, figure, &master.id);
         }
-        // Without a drawing of both, the figures stand in the middle of the width.
+        // Drawings without an area leave the figures as they are, in the middle of the width.
         let (scale, dx, dy) = match (drawn(font, circle, &master.id), ink) {
             (Some(ring), Some(ink)) if ring.width() > 0.0 && ring.height() > 0.0 && ink.width() > 0.0 && ink.height() > 0.0 => {
                 let scale = 1.0_f64.min(ACROSS * ring.width() / ink.width()).min(UPRIGHT * ring.height() / ink.height());
@@ -259,5 +264,5 @@ pub(crate) fn circle_around(font: &Font, mut glyph: Glyph, parts: &[String]) -> 
             }
         }
     }
-    glyph
+    Ok(glyph)
 }

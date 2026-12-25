@@ -70,7 +70,7 @@ blocks A and B), with their suffixed variants.
   compatibility (`components.figureComposites`, ours). `onehalf` is `one.numr`, `fraction`, `two.dnom`;
   `one_zero.circled` is `_part.circle` with `one.numr` and `zero.numr` scaled into its middle. A numerator takes `.numr`,
   superior or `.sups` figures, a denominator `.dnom`, inferior, `.sinf` or `.subs` figures, a circled number `.numr`,
-  superior or plain ones. The circle is `_part.circle`, else the glyph of U+25EF, U+20DD or U+25CB. A missing part leaves
+  superior or plain ones. The circle is `_part.circle`, else the glyph of U+25EF or U+25CB. A missing part, and for a circled number a part without a drawing, leaves
   the glyph empty.
 
 ### 2.2 Create Composite (`glyph.createComposite`, `glyph.createCompositeAllMasters`)
