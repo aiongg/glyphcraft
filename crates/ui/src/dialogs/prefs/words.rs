@@ -105,6 +105,12 @@ craft::ui::words! {
         text_size: "glyphcraftPrefs.textSize" = "Text size";
         control_spacing: "glyphcraftPrefs.controlSpacing" = "Control spacing";
         motion: "glyphcraftPrefs.motion" = "Motion";
+        label_names: "glyphcraftPrefs.labelNames" = "Names of labels";
+        label_check: "glyphcraftPrefs.labelCheck" = "To check";
+        label_redraw: "glyphcraftPrefs.labelRedraw" = "To redraw";
+        label_done: "glyphcraftPrefs.labelDone" = "Done";
+        label_blue: "glyphcraftPrefs.labelBlue" = "Blue";
+        label_purple: "glyphcraftPrefs.labelPurple" = "Purple";
         node_size: "glyphcraftPrefs.nodeSize" = "Node size";
         node_size_help: "glyphcraftPrefs.nodeSizeHelp" = "Nodes, handles and anchors";
         guides: "glyphcraftPrefs.guides" = "Guides and hints";

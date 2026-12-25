@@ -41,6 +41,18 @@ pub const MAX_RECENT_DOCUMENTS: usize = 10;
 /// Longest path kept in the recent documents, in bytes.
 pub const MAX_RECENT_PATH_BYTES: usize = 4096;
 
+/// The longest name the person gives something in a setting ([`Kind::Name`]), in characters.
+pub const MAX_NAME_CHARS: usize = 40;
+
+/// What the person calls the color labels of glyphs: orange, red, green, blue, purple. Empty for the name the window gives them.
+pub const LABEL_NAMES: [&str; 5] = [
+    "appearance.labelName.orange",
+    "appearance.labelName.red",
+    "appearance.labelName.green",
+    "appearance.labelName.blue",
+    "appearance.labelName.purple",
+];
+
 /// The colour settings of Settings › Appearance start with this; each item has a `.light` and a `.dark` id.
 pub const COLOR_PREFIX: &str = "appearance.color.";
 
@@ -62,19 +74,22 @@ pub enum Kind {
     },
     /// A string of at most [`MAX_TEXT_BYTES`].
     Text,
+    /// A name in one line: at most [`MAX_NAME_CHARS`] characters, none of them a control character. It can be empty.
+    Name,
     /// A colour as `#rrggbb` or `#rrggbbaa` (hexadecimal, alpha last).
     Color,
 }
 
 impl Kind {
     /// The kind as a settings screen needs it: `{kind: "bool"|"choice"|"number"|"text"|"color"}`, with `choices` for a
-    /// choice and `min` and `max` for a number.
+    /// choice, `min` and `max` for a number and `maxChars` for a name, which is a text of one line.
     pub fn describe(&self) -> Value {
         match *self {
             Kind::Bool => json!({"kind": "bool"}),
             Kind::Choice(choices) => json!({"kind": "choice", "choices": choices}),
             Kind::Number { min, max } => json!({"kind": "number", "min": min, "max": max}),
             Kind::Text => json!({"kind": "text"}),
+            Kind::Name => json!({"kind": "text", "maxChars": MAX_NAME_CHARS}),
             Kind::Color => json!({"kind": "color"}),
         }
     }
@@ -85,6 +100,7 @@ impl Kind {
             Kind::Choice(_) => "one of the listed choices",
             Kind::Number { .. } => "a number",
             Kind::Text => "text",
+            Kind::Name => "a name in one line",
             Kind::Color => "a color as #rrggbb or #rrggbbaa",
         }
     }
@@ -192,6 +208,11 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "appearance.guideOpacity.metricLines", kind: Kind::Number { min: 0.0, max: 100.0 }, default: DefaultValue::Number(100.0) },
     SettingDef { id: "appearance.guideOpacity.zones", kind: Kind::Number { min: 0.0, max: 100.0 }, default: DefaultValue::Setting(GUIDE_OPACITY) },
     SettingDef { id: "appearance.handleSize", kind: Kind::Choice(&["small", "regular", "large"]), default: DefaultValue::Text("regular") },
+    SettingDef { id: "appearance.labelName.blue", kind: Kind::Name, default: DefaultValue::Text("") },
+    SettingDef { id: "appearance.labelName.green", kind: Kind::Name, default: DefaultValue::Text("") },
+    SettingDef { id: "appearance.labelName.orange", kind: Kind::Name, default: DefaultValue::Text("") },
+    SettingDef { id: "appearance.labelName.purple", kind: Kind::Name, default: DefaultValue::Text("") },
+    SettingDef { id: "appearance.labelName.red", kind: Kind::Name, default: DefaultValue::Text("") },
     SettingDef { id: "appearance.newWindow", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.textViewWidth", kind: Kind::Number { min: 1.0, max: 100_000.0 }, default: DefaultValue::Number(10_000.0) },
     SettingDef { id: "editing.leverRatio", kind: Kind::Number { min: 1.0, max: 100.0 }, default: DefaultValue::Number(6.0) },
@@ -541,6 +562,41 @@ pub const SCREEN: &[ScreenDef] = &[
         "Colors",
         "appearance",
     ),
+    screen(
+        "appearance.labelName.orange",
+        "Orange Label",
+        "What the orange label of glyphs is called in the window with places. Empty: To check.",
+        "Names of Labels",
+        "appearance",
+    ),
+    screen(
+        "appearance.labelName.red",
+        "Red Label",
+        "What the red label of glyphs is called in the window with places. Empty: To redraw.",
+        "Names of Labels",
+        "appearance",
+    ),
+    screen(
+        "appearance.labelName.green",
+        "Green Label",
+        "What the green label of glyphs is called in the window with places. Empty: Done.",
+        "Names of Labels",
+        "appearance",
+    ),
+    screen(
+        "appearance.labelName.blue",
+        "Blue Label",
+        "What the blue label of glyphs is called in the window with places. Empty: Blue.",
+        "Names of Labels",
+        "appearance",
+    ),
+    screen(
+        "appearance.labelName.purple",
+        "Purple Label",
+        "What the purple label of glyphs is called in the window with places. Empty: Purple.",
+        "Names of Labels",
+        "appearance",
+    ),
     screen("editing.powerNudge", "Power Nudge", "Nudging a node adjusts the neighboring handles with it.", "Nodes", "editing"),
     screen("editing.moveAlongSlant", "Move Along Slant", "The up and down keys follow the italic angle.", "Nodes", "editing"),
     screen("editing.leverRatio", "Lever Ratio", "How much lever dragging slows the pointer; 1 switches it off.", "Nodes", "editing"),
@@ -766,6 +822,11 @@ fn is_color(s: &str) -> bool {
     s.strip_prefix('#').is_some_and(|hex| (hex.len() == 6 || hex.len() == 8) && hex.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+/// Whether `s` can be a [`Kind::Name`].
+fn is_name(s: &str) -> bool {
+    s.chars().count() <= MAX_NAME_CHARS && !s.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+}
+
 /// Checks a value against a live setting's kind.
 fn check_kind(def: &SettingDef, v: &Value) -> Result<(), SettingsError> {
     let bad = |expected: String| SettingsError::BadValue { id: def.id.to_string(), expected, got: kind_of(v).to_string() };
@@ -785,6 +846,12 @@ fn check_kind(def: &SettingDef, v: &Value) -> Result<(), SettingsError> {
         (Kind::Text, Value::String(s)) => {
             Err(SettingsError::TooLarge { what: format!("setting `{}`", def.id), size: s.len(), limit: MAX_TEXT_BYTES })
         }
+        (Kind::Name, Value::String(s)) if is_name(s) => Ok(()),
+        (Kind::Name, Value::String(s)) => Err(SettingsError::BadValue {
+            id: def.id.to_string(),
+            expected: format!("one line of at most {MAX_NAME_CHARS} characters without control characters"),
+            got: if s.chars().count() > MAX_NAME_CHARS { "a longer one".to_string() } else { "one with a control character".to_string() },
+        }),
         (Kind::Color, Value::String(s)) if is_color(s) => Ok(()),
         (kind, _) => Err(bad(kind.name().to_string())),
     }
@@ -1159,6 +1226,23 @@ mod tests {
         assert!(matches!(s.reserved::<Vec<String>>(Reserved::Filters), Ok(None)));
         s.set_reserved(Reserved::Filters, &json!({"not": "a list"})).unwrap();
         assert!(matches!(s.reserved::<Vec<String>>(Reserved::Filters), Err(SettingsError::Unreadable { .. })));
+    }
+
+    /// A name is one line of a limited length. A refused one changes nothing.
+    #[test]
+    fn a_name_is_short_and_one_line() {
+        let mut s = UserSettings::new();
+        let [orange, red, ..] = LABEL_NAMES;
+        assert!(LABEL_NAMES.iter().all(|id| s.get(id).unwrap() == json!("")));
+        let longest = "ß".repeat(MAX_NAME_CHARS);
+        s.set(orange, json!(longest)).unwrap();
+        s.set(red, json!(longest)).unwrap();
+        for bad in [json!("x".repeat(MAX_NAME_CHARS + 1)), json!("To\ncheck"), json!("a\u{0}"), json!("a\u{2028}b"), json!(4)] {
+            assert!(matches!(s.set(orange, bad.clone()), Err(SettingsError::BadValue { .. })), "{bad}");
+        }
+        assert_eq!(s.get(orange).unwrap(), json!(longest));
+        s.set(orange, Value::Null).unwrap();
+        assert_eq!(s.get(orange).unwrap(), json!(""));
     }
 
     #[test]

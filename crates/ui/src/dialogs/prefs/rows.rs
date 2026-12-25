@@ -1,6 +1,7 @@
 //! How a row of the window stands: the label, the control under one line with all others, and the slot for Reset.
 
 use egui::{Align2, CursorIcon, Pos2, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use glyphcraft_engine::settings::MAX_NAME_CHARS;
 use serde_json::{Value, json};
 
 use super::Asked;
@@ -317,6 +318,26 @@ pub fn row(ui: &mut Ui, item: Item, state: &State, w: &PrefsWords, drag: &mut Op
             if open {
                 asked.push(Asked::ChooseProgram);
             }
+        }
+        Kind::Text => {
+            let text = value.as_str().unwrap_or_default();
+            let way = Way::of(cells.control);
+            let mut field = way.rect(cells.control);
+            if let Item::LabelName(nth) = item
+                && let Some(color) = Look::of(ui).labels().get(nth).copied()
+            {
+                let at = pos2(field.left() + part::LABEL_DOT, field.center().y);
+                ui.painter().circle_filled(way.pos(at), part::LABEL_DOT, color);
+                field.min.x += 2.0 * part::LABEL_DOT + part::M;
+            }
+            let field = way.rect(field);
+            let entered = panel::salted(ui, id, |ui| Text::new(name, Some(text)).placeholder(name).limit(MAX_NAME_CHARS).show(ui, field));
+            // Nothing, or the name the label has anyway: it goes on following the language.
+            picked = entered.map(|text| text.split_whitespace().collect::<Vec<_>>().join(" ")).map(|text| match text.as_str() {
+                "" => Value::Null,
+                own if own == name => Value::Null,
+                own => json!(own),
+            });
         }
         Kind::Own => {}
     }

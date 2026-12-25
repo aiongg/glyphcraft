@@ -3,11 +3,15 @@
 //!
 //! A file has twelve numbered colors and any other color. The ones near a label read as that label. Pink, the grays and a
 //! color of its own read as none of them: they show as the color they are ([`Marked::Other`]).
+//!
+//! A person can give each label a name in Settings (`appearance.labelName.…`); one without has the name in the language of the
+//! window.
 
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Label;
 use egui::{Color32, Ui};
+use glyphcraft_engine::settings::{LABEL_NAMES, UserSettings};
 use glyphcraft_model::ColorLabel;
 
 use crate::app::GlyphCraftApp;
@@ -31,7 +35,7 @@ craft::ui::words! {
 }
 
 /// How many labels there are.
-pub const LABELS: usize = 5;
+pub const LABELS: usize = LABEL_NAMES.len();
 
 /// The color each label is given as, in their order: its number in the file, and what `glyph.setColorLabel` calls it.
 pub const COLORS: [(u8, &str); LABELS] = [(1, "orange"), (0, "red"), (5, "darkGreen"), (7, "blue"), (8, "purple")];
@@ -85,6 +89,8 @@ pub fn mark_of(color: Option<&ColorLabel>) -> Option<usize> {
 pub struct LabelNames {
     /// The language they are in ([`Tongue::generation`]).
     tongue: Option<u64>,
+    /// The names the person gave, as stored; empty without one.
+    given: [String; LABELS],
     labels: [String; LABELS],
     none: String,
     other: String,
@@ -94,17 +100,24 @@ pub struct LabelNames {
 
 impl Default for LabelNames {
     fn default() -> LabelNames {
-        LabelNames::new(&Tongue::default())
+        LabelNames::new(&Tongue::default(), Default::default())
     }
 }
 
 impl LabelNames {
-    fn new(t: &Tongue) -> LabelNames {
+    fn new(t: &Tongue, given: [String; LABELS]) -> LabelNames {
         let words = t.words::<LabelWords>();
         let text = |label: &Label| label.as_str().to_string();
+        let mut labels = [&words.to_check, &words.redraw, &words.done, &words.blue, &words.purple].map(text);
+        for (label, given) in labels.iter_mut().zip(&given) {
+            if !given.trim().is_empty() {
+                label.clone_from(given);
+            }
+        }
         LabelNames {
             tongue: t.generation(),
-            labels: [&words.to_check, &words.redraw, &words.done, &words.blue, &words.purple].map(text),
+            labels,
+            given,
             none: text(&words.none),
             other: text(&words.other),
             colors: COLOR_LABEL_NAMES.map(|name| t.name(name).into_owned()),
@@ -163,10 +176,16 @@ pub fn given(nth: usize) -> Option<&'static str> {
     nth.checked_sub(1).and_then(|nth| COLORS.get(nth)).map(|(_, color)| *color)
 }
 
-/// Brings the names in line with the language before a frame.
+/// The names the person gave the labels.
+fn given_in(settings: &UserSettings) -> [String; LABELS] {
+    LABEL_NAMES.map(|id| settings.get(id).ok().and_then(|name| name.as_str().map(str::to_string)).unwrap_or_default())
+}
+
+/// Brings the names in line with the settings and the language before a frame.
 pub(crate) fn follow(app: &mut GlyphCraftApp) {
-    if app.labels.tongue != app.tongue.generation() {
-        app.labels = Arc::new(LabelNames::new(&app.tongue));
+    let given = given_in(app.session.settings());
+    if app.labels.tongue != app.tongue.generation() || app.labels.given != given {
+        app.labels = Arc::new(LabelNames::new(&app.tongue, given));
     }
     if let Some(ctx) = &app.window {
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique(IN_CONTEXT), Arc::clone(&app.labels)));
