@@ -763,7 +763,7 @@ impl PlaceCx<'_> {
     }
 
     /// Edit shows the letter `name` as it is at the place `at`, for a panel of it that lists what is drawn in several places.
-    pub(in crate::places::edit) fn hold_at(&mut self, name: &Arc<str>, at: Stand) {
+    pub(in crate::places) fn hold_at(&mut self, name: &Arc<str>, at: Stand) {
         self.asks.push(Ask::Lead(Wish::Bring { name: Arc::clone(name), at: Some(at) }));
     }
 
@@ -829,7 +829,7 @@ impl PlaceCx<'_> {
 
     /// The canvas of Edit says which line is in use, and where it stands: all that is read and written through this value from
     /// now on is of that line. `glyph` is the held letter; without one the letter stays.
-    pub(in crate::places::edit) fn stands(&mut self, now: &InUse) {
+    pub(in crate::places) fn stands(&mut self, now: &InUse) {
         self.line = Some(now.line);
         self.at_place(now.at.clone());
         if let Some(glyph) = &now.glyph {
@@ -838,12 +838,12 @@ impl PlaceCx<'_> {
     }
 
     /// The held letter of Edit is another one, or was picked again: the side that is linked goes over to it.
-    pub(in crate::places::edit) fn passes_letter(&mut self) {
+    pub(in crate::places) fn passes_letter(&mut self) {
         self.passes = true;
     }
 
     /// Where the thing is to be opened that Edit is asked for ([`Place::open`]). It is said once.
-    pub(in crate::places::edit) fn take_asked(&mut self) -> Option<Stand> {
+    pub(in crate::places) fn take_asked(&mut self) -> Option<Stand> {
         self.asked.take()
     }
 

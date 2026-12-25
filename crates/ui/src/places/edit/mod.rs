@@ -95,7 +95,7 @@ use super::shared::pan::{self, Move};
 use super::shared::rulers;
 use super::shared::scripts;
 use super::shared::stand::Stand;
-use super::shared::store::{Lacks, View};
+use super::shared::store::Lacks;
 use super::shared::weights::Weight;
 use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
@@ -1498,7 +1498,8 @@ impl Canvas {
         self.keep(cx);
         let depth = depth(cx);
         let lead = self.text().map_or(1.0, |text| text.lead);
-        let text = Text { lead, ..self.like(Vec::new(), cx) };
+        let mut text = self.like(Vec::new(), cx);
+        text.lead = lead;
         let id = self.stack.add(depth, text, None)?;
         self.lay(cx);
         if let Some(block) = self.laid.blocks.last() {
