@@ -8,6 +8,7 @@ use craft::host::{Host, Picked, ScriptedFiles};
 use egui::{Color32, Event, Modifiers, PointerButton, vec2};
 use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
 use glyphcraft_engine::color::palette;
+use glyphcraft_model::plist::openstep::parse_value;
 use glyphcraft_model::{Font, GradientKind, Layer, PaletteEntry, Shape, ShapeAttrs};
 use serde_json::json;
 
@@ -411,7 +412,7 @@ fn a_letter_between_two_drawings_has_its_colors_and_one_without_colors_none() {
     let assets = t.app.session.assets();
     let mut art = Art::default();
     let mut find = |t: &mut TestApp, font: &Arc<Font>| {
-        art.begin(1, font, Setting { palette: 0, ink: Color32::BLACK, dark: false });
+        art.begin(1, font, 0, Setting { palette: Some(0), ink: Color32::BLACK, dark: false });
         art.between(&names, &medium.location, &mut t.app.session, assets.as_ref());
         let letters = art.at(&medium).unwrap();
         (letters.art("n").map(|a| a.key), letters.art("h").map(|a| a.key))
@@ -422,6 +423,38 @@ fn a_letter_between_two_drawings_has_its_colors_and_one_without_colors_none() {
     let font = Arc::clone(&t.app.session.doc().unwrap().font);
     let second = find(&mut t, &font);
     assert!(second.0.is_some() && second.0 != first.0, "a new color is seen there too");
+}
+
+/// Proof asks for no palette by number: a weight with palettes of its own may have them in another order than the font.
+#[test]
+fn on_dark_paper_each_weight_shows_the_dark_one_of_its_own_palettes() {
+    let mut t = at("n");
+    add(&mut t, "Add Color Layer");
+    let day = "{colors = ((1,0,0,1)); backgroundStyle = (light);}";
+    let night = "{colors = ((0,1,0,1)); backgroundStyle = (dark);}";
+    let palettes = |first: &str, second: &str| parse_value(&format!("{{palettes = ({first},{second});}}")).unwrap();
+    let edit = |font: &mut Font| {
+        Arc::make_mut(&mut font.info).params.set(palette::COLOR_PALETTES_PARAM, palettes(day, night));
+        Arc::make_mut(&mut font.masters)[1].params.set(palette::COLOR_PALETTES_PARAM, palettes(night, day));
+        Ok(())
+    };
+    t.app.session.edit("palettes", edit).unwrap();
+    let font = Arc::clone(&t.app.session.doc().unwrap().font);
+    let assets = t.app.session.assets();
+    let row = weights::of(&font, None, &weights::Beside::default(), None);
+    let mut art = Art::default();
+    let mut keys = |palette: Option<usize>, dark: bool| {
+        art.begin(1, &font, 0, Setting { palette, ink: Color32::BLACK, dark });
+        [0, 1].map(|m| {
+            let master = &font.masters[m].id;
+            art.letter(&"n".into(), master, assets.as_ref());
+            let weight = row.weights.iter().find(|w| w.drawn.as_ref() == Some(master)).unwrap();
+            art.at(weight).unwrap().art("n").unwrap().key
+        })
+    };
+    let (first, second) = (keys(Some(0), true), keys(Some(1), true));
+    assert!(first[0] != second[0] && first[1] != second[1], "the two palettes can be told apart");
+    assert_eq!(keys(None, true), [second[0], first[1]], "the dark palette is the second of the font and the first of the bold weight");
 }
 
 /// The right click of a shape has it, also in a letter without any color: one step, and the colors are open.
@@ -516,7 +549,7 @@ fn a_row_shows_the_layer_of_its_own_letter() {
     let font = Arc::clone(&t.app.session.doc().unwrap().font);
     let assets = t.app.session.assets();
     let mut art = Art::default();
-    art.begin(1, &font, Setting { palette: 0, ink: Color32::BLACK, dark: false });
+    art.begin(1, &font, 0, Setting { palette: Some(0), ink: Color32::BLACK, dark: false });
     let [n, o] = ["n", "o"].map(|name| {
         let layer = layers(&t, name)[0][0].0.clone();
         let glyph = Arc::clone(font.glyph(name).unwrap());

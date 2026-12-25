@@ -583,10 +583,8 @@ pub fn commands(step: &Step, font: &Font, glyphs: &[String], stems: &mut Stems) 
         Kind::Slant => {
             // Round strokes keep their thickness where every drawing says how thick its stems are.
             let known = |id: &String| {
-                font.masters.iter().find(|m| m.id == *id).is_some_and(|m| {
-                    let any = |across| font.stem_widths(m, across).into_iter().any(|v| v.is_finite() && v > 0.0);
-                    any(false) && any(true)
-                })
+                let master = font.masters.iter().find(|m| m.id == *id);
+                master.is_some_and(|m| font.first_stem(m, false).is_some() && font.first_stem(m, true).is_some())
             };
             let curves = layers.iter().all(known);
             out.push((

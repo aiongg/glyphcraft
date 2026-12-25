@@ -7,7 +7,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Align, Layout, Rect, Ui, Vec2, pos2, vec2};
 use serde_json::json;
 
-use super::{FOLDERS, Files, FilesWords, REMOVED, label, statics, varies};
+use super::{FOLDERS, Files, FilesWords, REMOVED, STALE, label, statics, steps, varies};
 use crate::app::notices::counted;
 use crate::app::tongue::Tongue;
 use crate::places::kit::panel::{self, Button, HeadIcon, IconButton, MenuRow, Row, RowTurn, Section, Text};
@@ -52,20 +52,31 @@ impl Files {
         }
         let (count, all) = self.plan.last().map_or((0, 0), |plan| (plan.written().count(), plan.files.len()));
         let t = Tongue::of(ui);
+        // A press may come before the check of the font as it is now is through: the files follow it.
+        let (stale, waiting) = (self.stale(cx), self.due.is_some());
+        let asked = !steps(self.formats, varies(cx)).is_empty();
         let main = match count {
             _ if !FOLDERS => words.export_dialog.as_str().to_string(),
+            _ if waiting => words.checking.as_str().to_string(),
+            _ if stale => words.export_after_check.as_str().to_string(),
             0 => words.export_none.as_str().to_string(),
             _ if count < all => words.export_some.fill(&[("n", t.count(count).as_str()), ("all", t.count(all).as_str())]),
             _ => counted(&t, &words.export, count),
         };
         let idle = self.running.is_none();
-        let ready = !FOLDERS || (idle && count > 0 && self.plan.fresh(&self.question(cx)));
+        let writes = if stale { asked } else { count > 0 && self.plan.fresh(&self.question(cx)) };
+        let ready = !FOLDERS || (idle && !waiting && writes);
         let install = FOLDERS && idle;
         let (_, pressed) = panel::body_and_foot(
             ui,
             "export",
             |ui| {
+                let opacity = ui.opacity();
+                if stale {
+                    ui.multiply_opacity(STALE);
+                }
                 let stops = self.stops_section(ui, cx, &words) | self.breaks_section(ui, cx, &words);
+                ui.set_opacity(opacity);
                 others_row(ui, cx, others, stops, &words);
                 self.formats_section(ui, cx, &words);
                 self.styles_section(ui, cx, &words);
@@ -117,6 +128,7 @@ impl Files {
     /// whose files something stops has the sign of an error in place of the check, which says what. The font does not know
     /// of the checks.
     fn styles_section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) {
+        let stale = self.stale(cx);
         let doc = Rc::clone(&cx.view.doc);
         let styles: Vec<_> = statics(&doc.font).collect();
         let chosen = self.chosen(&doc);
@@ -138,7 +150,8 @@ impl Files {
             let room = part::BOX + part::M - part::S;
             let sign = |ui: &Ui, room: Rect| {
                 let at = Rect::from_center_size(pos2(room.left() + part::BOX / 2.0, room.center().y), Vec2::splat(size::icon()));
-                kit::icon::paint(ui.painter(), Way::of(room).rect(at), Icon::Fault, size::icon(), Look::of(ui).bad);
+                let look = Look::of(ui);
+                kit::icon::paint(ui.painter(), Way::of(room).rect(at), Icon::Fault, size::icon(), if stale { look.quiet } else { look.bad });
             };
             panel::long_list(ui, "export.styles", ROWS * part::row(), count, |ui, nth| {
                 let look = Look::of(ui);

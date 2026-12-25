@@ -139,6 +139,10 @@ pub trait Tool: Send {
         Output::default()
     }
 
+    /// The layer may have changed since the last event (an undo, a script): a tool that keeps something of it to name
+    /// what it adds reads that again.
+    fn follow(&mut self, _scene: &Scene<'_>) {}
+
     /// The modifier keys changed without the pointer moving.
     fn modifiers(&mut self, _cx: &Context<'_>, _mods: Modifiers) -> Output {
         Output::default()

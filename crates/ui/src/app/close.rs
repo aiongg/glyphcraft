@@ -366,7 +366,7 @@ fn show_first(app: &mut GlyphCraftApp) {
 }
 
 /// Makes the document `id` the active one.
-pub(super) fn activate(app: &mut GlyphCraftApp, id: u64) -> Result<(), String> {
+pub(crate) fn activate(app: &mut GlyphCraftApp, id: u64) -> Result<(), String> {
     if app.session.active().is_some_and(|d| d.id == id) {
         return Ok(());
     }

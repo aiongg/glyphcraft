@@ -13,7 +13,7 @@ use craft::ui::testing::Fixture;
 use egui::Vec2;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::prelude::SessionInterpExt as _;
-use glyphcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, Shape};
+use glyphcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -43,19 +43,19 @@ fn instance_app() -> GlyphCraftApp {
     let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.session
         .edit("setup", |font| {
-            font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+            font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
             let mut thin = font.default_master()?.clone();
             thin.id = "thin".into();
             thin.name = "Thin".into();
-            thin.location = vec![100.0];
+            thin.location = PerAxis::as_read(vec![100.0]);
             let mut black = thin.clone();
             black.id = "black".into();
             black.name = "Black".into();
-            black.location = vec![900.0];
+            black.location = PerAxis::as_read(vec![900.0]);
             font.masters = Arc::new(vec![thin, black]);
             font.instances = Arc::new(vec![
-                Instance { name: "Light".into(), location: vec![300.0], ..Instance::default() },
-                Instance { name: "Regular".into(), location: vec![500.0], ..Instance::default() },
+                Instance { name: "Light".into(), location: PerAxis::as_read(vec![300.0]), ..Instance::default() },
+                Instance { name: "Regular".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() },
                 Instance { name: "Variable".into(), kind: Some("variable".into()), ..Instance::default() },
             ]);
             let glyph = |name: &str, unicode: u32, thin: f64, black: f64| {

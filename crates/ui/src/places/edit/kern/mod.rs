@@ -836,11 +836,7 @@ impl Kern {
         let mut names: Vec<&Arc<str>> = reach.at(side).all.iter().map(|(name, _)| name).collect();
         names.sort_by_key(|name| (place(name), Arc::clone(name)));
         let Some(at) = names.iter().position(|name| *name == own) else { return };
-        // Letters that join are typed as their letters, so that the text joins them.
-        let typed = |name: &Arc<str>| -> Arc<str> {
-            let plain = reading::plain(name);
-            if reading::form(name).is_some() && t.view.doc.font.glyph(plain).is_some() { plain.into() } else { Arc::clone(name) }
-        };
+        let typed = |name: &Arc<str>| reading::typed_as(&t.view.doc, name);
         let now = typed(own);
         let Some(new) = names.iter().cycle().skip(at + 1).take(names.len()).map(|name| typed(name)).find(|name| *name != now) else { return };
 
@@ -862,7 +858,7 @@ impl Kern {
     /// The first gap with this pair, taken and shown: in a line at the weight of the window, which is the one the pair was asked
     /// for at, and among those the row in use; else in another row of that text. Without one the pair is offered. While it is
     /// opened at a place, only the lines that stand there count.
-    fn go_to(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    pub(super) fn go_to(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let laid = Rc::clone(&canvas.laid);
         let (key, opens) = (cx.view.key(), canvas.aim.is_some());
         let gaps = laid.lines.iter().enumerate().filter(|(_, line)| canvas.is_there(line)).filter_map(|(l, line)| {
@@ -913,6 +909,7 @@ impl Tool for Kern {
     fn leave(&mut self, _: &mut Canvas, _: &mut PlaceCx<'_>) {
         self.fresh();
         self.asked = None;
+        self.list.wants = None;
     }
 
     fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
@@ -1073,6 +1070,11 @@ impl Tool for Kern {
         self.many = None;
         self.turning = None;
         self.drag = None;
+    }
+
+    fn another_font(&mut self) {
+        (self.typing, self.picked) = (None, None);
+        self.list.another_font();
     }
 
     /// `pair` names the letters in the order one reads, as commands take them.

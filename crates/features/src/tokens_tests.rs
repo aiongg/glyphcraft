@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Anchor, Font, Layer, Master, NumberDef, Path, Shape};
+use glyphcraft_model::{Anchor, Font, Layer, Master, NumberDef, Path, PerAxis, Shape};
 
 use super::{MAX_EXPRESSION_BYTES, MAX_TOKENS, TokenValue, evaluate, expand, token_ranges};
 use crate::source_map::EntryKind;
@@ -261,11 +261,11 @@ fn master_values_read_the_master_layer() {
 fn variable_tokens_vary_only_in_metric_statements() {
     // token.numberValue.variable: masters at wght 100 (origin) and 900, `tracking` 10 and 30.
     let mut f = font();
-    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     {
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![100.0];
-        masters[1].location = vec![900.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
+        masters[1].location = PerAxis::as_read(vec![900.0]);
     }
     let data = GlyphData::new().unwrap();
     let values = MasterValues::new(&f, &data, "m01").unwrap().for_variable_font();
@@ -293,11 +293,11 @@ fn variable_tokens_vary_only_in_metric_statements() {
 fn property_tokens_and_table_fields_vary_in_the_variable_font() {
     // token.numberValue.variable: `period` is 250 and 290 wide, its `top` at x 125 and 145.
     let mut f = font();
-    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     {
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![100.0];
-        masters[1].location = vec![900.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
+        masters[1].location = PerAxis::as_read(vec![900.0]);
     }
     let data = GlyphData::new().unwrap();
     let values = MasterValues::new(&f, &data, "m01").unwrap().for_variable_font();
@@ -326,11 +326,11 @@ fn property_tokens_and_table_fields_vary_in_the_variable_font() {
 #[test]
 fn two_masters_at_one_location_with_different_token_values_are_an_error() {
     let mut f = font();
-    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     {
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![400.0];
-        masters[1].location = vec![400.0];
+        masters[0].location = PerAxis::as_read(vec![400.0]);
+        masters[1].location = PerAxis::as_read(vec![400.0]);
     }
     let data = GlyphData::new().unwrap();
     let values = MasterValues::new(&f, &data, "m01").unwrap().for_variable_font();

@@ -389,7 +389,7 @@ fn set_layer_pole(s: &mut Session, p: &Value) -> Result<Value> {
         "none" => None,
         other => return Err(p.bad(format!("`pole` must be \"min\", \"max\" or \"none\", got \"{other}\""))),
     };
-    let id = s.edit("Assign Layer to Property Value", |font| {
+    let id = s.edit(if pole.is_some() { "Assign Layer to Property Value" } else { "Remove Layer from Property Value" }, |font| {
         let (index, master) = {
             let g = font.glyph(&glyph).ok_or_else(|| no_glyph(&p, &glyph))?;
             crate::check_unlocked(g)?;

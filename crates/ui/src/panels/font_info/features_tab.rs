@@ -80,7 +80,7 @@ craft::ui::words! {
         add_class: "glyphcraftFeatures.addClass" = "Add a class";
         add_feature: "glyphcraftFeatures.addFeature" = "Add a feature";
         none: "glyphcraftFeatures.none" = "None";
-        more: count "glyphcraftFeatures.more" = "{n} more entries are not listed" | "{n} more entries are not listed";
+        more: count "glyphcraftFeatures.more" = "{n} more entry is not listed" | "{n} more entries are not listed";
         filter: "glyphcraftFeatures.filter" = "Filter entries";
         no_match: "glyphcraftFeatures.noMatch" = "No entry matches";
         update_row: "glyphcraftFeatures.updateRow" = "Regenerate this entry";
@@ -90,7 +90,7 @@ craft::ui::words! {
         update_tip: "glyphcraftFeatures.updateTip" = "Regenerate every automatic prefix, class and feature, and add the ones the glyph names call for";
         compile: "glyphcraftFeatures.compile" = "Compile";
         changed_since: "glyphcraftFeatures.changedSince" = "Changed since the last compile";
-        more_problems: count "glyphcraftFeatures.moreProblems" = "{n} more problems outside the entries" | "{n} more problems outside the entries";
+        more_problems: count "glyphcraftFeatures.moreProblems" = "{n} more problem outside the entries" | "{n} more problems outside the entries";
         compile_tip: "glyphcraftFeatures.compileTip" = "Compile the feature code to preview it in Edit View";
         empty: "glyphcraftFeatures.empty" = "Add a prefix, class or feature with a plus button, or press Update.";
         automatic: "glyphcraftFeatures.automatic" = "Generate Feature Automatically";

@@ -3,6 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -92,7 +93,7 @@ fn template() -> Font {
     }
     let mut font = Font::clone(s.font().unwrap());
     for (master, at) in Arc::make_mut(&mut font.masters).iter_mut().zip([100.0, 900.0]) {
-        master.location = vec![at];
+        master.location = PerAxis::as_read(vec![at]);
     }
     let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
     for name in names {
@@ -189,7 +190,7 @@ fn font(template: &Font, seed: u64) -> (Font, Vec<usize>, &'static str) {
         if rng.chance(20) {
             let mut between = Layer::new(first.as_str(), 570.0);
             between.id = "between".to_string();
-            between.info.attrs.coordinates = vec![Some(500.0)];
+            between.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
             f.glyph_mut(name).unwrap().layers.push(between);
             layers = 3;
         }

@@ -26,7 +26,8 @@ pub const MAX_FILE: usize = 1024 * 1024;
 pub struct Small {
     pub ending: String,
     pub feature: String,
-    pub up: f64,
+    /// `None`: the command's own default for the feature, which for numerators follows the figures.
+    pub up: Option<f64>,
     pub on: bool,
 }
 
@@ -56,8 +57,8 @@ impl Make {
     }
 
     pub fn scripts() -> Make {
-        let set = |feature: &str, up: f64, on: bool| Small { ending: format!(".{feature}"), feature: feature.into(), up, on };
-        let sets = vec![set("sups", 350.0, true), set("subs", -150.0, true), set("numr", 280.0, false), set("dnom", 0.0, false)];
+        let set = |feature: &str, up: Option<f64>, on: bool| Small { ending: format!(".{feature}"), feature: feature.into(), up, on };
+        let sets = vec![set("sups", Some(350.0), true), set("subs", Some(-150.0), true), set("numr", None, false), set("dnom", Some(0.0), false)];
         Make::Small { size: 60.0, stems: 75.0, sets }
     }
 }
@@ -97,7 +98,7 @@ impl Recipe {
                 sets.truncate(MAX_SMALL);
                 sets.retain(|s| ending_of(&s.ending).as_ref() == Some(&s.ending) && s.feature.len() == 4);
                 for set in sets {
-                    set.up = fit(set.up, -2000.0, 2000.0, 0.0);
+                    set.up = set.up.map(|up| fit(up, -2000.0, 2000.0, 0.0));
                 }
             }
         }

@@ -1047,6 +1047,7 @@ impl Staging {
                 }
                 Err(e) => e,
             };
+            glyphcraft_format::written::touched();
             let mut replaced = 0;
             let mut kept_aside = Vec::new();
             for (j, moved) in self.staged.iter().enumerate().take(i) {

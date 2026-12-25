@@ -3,6 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -60,12 +61,13 @@ fn layer(master: &str, width: f64, shape: Shape) -> Layer {
 /// layer at 500, and `d`, which moves the component `a`.
 fn family() -> Font {
     let mut f = Font::new("Merge Test");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
-    let master = |id: &str, name: &str, at: f64| Master { id: id.into(), name: name.into(), location: vec![at], ..Master::default() };
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
+    let master =
+        |id: &str, name: &str, at: f64| Master { id: id.into(), name: name.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
     f.masters = Arc::new(vec![master("thin", "Thin", 100.0), master("black", "Black", 900.0)]);
     let mut brace = layer("thin", 451.0, rect(250.0));
     brace.id = "brace".into();
-    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let glyph = |name: &str, unicode: u32, layers: Vec<Layer>| {
         let mut g = Glyph::new(name);
         g.unicodes = vec![unicode];

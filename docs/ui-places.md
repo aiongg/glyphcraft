@@ -22,7 +22,8 @@ The font's name lists the open fonts and projects, to go from one to another (`f
 is plain words.
 
 The panes go off and on together with the button in the bar, `\` and Window › Palette, and one by one with View › Left
-Pane and Right Pane, which are greyed out in a place without that pane. View › Reset Window puts the window back to how
+Pane and Right Pane, which are greyed out in a place without that pane. View › Split Window shows a second place beside
+the first, whose head has a list of the places and a button that closes it. View › Reset Window puts the window back to how
 it starts and stays in the place (`frame/pane_switches.rs`). Edit has a dock with panels instead of the two panes
 ([`ui-canvas.md`](ui-canvas.md) › Panels).
 
@@ -118,10 +119,12 @@ one comes back to the window.
 | `read` | making ready what you keep for each font, before anybody asks for it: called whenever the window reads the font while the place shows. Another font may come before you show this one, so give nothing up here |
 | `line`, `lead` | for the place whose lines have places of their own on the axes, which is Edit: the line in use and where it stands, and what the strip, a command or the linked side asks of it (`edit/asked.rs`) |
 | `carry` | taking along what you remember by its place on the axes or by its number in the font. Every place that was made is told of each font that is read, also one that does not show |
+| `another_font` | forgetting what is picked, open or half typed in the font of before: another one came to the front. Every place that was made is told, also one that does not show, after its `settle` |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
 | `hidden` | stopping what works for you on other threads: the slot shows another place now |
-| `answer` | the reply to a command you gave to `cx.ask` |
+| `answer` | the reply to a command you gave to `cx.ask`, over the font that was in front once the command had run: a new one after `file.new`. Once that font is closed it is a refusal |
+| `follow` | what was to follow a command you gave to `cx.run_then`, with what the command made |
 | `save`, `restore` | how this place looks: the page, the tool, sizes, folds. The arrangement of the window and every named workspace keep it |
 | `work`, `take_work` | the work this computer keeps, in named parts: typed texts, marks, recipes, paths. The window keeps it once |
 | `notes`, `noted` | what the place noted about a font by itself, such as the kerning pairs one checked, and what a font took |
@@ -141,12 +144,15 @@ one comes back to the window.
 - **Ask for a file through `cx.pick` or `cx.pick_for`**, never the host's file service. The path then goes to the font
   that showed when you asked, and to none once that one was closed.
 - **Change through commands.** `cx.run(id, params)` or `cx.edit(command)` is one undo step, made after the pass.
-  `cx.ask(tag, id, params)` does the same and brings the reply or the refusal to your `answer`. `cx.fire(command)` acts
-  as a menu does: on the letter and weight one holds, with the command's dialog if it has one. The window shows every
-  refusal by itself, until one presses it.
+  `cx.ask(tag, id, params)` does the same and brings the reply or the refusal to your `answer`. `cx.run_then(tag,
+  command, then)` also takes what is to follow, such as selecting what the command adds (`follow.rs`): it comes to your
+  `follow` with the reply, or never, so keep no wish of your own for a later pass. `cx.fire(command)` acts as a menu
+  does: on the letter and weight one holds, with the command's dialog if it has one. The window shows every refusal by
+  itself, until one presses it.
 - **A repair that takes long** is `cx.repair(pressed)`: calls of `audit.fix`, made on a copy of the font on a thread of its
   own. The frame puts the result in as one undo step, wherever one is by then and also behind another font. When the font
-  changed meanwhile, nothing is taken and the window says so.
+  changed meanwhile, nothing is taken and the window says so. It also says what a repair did: how many glyphs it repaired,
+  why others stay, and which faults of the outlines are new (`edit/checks/digest.rs`).
 - **A drag** is `cx.begin`, `cx.preview` (each states the whole change from the start), then `cx.commit` or `cx.cancel`.
   You cannot lose it: any other command, another letter, weight or place, an undo, a save and closing the window make it
   an undo step first and then call your `settle`. Forget the drag there, or a button still held begins it again.
@@ -179,6 +185,10 @@ one comes back to the window.
   the whole of `ui`, so give it a room of its own with `kit::part`. It fills one pass after it first shows and needs no
   `uses_old_models`. In the right pane, which scrolls as a whole, it takes the height it has as a window. A dialog opens
   with `cx.fire(command)`. A view model asks `ViewState::panel_shows` whether its panel shows, never the layout.
+- **What is typed stays with its font.** A field of the kit gives its text only while it shows. When a script brings
+  another font to the front during the typing, the window shows the font of before for one more pass, in which the field
+  gives its text to that one (`frame::show`). With a font that is closed the typed text goes. A field that changes its text
+  with every key (`kit::find`, `typed_live`) keeps the text and the keyboard.
 - **A field for a number** is `kit::typed_number`, never `kit::typed`: Up and Down move the number and give it as entered.
   `Typed::stepped` says so: what closes after Enter stays open then, and where presses can be joined into one undo step,
   join them.
@@ -435,7 +445,7 @@ the ranking by speakers are the owner's decision; keep them.
   Beside Edit, another place has that `ViewState` only while its commands run (`frame::take_old_window`).
 - **The drawing tools edit drawings.** At a weight between two it goes to the drawing that weight takes most from, and says so.
 - **A second place beside the first** and arrangements kept under a name exist as data (`frame/arrange.rs`,
-  `places.go {second}`, `places.arrange`). Window › Workspace saves, takes and deletes the kept ones, and Search finds them.
+  View › Split Window, `places.go {second}`, `places.arrange`). Window › Workspace saves, takes and deletes the kept ones, and Search finds them.
   There is room for 64, with 304 KB together.
 - **What the settings file has of the window** (`ui.json`, under `places`): `last`, the arrangement as it was left;
   `named`, the workspaces; `work`; `languages`; `places`, where each font was last. An entry that cannot be read costs

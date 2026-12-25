@@ -95,6 +95,11 @@ impl CopiedFrom {
     pub fn active(s: &Session) -> crate::Result<Self> {
         Ok(Self { document: Some(s.doc()?.id), session: s.mark.0.clone() })
     }
+
+    /// Whether it is the active document of `s`. In the browser, where sessions have no mark, that is not known.
+    pub fn is_active(&self, s: &Session) -> bool {
+        self.session.is_some() && self.session == s.mark.0 && self.document.is_some() && self.document == s.active().map(|doc| doc.id)
+    }
 }
 
 /// Most masters and other layers, and parts in these, that are taken.
@@ -178,7 +183,7 @@ fn size(shapes: &[FragmentShape]) -> usize {
 
 /// Where `master` stands on each axis.
 fn location_of(font: &Font, master: &Master) -> Vec<f64> {
-    (0..font.axes.len()).map(|axis| design_value(&master.location, axis)).collect()
+    (0..font.axes.len()).map(|axis| master.location.design(&font.axes, axis)).collect()
 }
 
 /// Where `layer` stands among the layers of its glyph; `None` when the font has no such master.
@@ -186,10 +191,11 @@ fn place_of(font: &Font, layer: &Layer) -> Option<FragmentPlace> {
     let mut place = place_at(font, &layer.master)?;
     place.layer = layer.id.clone();
     let finite = |value: Option<f64>| value.filter(|value| value.is_finite());
-    for (at, own) in place.location.iter_mut().zip(&layer.info.attrs.coordinates) {
+    for (at, own) in place.location.iter_mut().zip(&*layer.info.attrs.coordinates.in_order(&font.axes)) {
         *at = finite(*own).unwrap_or(*at);
     }
-    place.axis_rules = layer.info.attrs.axis_rules.iter().map(|rule| AxisRule { min: finite(rule.min), max: finite(rule.max) }).collect();
+    place.axis_rules =
+        layer.info.attrs.axis_rules.in_order(&font.axes).iter().map(|rule| AxisRule { min: finite(rule.min), max: finite(rule.max) }).collect();
     Some(place)
 }
 

@@ -8,11 +8,12 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::instance::{interpolate_layer, master_weights};
 use glyphcraft_engine::interp::sources::{GlyphSources, set_inactive};
 use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
-use glyphcraft_model::{Anchor, Axis, AxisRule, Component, Instance, Shape};
+use glyphcraft_model::{Anchor, Axis, AxisRule, Component, Instance, PerAxis, Shape};
 use glyphcraft_spacing::{Field, glyph_metric};
 use serde_json::{Value, json};
 
 use super::agree;
+use super::both_sides;
 use super::compare::Compare;
 use super::paint::{places, shares};
 use super::sides::{self as rules, Kind};
@@ -58,6 +59,19 @@ fn arrows_move_the_held_side_and_its_followers() {
     chord(&mut t, "z");
     chord(&mut t, "z");
     assert_eq!((sides(&t, "n", 0), sides(&t, "h", 0)), (n, h));
+}
+
+/// Between masters the sides are rarely whole; the numbers under the letters of the list are, so that those of two cells
+/// stay apart.
+#[test]
+fn the_numbers_under_the_letters_have_no_decimals_between_masters() {
+    let mut t = opened("n");
+    go(&mut t, json!({"place": "edit", "axes": {"wght": 333}}));
+    let view = t.app.places.as_ref().unwrap().view_of(false).unwrap();
+    let n = view.get("n");
+    assert!(n.left().fract() != 0.0 || n.right().fract() != 0.0, "{} {}", n.left(), n.right());
+    let said = both_sides(&view, "n");
+    assert!(!said.contains('.'), "{said}");
 }
 
 /// Up and Down go from one side to the other, Shift takes ten units, and Tab goes on to the next letter, with Shift back.
@@ -294,12 +308,12 @@ fn mono() -> TestApp {
     let codes: Vec<u32> = (0x61..=0x7A).collect();
     let mut s = font_of(&codes, &[]);
     s.edit("a second weight", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() });
         let mut bold = font.default_master()?.clone();
-        (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), vec![900.0]);
+        (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), PerAxis::as_read(vec![900.0]));
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         masters.push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for name in names {
@@ -413,9 +427,7 @@ fn a_typed_sum_counts_with_the_sides_and_widths_of_letters() {
     assert_eq!(said(&mut t), "Kept as a number: 45");
     let s = font();
     let font = s.font().unwrap();
-    let ids = masters(&s);
-    let blend = vec![(ids[0].clone(), 0.5), (ids[1].clone(), 0.5)];
-    let between = Weight { drawn: None, blend, ..weight(&ids[0]) };
+    let between = between_masters(&s, &[500.0]);
     let sum = |text: &str| rules::sum(font, &between, Field::Width, text, |n| font.glyph(n).map(|g| g.name.as_str().into()));
     assert_eq!(sum("n * 2"), Some(1020.0), "480 and 540");
     for wrong in ["n + none", "n / 0", "(n", ""] {
@@ -968,10 +980,11 @@ fn intermediate(s: &mut Session, id: &str, location: &[f64], counts: bool, names
     s.edit("an intermediate layer", |font| {
         for name in names {
             let master = font.default_master()?.id.clone();
+            let axes = font.axes.clone();
             let mut glyph = font.glyph_mut(name)?;
             let mut layer = glyph.layer(&master).unwrap().clone();
             layer.id = format!("{name}-{id}");
-            layer.info.attrs.coordinates = location.iter().map(|v| Some(*v)).collect();
+            layer.info.attrs.coordinates = axes.at(location.iter().map(|v| Some(*v)));
             set_inactive(&mut layer, !counts);
             glyph.layers.push(layer);
         }
@@ -1093,7 +1106,7 @@ fn a_follower_in_an_alternate_range_gets_the_typed_number() {
             let mut glyph = font.glyph_mut(name)?;
             let mut layer = glyph.layer(&master).unwrap().clone();
             layer.id = format!("{name}-alt");
-            layer.info.attrs.axis_rules = vec![AxisRule { min: Some(400.0), max: None }];
+            layer.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(400.0), max: None }]);
             glyph.layers.push(layer);
         }
         Ok(())

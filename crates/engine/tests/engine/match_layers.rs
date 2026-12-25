@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Param, Path, Shape};
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Param, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -44,11 +44,11 @@ fn layer(master: &str, id: &str, shapes: Vec<Path>) -> Layer {
 fn session() -> Session {
     let drawing = |w: f64| vec![arch(w), Path::rect(0.0, 500.0, w, 600.0)];
     let mut f = Font::new("Match");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
-    let master = |id: &str, w: f64| Master { id: id.into(), name: id.to_uppercase(), location: vec![w], ..Master::default() };
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
+    let master = |id: &str, w: f64| Master { id: id.into(), name: id.to_uppercase(), location: PerAxis::as_read(vec![w]), ..Master::default() };
     f.masters = Arc::new(vec![master("thin", 100.0), master("regular", 400.0), master("black", 900.0)]);
     let mut brace = layer("thin", "brace", drawing(240.0));
-    brace.info.attrs.coordinates = vec![Some(600.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(600.0)]);
     let mut a = Glyph::new("a");
     a.layers = vec![
         layer("thin", "thin", drawing(100.0)),

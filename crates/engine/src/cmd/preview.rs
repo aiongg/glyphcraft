@@ -347,7 +347,7 @@ fn toggle_visibility(s: &mut Session, v: &Value) -> Result<Value> {
         Some(other) => return Err(p.bad(format!("`on` must be true or false, got {}", kind(other)))),
     };
     if on != current {
-        s.edit("Show Instance in Preview", |font| {
+        s.edit(if on { "Show Instance in Preview" } else { "Hide Instance in Preview" }, |font| {
             let inst = Arc::make_mut(&mut font.instances).get_mut(i).ok_or_else(|| p.bad(format!("there is no instance #{i}")))?;
             inst.visible = on;
             Ok(())

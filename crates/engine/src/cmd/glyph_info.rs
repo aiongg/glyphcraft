@@ -439,7 +439,7 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
         let mut copy = font.clone();
         let report = apply_renames(command, &mut copy, &data, &pairs, &by_name, scope)?;
         // The real rename is refused by the lock check of `Session::edit`; say so here too.
-        if let Some(name) = crate::locked_glyph_changed(&copy, font) {
+        if let Some(name) = crate::locks::broken(&copy, font, &report.renamed, crate::locks::Lock::Stays) {
             return Err(crate::EngineError::Locked(name));
         }
         let (_, updated, still_used) = report_json(&report);
@@ -683,7 +683,7 @@ fn set_export(s: &mut Session, v: &Value) -> Result<Value> {
         Some(other) => return Err(p.bad(format!("`export` must be true or false, got {}", kind(other)))),
         None => return Err(p.bad("`export` is required")),
     };
-    s.edit("Exports", |font| {
+    s.edit(if export { "Include Glyph in Export" } else { "Leave Glyph Out of Export" }, |font| {
         for name in &names {
             let mut g = font.glyph_mut(name)?;
             if g.export != export {

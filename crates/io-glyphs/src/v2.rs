@@ -46,9 +46,9 @@
 use std::sync::Arc;
 
 use glyphcraft_model::{
-    AlignmentZone, Anchor, Axis, Component, Extra, Family, Font, FontInfo, Glyph, GlyphTable, Guide, Instance, Layer, MAX_COORDINATE, Master,
-    MetricDef, MetricValue, NameParts, Node, NodeInfo, NodeKind, Param, Params, Path, PathInfo, Properties, RawShape, Settings, Shape, Source,
-    SourceFormat, StemDef, Transform, guide_data, guide_follow, metric,
+    AlignmentZone, Anchor, Axes, Axis, Component, Extra, Family, Font, FontInfo, Glyph, GlyphTable, Guide, Instance, Layer, MAX_COORDINATE, Master,
+    MetricDef, MetricValue, NameParts, Node, NodeInfo, NodeKind, Param, Params, Path, PathInfo, PerAxis, Properties, RawShape, Settings, Shape,
+    Source, SourceFormat, StemDef, Transform, guide_data, guide_follow, metric,
 };
 use glyphcraft_plist::openstep::Dialect;
 use glyphcraft_plist::openstep::canonical_number;
@@ -390,7 +390,7 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
         Some(v) => as_items(v, "fontMaster")?,
         None => Vec::new(),
     };
-    let axes = axes_of(&font_info.params, &master_values, root.get("instances"));
+    let axes = Axes::from(axes_of(&font_info.params, &master_values, root.get("instances")));
     let n = axes.len();
     let stem_layout = stem_layout(&master_values);
     let read: Vec<(Master, [bool; 6])> = master_values
@@ -411,7 +411,7 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
             m
         })
         .collect();
-    let instances = design::take_checked(&mut root, "instances", |v| read_instance(v, n), |i| write_instance(i, n).ok());
+    let instances = design::take_checked(&mut root, "instances", |v| read_instance(v, n), |i| write_instance(i, &axes).ok());
     let stems = match stem_layout {
         Some((h, v)) => {
             let def = |horizontal| StemDef { horizontal, ..Default::default() };
@@ -439,7 +439,7 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
         units_per_em,
         version_major,
         version_minor,
-        axes: Arc::new(axes),
+        axes,
         instances: Arc::new(instances),
         metrics: Arc::new(KINDS.iter().zip(&keep).filter(|(_, k)| **k).map(|(kind, _)| MetricDef::new(kind)).collect()),
         stems: Arc::new(stems),
@@ -537,7 +537,7 @@ fn read_master(v: Value, at: &str, axes: usize, stems: bool) -> Result<(Master, 
     let master = Master {
         id,
         name,
-        location,
+        location: PerAxis::as_read(location),
         metric_values: values,
         icon,
         visible,
@@ -862,8 +862,7 @@ pub(crate) fn write_font(font: &Font) -> Result<Dict> {
     push_features(&mut e, font, "name");
     push_ui_and_note(&mut e, font);
     if !font.instances.is_empty() {
-        let n = font.axes.len();
-        e.push(("instances".into(), list(font.instances.iter().map(|i| write_instance(i, n)).collect::<Result<_>>()?)));
+        e.push(("instances".into(), list(font.instances.iter().map(|i| write_instance(i, &font.axes)).collect::<Result<_>>()?)));
     }
     if !font.kerning.ltr.is_empty() {
         e.push(("kerning".into(), write_kern_table(&font.kerning.ltr)?));
@@ -896,7 +895,7 @@ fn write_master(font: &Font, m: &Master) -> Result<Value> {
     for (key, part) in [("weight", &m.name_parts.weight), ("width", &m.name_parts.width), ("custom", &m.name_parts.custom)] {
         design::push_text(&mut e, key, part);
     }
-    push_slots(&mut e, &m.extra, &MASTER_SLOTS, &m.location, font.axes.len())?;
+    push_slots(&mut e, &m.extra, &MASTER_SLOTS, &m.location.in_order(&font.axes), font.axes.len())?;
     let (mut h, mut v) = (Vec::new(), Vec::new());
     for (def, x) in font.stems.iter().zip(&m.stem_values) {
         if def.horizontal { &mut h } else { &mut v }.push(num(*x, &at)?);
@@ -988,7 +987,7 @@ pub(crate) fn write_layer(l: &Layer, at: &str) -> Result<Value> {
     }
     e.push(("width".into(), num(l.width, &at)?));
     push_shapes(&mut e, &l.shapes, &l.anchors, &at, 2)?;
-    crate::layer::push_layer_info(&mut e, &l.info, 2, &SHAPES, &at)?;
+    crate::layer::push_layer_info(&mut e, &l.info, &[], 2, &SHAPES, &at)?;
     Ok(Value::Dict(finish_ordered(e, &l.extra, LAYER_ORDER)))
 }
 
@@ -1228,7 +1227,7 @@ fn says_zero(v: Option<&Value>) -> bool {
 fn read_instance(v: &Value, axes: usize) -> Option<Instance> {
     let mut d = v.as_dict()?.clone();
     let mut i = Instance { name: take_text(&mut d, "name").unwrap_or_default(), ..Default::default() };
-    i.location = take_slots(&mut d, &INSTANCE_SLOTS, axes);
+    i.location = PerAxis::as_read(take_slots(&mut d, &INSTANCE_SLOTS, axes));
     // Both keys stay as written; the writer adds one only when the field changes.
     i.exports = !(says_zero(d.get("active")) || says_zero(d.get("exports")));
     design::take_instance_fields(&mut d, &mut i);
@@ -1239,12 +1238,12 @@ fn read_instance(v: &Value, axes: usize) -> Option<Instance> {
     Some(i)
 }
 
-fn write_instance(i: &Instance, axes: usize) -> Result<Value> {
+fn write_instance(i: &Instance, axes: &[Axis]) -> Result<Value> {
     let mut e = Vec::new();
     if !i.name.is_empty() {
         e.push(("name".into(), string(&i.name)));
     }
-    push_slots(&mut e, &i.extra, &INSTANCE_SLOTS, &i.location, axes)?;
+    push_slots(&mut e, &i.extra, &INSTANCE_SLOTS, &i.location.in_order(axes), axes.len())?;
     let off: Vec<&str> = ["active", "exports"].into_iter().filter(|k| says_zero(i.extra.get(Family::Glyphs, k))).collect();
     if i.exports {
         e.extend(off.into_iter().map(|k| (k.into(), int(1))));

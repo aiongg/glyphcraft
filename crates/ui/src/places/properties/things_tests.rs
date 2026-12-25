@@ -119,6 +119,14 @@ fn a_component_keeps_its_proportions_until_the_chain_is_open() {
     press(&mut t, "Reset Scale and Rotation");
     assert_eq!((scales(&t, 0), steps(&t)), ((100.0, 100.0), before + 3));
 
+    for (locked, step) in [(true, "Lock Component"), (false, "Unlock Component")] {
+        hold(&mut t, [Item::Shape(1)]);
+        tap(&mut t, "Panel Menu");
+        press(&mut t, "Lock Component");
+        assert_eq!(component(&t, "n", 0, 1).info.locked, locked);
+        assert_eq!(&*t.app.session.active().unwrap().history.undo.last().unwrap().label, step);
+    }
+
     every_master(&mut t, true);
     hold(&mut t, [Item::Shape(1)]);
     enter(&mut t, "Horizontal scale", "50");
@@ -207,6 +215,8 @@ fn automatic_alignment_is_a_switch_that_reaches_the_masters_it_is_to() {
             // Where it is off in a master the switch reaches, it is aligned there; else all it reaches are placed by hand.
             let now = !(off[0] || (reaches && off[1]));
             assert_eq!((by_hand(&t), steps(&t)), ([now, if reaches { now } else { off[1] }], before + 1), "{case}");
+            let step = &t.app.session.active().unwrap().history.undo.last().unwrap().label;
+            assert!(step.starts_with(if now { "Disable Automatic Alignment" } else { "Enable Automatic Alignment" }), "{case}: {step}");
             assert_eq!(t.app.status.starts_with("Not changed: Bold"), every && !matches, "{case}: {}", t.app.status);
         }
     }

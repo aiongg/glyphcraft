@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::glyph_renames::{self, GlyphRenames};
+use crate::locks::Lock;
 use crate::params::Params;
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -65,10 +66,10 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
     let (font, warnings) = glyphcraft_format::load_reporting(&bytes).map_err(|e| p.bad(format!("the version cannot be read: {e}")))?;
     let glyphs = font.glyphs.len();
     let before = Arc::clone(&s.doc()?.font);
-    s.edit("Revert To Version", |f| {
+    s.edit_with("Revert To Version", Lock::MayOpen, |f, _| {
         // The document keeps the format its file has.
         let format = f.source.clone();
-        *f = font;
+        *f = font.with_ids_of(&[f]).into_owned();
         f.source = format;
         Ok(())
     })?;
@@ -119,7 +120,7 @@ fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
     let (doc, before, saved) = (s.doc()?.id, Arc::clone(&s.doc()?.font), Arc::clone(&s.doc()?.saved));
     let glyphs = saved.glyphs.len();
     let renamed = renames_to_saved(s.doc()?);
-    s.edit_renaming("Revert to Saved", |f, renames| {
+    s.edit_with("Revert to Saved", Lock::MayOpen, |f, renames| {
         *f = glyphcraft_model::Font::clone(&saved);
         *renames = renamed;
         Ok(())

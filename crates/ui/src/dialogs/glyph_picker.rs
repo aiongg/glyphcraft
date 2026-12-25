@@ -61,7 +61,7 @@ use crate::places::change::steps::replaces;
 use crate::places::doors;
 use crate::places::shared::cell;
 use crate::shell::commands::{Module, UiCommand};
-use crate::shell::masters::{current_master_id, shown_layer};
+use crate::shell::masters::shown_layer;
 use crate::shell::params::{flag, quoted, string};
 
 craft::ui::words! {
@@ -651,6 +651,7 @@ pub fn fired(app: &mut GlyphCraftApp, id: &str, params: &Value) -> bool {
         Ok(mut st) => {
             refresh(app, &mut st);
             app.view.components.picker = Some(st);
+            super::fonts::asked(app, COMMAND);
         }
         Err(e) => app.status = e,
     }
@@ -659,7 +660,7 @@ pub fn fired(app: &mut GlyphCraftApp, id: &str, params: &Value) -> bool {
 
 /// What the person did in the picker this pass.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Intent {
+pub(super) struct Intent {
     query: Option<String>,
     highlight: Option<String>,
     /// New was pressed.
@@ -728,7 +729,7 @@ impl Pictures {
     /// Makes the pictures of `wanted`, all anew once the font or the weight changed. Whether there is a new one.
     fn make(&mut self, app: &GlyphCraftApp, wanted: Vec<String>) -> bool {
         let Ok(font) = app.session.font() else { return false };
-        let master = current_master_id(font, &app.view.layers);
+        let master = crate::shell::tabs::master_of(app, font);
         let of = Some((Stamp::of(&app.session, 0), master.clone()));
         let stale = self.of != of && !self.made.is_empty();
         if self.of != of {
@@ -747,7 +748,7 @@ impl Pictures {
 }
 
 /// The picker on the window's dialog host: shows the app's state and hands back what was typed and highlighted.
-struct GlyphPicker {
+pub(super) struct GlyphPicker {
     id: DialogId,
     shown: PickerState,
     intent: Intent,
@@ -900,7 +901,7 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let new = intent.new;
     follow(app, &mut st, intent);
     if new {
-        if let Err(e) = make(app, &st) {
+        if let Err(e) = super::fonts::act(app).and_then(|()| make(app, &st)) {
             app.status = e;
         }
         app.view_changed();

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use glyphcraft_compile::{Options, compile_ttf};
-use glyphcraft_model::{Font, Path as Contour, Shape};
+use glyphcraft_model::{Font, Path as Contour, PerAxis, Shape};
 
 use super::*;
 use crate::outline::{Match, Segment};
@@ -580,10 +580,10 @@ pub(crate) fn variable_layout_font() -> Font {
 
     use glyphcraft_model::{Anchor, Axis, Glyph, GlyphTable, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning};
     let mut f = Font::new("Var Layout");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "light".into(), name: "Light".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "light".into(), name: "Light".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let layer = |master: &str, width: f64, anchors: Vec<Anchor>| {
         let mut l = Layer::new(master, width);
@@ -656,7 +656,12 @@ fn a_master_without_kerning_takes_the_interpolated_value() {
     use skrifa::raw::types::F2Dot14;
     let mut font = variable_layout_font();
     let mut masters = (*font.masters).clone();
-    masters.push(glyphcraft_model::Master { id: "mid".into(), name: "Medium".into(), location: vec![500.0], ..glyphcraft_model::Master::default() });
+    masters.push(glyphcraft_model::Master {
+        id: "mid".into(),
+        name: "Medium".into(),
+        location: PerAxis::as_read(vec![500.0]),
+        ..glyphcraft_model::Master::default()
+    });
     font.masters = Arc::new(masters);
     let glyphs: Vec<Arc<glyphcraft_model::Glyph>> = font
         .glyphs
@@ -707,7 +712,7 @@ fn variable_feature_font() -> Font {
                     let mut alt = Layer::new(master, width);
                     alt.id = format!("{master}-alt");
                     alt.shapes = vec![Shape::Path(Contour::rect(0.0, 0.0, width / 3.0, 600.0))];
-                    alt.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+                    alt.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
                     g.layers.push(alt);
                 }
             }

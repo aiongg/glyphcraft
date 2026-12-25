@@ -10,6 +10,7 @@
 //! | [`shared`] | the font as places read it, lines of letters, their drawing, the list of letters |
 //! | [`frame`] | the window around the places: top bar, panes, row of weights, keys, search, setups |
 //! | [`info`] | Font Info |
+//! | [`follow`] | what follows a command, carried out with its reply |
 //! | one folder per place | what that place shows and does |
 //!
 //! A place is a value that implements [`Place`]. The window makes one per slot, so two of a kind can stand side by
@@ -22,6 +23,7 @@ pub mod compare;
 pub mod doors;
 pub mod edit;
 pub mod features;
+pub mod follow;
 pub mod frame;
 pub mod glyphs;
 pub mod held_keys;
@@ -52,18 +54,20 @@ use egui::{Id, Key, Modifiers, Rect, Ui};
 use glyphcraft_engine::DocState;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::settings::UserSettings;
+use glyphcraft_tools::{Selection, ViewChange};
 use serde_json::{Value, json};
 
-use crate::app::{GlyphCraftApp, Msg, Preview};
+use crate::app::{GlyphCraftApp, Msg, Preview, ViewMsg};
 use crate::shell::line_work::LinesNow;
 use edit::asked::{InUse, LineRow, Wish};
 use edit::checks::repairs::{Pressed, Repairs};
 use edit::kern::groups::Gone;
+use follow::{Made, Then};
 use shared::doc::Doc;
 use shared::ink::Ink;
 use shared::languages::Chosen;
 use shared::line::Cluster;
-use shared::pan::Move;
+use shared::pan::{Move, Off};
 use shared::rows::Rows;
 use shared::stand::Stand;
 use shared::store::View;
@@ -312,10 +316,15 @@ pub trait Place {
         false
     }
 
-    /// Zoom In, Zoom Out and the other view commands of the menu. `true` when the place took it.
-    fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
+    /// Zoom In, Zoom Out and the other view commands. [`Move::To`] is for Edit alone.
+    fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> Result<(), Off> {
         let _ = (what, cx);
-        false
+        Err(Off::NoView)
+    }
+
+    /// The hand or the zoom of today's canvas, which this place draws on, moved the view.
+    fn view_moved(&mut self, change: &ViewChange) {
+        let _ = change;
     }
 
     /// One of the things behind the held letter is to be shown or hidden, in the next pass. Only Edit has them.
@@ -344,12 +353,24 @@ pub trait Place {
     /// behind it; a drag that goes on with the button held must not begin again.
     fn settle(&mut self) {}
 
+    /// Another font is in front: what is chosen, open or typed here for the one before, by a name, an id or a number, is let go
+    /// of. Every place that was made is told, also one that does not show, after [`Place::settle`] and before it reads the
+    /// font. What the place keeps for each font by its document stays.
+    fn another_font(&mut self) {}
+
     /// Its slot shows another place now. What works for it on other threads can stop until it shows again.
     fn hidden(&mut self) {}
 
     /// The answer to a command given to [`PlaceCx::ask`]: its reply, or why it was refused.
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         let _ = (tag, out, cx);
+    }
+
+    /// What was to follow a command of this place ([`PlaceCx::run_then`]): it ran and made `made`, and the font is as it left
+    /// it. `reply` is the whole of what it says. It comes after [`Place::answer`], and is not called when nothing follows
+    /// ([`follow`]).
+    fn follow(&mut self, then: Then, made: &Made, reply: &Value, cx: &mut PlaceCx<'_>) {
+        let _ = (then, made, reply, cx);
     }
 
     /// How this instance looks, which an arrangement of the window keeps, a named workspace too: the page and the tool that
@@ -463,9 +484,12 @@ pub struct Question {
     /// The slot and the place that asked.
     pub slot: Id,
     pub place: &'static str,
-    /// What the place calls it.
+    /// The font that was in front as it asked.
+    pub doc: u64,
+    /// What the place calls it; empty when it wants no answer.
     pub tag: &'static str,
     pub command: CommandRef,
+    pub then: Option<Then>,
     /// The kerning pairs the command takes away: the window says so once it ran, in place of handing the reply to the place.
     pub gone: Option<Gone>,
 }
@@ -561,18 +585,42 @@ impl PlaceCx<'_> {
         self.edit(CommandRef::with_params(id, params));
     }
 
-    /// Runs `command`, made elsewhere, as one undo step.
+    /// Runs `command`, made elsewhere, as one undo step. One that adds a style whose name is open runs once the person gave
+    /// it one, from [`PlaceCx::ask`] and [`PlaceCx::run_then`] as well ([`weights::names`]).
     pub fn edit(&mut self, command: CommandRef) {
+        if weights::names::open_in(&command).is_some() {
+            return self.question("", command, None, None);
+        }
         self.end();
+        self.app.sent.push(GlyphCraftApp::route(command));
+    }
+
+    /// [`PlaceCx::edit`] for `command`, with `selection` selected in the drawing it makes. Undo brings back what is selected
+    /// now, and so does a command that fails.
+    pub fn edit_selecting(&mut self, command: CommandRef, selection: Selection) {
+        self.end();
+        self.app.sent.push(Msg::View(ViewMsg::SelectForNext(Box::new(selection))));
         self.app.sent.push(GlyphCraftApp::route(command));
     }
 
     /// Runs a command whose reply or refusal comes back to [`Place::answer`] under `tag`. A command that asks for a file
     /// answers `{"picker": true}` when it opened the file window, and runs once a file is chosen.
     pub fn ask(&mut self, tag: &'static str, id: &str, params: Value) {
+        self.question(tag, CommandRef::with_params(id, params), None, None);
+    }
+
+    /// Runs `command` as one undo step, and `then` with its reply ([`Place::follow`]): once, or never when the command is
+    /// refused or anything comes between ([`follow`]). The reply or the refusal comes to [`Place::answer`] as well, unless `tag`
+    /// is empty. When `command` opens a dialog that runs its own command on OK, the reply is that of the command OK ran; a
+    /// refusal stays in the dialog, and nothing comes after Cancel.
+    pub fn run_then(&mut self, tag: &'static str, command: CommandRef, then: Then) {
+        self.question(tag, command, Some(then), None);
+    }
+
+    fn question(&mut self, tag: &'static str, command: CommandRef, then: Option<Then>, gone: Option<Gone>) {
         self.end();
-        let command = CommandRef::with_params(id, params);
-        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, tag, command, gone: None }));
+        let doc = self.view.doc.id;
+        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, doc, tag, command, then, gone }));
     }
 
     /// [`PlaceCx::edit`] for `command`, by which glyphs change their kerning group. The window says what is `gone` with it,
@@ -581,8 +629,7 @@ impl PlaceCx<'_> {
         if gone.is_none() {
             return self.edit(command);
         }
-        self.end();
-        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, tag: "", command, gone }));
+        self.question("", command, None, gone);
     }
 
     /// Has faults repaired on a copy of the font beside the window. The frame puts the result in as one undo step, wherever
@@ -675,9 +722,14 @@ impl PlaceCx<'_> {
     /// The masters a weight at `location`, a place on every axis in design units, is made of, with their parts. Empty where
     /// the masters give none.
     pub fn blend(&mut self, location: &[f64]) -> Vec<(String, f64)> {
-        use glyphcraft_engine::interp::{InterpOptions, Location, instance::master_weights};
         let Ok(space) = self.app.session.designspace() else { return Vec::new() };
-        master_weights(&space, &Location(location.to_vec()), &InterpOptions::default()).unwrap_or_default()
+        shared::weights::blend_at(&self.view.doc.font, &space, location)
+    }
+
+    /// [`PlaceCx::blend`] for `style`, which stands at `location`, maybe with others.
+    pub fn style_blend(&mut self, style: &glyphcraft_model::Instance, location: &[f64]) -> Vec<(String, f64)> {
+        let Ok(space) = self.app.session.designspace() else { return Vec::new() };
+        shared::weights::blend_of(&space, Some(style), location)
     }
 
     /// Seconds since the window opened.

@@ -206,7 +206,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Interpolate Fonts…",
             ["Font"],
             None,
-            "{a: document title | path, b: document title | path, amount: percent (-100000..100000)} opens a new font between, or beyond, two single-master fonts: 0 gives a, 100 gives b, 50 the midpoint, values below 0 or above 100 extrapolate. Both fonts need the same units per em and the same glyphs, and each glyph the same shapes in the same order (paths with the same node count, node types and closedness; components of the same glyph) and the same anchors; the first difference is reported and nothing opens. Widths, nodes, component placements, anchors, the master's metrics, stems and zones, and the kerning interpolate; everything else is copied from a → {title, glyphs, amount}",
+            "{a: document title, path or reference, b: document title, path or reference, amount: percent (-100000..100000)} opens a new font between, or beyond, two single-master fonts: 0 gives a, 100 gives b, 50 the midpoint, values below 0 or above 100 extrapolate. Both fonts need the same units per em and the same glyphs, and each glyph the same shapes in the same order (paths with the same node count, node types and closedness; components of the same glyph) and the same anchors; the first difference is reported and nothing opens. Widths, nodes, component placements, anchors, the master's metrics, stems and zones, and the kerning interpolate; everything else is copied from a → {title, glyphs, amount}",
             always,
             interpolate
         )
@@ -280,8 +280,8 @@ fn card_cells(font: &Font, defaults: &[f64], side: &[(String, f64)]) -> Value {
 fn draft(s: &mut Session, v: &Value) -> Result<Value> {
     let _p = Params::new("font.crossAxisMappings.draft", v)?;
     let font = s.font()?;
-    let master = font.masters.first();
-    let defaults: Vec<f64> = (0..font.axes.len()).map(|i| master.and_then(|m| m.location.get(i).copied()).unwrap_or(0.0)).collect();
+    let place = font.masters.first().map(|m| m.location.in_order(&font.axes)).unwrap_or_default();
+    let defaults: Vec<f64> = (0..font.axes.len()).map(|i| place.get(i).copied().unwrap_or(0.0)).collect();
     let axes: Vec<Value> = font.axes.iter().zip(&defaults).map(|(a, d)| json!({ "tag": a.tag, "name": a.name, "default": d })).collect();
     let stored = mappings(font);
     let cards: Vec<Value> = stored
@@ -345,9 +345,9 @@ fn set_mappings(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(new.to_json())
 }
 
-/// An open document named by title or path, else a font file read from `r`.
-fn font_ref(s: &Session, r: &str) -> Result<Arc<Font>> {
-    if let Some(d) = s.documents().iter().find(|d| d.title == r || d.path.as_deref().is_some_and(|p| p == std::path::Path::new(r))) {
+/// The open document `r`, the parameter `what`, names, else a font file read from `r`.
+fn font_ref(s: &Session, p: &Params, what: &str, r: &str) -> Result<Arc<Font>> {
+    if let Some(d) = super::shared::open_document(s, p, what, r)? {
         return Ok(d.font.clone());
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -361,8 +361,8 @@ fn font_ref(s: &Session, r: &str) -> Result<Arc<Font>> {
 
 fn interpolate(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.interpolateFonts", v)?;
-    let a = font_ref(s, p.str("a")?)?;
-    let b = font_ref(s, p.str("b")?)?;
+    let a = font_ref(s, &p, "a", p.str("a")?)?;
+    let b = font_ref(s, &p, "b", p.str("b")?)?;
     let amount = p.f64("amount")?;
     if amount.abs() > MAX_INTERPOLATION_AMOUNT {
         return Err(p.bad(format!("`amount` must be from -{MAX_INTERPOLATION_AMOUNT} to {MAX_INTERPOLATION_AMOUNT} percent")));

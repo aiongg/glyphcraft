@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 
 use craft::i18n::fmt;
 use glyphcraft_engine::cmd::external_changes::changed_on_disk;
+use glyphcraft_engine::doc_ref;
 use serde_json::{Value, json};
 
 use super::commands::UiCommand;
@@ -62,7 +63,7 @@ pub const COMMAND: UiCommand = UiCommand {
     label: "Review External Changes…",
     menu: &["File"],
     shortcut: None,
-    params: "{font?: number, action?: \"review\" | \"updateAll\" | \"takeIn\" | \"rejectAll\" | \"acceptSelected\" | \"showText\" | \"selectFont\" | \"tick\" | \"close\", glyph?: name, index?: number, keys?: [item key], on?: bool} without action: show the External Changes dialog for the open documents whose files changed on disk (else the active document), or the list of changed items of document font (its position among the open documents); refused when nothing changed. The actions answer the dialog as its buttons do: review lists the changed items, updateAll takes every change of every listed font, takeIn takes every change of document font without the dialog, or shows its list when unsaved edits changed the same things, rejectAll keeps the documents as they are, close leaves the dialog without an answer, acceptSelected takes the ticked items of the selected font, showText shows the stored text of glyph, selectFont shows the items of the listed font at index, tick ticks (on, the default) or unticks the items with these keys",
+    params: "{font?: index|title|path|reference, action?: \"review\" | \"updateAll\" | \"takeIn\" | \"rejectAll\" | \"acceptSelected\" | \"showText\" | \"selectFont\" | \"tick\" | \"close\", glyph?: name, index?: number, keys?: [item key], on?: bool} without action: show the External Changes dialog for the open documents whose files changed on disk (else the active document), or the list of changed items of the open document font; refused when nothing changed. The actions answer the dialog as its buttons do: review lists the changed items, updateAll takes every change of every listed font, takeIn takes every change of document font without the dialog, or shows its list when unsaved edits changed the same things, rejectAll keeps the documents as they are, close leaves the dialog without an answer, acceptSelected takes the ticked items of the selected font, showText shows the stored text of glyph, selectFont shows the items of the listed font at index, tick ticks (on, the default) or unticks the items with these keys",
 };
 
 /// The dialog's state.
@@ -164,9 +165,9 @@ fn open_for(app: &mut GlyphCraftApp, docs: &[u64]) -> Result<usize, String> {
 
 /// Runs `file.reviewExternalChanges` on the document with this id.
 fn review(app: &mut GlyphCraftApp, doc: u64, mut params: Value) -> Result<Value, String> {
-    let index = app.session.documents().iter().position(|d| d.id == doc).ok_or("the document was closed")?;
+    app.session.position_of(doc).ok_or("the document was closed")?;
     if let Some(o) = params.as_object_mut() {
-        o.insert("font".into(), json!(index));
+        o.insert("font".into(), json!(doc_ref::of(doc)));
     }
     app.session.execute(REVIEW, &params).map_err(|e| e.to_string())
 }
@@ -204,8 +205,8 @@ pub fn run(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
 
 /// The id of the document `font` names.
 fn document(app: &GlyphCraftApp, params: &Value) -> Result<u64, String> {
-    let at = index(params, "font")?.ok_or("`font` is missing")?;
-    app.session.documents().get(at).map(|d| d.id).ok_or_else(|| format!("there is no open document {at}"))
+    let font = params.get("font").filter(|v| !v.is_null()).ok_or("`font` is missing")?;
+    doc_ref::find(&app.session, font).map_err(|e| format!("`font`: {e}"))
 }
 
 /// Whether the document changed something its file changed too, as the review `report` says.
@@ -245,10 +246,10 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let action = params.get("action").and_then(Value::as_str);
     match action {
         None => {
-            let font = index(params, "font")?;
-            let docs: Vec<u64> = match font {
-                Some(_) => vec![document(app, params)?],
-                None => {
+            let named = params.get("font").is_some_and(|v| !v.is_null());
+            let docs: Vec<u64> = match named {
+                true => vec![document(app, params)?],
+                false => {
                     let changed: Vec<u64> = changed_on_disk(&app.session).iter().map(|c| c.doc).collect();
                     if changed.is_empty() { app.session.active().filter(|d| d.path.is_some()).map(|d| d.id).into_iter().collect() } else { changed }
                 }
@@ -256,7 +257,7 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
             if open_for(app, &docs)? == 0 {
                 return Err("no open document changed on disk since it was read or saved".into());
             }
-            app.view.extensions.external.reviewing = font.is_some();
+            app.view.extensions.external.reviewing = named;
         }
         Some("review") => app.view.extensions.external.reviewing = true,
         Some("rejectAll" | "close") => close(&mut app.view.extensions.external),

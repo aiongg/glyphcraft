@@ -127,7 +127,7 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
 /// Whether the master `a` is bolder than `b`; `None` where they differ in something else, or not in their weight.
 pub fn bolder(font: &Font, a: &str, b: &str) -> Option<bool> {
     let i = font.axes.iter().position(|axis| axis.tag == "wght").filter(|_| heavier_only(font, a, b))?;
-    let weight = |id: &str| font.master(id).ok().map(|m| axes::mapping(font, i).to_user(axes::design_value(&m.location, i)));
+    let weight = |id: &str| font.master(id).ok().map(|m| axes::mapping(font, i).to_user(m.location.design(&font.axes, i)));
     Some(weight(a)? > weight(b)?)
 }
 
@@ -138,7 +138,7 @@ fn first_part(layer: &Layer) -> Option<&str> {
 /// Whether two masters differ in their weight and in nothing else.
 fn heavier_only(font: &Font, a: &str, b: &str) -> bool {
     let (Ok(a), Ok(b)) = (font.master(a), font.master(b)) else { return false };
-    let apart = |i: usize| (axes::design_value(&a.location, i) - axes::design_value(&b.location, i)).abs() >= APART;
+    let apart = |i: usize| (a.location.design(&font.axes, i) - b.location.design(&font.axes, i)).abs() >= APART;
     font.axes.iter().enumerate().all(|(i, axis)| apart(i) == (axis.tag == "wght"))
 }
 

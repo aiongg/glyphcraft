@@ -153,6 +153,7 @@ fn told(glyph: &str, reason: &str) -> String {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
+    use glyphcraft_model::PerAxis;
     use std::sync::Arc;
 
     use craft::host::Host;
@@ -177,7 +178,11 @@ mod tests {
         run("font.master.setAxisLocation", json!({"masters": [1], "location": [120]}));
         s.edit("glyphs", |font| {
             let masters: Vec<String> = font.masters.iter().map(|m| m.id.clone()).collect();
-            font.instances = Arc::new(vec![glyphcraft_engine::model::Instance { name: "Medium".into(), location: vec![70.0], ..Default::default() }]);
+            font.instances = Arc::new(vec![glyphcraft_engine::model::Instance {
+                name: "Medium".into(),
+                location: PerAxis::as_read(vec![70.0]),
+                ..Default::default()
+            }]);
             let names = ["n".to_string(), "o".to_string()].into_iter().chain((0..extra).map(|i| format!("x{i}")));
             for name in names {
                 let mut g = Glyph::new(name.clone());

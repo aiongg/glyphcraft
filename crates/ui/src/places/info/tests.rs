@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use glyphcraft_engine::fontinfo::Scope;
 use glyphcraft_model::Instance;
+use glyphcraft_model::PerAxis;
 use serde_json::{Value, json};
 
 use super::{OWN, Page, Where, asked};
@@ -280,7 +281,7 @@ fn a_style_becomes_the_bold_one_of_another() {
     t.app
         .session
         .edit("a second style", |font| {
-            Arc::make_mut(&mut font.instances).push(Instance { name: "Book".into(), location: vec![400.0], ..Instance::default() });
+            Arc::make_mut(&mut font.instances).push(Instance { name: "Book".into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() });
             Ok(())
         })
         .unwrap();

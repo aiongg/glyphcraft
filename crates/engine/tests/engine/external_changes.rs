@@ -178,6 +178,21 @@ fn taking_every_change_leaves_a_locked_glyph_as_it_is_and_lists_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A locked glyph takes what the file changed beside its drawing, and stays locked.
+#[test]
+fn a_lock_set_here_outlasts_the_attributes_of_the_file() {
+    let (dir, path, mut s) = saved("lock-stays");
+    run(&mut s, "glyph.toggleLocked", json!({ "glyphs": ["A"], "locked": true }));
+    other_program(&path, &[("kerning.setLeftGroup", json!({ "glyphs": ["A"], "group": "N" }))]);
+
+    let r = run(&mut s, "file.reviewExternalChanges", json!({ "accept": [{ "glyph": "A", "attributes": true }] }));
+    let a = s.font().unwrap().glyph("A").unwrap().clone();
+    assert_eq!((a.kern_groups.left.as_deref(), a.info.locked), (Some("N"), true), "{r}");
+    assert!(r["warnings"].to_string().contains("`A` stays locked"), "{r}");
+    assert_eq!(r["skipped"], json!([]), "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_file_only_touched_lists_nothing_and_saves_without_asking() {
     let (dir, path, mut s) = saved("touched");

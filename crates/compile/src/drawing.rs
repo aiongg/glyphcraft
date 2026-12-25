@@ -18,6 +18,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_model::alternates::normal_layer;
 use glyphcraft_model::attach::fitted_glyph;
 use glyphcraft_model::plist::{Number, Value as Plist};
 use glyphcraft_model::smart::{MAX_SMART_DRAWS_PER_LAYER, component_shapes};
@@ -324,23 +325,34 @@ pub(crate) fn public_info_note(mut skipped: Vec<String>) -> Option<String> {
     (!skipped.is_empty()).then(|| format!("public.fontInfo keys that were not applied: {}", skipped.join(", ")))
 }
 
+/// The layer that gives `glyph` its advances in the master `master`, and the glyph's own there. The first is the glyph's layer
+/// of the master that `master` takes its metrics from ([`glyphcraft_spacing::metrics_source`]), or its own when that master
+/// has none for it. Both are the ones with the normal drawing ([`normal_layer`]), also in a font that is not in plain form.
+fn advance_layers<'a>(font: &Font, glyph: &'a Glyph, master: &str) -> Option<(&'a Layer, &'a Layer)> {
+    let own = normal_layer(glyph, master)?;
+    let source = glyphcraft_spacing::metrics_source(font, master).and_then(|source| normal_layer(glyph, &source.id));
+    Some((source.unwrap_or(own), own))
+}
+
 /// The layer whose width, vertical width and vertical origin a compile of `layer` uses. For a
-/// master layer of a master that takes its metrics from another master
-/// ([`glyphcraft_spacing::metrics_source`]), that is the glyph's layer of the other master when
-/// the glyph has one. Every other layer, intermediate layers included, keeps its own (fontc
-/// `glyphs2fontir/src/source.rs`).
+/// master layer that is the one of the master it takes its metrics from, or the glyph's own where
+/// that master has none for it, each the one with the normal drawing. Every other layer,
+/// intermediate layers included, keeps its own (fontc `glyphs2fontir/src/source.rs`).
 pub fn metrics_layer<'a>(font: &Font, glyph: &'a Glyph, layer: &'a Layer) -> &'a Layer {
     if !layer.is_master_layer() {
         return layer;
     }
-    match glyphcraft_spacing::metrics_source(font, &layer.master) {
-        Some(source) if source.id != layer.master => glyph.layer(&source.id).unwrap_or(layer),
-        _ => layer,
-    }
+    advance_layers(font, glyph, &layer.master).map_or(layer, |(source, _)| source)
 }
 
-/// Gives each resolved glyph the advances of its [`metrics_layer`]. A vertical width or origin
-/// the linked layer does not state keeps the glyph's own, as fontc does.
+/// The vertical width and the vertical origin a compile uses for `glyph` in the master `master`, where a layer states them:
+/// those of its [`metrics_layer`], and the glyph's own for one that is not stated there, as fontc does.
+pub fn stated_vertical(font: &Font, glyph: &Glyph, master: &str) -> (Option<f64>, Option<f64>) {
+    let Some((source, own)) = advance_layers(font, glyph, master) else { return (None, None) };
+    (source.info.vert_width.or(own.info.vert_width), source.info.vert_origin.or(own.info.vert_origin))
+}
+
+/// Gives each resolved glyph the width of its [`metrics_layer`] and its [`stated_vertical`] metrics.
 fn link_metrics(font: &Font, resolved: &mut Resolved) {
     if glyphcraft_spacing::metrics_source(font, &resolved.master).is_none_or(|s| s.id == resolved.master) {
         return;
@@ -348,10 +360,8 @@ fn link_metrics(font: &Font, resolved: &mut Resolved) {
     for out in &mut resolved.glyphs {
         let Some(glyph) = font.glyph(&out.name) else { continue };
         let Some(own) = glyph.layer(&resolved.master) else { continue };
-        let source = metrics_layer(font, glyph, own);
-        out.width = source.width;
-        out.vert_width = source.info.vert_width.or(out.vert_width);
-        out.vert_origin = source.info.vert_origin.or(out.vert_origin);
+        out.width = metrics_layer(font, glyph, own).width;
+        (out.vert_width, out.vert_origin) = stated_vertical(font, glyph, &resolved.master);
     }
 }
 

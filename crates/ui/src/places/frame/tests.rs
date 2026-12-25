@@ -1,6 +1,7 @@
 //! The window around the places.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use glyphcraft_model::PerAxis;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -306,7 +307,11 @@ fn the_held_weight_stays_held_when_the_row_changes() {
     t.app
         .session
         .edit("a lighter style", |font| {
-            Arc::make_mut(&mut font.instances).push(glyphcraft_model::Instance { name: "Book".into(), location: vec![300.0], ..Default::default() });
+            Arc::make_mut(&mut font.instances).push(glyphcraft_model::Instance {
+                name: "Book".into(),
+                location: PerAxis::as_read(vec![300.0]),
+                ..Default::default()
+            });
             Ok(())
         })
         .unwrap();
@@ -329,7 +334,11 @@ fn a_drag_along_the_axis_of_many_weights_stays_under_the_pointer() {
     t.app
         .session
         .edit("many styles", |font| {
-            let style = |i: u32| glyphcraft_model::Instance { name: format!("Style {i}"), location: vec![f64::from(i) * 25.0], ..Default::default() };
+            let style = |i: u32| glyphcraft_model::Instance {
+                name: format!("Style {i}"),
+                location: PerAxis::as_read(vec![f64::from(i) * 25.0]),
+                ..Default::default()
+            };
             Arc::make_mut(&mut font.instances).extend((5..35).map(style));
             Ok(())
         })
@@ -484,6 +493,42 @@ fn the_pane_rows_show_and_hide_one_pane() {
     go(&mut t, json!({"place": "proof"}));
     assert_eq!(row(&mut t, "view.leftPane"), (json!(false), json!(false)));
     assert_eq!(row(&mut t, "view.rightPane"), (json!(true), json!(true)));
+}
+
+/// The row in View and Search put a second place beside the one that shows and take it away; it comes back while all panes
+/// are hidden, and one that is named stands in it.
+#[test]
+fn a_second_place_opens_from_the_menu_and_from_search() {
+    let mut t = window();
+    go(&mut t, json!({"place": "edit"}));
+    let two = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        (places.first.place, places.second.as_ref().filter(|_| places.is_split()).map(|slot| slot.place))
+    };
+    let choose = |t: &mut TestApp| {
+        t.ok("ui.menu.invoke", json!({"command": "view.splitWindow"}));
+        t.frames(3);
+    };
+    choose(&mut t);
+    assert_eq!(two(&t), ("edit", Some("glyphs")));
+    t.ok("engine.execute", json!({"command": "view.splitWindow", "params": {"place": "weights"}}));
+    t.frames(3);
+    assert_eq!(two(&t), ("edit", Some("weights")));
+
+    key(&mut t, "Backslash", json!({}));
+    assert_eq!(two(&t), ("edit", None), "hidden with all panes");
+    choose(&mut t);
+    assert_eq!(two(&t), ("edit", Some("weights")), "what stood there comes back");
+    choose(&mut t);
+    assert!(t.app.places.as_ref().unwrap().second.is_none());
+
+    let names = answers(&mut t, "side by side");
+    assert!(names.iter().any(|name| name.starts_with("Split Window")), "{names:?}");
+    key(&mut t, "Escape", json!({}));
+    go(&mut t, json!({"place": "glyphs", "glyph": "o"}));
+    choose(&mut t);
+    assert_eq!(two(&t), ("glyphs", Some("edit")));
+    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(true), "o", "the glyph that was picked, not the one Edit was left at");
 }
 
 /// The words of a place about its command stand in the place of the notice; those about a failure do not.
@@ -1044,16 +1089,17 @@ fn a_press_on_a_closed_head_opens_the_axis() {
     s.edit("three axes more", |font| {
         for (n, name) in more.iter().enumerate() {
             let axis = glyphcraft_model::Axis { name: (*name).into(), tag: name.to_uppercase(), ..Default::default() };
-            Arc::make_mut(&mut font.axes).push(axis);
+            font.axes.edit().push(axis);
+            let axis = font.axes[n + 2].id;
             let masters = Arc::make_mut(&mut font.masters);
-            masters.iter_mut().for_each(|master| master.location.push(0.0));
+            masters.iter_mut().for_each(|master| master.location.set(axis, 0.0));
             let mut far = masters[0].clone();
             far.id = format!("far{n}");
             far.name = format!("Far {name}");
-            far.location[n + 2] = 50.0;
+            far.location.set(axis, 50.0);
             masters.push(far);
             let instances = Arc::make_mut(&mut font.instances);
-            instances.iter_mut().for_each(|instance| instance.location.push(0.0));
+            instances.iter_mut().for_each(|instance| instance.location.set(axis, 0.0));
             let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
             for name in names {
                 let mut g = font.glyph_mut(&name)?;

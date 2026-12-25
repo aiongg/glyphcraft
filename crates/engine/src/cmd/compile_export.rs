@@ -32,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export All",
             ["File"],
             Some("Cmd+Alt+E"),
-            "{documents?: [string], outlines?: [\"truetype\"|\"cff\"], containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, fallbackDestination?: string, removeOverlap?: bool, autohint?: bool, cbdt?: bool, timestamp?: number|\"now\", versionStamp?: bool, strict?: bool} export every exportable instance of every open document (or of the documents named by title or path) without the Export dialog. What the parameters leave out comes, for each document, from the OTF settings of its last successful export (file.exportSettings: outline format, containers, removeOverlap, autohint, cbdt, and the folder while its Export Destination box was ticked), else from the defaults (truetype, plain, removeOverlap true, autohint and cbdt false); each document is written into its own folder, as file.exportStatic names the files; with both outline formats, the files go into ttf and otf subfolders. fallbackDestination: the folder for the documents with no folder from either (the desktop asks for it once); without it such a document is refused, naming it. strict (default true): an instance of any document whose glyphs have incompatible layers stops the whole export, naming the glyphs, and nothing is written; false skips and lists it. A designspace without axes is refused when it states a location, or when it has two or more sources and instances to build. removeOverlap, autohint: as in file.exportStatic. Existing files are replaced; a failing export writes nothing → {documents: [{title, documentId, destination, fonts, skipped}], written, warnings}",
+            "{documents?: [string], outlines?: [\"truetype\"|\"cff\"], containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, fallbackDestination?: string, removeOverlap?: bool, autohint?: bool, cbdt?: bool, timestamp?: number|\"now\", versionStamp?: bool, strict?: bool} export every exportable instance of every open document (or of the documents named by title, path or reference) without the Export dialog. What the parameters leave out comes, for each document, from the OTF settings of its last successful export (file.exportSettings: outline format, containers, removeOverlap, autohint, cbdt, and the folder while its Export Destination box was ticked), else from the defaults (truetype, plain, removeOverlap true, autohint and cbdt false); each document is written into its own folder, as file.exportStatic names the files; with both outline formats, the files go into ttf and otf subfolders. fallbackDestination: the folder for the documents with no folder from either (the desktop asks for it once); without it such a document is refused, naming it. strict (default true): an instance of any document whose glyphs have incompatible layers stops the whole export, naming the glyphs, and nothing is written; false skips and lists it. A designspace without axes is refused when it states a location, or when it has two or more sources and instances to build. removeOverlap, autohint: as in file.exportStatic. Existing files are replaced; a failing export writes nothing → {documents: [{title, documentId, destination, fonts, skipped}], written, warnings}",
             has_doc,
             export_all
         ).files(const { &[FileParam::write("destination"), FileParam::write("fallbackDestination")] }).writes_files(),
@@ -238,15 +238,12 @@ fn document_request(p: &Params, title: &str, timestamp: i64, autohinter: Option<
 fn export_all(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.exportAll", v)?;
     let docs = s.documents();
-    let chosen: Vec<usize> = match p.opt_strings("documents")? {
+    let chosen: Vec<usize> = match super::shared::font_list(&p, "documents")? {
         None => (0..docs.len()).collect(),
         Some(names) => {
             let mut out = Vec::new();
             for name in names {
-                let i = docs
-                    .iter()
-                    .position(|d| d.title == name || d.path.as_deref().is_some_and(|path| path == std::path::Path::new(name)))
-                    .ok_or_else(|| p.bad(format!("no open document is called or saved as `{name}`")))?;
+                let i = super::shared::document_index(s, &p, "documents", name)?;
                 if !out.contains(&i) {
                     out.push(i);
                 }

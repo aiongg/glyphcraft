@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use serde_json::{Value, json};
 
 use super::{RECORD, group_of, held, kern, run, started};
+use crate::places::edit::frame::panels::PAIRS;
 use crate::places::testing::{choose, chord, element, enter, every_row_works, font, found, go, key, masters, press, rect, said, steps, two_axes};
 use crate::testing::TestApp;
 
@@ -259,6 +260,30 @@ fn return_checks_a_pair_and_the_arrows_only_move() {
     t.frames(4);
     assert!(found(&mut t, "Checked pairs: 1 / 3").is_some());
     assert_eq!(held(&mut t), "ho", "the pair after Ho in the list");
+}
+
+/// Whatever tool was on, a press on a pair holds it with Kerning on: Properties says for both of its glyphs whether it has
+/// the value of the group or is an exception.
+#[test]
+fn a_pressed_pair_says_in_properties_whether_it_is_an_exception() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
+    run(&mut t, "kerning.setPair", json!({"left": "@n", "right": "o", "value": -30}));
+    run(&mut t, "kerning.setPair", json!({"left": "h", "right": "o", "value": -10}));
+    list(&mut t, "All pairs");
+    for tool in ["select", "text", "space"] {
+        for (pair, on) in [("no", "Group"), ("ho", "Exception")] {
+            go(&mut t, json!({"place": "edit", "tool": tool}));
+            run(&mut t, "window.togglePanel", json!({"panel": PAIRS.id(), "show": true}));
+            row(&mut t, &format!("{pair} "), json!({}));
+            assert_eq!(t.app.places.as_ref().unwrap().first.made["edit"].held_tool(), "kern", "{tool}, {pair}");
+            assert_eq!(held(&mut t), pair, "{tool}");
+            let all = t.ok("ui.elements", json!({"limit": 2000}));
+            let sides = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Group" || e["label"] == "Exception");
+            let chosen: Vec<&str> = sides.filter(|e| e["toggled"] == true).filter_map(|e| e["label"].as_str()).collect();
+            assert_eq!(chosen, [on], "{tool}, {pair}: o has no group");
+        }
+    }
 }
 
 /// Next Pair goes on where one chose the pair: in the order of the list, or along the line on the canvas.

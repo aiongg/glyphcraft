@@ -185,7 +185,7 @@ pub(super) fn contents(ui: &mut Ui, model: &WordListsModel, sent: &mut Vec<Msg>)
     if !list.built_in {
         let mut name = None;
         Field::new(words.name.clone()).show(ui, |ui, _| {
-            let field = TextField::new(words.name.clone(), Bind::given(list.name.clone())).limit(MAX_NAME_CHARS);
+            let field = TextField::new(words.name.clone(), Bind::given(list.name.clone())).select_on_focus().limit(MAX_NAME_CHARS);
             name = field.id_salt(("word list name", list.id.as_str())).show(ui).events.committed().cloned();
         });
         if let Some(name) = name.filter(|name| !name.trim().is_empty()) {

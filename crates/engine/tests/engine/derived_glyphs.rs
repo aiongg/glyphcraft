@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
+use glyphcraft_geom::Shape as _;
 use glyphcraft_model::{Alignment, Anchor, Component, Shape, Transform};
 use serde_json::{Value, json};
 
@@ -120,6 +121,63 @@ fn add_sub_superscripts_scales_shifts_and_keeps_stems_darker() {
     assert!(near(nodes(&s, "one.subs")[0].1, -150.0, 1.0));
     run(&mut s, "glyph.addSubSuperscripts", json!({"glyphs": ["one"], "suffix": "sups", "feature": "sups"}));
     assert_eq!(feature(&s, "sups").matches("sub one by one.sups;").count(), 1);
+}
+
+/// Old-style figures on two masters: `one` ends at its master's x-height, `six` ascends to 720.
+#[test]
+fn numerators_hang_from_the_flat_figures_of_each_master() {
+    let mut s = fixture();
+    s.edit("figures", |f| {
+        f.add_glyph("one", vec![0x31], 300.0)?;
+        f.add_glyph("six", vec![0x36], 300.0)?;
+        Ok(())
+    })
+    .unwrap();
+    add_polygon(&mut s, "one", &[(200, 0), (280, 0), (280, 500), (200, 500)]);
+    add_polygon(&mut s, "six", &[(200, 0), (280, 0), (280, 720), (200, 720)]);
+    let out = run(&mut s, "font.master.duplicate", json!({"masters": [0]}));
+    let second = out["masters"][0]["id"].as_str().unwrap().to_string();
+    s.edit("taller one", |f| {
+        for layer in f.glyph_mut("one")?.layers.iter_mut().filter(|l| l.id == second) {
+            for shape in &mut layer.shapes {
+                if let Shape::Path(path) = shape {
+                    path.nodes.iter_mut().filter(|n| n.y > 0.0).for_each(|n| n.y = 560.0);
+                }
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    // The stems are scaled like the rest, so only the scaling and the raise move the points.
+    let p = json!({"suffix": "numr", "feature": "numr", "stemScale": 2.0 / 3.0});
+    run(&mut s, "glyph.addSubSuperscripts", p);
+
+    let font = s.font().unwrap();
+    let ends = |glyph: &str, master: &str| {
+        let outline = font.outline(glyph, master).unwrap().bounding_box();
+        (outline.y0, outline.y1)
+    };
+    for (master, top) in [(font.masters[0].id.as_str(), 500.0), (second.as_str(), 560.0)] {
+        let (one, six) = (ends("one.numr", master), ends("six.numr", master));
+        assert!(near(one.1, top, 1.0), "{master}: {one:?}");
+        // One raise for all of a master's numerators: the taller figure starts no higher.
+        assert!(near(six.0, top / 3.0, 1.0) && near(six.0, one.0, 1.0), "{master}: {one:?} {six:?}");
+    }
+
+    // A variant made on its own hangs from the same variant of one.
+    s.edit("lining figures", |f| {
+        f.add_glyph("one.lf", vec![], 300.0)?;
+        f.add_glyph("six.lf", vec![], 300.0)?;
+        Ok(())
+    })
+    .unwrap();
+    add_polygon(&mut s, "one.lf", &[(200, 0), (280, 0), (280, 720), (200, 720)]);
+    add_polygon(&mut s, "six.lf", &[(200, 0), (280, 0), (280, 720), (200, 720)]);
+    let p = json!({"glyphs": ["six.lf"], "suffix": "numr", "feature": "numr", "stemScale": 2.0 / 3.0});
+    run(&mut s, "glyph.addSubSuperscripts", p);
+    let font = s.font().unwrap();
+    let top = font.outline("six.lf.numr", &font.masters[0].id).unwrap().bounding_box().y1;
+    assert!(near(top, 720.0, 1.0), "{top}");
 }
 
 #[test]

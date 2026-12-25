@@ -206,3 +206,18 @@ fn the_canvas_menu_posts_its_items() {
     assert!(pick(false, "Set Width…").contains(&width));
     assert!(!pick(true, "Set Width…").contains(&width), "the width follows the outline");
 }
+
+/// Another glyph is shown in the middle, also when its box is as large as the last one's.
+#[test]
+fn another_glyph_of_the_same_size_is_centred_again() {
+    let mut s = shown(BitmapEditorModel { pixel_size: Some(48), advance: 40, ..model(1, "hand") });
+    let middle = s.canvas.borrow().view.center;
+    let at = centre(&s.canvas, 20, 1);
+    s.fixture.drag_at(at, egui::vec2(60.0, 40.0)).settle();
+    // As if the view had last been centred on another glyph.
+    if let Some((of, _)) = s.canvas.borrow_mut().centred.as_mut() {
+        of.1 = Some("B".into());
+    }
+    s.fixture.settle();
+    assert_eq!(s.canvas.borrow().view.center, middle);
+}

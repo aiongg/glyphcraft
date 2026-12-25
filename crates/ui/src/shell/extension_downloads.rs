@@ -134,6 +134,14 @@ fn problem(app: &mut GlyphCraftApp, text: String) {
     view.touch();
 }
 
+/// Takes the last problem away: what it was about is being tried again, or is no longer asked for.
+fn clear_problem(app: &mut GlyphCraftApp) {
+    let view = &mut app.view.extensions.manager;
+    if view.problem.take().is_some() {
+        view.touch();
+    }
+}
+
 /// The parameters of `pluginManager.reloadIndexes` with the HTTPS indexes downloaded so far, by position in the
 /// list, and records the list they were made for.
 pub fn reload_params(app: &mut GlyphCraftApp) -> Value {
@@ -163,6 +171,9 @@ pub fn step(app: &mut GlyphCraftApp) {
     let settings = &app.view.settings;
     let shown = app.view.extensions.manager.open || (settings.open && crate::shell::settings::current(settings) == "addons");
     if shown && app.view.extensions.manager.seen_sources.as_deref() != Some(sources_setting(app).as_str()) {
+        // Another list: what failed is tried again with it.
+        clear_problem(app);
+        app.view.extensions.downloads.with(|i| i.failed.clear());
         queue_reload(app);
     }
 }
@@ -184,6 +195,10 @@ pub fn after_run(app: &mut GlyphCraftApp, id: &str, params: &Value, reply: &Valu
             (source, entries, error)
         })
         .collect();
+    // Reload, and not the reading that follows a download: the person asks for everything to be tried again.
+    if params.get("fetched").is_none() {
+        view.problem = None;
+    }
     view.invalidate();
     view.touch();
     if let Some(f) = reply.get("failed").and_then(Value::as_array).and_then(|f| f.first()) {
@@ -219,13 +234,19 @@ pub fn after_run(app: &mut GlyphCraftApp, id: &str, params: &Value, reply: &Valu
         .take(MAX_UPDATES)
         .collect();
     for (id, version) in network {
-        install_entry(app, &id, Some(&version));
+        start_install(app, &id, Some(&version));
     }
 }
 
 /// Installs the entry `id` (in `version`, else the first listed): at once when its file is local, else after
 /// downloading it. A module that is off stays off.
 pub fn install_entry(app: &mut GlyphCraftApp, id: &str, version: Option<&str>) {
+    clear_problem(app);
+    start_install(app, id, version);
+}
+
+/// [`install_entry`] as an automatic update does it, which leaves the last problem to be read.
+fn start_install(app: &mut GlyphCraftApp, id: &str, version: Option<&str>) {
     let found = app.session.extensions().indexes.iter().find_map(|l| l.index.find(id, version).map(|e| (e.clone(), l.source.clone())));
     let Some((entry, index)) = found else {
         problem(app, format!("no extension index offers {id:?}"));
@@ -475,6 +496,13 @@ mod tests {
         install_entry(&mut app, "tighten", None);
         assert!(app.view.extensions.manager.problem.as_deref().unwrap_or_default().contains("cannot download"));
         assert!(!app.view.extensions.manager.problem.as_deref().unwrap_or_default().contains("secret"));
+        // A problem stays until what it was about is tried again.
+        app.view.extensions.downloads.fetch = Some(fake_fetch);
+        install_entry(&mut app, "tighten", None);
+        assert_eq!(app.view.extensions.manager.problem, None, "installing again");
+        app.view.extensions.manager.problem = Some("cannot reach an index".into());
+        app.run_now(Msg::run("pluginManager.reloadIndexes", json!({})), false).unwrap();
+        assert_eq!(app.view.extensions.manager.problem, None, "Reload");
         let _ = std::fs::remove_dir_all(&data);
     }
 }

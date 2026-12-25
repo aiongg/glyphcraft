@@ -56,10 +56,11 @@ use crate::places::shared::store::{Drawn, View, WeightKey};
 use crate::places::shared::weights::Weight;
 use crate::places::{PlaceCx, Press};
 
-/// Both sides of the letter `name`, for the list of letters.
+/// Both sides of the letter `name` in whole units, for the list of letters: at a weight between masters they are rarely
+/// whole, and a cell has no room for decimals.
 pub fn both_sides(view: &View, name: &str) -> String {
     let letter = view.own(name);
-    format!("{}  {}", number(letter.left()), number(letter.right()))
+    format!("{}  {}", number(letter.left().round()), number(letter.right().round()))
 }
 
 pub const DEF: ToolDef = ToolDef {
@@ -1004,6 +1005,10 @@ impl Tool for Space {
     fn settle(&mut self) {
         self.change = None;
         self.drag = None;
+    }
+
+    fn another_font(&mut self) {
+        self.typing = None;
     }
 
     fn open(&mut self, at: &Value, _: &mut Canvas, _: &mut PlaceCx<'_>) {

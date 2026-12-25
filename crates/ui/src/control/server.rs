@@ -314,7 +314,11 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     let host = WindowHost::of(ctx);
     server.channel.captures.note_windows(&host, None);
     let finished = server.channel.captures.drain(motion::now(), None);
-    screenshot::finish(finished);
+    if !finished.is_empty() {
+        screenshot::finish(finished);
+        // The requests answered below may draw from what was written.
+        app.session.wrote_files();
+    }
     if super::drop_input(app) {
         for (to, _) in server.after_input.drain(..) {
             let _ = to.send(json!({"ok": false, "error": INPUT_CANCELLED}));
@@ -324,6 +328,7 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     answer_elements(app, &mut server, all);
     let mut answered = 0;
     while answered < FRAME_REQUESTS
+        && !super::waits_for_pass(app)
         && let Some(incoming) = next_request(&mut server, all)
     {
         answered += 1;

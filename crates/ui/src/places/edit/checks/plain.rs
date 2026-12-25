@@ -1,5 +1,7 @@
 //! What the faults are called that a person meets most, in few words. The engine's labels name the others.
 
+use std::collections::BTreeSet;
+
 use super::blending;
 use super::found::Kind;
 
@@ -55,8 +57,13 @@ craft::ui::words! {
 impl PlainWords {
     /// What the faults of `kind` are called; `None` where the engine's label has to do.
     pub fn of(&self, kind: &Kind) -> Option<&str> {
-        let lacks = |code: u32| kind.characters.contains(&code);
-        let name = match kind.check.strip_prefix("check.").unwrap_or(&kind.check) {
+        self.named(&kind.check, &kind.characters)
+    }
+
+    /// What the faults that `check` finds are called. `characters`: those the font lacks.
+    pub fn named(&self, check: &str, characters: &BTreeSet<u32>) -> Option<&str> {
+        let lacks = |code: u32| characters.contains(&code);
+        let name = match check.strip_prefix("check.").unwrap_or(check) {
             "glyphset.whitespaceGlyphs" if lacks(0xA0) && lacks(0x20) => &self.no_spaces,
             "glyphset.whitespaceGlyphs" if lacks(0xA0) => &self.no_break,
             "glyphset.whitespaceGlyphs" => &self.spaces,

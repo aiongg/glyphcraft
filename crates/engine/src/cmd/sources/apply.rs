@@ -11,7 +11,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, GlyphTable, KernWrite, Renamed, Shape};
+use glyphcraft_model::{Axis, AxisId, Font, Glyph, GlyphTable, KernWrite, PerAxis, Renamed, Shape};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -30,6 +30,7 @@ fn stale(c: &Change) -> EngineError {
 /// to tell the user about it. A glyph that comes into another kerning group keeps what its own pairs gave it, as with
 /// every other command, unless the value is the one `b` has; `command` is the one that asks.
 pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<(Font, Vec<String>)> {
+    let b = &*b.with_ids_of(&[a]);
     let mut font = a.clone();
     let of = |list: List| -> Vec<&Change> {
         chosen
@@ -45,17 +46,25 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
 
     let sel = of(List::Axes);
     if !sel.is_empty() {
-        let (axes, from) = records(&font.axes, &b.axes, &pairs(List::Axes), &sel, Clone::clone)?;
+        let (mut axes, from) = records(&font.axes, &b.axes, &pairs(List::Axes), &sel, Clone::clone, |_| None)?;
+        for (axis, from) in axes.iter_mut().zip(&from) {
+            if let Some(was) = from.and_then(|i| font.axes.get(i)) {
+                axis.id = was.id;
+            }
+        }
         let identity = from.len() == font.axes.len() && from.iter().enumerate().all(|(i, f)| *f == Some(i));
         if !identity {
-            let fill: Vec<f64> = axes.iter().map(|x| x.range.as_ref().map_or(0.0, |r| r.default)).collect();
-            let relocate = |loc: &mut Vec<f64>| {
-                *loc = from.iter().zip(&fill).map(|(f, d)| f.and_then(|i| loc.get(i)).copied().unwrap_or(*d)).collect();
-            };
-            Arc::make_mut(&mut font.masters).iter_mut().for_each(|m| relocate(&mut m.location));
-            Arc::make_mut(&mut font.instances).iter_mut().for_each(|m| relocate(&mut m.location));
+            let whole = |place: &PerAxis<f64>, axis: &Axis| place.on(axis.id).copied().unwrap_or(axis.range.map_or(0.0, |r| r.default));
+            let gone: Vec<AxisId> = font.axes.iter().map(|was| was.id).filter(|was| axes.iter().all(|axis| axis.id != *was)).collect();
+            *font.axes.edit() = axes;
+            gone.into_iter().for_each(|axis| font.forget_axis(axis));
+            let Font { axes, masters, instances, .. } = &mut font;
+            let relocate = |place: &mut PerAxis<f64>| *place = axes.at(axes.iter().map(|axis| whole(place, axis)).collect::<Vec<f64>>());
+            Arc::make_mut(masters).iter_mut().for_each(|m| relocate(&mut m.location));
+            Arc::make_mut(instances).iter_mut().for_each(|style| relocate(&mut style.location));
+        } else {
+            *font.axes.edit() = axes;
         }
-        font.axes = Arc::new(axes);
     }
 
     let mut removed_masters = BTreeSet::new();
@@ -72,7 +81,7 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
             m.id = diff.masters.a_id(&m.id);
             m
         };
-        let (masters, _) = records(&font.masters, &b.masters, &pairs(List::Masters), &sel, added)?;
+        let (masters, _) = records(&font.masters, &b.masters, &pairs(List::Masters), &sel, added, |m| Some(&mut m.location))?;
         font.masters = Arc::new(masters);
     }
 
@@ -80,7 +89,11 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
     let mut styles = None;
     let sel = of(List::Instances);
     if !sel.is_empty() {
-        let (instances, from) = records(&font.instances, &b.instances, &pairs(List::Instances), &sel, Clone::clone)?;
+        let (mut instances, from) =
+            records(&font.instances, &b.instances, &pairs(List::Instances), &sel, Clone::clone, |style| Some(&mut style.location))?;
+        for (style, from) in instances.iter_mut().zip(&from) {
+            style.style_id = from.and_then(|i| font.instances.get(i)).map(|was| was.style_id).unwrap_or_default();
+        }
         font.instances = Arc::new(instances);
         styles = Some(from);
     }
@@ -92,12 +105,12 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
     }
     let sel = of(List::Properties);
     if !sel.is_empty() {
-        let list = records(&font.info.properties.0, &b.info.properties.0, &pairs(List::Properties), &sel, Clone::clone)?.0;
+        let list = records(&font.info.properties.0, &b.info.properties.0, &pairs(List::Properties), &sel, Clone::clone, |_| None)?.0;
         Arc::make_mut(&mut font.info).properties.0 = list;
     }
     let sel = of(List::Params);
     if !sel.is_empty() {
-        let list = records(&font.info.params.0, &b.info.params.0, &pairs(List::Params), &sel, Clone::clone)?.0;
+        let list = records(&font.info.params.0, &b.info.params.0, &pairs(List::Params), &sel, Clone::clone, |_| None)?.0;
         Arc::make_mut(&mut font.info).params.0 = list;
     }
 
@@ -106,22 +119,22 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
 
     let sel = of(List::Prefixes);
     if !sel.is_empty() {
-        let items = records(&font.features.prefixes, &b.features.prefixes, &pairs(List::Prefixes), &sel, Clone::clone)?.0;
+        let items = records(&font.features.prefixes, &b.features.prefixes, &pairs(List::Prefixes), &sel, Clone::clone, |_| None)?.0;
         Arc::make_mut(&mut font.features).prefixes = items;
     }
     let sel = of(List::Classes);
     if !sel.is_empty() {
-        let items = records(&font.features.classes, &b.features.classes, &pairs(List::Classes), &sel, Clone::clone)?.0;
+        let items = records(&font.features.classes, &b.features.classes, &pairs(List::Classes), &sel, Clone::clone, |_| None)?.0;
         Arc::make_mut(&mut font.features).classes = items;
     }
     let sel = of(List::Features);
     if !sel.is_empty() {
-        let items = records(&font.features.features, &b.features.features, &pairs(List::Features), &sel, Clone::clone)?.0;
+        let items = records(&font.features.features, &b.features.features, &pairs(List::Features), &sel, Clone::clone, |_| None)?.0;
         Arc::make_mut(&mut font.features).features = items;
     }
     let sel = of(List::Groups);
     if !sel.is_empty() {
-        font.groups = Arc::new(records(&font.groups, &b.groups, &pairs(List::Groups), &sel, Clone::clone)?.0);
+        font.groups = Arc::new(records(&font.groups, &b.groups, &pairs(List::Groups), &sel, Clone::clone, |_| None)?.0);
     }
 
     if !removed_masters.is_empty() {
@@ -140,8 +153,13 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
 }
 
 /// `item` with its field `field` taken from `from` (left out when `from` has none, which is the
-/// field's default).
-fn set_field<T: Serialize + DeserializeOwned>(item: &T, from: &T, field: &str) -> Result<T> {
+/// field's default). `place` is the position the item has, which the way through JSON would give the axes 1, 2, 3 ….
+fn set_field<T: Clone + Serialize + DeserializeOwned>(
+    item: &T,
+    from: &T,
+    field: &str,
+    place: impl Fn(&mut T) -> Option<&mut PerAxis<f64>>,
+) -> Result<T> {
     let mut v = to_json(item)?;
     let w = to_json(from)?;
     if let (Value::Object(m), Value::Object(n)) = (&mut v, &w) {
@@ -154,17 +172,24 @@ fn set_field<T: Serialize + DeserializeOwned>(item: &T, from: &T, field: &str) -
             }
         }
     }
-    serde_json::from_value(v).map_err(|e| EngineError::Interaction(format!("cannot set `{field}`: {e}")))
+    let mut set: T = serde_json::from_value(v).map_err(|e| EngineError::Interaction(format!("cannot set `{field}`: {e}")))?;
+    let mut holder = if field == "location" { from.clone() } else { item.clone() };
+    if let (Some(set), Some(there)) = (place(&mut set), place(&mut holder)) {
+        *set = std::mem::take(there);
+    }
+    Ok(set)
 }
 
 /// The list `base` with the chosen record changes applied, and for each resulting item its index
-/// in `base` (`None` for an item added from `other`).
+/// in `base` (`None` for an item added from `other`). An axis or a style that comes from `other`, whole or with one field,
+/// does not have the number of the one in `base`: the caller gives it that.
 fn records<T: Clone + Serialize + DeserializeOwned>(
     base: &[T],
     other: &[T],
     pairs: &[(Option<usize>, Option<usize>)],
     chosen: &[&Change],
     added: impl Fn(&T) -> T,
+    place: impl Fn(&mut T) -> Option<&mut PerAxis<f64>>,
 ) -> Result<(Vec<T>, Vec<Option<usize>>)> {
     let mut items: Vec<Option<T>> = base.iter().cloned().map(Some).collect();
     let mut extra: Vec<(T, usize)> = Vec::new();
@@ -180,7 +205,7 @@ fn records<T: Clone + Serialize + DeserializeOwned>(
                 (Some(i), Some(j), Some(f)) => {
                     let slot = items.get_mut(i).ok_or_else(|| stale(c))?;
                     let current = slot.as_ref().ok_or_else(|| stale(c))?;
-                    *slot = Some(set_field(current, other_item(j)?, f)?);
+                    *slot = Some(set_field(current, other_item(j)?, f, &place)?);
                 }
                 _ => return Err(stale(c)),
             },

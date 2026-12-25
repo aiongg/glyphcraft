@@ -237,6 +237,23 @@ fn baselines_typed_as_text_are_written_and_read_back() {
 }
 
 #[test]
+fn the_languages_checklist_offers_the_script_of_an_own_language() {
+    let mut s = Session::with_document();
+    let built_in = glyphcraft_engine::glyph_data::language_sets().unwrap();
+    assert!(built_in.iter().all(|set| set.script != "phaistosDisc"), "the script is only the own language's");
+    run(&mut s, "settings.addLanguage", json!({"name": "Phaistos", "script": "phaistosDisc", "letters": ["a"]}));
+    let opened = run(&mut s, "dialog.describe", json!({"dialog": "dialog.languagesList"}));
+    assert!(field(&opened, "scripts")["choices"].as_array().unwrap().iter().any(|c| c["value"] == "phaistosDisc"), "{opened}");
+
+    let mut confirm = |ticked: Value| {
+        let p = run(&mut s, "dialog.params", json!({"dialog": "dialog.languagesList", "values": {"scripts": ticked}}));
+        run(&mut s, p["command"].as_str().unwrap(), p["params"].clone())["scripts"].clone()
+    };
+    assert_eq!(confirm(json!(["latin", "phaistosDisc"])), json!(["latin", "phaistosDisc"]), "OK lists it and hides the others");
+    assert_eq!(confirm(json!(["latin"])), json!(["latin"]), "without its tick it is hidden again");
+}
+
+#[test]
 fn palette_edits_become_one_batch_of_palette_commands() {
     let mut s = Session::with_document();
     let opened = run(&mut s, "dialog.describe", json!({"dialog": "dialog.colorPalettes"}));

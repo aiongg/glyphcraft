@@ -13,9 +13,15 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   0.1.0-alpha.1. The window's id is `ai.storyteller.glyphcraft`, files opened from the Finder reach the app, and a release
   build for Windows opens no console window; the last two are not tried on their platforms.
 - **ENG.1 (one shape in many glyphs): engine part done.** `glyph.shapePlaces` and `glyph.addShape`
-  (`crates/engine/src/cmd/shape_places.rs`, `add_shape.rs`, on `crates/pathops/src/stem_ends.rs`). Not done: the window, the
-  replacement of a serif that is only drawn, and mirroring a corner glyph that is drawn for the right foot (the fitting in
+  (`crates/engine/src/cmd/shape_places.rs`, `add_shape.rs`, on `crates/pathops/src/stem_ends.rs`). Not done: the window, and
+  mirroring a corner glyph that is drawn for the right foot (the fitting in
   `crates/model/src/corner.rs` would cut the stem at the wrong place, so both commands refuse it there).
+- **ENG.2 (a shared shape made of what is drawn): on branch `eng-make`, not built or tested yet.** `cornerComponent.fromSelection` and
+  `capComponent.fromSelection` (`crates/engine/src/cmd/make_shape.rs`, geometry in `drawn_shape.rs`), and
+  `glyph.componentFromSelection` (`make_component.rs`), which links equal drawings and gives an accent its name and anchors.
+  `glyph.addShape` with `replace` exchanges a drawn serif for the shape (`replace_drawing.rs`), and
+  `glyph.addMark` with `replace` a drawn accent for the mark (`mark_replace.rs`). Not done: a mirrored stroke end, which is not
+  linked.
 - **UI.20 (the new window): built, behind `--new-window` and the setting `appearance.newWindow`.** The window with panels stays
   the default until the owner has worked with the new one.
   - Eight screens in one frame: Start, Glyphs, Edit, Marks, Features, Masters, Proof and Export. Edit has the lines of text, the
@@ -46,6 +52,14 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   a usual name (it needs an index by code point), and each letter built copies the list of glyphs; Replace in Glyphs lays out all
   users of a part again for each glyph it changes; the
   note beside Automatic alignment in Properties speaks of masters, not of intermediate or alternate layers.
+- **Files beside the font: one rule for everything that is kept.** Previews, colors, drawn fonts, compiled features and checks
+  are used only while the image, SVG and included files are as they were (`crates/engine/src/kept_files.rs`). Open:
+  `font.glyphArtwork` with `since` does not notice a color file changed on disk; placed images are read again at each focus
+  and with another document, so one the app itself replaces stays as it was on the canvas until then; a hidden window draws nothing, so what it wrote without a command
+  counts once it is shown; with
+  more than 256 included files, or 4 MB of them, every edit makes the last compile out of date, and a change on disk counts
+  only once the code changes or the font is compiled
+  (`font.features.compile`), and a proof with layout tables is compiled each time.
 - **UI.22 (cheap edits in UFO and designspace fonts): built.** The warning about what the file cannot hold
   (`crates/engine/src/cmd/format_warnings.rs`) is worked out from the glyphs and the kerning a command changed. In Newsreader
   (designspace, 9 masters, release build) a one-glyph edit or a kerning pair takes 2 to 3 ms, against 320 to 390 ms for a
@@ -1649,6 +1663,10 @@ lose data.
 | The vendor-names scanner does not see through `concat!` or string escapes | `xtask/src/brands.rs` | when it matters |
 | No font-wide work budget for rasterising in the file checks, for drawing every glyph in the static-instancing check, or for the CFF glyph reading each hinting check repeats | `crates/audit` | a check package |
 | An embedded image or SVG file is not checked to be the format its table expects | `crates/engine` (assets) | M11.8, M11.10 |
+| After Fix All, "New" leaves out a check with a cap that finds more than 100 results: its one summary is a note | `crates/ui` (`places/edit/checks/digest.rs`) | when it matters |
+| A repair that changes a glyph and settles none of its faults counts in "Fixed in N glyphs"; "Faults left" is told as well | `crates/ui` (`places/edit/checks/digest.rs`), `audit.fix` | when it matters |
+| Each new theme look is leaked (about 200 bytes), also one that was made before once 256 others came between: `Look::of` hands out `&'static Look` | `crates/ui/src/places/looks.rs` | after the batch of GL-1.614 is joined |
+| A font behind a glyph that is a folder (UFO) is read once, and a designspace again only when its own file changes: the look at the disk is of single files (`kept_files`) | `crates/ui/src/places/edit/layers/behind.rs` | when it matters |
 
 ## Waiting on the owner
 

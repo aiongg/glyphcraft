@@ -14,6 +14,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -296,24 +297,24 @@ fn describe_font(out: &mut String, s: &mut Session) {
     }
     let master_name = |id: &str| font.masters.iter().find(|m| m.id == id).map_or_else(|| format!("?{id}"), |m| m.name.clone());
     for (m, p) in font.masters.iter().zip(&master_params) {
-        writeln!(out, "master {} {:?} {p}", m.name, m.location).unwrap();
+        writeln!(out, "master {} {:?} {p}", m.name, m.location.in_order(&font.axes)).unwrap();
     }
     for i in font.instances.iter() {
-        writeln!(out, "instance {} {:?} exports={}", i.name, i.location, i.exports).unwrap();
+        writeln!(out, "instance {} {:?} exports={}", i.name, i.location.in_order(&font.axes), i.exports).unwrap();
     }
     writeln!(out, "font parameters {params}").unwrap();
     for name in GLYPHS {
         let g = font.glyph(name).unwrap();
         writeln!(out, "glyph {name} {:?}", g.unicodes).unwrap();
         for l in &g.layers {
-            let rules: Vec<(Option<f64>, Option<f64>)> = l.info.attrs.axis_rules.iter().map(|r| (r.min, r.max)).collect();
+            let rules: Vec<(Option<f64>, Option<f64>)> = l.info.attrs.axis_rules.in_order(&font.axes).iter().map(|r| (r.min, r.max)).collect();
             write!(
                 out,
                 "  layer {:?} of {} width {} coordinates {:?} rules {rules:?}:",
                 l.info.name,
                 master_name(&l.master),
                 num(l.width),
-                l.info.attrs.coordinates
+                l.info.attrs.coordinates.in_order(&font.axes)
             )
             .unwrap();
             for shape in &l.shapes {
@@ -545,8 +546,7 @@ fn built(axes: usize, masters: usize, extra: impl FnOnce(&mut Font)) -> Result<S
     let mut s = Session::with_document();
     s.edit("hostile", |font| {
         font.glyphs.retain(|g| g.name == "a");
-        *Arc::make_mut(&mut font.axes) =
-            (0..axes).map(|i| Axis { name: format!("Axis {i}"), tag: format!("X{i:03}"), ..Default::default() }).collect();
+        *font.axes.edit() = (0..axes).map(|i| Axis { name: format!("Axis {i}"), tag: format!("X{i:03}"), ..Default::default() }).collect();
         let first = font.masters[0].clone();
         let list = Arc::make_mut(&mut font.masters);
         list.clear();
@@ -556,7 +556,7 @@ fn built(axes: usize, masters: usize, extra: impl FnOnce(&mut Font)) -> Result<S
                 m.id = format!("h{i}");
             }
             m.name = format!("M{i}");
-            m.location = (0..axes).map(|a| if a == 0 { i as f64 * 10.0 } else { 0.0 }).collect();
+            m.location = font.axes.at((0..axes).map(|a| if a == 0 { i as f64 * 10.0 } else { 0.0 }));
             list.push(m);
         }
         let ids: Vec<String> = list.iter().map(|m| m.id.clone()).collect();
@@ -657,11 +657,13 @@ fn a_hundred_thousand_mapping_points() {
 
 #[test]
 fn nan_and_infinite_coordinates() {
-    probe_or_refused("NaN master", built(1, 2, |f| Arc::make_mut(&mut f.masters)[1].location = vec![f64::NAN]));
-    probe_or_refused("infinite master", built(1, 2, |f| Arc::make_mut(&mut f.masters)[1].location = vec![f64::INFINITY]));
+    probe_or_refused("NaN master", built(1, 2, |f| Arc::make_mut(&mut f.masters)[1].location = PerAxis::as_read(vec![f64::NAN])));
+    probe_or_refused("infinite master", built(1, 2, |f| Arc::make_mut(&mut f.masters)[1].location = PerAxis::as_read(vec![f64::INFINITY])));
     probe_or_refused(
         "NaN instance",
-        built(1, 2, |f| Arc::make_mut(&mut f.instances).push(Instance { name: "Odd".into(), location: vec![f64::NAN], ..Default::default() })),
+        built(1, 2, |f| {
+            Arc::make_mut(&mut f.instances).push(Instance { name: "Odd".into(), location: PerAxis::as_read(vec![f64::NAN]), ..Default::default() })
+        }),
     );
     for (what, coordinate) in [("NaN layer", f64::NAN), ("infinite layer", f64::NEG_INFINITY), ("far layer", 900_000.0), ("huge layer", 1e300)] {
         probe_or_refused(
@@ -670,7 +672,7 @@ fn nan_and_infinite_coordinates() {
                 let mut g = f.glyphs.get_mut("a").unwrap();
                 let mut brace = g.layers[0].clone();
                 brace.id = "brace".into();
-                brace.info.attrs.coordinates = vec![Some(coordinate)];
+                brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(coordinate)]);
                 g.layers.push(brace);
             }),
         );
@@ -681,7 +683,7 @@ fn nan_and_infinite_coordinates() {
             let mut g = f.glyphs.get_mut("a").unwrap();
             let mut alt = g.layers[0].clone();
             alt.id = "alt".into();
-            alt.info.attrs.axis_rules = vec![AxisRule { min: Some(f64::NAN), max: Some(f64::INFINITY) }];
+            alt.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(f64::NAN), max: Some(f64::INFINITY) }]);
             g.layers.push(alt);
         }),
     );
@@ -695,7 +697,8 @@ fn ten_thousand_overlapping_alternate_ranges() {
         for i in 0..10_000 {
             let mut alt = masters[i % 2].clone();
             alt.id = format!("alt{i}");
-            alt.info.attrs.axis_rules = vec![AxisRule { min: Some(f64::from(i as u32 % 7)), max: Some(8.0 + f64::from(i as u32 % 5)) }];
+            alt.info.attrs.axis_rules =
+                PerAxis::as_read(vec![AxisRule { min: Some(f64::from(i as u32 % 7)), max: Some(8.0 + f64::from(i as u32 % 5)) }]);
             g.layers.push(alt);
         }
     });
@@ -705,7 +708,7 @@ fn ten_thousand_overlapping_alternate_ranges() {
         let mut g = f.glyphs.get_mut("a").unwrap();
         let mut alt = g.layers[0].clone();
         alt.id = "alt".into();
-        alt.info.attrs.axis_rules = vec![AxisRule { min: Some(1.0), max: None }; 1_000];
+        alt.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(1.0), max: None }; 1_000]);
         g.layers.push(alt);
     });
     probe_or_refused("a condition with 1,000 axes", built);
@@ -714,8 +717,9 @@ fn ten_thousand_overlapping_alternate_ranges() {
 #[test]
 fn sixty_five_thousand_instances() {
     let mut s = hostile(1, 2, |f| {
-        *Arc::make_mut(&mut f.instances) =
-            (0..65_535).map(|i| Instance { name: format!("I{i}"), location: vec![f64::from(i % 11)], ..Default::default() }).collect();
+        *Arc::make_mut(&mut f.instances) = (0..65_535)
+            .map(|i| Instance { name: format!("I{i}"), location: PerAxis::as_read(vec![f64::from(i % 11)]), ..Default::default() })
+            .collect();
     });
     probe("65,535 instances", &mut s);
 }

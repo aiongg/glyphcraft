@@ -8,7 +8,7 @@ use glyphcraft_compile::Options;
 use glyphcraft_compile::var::{VariableOptions, compile_variable};
 use glyphcraft_engine::{EngineError, Session};
 use glyphcraft_interp::reach::reached_again;
-use glyphcraft_model::{Axis, AxisRange, Font, Glyph, GlyphTable, Instance, Layer, Path, Shape, StyleClass, axes};
+use glyphcraft_model::{Axis, AxisRange, Font, Glyph, GlyphTable, Instance, Layer, Path, PerAxis, Shape, StyleClass, axes};
 use serde_json::{Value, json};
 use skrifa::instance::Size;
 use skrifa::{FontRef, MetadataProvider};
@@ -40,7 +40,7 @@ fn refused(s: &mut Session, id: &str, p: Value, needle: &str) {
 /// is exported.
 fn family() -> Font {
     let mut f = Font::new("Reach");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let template = f.masters[0].clone();
     let drawn = [("light", "ExtraLight", 20.0), ("regular", "Regular", 80.0), ("bold", "Bold", 190.0)];
     f.masters = Arc::new(
@@ -48,7 +48,7 @@ fn family() -> Font {
             .iter()
             .map(|(id, name, at)| {
                 let mut m = template.clone();
-                (m.id, m.name, m.location) = ((*id).into(), (*name).into(), vec![*at]);
+                (m.id, m.name, m.location) = ((*id).into(), (*name).into(), PerAxis::as_read(vec![*at]));
                 m
             })
             .collect(),
@@ -58,7 +58,7 @@ fn family() -> Font {
             .iter()
             .map(|(name, _, at)| Instance {
                 name: (*name).into(),
-                location: vec![*at],
+                location: PerAxis::as_read(vec![*at]),
                 weight_class: Some(StyleClass::Name((*name).into())),
                 ..Instance::default()
             })
@@ -180,12 +180,13 @@ fn an_axis_with_one_master_left_has_one_place() {
 #[test]
 fn every_axis_ends_where_its_own_masters_do() {
     let mut font = family();
-    Arc::make_mut(&mut font.axes).push(Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() });
+    font.axes.edit().push(Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() });
+    let axis = font.axes[1].id;
     for (m, width) in Arc::make_mut(&mut font.masters).iter_mut().zip([100.0, 100.0, 80.0]) {
-        m.location.push(width);
+        m.location.set(axis, width);
     }
     for i in Arc::make_mut(&mut font.instances) {
-        i.location.push(if i.name == "Bold" { 80.0 } else { 100.0 });
+        i.location.set(axis, if i.name == "Bold" { 80.0 } else { 100.0 });
     }
     let mut s = open(font);
     write_map(&mut s, &STYLES.map(|(_, user, design)| (user, design)));
@@ -211,14 +212,14 @@ fn a_map_from_the_styles_keeps_the_values_that_stay() {
 #[test]
 fn a_stated_range_gets_smaller_and_a_falling_map_ends_on_its_own_side() {
     let mut font = family();
-    Arc::make_mut(&mut font.axes)[0].range = Some(AxisRange { minimum: 200.0, default: 400.0, maximum: 700.0 });
+    font.axes.edit()[0].range = Some(AxisRange { minimum: 200.0, default: 400.0, maximum: 700.0 });
     let mut s = open(font.clone());
     write_map(&mut s, &STYLES.map(|(_, user, design)| (user, design)));
     run(&mut s, "font.master.remove", json!({"masters": ["bold"]}));
     assert_eq!(ends(&s, 0), (200.0, 400.0, 400.0));
 
     // The heaviest drawing stands at the lowest number.
-    Arc::make_mut(&mut font.axes)[0].range = None;
+    font.axes.edit()[0].range = None;
     let mut s = open(font);
     write_map(&mut s, &[(-190.0, 190.0), (-80.0, 80.0), (-20.0, 20.0)]);
     let r = run(&mut s, "font.master.remove", json!({"masters": ["bold"]}));
@@ -230,7 +231,7 @@ fn a_stated_range_gets_smaller_and_a_falling_map_ends_on_its_own_side() {
 #[test]
 fn a_style_that_lay_beyond_the_masters_before_stays_as_it_was() {
     let mut font = family();
-    Arc::make_mut(&mut font.instances).push(Instance { name: "Hairline".into(), location: vec![5.0], ..Instance::default() });
+    Arc::make_mut(&mut font.instances).push(Instance { name: "Hairline".into(), location: PerAxis::as_read(vec![5.0]), ..Instance::default() });
     let mut s = open(font);
     write_map(&mut s, &STYLES.map(|(_, user, design)| (user, design)));
     run(&mut s, "font.master.remove", json!({"masters": ["bold"]}));
@@ -284,7 +285,7 @@ fn an_end_typed_inside_the_axis_cuts_it_there() {
 #[test]
 fn an_end_typed_switches_off_what_it_leaves_out_whatever_the_map_is() {
     let mut font = family();
-    Arc::make_mut(&mut font.instances).push(Instance { name: "Hairline".into(), location: vec![5.0], ..Instance::default() });
+    Arc::make_mut(&mut font.instances).push(Instance { name: "Hairline".into(), location: PerAxis::as_read(vec![5.0]), ..Instance::default() });
 
     // Falling: the heaviest drawing stands at the lowest number.
     let mut s = open(font);
@@ -328,9 +329,13 @@ fn an_end_past_the_last_master_is_brought_back_to_it() {
 #[test]
 fn an_end_typed_leaves_out_a_style_no_master_reached() {
     let mut font = family();
-    Arc::make_mut(&mut font.axes)[0].range = Some(AxisRange { minimum: 20.0, default: 80.0, maximum: 250.0 });
+    font.axes.edit()[0].range = Some(AxisRange { minimum: 20.0, default: 80.0, maximum: 250.0 });
     let more = [("Black", 220.0), ("Ultra", 300.0)];
-    Arc::make_mut(&mut font.instances).extend(more.map(|(name, at)| Instance { name: name.into(), location: vec![at], ..Instance::default() }));
+    Arc::make_mut(&mut font.instances).extend(more.map(|(name, at)| Instance {
+        name: name.into(),
+        location: PerAxis::as_read(vec![at]),
+        ..Instance::default()
+    }));
     let mut s = open(font);
     let r = run(&mut s, "font.axes.setEnds", json!({"axis": "wght", "maximum": 150}));
     assert_eq!(ends(&s, 0), (20.0, 80.0, 150.0));
@@ -341,7 +346,7 @@ fn an_end_typed_leaves_out_a_style_no_master_reached() {
 #[test]
 fn a_stated_range_is_typed_in_the_same_way() {
     let mut font = family();
-    Arc::make_mut(&mut font.axes)[0].range = Some(AxisRange { minimum: 20.0, default: 80.0, maximum: 190.0 });
+    font.axes.edit()[0].range = Some(AxisRange { minimum: 20.0, default: 80.0, maximum: 190.0 });
     let mut s = open(font);
     run(&mut s, "font.axes.setEnds", json!({"axis": "wght", "maximum": 100}));
     assert_eq!((ends(&s, 0), map(&s)), ((20.0, 80.0, 100.0), Vec::new()), "in design coordinates it needs no map");

@@ -3,6 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path as FilePath, PathBuf};
 use std::sync::Arc;
 
@@ -32,8 +33,8 @@ fn font() -> Font {
     let drawn =
         |id: &str, width: f64, from: f64, to: f64| Layer { shapes: vec![Shape::Path(Path::rect(from, 0.0, to, 500.0))], ..Layer::new(id, width) };
     let mut f = Font::new("Take");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
-    let master = |id: &str, at: f64| Master { id: id.into(), name: id.to_uppercase(), location: vec![at], ..Master::default() };
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
+    let master = |id: &str, at: f64| Master { id: id.into(), name: id.to_uppercase(), location: PerAxis::as_read(vec![at]), ..Master::default() };
     f.masters = Arc::new(vec![master("light", 300.0), master("bold", 700.0)]);
     let mut o = glyph("o", Some(0x6F), |id, more| Layer {
         anchors: vec![Anchor::new("top", 240.0 + more / 2.0, 500.0)],

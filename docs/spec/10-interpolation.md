@@ -255,6 +255,10 @@ said of glyphs whose masters do match:
   itself), `closed` (next to nothing is left of it) or `handle` (a handle points back). No step repairs
   it; the drawing has to be made again. It is looked for only in a glyph without any other cause.
 
+A smart component whose part has drawings for its properties in some masters and not in every one that
+reads them gives a cause `smart` for each such master, `name` being the part. These stand first, since
+the component cannot be drawn there; no step repairs them.
+
 Where start nodes differ, the steps from start to start are added up along the row of masters, so that
 only the master that begins elsewhere is named and not the one behind it.
 

@@ -104,6 +104,12 @@ impl Search {
     pub fn begin(&mut self) {
         *self = Search { open: true, fresh: true, ..Search::default() };
     }
+
+    /// Finds the same text anew: the answers were of another font.
+    pub(super) fn another_font(&mut self) {
+        (self.things, self.found) = (None, None);
+        (self.at, self.top) = (0, 0);
+    }
 }
 
 /// What an answer does.

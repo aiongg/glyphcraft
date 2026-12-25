@@ -23,6 +23,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::table::Table;
 use egui::Ui;
+use glyphcraft_engine::doc_ref;
 use serde_json::{Value, json};
 
 use crate::app::Msg;
@@ -55,7 +56,7 @@ craft::ui::words! {
         no_match: "glyphcraftCompareFamily.noMatch" = "No glyph matches the filter.";
         not_read: "glyphcraftCompareFamily.notRead" = "Press Update to read the open documents.";
         /// How many rows of all the table shows.
-        listed: count "glyphcraftCompareFamily.listed" = "{n} of {total} glyphs are listed." | "{n} of {total} glyphs are listed.";
+        listed: count "glyphcraftCompareFamily.listed" = "{n} of {total} glyphs is listed." | "{n} of {total} glyphs are listed.";
         /// A cell of the attribute Glyphs: the glyph's advance width.
         width: template "glyphcraftCompareFamily.width" = "width {value}";
     }
@@ -150,7 +151,7 @@ fn open_glyph(model: &CompareFamilyModel, row: usize, column: usize) -> Option<M
         return None;
     }
     let document = model.columns.get(column)?.document;
-    Some(shell("compareFamily.openGlyph", json!({ "document": document, "glyph": row.glyph })))
+    Some(shell("compareFamily.openGlyph", json!({ "document": doc_ref::of(document), "glyph": row.glyph })))
 }
 
 fn table(ui: &mut Ui, words: &CompareFamilyWords, model: &CompareFamilyModel, sent: &mut Vec<Msg>) {
@@ -221,8 +222,8 @@ mod tests {
             attribute: "componentNames".into(),
             filter: "all".into(),
             columns: vec![
-                FamilyColumn { document: 0, title: "Regular".into(), master: "m01".into() },
-                FamilyColumn { document: 1, title: "Bold".into(), master: "m01".into() },
+                FamilyColumn { document: 7, title: "Regular".into(), master: "m01".into() },
+                FamilyColumn { document: 9, title: "Bold".into(), master: "m01".into() },
             ],
             total: 1,
             rows: vec![FamilyRow {
@@ -248,7 +249,7 @@ mod tests {
         let shell = |id: &str, p| Msg::Shell(CommandRef::with_params(id, p));
         assert_eq!(
             *posted.borrow(),
-            vec![shell("compareFamily.update", json!({})), shell("compareFamily.openGlyph", json!({"document": 1, "glyph": "Aacute"}))]
+            vec![shell("compareFamily.update", json!({})), shell("compareFamily.openGlyph", json!({"document": "document:9", "glyph": "Aacute"}))]
         );
     }
 }

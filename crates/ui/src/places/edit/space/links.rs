@@ -327,7 +327,8 @@ pub fn named(font: &Font, weight: &Weight, name: &str) -> Vec<String> {
             return Some(master.name.clone());
         }
         let layer = layer(glyph, &id)?;
-        let at = font.axes.iter().zip(&layer.info.attrs.coordinates).filter_map(|(axis, v)| Some(format!("{} {}", axis.name, (*v)?)));
+        let own = layer.info.attrs.coordinates.in_order(&font.axes);
+        let at = font.axes.iter().zip(&*own).filter_map(|(axis, v)| Some(format!("{} {}", axis.name, (*v)?)));
         let at = at.collect::<Vec<_>>().join(" ");
         Some(layer.info.name.clone().filter(|n| !n.is_empty()).unwrap_or(at))
     };

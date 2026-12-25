@@ -181,7 +181,7 @@ fn axis_values(font: &Font, designspace: &Designspace, setting: Option<&Instance
     let instances: Vec<StatInstance> = if font.source.format == SourceFormat::Designspace {
         Vec::new()
     } else {
-        font.instances.iter().take(MAX_INSTANCES).map(|inst| stat_instance(inst, axes)).collect()
+        font.instances.iter().take(MAX_INSTANCES).map(|inst| stat_instance(font, inst, axes)).collect()
     };
     let Some(mut stat_axes) = derive_stat_axes(&instances, axes) else {
         // Location labels have a value on every axis of the font, so the table lists them all, as
@@ -349,7 +349,7 @@ fn source_axes(font: &Font, designspace: &Designspace) -> Result<Vec<SourceAxis>
                 Some(info) => (info.map.clone(), info.external.minimum, info.external.default, info.external.maximum),
                 None if designspace.setting().is_some() || !designspace.pinned().is_empty() => {
                     let map = mapping(font, i);
-                    let at = origin.map(|m| map.to_user(design_value(&m.location, i))).filter(|v| v.is_finite()).unwrap_or(map.default);
+                    let at = origin.map(|m| map.to_user(m.location.design(&font.axes, i))).filter(|v| v.is_finite()).unwrap_or(map.default);
                     (map, at, at, at)
                 }
                 None => {
@@ -362,7 +362,7 @@ fn source_axes(font: &Font, designspace: &Designspace) -> Result<Vec<SourceAxis>
         .collect()
 }
 
-fn stat_instance(inst: &Instance, axes: &[SourceAxis]) -> StatInstance {
+fn stat_instance(font: &Font, inst: &Instance, axes: &[SourceAxis]) -> StatInstance {
     let tags = |name: &str| inst.params.all(name).filter_map(|v| v.as_str()).map(str::to_string).collect::<Vec<_>>();
     StatInstance {
         name: inst.name.clone(),
@@ -372,7 +372,7 @@ fn stat_instance(inst: &Instance, axes: &[SourceAxis]) -> StatInstance {
         user_locations: axes
             .iter()
             .enumerate()
-            .map(|(i, a)| Some(a.map.to_user(design_value(&inst.location, i)) + 0.0).filter(|v| v.is_finite()))
+            .map(|(i, a)| Some(a.map.to_user(inst.location.design(&font.axes, i)) + 0.0).filter(|v| v.is_finite()))
             .collect(),
         is_bold: inst.is_bold,
         is_italic: inst.is_italic,
@@ -649,7 +649,7 @@ fn strip_italic(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use glyphcraft_model::plist::{Dict, Number, Value};
-    use glyphcraft_model::{Axis, AxisLabel, LocationLabel, Master, Param};
+    use glyphcraft_model::{Axis, AxisLabel, LocationLabel, Master, Param, PerAxis};
     use std::sync::Arc;
 
     use skrifa::raw::tables::stat::AxisValue as ReadAxisValue;
@@ -843,16 +843,16 @@ mod tests {
     }
 
     fn instance(name: &str, weight: f64) -> Instance {
-        Instance { name: name.to_string(), location: vec![weight], ..Instance::default() }
+        Instance { name: name.to_string(), location: PerAxis::as_read(vec![weight]), ..Instance::default() }
     }
 
     /// fontc's `StatLabels` and `StatAxisMappings` sources, rebuilt.
     fn source(mappings: bool) -> Font {
         let mut font = Font::new("Test");
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         font.masters = Arc::new(vec![
-            Master { id: "m01".into(), name: "Regular".into(), location: vec![400.0], ..Master::default() },
-            Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Master::default() },
+            Master { id: "m01".into(), name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() },
+            Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Master::default() },
         ]);
         let bold = Instance { is_bold: true, ..instance("Bold", 700.0) };
         let third = if mappings { instance("Medium", 550.0) } else { instance("Black", 900.0) };
@@ -941,7 +941,7 @@ mod tests {
     fn axis_labels_of_a_designspace_are_used_as_stated() {
         let mut font = source(false);
         let label = |name: &str, v: f64| AxisLabel { name: name.into(), user_value: v, ..AxisLabel::default() };
-        if let Some(a) = Arc::make_mut(&mut font.axes).get_mut(0) {
+        if let Some(a) = font.axes.edit().get_mut(0) {
             a.labels = vec![
                 AxisLabel { elidable: true, linked_user_value: Some(700.0), ..label("Regular", 400.0) },
                 AxisLabel { user_minimum: Some(650.0), ..label("Bold", 700.0) },
@@ -1000,9 +1000,10 @@ mod tests {
     fn location_labels_bring_the_pinned_axes_into_the_table() {
         let mut font = source(false);
         font.source.format = SourceFormat::Designspace;
-        Arc::make_mut(&mut font.axes).insert(0, Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Axis::default() });
+        font.axes.edit().insert(0, Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Axis::default() });
+        let slope = font.axes[0].id;
         for m in Arc::make_mut(&mut font.masters) {
-            m.location.insert(0, 0.0);
+            m.location.set(slope, 0.0);
         }
         font.instances = Arc::new(Vec::new());
         let tags = |input: &StatInput| input.axes.iter().map(|a| a.tag.to_string()).collect::<Vec<_>>();

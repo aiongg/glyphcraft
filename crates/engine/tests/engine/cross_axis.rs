@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::cross_axis::{CrossAxisMapping, CrossAxisMappings, avar_mappings, mappings};
-use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Kerning, Layer, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Kerning, Layer, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -28,16 +28,17 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 /// Two masters on a weight and a width axis: Regular at (400, 100), Bold Condensed at (700, 75).
 fn variable_font() -> Font {
     let mut f = Font::new("Cross Sans");
-    f.axes = Arc::new(vec![
+    f.axes = vec![
         Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() },
         Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() },
-    ]);
+    ]
+    .into();
     let mut masters = (*f.masters).clone();
-    masters[0].location = vec![400.0, 100.0];
+    masters[0].location = PerAxis::as_read(vec![400.0, 100.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold Condensed".into();
-    bold.location = vec![700.0, 75.0];
+    bold.location = PerAxis::as_read(vec![700.0, 75.0]);
     masters.push(bold);
     f.masters = Arc::new(masters);
     let glyphs = f
@@ -285,11 +286,11 @@ fn exportable_font() -> Font {
     let mut f = variable_font();
     let mut masters = (*f.masters).clone();
     masters[1].name = "Bold".into();
-    masters[1].location = vec![700.0, 100.0];
+    masters[1].location = PerAxis::as_read(vec![700.0, 100.0]);
     let mut condensed = masters[0].clone();
     condensed.id = "m03".into();
     condensed.name = "Condensed".into();
-    condensed.location = vec![400.0, 75.0];
+    condensed.location = PerAxis::as_read(vec![400.0, 75.0]);
     masters.push(condensed);
     f.masters = Arc::new(masters);
     let glyphs = f

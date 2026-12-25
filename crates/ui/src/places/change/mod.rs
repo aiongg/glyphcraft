@@ -127,6 +127,7 @@ craft::ui::words! {
         bad_suffix: template "glyphcraftBatch.badSuffix" = "Invalid suffix: {text}";
         height: "glyphcraftBatch.height" = "Height";
         x_height: "glyphcraftBatch.xHeight" = "x-height";
+        figures: "glyphcraftBatch.figures" = "figures";
         symbols: "glyphcraftBatch.symbols" = "Figures and symbols";
         size: "glyphcraftBatch.size" = "Size";
         stem_width: "glyphcraftBatch.stemWidth" = "Stem width";

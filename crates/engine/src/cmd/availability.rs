@@ -94,6 +94,7 @@ pub const SWITCHES: &[&str] = &[
     "audit.showPanel",
     "view.leftPane",
     "view.rightPane",
+    "view.splitWindow",
 ];
 
 /// The state of the switch the command `id` flips when the session holds it: the view switches, the side the Edit View

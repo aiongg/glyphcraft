@@ -18,9 +18,9 @@
 //! All of them write files or settings, so nothing runs until OK. Write or Export… with no folder or file asks the
 //! chooser for one; over the control channel a missing destination is an error.
 
-use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::export_profiles::{Profile, profiles};
 use glyphcraft_engine::cmd::export_settings::{self, export_all_needs_folder, kept_for_active};
+use glyphcraft_engine::{Session, doc_ref};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Field, Kind, MAX_CHOICES, Names};
@@ -524,13 +524,13 @@ fn profile_params(values: &Map<String, Value>) -> Map<String, Value> {
 fn export_fields(session: &Session) -> Vec<Field> {
     let names = profile_names(session);
     let first: Vec<&String> = names.iter().take(1).collect();
-    let fonts: Vec<String> = session.documents().iter().take(MAX_CHOICES).map(|d| d.title.clone()).collect();
-    let active: Vec<String> = session.active().map(|d| d.title.clone()).into_iter().collect();
+    let (fonts, titles): (Vec<String>, Vec<String>) = doc_ref::choices(session, |_| true).into_iter().take(MAX_CHOICES).unzip();
+    let active: Vec<String> = session.active().map(|d| doc_ref::of(d.id)).into_iter().collect();
     vec![
         Field {
             key: "fonts".into(),
             label: "Fonts".into(),
-            kind: Kind::Multi { choices: fonts, labels: Vec::new() },
+            kind: Kind::Multi { choices: fonts, labels: titles },
             default: json!(active),
             doc: "The open fonts to export; the active one at first".into(),
             group: None,

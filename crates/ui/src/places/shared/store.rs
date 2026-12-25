@@ -24,7 +24,8 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::interp_cache::{SessionInterpExt as _, parts_read, unblended};
 use glyphcraft_model::alternates::switches_at;
-use glyphcraft_model::{Font, Glyph, axes, metric};
+use glyphcraft_model::{Axes, Font, Glyph, Master, axes, metric};
+use glyphcraft_spacing::outline_sidebearings;
 
 use super::doc::Doc;
 use super::weights::Weight;
@@ -52,32 +53,40 @@ pub struct Drawn {
     pub width: f64,
     /// The outline's box; `None` for an empty letter.
     pub bounds: Option<Rect>,
+    /// The room left and right of the outline; `None` for an empty letter. In a slanted letter that is not where the box ends.
+    pub sides: Option<(f64, f64)>,
     /// Why there is nothing to show, or less than the whole letter. An empty letter lacks nothing.
     pub lacks: Option<Lacks>,
 }
 
 impl Drawn {
-    /// A letter with this outline, whatever font it comes from.
+    /// An upright letter with this outline, whatever font it comes from.
     pub fn new(outline: BezPath, width: f64) -> Drawn {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let bounds = (!outline.elements().is_empty()).then(|| outline.bounding_box()).filter(|b| b.is_finite());
-        Drawn { id: NEXT.fetch_add(1, Ordering::Relaxed), outline, width, bounds, lacks: None }
+        let sides = bounds.map(|b| (b.x0, width - b.x1));
+        Drawn { id: NEXT.fetch_add(1, Ordering::Relaxed), outline, width, bounds, sides, lacks: None }
     }
 
     /// `glyph` as `master` draws it, for a font no place shows: nothing keeps it.
     pub fn of(font: &Font, glyph: &Glyph, master: &str) -> Drawn {
-        let width = glyph.layer(master).map_or(0.0, |l| l.width);
-        Drawn::new(shown_outline(font, glyph, master).unwrap_or_default(), width)
+        let Some(layer) = glyph.layer(master) else {
+            return Drawn::new(shown_outline(font, glyph, master).unwrap_or_default(), 0.0);
+        };
+        let drawn = Drawn::new(shown_outline(font, glyph, master).unwrap_or_default(), layer.width);
+        // Measured as the commands that set a side measure it, along the italic angle.
+        let sides = outline_sidebearings(font, glyph, layer, &drawn.outline).ok().flatten();
+        Drawn { sides: sides.or(drawn.sides), ..drawn }
     }
 
     /// The room left of the outline.
     pub fn left(&self) -> f64 {
-        self.bounds.map_or(0.0, |b| b.x0)
+        self.sides.map_or(0.0, |(left, _)| left)
     }
 
     /// The room right of the outline.
     pub fn right(&self) -> f64 {
-        self.bounds.map_or(self.width, |b| self.width - b.x1)
+        self.sides.map_or(self.width, |(_, right)| right)
     }
 }
 
@@ -109,8 +118,12 @@ impl WeightKey {
 struct Kept {
     drawn: Rc<Drawn>,
     made_of: Parts,
-    /// The masters it was read with.
-    masters: usize,
+    /// The masters it was read with, and the em its [`Drawn::id`] is measured in: what is worked out from a letter is kept
+    /// by that id, so another em is another letter.
+    masters: Arc<Vec<Master>>,
+    em: f64,
+    /// The axes: the place it is kept by is a list in their order.
+    axes: Axes,
 }
 
 /// A letter to make at a place on the axes. At a drawn weight, `master` is what draws it when it cannot be made there.
@@ -140,7 +153,8 @@ pub struct Store {
 impl Kept {
     /// Whether the letter is still as `font` has it.
     fn holds(&self, font: &Font) -> bool {
-        self.masters == masters_of(font) && self.made_of.stand_in(font)
+        let made = Arc::ptr_eq(&self.masters, &font.masters) && self.em == f64::from(font.units_per_em) && self.axes.shares(&font.axes);
+        made && self.made_of.stand_in(font)
     }
 }
 
@@ -202,10 +216,6 @@ fn gone_on(location: &[f64], from: &[f64], to: &[f64]) -> Option<Vec<f64>> {
     (there != location).then_some(there)
 }
 
-fn masters_of(font: &Font) -> usize {
-    Arc::as_ptr(&font.masters) as usize
-}
-
 impl Store {
     /// Makes the letters between masters that a pass will ask for before it does: those the last one asked for that changed
     /// since, and the same letters where a held weight stands now. `held` is where they stand, one place for each slot. What
@@ -246,7 +256,7 @@ impl Store {
                     let key: (At, Arc<str>) = (there.iter().map(|v| v.to_bits()).collect(), Arc::clone(name));
                     let same = |i: usize, master: &[f64]| axes::design_value(master, i) == axes::design_value(&there, i);
                     // A drawn weight is read from its master.
-                    let drawn = font.masters.iter().any(|m| (0..there.len()).all(|i| same(i, &m.location)));
+                    let drawn = font.masters.iter().any(|m| (0..there.len()).all(|i| same(i, &m.location.in_order(&font.axes))));
                     if !drawn && !kept.get(&key).is_some_and(|k| k.holds(&font)) {
                         wishes.push(Wish { location: there, name: Arc::clone(name), master: None });
                     }
@@ -296,8 +306,8 @@ impl Store {
         let made = view.and_then(|view| {
             let master = view.masters.first()?;
             let there = view.glyph(name)?;
-            let width = there.layer(&master.id)?.width;
-            Some(Drawn::new(shown_outline(view, there, &master.id).unwrap_or_default(), width))
+            there.layer(&master.id)?;
+            Some(Drawn::of(view, there, &master.id))
         });
         let made_of = Parts::of(font, glyph);
         let lacks = unblended(font, view, name).map(Lacks::Blend);
@@ -311,7 +321,10 @@ impl Store {
         if kept.len() > MAX_KEPT {
             kept.clear();
         }
-        kept.insert((at, Arc::clone(name)), Kept { drawn, made_of, masters: masters_of(font) });
+        kept.insert(
+            (at, Arc::clone(name)),
+            Kept { drawn, made_of, masters: Arc::clone(&font.masters), em: f64::from(font.units_per_em), axes: font.axes.clone() },
+        );
     }
 
     fn get(&self, font: &Font, weight: &Weight, name: &str) -> Rc<Drawn> {
@@ -340,7 +353,10 @@ impl Store {
         }
         let drawn = Rc::new(own(font, glyph, master));
         let made_of = Parts::of(font, glyph);
-        kept.insert(at, Kept { drawn: Rc::clone(&drawn), made_of, masters: masters_of(font) });
+        kept.insert(
+            at,
+            Kept { drawn: Rc::clone(&drawn), made_of, masters: Arc::clone(&font.masters), em: f64::from(font.units_per_em), axes: font.axes.clone() },
+        );
         drawn
     }
 
@@ -444,7 +460,7 @@ impl View {
         let master = font.master(id).ok()?;
         Some(Weight {
             name: master.name.clone(),
-            location: (0..font.axes.len()).map(|i| axes::design_value(&master.location, i)).collect(),
+            location: (0..font.axes.len()).map(|i| master.location.design(&font.axes, i)).collect(),
             drawn: Some(id.to_string()),
             blend: vec![(id.to_string(), 1.0)],
             ..weight.clone()
@@ -497,12 +513,80 @@ impl View {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use glyphcraft_engine::interp::InterpOptions;
+    use glyphcraft_engine::interp::instance::instance_font;
     use glyphcraft_model::corner::CornerHint;
     use glyphcraft_model::{Component, GlyphTable, Layer, Shape};
 
     use super::*;
     use crate::places::shared::weights::Beside;
-    use crate::places::testing::two_axes;
+    use crate::places::testing::{font, masters, two_axes};
+
+    /// The numbers beside a letter are those the commands set, at a drawing and between two.
+    #[test]
+    fn the_sides_of_a_slanted_letter_are_measured_along_its_angle() {
+        let mut s = font();
+        s.edit("slanted", |font| {
+            for id in font.masters.iter().map(|m| m.id.clone()).collect::<Vec<_>>() {
+                font.set_metric_pos(&id, metric::ITALIC_ANGLE, 20.0)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        for master in masters(&s) {
+            s.execute("spacing.setLeftSidebearing", &serde_json::json!({"glyphs": ["o"], "layer": master, "value": 40})).unwrap();
+            s.execute("spacing.setRightSidebearing", &serde_json::json!({"glyphs": ["o"], "layer": master, "value": 30})).unwrap();
+        }
+        let doc = Doc::read_at(&mut s, None, &Beside::default()).unwrap();
+        let store = Rc::new(Store::default());
+        let between = doc.weights.iter().position(|w| w.drawn.is_none()).unwrap();
+        for weight in [0, between] {
+            let view = View { doc: Rc::clone(&doc), weight, store: Rc::clone(&store) };
+            view.get("o");
+            store.fulfil(&mut s);
+            let letter = view.get("o");
+            assert_eq!((letter.left().round(), letter.right().round()), (40.0, 30.0), "{}", doc.weights[weight].name);
+            assert_ne!(letter.bounds.unwrap().x0.round(), 40.0, "the box of the picture reaches elsewhere");
+        }
+    }
+
+    /// What a style takes from the masters is what its export takes, also where it states the parts itself.
+    #[test]
+    fn a_style_with_parts_of_its_own_has_the_heights_of_its_export() {
+        let mut s = font();
+        let ids = masters(&s);
+        s.edit("parts of its own", |font| {
+            font.set_metric_pos(&ids[0], metric::CAP_HEIGHT, 700.0)?;
+            font.set_metric_pos(&ids[1], metric::CAP_HEIGHT, 900.0)?;
+            for style in Arc::make_mut(&mut font.instances).iter_mut().filter(|style| style.name == "Medium") {
+                style.manual_interpolation = true;
+                style.interpolation = vec![(ids[0].clone(), 0.25), (ids[1].clone(), 0.75)];
+            }
+            Ok(())
+        })
+        .unwrap();
+        let doc = Doc::read_at(&mut s, None, &Beside::default()).unwrap();
+        let weight = doc.weights.iter().position(|w| w.drawn.is_none()).unwrap();
+        let view = View { doc: Rc::clone(&doc), weight, store: Rc::default() };
+        let style = doc.font.instances.iter().position(|style| style.name == "Medium").unwrap();
+        let made = instance_font(&doc.font, style, &InterpOptions::default()).unwrap();
+        let exported = made.metric_pos(&made.masters[0], metric::CAP_HEIGHT, 0.0);
+        assert_eq!((view.level(metric::CAP_HEIGHT, 0.0), exported), (850.0, 850.0));
+    }
+
+    /// The window keeps its map of characters through edits; the Export flag is one of the things it is made of.
+    #[test]
+    fn a_character_follows_the_export_flag_of_its_glyphs() {
+        let mut s = font();
+        for name in ["a.old", "a.new"] {
+            s.execute("glyph.newGlyph", &serde_json::json!({"name": name, "unicodes": [0xE000]})).unwrap();
+        }
+        let first = Doc::read(&mut s, None).unwrap();
+        assert_eq!(first.letter('\u{e000}').map(|n| n.as_ref()), Some("a.old"));
+        s.execute("glyph.setExport", &serde_json::json!({"glyphs": ["a.old"], "export": false})).unwrap();
+        let then = Doc::read(&mut s, Some(&first)).unwrap();
+        assert_eq!(then.letter('\u{e000}').map(|n| n.as_ref()), Some("a.new"));
+    }
 
     /// Light has the first place in the row at every breadth.
     #[test]
@@ -606,9 +690,14 @@ mod tests {
         let kept = Kept {
             drawn: Rc::new(Drawn::new(BezPath::new(), 0.0)),
             made_of: Parts::of(&font, font.glyph("letter").unwrap()),
-            masters: masters_of(&font),
+            masters: Arc::clone(&font.masters),
+            em: f64::from(font.units_per_em),
+            axes: font.axes.clone(),
         };
         assert!(kept.holds(&font));
+        let mut finer = font.clone();
+        finer.units_per_em *= 2;
+        assert!(!kept.holds(&finer), "what is measured in the em goes by the letter");
         for (name, holds) in [("letter", false), ("part", false), ("_corner.letter", false), ("_corner.part", false), ("other", true)] {
             let mut edited = font.clone();
             edited.glyph_mut(name).unwrap().layers[0].width += 10.0;

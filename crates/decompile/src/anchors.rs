@@ -774,7 +774,7 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
         return;
     }
     let data = GlyphData::new().ok();
-    let (axes, masters) = (Arc::clone(&d.font.axes), Arc::clone(&d.font.masters));
+    let (axes, masters) = (d.font.axes.clone(), Arc::clone(&d.font.masters));
     let mut unvaried = 0usize;
     let mut deltas = DeltaWork::default();
     let mut between = 0usize;
@@ -841,7 +841,7 @@ pub(crate) fn normalized(axes: &[Axis], masters: &[Master], layer: &Layer) -> Op
         .enumerate()
         .map(|(i, axis)| {
             let Some(r) = &axis.range else { return F2Dot14::ZERO };
-            let design = own.get(i).copied().flatten().or_else(|| master.location.get(i).copied()).unwrap_or(r.default);
+            let design = own.at_place(axes, i).or_else(|| master.location.in_order(axes).get(i).copied()).unwrap_or(r.default);
             let span = if design < r.default { r.default - r.minimum } else { r.maximum - r.default };
             let n = if span > 0.0 && span.is_finite() { (design - r.default) / span } else { 0.0 };
             F2Dot14::from_f64(if n.is_finite() { n.clamp(-1.0, 1.0) } else { 0.0 })
@@ -982,7 +982,7 @@ pub(crate) fn apply_gdef(gdef: &GdefFound, leaving: &LayerGlyphs, d: &mut Decomp
     let mut wrote = false;
     let mut deltas = DeltaWork::default();
     let mut unvaried = 0usize;
-    let (axes, masters) = (Arc::clone(&d.font.axes), Arc::clone(&d.font.masters));
+    let (axes, masters) = (d.font.axes.clone(), Arc::clone(&d.font.masters));
     for (gid, carets) in gdef.carets.iter().filter(|_| carets_fit) {
         let Some(mut g) = d.font.glyphs.get_mut_at(usize::from(*gid)) else { continue };
         let mut sorted = carets.clone();

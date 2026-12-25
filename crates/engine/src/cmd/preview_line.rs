@@ -289,15 +289,10 @@ fn items(p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Vec<Item
         out.push(Item::glyph(name));
     }
     if !text.is_empty() {
-        let mut map: HashMap<u32, &str> = HashMap::new();
-        for g in font.glyphs.iter() {
-            for u in &g.unicodes {
-                map.entry(*u).or_insert(g.name.as_str());
-            }
-        }
+        let map = font.encoded_glyphs();
         for ch in text.chars().filter(|c| !c.is_control()) {
             match map.get(&u32::from(ch)) {
-                Some(name) => out.push(Item::Glyph { name: Arc::from(*name), typed: Some(ch) }),
+                Some(g) => out.push(Item::Glyph { name: Arc::from(g.name.as_str()), typed: Some(ch) }),
                 None => warnings.push(format!("no glyph has the character U+{:04X}", u32::from(ch))),
             }
         }
@@ -338,7 +333,7 @@ fn location(p: &Params, font: &Font) -> Result<Option<Vec<f64>>> {
     }
     let origin = glyphcraft_model::axes::origin(font).or_else(|| font.masters.first()).ok_or_else(|| p.bad("the font has no master"))?;
     let at = |(i, axis): (usize, &glyphcraft_model::Axis)| match map.get(&axis.tag) {
-        None => Ok(glyphcraft_model::axes::design_value(&origin.location, i)),
+        None => Ok(origin.location.design(&font.axes, i)),
         Some(v) => v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| p.bad(format!("`location`: `{}` must be a number", axis.tag))),
     };
     font.axes.iter().enumerate().map(at).collect::<Result<Vec<f64>>>().map(Some)
@@ -555,7 +550,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
         layered @ Mode::Layered { .. } => (Arc::clone(&font), layered),
         Mode::Layers { kind, .. } => (Arc::clone(&view), Mode::Layers { master: master.clone(), kind }),
     });
-    let assets = s.assets();
+    let assets: Arc<dyn glyphcraft_color::AssetStore> = s.files_seen();
     let mut files = ColorFiles::default();
     let (mut held, mut crowded) = (Held::default(), false);
     let text_color = if invert { [1.0; 4] } else { crate::color_drawing::TEXT };
@@ -976,9 +971,9 @@ fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
     let forwarded = Value::Object(forwarded);
     let fp = Params::new("preview.line", &forwarded)?;
     let located: Vec<f64> = match (shows, instance) {
-        (Shows::Instance, Some(i)) => font.instances.get(i).map(|x| x.location.clone()).unwrap_or_default(),
+        (Shows::Instance, Some(i)) => font.instances.get(i).map(|x| x.location.in_order(&font.axes).into_owned()).unwrap_or_default(),
         (Shows::Location, _) => location(&fp, &font)?.unwrap_or_default(),
-        _ => master_of(&p, &font)?.location.clone(),
+        _ => master_of(&p, &font)?.location.in_order(&font.axes).into_owned(),
     };
 
     let (color, dark) = color_of(&p)?;
@@ -1082,8 +1077,8 @@ fn previewed_location(s: &mut Session, v: &Value) -> Result<Value> {
     let shows = shows_of(&p, "shows")?.unwrap_or(Shows::Master);
     let instance = static_instance(&p, &font, shows)?;
     let base: Vec<f64> = match instance.and_then(|i| font.instances.get(i)) {
-        Some(i) => i.location.clone(),
-        None => master_of(&p, &font)?.location.clone(),
+        Some(i) => i.location.in_order(&font.axes).into_owned(),
+        None => master_of(&p, &font)?.location.in_order(&font.axes).into_owned(),
     };
     let mut out: Vec<f64> = (0..font.axes.len()).map(|i| glyphcraft_model::axes::design_value(&base, i)).collect();
     let sliders = p.opt_object("sliders")?;
