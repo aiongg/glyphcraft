@@ -17,12 +17,13 @@ mod moving;
 mod ops;
 mod refit;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_components::align::released_components;
 use glyphcraft_geom::{Point, Rect, Shape as _, Vec2, round_point};
 use glyphcraft_model::guide_follow::placed_x;
-use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Alignment, Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape};
 use serde_json::{Map, Value, json};
 
 pub use self::added::{Takers, takers};
@@ -217,7 +218,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Lock Path",
             [],
             None,
-            "{glyph: name, layer?: id, side?, shapes?: [index], points?: [[shape, node]] (their paths)} locks the paths and components: the pointer tools leave them alone; commands still change them → {selection}",
+            "{glyph: name, layer?: id, side?, shapes?: [index], points?: [[shape, node]] (their paths)} locks the paths and components: the pointer tools leave them alone; commands still change them. A component that only another placed by hand keeps from being aligned has its alignment turned off, as component.lock does → {selection}",
             has_doc,
             lock_path
         )
@@ -1349,12 +1350,19 @@ fn set_lock(s: &mut Session, v: &Value, command: &'static str, locked: bool) -> 
         return Err(p.bad("give the paths in `shapes` (or `points` on them)"));
     }
     s.edit(if locked { "Lock Path" } else { "Unlock Path" }, |font| {
+        // Alignment would lay these out once no component is placed by hand any more.
+        let released = if locked && t.side == LayerSide::Foreground { released_components(font, t.resolve(font)?.layer) } else { HashSet::new() };
         t.edit_layer(font, |layer| {
             let parts = layer.parts_mut(t.side);
             for &i in &shapes {
                 match parts.shapes.get_mut(i) {
                     Some(Shape::Path(path)) if path.info.locked != locked => path.info.locked = locked,
-                    Some(Shape::Component(c)) if c.info.locked != locked => c.info.locked = locked,
+                    Some(Shape::Component(c)) if c.info.locked != locked => {
+                        if released.contains(&i) {
+                            c.info.alignment = Alignment::Disabled;
+                        }
+                        c.info.locked = locked;
+                    }
                     _ => {}
                 }
             }

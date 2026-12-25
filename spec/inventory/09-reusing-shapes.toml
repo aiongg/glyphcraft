@@ -417,6 +417,7 @@ status = "handbook"
 notes = "Documented, not yet observed. Sets the component's `locked` flag, the same flag `path.lockPath` sets on components since M3; the two commands share one implementation. The context menu acts on the selected components that are neither locked nor aligned and hides the item when there are none (M6.34). A locked component is not decomposed either: named by its index it is refused, and a command on a whole layer or many glyphs leaves it and lists it (component.decompose, glyph.decomposeGlyph, component.flatten). Exports ignore the lock."
 guesses = [
   "Lock Component is offered only for components that are not aligned automatically, and the command refuses an aligned component with a message; the context menu of an aligned component in the reference app settles it.",
+  "Locking a letter that only another component placed by hand keeps from being aligned turns its alignment off, so that it stays when the other one is aligned again or removed, and unlocking does not turn it on again.",
 ]
 
 [[command]]
