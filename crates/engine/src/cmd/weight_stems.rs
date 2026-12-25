@@ -66,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move Styles along Axis",
             [],
             None,
-            "{axis: tag, moves: [{from: number, to: number}] (at most 256, internal coordinates)} moves every static instance that lies at `from` on the axis to `to`, whatever its place on the other axes, in one undo step. A point of the axis's Axis Mappings at `from` moves along, the font's and those of the variable font settings, so the instance keeps its external number. Masters stay: a place where one lies is refused, and so is a move that takes an instance past another place of the axis, or a point of a map past the next one → {axis, instances: [index], mapping: bool}",
+            "{axis: tag, moves: [{from: number, to: number}] (at most 256, internal coordinates)} moves every static instance that lies at `from` on the axis to `to`, whatever its place on the other axes, in one undo step. A point of the axis's Axis Mappings at `from` moves along, the font's and those of the variable font settings, so the instance keeps its external number. Masters stay: a place where one lies is refused, and so is a move that takes an instance past another place of the axis, or leaves a map with a moved point neither rising nor falling throughout → {axis, instances: [index], mapping: bool}",
             has_doc,
             set_places
         ),
