@@ -212,7 +212,8 @@ pub enum Action {
         /// The fonts that did not take the texts of the second side that is gone. They wait there for the next second side.
         refused: Vec<DocId>,
     },
-    /// The Edit of the second side goes on in the first one, in each font in which that has none.
+    /// The Edit of the second side goes on in the first one, in each font in which it has texts. What the first one had there takes its
+    /// place, and goes with the second side: [`Action::Arranged`] comes next.
     EditGoesOver,
     /// A side goes to a place on the axes, also to where it stands: that counts as well ([`Desk::visit`]). In Edit a line does
     /// ([`EditAct::Move`]).
@@ -311,8 +312,8 @@ impl State {
             Action::EditGoesOver => {
                 for doc in docs.values_mut() {
                     let [first, other] = &mut doc.desks;
-                    if first.edit.is_none() {
-                        first.edit = other.edit.take();
+                    if other.edit.is_some() {
+                        std::mem::swap(&mut first.edit, &mut other.edit);
                     }
                     doc.follow(layout, ids, true);
                 }

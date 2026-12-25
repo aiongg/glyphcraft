@@ -1,11 +1,13 @@
 //! A side keeps its place on every axis and its letter whatever the window shows where, and only a pick leads Edit to a letter.
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_textlayout::Item;
+use glyphcraft_window::edit::EditAct;
 use serde_json::json;
 
 use crate::app::GlyphCraftApp;
 use crate::places::frame::Places;
-use crate::places::frame::arrange::Beside;
+use crate::places::frame::arrange::{Arrangement, Beside};
 use crate::places::testing::{font, font_of, go, optical, steps};
 use crate::testing::TestApp;
 
@@ -286,6 +288,33 @@ fn a_press_in_masters_moves_no_line_of_the_edit_beside_it() {
         let open = [false, true].into_iter().any(|second| places.edits(second) && drawn(&t, second).as_deref() == Some("m02"));
         assert!(open, "linked: {linked}: the drawing that was pressed opens");
     }
+}
+
+/// The first side was to show Edit and has its texts, but another arrangement has a single side before it was drawn. The Edit one worked
+/// in goes on there, with what was written in it and its undo steps.
+#[test]
+fn the_edit_one_worked_in_goes_on_in_the_only_side() {
+    let mut t = on(optical());
+    go(&mut t, json!({"place": "proof", "glyph": "n"}));
+    go(&mut t, json!({"place": "edit", "glyph": "n", "second": true}));
+    t.frames(3);
+    let text = t.edit(true).texts().mine()[0].id;
+    assert!(t.act_edit(true, EditAct::Write { text, range: 0..0, items: vec![Item::Missing('h'), Item::Missing('o')] }));
+    let written = t.edit(true).texts().clone();
+    t.with_places(|places, app| {
+        places.show(app, false, "edit");
+        places.read(app);
+        let first = app.view.state.doc(app.session.active().unwrap().id).unwrap().desk(false);
+        assert!(first.edit().is_some_and(|edit| edit.texts().get(text).is_none()), "it has texts of its own");
+        places.arrange(app, Arrangement::default());
+    });
+    assert_eq!(t.edit(false).texts().mine(), written.mine());
+    t.frames(3);
+    let texts = t.edit(false).texts();
+    assert_eq!(texts.get(text).map(|text| text.items.len()), written.get(text).map(|text| text.items.len()));
+    assert!(texts.is_next(false, 0), "the step can be taken back");
+    let doc = t.app.session.active().unwrap().id;
+    assert!(t.app.view.state.doc(doc).unwrap().desk(true).edit().is_none());
 }
 
 /// The letter that Edit holds goes out of the font: that side and the screen linked to it show one the font has. Undo brings the letter

@@ -107,9 +107,10 @@ fn a_screen_begins_where_the_one_before_it_was() {
     assert_eq!(read(&window), sides((900.0, "B"), (900.0, "B")), "linked from now on");
 }
 
-/// The first side takes over the Edit of the second one, with its texts, and does not lose one it has.
+/// The first side takes over the Edit of the second one, with its texts. One it has itself goes with the second side, whose texts the font
+/// gets before. In a font where the second side has none the first one keeps its own.
 #[test]
-fn edit_goes_over_to_a_first_side_that_has_none() {
+fn edit_goes_over_to_the_first_side() {
     use Shown::{Edit, Screen};
     let mut window = window(alone(Edit));
     let own = window.text(0);
@@ -117,7 +118,13 @@ fn edit_goes_over_to_a_first_side_that_has_none() {
     window.act(&Action::Arranged { second_is_new: true, links: false, refused: Vec::new() });
     window.act(&Action::Texts { doc: DOC, second: true, texts: vec![Text::new(letters("C"), at(&[400.0]), 80.0)], own: None, given: false });
     window.act(&Action::EditGoesOver);
-    assert_eq!((window.text(0), window.desk(true).edit().is_some()), (own, true));
+    assert_eq!((&**window.desk(false).glyph(), window.desk(true).edit().unwrap().texts().mine()[0].id), ("C", own));
+    window.layout = alone(Edit);
+    window.act(&Action::Arranged { second_is_new: false, links: false, refused: Vec::new() });
+    assert_eq!((read(&window)[0].clone(), window.desk(true).edit().is_some()), ((400.0, "C".to_string()), false));
+    let own = window.text(0);
+    assert!(!window.act(&Action::EditGoesOver), "the second side has none");
+    assert_eq!(window.text(0), own);
 
     // The same window, whose first side never showed Edit.
     let mut window = self::window(alone(Screen));
