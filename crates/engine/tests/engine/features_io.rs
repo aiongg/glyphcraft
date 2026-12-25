@@ -352,6 +352,32 @@ fn a_feature_that_stays_in_shared_code_is_the_same_feature() {
     assert_eq!((&reply["tagsLeftOut"], tags.len(), lookup, block), (&json!(["liga"]), 2, true, false));
 }
 
+/// A feature is its entries and its blocks in shared code together: where one part differs, all of it comes in, so that `replace`
+/// takes nothing out that the file has too. A block that is the font's stays out of the shared code around it.
+#[test]
+fn a_feature_is_known_with_all_its_parts_or_not_at_all() {
+    let font = || {
+        let mut f = Font::new("Features Test");
+        let fx = Arc::make_mut(&mut f.features);
+        fx.prefixes.push(snippet("Forms", "feature liga useExtension {\n  sub a by b;\n} liga;"));
+        fx.features.push(snippet("liga", "sub f i by fi;"));
+        f
+    };
+    let mut s = session(font());
+    let text = "feature liga useExtension {\n  sub a by c;\n} liga;\nfeature liga { sub f i by fi; } liga;\n";
+    let r = run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": "replace"}));
+    let fx = features(&s);
+    assert_eq!((names(&fx.features), fx.features[0].code.trim()), (vec!["liga"], "sub f i by fi;"), "{r}");
+
+    let mut s = session(font());
+    let text = "lookup L { sub a by c; } L;\nfeature liga useExtension {\n  sub a by b;\n} liga;\nfeature liga { sub f i by fi; } liga;\n";
+    let r = run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": "ask"}));
+    assert_eq!((&r["sameTags"], &r["alreadyThere"]["features"]), (&json!([]), &json!(["liga"])), "{r}");
+    let fx = features(&s);
+    assert_eq!((fx.features.len(), fx.prefixes.len()), (1, 2));
+    assert!(fx.prefixes[1].code.contains("lookup L") && !fx.prefixes[1].code.contains("useExtension"), "{}", fx.prefixes[1].code);
+}
+
 #[test]
 fn import_features_refuses_hostile_files_with_messages() {
     let mut s = session(Font::new("Features Test"));

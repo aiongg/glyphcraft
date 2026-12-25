@@ -133,6 +133,113 @@ fn an_export_of_the_font_brings_nothing_in_whatever_its_code_includes() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Whatever the code is written with, the font knows its own export for every master, and the form a UFO holds, with and without
+/// the text of included files; and code with one other value in it is other code.
+#[test]
+fn the_font_knows_its_code_in_every_form_and_for_every_master() {
+    use glyphcraft_engine::model::{Axis, Features, Font, Glyph, GlyphTable, NumberDef, Snippet, feature_text};
+    use std::sync::Arc;
+    let entry = |name: &str, code: &str| Snippet { name: name.into(), code: code.into(), ..Default::default() };
+    let off = |name: &str, code: &str| Snippet { disabled: true, ..entry(name, code) };
+    let of = |prefixes: Vec<Snippet>, classes: Vec<Snippet>, features: Vec<Snippet>| Features { prefixes, classes, features };
+    // The code, whether the masters give different texts, and whether it includes files.
+    let table = [
+        (
+            "as it is",
+            false,
+            false,
+            of(vec![entry("Lookups", "lookup L {\n  sub a by b;\n} L;")], vec![entry("Small", "a b")], vec![entry("liga", "sub @Small by c;")]),
+        ),
+        (
+            "turned off",
+            false,
+            false,
+            of(
+                vec![entry("On", "lookup L { sub a by b; } L;"), off("Off", "lookup M { sub b by a; } M;")],
+                vec![entry("Small", "a b"), off("Large", "A B")],
+                vec![entry("liga", "sub a by b;"), off("liga", "sub b by a;"), off("case", "sub a by c;")],
+            ),
+        ),
+        ("a number", true, false, of(vec![], vec![], vec![entry("kern", "pos a b $gap;"), entry("liga", "sub a by b;")])),
+        ("a list of glyphs", false, false, of(vec![], vec![entry("Found", "$[name endswith \".sc\"]")], vec![entry("liga", "sub @Found by b;")])),
+        ("a variable value", true, false, of(vec![], vec![], vec![entry("kern", "pos a b 10 (wght:700) 20;")])),
+        ("a condition", true, false, of(vec![], vec![], vec![entry("rlig", "sub a by c;\ncondition 600 < wght;\nsub a by b;")])),
+        (
+            "an extension block",
+            false,
+            false,
+            of(vec![entry("Forms", "feature calt useExtension {\n  sub a by b;\n} calt;")], vec![], vec![entry("liga", "sub b by a;")]),
+        ),
+        ("files", false, true, of(vec![entry("Files", "include(lookups.fea);")], vec![], vec![entry("liga", "include(rules.fea);")])),
+        (
+            "a file beside a value",
+            true,
+            true,
+            of(vec![entry("Files", "include(lookups.fea);")], vec![], vec![entry("kern", "pos a b 10 (wght:700) 20;")]),
+        ),
+    ];
+    for (name, differs, files, code) in table {
+        let dir = glyphcraft_testkit::temp_dir("includes-every-form").join("font");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("rules.fea"), "sub a by b;\n").unwrap();
+        std::fs::write(dir.join("lookups.fea"), "lookup N {\n  sub a by b;\n} N;\nfeature case {\n  lookup N;\n} case;\n").unwrap();
+        let mut font = Font::new("Forms Sans");
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
+        font.numbers = Arc::new(vec![NumberDef { name: "gap".into(), ..Default::default() }]);
+        let masters = Arc::make_mut(&mut font.masters);
+        (masters[0].location, masters[0].number_values) = (vec![400.0], vec![-100.0]);
+        for (id, place, gap) in [("m02", 550.0, 0.0), ("m03", 700.0, 100.0)] {
+            let mut other = masters[0].clone();
+            (other.id, other.name, other.location, other.number_values) = (id.into(), id.into(), vec![place], vec![gap]);
+            masters.push(other);
+        }
+        let masters: Vec<String> = masters.iter().map(|master| master.id.to_string()).collect();
+        let drawn_in_all = |glyph: &Arc<Glyph>| {
+            let mut glyph = Glyph::clone(glyph);
+            for id in ["m02", "m03"] {
+                let mut layer = glyph.layers[0].clone();
+                (layer.id, layer.master) = (id.into(), id.into());
+                glyph.layers.push(layer);
+            }
+            Arc::new(glyph)
+        };
+        font.glyphs = GlyphTable::from_glyphs(font.glyphs.iter().map(drawn_in_all).collect());
+        font.features = Arc::new(code);
+        let mut s = Session::new();
+        s.add_document(font, None).unwrap();
+        run(&mut s, "glyph.newGlyph", json!({"name": "a.sc"}));
+        run(&mut s, "file.saveAs", json!({"path": dir.join("Font.glyphcraft")}));
+        let before = s.font().unwrap().features.clone();
+
+        let file = dir.join("out.fea");
+        let mut texts = Vec::new();
+        for master in &masters {
+            for includes in ["inline", "keep"] {
+                run(&mut s, "file.exportFeatures", json!({"path": file, "master": master, "includes": includes}));
+                texts.push((format!("{name}, {master}, {includes}"), std::fs::read_to_string(&file).unwrap()));
+            }
+        }
+        assert_eq!(texts[0].1 != texts[4].1, differs, "{name}: the first and the last master");
+        assert_eq!(texts[0].1 != texts[1].1, files, "{name}: with and without files");
+        texts.push((format!("{name}, as a UFO holds it"), feature_text::write(&before)));
+        for (form, text) in &texts {
+            std::fs::write(&file, text).unwrap();
+            let r = run(&mut s, "file.importFeatures", json!({"file": file, "onSameTag": "ask"}));
+            let nothing = json!({"prefixes": 0, "classes": 0, "features": 0});
+            assert_eq!((r.get("counts"), &r["sameTags"]), (Some(&nothing), &json!([])), "{form}: {text}");
+            assert_eq!(s.font().unwrap().features, before, "{form}");
+        }
+        let changed =
+            texts[4].1.replacen("sub a by b;", "sub a by d;", 1).replacen("pos a b 20;", "pos a b 25;", 1).replacen("pos a b 100;", "pos a b 25;", 1);
+        if changed != texts[4].1 {
+            let r = run(&mut s, "file.importFeatures", json!({"text": changed}));
+            assert_ne!(r["counts"], json!({"prefixes": 0, "classes": 0, "features": 0}), "{name}: {changed}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
 /// A font that is not saved has no folder its files could lie in.
 #[test]
 fn an_export_that_cannot_read_the_files_says_how_it_can_be_written() {

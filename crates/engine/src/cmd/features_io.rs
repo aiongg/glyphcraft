@@ -24,8 +24,8 @@
 //!    in the feature-file language, and a suffix would not be a tag. A font has each
 //!    `languagesystem` statement once, `DFLT dflt` before the others, so those the font has
 //!    already are left out ([`leave_languages_out`]).
-//! 4. What the font has word for word already is left out ([`leave_known_out`]), as its entries hold it or as an export of the
-//!    font writes it ([`forms`]). A feature whose tag the font has with other code ([`same_tags`]) comes in beside the font's,
+//! 4. What the font has word for word already is left out ([`Sought`]), as its entries hold it or as an export of the
+//!    font writes it for any master ([`each_form`]). A feature whose tag the font has with other code ([`same_tags`]) comes in beside the font's,
 //!    in its place, or not at all, as `onSameTag` says. Only an entry can be replaced: a block in shared code or in an
 //!    included file stays where it is, and so does an entry that is turned off, which counts as none.
 //!
@@ -77,6 +77,10 @@ const MAX_FILE_NAME: usize = 200;
 const SEPARATORS: &[u8] = b"{};[]()=,<>'\"#";
 /// Words that begin a statement of feature code, beside [`STATEMENT_KEYWORDS`].
 const MORE_KEYWORDS: [&str; 3] = ["anon", "anonymous", "condition"];
+/// Most work an import puts into the forms of the font's own code ([`each_form`]), in bytes of code read and written.
+const MAX_FORM_WORK: usize = 4 * MAX_TEXT_BYTES;
+/// What following one include statement counts as in that work: it asks the file system.
+const STATEMENT_WORK: usize = 256;
 /// Most times the code is read again for glyphs the font lacks: one reading lists a limited number of them.
 const MAX_READINGS: usize = 20;
 
@@ -87,7 +91,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Features…",
             ["File", "Import"],
             None,
-            "{file?: path of a .fea file | text?: feature code (exactly one of the two), onMissingGlyphs?: \"keep\" (default) | \"ask\" | \"leaveOut\", onSameTag?: \"add\" (default) | \"ask\" | \"replace\" | \"leaveOut\"} adds the prefixes, classes and features of a feature file after the font's, as one undo step. A file's include statements are replaced by the files they name, which must lie inside the file's folder; text keeps its includes as written. A file in the form UFO features are written in splits back into its entries with their flags; any other file splits at the top level: each class definition is a class, each feature block a feature, and each run of other statements and comments between them a prefix named Prefix (a `# Prefix: name` comment names the prefix that follows it). A class or prefix whose name the font already has gets a numeric suffix (Upper2), and the imported code's references to a renamed class follow it, and a feature keeps its tag. Entries the font has word for word already, as they are or as `file.exportFeatures` writes them, are left out (`alreadyThere`). Features whose tag the font has with other code are listed in `sameTags`, with where the font has them (`file`: the included file that holds the block, or the first one the entry includes; an entry that is turned off does not count, and stays): `add` puts them after the font's, so both apply; `replace` puts them in the place of the font's entries with that tag, and beside a block in shared code or an included file, which stays; `leaveOut` leaves them out (`tagsLeftOut`); `ask` imports nothing when there are any. languagesystem statements the font has already are left out (`languageSystemsLeftOut`). Glyphs that the enabled code names and the font does not have are listed in `missingGlyphs` with the entries that name them, `missingCount` in all: `keep` imports the code as it is, which does not compile then; `ask` imports nothing when there are any; a run that asks gives only source, includes and both lists; `leaveOut` takes the glyphs out of classes and leaves out the rules that need them, and the classes and entries nothing is left of (`leftOut`). Refused: text that is not feature code, unbalanced braces, an unclosed string, a missing or outside include, nesting deeper than 64 or includes deeper than 50, more than 16 MB of text, no feature code → {source, prefixes, classes, features (the names added), counts: {prefixes, classes, features}, renamed: [{kind, from, to}], sameTags: [{tag, entry: bool, sharedCode: bool, file?: path}], replaced: [tags], sharedTags (the tags that stand in the font twice now), tagsLeftOut, alreadyThere: {prefixes, classes, features (names)}, languageSystemsLeftOut: [\"script language\"], missingGlyphs: [{glyph, entries: [{kind, name}]}], missingCount, leftOut?: {rules: number, classes: [names], entries: [names], warnings: [string]}, includes (files read), unresolvedIncludes}",
+            "{file?: path of a .fea file | text?: feature code (exactly one of the two), onMissingGlyphs?: \"keep\" (default) | \"ask\" | \"leaveOut\", onSameTag?: \"add\" (default) | \"ask\" | \"replace\" | \"leaveOut\"} adds the prefixes, classes and features of a feature file after the font's, as one undo step. A file's include statements are replaced by the files they name, which must lie inside the file's folder; text keeps its includes as written. A file in the form UFO features are written in splits back into its entries with their flags; any other file splits at the top level: each class definition is a class, each feature block a feature, and each run of other statements and comments between them a prefix named Prefix (a `# Prefix: name` comment names the prefix that follows it). A class or prefix whose name the font already has gets a numeric suffix (Upper2), and the imported code's references to a renamed class follow it, and a feature keeps its tag. Entries the font has word for word already, as they are or as `file.exportFeatures` writes them, for any master, are left out (`alreadyThere`); `mastersNotCompared` counts the masters that are not looked at when the font's code is very long. Features whose tag the font has with other code are listed in `sameTags`, with where the font has them (`file`: the included file that holds the block, or the first one the entry includes; an entry that is turned off does not count, and stays): `add` puts them after the font's, so both apply; `replace` puts them in the place of the font's entries with that tag, and beside a block in shared code or an included file, which stays; `leaveOut` leaves them out (`tagsLeftOut`); `ask` imports nothing when there are any. languagesystem statements the font has already are left out (`languageSystemsLeftOut`). Glyphs that the enabled code names and the font does not have are listed in `missingGlyphs` with the entries that name them, `missingCount` in all: `keep` imports the code as it is, which does not compile then; `ask` imports nothing when there are any; a run that asks gives only source, includes and both lists; `leaveOut` takes the glyphs out of classes and leaves out the rules that need them, and the classes and entries nothing is left of (`leftOut`). Refused: text that is not feature code, unbalanced braces, an unclosed string, a missing or outside include, nesting deeper than 64 or includes deeper than 50, more than 16 MB of text, no feature code → {source, prefixes, classes, features (the names added), counts: {prefixes, classes, features}, renamed: [{kind, from, to}], sameTags: [{tag, entry: bool, sharedCode: bool, file?: path}], replaced: [tags], sharedTags (the tags that stand in the font twice now), tagsLeftOut, alreadyThere: {prefixes, classes, features (names)}, mastersNotCompared?: number, languageSystemsLeftOut: [\"script language\"], missingGlyphs: [{glyph, entries: [{kind, name}]}], missingCount, leftOut?: {rules: number, classes: [names], entries: [names], warnings: [string]}, includes (files read), unresolvedIncludes}",
             has_doc,
             import_features
         ).files(const { &[FileParam::read("file")] }),
@@ -953,134 +957,246 @@ fn class_names(code: &str) -> Vec<&str> {
     out
 }
 
-/// The classes of `list` whose name stands in it once.
-fn single_classes(list: &[Snippet]) -> HashMap<&str, &Snippet> {
-    let mut found: HashMap<&str, Option<&Snippet>> = HashMap::new();
+/// The classes of `list` by name, each as whether it is turned off and its code; `None` for a name that stands in it twice.
+fn classes_by_name(list: &[Snippet]) -> HashMap<&str, Option<(bool, String)>> {
+    let mut found = HashMap::new();
     for class in list {
-        found.entry(&class.name).and_modify(|one| *one = None).or_insert(Some(class));
+        found.entry(class.name.as_str()).and_modify(|one| *one = None).or_insert_with(|| Some((class.disabled, plain_code(&class.code))));
     }
-    found.into_iter().filter_map(|(name, class)| Some((name, class?))).collect()
+    found
 }
 
-/// The names of the classes that `new` and the font both have, but not with the same glyphs: another list than in any of the
-/// `forms` of the font, or a list with such a class in it.
-fn other_classes(forms: &[Features], new: &[Snippet]) -> HashSet<String> {
-    let names: HashSet<&str> = forms.iter().flat_map(|form| &form.classes).map(|class| class.name.as_str()).collect();
-    let ours: Vec<HashMap<&str, &Snippet>> = forms.iter().map(|form| single_classes(&form.classes)).collect();
-    let theirs = single_classes(new);
-    let same = |name: &str| {
-        let Some(b) = theirs.get(name) else { return false };
-        let code = plain_code(&b.code);
-        ours.iter().filter_map(|form| form.get(name)).any(|a| a.disabled == b.disabled && plain_code(&a.code) == code)
-    };
-    let mut other: HashSet<String> = HashSet::new();
-    let mut users: HashMap<&str, Vec<&str>> = HashMap::new();
-    for class in new.iter().filter(|class| names.contains(class.name.as_str())) {
-        if same(&class.name) {
-            class_names(&class.code).into_iter().for_each(|used| users.entry(used).or_default().push(&class.name));
-        } else {
-            other.insert(class.name.clone());
-        }
-    }
-    let mut todo: Vec<String> = other.iter().cloned().collect();
-    while let Some(name) = todo.pop() {
-        for user in users.remove(name.as_str()).into_iter().flatten() {
-            if other.insert(user.to_string()) {
-                todo.push(user.to_string());
-            }
-        }
-    }
-    other
+/// The code of one feature: that of its entries, in order, each with whether it is turned off, and its blocks in enabled shared
+/// code.
+#[derive(Debug, Default, PartialEq)]
+struct FeatureCode {
+    entries: Vec<(bool, String)>,
+    blocks: Vec<String>,
 }
 
-/// The code of the entries of each feature in `list`, in order, and whether each is turned off.
-fn feature_codes(list: &[Snippet]) -> HashMap<&str, Vec<(bool, String)>> {
-    let mut out: HashMap<&str, Vec<(bool, String)>> = HashMap::new();
-    for entry in list {
-        out.entry(&entry.name).or_default().push((entry.disabled, plain_code(&entry.code)));
+/// The features of `f` by tag.
+fn features_by_tag(f: &Features) -> HashMap<&str, FeatureCode> {
+    let mut out: HashMap<&str, FeatureCode> = HashMap::new();
+    for entry in &f.features {
+        out.entry(&entry.name).or_default().entries.push((entry.disabled, plain_code(&entry.code)));
+    }
+    for (tag, block) in f.prefixes.iter().filter(|entry| !entry.disabled).flat_map(|entry| feature_blocks(&entry.code)) {
+        out.entry(tag).or_default().blocks.push(plain_code(block));
     }
     out
 }
 
-/// The features of the font of `s` in every form a file can hold them: as they are, without the entries that are turned off,
-/// and as `file.exportFeatures` writes them, with and without the text of included files.
-fn forms(s: &Session) -> Result<Vec<Features>> {
-    let doc = s.doc()?;
-    let mut on = (*doc.font.features).clone();
-    let mut out = vec![on.clone()];
-    if on.is_empty() {
-        return Ok(out);
+/// What of a file no form of the font had yet ([`each_form`]).
+struct Sought {
+    /// `None` for a name that the file defines twice: it is never found.
+    classes: HashMap<String, Option<(bool, String)>>,
+    prefixes: HashSet<(bool, String)>,
+    features: HashMap<String, FeatureCode>,
+    /// The names of the font's classes, whatever is in them.
+    font_classes: HashSet<String>,
+}
+
+impl Sought {
+    fn new(new: &Features) -> Self {
+        let prefixes = new.prefixes.iter().map(|p| (p.disabled, plain_code(&p.code))).filter(|(_, code)| !code.is_empty());
+        Self {
+            classes: classes_by_name(&new.classes).into_iter().map(|(name, class)| (name.to_string(), class)).collect(),
+            prefixes: prefixes.collect(),
+            features: features_by_tag(new).into_iter().map(|(tag, code)| (tag.to_string(), code)).collect(),
+            font_classes: HashSet::new(),
+        }
     }
+
+    /// Strikes off what `form` has: classes of the same name and list, shared code that says the same, under any name, and
+    /// features all of whose code is the same in both. An export writes the shared code of a font as one run, so that counts
+    /// as well. Gives whether anything is left to look for.
+    fn look(&mut self, form: &Features) -> bool {
+        for (name, class) in classes_by_name(&form.classes) {
+            if class.is_some() && self.classes.get(name) == Some(&class) {
+                self.classes.remove(name);
+            }
+            self.font_classes.insert(name.to_string());
+        }
+        let mut run = String::new();
+        for prefix in &form.prefixes {
+            let code = plain_code(&prefix.code);
+            if !prefix.disabled && prefix.name != MORX_PREFIX {
+                run.push_str(&code);
+            }
+            self.prefixes.remove(&(prefix.disabled, code));
+        }
+        self.prefixes.remove(&(false, run));
+        for (tag, code) in features_by_tag(form) {
+            if self.features.get(tag) == Some(&code) {
+                self.features.remove(tag);
+            }
+        }
+        !(self.classes.is_empty() && self.prefixes.is_empty() && self.features.is_empty())
+    }
+
+    /// The names of the classes that `new` and the font both have, but not with the same glyphs: another list than in any form
+    /// of the font, or a list with such a class in it.
+    fn other_classes(&self, new: &[Snippet]) -> HashSet<String> {
+        let mut other: HashSet<String> = HashSet::new();
+        let mut users: HashMap<&str, Vec<&str>> = HashMap::new();
+        for class in new.iter().filter(|class| self.font_classes.contains(&class.name)) {
+            if self.classes.contains_key(&class.name) {
+                other.insert(class.name.clone());
+            } else {
+                class_names(&class.code).into_iter().for_each(|used| users.entry(used).or_default().push(&class.name));
+            }
+        }
+        let mut todo: Vec<String> = other.iter().cloned().collect();
+        while let Some(name) = todo.pop() {
+            for user in users.remove(name.as_str()).into_iter().flatten() {
+                if other.insert(user.to_string()) {
+                    todo.push(user.to_string());
+                }
+            }
+        }
+        other
+    }
+
+    /// Takes out of `new` what was found. Code that refers to a class the font has with other glyphs
+    /// ([`Sought::other_classes`]) is not the same.
+    fn leave_known_out(self, new: &mut Features) -> Known {
+        let mut known = Known::default();
+        let other = self.other_classes(&new.classes);
+        let own = |code: &str| class_names(code).into_iter().any(|name| other.contains(name));
+
+        new.classes.retain(|class| {
+            let stays = other.contains(&class.name) || !self.font_classes.contains(&class.name);
+            if !stays {
+                report(&mut known.classes, &class.name);
+            }
+            stays
+        });
+
+        let mut found: HashSet<String> =
+            features_by_tag(new).into_keys().filter(|tag| !self.features.contains_key(*tag)).map(str::to_string).collect();
+        new.features.iter().filter(|entry| own(&entry.code)).for_each(|entry| {
+            found.remove(&entry.name);
+        });
+        for (tag, block) in new.prefixes.iter().filter(|p| !p.disabled).flat_map(|p| feature_blocks(&p.code)) {
+            if own(block) {
+                found.remove(tag);
+            }
+        }
+        let blocks = new.prefixes.iter().filter(|p| !p.disabled).flat_map(|p| block_tags(&p.code));
+        let mut seen = HashSet::new();
+        for tag in new.features.iter().map(|entry| entry.name.as_str()).chain(blocks) {
+            if found.contains(tag) && seen.insert(tag) {
+                report(&mut known.features, tag);
+            }
+        }
+        new.features.retain(|entry| !found.contains(&entry.name));
+
+        let tags: HashSet<&str> = found.iter().map(String::as_str).collect();
+        new.prefixes.retain_mut(|prefix| {
+            let code = plain_code(&prefix.code);
+            if !code.is_empty() && !own(&prefix.code) && !self.prefixes.contains(&(prefix.disabled, code)) {
+                report(&mut known.prefixes, &prefix.name);
+                language_systems(&prefix.code).iter().for_each(|(system, _)| report(&mut known.languages, system));
+                return false;
+            }
+            prefix.disabled || take_blocks_out(prefix, &tags)
+        });
+        known
+    }
+}
+
+/// Takes the blocks of the features `tags` out of the shared code `entry`; false when nothing is left of it.
+fn take_blocks_out(entry: &mut Snippet, tags: &HashSet<&str>) -> bool {
+    if !block_tags(&entry.code).any(|tag| tags.contains(tag)) {
+        return true;
+    }
+    entry.code = without_blocks(&entry.code, tags);
+    !tokenize(&entry.code).is_empty()
+}
+
+/// Shows feature code as text in the forms that a file with it can have, and counts the work.
+struct Forms<F> {
+    /// Gives whether to go on.
+    look: F,
+    /// One for all texts, so that every file is read once. `None` when the folder of the font can't be read.
+    inliner: Option<Inliner>,
+    seen: HashSet<u64>,
+    work: usize,
+}
+
+impl<F: FnMut(&Features) -> bool> Forms<F> {
+    /// Shows `text` as it is and with the files it includes, unless it was shown before.
+    fn show(&mut self, text: &str) -> bool {
+        use std::hash::{Hash, Hasher};
+        self.work = self.work.saturating_add(text.len());
+        let mut hasher = std::hash::DefaultHasher::new();
+        text.hash(&mut hasher);
+        if !self.seen.insert(hasher.finish()) {
+            return true;
+        }
+        if entries_of(text).is_ok_and(|form| !(self.look)(&form)) {
+            return false;
+        }
+        self.placed(text).and_then(|text| entries_of(&text).ok()).is_none_or(|form| (self.look)(&form))
+    }
+
+    /// `text` with the files it includes; `None` when it includes none, or one that can't be read.
+    fn placed(&mut self, text: &str) -> Option<String> {
+        if include_paths(text).ok()?.is_empty() {
+            return None;
+        }
+        let inliner = self.inliner.as_mut()?;
+        inliner.statements = 0;
+        let (mut out, root) = (String::new(), inliner.root.clone());
+        let read = inliner.inline(text, &root, 0, &mut out);
+        let files: usize = inliner.cache.values().map(|text| text.len()).sum();
+        let work = out.len().saturating_add(files).saturating_add(inliner.statements.saturating_mul(STATEMENT_WORK));
+        self.work = self.work.saturating_add(work);
+        read.ok().map(|()| out)
+    }
+}
+
+/// Shows `look` the features of the font of `s` in every form a file can hold them, one at a time, until it gives false: as they
+/// are and without the entries that are turned off; as a UFO holds them; and as `file.exportFeatures` writes them for each master.
+/// Those that are text come with and without the text of the files they include. No master stands for another: tokens, conditions
+/// and variable values are written for the one the file is of. Gives the number of masters left out because the forms before
+/// them took more than `limit` of work.
+fn each_form(s: &Session, limit: usize, mut look: impl FnMut(&Features) -> bool) -> Result<usize> {
+    let doc = s.doc()?;
+    let all = &doc.font.features;
+    if all.is_empty() {
+        return Ok(0);
+    }
+    let mut on = (**all).clone();
     for list in [&mut on.prefixes, &mut on.classes, &mut on.features] {
         list.retain(|entry| !entry.disabled);
     }
-    // Only tokens make the text of one master differ from that of another.
-    let tokens = on.prefixes.iter().chain(&on.classes).chain(&on.features).any(|entry| entry.code.contains('$'));
-    out.push(on);
+    if !look(all) || !look(&on) {
+        return Ok(0);
+    }
+    let mut forms = Forms { look, inliner: inliner_of(doc).ok(), seen: HashSet::new(), work: 0 };
+    if !forms.show(&ufo_features::write(all)) || !forms.show(&ufo_features::write(&on)) {
+        return Ok(0);
+    }
     let data = s.glyph_data()?;
-    let mut texts = HashSet::new();
-    for master in doc.font.masters.iter().take(if tokens { usize::MAX } else { 1 }) {
+    // A predicate token tests every glyph.
+    let entries = on.prefixes.iter().chain(&on.classes).chain(&on.features);
+    let each = entries.fold(0_usize, |sum, entry| {
+        let tests = entry.code.matches("$[").count().saturating_mul(doc.font.glyphs.len());
+        sum.saturating_add(entry.code.len()).saturating_add(tests)
+    });
+    let masters = &doc.font.masters;
+    for (done, master) in masters.iter().enumerate() {
+        if forms.work > limit {
+            return Ok(masters.len().saturating_sub(done));
+        }
+        forms.work = forms.work.saturating_add(each);
         let Ok(text) = assembled(&doc.font, &data, &master.id) else { continue };
-        let placed = inlined(doc, &text).ok().map(|(text, _)| text);
-        for text in [Some(text), placed].into_iter().flatten() {
-            if !texts.contains(&text) {
-                out.extend(entries_of(&text));
-                texts.insert(text);
-            }
+        if !forms.show(&text) {
+            return Ok(0);
         }
     }
-    Ok(out)
-}
-
-/// Takes the entries out of `new` that the font has in one of its `forms` ([`forms`]): classes of the same name and glyphs,
-/// shared code that says the same, under any name, and features all of whose blocks are the same in both. Code that refers to a
-/// class the font has with other glyphs ([`other_classes`]) is not the same. An export writes the shared code of a font as one
-/// run, so that counts as well.
-fn leave_known_out(forms: &[Features], new: &mut Features) -> Known {
-    let mut known = Known::default();
-    let other = other_classes(forms, &new.classes);
-    let own = |code: &str| class_names(code).into_iter().any(|name| other.contains(name));
-
-    let font_classes: HashSet<&str> = forms.iter().flat_map(|form| &form.classes).map(|class| class.name.as_str()).collect();
-    new.classes.retain(|class| {
-        let stays = other.contains(&class.name) || !font_classes.contains(class.name.as_str());
-        if !stays {
-            report(&mut known.classes, &class.name);
-        }
-        stays
-    });
-
-    let mut codes: HashSet<(bool, String)> = HashSet::new();
-    for form in forms {
-        let enabled = form.prefixes.iter().filter(|p| !p.disabled && p.name != MORX_PREFIX);
-        codes.insert((false, enabled.map(|p| plain_code(&p.code)).collect()));
-        codes.extend(form.prefixes.iter().map(|p| (p.disabled, plain_code(&p.code))));
-    }
-    new.prefixes.retain(|prefix| {
-        let code = plain_code(&prefix.code);
-        let stays = code.is_empty() || own(&prefix.code) || !codes.contains(&(prefix.disabled, code));
-        if !stays {
-            report(&mut known.prefixes, &prefix.name);
-            language_systems(&prefix.code).iter().for_each(|(system, _)| report(&mut known.languages, system));
-        }
-        stays
-    });
-
-    let ours: Vec<_> = forms.iter().map(|form| feature_codes(&form.features)).collect();
-    let theirs = feature_codes(&new.features);
-    let there = |tag: &str, codes: &Vec<(bool, String)>| ours.iter().any(|form| form.get(tag) == Some(codes));
-    let mut same: HashSet<String> = theirs.iter().filter(|(tag, codes)| there(tag, codes)).map(|(tag, _)| tag.to_string()).collect();
-    new.features.iter().filter(|entry| own(&entry.code)).for_each(|entry| {
-        same.remove(&entry.name);
-    });
-    new.features.retain(|entry| {
-        let stays = !same.contains(&entry.name);
-        if !stays && !known.features.contains(&entry.name) {
-            report(&mut known.features, &entry.name);
-        }
-        stays
-    });
-    known
+    Ok(0)
 }
 
 /// The tags of the enabled features of `new`, each once: those of its entries, and after them those of blocks that stay in
@@ -1178,6 +1294,8 @@ struct Met {
     /// What is left of it to import.
     new: Features,
     known: Known,
+    /// The masters whose form of the font's code was not compared ([`each_form`]).
+    masters_skipped: usize,
     same: Vec<SameTag>,
     /// The features that stay out because the font has them.
     left_out: Vec<String>,
@@ -1187,23 +1305,19 @@ struct Met {
 
 /// Takes out of `new` what the font of `s` has, and with [`OnSameTag::LeaveOut`] the features it has with other code.
 fn meet(s: &Session, mut new: Features, on_same: OnSameTag) -> Result<Met> {
-    let known = leave_known_out(&forms(s)?, &mut new);
+    let mut sought = Sought::new(&new);
+    let masters_skipped = each_form(s, MAX_FORM_WORK, |form| sought.look(form))?;
+    let known = sought.leave_known_out(&mut new);
     let same = same_tags(s, &new)?;
     let mut left_out = Vec::new();
     if on_same == OnSameTag::LeaveOut && !same.is_empty() {
         let tags: HashSet<&str> = same.iter().map(|one| one.tag.as_str()).collect();
         new.features.retain(|entry| !tags.contains(entry.name.as_str()));
-        new.prefixes.retain_mut(|entry| {
-            if entry.disabled || !block_tags(&entry.code).any(|tag| tags.contains(tag)) {
-                return true;
-            }
-            entry.code = without_blocks(&entry.code, &tags);
-            !tokenize(&entry.code).is_empty()
-        });
+        new.prefixes.retain_mut(|entry| entry.disabled || take_blocks_out(entry, &tags));
         same.iter().for_each(|one| report(&mut left_out, &one.tag));
     }
     let missing = missing_glyphs(s, &new)?;
-    Ok(Met { new, known, same, left_out, missing })
+    Ok(Met { new, known, masters_skipped, same, left_out, missing })
 }
 
 /// Puts the entries of `list` from `had` on, which an import added, in the place of the first entry before them with the same
@@ -1401,6 +1515,13 @@ fn read_file(p: &Params, file: &str) -> Result<(String, Vec<String>)> {
     Ok((out, inliner.files))
 }
 
+/// Says in `reply` how many masters the file was not compared with, when there are any.
+fn tell_skipped(reply: &mut Value, masters: usize) {
+    if let Some(out) = reply.as_object_mut().filter(|_| masters > 0) {
+        out.insert("mastersNotCompared".into(), json!(masters));
+    }
+}
+
 fn import_features(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.importFeatures", v)?;
     s.font()?;
@@ -1410,7 +1531,7 @@ fn import_features(s: &mut Session, v: &Value) -> Result<Value> {
     if new.is_empty() {
         return Err(p.bad("the file holds no feature code"));
     }
-    let Met { mut new, known, same, left_out: tags_left_out, missing } = meet(s, new, on_same)?;
+    let Met { mut new, known, masters_skipped, same, left_out: tags_left_out, missing } = meet(s, new, on_same)?;
     let same_listed: Vec<Value> = same.iter().take(MAX_REPORTED).map(SameTag::json).collect();
     let missing = match missing {
         Ok(missing) => missing,
@@ -1426,13 +1547,15 @@ fn import_features(s: &mut Session, v: &Value) -> Result<Value> {
         })
         .collect();
     if (on_missing == "ask" && !missing.is_empty()) || (on_same == OnSameTag::Ask && !same.is_empty()) {
-        return Ok(json!({
+        let mut reply = json!({
             "source": source,
             "includes": files,
             "missingGlyphs": listed,
             "missingCount": missing.len(),
             "sameTags": same_listed,
-        }));
+        });
+        tell_skipped(&mut reply, masters_skipped);
+        return Ok(reply);
     }
     let had_code = !new.is_empty();
     let left_out = if on_missing == "leaveOut" { Some(leave_glyphs_out(s, &mut new, &missing)?) } else { None };
@@ -1479,6 +1602,7 @@ fn import_features(s: &mut Session, v: &Value) -> Result<Value> {
         "includes": files,
         "unresolvedIncludes": unresolved,
     });
+    tell_skipped(&mut reply, masters_skipped);
     if let Some((out, left)) = reply.as_object_mut().zip(left_out) {
         let left = json!({"rules": left.rules, "classes": left.classes, "entries": left.entries, "warnings": left.warnings});
         out.insert("leftOut".into(), left);
@@ -1780,15 +1904,20 @@ fn assembled(font: &Font, data: &GlyphData, master: &str) -> std::result::Result
     Ok(assembly.expanded_text())
 }
 
-/// `text`, feature code of `doc`, with the files it includes in the place of the statements that name them, read as the
-/// compiler reads them, and those files.
-fn inlined(doc: &crate::DocState, text: &str) -> std::result::Result<(String, Vec<String>), String> {
+/// What reads the files that feature code of `doc` includes, as the compiler reads them.
+fn inliner_of(doc: &crate::DocState) -> std::result::Result<Inliner, String> {
     let dir = doc.path.as_deref().and_then(super::shared::source_feature_dir);
     if doc.path.is_some() && dir.is_none() {
         return Err("the files its feature code includes can't be read: the folder of the font may not be read here".into());
     }
     let mut inliner = Inliner::of(&Includes { dir: dir.as_deref(), texts: doc.changed_includes() });
     inliner.find_root(dir.as_deref())?;
+    Ok(inliner)
+}
+
+/// `text`, feature code of `doc`, with the files it includes in the place of the statements that name them, and those files.
+fn inlined(doc: &crate::DocState, text: &str) -> std::result::Result<(String, Vec<String>), String> {
+    let mut inliner = inliner_of(doc)?;
     let (mut out, root) = (String::new(), inliner.root.clone());
     inliner.inline(text, &root, 0, &mut out)?;
     Ok((out, inliner.files))
@@ -1882,6 +2011,30 @@ mod tests {
         assert_eq!(f.prefixes[1].code, "@Bad = [a] [b];\n\nlookup L1 {\n  sub a by b;\n} L1;");
         assert!(f.prefixes[2].code.starts_with("feature calt useExtension {"));
         assert_eq!(f.prefixes[3].code, "anon TEST {\n } } x ;\n} TEST;");
+    }
+
+    #[test]
+    fn the_forms_of_the_code_stop_when_all_is_found_or_the_work_is_done() {
+        let mut font = Font::new("Forms");
+        let feature = Snippet { name: "liga".into(), code: "sub f i by fi;".into(), ..Default::default() };
+        std::sync::Arc::make_mut(&mut font.features).features.push(feature);
+        let masters = std::sync::Arc::make_mut(&mut font.masters);
+        let mut second = masters[0].clone();
+        second.id = "m02".into();
+        masters.push(second);
+        let mut s = Session::new();
+        s.add_document(font, None).unwrap();
+        let shown = |limit: usize, enough: usize| {
+            let mut count = 0;
+            let skipped = each_form(&s, limit, |_| {
+                count += 1;
+                count < enough
+            });
+            (skipped.unwrap(), count)
+        };
+        assert_eq!(shown(MAX_FORM_WORK, usize::MAX).0, 0);
+        assert_eq!(shown(0, usize::MAX).0, 2, "both masters are left out, and counted");
+        assert_eq!(shown(MAX_FORM_WORK, 1), (0, 1));
     }
 
     #[test]
