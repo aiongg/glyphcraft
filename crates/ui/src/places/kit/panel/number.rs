@@ -71,6 +71,7 @@ pub struct Number<'a> {
     relative: bool,
     how: &'a str,
     still: bool,
+    usual: bool,
     more: &'a [&'a str],
 }
 
@@ -96,6 +97,7 @@ impl<'a> Number<'a> {
             relative: false,
             how: "",
             still: false,
+            usual: false,
             more: &[],
         }
     }
@@ -213,6 +215,12 @@ impl<'a> Number<'a> {
     #[must_use]
     pub fn still(self) -> Self {
         Number { still: true, ..self }
+    }
+
+    /// The value is the default, which nobody set: it shows in gray.
+    #[must_use]
+    pub fn usual(self, usual: bool) -> Self {
+        Number { usual, ..self }
     }
 
     /// Rows at the end of the list of common values ([`Number::show_more`]).
@@ -448,7 +456,8 @@ impl<'a> Number<'a> {
         let show_unit = !self.unit.is_empty();
         let unit = super::super::text::lay(ui.painter(), self.unit, font(part::TEXT), quiet);
         let room = right - left - if show_unit { unit.size().x + 2.0 } else { 0.0 };
-        let words = lay_in(ui.painter(), text.as_deref().unwrap_or(MIXED), font(part::TEXT), if text.is_some() { ink } else { quiet }, room);
+        let words =
+            lay_in(ui.painter(), text.as_deref().unwrap_or(MIXED), font(part::TEXT), if text.is_some() && !self.usual { ink } else { quiet }, room);
         let wide = words.size().x;
         ui.painter().galley(way.rect(Align2::LEFT_CENTER.anchor_size(pos2(left, rect.center().y), words.size())).min, words, ink);
         if show_unit {

@@ -154,6 +154,7 @@
 "path.nameContour" = "Gives a path a name, which stays with it when paths are reordered."
 "path.detectComponent" = "Replaces selected paths that repeat another glyph with a component."
 "path.togglePowerNudge" = "When on, moving points also moves the neighboring smooth points in proportion."
+"path.toggleMoveAlongSlant" = "When on, the up and down keys move points along the italic angle."
 "path.setServantNode" = "Makes points follow their neighbors when those are moved."
 "path.slideNode" = "Moves a point along its curve while keeping the shape."
 "path.setCorner" = "Makes a corner sharp, round or open, or gives it an ink trap or a loop. A corner that was cut earlier changes as a whole."

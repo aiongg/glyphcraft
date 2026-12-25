@@ -152,8 +152,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Only the handle of a smooth node next to a line turns when the node moves (nodes.tangentFollowsLine); all other handles keep their offset from their node.
 - [ ] `move.shiftConstrains` (behavior, M3, docs): Holding Shift while dragging the selection (nodes, handles, segments, components, anchors, guides,…
   - Guess: A single handle is held to the axes through its node, not to the axes through its place at the press.
-  - Guess: In an italic master the vertical is upright; the italic angle adds no axis.
-  - Guess: Only horizontal and vertical; no 45° directions, unlike the Draw tool.
+  - Guess: In an italic master the vertical stays upright, and the italic angle is a third way the drag can take; along it only heights snap.
+  - Guess: No 45° directions, unlike the Draw tool.
   - Observe: Shift-drag a node, then a lone handle, then a component: note the directions each drag allows.
   - Observe: In a master with an italic angle of 12°, Shift-drag a node upwards: note whether it goes straight up or along the angle.
 - [ ] `move.nudge` (behavior, M3, handbook): Nudging (Ctrl+Option while moving nodes, or Option pressed after a drag has…

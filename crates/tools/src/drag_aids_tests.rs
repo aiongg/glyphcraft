@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use glyphcraft_geom::{CubicBez, ParamCurve, Point};
 use glyphcraft_model::plist::{Dict, Str, Value as PValue};
 use glyphcraft_model::{Layer, Node, NodeKind, Path, Shape, fc_keys};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::event::PointerKind::{Down, Drag, Up};
@@ -89,6 +89,8 @@ struct Harness {
     layer: Layer,
     selection: Selection,
     settings: ToolSettings,
+    /// The slant of the layer's master.
+    slant: f64,
     tool: SelectTool,
     actions: Vec<Action>,
 }
@@ -96,11 +98,12 @@ struct Harness {
 impl Harness {
     fn new(layer: Layer) -> Self {
         let settings = ToolSettings { tunni_lines: true, ..ToolSettings::default() };
-        Self { layer, selection: Selection::new(), settings, tool: SelectTool::default(), actions: Vec::new() }
+        Self { layer, selection: Selection::new(), settings, slant: 0.0, tool: SelectTool::default(), actions: Vec::new() }
     }
 
     fn pointer(&mut self, kind: PointerKind, x: f64, y: f64, mods: Modifiers) {
-        let scene = Scene::new("A", "m01", &self.layer);
+        let mut scene = Scene::new("A", "m01", &self.layer);
+        scene.slant = self.slant;
         let cx = Context { scene: &scene, view: View::default(), selection: &self.selection, settings: self.settings };
         let out = self.tool.pointer(&cx, &PointerEvent::new(kind, x, y, mods));
         for a in &out.actions {
@@ -140,7 +143,7 @@ fn offsets(inv: &Invocation) -> BTreeMap<(usize, usize), (f64, f64)> {
     let steps: Vec<Value> = if inv.id == "command.batch" {
         inv.params["steps"].as_array().unwrap().clone()
     } else {
-        vec![serde_json::json!({ "command": inv.id, "params": inv.params })]
+        vec![json!({ "command": inv.id, "params": inv.params })]
     };
     let mut out = BTreeMap::new();
     for step in steps {
@@ -367,6 +370,28 @@ fn power_nudge_and_servants_follow_a_move() {
     let scene = Scene::new("A", "m01", &layer);
     let one = Selection::from_items([Item::Point(0, 6)]);
     assert!(Followers::new(&scene, &one, true).is_empty());
+}
+
+/// In a drag along the slant a node that follows leans by its share of the way up, so that each master gives its own angle.
+#[test]
+fn a_node_that_follows_a_drag_along_the_slant_leans_with_it() {
+    let mut layer = nudge_layer();
+    if let Some(Shape::Path(path)) = layer.shapes.first_mut() {
+        path.nodes[3] = smooth(curve(60.0, 120.0));
+    }
+    let mut h = Harness::new(layer);
+    (h.settings.power_nudge, h.slant) = (true, 0.25);
+    h.selection = Selection::from_items([Item::Point(0, 6)]);
+    h.pointer(Down, 240.0, 240.0, CTRL);
+    h.pointer(Drag, 265.0, 340.0, Modifiers { shift: true, ..CTRL });
+    // A quarter of the way from the fixed corner to the dragged node across, and half of it up.
+    let last = h.actions.iter().rev().find_map(|a| if let Action::Preview { invocation } = a { Some(invocation) } else { None });
+    let invocation = last.expect("a preview");
+    let steps = invocation.params["steps"].as_array().unwrap();
+    let ways: Vec<_> = steps.iter().map(|s| &s["params"]).map(|p| (&p["points"], p["dx"].as_f64(), p["dy"].as_f64(), &p["alongSlant"])).collect();
+    assert_eq!(ways.len(), 2, "{ways:?}");
+    assert_eq!(ways[0], (&json!([[0, 2], [0, 3], [0, 4]]), Some(0.0), Some(50.0), &json!(25.0)));
+    assert_eq!(ways[1], (&json!([[0, 6]]), Some(0.0), Some(100.0), &json!(true)));
 }
 
 /// Shape 0, the arch of an n as an open path: a corner foot, a smooth node on the way up (3), the

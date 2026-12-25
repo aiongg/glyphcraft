@@ -969,10 +969,12 @@ path.findOutlinePattern
 path.replaceOutlinePattern
 filter.nonLinearTransform
 glyph.autotraceImage
+image.getTracedOutline
 edit.storeSelection
 edit.removeStoredSelection
 edit.getStoredSelections
 path.togglePowerNudge
+path.toggleMoveAlongSlant
 path.setServantNode
 path.slideNode
 autometer.measure

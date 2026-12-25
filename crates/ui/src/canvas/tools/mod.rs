@@ -94,6 +94,8 @@ pub enum Over {
     Hint,
     /// A guide at an angle in degrees.
     Guide { angle: f64, locked: bool },
+    /// The handle in the middle of a side of the box around the selection; `level`: of the top or the bottom.
+    Side { level: bool },
 }
 
 /// The arrows across a guide at `angle` degrees.
@@ -407,7 +409,15 @@ impl Tools {
                 Over::Guide { angle, locked: false } => across_guide(angle),
                 Over::Thing { locked: false } => CursorIcon::Move,
                 Over::Hint => CursorIcon::PointingHand,
-                Over::Thing { .. } | Over::Guide { .. } | Over::Nothing => CursorIcon::Default,
+                // With Cmd the drag moves the side along itself.
+                Over::Side { level } if self.mods.cmd => {
+                    if level {
+                        CursorIcon::ResizeHorizontal
+                    } else {
+                        CursorIcon::ResizeVertical
+                    }
+                }
+                Over::Thing { .. } | Over::Guide { .. } | Over::Side { .. } | Over::Nothing => CursorIcon::Default,
             },
         }
     }
