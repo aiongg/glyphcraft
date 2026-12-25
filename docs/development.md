@@ -38,6 +38,22 @@ glyphcraft --language-file de=/abs/glyphcraft.tsv # try a translation without a 
 and `CRAFT_FONTS_REQUIRED=1` make a missing checkout an error. Settings › General › Language
 chooses the language. How to write a text that can be translated: [`ui.md`](ui.md) › Words.
 
+### Faces of other scripts
+
+The font the window is drawn with has Latin, Greek and Cyrillic. For the rest:
+
+| Script | Face | Size | From |
+|---|---|---|---|
+| Arabic | Noto Sans Arabic (weights 100 to 900) | 825 KB | embedded, with `CRAFT_FONTS_DIR` |
+| Devanagari | Noto Sans Devanagari Regular | 271 KB | embedded, with `CRAFT_FONTS_DIR` |
+| Hebrew | Noto Sans Hebrew Regular | 65 KB | embedded, with `CRAFT_FONTS_DIR` |
+| Chinese, Japanese | macOS: PingFang, Hiragino. Windows: Microsoft YaHei and JhengHei, Yu Gothic, Meiryo. Linux: Noto Sans CJK, WenQuanYi, IPA Gothic, Takao | none | the system |
+| every other script, in names out of a font or of a file | what is installed | none | the system |
+
+craft looks for the system's faces by itself. A Linux system without a Chinese or Japanese font shows boxes in those
+languages. craft-fonts has whole Chinese and Japanese fonts, 16 MB for Simplified Chinese alone, and no face
+made for an interface, so `crates/ui/build.rs` takes none of them.
+
 ## Requirements
 
 Rust 1.95 or newer (edition 2024), as in the sibling apps. `rustup target add
