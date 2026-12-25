@@ -33,6 +33,8 @@ mod stdio;
 mod subscriptions;
 mod tasks;
 mod ui_tools;
+#[cfg(not(target_arch = "wasm32"))]
+mod window;
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -48,6 +50,8 @@ pub use policy::Policy;
 use serde_json::{Value, json};
 pub use stdio::{MAX_QUEUED, MAX_QUEUED_BYTES};
 pub use subscriptions::MAX_SUBSCRIPTIONS;
+#[cfg(not(target_arch = "wasm32"))]
+pub use window::Window;
 
 /// Protocol revisions this server speaks, newest first. `2025-03-26` is left out on purpose: that
 /// revision requires JSON-RPC batches, which this server does not accept.
@@ -169,6 +173,11 @@ fn tools() -> Value {
                 "document": {"type": "integer", "minimum": 0, "description": "Only events about the document with this id (default: every event)."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "description": "At most this many events; more: true says the page was cut, and last is then the last returned event's number."}
             }}
+        },
+        {
+            "name": "agent_folders",
+            "description": "Where GlyphCraft opens and saves files for you. Put files it should open in read_folder, or a folder below it, and find what it saves in write_folder. The person may have set other folders. null means there is no such folder now; unrestricted: true means files are not kept to folders.",
+            "inputSchema": {"type": "object", "properties": {}}
         },
         {
             "name": "run_queries",
@@ -403,6 +412,7 @@ impl Server {
                         Err(e) => Err(self.refuse(format!("`list_events`: {e}"))),
                     },
                     "run_queries" => self.run_queries(&args),
+                    "agent_folders" => self.backend.folders(),
                     other if tasks::NAMES.contains(&other) => match tasks::call(self, other, &args) {
                         Some(result) => result,
                         None => Err(format!("unknown tool `{other}`")),
@@ -758,6 +768,7 @@ mod tests {
                 "run_command",
                 "inspect_document",
                 "list_events",
+                "agent_folders",
                 "run_queries",
                 "open_font",
                 "draw_path",

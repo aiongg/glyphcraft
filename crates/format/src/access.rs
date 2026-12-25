@@ -216,6 +216,11 @@ impl Scope {
         self.request
     }
 
+    /// The folders it is confined to; `None` when files are not confined.
+    pub fn roots(&self) -> Option<&Arc<AutomationRoots>> {
+        self.roots.as_ref()
+    }
+
     /// Runs `f` in this scope and no other, also inside another one.
     pub fn run<T>(&self, f: impl FnOnce() -> T) -> T {
         let _restore = Restore(SCOPE.with(|s| s.replace(self.clone())));
