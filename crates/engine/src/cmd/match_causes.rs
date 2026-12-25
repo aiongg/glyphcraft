@@ -294,8 +294,8 @@ fn broken(font: &Font, glyph: &Glyph, group: &[&Layer]) -> Vec<(Kind, Value)> {
             Flaw::Closed(c) => Some((*c, "closed")),
             Flaw::Turned(_) | Flaw::Touch(..) => None,
         });
-        let folds = |(a, b): (&Contour, &Contour)| weight::folded(std::slice::from_ref(a), std::slice::from_ref(b)).unwrap_or(false);
-        let (c, how) = one.or_else(|| from.iter().zip(to).position(folds).map(|c| (c, "handle")))?;
+        let back = |(a, b): (&Contour, &Contour)| weight::turned_back(a, b).unwrap_or(false);
+        let (c, how) = one.or_else(|| from.iter().zip(to).position(back).map(|c| (c, "handle")))?;
         Some((*slots.get(c)?, how))
     };
     let entry = |layer: &Layer, against: &Layer, (shape, how): (usize, &str)| {
