@@ -126,6 +126,24 @@ fn the_font_is_looked_at_beside_the_window() {
     }
 }
 
+/// n and i as they are drawn are not far apart. Kerned far apart they are, in the line and in the whole font.
+#[test]
+fn a_pair_much_too_far_apart_is_found() {
+    for scope in ["Line", "Font"] {
+        let mut s = latin();
+        s.execute("kerning.setPair", &json!({"left": "uni006E", "right": "uni0069", "value": 700})).unwrap();
+        let mut t = shown(s, "uni006E", "uni0069", scope);
+        press(&mut t, "Far");
+        wait(&mut t, |t| found(t, "ni 800").is_some());
+        press(&mut t, "Touching");
+        assert!(found(&mut t, "ni 800").is_none(), "{scope}");
+    }
+    let mut t = started(latin(), "uni006E", "uni0069");
+    press(&mut t, "Collisions");
+    press(&mut t, "Far");
+    assert!(says(&t, "No pairs far apart"));
+}
+
 /// Without kerning there is nothing to look at in the font, which is not the same as no collision.
 #[test]
 fn a_font_without_kerning_has_no_pairs() {
@@ -181,7 +199,7 @@ fn a_shows_the_collisions_and_then_the_pairs() {
     for shows in [true, false] {
         key(&mut t, "A", json!({}));
         t.frames(3);
-        assert_eq!(found(&mut t, "Nearly touching").is_some(), shows);
+        assert_eq!(found(&mut t, "Near").is_some(), shows);
         assert!(t.app.view.panel_shows(PAIRS));
     }
 }
