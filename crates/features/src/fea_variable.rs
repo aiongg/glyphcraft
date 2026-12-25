@@ -19,15 +19,16 @@
 //! - Runs after [`crate::lower::lower`], which keeps or drops the `#ifdef VARIABLE` and
 //!   `#ifndef VARIABLE` blocks by target and refuses other symbols, `#else` and nesting.
 //! - [`LowerTarget::Variable`]: a value followed by `(tag:coord …) value` alternatives becomes
-//!   a variable scalar `(tag=default…:v tag=coord:v …)` in external (user) coordinates, each
-//!   value rounded to a whole number; in a value record or anchor, one scalar per component
+//!   a variable scalar `(tag=default…:v tag=coord:v …)` in external (user) coordinates, or in a font that holds a part of
+//!   its design `(v tag=coordd:v …)` in the design's internal ones ([`DesignPart`]), each value rounded to a whole number; in a value record or anchor, one scalar per component
 //!   (a component equal at every location stays a plain number). A feature block holding
 //!   `condition` statements becomes the block with its unconditional rules, then a
 //!   `conditionset` and `variation` blocks per region, overlapping regions split into
 //!   non-overlapping ones, most specific first. Condition limits are internal coordinates
 //!   mapped to external ones, on a falling map the lower to the upper; a limit on a flat piece of the map
 //!   takes in the piece; a missing limit, or one past the axis's end, is the axis's end; an
-//!   inverted range is dropped with a warning. Condition sets are numbered across every call on one [`VariableSyntax`].
+//!   inverted range is dropped with a warning. One that only places outside of a part of the design satisfy is no mistake:
+//!   its rules are left out, or kept in a block that holds nowhere where they define something other code can name. Condition sets are numbered across every call on one [`VariableSyntax`].
 //!   A shaper gets the ordinary rules and those of the blocks whose conditions hold, so each
 //!   `variation` block repeats the `script`, `language` and `lookupflag` statements in force before
 //!   its condition, and the `language` statements behind it that would take its default rules. A
@@ -53,8 +54,9 @@
 //! Differences from glyphsLib: a number that ends a glyph name (`a1 (wght:700) 5`) is not read
 //! as a value; condition sets are keyed by their numbers, not by their text.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ops::Range;
+use std::rc::Rc;
 
 use glyphcraft_geom::variation::{VariationModel, normalize_value};
 use glyphcraft_interp::designspace::{AxisInfo, Designspace};
@@ -951,17 +953,27 @@ impl VariableSyntax {
                 // The segments whose rules apply somewhere, in order, and whether each is conditional.
                 let mut placed: Vec<Placed> = Vec::new();
                 // Those that apply only outside of the font's part of the design and define what other code can name.
-                let mut elsewhere: Vec<(Range<usize>, Range<usize>)> = Vec::new();
+                let mut elsewhere: Vec<Elsewhere> = Vec::new();
+                // What the ordinary rules so far leave in force, and its flags.
+                let (mut in_force, mut flags) = (InForce::default(), Rc::<str>::from(""));
+                let mut ordinary = |range: &Range<usize>, flags: &mut Rc<str>| {
+                    let statements = said(code, masked, range.clone());
+                    statements.iter().for_each(|(says, _)| in_force.apply(says));
+                    if statements.iter().any(|(says, _)| !matches!(says, Says::Rule)) {
+                        *flags = Rc::from(in_force.flags.as_str());
+                    }
+                };
                 for (limits, statement, range) in segments {
                     match limits {
                         None => {
                             placed.push(Placed { conditional: false, statement, range: range.clone() });
+                            ordinary(&range, &mut flags);
                             base.push(range);
                         }
                         Some(_) if code.get(range.clone()).unwrap_or("").trim().is_empty() => {}
                         Some(l) if l.iter().any(|x| x.user_min > x.user_max) && !l.iter().any(|x| x.void) => {
                             if glyphcraft_fea::defines(code.get(range.clone()).unwrap_or("")) {
-                                elsewhere.push((statement, range));
+                                elsewhere.push(Elsewhere { statement, range, flags: flags.clone(), behind: conditional.len() });
                             }
                         }
                         Some(l) if l.iter().any(|x| x.user_min > x.user_max) => {
@@ -977,6 +989,7 @@ impl VariableSyntax {
                         }
                         Some(l) if l.iter().all(|x| self.whole_axis(x)) => {
                             placed.push(Placed { conditional: false, statement, range: range.clone() });
+                            ordinary(&range, &mut flags);
                             base.push(range);
                         }
                         Some(l) => {
@@ -993,33 +1006,36 @@ impl VariableSyntax {
                 }
                 out.write(&format!("\n}} {tag};\n"), tail.clone());
                 self.outside.entry(tag.to_string()).or_default().join(surroundings.outside);
-                self.write_elsewhere(code, tag, &elsewhere, out);
-                self.variations(code, masked, tag, &conditional, &surroundings.blocks, &whole, out)?;
+                self.variations(code, masked, tag, &conditional, &surroundings.blocks, &elsewhere, &whole, out)?;
             }
         }
         Ok(())
     }
 
-    /// Writes the stretches `elsewhere`, each with its condition statement, under a condition set that holds nowhere: its limits
-    /// are the wrong way round, and the feature compiler leaves its records out (`glyphcraft_fea::Part`).
-    fn write_elsewhere(&mut self, code: &str, tag: &str, elsewhere: &[(Range<usize>, Range<usize>)], out: &mut Out) {
+    /// Writes a stretch that applies nowhere in the font under a condition set that holds nowhere: its limits are the wrong way
+    /// round, and the feature compiler leaves its records out (`glyphcraft_fea::Part`).
+    fn write_elsewhere(&mut self, code: &str, tag: &str, stretch: &Elsewhere, out: &mut Out) -> Result<(), VariableSyntaxError> {
         // The other sets are numbered from 1.
         const NOWHERE: &str = "conditionset_0";
-        for (statement, range) in elsewhere {
-            if !self.nowhere {
-                let ranged = self.axes.axes.iter().find(|a| a.external.minimum < a.external.maximum);
-                let Some(FeatureAxis { tag, external, .. }) = ranged else { return };
-                let (low, high) = (number_text(external.maximum), number_text(external.minimum));
-                out.write(&format!("\nconditionset {NOWHERE} {{\n    {tag} {low} {high};\n}} {NOWHERE};\n"), statement.clone());
-                self.nowhere = true;
-            }
-            out.write(&format!("\nvariation {tag} {NOWHERE} {{\n"), statement.clone());
-            out.copy(code, range.clone());
-            out.write(&format!("\n}} {tag};\n"), statement.clone());
+        let Elsewhere { statement, range, flags, .. } = stretch;
+        if !self.nowhere {
+            let ranged = self.axes.axes.iter().find(|a| a.external.minimum < a.external.maximum);
+            let Some(FeatureAxis { tag, external, .. }) = ranged else { return Ok(()) };
+            let (low, high) = (number_text(external.maximum), number_text(external.minimum));
+            out.write(&format!("\nconditionset {NOWHERE} {{\n    {tag} {low} {high};\n}} {NOWHERE};\n"), statement.clone());
+            self.nowhere = true;
         }
+        out.write(&format!("\nvariation {tag} {NOWHERE} {{\n"), statement.clone());
+        if !flags.is_empty() {
+            out.write(&format!("lookupflag {flags};\n"), statement.clone());
+        }
+        out.copy(code, range.clone());
+        out.write(&format!("\n}} {tag};\n"), statement.clone());
+        if out.text.len() > MAX_CODE_BYTES { Err(too_long()) } else { Ok(()) }
     }
 
-    /// The `conditionset` and `variation` blocks of a feature's conditional segments.
+    /// The `conditionset` and `variation` blocks of a feature's conditional segments, with the stretches `elsewhere` among them:
+    /// each behind the segments whose definitions it names, and ahead of those that stand behind it in the code.
     #[allow(clippy::too_many_arguments)]
     fn variations(
         &mut self,
@@ -1028,9 +1044,23 @@ impl VariableSyntax {
         tag: &str,
         conditional: &[(Vec<Limit>, Range<usize>, Range<usize>)],
         around: &[Around],
+        elsewhere: &[Elsewhere],
         whole: &Range<usize>,
         out: &mut Out,
     ) -> Result<(), VariableSyntaxError> {
+        // The segments each of `elsewhere` needs, and those written.
+        let mut definers: HashMap<&str, usize> = HashMap::new();
+        for (index, (_, _, range)) in conditional.iter().enumerate().filter(|_| !elsewhere.is_empty()) {
+            defined_names(masked, range.clone()).into_iter().for_each(|name| {
+                definers.entry(name).or_insert(index);
+            });
+        }
+        let needs = |stretch: &Elsewhere| -> BTreeSet<usize> {
+            let names = words(masked.get(stretch.range.clone()).unwrap_or(""));
+            names.filter_map(|name| definers.get(bare(name)).copied()).filter(|index| *index < stretch.behind).collect()
+        };
+        let mut waiting: VecDeque<(&Elsewhere, BTreeSet<usize>)> = elsewhere.iter().map(|e| (e, needs(e))).collect();
+        let mut done: BTreeSet<usize> = BTreeSet::new();
         let boxes: Vec<Vec<AxisSpan>> = conditional
             .iter()
             .map(|(limits, _, _)| {
@@ -1112,6 +1142,10 @@ impl VariableSyntax {
             }
             for index in merged {
                 let Some((_, statement, _)) = conditional.get(index) else { continue };
+                while let Some((stretch, _)) = waiting.pop_front_if(|(stretch, needs)| stretch.behind <= index && needs.is_subset(&done)) {
+                    self.write_elsewhere(code, tag, stretch, out)?;
+                }
+                done.insert(index);
                 out.write(&format!("\nvariation {tag} {name} {{\n"), statement.clone());
                 let around = around.get(index);
                 for system in around.into_iter().flat_map(|a| &a.named) {
@@ -1139,6 +1173,9 @@ impl VariableSyntax {
                     return Err(too_long());
                 }
             }
+        }
+        for (stretch, _) in waiting {
+            self.write_elsewhere(code, tag, stretch, out)?;
         }
         if !sets.is_empty() {
             self.blocks.push(LoweredBlock { feature: tag.to_string(), sets, languages });
@@ -1267,8 +1304,8 @@ impl VariableSyntax {
                 let (from, to) = a.external_range(int_min, int_max);
                 from > to
             };
-            let designs = self.axes.part.iter().flat_map(|part| &part.designs).filter_map(|axes| axes.get(axis));
-            let void = inverted(found) && designs.into_iter().all(inverted);
+            let mut designs = self.axes.part.iter().flat_map(|part| &part.designs).filter_map(|axes| axes.get(axis));
+            let void = inverted(found) && designs.all(inverted);
             limits.push(Limit { axis, tag: found.tag.clone(), user_min, user_max, int_min, int_max, void });
         }
         Ok(Some(limits))
@@ -1281,6 +1318,39 @@ struct Placed {
     /// The `condition` statement it is under.
     statement: Range<usize>,
     range: Range<usize>,
+}
+
+/// A conditional stretch that applies only outside of the font's part of the design and defines what other code can name.
+struct Elsewhere {
+    /// The `condition` statement it is under.
+    statement: Range<usize>,
+    range: Range<usize>,
+    /// The lookup flags in force where it starts, for its lookup blocks.
+    flags: Rc<str>,
+    /// How many of the segments that apply in the font stand ahead of it.
+    behind: usize,
+}
+
+/// The words of masked feature code.
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| c.is_whitespace() || matches!(c, ';' | '{' | '}' | '=' | '<' | '>' | '[' | ']' | '(' | ')' | '\'' | ','))
+        .filter(|w| !w.is_empty())
+}
+
+/// The names of the lookups, classes, anchors, value records and locations that the code in `range` defines.
+fn defined_names(masked: &str, range: Range<usize>) -> Vec<&str> {
+    let mut out = Vec::new();
+    for statement in masked.get(range).unwrap_or("").split_inclusive([';', '{', '}']) {
+        let mut found = words(statement);
+        let name = match found.next() {
+            Some("lookup") if statement.ends_with('{') => found.next(),
+            Some("anchorDef" | "valueRecordDef" | "markClass" | "locationDef") => found.last(),
+            Some(class) if class.starts_with('@') => Some(class),
+            _ => None,
+        };
+        out.extend(name.map(bare));
+    }
+    out
 }
 
 /// The statements to write around a conditional stretch in its `variation` block.

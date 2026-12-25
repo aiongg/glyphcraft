@@ -762,9 +762,9 @@ fn stated_axes(font: &Font, design: Designspace) -> Vec<AxisInfo> {
 
 /// Whether two lists hold the same axes, with the same ranges and maps.
 fn same_axes(a: &[AxisInfo], b: &[AxisInfo]) -> bool {
-    let equal = |(a, b): (&AxisInfo, &AxisInfo)| {
-        a.font_axis == b.font_axis && a.internal == b.internal && a.external == b.external && a.map.pairs() == b.map.pairs()
-    };
+    // A map that changes nothing can list any places.
+    let same_map = |a: &AxisInfo, b: &AxisInfo| (a.map.is_identity() && b.map.is_identity()) || a.map.pairs() == b.map.pairs();
+    let equal = |(a, b): (&AxisInfo, &AxisInfo)| a.font_axis == b.font_axis && a.internal == b.internal && a.external == b.external && same_map(a, b);
     a.len() == b.len() && a.iter().zip(b).all(equal)
 }
 

@@ -507,3 +507,80 @@ fn a_value_in_a_table_block_is_taken_over_the_part_of_the_axis() {
     let delta = |user: f32| mvar.item_variation_store().unwrap().unwrap().compute_delta(index, &coords(&v, "wght", user)).unwrap().to_f64().round();
     assert_eq!([100.0, 250.0, 400.0].map(delta), [0.0, -15.0, -30.0]);
 }
+
+/// A `variation` block takes the definition of its set that stands ahead of it, not a later one of the same name.
+#[test]
+fn a_condition_set_defined_twice_is_cut_for_each_block() {
+    let mut f = lower_part();
+    prefix(
+        &mut f,
+        "conditionset part { wght 100 300; } part;\nvariation ss20 part { sub a by o; } ss20;\n\
+         conditionset part { wght 500 900; } part;\nvariation ss19 part { sub a by o; } ss19;",
+    );
+    let v = made("defined twice", &f);
+    for (user, held) in [(100.0, true), (250.0, true), (350.0, false), (400.0, false)] {
+        assert_eq!(["ss19", "ss20"].map(|tag| has(&v, "wght", user, tag)), [false, held], "at {user}");
+    }
+}
+
+/// A lookup of a condition that holds nowhere keeps the flags in force where it is defined.
+#[test]
+fn a_lookup_of_a_left_out_condition_keeps_its_flags() {
+    let mut f = lower_part();
+    feature(&mut f, "ss18", "lookupflag IgnoreMarks;\ncondition 500 < wght;\nlookup turn { sub a by o; } turn;");
+    feature(&mut f, "ss17", "lookup turn;");
+    let v = made("flags", &f);
+    assert!(has(&v, "wght", 250.0, "ss17"));
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    let lookups = font.gsub().unwrap().lookup_list().unwrap().lookups();
+    assert_eq!(lookups.iter().map(|l| l.unwrap().lookup_flag().to_bits()).collect::<Vec<_>>(), [0x0008]);
+}
+
+/// A condition that holds nowhere can name a lookup of one ahead of it, and one behind it can name its own.
+#[test]
+fn a_left_out_condition_stands_between_those_around_it() {
+    let mut f = lower_part();
+    let left_out =
+        "condition 200 < wght;\nlookup first { sub a by o; } first;\ncondition 500 < wght;\nlookup first;\nlookup second { sub o by a; } second;";
+    feature(&mut f, "ss18", left_out);
+    let v = made("names one ahead", &f);
+    assert!(has(&v, "wght", 350.0, "ss18") && !has(&v, "wght", 150.0, "ss18"));
+
+    let mut f = lower_part();
+    feature(&mut f, "ss18", &format!("{left_out}\ncondition 300 < wght;\nlookup second;"));
+    let v = made("named by one behind", &f);
+    let found = |user: f32| subs(&v, &coords(&v, "wght", user)).into_iter().map(|(_, from, _)| from).collect::<Vec<_>>();
+    assert!(found(150.0).is_empty());
+    assert_eq!(found(250.0), ["a"]);
+    assert_eq!(found(350.0), ["a", "o"]);
+}
+
+/// A font without one of the inner masters has the axes of its design, so its code is that of the whole design.
+#[test]
+fn a_disabled_inner_master_makes_no_part_of_a_design() {
+    let f = without(weights(None, &[100.0, 400.0, 900.0]), "master2");
+    let designspace = glyphcraft_interp::Designspace::for_setting(&f, 0).unwrap();
+    assert_eq!(FeatureAxes::of_design(&f, &designspace).unwrap().part, None);
+}
+
+/// Axes on which a value varies apart from each other do not multiply its locations.
+#[test]
+fn a_value_on_many_axes_can_be_cut_to_a_part() {
+    const AXES: usize = 11;
+    let axes = (0..AXES).map(|i| axis(&format!("Axis {i}"), &format!("AX{i:02}"), Some(WHOLE))).collect();
+    let place = |on: usize, at: f64| (0..AXES).map(|i| if i == on { at } else { 100.0 }).collect::<Vec<f64>>();
+    let mut places = vec![place(0, 100.0), place(0, 400.0)];
+    places.extend((0..AXES).map(|i| place(i, 900.0)));
+    let whole: String = (1..AXES).map(|i| format!(r#"<axis-subset name="Axis {i}"/>"#)).collect();
+    let mut f = part(
+        design(axes, &places.iter().map(|p| p.as_slice()).collect::<Vec<_>>()),
+        &format!(r#"<axis-subset name="Axis 0" usermaximum="400"/>{whole}"#),
+    );
+    let ends: String = (1..AXES).map(|i| format!(" AX{i:02}=900:20")).collect();
+    feature(&mut f, "va01", &format!("pos a (10 AX00=900:90{ends});"));
+    let v = made("many axes", &f);
+    for (axis, user, expected) in [("AX00", 100.0, 10.0), ("AX00", 400.0, 40.0), ("AX01", 500.0, 15.0), ("AX10", 900.0, 20.0)] {
+        let found = advance(&v, "va01", &coords(&v, axis, user));
+        assert!((found - expected).abs() <= 0.5, "{axis} at {user}: {found}, not {expected}");
+    }
+}

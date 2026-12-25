@@ -584,12 +584,15 @@ fn lift_spliced(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits,
         for (path, text) in files.iter().filter(|(_, text)| text.contains("locationDef")) {
             lifter.definitions(path, text, Lifter::location_def);
         }
-        let mut sets = part.map(|info| crate::part::cut_sets(files, &include_places(root, files), info, scope.overlaid)).unwrap_or_default();
+        let mut sets = part.map(|info| crate::part::cut_sets(root, files, info, scope.overlaid)).unwrap_or_default();
         for (path, text) in files.iter() {
             let mut edits = if text.contains('(') { lifter.variable_values(path, text, scope) } else { Vec::new() };
             if let Some(sets) = sets.remove(path) {
-                // A value in a block that goes whole goes with it.
-                edits.retain(|edit| !sets.iter().any(|(range, _)| range.start <= edit.range.start && edit.range.end <= range.end));
+                // A value in a block that goes whole goes with it. The blocks are in order and apart.
+                edits.retain(|edit| {
+                    let ahead = sets.partition_point(|(range, _)| range.start <= edit.range.start);
+                    ahead.checked_sub(1).and_then(|i| sets.get(i)).is_none_or(|(range, _)| edit.range.end > range.end)
+                });
                 edits.extend(sets.into_iter().map(|(range, with)| Edit { range, with }));
                 edits.sort_by_key(|edit| edit.range.start);
             }
@@ -652,6 +655,16 @@ pub(crate) type Place = Vec<usize>;
 /// The place each file's text goes to: of the last include statement that names it, for a value stated
 /// twice is the later one's. The includes were followed once by the reader, so there is no circle.
 pub(crate) fn include_places(root: &str, files: &Loaded) -> HashMap<String, Place> {
+    places_by(root, files, |known, place| known < place)
+}
+
+/// The place of each file's text at the first include statement that names it.
+pub(crate) fn first_include_places(root: &str, files: &Loaded) -> HashMap<String, Place> {
+    places_by(root, files, |known, place| place < known)
+}
+
+/// The place of each file's text; of two, the second where `better` says so.
+fn places_by(root: &str, files: &Loaded, better: impl Fn(&Place, &Place) -> bool) -> HashMap<String, Place> {
     let mut places: HashMap<String, Place> = HashMap::from([(root.to_string(), Place::new())]);
     if files.len() < 2 {
         return places;
@@ -678,9 +691,12 @@ pub(crate) fn include_places(root: &str, files: &Loaded) -> HashMap<String, Plac
             if let Some(from) = &from {
                 let mut place = from.clone();
                 place.push(*at);
-                let known = places.entry(target.clone()).or_default();
-                if *known < place {
-                    *known = place;
+                match places.get_mut(target) {
+                    Some(known) if better(known, &place) => *known = place,
+                    Some(_) => {}
+                    None => {
+                        places.insert(target.clone(), place);
+                    }
                 }
             }
             if let Some(left) = waiting.get_mut(target.as_str()) {
