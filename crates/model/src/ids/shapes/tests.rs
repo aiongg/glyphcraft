@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::*;
 use crate::{Background, Component, Family, NodeKind, plist};
@@ -73,7 +73,7 @@ const AS_IT_WAS: &str = "A(A0 A1 A2 A3) B(B0 B1 B2) K / C(C0 C1 C2 C3)";
 #[test]
 fn a_shape_and_a_node_keep_their_ids_wherever_an_edit_puts_them() {
     type Edit = fn(&mut Layer);
-    let cases: [(&str, Edit, &str); 21] = [
+    let cases: [(&str, Edit, &str); 25] = [
         ("moved", |l| path(l, 0).nodes.iter_mut().for_each(|n| n.x += 5.0), AS_IT_WAS),
         ("a node inserted", |l| path(l, 0).nodes.insert(1, line(50.0, 0.0)), "A(A0 * A1 A2 A3) B(B0 B1 B2) K / C(C0 C1 C2 C3)"),
         (
@@ -141,6 +141,41 @@ fn a_shape_and_a_node_keep_their_ids_wherever_an_edit_puts_them() {
                 l.shapes[0] = Shape::Path(Path::new(true, nodes));
             },
             AS_IT_WAS,
+        ),
+        (
+            "drawn anew and moved by its own width",
+            |l| {
+                let width = path(l, 0).nodes[1].x;
+                let nodes = path(l, 0).nodes.iter().map(|n| line(n.x + width, n.y)).collect();
+                l.shapes[0] = Shape::Path(Path::new(true, nodes));
+            },
+            AS_IT_WAS,
+        ),
+        (
+            "drawn anew and twice as wide",
+            |l| {
+                let nodes = path(l, 0).nodes.iter().map(|n| line(2.0 * n.x, n.y)).collect();
+                l.shapes[0] = Shape::Path(Path::new(true, nodes));
+            },
+            AS_IT_WAS,
+        ),
+        (
+            "nodes made anew, one of them gone and another one there",
+            |l| {
+                let mut nodes: Vec<Node> = path(l, 0).nodes.iter().map(|n| line(n.x, n.y)).collect();
+                nodes.remove(1);
+                nodes.push(line(-5.0, 5.0));
+                path(l, 0).nodes = nodes;
+            },
+            "A(A0 A2 A3 *) B(B0 B1 B2) K / C(C0 C1 C2 C3)",
+        ),
+        (
+            "one node gone and another one at its index",
+            |l| {
+                path(l, 0).nodes.pop();
+                path(l, 0).nodes.push(line(-5.0, 5.0));
+            },
+            "A(A0 A1 A2 *) B(B0 B1 B2) K / C(C0 C1 C2 C3)",
         ),
         (
             "nodes made anew in a path that stays, one more than before",
@@ -256,6 +291,39 @@ fn a_renamed_glyph_keeps_its_ids_and_a_copy_of_it_gets_others() {
 }
 
 #[test]
+fn glyphs_that_swap_their_names_keep_their_ids() {
+    let (font, mut ids) = opened();
+    let mut before = font.clone();
+    before.glyphs.push(Glyph { name: "O".into(), ..Glyph::clone(font.glyphs.get("Q").unwrap()) });
+    ids.number(&mut before, &font, &[]);
+    let mut next = before.clone();
+    for (place, name) in [(0, "O"), (1, "Q")] {
+        let mut glyph = next.glyphs.get_mut_at(place).unwrap();
+        glyph.name = name.into();
+        path(&mut glyph.layers[0], 0).nodes.remove(0);
+    }
+    let rename = |from: &str, to: &str| Renamed { from: from.into(), to: to.into() };
+    ids.number(&mut next, &before, &[rename("Q", "O"), rename("O", "Q")]);
+    for (from, to) in [("Q", "O"), ("O", "Q")] {
+        let (now, was) = (&next.glyphs.get(to).unwrap().layers[0], &before.glyphs.get(from).unwrap().layers[0]);
+        assert_eq!(told(now, was), "A(A1 A2 A3) B(B0 B1 B2) K / C(C0 C1 C2 C3)", "{from} to {to}");
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "has the id of a node that is still in another path")]
+fn a_node_of_another_path_that_keeps_its_id_is_reported() {
+    let (before, mut ids) = opened();
+    let mut font = before.clone();
+    font.glyphs.get_mut("Q").unwrap().layers.iter_mut().for_each(|l| {
+        let node = path(l, 1).nodes[0].clone();
+        path(l, 0).nodes.push(node);
+    });
+    ids.number(&mut font, &before, &[]);
+}
+
+#[test]
 fn hints_guides_and_notes_are_told_by_their_ids_alone() {
     let hint = |text: &str| Hint::new(Family::Glyphs, plist::Value::String(text.into()));
     let (font, mut ids) = opened();
@@ -265,10 +333,9 @@ fn hints_guides_and_notes_are_told_by_their_ids_alone() {
     let there: Vec<ShapeId> = layer(&before, 0).info.hints.iter().map(|hint| hint.id).collect();
     // Changed, put in another order, copied, and written anew with the very same text.
     let mut next = before.clone();
-    let hints = &mut next.glyphs.get_mut("Q").unwrap().layers[0].info.hints;
-    let (mut a, b) = (hints[0].clone(), hints[1].clone());
+    let (mut a, b) = (layer(&next, 0).info.hints[0].clone(), layer(&next, 0).info.hints[1].clone());
     a.value = plist::Value::String("c".into());
-    *hints = vec![b.clone(), a, b, hint("a")];
+    next.glyphs.get_mut("Q").unwrap().layers[0].info.hints = vec![b.clone(), a, b, hint("a")];
     ids.number(&mut next, &before, &[]);
     let now: Vec<ShapeId> = layer(&next, 0).info.hints.iter().map(|hint| hint.id).collect();
     assert_eq!(now[..2], [there[1], there[0]]);
@@ -343,15 +410,28 @@ fn a_document_alone_in_its_session_shares_the_glyphs_of_another_one() {
 }
 
 #[test]
-fn after_hundreds_of_edits_every_id_is_there_once() {
+fn after_hundreds_of_edits_and_undos_every_id_is_there_once_and_none_is_given_again() {
     let (mut font, mut ids) = opened();
-    let mut states = vec![font.clone()];
+    let ids_of = |font: &Font, nth: usize| {
+        let both = sides(layer(font, nth));
+        let shapes: HashSet<ShapeId> = both.iter().flat_map(|side| side.shapes).map(Shape::id).collect();
+        let nodes: HashSet<NodeId> = paths(&both).flat_map(|path| &path.nodes).map(|node| node.id).collect();
+        (shapes, nodes)
+    };
+    let mut undo: Vec<Font> = Vec::new();
+    let mut given = [ids_of(&font, 0), ids_of(&font, 1)];
     let mut dice = 7_u32;
     let mut roll = |sides: usize| {
         dice = dice.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         (dice >> 16) as usize % sides.max(1)
     };
     for step in 0..400 {
+        if roll(5) == 0
+            && let Some(last) = undo.pop()
+        {
+            font = last;
+            continue;
+        }
         let before = font.clone();
         {
             let mut glyph = font.glyphs.get_mut("Q").unwrap();
@@ -377,14 +457,13 @@ fn after_hundreds_of_edits_every_id_is_there_once() {
                 (_, _) => l.shapes.rotate_left(which),
             }
         }
-        // Some edits are undone.
-        if roll(5) == 0 {
-            font = before.clone();
-        }
         ids.number(&mut font, &before, &[]);
         for nth in [0, 1] {
             assert!(is_numbered(layer(&font, nth), Some(ids.document)), "step {step}, layer {nth}: {:?}", layer(&font, nth));
+            let ((shapes, nodes), (old_shapes, old_nodes)) = (ids_of(&font, nth), ids_of(&before, nth));
+            let new = shapes.difference(&old_shapes).all(|id| given[nth].0.insert(*id));
+            assert!(new && nodes.difference(&old_nodes).all(|id| given[nth].1.insert(*id)), "step {step}, layer {nth}: a number given again");
         }
-        states.push(font.clone());
+        undo.push(before);
     }
 }

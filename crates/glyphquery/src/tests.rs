@@ -627,7 +627,7 @@ fn component_rules_read_the_shown_masters_layer() {
         let mut d = font.glyph_mut("D").unwrap();
         let mut dict = glyphcraft_plist::Dict::new();
         dict.insert("type", glyphcraft_plist::Value::String("Corner".into()));
-        d.layers[0].info.hints.push(glyphcraft_model::Hint { family: glyphcraft_model::Family::Glyphs, value: glyphcraft_plist::Value::Dict(dict) });
+        d.layers[0].info.hints.push(glyphcraft_model::Hint::new(glyphcraft_model::Family::Glyphs, glyphcraft_plist::Value::Dict(dict)));
     }
     {
         let mut e = font.glyph_mut("E").unwrap();
@@ -669,7 +669,7 @@ fn hint_rules_read_the_shown_masters_layer() {
         for (k, v) in pairs {
             d.insert(*k, v.clone());
         }
-        glyphcraft_model::Hint { family: glyphcraft_model::Family::Glyphs, value: P::Dict(d) }
+        glyphcraft_model::Hint::new(glyphcraft_model::Family::Glyphs, P::Dict(d))
     };
     let s = |t: &str| P::String(t.into());
     let node = s("{0, 0}");
