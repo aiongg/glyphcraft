@@ -1826,7 +1826,7 @@ effect = "features"
 summary = "List of feature tags not to export, for an unwanted auto-generated feature or to switch a manual feature off in one instance. Automatic features already disappear when the glyphs that trigger them are gone."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. Checked when added or set (M7.21): every entry is a feature tag; one entry may hold several separated by commas."
+notes = "Documented, not yet observed. Checked when added or set (M7.21): every entry is a feature tag; an entry of several separated by commas is stored as one entry each."
 guesses = [
   "Besides a list, one text with the names separated by commas or line breaks is accepted, and every entry of a listed name is left out; the reference app's parameter editor settles which forms it stores.",
 ]

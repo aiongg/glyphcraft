@@ -88,6 +88,19 @@ pub fn color_layers<'a>(glyph: &'a Glyph, master_id: &str) -> Vec<(&'a Layer, Co
     glyph.layers.iter().filter(|l| l.master == master_id).filter_map(|l| kind(l).map(|k| (l, k))).take(crate::MAX_COLOR_LAYERS).collect()
 }
 
+/// Is `layer` an intermediate layer, a source between the masters? An image does not interpolate,
+/// so one with an image is never what its master shows or exports.
+pub fn is_intermediate(layer: &Layer) -> bool {
+    !layer.info.attrs.coordinates.is_empty()
+}
+
+/// [`color_layers`] without the intermediate ones.
+pub fn static_color_layers<'a>(glyph: &'a Glyph, master_id: &str) -> Vec<(&'a Layer, ColorLayerKind)> {
+    let mut layers = color_layers(glyph, master_id);
+    layers.retain(|(l, _)| !is_intermediate(l));
+    layers
+}
+
 /// The label of a colour layer in the Layers palette: `Color 2`, `Color *`, `Color`,
 /// `iColor 64`, `svg`.
 pub fn label(kind: &ColorLayerKind) -> String {

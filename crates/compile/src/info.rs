@@ -152,6 +152,11 @@ pub struct Info {
     pub vertical: bool,
 }
 
+/// The `fsType` of `OS/2` of a font with `params`: bit 3 where they state none.
+pub(crate) fn fs_type(params: &glyphcraft_model::Params) -> u16 {
+    param(params, &["fsType", "openTypeOS2Type"], ints).map_or(1 << 3, |b| u16::try_from(bits(&b, 15)).unwrap_or(0))
+}
+
 impl Info {
     /// The English (United States) Windows text of name `id`, if written.
     pub fn name(&self, id: u16) -> Option<String> {
@@ -743,7 +748,7 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
     }
     .unwrap_or(5);
 
-    let fs_type = param(params, &["fsType", "openTypeOS2Type"], ints).map_or(1 << 3, |b| u16::try_from(bits(&b, 15)).unwrap_or(0));
+    let fs_type = fs_type(params);
     let family_class = param(params, &["openTypeOS2FamilyClass"], ints)
         .and_then(|v| match v.as_slice() {
             [class, sub] => Some(((*class as i16) << 8) | (*sub as i16)),

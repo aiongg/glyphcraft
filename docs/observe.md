@@ -2453,7 +2453,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own (decided, Q68).
 - [ ] `font.compile` (M2, docs, live): Compile Fonts
   - Guess: --cmap-v reads the vertical Unicode CMap as a Unicode CMap of the font's collection and adds the code points it gives a glyph's CID that no glyph has from --cid-cmap; the reference's use of the vertical CMap is not documented beyond its path.
-  - Guess: --keep-outline-table keeps the CFF or CFF2 table of a compiled source only while the built glyph order equals the opened one; otherwise the built table stays, with a warning. The other tables are built from the model.
+  - Guess: --keep-outline-table keeps the CFF or CFF2 table of a compiled source only while the built glyph order, the outlines and the advances equal the opened ones; otherwise the built table stays, with a warning. The other tables are built from the model.
   - Guess: --lookup-final-names without --apply-goadb takes a glyph's code points from the final name (as the third column or a uniXXXX/uXXXXX name reads) instead of the source name.
   - Guess: --show-final-names names glyphs by their final name in the project compile's warnings and errors; messages from other stages keep the names those stages use.
   - Guess: Several masters with an axis and no formats build a variable TTF, as fontc does; fontmake builds static masters there. A static-only parameter, a project compile or a .otf destination file keeps the static default.

@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_compile::extras::{GLYPH_SET_KEY, glyph_set_checksum};
+use glyphcraft_compile::extras::{DRAWING_KEY, GLYPH_SET_KEY, drawing_checksum, glyph_set_checksum};
 use glyphcraft_model::glyphdata::{GlyphData, validate};
 use glyphcraft_model::plist::{Str, Value as PlistValue};
 use glyphcraft_model::{Family, Font, GLYPH_ORDER_PARAM, MAX_NAME_LEN, ModelError, RenameReport, Renamed, SourceFormat, rename_glyphs};
@@ -197,7 +197,7 @@ fn rename_followed(font: &Font, mut pairs: Vec<(String, String)>) -> Result<Foll
 }
 
 /// Keeps the tables stored from a compiled font usable after its glyphs are renamed: their
-/// glyph-order checksum is recomputed for the new names when it described the order as read.
+/// checksums are recomputed for the new names when they described the font as read.
 fn restamp_stored_tables(read: &Font, renamed: &mut Font) {
     let old: Vec<&str> = read.glyphs.iter().map(|g| g.name.as_str()).collect();
     let current = renamed.extra.get(Family::Binary, GLYPH_SET_KEY).and_then(PlistValue::as_str).is_some_and(|c| c == glyph_set_checksum(&old));
@@ -206,7 +206,14 @@ fn restamp_stored_tables(read: &Font, renamed: &mut Font) {
     }
     let new: Vec<String> = renamed.glyphs.iter().map(|g| g.name.clone()).collect();
     let checksum = glyph_set_checksum(&new);
-    Arc::make_mut(&mut renamed.extra).insert(Family::Binary, GLYPH_SET_KEY, PlistValue::String(Str::new(checksum)));
+    // Components name their glyphs, so the drawing has another checksum too.
+    let drawing = renamed.extra.get(Family::Binary, DRAWING_KEY).and_then(PlistValue::as_str).is_some_and(|c| c == drawing_checksum(read));
+    let drawing = drawing.then(|| drawing_checksum(renamed));
+    let extra = Arc::make_mut(&mut renamed.extra);
+    extra.insert(Family::Binary, GLYPH_SET_KEY, PlistValue::String(Str::new(checksum)));
+    if let Some(drawing) = drawing {
+        extra.insert(Family::Binary, DRAWING_KEY, PlistValue::String(Str::new(drawing)));
+    }
 }
 
 /// Renames the glyphs in the glyph order a compiled font records when it opens (a `glyphOrder`

@@ -27,7 +27,7 @@
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Font, Glyph, ModelError, Params, Target, param_flag};
 
-use crate::layers::{ColorLayerKind, ICOLOR_SIZES, color_layers, export_kind};
+use crate::layers::{ColorLayerKind, ICOLOR_SIZES, export_kind, static_color_layers};
 use crate::paint::{ColorRef, MasterPaints, Paint, PaintVariation, ShapeRef, drawn_shapes};
 use crate::palette::{self, FOREGROUND_INDEX, PaletteInfo};
 use crate::strike::{self, Strike};
@@ -530,9 +530,8 @@ fn layered_paint(glyph: &Glyph, layered: &[(String, Rgba)]) -> Option<Paint> {
 /// Where `glyph`'s SVG document comes from, if it has one: its svg layer wins over a conversion
 /// (`color.fourKinds`); then `vector`, the paint Color Layers to SVG converts; then SBIX to SVG.
 fn svg_source(glyph: &Glyph, master_id: &str, switches: &Switches, vector: Option<Paint>, problems: &mut Vec<Problem>) -> Option<SvgSource> {
-    let layers = color_layers(glyph, master_id);
-    let static_layers = || layers.iter().filter(|(l, _)| l.info.attrs.coordinates.is_empty());
-    if let Some((layer, _)) = static_layers().find(|(_, k)| *k == ColorLayerKind::Svg) {
+    let layers = static_color_layers(glyph, master_id);
+    if let Some((layer, _)) = layers.iter().find(|(_, k)| *k == ColorLayerKind::Svg) {
         match layer.info.image.as_ref().and_then(|i| i.path.clone()) {
             Some(path) => return Some(SvgSource::SvgLayer { layer: layer.id.clone(), path }),
             None => problems.push(warning(Some(&glyph.name), "its svg layer has no SVG file, so it has no SVG document".to_string())),
@@ -542,7 +541,8 @@ fn svg_source(glyph: &Glyph, master_id: &str, switches: &Switches, vector: Optio
         return Some(SvgSource::Paint(paint));
     }
     let wanted = switches.sbix_to_svg?;
-    let sized: Vec<(u16, &str)> = static_layers()
+    let sized: Vec<(u16, &str)> = layers
+        .iter()
         .filter(|(l, _)| l.info.image.as_ref().is_some_and(|i| i.path.is_some()))
         .filter_map(|(l, k)| match k {
             ColorLayerKind::IColor(size) => Some((*size, l.id.as_str())),

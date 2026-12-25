@@ -8,7 +8,7 @@ use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, 
 
 use crate::align::align_layer;
 use crate::metrics::{derived_metrics, realign, realign_glyphs};
-use crate::propagate::effective_anchors;
+use crate::propagate::{effective_anchors, effective_anchors_of_layers};
 
 fn built_in() -> glyphcraft_glyphdata::GlyphData {
     glyphcraft_glyphdata::GlyphData::new().unwrap()
@@ -127,6 +127,38 @@ fn intermediate_layer_without_a_base_layer_there_reads_the_base_interpolated() {
     assert_anchors(&f, "Aalt", "Aalt-650", &[("top", 275.0, 712.5)]);
     // Halfway between the masters of a glyph with no intermediate layer.
     assert_anchors(&f, "acutealt", "acutealt-650", &[("_top", 100.0, 700.0), ("top", 100.0, 900.0)]);
+}
+
+/// A base with more layers than are read has another drawing at the location than its master layer: nothing is taken
+/// from it, and the failure is reported.
+#[test]
+fn an_intermediate_layer_does_not_take_the_master_layer_of_a_base_with_too_many_layers() {
+    let mut f = font();
+    let mut add = |count: usize| {
+        let mut g = f.glyph_mut("A").unwrap();
+        for i in 0..count {
+            let at = 501.0 + g.layers.len() as f64;
+            g.layers.push(brace(layer("light", 500.0, Some((25.0, 475.0)), &[("top", 260.0, 720.0)]), &format!("more {at} {i}"), at));
+        }
+        drop(g);
+        f.clone()
+    };
+    let width = |f: &Font, id: &str| f.glyph("Aalt").unwrap().layers.iter().find(|l| l.id == id).unwrap().width;
+    // The two masters, the layer at 500 and these are the most that are read.
+    let most = add(61);
+    assert!(effective_anchors(&most, "Aalt", "Aalt-650").is_ok());
+    assert!(width(&realign_glyphs(most, &built_in(), &["A".into()]).unwrap(), "Aalt-650") > 400.0);
+
+    let past = add(1);
+    let limit = |e: crate::ComponentsError| matches!(e, crate::ComponentsError::LimitExceeded { limit: 64, .. });
+    assert!(limit(effective_anchors(&past, "Aalt", "Aalt-650").unwrap_err()));
+    assert!(limit(align_layer(&past, &built_in(), "Aalt", "Aalt-650").unwrap_err()));
+    let found = effective_anchors_of_layers(&past, None, &[("Aalt", "Aalt-650")]);
+    assert!(found.anchors[0].is_empty() && found.failed.len() == 1, "{:?}", found.failed);
+    // A layer of the base at the very location needs no others, and the master layers follow as before.
+    assert_anchors(&past, "Aalt", "Aalt-500", &[("top", 260.0, 720.0)]);
+    let realigned = realign_glyphs(past, &built_in(), &["A".into()]).unwrap();
+    assert_eq!([width(&realigned, "Aalt-650"), width(&realigned, "light")], [1.0, 400.0]);
 }
 
 #[test]
