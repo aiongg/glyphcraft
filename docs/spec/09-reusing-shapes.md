@@ -750,7 +750,8 @@ Alignment and anchors
   `bottom` swaps under a negative vertical scale; left/right and entry/exit swap under a negative
   horizontal scale; a 180° rotation does both (`components.verticalFlipSwapsTopBottomAnchors`).
 - **Q-5** "As if typed". **Answered (ours, corpus):** each base at the sum of the advances before
-  it, no kerning, width the sum, shape order for right-to-left glyphs
+  it, width the sum, shape order for right-to-left glyphs. The reference app adds the kerning of each
+  pair (596 of 601 pairs in public sources); GlyphCraft leaves it out
   (`components.multipleBasesSetSideBySide`).
 - **Q-6** `exit` / `entry` against `#exit` / `#entry`. **Answered (oracle, ours):** only the `#`
   names connect components; both oracles copy `#` anchors into composites and their mark writers
@@ -764,10 +765,11 @@ Alignment and anchors
   base's width, the transform kept, a horizontal flip shifted to mirror the sidebearings
   (`components.autoAlignSingleComponent`).
 - **Q-9** Vertical placement of a base. **Answered (ours, corpus):** offset (0, 0) for the first
-  base, its scale, slant and rotation kept (`components.autoAlignBaseThenMarks`).
+  base, its scale, slant and rotation kept (`components.autoAlignBaseThenMarks`). One that is alone on
+  its layer keeps its height (AA-8).
 - **Q-10** Where alignment is stored. **Answered (format):** per component, as `alignment`: −1 off,
-  0 decided by the layer (AA-1, AA-2), 1 forced, 3 horizontal only. Enable stores 0, or 1 beside a
-  path or a component that stays placed by hand (ours,
+  0 decided by the layer (AA-1, AA-2, AA-9), 1 forced, 3 horizontal only. Enable stores 0, or 1 beside a
+  path or a component that stays placed by hand, and for one that 0 leaves in its place (ours,
   `component.enableAutomaticAlignment`). Corpus: 7,097 components with 1, 6,041 with −1, none with 3.
 - **Q-11** Positions after a path is added. **Answered (format, handbook):** they stay as stored;
   the file always holds placed positions (`components.pathOnLayerDisablesAutoAlign`).

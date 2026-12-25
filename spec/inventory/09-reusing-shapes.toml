@@ -1091,9 +1091,9 @@ milestone = "M6"
 summary = "Several base components in one composite are laid out next to each other the way the same glyphs would be when typed in sequence."
 ref = "Reusing Shapes › Components › Automatic Alignment › Multiple Base Components"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. The kerning between the bases counts in the reference app: in 596 of 601 pairs of letters and numbers with kerning, measured on about 60 public .glyphs sources, the second base stands at the advance plus the kerning of the master. GlyphCraft leaves the kerning out: it sets the bases at the sum of the advances, so an edit of a base takes the kerning out of a composite that has it."
 guesses = [
-  "Each base after the first is placed at the sum of the advance widths before it, with no kerning, and the composite's width is the sum of the bases' widths; right-to-left glyphs are laid out the same way, in shape order; the corpus alignment measure (M6 plan § 5) checks it on the sources' ligatures.",
+  "The composite's width is the sum of the bases' widths; right-to-left glyphs are laid out the same way, in shape order; the corpus alignment measure (M6 plan § 5) checks it on the sources' ligatures.",
 ]
 
 [[behavior]]
