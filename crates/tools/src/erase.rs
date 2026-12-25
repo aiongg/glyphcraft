@@ -1,30 +1,35 @@
 //! The Erase tool (`E`, sharing its toolbar button with Knife): its pointer is a circle or a square in font units
-//! ([`crate::ToolOptions::eraser`]), and it deletes the nodes it touches (`docs/spec/03a-edit-view-drawing.md` § 12).
+//! ([`crate::ToolOptions::eraser`]), and it takes away what it covers (`docs/spec/03a-edit-view-drawing.md` § 12).
 //!
 //! | Gesture | Runs |
 //! |---|---|
-//! | click, or drag over nodes | one `edit.delete` on the nodes the eraser touched, on release: a closed path stays closed and its segments are refitted |
-//! | `Alt`+click a segment or one of its handles | `path.deleteAndBreak` on that segment |
+//! | click | one `path.erase` with the area under the eraser |
+//! | drag | one `path.erase` with the area it passed over, on release; `Shift` makes the way horizontal or vertical |
+//! | `Escape` during a drag | nothing |
 //!
-//! The eraser looks different where a click takes something out. Locked glyphs, paths and points, and paths outside the
-//! path focus, are left alone.
+//! With paths selected only those change, else all paths of the side. The eraser looks different where it takes something
+//! out. Locked glyphs and paths, and paths outside the path focus, are left alone.
 
-use std::collections::BTreeSet;
 use std::f64::consts::TAU;
 
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{BezPath, PathEl, Point, Shape, flatten};
+use glyphcraft_pathops::{EraserTip, MAX_ERASER_WAY, eraser_step};
 use serde_json::{Value, json};
 
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
-use crate::hit::{Hit, hit_test};
 use crate::options::ToolOptions;
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
-use crate::scene::Scene;
 use crate::tool::{Context, Tool};
 
 /// Corners the circle is drawn with.
 const CIRCLE: usize = 48;
+/// Positions nearer than this many screen points to the last one kept are skipped.
+const MIN_STEP: f64 = 1.5;
+/// How closely the area follows the pointer, in screen points.
+const FOLLOWS: f64 = 1.0;
+/// How far a straight piece may lie from the curve it stands for when the eraser looks for what is under it, in font units.
+const FLAT: f64 = 0.25;
 
 /// The eraser's shape around a point.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,13 +44,17 @@ impl Rubber {
         Self { half: options.eraser / 2.0, square: options.eraser_square }
     }
 
+    fn tip(&self) -> EraserTip {
+        EraserTip { size: self.half * 2.0, square: self.square }
+    }
+
     /// Whether it touches `p` on its way from `a` to `b`.
     fn touches(&self, a: Point, b: Point, p: Point) -> bool {
         let way = b - a;
         if !self.square {
             let len2 = way.hypot2();
             let t = if len2 > 0.0 { ((p - a).dot(way) / len2).clamp(0.0, 1.0) } else { 0.0 };
-            return dist(a + way * t, p) <= self.half;
+            return dist(a + way * t, p) < self.half;
         }
         // The part of the way on which the square covers `p`, first across, then up.
         let mut on = (0.0_f64, 1.0_f64);
@@ -71,52 +80,121 @@ impl Rubber {
     }
 }
 
-/// The nodes `rubber` touches from `a` to `b` that may go, and where they are.
-fn touched(scene: &Scene, rubber: Rubber, a: Point, b: Point) -> Vec<((usize, usize), Point)> {
-    if scene.locked {
-        return Vec::new();
+/// The outlines the eraser may change.
+struct Under {
+    /// The shapes to name in the command; `None` for every path.
+    shapes: Option<Vec<usize>>,
+    closed: Vec<BezPath>,
+    /// The outlines in straight pieces, those of lines too.
+    pieces: Vec<(Point, Point)>,
+}
+
+impl Under {
+    fn of(cx: &Context<'_>) -> Self {
+        let mut out = Self { shapes: None, closed: Vec::new(), pieces: Vec::new() };
+        if cx.scene.locked {
+            return out;
+        }
+        let named = |shape: usize| cx.selection.shapes.contains(&shape) || cx.selection.points.iter().any(|(s, _)| *s == shape);
+        let chosen = cx.scene.paths().any(|(shape, _)| named(shape));
+        let mut shapes = Vec::new();
+        for (shape, path) in cx.scene.paths().filter(|(shape, path)| !path.info.locked && (!chosen || named(*shape))) {
+            let Ok(outline) = path.to_bez() else { continue };
+            shapes.push(shape);
+            let mut from = Point::ZERO;
+            let mut start = Point::ZERO;
+            flatten(&outline, FLAT, |el| {
+                let to = match el {
+                    PathEl::MoveTo(p) => {
+                        (from, start) = (p, p);
+                        return;
+                    }
+                    PathEl::LineTo(p) => p,
+                    _ => start,
+                };
+                out.pieces.push((from, to));
+                from = to;
+            });
+            if path.closed {
+                out.closed.push(outline);
+            }
+        }
+        out.shapes = (chosen || cx.scene.focus.is_some()).then_some(shapes);
+        out
     }
-    let paths = scene.paths().filter(|(_, path)| !path.info.locked);
-    let nodes = paths.flat_map(|(shape, path)| path.nodes.iter().enumerate().map(move |(node, n)| ((shape, node), n)));
-    nodes.filter(|(_, n)| n.on_curve() && !n.locked && rubber.touches(a, b, n.point())).map(|(at, n)| (at, n.point())).collect()
+
+    /// Whether `rubber` covers something at `at`: the inside of a shape, or a part of a line.
+    fn covered(&self, rubber: Rubber, at: Point) -> bool {
+        self.closed.iter().map(|path| path.winding(at)).sum::<i32>() != 0 || self.pieces.iter().any(|&(a, b)| rubber.touches(a, b, at))
+    }
+
+    /// Whether `rubber` covers something on its way from `a` to `b`.
+    fn covered_on(&self, rubber: Rubber, a: Point, b: Point) -> bool {
+        let looks = (dist(a, b) / rubber.half).ceil().clamp(1.0, 256.0) as u32;
+        (0..=looks).any(|i| self.covered(rubber, a.lerp(b, f64::from(i) / f64::from(looks))))
+    }
 }
 
 #[derive(Clone, Debug)]
 struct Press {
-    start: Point,
-    /// `Alt` was held: a segment goes, if the pointer stays.
-    segment: bool,
-    moved: bool,
-    nodes: BTreeSet<(usize, usize)>,
-    /// Where those nodes are.
-    marks: Vec<Point>,
+    /// The positions the pointer passed.
+    way: Vec<Point>,
+    /// The area of that way, piece by piece.
+    area: BezPath,
+    /// The end of the straight way while `Shift` is held.
+    straight: Option<Point>,
+    /// Whether something was under the eraser on the way.
+    covers: bool,
+}
+
+impl Press {
+    fn start(&self) -> Point {
+        self.way.first().copied().unwrap_or_default()
+    }
+
+    /// Goes on to `to`; with `straight` only the way from the start straight to there counts, across or up.
+    fn go(&mut self, cx: &Context<'_>, under: &Under, to: Point, straight: bool) -> Point {
+        let rubber = Rubber::of(cx.settings.options);
+        let from = self.way.last().copied().unwrap_or(to);
+        let far = dist(cx.view.to_screen(from), cx.view.to_screen(to)) >= MIN_STEP;
+        if far && self.way.len() < MAX_ERASER_WAY {
+            self.covers |= under.covered_on(rubber, from, to);
+            self.area.extend(eraser_step(from, to, rubber.tip()));
+            self.way.push(to);
+        }
+        let start = self.start();
+        let d = to - start;
+        self.straight = straight.then(|| if d.x.abs() >= d.y.abs() { Point::new(to.x, start.y) } else { Point::new(start.x, to.y) });
+        self.straight.unwrap_or(to)
+    }
+
+    fn erases(&self, cx: &Context<'_>, under: &Under) -> Option<Invocation> {
+        let rubber = Rubber::of(cx.settings.options);
+        let (way, covers) = match self.straight {
+            Some(end) => (vec![self.start(), end], under.covered_on(rubber, self.start(), end)),
+            None => (self.way.clone(), self.covers),
+        };
+        if !covers {
+            return None;
+        }
+        let mut params = cx.scene.target();
+        if let Some(shapes) = &under.shapes {
+            params.insert("shapes".into(), json!(shapes));
+        }
+        params.insert("way".into(), json!(way.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()));
+        params.insert("size".into(), json!(rubber.half * 2.0));
+        params.insert("square".into(), json!(rubber.square));
+        params.insert("tolerance".into(), json!(cx.view.units(FOLLOWS).clamp(0.05, 1000.0)));
+        Some(Invocation::new("path.erase", Value::Object(params)))
+    }
 }
 
 /// The Erase tool.
 #[derive(Clone, Debug, Default)]
 pub struct EraseTool {
     press: Option<Press>,
-    /// The eraser where the pointer is, and whether something is under it.
+    /// The eraser where it is, and whether something is under it.
     shown: Option<(Rubber, Point, bool)>,
-}
-
-impl EraseTool {
-    fn show(&mut self, cx: &Context<'_>, ev: &PointerEvent) {
-        let rubber = Rubber::of(cx.settings.options);
-        let on = if ev.mods.alt { segment_at(cx, ev.pos).is_some() } else { !touched(cx.scene, rubber, ev.pos, ev.pos).is_empty() };
-        self.shown = Some((rubber, ev.pos, on));
-    }
-
-    /// Takes in the nodes from where the eraser was to `to`.
-    fn sweep(&mut self, cx: &Context<'_>, to: Point) {
-        let from = self.shown.map_or(to, |(_, at, _)| at);
-        let Some(press) = self.press.as_mut().filter(|p| !p.segment) else { return };
-        for (node, at) in touched(cx.scene, Rubber::of(cx.settings.options), from, to) {
-            if press.nodes.insert(node) {
-                press.marks.push(at);
-            }
-        }
-    }
 }
 
 impl Tool for EraseTool {
@@ -128,23 +206,29 @@ impl Tool for EraseTool {
         if !finite(ev.pos) {
             return Output::default();
         }
-        let out = match ev.kind {
+        let (rubber, under) = (Rubber::of(cx.settings.options), Under::of(cx));
+        let mut at = ev.pos;
+        let mut out = Output::default();
+        match ev.kind {
             PointerKind::Down => {
-                self.press = Some(Press { start: ev.pos, segment: ev.mods.alt, moved: false, nodes: BTreeSet::new(), marks: Vec::new() });
-                self.shown = None;
-                self.sweep(cx, ev.pos);
-                Output::handled()
+                let area = eraser_step(at, at, rubber.tip());
+                self.press = Some(Press { way: vec![at], area, straight: None, covers: under.covered(rubber, at) });
+                out = Output::handled();
             }
             PointerKind::Drag | PointerKind::Up => {
-                self.sweep(cx, ev.pos);
-                let Some(press) = self.press.as_mut() else { return Output::default() };
-                press.moved |= dist(cx.view.to_screen(press.start), cx.view.to_screen(ev.pos)) >= cx.settings.drag_threshold;
-                let done = if ev.kind == PointerKind::Up { self.press.take() } else { None };
-                done.and_then(|press| press.erases(cx)).map_or_else(Output::handled, |invocation| Output::with(Action::Run { invocation }))
+                if let Some(press) = &mut self.press {
+                    at = press.go(cx, &under, ev.pos, ev.mods.shift);
+                    out = Output::handled();
+                }
+                if ev.kind == PointerKind::Up
+                    && let Some(invocation) = self.press.take().and_then(|press| press.erases(cx, &under))
+                {
+                    out = Output::with(Action::Run { invocation });
+                }
             }
-            PointerKind::Move | PointerKind::DoubleClick => Output::default(),
-        };
-        self.show(cx, ev);
+            PointerKind::Move | PointerKind::DoubleClick => {}
+        }
+        self.shown = Some((rubber, at, under.covered(rubber, at)));
         out
     }
 
@@ -167,137 +251,95 @@ impl Tool for EraseTool {
     }
 
     fn overlays(&self) -> Vec<Overlay> {
-        let marks = self.press.iter().flat_map(|p| &p.marks).map(|&at| Overlay::Marker { kind: OverlayKind::Erases, at });
-        let rubber = self.shown.map(|(rubber, at, on)| Overlay::Polygon {
-            kind: if on { OverlayKind::Erases } else { OverlayKind::Eraser },
-            points: rubber.outline(at),
+        let Some((rubber, at, on)) = self.shown else { return Vec::new() };
+        let area = self.press.as_ref().map(|press| match press.straight {
+            Some(end) => eraser_step(press.start(), end, rubber.tip()),
+            None => press.area.clone(),
         });
-        marks.chain(rubber).collect()
-    }
-}
-
-impl Press {
-    fn erases(&self, cx: &Context<'_>) -> Option<Invocation> {
-        let mut params = cx.scene.target();
-        if self.segment {
-            let (shape, end) = segment_at(cx, self.start).filter(|_| !self.moved)?;
-            params.insert("segments".into(), json!([[shape, end]]));
-            return Some(Invocation::new("path.deleteAndBreak", Value::Object(params)));
-        }
-        if self.nodes.is_empty() {
-            return None;
-        }
-        params.insert("points".into(), json!(self.nodes.iter().map(|&(s, n)| [s, n]).collect::<Vec<_>>()));
-        Some(Invocation::new("edit.delete", Value::Object(params)))
-    }
-}
-
-/// The segment at `pos` that may go, or the segment of the handle there, by its shape and the node that ends it.
-fn segment_at(cx: &Context<'_>, pos: Point) -> Option<(usize, usize)> {
-    match hit_test(cx.scene, &cx.view, pos, cx.settings.hit_tolerance).filter(|r| !r.locked)?.hit {
-        Hit::Segment { shape, node, .. } => Some((shape, node)),
-        // A contour of handles only has no segments, so there `find` gives nothing.
-        Hit::Handle { shape, node } => Some((shape, cx.scene.path(shape)?.segments().into_iter().find(|s| s.handles.contains(&node))?.end)),
-        _ => None,
+        let area = area.map(|path| Overlay::Area { kind: OverlayKind::Erases, path });
+        let ring = Overlay::Polygon { kind: if on { OverlayKind::Erases } else { OverlayKind::Eraser }, points: rubber.outline(at) };
+        area.into_iter().chain([ring]).collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use glyphcraft_model::{Anchor, Layer, Node, NodeKind, Path, Shape};
+    use glyphcraft_model::{Layer, Node, NodeKind, Path, Shape as Drawn};
 
     use super::*;
     use crate::{Modifiers, Scene, Selection, ToolSettings, View};
 
     const NONE: Modifiers = Modifiers::NONE;
-    const ALT: Modifiers = Modifiers::ALT;
+    const SHIFT: Modifiers = Modifiers::SHIFT;
 
-    fn node(x: f64, y: f64, kind: NodeKind) -> Node {
-        Node::new(x, y, kind)
-    }
-
-    /// Shape 0: a closed square of 100. Shape 1: the same, locked, 200 to the right. Shape 2: an open curve from
-    /// (400,0) through the handles (400,60) and (440,100) to (500,100), its second handle locked. Shape 3: a contour
-    /// of handles only. An anchor at (50,300).
+    /// Shape 0: a closed square of 100. Shape 1: the same, locked, 200 to the right. Shape 2: an open line from (400,0) to
+    /// (500,0).
     fn layer() -> Layer {
         let mut layer = Layer::new("m01", 600.0);
-        layer.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
+        layer.shapes.push(Drawn::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
         let mut locked = Path::rect(200.0, 0.0, 300.0, 100.0);
         locked.info.locked = true;
-        layer.shapes.push(Shape::Path(locked));
-        let mut second = node(440.0, 100.0, NodeKind::OffCurve);
-        second.locked = true;
-        layer.shapes.push(Shape::Path(Path::new(
-            false,
-            vec![node(400.0, 0.0, NodeKind::Line), node(400.0, 60.0, NodeKind::OffCurve), second, node(500.0, 100.0, NodeKind::Curve)],
-        )));
-        let ring = [(600.0, 0.0), (700.0, 0.0), (700.0, 100.0), (600.0, 100.0)];
-        layer.shapes.push(Shape::Path(Path::new(true, ring.iter().map(|&(x, y)| node(x, y, NodeKind::OffCurve)).collect())));
-        layer.anchors.push(Anchor::new("top", 50.0, 300.0));
+        layer.shapes.push(Drawn::Path(locked));
+        layer.shapes.push(Drawn::Path(Path::new(false, vec![Node::new(400.0, 0.0, NodeKind::Line), Node::new(500.0, 0.0, NodeKind::Line)])));
         layer
     }
 
-    /// The actions of a press at `from` and a release at `to`.
-    fn gesture(scene: &Scene<'_>, from: (f64, f64), to: (f64, f64), mods: Modifiers) -> Vec<Action> {
+    /// What a press at the first position, a drag over the others and a release at the last one run.
+    fn gesture(scene: &Scene<'_>, selection: &Selection, way: &[(f64, f64)], mods: Modifiers) -> Option<Value> {
         let mut tool = EraseTool::default();
-        let selection = Selection::new();
-        let cx = Context { scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
-        let mut out = tool.pointer(&cx, &PointerEvent::new(PointerKind::Down, from.0, from.1, mods));
+        let cx = Context { scene, view: View::default(), selection, settings: ToolSettings::default() };
+        let (first, last) = (way[0], way[way.len() - 1]);
+        let mut out = tool.pointer(&cx, &PointerEvent::new(PointerKind::Down, first.0, first.1, mods));
+        for at in &way[1..] {
+            out.extend(tool.pointer(&cx, &PointerEvent::new(PointerKind::Drag, at.0, at.1, mods)));
+        }
         assert!(out.actions.is_empty() && tool.busy(), "nothing goes before the release");
-        out.extend(tool.pointer(&cx, &PointerEvent::new(PointerKind::Up, to.0, to.1, mods)));
+        out.extend(tool.pointer(&cx, &PointerEvent::new(PointerKind::Up, last.0, last.1, mods)));
         assert!(out.handled && !tool.busy());
-        out.actions
-    }
-
-    fn runs(id: &str, params: Value) -> Vec<Action> {
-        vec![Action::Run { invocation: Invocation::new(id, params) }]
-    }
-
-    #[test]
-    fn a_click_deletes_the_nodes_it_touches_and_alt_click_a_segment() {
-        let layer = layer();
-        let scene = Scene::new("A", "m01", &layer);
-        let click = |x: f64, y: f64, mods: Modifiers| gesture(&scene, (x, y), (x, y), mods);
-        assert_eq!(click(101.0, 1.0, NONE), runs("edit.delete", json!({"glyph": "A", "layer": "m01", "points": [[0, 1]]})));
-        // The eraser is 40 wide.
-        assert_eq!(click(115.0, 0.0, NONE).len(), 1);
-        assert_eq!(click(125.0, 0.0, NONE), vec![]);
-        let across = gesture(&scene, (-30.0, 0.0), (130.0, 0.0), NONE);
-        assert_eq!(across, runs("edit.delete", json!({"glyph": "A", "layer": "m01", "points": [[0, 0], [0, 1]]})), "a drag takes what it passes");
-        let segment = |shape: usize, end: usize| runs("path.deleteAndBreak", json!({"glyph": "A", "layer": "m01", "segments": [[shape, end]]}));
-        assert_eq!(click(50.0, 0.0, ALT), segment(0, 1));
-        assert_eq!(click(0.0, 50.0, ALT), segment(0, 0), "the segment that closes the path");
-        assert_eq!(click(400.0, 60.0, ALT), segment(2, 3), "a handle stands for its segment");
+        match &out.actions[..] {
+            [] => None,
+            [Action::Run { invocation }] if invocation.id == "path.erase" => Some(invocation.params.clone()),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
-    fn what_a_click_leaves_alone() {
+    fn a_click_and_a_drag_erase_what_the_eraser_covers() {
         let layer = layer();
         let mut scene = Scene::new("A", "m01", &layer);
-        for (x, y, mods, why) in [
-            (50.0, 0.0, NONE, "a segment without Alt"),
-            (0.0, 0.0, ALT, "a node with Alt"),
-            (50.0, 300.0, NONE, "an anchor"),
-            (150.0, 500.0, NONE, "empty canvas"),
-            (150.0, 500.0, ALT, "empty canvas with Alt"),
-            (200.0, 0.0, NONE, "a node of a locked path"),
-            (250.0, 0.0, ALT, "a segment of a locked path"),
-            (400.0, 60.0, NONE, "a handle"),
-            (700.0, 0.0, ALT, "a handle without a segment"),
-        ] {
-            assert_eq!(gesture(&scene, (x, y), (x, y), mods), vec![], "{why}");
+        let none = Selection::new();
+        // The eraser is 40 wide.
+        let click = |scene: &Scene<'_>, x: f64, y: f64| gesture(scene, &none, &[(x, y)], NONE);
+        assert_eq!(
+            click(&scene, 115.0, 50.0),
+            Some(json!({"glyph": "A", "layer": "m01", "way": [[115.0, 50.0]], "size": 40.0, "square": false, "tolerance": 1.0}))
+        );
+        for (x, y, why) in [(50.0, 50.0, "inside a shape"), (450.0, 15.0, "over a line")] {
+            assert!(click(&scene, x, y).is_some(), "{why}");
         }
-        assert_eq!(gesture(&scene, (50.0, 0.0), (70.0, 0.0), ALT), vec![], "a drag with Alt");
+        for (x, y, why) in [(125.0, 50.0, "beside it"), (250.0, 50.0, "a locked path"), (450.0, 25.0, "beside a line")] {
+            assert_eq!(click(&scene, x, y), None, "{why}");
+        }
+        let across = gesture(&scene, &none, &[(-50.0, 50.0), (150.0, 52.0)], NONE).unwrap();
+        assert_eq!(across["way"], json!([[-50.0, 50.0], [150.0, 52.0]]), "a shape between two positions counts");
+        let level = gesture(&scene, &none, &[(-50.0, 50.0), (40.0, 90.0), (150.0, 80.0)], SHIFT).unwrap();
+        assert_eq!(level["way"], json!([[-50.0, 50.0], [150.0, 50.0]]));
 
+        // Only the selected path, when one is selected; outside the focus nothing.
+        let mut chosen = Selection::new();
+        chosen.points.insert((2, 0));
+        assert_eq!(gesture(&scene, &chosen, &[(50.0, 50.0)], NONE), None);
+        assert_eq!(gesture(&scene, &chosen, &[(50.0, 50.0), (450.0, 0.0)], NONE).unwrap()["shapes"], json!([2]));
         scene.focus = Some(vec![2]);
-        assert_eq!(gesture(&scene, (0.0, 0.0), (0.0, 0.0), NONE), vec![], "a path outside the focus");
-        assert_eq!(gesture(&scene, (400.0, 0.0), (400.0, 0.0), NONE).len(), 1, "a path in the focus");
+        assert_eq!(click(&scene, 50.0, 50.0), None);
+        assert_eq!(click(&scene, 400.0, 0.0).unwrap()["shapes"], json!([2]));
+        scene.focus = None;
         scene.locked = true;
-        assert_eq!(gesture(&scene, (400.0, 0.0), (400.0, 0.0), NONE), vec![], "a locked glyph");
+        assert_eq!(click(&scene, 50.0, 50.0), None, "a locked glyph");
     }
 
     #[test]
-    fn the_pointer_tells_whether_a_click_erases_and_escape_erases_nothing() {
+    fn the_pointer_and_the_area_show_what_goes_and_escape_erases_nothing() {
         let layer = layer();
         let scene = Scene::new("A", "m01", &layer);
         let selection = Selection::new();
@@ -305,12 +347,15 @@ mod tests {
         let cx =
             Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings { options, ..ToolSettings::default() } };
         let mut tool = EraseTool::default();
-        for (x, y, kind) in [(109.0, -9.0, OverlayKind::Erases), (111.0, 0.0, OverlayKind::Eraser), (209.0, 0.0, OverlayKind::Eraser)] {
+        for (x, y, kind) in [(109.0, -9.0, OverlayKind::Erases), (111.0, 0.0, OverlayKind::Eraser), (250.0, 50.0, OverlayKind::Eraser)] {
             tool.pointer(&cx, &PointerEvent::new(PointerKind::Move, x, y, NONE));
             let corners = [(-10.0, -10.0), (10.0, -10.0), (10.0, 10.0), (-10.0, 10.0)].map(|(dx, dy)| Point::new(x + dx, y + dy)).to_vec();
             assert_eq!(tool.overlays(), vec![Overlay::Polygon { kind, points: corners }]);
         }
         tool.pointer(&cx, &PointerEvent::new(PointerKind::Down, 0.0, 0.0, NONE));
+        tool.pointer(&cx, &PointerEvent::new(PointerKind::Drag, 50.0, 0.0, NONE));
+        let shown = tool.overlays();
+        assert!(matches!(&shown[0], Overlay::Area { path, .. } if path.bounding_box().x1 == 60.0), "{shown:?}");
         assert!(tool.key(&cx, &KeyEvent::press(Key::Escape, NONE)).handled);
         assert!(!tool.busy());
         assert!(tool.pointer(&cx, &PointerEvent::new(PointerKind::Up, 0.0, 0.0, NONE)).actions.is_empty());

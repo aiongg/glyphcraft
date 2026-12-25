@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::eye::Eye;
 use super::texts::{At, Offer, Own, RECORD, Stack, Text, follow, followed, joined};
 use crate::places::testing::{
-    chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, show, sides, steps, swipe, window,
+    chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, numbers, press, rect, show, sides, steps, swipe, type_into, window,
 };
 use crate::places::tokens::LIGHT;
 use crate::testing::TestApp;
@@ -1683,6 +1683,67 @@ fn the_bar_shows_the_node_the_next_click_adds() {
     go(&mut t, json!({"place": "edit", "tool": "rapid"}));
     assert_eq!(on(&mut t), ["Corner"], "it stays");
     assert_eq!(t.app.tools.options.rapid.held(glyphcraft_tools::Modifiers::CMD.with_alt()), glyphcraft_tools::rapid::RapidMode::Tangent);
+}
+
+/// Smoothing in the bar of the Pencil changes the line that was drawn, from the way of the hand, until its nodes are touched;
+/// the thickness there is that of the selected line.
+#[test]
+fn the_bar_of_the_pencil_changes_the_line_just_drawn() {
+    use glyphcraft_engine::model::Path;
+    let mut t = edit_of(with_text("n", 400.0));
+    key(&mut t, "n", json!({}));
+    assert_eq!(tool(&t), "pencil");
+    let had = shapes_of(&t, "n").len();
+    let line = |t: &TestApp| -> Path {
+        let all = shapes_of(t, "n");
+        assert_eq!(all.len(), had + 1);
+        let Some(Shape::Path(path)) = all.last() else { panic!("{all:?}") };
+        path.clone()
+    };
+    let count = |path: &Path| path.nodes.iter().filter(|n| n.on_curve()).count();
+    let way: Vec<egui::Pos2> = (0..=60u8)
+        .map(|i| {
+            let x = f64::from(i) * 8.0;
+            on_screen(&t, x, 300.0 + 90.0 * (x / 60.0).sin() + f64::from(i % 3) * 3.0)
+        })
+        .collect();
+    let button = |pos, pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let last = way[way.len() - 1];
+    t.frame_with(vec![Event::PointerMoved(way[0])]);
+    t.frame_with(vec![button(way[0], true)]);
+    for at in &way[1..] {
+        t.frame_with(vec![Event::PointerMoved(*at)]);
+    }
+    t.frame_with(vec![button(last, false)]);
+    t.frames(4);
+
+    let set = |t: &mut TestApp, name: &str, to: &str| {
+        let id = numbers(t, name).remove(0);
+        type_into(t, &id, to);
+    };
+    let before = steps(&t);
+    set(&mut t, "Smoothing", "0");
+    let close = line(&t);
+    set(&mut t, "Smoothing", "90");
+    let calm = line(&t);
+    assert!(count(&calm) < count(&close), "{} and {} nodes", count(&calm), count(&close));
+    assert_eq!((steps(&t), calm.nodes[0].point()), (before + 2, close.nodes[0].point()));
+    set(&mut t, "Smoothing", "0");
+    assert_eq!(line(&t).nodes, close.nodes, "from the way of the hand, not from the calm line");
+
+    set(&mut t, "Stroke thickness", "36");
+    let width = |t: &TestApp| line(t).info.attrs.stroke_width.clone();
+    assert_eq!(width(&t), Some(glyphcraft_engine::model::Dimension::Number(36.0)));
+    assert_eq!((line(&t).nodes, t.app.tools.options.pencil_stroke), (close.nodes.clone(), 36.0));
+
+    // A node that was moved ends it: the number is for the next line again.
+    let layer = t.app.session.font().unwrap().glyph("n").unwrap().layers[0].id.clone();
+    let move_one = json!({"glyph": "n", "layer": layer, "points": [[had, 0]], "dx": 5, "dy": 0});
+    t.ok("engine.execute", json!({"command": "selection.move", "params": move_one}));
+    t.frames(4);
+    let moved = line(&t);
+    set(&mut t, "Smoothing", "90");
+    assert_eq!((line(&t).nodes, t.app.tools.options.smoothing), (moved.nodes, 90.0));
 }
 
 /// The canvas that draws the held letter covers the paper: the others are painted on it, once.
