@@ -64,6 +64,7 @@ use crate::app::{GlyphCraftApp, Msg, Preview, ViewMsg};
 use crate::control::OWN;
 use crate::shell::line_work::LinesNow;
 use edit::asked::{LineRow, Wish};
+use edit::checks::noted::Noted;
 use edit::checks::repairs::{Pressed, Repairs};
 use edit::kern::groups::Regrouped;
 use follow::{Made, Then};
@@ -627,6 +628,7 @@ pub struct PlaceCx<'a> {
     /// The change that is open, by the slot that began it.
     change: &'a mut Option<Id>,
     repairs: &'a mut Repairs,
+    noted: &'a mut Noted,
     /// The open change ended without the place saying so.
     ended: bool,
     app: &'a mut GlyphCraftApp,
@@ -707,6 +709,11 @@ impl PlaceCx<'_> {
     /// The repairs that are under way.
     pub fn repairs(&self) -> &Repairs {
         self.repairs
+    }
+
+    /// Which glyphs Checks found something in.
+    pub fn noted(&mut self) -> &mut Noted {
+        self.noted
     }
 
     /// What an engine query says now. Commands that change something are refused: they go through [`PlaceCx::run`].

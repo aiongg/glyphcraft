@@ -1004,3 +1004,17 @@ fn the_steps_are_added_to_the_export_of_an_instance() {
     assert!(filter.starts_with("Transformations;LSB:+10;") && filter.ends_with("include:n,o;"), "{filter}");
     assert_eq!((width(&t, "n", 0), steps(&t)), (n, before + 1));
 }
+
+#[test]
+fn the_current_glyph_set_is_a_choice_of_glyphs() {
+    let mut t = started();
+    t.frames.screen(vec2(1440.0, 1600.0));
+    go(&mut t, json!({"place": "glyphs", "glyph": "n"}));
+    let row = called(&mut t, "Lowercase").first().expect("the set stands in Glyph Sets").0.clone();
+    click(&mut t, &row);
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    shows_panel(&mut t, true);
+    press(&mut t, "Glyphs");
+    pick_row(&mut t, "Current set");
+    assert!(control(&mut t, "Change 26 Glyphs").is_some());
+}

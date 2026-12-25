@@ -1677,3 +1677,27 @@ fn the_find_field_finds_words_of_notes() {
     t.frames(3);
     assert_eq!((called(&mut t, "o").len(), called(&mut t, "n").len()), (1, 0));
 }
+
+/// Choosing With issues has the font checked when nobody looked at it yet, and shows the glyphs with a fault.
+#[test]
+fn the_set_with_issues_has_the_font_checked_and_shows_the_glyphs_with_a_fault() {
+    let mut t = glyphs();
+    let opened = t.app.session.edit("an open path", |font| {
+        if let Some(Shape::Path(path)) = font.glyph_mut("o")?.layers.first_mut().and_then(|layer| layer.shapes.first_mut()) {
+            path.closed = false;
+        }
+        Ok(())
+    });
+    opened.unwrap();
+    t.frames(4);
+    press_row(&mut t, "With issues");
+    let in_grid = |t: &mut TestApp, name: &str| called(t, name).iter().any(|id| rect_of(t, id).left() > size::LEFT);
+    // The checks run on another thread.
+    let shown = (0..600).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        t.frames(2);
+        in_grid(&mut t, "o")
+    });
+    assert!(shown && !in_grid(&mut t, "n"));
+    assert_eq!(first(&mut t)["glyph"], json!("o"));
+}

@@ -128,6 +128,10 @@ craft::ui::words! {
         stale: "glyphcraftGlyphs.stale" = "Sidebearings out of date";
         /// Letters whose masters don't match: some styles can't be calculated.
         unmatched: "glyphcraftGlyphs.unmatched" = "Instances unavailable";
+        /// The set of the glyphs Checks found a fault in, and what stands over it while there is no answer.
+        issues: "glyphcraftGlyphs.issues" = "With issues";
+        checking: "glyphcraftGlyphs.checking" = "Checking…";
+        not_checked: "glyphcraftGlyphs.notChecked" = "Not checked";
         set_right: count "glyphcraftGlyphs.setRight" = "Update {n} Glyph" | "Update {n} Glyphs";
         set_right_tip: "glyphcraftGlyphs.setRightTip" = "Every side goes back to what it follows. A glyph can get wider or narrower with it.";
         tags: "glyphcraftGlyphs.tags" = "Tags";
@@ -296,6 +300,8 @@ pub struct Glyphs {
     held: Arc<str>,
     /// Font View's selection as last written or read.
     told: Vec<String>,
+    /// The font and the lay-out of the grid whose glyph set was last written to the window.
+    told_set: Option<(u64, u64)>,
     /// Font View was the showing tab in the last pass: when it no longer is, a command opened a letter.
     showed: bool,
     doc: Option<u64>,
@@ -364,6 +370,7 @@ impl Default for Glyphs {
             band: None,
             held: "".into(),
             told: Vec::new(),
+            told_set: None,
             showed: false,
             doc: None,
             seen: None,
@@ -488,6 +495,18 @@ impl Glyphs {
             app.tab(TabAct::Cells { anchor: real.last().cloned(), selected: real.clone() });
         }
         self.told = real;
+    }
+
+    /// Writes the glyph set that shows where Batch Edit reads it. A search only looks for something, so what it shows is no
+    /// set.
+    fn tell_set(&mut self, cx: &mut PlaceCx<'_>) {
+        let now = (cx.view.doc.id, self.grid.version());
+        if !self.show.find.trim().is_empty() || self.told_set.replace(now) == Some(now) {
+            return;
+        }
+        let every = self.show.set == Set::All && self.show.also.is_empty();
+        let names = (!every).then(|| self.grid.had());
+        cx.old_window().tab(TabAct::Set(names));
     }
 
     /// The chosen letters the font has; the one that is shown when none is chosen.
@@ -1077,6 +1096,7 @@ impl Glyphs {
             Set::Empty => words.empty.as_str().to_string(),
             Set::Stale => words.stale.as_str().to_string(),
             Set::Unmatched => words.unmatched.as_str().to_string(),
+            Set::Issues => words.issues.as_str().to_string(),
             Set::Language(key) => self.known.covers.iter().find(|c| c.key == *key).map_or_else(|| key.clone(), |c| c.called(t).into_owned()),
             Set::Ready(id) => self.known.sets_have.iter().find(|one| one.id == *id).map_or_else(|| id.clone(), |one| t.name(&one.name).into_owned()),
             Set::Own(path) => self.known.own.iter().find(|o| o.path == *path).map(|o| o.name.clone()).unwrap_or_default(),
@@ -1335,6 +1355,12 @@ impl Place for Glyphs {
             return;
         }
         self.learn(cx);
+        let waited = self.known.checking && self.known.issues.is_none();
+        self.known.check_issues(cx);
+        if waited && !self.known.checking && self.show.set == Set::Issues {
+            // The first answer came: the set is entered now ([`Glyphs::enter_set`]).
+            self.seen = Some(Showing::default());
+        }
         let dialog = crate::dialogs::windows::modal_open(ui.ctx());
         if std::mem::replace(&mut self.dialog, dialog) && !dialog {
             self.own_due = OWN_DUE;
@@ -1417,6 +1443,7 @@ impl Place for Glyphs {
             }
         }
         self.act(hits, cx, &words);
+        self.tell_set(cx);
         self.table.tend(&cx.view.doc.font);
         // With the pointer: Enter and Space on the paper that has the keyboard count as a click too.
         if canvas.clicked_by(PointerButton::Primary) {
