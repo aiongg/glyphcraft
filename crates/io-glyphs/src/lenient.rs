@@ -3,7 +3,7 @@
 //!
 //! | File | Reads as | Saves as |
 //! |---|---|---|
-//! | a metric of 9223372036854775808, the number the reference app stores for "no value" | a metric the master does not state (0 where other masters state it) | the same number, while the master's value is 0 |
+//! | a metric of 9223372036854775808, the number the reference app stores for "no value" | a metric the master does not state (0 where other masters state it) | the same number, while the master's value is 0, in the form of the version written ([`convert_unset`]) |
 //! | no masters | one master, with the id the glyphs' layers use | that master |
 //! | layers of one glyph with the same id | all but the first get an id of their own, and stay layers of their master | with their new ids |
 //! | a control character in a glyph name | the name without it, with a counter (`A.001`) where another glyph has that name; what refers to the glyph follows | the new name |
@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::{Family, Font, Layer, MAX_UNICODES, Master, MetricDef, MetricValue, Shape};
-use glyphcraft_plist::{Array, Num, Value};
+use glyphcraft_plist::{Array, Dict, Num, Number, Value};
 
 /// 2^63: the largest 64-bit integer plus one, as the format writes a metric without a value.
 const UNSET: f64 = 9_223_372_036_854_775_808.0;
@@ -72,6 +72,76 @@ pub(crate) fn keep_metric_ids(font: &mut Font) {
     for m in Arc::make_mut(&mut font.masters).iter_mut().filter(|m| kept(m)) {
         m.extra.insert(Family::Native, METRIC_IDS, ids.clone());
     }
+}
+
+/// Which of `metrics` version 2 holds under each of its master keys.
+fn keyed_places(metrics: &[MetricDef]) -> Vec<(&'static str, usize)> {
+    let place = |kind: &str| metrics.iter().position(|d| d.is_plain(kind));
+    crate::v2::keyed_metrics().filter_map(|(kind, key)| Some((key, place(kind)?))).collect()
+}
+
+/// Gives the masters' metrics without a value the form of format version `to`, for a document read
+/// from version 2 or going into it: version 2 states the number under the metric's own key, later
+/// versions in the item of `metricValues`. A metric set since has a value, and gets neither. Returns
+/// a line for each overshoot of such a metric, which version 2 can only write at a position.
+pub(crate) fn convert_unset(font: &mut Font, to: u32) -> Vec<String> {
+    let mut lost = Vec::new();
+    let unset = |m: &Master| {
+        let keyed = crate::v2::metric_keys().any(|key| m.extra.get(Family::Glyphs, key).is_some_and(is_unset));
+        if to == 2 { m.extra.get(Family::Native, METRIC_VALUES).is_some() } else { keyed }
+    };
+    if !font.masters.iter().any(unset) {
+        return lost;
+    }
+    let places = keyed_places(&font.metrics);
+    let ids = metric_ids(&font.metrics);
+    for m in Arc::make_mut(&mut font.masters).iter_mut().filter(|m| unset(m)) {
+        if to == 2 {
+            // The field still says what was read from the item.
+            let kept_item = |item: &Value, i: usize| crate::plain_metric_value(item).as_ref() == m.metric_values.get(i);
+            let kept: Vec<(&str, usize, Value)> = {
+                let items = unset_values(m, &ids);
+                let pos = |i: usize| {
+                    let item: &Value = items.get(ids.get(i)?.as_str())?;
+                    item.as_dict()?.get("pos").filter(|v| is_unset(v) && kept_item(item, i)).cloned()
+                };
+                places.iter().filter_map(|(key, i)| Some((*key, *i, pos(*i)?))).collect()
+            };
+            for (key, i, pos) in kept {
+                m.extra.insert(Family::Glyphs, key, pos);
+                if let Some(v) = m.metric_values.get_mut(i).filter(|v| v.over != 0.0) {
+                    v.over = 0.0;
+                    let kind = font.metrics.get(i).map(|d| d.kind.as_str()).unwrap_or_default();
+                    let name = if m.name.is_empty() { &m.id } else { &m.name };
+                    lost.push(format!("master `{name}`: the overshoot of the metric `{kind}`, which has no position"));
+                }
+            }
+            m.extra.remove(Family::Native, METRIC_VALUES);
+            m.extra.remove(Family::Native, METRIC_IDS);
+        } else {
+            let mut items = vec![Dict::new(); ids.len()];
+            for key in crate::v2::metric_keys() {
+                if !m.extra.get(Family::Glyphs, key).is_some_and(is_unset) {
+                    continue;
+                }
+                let Some(pos) = m.extra.remove(Family::Glyphs, key) else { continue };
+                // Without a place no master states the metric, and the document has none.
+                let Some((_, i)) = places.iter().find(|(k, _)| *k == key) else { continue };
+                let Some(value) = m.metric_values.get(*i).filter(|v| v.pos == 0.0) else { continue };
+                let Some(item) = items.get_mut(*i) else { continue };
+                if let Some(over) = Number::float(value.over).filter(|_| value.over != 0.0) {
+                    item.entries.push(("over".into(), Value::Number(over)));
+                }
+                item.entries.push(("pos".into(), pos));
+            }
+            let items = items.into_iter().map(Value::Dict).collect();
+            m.extra.insert(Family::Native, METRIC_VALUES, Value::Array(Array { items, ..Default::default() }));
+        }
+    }
+    if to != 2 {
+        keep_metric_ids(font);
+    }
+    lost
 }
 
 /// The path a shape kept as written makes when it is closed: `None` for a shape that states
