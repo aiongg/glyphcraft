@@ -479,6 +479,7 @@ font.master.duplicate
 font.master.remove
 font.master.reorder
 font.master.setIcon
+font.master.copyValues
 font.metrics.list
 font.metrics.add
 font.metrics.set
