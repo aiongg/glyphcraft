@@ -141,7 +141,12 @@ impl Weights {
 
     /// The held letter as one sees it here: in its word, while the word shows, and at the row that is selected in the lists.
     pub(super) fn as_seen(&mut self, cx: &mut PlaceCx<'_>) -> Seen {
-        let (layer, place) = if self.mode == Mode::Masters { (None, self.lists.selected(cx)) } else { self.selected_drawing(cx) };
+        let (layer, place) = if self.mode == Mode::Masters {
+            let listing = self.read_lists(cx);
+            (None, self.place_of_row(cx, &listing))
+        } else {
+            self.selected_drawing(cx)
+        };
         let mut seen = Seen { layer: layer.filter(|_| self.mode == Mode::Letter), place, ..Seen::letter(&cx.glyph) };
         if self.mode != Mode::Word || self.word(cx).get(self.at) != Some(&cx.glyph) {
             return seen;
