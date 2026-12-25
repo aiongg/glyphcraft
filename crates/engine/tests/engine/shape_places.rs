@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_engine::{EngineError, Session, work};
-use glyphcraft_model::attach::{CapHint, SegmentHint, cap_hint, fit_layer};
+use glyphcraft_model::attach::{Attachment, CapHint, SegmentHint, cap_hint, fit_layer};
 use glyphcraft_model::corner::{CornerAlignment, CornerHint, corner_hint};
 use glyphcraft_model::{Anchor, AxisRule, Component, Font, Glyph, Layer, MAX_LAYER_HINTS, Master, Node, NodeKind, Path, Shape};
 use glyphcraft_testkit::{snapshot, temp_dir};
@@ -520,7 +520,7 @@ fn a_new_shape_pushes_out_none_that_fitted() {
     // One whose glyph the font does not have is not there to be pushed out.
     let mut font = s.font().unwrap().clone();
     for layer in font.glyph_mut("one").unwrap().layers.iter_mut() {
-        layer.info.hints = (0..4).map(|node| SegmentHint::new("_segment.gone", 0, node).to_hint()).collect();
+        layer.info.hints = (0..4).map(|node| Attachment::Segment(SegmentHint::new("_segment.gone", 0, node)).to_hint()).collect();
     }
     let mut s = Session::new();
     s.add_document(font, None).unwrap();
