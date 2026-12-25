@@ -208,6 +208,12 @@ pub struct Control {
 }
 
 impl Control {
+    /// Counts `steps` of window input queued on `window`.
+    fn queue(&mut self, steps: usize, window: egui::ViewportId) {
+        self.queued += steps;
+        self.queued_in = Some(window);
+    }
+
     /// Answers requests from a listener on `127.0.0.1:port`, bound earlier; `ctx` is woken when one arrives.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn listen(&mut self, listener: std::net::TcpListener, ctx: &egui::Context) -> std::io::Result<std::net::SocketAddr> {

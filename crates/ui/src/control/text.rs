@@ -32,8 +32,9 @@ fn text(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
         }
     }
     if let Some(host) = app.control.window.clone().filter(craft::ui::runtime::windows::WindowHost::typing) {
-        host.inject_text(host.key_window(), text);
-        app.control.queued += 1;
+        let window = host.key_window();
+        host.inject_text(window, text);
+        app.control.queue(1, window);
         return Ok(json!({"field": true}));
     }
     // A dialog that waits for an answer holds the window: nothing behind it is typed into.
@@ -46,7 +47,7 @@ fn text(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
             && let Some(host) = app.control.window.clone()
         {
             host.inject_text(egui::ViewportId::ROOT, text);
-            app.control.queued += 1;
+            app.control.queue(1, egui::ViewportId::ROOT);
             return Ok(json!({"place": true}));
         }
         return Ok(json!({"typed": false}));
