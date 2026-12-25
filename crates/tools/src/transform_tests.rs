@@ -5,7 +5,7 @@ use glyphcraft_geom::{BezPath, Point, Rect};
 use glyphcraft_model::{Anchor, Component, Layer, Path, Shape};
 use serde_json::{Value, json};
 
-use crate::bbox::{Grab, Knob, selection_box, shown_box};
+use crate::bbox::{BoxPoint, FixedPoint, Grab, Knob, selection_box, shown_box};
 use crate::event::PointerKind::{Down, Drag, Up};
 use crate::rotate::RotateTool;
 use crate::scale::ScaleTool;
@@ -207,12 +207,12 @@ fn without_the_box_a_press_on_a_knob_is_an_ordinary_press() {
 }
 
 #[test]
-fn the_rotate_tool_turns_about_the_box_centre_or_the_placed_point() {
+fn the_rotate_tool_turns_about_a_point_of_the_box_or_the_placed_point() {
     let mut shell = Shell::new(square());
     let mut tool = RotateTool::default();
     shell.drag(&mut tool, (100.0, 50.0), (50.0, 100.0), NONE);
     assert_eq!(shell.begins(), vec!["Rotate".to_string()]);
-    assert_eq!(shell.last_preview().params, square_targets(json!({"angle": 90.0, "origin": [50.0, 50.0]})));
+    assert_eq!(shell.last_preview().params, square_targets(json!({"angle": 90.0, "origin": {"mode": "box", "boxPoint": "center"}})));
     assert_eq!(shell.actions.last(), Some(&Action::Commit));
 
     let mut shell = Shell::new(square());
@@ -222,14 +222,19 @@ fn the_rotate_tool_turns_about_the_box_centre_or_the_placed_point() {
         out.actions,
         vec![Action::Run { invocation: Invocation::new("transform.setOrigin", json!({"mode": "reference", "point": [10.0, 20.0]})) }]
     );
-    shell.settings.reference = Some(Point::new(10.0, 20.0));
+    shell.settings.origin = FixedPoint::At(Point::new(10.0, 20.0));
     shell.drag(&mut tool, (110.0, 20.0), (10.0, 120.0), NONE);
     assert_eq!(shell.last_preview().params, square_targets(json!({"angle": 90.0, "origin": [10.0, 20.0]})));
 
-    // Shift: quarter turns. Once the shell has no point, the box's centre is the origin again.
+    // The bottom left of the box: a press right of it, let go above it, is a quarter turn.
+    shell.settings.origin = FixedPoint::Box(BoxPoint::BottomLeft);
+    shell.drag(&mut tool, (80.0, 0.0), (0.0, 80.0), NONE);
+    assert_eq!(shell.last_preview().params, square_targets(json!({"angle": 90.0, "origin": {"mode": "box", "boxPoint": "bottomLeft"}})));
+
+    // Shift: quarter turns.
     let mut shell = Shell::new(square());
     shell.drag(&mut tool, (100.0, 50.0), (60.0, 100.0), Modifiers::SHIFT);
-    assert_eq!(shell.last_preview().params, square_targets(json!({"angle": 90.0, "origin": [50.0, 50.0]})));
+    assert_eq!(shell.last_preview().params, square_targets(json!({"angle": 90.0, "origin": {"mode": "box", "boxPoint": "center"}})));
 }
 
 #[test]
@@ -240,17 +245,20 @@ fn the_scale_tool_scales_about_the_origin_and_shift_keeps_proportions() {
     assert_eq!(shell.begins(), vec!["Scale".to_string()]);
     assert_eq!(
         shell.last_preview().params,
-        square_targets(json!({"x": 200.0, "y": 100.0, "origin": [50.0, 50.0]})),
+        square_targets(json!({"x": 200.0, "y": 100.0, "origin": {"mode": "box", "boxPoint": "center"}})),
         "the press is level with the origin: y keeps"
     );
     let mut shell = Shell::new(square());
     shell.drag(&mut tool, (100.0, 50.0), (150.0, 50.0), Modifiers::SHIFT);
-    assert_eq!(shell.last_preview().params, square_targets(json!({"x": 200.0, "y": 200.0, "origin": [50.0, 50.0]})));
+    assert_eq!(shell.last_preview().params, square_targets(json!({"x": 200.0, "y": 200.0, "origin": {"mode": "box", "boxPoint": "center"}})));
 
     // Nothing selected: the whole layer, about its box centre.
     let mut shell = Shell::new(Selection::new());
     shell.drag(&mut tool, (100.0, 100.0), (150.0, 150.0), NONE);
-    assert_eq!(shell.last_preview().params, json!({"glyph": "A", "layer": "m01", "x": 200.0, "y": 200.0, "origin": [50.0, 50.0]}));
+    assert_eq!(
+        shell.last_preview().params,
+        json!({"glyph": "A", "layer": "m01", "x": 200.0, "y": 200.0, "origin": {"mode": "box", "boxPoint": "center"}})
+    );
 }
 
 #[test]

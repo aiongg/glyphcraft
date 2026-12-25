@@ -3,7 +3,7 @@
 //!
 //! Every transformation is one affine map about an origin, applied by [`apply`]. The Palette
 //! buttons, the Transformations dialog, the bounding-box knobs and the Rotate and Scale tools all
-//! call these commands; a tool passes its reference point as `origin` and runs the command inside
+//! call these commands; a tool passes its fixed point as `origin` and runs the command inside
 //! an interaction, so a drag is one undo step.
 //!
 //! The Palette's mirror, scale, rotate and slant commands also take `image: true`, which adds the
@@ -23,6 +23,9 @@ use glyphcraft_model::{
 };
 use glyphcraft_pathops as po;
 use glyphcraft_spacing::{SIDEBEARING_RANGE, WIDTH_RANGE};
+use glyphcraft_tools::Scene;
+pub use glyphcraft_tools::bbox::BoxPoint;
+use glyphcraft_tools::bbox::FixedPoint;
 use serde_json::{Map, Value, json};
 
 use super::arrange::{Arrange, Edge, To};
@@ -279,55 +282,6 @@ pub fn specs() -> Vec<CommandSpec> {
 
 // ── Origins ─────────────────────────────────────────────────────────────────────────────────────
 
-/// One of the nine points of a selection's box.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BoxPoint {
-    TopLeft,
-    Top,
-    TopRight,
-    Left,
-    Center,
-    Right,
-    BottomLeft,
-    Bottom,
-    BottomRight,
-}
-
-impl BoxPoint {
-    const NAMES: [(&'static str, BoxPoint); 9] = [
-        ("topLeft", BoxPoint::TopLeft),
-        ("top", BoxPoint::Top),
-        ("topRight", BoxPoint::TopRight),
-        ("left", BoxPoint::Left),
-        ("center", BoxPoint::Center),
-        ("right", BoxPoint::Right),
-        ("bottomLeft", BoxPoint::BottomLeft),
-        ("bottom", BoxPoint::Bottom),
-        ("bottomRight", BoxPoint::BottomRight),
-    ];
-
-    pub fn parse(s: &str) -> Option<Self> {
-        Self::NAMES.iter().find(|(n, _)| *n == s).map(|(_, b)| *b)
-    }
-
-    /// The point in `r`. Centres are computed as the mean of the two edges, so a box mapped onto
-    /// itself (a mirror, a quarter turn) keeps the same centre to the last bit.
-    pub fn point_in(self, r: Rect) -> Point {
-        use BoxPoint::*;
-        let x = match self {
-            TopLeft | Left | BottomLeft => r.x0,
-            Top | Center | Bottom => (r.x0 + r.x1) / 2.0,
-            TopRight | Right | BottomRight => r.x1,
-        };
-        let y = match self {
-            BottomLeft | Bottom | BottomRight => r.y0,
-            Left | Center | Right => (r.y0 + r.y1) / 2.0,
-            TopLeft | Top | TopRight => r.y1,
-        };
-        Point::new(x, y)
-    }
-}
-
 /// A height taken from the master's metrics. The order is the export string's `Origin` code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MetricPoint {
@@ -397,7 +351,7 @@ pub enum Origin {
 }
 
 /// Reads `origin`; `default` when it is absent.
-fn parse_origin(p: &Params, default: Origin) -> Result<Origin> {
+pub(super) fn parse_origin(p: &Params, default: Origin) -> Result<Origin> {
     let Some(v) = p.get("origin") else { return Ok(default) };
     match v {
         Value::String(s) => MetricPoint::parse(s)
@@ -481,6 +435,29 @@ pub fn origin_point(origin: Origin, bounds: Option<Rect>, font: &Font, master: &
             Point::new(width / 2.0, (m.ascender + m.descender) / 2.0)
         }
     }
+}
+
+/// `origin` for the Rotate and Scale tools on the layer of `scene`: a point of the selection's box, or the place on the layer
+/// that a placed point, a metric or the center of the layer gives. A drag, the ring that marks its fixed point and the buttons
+/// share it in this way.
+pub fn fixed_point(origin: Origin, font: &Font, data: Option<&GlyphData>, scene: &Scene<'_>) -> FixedPoint {
+    match origin_for(origin, font, data, &scene.glyph) {
+        Origin::Box(point) => FixedPoint::Box(point),
+        Origin::Reference(at) => FixedPoint::At(at),
+        other => {
+            let layer = font.glyph(&scene.glyph).and_then(|g| g.layers.iter().find(|l| l.id == scene.layer_id));
+            let master = layer.and_then(|l| Some((l, font.master(&l.master).ok()?)));
+            master.map_or_else(FixedPoint::default, |(l, master)| FixedPoint::At(origin_point(other, None, font, master, l.width)))
+        }
+    }
+}
+
+/// [`fixed_point`] of an `origin` parameter, as the transform commands take it; the center of the selection's box when it
+/// cannot be read.
+pub fn tool_origin(origin: &Value, font: &Font, data: Option<&GlyphData>, scene: &Scene<'_>) -> FixedPoint {
+    let given = json!({"origin": origin});
+    let read = Params::new("transform.setOrigin", &given).and_then(|p| parse_origin(&p, Origin::Box(BoxPoint::Center)));
+    read.map_or_else(|_| FixedPoint::default(), |origin| fixed_point(origin, font, data, scene))
 }
 
 // ── What is transformed ────────────────────────────────────────────────────────────────────────

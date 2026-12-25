@@ -3,7 +3,7 @@
 //! | Gesture | Result |
 //! |---|---|
 //! | click | places the reference point and makes it the transformation origin (`transform.setOrigin`) |
-//! | drag | `transform.rotateCounterclockwise` of the selection about the reference point, or about the centre of the selection's box while none is placed; the angle is the pointer's turn about that point since the press |
+//! | drag | `transform.rotateCounterclockwise` of the selection about that origin: the placed point, a point of the selection's box (its center at first), a metric or the center of the layer; the angle is the pointer's turn about that point since the press |
 //! | `Shift` while dragging | the angle in steps of 90° |
 //! | `Escape` during a drag | cancel it |
 //!
