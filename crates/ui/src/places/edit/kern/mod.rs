@@ -168,7 +168,7 @@ craft::ui::words! {
         /// The undo step of a change to several pairs.
         kern_many: "glyphcraftEditKern.kernMany" = "Kern {count} pairs";
         /// Which pairs the tab Collisions shows, beside those that touch, and what it says without a held one.
-        near: "glyphcraftEditKern.near" = "Nearly touching";
+        near: "glyphcraftEditKern.near" = "Near";
         every: "glyphcraftEditKern.every" = "All";
         no_pair: "glyphcraftEditKern.noPair" = "No pair selected";
         update: "glyphcraftEditKern.update" = "Update";

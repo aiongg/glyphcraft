@@ -310,10 +310,10 @@ kind = "ui"
 params = "{component?: index, glyph?: name, in?: name, layer?: id, side?: foreground|background} → {glyph}"
 area = "components"
 milestone = "M6"
-summary = "Edits the glyph a component references. A letter goes into the Edit View text immediately left of the current glyph and becomes the glyph being edited; an accent, or a part with no place in text, opens where the component stands in Edit of the window with places."
+summary = "Edits the glyph a component references. A letter goes into the Edit View text immediately left of the current glyph and becomes the glyph being edited; an accent, or a part with no place in text, opens inside the letter in Edit of the window with places, where the component stands."
 ref = "Edit View › Measuring › Measuring with the Info box"
 status = "handbook"
-notes = "M6.10: a shell command; the Select tool's double-click on a component runs it with that component. `glyph` names the base glyph directly, else `component` is a shape index of the edited layer, else the one selected component is used; the base glyph goes in just before the edited glyph and becomes the edited glyph. CANVAS.2: in Edit of the window with places a mark that is not Spacing Combining, or a glyph that is neither exported nor encoded, opens over the letter that has it, where the component stands (`crates/ui/src/places/edit/part.rs`); a component scaled to nothing or in the background opens its base in the text; `in`, `layer` and `side` name that letter, its layer and which drawing of it, else they are the edited ones. Every way in runs this command: double click, Info box, Properties, Layers and Search. What opens in place has the letter's name in `placed` of `ui.inspect`."
+notes = "M6.10: a shell command; the Select tool's double-click on a component runs it with that component. `glyph` names the base glyph directly, else `component` is a shape index of the edited layer, else the one selected component is used; the base glyph goes in just before the edited glyph and becomes the edited glyph. CANVAS.2: in Edit of the window with places a mark that is not Spacing Combining, or a glyph that is neither exported nor encoded, opens over the letter that has it, where the component stands (`crates/ui/src/places/edit/part.rs`); one that is scaled to nothing opens alone where it is, as its base is drawn; one in the background opens its base in the text; `in`, `layer` and `side` name that letter, its layer and which drawing of it, else they are the edited ones. Every way in runs this command: double click, Info box, Properties, Layers and Search. What opens inside the letter has the letter's name in `placed` of `ui.inspect`."
 guesses = [
   "No source says that the reference app edits an accent inside the letter; there the base glyph always joins the text. Opening it in place is our difference, for marks and for glyphs that are neither exported nor encoded.",
   "A spacing accent such as acute opens in place like a nonspacing one, since older fonts build é with it. Only a mark of the subcategory Spacing Combining, which has a width of its own in the text, opens as a letter.",
@@ -2201,6 +2201,7 @@ shortcut = ""
 group = "annotation"
 gestures = [
   "click: add a new text note at the pointer",
+  "drag: add a note as wide as the drag",
   "double-click a note: edit its text",
   "drag the handle on the right: change the width of the text box",
 ]
@@ -2209,9 +2210,10 @@ milestone = "M3"
 summary = "Sub-tool that places text notes on the layer. A note can hold several lines and wraps to the box width."
 ref = "Edit View › Annotating › Annotation Text"
 status = "handbook"
-notes = "Built in M3.16 (our geometry): the position is the box's top-left corner and the handle its top-right corner; the text wraps to the box width. A click adds the note and opens a multi-line field at its box; a double-click on a text note with any annotation sub-tool opens the same field (M3.22). Return adds a line; Cmd+Return or a click outside commits through `annotation.update`; Escape cancels. Adding and typing a new note are one undo step."
+notes = "Built in M3.16 (our geometry): the position is the box's top-left corner and the handle its top-right corner; the text wraps to the box width. A click adds a note 160 points wide on screen, kept between a fifth of the em and one em; a drag of at least 96 points gives its own width, a shorter one counts as a click. The text keeps its size on screen, so a box is never drawn narrower than 96 points at any zoom, and one without a stored width 160 points; the file keeps its value. The note's field is as wide as its box, within the canvas. A click opens a multi-line field at the box; a double-click on a text note with any annotation sub-tool opens the same field (M3.22). Return adds a line; Cmd+Return or a click outside commits through `annotation.update`; Escape cancels. Adding and typing a new note are one undo step."
 guesses = [
   "Cmd+Return and a click outside commit the typed text and Escape cancels; watching the reference app type a note would settle the keys.",
+  "A click makes a note 160 points wide on screen, between a fifth of the em and one em; a drag sets the width, and no note is drawn narrower than 96 points; the handbook gives no sizes.",
   "A new note left empty, or cancelled with Escape, is removed; checking whether the reference app keeps an empty note would settle it.",
   "A new note is undone and added again with its text when it is committed, so the add and the typing are one undo step; how the reference app records them is not documented.",
 ]
@@ -2285,11 +2287,11 @@ kind = "engine"
 params = "{glyph: name, layer?: id, side?: foreground|background, type: text|arrow|circle|plus|minus, position: [x, y], text?: string, width?: number, angle?: degrees, diameter?: number} → {glyph, layer, annotation: index, selection: {glyph, layer, annotations: [index]}}"
 area = "drawing"
 milestone = "M3"
-summary = "Adds one annotation of the given type to a layer. Width applies to text notes, angle to arrows and diameter to circles; a value given for another type is an error. The handbook gives no defaults; ours are a text box 200 units wide, an arrow at 45° and a circle 100 units across. Positions are not rounded to the grid."
+summary = "Adds one annotation of the given type to a layer. Width applies to text notes, angle to arrows and diameter to circles; a value given for another type is an error. The handbook gives no defaults; ours are a text box a fifth of the units per em wide (the Text Annotation tool gives a width that suits the zoom), an arrow at 45° and a circle 100 units across. Positions are not rounded to the grid."
 ref = "Edit View › Annotating"
 status = "inferred"
 guesses = [
-  "New annotations get a text box 200 units wide, an arrow at 45° and a circle 100 units across; the handbook gives no defaults (03b question 11).",
+  "New annotations get a text box a fifth of the units per em wide, an arrow at 45° and a circle 100 units across; the handbook gives no defaults (03b question 11).",
 ]
 
 [[command]]

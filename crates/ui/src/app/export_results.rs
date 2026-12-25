@@ -424,6 +424,7 @@ fn reveal(app: &mut GlyphCraftApp, at: usize) -> Result<(), String> {
             };
             run(app, "font.info", json!({ "tab": "features" }))?;
             run(app, "font.info.features.select", json!({ "entries": [caret.0.params()] }))?;
+            app.view.font_info.features.went = Some((doc, caret.0.clone()));
             app.view.font_info.features.caret = Some(caret);
             Ok(())
         }

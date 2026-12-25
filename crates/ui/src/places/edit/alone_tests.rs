@@ -81,7 +81,7 @@ fn beside(t: &TestApp) -> Pos2 {
 }
 
 /// Presses a glyph in the panel Glyphs. The row over the canvas has the same names.
-fn pick(t: &mut TestApp, name: &str) {
+pub(super) fn pick(t: &mut TestApp, name: &str) {
     let paper = t.app.view.canvas.rect;
     let all = t.ok("ui.elements", json!({"prefix": name}));
     let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap_or(f64::NAN) as f32;

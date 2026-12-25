@@ -2,7 +2,8 @@
 //!
 //! The changes come from comparing the same two fonts, so their indices point into A and B as
 //! they are. Parts are applied in an order that keeps the font consistent: axes (moving the
-//! master and instance locations with them), masters, instances, Font Info, glyphs, kerning,
+//! master and instance locations with them), masters, instances, Font Info, glyphs, kerning
+//! (then what is left under the old name of a renamed glyph follows it, [`follow_renames`]),
 //! features; the layers and kerning of removed masters go last, and then the glyphs that would have
 //! two sources at one place are settled ([`settle_places`]) and the styles of a family that got another
 //! name stay together ([`StyleLinks::follow_merge`]). The caller checks that the result is a
@@ -12,13 +13,16 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_hinting::Source;
-use glyphcraft_model::{Axis, AxisId, Font, Glyph, GlyphTable, Instance, KernWrite, Master, MetricId, NumberId, PerAxis, Renamed, Shape, StemId};
+use glyphcraft_model::{
+    Axis, AxisId, Font, Glyph, GlyphTable, Instance, KernWrite, Master, MetricId, NumberId, PerAxis, Renamed, Shape, StemId, side_group,
+    with_renamed_references,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::super::kerning_group_edits::{Along, Version, keep_all_own_values};
-use super::compare::{Change, Diff, Dir, List, Place, glyph_at, map_glyph, mapped_context, to_json};
+use super::compare::{Change, Diff, Dir, List, Place, glyph_at, kern_pairs, map_glyph, mapped_context, to_json};
 use crate::cmd::merged_layers::settle_places;
 use crate::cmd::style_links::StyleLinks;
 use crate::{EngineError, Result};
@@ -122,6 +126,7 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
 
     glyphs(&mut font, b, diff, chosen)?;
     kerning(&mut font, b, diff, chosen)?;
+    follow_renames(&mut font, b, diff, &renamed(a, b, chosen));
 
     let sel = of(List::Prefixes);
     if !sel.is_empty() {
@@ -450,6 +455,45 @@ fn kerning(font: &mut Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result
         }
     }
     Ok(())
+}
+
+/// Gives what still has the old name of a glyph in `renames` the new one: the kerning pairs, and what other glyphs use of it.
+/// The changes that do so are changes of their own, which may not have been compared or chosen. What `b` has under the old
+/// name too stays, so that all changes together make `b`; a pair that is there under the new name stays as it is.
+fn follow_renames(font: &mut Font, b: &Font, diff: &Diff, renames: &[Renamed]) {
+    if renames.is_empty() {
+        return;
+    }
+    let names: HashMap<&str, &str> = renames.iter().map(|r| (r.from.as_str(), r.to.as_str())).collect();
+    let used_there = |name: &str| b.glyph(name).is_some_and(|g| with_renamed_references(g, &names).is_some());
+    let followed: Vec<Glyph> = font.glyphs.iter().filter_map(|g| with_renamed_references(g, &names)).filter(|g| !used_there(&g.name)).collect();
+    for glyph in followed {
+        let name = glyph.name.clone();
+        if let Ok(mut g) = font.glyph_mut(&name) {
+            *g = glyph;
+        }
+    }
+    let new_side = |side: &str| if side_group(side).is_some() { None } else { names.get(side).copied() };
+    for dir in Dir::ALL {
+        let here = kern_pairs(dir.table(&font.kerning), None);
+        let there = kern_pairs(dir.table(&b.kerning), Some(&diff.masters));
+        let mut writes: Vec<KernWrite<'_>> = Vec::new();
+        for (pair, value) in here.iter().filter(|(pair, _)| !there.contains_key(*pair)) {
+            let (master, first, second) = pair;
+            let (to_first, to_second) = (new_side(first), new_side(second));
+            if to_first.is_none() && to_second.is_none() {
+                continue;
+            }
+            writes.push(KernWrite { master, first, second, value: None });
+            let (first, second) = (to_first.unwrap_or(first), to_second.unwrap_or(second));
+            if !here.contains_key(&(master.clone(), first.to_string(), second.to_string())) {
+                writes.push(KernWrite { master, first, second, value: Some(*value) });
+            }
+        }
+        if !writes.is_empty() {
+            dir.table_mut(Arc::make_mut(&mut font.kerning)).apply(writes);
+        }
+    }
 }
 
 /// Drops the layers and kerning of masters that were removed.

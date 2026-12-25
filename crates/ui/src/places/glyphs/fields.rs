@@ -9,7 +9,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph};
-use glyphcraft_spacing::{Field, derives_metrics_with, effective_key, glyph_metric};
+use glyphcraft_spacing::{Field, Scope, derives_metrics_with, effective_key, glyph_metric};
 use serde_json::{Value, json};
 
 use super::pane::KindOf;
@@ -225,13 +225,21 @@ fn number_steps(from: &Start, weight: &Weight, names: &[Arc<str>], field: Field,
     let set = |name: &str, master: &str, value: f64| set_step(field, &[name.to_string()], master, json!((value * 100.0).round() / 100.0));
     let mut steps = Vec::new();
     if field != Field::Width {
-        movers.iter().for_each(|name| links::free_width(font, all, name, &mut steps));
+        movers.iter().for_each(|name| links::free_width(font, all, &links::sources(font, weight, name), name, &mut steps));
     }
     for name in &movers {
         let Some(glyph) = font.glyph(name) else { continue };
-        let own = links::sources(font, weight, name);
-        let own = |id: &str| own.iter().any(|one| one == id);
-        if !glyph.layers.iter().any(|l| own(&l.id) && effective_key(glyph, l, field).is_some()) {
+        let there = links::sources(font, weight, name);
+        let own = |id: &str| there.iter().any(|one| one == id);
+        let keys: Vec<Scope> =
+            glyph.layers.iter().filter(|l| own(&l.id)).filter_map(|l| effective_key(glyph, l, field).map(|(scope, _)| scope)).collect();
+        if keys.is_empty() {
+            continue;
+        }
+        // Keys of these drawings alone are no link of the other weights.
+        if keys.iter().all(|scope| *scope == Scope::Local) {
+            let there: Vec<&str> = there.iter().map(String::as_str).collect();
+            links::free_in(font, all, name, field, &there, &mut steps);
             continue;
         }
         for master in links::writable(font, all, name).into_iter().filter(|id| !own(id)) {
@@ -269,7 +277,8 @@ fn number_steps(from: &Start, weight: &Weight, names: &[Arc<str>], field: Field,
 }
 
 /// Sets a side of the letters, or their width with [`Field::Width`], to what was typed: a number or a sum at the held
-/// weight, `= n` or `= n * 1.2` to follow a letter, or any other key the engine reads, kept at every weight.
+/// weight, `= n` or `= n * 1.2` to follow a letter, or any other key the engine reads, kept at every weight. A
+/// key with two signs, `== n`, is kept at the held weight alone.
 pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
     let doc = Rc::clone(&cx.view.doc);
     let font = &doc.font;
@@ -296,10 +305,10 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
         free.retain(|name| !all.loops(name, (field != Field::Width).then_some(side), to));
         if !free.is_empty() {
             cx.edit(if field == Field::Width {
-                links::hold_width(font, all, &free, &key, &label)
+                links::hold_width(font, all, &weight, &free, &key, &label)
             } else {
                 let sides: Vec<Edge> = free.into_iter().map(|name| (name, side)).collect();
-                links::hold(font, all, &sides, &key, &label)
+                links::hold(font, all, &weight, &sides, &key, &label)
             });
             cx.say(fill(words.follows.as_str(), "letter", &doc.show(&to.0)));
             return;
@@ -321,7 +330,8 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
     }
     // The engine reads any other key, and keeps a difference as it is typed.
     let sum: String = text.split_whitespace().collect();
-    let masters: Vec<&str> = font.masters.iter().map(|m| m.id.as_str()).collect();
+    let here = links::of_one_weight(&sum).then_some(&weight);
+    let masters: Vec<&str> = if here.is_some() { Vec::new() } else { font.masters.iter().map(|m| m.id.as_str()).collect() };
     let mut steps = Vec::new();
     for master in &masters {
         let there: Vec<Arc<str>> = names.iter().filter(|n| font.glyph(n).is_some_and(|g| g.layer(master).is_some())).cloned().collect();
@@ -329,15 +339,16 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
             steps.push(set_step(field, &strings(&there), master, json!(sum)));
         }
     }
-    // Then the intermediate layers, each the drawing of one letter.
+    // Then the intermediate layers, each the drawing of one letter, or the drawings of the held weight.
     for name in names {
-        for id in links::keyable(font, all, name, field, &sum).into_iter().filter(|id| !masters.contains(id)) {
+        for id in links::held_by(font, all, here, name, field, &sum).into_iter().filter(|id| !masters.contains(id)) {
             steps.push(set_step(field, &[name.to_string()], id, json!(sum)));
         }
     }
-    let mut on: Vec<&str> = names.iter().flat_map(|name| links::reached_anywhere(font, all, name)).collect();
+    let mut on: Vec<String> = names.iter().flat_map(|name| links::brought(font, all, here, name)).collect();
     on.sort_unstable();
     on.dedup();
+    let on: Vec<&str> = on.iter().map(String::as_str).collect();
     followers(font, all, names, side, &on, &mut steps);
     if !steps.is_empty() {
         cx.edit(batch(&label, &steps));

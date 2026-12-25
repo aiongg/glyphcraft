@@ -384,7 +384,11 @@ fn values(ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, hung: &Hung, still: bo
             ran = true;
             cx.run(hung.sort.scale, everywhere(hand, of(json!({ "flip": "horizontal" }))));
         }
-        Some(RowTurn::Icon("open") | RowTurn::Open) if hung.exists => cx.hold(glyph),
+        Some(RowTurn::Icon("open") | RowTurn::Open) if hung.exists => {
+            if let Some(hint) = hung.hints.first() {
+                cx.run("cornerComponent.editGlyph", hand.own(&json!({ "corner": hint })));
+            }
+        }
         _ => {}
     }
     let ([left, right], _) = pair(ui);

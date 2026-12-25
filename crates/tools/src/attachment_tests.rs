@@ -8,7 +8,7 @@ use glyphcraft_model::corner::{CornerHint, CornerTarget};
 use glyphcraft_model::{Anchor, Font, Node, NodeKind, Path, Shape};
 
 use crate::attachment::{AttachmentKind, copied_kind, selected, selected_corners};
-use crate::event::PointerKind::{Down, Drag, Up};
+use crate::event::PointerKind::{DoubleClick, Down, Drag, Up};
 use crate::select::SelectTool;
 use crate::*;
 
@@ -204,6 +204,26 @@ fn point_on(scene: &Scene, hint: usize) -> Point {
         .flat_map(|seg| [0.25, 0.5, 0.75].map(|t| seg.eval(t)))
         .find(|&p| hit_test_with_corners(scene, &view, p, 6.0).map(|h| h.hit) == Some(Hit::Attachment { hint }))
         .unwrap_or_else(|| panic!("no point of attachment {hint}'s outline hits it"))
+}
+
+/// A double click on an attachment edits its glyph, with the command of its kind; with `Shift` it edits nothing.
+#[test]
+fn a_double_click_on_an_attachment_edits_its_glyph() {
+    let (corners, others) = (corner_font(), attachment_font());
+    let rows = [
+        (&corners, 1, "cornerComponent.editGlyph", serde_json::json!({"corner": 1})),
+        (&others, 0, "cornerComponent.editGlyph", serde_json::json!({"corner": 0})),
+        (&others, 1, "segmentComponent.editGlyph", serde_json::json!({"segmentComponent": 1})),
+        (&others, 2, "brush.editGlyph", serde_json::json!({"brush": 2})),
+    ];
+    for (font, hint, id, params) in rows {
+        let scene = Scene::from_font(font, "A", None).unwrap();
+        let at = point_on(&scene, hint);
+        let mut selection = Selection::new();
+        let actions = gesture(&mut SelectTool::default(), &scene, &mut selection, &[(DoubleClick, at)], Modifiers::NONE);
+        assert_eq!(actions, [Action::Run { invocation: Invocation::new(id, params) }]);
+        assert!(gesture(&mut SelectTool::default(), &scene, &mut selection, &[(DoubleClick, at)], Modifiers::SHIFT).is_empty(), "{id}");
+    }
 }
 
 /// Caps, segment components and brushes are marked and selected as corners are: a click on the

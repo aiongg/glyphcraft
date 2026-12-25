@@ -177,6 +177,53 @@ fn feature_code_notes_and_stylistic_set_names_are_set() {
 }
 
 #[test]
+fn character_variant_names_are_set_and_kept_by_update() {
+    let mut s = Session::with_document();
+    for name in ["a", "a.cv01"] {
+        run(&mut s, "glyph.addGlyphs", json!({"text": name}));
+    }
+    run(&mut s, "font.features.addFeature", json!({"tag": "cv01", "automatic": true}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01"}));
+
+    run(&mut s, "font.features.setVariantName", json!({"tag": "cv01", "field": "name", "name": "Round a"}));
+    run(&mut s, "font.features.setVariantName", json!({"tag": "cv01", "field": "name", "language": "DEU", "name": "Rundes a"}));
+    run(&mut s, "font.features.setVariantName", json!({"tag": "cv01", "field": "sample", "name": "banana"}));
+    let r = run(&mut s, "font.features.setVariantName", json!({"tag": "cv01", "field": "form", "form": 1, "name": "Round"}));
+    let wanted = json!({
+        "name": [{"language": "dflt", "name": "Round a"}, {"language": "DEU", "name": "Rundes a"}],
+        "sample": [{"language": "dflt", "name": "banana"}],
+        "forms": [[{"language": "dflt", "name": "Round"}]],
+    });
+    assert_eq!(r["variantNames"], wanted);
+
+    run(&mut s, "font.features.update", json!({}));
+    let got = run(&mut s, "font.features.get", json!({"kind": "feature", "name": "cv01"}));
+    assert_eq!(got["variantNames"], wanted, "Update keeps the names");
+    assert!(got["code"].as_str().unwrap().contains("sub a by a.cv01;"));
+    run(&mut s, "font.features.updateEntry", json!({"kind": "feature", "name": "cv01"}));
+    assert_eq!(run(&mut s, "font.features.get", json!({"kind": "feature", "name": "cv01"}))["code"], got["code"]);
+
+    refused(&mut s, "font.features.setVariantName", json!({"tag": "ss01", "field": "name", "name": "x"}), "only character variants");
+    refused(&mut s, "font.features.setVariantName", json!({"tag": "cv01", "field": "form", "name": "x"}), "`form` is required");
+    refused(&mut s, "font.features.setVariantName", json!({"tag": "cv01", "field": "name", "language": "Klingon", "name": "x"}), "language tag");
+
+    run(&mut s, "font.features.setVariantName", json!({"tag": "cv01", "field": "name", "language": "DEU", "name": ""}));
+    let got = run(&mut s, "font.features.get", json!({"kind": "feature", "name": "cv01"}));
+    assert_eq!(got["variantNames"]["name"], json!([{"language": "dflt", "name": "Round a"}]));
+}
+
+#[test]
+fn an_added_slashed_zero_gets_its_feature() {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addGlyphs", json!({"text": "zero"}));
+    let r = run(&mut s, "glyph.addGlyphs", json!({"text": "zero.zero", "ligatures": true}));
+    assert_eq!(r.get("warnings"), None, "{r}");
+    let entry = run(&mut s, "font.features.get", json!({"kind": "feature", "name": "zero"}));
+    assert_eq!(entry["automatic"], true);
+    assert_eq!(entry["code"].as_str().unwrap().trim(), "sub zero by zero.zero;");
+}
+
+#[test]
 fn feature_registry_queries_find_tags_and_their_specification() {
     let mut s = Session::with_document();
     let found = run(&mut s, "font.features.listAvailable", json!({"query": "small cap"}));

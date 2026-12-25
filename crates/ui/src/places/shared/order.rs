@@ -436,6 +436,24 @@ impl Order {
         Found { letters, of: Some(of), built, beside }
     }
 
+    /// The letters whose note in `font` has every word of `text`, in list order. One character finds none: it means its
+    /// letter.
+    pub fn noted(&self, font: &Font, text: &str) -> Vec<usize> {
+        let text = text.trim().to_lowercase();
+        if text.chars().nth(1).is_none() {
+            return Vec::new();
+        }
+        let has = |e: &Entry| {
+            let note = font.glyph(&e.name).map_or("", |g| g.info.note.as_str());
+            if note.is_empty() {
+                return false;
+            }
+            let note = note.to_lowercase();
+            text.split_whitespace().all(|word| note.contains(word))
+        };
+        self.entries.iter().enumerate().filter(|(_, e)| has(e)).map(|(at, _)| at).collect()
+    }
+
     /// The letters `text` means with how well each fits, best first.
     fn ranked(&self, text: &str) -> Vec<(u8, usize)> {
         let text = text.trim();

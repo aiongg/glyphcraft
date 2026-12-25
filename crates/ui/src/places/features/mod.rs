@@ -245,8 +245,8 @@ impl FeaturesPlace {
     }
 
     /// Chooses the first feature of the list while nothing is chosen; compiles once, so that errors show.
-    /// Later changes are compiled by themselves (`shell/feature_work.rs`).
-    fn attend(&mut self, model: &FeaturesModel, cx: &mut PlaceCx<'_>) {
+    /// Later changes are compiled by themselves (`shell/feature_work.rs`). `asked`: an entry was asked for in this pass.
+    fn attend(&mut self, model: &FeaturesModel, asked: bool, cx: &mut PlaceCx<'_>) {
         let doc = cx.view.doc.id;
         // A fault somebody went to is selected in the code.
         let jump = cx.old_window().view.font_info.features.jump.as_ref().map(|(key, _, _)| key.clone());
@@ -261,7 +261,7 @@ impl FeaturesPlace {
         let app = cx.old_window();
         let chosen = &app.view.font_info.features.selected;
         let none = app.session.font().is_ok_and(|f| !chosen.iter().any(|key| key.resolve(&f.features).is_some()));
-        let first = none && !self.elsewhere();
+        let first = none && !asked && !self.elsewhere();
         if first && let Some(row) = list.first() {
             self.show_entries(&[key_of(row, 0)], cx);
         }
@@ -316,6 +316,22 @@ impl FeaturesPlace {
         } else if let Some(entry) = &model.entry {
             self.rules.sync(&entry.key, entry.automatic, None, cx);
         }
+    }
+
+    /// Shows the feature again whose rule was being made or changed as this font went behind another one. Returns whether it
+    /// asked for one.
+    fn bring_back(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        let app = cx.old_window();
+        let documents = app.session.documents();
+        self.rules.only_open(|id| documents.iter().any(|doc| doc.id == id));
+        let view = &mut app.view.font_info.features;
+        let went = view.went.take().filter(|(_, key)| view.selected.contains(key));
+        let doc = Rc::clone(&cx.view.doc);
+        // Somebody goes to another entry: the rule waits until its feature is picked.
+        let elsewhere = went.is_some_and(|(id, _)| id == doc.id);
+        let Some(entry) = self.rules.goes_to(doc.id, &doc.font.features).filter(|_| !elsewhere) else { return false };
+        self.show_entries(&[entry], cx);
+        true
     }
 
     /// Starts a rule for the chosen feature.
@@ -396,8 +412,9 @@ impl Place for FeaturesPlace {
     fn middle(&mut self, ui: &mut Ui, _: &Response, cx: &mut PlaceCx<'_>) {
         self.wish = self.wish.saturating_sub(1);
         self.rules.wish = self.rules.wish.saturating_sub(1);
+        let asked = self.bring_back(cx);
         let model = self.model(cx);
-        self.attend(&model, cx);
+        self.attend(&model, asked, cx);
         self.read_files(cx);
         if std::mem::take(&mut self.rules.leaves) {
             self.files.chosen = None;

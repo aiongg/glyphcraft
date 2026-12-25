@@ -535,6 +535,7 @@ font.features.update
 font.features.updateEntry
 font.features.setLabel
 font.features.removeLabel
+font.features.setVariantName
 font.features.openSpec
 font.features.expandCode
 font.features.setDisabled

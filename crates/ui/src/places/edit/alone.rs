@@ -32,12 +32,12 @@ pub struct Alone {
 
 /// Where a letter stands on the canvas.
 #[derive(Clone, Debug)]
-struct Stood {
-    spot: Spot,
-    name: Arc<str>,
-    origin: Point,
+pub(super) struct Stood {
+    pub spot: Spot,
+    pub name: Arc<str>,
+    pub origin: Point,
     /// The scale of its line.
-    scale: f64,
+    pub scale: f64,
     /// The part of the paper that was free.
     desk: Rect,
 }
@@ -181,6 +181,16 @@ impl Canvas {
         }
     }
 
+    /// The held letter, where it stands.
+    pub(super) fn stood(&self) -> Option<Stood> {
+        self.stood_at(self.held?)
+    }
+
+    pub(super) fn stood_at(&self, spot: Spot) -> Option<Stood> {
+        let (line, letter) = self.letter_at(spot)?;
+        Some(Stood { spot, name: Arc::clone(&letter.name), origin: origin(line, letter), scale: line.scale, desk: self.desk() })
+    }
+
     /// Keeps the view with the letter that shows alone, once in a pass: the same letter stays where it is on the screen, whatever
     /// moves it in its line, and another one comes to the middle at the same zoom. So does the same one when a smaller paper would
     /// leave it out of sight.
@@ -188,15 +198,13 @@ impl Canvas {
         if !self.is_alone() || self.fresh.is_some() || !self.desk().is_positive() {
             return;
         }
-        let Some((spot, (line, letter))) = self.held.zip(self.held()) else {
+        let Some((now, (line, letter))) = self.stood().zip(self.held()) else {
             // Lines that are still being shaped have other letters for a pass.
             if self.whole && !cx.changing() {
                 self.among_lines();
             }
             return;
         };
-        let origin = origin(line, letter);
-        let now = Stood { spot, name: Arc::clone(&letter.name), origin, scale: line.scale, desk: self.desk() };
         let area = whole_glyph(line, letter);
         let Some(mut alone) = self.alone.take() else { return };
         let eye = match &alone.stood {
@@ -207,7 +215,7 @@ impl Canvas {
             Some(before) => {
                 let zoom = (self.eye.zoom * before.scale / now.scale).clamp(*ZOOM.start(), *ZOOM.end());
                 let same = (before.spot, &before.name) == (now.spot, &now.name);
-                let stays = self.anchored(before.origin, origin, zoom);
+                let stays = self.anchored(before.origin, now.origin, zoom);
                 // A paper that became smaller, as beside a second place, must not leave the letter out of sight.
                 let lost = before.desk != now.desk && !now.desk.contains(stays.to_screen(area.center()));
                 Some(if same && !lost { stays } else { self.centered(area, zoom) })
@@ -226,7 +234,7 @@ impl Canvas {
         Eye { at: to - by, zoom, ..self.eye }
     }
 
-    fn centered(&self, area: Area, zoom: f64) -> Eye {
+    pub(super) fn centered(&self, area: Area, zoom: f64) -> Eye {
         let by = self.desk().center() - self.eye.paper.min;
         let middle = area.center();
         Eye { at: Point::new(middle.x - f64::from(by.x) / zoom, middle.y - f64::from(by.y) / zoom), zoom, ..self.eye }
@@ -240,7 +248,8 @@ impl Canvas {
         line.spot(next?)
     }
 
-    /// Goes to the letter at the right or the left in the line. `false` at the end of the line.
+    /// Goes to the letter at the right or the left in the line. `false` at the end of the line. What is open inside the held one
+    /// closes, and the view is that from before ([`Canvas::hold`]).
     pub fn step_in_line(&mut self, right: bool, cx: &mut PlaceCx<'_>) -> bool {
         let Some(spot) = self.beside_held(right) else { return false };
         self.hold(spot, cx);

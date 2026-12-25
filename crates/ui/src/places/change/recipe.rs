@@ -121,6 +121,16 @@ impl Recipe {
         self.steps.iter().any(|step| step.kind.takes_every_master())
     }
 
+    /// Whether a step works on one master only, so that all of them are no choice.
+    pub fn takes_one_master(&self) -> bool {
+        self.steps.iter().any(|step| step.kind.takes_one_master())
+    }
+
+    /// Whether one master changes and not all of them: as chosen, and always with a step that works on one.
+    pub fn for_one_master(&self) -> bool {
+        (self.one_weight || self.takes_one_master()) && !self.takes_every_master()
+    }
+
     /// Whether a step gives glyphs their first sidebearings.
     pub fn spaces(&self) -> bool {
         self.steps.iter().any(|step| step.kind == Kind::Space)
@@ -128,7 +138,7 @@ impl Recipe {
 
     /// Whether a step makes copies impossible: an accent makes the letters themselves.
     pub fn keeps_glyphs(&self) -> bool {
-        self.steps.iter().any(|step| step.kind == Kind::Accent)
+        self.steps.iter().any(|step| matches!(step.kind, Kind::Accent | Kind::Redraw))
     }
 
     /// Whether its glyphs are those its steps find among the ones it is for. Copies are made first, and every one gets every
@@ -407,11 +417,20 @@ mod tests {
 
     #[test]
     fn a_recipe_comes_back_from_its_file_and_other_files_are_none() {
-        let steps: Vec<Step> = Kind::ALL.iter().filter(|kind| !kind.finds()).map(|kind| Step::new(*kind, 7.0).sound()).take(MAX_STEPS).collect();
+        let steps: Vec<Step> = Kind::ALL
+            .iter()
+            .filter(|kind| !kind.finds() && !kind.takes_one_master())
+            .map(|kind| Step::new(*kind, 7.0).sound())
+            .take(MAX_STEPS)
+            .collect();
         for make in [Make::Same, Make::copies(), Make::small_caps(), Make::scripts()] {
             let recipe = Recipe { make, steps: steps.clone(), one_weight: true, again: true };
             assert_eq!(Recipe::read(recipe.written().as_bytes()), Some(recipe));
         }
+        // A redraw makes no copies, and is for one master without that being kept.
+        let redraw = Recipe { steps: vec![Step::new(Kind::Redraw, 0.0)], ..Recipe::default() }.sound();
+        assert!(redraw.for_one_master() && !redraw.one_weight);
+        assert_eq!(Recipe::read(redraw.written().as_bytes()), Some(redraw));
         let unknown = r#"{"glyphcraftRecipe": 1, "recipe": {"steps": [{"kind": "melt", "a": 1}]}}"#;
         for other in ["", "[]", "{}", r#"{"steps": []}"#, r#"{"glyphcraftRecipe": 9, "recipe": {}}"#, unknown] {
             assert_eq!(Recipe::read(other.as_bytes()), None, "{other}");

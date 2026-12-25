@@ -74,6 +74,14 @@ ref = "docs/ui-canvas.md"
 status = "inferred"
 
 [[behavior]]
+id = "places.change.redraw"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The step Redraw from Other Masters of Batch Edit begins the drawing of one master again, for many glyphs as the screen Masters does for one: parts before the glyphs made of them. All masters is no choice then, and the step is offered only in a font with several masters, without copies and without a step for every master. A glyph that no other master draws, or that would only lose its drawing for a plain copy, stays as it is, with the reason. In the screen Masters the same button opens Batch Edit with this step while the held glyph is one of several selected ones."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
 id = "places.change.autoSpace"
 area = "ui-chrome"
 milestone = "M5"
@@ -93,6 +101,6 @@ status = "inferred"
 id = "places.change.led"
 area = "ui-chrome"
 milestone = "M5"
-summary = "A command can open Batch Edit with a step of its own (`step` of places.go): it stands alone, for all glyphs and every master; Auto Space is for the master in use, and for the glyphs selected in Glyphs where there are several and the one in Edit is among them. One's own recipe and choice of glyphs are set aside, are what this computer keeps, and come back when the panel closes."
+summary = "A command can open Batch Edit with a step of its own (`step` of places.go): it stands alone, for all glyphs and every master; a redraw is for the selected glyphs and one master; Auto Space is for the master in use, and for the glyphs selected in Glyphs where there are several and the one in Edit is among them. One's own recipe and choice of glyphs are set aside, are what this computer keeps, and come back when the panel closes."
 ref = "docs/ui-canvas.md"
 status = "inferred"

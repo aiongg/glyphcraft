@@ -279,7 +279,10 @@ const ROWS: &[Row] = &[
         what: "the rule that is made",
         pick: |t| {
             go(t, json!({"place": "features"}));
-            press(t, "Add Rule");
+            // It is there again with its own font.
+            if found(t, "Kind of rule").is_none() {
+                press(t, "Add Rule");
+            }
         },
         is: |t| found(t, "Kind of rule").is_some(),
     },

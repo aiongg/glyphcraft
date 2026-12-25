@@ -188,18 +188,35 @@ fn a_designspaces_own_rules_do_not_swap_the_glyphs_an_intermediate_layer_is_read
     assert_eq!(at(&v, "b", &[("wght", 500.0)]), ((0.0, 0.0, 250.0, 700.0), 450.0));
 }
 
-/// Rename Glyphs leaves the names of a rule as they are, but for a name that no glyph has afterwards: the substitution would
-/// be gone with it.
+/// The substitutions of a rule lead to the drawings a static instance has under the same names: they follow renamed glyphs,
+/// but one between two glyphs that trade names stays as it is.
 #[test]
-fn a_designspace_rule_follows_a_glyph_that_is_renamed_without_a_swap() {
-    let doc = r#"<designspace format="5.0"><rules><rule name="r"><conditionset>
-<condition name="Weight" minimum="600"/></conditionset><sub name="b" with="o"/></rule></rules></designspace>"#;
-    for (line, with) in [("o=o.heavy", "o.heavy"), ("o=a", "o")] {
+fn a_designspace_rule_follows_renamed_glyphs_unless_its_two_trade_names() {
+    type Subs = &'static [(&'static str, &'static str)];
+    let cases: &[(Subs, &[&str], Subs)] = &[
+        (&[("b", "o")], &["o=o.heavy"], &[("b", "o.heavy")]),
+        (&[("b", "o")], &["o=a"], &[("b", "a")]),
+        (&[("b", "o")], &["b=a"], &[("a", "o")]),
+        (&[("b", "o")], &["b=o"], &[("b", "o")]),
+        // `a` becomes `c`, `b` becomes `a` and `c` becomes `b`.
+        (&[("a", "o"), ("b", "o")], &["a=b", "b=c"], &[("a", "o"), ("c", "o")]),
+        // One substitution between the two that trade names, and one from a third glyph.
+        (&[("a", "o"), ("b", "o")], &["b=o"], &[("a", "b"), ("b", "o")]),
+    ];
+    for (subs, lines, expected) in cases {
+        let subs: String = subs.iter().map(|(name, with)| format!(r#"<sub name="{name}" with="{with}"/>"#)).collect();
+        let doc = format!(
+            r#"<designspace format="5.0"><rules><rule name="r"><conditionset>
+<condition name="Weight" minimum="600"/></conditionset>{subs}</rule></rules></designspace>"#
+        );
         let mut f = two_masters();
         f.source.format = SourceFormat::Designspace;
-        Arc::make_mut(&mut f.extra).push(Family::Designspace, "document", Value::String(Str::new(doc.to_string())));
-        rename(&mut f, &[line]);
-        assert_eq!(variation_subs(&build(&f, None), 1.0), [("rvrn".to_string(), "b".to_string(), with.to_string())], "{line}");
+        Arc::make_mut(&mut f.extra).push(Family::Designspace, "document", Value::String(Str::new(doc)));
+        rename(&mut f, lines);
+        let mut found: Vec<(String, String)> = variation_subs(&build(&f, None), 1.0).into_iter().map(|(_, name, with)| (name, with)).collect();
+        found.sort();
+        let expected: Vec<(String, String)> = expected.iter().map(|(name, with)| (name.to_string(), with.to_string())).collect();
+        assert_eq!(found, expected, "{subs} with {lines:?}");
     }
 }
 

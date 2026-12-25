@@ -566,9 +566,9 @@ fn note(app: &mut GlyphCraftApp) {
 
 /// The person did something.
 pub(crate) fn person_acts(app: &mut GlyphCraftApp) {
+    app.control.pressed_since = false;
     app.control.person_at = Some(now(app));
     app.control.person_waits = app.control.by == By::Request;
-    app.control.pressed_since = false;
 }
 
 /// Runs `take` with the commands that keys, buttons and menus fired in the last frame, for whoever acted last. A command of

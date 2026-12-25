@@ -33,7 +33,7 @@ craft::ui::words! {
 pub(super) type Users = (Arc<Font>, Arc<str>, usize);
 
 impl PartView {
-    /// How many glyphs have `name` as a component. During a change it stays: it reads every glyph of the font.
+    /// How many glyphs have `name` as a component or attached to their outline. During a change it stays: it reads every glyph of the font.
     fn count(&mut self, name: &Arc<str>, cx: &PlaceCx<'_>) -> usize {
         let font = &cx.view.doc.font;
         let kept = self.users.as_ref().filter(|(of, for_name, _)| for_name == name && (Arc::ptr_eq(of, font) || cx.changing()));
@@ -49,7 +49,16 @@ impl PartView {
 impl Edit {
     /// The bar. `hidden` while Space shows the letters alone.
     pub(in crate::places::edit) fn part_bar(&mut self, ui: &mut Ui, hidden: bool, cx: &mut PlaceCx<'_>) {
-        let Some(name) = self.canvas.open_name().filter(|_| !hidden).cloned() else { return };
+        let time = ui.input(|i| i.time);
+        let Some(name) = self.canvas.open_name().filter(|_| !hidden).cloned() else {
+            let last = self.canvas.part_view.bar.filter(|(_, until)| until.is_finite() && time <= *until);
+            self.canvas.part_view.bar = last;
+            if let Some((bar, _)) = last {
+                self.canvas.labelled.push(bar);
+                ui.interact(bar, cx.slot.with("open part"), Sense::click_and_drag());
+            }
+            return;
+        };
         let (look, words) = (Look::of(ui), Env::of(ui).words::<OpenPartWords>());
         let count = self.canvas.part_view.count(&name, cx);
         let count = words.in_glyphs.text(count as u64, &cx.app.tongue.count(count));
@@ -62,6 +71,7 @@ impl Edit {
 
         // A press on it is not one on the canvas under it.
         self.canvas.labelled.push(bar);
+        self.canvas.part_view.bar = Some((bar, f64::INFINITY));
         let cover = ui.interact(bar, cx.slot.with("open part"), Sense::click_and_drag());
         cover.widget_info(|| WidgetInfo::labeled(Role::Label, true, &*name));
         ui.painter().rect(bar, look.radius, look.pane, look.control_edge(false), StrokeKind::Inside);
@@ -82,6 +92,7 @@ impl Edit {
         });
         if closes {
             self.canvas.close_part(cx);
+            self.canvas.part_view.bar = Some((bar, time + ui.ctx().options(|o| o.input_options.max_double_click_delay)));
             ui.ctx().request_repaint();
         } else if shows {
             Goes::users(&Rc::clone(&cx.view.doc), &name).go(None, cx);

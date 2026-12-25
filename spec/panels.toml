@@ -776,6 +776,7 @@ commands = [
     "font.features.setDisabled",
     "font.features.setLabel",
     "font.features.setNotes",
+    "font.features.setVariantName",
     "font.features.showSnippetFolder",
     "font.features.update",
     "font.features.updateEntry",

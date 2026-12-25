@@ -11,7 +11,7 @@ const TARGETS: [&str; 4] = ["glyph", "glyphs", "layer", "layers"];
 /// Whether an export can do what `step` does: a filter is given no glyph and keeps no stems.
 fn runs(step: &Step) -> bool {
     match step.kind {
-        Kind::Shape | Kind::Accent | Kind::Replace | Kind::Space | Kind::Thickness | Kind::Extrude | Kind::OneWidth => false,
+        Kind::Shape | Kind::Accent | Kind::Replace | Kind::Redraw | Kind::Space | Kind::Thickness | Kind::Extrude | Kind::OneWidth => false,
         Kind::Width | Kind::Size => step.way == Way::Along,
         Kind::Corners | Kind::Slant | Kind::Sides | Kind::Extremes | Kind::Overlap | Kind::Roughen | Kind::Move | Kind::Outline | Kind::Hatch => true,
     }

@@ -445,7 +445,7 @@ impl Edit {
         }
         let Some(spot) = self.canvas.hit(at).and_then(|hit| spot_at(&hit, &self.canvas, true)) else { return false };
         if self.canvas.held_spot() != Some(spot) {
-            self.canvas.hold(spot, cx);
+            self.canvas.hold_pressed(spot, cx);
         }
         true
     }

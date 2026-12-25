@@ -13,7 +13,7 @@ use std::sync::Arc;
 use egui::{Color32, Painter, pos2};
 pub use glyphcraft_engine::features::registry::{default_on, optional};
 use glyphcraft_model::feature_text::{noted_names, written_name};
-use glyphcraft_model::{Features, Font, Snippet};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Features, Font, Localized, Snippet};
 use glyphcraft_textlayout::preview::{self, PreviewText};
 use glyphcraft_textlayout::shaping::FeatureSetting;
 use glyphcraft_textlayout::{Layout, Placed, PreviewShaper, Text, shape_line_with, tag};
@@ -54,26 +54,40 @@ pub fn name_in<'a>(t: &'a Tongue, tag: &'a str) -> Cow<'a, str> {
     if name == tag { Cow::Borrowed(tag) } else { t.name(name) }
 }
 
-/// The name `tag` was given in this font: a label, else for a set or a variant the name its notes or its code give it, as
+/// Of the names of one thing the one to show: for every program, else English, else the first.
+fn usual(labels: &[Localized]) -> Option<&str> {
+    let held = || labels.iter().filter(|label| !label.value.trim().is_empty());
+    let of = |tag: &str| held().find(|label| label.language == tag);
+    of(DEFAULT_LANGUAGE).or_else(|| of("ENG")).or_else(|| held().next()).map(|label| label.value.trim())
+}
+
+/// The name one entry gives its feature: a label, else for a set or a variant the name its notes or its code give it, as
 /// the compiler reads them.
+pub fn entry_name(entry: &Snippet) -> Option<Cow<'_, str>> {
+    if let Some(label) = usual(&entry.labels) {
+        return Some(Cow::Borrowed(label));
+    }
+    let tag = entry.name.trim();
+    if !(tag.starts_with("ss") || tag.starts_with("cv")) {
+        return None;
+    }
+    let noted = || entry.labels.is_empty().then(|| written_name(&noted_names(&entry.notes).0.join("\n"))).flatten();
+    noted().or_else(|| written_name(&entry.code)).map(Cow::Owned)
+}
+
+/// The name `tag` was given in this font.
 pub fn own_name<'a>(doc: &'a Doc, tag: &str) -> Option<Cow<'a, str>> {
     named_in(&doc.font.features.features, tag)
 }
 
+/// A label of any entry of `tag` goes before a name in notes or code.
 fn named_in<'a>(features: &'a [Snippet], tag: &str) -> Option<Cow<'a, str>> {
     let all = || features.iter().filter(|entry| entry.name.trim() == tag);
     // The compiler leaves turned-off code out. A feature with nothing turned on still has its name in its own panel.
     let on = all().any(|entry| !entry.disabled);
     let entries = || all().filter(move |entry| entry.disabled != on);
-    let label = entries().filter_map(|entry| entry.labels.first()).map(|label| label.value.trim()).find(|name| !name.is_empty());
-    if let Some(label) = label {
-        return Some(Cow::Borrowed(label));
-    }
-    if !(tag.starts_with("ss") || tag.starts_with("cv")) {
-        return None;
-    }
-    let noted = |entry: &Snippet| entry.labels.is_empty().then(|| written_name(&noted_names(&entry.notes).0.join("\n"))).flatten();
-    entries().find_map(|entry| noted(entry).or_else(|| written_name(&entry.code))).map(Cow::Owned)
+    let label = entries().find_map(|entry| usual(&entry.labels)).map(Cow::Borrowed);
+    label.or_else(|| entries().find_map(entry_name))
 }
 
 /// What a feature is called in this font: the name it was given there, else [`name`].

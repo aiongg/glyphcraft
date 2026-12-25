@@ -8,18 +8,20 @@ use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui};
 use glyphcraft_engine::features::EntryKind as Made;
 use glyphcraft_engine::features::auto::is_generated;
-use glyphcraft_model::Features;
+use glyphcraft_engine::features::variant_names::{self, MAX_FORMS, VariantNames};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Features};
 use serde_json::{Value, json};
 
 use super::{Of, Thing};
 use crate::places::features::arrange::entries;
-use crate::places::features::book::Rule;
+use crate::places::features::book::{Does, Rule};
 use crate::places::features::files::unnamed;
 use crate::places::features::language::{self, Language, Languages};
 use crate::places::features::words::RuleWords;
 use crate::places::features::{DEF, FeaturesWords, picture};
-use crate::places::kit::Icon;
-use crate::places::kit::panel::{HeadIcon, Kind, Section, Strip, StripPick, Tag, Text, one, switch, tags, what};
+use crate::places::info::names::{self, NamesWords};
+use crate::places::kit::panel::{Choice, HeadIcon, Kind, List, Section, Strip, StripPick, Tag, Text, one, row, switch, tags, what};
+use crate::places::kit::{Icon, Way};
 use crate::places::proof::effects;
 use crate::places::shared::order::Order;
 use crate::places::tokens::{Look, part};
@@ -46,9 +48,13 @@ craft::ui::words! {
         /// Whether the text over the rules is set with a feature that stands in a file.
         preview: "glyphcraftFeatureForm.preview" = "Preview";
         automatic: "glyphcraftFeatureForm.automatic" = "Update automatically";
-        /// The name of a stylistic set in the menus of other apps.
+        /// The names of a stylistic set or a character variant in the menus of other apps.
         name_in_apps: "glyphcraftFeatureForm.nameInApps" = "Name in apps";
         name: "glyphcraftFeatureForm.name" = "Name";
+        /// The text other apps may show a character variant with.
+        sample: "glyphcraftFeatureForm.sample" = "Sample text";
+        /// The name of one of the forms a character variant offers; `{n}` is its number.
+        form: template "glyphcraftFeatureForm.form" = "Form {n}";
         languages: "glyphcraftFeatureForm.languages" = "Languages";
         language: "glyphcraftFeatureForm.language" = "Language";
         remove_language: "glyphcraftFeatureForm.removeLanguage" = "Remove Language";
@@ -69,6 +75,10 @@ struct Read {
     languages: Vec<(Language, Vec<String>)>,
     /// The glyphs the rules give, or those they move.
     glyphs: Vec<Arc<str>>,
+    /// The glyph each form of a character variant shows: of alternates the nth is form n.
+    forms: Vec<Arc<str>>,
+    /// The names in the code of a character variant.
+    variant: VariantNames,
 }
 
 /// What the form keeps from pass to pass.
@@ -77,6 +87,8 @@ pub struct Form {
     read: Option<Read>,
     /// The languages the code of the font names.
     named: Languages,
+    /// The language whose names show, by its tag in the font; `None` for the names every program gets.
+    name_language: Option<String>,
 }
 
 impl Form {
@@ -143,16 +155,67 @@ impl Form {
             cx.run("font.features.setAutomatic", key.with(&[("automatic", json!(on))]));
         }
 
-        if feature && is_set(&key.name) {
-            let label = entry.labels.first().map(|l| (l.language.clone(), l.value.clone()));
+        let variant = variant_names::is_variant(&key.name);
+        if feature && (variant || is_set(&key.name)) {
+            // What is held: the names of a set stand beside its code, those of a variant in it.
+            let fields: Vec<(Field, Vec<(String, String)>)> = if variant {
+                let held = |names: &[variant_names::Name]| names.iter().map(|n| (n.language.clone(), n.text.clone())).collect();
+                // The one form of a variant is what "Name" names, so it has no field of its own unless it has a name.
+                let forms = match read.forms.len().max(read.variant.forms.len()).min(MAX_FORMS) {
+                    1 if read.variant.forms.iter().all(Vec::is_empty) => 0,
+                    forms => forms,
+                };
+                [Field::Name, Field::Sample]
+                    .into_iter()
+                    .chain((0..forms).map(Field::Form))
+                    .map(|field| (field, held(read.variant.of(field.variant()))))
+                    .collect()
+            } else {
+                vec![(Field::Name, entry.labels.iter().map(|l| (l.language.clone(), l.value.clone())).collect())]
+            };
+            let glyphs = &read.forms;
+            let picked = &mut self.name_language;
             let mut typed = None;
-            Section::new("feature.name", words.name_in_apps.as_str()).show(ui, cx, |ui, _| {
-                let now = label.as_ref().map_or("", |(_, name)| name.as_str());
-                let rect = one(ui);
-                typed = Text::new(words.name.as_str(), Some(now)).placeholder(words.name.as_str()).show(ui, rect);
+            Section::new("feature.name", words.name_in_apps.as_str()).show(ui, cx, |ui, cx| {
+                let held: Vec<&str> = fields.iter().flat_map(|(_, names)| names.iter().map(|(language, _)| language.as_str())).collect();
+                language_row(ui, cx, &held, picked);
+                let (view, ink, look) = (cx.view.clone(), cx.ink, Look::of(ui));
+                for (field, names) in &fields {
+                    let language = tag_of(picked.as_deref(), names);
+                    let now = names.iter().find(|(of, _)| *of == language).map_or("", |(_, name)| name.as_str());
+                    let glyph = match field {
+                        Field::Form(at) => glyphs.get(*at),
+                        _ => None,
+                    };
+                    let (label, rect) = match field {
+                        Field::Name => (words.name.as_str().to_string(), row(ui, words.name.as_str())),
+                        Field::Sample => (words.sample.as_str().to_string(), row(ui, words.sample.as_str())),
+                        Field::Form(at) => {
+                            // The glyph stands where the other rows have their words.
+                            let full = one(ui);
+                            let (way, side) = (Way::of(full), full.height());
+                            if let Some(glyph) = glyph {
+                                let at = way.rect(Rect::from_min_size(full.min, egui::vec2(side, side)));
+                                picture::small(ui, at, (&view, ink), std::slice::from_ref(glyph), part::STRIP_GLYPH, look.ink);
+                            }
+                            let field = Rect::from_min_max(egui::pos2(full.left() + side + part::M, full.top()), full.max);
+                            (words.form.fill(&[("n", cx.app.tongue.count(at + 1).as_str())]), way.rect(field))
+                        }
+                    };
+                    let placeholder = glyph.map_or(label.as_str(), |glyph| &**glyph);
+                    // What is typed belongs to one field of one feature in one language.
+                    let ui = &mut ui.new_child(egui::UiBuilder::new().id_salt((&key.name, key.index, language, *field)).max_rect(rect));
+                    if let Some(name) = Text::new(&label, Some(now)).placeholder(placeholder).show(ui, rect) {
+                        typed = Some((*field, language.to_string(), name.trim().to_string(), !now.is_empty()));
+                    }
+                }
             });
-            if let Some(name) = typed {
-                set_name(key, label, name.trim(), cx);
+            if let Some((field, language, name, held)) = typed {
+                if variant {
+                    set_variant_name(key, field, &language, &name, cx);
+                } else {
+                    set_name(key, &language, held, &name, cx);
+                }
             }
         }
 
@@ -226,21 +289,87 @@ fn is_set(tag: &str) -> bool {
     tag.strip_prefix("ss").and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=20).contains(&n))
 }
 
-/// Gives a stylistic set the name `name`, in the language of the one it has.
-fn set_name(key: &EntryKey, label: Option<(String, String)>, name: &str, cx: &mut PlaceCx<'_>) {
-    let has = label.is_some();
-    let language = label.map_or_else(|| "dflt".to_string(), |(language, _)| language);
+/// A field of the section "Name in apps".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Field {
+    Name,
+    Sample,
+    Form(usize),
+}
+
+impl Field {
+    fn variant(self) -> variant_names::Field {
+        match self {
+            Field::Name => variant_names::Field::Name,
+            Field::Sample => variant_names::Field::Sample,
+            Field::Form(at) => variant_names::Field::Form(at),
+        }
+    }
+}
+
+/// The list of languages over the names, as on the page Names of Font Info. `held` are the languages with a name.
+fn language_row(ui: &mut Ui, cx: &mut PlaceCx<'_>, held: &[&str], picked: &mut Option<String>) {
+    let words = Env::of(ui).words::<NamesWords>();
+    let list = cx.language_list();
+    let all = names::languages_holding(&cx.app.tongue, held, |name| list.usual_name(name));
+    let every = Choice::new(None, words.every_language.as_str());
+    let choices: Vec<Choice<Option<String>>> =
+        std::iter::once(every).chain(all.into_iter().map(|(tag, name)| Choice::new(Some(tag.to_string()), name).note(tag))).collect();
+    let name = words.language.as_str();
+    let rect = row(ui, name);
+    if let Some(to) = List::new(name, Some(&*picked), &choices).find(words.find_language.as_str()).show(ui, rect) {
+        *picked = to;
+    }
+}
+
+/// The language a field of the names `names` shows and writes: the chosen one, else the one every program gets, which a
+/// font read from a file may hold as English.
+fn tag_of<'a>(picked: Option<&'a str>, names: &[(String, String)]) -> &'a str {
+    const ENGLISH: &str = "ENG";
+    let holds = |tag: &str| names.iter().any(|(language, _)| language == tag);
+    picked.unwrap_or_else(|| if !holds(DEFAULT_LANGUAGE) && holds(ENGLISH) { ENGLISH } else { DEFAULT_LANGUAGE })
+}
+
+/// Gives a stylistic set the name `name` in `language`; an empty one takes the name it `held` away.
+fn set_name(key: &EntryKey, language: &str, held: bool, name: &str, cx: &mut PlaceCx<'_>) {
     if !name.is_empty() {
         cx.run("font.features.setLabel", json!({ "tag": key.name, "index": key.index, "language": language, "name": name }));
-    } else if has {
+    } else if held {
         cx.run("font.features.removeLabel", json!({ "tag": key.name, "index": key.index, "language": language }));
     }
 }
 
+/// Writes one text of a character variant; an empty one takes it out.
+fn set_variant_name(key: &EntryKey, field: Field, language: &str, name: &str, cx: &mut PlaceCx<'_>) {
+    let mut params = json!({ "tag": key.name, "index": key.index, "language": language, "name": name });
+    if let Some(params) = params.as_object_mut() {
+        let (field, form) = match field {
+            Field::Name => ("name", None),
+            Field::Sample => ("sample", None),
+            Field::Form(at) => ("form", Some(at + 1)),
+        };
+        params.insert("field".into(), json!(field));
+        if let Some(form) = form {
+            params.insert("form".into(), json!(form));
+        }
+    }
+    cx.run("font.features.setVariantName", params);
+}
+
 /// Reads the rules of `key`, or the glyphs of a list.
 fn read(key: &EntryKey, features: &Arc<Features>, cx: &mut PlaceCx<'_>) -> Read {
-    let mut out =
-        Read { features: Arc::clone(features), order: Rc::clone(&cx.view.doc.order), key: key.clone(), languages: Vec::new(), glyphs: Vec::new() };
+    let mut out = Read {
+        features: Arc::clone(features),
+        order: Rc::clone(&cx.view.doc.order),
+        key: key.clone(),
+        languages: Vec::new(),
+        glyphs: Vec::new(),
+        forms: Vec::new(),
+        variant: VariantNames::default(),
+    };
+    if key.kind == EntryKind::Feature && variant_names::is_variant(&key.name) {
+        out.variant = key.snippet(features).map(|entry| variant_names::read(&entry.code)).unwrap_or_default();
+    }
     let listed = |reply: &Value, key: &str| reply.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
     if key.kind == EntryKind::Class {
         let reply = cx.query("font.features.previewName", &json!({ "name": format!("@{}", key.name) })).unwrap_or_default();
@@ -261,6 +390,7 @@ fn read(key: &EntryKey, features: &Arc<Features>, cx: &mut PlaceCx<'_>) -> Read 
         let reply = cx.query("font.features.rules", &ask).unwrap_or_default();
         let rules = listed(&reply, "rules");
         for rule in rules.iter().filter_map(Rule::read) {
+            forms_of(&rule, &mut out.forms);
             take(rule, key, &mut out, &mut seen, &mut moved);
         }
         if rules.len() < PAGE {
@@ -272,6 +402,21 @@ fn read(key: &EntryKey, features: &Arc<Features>, cx: &mut PlaceCx<'_>) -> Read 
     }
     out.languages.sort();
     out
+}
+
+/// Adds the forms `rule` gives beyond those in `forms`: alternates give one for each glyph to choose from, any other
+/// substitution one.
+fn forms_of(rule: &Rule, forms: &mut Vec<Arc<str>>) {
+    let most = match rule.does {
+        Does::Choice => MAX_FORMS,
+        Does::Form | Does::Join | Does::Split => 1,
+        _ => return,
+    };
+    for (at, name) in rule.results.iter().flat_map(|set| &set.glyphs).take(most).enumerate() {
+        if at == forms.len() {
+            forms.push(Arc::clone(name));
+        }
+    }
 }
 
 /// Adds what `rule` says: its results, or in `moved` the glyphs it moves, and the language it is for.
@@ -314,7 +459,15 @@ mod tests {
         };
         let key = EntryKey { kind: EntryKind::Feature, name: "locl".into(), index: 0 };
         let (mut seen, mut moved) = (std::collections::HashSet::new(), Vec::new());
-        let mut out = Read { features: Arc::default(), order: Rc::default(), key: key.clone(), languages: Vec::new(), glyphs: Vec::new() };
+        let mut out = Read {
+            features: Arc::default(),
+            order: Rc::default(),
+            key: key.clone(),
+            languages: Vec::new(),
+            glyphs: Vec::new(),
+            forms: Vec::new(),
+            variant: VariantNames::default(),
+        };
         for rule in [
             rule("a", Value::Null, json!([]), json!(["i.alt"])),
             rule("b", json!("latn"), json!(["TRK", "AZE"]), json!(["i.trk"])),
@@ -326,5 +479,15 @@ mod tests {
         assert_eq!(languages, [("TRK", vec!["c".to_string()]), ("AZE", Vec::new())], "one rule is for both");
         assert_eq!(out.glyphs.iter().map(|n| &**n).collect::<Vec<_>>(), ["i.alt", "i.trk"]);
         assert_eq!(moved.iter().map(|n| &**n).collect::<Vec<_>>(), ["i"]);
+    }
+
+    #[test]
+    fn the_name_for_every_program_may_be_held_as_english() {
+        let held = |tags: &[&str]| tags.iter().map(|tag| (tag.to_string(), "x".to_string())).collect::<Vec<_>>();
+        assert_eq!(tag_of(None, &held(&[])), "dflt");
+        assert_eq!(tag_of(None, &held(&["DEU"])), "dflt");
+        assert_eq!(tag_of(None, &held(&["ENG"])), "ENG");
+        assert_eq!(tag_of(None, &held(&["ENG", "dflt"])), "dflt");
+        assert_eq!(tag_of(Some("DEU"), &held(&["ENG"])), "DEU");
     }
 }
