@@ -44,4 +44,6 @@ craft-fonts-build = { workspace = true, features = ["subset"] }
 craft-i18n-build.workspace = true
 
 [dev-dependencies]
+# The client of an open window, to test the window against.
+glyphcraft-mcp.workspace = true
 craft = { workspace = true, features = ["screen-testing"] }

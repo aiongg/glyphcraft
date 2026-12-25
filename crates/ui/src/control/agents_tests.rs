@@ -121,6 +121,33 @@ fn an_agent_is_let_in_by_the_person_and_kept_to_its_folders() {
     assert!(std::sync::Arc::ptr_eq(&before, t.app.control.roots.as_ref().unwrap()));
 }
 
+/// The command line tool's own client, whose calls are `call.start` and `call.wait`.
+#[test]
+fn the_command_line_tool_works_in_the_window() {
+    use glyphcraft_mcp::{Backend, Window};
+    let folder = Folder::new("tool");
+    let mut t = window(&folder, None);
+    let _client = let_in(&mut t, &folder.at("settings"));
+    let found = find_window(&folder.at("settings"), APP_NAME).unwrap().unwrap();
+    let mut tool = Window::connect(found.port, &found.token).unwrap();
+    let mut ask = |t: &mut TestApp, command: &str, params: Value| {
+        std::thread::scope(|scope| {
+            let asked = scope.spawn(|| tool.execute(command, &params));
+            until(t, command, |_| asked.is_finished());
+            asked.join().unwrap()
+        })
+    };
+    ask(&mut t, "file.new", json!({})).unwrap();
+    assert_eq!(ask(&mut t, "glyph.newGlyph", json!({"name": "tool"})).unwrap()["name"], "tool");
+    assert!(ask(&mut t, "glyph.newGlyph", json!({"name": "tool"})).is_err(), "it is there now");
+    let outside = folder.at("outside").join("a.glyphcraft");
+    assert!(ask(&mut t, "file.saveAs", json!({"path": outside})).unwrap_err().contains("outside the write root"));
+
+    change(&mut t.app, Change::Allow(false)).unwrap();
+    t.frames(2);
+    assert!(ask(&mut t, "file.new", json!({})).is_err(), "nobody is let in");
+}
+
 #[test]
 fn what_a_request_began_stays_in_the_folders_when_agents_are_turned_off() {
     let folder = Folder::new("off");
