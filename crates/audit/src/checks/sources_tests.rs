@@ -29,12 +29,13 @@ fn codepoint_list(u: &[i64]) -> Value {
 /// 400 and Bold at 700.
 fn two_masters() -> Font {
     let mut font = Font::new("Test");
-    font.axes = Arc::new(vec![Axis {
+    font.axes = vec![Axis {
         name: "Weight".into(),
         tag: "wght".into(),
         range: Some(AxisRange { minimum: 400.0, default: 400.0, maximum: 700.0 }),
         ..Default::default()
-    }]);
+    }]
+    .into();
     let masters = Arc::make_mut(&mut font.masters);
     if let Some(regular) = masters.first_mut() {
         regular.location = vec![400.0];
@@ -92,7 +93,7 @@ fn default_master_sits_at_every_axis_default() {
     let mut font = two_masters();
     assert!(run(&font, "check.sources.defaultMaster").findings.is_empty());
 
-    Arc::make_mut(&mut font.axes)[0].range = Some(AxisRange { minimum: 400.0, default: 500.0, maximum: 700.0 });
+    font.axes.edit()[0].range = Some(AxisRange { minimum: 400.0, default: 500.0, maximum: 700.0 });
     let r = run(&font, "check.sources.defaultMaster");
     assert_eq!(codes(&r), ["not-found"]);
     assert!(r.findings[0].message.contains("wght 500"), "{}", r.findings[0].message);

@@ -19,7 +19,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 /// `beside` of two of them, `held` of the base with the mark on it, each placed by alignment.
 fn session() -> Session {
     let mut f = Font::new("Weights");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let master = |id: &str, w: f64| Master { id: id.into(), name: id.to_uppercase(), location: vec![w], ..Master::default() };
     f.masters = Arc::new(vec![master("light", 300.0), master("bold", 700.0)]);
     let glyph = |name: &str, shapes: &dyn Fn(f64) -> Vec<Shape>, anchor: Option<(&str, f64)>, width: &dyn Fn(f64) -> f64| {

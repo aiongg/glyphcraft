@@ -286,7 +286,7 @@ fn masters_missing_number_values_read_zero() {
 
     use glyphcraft_model::{Axis, Master, NumberDef};
     let mut font = Font::new("Numbers");
-    font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     font.numbers =
         Arc::new(vec![NumberDef { name: "gap".into(), extra: Default::default() }, NumberDef { name: "kern".into(), extra: Default::default() }]);
     font.masters = Arc::new(vec![

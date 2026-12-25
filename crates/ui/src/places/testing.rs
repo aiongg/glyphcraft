@@ -23,7 +23,7 @@ pub fn font() -> Session {
         s.execute("spacing.setWidth", &json!({"glyphs": [name], "value": x + width + 30})).unwrap();
     }
     s.edit("a second weight", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() });
         let mut bold = font.default_master()?.clone();
         bold.id = "m02".into();
@@ -57,7 +57,7 @@ pub fn font() -> Session {
 pub fn two_axes() -> Session {
     let mut s = font();
     s.edit("a second axis", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Breadth".into(), tag: "wdth".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Breadth".into(), tag: "wdth".into(), ..Axis::default() });
         for instance in Arc::make_mut(&mut font.instances) {
             instance.location.push(100.0);
         }
@@ -96,7 +96,7 @@ pub fn two_axes() -> Session {
 pub fn optical() -> Session {
     let mut s = font();
     s.edit("optical sizes", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Optical".into(), tag: "opsz".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Optical".into(), tag: "opsz".into(), ..Axis::default() });
         for instance in Arc::make_mut(&mut font.instances) {
             instance.location.push(18.0);
         }
@@ -148,7 +148,7 @@ pub fn font_at(axes: &[&str], places: &[&[f64]]) -> Session {
     s.execute("path.addRectangle", &json!({"glyph": "n", "x": 0, "y": 0, "width": 400, "height": 500})).unwrap();
     s.execute("glyph.setUnicodes", &json!({"glyphs": ["n"], "unicodes": ["006E"]})).unwrap();
     s.edit("masters", |font| {
-        font.axes = Arc::new(axes.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect());
+        font.axes = axes.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
         let one = font.default_master()?.clone();
         let named = |(i, at): (usize, &&[f64])| Master { id: format!("m{i}"), name: format!("M{i}"), location: at.to_vec(), ..one.clone() };
         font.masters = Arc::new(places.iter().enumerate().map(named).collect());

@@ -27,7 +27,7 @@ fn near(v: &Value, wanted: f64) {
 /// `one` 40 and 90 units high, `space` is empty.
 fn session() -> Session {
     let mut f = Font::new("Stems");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },

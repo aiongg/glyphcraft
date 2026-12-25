@@ -679,7 +679,7 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     let remap = Remap((0..index).map(Some).chain(std::iter::once(None)).collect());
     s.edit("Add Axis", |font| {
         apply_remap(font, &remap, false);
-        Arc::make_mut(&mut font.axes).push(axis);
+        font.axes.edit().push(axis);
         rewrite_params(font, &ParamEdit::Add { name: &name });
         Ok(())
     })?;
@@ -731,7 +731,7 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
     let next = Axis { name: new_name.clone(), tag: new_tag.clone(), hidden: new_hidden, ..old.clone() };
     let out = axis_json(i, &next);
     s.edit("Edit Axis", |font| {
-        if let Some(a) = Arc::make_mut(&mut font.axes).get_mut(i) {
+        if let Some(a) = font.axes.edit().get_mut(i) {
             *a = next;
         }
         rewrite_params(font, &ParamEdit::Rename { from_name: &old_name, to_name: &new_name, from_tag: &old_tag, to_tag: &new_tag });
@@ -780,9 +780,8 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     let notes = s.edit("Remove Axis", |font| {
         let mut notes = axis_refs::move_local_interpolation(font, &remap.0);
         apply_remap(font, &remap, true);
-        let axes = Arc::make_mut(&mut font.axes);
-        if i < axes.len() {
-            axes.remove(i);
+        if i < font.axes.len() {
+            font.axes.edit().remove(i);
         }
         let (name, tag) = ((!shares.name).then_some(axis.name.as_str()), (!shares.tag).then_some(axis.tag.as_str()));
         rewrite_params(font, &ParamEdit::Remove { name, tag });
@@ -845,7 +844,7 @@ fn reorder(s: &mut Session, v: &Value) -> Result<Value> {
         let notes = axis_refs::move_local_interpolation(font, &remap.0);
         let next: Vec<Axis> = perm.iter().filter_map(|&i| font.axes.get(i).cloned()).collect();
         apply_remap(font, &remap, true);
-        font.axes = Arc::new(next);
+        *font.axes.edit() = next;
         rewrite_params(font, &ParamEdit::Reorder { names: &names, tags: &tags });
         Ok(notes)
     })?;

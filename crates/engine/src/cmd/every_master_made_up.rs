@@ -52,7 +52,7 @@ pub const MASTERS: [&str; 3] = ["m01", "m02", "m03"];
 /// and a brush.
 pub fn blank(count: usize) -> Arc<Font> {
     let mut font = Font::new("Made up");
-    Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+    font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
     let first = font.default_master().unwrap().clone();
     let master = |(nth, id): (usize, &&str)| {
         let mut master = first.clone();

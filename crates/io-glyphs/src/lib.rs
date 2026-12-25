@@ -633,7 +633,7 @@ fn read_font(mut root: Dict) -> Result<Font> {
         groups: Arc::new(groups),
         display_strings: Arc::new(display_strings),
         note,
-        axes: Arc::new(axes),
+        axes: axes.into(),
         instances: Arc::new(instances),
         metrics: Arc::new(metrics),
         stems: Arc::new(stems),

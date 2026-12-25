@@ -981,7 +981,7 @@ mod tests {
     /// `b` with one that does not export. Needs the designspace and glyph sources (M9.2, M9.3).
     fn alternate_font() -> Font {
         let mut font = Font::new("Alternates");
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();

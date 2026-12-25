@@ -588,7 +588,7 @@ fn part_differs(a: &Font, b: &Font, part: &str) -> bool {
                 || a.version_minor != b.version_minor
                 || ne(&a.info, &b.info) && !crate::font_record::same_but_notes(&a.info, &b.info)
         }
-        "axes" => ne(&a.axes, &b.axes),
+        "axes" => a.axes != b.axes,
         "masters" => ne(&a.masters, &b.masters) || ne(&a.metrics, &b.metrics) || ne(&a.stems, &b.stems) || ne(&a.numbers, &b.numbers),
         "instances" => ne(&a.instances, &b.instances),
         "kerning" => ne(&a.kerning, &b.kerning),
@@ -615,7 +615,7 @@ fn take_part(next: &mut Font, disk: &Font, part: &str) {
             next.version_minor = disk.version_minor;
             next.info = disk.info.clone();
         }
-        "axes" => next.axes = disk.axes.clone(),
+        "axes" => next.axes.take_from(&disk.axes),
         "masters" => {
             next.masters = disk.masters.clone();
             next.metrics = disk.metrics.clone();

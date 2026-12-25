@@ -196,7 +196,7 @@ fn autohint_takes_the_overlap_options_for_a_variable_cff2_font() {
     let mut s = Session::new();
     s.execute("file.open", &json!({"path": source})).unwrap();
     s.edit("axis", |font| {
-        font.axes = std::sync::Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         for (master, wght) in std::sync::Arc::make_mut(&mut font.masters).iter_mut().zip([400.0, 700.0]) {
             master.location = vec![wght];
         }

@@ -8,7 +8,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::Designspace;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::spacing_state::SessionSpacingExt as _;
-use glyphcraft_model::{Axis, Font, Instance, Master, axes};
+use glyphcraft_model::{Axes, Font, Instance, Master, axes};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_textlayout::text::{Charmap, Item, parse_prefix};
 
@@ -86,7 +86,7 @@ impl Shared {
 pub struct Made {
     document: u64,
     masters: Arc<Vec<Master>>,
-    axes: Arc<Vec<Axis>>,
+    axes: Axes,
     instances: Arc<Vec<Instance>>,
     beside: Beside,
     held: Option<Held>,
@@ -100,7 +100,7 @@ impl Made {
         Made {
             document: doc.id,
             masters: Arc::clone(&font.masters),
-            axes: Arc::clone(&font.axes),
+            axes: font.axes.clone(),
             instances: Arc::clone(&font.instances),
             beside: beside.clone(),
             held: held.cloned(),
@@ -120,7 +120,7 @@ impl Made {
             && self.beside == *beside
             && self.held.as_ref() == held
             && Arc::ptr_eq(&self.masters, &font.masters)
-            && Arc::ptr_eq(&self.axes, &font.axes)
+            && self.axes.shares(&font.axes)
             && Arc::ptr_eq(&self.instances, &font.instances)
     }
 }
@@ -198,9 +198,7 @@ impl Doc {
 
     /// Whether the row of weights comes from the same masters, axes and styles as one of `font`.
     fn has_row_of(&self, font: &Font) -> bool {
-        Arc::ptr_eq(&self.font.masters, &font.masters)
-            && Arc::ptr_eq(&self.font.axes, &font.axes)
-            && Arc::ptr_eq(&self.font.instances, &font.instances)
+        Arc::ptr_eq(&self.font.masters, &font.masters) && self.font.axes.shares(&font.axes) && Arc::ptr_eq(&self.font.instances, &font.instances)
     }
 
     /// The same font with its row of weights at `beside`: what a line reads that stands at another place on the axes than

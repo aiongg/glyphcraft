@@ -58,7 +58,7 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
             Arc::make_mut(&mut font.masters).iter_mut().for_each(|m| relocate(&mut m.location));
             Arc::make_mut(&mut font.instances).iter_mut().for_each(|m| relocate(&mut m.location));
         }
-        font.axes = Arc::new(axes);
+        *font.axes.edit() = axes;
     }
 
     let mut removed_masters = BTreeSet::new();

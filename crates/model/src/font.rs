@@ -10,6 +10,7 @@ use std::sync::Arc;
 use glyphcraft_geom::{BezPath, Point};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::axis_list::Axes;
 use crate::features::{Features, Group};
 use crate::glyph::{Component, Glyph, Layer, Path, Shape};
 use crate::glyph_info::check_glyph_info;
@@ -635,8 +636,8 @@ pub struct Font {
     pub version_major: u16,
     #[serde(default)]
     pub version_minor: u16,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub axes: Arc<Vec<Axis>>,
+    #[serde(default, skip_serializing_if = "Axes::is_empty")]
+    pub axes: Axes,
     #[serde(default)]
     pub metrics: Arc<Vec<MetricDef>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -937,7 +938,7 @@ impl Font {
             units_per_em: 1000,
             version_major: 1,
             version_minor: 0,
-            axes: Arc::default(),
+            axes: Default::default(),
             metrics: Arc::new(defs.iter().map(|k| MetricDef::new(k)).collect()),
             stems: Arc::default(),
             numbers: Arc::default(),
@@ -1305,7 +1306,7 @@ impl Font {
                 }
             }
         }
-        if changed(&self.axes, before.map(|b| &b.axes)) {
+        if before.is_none_or(|b| !self.axes.shares(&b.axes)) {
             for a in self.axes.iter() {
                 let range = a.range.iter().flat_map(|r| [r.minimum, r.default, r.maximum]);
                 let labels = a.labels.iter().flat_map(|l| [Some(l.user_value), l.user_minimum, l.user_maximum, l.linked_user_value]).flatten();
@@ -1407,7 +1408,7 @@ impl Font {
             && arc_eq(&self.groups, &before.groups)
             && arc_eq(&self.display_strings, &before.display_strings)
             && self.note == before.note
-            && arc_eq(&self.axes, &before.axes)
+            && self.axes == before.axes
             && arc_eq(&self.instances, &before.instances)
             && arc_eq(&self.info, &before.info)
             && (Arc::ptr_eq(&self.glyphs.order, &before.glyphs.order)

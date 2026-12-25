@@ -804,10 +804,12 @@ pub fn widen_stated_ranges(font: &mut Font, before: &Font) {
     }
     for i in 0..font.axes.len() {
         let Some((range, points)) = widened(font, before, i) else { continue };
-        let Some(axis) = Arc::make_mut(&mut font.axes).get_mut(i) else { continue };
-        axis.range = Some(range);
-        let tag = axis.tag.clone();
-        if !points.is_empty() {
+        if let Some(axis) = font.axes.edit().get_mut(i) {
+            axis.range = Some(range);
+        }
+        if let Some(tag) = font.axes.get(i).map(|axis| axis.tag.clone())
+            && !points.is_empty()
+        {
             add_mapping_points(font, &tag, &points);
         }
     }
@@ -841,7 +843,7 @@ mod tests {
 
     fn font(axes: &[(&str, &str)], masters: &[(&str, &[f64])]) -> Font {
         let mut f = Font::new("Axes");
-        f.axes = Arc::new(axes.iter().map(|(n, t)| Axis { name: (*n).into(), tag: (*t).into(), ..Default::default() }).collect());
+        f.axes = axes.iter().map(|(n, t)| Axis { name: (*n).into(), tag: (*t).into(), ..Default::default() }).collect();
         let template = f.masters[0].clone();
         f.masters = Arc::new(
             masters
@@ -993,7 +995,7 @@ mod tests {
         let locations: Vec<[f64; 1]> = masters.iter().map(|v| [*v]).collect();
         let named: Vec<(&str, &[f64])> = locations.iter().map(|l| ("Master", l.as_slice())).collect();
         let mut f = font(&[("Weight", "wght")], &named);
-        Arc::make_mut(&mut f.axes)[0].range = Some(AxisRange { minimum: range.0, default: range.1, maximum: range.2 });
+        f.axes.edit()[0].range = Some(AxisRange { minimum: range.0, default: range.1, maximum: range.2 });
         if !map.is_empty() {
             Arc::make_mut(&mut f.info).params.0.push(mappings("wght", map));
         }
@@ -1078,7 +1080,7 @@ mod tests {
         let range = |maximum: f64| Some(AxisRange { minimum: 0.0, default: 0.0, maximum });
         let mut before = font(&[("Weight", "wght"), ("Italic", "ital"), ("Width", "wdth")], &[("Regular", &[0.0, 0.0, 0.0])]);
         {
-            let axes = Arc::make_mut(&mut before.axes);
+            let mut axes = before.axes.edit();
             axes[1].range = range(1.0);
             axes[1].values = vec![0.0, 1.0];
             axes[2].range = range(10.0);
@@ -1091,13 +1093,13 @@ mod tests {
         // The edit states the range itself.
         let mut f = before.clone();
         Arc::make_mut(&mut f.masters)[0].location = vec![0.0, 0.0, 50.0];
-        Arc::make_mut(&mut f.axes)[2].range = range(20.0);
+        f.axes.edit()[2].range = range(20.0);
         widen_stated_ranges(&mut f, &before);
         assert_eq!(f.axes[2].range, range(20.0));
         // Another order of the axes moves nothing.
         Arc::make_mut(&mut before.masters)[0].location = vec![0.0, 0.0, 50.0];
         let mut f = before.clone();
-        Arc::make_mut(&mut f.axes).swap(1, 2);
+        f.axes.edit().swap(1, 2);
         Arc::make_mut(&mut f.masters)[0].location = vec![0.0, 50.0, 0.0];
         widen_stated_ranges(&mut f, &before);
         assert_eq!(f.axes[1].range, range(10.0));

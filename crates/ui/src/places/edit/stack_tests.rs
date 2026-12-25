@@ -13,7 +13,7 @@ use crate::places::shared::stand::Stand;
 /// A font with these axes and a master at each of `places`, called `m0`, `m1` …; it starts from the first.
 fn font(tags: &[&str], places: &[&[f64]]) -> Arc<Font> {
     let mut font = Font::new("Lines");
-    font.axes = Arc::new(tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect());
+    font.axes = tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
     let one = font.masters.first().unwrap().clone();
     let masters = places.iter().enumerate().map(|(i, at)| Master { id: format!("m{i}"), location: at.to_vec(), ..one.clone() });
     font.masters = Arc::new(masters.collect());

@@ -2,8 +2,9 @@
 //!
 //! The name of one, its place in the list and its values can all change, and another one can be equal to it. Its number stays,
 //! through every edit and through undo, which brings the lists back as they were. A number belongs to the document and is in no
-//! file: [`Ids`] gives the axes and the styles of a font the numbers 1, 2, 3 … when it is opened, and a new one the next.
-//! It keeps count for the document and not for a state of its font, so that a number that was given is never given again, also
+//! file: the axes and the styles of a font have the numbers 1, 2, 3 … when it is opened, and a new one gets the next. For the
+//! axes the list itself sees to that ([`crate::Axes`]), for the styles [`Ids`] does.
+//! [`Ids`] keeps count for the document and not for a state of its font, so that a number that was given is never given again, also
 //! not once undo took the axis back that had it.
 //!
 //! [`Instance::id`] is something else: a name a file gives an entry, which is data like any other.
@@ -17,6 +18,12 @@ use crate::{Axis, Font, Instance};
 /// Which axis of its document one is. The default is that of an axis no document has yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AxisId(u32);
+
+impl AxisId {
+    pub(crate) fn number(self) -> u32 {
+        self.0
+    }
+}
 
 /// Which style of its document one is. The default is that of a style no document has yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -33,8 +40,22 @@ impl Ids {
     /// Gives every axis and style of `font` that has no number the next one, and every copy: what is copied brings the number
     /// of its original along. `before` is the font an edit began with, which tells the original from its copies.
     pub fn number(&mut self, font: &mut Font, before: Option<&Font>) {
-        number_in(&mut font.axes, before.map(|font| &font.axes), &mut self.axis);
+        self.number_axes(font, before);
         number_in(&mut font.instances, before.map(|font| &font.instances), &mut self.style);
+    }
+
+    /// The list of the axes numbered them already ([`crate::Axes`]), but it knows only the numbers of its own font. One that an
+    /// earlier state of the document gave to an axis that undo took back is not given again.
+    fn number_axes(&mut self, font: &mut Font, before: Option<&Font>) {
+        let given = self.axis;
+        self.axis = self.axis.max(font.axes.highest());
+        let Some(before) = before.filter(|before| !before.axes.shares(&font.axes)) else { return };
+        let mut again = Vec::new();
+        for axis in font.axes.iter().filter(|axis| axis.id.0 <= given && before.axes.place(axis.id).is_none()) {
+            self.axis = self.axis.saturating_add(1);
+            again.push((axis.id, AxisId(self.axis)));
+        }
+        font.axes.renumber(&again);
     }
 
     /// Counts on from where `other` is, if that is further.
@@ -45,7 +66,7 @@ impl Ids {
 }
 
 /// Has a number, 0 for none.
-trait Numbered: Clone + PartialEq {
+pub(crate) trait Numbered: Clone + PartialEq {
     fn number(&self) -> u32;
     fn set_number(&mut self, number: u32);
 }
@@ -69,7 +90,7 @@ impl Numbered for Instance {
 }
 
 /// Of several with one number it stays with the one that is as it was in `before`, else with the first.
-fn number_in<T: Numbered>(now: &mut Arc<Vec<T>>, before: Option<&Arc<Vec<T>>>, highest: &mut u32) {
+pub(crate) fn number_in<T: Numbered>(now: &mut Arc<Vec<T>>, before: Option<&Arc<Vec<T>>>, highest: &mut u32) {
     if before.is_some_and(|before| Arc::ptr_eq(now, before)) {
         return;
     }
@@ -179,13 +200,13 @@ mod tests {
     #[test]
     fn a_number_is_in_no_file_and_no_part_of_what_an_axis_or_a_style_says() {
         let mut font = Font::new("Files");
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         font.instances = Arc::new(vec![style("Light")]);
         let bare = serde_json::to_string(&font).unwrap();
         let without = font.clone();
         Ids::default().number(&mut font, None);
         assert_eq!(serde_json::to_string(&font).unwrap(), bare);
-        assert_ne!(font.axes[0].id, without.axes[0].id);
+        assert_ne!(font.instances[0].style_id, without.instances[0].style_id);
         assert_eq!(font, without);
         let other = Axis { hidden: true, ..font.axes[0].clone() };
         assert_ne!(other, font.axes[0]);

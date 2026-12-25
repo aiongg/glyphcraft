@@ -598,7 +598,7 @@ fn round_coordinates_on_a_selection_leaves_the_rest() {
 /// compatible. `A` has a node in the middle of its bottom edge on both.
 fn two_master_session() -> Session {
     let mut f = Font::new("Compat");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(
         [("light", 100.0), ("bold", 900.0)]
             .iter()

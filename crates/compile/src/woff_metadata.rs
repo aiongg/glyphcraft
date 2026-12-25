@@ -402,7 +402,7 @@ mod tests {
             Master { id: id.into(), name: id.into(), location: vec![weight], params, ..Master::default() }
         };
         let mut font = Font::new("Web");
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         font.masters = Arc::new(vec![master("Light", 300.0), master("Regular", 400.0)]);
         font.instances = Arc::new(vec![Instance {
             name: "VF".into(),

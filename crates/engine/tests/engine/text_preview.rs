@@ -31,7 +31,7 @@ fn glyph(name: &str, unicode: u32, thin: f64, black: f64) -> Arc<Glyph> {
 /// Thin and −80 on Black; two Arabic letters and a space.
 fn session() -> Session {
     let mut f = Font::new("Preview");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(
         [("thin", 100.0), ("black", 900.0)]
             .iter()

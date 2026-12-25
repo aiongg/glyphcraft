@@ -147,7 +147,7 @@ fn source() -> Font {
 /// `source()` with a second master, at weight 200 against 100, whose `A` is wider.
 fn two_masters() -> Font {
     let mut f = source();
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = Arc::make_mut(&mut f.masters);
     masters[0].location = vec![100.0];
     let mut bold = masters[0].clone();

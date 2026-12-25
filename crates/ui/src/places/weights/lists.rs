@@ -246,10 +246,7 @@ impl Lists {
     pub(super) fn listing(&mut self, cx: &mut PlaceCx<'_>) -> Rc<Listing> {
         let font = Arc::clone(&cx.view.doc.font);
         let same = |a: &Font, b: &Font| {
-            Arc::ptr_eq(&a.masters, &b.masters)
-                && Arc::ptr_eq(&a.instances, &b.instances)
-                && Arc::ptr_eq(&a.axes, &b.axes)
-                && Arc::ptr_eq(&a.info, &b.info)
+            Arc::ptr_eq(&a.masters, &b.masters) && Arc::ptr_eq(&a.instances, &b.instances) && a.axes.shares(&b.axes) && Arc::ptr_eq(&a.info, &b.info)
         };
         if let Some((_, listing)) = self.read.as_ref().filter(|(seen, _)| same(seen, &font)) {
             return Rc::clone(listing);

@@ -60,7 +60,7 @@ fn layer(master: &str, width: f64, shape: Shape) -> Layer {
 /// layer at 500, and `d`, which moves the component `a`.
 fn family() -> Font {
     let mut f = Font::new("Merge Test");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let master = |id: &str, name: &str, at: f64| Master { id: id.into(), name: name.into(), location: vec![at], ..Master::default() };
     f.masters = Arc::new(vec![master("thin", "Thin", 100.0), master("black", "Black", 900.0)]);
     let mut brace = layer("thin", 451.0, rect(250.0));

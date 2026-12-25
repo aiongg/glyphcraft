@@ -333,7 +333,7 @@ fn an_added_axis_is_not_pinned_by_the_documents_subsets() {
     let weight = variable_font("Weight", "<axis-subset name=\"Weight\"/>");
     let mut font = read(&format!("<variable-fonts>{weight}</variable-fonts>"));
     let index = setting(&font, "Weight");
-    std::sync::Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Grade".into(), tag: "GRAD".into(), ..Default::default() });
+    font.axes.edit().push(glyphcraft_model::Axis { name: "Grade".into(), tag: "GRAD".into(), ..Default::default() });
     for m in std::sync::Arc::make_mut(&mut font.masters) {
         // Regular becomes the light master at another grade.
         let graded = m.location == [500.0, 75.0, 0.0];

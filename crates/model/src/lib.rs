@@ -16,6 +16,7 @@ mod address;
 pub mod alternates;
 pub mod attach;
 pub mod axes;
+mod axis_list;
 pub mod cid;
 pub mod corner;
 mod corner_join;
@@ -59,6 +60,7 @@ mod variation;
 pub mod windows_language;
 
 pub use address::{LayerParts, LayerPartsMut, LayerSide};
+pub use axis_list::{Axes, AxesMut};
 pub use extra::{Extra, ExtraEntry, Family};
 pub use features::{Features, Group, Snippet};
 pub use font::{

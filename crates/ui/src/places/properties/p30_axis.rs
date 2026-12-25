@@ -516,7 +516,7 @@ mod tests {
     /// The number of an axis in an open font, which is not that of a new one.
     fn axis_of_a_font() -> AxisId {
         let mut font = Font::new("Map");
-        font.axes = Arc::new(vec![Axis::default()]);
+        font.axes = vec![Axis::default()].into();
         glyphcraft_model::Ids::default().number(&mut font, None);
         font.axes.first().map(|axis| axis.id).unwrap_or_default()
     }

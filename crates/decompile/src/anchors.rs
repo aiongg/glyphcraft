@@ -774,7 +774,7 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
         return;
     }
     let data = GlyphData::new().ok();
-    let (axes, masters) = (Arc::clone(&d.font.axes), Arc::clone(&d.font.masters));
+    let (axes, masters) = (d.font.axes.clone(), Arc::clone(&d.font.masters));
     let mut unvaried = 0usize;
     let mut deltas = DeltaWork::default();
     let mut between = 0usize;
@@ -982,7 +982,7 @@ pub(crate) fn apply_gdef(gdef: &GdefFound, leaving: &LayerGlyphs, d: &mut Decomp
     let mut wrote = false;
     let mut deltas = DeltaWork::default();
     let mut unvaried = 0usize;
-    let (axes, masters) = (Arc::clone(&d.font.axes), Arc::clone(&d.font.masters));
+    let (axes, masters) = (d.font.axes.clone(), Arc::clone(&d.font.masters));
     for (gid, carets) in gdef.carets.iter().filter(|_| carets_fit) {
         let Some(mut g) = d.font.glyphs.get_mut_at(usize::from(*gid)) else { continue };
         let mut sorted = carets.clone();

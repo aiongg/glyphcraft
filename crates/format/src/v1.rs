@@ -176,7 +176,7 @@ impl Font {
             units_per_em: self.units_per_em,
             version_major: self.version_major,
             version_minor: self.version_minor,
-            axes: Arc::default(),
+            axes: Default::default(),
             instances: Arc::default(),
             metrics: Arc::new(kinds.iter().map(|k| MetricDef::new(k)).collect()),
             stems: Arc::default(),

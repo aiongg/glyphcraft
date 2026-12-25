@@ -45,7 +45,7 @@ pub(super) fn glyph(name: &str, unicode: u32, layers: Vec<Layer>) -> Arc<Glyph> 
 /// value is `kern` (Thin, Black) and named instances at `instances` (name, weight).
 fn weight_font(family: &str, glyphs: Vec<Arc<Glyph>>, kern: (&str, &str, f64, f64), instances: &[(&str, f64)], flavour: VarFlavour) -> SfntFont {
     let mut f = Font::new(family);
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
         Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
@@ -239,7 +239,7 @@ fn named_instances_are_combined_and_their_names_copied() {
 fn fonts_with_different_axes_or_a_static_font_are_refused() {
     let narrow = {
         let mut f = Font::new("Narrow");
-        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         f.masters = Arc::new(vec![
             Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
             Master { id: "bold".into(), name: "Bold".into(), location: vec![700.0], ..Master::default() },

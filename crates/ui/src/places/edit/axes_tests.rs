@@ -796,7 +796,7 @@ fn a_label_shows_the_axes_its_own_line_stands_away_on() {
     let mut s = two_axes();
     s.edit("two axes more", |font| {
         for (n, name) in ["Lean", "Grade"].into_iter().enumerate() {
-            Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: name.into(), tag: name.to_uppercase(), ..Default::default() });
+            font.axes.edit().push(glyphcraft_model::Axis { name: name.into(), tag: name.to_uppercase(), ..Default::default() });
             Arc::make_mut(&mut font.instances).iter_mut().for_each(|instance| instance.location.push(0.0));
             let masters = Arc::make_mut(&mut font.masters);
             masters.iter_mut().for_each(|master| master.location.push(0.0));

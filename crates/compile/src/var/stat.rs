@@ -849,7 +849,7 @@ mod tests {
     /// fontc's `StatLabels` and `StatAxisMappings` sources, rebuilt.
     fn source(mappings: bool) -> Font {
         let mut font = Font::new("Test");
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         font.masters = Arc::new(vec![
             Master { id: "m01".into(), name: "Regular".into(), location: vec![400.0], ..Master::default() },
             Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Master::default() },
@@ -941,7 +941,7 @@ mod tests {
     fn axis_labels_of_a_designspace_are_used_as_stated() {
         let mut font = source(false);
         let label = |name: &str, v: f64| AxisLabel { name: name.into(), user_value: v, ..AxisLabel::default() };
-        if let Some(a) = Arc::make_mut(&mut font.axes).get_mut(0) {
+        if let Some(a) = font.axes.edit().get_mut(0) {
             a.labels = vec![
                 AxisLabel { elidable: true, linked_user_value: Some(700.0), ..label("Regular", 400.0) },
                 AxisLabel { user_minimum: Some(650.0), ..label("Bold", 700.0) },
@@ -1000,7 +1000,7 @@ mod tests {
     fn location_labels_bring_the_pinned_axes_into_the_table() {
         let mut font = source(false);
         font.source.format = SourceFormat::Designspace;
-        Arc::make_mut(&mut font.axes).insert(0, Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Axis::default() });
+        font.axes.edit().insert(0, Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Axis::default() });
         for m in Arc::make_mut(&mut font.masters) {
             m.location.insert(0, 0.0);
         }
