@@ -55,6 +55,7 @@ use glyphcraft_model::{Features, Instance};
 use crate::assets::UfoImages;
 use crate::cmd::features_compile::included_of;
 use crate::file_access::Reader;
+use crate::image_carry::KEYED;
 use crate::{DocState, Session};
 
 /// Most documents, each with the folders in force, whose files are remembered.
@@ -121,10 +122,13 @@ impl FilesSeen {
         self.number
     }
 
-    /// The same files looked at again through `store`.
+    /// The same files looked at again through `store`, which reads the same UFOs: their files are in the font, and stay as
+    /// they were.
     fn again(&self, store: Arc<dyn AssetStore>) -> FilesSeen {
-        let asked: Vec<(String, State)> =
-            self.asked.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|(path, state)| (path.clone(), *state)).collect();
+        let asked: Vec<(String, State)> = {
+            let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+            asked.iter().filter(|(path, _)| !path.starts_with(KEYED)).map(|(path, state)| (path.clone(), *state)).collect()
+        };
         if asked.iter().all(|(path, then)| State::of(store.as_ref(), path).same(*then)) { self.through(store) } else { FilesSeen::new(store) }
     }
 

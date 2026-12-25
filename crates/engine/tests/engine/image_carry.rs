@@ -570,3 +570,72 @@ fn an_image_changed_in_the_ufo_shows_once_the_change_is_taken_in() {
     assert_eq!(shown(&s, "a", 0), Some(picture(70)));
     assert_ne!(number(&s), before);
 }
+
+/// What the color drawing of `a` shows at `at` on the axis, and on instance 0.
+fn between(s: &mut Session, at: f64) -> [Option<Vec<u8>>; 2] {
+    use glyphcraft_engine::prelude::SessionInterpExt;
+    let glyphs = ["a".to_string()];
+    let views = [s.location_color_view(&[at], &glyphs).unwrap(), s.instance_color_view(0, &glyphs).unwrap()];
+    let seen = s.files_seen();
+    views.map(|view| {
+        let layer = view.glyph("a").unwrap().layers.iter().find(|l| glyphcraft_engine::color::layers::kind(l).is_some()).unwrap();
+        let path = layer.info.image.as_ref().unwrap().path.as_deref().unwrap();
+        seen.read(&seen.on_layer(&layer.master, path)).ok().map(|b| b.to_vec())
+    })
+}
+
+#[test]
+fn a_color_drawing_between_masters_shows_the_image_of_its_own_ufo() {
+    use glyphcraft_engine::color::layers::{ColorLayerKind, with_kind};
+    let dir = folder("between-masters");
+    let path = designspace(&dir);
+    write(&dir.join("photo.png"), &picture(1));
+    let mut s = open(&path);
+    s.edit("iColor layers", |font| {
+        let masters: Vec<String> = font.masters.iter().map(|m| m.id.clone()).collect();
+        let mut glyph = font.glyph_mut("a")?;
+        for master in masters {
+            let mut layer = glyph.layer(&master).unwrap().clone();
+            layer.id = format!("{master}-icolor");
+            layer.info.attrs = with_kind(&layer.info.attrs, Some(ColorLayerKind::IColor(64)));
+            glyph.layers.push(layer);
+        }
+        Ok(())
+    })
+    .unwrap();
+    // The origin's image goes with every place between the masters.
+    assert_eq!(between(&mut s, 500.0), [Some(picture(200)), Some(picture(200))]);
+
+    // In a native file a bare name is a file beside it, whatever UFO the font was read from.
+    std::fs::create_dir_all(dir.join("native")).unwrap();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("native/Font.glyphcraft"), "force": true}));
+    assert_eq!(between(&mut s, 500.0), [Some(picture(200)), Some(picture(200))]);
+    write(&dir.join("native/photo.png"), &picture(70));
+    let light = format!("{}-icolor", s.font().unwrap().masters[0].id);
+    run(&mut s, "layer.setIColorImage", json!({"glyph": "a", "layer": light, "path": "photo.png"}));
+    assert_eq!(between(&mut s, 500.0), [Some(picture(70)), Some(picture(70))]);
+}
+
+#[test]
+fn a_detached_document_reads_the_images_its_window_reads() {
+    let dir = folder("detached");
+    let path = dir.join("Pictures.ufo");
+    let plain = |tone: u8| to_png(&Rgba8 { width: 64, height: 64, pixels: [tone, tone, tone, 255].repeat(64 * 64) }).unwrap();
+    ufo(&path, &plain(0));
+    let mut s = open(&path);
+    let traced = |s: &mut Session| {
+        let mut away = s.detached().unwrap().session();
+        let [here, there] = [s, &mut away].map(|s| run(s, "image.getTracedOutline", json!({"glyph": "a"})));
+        assert_eq!(here, there);
+        (here["contours"].as_u64(), here["reason"].as_str().map(str::to_string))
+    };
+    assert_eq!(traced(&mut s), (Some(1), None));
+
+    // Saved as a native file, a bare name is a file beside it, not the one of that name the UFO had.
+    std::fs::create_dir_all(dir.join("native")).unwrap();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("native/Font.glyphcraft"), "force": true}));
+    write(&dir.join("native/photo.png"), &plain(255));
+    run(&mut s, "glyph.addImage", json!({"files": [dir.join("native/photo.png")], "glyphs": ["a"]}));
+    assert_eq!(path_of(&s, "a"), "photo.png");
+    assert_eq!(traced(&mut s), (Some(0), Some("empty".to_string())));
+}
