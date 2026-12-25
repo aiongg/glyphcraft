@@ -1046,17 +1046,34 @@ pub fn astray_paths(font: &Font, setting: Option<usize>) -> Result<Vec<glyphcraf
 }
 
 /// The warning about the feature rules that the variable font of `setting` loses with the glyphs it
-/// is made without, as [`compile_variable`] gives it; `None` without such rules, or when the code
-/// does not compile.
+/// is made without, as [`compile_variable`] gives it: of the code the masters' feature files make together,
+/// for the glyphs as Rename Glyphs calls them. `None` without such rules, or when the code does not
+/// compile.
 pub fn rules_left_out(font: &Font, setting: Option<usize>, options: &Options) -> Result<Option<String>, CompileError> {
-    in_designspace(font, setting, |font, designspace, output| {
-        let target = match designspace.origin() {
-            Some(origin) => Target::Master(origin.id.clone()),
-            None => font.default_target()?,
-        };
-        let mut resolved = font.resolve(&target)?;
+    in_designspace(font, setting, |font, designspace, _| {
+        let origin = designspace.origin().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
+        let renamed = crate::export_params::renamed_masters(font, &origin.id, options, &mut Vec::new())?;
+        let font: &Font = renamed.as_ref().unwrap_or(font);
+        let output = Output::of(font, designspace, options)?;
+        let mut resolved = font.resolve(&Target::Master(origin.id.clone()))?;
         let glyphs = std::mem::take(&mut resolved.glyphs).into_iter().filter(|g| output.exported.contains(&g.name)).collect();
-        Ok(crate::layout::rules_left_out_of(font, &resolved, glyphs, options))
+
+        let axes: Vec<Tag> = VarAxes::from_designspace(designspace)?.axes.into_iter().map(|a| a.tag).collect();
+        let mut masters = vec![VarMaster { id: origin.id.clone(), location: vec![0.0; axes.len()] }];
+        for m in designspace.masters().iter().filter(|m| m.id != origin.id) {
+            masters.push(VarMaster { id: m.id.clone(), location: designspace.to_normalized(&m.location)?.0 });
+        }
+        let layout = VarLayout::new(axes, masters).map_err(|e| CompileError::Table { table: "GPOS", message: e.to_string() })?;
+        let variable = crate::layout::VariableLayout {
+            layout: &layout,
+            masters: Vec::new(),
+            designspace,
+            glyph_sources: &HashMap::new(),
+            locations: Vec::new(),
+            alternates: None,
+            first_name_id: 256,
+        };
+        Ok(crate::layout::rules_left_out_of(font, &resolved, glyphs, &variable, options))
     })
 }
 

@@ -12,7 +12,9 @@ use fea_rs::compile::Compilation;
 use fea_rs::parse::{SourceLoadError, SourceResolver};
 use fea_rs::typed::{self, AstNode};
 use fea_rs::{DiagnosticSet, GlyphMap, Kind, Node, NodeOrToken, Opts, ParseTree};
-use write_fonts_052::tables::gdef::GlyphClassDef;
+use write_fonts_052::tables::gdef::{Gdef, GlyphClassDef};
+use write_fonts_052::tables::gpos::Gpos;
+use write_fonts_052::tables::gsub::Gsub;
 use write_fonts_052::tables::layout::{ClassDef, FeatureList, ScriptList};
 use write_fonts_052::types::F2Dot14;
 
@@ -43,8 +45,10 @@ struct Job<'a> {
     overlaid: Vec<crate::overlap::Block>,
     /// The variable values of the code's table blocks.
     resolved: Resolved,
-    names: &'a [String],
+    /// The glyphs the code is compiled with: the font's, then those it is made without.
     order: &'a GlyphOrder,
+    /// How many of them the font has.
+    kept: usize,
     generated: Option<&'a GeneratedLookups>,
     variations: Option<&'a dyn FeaVariations>,
     /// The axes of the design a static font is made from, for the code's condition sets.
@@ -97,6 +101,11 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         provider::check(generated, req.glyph_order.len(), limits.rules, limits.ligature_components).map_err(|d| vec![d])?;
     }
     let (root, files) = resolve::load(req.files, &limits)?;
+    // With every glyph of its source the code compiles as it does for the full font; the tables lose the
+    // others before they are written. Without room for them the code loses their rules here (`left_out.rs`).
+    let all = req.glyph_order.with_all();
+    let order = all.as_ref().unwrap_or(req.glyph_order);
+    let font = all.is_some().then_some(req.glyph_order).filter(|_| build);
     // A static font whose axes cannot be used compiles as one without axes: only code with
     // variable syntax needs them, and its errors then name the reason.
     let is_static = req.variations.is_none() && req.generated.is_none_or(|g| g.axes.is_empty());
@@ -111,14 +120,14 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
     let instance = req.instance.filter(|_| is_static && info.is_some());
     let at = info.as_ref().zip(instance).map(|(info, instance)| info.normalize_design(instance.design));
     let fixed = is_static.then(|| info.as_ref().zip(at.as_ref()).map(|(info, at)| info.coordinates(at)).unwrap_or_default());
-    let mut lifted =
-        crate::lift::lift(&root, &files, req.glyph_order, &limits, Scope { info: info.as_ref(), at: at.as_ref(), revision: req.revision })?;
+    let scope = Scope { info: info.as_ref(), at: at.as_ref(), revision: req.revision, lookup_per_rule_type: req.lookup_per_rule_type, font };
+    let mut lifted = crate::lift::lift(&root, &files, order, &limits, scope)?;
     let varied = req.generated.into_iter().flat_map(|g| g.feature_variations.iter().map(|v| v.tag));
-    let (settled, dialect) = crate::dialect::settle(&root, &lifted.files, req.glyph_order, &limits, varied)
+    let (settled, dialect) = crate::dialect::settle(&root, &lifted.files, order, &limits, varied)
         .map_err(|found| found.into_iter().map(|d| lifted.place(d)).collect::<Vec<_>>())?;
     lifted.settle(settled, &limits)?;
-    if req.glyph_order.has_aliases() {
-        let rewritten = on_big_stack(|| Ok(crate::alias::rewrites(&root, &lifted.files, req.glyph_order, &limits)))?;
+    if order.has_aliases() {
+        let rewritten = on_big_stack(|| Ok(crate::alias::rewrites(&root, &lifted.files, order, &limits)))?;
         lifted.replace_names(rewritten, &limits)?;
     }
     resolve::recheck(&root, &lifted.files, &limits).map_err(|found| found.into_iter().map(|d| lifted.place(d)).collect::<Vec<_>>())?;
@@ -142,8 +151,8 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         lifted,
         dialect,
         resolved,
-        names: req.glyph_order.names(),
-        order: req.glyph_order,
+        order,
+        kept: req.glyph_order.len(),
         generated: req.generated,
         variations: req.variations,
         design: instance.map(|i| i.variations),
@@ -221,7 +230,7 @@ pub(crate) fn on_big_stack<T: Send>(work: impl FnOnce() -> Result<T, Vec<Diagnos
 impl Job<'_> {
     fn run(&self) -> Result<Output, Vec<Diagnostic>> {
         let max = self.limits.diagnostics.max(1);
-        let glyph_map = GlyphMap::new(self.names.iter().map(String::as_str))
+        let glyph_map = GlyphMap::new(self.order.names().iter().map(String::as_str))
             .map_err(|e| vec![Diagnostic::request(Severity::Error, format!("the glyph order cannot be used: {e}"))])?;
         let (tree, mut messages) = self.parse(&self.files, &glyph_map, max)?;
         if self.mode == Mode::Unreachable {
@@ -301,7 +310,7 @@ impl Job<'_> {
         if parsed.has_errors() {
             return Err(messages);
         }
-        let refusals = crate::check::tree(tree.root(), self.names.len(), &self.limits, files);
+        let refusals = crate::check::tree(tree.root(), self.order.len(), &self.limits, files);
         if !refusals.is_empty() {
             return Err(refusals);
         }
@@ -449,6 +458,16 @@ impl Job<'_> {
                 errors.push(Diagnostic::request(Severity::Error, format!("the variable BASE values could not be written: {why}")));
             }
         }
+        // Nothing behind this adds a glyph id to them.
+        self.cut(&mut c.gsub, &mut c.gpos, &mut c.gdef)?;
+        for (origins, features) in lookup_debug.iter_mut().flat_map(|debug| {
+            [(&mut debug.gsub, c.gsub.as_ref().map(|t| &*t.feature_list)), (&mut debug.gpos, c.gpos.as_ref().map(|t| &*t.feature_list))]
+        }) {
+            let left: BTreeSet<crate::Tag> = features.into_iter().flat_map(|list| &list.feature_records).map(|f| f.feature_tag).collect();
+            for origin in origins {
+                origin.feature = origin.feature.filter(|(_, _, tag)| left.contains(tag));
+            }
+        }
         let mut dump = |name: &str, bytes: Option<Result<Vec<u8>, write_fonts_052::error::Error>>| match bytes {
             Some(Ok(b)) => Some(b),
             Some(Err(e)) => {
@@ -532,7 +551,24 @@ impl Job<'_> {
             left_out: self.lifted.rules_left_out.clone(),
         };
         self.lifted.finish(&mut compiled, &self.resolved.values);
+        for values in [&mut compiled.vmtx.origins, &mut compiled.vmtx.advances] {
+            values.retain(|glyph, _| self.has(*glyph));
+        }
         Ok(compiled)
+    }
+
+    /// Whether the font has `glyph`, else it is one the code alone knows.
+    fn has(&self, glyph: crate::GlyphId16) -> bool {
+        usize::from(glyph.to_u16()) < self.kept
+    }
+
+    /// Takes the glyphs the font is made without out of the tables.
+    fn cut(&self, gsub: &mut Option<Gsub>, gpos: &mut Option<Gpos>, gdef: &mut Option<Gdef>) -> Result<(), Vec<Diagnostic>> {
+        if self.kept >= self.order.len() {
+            return Ok(());
+        }
+        crate::cut::cut(self.kept, gsub, gpos, gdef)
+            .map_err(|why| vec![Diagnostic::request(Severity::Error, format!("the glyphs that aren't exported could not be left out: {why}"))])
     }
 }
 
@@ -579,14 +615,14 @@ fn first_pass(
     if let Some(at) = &job.fixed {
         settle_gsub(&mut compilation.gsub, at);
     }
+    job.cut(&mut compilation.gsub, &mut None, &mut None)?;
     let gsub = match compilation.gsub.as_mut().map(crate::overflow::dump_gsub).transpose() {
         Ok(bytes) => bytes,
         Err(e) => return Err(vec![Diagnostic::request(Severity::Error, format!("the GSUB table could not be written: {e}"))]),
     };
-    let gdef_classes = compilation
-        .gdef_classes
-        .as_ref()
-        .map(|classes| classes.iter().filter_map(|(g, c)| Some((*g, glyph_class(*c)?))).collect::<std::collections::BTreeMap<_, _>>());
+    let gdef_classes = compilation.gdef_classes.as_ref().map(|classes| {
+        classes.iter().filter(|(g, _)| job.has(**g)).filter_map(|(g, c)| Some((*g, glyph_class(*c)?))).collect::<std::collections::BTreeMap<_, _>>()
+    });
     let mut features: Vec<(crate::Tag, bool)> = Vec::new();
     for statement in tree.typed_root().statements() {
         if let Some(feature) = typed::Feature::cast(statement) {
