@@ -1628,6 +1628,20 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{glyph?: name, layer?: id, components?: [index], hints?: [index] (corner shapes, stroke ends, segment components and brushes, by their place among the hints of the layer)} opens the glyph picker for a part: This Glyph replaces it in this glyph, All Glyphs opens the panel Batch Edit and its view with the step that replaces it everywhere; the font stays as it is until one is chosen. Without components and hints it takes the part that is selected in Edit. Parts that draw with different glyphs are only replaced in this glyph. Refused in a locked glyph, for parts of different kinds, and while the window with panels shows",
     ),
     window(
+        "places.makeLigature",
+        "Make Ligature",
+        &["Glyph"],
+        None,
+        "{} makes a ligature of the letters side by side that are selected in Edit: a range with Text, the pair with Kerning, else the held letter and the next one, or the one before it at the end of a line. The new glyph stands in their place and is held, and its feature goes on in this line. A ligature the font has is shown the same way. Refused when no such letters are selected and while Edit does not show",
+    ),
+    window(
+        "places.makeLigatureWithPrevious",
+        "Make Ligature with Previous Letter",
+        &[],
+        None,
+        "{} as places.makeLigature, of the held letter and the one before it",
+    ),
+    window(
         "places.colorShape",
         "Color Shape",
         &[],

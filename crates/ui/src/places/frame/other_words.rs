@@ -52,6 +52,7 @@ const LEADS: &[(&str, &str)] = &[
     ("place.weights", "master, weights"),
     ("place.release", "release"),
     ("glyph.makeAlternate", "alternate, alternates"),
+    ("places.makeLigature", "ligature, ligatures"),
     ("file.importOutlines", "svg, illustrator, adobe illustrator, artwork, logo, import svg, svg import"), // brand-ok: typed, never shown
 ];
 
@@ -149,6 +150,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("glyph.newGlyph", "add glyph, new character, add letter"),
     ("glyph.addGlyphs", "add glyph, generate glyphs, new letters, character set"),
     ("glyph.duplicateGlyph", "copy glyph, clone"),
+    ("places.makeLigature", "join letters, combine letters, liga, dlig, fi, ligature glyph"),
     ("glyph.makeAlternate", "alternate letter, stylistic set, variant, second form, ss01, swash"),
     ("glyph.removeGlyph", "delete glyph, clear"),
     ("glyph.updateGlyphInfo", "rename to standard, auto name, unicode, generate unicode, glyph data"),

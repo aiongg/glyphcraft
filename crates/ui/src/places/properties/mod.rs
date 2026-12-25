@@ -28,6 +28,7 @@ pub mod color;
 mod corners;
 pub mod hand;
 pub mod l05_range;
+pub mod ligature;
 pub mod location;
 mod nodes;
 #[cfg(test)]

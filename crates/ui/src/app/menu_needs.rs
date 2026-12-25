@@ -7,6 +7,7 @@ use glyphcraft_engine::color::palette;
 use super::GlyphCraftApp;
 use crate::places::doors;
 use crate::places::edit::layers::Peek;
+use crate::places::edit::ligature;
 use crate::places::make;
 
 /// The commands [`missing`] has a rule for.
@@ -30,6 +31,7 @@ pub const NEEDS: &[&str] = &[
     crate::places::commands::NEXT,
     doors::ADD,
     doors::REPLACE,
+    ligature::MAKE,
     Peek::Similar.command(),
     Peek::Styles.command(),
     Peek::Saved.command(),
@@ -57,6 +59,7 @@ pub fn missing(app: &GlyphCraftApp, id: &str) -> Option<String> {
             crate::places::commands::PREVIOUS => need(!places.has_in_line(false), "no glyph comes before it in the line"),
             crate::places::commands::NEXT => need(!places.has_in_line(true), "no glyph comes after it in the line"),
             doors::ADD | doors::REPLACE => doors::lacks(app, id),
+            ligature::MAKE => ligature::lacks(app).map(str::to_string),
             _ => None,
         };
     }
