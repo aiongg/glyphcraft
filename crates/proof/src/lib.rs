@@ -21,6 +21,7 @@
 //! - `pages`: pages of letters, labels and frames the caller places, as one PDF ([`write_pages`]).
 //! - `html`: the browser specimen with the font embedded (WOFF2 when the input is WOFF2), sample
 //!   text, waterfall, character set, feature switches and axis stops; it carries no script.
+//! - `web_page`: the page beside exported font files that links them ([`WebPage`]), without a script too.
 //!
 //! - `interp_report`: the illustrated interpolation report ([`write_interpolation_report`]), one
 //!   page per glyph with the compared layers and their halfway interpolation.
@@ -48,6 +49,7 @@ mod shape;
 mod svg;
 mod text;
 mod vector;
+mod web_page;
 
 pub use color::{ColorDrawing, ColorFill, ColorPicture, Colors};
 pub use interp_report::{InterpolationReport, MAX_REPORT_DRAWINGS, MAX_REPORT_PROBLEMS, ReportDrawing, ReportGlyph, write_interpolation_report};
@@ -59,6 +61,7 @@ pub use vector::{
     MAX_VECTOR_GLYPHS, MAX_VECTOR_MARKS, MAX_VECTOR_SEGMENTS, Mark, Segment, VECTOR_PAGE_SIDE, VectorArt, VectorFormat, VectorGlyph, VectorInk,
     VectorPage, write_vector,
 };
+pub use web_page::{WebFeature, WebFont, WebPage, WebPageOptions, WebWords};
 
 /// Most pages one proof writes.
 pub const MAX_PAGES: usize = 10_000;
