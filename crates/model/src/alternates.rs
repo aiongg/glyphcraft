@@ -7,10 +7,11 @@
 //! bound and exactly one layer under the master is a `[]` layer. Any other `[]` layer is an
 //! ordinary layer that no font is made from.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::pinned::is_outline_layer;
-use crate::{AxisRule, Font, Glyph, GlyphTable, Layer};
+use crate::{AxisRule, Font, Glyph, GlyphTable, Layer, Shape};
 
 /// Whether `layer` has a range with at least one bound.
 pub fn has_range(layer: &Layer) -> bool {
@@ -78,6 +79,44 @@ pub fn pairs(g: &Glyph) -> impl Iterator<Item = (&Layer, &Layer)> {
     g.layers.iter().filter(|l| l.is_master_layer()).filter_map(move |l| Some((l, partner(g, &l.id)?)))
 }
 
+/// How deep [`switches_at`] follows components, and how many glyphs it looks at.
+const SWITCH_DEPTH: usize = 12;
+const SWITCH_GLYPHS: usize = 1_000;
+
+/// Whether an alternate layer can take the place of the master layers of `glyph` at `location` (design coordinates, one
+/// per axis), in it or in a part of it. A font made there does not draw such a glyph as the master layer has it, not
+/// even at the location of a master. The bounds of a range belong to it.
+pub fn switches_at(font: &Font, glyph: &Glyph, location: &[f64]) -> bool {
+    let holds = |layer: &Layer| {
+        let within = |(rule, at): (&AxisRule, &f64)| rule.min.is_none_or(|min| *at >= min) && rule.max.is_none_or(|max| *at <= max);
+        !layer.is_master_layer() && has_range(layer) && layer.info.attrs.axis_rules.iter().zip(location).all(within)
+    };
+    if location.is_empty() {
+        return false;
+    }
+    let mut seen: HashSet<&str> = HashSet::from([glyph.name.as_str()]);
+    let mut open = vec![(glyph, 0)];
+    while let Some((glyph, depth)) = open.pop() {
+        // The master layer of a pair holds the ranged drawing: outside its range the partner applies.
+        if glyph.layers.iter().any(holds) || pairs(glyph).next().is_some() {
+            return true;
+        }
+        if depth >= SWITCH_DEPTH {
+            continue;
+        }
+        for shape in glyph.layers.iter().flat_map(|l| &l.shapes) {
+            if let Shape::Component(c) = shape
+                && let Some(part) = font.glyph(&c.glyph)
+                && seen.len() < SWITCH_GLYPHS
+                && seen.insert(part.name.as_str())
+            {
+                open.push((part, depth + 1));
+            }
+        }
+    }
+    false
+}
+
 /// `font` with the glyphs `changes` picks in plain form; `others`: also their `[]` layers without a
 /// pair. `None` when it picks none.
 fn with_glyphs(font: &Font, changes: impl Fn(&Glyph) -> bool, others: bool) -> Option<Font> {
@@ -133,6 +172,33 @@ mod tests {
             })
             .collect();
         g
+    }
+
+    /// A range counts at its bounds and between them, on every axis, in the glyph and in its parts; a pair counts anywhere.
+    #[test]
+    fn a_glyph_switches_where_a_range_of_it_or_of_a_part_holds() {
+        let both: &[(Option<f64>, Option<f64>)] = &[(Some(600.0), Some(800.0)), (None, Some(50.0))];
+        let mut font = Font::new("Alternates");
+        let mut around = Glyph::new("B");
+        let mut layer = Layer::new("M1", 600.0);
+        layer.shapes.push(Shape::Component(crate::Component::new("A", 0.0, 0.0)));
+        around.layers.push(layer);
+        let mut alone = glyph(&[("M1", "M1", &[])]);
+        alone.name = "C".into();
+        let rows = [("M1", "M1", &[][..]), ("R1", "M1", both)];
+        font.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph(&rows)), Arc::new(around), Arc::new(alone)]);
+        let at = |name: &str, location: &[f64]| switches_at(&font, font.glyph(name).unwrap(), location);
+        for name in ["A", "B"] {
+            for (location, holds) in
+                [([600.0, 0.0], true), ([800.0, 50.0], true), ([599.0, 0.0], false), ([801.0, 0.0], false), ([700.0, 51.0], false)]
+            {
+                assert_eq!(at(name, &location), holds, "{name} at {location:?}");
+            }
+        }
+        assert!(!at("C", &[700.0, 0.0]), "no range");
+        let min: &[(Option<f64>, Option<f64>)] = &[(Some(600.0), None)];
+        let pair = glyph(&[("M1", "M1", min), ("B1", "M1", &[(None, None)])]);
+        assert!(switches_at(&font, &pair, &[100.0]) && switches_at(&font, &pair, &[700.0]), "a pair");
     }
 
     /// Of the `[]` layers, the pairs' alone are touched when only the pairs are turned.

@@ -23,8 +23,8 @@ pub struct EditTarget {
     pub focus: Option<Vec<usize>>,
 }
 
-/// What the scene of [`scene`] shows besides the edited side.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What the scene of [`scene`] shows. The default is the bare edited side: its nodes, anchors and annotations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SceneOptions {
     /// The background shows behind the foreground (it can be hit and snapped to).
     pub background: bool,
@@ -32,12 +32,37 @@ pub struct SceneOptions {
     pub guides: bool,
     /// Extra nodes (where paths cross) show and can be selected.
     pub extra_nodes: bool,
+    /// The nodes and handles of the edited side show.
+    pub nodes: bool,
+    /// Its anchors show.
+    pub anchors: bool,
+    /// Its annotations show.
+    pub annotations: bool,
+}
+
+impl Default for SceneOptions {
+    fn default() -> Self {
+        Self { background: false, guides: false, extra_nodes: false, nodes: true, anchors: true, annotations: true }
+    }
 }
 
 impl SceneOptions {
     /// The scene as the session's view switches show it.
     pub fn of(switches: &ViewSwitches) -> Self {
-        Self { background: switches.background, guides: switches.guides, extra_nodes: switches.extra_nodes }
+        Self {
+            background: switches.background,
+            guides: switches.guides,
+            extra_nodes: switches.extra_nodes,
+            nodes: switches.nodes,
+            anchors: switches.anchors,
+            annotations: switches.annotations,
+        }
+    }
+
+    /// The options for the tool `id`. Only the tools that select leave hidden nodes alone: the others draw and change
+    /// outlines by them.
+    pub fn for_tool(self, id: &str) -> Self {
+        Self { nodes: self.nodes || !matches!(id, "select" | "lasso" | glyphcraft_tools::all_layers::ID), ..self }
     }
 }
 
@@ -105,6 +130,15 @@ pub fn scene<'f>(font: &'f Font, data: Option<&GlyphData>, target: &EditTarget, 
     scene.focus = target.focus.clone();
     scene.background_shown = options.background;
     scene.guides_shown = options.guides;
+    scene.nodes_shown = options.nodes;
+    scene.anchors_shown = options.anchors;
+    scene.annotations_shown = options.annotations;
+    if options.guides
+        && let (Some(data), Some(glyph)) = (data, font.glyph(glyph))
+        && let Ok(master) = font.master(&layer.master)
+    {
+        scene.hidden_global_guides = glyphcraft_engine::cmd::guide::out_of_scope(font, data, glyph, master);
+    }
     if options.extra_nodes {
         scene.extra_nodes = extra_nodes_within(&scene.layer, MAX_CROSSING_POINT_WORK);
     }
