@@ -2,11 +2,11 @@
 //!
 //! The engine decides what is copied and when, and answers for the copies an earlier run left
 //! (`glyphcraft_engine::recovery`, command `app.recoverDocuments`). The window supplies the host that keeps the copies
-//! ([`RecoveryHost`]), ticks the engine each frame with the input time and the focus, shows a failure in the status
-//! line once, and asks about each leftover in the Recover dialog: Recover opens the copy as a document with unsaved
+//! ([`RecoveryHost`]), ticks the engine each frame with the input time and the focus, says once when work has no copy
+//! and why, and asks about each leftover in the Recover dialog: Recover opens the copy as a document with unsaved
 //! changes, Discard removes it, Escape keeps it for the next start.
 //!
-//! Projects have no copies. Rows: `app.recoverDocuments`, `app.crashReportOnNextLaunch`.
+//! Rows: `app.recoverDocuments`, `app.crashReportOnNextLaunch`.
 
 use std::time::Duration;
 
@@ -20,12 +20,17 @@ use super::GlyphCraftApp;
 /// The command that reports and answers.
 pub const RECOVER: &str = "app.recoverDocuments";
 
+/// How the line about work without a copy begins. The window keeps the line until the person has seen it.
+pub const NOT_COPIED: &str = "Your unsaved work has no safety copy. You can go on and save it. The reason:";
+
 /// What the window keeps of the recovery.
 #[derive(Default)]
 pub struct Recovery {
     focused: bool,
     /// The copy the open dialog asks about: its answer is for that one, whatever was answered meanwhile.
     asked: Option<String>,
+    /// That the folder of copies is in disorder was shown once; the log has the first case of each tick.
+    trouble_shown: bool,
 }
 
 /// Lists what an earlier run left, when the window opens.
@@ -42,9 +47,17 @@ pub fn tick(app: &mut GlyphCraftApp, ctx: &egui::Context) -> Option<Duration> {
 fn tick_at(app: &mut GlyphCraftApp, now: f64, focused: bool) -> Option<Duration> {
     let lost_focus = std::mem::replace(&mut app.recovery.focused, focused) && !focused;
     let tick = app.session.recovery_tick(now, lost_focus);
-    if let Some(text) = tick.failure {
+    if let Some(text) = &tick.trouble {
         log::warn!("recovery copies: {text}");
-        app.status = format!("Unsaved work could not be copied for recovery: {text}");
+    }
+    if let Some(why) = tick.failure {
+        log::warn!("recovery copies: {why}");
+        app.status = format!("{NOT_COPIED} {why}");
+        app.status_failed = true;
+    } else if tick.works_again && app.status.starts_with(NOT_COPIED) {
+        app.status.clear();
+    } else if let Some(why) = tick.trouble.filter(|_| !std::mem::replace(&mut app.recovery.trouble_shown, true)) {
+        app.status = format!("The folder of safety copies could not be put in order. The reason: {why}");
     }
     tick.next
 }
@@ -117,6 +130,8 @@ mod tests {
         calls: Vec<String>,
         leftovers: Vec<Leftover>,
         problem: Option<Problem>,
+        written: Vec<(u64, Duration)>,
+        trouble: Option<String>,
     }
 
     struct Fake(Arc<Mutex<Log>>);
@@ -149,6 +164,12 @@ mod tests {
         fn problem(&mut self) -> Option<Problem> {
             self.0.lock().unwrap().problem.take()
         }
+        fn written(&mut self) -> Vec<(u64, Duration)> {
+            std::mem::take(&mut self.0.lock().unwrap().written)
+        }
+        fn trouble(&mut self) -> Option<String> {
+            self.0.lock().unwrap().trouble.take()
+        }
         fn finish(&mut self) {
             self.call("finish".into());
         }
@@ -156,6 +177,33 @@ mod tests {
 
     fn calls(log: &Arc<Mutex<Log>>) -> Vec<String> {
         std::mem::take(&mut log.lock().unwrap().calls)
+    }
+
+    /// That unsaved work has no copy is said until it has one again; a copy nobody needs that stays is no such failure.
+    #[test]
+    fn work_without_a_copy_is_told_until_it_has_one() {
+        let log = Arc::new(Mutex::new(Log::default()));
+        let mut t = TestApp::new();
+        start(&mut t.app, Some(Box::new(Fake(Arc::clone(&log)))));
+        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "recoverA"}}));
+        let id = t.app.session.active().unwrap().id;
+        tick_at(&mut t.app, 1000.0, true);
+        tick_at(&mut t.app, 1001.0, false);
+        log.lock().unwrap().problem = Some(Problem { documents: vec![(id, "the disk is full".into())], lasting: vec![] });
+        tick_at(&mut t.app, 1002.0, false);
+        assert!(t.app.status.starts_with(NOT_COPIED) && t.app.status.ends_with("the disk is full") && t.app.status_failed);
+        tick_at(&mut t.app, 1100.0, false);
+        log.lock().unwrap().written = vec![(id, Duration::from_secs(1))];
+        tick_at(&mut t.app, 1101.0, false);
+        assert_eq!(t.app.status, "");
+        log.lock().unwrap().trouble = Some("in use".into());
+        t.app.status_failed = false;
+        tick_at(&mut t.app, 1102.0, false);
+        assert!(!t.app.status.contains(NOT_COPIED) && t.app.status.ends_with("in use") && !t.app.status_failed);
+        t.app.status.clear();
+        log.lock().unwrap().trouble = Some("in use".into());
+        tick_at(&mut t.app, 1103.0, false);
+        assert_eq!(t.app.status, "", "shown once");
     }
 
     /// The copy of an earlier run opens as a document with unsaved changes; saving over its file asks first. A hostile

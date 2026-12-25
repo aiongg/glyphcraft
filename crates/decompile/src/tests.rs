@@ -30,6 +30,19 @@ fn a_compiled_font_reads_back() {
     assert!(f.extra.get(Family::Glyphs, "customParameters").is_some());
 }
 
+/// A full font (65,535 glyphs) has no room for a second `.notdef`.
+#[test]
+fn a_font_without_glyph_names_keeps_its_count_of_glyphs() {
+    let nameless = Options { post_format: Some(3), ..Default::default() };
+    let bytes = compile_ttf(&sample(), &nameless).unwrap().bytes;
+    let count = |bytes: &[u8]| FontRef::new(bytes).unwrap().maxp().unwrap().num_glyphs();
+    let d = decompile(&bytes, None).unwrap();
+    let names: Vec<&str> = d.font.glyphs.iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(names.first(), Some(&".notdef"));
+    assert!(names.iter().skip(1).all(|n| n.starts_with("gid")), "{names:?}");
+    assert_eq!(count(&compile_ttf(&d.font, &nameless).unwrap().bytes), count(&bytes));
+}
+
 #[test]
 fn woff_and_woff2_read_as_the_font_they_wrap() {
     let ttf = compile_ttf(&sample(), &Options::default()).unwrap().bytes;

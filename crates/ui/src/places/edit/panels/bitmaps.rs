@@ -3,17 +3,18 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Align, Layout, Painter, Rect, Shape, Stroke, Ui, pos2, vec2};
+use egui::{Align, Color32, Layout, Painter, Rect, Shape, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::app::models::bitmap_editor::BitmapEditorModel;
 use crate::app::models::font_view::{StrikeCell, StrikeShown};
+use crate::canvas::tokens::{chosen, metric_line};
 use crate::panels::bitmap_editor::{BitmapEditorWords, MIN_GRID_CELL, paint_bitmap, pixels};
 use crate::places::kit::panel::{Choice, HeadIcon, IconButton, List, MenuRow, Number, Section, Slider, Turn, body_and_foot, empty, foot, one};
 use crate::places::kit::{self, Icon, Way};
-use crate::places::tokens::{Look, part};
+use crate::places::tokens::{DARK, LIGHT, Look, part};
 use crate::places::{PlaceCx, inset};
 use crate::shell::bitmap_editor::{PixelFrame, SET, WINDOW};
 use crate::shell::dock::PanelId;
@@ -114,6 +115,9 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let floor = all.bottom() - part::foot();
 
     let app = cx.old_window();
+    let settings = app.session.settings();
+    // Without a color the person chose the lines have one that shows among the pixels.
+    let chosen_lines = [&LIGHT, &DARK].map(|look| chosen(settings, "metricLines", look.dark).map(|_| metric_line(settings, look)));
     let model: &BitmapEditorModel = &app.models.bitmap_editor;
     let (canvas, sent) = (&mut app.bitmap_canvas, &mut app.sent);
     let shown = model.strike.filter(|_| !choices.is_empty());
@@ -130,12 +134,14 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let top = ui.cursor().top();
         let room = Rect::from_min_max(pos2(all.left(), top), pos2(all.right(), floor.max(top)));
         let look = Look::of(ui);
+        let [light, dark] = chosen_lines;
+        let lines = if look.dark { dark } else { light }.unwrap_or(look.side);
         ui.painter().rect_filled(room, 0.0, look.paper);
         ui.painter().hline(room.x_range(), room.top() + 0.5, look.rule());
         let under = Rect::from_min_max(pos2(room.left(), room.top() + 1.0), room.max);
         if under.height() > part::row() {
             kit::part(ui, under, "bitmaps.pixels", Layout::top_down(Align::Min), |ui| {
-                pixels(ui, &editor, model, strike, canvas, sent, &|painter, frame, area| paint(painter, frame, area, model, strike, look));
+                pixels(ui, &editor, model, strike, canvas, sent, &|painter, frame, area| paint(painter, frame, area, model, strike, look, lines));
             });
         }
         ui.allocate_space(room.size());
@@ -240,6 +246,7 @@ fn paint(
     model: &BitmapEditorModel,
     strike: StrikeShown,
     look: &Look,
+    lines: Color32,
 ) {
     let at = |x: i32, y: i32| frame.to_screen(f64::from(x), f64::from(y));
     let (Some(a), Some(b)) = (at(left, top), at(right, bottom)) else { return };
@@ -265,7 +272,7 @@ fn paint(
             line(at(left, y), at(right, y), gap);
         }
     }
-    let metric = Stroke::new(1.0, look.side);
+    let metric = Stroke::new(1.0, lines);
     for y in [0, strike.ascent, strike.descent.saturating_neg()] {
         line(at(left, y), at(right, y), metric);
     }

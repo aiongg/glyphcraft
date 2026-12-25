@@ -11,6 +11,8 @@ use std::collections::{HashMap, HashSet};
 use read_fonts::tables::cmap::{Cmap4, Cmap12};
 use read_fonts::{FontData, FontRead};
 
+use glyphcraft_compile::cmap::shortest_segments;
+
 use super::be::{Data, put_u16, put_u32, search_params, set_u16, to_u16, to_u32};
 use super::tables::Order;
 use crate::limits::MAX_CODE_POINTS;
@@ -306,63 +308,6 @@ pub(crate) fn fit_format4(language: u16, map: &[(u32, u16)]) -> Result<Vec<u8>> 
         Err(TablesError::TooLarge { .. }) => encode_format4(language, &shortest_segments(map)),
         done => done,
     }
-}
-
-/// `map` cut into the segments whose format 4 subtable is the smallest. A segment takes 8 bytes,
-/// and 2 more a code point unless its glyph ids rise with its code points. So a run of code points
-/// is cut where a stretch of rising glyph ids is long enough, and segments are joined over small
-/// gaps, whose code points map to glyph 0 as those outside every segment do.
-fn shortest_segments(map: &[(u32, u16)]) -> Vec<Vec<(u32, u16)>> {
-    // Stretches whose glyph ids rise with the code points: (first index, length).
-    let mut stretches: Vec<(usize, usize)> = Vec::new();
-    for (i, &(cp, gid)) in map.iter().enumerate() {
-        let before = i.checked_sub(1).and_then(|k| map.get(k));
-        let goes_on = before.is_some_and(|&(c, g)| c.checked_add(1) == Some(cp) && g.checked_add(1) == Some(gid));
-        match stretches.last_mut() {
-            Some((_, len)) if goes_on => *len += 1,
-            _ => stretches.push((i, 1)),
-        }
-    }
-    // Per stretch: whether the best way to end in a glyph id array joins the array before it,
-    // and whether the best way to end at all is in an array.
-    let mut choices: Vec<(bool, bool)> = Vec::with_capacity(stretches.len());
-    let (mut in_array, mut best) = (usize::MAX, 0usize);
-    for &(first, len) in &stretches {
-        let gap = match (first.checked_sub(1).and_then(|k| map.get(k)), map.get(first)) {
-            (Some((last, _)), Some((cp, _))) => cp.checked_sub(*last).and_then(|d| usize::try_from(d).ok()).and_then(|d| d.checked_sub(1)),
-            _ => None,
-        };
-        let joined = gap.map_or(usize::MAX, |g| in_array.saturating_add(2 * g).saturating_add(2 * len));
-        let opened = best.saturating_add(8).saturating_add(2 * len);
-        let rising = best.saturating_add(8);
-        in_array = joined.min(opened);
-        best = in_array.min(rising);
-        choices.push((joined < opened, in_array < rising));
-    }
-    let mut segments: Vec<Vec<(u32, u16)>> = Vec::new();
-    let mut end = stretches.len();
-    while let Some(last) = end.checked_sub(1) {
-        // Back to the stretch this segment starts with.
-        let mut start = last;
-        if choices.get(last).is_some_and(|c| c.1) {
-            while choices.get(start).is_some_and(|c| c.0) && start > 0 {
-                start -= 1;
-            }
-        }
-        let from = stretches.get(start).map_or(0, |s| s.0);
-        let to = stretches.get(last).map_or(0, |s| s.0 + s.1);
-        let mut segment: Vec<(u32, u16)> = Vec::new();
-        for &(cp, gid) in map.get(from..to).unwrap_or_default() {
-            if let Some(&(before, _)) = segment.last() {
-                segment.extend((before + 1..cp).map(|gap| (gap, 0)));
-            }
-            segment.push((cp, gid));
-        }
-        segments.push(segment);
-        end = start;
-    }
-    segments.reverse();
-    segments
 }
 
 /// A format 4 subtable: one segment per run of consecutive code points, with `idDelta` when

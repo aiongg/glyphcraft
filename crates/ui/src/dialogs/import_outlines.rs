@@ -21,7 +21,7 @@ use std::sync::Arc;
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
-use egui::{Align, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{Align, Color32, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::cmd::import_drawings::{Drawings, Existing, Item, Kind, MAX_IMPORT_FILES, Part, Plan, Settings, Size, Width, room_in};
 use glyphcraft_engine::cmd::stroke::shown_layer_outline;
 use glyphcraft_engine::model::glyphdata::GlyphData;
@@ -32,11 +32,13 @@ use serde_json::Value;
 use crate::app::notices::counted;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
+use crate::canvas::tokens::metric_line;
 use crate::canvas::tools;
 use crate::places::glyphs::dialog;
 use crate::places::kit::panel::{self, Button, Choice, DialogPress, List, Number, Segment, Text, Turn};
 use crate::places::kit::{self, Icon, Way, way};
 use crate::places::shared::ink::Ink;
+use crate::places::shared::line::Stage;
 use crate::places::shared::store::Drawn;
 use crate::places::tokens::{Look, font, part, size};
 use crate::shell::commands::{Module, UiCommand};
@@ -169,6 +171,8 @@ struct Stand {
     /// Of the master that shows.
     metrics: Metrics,
     step: f64,
+    /// The color of the lines of the heights in a light window and in a dark one.
+    lines: [Color32; 2],
     /// The open letter, when there is one file for it.
     part: Option<Part>,
 }
@@ -180,7 +184,8 @@ impl Stand {
         let data = app.session.glyph_data().ok()?;
         let (metrics, step) = room_in(&font, crate::shell::masters::current_master(&font, &app.view.layers)?);
         let part = if importing.files.files.len() == 1 { open_part(app) } else { None };
-        Some(Stand { font, data, metrics, step, part })
+        let lines = [false, true].map(|dark| metric_line(app.session.settings(), app.view.look(dark)));
+        Some(Stand { font, data, metrics, step, lines, part })
     }
 
     /// What the open letter has on the layer and the side in use.
@@ -569,8 +574,12 @@ fn paint(ui: &Ui, room: Rect, at: usize, item: &Item, work: &Work) {
     }
     let high = |y: f64| room.top() + MARGIN + (metrics.ascender - y) as f32 * scale;
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
+    let [light, dark] = work.stand.lines;
+    let color = if look.dark { dark } else { light };
+    let stage = Stage { origin: pos2(room.left(), high(0.0)), scale };
     for y in [metrics.cap_height, 0.0, metrics.descender] {
-        painter.hline(room.x_range(), high(y), Stroke::new(1.0, look.hair));
+        let (y, thick) = stage.height_line(y, painter.pixels_per_point());
+        painter.hline(room.x_range(), y, Stroke::new(thick, color));
     }
     let outline = work.files.files.get(at).and_then(|one| one.outline.as_ref().ok());
     let fit = outline.and_then(|outline| outline.fit(&work.settings, metrics, work.stand.step).ok());

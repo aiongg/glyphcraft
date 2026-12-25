@@ -501,6 +501,34 @@ ref = "Settings › Appearance"
 status = "handbook"
 
 [[setting]]
+id = "appearance.color.metricLines.light"
+label = "Metric Lines (Light)"
+kind = "color"
+section = "Appearance"
+values = ""
+area = "ui-chrome"
+milestone = "M14"
+summary = "The colour of the lines at the baseline, x-height, cap height, ascender and descender, used when content is drawn in the light appearance. Reset by the Standard button."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "One colour for all the lines, in Edit and everywhere else they are drawn. Until the person chooses one it goes with the theme; the default `#cfd3d7` is that of the theme GlyphCraft. Guide Opacity fades it."
+
+[[setting]]
+id = "appearance.color.metricLines.dark"
+label = "Metric Lines (Dark)"
+kind = "color"
+section = "Appearance"
+values = ""
+area = "ui-chrome"
+milestone = "M14"
+summary = "The colour of the lines at the baseline, x-height, cap height, ascender and descender, used when content is drawn in the dark appearance. Reset by the Standard button."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "One colour for all the lines, in Edit and everywhere else they are drawn. Until the person chooses one it goes with the theme; the default `#41464b` is that of the theme GlyphCraft. Guide Opacity fades it."
+
+[[setting]]
 id = "appearance.color.foregroundStroke.light"
 label = "Foreground Layer Stroke (Light)"
 kind = "color"

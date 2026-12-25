@@ -17,6 +17,11 @@ pub fn selects(tool: &str) -> bool {
     [SELECT, SELECT_EVERY, "lasso"].contains(&tool)
 }
 
+/// Whether `tool` is Select, for one weight or for all.
+pub fn is_select(tool: &str) -> bool {
+    [SELECT, SELECT_EVERY].contains(&tool)
+}
+
 /// The Select tool to use while a change goes to every weight, or to one.
 pub fn select_tool(every: bool) -> &'static str {
     if every { SELECT_EVERY } else { SELECT }

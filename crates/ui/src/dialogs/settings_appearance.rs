@@ -36,6 +36,7 @@ craft::ui::words! {
         corner_nodes: "glyphcraftAppearance.cornerNodes" = "Corner Nodes";
         smooth_nodes: "glyphcraftAppearance.smoothNodes" = "Smooth Nodes";
         alignment_zones: "glyphcraftAppearance.alignmentZones" = "Alignment Zones";
+        metric_lines: "glyphcraftAppearance.metricLines" = "Metric Lines";
         foreground_stroke: "glyphcraftAppearance.foregroundStroke" = "Foreground Layer Stroke";
         background_stroke: "glyphcraftAppearance.backgroundStroke" = "Background Layer Stroke";
         other_layers_stroke: "glyphcraftAppearance.otherLayersStroke" = "Other Layers Stroke";
@@ -51,11 +52,12 @@ craft::ui::words! {
 
 type ItemWords = fn(&AppearanceWords) -> &Label;
 
-/// The colour items, in the handbook's order: the part of `appearance.color.<item>.<set>` and the row's label.
-const ITEMS: [(&str, ItemWords); 11] = [
+/// The colour items, in the handbook's order, the metric lines (ours) beside the zones: the part of `appearance.color.<item>.<set>` and the row's label.
+const ITEMS: [(&str, ItemWords); 12] = [
     ("cornerNodes", |w| &w.corner_nodes),
     ("smoothNodes", |w| &w.smooth_nodes),
     ("alignmentZones", |w| &w.alignment_zones),
+    ("metricLines", |w| &w.metric_lines),
     ("foregroundStroke", |w| &w.foreground_stroke),
     ("backgroundStroke", |w| &w.background_stroke),
     ("otherLayersStroke", |w| &w.other_layers_stroke),
@@ -163,7 +165,10 @@ mod tests {
     fn appearance_controls_write_their_settings() {
         let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         let model = AppearanceModel::of(&app);
-        assert_eq!(model.colors.len(), 11);
+        assert_eq!(model.colors.len(), 12);
+        let lines = model.colors.iter().find(|r| r.item == "metricLines").and_then(|r| r.light.zip(r.dark));
+        let of = |look: &crate::places::tokens::Look| look.level.to_srgba_unmultiplied();
+        assert_eq!(lines, Some((of(&crate::places::tokens::LIGHT), of(&crate::places::tokens::DARK))));
         assert_eq!(
             model.colors.iter().find(|r| r.item == "canvas").and_then(|r| r.dark),
             Some(crate::places::tokens::DARK.paper.to_srgba_unmultiplied())

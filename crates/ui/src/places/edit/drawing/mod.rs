@@ -25,7 +25,8 @@ mod stays;
 pub(crate) mod stems;
 mod unlike;
 
-pub use self::peeks::{change_every, select_tool, selects, several};
+pub use self::peeks::{change_every, is_select, select_tool, selects, several};
+pub use self::sight::{on_image, takes_press};
 
 use std::cell::RefCell;
 use std::rc::Rc;

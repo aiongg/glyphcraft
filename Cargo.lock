@@ -3014,6 +3014,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fs4"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8640e34b88f7652208ce9e88b1a37a2ae95227d84abec377ccd3c5cfeb141ed4"
+dependencies = [
+ "rustix 1.1.6",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3434,6 +3444,7 @@ dependencies = [
  "base64 0.22.1",
  "craft-atomic",
  "craft-settings",
+ "fs4",
  "glyphcraft-audit",
  "glyphcraft-autohint",
  "glyphcraft-cff",
@@ -3548,6 +3559,7 @@ name = "glyphcraft-format"
 version = "0.1.0-alpha.1"
 dependencies = [
  "craft-atomic",
+ "glyphcraft-geom",
  "glyphcraft-model",
  "miniz_oxide 0.8.9",
  "serde",
@@ -3679,6 +3691,7 @@ dependencies = [
 name = "glyphcraft-io-ufo"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "glyphcraft-geom",
  "glyphcraft-hinting",
  "glyphcraft-model",
  "glyphcraft-plist",
