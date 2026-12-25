@@ -107,8 +107,10 @@ pub fn set_inactive(layer: &mut Layer, inactive: bool) {
 /// designspace of a whole font with discrete axes, which is never interpolated as one, from the origin of each of their values
 /// ([`glyphcraft_model::sources::start_at`]).
 pub fn starts(font: &Font, designspace: &Designspace, master: &str) -> bool {
+    if designspace.pinned().is_empty() && has_discrete_axes(font) {
+        return designspace.master(master).is_some() && is_start(font, master);
+    }
     designspace.origin().is_some_and(|o| o.id == master)
-        || (designspace.pinned().is_empty() && has_discrete_axes(font) && designspace.master(master).is_some() && is_start(font, master))
 }
 
 /// The ids of the masters that the variable font settings of `font` start from. A setting that disables masters or takes a

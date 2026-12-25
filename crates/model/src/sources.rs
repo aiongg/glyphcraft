@@ -29,10 +29,11 @@ pub fn start(font: &Font) -> Option<&Master> {
 /// `None` where none does: nothing is calculated at these values.
 pub fn start_at<'f>(font: &'f Font, at: &[f64]) -> Option<&'f Master> {
     let whole = start(font)?;
-    let from = whole.location.in_order(&font.axes);
-    if same_discrete_values(font, &from, at) {
+    if font.axes.iter().all(|axis| axis.values.is_empty()) {
         return Some(whole);
     }
+    // Of two masters at one place it is the first, also where the origin parameters name the other.
+    let from = whole.location.in_order(&font.axes);
     font.masters.iter().find(|m| {
         let own = m.location.in_order(&font.axes);
         same_discrete_values(font, &own, at) && same_continuous_values(font, &own, &from)

@@ -287,8 +287,32 @@ pub fn only_moves(s: &Session, id: &str, params: &Map<String, Value>) -> bool {
     if !moves(id) || params.get("duplicate") == Some(&Value::Bool(true)) {
         return false;
     }
+    let builds_too = match id {
+        "filter.changeWeight" => params.get("cleanup") == Some(&Value::Bool(true)),
+        // The layer it is drawn from can be built otherwise.
+        "component.setInstanceLocation" => params.contains_key("layerName"),
+        // The export string can hold a flip.
+        "path.transformations" => params.contains_key("string"),
+        "component.setTransform" => in_hand(s, params).is_some_and(|layer| super::component::turns_over(layer, params)),
+        "cornerComponent.setScale" | "capComponent.setScale" => in_hand(s, params).is_some_and(|layer| super::corner::turns_over(layer, params)),
+        _ => false,
+    };
+    if builds_too {
+        return false;
+    }
     let builds = if id == AGAIN { last_turn(s).is_some_and(|(id, told)| goes(id, &told).is_some()) } else { goes(id, params).is_some() };
     !builds
+}
+
+/// The layer that `params` name, as it was before a preview changed it.
+fn in_hand<'s>(s: &'s Session, params: &Map<String, Value>) -> Option<&'s Layer> {
+    let font = s.interaction_start().or_else(|| s.font().ok())?;
+    let text = |key: &str| params.get(key).and_then(Value::as_str);
+    let glyph = font.glyph(text("glyph")?)?;
+    match text("layer") {
+        Some(id) => layer_of(glyph, id),
+        None => layer_of(glyph, &font.masters.first()?.id),
+    }
 }
 
 /// Whether the `edit.paste` that `params` ask for gives each master of the glyph its own shapes: the clipboard text has them.
