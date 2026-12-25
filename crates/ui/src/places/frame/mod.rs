@@ -853,6 +853,10 @@ impl Places {
                     let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
                     self.tell(app, said::Said::opening(words, letters, now));
                 }
+                Ask::SayDo(words, button, command) => {
+                    let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
+                    self.tell(app, said::Said::doing(words, said::Does { button, command, step: said::step_of(app) }, now));
+                }
                 Ask::Fire(command) => fire(self, app, command),
                 Ask::Fold { section, folded } => self.window.fold(place, section, folded),
             }

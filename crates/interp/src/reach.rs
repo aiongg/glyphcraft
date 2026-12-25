@@ -235,17 +235,28 @@ pub fn end_at_masters(font: &mut Font, before: &Font) -> Reach {
     told(font, before, off)
 }
 
-/// The `points` (by user value, at least one) with their first (`low`) or last one at the user value `to`. Up to
-/// the point beside it the end only gets the new number, where it `moves`; from there on the points beyond go and
-/// the axis ends on the line it had.
-fn with_end(mut points: Vec<Point>, low: bool, to: f64, moves: bool) -> Vec<Point> {
+/// How the end of a map takes another user value.
+#[derive(Clone, Copy, PartialEq)]
+enum Hold {
+    /// It stands at the last master: up to the point beside it, it stays there and only gets the new number.
+    Place,
+    /// It goes past the last master: every number inside it cuts the map.
+    Line,
+    /// The stated range ends elsewhere than the map, which gives way only where the range ends inside it.
+    Neither,
+}
+
+/// The `points` (by user value, at least one) with their first (`low`) or last one at the user value `to`, as `hold`
+/// says. Where the map is cut the points beyond go, and it ends on the line it had.
+fn with_end(mut points: Vec<Point>, low: bool, to: f64, hold: Hold) -> Vec<Point> {
     let beyond = |user: f64| if low { user < to - SAME_PLACE } else { user > to + SAME_PLACE };
     if low {
         points.reverse();
     }
     // The end is the last one from here on.
     let beside = points.len().checked_sub(2).and_then(|at| points.get(at)).copied();
-    if beside.is_some_and(|p| beyond(p.0) || (p.0 - to).abs() <= SAME_PLACE) {
+    let at_beside = beside.is_some_and(|p| beyond(p.0) || (p.0 - to).abs() <= SAME_PLACE);
+    if at_beside || (hold != Hold::Place && points.last().is_some_and(|end| beyond(end.0))) {
         let mut sorted = points.clone();
         sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
         let design = written(Mapping::new(sorted, 0.0).to_design(to));
@@ -253,7 +264,9 @@ fn with_end(mut points: Vec<Point>, low: bool, to: f64, moves: bool) -> Vec<Poin
         if !points.last().is_some_and(|p| (p.0 - to).abs() <= SAME_PLACE) {
             points.push((to, design));
         }
-    } else if moves && let Some(end) = points.last_mut() {
+    } else if hold != Hold::Neither
+        && let Some(end) = points.last_mut()
+    {
         end.0 = to;
     }
     points.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -306,10 +319,14 @@ pub fn set_ends(font: &mut Font, i: usize, minimum: Option<f64>, maximum: Option
     };
     for (is_low, to, old) in [(true, minimum, was.minimum), (false, maximum, was.maximum)] {
         let Some(to) = to else { continue };
-        // A stated range may end elsewhere than its map: then only the range gets the number.
         let end = if is_low { points.first() } else { points.last() };
-        let moves = stated.is_none() || end.is_some_and(|p| (p.0 - old).abs() <= SAME_PLACE);
-        points = with_end(points, is_low, to, moves);
+        let within = |d: f64| drawn_span(font, i).is_some_and(|(a, b)| (a - SAME_PLACE..=b + SAME_PLACE).contains(&d));
+        let hold = match end {
+            Some(p) if stated.is_some() && (p.0 - old).abs() > SAME_PLACE => Hold::Neither,
+            Some(p) if !within(p.1) => Hold::Line,
+            _ => Hold::Place,
+        };
+        points = with_end(points, is_low, to, hold);
     }
     crate::mapping::check_points(&tag, &points)?;
     let before = font.clone();

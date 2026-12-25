@@ -7,6 +7,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{PointerButton, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
+use glyphcraft_engine::interp::reach;
 use glyphcraft_model::{Axis, Font, axes};
 use serde_json::json;
 
@@ -17,6 +18,7 @@ use crate::places::kit::controls::focus_ring;
 use crate::places::kit::lay_line;
 use crate::places::kit::panel::{HeadIcon, IconButton, Kind, Number, Section, Text, Turn, follow, pair, row, switch, three, what};
 use crate::places::tokens::{Look, font as face, part};
+use crate::places::weights::{WeightsWords, ends};
 
 craft::ui::words! {
     /// The words of the form of an axis.
@@ -192,23 +194,36 @@ impl Form {
         let names = [words.minimum.as_str(), words.default.as_str(), words.maximum.as_str()];
         let over = ui.allocate_space(vec2(ui.available_width(), OVER)).1;
         let rects = three(ui);
-        // A range that a file states, and a list of values, are not made from the map.
-        let stated = axis.range.is_some() || !axis.values.is_empty();
+        // The default of a range that a file states does not come from the map, and a list of values has no range.
+        let (listed, stated) = (!axis.values.is_empty(), axis.range.is_some());
         let single = range.maximum - range.minimum < APART;
         for (nth, ((name, value), rect)) in names.into_iter().zip([range.minimum, range.default, range.maximum]).zip(rects).enumerate() {
             lay_line(ui, pos2(rect.left(), over.center().y), name, face(part::TEXT), look.quiet, rect.width());
-            let off = stated || (single && nth != 1);
+            let off = listed || if nth == 1 { stated } else { single };
             let Some(turn) = Number::new(name, Some(value)).off(off).show(ui, rect) else { continue };
             let begun = self.begun(turn.map(|_| ()), font);
-            let all = points(&begun, index, &axis.tag);
-            let start = axes::origin(&begun).or(begun.masters.first()).map(|m| axes::design_value(&m.location, index));
-            let design = match nth {
-                0 => all.first().map(|p| p.1),
-                1 => start,
-                _ => all.last().map(|p| p.1),
-            };
-            let Some(design) = design else { continue };
-            follow(cx, words.change_range.as_str(), turn, |v| stands_for(&all, &axis.tag, design, v));
+            if nth == 1 {
+                let all = points(&begun, index, &axis.tag);
+                let Some(start) = axes::origin(&begun).or(begun.masters.first()) else { continue };
+                let design = axes::design_value(&start.location, index);
+                follow(cx, words.change_range.as_str(), turn, |v| stands_for(&all, &axis.tag, design, v));
+                continue;
+            }
+            // An end stops at the place the font starts from.
+            let start = axes::range(&begun, index).default;
+            let end = |v: f64| if nth == 0 { v.min(start) } else { v.max(start) };
+            let key = if nth == 0 { "minimum" } else { "maximum" };
+            follow(cx, words.change_range.as_str(), turn, |v| CommandRef::with_params("font.axes.setEnds", json!({ "axis": index, key: end(v) })));
+            if let Turn::Done(v) | Turn::Put(v) = turn {
+                let mut next = Font::clone(&begun);
+                let to = Some(end(v));
+                let (minimum, maximum) = if nth == 0 { (to, None) } else { (None, to) };
+                if let Ok(reach) = reach::set_ends(&mut next, index, minimum, maximum)
+                    && !reach.off.is_empty()
+                {
+                    cx.say(ends::sentence(&next, &reach, &Env::of(ui).words::<WeightsWords>()));
+                }
+            }
         }
     }
 

@@ -430,6 +430,8 @@ pub enum Ask {
     SayUndo(String),
     /// Say it with a button that opens these letters in Edit.
     SayOpen(String, Vec<String>),
+    /// Say it with a button of this name that runs a command.
+    SayDo(String, String, CommandRef),
     /// Run a command the way a menu does.
     Fire(CommandRef),
     Fold {
@@ -652,6 +654,11 @@ impl PlaceCx<'_> {
     /// [`PlaceCx::say`] with a button that opens `letters` in Edit.
     pub fn say_open(&mut self, words: impl Into<String>, letters: Vec<String>) {
         self.asks.push(Ask::SayOpen(words.into(), letters));
+    }
+
+    /// [`PlaceCx::say`] with a button called `button` that runs `command`, while the font is as it is now.
+    pub fn say_do(&mut self, words: impl Into<String>, button: impl Into<String>, command: CommandRef) {
+        self.asks.push(Ask::SayDo(words.into(), button.into(), command));
     }
 
     /// [`PlaceCx::say`] of the undo step that was just made, with a button that takes it back.

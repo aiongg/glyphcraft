@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::axis::APART;
 use super::edit::{batch, step};
-use super::{WeightsWords, fill};
+use super::{WeightsWords, ends, fill};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::weights::Weight;
@@ -238,7 +238,8 @@ pub fn rename(index: usize, name: &str, label: &str) -> CommandRef {
 /// Most weights that are named when their drawings go.
 const NAMED: usize = 3;
 
-/// What is said of the drawings that go with `command`; `None` when none does.
+/// What is said of the drawings that go with `command`, or of the axes that end elsewhere without them; `None` when
+/// no drawing goes and no axis changes.
 pub fn goes(font: &Font, command: &CommandRef, words: &WeightsWords) -> Option<String> {
     let steps = command.params.get("steps").and_then(Value::as_array)?;
     let removes = steps.iter().filter(|s| s.get("command").and_then(Value::as_str) == Some("font.master.remove"));
@@ -251,6 +252,9 @@ pub fn goes(font: &Font, command: &CommandRef, words: &WeightsWords) -> Option<S
     } else {
         gone.iter().map(|m| font.master_name(m)).collect::<Vec<_>>().join(", ")
     };
+    if let Some(ends) = ends::after(font, command, words) {
+        return Some(format!("{} {ends}", fill(words.deleted.as_str(), "weight", &weights)));
+    }
     match count {
         0 => None,
         1 => Some(fill(words.gone_one.as_str(), "weight", &weights)),

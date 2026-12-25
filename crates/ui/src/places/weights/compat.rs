@@ -13,8 +13,9 @@ use glyphcraft_model::{Font, Glyph, Shape};
 use serde_json::{Value, json};
 
 use super::again::{self, AGAIN, Again, Why};
+use super::ends::{self, Did, Past};
 use super::faults::{self, Fault, Flaw, Kink, What, outline};
-use super::lists::Listing;
+use super::lists::{Listing, Pick, Tab};
 use super::pane::{Telling, named, tell};
 use super::{Mode, Weights, WeightsWords, edit, fill};
 use crate::canvas::paint::nodes::{dashed_ring, start_mark};
@@ -50,6 +51,12 @@ craft::ui::words! {
         /// The row over those of the glyphs that another place asked for: it brings back the others.
         show_all: "glyphcraftCompatibility.showAll" = "Show All";
         none: "glyphcraftCompatibility.none" = "No problems";
+        /// Beside a style, and an axis, that goes past the last master, and what the style's tooltip says.
+        beyond: "glyphcraftCompatibility.beyond" = "Beyond the last master";
+        extrapolated: "glyphcraftCompatibility.extrapolated" = "Beyond the last master, shapes are extrapolated";
+        goes_past: "glyphcraftCompatibility.goesPast" = "Goes past the last master";
+        map_turns: "glyphcraftCompatibility.mapTurns" = "Axis map turns back";
+        end_at_last: "glyphcraftCompatibility.endAtLast" = "End at Last Master";
         looking: "glyphcraftCompatibility.looking" = "Checking…";
         fix: "glyphcraftCompatibility.fix" = "Fix";
         fix_all: "glyphcraftCompatibility.fixAll" = "Fix All";
@@ -267,12 +274,13 @@ fn pictures(ui: &mut Ui, cx: &PlaceCx<'_>, listing: &Listing, problem: &Problem,
 }
 
 impl Weights {
-    /// The right pane: `above`, which scrolls, and under it the compatibility of the masters where the font has several.
+    /// The right pane: `above`, which scrolls, and under it the compatibility of the masters where the font has several, or
+    /// something goes past the only one.
     pub(super) fn right_pane(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, above: impl FnOnce(&mut Weights, &mut Ui, &mut PlaceCx<'_>)) {
         let font = &cx.view.doc.font;
         // Properties is a panel here; the other views have no head over what they show.
         let headed = self.mode == Mode::Masters;
-        if font.masters.len() < 2 || font.axes.is_empty() {
+        if font.axes.is_empty() || (font.masters.len() < 2 && self.past(cx).is_empty()) {
             if headed {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 self.properties_head(ui, cx);
@@ -283,7 +291,8 @@ impl Weights {
         let problems = self.problems(&cx.view.doc.font);
         let open = self.open_row(&problems, cx);
         let lines = font.masters.len().div_ceil(across(font.masters.len()));
-        let all = (problems.len().max(1) + usize::from(self.only.is_some())) as f32 * part::row()
+        let past = self.past(cx);
+        let all = ((problems.len() + past.len()).max(1) + usize::from(self.only.is_some())) as f32 * part::row()
             + if open.is_some() { lines as f32 * PICTURE } else { 0.0 };
         let around = part::tabs() + part::foot() + part::L;
         // The frame scrolls the pane as a whole: both parts stay in what one sees of it, each with a scroll bar of its own.
@@ -305,6 +314,22 @@ impl Weights {
         ui.painter().hline(under.x_range(), under.top() + 0.5, Look::of(ui).rule());
         // The frame leaves room under what stands in the pane.
         ui.allocate_space(vec2(pane.width(), (pane.height() - gap::L - 1.0).max(0.0)));
+    }
+
+    /// What goes past the last master, first in the list; not while the list has only the glyphs another place asked for.
+    fn past(&mut self, cx: &PlaceCx<'_>) -> Rc<Vec<Past>> {
+        if self.only.is_some() { Rc::default() } else { self.ends.past(cx) }
+    }
+
+    /// Shows an axis or a style that goes past the last master where one changes it: in its list.
+    fn show_past(&mut self, cx: &mut PlaceCx<'_>, one: &Past, listing: &Listing) {
+        self.finish(cx);
+        self.mode = Mode::Masters;
+        match one {
+            Past::Axis { axis, .. } => (self.lists.tab, self.lists.axis) = (Tab::Axes, *axis),
+            Past::Style(i) => self.lists.pick(cx, &Pick::Style(*i), listing),
+        }
+        self.lists.follow = true;
     }
 
     /// The rows: what does not blend, then what comes out distorted, then what one may look at, each in the order of the
@@ -447,6 +472,7 @@ impl Weights {
             HeadIcon::new("all", Icon::Fix, words.fix_all.as_str()).off(!ready || calls.is_empty()),
         ];
 
+        let past = self.past(cx);
         let reveal = std::mem::take(&mut self.reveal);
         let redraw = shared.repair_again.as_str();
         // The row over the others takes the first place where only some glyphs are shown.
@@ -518,12 +544,16 @@ impl Weights {
         };
         let mut picture = None;
         let mut every = false;
+        let mut did = None;
         let rows = |ui: &mut Ui| {
+            for one in past.iter() {
+                did = ends::row(ui, here, one, &shared, &words).or(did.take());
+            }
             if part_only {
                 every = Row::new("compatibility.all", words.show_all.as_str()).show(ui).1.is_some();
             }
             let Some((nth, problem, fault)) = open.and_then(|i| Some((i, problems.get(i)?, fault.as_ref()?))) else {
-                if problems.is_empty() {
+                if problems.is_empty() && past.is_empty() {
                     empty(ui, if looked { words.none.as_str() } else { words.looking.as_str() });
                 }
                 rows_in_view(ui, "all", problems.len(), &mut row);
@@ -537,6 +567,14 @@ impl Weights {
             body_and_foot(ui, "compatibility", |ui| Section::bare(ui, "compatibility.rows", |ui| list(ui, rows)), |ui| foot(ui, left, right));
         if every {
             self.only = None;
+        }
+        match did {
+            Some(Did::Show(one)) => self.show_past(cx, &one, &listing),
+            Some(Did::Run(command)) => {
+                self.finish(cx);
+                cx.edit(command);
+            }
+            None => {}
         }
         let turn = picture.map(|(id, opens)| Turn::Picture(id, opens)).or(turn);
 

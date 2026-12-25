@@ -31,6 +31,7 @@ pub mod between;
 pub mod columns;
 pub mod compat;
 pub mod edit;
+pub mod ends;
 pub mod family;
 pub mod faults;
 pub mod letter;
@@ -169,6 +170,17 @@ craft::ui::words! {
         gone_many: "glyphcraftWeights.goneMany" = "{count} drawings of {weight} are gone. Undo brings them back.";
         /// Instead of the names of more weights than fit there.
         gone_weights: "glyphcraftWeights.goneWeights" = "{count} weights";
+        /// Said when an axis ends elsewhere, because a master went or somebody typed another end.
+        deleted: "glyphcraftWeights.deleted" = "{weight} deleted.";
+        ends_at: "glyphcraftWeights.endsAt" = "{axis} now ends at {value}.";
+        begins_at: "glyphcraftWeights.beginsAt" = "{axis} now begins at {value}.";
+        one_place: "glyphcraftWeights.onePlace" = "{axis} now has one place, {value}.";
+        starts_from: "glyphcraftWeights.startsFrom" = "The font now starts from {name}.";
+        off_for_export: "glyphcraftWeights.offForExport" = "Off for export: {styles}.";
+        /// Said when a new master reaches styles that are off for export, with a button that switches them on.
+        reached_again: "glyphcraftWeights.reachedAgain" = "Within the masters again, but off for export: {styles}.";
+        export_again: "glyphcraftWeights.exportAgain" = "Export Them";
+        dont_export: "glyphcraftWeights.dontExport" = "Don't Export";
     }
 }
 
@@ -275,6 +287,8 @@ pub struct Weights {
     /// Places for styles that wait to be taken.
     proposal: Option<Proposal>,
     faults: Faults,
+    /// What goes past the last master.
+    ends: ends::Ends,
     stems: Stems,
     /// How the drawing that doesn't blend begins again, for one state of the font, and its layer.
     again: Option<Begun>,
@@ -317,6 +331,7 @@ impl Default for Weights {
             family: Kept::default(),
             proposal: None,
             faults: Faults::default(),
+            ends: ends::Ends::default(),
             stems: Stems::default(),
             again: None,
             says: None,
@@ -490,7 +505,9 @@ impl Place for Weights {
     }
 
     fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
-        self.says = Some(Env::of(ui).words());
+        let words = Env::of(ui).words::<WeightsWords>();
+        self.ends.offer(cx, &words);
+        self.says = Some(words);
         self.hold_asked(cx);
         if self.faults.work(cx) {
             ui.ctx().request_repaint();

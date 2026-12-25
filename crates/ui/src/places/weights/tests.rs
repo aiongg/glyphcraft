@@ -540,6 +540,34 @@ fn a_calculated_style_becomes_a_master_and_is_calculated_again() {
     assert!(!goes(&mut t), "the font starts from it");
 }
 
+/// The variable font has nothing to go on to past the last master, and a style there is extrapolated.
+#[test]
+fn a_style_past_the_last_master_is_not_exported_until_a_master_reaches_it_again() {
+    let mut t = list("masters", 0);
+    let exported = |t: &TestApp| t.app.session.font().unwrap().instances.iter().filter(|i| i.exports).count();
+    let before = steps(&t);
+    click(&mut t, "Master Bold");
+    click(&mut t, "Delete Master");
+    let words = said(&mut t).to_string();
+    assert!(words.contains("Bold deleted.") && words.contains("Off for export: Medium."), "{words}");
+    assert_eq!((exported(&t), steps(&t)), (0, before + 1));
+    let past = |t: &TestApp| t.frames.texts().iter().any(|run| run.text == "Beyond the last master");
+    assert!(!past(&t));
+
+    let active = |on: bool| json!({"command": "font.instance.setActive", "params": {"instances": [{"index": 0}], "active": on}});
+    t.ok("engine.execute", active(true));
+    t.frames(4);
+    assert!(past(&t));
+    t.ok("engine.execute", active(false));
+    t.frames(4);
+    t.ok("engine.execute", json!({"command": "font.master.add", "params": {"name": "Heavy", "axes": {"wght": 900}}}));
+    t.frames(4);
+    let words = said(&mut t).to_string();
+    assert!(words.contains("Within the masters again, but off for export: Medium."), "{words}");
+    click(&mut t, "Export Them");
+    assert_eq!(exported(&t), 1);
+}
+
 /// The new master is what the two beside it blend to, and is the one that is selected.
 #[test]
 fn a_master_is_made_between_two_others() {

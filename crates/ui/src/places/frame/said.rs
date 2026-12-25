@@ -2,7 +2,7 @@
 //! it takes to read, or with the next press or key. Only a fault the person has to act on stays, with a cross. "Saving…"
 //! stands from before a save until it is done (`app::saving`). What tells of a step the person may not have wanted has a
 //! button that takes the step back, as long as it is the last one. What tells of letters to draw next has one that opens
-//! them.
+//! them, and what tells of something left to do one that does it.
 //!
 //! What is said belongs to the font that shows then ([`Places::tell`]). It goes when another font comes to the front; a fault
 //! that stays waits there until its font shows again, and goes with it when that is closed.
@@ -40,8 +40,17 @@ pub struct Said {
     undoes: Option<(u64, u64)>,
     /// The letters its button opens.
     opens: Vec<String>,
+    /// What else its button does.
+    does: Option<Does>,
     /// The font it belongs to; `None`: no font was open.
     of: Option<u64>,
+}
+
+/// A button that runs a command, which was made for the font at this step ([`step_of`]).
+pub struct Does {
+    pub button: String,
+    pub command: CommandRef,
+    pub step: Option<(u64, u64)>,
 }
 
 /// The font that shows and its revision: another one after the next step.
@@ -96,7 +105,7 @@ fn stands(said: &Said, app: &GlyphCraftApp) -> Stands {
 
 impl Said {
     pub fn passing(words: String, now: f64) -> Said {
-        Said { words, since: now, goes: Goes::ByItself, undoes: None, opens: Vec::new(), of: None }
+        Said { words, since: now, goes: Goes::ByItself, undoes: None, opens: Vec::new(), does: None, of: None }
     }
 
     /// What `step` did, with a button that takes it back.
@@ -107,6 +116,11 @@ impl Said {
     /// `words` about `letters`, with a button that opens them.
     pub fn opening(words: String, letters: Vec<String>, now: f64) -> Said {
         Said { opens: letters, ..Said::passing(words, now) }
+    }
+
+    /// `words` with a button that does `does`.
+    pub fn doing(words: String, does: Does, now: f64) -> Said {
+        Said { does: Some(does), ..Said::passing(words, now) }
     }
 
     /// What the app's status line `text` says in `words`. Of the failures, `failed`, one of a file stays: work may not
@@ -125,12 +139,13 @@ impl Said {
     }
 
     fn has_button(&self) -> bool {
-        self.undoes.is_some() || !self.opens.is_empty()
+        self.undoes.is_some() || !self.opens.is_empty() || self.does.is_some()
     }
 
-    /// Whether what its button takes back is no longer the last step, now that the font is at `step`.
+    /// Whether what its button takes back is no longer the last step, or what it does was made for another one, now that
+    /// the font is at `step`.
     fn is_past(&self, step: Option<(u64, u64)>) -> bool {
-        self.undoes.is_some() && self.undoes != step
+        (self.undoes.is_some() && self.undoes != step) || self.does.as_ref().is_some_and(|does| does.step != step)
     }
 
     /// Where it is while the font `front` shows, of those that are `open`. The word about a save is about every font.
@@ -174,7 +189,11 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
     });
     let look = Look::of(ui);
     let words = Env::of(ui).words::<FrameWords>();
-    let does = if said.undoes.is_some() { words.undo.as_str() } else { words.open.as_str() };
+    let does = match &said.does {
+        Some(does) => does.button.as_str(),
+        None if said.undoes.is_some() => words.undo.as_str(),
+        None => words.open.as_str(),
+    };
     let button = said.has_button().then(|| kit::lay(ui.painter(), does, bold(size::TEXT), look.paper));
     let area = egui::Area::new(Id::unique("places.said")).order(egui::Order::Tooltip).fixed_pos(whole.min).fade_in(said.goes != Goes::WithSave);
     let mut top = foot;
@@ -209,12 +228,16 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
     let (pressed, on_button) = shown.inner;
     let takes_back = pressed && said.undoes.is_some();
     let opens = if pressed { said.opens.clone() } else { Vec::new() };
+    let runs = said.does.as_ref().filter(|_| pressed).map(|does| does.command.clone());
     if pressed || said.over(now, acted && !on_button) {
         places.drop_said(app);
         if takes_back {
             // The font's step, whatever the place would take back first.
             places.settle(app);
             super::run(places, app, CommandRef::new("edit.undo"));
+        } else if let Some(command) = runs {
+            places.settle(app);
+            super::run(places, app, command);
         } else if let Some(first) = opens.first() {
             let at = json!({ "glyph": first, "glyphs": opens, "tool": "select" });
             places.go(app, places.on_second, crate::places::edit::DEF.id, &at);
@@ -228,7 +251,9 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
 
 #[cfg(test)]
 mod tests {
-    use super::{Goes, Said, Stands};
+    use craft::ui::runtime::commands::CommandRef;
+
+    use super::{Does, Goes, Said, Stands};
 
     #[test]
     fn a_message_goes_by_itself_or_with_the_next_press_but_a_lost_file_stays() {
@@ -244,6 +269,9 @@ mod tests {
         assert_eq!([to_draw.over(15.0, false), to_draw.over(19.1, false), to_draw.is_past(Some((1, 6)))], [false, true, false], "time to press Open");
         let past = [Some((1, 5)), Some((1, 6)), Some((2, 5)), None].map(|step| added.is_past(step));
         assert_eq!((past, long.is_past(Some((1, 6)))), ([false, true, true, true], false), "Undo takes back only this step");
+        let step = Some((1, 5));
+        let again = Said::doing("Bold is off".into(), Does { button: "Export".into(), command: CommandRef::new("edit.undo"), step }, 10.0);
+        assert_eq!([again.over(15.0, false), again.is_past(step), again.is_past(Some((1, 6)))], [false, false, true], "its command is for this step");
         assert!(Said::status("file.save: saved", "Saved".into(), false, 10.0).over(14.0, false), "only a failure stays");
     }
 
