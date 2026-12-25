@@ -7,7 +7,7 @@
 //!
 //! | [`Goes`] | What the other masters get | Example |
 //! |---|---|---|
-//! | `Settled` | what was worked out on the layer in hand, at the same nodes | Add Node, Delete |
+//! | `Settled` | what was worked out on the layer in hand, at the same nodes | Add Node, Delete, Cut, Paste |
 //! | `Repeated` | the same command, worked out on their own drawing | Decompose, Flip, Union |
 //! | `Together` | one result, worked out for all of them at once | Convert to Quadratic |
 //! | `EachWay` | the order and the starts of the one in hand, and each path turned as its own drawing needs it | Correct Path Direction |
@@ -34,7 +34,10 @@
 //! - `everyMaster: "listed"` is for steps that name all their layers, as Batch Edit does for all masters: they stay on these,
 //!   each set of layers that match goes by the two rules above, its first layer as the one in hand, and one that matches no
 //!   other goes by itself.
-//! - Deleting all there is empties the layer in hand only: whoever does that draws this one weight anew.
+//! - Deleting or cutting all there is empties the layer in hand only: whoever does that draws this one weight anew.
+//! - Cut copies the parts of all the layers it takes them from, and Paste gives each its own
+//!   ([`super::clipboard_masters`]), so that both together leave every master as it was. A paste of anything else is made on
+//!   the layer it names. A layer that matches again after a paste, as when all of the one in hand was cut, is not listed.
 //! - `apart` lists the layers that were built the same before the batch and are not after it, `replaced` those that were
 //!   built differently and whose drawing was made anew.
 
@@ -156,6 +159,9 @@ pub const REPEAT: &str = "filter.repeatLastFilter";
 /// The commands that work whatever is drawn.
 const FREE: &[&str] = &["glyph.resetAnchors", "glyph.setAnchors"];
 
+const CUT: &str = "edit.cut";
+const PASTE: &str = "edit.paste";
+
 /// The keys that name a part of the drawing by its place in a list.
 const LISTS: &[&str] = &[
     "points",
@@ -185,6 +191,9 @@ pub fn goes(id: &str, params: &Map<String, Value>) -> Option<Goes> {
     match id {
         "edit.delete" if filled("points") || filled("shapes") || filled("hints") => Some(Goes::Settled("edit.delete")),
         "edit.delete" => filled("anchors").then_some(Goes::Repeated),
+        // Without a list it cuts all there is.
+        CUT => (cuts_drawing(params) || !["segments", "guides", "annotations"].iter().any(|key| filled(key))).then_some(Goes::Settled(CUT)),
+        PASTE => Some(Goes::Settled(PASTE)),
         "glyph.createComposite" => Some(Goes::Replaced),
         "path.expandOutline" => Some(Goes::Twin("path.expandOutlineForAllMasters")),
         // A negative scale flips.
@@ -211,8 +220,11 @@ pub fn goes(id: &str, params: &Map<String, Value>) -> Option<Goes> {
 }
 
 /// [`goes`] in the font as it is: Repeat Last Filter goes where the filter it repeats went, and deleting PostScript or
-/// TrueType hints, which belong to one layer, stays.
+/// TrueType hints, which belong to one layer, stays, as does a paste that has nothing of its own for the other masters.
 pub fn goes_now(s: &Session, id: &str, params: &Map<String, Value>) -> Option<Goes> {
+    if id == PASTE && !pastes_own(s.font().ok()?, params) {
+        return None;
+    }
     if id != REPEAT {
         let on_hints = || {
             let font = s.font().ok()?;
@@ -231,6 +243,16 @@ pub fn goes_now(s: &Session, id: &str, params: &Map<String, Value>) -> Option<Go
     }
     // A filter that is run by its name says neither that it builds nor that it doesn't: the check afterwards does.
     goes(&last, given).filter(|goes| *goes == Goes::Repeated)
+}
+
+/// Whether the `edit.paste` that `params` ask for gives each master of the glyph its own shapes: the clipboard text has them.
+pub fn pastes_own(font: &Font, params: &Map<String, Value>) -> bool {
+    super::clipboard::pastes_own(font, params)
+}
+
+/// Whether the cut that `params` ask for names nodes, shapes or anchors.
+fn cuts_drawing(params: &Map<String, Value>) -> bool {
+    ["points", "shapes", "anchors"].iter().any(|key| names(params, key))
 }
 
 /// Whether the list `key` of `params` names something.
@@ -257,6 +279,12 @@ pub fn unlike(font: &Font, glyph: &str, layer: &str) -> Vec<(String, String, &'s
     };
     let others = font.masters.iter().filter(|m| m.id != own.id);
     others.filter_map(|m| Some((m.id.clone(), font.master_label(m).to_string(), why(&m.id)?.reason()))).collect()
+}
+
+/// The layers of `glyph` that take a step on its layer `own` which names parts by their place, also masters without a layer
+/// where nothing is drawn yet.
+pub(super) fn takers(font: &Font, glyph: &str, own: &str) -> Vec<String> {
+    Part::of(font, glyph, own, Some(true), false).take
 }
 
 /// Where a step works: a layer, by its id, of one or several glyphs.
@@ -435,7 +463,12 @@ impl EveryMaster {
         let mut alone = map.clone();
         alone.remove("matchLayers");
         let font = Arc::clone(&s.doc()?.font);
-        if id == "edit.delete" && place.glyphs.iter().filter_map(|g| layer_of(font.glyph(g)?, &place.layer)).any(|l| empties(l, map)) {
+        if id == CUT {
+            // Also when the cut stays on one layer, a paste into another glyph can give each master its own.
+            alone.insert("everyMaster".into(), json!(true));
+        }
+        let all = |layer: &Layer| empties(layer, map) || (id == CUT && !cuts_drawing(map));
+        if ["edit.delete", CUT].contains(&id) && place.glyphs.iter().filter_map(|g| layer_of(font.glyph(g)?, &place.layer)).any(all) {
             return s.execute(id, &Value::Object(alone));
         }
         let lists = match goes {
@@ -551,7 +584,12 @@ impl EveryMaster {
                     continue;
                 }
                 left = true;
+                let there = |id: &str| now.glyph(&part.glyph).and_then(|glyph| layer_of(glyph, id));
+                let again = |id: &str| there(id).zip(there(&part.own)).is_some_and(|(other, own)| differs(other, own, true).is_none());
                 for (id, name, why) in &part.leave {
+                    if goes == Goes::Settled(PASTE) && again(id) {
+                        continue;
+                    }
                     if !each_way || *why == Differs::Empty {
                         self.skip(&part.glyph, id, name, why.word(), why.reason());
                     } else if changed(was, now, &part.glyph, id) {
@@ -560,7 +598,6 @@ impl EveryMaster {
                         self.refused_one(was, &part.glyph, id, reason);
                     }
                 }
-                let there = |id: &str| now.glyph(&part.glyph).and_then(|glyph| layer_of(glyph, id));
                 for id in &part.take {
                     if changed(was, now, &part.glyph, id) {
                         self.took(&part.glyph, id);
@@ -697,10 +734,10 @@ impl EveryMaster {
 
     /// Makes the step with the command that finds the matching layers itself, `all`.
     fn settled(&mut self, s: &mut Session, (id, all): (&str, &str), alone: &Map<String, Value>, parts: &[Part]) -> Result<Value> {
-        // A layer the glyph lacks has nothing these commands could change.
+        // A layer the glyph lacks has nothing these commands could change, but Paste makes it.
         let font = Arc::clone(&s.doc()?.font);
         let there = |part: &Part| part.take.iter().any(|id| font.glyph(&part.glyph).is_some_and(|g| layer_of(g, id).is_some()));
-        if !parts.iter().any(there) {
+        if id != PASTE && !parts.iter().any(there) {
             return s.execute(id, &Value::Object(alone.clone()));
         }
         let mut every = alone.clone();

@@ -806,7 +806,10 @@ impl GlyphCraftApp {
                         None => crate::dialogs::after::after_run(self, &command.id, &params, &reply),
                     }
                     // A request that names a copy gets the text in its reply; the system clipboard stays the person's.
-                    clipboard::after_run(self, &command.id, &reply);
+                    match &own {
+                        Some((one, own)) => clipboard::after_run(self, &one.id, own),
+                        None => clipboard::after_run(self, &command.id, &reply),
+                    }
                     crate::shell::font_info_tabs::after_run(self, &command.id, &reply);
                 }
                 kept_texts::after_run(self, &command.id);
@@ -827,7 +830,10 @@ impl GlyphCraftApp {
                 let told = told.and_then(|((asked, before), font)| crate::shell::every_master::message((&before, font), doc, &asked, &reply));
                 if let Some(mut told) = told {
                     // What the command itself warns of. The layers it left alone are in the message.
-                    let warns = own.as_ref().filter(|(_, own)| own.get("matched").is_none()).and_then(|(one, own)| notices::notice(&one.id, own));
+                    let warns = own
+                        .as_ref()
+                        .filter(|(one, own)| one.id == "edit.paste" || own.get("matched").is_none())
+                        .and_then(|(one, own)| notices::notice(&one.id, own));
                     if let Some(warns) = warns {
                         told.words = format!("{}. {warns}", told.words.trim_end_matches('.'));
                     }

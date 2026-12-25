@@ -3,6 +3,8 @@
 //! - Copy and Cut on the canvas run `edit.copy` and `edit.cut` on the selection and put the `json` text of the result
 //!   on the clipboard; our own fragment pastes back without loss, and `edit.paste` also reads the SVG other apps put
 //!   there.
+//!   In the window with places the text also holds the same parts of the other masters, and a paste gives each its own
+//!   (`shell::every_master`).
 //! - In Font View, Copy runs `edit.copy` with the selected glyphs and Font View's master and puts the copied glyphs
 //!   (the `glyphcraft-glyphs` text) on the clipboard; Paste runs `edit.paste` with that text, which adds the glyphs (a
 //!   taken name gets the first free `.001` suffix), in this document or another. Text that holds no copied glyphs is
@@ -159,6 +161,8 @@ pub struct Clipboard {
     pub request: Option<PasteKind>,
     /// The master a waiting paste of kerning goes to, when it named one.
     pub master: Option<String>,
+    /// The master that a waiting Paste is kept to, when it was asked for in that one only (`shell::every_master::ONLY`).
+    pub only: Option<String>,
     /// The pass the window was asked for the clipboard's text in.
     pub asked: Option<u64>,
     /// The clipboard's PDF is being read for this paste.
@@ -201,6 +205,7 @@ pub fn fired(app: &mut GlyphCraftApp, command: CommandRef) -> Option<CommandRef>
     match command.id.as_str() {
         PASTE | PASTE_SPECIAL if ["json", "svg", "pdf", "text"].iter().all(|k| command.params.get(k).is_none_or(Value::is_null)) => {
             app.clipboard.request = Some(if command.id == PASTE { PasteKind::Paste } else { PasteKind::Special });
+            app.clipboard.only = None;
             None
         }
         PASTE_ATTRIBUTES if command.params.get("text").is_none_or(Value::is_null) => {
@@ -412,7 +417,15 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
     params.insert("text".into(), json!(text));
     params.insert("holes".into(), json!(true));
     command.params = Value::Object(params);
+    keep_to_one(app, &mut command);
     Ok(Msg::Run(command))
+}
+
+/// Keeps a paste to the master it was asked for, when that was one only.
+fn keep_to_one(app: &mut GlyphCraftApp, command: &mut CommandRef) {
+    if let Some(master) = app.clipboard.only.take() {
+        crate::shell::every_master::keep(command, Some(&master));
+    }
 }
 
 /// Takes the clipboard's text for the paste that waits for it from `GlyphCraftApp::clipboard_reader` and pastes it.
@@ -470,7 +483,8 @@ fn start_pdf(app: &mut GlyphCraftApp, text: Option<String>) {
         app.status = "Paste: the clipboard is still being read for the last paste".into();
         return;
     }
-    let command = crate::canvas::tools::targets::with_targets(app, CommandRef::new(PASTE));
+    let mut command = crate::canvas::tools::targets::with_targets(app, CommandRef::new(PASTE));
+    keep_to_one(app, &mut command);
     let document = app.session.active().map(|d| d.id);
     let wake = match &app.window {
         Some(ctx) => {

@@ -8,12 +8,16 @@
 //! | a command that builds: from a menu, a key, a panel, a dialog | all masters that match |
 //! | the same with a tool on the canvas: drawing, erasing, cutting, moving | the master in use, or all with Edit All Masters |
 //! | adding a node to a path, converting a node or a segment with a tool | all masters that match |
+//! | Cut, and Paste of what was copied from all masters: each gets its own | all masters that match |
+//! | Paste of anything else | the master in use, or all with Edit All Masters |
 //! | a command under "In Regular Only", or a button pressed with Alt | the master in use |
 //! | anything on a background, a color layer or a kept version | that layer |
 //!
 //! A panel that repairs one master says so with `matchLayers: false`, which keeps its command there. A batch whose steps are
 //! for masters that a person or a panel chose, also when that is a single one, says so with `everyMaster: false`
 //! ([`for_chosen`]); Batch Edit for all of them with `everyMaster: "listed"` ([`LISTED`]).
+//!
+//! Copy asks for the same parts of the other masters ([`copying`]), and so does Cut, unless it is kept to one.
 
 use std::collections::BTreeSet;
 
@@ -36,6 +40,9 @@ use crate::places::shared::doc::Doc;
 mod locked;
 
 use locked::Found;
+
+const COPY: &str = "edit.copy";
+const PASTE: &str = "edit.paste";
 
 /// Runs a command on the master in use alone.
 pub const ONLY: &str = "glyph.inThisMasterOnly";
@@ -131,6 +138,8 @@ craft::ui::words! {
         decomposed: "glyphcraftEveryMaster.decomposed" = "Glyph decomposed";
         part_decomposed: "glyphcraftEveryMaster.partDecomposed" = "Component decomposed";
         deleted: "glyphcraftEveryMaster.deleted" = "Deleted";
+        taken: "glyphcraftEveryMaster.taken" = "Cut";
+        pasted: "glyphcraftEveryMaster.pasted" = "Pasted";
         flipped: "glyphcraftEveryMaster.flipped" = "Flipped";
         turned: "glyphcraftEveryMaster.turned" = "Turned";
         /// After the first sentence, when a master was drawn in another way before; `{master}` may be several names.
@@ -248,6 +257,10 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             if let Some(picker) = app.view.components.picker.as_mut() {
                 picker.keep_to(master);
             }
+            // Paste waits for the text of the clipboard.
+            if id == PASTE {
+                app.clipboard.only = master.map(|(id, _)| id.to_string());
+            }
         }
     }
     Ok(())
@@ -314,6 +327,24 @@ fn builds(app: &GlyphCraftApp, (id, params): (&str, &Map<String, Value>)) -> boo
         && goes_now(&app.session, id, params).is_some()
 }
 
+/// Whether `command` is a paste that gives each master its own shapes, or a batch with one, so that it goes by [`building`]
+/// whether Edit All Masters is on or off.
+pub fn pastes_own(app: &GlyphCraftApp, command: &CommandRef) -> bool {
+    let several = app.places.is_some() && app.session.font().is_ok_and(|font| font.masters.len() > 1);
+    several && !has_chosen(command) && steps(command).into_iter().any(|step| step.0 == PASTE && builds(app, step))
+}
+
+/// Copy, asked for the same parts of the other masters as well. `None` for any other command, and in a font with one master.
+pub fn copying(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
+    app.places.as_ref()?;
+    let font = app.session.font().ok().filter(|font| font.masters.len() > 1)?;
+    let params = command.params.as_object().filter(|params| command.id == COPY && !stays(params))?;
+    params.get("glyph").and_then(Value::as_str).and_then(|name| font.glyph(name))?;
+    let mut params = params.clone();
+    params.insert("everyMaster".into(), Value::Bool(true));
+    Some(Everywhere { command: CommandRef::with_params(COPY, Value::Object(params)), left_out: Vec::new() })
+}
+
 /// `command` for all masters when it changes how a glyph is built, or when it is a batch with such a step. `None` for any
 /// other, and for a batch that names several layers of one glyph: it has chosen its masters. The steps that build nothing
 /// go where `other` sends them.
@@ -377,6 +408,8 @@ fn done(words: &EveryMasterWords, id: &str, label: &str) -> String {
         "glyph.decomposeGlyph" => &words.decomposed,
         "component.decompose" => &words.part_decomposed,
         "edit.delete" => &words.deleted,
+        "edit.cut" => &words.taken,
+        PASTE => &words.pasted,
         "transform.mirrorHorizontal" | "transform.mirrorVertical" | "transform.scale" | "transform.reverseScale" => &words.flipped,
         "transform.rotateClockwise" | "transform.rotateCounterclockwise" => &words.turned,
         "path.makeNodeFirst" => &words.started,
@@ -474,6 +507,10 @@ pub fn message((before, font): (&Font, &Font), doc: Option<&Doc>, asked: &Comman
         let Some(apart) = glyphs_in(params).find(|glyph| !parted(before, font, glyph, own).is_empty()) else {
             return Some(Told { words: one, button: None });
         };
+        if id == PASTE && !glyphcraft_engine::cmd::every_master::pastes_own(before, &all_layers(params)) {
+            // The clipboard has nothing for the others.
+            return Some(Told { words: format!("{one}. {}", unavailable(font, apart)), button: None });
+        }
         let mut again = asked.clone();
         free(&mut again);
         let button = words.in_all.as_str().replace("{command}", crate::app::names::label(id, label).trim_end_matches('…'));
@@ -712,6 +749,14 @@ fn every_name(words: &EveryMasterWords, names: &[&str]) -> String {
         [first @ .., last] if !first.is_empty() => words.and.as_str().replace("{a}", &first.join(", ")).replace("{b}", last),
         _ => names.concat(),
     }
+}
+
+/// `params` without the words that keep their command on its layer.
+fn all_layers(params: &Map<String, Value>) -> Map<String, Value> {
+    let mut params = params.clone();
+    params.remove("matchLayers");
+    params.remove("masters");
+    params
 }
 
 /// Takes the word off `command` that keeps it on its layer.

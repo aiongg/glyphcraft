@@ -6,11 +6,12 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::{Designspace, missing};
-use glyphcraft_engine::model::{Font, Glyph, Shape};
+use glyphcraft_engine::model::{Font, Glyph, Layer, Shape};
 use serde_json::{Value, json};
 
 use super::{ONLY, for_chosen, keep, left_out, offered};
 use crate::app::Msg;
+use crate::app::clipboard::{PasteKind, paste_msg};
 use crate::places::testing::{font, go, masters, said, steps};
 use crate::testing::TestApp;
 
@@ -479,38 +480,112 @@ fn the_right_click_keeps_a_dialog_to_the_master_in_use() {
     assert_eq!(changed(&before, &n(&t)), ["m01"], "{}", t.app.status);
 }
 
-/// Cut and then Paste leaves every master as it was, whatever was cut and whether Edit All Masters is on or off.
+/// What stands on each layer, whatever its order in the list and which node a path begins with.
+fn drawn(glyph: &Glyph) -> Vec<Vec<String>> {
+    let one = |shape: &Shape| match shape {
+        Shape::Path(path) => {
+            let mut nodes: Vec<String> = path.nodes.iter().map(|n| format!("{} {}", n.x, n.y)).collect();
+            nodes.sort();
+            format!("path {nodes:?}")
+        }
+        Shape::Component(c) => format!("{} {:?}", c.glyph, c.transform),
+        _ => String::new(),
+    };
+    let on = |layer: &Layer| -> Vec<String> {
+        let anchors = layer.anchors.iter().map(|a| format!("{} {} {}", a.name, a.x, a.y));
+        let mut parts: Vec<String> = layer.shapes.iter().map(one).chain(anchors).collect();
+        parts.sort();
+        parts
+    };
+    glyph.layers.iter().map(on).collect()
+}
+
+/// Runs a clipboard command on n at the first master, as its menu row does.
+fn clip(t: &mut TestApp, id: &str, more: &Value) {
+    let mut params = json!({"glyph": "n", "layer": "m01"});
+    params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    run(t, CommandRef::with_params(id.to_string(), params));
+}
+
+/// Cut takes from every master and Paste gives each its own back, whatever was cut and whether Edit All Masters is on or off. Each is
+/// one step, and the message counts the masters.
 #[test]
 fn cut_and_paste_leave_every_master_as_it_was() {
-    let cuts = [json!({"shapes": [1]}), json!({"points": [[1, 0], [1, 1], [1, 2], [1, 3]]}), json!({"shapes": [2]})];
-    // The order of the list and the names of the nodes are new; what stands there is not.
-    let drawn = |glyph: &Glyph| -> Vec<Vec<String>> {
-        let one = |shape: &Shape| match shape {
-            Shape::Path(path) => {
-                let mut nodes: Vec<String> = path.nodes.iter().map(|n| format!("{} {}", n.x, n.y)).collect();
-                nodes.sort();
-                format!("path {nodes:?}")
-            }
-            Shape::Component(c) => format!("{} {:?}", c.glyph, c.transform),
-            _ => String::new(),
-        };
-        glyph.layers.iter().map(|layer| layer.shapes.iter().map(one).collect::<std::collections::BTreeSet<_>>().into_iter().collect()).collect()
-    };
+    let cuts = [json!({"shapes": [1]}), json!({"points": [[1, 0], [1, 1], [1, 2], [1, 3]]}), json!({"shapes": [2]}), json!({"anchors": ["top"]})];
     for on in [false, true] {
         for cut in &cuts {
             let mut t = opened();
             t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
-            let before = drawn(&n(&t));
-            let mut params = cut.clone();
-            params["glyph"] = json!("n");
-            params["layer"] = json!("m01");
-            let copied = t.app.session.execute("edit.copy", &params).unwrap();
-            run(&mut t, CommandRef::with_params("edit.cut", params));
-            assert_eq!(drawn(&n(&t))[1..], before[1..], "{cut}: Cut takes from the master in use");
-            assert_ne!(drawn(&n(&t))[0], before[0], "{cut}");
-            run(&mut t, CommandRef::with_params("edit.paste", json!({"glyph": "n", "layer": "m01", "json": copied["json"]})));
-            assert_eq!(drawn(&n(&t)), before, "{cut}, the switch {on}: {}", t.app.status);
+            let (before, began) = (n(&t), steps(&t));
+            clip(&mut t, "edit.cut", cut);
+            let less = n(&t);
+            assert_eq!(changed(&before, &less), ["m01", "m02", "m03"], "{cut}, the switch {on}: {}", t.app.status);
+            assert_eq!((said(&mut t), steps(&t)), (json!("Cut in 3 masters"), began + 1), "{cut}, the switch {on}");
+            let text = t.app.clipboard.out.clone().expect("the cut reached the clipboard");
+            clip(&mut t, "edit.paste", &json!({"text": text, "holes": true}));
+            assert_eq!(drawn(&n(&t)), drawn(&before), "{cut}, the switch {on}: {}", t.app.status);
+            assert_eq!((said(&mut t), steps(&t)), (json!("Pasted in 3 masters"), began + 2), "{cut}, the switch {on}");
+            assert!(calculates(&t));
+            run(&mut t, CommandRef::new("edit.undo"));
+            assert_eq!(drawn(&n(&t)), drawn(&less), "one undo takes the paste back");
+            run(&mut t, CommandRef::new("edit.undo"));
+            assert_eq!(drawn(&n(&t)), drawn(&before), "one undo takes the cut back");
         }
+    }
+}
+
+/// Copy takes every master along. A paste gives each its own with the switch on too, in the master it is kept to the copied shape,
+/// and what was copied elsewhere goes by the switch.
+#[test]
+fn a_paste_goes_by_what_was_copied() {
+    let mut t = opened();
+    clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
+    let own = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+    let kept = json!({"text": own, "matchLayers": false});
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50"><path d="M0 0H50V50H0Z"/></svg>"#;
+    let last = |t: &TestApp| -> Vec<String> { n(t).layers.iter().map(|layer| format!("{:?}", layer.shapes.last())).collect() };
+    for on in [false, true] {
+        let mut t = opened();
+        t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
+        let before = n(&t);
+        clip(&mut t, "edit.paste", &json!({"text": own}));
+        let there: Vec<String> = before.layers.iter().map(|layer| format!("{:?}", Some(&layer.shapes[1]))).collect();
+        assert_eq!(last(&t), there, "the switch {on}");
+        run(&mut t, CommandRef::new("edit.undo"));
+        clip(&mut t, "edit.paste", &kept);
+        assert_eq!(changed(&before, &n(&t)), ["m01"], "the switch {on}: {}", t.app.status);
+        assert!(said(&mut t).to_string().contains("Pasted in Regular only"), "the switch {on}: {}", t.app.status);
+        run(&mut t, CommandRef::new("edit.undo"));
+        clip(&mut t, "edit.paste", &json!({"text": svg}));
+        let all: &[&str] = if on { &["m01", "m02", "m03"] } else { &["m01"] };
+        assert_eq!(changed(&before, &n(&t)), all, "the switch {on}: {}", t.app.status);
+    }
+}
+
+/// "In Regular Only" keeps a cut to that master, and a paste that waits for the text of the clipboard.
+#[test]
+fn cut_and_paste_in_one_master_only() {
+    let mut t = opened();
+    let before = n(&t);
+    clip(&mut t, "edit.cut", &json!({"shapes": [1], "matchLayers": false}));
+    assert_eq!(changed(&before, &n(&t)), ["m01"], "{}", t.app.status);
+    run(&mut t, CommandRef::new("edit.undo"));
+
+    clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
+    let text = t.app.clipboard.out.clone().unwrap();
+    for all in [false, true] {
+        if all {
+            assert!(crate::app::clipboard::fired(&mut t.app, CommandRef::new("edit.paste")).is_none());
+        } else {
+            t.app.run_now(Msg::Shell(CommandRef::with_params(ONLY, json!({"command": "edit.paste"}))), false).unwrap();
+        }
+        assert_eq!(t.app.clipboard.request.take(), Some(PasteKind::Paste));
+        let msg = paste_msg(&mut t.app, &text, PasteKind::Paste).unwrap();
+        t.app.sent.push(msg);
+        t.frames(3);
+        let masters: &[&str] = if all { &["m01", "m02", "m03"] } else { &["m01"] };
+        assert_eq!(changed(&before, &n(&t)), masters, "{}", t.app.status);
+        run(&mut t, CommandRef::new("edit.undo"));
     }
 }
 
@@ -536,7 +611,15 @@ fn the_menus_offer_the_second_way_for_the_master_in_use() {
     let bar = t.ok("ui.menu.list", json!({})).to_string();
     assert!(bar.contains("In Regular Only"), "{bar}");
     assert!(!bar.contains("glyph.addComponentAllMasters"), "{bar}");
-    for (id, there) in [("glyph.decomposeGlyph", true), ("path.reverseContours", true), ("selection.move", false), ("edit.delete", false)] {
+    for (id, there) in [
+        ("glyph.decomposeGlyph", true),
+        ("path.reverseContours", true),
+        ("edit.cut", true),
+        ("edit.paste", true),
+        ("edit.copy", false),
+        ("selection.move", false),
+        ("edit.delete", false),
+    ] {
         assert_eq!(offered(id, &Value::Null), there, "{id}");
     }
     for (id, out) in [("path.openCornerInAllMasters", true), ("glyph.setAnchorsForAllMasters", true), ("edit.showAllMasters", false)] {
