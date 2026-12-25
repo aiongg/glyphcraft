@@ -134,16 +134,32 @@ fn reason(command: &str, glyph: &Glyph, font: &Font, layer: &str, (said, making)
     outlines.or_else(|| layer.shapes.is_empty().then_some(Why::Empty)).unwrap_or_else(|| said.map_or(Why::Empty, Why::said))
 }
 
-/// What the steps left out: for each glyph the ids of the masters and why.
+/// What the steps left out, and what they did to the letters beside their own work.
 #[derive(Debug, Default)]
-pub struct Notes(HashMap<String, Vec<(String, Why)>>);
+pub struct Notes {
+    /// For each glyph the ids of the masters and why.
+    left: HashMap<String, Vec<(String, Why)>>,
+    /// The glyphs whose masters have as many nodes as each other, but not the same ones any more.
+    twisted: HashSet<String>,
+}
 
 impl Notes {
     pub fn add(&mut self, glyph: &str, master: &str, why: Why) {
-        let list = self.0.entry(glyph.to_string()).or_default();
+        let list = self.left.entry(glyph.to_string()).or_default();
         if !list.iter().any(|(at, known)| at == master && *known == why) {
             list.push((master.to_string(), why));
         }
+    }
+
+    /// Takes in the glyphs that `reply`, the answer of a batch, says no longer pair up between the masters.
+    pub fn take_twisted(&mut self, reply: &Value) {
+        let apart = reply.get("apart").and_then(Value::as_array).into_iter().flatten();
+        let twisted = apart.filter(|entry| entry.get("why").and_then(Value::as_str) == Some("twisted"));
+        self.twisted.extend(twisted.filter_map(|entry| Some(entry.get("glyph")?.as_str()?.to_string())));
+    }
+
+    pub fn is_twisted(&self, glyph: &str) -> bool {
+        self.twisted.contains(glyph)
     }
 
     /// Takes in what `reply`, the answer of `command`, lists as skipped. `font` is the font after it, `made` what the
@@ -173,7 +189,7 @@ impl Notes {
     /// Whether the run changed or made the glyph of `pair`, and what it left out of it. `changing` are the glyphs the steps
     /// were for.
     pub fn outcome(&self, before: &Font, after: &Font, pair: &Pair, masters: &[String], changing: &HashSet<&str>) -> (bool, Option<Skipped>) {
-        let notes = self.0.get(&*pair.to).map(Vec::as_slice).unwrap_or_default();
+        let notes = self.left.get(&*pair.to).map(Vec::as_slice).unwrap_or_default();
         let Some(new) = after.glyph(&pair.to).map(|glyph| &**glyph) else {
             let why = notes.first().map_or(Why::NotMade, |(_, why)| why.clone());
             return (false, Some(Skipped::new(&pair.from, why)));

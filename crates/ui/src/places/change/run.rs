@@ -73,6 +73,7 @@ impl Runner<'_> {
                 self.notes.take(id, reply, &font, self.masters, made);
             }
         }
+        self.notes.take_twisted(&out);
         self.ran.push((id, params));
         Ok(())
     }
@@ -406,6 +407,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use craft::behavior::kurbo::Rect;
+    use glyphcraft_model::{Node, NodeKind, Path};
 
     use super::super::recipe::pairs;
     use super::super::steps::{Kind, Step};
@@ -465,5 +467,26 @@ mod tests {
         let glyph = session.font().unwrap().glyph("nn").unwrap();
         assert_eq!(glyph.layers.len(), 2);
         assert!(glyph.layers.iter().all(|layer| matches!(layer.shapes.as_slice(), [Shape::Component(_)])));
+    }
+
+    /// A letter whose masters have as many nodes as each other afterwards, but not the same ones, is among those to look at.
+    #[test]
+    fn a_letter_whose_nodes_no_longer_pair_up_is_to_be_looked_at() {
+        for (width, height, wrong) in [(120.0, 240.0, false), (240.0, 120.0, true)] {
+            let mut session = testing::font();
+            let bars = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+                for (layer, (w, h)) in font.glyph_mut("n")?.layers.iter_mut().zip([(120.0, 240.0), (width, height)]) {
+                    let nodes = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+                    (layer.shapes, layer.anchors) = (vec![Shape::Path(Path::new(true, nodes.into()))], Vec::new());
+                }
+                Ok(())
+            };
+            session.edit("bars", bars).unwrap();
+            let recipe = Recipe { steps: vec![Step { b: 60.0, ..Step::new(Kind::Roughen, 5.0) }], ..Recipe::default() };
+            let list = pairs(session.font().unwrap(), None, &recipe, &[Arc::from("n")]).list;
+            let order = Order { recipe, masters: testing::masters(&session), sample: Vec::new() };
+            let out = super::super::work(&mut session, &Desk::alone(), &order, &list).unwrap();
+            assert_eq!(out.wrong.contains("n"), wrong, "{width} {height}");
+        }
     }
 }
