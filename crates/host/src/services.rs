@@ -67,6 +67,8 @@ pub enum Notice {
     Settings(String),
     /// Unsaved work could not be copied; the first of a run of failures.
     Recovery(String),
+    /// The folder of copies could not be put in order; no unsaved work is without a copy for it.
+    Copies(String),
     /// A module or macro file failed, or a new module was found.
     Extensions(String),
     /// Another program changed the file of an open document. `report` is the reply of `file.reviewExternalChanges`,
@@ -185,7 +187,8 @@ impl Host {
             out.notices.extend(asking.cloned().map(Notice::DeviceAsks));
         }
         let copies = session.recovery_tick(now, lost);
-        out.notices.extend(copies.failure.or(copies.trouble).map(Notice::Recovery));
+        out.notices.extend(copies.failure.map(Notice::Recovery));
+        out.notices.extend(copies.trouble.map(Notice::Copies));
         waits.extend(copies.next);
 
         self.folder.take(session);

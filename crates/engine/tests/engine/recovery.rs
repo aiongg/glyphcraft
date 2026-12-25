@@ -470,6 +470,33 @@ fn a_lost_focus_a_lasting_failure_and_other_trouble_are_kept_apart() {
     }
 }
 
+/// A document whose copies fail keeps no other one hurried: after a lost focus each gets one copy sooner, not all that follow.
+#[test]
+fn a_lost_focus_hurries_one_copy_of_each_document() {
+    let mut s = edited("a0");
+    let log = Arc::new(Mutex::new(Log::default()));
+    s.recovery_start(Some(Box::new(Fake(Arc::clone(&log)))));
+    let bad = s.active().unwrap().id;
+    s.recovery_tick(0.0, true);
+    log.lock().unwrap().problem = Some(Problem { text: "the disk is nearly full".into(), documents: vec![bad], lasting: vec![] });
+    s.recovery_tick(1.0, false);
+    s.execute("file.new", &json!({})).unwrap();
+    s.execute("glyph.newGlyph", &json!({"name": "b0"})).unwrap();
+    let good = s.active().unwrap().id;
+    assert_ne!(bad, good);
+    calls(&log);
+    s.recovery_tick(2.0, true);
+    assert_eq!(calls(&log), [format!("write {good}")]);
+    log.lock().unwrap().written = vec![(good, Duration::from_millis(10))];
+    for n in 1..25 {
+        s.execute("glyph.newGlyph", &json!({"name": format!("b{n}")})).unwrap();
+        s.recovery_tick(2.0 + f64::from(n), false);
+        assert!(!calls(&log).contains(&format!("write {good}")), "{n} seconds after its last copy");
+    }
+    s.recovery_tick(33.0, false);
+    assert!(calls(&log).contains(&format!("write {good}")));
+}
+
 /// An edit while the copy is written goes into the next one: a copy holds the font as it was when it was asked for.
 #[test]
 fn a_copy_holds_one_state_of_the_font() {

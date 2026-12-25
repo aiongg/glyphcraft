@@ -45,6 +45,9 @@ pub fn tick(app: &mut GlyphCraftApp, ctx: &egui::Context) -> Option<Duration> {
 fn tick_at(app: &mut GlyphCraftApp, now: f64, focused: bool) -> Option<Duration> {
     let lost_focus = std::mem::replace(&mut app.recovery.focused, focused) && !focused;
     let tick = app.session.recovery_tick(now, lost_focus);
+    if let Some(text) = &tick.trouble {
+        log::warn!("recovery copies: {text}");
+    }
     if let Some(text) = tick.failure {
         log::warn!("recovery copies: {text}");
         app.status = format!("{NOT_COPIED} {text}");
@@ -52,8 +55,7 @@ fn tick_at(app: &mut GlyphCraftApp, now: f64, focused: bool) -> Option<Duration>
     } else if tick.works_again && app.status.starts_with(NOT_COPIED) {
         app.status.clear();
     } else if let Some(text) = tick.trouble {
-        log::warn!("recovery copies: {text}");
-        app.status = format!("An old safety copy could not be tidied away. Your work is not affected. The reason: {text}");
+        app.status = format!("The folder of safety copies could not be put in order. The reason: {text}");
     }
     tick.next
 }

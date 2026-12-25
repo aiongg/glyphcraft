@@ -775,27 +775,32 @@ impl Serialize for GlyphTable {
     }
 }
 
+/// Reads a list of glyphs, in whatever form `T` holds one: more than a font can have are refused as they are counted, since
+/// one takes many times the memory of its shortest text.
+pub fn read_glyphs<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Vec<T>, D::Error> {
+    struct Glyphs<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Glyphs<T> {
+        type Value = Vec<T>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a list of glyphs")
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<T>, A::Error> {
+            let mut out = Vec::new();
+            while let Some(glyph) = seq.next_element()? {
+                if out.len() >= MAX_GLYPHS {
+                    return Err(serde::de::Error::custom(ModelError::TooManyGlyphs));
+                }
+                out.push(glyph);
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_seq(Glyphs(std::marker::PhantomData))
+}
+
 impl<'de> Deserialize<'de> for GlyphTable {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct Glyphs;
-        impl<'de> serde::de::Visitor<'de> for Glyphs {
-            type Value = Vec<Arc<Glyph>>;
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a list of glyphs")
-            }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                let mut out = Vec::new();
-                // Refused as they are counted: a glyph takes many times the memory of its shortest text.
-                while let Some(glyph) = seq.next_element()? {
-                    if out.len() >= MAX_GLYPHS {
-                        return Err(serde::de::Error::custom(ModelError::TooManyGlyphs));
-                    }
-                    out.push(glyph);
-                }
-                Ok(out)
-            }
-        }
-        d.deserialize_seq(Glyphs).map(GlyphTable::from_glyphs)
+        read_glyphs(d).map(GlyphTable::from_glyphs)
     }
 }
 

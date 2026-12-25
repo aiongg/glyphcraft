@@ -11,8 +11,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use glyphcraft_geom::parallel::{Failure, map};
-use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, MAX_GLYPHS, Shape};
-use serde::de::{DeserializeOwned, Error as _, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, Shape, read_glyphs};
+use serde::de::{DeserializeOwned, Error as _, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -213,25 +213,7 @@ struct Glyphs<'a>(Vec<&'a RawValue>);
 
 impl<'de: 'a, 'a> Deserialize<'de> for Glyphs<'a> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct Items;
-        impl<'de> Visitor<'de> for Items {
-            type Value = Glyphs<'de>;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a list of glyphs")
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Glyphs<'de>, A::Error> {
-                let mut out = Vec::new();
-                while out.len() < MAX_GLYPHS {
-                    let Some(glyph) = seq.next_element::<&'de RawValue>()? else { return Ok(Glyphs(out)) };
-                    out.push(glyph);
-                }
-                match seq.next_element::<IgnoredAny>()? {
-                    Some(_) => Err(A::Error::custom("too many glyphs")),
-                    None => Ok(Glyphs(out)),
-                }
-            }
-        }
-        d.deserialize_seq(Items)
+        read_glyphs(d).map(Glyphs)
     }
 }
 
