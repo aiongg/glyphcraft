@@ -231,6 +231,8 @@ pub struct AutoContext {
     font: Option<Font>,
     /// The style the figures without a suffix are drawn in, once it was asked for ([`figures`]).
     plain_figures: OnceLock<Option<figures::Style>>,
+    /// Set once a generator went by a drawing, a width or where an anchor stands.
+    measured: OnceLock<()>,
 }
 
 /// The exporting glyphs of `font`, or those of `glyphs` it has, each once.
@@ -271,6 +273,7 @@ impl AutoContext {
             source: None,
             font: None,
             plain_figures: OnceLock::new(),
+            measured: OnceLock::new(),
         })
     }
 
@@ -335,7 +338,19 @@ impl AutoContext {
         &self.existing
     }
 
-    /// The production name, width and anchors of `name`, when known.
+    /// Whether the entries generated so far rest on drawings, widths or the places of anchors, and not only on what the
+    /// glyphs, their anchors and their components are called and which glyphs kern.
+    pub fn measured(&self) -> bool {
+        self.measured.get().is_some()
+    }
+
+    /// A generator that goes by a drawing, a width or where an anchor stands says so here, each time it does.
+    fn measures(&self) {
+        self.measured.get_or_init(|| ());
+    }
+
+    /// The production name, width and anchors of `name`, when known. For the width and the places of the anchors see
+    /// [`AutoContext::measured`].
     pub fn shape(&self, name: &str) -> Option<&AutoShape> {
         self.shapes.get(name)
     }

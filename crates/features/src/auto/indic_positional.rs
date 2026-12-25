@@ -210,6 +210,7 @@ fn pres(cx: &AutoContext) -> Result<Code, FeatureError> {
         if !any_numbered {
             continue;
         }
+        cx.measures();
         // The bases each numbered variant fits best, in glyph order.
         let mut chosen: HashMap<&str, Vec<&str>> = HashMap::new();
         for (glyph, n) in indic_glyphs(cx) {
