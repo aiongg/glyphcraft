@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use glyphcraft_geom::{Point, Segment};
+use glyphcraft_geom::{Point, Segment, Vec2};
 use glyphcraft_model::corner::{self, CornerAlignment, CornerHint, CornerTarget, MAX_CORNER_SCALE};
 use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value as Plist};
 use glyphcraft_model::{Font, Hint, Layer, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 
 use super::attachment_match::{Attached, edit_matched};
 use super::node::{Plan, with_matched};
+use super::shape_places::{alignment, drawn_for_right, mirrored};
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
 
@@ -48,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Corner Component",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), points?: [[shape, node]], extraNodes?: [[x, y]], corner: name, matchLayers?: bool} attaches the corner glyph `corner` (its name starts with _corner.) to each node in `points` and to each extra node in `extraNodes`, unscaled and aligned left. A node needs a segment on each side: an off-curve node or the end of an open path is refused. An extra node is where segments of the layer's paths cross: a point within 1 unit of two segments and more than 1 unit from their end nodes; at most 64. A node that already holds a corner gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it. matchLayers: the corner also goes onto the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types (extra nodes stay on this layer); the master and intermediate layers that differ are listed in `skipped` and left alone; one undo step → {glyph, layer, corners: [hint indices], added: count, replaced: count, warning?: why the layer's corners cannot be fitted, selection: {glyph, layer, corners}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), points?: [[shape, node]], extraNodes?: [[x, y]], corner: name, mirrored?: bool | \"auto\" (default false), matchLayers?: bool} attaches the corner glyph `corner` (its name starts with _corner.) to each node in `points` and to each extra node in `extraNodes`, unscaled and aligned left. A corner glyph is drawn for the left foot of a stem; with `mirrored` true it is mirrored on the nodes in `points`, and with \"auto\" on those that are a right foot or a left head: a level edge meets a steep one there, and the shape as drawn would turn away from the stem. With either it is aligned to the level edge: left where that edge begins at the node, right where it ends there. A corner glyph whose path runs from the level edge to the stem is drawn for the right foot; it cannot be mirrored, so \"auto\" refuses it on a left foot and a right head. `mirrored` leaves extra nodes as they are. A node needs a segment on each side: an off-curve node or the end of an open path is refused. An extra node is where segments of the layer's paths cross: a point within 1 unit of two segments and more than 1 unit from their end nodes; at most 64. A node that already holds a corner gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it. matchLayers: the corner also goes onto the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types (extra nodes stay on this layer); the master and intermediate layers that differ are listed in `skipped` and left alone; one undo step → {glyph, layer, corners: [hint indices], added: count, replaced: count, warning?: why the layer's corners cannot be fitted, selection: {glyph, layer, corners}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             add
         )
@@ -340,11 +341,18 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     t.layer = Some(layer.clone());
     // Extra nodes are not matched: without `points` no other layer changes.
     let plan = Plan::of(s.font()?, &p, &t)?.filter(|_| !points.is_empty());
+    let turn = Turn::parse(&p)?;
+    // Settled on this layer and repeated on the others, as every choice of a matched edit is.
+    let leaves = turn.level_edges(&t.resolve(s.font()?)?.layer, &points);
     let (corners, added, replaced) = s.edit("Add Corner Component", |font| {
-        let out = t.edit_layer(font, |l| add_corners(&p, l, &name, &points, &extra))?;
+        let turns = turn.of(&p, font, &t, &name, &points, &leaves)?;
+        let out = t.edit_layer(font, |l| add_corners(&p, l, &name, &points, &turns, &extra))?;
         if let Some(plan) = &plan {
             // Crossings lie elsewhere on each layer: only the nodes are matched.
-            plan.apply_targets(font, &p, &t, |font, at| at.edit_layer(font, |l| add_corners(&p, l, &name, &points, &[]).map(|_| ())))?;
+            plan.apply_targets(font, &p, &t, |font, at| {
+                let turns = turn.of(&p, font, at, &name, &points, &leaves)?;
+                at.edit_layer(font, |l| add_corners(&p, l, &name, &points, &turns, &[]).map(|_| ()))
+            })?;
         }
         Ok(out)
     })?;
@@ -356,9 +364,87 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(with_matched(out, plan))
 }
 
-/// Attaches the corner `name` to the nodes `points` and the crossings `extra` of `l`. Returns the
+/// Whether a corner that is added is mirrored: the `mirrored` parameter.
+#[derive(Clone, Copy, PartialEq)]
+enum Turn {
+    AsDrawn,
+    Mirrored,
+    /// As the strokes at the node need it.
+    Auto,
+}
+
+/// How a corner is put on one node: mirrored or not, and its alignment.
+type Turned = (bool, CornerAlignment);
+
+const AS_DRAWN: Turned = (false, CornerAlignment::Left);
+
+impl Turn {
+    fn parse(p: &Params) -> Result<Turn> {
+        match p.get("mirrored") {
+            None | Some(Value::Bool(false)) => Ok(Turn::AsDrawn),
+            Some(Value::Bool(true)) => Ok(Turn::Mirrored),
+            Some(Value::String(auto)) if auto == "auto" => Ok(Turn::Auto),
+            Some(other) => Err(p.bad(format!("`mirrored` must be true, false or \"auto\", got {other}"))),
+        }
+    }
+
+    /// Whether the level edge begins at each of `points` on `layer`; `None` where neither stroke is the level one, and for a
+    /// corner that is put on as it is drawn.
+    fn level_edges(self, layer: &Layer, points: &[(usize, usize)]) -> Vec<Option<bool>> {
+        if self == Turn::AsDrawn {
+            return vec![None; points.len()];
+        }
+        let mut segments = PathSegments::default();
+        points.iter().map(|&(shape, node)| level_edge_leaves(segments.of(layer, shape), node)).collect()
+    }
+
+    /// How the corner glyph `name` is put on each of `points` on the layer of `t`, by the way it is drawn in that master. An
+    /// error where it would have to be mirrored by itself and cannot be.
+    fn of(self, p: &Params, font: &Font, t: &Targets, name: &str, points: &[(usize, usize)], leaves: &[Option<bool>]) -> Result<Vec<Turned>> {
+        if self == Turn::AsDrawn {
+            return Ok(vec![AS_DRAWN; points.len()]);
+        }
+        let for_right = drawn_for_right(font, name, &t.resolve(font)?.layer.master);
+        let turned = |(&(shape, node), &leaves): (&(usize, usize), &Option<bool>)| match (self, leaves) {
+            (Turn::Auto, None) => Ok(AS_DRAWN),
+            (Turn::Auto, Some(leaves)) => match mirrored(for_right, leaves) {
+                Ok(mirrored) => Ok((mirrored, alignment(leaves))),
+                Err(why) => Err(p.bad(format!("`points`: [{shape}, {node}]: {}", why.reason()))),
+            },
+            (_, leaves) => Ok((true, leaves.map_or(CornerAlignment::Left, alignment))),
+        };
+        points.iter().zip(leaves).map(turned).collect()
+    }
+}
+
+/// Whether the level one of the two strokes at `node` begins there: the one nearer to level, where that is plain. `None` for two
+/// steep strokes and for two that run much the same way.
+fn level_edge_leaves(segments: &[Segment], node: usize) -> Option<bool> {
+    /// How far along a stroke its direction is read.
+    const NEAR: f64 = 0.01;
+    /// The level one is at most this many degrees from level, and the other one at least [`APART`] more.
+    const LEVEL: f64 = 45.0;
+    const APART: f64 = 20.0;
+    let level = |s: Option<&Segment>, end: f64, near: f64| {
+        let s = s?;
+        let d = s.eval(near)? - s.eval(end)?;
+        (d.hypot() > 0.0).then(|| d.y.abs().atan2(d.x.abs()).to_degrees())
+    };
+    let arrives = level(segments.iter().find(|s| s.end == node), 1.0, 1.0 - NEAR)?;
+    let leaves = level(segments.iter().find(|s| s.start == node), 0.0, NEAR)?;
+    (arrives.min(leaves) <= LEVEL && (arrives - leaves).abs() >= APART).then_some(leaves < arrives)
+}
+
+/// Attaches the corner `name` to the nodes `points`, each as `turns` says, and to the crossings `extra` of `l`. Returns the
 /// corners' hint indices and how many were added and replaced.
-fn add_corners(p: &Params, l: &mut Layer, name: &str, points: &[(usize, usize)], extra: &[Point]) -> Result<(Vec<usize>, usize, usize)> {
+fn add_corners(
+    p: &Params,
+    l: &mut Layer,
+    name: &str,
+    points: &[(usize, usize)],
+    turns: &[Turned],
+    extra: &[Point],
+) -> Result<(Vec<usize>, usize, usize)> {
     let mut segments = PathSegments::default();
     let mut new = Vec::new();
     for &(shape, node) in points {
@@ -369,8 +455,11 @@ fn add_corners(p: &Params, l: &mut Layer, name: &str, points: &[(usize, usize)],
     }
     let mut targets = corner_targets(&l.info.hints);
     let (mut corners, mut added, mut replaced) = (Vec::new(), 0usize, 0usize);
-    for target in new {
-        let corner = CornerHint { target, ..CornerHint::new(name.to_string(), 0, 0) };
+    for (i, target) in new.into_iter().enumerate() {
+        // Extra nodes come after the nodes.
+        let (mirrored, alignment) = turns.get(i).copied().unwrap_or(AS_DRAWN);
+        let scale = Vec2::new(if mirrored { -1.0 } else { 1.0 }, 1.0);
+        let corner = CornerHint { target, scale, alignment, ..CornerHint::new(name.to_string(), 0, 0) };
         let (i, was) = put(p, &mut l.info.hints, &mut targets, &corner)?;
         if was {
             replaced += 1
@@ -593,7 +682,7 @@ fn decode(p: &Params, text: &str) -> Result<Vec<CornerHint>> {
         check_factor(p, "scale", x)?;
         check_factor(p, "scale", y)?;
         let mut corner = CornerHint::new(c.name, 0, 0);
-        corner.scale = glyphcraft_geom::Vec2::new(x, y);
+        corner.scale = Vec2::new(x, y);
         corner.alignment = parse_mode(p, &c.alignment, true)?;
         out.push(corner);
     }

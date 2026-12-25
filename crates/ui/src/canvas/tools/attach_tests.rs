@@ -178,6 +178,20 @@ fn an_extra_node_takes_a_corner_from_the_menu() {
     assert_eq!(layer(&app).shapes.len(), 1, "the two paths are one");
 }
 
+/// A corner shape picked for a right foot is mirrored there and turns with the foot; on the left foot it is as drawn.
+#[test]
+fn a_picked_corner_is_mirrored_where_the_foot_is() {
+    let mut app = attach_app();
+    add_glyph(&mut app, "_corner.s", false, &[(0.0, 40.0), (0.0, 0.0), (40.0, 0.0)], &[("origin", 0.0, 0.0)]);
+    let picker = crate::dialogs::glyph_picker::COMMAND;
+    shell(&mut app, picker, json!({"purpose": "addCorner", "points": [[0, 0], [0, 1]]}));
+    shell(&mut app, picker, json!({"select": "_corner.s", "pick": true}));
+    let drawn = layer(&app);
+    let corners: Vec<_> = drawn.info.hints.iter().filter_map(|h| glyphcraft_engine::model::corner::corner_hint(h).unwrap()).collect();
+    let scales: Vec<f64> = corners.iter().map(|c| c.scale.x).collect();
+    assert_eq!(scales, [1.0, -1.0]);
+}
+
 /// Four selected corners show the values they share, `None` where they differ, and one edit sets all four in one undo
 /// step (`infoBox.cornerComponent`).
 #[test]
