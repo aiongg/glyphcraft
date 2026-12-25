@@ -114,10 +114,10 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(&[TargetKind::Layer]),
         cmd!(
             "guide.remove",
-            "Remove",
+            "Delete",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guides: [{scope: \"local\" | \"global\", index}…]} remove guides. A locked guide refuses it; a locked glyph refuses its local guides → {removed: count, selection: {glyph, layer}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guides: [{scope: \"local\" | \"global\", index}…]} delete guides. A locked guide refuses it; a locked glyph refuses its local guides → {removed: count, selection: {glyph, layer}}",
             has_doc,
             remove
         )
@@ -653,7 +653,7 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("guide.remove", p)?;
     let mut t = guide_targets(&p)?;
     t.layer = Some(t.layer_id(s.font()?)?);
-    let removed = s.edit("Remove Guides", |font| {
+    let removed = s.edit("Delete Guides", |font| {
         let master = t.resolve(font)?.master.id.clone();
         let local = take(font, &t, &master, &p, GuideScope::Local)?;
         let global = take(font, &t, &master, &p, GuideScope::Global)?;

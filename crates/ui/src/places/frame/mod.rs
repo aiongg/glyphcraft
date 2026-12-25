@@ -94,29 +94,29 @@ craft::ui::words! {
         open: "glyphcraftFrame.open" = "Open";
         redo: "glyphcraftFrame.redo" = "Redo";
         nothing_to_delete: "glyphcraftFrame.nothingToDelete" = "Nothing is selected to delete in the panel you used last";
-        panes: "glyphcraftFrame.panes" = "Panes on or off";
+        panes: "glyphcraftFrame.panes" = "Show or Hide Panels";
         search: "glyphcraftFrame.search" = "Search";
-        weights: "glyphcraftFrame.weights" = "Weights";
+        weights: "glyphcraftFrame.weights" = "Masters";
         /// The weights of a font that has no axes.
         axis: "glyphcraftFrame.axis" = "Weight";
         open_axis: "glyphcraftFrame.openAxis" = "Open Axis";
         reset: "glyphcraftFrame.reset" = "Reset";
-        add_style: "glyphcraftFrame.addStyle" = "Add Style";
+        add_style: "glyphcraftFrame.addStyle" = "Add Instance";
         animate: "glyphcraftFrame.animate" = "Animate Axes";
         width_left: "glyphcraftFrame.widthLeft" = "Width of the left pane";
         width_right: "glyphcraftFrame.widthRight" = "Width of the right pane";
-        width_second: "glyphcraftFrame.widthSecond" = "Room of the second place";
-        place: "glyphcraftFrame.place" = "Place";
-        close: "glyphcraftFrame.close" = "Close this place";
+        width_second: "glyphcraftFrame.widthSecond" = "Divider";
+        place: "glyphcraftFrame.place" = "Screen";
+        close: "glyphcraftFrame.close" = "Close This Screen";
         dismiss: "glyphcraftFrame.dismiss" = "Close this message";
         saving: "glyphcraftFrame.saving" = "Saving…";
-        linked: "glyphcraftFrame.linked" = "Shows the same glyph and weight";
+        linked: "glyphcraftFrame.linked" = "Shows the same glyph and master";
         paper: "glyphcraftFrame.paper" = "Paper";
         /// In the menu at the sign of a drawing that does not blend.
         hide_points: "glyphcraftFrame.hidePoints" = "Hide nodes";
         in_masters: "glyphcraftFrame.inMasters" = "Open in Masters";
         /// `{style}` can't be calculated, since the masters don't match; `{master}` is the one that differs, or a component.
-        style_missing: template "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn't match";
+        style_missing: template "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn’t match";
         style_unpoled: template "glyphcraftFrame.styleUnpoled" = "{style} is unavailable: {part} has no drawings for its properties in {masters}";
         /// What of a place is too large to keep, after the place's name in `tooLarge`.
         large_scripts: "glyphcraftFrame.largeScripts" = "unsaved scripts";
@@ -126,7 +126,7 @@ craft::ui::words! {
         large_recipe: "glyphcraftFrame.largeRecipe" = "Batch Edit recipe";
         large_checked: "glyphcraftFrame.largeChecked" = "checked kerning pairs";
         /// `{place}` is a place, or several with commas.
-        too_large: template "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
+        too_large: template "glyphcraftFrame.tooLarge" = "{place} has more texts and settings than can be remembered. Some will be gone after a restart. The font is not affected.";
     }
 }
 

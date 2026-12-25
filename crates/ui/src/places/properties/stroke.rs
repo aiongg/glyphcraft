@@ -50,12 +50,12 @@ craft::ui::words! {
         round_join: "glyphcraftStrokeForm.roundJoin" = "Round";
         round_full: "glyphcraftStrokeForm.roundFull" = "Fully round";
         /// The two caps that have no picture, for each end.
-        special_start: "glyphcraftStrokeForm.specialStart" = "Special start";
-        special_end: "glyphcraftStrokeForm.specialEnd" = "Special end";
+        special_start: "glyphcraftStrokeForm.specialStart" = "Custom start";
+        special_end: "glyphcraftStrokeForm.specialEnd" = "Custom end";
         inset: "glyphcraftStrokeForm.inset" = "Round, inside";
-        level: "glyphcraftStrokeForm.level" = "Level";
+        level: "glyphcraftStrokeForm.level" = "Horizontal or vertical";
         /// Along which axis a level cap is cut.
-        cut_along: "glyphcraftStrokeForm.cutAlong" = "Cut along";
+        cut_along: "glyphcraftStrokeForm.cutAlong" = "Direction";
         automatic: "glyphcraftStrokeForm.automatic" = "Automatic";
         filled: "glyphcraftStrokeForm.filled" = "Filled";
         /// A step in the history.

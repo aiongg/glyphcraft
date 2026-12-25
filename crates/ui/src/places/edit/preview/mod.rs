@@ -49,10 +49,10 @@ craft::ui::words! {
         line: "glyphcraftEditPreview.line" = "Selected line";
         all_lines: "glyphcraftEditPreview.allLines" = "All lines";
         mine: "glyphcraftEditPreview.mine" = "My texts";
-        style: "glyphcraftEditPreview.style" = "Preview style";
+        style: "glyphcraftEditPreview.style" = "Preview instance";
         /// The style that is the one of the text on the canvas.
-        same_style: "glyphcraftEditPreview.sameStyle" = "Current Style";
-        all_styles: "glyphcraftEditPreview.allStyles" = "All Styles";
+        same_style: "glyphcraftEditPreview.sameStyle" = "Current Instance";
+        all_styles: "glyphcraftEditPreview.allStyles" = "All Instances";
         size: "glyphcraftEditPreview.size" = "Size";
         inverted: "glyphcraftEditPreview.inverted" = "Invert";
         turned: "glyphcraftEditPreview.turned" = "Turn Upside Down";

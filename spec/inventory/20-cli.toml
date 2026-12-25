@@ -3332,7 +3332,7 @@ notes = "The engine side of `features convert`; see that row for the conversion.
 
 [[command]]
 id = "layout.normalize"
-label = "Normalise Layout Rules"
+label = "Normalize Layout Rules"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -3931,7 +3931,7 @@ guesses = ["Every difference is selected at first."]
 
 [[command]]
 id = "font.proofStyles"
-label = "List Proof Styles"
+label = "List Masters and Instances for Proofs"
 menu = []
 shortcut = ""
 kind = "engine"

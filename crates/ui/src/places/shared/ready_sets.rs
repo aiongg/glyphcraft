@@ -26,7 +26,7 @@ craft::ui::words! {
         /// The same where all of them are named.
         few_joined: template "glyphcraftReadySets.fewJoined" = "{some}, with joined forms";
         /// The line about a set that has no language by itself.
-        adds: "glyphcraftReadySets.adds" = "Adds to the other sets";
+        adds: "glyphcraftReadySets.adds" = "Goes with other sets";
         /// What Search says beside a set, and beside a language.
         set: "glyphcraftReadySets.set" = "Set";
         language: "glyphcraftReadySets.language" = "Language";

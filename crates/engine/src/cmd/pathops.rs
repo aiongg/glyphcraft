@@ -81,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(&[K::Glyphs]),
         cmd!(
             "transform.booleanUnion",
-            "Union",
+            "Unite",
             [],
             None,
             "{glyph: name, layer?: id, side?, shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}. Merges the closed paths into their combined outline (nonzero rule); open paths stay as they are. With `glyphs`, a locked glyph or a layer that cannot be done is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
@@ -174,7 +174,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Tidy up Paths",
             ["Path"],
             Some("Cmd+Shift+T"),
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], straighten?: units (0 to 100, default 0)} or {glyphs: [names], layer?: id | layers?: [ids], straighten?}. On the nodes in `points`, the paths in `shapes`, or every path: straight curves become lines when either end node is selected (with `straighten`, also curves that stray less than that many units from the line between their ends), a node on the one before it is merged into it, a node on the line between its on-curve neighbours is removed when its segments run along that line (lines, or curves whose handles lie on it), and each node becomes smooth when a curve meets it and its directions are within 1°, else a corner. Removing points can break compatibility with other masters: `incompatible` lists the glyphs whose layers could interpolate before and no longer can → {glyphs, skipped, incompatible: [names], selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], straighten?: units (0 to 100, default 0)} or {glyphs: [names], layer?: id | layers?: [ids], straighten?}. On the nodes in `points`, the paths in `shapes`, or every path: straight curves become lines when either end node is selected (with `straighten`, also curves that stray less than that many units from the line between their ends), a node on the one before it is merged into it, a node on the line between its on-curve neighbors is removed when its segments run along that line (lines, or curves whose handles lie on it), and each node becomes smooth when a curve meets it and its directions are within 1°, else a corner. Removing points can break compatibility with other masters: `incompatible` lists the glyphs whose layers could interpolate before and no longer can → {glyphs, skipped, incompatible: [names], selection?: {glyph, layer, shapes}}",
             has_doc,
             tidy_up_paths
         )
@@ -899,7 +899,7 @@ fn boolean(s: &mut Session, v: &Value, id: &'static str, label: &str, op: BoolOp
 }
 
 fn boolean_union(s: &mut Session, v: &Value) -> Result<Value> {
-    boolean(s, v, "transform.booleanUnion", "Union", BoolOp::Union)
+    boolean(s, v, "transform.booleanUnion", "Unite", BoolOp::Union)
 }
 
 fn boolean_subtract(s: &mut Session, v: &Value) -> Result<Value> {

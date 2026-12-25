@@ -1029,7 +1029,7 @@ guesses = [
 
 [[command]]
 id = "transform.booleanUnion"
-label = "Union"
+label = "Unite"
 menu = []
 shortcut = ""
 kind = "engine"

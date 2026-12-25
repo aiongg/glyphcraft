@@ -1116,7 +1116,7 @@ fn the_menus_offer_the_second_way_for_the_master_in_use() {
     for (id, out) in [("path.openCornerInAllMasters", true), ("glyph.setAnchorsForAllMasters", true), ("edit.showAllMasters", false)] {
         assert_eq!(left_out(id), out, "{id}");
     }
-    let layer = t.app.session.execute("layers.addBackupLayer", &json!({"glyphs": ["n"], "master": "m01", "name": "Kept"})).is_ok();
+    let layer = t.app.session.execute("layers.addBackupLayer", &json!({"glyphs": ["n"], "master": "m01", "name": "Saved in"})).is_ok();
     assert!(layer);
     assert_eq!(super::in_use(&t.app).map(|(_, name)| name).as_deref(), Some("Regular"));
 }

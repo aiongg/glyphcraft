@@ -105,7 +105,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "font.axes.remove",
-            "Remove Axis",
+            "Delete Axis",
             [],
             None,
             "{axis: index|tag|name} delete an axis and its coordinate from every master, instance, virtual master, intermediate layer and alternate range, with its axis parameter entries, Local Interpolation values, cross-axis mapping values, interpolation curves and component locations. A cross-axis mapping whose input is away from the axis's default goes. An alternate layer left without ranges stays an alternate layer `[]`. Feature code is not changed: the warnings list what names the axis → {removed: {index, name, tag, hidden}, warnings: [string]}",
@@ -117,7 +117,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reorder Axes",
             [],
             None,
-            "{order: [index|tag]} put the axes in this order, every axis once, each by its index or its tag (a tag two axes share is refused: give indexes); every location, special-layer coordinate and range list and Local Interpolation value is permuted with them, so no location changes. A Local Interpolation without a value for an axis that now comes first takes the export's coordinate there → {axes: [tag], warnings: [string]}",
+            "{order: [index|tag]} put the axes in this order, every axis once, each by its index or its tag (a tag two axes share is refused: give indexes); every location, special-layer coordinate and range list and Local Interpolation value is permuted with them, so no location changes. A Local Interpolation without a value for an axis that now comes first takes the instance's coordinate there → {axes: [tag], warnings: [string]}",
             has_doc,
             reorder
         ),
@@ -712,7 +712,7 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     let code_warning = if shares.tag { None } else { axis_refs::feature_code_warning(font, &axis.tag) };
     let origin = axis_refs::origin_value(font, i);
     let user_default = glyphcraft_model::axes::mapping(font, i).default;
-    let notes = s.edit("Remove Axis", |font| {
+    let notes = s.edit("Delete Axis", |font| {
         let mut notes = axis_refs::move_local_interpolation(font, &from);
         fill_positions(font);
         if i < font.axes.len() {

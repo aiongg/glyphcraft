@@ -339,7 +339,7 @@ pub fn split_layer_glyphs(
             let compatible = GlyphSources::of(&out, designspace, &name).is_ok_and(|s| glyphcraft_interp::compat::check_outlines(&out, &s, &scope).ok);
             if !compatible {
                 warnings.push(format!(
-                    "glyph `{}`: its colour layer glyph `{name}` is not compatible between the masters, so its outline does not vary",
+                    "glyph `{}`: its color layer glyph `{name}` does not match between the masters, so its outline does not vary",
                     cg.glyph
                 ));
                 if let Some(mut g) = out.glyphs.get_mut(&name) {
@@ -381,7 +381,7 @@ pub fn variation(font: &Font, colr: &ColrPlan, origin: &str, others: &[(String, 
                 kind: ProblemKind::Warning,
                 glyph: Some(cg.glyph.clone()),
                 message: format!(
-                    "its colour layers in master {} do not match the default master's, so its paints do not vary there",
+                    "its color layers in master {} do not match the default master's, so its paints do not vary there",
                     missing.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")
                 ),
             });

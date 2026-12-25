@@ -84,7 +84,7 @@ craft::ui::words! {
         properties: "glyphcraftFeaturesPlace.properties" = "Properties";
         text: "glyphcraftFeaturesPlace.text" = "Sample text";
         size: "glyphcraftFeaturesPlace.size" = "Size";
-        weight: "glyphcraftFeaturesPlace.weight" = "Weight";
+        weight: "glyphcraftFeaturesPlace.weight" = "Master or instance";
         /// Shared code without a name, by what it holds.
         unnamed: "glyphcraftFeaturesPlace.unnamed" = "Code without a name";
         unnamed_files: "glyphcraftFeaturesPlace.unnamedFiles" = "Included files";

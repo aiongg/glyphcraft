@@ -131,8 +131,8 @@ impl Harm {
 
     pub(super) fn reason(self) -> String {
         match self {
-            Harm::Faults { before, after } if after > before => format!("taken back: it leaves {after} faults where there were {before}"),
-            Harm::Faults { .. } => "taken back: it makes a worse fault than those it repairs".into(),
+            Harm::Faults { before, after } if after > before => format!("taken back: it leaves {after} problems where there were {before}"),
+            Harm::Faults { .. } => "taken back: it makes a worse problem than those it solves".into(),
             Harm::Shape => "taken back: the glyph would not show the same any more; safeOnly: false makes the fix all the same".into(),
             Harm::Blending => "taken back: the glyph's masters would not interpolate any more".into(),
         }

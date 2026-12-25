@@ -210,7 +210,7 @@ pub(super) fn naming_removed(font: &Font, gone: &[&Master]) -> Vec<String> {
     let mut out = Vec::new();
     let mut report = |owner: &str, params: &[Param]| {
         for prm in params {
-            out.extend(removed(prm).into_iter().map(|m| format!("{owner}'s parameter `{}` names the removed master `{m}`", prm.name)));
+            out.extend(removed(prm).into_iter().map(|m| format!("{owner}'s parameter `{}` names the deleted master `{m}`", prm.name)));
         }
     };
     report("the font", &font.info.params.0);
@@ -244,5 +244,5 @@ fn pinned_warning(font: &Font, gone: &[&Master]) -> Option<String> {
     if glyphs.len() > MAX_GLYPHS {
         names.push(format!("and {} more", glyphs.len().saturating_sub(MAX_GLYPHS)));
     }
-    Some(format!("components in {} are pinned to a removed master; they now follow the layer they are on", names.join(", ")))
+    Some(format!("components in {} are pinned to a deleted master; they now follow the layer they are on", names.join(", ")))
 }

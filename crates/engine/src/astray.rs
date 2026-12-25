@@ -48,7 +48,7 @@ impl Folds {
         for path in paths.iter().filter(|path| !ignored.iter().any(|entry| accepts(font, entry, path))) {
             let opposite = path.how == Astray::Opposite;
             let does = if opposite { "turns inside out" } else { "folds" };
-            let told = Told { glyph: path.glyph.clone(), text: format!("glyph `{}` {does} between its drawings: {path}", path.glyph), opposite };
+            let told = Told { glyph: path.glyph.clone(), text: format!("glyph `{}` {does} between its masters: {path}", path.glyph), opposite };
             match self.0.iter_mut().find(|t| t.glyph == told.glyph) {
                 Some(before) if opposite && !before.opposite => *before = told,
                 Some(_) => {}
@@ -67,8 +67,8 @@ impl Folds {
                 "{more} {glyphs}",
                 glyphs = glyphcraft_model::noun(
                     more,
-                    "more glyph turns inside out or folds between its drawings",
-                    "more glyphs turn inside out or fold between their drawings"
+                    "more glyph turns inside out or folds between its masters",
+                    "more glyphs turn inside out or fold between their masters"
                 )
             ));
         }

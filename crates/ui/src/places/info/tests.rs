@@ -309,7 +309,7 @@ fn a_font_without_styles_gets_one_for_each_master() {
         .unwrap();
     t.ok("engine.execute", json!({"command": "font.info", "params": {"page": "names"}}));
     t.frames(5);
-    press(&mut t, "Add Styles from Masters");
+    press(&mut t, "Add Instances from Masters");
     assert_eq!(t.app.session.font().unwrap().instances.len(), 2);
 }
 

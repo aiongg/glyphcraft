@@ -94,7 +94,7 @@ craft::ui::words! {
     pub struct KernToolWords {
         value: "glyphcraftEditKern.value" = "Kerning value";
         /// What the number under a gap is called: `{value}` is that number.
-        at_gap: template "glyphcraftEditKern.atGap" = "{value} at the gap";
+        at_gap: template "glyphcraftEditKern.atGap" = "Kerning {value}";
         /// The undo steps of one letter that is kerned without its group, and with it again. `{letter}` is that letter.
         only: "glyphcraftEditKern.only" = "Kern {letter} alone";
         back: "glyphcraftEditKern.back" = "Kern {letter} with group";
@@ -167,7 +167,7 @@ craft::ui::words! {
         /// The undo step of a change to several pairs.
         kern_many: "glyphcraftEditKern.kernMany" = "Kern {count} pairs";
         /// Which pairs the tab Collisions shows, beside those that touch, and what it says without a held one.
-        near: "glyphcraftEditKern.near" = "Near";
+        near: "glyphcraftEditKern.near" = "Nearly touching";
         every: "glyphcraftEditKern.every" = "All";
         no_pair: "glyphcraftEditKern.noPair" = "No pair selected";
         update: "glyphcraftEditKern.update" = "Update";
@@ -205,8 +205,8 @@ craft::ui::words! {
         clean_up: "glyphcraftEditKern.cleanUp" = "Clean Up {count}";
         clean_label: "glyphcraftEditKern.cleanLabel" = "Clean Up Kerning";
         /// `{weights}` are the names of the drawings beside a weight that is none of them: a change goes to all of these.
-        calculated: "glyphcraftEditKern.calculated" = "Weights that change";
-        calculated_in: template "glyphcraftEditKern.calculatedIn" = "Weights that change: {weights}";
+        calculated: "glyphcraftEditKern.calculated" = "Masters that change";
+        calculated_in: template "glyphcraftEditKern.calculatedIn" = "Masters that change: {weights}";
         changed_in: "glyphcraftEditKern.changedIn" = "Changed in {weights}";
         unknown_number: "glyphcraftEditKern.unknownNumber" = "Not a number";
     }

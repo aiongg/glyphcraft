@@ -1353,7 +1353,7 @@ fn detect_composites(s: &mut Session, value: &Value) -> Result<Value> {
         if changed {
             out.glyphs.push(name.clone());
             if per_layer.windows(2).any(|w| w.first() != w.get(1)) {
-                warnings.push(format!("glyph `{name}`: its layers got different components, so its masters may no longer be compatible"));
+                warnings.push(format!("glyph `{name}`: its layers got different components, so its masters may no longer match"));
             }
         }
     }

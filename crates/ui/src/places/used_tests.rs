@@ -186,7 +186,7 @@ fn kept() -> TestApp {
     let glyph = Arc::clone(font(&t).glyph("n").unwrap());
     let versions = glyph.layers.iter().filter(|layer| !layer.is_master_layer());
     for id in versions.map(|layer| layer.id.clone()) {
-        run(&mut t, "layers.rename", json!({"glyph": "n", "layer": id, "name": "Kept"}));
+        run(&mut t, "layers.rename", json!({"glyph": "n", "layer": id, "name": "Saved in"}));
     }
     t
 }
@@ -233,7 +233,7 @@ const ROWS: [Row; 13] = [
     Row {
         name: "a version, of one weight",
         open: kept,
-        select: |t| click_first(t, "Kept"),
+        select: |t| click_first(t, "Saved in"),
         count: |t| t.app.session.font().unwrap().glyph("n").unwrap().layers.len(),
         leave: |t| panel(t, "edit.layers", false),
     },
@@ -297,14 +297,14 @@ const ROWS: [Row; 13] = [
         // The row in the list at the left: it has a longer name in the middle.
         select: |t| click_first(t, "Bold"),
         count: |t| masters(&t.app.session).len(),
-        leave: |t| click_first(t, "Styles"),
+        leave: |t| click_first(t, "Instances"),
     },
     Row {
         name: "a master beside others that can go",
         open: || wide("masters"),
         select: |t| click_first(t, "Narrow Regular"),
         count: |t| masters(&t.app.session).len(),
-        leave: |t| click_first(t, "Styles"),
+        leave: |t| click_first(t, "Instances"),
     },
     Row {
         name: "a style",
@@ -318,14 +318,14 @@ const ROWS: [Row; 13] = [
         open: || lists("masters"),
         select: |t| key(t, "ArrowDown", json!({})),
         count: |t| masters(&t.app.session).len(),
-        leave: |t| click_first(t, "Styles"),
+        leave: |t| click_first(t, "Instances"),
     },
     Row {
         name: "an axis",
         open: || wide("axes"),
         select: |t| click_first(t, "Breadth"),
         count: |t| t.app.session.font().unwrap().axes.len(),
-        leave: |t| click_first(t, "Styles"),
+        leave: |t| click_first(t, "Instances"),
     },
 ];
 
@@ -576,7 +576,7 @@ fn the_command_delete_is_for_the_panel_too() {
 fn after_the_canvas_was_used_delete_acts_there() {
     let ways: [(&str, Step); 2] = [
         ("a press on the gap", |t| {
-            let gap = rect(t, "\u{2212}30 at the gap");
+            let gap = rect(t, "Kerning \u{2212}30");
             click(t, pos2(gap.center().x, gap.top() - 30.0), &[]);
         }),
         ("an arrow", |t| key(t, "ArrowLeft", json!({}))),
@@ -884,7 +884,7 @@ fn corner(app: &GlyphCraftApp) -> Option<f64> {
 #[test]
 fn delete_takes_nothing_that_was_not_picked() {
     let cases: [(&str, Start, Step); 6] = [
-        ("a style after a press on its tab", || lists("masters"), |t| click_first(t, "Styles")),
+        ("a style after a press on its tab", || lists("masters"), |t| click_first(t, "Instances")),
         ("an axis after a press on its tab", || lists("masters"), |t| click_first(t, "Axes")),
         (
             "a master, picked before the tab in front was pressed",
@@ -893,7 +893,7 @@ fn delete_takes_nothing_that_was_not_picked() {
                 click_first(t, "Bold");
                 // The place has the same name.
                 let line = |e: &Value| e["rect"][1].as_f64().unwrap();
-                let beside = line(&called(t, "Styles")[0]);
+                let beside = line(&called(t, "Instances")[0]);
                 let tab = called(t, "Masters").into_iter().find(|e| (line(e) - beside).abs() < 4.0).unwrap();
                 t.ok("ui.click", json!({"element": tab["id"]}));
                 t.frames(4);

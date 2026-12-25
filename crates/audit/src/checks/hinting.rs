@@ -1174,7 +1174,7 @@ pub(crate) fn stems_undefined(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mut Si
             sink.push(
                 Hit::new(
                     "no-horizontal-stems",
-                    format!("Master {} defines no horizontal standard stem (crossbars, serifs), so the autohinter has no width to normalise horizontal stems to.", font.master_label(master)),
+                    format!("Master {} defines no horizontal standard stem (crossbars, serifs), so the autohinter has no width to normalize horizontal stems to.", font.master_label(master)),
                 )
                 .place(master_at(master)),
             );
@@ -1184,7 +1184,7 @@ pub(crate) fn stems_undefined(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mut Si
                 Hit::new(
                     "no-vertical-stems",
                     format!(
-                        "Master {} defines no vertical standard stem, so the autohinter has no width to normalise vertical stems to.",
+                        "Master {} defines no vertical standard stem, so the autohinter has no width to normalize vertical stems to.",
                         font.master_label(master)
                     ),
                 )

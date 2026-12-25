@@ -90,7 +90,7 @@ craft::ui::words! {
         add: "glyphcraftGlyphs.add" = "Add Glyphs…";
         add_one: "glyphcraftGlyphs.addOne" = "Add Glyph";
         add_missing: "glyphcraftGlyphs.addMissing" = "Add Missing Glyphs";
-        make_all: "glyphcraftGlyphs.makeAll" = "Make {count} from components";
+        make_all: "glyphcraftGlyphs.makeAll" = "Make {count} from Components";
         follow: "glyphcraftGlyphs.followLanguage" = "Add Language";
         missing_group: "glyphcraftGlyphs.missingGroup" = "Missing";
         present: "glyphcraftGlyphs.present" = "Present";
@@ -98,7 +98,7 @@ craft::ui::words! {
         change_set: "glyphcraftGlyphs.changeSet" = "Change Set…";
         remove_set: "glyphcraftGlyphs.removeSet" = "Delete Set";
         remove_folder: "glyphcraftGlyphs.removeFolder" = "Delete Folder";
-        out_of_folder: "glyphcraftGlyphs.outOfFolder" = "Move out of Folder";
+        out_of_folder: "glyphcraftGlyphs.outOfFolder" = "Move Out of Folder";
         // The left pane.
         glyph_sets: "glyphcraftGlyphs.glyphSets" = "Glyph Sets";
         panel_menu: "glyphcraftGlyphs.panelMenu" = "Panel Menu";
@@ -117,9 +117,9 @@ craft::ui::words! {
         off: "glyphcraftGlyphs.off" = "Not exported";
         empty: "glyphcraftGlyphs.empty" = "Empty";
         /// Letters with a side that no longer agrees with what it follows, and the button for them.
-        stale: "glyphcraftGlyphs.stale" = "Out of step";
+        stale: "glyphcraftGlyphs.stale" = "Sidebearings out of date";
         /// Letters whose masters don't match: some styles can't be calculated.
-        unmatched: "glyphcraftGlyphs.unmatched" = "Styles unavailable";
+        unmatched: "glyphcraftGlyphs.unmatched" = "Instances unavailable";
         set_right: count "glyphcraftGlyphs.setRight" = "Update {n} Glyph" | "Update {n} Glyphs";
         set_right_tip: "glyphcraftGlyphs.setRightTip" = "Every side goes back to what it follows. A glyph can get wider or narrower with it.";
         tags: "glyphcraftGlyphs.tags" = "Tags";
@@ -129,8 +129,8 @@ craft::ui::words! {
         choose_languages: "glyphcraftGlyphs.chooseLanguages" = "Choose Languages…";
         // The right pane.
         name: "glyphcraftGlyphs.name" = "Name";
-        code: "glyphcraftGlyphs.code" = "Code";
-        bad_code: "glyphcraftGlyphs.badCode" = "A code is written 00C4 or U+00C4, or as the character itself";
+        code: "glyphcraftGlyphs.code" = "Unicode";
+        bad_code: "glyphcraftGlyphs.badCode" = "Write a Unicode value as 00C4 or U+00C4, or type the character itself";
         code_taken: "glyphcraftGlyphs.codeTaken" = "Used by {letter}";
         no_name: "glyphcraftGlyphs.noName" = "A glyph needs a name";
         /// The font took the usual name of a letter for another one that was typed.
@@ -146,8 +146,8 @@ craft::ui::words! {
         space_of: "glyphcraftGlyphs.spaceOf" = "Space of {letter}";
         /// Said when a side or a width follows that of a letter, and when a sum with letters in it cannot.
         follows: "glyphcraftGlyphs.follows" = "Follows {letter}";
-        kept: "glyphcraftGlyphs.kept" = "Kept as a number: {value}";
-        about: "glyphcraftGlyphs.about" = "About";
+        kept: "glyphcraftGlyphs.kept" = "Not linked, set to {value}";
+        about: "glyphcraftGlyphs.about" = "Glyph";
         kind: "glyphcraftGlyphs.kind" = "Kind";
         capital: "glyphcraftGlyphs.capital" = "Uppercase";
         category: "glyphcraftGlyphs.category" = "Category";
@@ -159,7 +159,7 @@ craft::ui::words! {
         accent: "glyphcraftGlyphs.accent" = "Mark";
         blank: "glyphcraftGlyphs.blank" = "Space";
         other: "glyphcraftGlyphs.other" = "Other";
-        by_code: "glyphcraftGlyphs.byCode" = "As its name says";
+        by_code: "glyphcraftGlyphs.byCode" = "From the name";
         script: "glyphcraftGlyphs.script" = "Script";
         in_files: "glyphcraftGlyphs.inFiles" = "Export";
         direction: "glyphcraftGlyphs.direction" = "Direction";
@@ -173,7 +173,7 @@ craft::ui::words! {
         like_alternates: "glyphcraftGlyphs.likeAlternates" = "Alternates";
         like_width: "glyphcraftGlyphs.likeWidth" = "With the same width";
         like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
-        like_none: "glyphcraftGlyphs.likeNone" = "No other glyph is like {letter} in this";
+        like_none: "glyphcraftGlyphs.likeNone" = "No similar glyphs";
         letters: count "glyphcraftGlyphs.letters" = "{n} glyph" | "{n} glyphs";
         /// Said at a side or a width of the master, while the glyph shows in its form for a range of weights.
         other_form: "glyphcraftGlyphs.otherForm" = "Drawn in {weight}. The form shown has {value}";
@@ -210,9 +210,9 @@ craft::ui::words! {
         with_spaces: "glyphcraftGlyphs.withSpaces" = "Space separated";
         in_lines: "glyphcraftGlyphs.inLines" = "One per line";
         with_commas: "glyphcraftGlyphs.withCommas" = "Comma separated";
-        with_slashes: "glyphcraftGlyphs.withSlashes" = "Slashed";
+        with_slashes: "glyphcraftGlyphs.withSlashes" = "With slashes";
         as_list: "glyphcraftGlyphs.asList" = "Python list";
-        as_codes: "glyphcraftGlyphs.asCodes" = "Codes";
+        as_codes: "glyphcraftGlyphs.asCodes" = "Unicode values";
     }
 }
 

@@ -833,7 +833,7 @@ fn axis_info(
         let repair = if stated {
             "make the design values all rise or all fall in its Axis Mappings"
         } else {
-            "correct the Axis Location or the class of the master or style there, or set the font's Axis Mappings"
+            "correct the Axis Location or the class of the master or instance there, or set the font's Axis Mappings"
         };
         let message = format!(
             "the mapping of the {name} axis turns back: {} stands for {}, but {} for {}; {repair}",

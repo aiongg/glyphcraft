@@ -1047,7 +1047,7 @@ fn the_scale_of_a_second_axis_leads_to_its_drawings_and_between_them() {
     drag(&mut t, PointerButton::Primary, pos2(left, y), pos2(middle, y));
     t.frames(3);
     let (drawn, at, name, count) = held(&t);
-    assert_eq!((drawn, name.as_str(), count), (None, "Bold", 3), "calculated, with every weight of the usual width");
+    assert_eq!((drawn, name.as_str(), count), (None, "Bold", 3), "calculated, with every master of the usual width");
     assert!(at[0] == 900.0 && at[1] > 80.0 && at[1] < 95.0, "{at:?}");
     go(&mut t, json!({"place": "edit", "axes": {"wdth": 100}}));
     assert_eq!(held(&t).0.as_deref(), Some("m02"), "and back");
@@ -1183,7 +1183,7 @@ fn a_sign_at_a_weight_that_does_not_blend_shows_the_points_and_leads_to_the_repa
     let found = crate::places::testing::found;
     let mut t = started();
     go(&mut t, json!({"place": "glyphs", "glyph": "n", "weight": 0}));
-    let sign = "Does not blend";
+    let sign = "Doesn’t match";
     assert!(found(&mut t, sign).is_none());
     t.app.session.execute("path.addRectangle", &json!({"glyph": "n", "layer": "m02", "x": 600, "y": 0, "width": 40, "height": 90})).unwrap();
     t.frames(3);

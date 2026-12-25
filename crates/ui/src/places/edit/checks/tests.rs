@@ -283,7 +283,7 @@ fn a_repair_says_how_many_glyphs_it_repaired_and_why_the_others_stay() {
         open(&mut t);
         assert!(wait(&mut t, |t| counts(t, DETAIL, 3)), "two of n, one of o");
         icon(&mut t, DETAIL, "Fix");
-        let words = "Fixed in 1 glyph. Not fixed in 1: the weights would no longer match.";
+        let words = "Fixed in 1 glyph. Not fixed in 1: the masters would no longer match.";
         assert!(wait(&mut t, |t| said(t) == words), "recorded: {recorded}, {}", said(&mut t));
     }
 }
@@ -372,7 +372,7 @@ fn ring_at_a_kink(beside: Option<[Path; 2]>) -> bool {
     let mut paint = t.frames.take_paint().unwrap();
     paint.textures_delta.clear();
     // The button stands in the middle of the column; the drawings beside it may have rings of their own.
-    let column = rect(&mut t, "Draw it here").x_range();
+    let column = rect(&mut t, "Draw Here").x_range();
     paint.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Circle(c) if c.radius == 13.0 && column.contains(c.center.x)))
 }
 

@@ -43,10 +43,10 @@ craft::ui::words! {
     pub struct MoreWords {
         font: "glyphcraftInfoMore.font" = "Font";
         master: "glyphcraftInfoMore.master" = "Master";
-        style: "glyphcraftInfoMore.style" = "Style";
+        style: "glyphcraftInfoMore.style" = "Instance";
         all_masters: "glyphcraftInfoMore.allMasters" = "All masters";
-        all_styles: "glyphcraftInfoMore.allStyles" = "All styles";
-        no_styles: "glyphcraftInfoMore.noStyles" = "No styles";
+        all_styles: "glyphcraftInfoMore.allStyles" = "All instances";
+        no_styles: "glyphcraftInfoMore.noStyles" = "No instances";
         none: "glyphcraftInfoMore.none" = "No parameters";
         add: "glyphcraftInfoMore.add" = "Add Parameter…";
         find: "glyphcraftInfoMore.find" = "Find Parameter";

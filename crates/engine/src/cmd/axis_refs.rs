@@ -207,7 +207,7 @@ pub(super) fn move_local_interpolation(font: &mut Font, from: &[Option<usize>]) 
             kept.push(with(first));
         } else {
             notes.push(format!(
-                "the font's `{LOCAL_INTERPOLATION}` has no value for an axis that now comes before one it has; each of the {} exports that used it has its own now, with that export's coordinate",
+                "the font's `{LOCAL_INTERPOLATION}` has no value for an axis that now comes before one it has; each of the {} instances that used it has its own now, with that instance's coordinate",
                 texts.len()
             ));
             handed.extend(texts.into_iter().map(|(i, t)| (i, with(t))));
@@ -271,7 +271,7 @@ pub(super) fn edit_tagged_data(font: &mut Font, edit: TagEdit, origin: f64) -> V
     let gone = edit_cross_mappings(font, edit, origin);
     if gone > 0 {
         notes.push(format!(
-            "{gone} {cross} moved only the removed axis, or sat away from its default, went with it",
+            "{gone} {cross} moved only the deleted axis, or sat away from its default, went with it",
             cross = glyphcraft_model::noun(gone, "cross-axis mapping that", "cross-axis mappings that")
         ));
     }
@@ -310,7 +310,7 @@ pub(super) fn remove_location_labels(font: &mut Font, tag: &str, home: f64) -> O
     let gone = count - labels.len();
     (gone > 0).then(|| {
         format!(
-            "{gone} {location} that sat away from the removed axis's default went with it",
+            "{gone} {location} that sat away from the deleted axis's default went with it",
             location = glyphcraft_model::noun(gone, "location label", "location labels")
         )
     })

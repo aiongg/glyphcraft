@@ -175,8 +175,8 @@ pub(super) fn add_shared(found: &mut Problems, instance: Option<&str>, shared: &
 /// `glyph` as an incompatible one: the text, and the layer that differs.
 fn incompatible_text(glyph: &str, mismatches: &[Mismatch]) -> (String, Option<String>) {
     match mismatches.first() {
-        Some(m) => (format!("glyph `{glyph}` has layers that are not compatible: {m}"), Some(m.layer_b.clone())),
-        None => (format!("glyph `{glyph}` has layers that are not compatible"), None),
+        Some(m) => (format!("glyph `{glyph}` has layers that do not match: {m}"), Some(m.layer_b.clone())),
+        None => (format!("glyph `{glyph}` has layers that do not match"), None),
     }
 }
 

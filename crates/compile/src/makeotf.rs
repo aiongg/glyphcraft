@@ -289,7 +289,7 @@ impl Settings {
             "lookup-final-names" | "lookupFinal" => self.set(Key::LookupFinal, true),
             "synthetic-glyphs" => {
                 return err(
-                    "glyphs are not synthesised at compile time: draw the missing glyphs (the Euro and the other symbols) in the source instead",
+                    "glyphs are not synthesized at compile time: draw the missing glyphs (the Euro and the other symbols) in the source instead",
                 );
             }
             other => return err(format!("`{other}` is not a project compile option; the options are {}", OPTION_WORDS.join(", "))),
@@ -1913,7 +1913,7 @@ mod tests {
         let c = run(&["release", "no-release"]);
         assert!(!c.release && !c.subroutinize && !c.apply_goadb && !c.stub_dsig);
         let e = Settings::default().apply_option("synthetic-glyphs").unwrap_err().to_string();
-        assert!(e.contains("not synthesised"), "{e}");
+        assert!(e.contains("not synthesized"), "{e}");
         assert!(Settings::default().apply_option("adds").is_err());
     }
 
