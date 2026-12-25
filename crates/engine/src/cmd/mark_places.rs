@@ -5,10 +5,11 @@
 //! A letter is known by its recipe ([`compose::composition_of`]): the font's glyphs, and every character Unicode builds
 //! with the mark, whether or not the font has it. The recipe also says which form of the mark the letter takes (the
 //! `.case` one on a capital), unless the form itself was named (`acutecomb.001`). A letter whose accent is drawn, or
-//! that is built of other parts, is left alone. A letter gets the component and, where the mark and the letter have nothing
-//! to meet by, the default anchors. Which letters get it is decided by the font that would come of it: the mark stands on
-//! its letter, what stood on another form of it goes along, and nothing else that is there changes, in any glyph
-//! ([`super::mark_decision`]). A letter with which that is not so is left as it was.
+//! that is built of other parts, is left alone, unless the drawing is to give way ([`super::mark_replace`]). A letter gets
+//! the component and, where the mark and the letter have nothing to meet by, the default anchors. Which letters get it is
+//! decided by the font that would come of it: the mark stands on its letter, what stood on another form of it goes along,
+//! and nothing else that is there changes, in any glyph ([`super::mark_decision`]). A letter with which that is not so is
+//! left as it was.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -18,7 +19,9 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_GLYPHS, Shape};
 use serde_json::{Map, Value, json};
 
+use super::add_shape::Replace;
 use super::mark_decision::give;
+use super::mark_replace::{MAX_WORK, Replaced, give_in_place, without_accent};
 use super::{CommandSpec, cmd, has_doc};
 use crate::params::Params;
 use crate::{EngineError, Result, Session, work};
@@ -30,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Letters That Take a Mark",
             [],
             None,
-            "{mark: name} the letters known to carry the mark: those of the font in its order, then those it lacks. `group` is \"lacks\" (holds its letter without the mark), \"missing\" (not in the font, or nothing drawn), \"otherAccent\" (holds another form of the mark), \"ownDrawing\" (drawn or built otherwise), \"letterMissing\" (the font lacks a glyph it is built of), \"notPossible\" (the mark cannot be given; `reason` says why) or \"has\". `form` is the form of the mark the letter would get, `holds` the other one it has now; `waits` says what drawing the mark would wait for. What is possible is found for all \"lacks\" and \"missing\" letters together, as glyph.addMark gives it by default, and for the \"otherAccent\" ones with them; a locked letter is not tried → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?}]}",
+            "{mark: name} the letters known to carry the mark: those of the font in its order, then those it lacks. `group` is \"lacks\" (holds its letter without the mark), \"missing\" (not in the font, or nothing drawn), \"otherAccent\" (holds another form of the mark), \"ownDrawing\" (drawn or built otherwise; glyph.addMark can put the mark in place of a drawn accent with `replace`), \"letterMissing\" (the font lacks a glyph it is built of), \"notPossible\" (the mark cannot be given; `reason` says why) or \"has\". `form` is the form of the mark the letter would get, `holds` the other one it has now; `waits` says what drawing the mark would wait for. What is possible is found for all \"lacks\" and \"missing\" letters together, as glyph.addMark gives it by default, and for the \"otherAccent\" ones with them; a locked letter is not tried → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?}]}",
             has_doc,
             mark_places
         ),
@@ -39,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Accent",
             [],
             None,
-            "{mark: name, glyphs?: [names] (default every letter glyph.markPlaces groups as \"lacks\" or \"missing\", locked ones aside)} gives the mark to the letters, in one undo step. A letter the font lacks is added, with the kerning groups of its base, but none on a side where the mark reaches past it, above and below past the height its base states or, without one, past what the base draws (a letter that is there keeps its own); one that holds its letter alone gets the mark component on each of its master and intermediate layers, on its anchor; one that holds another form of the mark, only when named here, has that component pointed at the new form. `mark` names a plain mark, and each letter takes the form its recipe prefers, or a form with a suffix, and each takes exactly that. A letter whose accent is drawn stays as it is, and so does one on which the mark would neither stand on an anchor nor where other letters have it, or would come under a mark that is there, or where another part, a width or another glyph would change; `skipped` says why. A letter and a mark without anchors for each other get the default ones where that changes no other glyph. Automatic alignment is turned off for the parts of a layer that is given the mark where alignment would move another part or change the width. A letter whose base has nothing drawn yet gets the mark, which goes on its anchor with the first outline; `waiting` names those among the added and changed → {mark, added: [names], changed: [names], waiting: [{glyph, reason}], skipped: [{glyph, reason}]}",
+            "{mark: name, glyphs?: [names] (default every letter glyph.markPlaces groups as \"lacks\" or \"missing\", locked ones aside), replace?: bool | [names]} gives the mark to the letters, in one undo step. A letter the font lacks is added, with the kerning groups of its base, but none on a side where the mark reaches past it, above and below past the height its base states or, without one, past what the base draws (a letter that is there keeps its own); one that holds its letter alone gets the mark component on each of its master and intermediate layers, on its anchor; one that holds another form of the mark, only when named here, has that component pointed at the new form. `mark` names a plain mark, and each letter takes the form its recipe prefers, or a form with a suffix, and each takes exactly that. replace: a letter of `glyphs` whose accent is only drawn gets the mark as a component instead of the drawing (default false; a list names those of `glyphs` for which that goes). On every layer the letter below has to be a component, or drawn as its own glyph is, within 1 unit and by the same closed paths in the same direction, and what else is drawn has to be closed paths on the side where the mark goes, which has to draw something there itself; a mark that goes across the letter replaces none; the drawn letter becomes a component too, a PostScript hint on the paths keeps its place as a number, and TrueType instructions and shapes on them go. Else a letter whose accent is drawn stays as it is, and so does one on which the mark would neither stand on an anchor nor where other letters have it, or would come under a mark that is there, or where another part, a width or another glyph would change; `skipped` says why. A letter and a mark without anchors for each other get the default ones where that changes no other glyph. Automatic alignment is turned off for the parts of a layer that is given the mark where alignment would move another part or change the width. A letter whose base has nothing drawn yet gets the mark, which goes on its anchor with the first outline; `waiting` names those among the added and changed → {mark, added: [names], changed: [names], replaced: [names of those changed whose drawing gave way], waiting: [{glyph, reason}], skipped: [{glyph, reason}]}",
             has_doc,
             add_mark
         ),
@@ -47,6 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// The mark asked for.
+#[derive(Clone)]
 struct Mark {
     name: String,
     /// A form was named, which every letter takes.
@@ -116,6 +120,14 @@ impl<'a> Look<'a> {
         }
         let mark = Mark { name: name.to_string(), exact: data.split_suffix(name).1.is_some(), code: code_of(font, data, name) };
         Ok(Look { font, data, mark })
+    }
+
+    /// The same mark in `font`, a copy of the font with other drawings.
+    pub fn on<'b>(&self, font: &'b Font) -> Look<'b>
+    where
+        'a: 'b,
+    {
+        Look { font, data: self.data, mark: self.mark.clone() }
     }
 
     /// Whether `part` is the mark, in any of its forms: by name, by character, or as the spacing accent of that name.
@@ -331,7 +343,13 @@ fn add_mark(s: &mut Session, v: &Value) -> Result<Value> {
     if named.as_ref().is_some_and(|names| names.len() > MAX_GLYPHS) {
         return Err(p.bad(format!("`glyphs` holds more than {MAX_GLYPHS} names")));
     }
+    let of: Vec<String> = named.iter().flatten().map(|name| (*name).to_string()).collect();
+    let replace = Replace::parse(&p, &of)?;
+    if named.is_none() && matches!(replace, Replace::All(true)) {
+        return Err(p.bad("`replace` needs `glyphs`: name the letters whose drawing is to give way"));
+    }
     let letters = look.letters()?;
+    let (mut plain, mut budget) = (Vec::new(), MAX_WORK);
     let mut skipped: Vec<(String, String)> = Vec::new();
     let locked = |name: &str| font.glyph(name).is_some_and(|g| g.info.locked);
     let mut wanted: Vec<&Letter> = Vec::new();
@@ -345,6 +363,17 @@ fn add_mark(s: &mut Session, v: &Value) -> Result<Value> {
                     Some(_) if locked(name) => "it is locked".to_string(),
                     Some(letter) => match look.group(letter) {
                         Group::Has => "it has the mark already".to_string(),
+                        Group::Own(_) if replace.takes(name) => {
+                            work::check()?;
+                            match without_accent(&look, letter, &mut budget) {
+                                Ok(without) => {
+                                    plain.push(without);
+                                    wanted.push(letter);
+                                    continue;
+                                }
+                                Err(why) => why,
+                            }
+                        }
                         Group::Own(why) | Group::NoLetter(why) => why,
                         Group::Lacks | Group::Missing | Group::Other(_) => {
                             wanted.push(letter);
@@ -357,16 +386,18 @@ fn add_mark(s: &mut Session, v: &Value) -> Result<Value> {
         }
         None => wanted.extend(letters.iter().filter(|l| !locked(&l.name) && matches!(look.group(l), Group::Lacks | Group::Missing))),
     }
-    let given = give(&look, &wanted)?;
+    let Replaced { given, names: replaced, kept, hints } = give_in_place(&look, &wanted, plain, &mut budget)?;
+    skipped.extend(kept);
     skipped.extend(given.skipped);
     if !(given.added.is_empty() && given.changed.is_empty()) {
         s.edit("Add Accent", |f| {
             *f = given.font;
             Ok(())
         })?;
+        s.hints_renumbered(hints);
     }
     let told =
         |list: Vec<(String, String)>| -> Vec<Value> { list.into_iter().map(|(glyph, reason)| json!({"glyph": glyph, "reason": reason})).collect() };
     let (waiting, skipped) = (told(given.waiting), told(skipped));
-    Ok(json!({"mark": look.mark.name, "added": given.added, "changed": given.changed, "waiting": waiting, "skipped": skipped}))
+    Ok(json!({"mark": look.mark.name, "added": given.added, "changed": given.changed, "replaced": replaced, "waiting": waiting, "skipped": skipped}))
 }
