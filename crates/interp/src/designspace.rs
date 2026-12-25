@@ -1288,6 +1288,21 @@ pub(crate) mod tests {
         };
         assert_eq!(whole(&[(300.0, 633.333333), (700.0, 933.333333)], "m0", Some(300.0)), (300.0, 300.0, 700.0));
         assert_eq!(whole(&[(300.0, 633.333333), (700.0, 933.333334)], "m1", None), (300.0, 700.0, 700.0));
+
+        // The part of a second, discrete axis moves the origin to a master written with other decimals.
+        let near = 40.000000016;
+        let mut f = font(
+            &[("Weight", "wght"), ("Italic", "ital")],
+            &[("Light", &[40.0, 0.0]), ("Bold", &[160.0, 0.0]), ("Light Italic", &[near, 1.0]), ("Bold Italic", &[160.0, 1.0])],
+        );
+        set_origin(&mut f, "m0");
+        set_map(&mut f, rising[1]);
+        Arc::make_mut(&mut f.axes)[0].range = Some(AxisRange { minimum: 350.0, default: 350.0, maximum: 800.0 });
+        Arc::make_mut(&mut f.axes)[1].values = vec![0.0, 1.0];
+        let ds = Designspace::for_discrete(&f, &[near, 1.0]).unwrap();
+        check(&ds, &"the italics");
+        assert_eq!(range(&ds.axes()[0]), [(near, near, 160.0), (350.0, 350.0, 800.0)]);
+        assert_eq!(ds.to_normalized(&ds.origin().unwrap().location).unwrap(), NormLocation(vec![0.0]));
     }
 
     #[test]
