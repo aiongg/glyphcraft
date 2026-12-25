@@ -2,7 +2,6 @@
 //! What the text of the code loses without some glyphs is what the same code compiles to without those rules.
 //! `cut_tests.rs` has what a font's tables lose.
 
-use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use crate::*;
@@ -241,8 +240,8 @@ fn lookups_are_kept_apart_in_the_source() {
     let ends = |code: &str, lookup_per_rule_type: bool| {
         let mut files = VirtualFiles::new("features.fea", code).unwrap();
         files.insert("x.fea", "sub c by d;").unwrap();
-        let cut =
-            left_out_rules(&files, order(), &Limits::default(), lookup_per_rule_type, &HashSet::new()).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
+        let cut = left_out_rules(&files, order(), &Limits::default(), lookup_per_rule_type, &SourceCode::default())
+            .unwrap_or_else(|d| panic!("{code}: {d:#?}"));
         cut.edits.iter().flat_map(|(_, edits)| edits).filter(|(_, with)| with.contains("lookup_end_") || with.contains("ignore")).count()
     };
     let body = "sub a by b; sub f i by f_i; sub b by c;";
@@ -338,7 +337,7 @@ fn what_is_written_stays_within_the_limits() {
     let code = format!("@x = [{}];\n@y = [{}];\nfeature ss01 {{\n{rules}}} ss01;", names('x', 100).join(" "), names('y', 100).join(" "));
     let files = VirtualFiles::new("features.fea", &code).unwrap();
     let cut = |limits: Limits| {
-        left_out_rules(&files, &order, &limits, false, &HashSet::new())
+        left_out_rules(&files, &order, &limits, false, &SourceCode::default())
             .map(|cut| cut.edits.iter().flat_map(|(_, edits)| edits).map(|(_, with)| with.len()).sum::<usize>())
     };
     let few = cut(Limits { class_members: 1_000, ..Limits::NATIVE }).unwrap_err();
@@ -385,7 +384,7 @@ fn a_feature_left_out_whole_still_counts_as_written() {
 fn a_language_keeps_the_record_its_text_is_shaped_with() {
     let written = |code: &str| {
         let files = VirtualFiles::new("features.fea", code).unwrap();
-        let cut = left_out_rules(&files, order(), &Limits::default(), false, &HashSet::new()).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
+        let cut = left_out_rules(&files, order(), &Limits::default(), false, &SourceCode::default()).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
         let mut out = String::new();
         let mut from = 0;
         for (range, with) in cut.edits.iter().flat_map(|(_, edits)| edits) {
@@ -473,8 +472,9 @@ fn a_file_written_anew_keeps_no_record() {
         format!("languagesystem latn dflt;\nfeature liga {{ sub a c by d; }} liga;\nfeature locl {{ {own}sub a by b.sc;\nsub f by i; }} locl;");
     files.insert("auto.fea", &auto).unwrap();
     files.insert("hand.fea", &format!("feature ss01 {{ {own}sub b by b.sc; }} ss01;")).unwrap();
-    let kept = |remade: &[&str]| {
-        let cut = left_out_rules(&files, order(), &Limits::default(), false, &remade.iter().copied().collect()).unwrap();
+    let kept = |remade: &[&'static str]| {
+        let code = SourceCode { remade: remade.iter().copied().collect(), ..SourceCode::default() };
+        let cut = left_out_rules(&files, order(), &Limits::default(), false, &code).unwrap();
         cut.edits.into_iter().filter(|(_, edits)| edits.iter().any(|(_, with)| with.contains("ignore"))).map(|(path, _)| path).collect::<Vec<_>>()
     };
     assert_eq!(kept(&[]), Vec::<String>::new());

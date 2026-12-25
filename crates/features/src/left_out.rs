@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
-use glyphcraft_fea::{Cut, Diagnostic, GlyphOrder, LeftOutGlyph, Limits, VirtualFiles};
+use glyphcraft_fea::{Cut, Diagnostic, GlyphOrder, LOOKUP_END, LeftOutGlyph, Limits, SourceCode, VirtualFiles};
 use glyphcraft_model::cid::CidFont;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Glyph, Snippet, is_ufo_family};
@@ -116,10 +116,13 @@ pub fn take_out(font: &Font, data: Option<&GlyphData>, gone: &HashSet<&str>) -> 
     // The entries that are on are read as they are compiled, without the others: one that is off keeps no
     // language, no feature `aalt` names and no class. Those that are off are read behind them, for themselves
     // alone, so that a class of theirs stands in for no other's.
-    let mut cut = cut_of(&[&on], &order, apart)?;
+    // The names of lookups that are written are new among all entries, also those of the other reading.
+    let mut reserved: HashSet<String> = on.iter().chain(&off).flat_map(|piece| lookup_ends(&piece.entry.code)).collect();
+    let mut cut = cut_of(&[&on], &order, apart, &reserved)?;
     if !off.is_empty() {
         let paths: HashSet<&str> = off.iter().map(|piece| piece.path.as_str()).collect();
-        let behind = cut_of(&[&on, &off], &order, apart)?;
+        reserved.extend(cut.edits.iter().flat_map(|(_, edits)| edits).flat_map(|(_, with)| lookup_ends(with)));
+        let behind = cut_of(&[&on, &off], &order, apart, &reserved)?;
         cut.edits.extend(behind.edits.into_iter().filter(|(path, _)| paths.contains(path.as_str())));
         cut.rules.extend(behind.rules.into_iter().filter(|rule| paths.contains(rule.file.as_str())));
     }
@@ -164,16 +167,27 @@ fn pieces(code: &Features, off: bool) -> Result<Vec<Piece<'_>>, String> {
     Ok(out)
 }
 
+/// The words of `code` that may be the names of lookup blocks an earlier removal wrote.
+fn lookup_ends(code: &str) -> impl Iterator<Item = String> + '_ {
+    let words = code.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')));
+    words.filter(|word| word.starts_with(LOOKUP_END)).map(String::from)
+}
+
 /// What the code of the entries in `lists` loses, read as one file; `apart` with a lookup for each type of rule.
-fn cut_of(lists: &[&[Piece<'_>]], order: &GlyphOrder, apart: bool) -> Result<Cut, String> {
+/// No lookup gets one of the names `reserved`.
+fn cut_of(lists: &[&[Piece<'_>]], order: &GlyphOrder, apart: bool, reserved: &HashSet<String>) -> Result<Cut, String> {
     let pieces = || lists.iter().copied().flatten();
     let root: Vec<String> = pieces().map(|piece| format!("include({});", piece.path)).collect();
     let mut files = VirtualFiles::new(ROOT_FILE, &root.join("\n")).map_err(|d| d.message)?;
     for piece in pieces() {
         files.insert(&piece.path, &piece.text).map_err(|d| d.message)?;
     }
-    let automatic: HashSet<&str> = pieces().filter(|piece| piece.entry.automatic).map(|piece| piece.path.as_str()).collect();
-    glyphcraft_fea::left_out_rules(&files, order, &Limits::default(), apart, &automatic)
+    let code = SourceCode {
+        remade: pieces().filter(|piece| piece.entry.automatic).map(|piece| piece.path.as_str()).collect(),
+        written: pieces().map(|piece| (piece.path.as_str(), piece.written.as_str())).collect(),
+        reserved: reserved.clone(),
+    };
+    glyphcraft_fea::left_out_rules(&files, order, &Limits::default(), apart, &code)
         .map_err(|found| found.into_iter().next().map(|d| d.message).unwrap_or_default())
 }
 
@@ -190,7 +204,10 @@ struct Piece<'a> {
     at: EntryRef,
     entry: &'a Snippet,
     path: String,
+    /// The entry's code between its head and tail, its tokens masked.
     text: String,
+    /// The same with the tokens, which are as long.
+    written: String,
     /// The bytes of `text` before the entry's code.
     head: usize,
 }
@@ -203,8 +220,8 @@ impl<'a> Piece<'a> {
             EntryKind::Prefix => (String::new(), String::new()),
             EntryKind::Feature => (format!("feature {name} {{\n"), format!("\n}} {name};")),
         };
-        let text = format!("{head}{}{tail}", masked(&entry.code));
-        Self { at, entry, path: entry_path(at), text, head: head.len() }
+        let whole = |code: &str| format!("{head}{code}{tail}");
+        Self { at, entry, path: entry_path(at), text: whole(&masked(&entry.code)), written: whole(&entry.code), head: head.len() }
     }
 
     fn rule(&self, span: Range<usize>) -> TakenRule {

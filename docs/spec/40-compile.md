@@ -343,10 +343,10 @@ finished `GSUB`, `GPOS` and `GDEF`, and refuses to write a table that still name
 
 - A class or coverage loses the glyph, and so do pairs, marks, bases, ligature carets, attachment points,
   glyph classes and `vmtx` values.
-- A rule with a place in its sequence or its result that has no glyph left goes. An `ignore` rule goes only
-  then, so nothing applies more widely. An alternate set loses the glyph, so later alternates move up, as in
-  fontTools' subsetter.
-- A contextual rule stays when the lookups it calls have nothing left: its context still keeps the later rules of
+- A rule with a place in its sequence that has no glyph left goes, and so does one without a context that loses its
+  result. An `ignore` rule goes only for a place without a glyph, so nothing applies more widely. An alternate set
+  loses the glyph, so later alternates move up, as in fontTools' subsetter.
+- A contextual rule stays when what it does is gone, its result or all of the lookups it calls: its context still keeps the later rules of
   the lookup from applying. A reverse chaining rule whose result goes does the same.
 - A subtable for kerning classes stays while a first glyph is left, whatever is left of the second classes. It
   settles every pair of that glyph, so no later subtable gains one.
@@ -395,7 +395,7 @@ There the pass writes what keeps the rules that stay acting as they did:
 - The compiler puts neighboring rules of one type and with one set of flags into one lookup, of which only one
   rule applies at a place in the text. Rules that a rule or a lookup block between them, or a flag that differed
   by a missing glyph alone, kept in two lookups stay in two: a lookup block without rules is written between
-  them (`lookup lookup_end_1 { } lookup_end_1;`), or in a lookup block an `ignore` rule of `.notdef`. Single
+  them (`lookup lookup_end_1 { } lookup_end_1;`, with a number no entry has yet, on or off), or in a lookup block an `ignore` rule of `.notdef`. Single
   substitutions and deletions (`by NULL`) that a one-to-many rule held in one lookup stay in one behind
   `sub [] by NULL;`. Remove Glyph goes by the MakeOTF Compatibility Mode of the default master.
 - The name of a lookup block stands for the last lookup in it. When nothing of that is left, an `ignore` rule of

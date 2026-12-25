@@ -128,6 +128,64 @@ fn entries_that_are_off_or_automatic_keep_no_language_and_no_feature() {
     }
 }
 
+/// What is copied within a rule is copied with its tokens.
+#[test]
+fn tokens_are_copied_as_they_are_written() {
+    let alt = "$[name endswith \".alt\"]";
+    for (code, want, rules) in [
+        (format!("sub [a b]' [{alt}] by [a.sc b.sc];"), format!("sub [a]' [{alt}] by [a.sc]; ignore sub b' [{alt}];"), 0),
+        (
+            format!("sub [a b]' [c b.sc {alt}] {alt} by [a.sc b.sc];"),
+            format!("sub [a]' [c {alt}] {alt} by [a.sc]; ignore sub b' [c {alt}] {alt};"),
+            0,
+        ),
+        ("sub @Mixed [a b]' by [a.sc b.sc];".to_string(), "sub @Mixed [a]' by [a.sc]; ignore sub @Mixed b';".to_string(), 0),
+        // The glyphs of a reverse rule become themselves, also those only a token tells.
+        (format!("rsub [{alt}]' b by b.sc;\nrsub c' b by i;"), format!("rsub [{alt}]' b by [{alt}];\nrsub c' b by i;"), 1),
+        (format!("rsub [c b.sc {alt}]' b by b.sc;\nrsub c' b by i;"), format!("rsub [c {alt}]' b by [c {alt}];\nrsub c' b by i;"), 1),
+        ("rsub @Mixed' b by b.sc;\nrsub c' b by i;".to_string(), "rsub @Mixed' b by @Mixed;\nrsub c' b by i;".to_string(), 1),
+        // Classes whose sizes are not known stay.
+        ("sub @Mixed by [a.sc c i];\nsub f by i;".to_string(), "sub @Mixed by [a.sc c i];\nsub f by i;".to_string(), 0),
+    ] {
+        let mut font = font();
+        let mixed = entry("Mixed", &format!("c b.sc {alt}"));
+        font.features = Arc::new(Features { classes: vec![mixed], features: vec![entry("calt", &code)], ..Features::default() });
+        let taken = take_out(&font, None, &HashSet::from(["b.sc"])).unwrap();
+        assert_eq!(codes(&taken.features.features), [("calt", want.as_str())], "{code}");
+        assert_eq!(codes(&taken.features.classes), [("Mixed", format!("c {alt}").as_str())]);
+        assert_eq!(taken.rules.len(), rules, "{code}");
+    }
+}
+
+/// A lookup block that is written has a name no entry has, on or off, in one removal and in a later one.
+#[test]
+fn the_lookups_written_have_names_of_their_own() {
+    // Each glyph that goes stood between two rules.
+    let parted = |tag: &str, glyph: &str| {
+        let code = format!("pos {glyph} 5;\npos {glyph} b.sc -10;\npos {glyph} 10;\npos {glyph} f_i -10;\npos {glyph} 20;");
+        entry(tag, &code)
+    };
+    let names = |features: &Features| {
+        let code: Vec<&str> = features.features.iter().map(|e| e.code.as_str()).collect();
+        let code = code.join("\n");
+        code.split("lookup ").skip(1).map(|rest| rest.split_whitespace().next().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    let mut font = font();
+    let off = Snippet { disabled: true, ..parted("ss01", "b") };
+    font.features = Arc::new(Features { features: vec![parted("kern", "a"), off], ..Features::default() });
+    for (gone, count) in [("b.sc", 2), ("f_i", 4)] {
+        let mut features = take_out(&font, None, &HashSet::from([gone])).unwrap().features;
+        let found = names(&features);
+        assert_eq!((found.len(), found.iter().collect::<HashSet<_>>().len()), (count, count), "{found:?}");
+        // The other one is on for the next glyph.
+        for entry in &mut features.features {
+            entry.disabled = !entry.disabled;
+        }
+        font.remove_glyph(gone).unwrap();
+        font.features = Arc::new(features);
+    }
+}
+
 /// A name used in several places is one error, which says so; other errors stay as they are.
 #[test]
 fn a_name_that_no_glyph_has_is_told_once() {

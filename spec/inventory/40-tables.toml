@@ -2022,13 +2022,13 @@ notes = "Built in M12.42: font.compile's subset (CLI --subset, --no-subset; on b
 id = "compile.rulesWithoutGlyphs"
 area = "compile"
 milestone = "M12"
-summary = "A font has only the glyphs its export flags, Export Glyphs, Keep Glyphs and Remove Glyphs leave, and its layout tables lose what needs the others: the glyph leaves its classes (parallel classes lose the pair), a rule that needs it goes, and so does a feature without rules left. Every rule that stays acts on the glyphs that stay as in the full font. The source stays as it is. One warning before and after the export gives the number of rules and lists them. A name no glyph of the source has is one error, at its first place, and stops only the fonts whose code uses it. The code is compiled as written, so a mistake in a rule that goes is an error too."
+summary = "A font has only the glyphs its export flags, Export Glyphs, Keep Glyphs and Remove Glyphs leave, and its layout tables lose what needs the others: the glyph leaves its classes (parallel classes lose the pair), a rule that needs it goes, but for a contextual one that only lacks what it did, which still keeps the later rules of its lookup from applying; and a feature without rules left goes. Every rule that stays acts on the glyphs that stay as in the full font. The source stays as it is. One warning before and after the export gives the number of rules and lists them. A name no glyph of the source has is one error, at its first place, and stops only the fonts whose code uses it. The code is compiled as written, so a mistake in a rule that goes is an error too."
 ref = "fontmake USAGE.md (--subset); fontTools subset (layout closure); fontc fontbe/src/features.rs; docs/spec/40-compile.md § 1.6"
 status = "inferred"
 notes = "R21, fault 44. fea-rs compiles the code with every glyph of the source, and `crates/fea/src/cut.rs` takes the left-out ones from the finished tables, for the export, its check and the Features area alike; `glyphcraft_features::left_out` tells it the glyphs. `left_out.rs`, with `joins.rs` and `records.rs`, finds the rules in the text: for the warning, for glyph.removeGlyph, which takes them out of the source, and for a source with more than 65,535 glyphs. Tests of the shaping against the full font: `crates/fea/src/cut_tests.rs`, `crates/engine/tests/engine/fewer_glyphs.rs`."
 guesses = [
   "Glyphs that kept glyphs lead to by substitution are not added, as fontmake's subsetter adds them. Settled by exporting a font in the reference app with an f_i ligature that is not in Keep Glyphs, and looking for f_i in it.",
-  "A contextual rule whose lookups are all gone still keeps the later rules of its lookup from applying. Settled by the same export with such a rule before another one.",
+  "A contextual rule whose result or whose lookups are all gone still keeps the later rules of its lookup from applying. Settled by the same export with such a rule before another one.",
 ]
 
 [[behavior]]

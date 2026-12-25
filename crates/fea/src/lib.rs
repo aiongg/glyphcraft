@@ -122,7 +122,7 @@ pub use generated::{
     LookupFlags, Metric, Region, RegionAxis, Value,
 };
 pub use glyphs::{GlyphOrder, LeftOutGlyph};
-pub use left_out::{Cut, LeftOutRule, left_out_rules};
+pub use left_out::{Cut, LOOKUP_END, LeftOutRule, SourceCode, left_out_rules};
 pub use lift::{AnonymousSpan, anonymous_block, glyph_range};
 pub use limits::{
     Limits, MAX_AXES, MAX_DELTAS, MAX_DIAGNOSTICS, MAX_FEATURE_VARIATIONS, MAX_GENERATED_LOOKUPS, MAX_GENERATED_RULES, MAX_GLYPHS, MAX_INCLUDE_DEPTH,
