@@ -134,6 +134,8 @@ fn rank(tags: &[&str], used: &[String]) -> Vec<usize> {
 struct To {
     axis: Option<usize>,
     v: f64,
+    /// It is on its way: the button is down, or the axis is animated.
+    drag: bool,
 }
 
 pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp, second: bool) {
@@ -149,9 +151,8 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
         let swept = animate(ui, below, cx, to.is_some());
         to.or(swept).map(|to| (to, at))
     });
-    let Some(Some((To { axis, v }, at))) = to else { return };
+    let Some(Some((To { axis, v, drag }, at))) = to else { return };
     let Some(axis) = axis else {
-        places.leads(app, second);
         places.with(app, second, |_, cx| {
             if let Some(to) = cx.view.at(v.round().max(0.0) as usize).weight().map(Stand::of) {
                 cx.move_to(to);
@@ -173,9 +174,13 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
             ui.ctx().request_repaint();
         }
     });
-    if held.values().get(axis).is_some_and(|at| *at != v) {
-        places.leads(app, second);
-        places.move_to(app, second, there);
+    if held.values().get(axis).is_some_and(|at| drag || *at != v) {
+        if drag {
+            places.settle(app);
+            places.with(app, second, |_, cx| cx.drag_to(there));
+        } else {
+            places.move_to(app, second, there);
+        }
         // The canvas is drawn after the row, at the new place.
         places.store.follow(&mut app.session, places.held_places());
         ui.ctx().request_repaint();
@@ -206,7 +211,8 @@ fn strip(ui: &mut Ui, rect: Rect, bad: &[Bad], at: Option<&[f64]>, made: &dyn Pl
     let mut to = None;
     // The axis that was used in this pass.
     let mut now: Option<&str> = None;
-    let mut led = |axis: &Axis, v: f64| to = Some(To { axis: axis.numbers.then_some(axis.scale.axis), v });
+    let drag = ui.input(|i| i.pointer.any_down());
+    let mut led = |axis: &Axis, v: f64| to = Some(To { axis: axis.numbers.then_some(axis.scale.axis), v, drag });
 
     let mut x = rect.left();
     for (i, width) in &shown.open {
@@ -532,7 +538,7 @@ fn animate(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>, led: bool) -> Option<T
     }
     ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(FRAME));
     let (low, high) = axis.scale.ends();
-    Some(To { axis: Some(axis.scale.axis), v: low + (high - low) * along.unwrap_or(sweep.from) })
+    Some(To { axis: Some(axis.scale.axis), v: low + (high - low) * along.unwrap_or(sweep.from), drag: true })
 }
 
 #[cfg(test)]
