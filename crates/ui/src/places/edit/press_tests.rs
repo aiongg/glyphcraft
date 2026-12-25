@@ -232,7 +232,7 @@ fn a_drag_right_after_typing_moves_the_side_it_begins_at() {
     assert_eq!(steps(&t), done + 2);
 }
 
-/// A tap, whose press and release come in one pass, holds what it is on.
+/// A tap, whose press and release the system gives at once, holds what it is on.
 #[test]
 fn a_tap_after_typing_holds_the_other_letter() {
     let mut t = space();
@@ -278,9 +278,9 @@ fn a_number_typed_over_a_line_is_entered_by_a_press_over_another() {
 /// How one leaves a field. The presses are on another row.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Way {
-    /// The button goes down and up in one batch of events, as from a trackpad.
+    /// The system gives down and up at once, as from a trackpad. The framework hands the release to the next frame.
     Tap,
-    /// Down in one pass and up in the next.
+    /// Down in one frame, up in a later one.
     Press,
     DoubleTap,
     RightClick,
@@ -429,31 +429,68 @@ fn what_is_typed_is_never_entered_for_the_row_one_goes_to() {
 }
 
 /// A row may stand in a panel in a window of its own. What was typed in the main window is entered as the keyboard goes there,
-/// before a row is chosen.
+/// before a row is chosen, also by way of another app. The other app alone ends nothing.
 #[test]
 fn what_is_typed_is_entered_as_one_goes_to_another_window() {
-    let mut t = NativeApp::places();
-    t.app.session = font();
-    t.frames(3);
-    t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "tool": "kern", "pair": ["n", "o"]}}));
-    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.tables"}}));
-    t.frames(4);
     let kern = |t: &NativeApp| {
         let light = masters(&t.app.session)[0].clone();
         KernIndex::new(t.app.session.font().unwrap()).lookup(Direction::Ltr, &light, "n", "o").unwrap().map(|found| found.value)
     };
-    let window = t.windows()[0];
-    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Kerning"}));
-    let field = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Kerning" && e["visible"] == true);
-    let field = field.unwrap_or_else(|| panic!("no field in {all}"))["id"].clone();
-    t.ok("ui.click", json!({"element": field}));
-    t.frames(4);
-    t.focus(egui::ViewportId::ROOT);
-    t.ok("ui.text", json!({"text": "-40"}));
-    assert_eq!(kern(&t), None, "nothing is entered yet");
-    t.focus(window);
-    t.frames(2);
-    assert_eq!(kern(&t), Some(-40.0));
+    for by_another_app in [false, true] {
+        let mut t = NativeApp::places();
+        t.app.session = font();
+        t.frames(3);
+        t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "tool": "kern", "pair": ["n", "o"]}}));
+        t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.tables"}}));
+        t.frames(4);
+        let window = t.windows()[0];
+        let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Kerning"}));
+        let field = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Kerning" && e["visible"] == true);
+        let field = field.unwrap_or_else(|| panic!("no field in {all}"))["id"].clone();
+        t.ok("ui.click", json!({"element": field}));
+        t.frames(4);
+        t.focus(egui::ViewportId::ROOT);
+        t.ok("ui.text", json!({"text": "-40"}));
+        assert_eq!(kern(&t), None, "nothing is entered yet");
+        if by_another_app {
+            t.leave();
+            assert_eq!(kern(&t), None, "another app ends nothing");
+        }
+        t.focus(window);
+        t.frames(2);
+        assert_eq!(kern(&t), Some(-40.0), "by another app: {by_another_app}");
+    }
+}
+
+/// The framework gives a release to the frame after its press, for every button and in every window, also when the system
+/// gives both at once. So the field has entered its text before a list hears of a click.
+#[test]
+fn a_release_comes_a_frame_after_its_press() {
+    for button in [PointerButton::Primary, PointerButton::Secondary] {
+        let at = pos2(40.0, 60.0);
+        let tap = || {
+            let part = |pressed| Event::PointerButton { pos: at, button, pressed, modifiers: Modifiers::NONE };
+            vec![Event::PointerMoved(at), part(true), part(false)]
+        };
+        let mut t = space();
+        t.frame_with(tap());
+        assert!(t.frames.ctx.input(|i| i.pointer.button_down(button)), "{button:?} is still down");
+        t.frame();
+        assert!(!t.frames.ctx.input(|i| i.pointer.any_down()), "{button:?} came up");
+
+        let mut t = NativeApp::places();
+        t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit"}}));
+        t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.tables"}}));
+        t.frames(4);
+        let window = t.windows()[0];
+        for window in [window, egui::ViewportId::ROOT] {
+            t.focus(window);
+            t.window_frame(window, tap());
+            assert!(t.ctx.input_for(window, |i| i.pointer.button_down(button)), "{button:?} is still down in {window:?}");
+            t.frames(1);
+            assert!(!t.ctx.input_for(window, |i| i.pointer.any_down()), "{button:?} came up in {window:?}");
+        }
+    }
 }
 
 /// The menu bar at the top of the Mac's screen, with what is chosen in it.

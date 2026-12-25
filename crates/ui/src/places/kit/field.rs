@@ -113,7 +113,7 @@ fn keeps(ctx: &Context, has_focus: bool, take: bool) -> bool {
 #[derive(Clone, Copy)]
 struct Held {
     pass: u64,
-    /// The system gave the keyboard to its window.
+    /// The system gave the keyboard to its window at some time since the field has it: it may have been in another app since.
     front: bool,
 }
 
@@ -148,17 +148,20 @@ pub fn enter_typed(ctx: &Context) {
 /// Ends the typing in the field in `at` where the framework does not: at a right click beside it, once the person goes on in
 /// another window of the app, and for [`enter_typed`]. The thing chosen in such a way shows its own value in the same field, and
 /// what was typed would be entered there. `key` is where [`Held`] of the field is kept; call it before the field, which then
-/// enters its text in this pass. A press comes at least one pass before its release, so no row is chosen yet. Going to another
-/// app ends nothing.
-fn leave(ui: &Ui, key: Id, at: Rect) {
+/// enters its text in this pass. The framework holds a release back to the frame after its press, in every window and for every
+/// button, so no row is chosen yet. Going to another app ends nothing. Gives [`Held::front`] as it is from now on, `None` when
+/// the typing ends.
+fn leave(ui: &Ui, key: Id, at: Rect) -> Option<bool> {
     let pass = passes(ui.ctx());
-    let Some(held) = ui.data(|d| d.get_temp::<Held>(key)).filter(|held| pass.saturating_sub(held.pass) <= 1) else { return };
+    let Some(held) = ui.data(|d| d.get_temp::<Held>(key)).filter(|held| pass.saturating_sub(held.pass) <= 1) else { return Some(fronts(ui).0) };
     let beside = ui.input(|i| i.pointer.button_pressed(PointerButton::Secondary) && i.pointer.interact_pos().is_some_and(|to| !at.contains(to)));
     let (front, other) = fronts(ui);
     let asked = ui.data_mut(|d| d.remove_temp::<u64>(asked())).is_some_and(|at| pass.saturating_sub(at) <= 1);
     if asked || beside || (held.front && !front && other) {
         focus::release_keyboard(ui.ctx());
+        return None;
     }
+    Some(held.front || front)
 }
 
 /// How much text a field takes and how it stands in it.
@@ -350,17 +353,18 @@ fn show(
         }
         let enter = !shape.long() && ui.input(|i| i.key_pressed(Key::Enter));
         let held = id.with("places.field.held");
-        leave(ui, held, at);
+        let front = leave(ui, held, at);
         let out = field.show_at(ui, at);
         let committed = out.events.committed();
         let proposed = Proposed { text: out.events.value().cloned(), ended: committed.is_some() || out.escaped };
         let entered = committed.filter(|t| *t != text).cloned();
         let has_focus = holds(ui, &out.response);
-        let (pass, front) = (passes(ui.ctx()), fronts(ui).0);
-        ui.data_mut(|d| {
-            if has_focus {
+        let pass = passes(ui.ctx());
+        ui.data_mut(|d| match front.filter(|_| has_focus) {
+            Some(front) => {
                 d.insert_temp(held, Held { pass, front });
-            } else {
+            }
+            None => {
                 d.remove::<Held>(held);
             }
         });
