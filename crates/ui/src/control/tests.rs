@@ -540,6 +540,8 @@ fn text_is_not_typed_behind_a_dialog() {
     t.frames(2);
     let reply = t.ok("ui.text", json!({"text": "A"}));
     assert_eq!((&reply["typed"], &reply["dialog"]), (&json!(false), &json!(true)));
+    t.ok("ui.dialog.cancel", json!({}));
+    assert_eq!(t.ok("ui.text", json!({"text": "A"}))["typed"], true, "a closed dialog holds nothing");
 }
 
 /// The question about unsaved changes has the keyboard: what is typed reaches no dialog and no tool behind it, Tab

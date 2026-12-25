@@ -702,7 +702,14 @@ pub fn third_by_person(app: &mut GlyphCraftApp) -> Result<Value, String> {
 
 /// `ui.dialog.confirm`: OK over the control channel.
 pub fn confirm(app: &mut GlyphCraftApp) -> Result<Value, String> {
-    confirm_by(app, false)
+    let reply = confirm_by(app, false);
+    released(app);
+    reply
+}
+
+/// The pass that notes which dialog waits comes later: what closed holds the window no longer.
+fn released(app: &mut GlyphCraftApp) {
+    app.dialogs.modal &= app.dialogs.open.is_some();
 }
 
 /// Puts the font the open dialog is about in front. Once that font was closed, the dialog closes with it.
@@ -936,6 +943,7 @@ pub fn run_action(app: &mut GlyphCraftApp, id: &str) -> Result<Value, String> {
 /// `ui.dialog.cancel` and Cancel: the font as it was when the dialog opened.
 pub fn cancel(app: &mut GlyphCraftApp) -> Result<Value, String> {
     let d = app.dialogs.open.take().ok_or("no dialog is open")?;
+    released(app);
     if d.mode == Mode::Preview && app.session.interaction().is_some() {
         app.session.cancel().map_err(|e| e.to_string())?;
     }
