@@ -12,14 +12,14 @@
 //! changed (`shell::disk_watch`) stands above it.
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Context, Event, Id, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;
 
 use super::{FrameWords, Places};
-use crate::app::GlyphCraftApp;
 use crate::app::recovery::NOT_COPIED;
-use crate::places::kit::{self, Icon, icon};
+use crate::app::{GlyphCraftApp, names, notices, plain_text};
+use crate::places::kit::{self, Icon, Way, icon};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// How long something said stays at least and at most, for each letter of it, and with a button, in seconds.
@@ -37,6 +37,9 @@ const AROUND: f32 = gap::M;
 /// Something the window says.
 pub struct Said {
     pub words: String,
+    /// The app's status line it tells of, in English with ids: `words` is then English too, and what is drawn is
+    /// `app.told` as long as that says the same, else made of this ([`Self::drawn`]).
+    status: Option<String>,
     since: f64,
     goes: Goes,
     /// The step its button takes back, or is for: the font as that step left it ([`step_of`]).
@@ -47,6 +50,8 @@ pub struct Said {
     runs: Option<(String, Vec<CommandRef>)>,
     /// The font it belongs to; `None`: no font was open.
     of: Option<u64>,
+    /// The language the name of its button is in (`Tongue::generation`).
+    language: Option<u64>,
 }
 
 /// A button that runs a command, which was made for the font at this step ([`step_of`]).
@@ -83,7 +88,7 @@ enum Stands {
 impl Places {
     /// Says `said` about the font that shows.
     pub(super) fn tell(&mut self, app: &GlyphCraftApp, said: Said) {
-        self.said = Some(Said { of: step_of(app).map(|(font, _)| font), ..said });
+        self.said = Some(Said { of: step_of(app).map(|(font, _)| font), language: app.tongue.generation(), ..said });
     }
 
     /// Says nothing any more. The same words said again are news again.
@@ -95,9 +100,11 @@ impl Places {
         self.said = None;
     }
 
-    /// The words that stand in the window now.
-    pub(super) fn said_words(&self, app: &GlyphCraftApp) -> Option<&str> {
-        self.said.as_ref().filter(|said| stands(said, app) == Stands::Here).map(|said| said.words.as_str())
+    /// The words that stand in the window now, in English where they are a row of the catalogs or a message.
+    pub(super) fn said_words(&self, app: &GlyphCraftApp) -> Option<String> {
+        let said = self.said.as_ref().filter(|said| stands(said, app) == Stands::Here)?;
+        let english = if said.status.is_none() { app.tongue.english_of(&said.words).into_iter().next() } else { None };
+        Some(notices::plain(english.unwrap_or_else(|| said.words.clone())))
     }
 }
 
@@ -108,7 +115,7 @@ fn stands(said: &Said, app: &GlyphCraftApp) -> Stands {
 
 impl Said {
     pub fn passing(words: String, now: f64) -> Said {
-        Said { words, since: now, goes: Goes::ByItself, undoes: None, opens: Vec::new(), runs: None, of: None }
+        Said { words, status: None, since: now, goes: Goes::ByItself, undoes: None, opens: Vec::new(), runs: None, of: None, language: None }
     }
 
     /// What `step` did, with a button that takes it back.
@@ -129,14 +136,30 @@ impl Said {
     /// What a command did to the masters. A button that takes the step back first counts as long as `step` is the last.
     pub fn of_masters(told: crate::shell::every_master::Told, step: Option<(u64, u64)>, now: f64) -> Said {
         let undoes = told.button.as_ref().and_then(|(_, runs)| runs.first()).filter(|first| first.id == "edit.undo").and(step);
-        Said { undoes, runs: told.button, ..Said::passing(told.words, now) }
+        Said { undoes, runs: told.button, status: Some(told.words.clone()), ..Said::passing(told.words, now) }
     }
 
     /// What the app's status line `text` says in `words`. Of the failures, `failed`, one of a file stays, and that there
     /// is no safety copy: work may not be kept.
     pub fn status(text: &str, words: String, failed: bool, now: f64) -> Said {
         let stays = failed && ["file.", "project.", NOT_COPIED].iter().any(|files| text.starts_with(files));
-        Said { goes: if stays { Goes::ByCross } else { Goes::ByItself }, ..Said::passing(words, now) }
+        Said { goes: if stays { Goes::ByCross } else { Goes::ByItself }, status: Some(text.to_owned()), ..Said::passing(words, now) }
+    }
+
+    /// The words in the language of the window.
+    fn drawn(&self, app: &GlyphCraftApp) -> String {
+        let t = &app.tongue;
+        if self.goes == Goes::WithSave {
+            return t.words::<FrameWords>().saving.as_str().to_string();
+        }
+        match &self.status {
+            Some(_) if t.is_english() => self.words.clone(),
+            Some(status) => match app.told.as_ref().filter(|told| told.is(status, t)) {
+                Some(told) => told.shown.clone(),
+                None => plain_text::said(t, status, app.session.font().ok(), names::step),
+            },
+            None => self.words.clone(),
+        }
     }
 
     /// How long it takes to read, and to decide where there is a button.
@@ -212,9 +235,12 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
     let foot = above_rows(ui.ctx(), row.map_or(line, |row| row.top())) - gap::L;
     let saves = places.said.as_ref().is_some_and(|said| said.goes == Goes::WithSave);
     if app.held.waits() && !saves {
-        let words = Env::of(ui).words::<FrameWords>().saving.as_str().to_string();
+        let words = FrameWords::english().saving.as_str().to_string();
         places.said = Some(Said { goes: Goes::WithSave, ..Said::passing(words, 0.0) });
-    } else if (saves && !app.held.waits()) || places.said.as_ref().is_some_and(|said| said.is_past(step_of(app))) {
+    } else if (saves && !app.held.waits())
+        // The name of a button is written once: after a change of language it would stay in the other one.
+        || places.said.as_ref().is_some_and(|said| said.is_past(step_of(app)) || (said.runs.is_some() && said.language != app.tongue.generation()))
+    {
         places.said = None;
     } else if places.said.as_ref().is_some_and(|said| stands(said, app) == Stands::Gone) {
         places.drop_said(app);
@@ -241,16 +267,17 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
         // The room at the end: of the cross, or of the button.
         let cross = if stays { CROSS } else { button.as_ref().map_or(0.0, |word| word.size().x + 2.0 * AROUND) };
         let room = (whole.width() - 2.0 * gap::XL).min(WIDEST);
-        let galley = ui.painter().layout(said.words.clone(), font(size::TEXT), look.paper, room - 32.0 - cross);
+        let galley = kit::lay_lines(ui.painter(), &said.drawn(app), font(size::TEXT), look.paper, room - 32.0 - cross);
         let wide = galley.size() + vec2(32.0 + cross, 16.0);
         let rect = Rect::from_min_size(pos2(whole.center().x - wide.x / 2.0, foot - wide.y), wide);
         top = rect.top() - gap::S;
         on_it = pointer.is_some_and(|at| rect.contains(at));
         ui.painter().rect_filled(rect, look.radius_menu, look.text);
-        let text = Rect::from_min_max(rect.min, pos2(rect.right() - cross, rect.bottom()));
+        let way = Way::of(rect);
+        let text = way.rect(Rect::from_min_max(rect.min, pos2(rect.right() - cross, rect.bottom())));
         ui.painter().galley(text.center() - galley.size() / 2.0, galley, look.paper);
         if let Some(word) = button {
-            let at = Rect::from_min_max(pos2(rect.right() - cross - 4.0, rect.top() + 4.0), rect.max - vec2(4.0, 4.0));
+            let at = way.rect(Rect::from_min_max(pos2(rect.right() - cross - 4.0, rect.top() + 4.0), rect.max - vec2(4.0, 4.0)));
             let button = kit::press(ui, at, ui.scope_id().with("does"), does, true);
             let edge = if button.hovered() { look.paper } else { look.paper.gamma_multiply(0.5) };
             ui.painter().rect_stroke(at, look.radius_chip, Stroke::new(1.0, edge), StrokeKind::Inside);
@@ -261,7 +288,7 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
             // It lets presses through.
             return (false, false);
         }
-        let at = Rect::from_center_size(pos2(rect.right() - 8.0 - CROSS / 2.0, rect.center().y), vec2(CROSS, CROSS));
+        let at = way.rect(Rect::from_center_size(pos2(rect.right() - 8.0 - CROSS / 2.0, rect.center().y), vec2(CROSS, CROSS)));
         icon::paint(ui.painter(), at, Icon::Close, size::icon(), look.paper);
         (kit::press(ui, at, ui.scope_id().with("said"), words.dismiss.as_str(), true).clicked(), false)
     });
@@ -336,7 +363,8 @@ mod tests {
             "its command is for this step"
         );
         let button = Some(("Undo".to_string(), vec![CommandRef::new("edit.undo")]));
-        let masters = |button| crate::shell::every_master::Told { words: "Flipped in 3 masters".into(), button };
+        let masters =
+            |button| crate::shell::every_master::Told { words: "Flipped in 3 masters".into(), shown: "Flipped in 3 masters".into(), button };
         let (undo, plain) = (Said::of_masters(masters(button), Some((1, 5)), 10.0), Said::of_masters(masters(None), Some((1, 5)), 10.0));
         assert_eq!([undo.is_past(Some((1, 6))), plain.is_past(Some((1, 6)))], [true, false]);
         assert_eq!([undo.over(15.0, false, false), plain.over(15.0, false, false)], [false, true], "time to press the button");

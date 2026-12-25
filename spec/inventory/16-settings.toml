@@ -12,13 +12,13 @@ label = "Settings…"
 menu = ["Edit"]
 shortcut = "Cmd+Comma"
 kind = "ui"
-params = "{section?: \"userSettings\"|\"appearance\"|\"editing\"|\"export\"|\"sampleStrings\"|\"languages\"|\"wordLists\"|\"sharing\"|\"addons\"|\"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id, language?: id}"
+params = "{section?: \"userSettings\"|\"theme\"|\"appearance\"|\"canvas\"|\"editing\"|\"export\"|\"sampleStrings\"|\"languages\"|\"wordLists\"|\"sharing\"|\"addons\"|\"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id, language?: id, newWindow?: bool}"
 area = "ui-chrome"
 milestone = "M14"
 summary = "Opens the settings window, optionally on a given section. In the reference it sits in the application menu."
 ref = "Settings (chapter introduction)"
 status = "handbook"
-notes = "GlyphCraft (M14.1, crates/ui/src/dialogs/settings.rs): with no section the window opens on the section last shown, else on General. A section that is not built yet (Updates) is refused with its reason and changes nothing. A change applies at once; open: false closes the window and keeps the changes, cancel: true closes it and puts back what the settings were when it opened."
+notes = "GlyphCraft (M14.1, crates/ui/src/dialogs/settings.rs): with no section the window opens on the section last shown, else on General. A section that is not built yet (Updates) is refused with its reason and changes nothing. A change applies at once; open: false closes the window and keeps the changes, cancel: true closes it and puts back what the settings were when it opened. The window with places has its own dialog (crates/ui/src/dialogs/prefs/) with the sections theme and canvas besides; the window without places refuses those two. newWindow chooses the window design that closing with the changes stores and shows."
 guesses = [
   "On Windows and Linux the item is the last one of the Edit menu and is called Preferences…, as in the other apps of the family; the reference has no version there.",
   "The window reopens on the section last shown; the handbook does not say which section it opens on.",
@@ -152,7 +152,7 @@ milestone = "M14"
 summary = "Application-wide preferences window with seven sections, shown in the order listed."
 ref = "Settings (chapter introduction)"
 status = "handbook"
-notes = "GlyphCraft (M14.1): a section switcher on the left in the handbook's order and the chosen section's body on the right. Sections that are not built yet (Updates, Appearance, Sample Strings, Sharing, Shortcuts) are greyed, with the reason as hover text. Each section is a Section entry whose body other packages fill; a body reads settings and changes them only through settings.set or its own commands. GlyphCraft labels the Addons section Extensions (see settings.addons). The order is documented but not yet observed. settings.schema lists the sections and what each holds."
+notes = "GlyphCraft (M14.1): a section switcher on the left in the handbook's order and the chosen section's body on the right. Sections that are not built yet (Updates, Appearance, Sample Strings, Sharing, Shortcuts) are greyed, with the reason as hover text. Each section is a Section entry whose body other packages fill; a body reads settings and changes them only through settings.set or its own commands. GlyphCraft labels the Addons section Extensions (see settings.addons). The order is documented but not yet observed. settings.schema lists the sections and what each holds. The window with places lists General, Theme, Appearance, Canvas, Editing, Export, Keyboard Shortcuts, Sample Texts, Word Lists, Languages, Device Preview and Extensions, with a search over them (docs/spec/16-settings.md)."
 guesses = [
   "Sections that are not built yet stay in the switcher, greyed with the reason, so the order matches the reference; the reference has no such state.",
 ]
@@ -333,7 +333,7 @@ milestone = "M14"
 summary = "Draws Font View content with the light appearance even when the system runs in dark mode; window chrome still follows the system."
 ref = "Settings › Appearance"
 status = "handbook"
-notes = "GlyphCraft (M14.2): while it is on and the window is dark, Font View is drawn in a light scope of the theme; the window chrome, panels and sidebars stay dark."
+notes = "GlyphCraft (M14.2): while it is on and the window is dark, Font View is drawn in a light scope of the theme; the window chrome, panels and sidebars stay dark. In the window with places the two Always use Light Mode settings are one choice, Paper in dark mode, and keep the middle of Edit and of Glyphs light. The light is that of the theme chosen for light, or of GlyphCraft's own where that one has none; menus, popovers and dialogs opened there stay dark."
 guesses = [
   "Always use Light Mode changes the view's content, not the window chrome.",
   "Off by default; the handbook gives no default.",
@@ -353,7 +353,7 @@ milestone = "M5"
 summary = "Opens the window with places (Glyphs, Draw, Space) instead of the one with panels, from the next start. Not in the reference."
 ref = "Settings › Appearance"
 status = "inferred"
-notes = "GlyphCraft (UI.20): off by default. `--new-window` on the command line opens it for one start, and the shell command window.newWindow switches the open window and keeps the choice."
+notes = "GlyphCraft (UI.20): off by default. `--new-window` on the command line opens it for one start, and the shell command window.newWindow switches the open window and keeps the choice. While both window designs exist, Settings in the window with places ends General with this switch. It shows the window that is up, also one that `--new-window` opened; the choice is stored and takes effect with OK."
 
 [[setting]]
 id = "appearance.alwaysLightModeEditView"
@@ -366,7 +366,7 @@ milestone = "M14"
 summary = "Draws Edit View content with the light appearance even when the system runs in dark mode; window chrome still follows the system."
 ref = "Settings › Appearance"
 status = "handbook"
-notes = "GlyphCraft (M14.2): while it is on and the window is dark, Edit View is drawn in a light scope of the theme, and the canvas uses the light colour set; the window chrome, panels and sidebars stay dark."
+notes = "GlyphCraft (M14.2): while it is on and the window is dark, Edit View is drawn in a light scope of the theme, and the canvas uses the light colour set; the window chrome, panels and sidebars stay dark. In the window with places the two Always use Light Mode settings are one choice, Paper in dark mode, and keep the middle of Edit and of Glyphs light. The light is that of the theme chosen for light, or of GlyphCraft's own where that one has none; menus, popovers and dialogs opened there stay dark."
 guesses = [
   "Always use Light Mode changes the view's content, not the window chrome.",
   "Off by default; the handbook gives no default.",
@@ -512,7 +512,7 @@ summary = "The colour of the lines at the baseline, x-height, cap height, ascend
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "One colour for all the lines, in Edit and everywhere else they are drawn. Until the person chooses one it goes with the theme; the default `#cfd3d7` is that of the theme GlyphCraft. Guide Opacity fades it."
+notes = "One colour for all the lines, in Edit and everywhere else they are drawn. Until the person chooses one it goes with the theme; the default `#cfd3d7` is that of the theme GlyphCraft. `appearance.guideOpacity.metricLines` fades it, Guide Opacity does not. The window with places calls it Height lines."
 
 [[setting]]
 id = "appearance.color.metricLines.dark"
@@ -526,7 +526,7 @@ summary = "The colour of the lines at the baseline, x-height, cap height, ascend
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "One colour for all the lines, in Edit and everywhere else they are drawn. Until the person chooses one it goes with the theme; the default `#41464b` is that of the theme GlyphCraft. Guide Opacity fades it."
+notes = "One colour for all the lines, in Edit and everywhere else they are drawn. Until the person chooses one it goes with the theme; the default `#41464b` is that of the theme GlyphCraft. `appearance.guideOpacity.metricLines` fades it, Guide Opacity does not. The window with places calls it Height lines."
 
 [[setting]]
 id = "appearance.color.foregroundStroke.light"
@@ -890,6 +890,19 @@ status = "handbook"
 notes = "Moved from M14 to M6 by the M6 planning pass: components.importedFilesDisableAutoAlignSetting and open.alignsCompositeMetrics read it in M6. Built in M6.15 as a live setting of the user settings store (`settings.set`, default off); file.open reads it. Its checkbox is in Settings › User Settings (M14.1)."
 
 [[setting]]
+id = "user.language"
+label = "Language"
+kind = "text"
+section = "User Settings"
+values = ""
+area = "ui-chrome"
+milestone = "M14"
+summary = "The language of the window: the computer's, or one of those with a translation. It changes at once. Not in the reference, which follows the system."
+ref = "Settings › User Settings"
+status = "inferred"
+notes = "GlyphCraft (LOC.1): `system` or the code of a language, such as `de` or `zh-hant`; a code without a catalog counts as `system`. Command ids, the control channel, the command line and MCP stay English (docs/decisions/0011-interface-languages.md)."
+
+[[setting]]
 id = "user.disableLocalization"
 label = "Disable Localization"
 kind = "bool"
@@ -900,9 +913,9 @@ milestone = "M14"
 summary = "Forces the interface to English regardless of the system language. Takes effect after the app is restarted."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "GlyphCraft (M14.1): a live setting (settings.set, default off) with its checkbox. The interface is English only, so the setting is stored without effect."
+notes = "GlyphCraft (M14.1): a live setting (settings.set, default off) with its checkbox. The setting is stored without effect: `user.language` has English."
 guesses = [
-  "Disable Localization is stored and does nothing, because GlyphCraft has no translations yet.",
+  "Disable Localization is stored and does nothing; the Language setting takes its place.",
 ]
 
 [[setting]]
@@ -1579,12 +1592,12 @@ kind = "ui"
 params = "{open?: bool, command?: id}"
 area = "ui-chrome"
 milestone = "M14"
-summary = "Opens the Keyboard Shortcuts dialog from the Help menu or Settings › Shortcuts, on a command when one is named: the list of commands with search, the recorder, removing and resetting a shortcut, and the question about a combination another command has. Every edit is live; Cancel takes the edits back. Its fixed keys list, under a heading for each tool of Edit, what one holds while the tool works, and under one for each screen its plain keys; opened from the Help menu with a drawing tool in hand, it stands at that tool."
+summary = "Opens the Keyboard Shortcuts dialog from the Help menu or Settings › Shortcuts, on a command when one is named (while Settings of the window with places are open, their section Keyboard Shortcuts instead): the list of commands with search, the recorder, removing and resetting a shortcut, and the question about a combination another command has. Every edit is live; Cancel takes the edits back. Its fixed keys list, under a heading for each tool of Edit, what one holds while the tool works, and under one for each screen its plain keys; opened from the Help menu with a drawing tool in hand, it stands at that tool."
 ref = "Settings › Shortcuts"
 status = "inferred"
 own = true
 guesses = [
-  "The list is a dialog of its own that the section opens, where the reference shows it in the Settings window.",
+  "In the window without places the list is a dialog of its own that the section opens, where the reference shows it in the Settings window.",
 ]
 
 [[command]]

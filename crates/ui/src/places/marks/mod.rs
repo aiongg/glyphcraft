@@ -26,7 +26,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::keymap::{Chord, Key as CKey, Mods};
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Key, Response, Ui, vec2};
 use serde_json::{Value, json};
 
@@ -43,6 +43,8 @@ use super::shared::store::WeightKey;
 use super::shared::weights::Weight;
 use super::tokens::{Look, part};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, Seen};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of Marks.
@@ -61,7 +63,7 @@ craft::ui::words! {
         delete_mark: "glyphcraftMarks.deleteMark" = "Delete Mark";
         missing_anchors: "glyphcraftMarks.missingAnchors" = "Missing anchors";
         no_anchor: "glyphcraftMarks.noAnchor" = "No anchor";
-        add_count: "glyphcraftMarks.addCount" = "Add {count} Glyphs";
+        add_count: count "glyphcraftMarks.addCount" = "Add {n} Glyphs" | "Add {n} Glyphs";
         cancel: "glyphcraftMarks.cancel" = "Cancel";
         properties: "glyphcraftMarks.properties" = "Properties";
         all: "glyphcraftMarks.all" = "All";
@@ -75,11 +77,11 @@ craft::ui::words! {
         letters: "glyphcraftMarks.letters" = "Other letters";
         marks: "glyphcraftMarks.marks" = "Marks";
         /// A cell of the grid: `{mark}` on `{letter}`.
-        on: "glyphcraftMarks.on" = "{mark} on {letter}";
+        on: template "glyphcraftMarks.on" = "{mark} on {letter}";
         /// The same on one part of a ligature, whose anchor there is `{place}`.
-        on_part: "glyphcraftMarks.onPart" = "{mark} on {letter}, {place}";
+        on_part: template "glyphcraftMarks.onPart" = "{mark} on {letter}, {place}";
         /// The anchor `{place}` of `{letter}`.
-        anchor_on: "glyphcraftMarks.anchorOn" = "Anchor {place} on {letter}";
+        anchor_on: template "glyphcraftMarks.anchorOn" = "Anchor {place} on {letter}";
         give_one: "glyphcraftMarks.giveOne" = "Add Anchor";
         move_anchor: "glyphcraftMarks.moveAnchor" = "Move Anchor";
         edit_cell: "glyphcraftMarks.editCell" = "Edit Glyph";
@@ -88,13 +90,12 @@ craft::ui::words! {
         nothing_missing: "glyphcraftMarks.nothingMissing" = "Nothing missing";
         no_font_marks: "glyphcraftMarks.noFontMarks" = "No marks";
         no_font_places: "glyphcraftMarks.noFontPlaces" = "No anchors";
-        built: "glyphcraftMarks.built" = "{count} built";
+        built: count "glyphcraftMarks.built" = "{n} built" | "{n} built";
         built_none: "glyphcraftMarks.builtNone" = "Nothing built";
         /// After Add Form for Capitals: `{mark}` is the new form, and so many capitals are built with it now.
-        taken: "glyphcraftMarks.taken" = "{count} glyphs use {mark}";
-        taken_one: "glyphcraftMarks.takenOne" = "1 glyph uses {mark}";
-        /// Behind either: so many capitals are locked and keep the plain mark.
-        left_locked: "glyphcraftMarks.leftLocked" = ", {count} locked";
+        taken: count "glyphcraftMarks.taken" = "{n} glyph uses {mark}" | "{n} glyphs use {mark}";
+        /// `{taken}` is the line above; so many capitals are locked and keep the plain mark.
+        left_locked: count "glyphcraftMarks.leftLocked" = "{taken}, {n} locked" | "{taken}, {n} locked";
         /// The sections of Properties.
         anchor_section: "glyphcraftMarks.anchorSection" = "Anchor on {glyph}";
         marks_section: "glyphcraftMarks.marksSection" = "Marks on {glyph}";
@@ -124,11 +125,6 @@ const COMMON: [f64; 5] = [36.0, 48.0, 72.0, 96.0, 144.0];
 const CLAIMS: &[Chord] = &[Chord::new(Mods::CMD, CKey::U), Chord::new(Mods { shift: true, ..Mods::CMD }, CKey::E)];
 /// How far an arrow moves an anchor with Shift.
 const FAR: f64 = 10.0;
-
-/// `text` with `{name}` filled in.
-fn fill(text: &str, name: &str, value: &str) -> String {
-    text.replace(&format!("{{{name}}}"), value)
-}
 
 /// The name of a glyph without its forms: `uni0650` for `uni0650.small`.
 fn stem(name: &str) -> &str {
@@ -426,7 +422,7 @@ impl Place for Marks {
         if IconButton::new(Icon::AllMasters, words.every_master.as_str()).key("Ctrl Shift E").on(every).off(!many).next(ui, 28.0).clicked() {
             change_every(cx);
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.with_layout(kit::from_end(egui::Align::Center), |ui| {
             let width = ui.available_width().min(250.0);
             let rect = ui.allocate_space(vec2(width, part::field())).1;
             let number = Number::new(words.size.as_str(), Some(f64::from(self.size)))
@@ -451,15 +447,15 @@ impl Place for Marks {
     fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<MarksWords>();
         if let Some(count) = self.built.take() {
-            cx.say(if count == 0 { words.built_none.as_str().to_string() } else { fill(words.built.as_str(), "count", &count.to_string()) });
+            cx.say(if count == 0 { words.built_none.as_str().to_string() } else { counted(&cx.app.tongue, &words.built, count) });
         }
         if let Some(name) = self.open_next.take() {
             cx.open_in_edit(Seen::letter(&name));
             if let Some((count, locked)) = self.taken.take().filter(|taken| *taken != (0, 0)) {
-                let said = if count == 1 { words.taken_one.as_str() } else { words.taken.as_str() };
-                let mut said = fill(&fill(said, "count", &count.to_string()), "mark", &name);
+                let t = Tongue::of(ui);
+                let mut said = craft::i18n::fmt(&counted(&t, &words.taken, count), &[("mark", &*name)]);
                 if locked > 0 {
-                    said.push_str(&fill(words.left_locked.as_str(), "count", &locked.to_string()));
+                    said = craft::i18n::fmt(&counted(&t, &words.left_locked, locked), &[("taken", said.as_str())]);
                 }
                 cx.say_undo(said);
             }
@@ -524,7 +520,6 @@ impl Place for Marks {
             }
             return false;
         }
-        let words = Env::of(ui).words::<MarksWords>();
         let step = if press.mods.shift { FAR } else { 1.0 };
         let by = match press.key {
             Key::ArrowLeft => Some((-step, 0.0)),
@@ -549,7 +544,7 @@ impl Place for Marks {
             }
             Key::Delete | Key::Backspace => {
                 let Some((base, grab)) = self.grab(cx) else { return false };
-                if let Some(command) = edit::remove(&cx.view.doc.font, &base, &grab.spot, words.remove_anchor.as_str()) {
+                if let Some(command) = edit::remove(&cx.view.doc.font, &base, &grab.spot, MarksWords::english().remove_anchor.as_str()) {
                     cx.edit(command);
                 }
                 true

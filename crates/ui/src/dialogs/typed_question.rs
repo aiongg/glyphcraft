@@ -14,6 +14,10 @@ use super::loss_question::{pending, post};
 use super::windows;
 use crate::app::GlyphCraftApp;
 use crate::app::file_questions::{Question, TypedQuestion};
+use crate::app::notices::counted;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
+use crate::panels::font_info::code_editor::{CodeEditorWords, unnamed};
 
 craft::ui::words! {
     /// The words of the question about typed text.
@@ -21,8 +25,8 @@ craft::ui::words! {
         title: "glyphcraftTypedQuestion.title" = "Go On Without the Typed Text?";
         /// Before the names.
         message: "glyphcraftTypedQuestion.message" = "This text can't be kept:";
-        /// The number of texts that are not named; `{count}` is it.
-        more: "glyphcraftTypedQuestion.more" = "and {count} more";
+        /// How many texts are not named.
+        more: count "glyphcraftTypedQuestion.more" = "and {n} more" | "and {n} more";
         go_on: "glyphcraftTypedQuestion.goOn" = "Go On Without It";
     }
 }
@@ -64,8 +68,9 @@ impl StackDialog for TypedDialog {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
-        let words = Env::of(ui).words::<TypedQuestionWords>();
+        let (words, t) = (Env::of(ui).words::<TypedQuestionWords>(), Tongue::of(ui));
         let TypedDialog { question, open, .. } = self;
+        let kinds = Env::of(ui).words::<CodeEditorWords>();
         let texts = &question.texts;
         let mut value = false;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(&mut value))
@@ -75,11 +80,12 @@ impl StackDialog for TypedDialog {
             .show(ui, |ui, _, _| {
                 Text::new(words.message.clone()).show(ui);
                 for text in texts.iter().take(NAMED) {
-                    Text::new(format!("{}: {}", text.name, text.why)).tone(Tone::Bad).show(ui);
+                    let name = text.named(|kind| unnamed(&kinds, kind));
+                    Text::new(format!("{name}: {}", plain_text::refusal(&t, &text.why, None))).tone(Tone::Bad).show(ui);
                 }
                 let more = texts.len().saturating_sub(NAMED);
                 if more > 0 {
-                    Text::new(words.more.as_str().replace("{count}", &more.to_string())).show(ui);
+                    Text::new(counted(&t, &words.more, more)).show(ui);
                 }
                 true
             });

@@ -28,6 +28,7 @@ use serde_json::json;
 use super::widgets;
 use crate::app::Msg;
 pub use crate::app::models::image_box::ImageBox;
+use crate::app::tongue::Tongue;
 use crate::icons;
 
 craft::ui::words! {
@@ -95,7 +96,7 @@ pub fn view(ui: &mut Ui, b: &ImageBox, sent: &mut Vec<Msg>) {
                 }
             });
             if let Some(problem) = &b.problem {
-                Text::new(problem.clone()).tone(Tone::Warn).show(ui);
+                Text::new(Tongue::of(ui).message(problem).into_owned()).tone(Tone::Warn).show(ui);
             }
         });
     });

@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use super::shapes::DEPTH;
 use super::{Act, GroupWords, Page};
 use crate::places::PlaceCx;
-use crate::places::kit::{self, number, say};
+use crate::places::kit::{self, Way, number, say};
 use crate::places::properties::p28_groups::{ALIKE, Both, Group, group_side};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::line::Side;
@@ -328,6 +328,18 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, all: &Both, cx: &mut PlaceCx<'_
     None
 }
 
+/// `scroll` over the members of `group`, `wide` points wide, at its right end where they show for the first time or their number
+/// changed.
+fn from_the_end(ui: &Ui, scroll: ScrollArea, group: &str, wide: f32) -> ScrollArea {
+    let key = ui.scope_id().with(("kerning group differences wide", group));
+    let before = ui.data_mut(|d| d.get_temp::<f32>(key));
+    if before == Some(wide) {
+        return scroll;
+    }
+    ui.data_mut(|d| d.insert_temp(key, wide));
+    scroll.horizontal_scroll_offset(wide - ui.available_width())
+}
+
 impl Page {
     /// The members over each other, in `room`.
     fn drawing(&mut self, ui: &Ui, room: Rect, (view, found): (&View, &Rc<Found>), cx: &PlaceCx<'_>) {
@@ -394,22 +406,35 @@ impl Page {
         ui.painter().hline(room.x_range(), room.top() + 0.5, look.rule());
         let line = room.shrink2(vec2(part::SIDE, 0.0));
         let title = super::super::fill(words.difference_from.as_str(), "glyph", found.lead.as_deref().unwrap_or_default());
-        say(ui, pos2(line.left(), line.top() + HEAD / 2.0), Align2::LEFT_CENTER, &title, bold(part::TEXT), look.text);
+        let way = Way::of(line);
+        say(ui, way.pos(pos2(line.left(), line.top() + HEAD / 2.0)), way.anchor(Align2::LEFT_CENTER), &title, bold(part::TEXT), look.text);
 
         let row = Rect::from_min_max(pos2(line.left(), line.top() + HEAD), line.max);
         let limit = ALIKE * view.em();
         let step = CELL.x + GAP;
         let mut pressed = None;
-        kit::part(ui, row, "kerning group differences", egui::Layout::top_down(egui::Align::Min), |ui| {
+        // Turned here and once more by the part, it runs from the left in every language: what is wider than its room goes over
+        // the right end, where egui scrolls to. The cells turn in it.
+        let down = kit::way::layout(egui::Layout::top_down(egui::Align::Min));
+        kit::part(ui, row, "kerning group differences", down, |ui| {
             kit::bare_scroll(ui);
             let scroll = ScrollArea::horizontal().id_salt(("kerning group differences", &found.group)).auto_shrink([false, false]);
+            let mut wide = step * found.members.len() as f32;
+            let scroll = if kit::way::from_right() {
+                wide = wide.max(ui.available_width());
+                from_the_end(ui, scroll, &found.group, wide)
+            } else {
+                scroll
+            };
             scroll.show_viewport(ui, |ui, seen| {
-                ui.set_width(step * found.members.len() as f32);
+                ui.set_width(wide);
                 let corner = ui.max_rect().min;
+                let way = Way::of(Rect::from_min_size(corner, vec2(wide, CELL.y)));
+                let seen = Way::of(Rect::from_min_size(Pos2::ZERO, vec2(wide, CELL.y))).rect(seen);
                 let first = (seen.left() / step).floor().max(0.0) as usize;
                 let last = (seen.right() / step).ceil().max(0.0) as usize;
                 for (nth, member) in found.members.iter().enumerate().take(last).skip(first) {
-                    let rect = Rect::from_min_size(corner + vec2(nth as f32 * step, 0.0), CELL);
+                    let rect = way.rect(Rect::from_min_size(corner + vec2(nth as f32 * step, 0.0), CELL));
                     let on = self.glyphs.contains(&member.name);
                     let response = ui.interact(rect, ui.scope_id().with(("difference", nth)), Sense::click());
                     response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &*member.name));

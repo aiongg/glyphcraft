@@ -8,24 +8,48 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Layout, Rect, Response, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::GroupSide;
 use serde_json::{Value, json};
 
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::kern::groups;
 use crate::places::glyphs::fields::same;
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{
     Button, FindPick, HeadIcon, MIXED, Row, RowTurn, Section, Strip, StripPick, empty, find_list, long_list, over_list, row, salted,
 };
+use crate::places::kit::{Icon, Way, way};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, part};
+
+craft::ui::words! {
+    /// The words of the kerning groups of glyphs.
+    pub(crate) struct GroupFormWords {
+        groups: "glyphcraftGroupForm.groups" = "Kerning groups";
+        show_groups: "glyphcraftGroupForm.showGroups" = "Show Kerning Groups";
+        left: "glyphcraftGroupForm.left" = "Left side";
+        right: "glyphcraftGroupForm.right" = "Right side";
+        of_left: "glyphcraftGroupForm.ofLeft" = "Group of the left side";
+        of_right: "glyphcraftGroupForm.ofRight" = "Group of the right side";
+        no_group: "glyphcraftGroupForm.noGroup" = "No Group";
+        glyphs: count "glyphcraftGroupForm.glyphs" = "{n} glyph" | "{n} glyphs";
+        /// The list one chooses a group from.
+        find: "glyphcraftGroupForm.find" = "Find Group";
+        no_results: "glyphcraftGroupForm.noResults" = "No Results";
+        alike: "glyphcraftGroupForm.alike" = "Similar shape";
+        new_with: template "glyphcraftGroupForm.newWith" = "New Group with {glyph}";
+        new_with_glyphs: count "glyphcraftGroupForm.newWithGlyphs" = "New Group with {n} Glyph" | "New Group with {n} Glyphs";
+        /// The undo step.
+        moved: "glyphcraftGroupForm.moved" = "Move to Group";
+    }
+}
 
 /// How far two sides may differ to have the same shape, in parts of the em, by the measure of `kerning.similarGlyphs`.
 pub(crate) const ALIKE: f64 = glyphcraft_engine::cmd::GROUP_DIFFERENCE;
@@ -171,10 +195,11 @@ pub(crate) fn picture(ui: &Ui, view: &View, ink: &Ink, name: &str, (rect, high):
     cell::letter(ui.painter(), look, view, ink, name, Cell { room: rect, base, scale }, look.ink);
 }
 
-/// Draws `add` from the left end of `rect` on, a room that a row of the form has taken, and takes the room it needs below it.
+/// Draws `add` from where one begins to read in `rect`, a room that a row of the form has taken, and takes the room it needs
+/// below it.
 pub(crate) fn down_from<R>(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
     let room = Rect::from_min_max(rect.min, pos2(rect.right(), ui.max_rect().bottom().max(rect.bottom())));
-    let mut child = ui.new_child(UiBuilder::new().max_rect(room).layout(Layout::top_down(egui::Align::Min)));
+    let mut child = ui.new_child(UiBuilder::new().max_rect(room).layout(way::layout(Layout::top_down(egui::Align::Min))));
     let out = add(&mut child);
     let more = child.min_rect().bottom() - rect.bottom() - ui.spacing().item_spacing.y;
     if more > 0.0 {
@@ -234,16 +259,17 @@ impl Groups {
         let all = self.all(cx);
         let all = all.of(side);
         let (view, ink) = (cx.view.clone(), cx.ink);
+        let words = Env::of(ui).words::<GroupFormWords>();
         let new = match glyphs {
-            [one] => format!("New Group with {}", view.doc.show(one)),
-            many => format!("New Group with {} Glyphs", many.len()),
+            [one] => words.new_with.fill(&[("glyph", &view.doc.show(one))]),
+            many => words.new_with_glyphs.text(many.len() as u64, &cx.app.tongue.count(many.len())),
         };
         let rows = |ui: &mut Ui, find: &str| {
             let find = find.trim();
             let (mut picked, mut high) = (None, part::FIND_HEIGHT);
             let near = glyphs.first().filter(|_| find.is_empty()).and_then(|glyph| self.nearest(cx, all, glyph, side));
             if let Some(group) = near.filter(|nth| now != Some(Some(*nth))).and_then(|nth| all.groups.get(nth)) {
-                over_list(ui, "Similar shape", "");
+                over_list(ui, words.alike.as_str(), "");
                 if group_row(ui, &view, ink, group, ("near", false)) {
                     picked = Some(Pick::Into(group.name.clone()));
                 }
@@ -255,7 +281,7 @@ impl Groups {
                 all.find(&view.doc, find).into_iter().map(Some).collect()
             };
             if seen.is_empty() {
-                empty(ui, "No Results");
+                empty(ui, words.no_results.as_str());
             }
             long_list(ui, ("groups", side == Side::Left), high, seen.len(), |ui, nth| match seen.get(nth).copied().flatten() {
                 Some(nth) => {
@@ -267,7 +293,7 @@ impl Groups {
                 }
                 None => {
                     let none = |_: &Ui, _: Rect| {};
-                    let row = Row::new("no group", "No Group").paint(LEAD, &none).on(now == Some(None)).plain();
+                    let row = Row::new("no group", words.no_group.as_str()).paint(LEAD, &none).on(now == Some(None)).plain();
                     if matches!(row.show(ui).1, Some(RowTurn::Press(_) | RowTurn::Open)) {
                         picked = Some(Pick::Out);
                     }
@@ -275,7 +301,7 @@ impl Groups {
             });
             picked
         };
-        match find_list(ui, opener, name, "Find Group", rows, Some(&new))? {
+        match find_list(ui, opener, name, words.find.as_str(), rows, Some(&new))? {
             FindPick::Row(pick) => Some(pick),
             FindPick::Foot(_) => Some(Pick::New),
         }
@@ -287,19 +313,19 @@ impl Groups {
         let groups = all.of(side);
         let now = same(glyphs.iter().map(|glyph| groups.of(glyph)));
         let group = now.flatten().and_then(|nth| groups.groups.get(nth));
-        let words = match (now, group.map(|group| group.members.len())) {
+        let words = Env::of(ui).words::<GroupFormWords>();
+        let shown = match (now, group.map(|group| group.members.len())) {
             (None, _) => MIXED.to_string(),
-            (_, None) => "No Group".to_string(),
-            (_, Some(1)) => "1 glyph".to_string(),
-            (_, Some(count)) => format!("{count} glyphs"),
+            (_, None) => words.no_group.as_str().to_string(),
+            (_, Some(count)) => words.glyphs.text(count as u64, &cx.app.tongue.count(count)),
         };
-        let name = if side == Side::Left { "Group of the left side" } else { "Group of the right side" };
+        let name = if side == Side::Left { words.of_left.as_str() } else { words.of_right.as_str() };
         let lead = group.and_then(Group::lead);
         salted(ui, ("kerning group", side == Side::Left), |ui| {
-            let opener = Button::new(&words).list(if lead.is_some() { part::SIGN } else { 0.0 }).show(ui, rect).on_hover_text(name);
+            let opener = Button::new(&shown).list(if lead.is_some() { part::SIGN } else { 0.0 }).show(ui, rect).on_hover_text(name);
             if let Some(lead) = lead {
                 let at = Rect::from_min_size(rect.min + vec2(part::INSET, 0.0), vec2(part::SIGN, rect.height()));
-                picture(ui, &cx.view, cx.ink, lead, (at, part::STRIP_GLYPH));
+                picture(ui, &cx.view, cx.ink, lead, (Way::of(rect).rect(at), part::STRIP_GLYPH));
             }
             self.choose(ui, &opener, name, cx, (glyphs, side, now))
         })
@@ -321,7 +347,8 @@ impl Groups {
         // Nearer than the next row of the form stands. The row that is taken ends a gap above what comes next.
         let next = ui.available_rect_before_wrap();
         let taken = next.top() - ui.spacing().item_spacing.y;
-        let line = Rect::from_min_max(pos2(field.left(), field.bottom() + part::XS), pos2(next.right(), taken));
+        let way = Way::of(next);
+        let line = way.rect(Rect::from_min_max(pos2(way.rect(field).left(), field.bottom() + part::XS), pos2(next.right(), taken)));
         let strip = Strip::new(("members", side == Side::Left), &names).on(held.map(|held| &**held));
         let strip = match (whole, names.len() > FEW) {
             (true, _) => strip.wrap(),
@@ -341,10 +368,11 @@ impl Groups {
     /// The section Kerning groups of `glyphs`: a field for each side, and the members of the group under it.
     pub fn section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, glyphs: &[Arc<str>]) -> Option<Went> {
         let mut went = None;
-        let icon = HeadIcon::new("groups", Icon::KernGroup, "Show Kerning Groups");
-        let pressed = Section::new("glyph.groups", "Kerning groups").icon(icon).show(ui, cx, |ui, cx| {
-            for (side, words) in [(Side::Left, "Left side"), (Side::Right, "Right side")] {
-                let rect = row(ui, words);
+        let words = Env::of(ui).words::<GroupFormWords>();
+        let icon = HeadIcon::new("groups", Icon::KernGroup, words.show_groups.as_str());
+        let pressed = Section::new("glyph.groups", words.groups.as_str()).icon(icon).show(ui, cx, |ui, cx| {
+            for (side, name) in [(Side::Left, &words.left), (Side::Right, &words.right)] {
+                let rect = row(ui, name.as_str());
                 if let Some(pick) = self.field(ui, rect, cx, glyphs, side) {
                     put(cx, glyphs, side, &pick);
                 }
@@ -385,7 +413,7 @@ pub(crate) fn draw_row<'n>(ui: &Ui, view: &View, ink: &Ink, names: impl IntoIter
 fn group_row(ui: &mut Ui, view: &View, ink: &Ink, group: &Group, (at, on): (&'static str, bool)) -> bool {
     let Some(lead) = group.lead() else { return false };
     let name = others(view, group);
-    let count = group.members.len().to_string();
+    let count = Tongue::of(ui).count(group.members.len());
     let paint = |ui: &Ui, rect: Rect| picture(ui, view, ink, lead, (rect, part::STRIP_GLYPH));
     let drawn = |ui: &Ui, room: Rect| draw_others(ui, view, ink, group, room);
     let row = Row::new((at, &group.name), &name).paint(LEAD, &paint).drawn(&drawn).quiet(&count).on(on).plain();
@@ -394,7 +422,7 @@ fn group_row(ui: &mut Ui, view: &View, ink: &Ink, group: &Group, (at, on): (&'st
 
 /// Puts `glyphs` into the group that was picked for `side`, as one undo step.
 pub(crate) fn put(cx: &mut PlaceCx<'_>, glyphs: &[Arc<str>], side: Side, pick: &Pick) {
-    if let Some(change) = groups::moved(&cx.view, group_side(side), glyphs, pick, "Move to Group") {
+    if let Some(change) = groups::moved(&cx.view, group_side(side), glyphs, pick, GroupFormWords::english().moved.as_str()) {
         change.make(cx);
     }
 }

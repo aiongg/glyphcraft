@@ -11,6 +11,8 @@ use egui::Ui;
 
 use super::ChromeWords;
 use crate::app::catalog::TOOL_PREFIX;
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::icons;
 use crate::panels::edit_bar::{self, EditBar};
 
@@ -62,7 +64,7 @@ pub fn notice(ui: &mut Ui, notice: &crate::app::open_report::DocumentNotice, sen
     let warnings = match notice.warnings {
         0 => String::new(),
         1 => words.one_warning.as_str().to_string(),
-        n => format!("{n} {}", words.warnings.as_str()),
+        n => counted(&Tongue::of(ui), &words.warnings, n),
     };
     let text = match (notice.view_only, notice.warnings) {
         (true, 0) => words.view_only.as_str().to_string(),
@@ -99,8 +101,7 @@ craft::ui::words! {
     pub struct NoticeBarWords {
         view_only: "glyphcraftNoticeBar.viewOnly" = "View only: this file's format is read but not written. Save As writes the font to a source format.";
         one_warning: "glyphcraftNoticeBar.oneWarning" = "Opening it gave one warning.";
-        /// After their number.
-        warnings: "glyphcraftNoticeBar.warnings" = "warnings came from opening it.";
+        warnings: count "glyphcraftNoticeBar.warnings" = "{n} warning came from opening it." | "{n} warnings came from opening it.";
         save_as: "glyphcraftNoticeBar.saveAs" = "Save As…";
         show: "glyphcraftNoticeBar.show" = "Show Warnings…";
         close: "glyphcraftNoticeBar.close" = "Close Notice";

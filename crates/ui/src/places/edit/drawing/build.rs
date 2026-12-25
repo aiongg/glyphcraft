@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use egui::Ui;
+use craft::ui::runtime::env::WordSet as _;
 use egui::text::{LayoutJob, TextFormat};
+use egui::{Ui, pos2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::components::compose;
 use glyphcraft_model::{Font, Glyph, Shape};
@@ -11,7 +12,9 @@ use serde_json::json;
 
 use super::DrawWords;
 use super::pane::{batch, step, wide};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
+use crate::places::kit;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts::is_drawn;
 use crate::places::tokens::{Look, font, gap, size};
@@ -93,26 +96,38 @@ fn quiet(ui: &mut Ui, text: &str) {
     let look = Look::of(ui);
     let mut job = LayoutJob::single_section(text.to_string(), TextFormat::simple(font(size::SMALL), look.quiet));
     job.wrap.max_width = ui.available_width();
-    let galley = ui.painter().layout_job(job);
+    let galley = ui.painter().layout_job(kit::text::directed(job));
+    let line = ui.available_rect_before_wrap();
     let rect = ui.allocate_space(galley.size()).1;
-    ui.painter().galley(rect.min, galley, look.quiet);
+    // Several lines are as wide as the longest of them, which ends where the room does.
+    let at = if kit::way::from_right() { line.right() - rect.width() } else { rect.left() };
+    ui.painter().galley(pos2(at, rect.top()), galley, look.quiet);
     ui.add_space(gap::XS);
+}
+
+/// What the button says that builds a letter as `recipe` says; `None` when nothing is known.
+fn label_of(recipe: &Recipe, doc: &Doc, words: &DrawWords, t: &Tongue) -> Option<String> {
+    Some(match recipe {
+        Recipe::Parts { missing, undrawn, .. } => match (missing.len(), undrawn.as_slice()) {
+            (0, _) => words.build.as_str().to_string(),
+            (1, [name]) => words.build_missing.fill(&[("name", name.as_str())]),
+            (1, _) => words.build_one.as_str().to_string(),
+            (count, _) => words.build_many.text(count as u64, &t.count(count)),
+        },
+        Recipe::Twin(twin) => words.build_from.fill(&[("name", doc.show(twin).as_str())]),
+        Recipe::Unknown => return None,
+    })
 }
 
 /// The button that builds the held letter as `recipe` says, or that nothing is known.
 pub fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &Recipe, words: &DrawWords) {
-    let label = match recipe {
-        Recipe::Parts { missing, undrawn, .. } => match (missing.len(), undrawn.as_slice()) {
-            (0, _) => words.build.as_str().to_string(),
-            (1, [name]) => words.build_missing.as_str().replace("{name}", name),
-            (count, names) => {
-                quiet(ui, &words.build_lacks.as_str().replace("{names}", &names.join(", ")));
-                if count == 1 { words.build_one.as_str().to_string() } else { words.build_many.as_str().replace("{count}", &count.to_string()) }
-            }
-        },
-        Recipe::Twin(twin) => words.build_from.as_str().replace("{name}", &cx.view.doc.show(twin)),
-        Recipe::Unknown => return quiet(ui, words.build_unknown.as_str()),
-    };
+    if let Recipe::Parts { missing, undrawn, .. } = recipe
+        && !missing.is_empty()
+        && (missing.len() > 1 || undrawn.len() != 1)
+    {
+        quiet(ui, &words.build_lacks.fill(&[("names", undrawn.join(", ").as_str())]));
+    }
+    let Some(label) = label_of(recipe, &cx.view.doc, words, &Tongue::of(ui)) else { return quiet(ui, words.build_unknown.as_str()) };
     if !wide(ui, &label) {
         return;
     }
@@ -122,9 +137,10 @@ pub fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &Recipe, words: &DrawWord
             steps.push(step("glyph.addGlyphs", json!({ "text": missing.join(" ") })));
         }
         if !undrawn.is_empty() {
-            cx.say_open(words.now_draw.as_str().replace("{names}", &undrawn.join(", ")), to_draw.clone());
+            cx.say_open(words.now_draw.fill(&[("names", undrawn.join(", ").as_str())]), to_draw.clone());
         }
     }
     steps.push(step("glyph.createCompositeAllMasters", json!({ "glyph": &*cx.glyph })));
-    cx.edit(batch(&label, steps));
+    let step_name = label_of(recipe, &cx.view.doc, &DrawWords::english(), &Tongue::default()).map(|name| craft::i18n::strip_isolates(&name));
+    cx.edit(batch(step_name.as_deref().unwrap_or(&label), steps));
 }

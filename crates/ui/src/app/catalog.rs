@@ -12,12 +12,13 @@
 //! A menu row is greyed out when its engine command's `enabled` refuses or the selection gives it nothing to act on,
 //! and an on/off switch's row shows a check mark while the switch is on (`menu_states`).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::keymap::keymap::Overrides;
 use craft::menu::{Alternate, ItemKind, MenuBar, Row};
 use craft::ui::canvas::ViewCommands;
-use craft::ui::contract::Tracked;
+use craft::ui::contract::{Revision, Tracked};
 use craft::ui::runtime::commands::{
     AppCatalog, Binding, CommandDef, CommandInput, CommandKind, CommandRef, CommandSet as _, CommandState, CommandStates, ModalRule, Scope,
 };
@@ -30,6 +31,7 @@ use serde_json::Value;
 
 use super::names;
 use super::shortcuts::ModuleKey;
+use super::tongue::Tongue;
 use crate::places::edit::shows::{IDLE_ROWS, ShowWords, menu_name};
 use crate::shell::commands::{self as shell_commands, UiCommand};
 use crate::shell::every_master;
@@ -90,6 +92,9 @@ pub enum Kind {
     Tool(&'static str),
 }
 
+/// The revision of the menu bar and the language (`Tongue::generation`).
+type MenuKey = (Revision, Option<u64>);
+
 /// The catalog the framework reads every frame, and the menu bar.
 pub struct Catalog {
     /// `None` when the definitions were refused (two with one id); the message is in `error`.
@@ -105,6 +110,8 @@ pub struct Catalog {
     shortcuts_at: Option<u64>,
     /// The menu bar with each row's enabled state. Its revision moves only when a rebuild changes it.
     pub menu: Tracked<MenuBar>,
+    /// [`Self::menu`] as the window draws it, in another language than English, and what it was made for.
+    drawn: Option<(MenuKey, Tracked<MenuBar>)>,
     /// Why the catalog could not be built.
     pub error: Option<String>,
     generation: u64,
@@ -158,6 +165,7 @@ impl Catalog {
             module_keys: Vec::new(),
             shortcuts_at: None,
             menu: Tracked::new(menu(|_| true, &MenuStates { dialogs: &dialogs, ..MenuStates::default() }, &[], &[], &[], &[])),
+            drawn: None,
             error,
             generation,
             font_view: false,
@@ -184,6 +192,28 @@ impl Catalog {
     /// The commands of this frame: the catalog and each command's state.
     pub fn input(&self) -> CommandInput {
         self.input.clone()
+    }
+
+    /// Has the menus ready in the language of `t` before they are drawn ([`Self::drawn_menu`]).
+    pub fn speak(&mut self, t: &Tongue) {
+        if t.is_english() {
+            self.drawn = None;
+            return;
+        }
+        let key = (self.menu.revision(), t.generation());
+        if self.drawn.as_ref().is_some_and(|(of, _)| *of == key) {
+            return;
+        }
+        // The Script menu has the folders of the macros.
+        let scripts = self.dynamic.iter().filter(|row| row.path.first().is_some_and(|menu| menu == "Script"));
+        let folders: HashSet<&str> = scripts.flat_map(|row| row.path.iter().skip(1)).map(String::as_str).collect();
+        let bar = super::menu_drawn::in_language(&self.menu, t, &folders, self.master.as_deref());
+        self.drawn = Some((key, Tracked::new(bar)));
+    }
+
+    /// The menu bar as the window and the Mac draw it. [`Self::menu`] is in English, for whoever asks for names.
+    pub fn drawn_menu(&self) -> &Tracked<MenuBar> {
+        self.drawn.as_ref().map_or(&self.menu, |(_, bar)| bar)
     }
 
     /// Asks every engine command's `enabled` rule again; called when the engine moved.
@@ -403,7 +433,8 @@ impl Catalog {
 
     fn rebuild_menu(&mut self) {
         let enabled = &self.enabled;
-        let extra: Vec<Row> = self.dynamic.iter().chain(&self.documents).cloned().collect();
+        let extra: Vec<Row> = self.dynamic.iter().chain(&self.documents).cloned().map(own_name).collect();
+        let recent: Vec<Row> = self.recent.iter().cloned().map(own_name).collect();
         let states = MenuStates {
             checks: &self.checks,
             greyed: &self.greyed,
@@ -413,7 +444,7 @@ impl Catalog {
             own_select_all: self.custom.iter().any(|(id, _)| id == SELECT_ALL),
             master: self.master.as_deref(),
         };
-        let rebuilt = menu(|at| enabled.get(at).copied().unwrap_or(true), &states, &self.lists, &self.recent, &self.panels, &extra);
+        let rebuilt = menu(|at| enabled.get(at).copied().unwrap_or(true), &states, &self.lists, &recent, &self.panels, &extra);
         if *self.menu != rebuilt {
             *self.menu = rebuilt;
         }
@@ -423,6 +454,20 @@ impl Catalog {
     pub fn generation(&self) -> u64 {
         self.generation
     }
+}
+
+/// `row`; where its label is the name of a macro, a font or a file, it is the same in every language, which the English name
+/// beside it says (`menu_drawn::in_language`).
+pub fn own_name(mut row: Row) -> Row {
+    let id = row.command.id.as_str();
+    // A row that stands for an empty list has no parameters; `clear` empties the recent files.
+    let ours = row.command.params.is_null()
+        || row.command.params.get("clear").is_some()
+        || [super::menus_dynamic::SHOW_REPORTER, crate::shell::font_view::SET_STRIKE].contains(&id);
+    if !ours {
+        row.english = Some(row.label.clone());
+    }
+    row
 }
 
 /// What the command `id` is.
@@ -686,7 +731,7 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
     }
     for row in lists {
         if let Some((id, menu)) = super::menu_lists::listed(&row.command.id) {
-            listed.push((id, menu, row.clone()));
+            listed.push((id, menu, if super::menu_lists::names_its_own(id) { own_name(row.clone()) } else { row.clone() }));
         }
     }
     let mut panels = panels.to_vec();

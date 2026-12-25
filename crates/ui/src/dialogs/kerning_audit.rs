@@ -23,7 +23,7 @@ use craft::ui::list::ListRow;
 use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::pickers::Select;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::{Env, WordSet as _};
+use craft::ui::runtime::env::Env;
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::table::Table;
 use craft::ui::text::NumberField;
@@ -31,6 +31,9 @@ use egui::{Ui, Vec2, vec2};
 use serde_json::{Value, json};
 
 use super::windows;
+use crate::app::notices::counted;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::kerning_window::format_value;
 use crate::panels::widgets::row_field;
@@ -51,11 +54,11 @@ craft::ui::words! {
         close: "glyphcraftKerningAudit.close" = "Close";
         findings: "glyphcraftKerningAudit.findings" = "Glyph pairs closer than the threshold";
         none_found: "glyphcraftKerningAudit.noneFound" = "No glyph pair comes closer than the threshold.";
-        found: "glyphcraftKerningAudit.found" = "glyph pairs closer than the threshold";
-        measured: "glyphcraftKerningAudit.measured" = "measured";
-        skipped: "glyphcraftKerningAudit.skipped" = "skipped";
-        listed: "glyphcraftKerningAudit.listed" = "listed";
-        added: "glyphcraftKerningAudit.added" = "exceptions added";
+        found: count "glyphcraftKerningAudit.found" = "{n} glyph pairs closer than the threshold" | "{n} glyph pairs closer than the threshold";
+        measured: count "glyphcraftKerningAudit.measured" = "{n} measured" | "{n} measured";
+        skipped: count "glyphcraftKerningAudit.skipped" = "{n} skipped" | "{n} skipped";
+        listed: count "glyphcraftKerningAudit.listed" = "{n} listed" | "{n} listed";
+        added: count "glyphcraftKerningAudit.added" = "{n} exceptions added" | "{n} exceptions added";
         master: "glyphcraftKerningAudit.master" = "Master";
         left: "glyphcraftKerningAudit.left" = "Left";
         right: "glyphcraftKerningAudit.right" = "Right";
@@ -69,9 +72,10 @@ craft::ui::words! {
         match_message: "glyphcraftKerningAudit.matchMessage" = "Give every master the same kerning pairs, so kerning interpolates. The kerning between any two glyphs stays the same.";
         do_match: "glyphcraftKerningAudit.match" = "Match";
         matched: "glyphcraftKerningAudit.matched" = "Kerning matched across masters";
-        filled: "glyphcraftKerningAudit.filled" = "pairs filled";
-        exceptions: "glyphcraftKerningAudit.exceptions" = "exceptions added";
-        pairs_before_after: "glyphcraftKerningAudit.pairsBeforeAfter" = "pairs before → after";
+        filled: count "glyphcraftKerningAudit.filled" = "{n} pairs filled" | "{n} pairs filled";
+        exceptions: count "glyphcraftKerningAudit.exceptions" = "{n} exceptions added" | "{n} exceptions added";
+        /// How many kerning pairs a master had, and has now.
+        pairs_before_after: template "glyphcraftKerningAudit.pairsBeforeAfter" = "{master}: {before} → {after} (pairs before → after)";
         details: "glyphcraftKerningAudit.details" = "Masters";
     }
 }
@@ -127,18 +131,17 @@ impl AuditDialog {
     }
 
     /// The line over the list.
-    pub fn summary(&self, words: &KerningAuditWords) -> String {
+    pub fn summary(&self, words: &KerningAuditWords, t: &Tongue) -> String {
         let r = &self.report;
-        let mut line =
-            format!("{} {} · {} {} · {} {}", r.found, words.found.as_str(), r.measured, words.measured.as_str(), r.skipped, words.skipped.as_str());
+        let mut parts = vec![counted(t, &words.found, r.found), counted(t, &words.measured, r.measured), counted(t, &words.skipped, r.skipped)];
         if r.found > r.findings.len() {
-            line.push_str(&format!(" · {} {}", r.findings.len(), words.listed.as_str()));
+            parts.push(counted(t, &words.listed, r.findings.len()));
         }
         if r.fixed {
             let added = r.findings.iter().filter(|f| f.fix.is_some()).count();
-            line = format!("{added} {} · {line}", words.added.as_str());
+            parts.insert(0, counted(t, &words.added, added));
         }
-        line
+        parts.join(" · ")
     }
 }
 
@@ -155,7 +158,7 @@ impl StackDialog for AuditDialog {
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
         let words = Env::of(ui).words::<KerningAuditWords>();
-        let summary = self.summary(&words);
+        let summary = self.summary(&words, &Tongue::of(ui));
         let can_fix = !self.report.findings.is_empty() && !self.report.fixed;
         let audit = FooterButton::new(words.audit.clone(), DialogRole::Other);
         let directions = [Entry::new("ltr".to_string(), words.ltr.clone()), Entry::new("rtl".to_string(), words.rtl.clone())];
@@ -269,13 +272,20 @@ impl StackDialog for MatchDialog {
     }
 }
 
-/// The notice after Match Kerning ran.
-pub fn match_notice(summary: &MatchSummary) -> (String, String) {
-    let words = KerningAuditWords::english();
-    let message = format!("{} {} · {} {}", summary.filled, words.filled.as_str(), summary.exceptions, words.exceptions.as_str());
-    let mut lines: Vec<String> =
-        summary.masters.iter().map(|m| format!("{}: {} → {} ({})", m.name, m.before, m.after, words.pairs_before_after.as_str())).collect();
-    lines.extend(summary.skipped.iter().cloned());
+/// The notice after Match Kerning ran, in the language of `t`.
+pub fn match_notice(summary: &MatchSummary, t: &Tongue) -> (String, String) {
+    let words = t.words::<KerningAuditWords>();
+    let message = format!("{} · {}", counted(t, &words.filled, summary.filled), counted(t, &words.exceptions, summary.exceptions));
+    let mut lines: Vec<String> = summary
+        .masters
+        .iter()
+        .map(|m| words.pairs_before_after.fill(&[("master", &m.name), ("before", &t.count(m.before)), ("after", &t.count(m.after))]))
+        .collect();
+    lines.extend(summary.skipped.iter().map(|line| match line.split_once(": ") {
+        // The name of a master, and why it was left alone.
+        Some((master, why)) => format!("{master}: {}", plain_text::refusal(t, why, None)),
+        None => t.message(line).into_owned(),
+    }));
     (message, lines.join("\n"))
 }
 
@@ -311,8 +321,8 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(matching) = app.view.kerning.matching.take() {
         match &matching.summary {
             Some(summary) => {
-                let words = KerningAuditWords::english();
-                let (message, details) = match_notice(summary);
+                let words = app.tongue.words::<KerningAuditWords>();
+                let (message, details) = match_notice(summary, &app.tongue);
                 host.open(HostedAlert::new(Alert::new(words.matched.clone(), message).details(words.details.clone(), details)));
             }
             None if host.get_mut::<MatchDialog>().is_none() => {

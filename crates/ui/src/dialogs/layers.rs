@@ -20,8 +20,9 @@ use glyphcraft_engine::interp::labels::{brace_label, bracket_label};
 use glyphcraft_engine::model::{Font, Glyph};
 use serde_json::{Map, Value, json};
 
-use super::fields::{Custom, Field, Kind, MAX_CHOICES, Needed};
+use super::fields::{Custom, Field, Kind, MAX_CHOICES, Names, Needed};
 use super::spec::{After, DialogSpec, Fields, Shaped};
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::places::kit::panel::{Choice, List};
 use crate::places::tokens::part;
@@ -82,7 +83,7 @@ const LIST: Custom = Custom { name: "choice", check: check_list, row: Some(list_
 fn choice(key: &str, label: &str, choices: Vec<(String, String)>, default: &str, doc: &str) -> Field {
     let (choices, labels): (Vec<String>, Vec<String>) = choices.into_iter().take(MAX_CHOICES).unzip();
     let default = if choices.iter().any(|c| c == default) { default.to_string() } else { choices.first().cloned().unwrap_or_default() };
-    Field::custom(key, label, LIST, json!({ "choices": choices, "labels": labels }), json!(default), doc)
+    Field::custom(key, label, LIST, json!({ "choices": choices, "labels": labels }), json!(default), doc).with_names(Names::CHOICES)
 }
 
 /// The words of a [`LIST`] field, each with its label.
@@ -101,8 +102,10 @@ fn check_list(field: &Field, value: &Value) -> Result<Value, String> {
 }
 
 fn list_row(ui: &mut Ui, fields: &mut DialogFields, _: &mut CustomContext, field: &Field) -> Response {
-    let words = Env::of(ui).words::<LayerListWords>();
-    let choices: Vec<Choice<&str>> = listed(field).into_iter().map(|(word, label)| Choice::new(word, label)).collect();
+    let (words, t) = (Env::of(ui).words::<LayerListWords>(), Tongue::of(ui));
+    let choices: Vec<Choice<&str>> =
+        listed(field).into_iter().map(|(word, label)| Choice::new(word, &*field.shown_choice(&t, word, label))).collect();
+    let name = field.shown_label(&t);
     let now = match fields.get(&field.key) {
         Some(FieldValue::Json(value)) => value.as_str().map(str::to_string),
         _ => None,
@@ -110,7 +113,7 @@ fn list_row(ui: &mut Ui, fields: &mut DialogFields, _: &mut CustomContext, field
     let now = now.as_deref();
     let shown = ui.push_id(&field.key, |ui| {
         let rect = ui.allocate_space(vec2(LIST_WIDTH, part::field())).1;
-        List::new(&field.label, now.as_ref(), &choices).find(words.find.as_str()).show(ui, rect)
+        List::new(&name, now.as_ref(), &choices).find(words.find.as_str()).show(ui, rect)
     });
     if let Some(word) = shown.inner {
         fields.set(field.key.clone(), FieldValue::Json(json!(word)));
@@ -132,7 +135,8 @@ fn source_fields(session: &Session) -> Vec<Field> {
             sources,
             THIS_FONT,
             "Where the outlines come from: this font (a copy of the current outlines), a font file or another open document",
-        ),
+        )
+        .with_names(Names::but(|word| word == THIS_FONT || word == FILE)),
         Field::open_file("file", "File", &["glyphcraft", "glyphs", "otf", "ttf"], "The font file, when Source is The File Below")
             .needed(Needed::While { key: "source", is: FILE }),
     ]
@@ -192,6 +196,7 @@ fn master_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<
         .map(|pair| {
             let key = format!("{MASTER_KEY}{}", pair.master);
             choice(&key, &pair.name, sources.clone(), &pair.from, "The source master this master's backgrounds are copied from")
+                .with_names(Names { label: true, ..Names::CHOICES })
         })
         .collect();
     if fields.is_empty() { Err("every master has a source master of its name".into()) } else { Ok(fields) }

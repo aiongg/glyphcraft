@@ -42,8 +42,8 @@ const USAGE: &str = "\
 GlyphCraft, the font editor
 
 USAGE:
-  glyphcraft [FILE | URL] [--safe-mode] [--new-window] [--control PORT [--automation-read-root DIR]
-            [--automation-write-root DIR]]
+  glyphcraft [FILE | URL] [--safe-mode] [--new-window] [--language-file CODE=FILE]
+            [--control PORT [--automation-read-root DIR] [--automation-write-root DIR]]
 
   FILE             a font file to open (default: the Start Window, or a new font when the
                    Start Window is turned off)
@@ -53,6 +53,9 @@ USAGE:
                    window opens); Help › Load Extensions turns them on for the session
   --new-window     open the window with places (Start, Glyphs, Edit …) instead of the one with
                    panels; Settings › Appearance has the same choice for every start
+  --language-file CODE=FILE
+                   a translation of the interface to try out, such as de=glyphcraft.tsv; Settings ›
+                   General lists its language. Can be given more than once
   --control PORT   listen on 127.0.0.1:PORT for the JSON control protocol (no authentication:
                    enable it only while you use it)
   --automation-read-root DIR, --automation-write-root DIR
@@ -123,6 +126,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<glyphcraft_u
     let mut port = None;
     let mut safe_mode = false;
     let mut new_window = false;
+    let mut languages = Vec::new();
     let mut launch = None;
     while let Some(arg) = args.next() {
         // The roots also come as `--flag=DIR`.
@@ -138,6 +142,11 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<glyphcraft_u
                 return Err(format!("{flag} is given twice: it takes one folder"));
             }
             *slot = Some(dir.into());
+            continue;
+        }
+        if flag == "--language-file" {
+            let value = inline.or_else(|| args.next()).ok_or("--language-file needs CODE=FILE")?;
+            languages.push(glyphcraft_ui::app::tongue::Extra::read(&value).map_err(|e| format!("--language-file: {e}"))?);
             continue;
         }
         match arg.as_str() {
@@ -162,7 +171,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<glyphcraft_u
         Some(port) => control(port, read_root.as_deref(), write_root.as_deref())?,
         None => (None, None),
     };
-    Ok(Some(desktop(glyphcraft_ui::Options { control, roots, safe_mode, new_window, launch, ..Default::default() })))
+    Ok(Some(desktop(glyphcraft_ui::Options { control, roots, safe_mode, new_window, languages, launch, ..Default::default() })))
 }
 
 /// What a command-line argument that is no option opens: a `glyphcraft:` URL, else a font file. An unknown option is

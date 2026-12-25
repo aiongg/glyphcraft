@@ -4,7 +4,7 @@
 use std::cell::Cell;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::color::Rgba;
 use serde_json::json;
@@ -15,7 +15,7 @@ use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::canvas::color::swatch;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, Choice, HeadIcon, List, MenuRow, Row, RowTurn, Section, Segment, Turn, follow};
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::tokens::{Look, font, part};
 use crate::places::used::{self, Thing};
 
@@ -28,7 +28,7 @@ craft::ui::words! {
         palette: "glyphcraftEditPalettes.palette" = "Palette";
         new_palette: "glyphcraftEditPalettes.newPalette" = "New Palette";
         /// A palette without a name of its own.
-        numbered: "glyphcraftEditPalettes.numbered" = "Palette {number}";
+        numbered: template "glyphcraftEditPalettes.numbered" = "Palette {number}";
         any: "glyphcraftEditPalettes.any" = "Any";
         light: "glyphcraftEditPalettes.light" = "Light";
         dark: "glyphcraftEditPalettes.dark" = "Dark";
@@ -167,7 +167,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
             Act::On(row) => state.on = Some(row),
             Act::Color(row, turn) => {
                 let set = |color: Rgba| scheme.params(json!({ "palette": shown, "index": row, "color": color.hex() }));
-                follow(cx, words.edit_color.as_str(), turn, |color| CommandRef::with_params("colorPalette.setColor", set(color)));
+                follow(cx, PalettesWords::english().edit_color.as_str(), turn, |color| CommandRef::with_params("colorPalette.setColor", set(color)));
             }
         }
     }
@@ -194,7 +194,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
 /// The name of the palette `nth`.
 fn name_of(scheme: &Scheme, nth: usize, words: &PalettesWords) -> String {
     let own = scheme.info.get(nth).and_then(|info| info.name.clone());
-    own.unwrap_or_else(|| words.numbered.as_str().replace("{number}", &(nth + 1).to_string()))
+    own.unwrap_or_else(|| words.numbered.fill(&[("number", (nth + 1).to_string().as_str())]))
 }
 
 /// The palette that shows, or the field for its new name, and the backgrounds it is for.
@@ -271,7 +271,8 @@ fn color_row(
     let place = Cell::new(Rect::NOTHING);
     let paint = |ui: &Ui, rect: Rect| {
         place.set(rect);
-        kit::say(ui, rect.left_center(), Align2::LEFT_CENTER, &nth.to_string(), font(part::TEXT), look.quiet);
+        let way = Way::of(rect);
+        kit::say(ui, way.pos(rect.left_center()), way.anchor(Align2::LEFT_CENTER), &nth.to_string(), font(part::TEXT), look.quiet);
     };
     let row = Row::new(("palettes.color", nth), &name).quiet(&code).on(on == Some(nth)).paint(number + part::S + part::SWATCH, &paint);
     let turn = row.show(ui).1;
@@ -285,7 +286,7 @@ fn color_row(
         *open = Some(nth);
     }
     let at = place.get();
-    let at = Rect::from_min_max(pos2(at.right() - part::SWATCH, at.top()), at.max);
+    let at = Way::of(at).rect(Rect::from_min_max(pos2(at.right() - part::SWATCH, at.top()), at.max));
     let shade = swatch::shade(color);
     let button = panel::salted(ui, ("palettes.swatch", nth), |ui| panel::swatch(ui, at, words.edit_color.as_str(), shade, false));
     if button.clicked() {

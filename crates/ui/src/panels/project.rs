@@ -61,7 +61,7 @@ craft::ui::words! {
     pub struct ProjectWords {
         none: "glyphcraftProject.none" = "No project is open. File › New Project creates one.";
         project: "glyphcraftProject.project" = "Project";
-        edited: "glyphcraftProject.edited" = "(edited)";
+        edited: template "glyphcraftProject.edited" = "{title} (edited)";
         font: "glyphcraftProject.font" = "Font";
         no_font: "glyphcraftProject.noFont" = "No font linked";
         choose: "glyphcraftProject.choose" = "Choose…";
@@ -121,7 +121,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
                 }
             });
         }
-        let title = if p.modified { format!("{} {}", p.title, words.edited.as_str()) } else { p.title.clone() };
+        let title = if p.modified { words.edited.fill(&[("title", p.title.as_str())]) } else { p.title.clone() };
         Text::new(title).show(ui);
         font_row(ui, p, &words, sent);
         Row::new().show(ui, |ui, _| {

@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Key, Ui};
 use glyphcraft_spacing::kerning::Direction;
 use serde_json::{Value, json};
@@ -14,7 +14,8 @@ use super::super::tool::Tool;
 use super::pairs::Which;
 use super::reading;
 use super::values::{self, Held, Pair};
-use super::{Kern, KernToolWords, fill, locked, tell_between, typed_by};
+use super::{Kern, KernToolWords, fill, locked, step_name, tell_between, typed_by};
+use crate::app::plain_text;
 use crate::places::edit::frame::panels::PAIRS;
 use crate::places::shared::store::{View, WeightKey};
 use crate::places::{PlaceCx, Press};
@@ -58,8 +59,8 @@ fn read(text: &str) -> Option<Typed> {
     number(text.strip_prefix('=').unwrap_or(&text)).map(Typed::To)
 }
 
-pub(super) fn label(count: usize, words: &KernToolWords) -> String {
-    fill(words.kern_many.as_str(), "count", &count.to_string())
+pub(super) fn label(count: usize) -> String {
+    step_name(KernToolWords::english().kern_many.as_str(), "count", &count.to_string())
 }
 
 impl Kern {
@@ -74,7 +75,7 @@ impl Kern {
 
     /// The second letters of `rows` go `by` units to the right.
     fn move_many(&mut self, by: f64, rows: &Rc<Vec<Pair>>, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        let label = label(rows.len(), words);
+        let label = label(rows.len());
         if !self.many.as_ref().is_some_and(|m| Rc::ptr_eq(&m.rows, rows) && m.weight == cx.view.key()) {
             self.finish(cx);
             let held = values::hold_all(&cx.view, rows);
@@ -116,7 +117,7 @@ impl Kern {
         let held = values::hold_all(&cx.view, rows);
         // What has the value already stays as it is: a pair without kerning gets none of 0.
         let other = held.iter().filter(|h| (to(h) - h.value()).abs() > 1e-6);
-        if let Some(command) = values::set_all(other, &label(rows.len(), words), to) {
+        if let Some(command) = values::set_all(other, &label(rows.len()), to) {
             tell_between(&cx.view.clone(), cx, words);
             cx.edit(command);
         }
@@ -138,7 +139,7 @@ impl Kern {
             if !everywhere {
                 tell_between(&cx.view.clone(), cx, words);
             }
-            cx.edit(values::batch(words.delete.as_str(), steps));
+            cx.edit(values::batch(KernToolWords::english().delete.as_str(), steps));
         }
     }
 
@@ -158,9 +159,10 @@ impl Kern {
         match copied.map(|out| out.get("text").and_then(Value::as_str).map(str::to_string)) {
             Ok(text) => {
                 cx.old_window().clipboard.out = text;
-                cx.say(fill(words.copied.as_str(), "count", &count.to_string()));
+                let count = cx.app.tongue.count(count);
+                cx.say(fill(words.copied.as_str(), "count", &count));
             }
-            Err(why) => cx.say(why),
+            Err(why) => cx.say(plain_text::refusal(&cx.app.tongue, &why, Some(&cx.view.doc.font))),
         }
     }
 

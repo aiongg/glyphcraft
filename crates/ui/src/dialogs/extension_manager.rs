@@ -27,6 +27,8 @@ use serde_json::json;
 
 use super::extension_indexes;
 use super::windows;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::extension_downloads;
 use crate::shell::extension_manager::{self, KINDS, MAX_QUERY_CHARS, ManagerEntry, ManagerView, STATES, Tab};
@@ -40,10 +42,10 @@ craft::ui::words! {
         indexes_tab: "glyphcraftExtensionManager.indexesTab" = "Indexes";
         preview: "glyphcraftExtensionManager.preview" = "Preview";
         preview_tip: "glyphcraftExtensionManager.previewTip" = "Show the extension's screenshot";
-        preview_of: "glyphcraftExtensionManager.previewOf" = "Screenshot of";
+        preview_of: template "glyphcraftExtensionManager.previewOf" = "Screenshot of {name}";
         close_preview: "glyphcraftExtensionManager.closePreview" = "Close Preview";
         downloading: "glyphcraftExtensionManager.downloading" = "Downloading…";
-        bytes: "glyphcraftExtensionManager.bytes" = "bytes";
+        bytes: count "glyphcraftExtensionManager.bytes" = "{n} bytes" | "{n} bytes";
         install_state: "glyphcraftExtensionManager.installState" = "Show";
         all: "glyphcraftExtensionManager.all" = "All";
         installed: "glyphcraftExtensionManager.installed" = "Installed";
@@ -63,7 +65,8 @@ craft::ui::words! {
         on: "glyphcraftExtensionManager.on" = "On";
         off: "glyphcraftExtensionManager.off" = "Off";
         new_module: "glyphcraftExtensionManager.newModule" = "New, off";
-        update_to: "glyphcraftExtensionManager.updateTo" = "Update offered, installed:";
+        /// `{version}`: the one that is installed.
+        update_to: template "glyphcraftExtensionManager.updateTo" = "Update offered, installed: {version}";
         none: "glyphcraftExtensionManager.none" = "No extension matches. Install a module or macro from a file, or add an extension index.";
         website: "glyphcraftExtensionManager.website" = "Website";
         website_tip: "glyphcraftExtensionManager.websiteTip" = "Open the extension's website in the browser";
@@ -191,6 +194,7 @@ impl ManagerDialog {
 
     /// The list of extensions; a click selects one row.
     fn list(&mut self, ui: &mut Ui, words: &ManagerWords) {
+        let t = Tongue::of(ui);
         let entries: &[ManagerEntry] = &self.view.entries;
         let at = self.selected.as_ref().and_then(|id| entries.iter().position(|e| e.id == *id));
         let mut selection = Selection::new(at.into_iter().collect(), at, at);
@@ -213,10 +217,10 @@ impl ManagerDialog {
                 let title = if e.title.is_empty() { e.id.clone() } else { e.title.clone() };
                 ListRow::new(title)
                     .cells(icx.cells())
-                    .cell(KIND, e.kind.clone())
+                    .cell(KIND, t.name(&e.kind).into_owned())
                     .cell(VERSION, e.version.clone())
                     .cell(STATUS, status(e, words))
-                    .cell(PROBLEM, e.error.clone().unwrap_or_default())
+                    .cell(PROBLEM, e.error.as_ref().map(|error| t.message(error).into_owned()).unwrap_or_default())
             });
         let picked = selection.items.first().and_then(|at| entries.get(*at)).map(|e| e.id.clone());
         if picked.is_some() || selection.items.is_empty() {
@@ -226,6 +230,7 @@ impl ManagerDialog {
 
     /// The selected row's description and its buttons.
     fn actions(&mut self, ui: &mut Ui, words: &ManagerWords) {
+        let t = Tongue::of(ui);
         let Some(entry) = self.selected.as_ref().and_then(|id| self.view.entries.iter().find(|e| e.id == *id)).cloned() else {
             Text::new(words.select_hint.clone()).shade(Shade::Muted).show(ui);
             return;
@@ -237,12 +242,13 @@ impl ManagerDialog {
             Text::new(entry.description.clone()).show(ui);
         }
         if let Some(size) = entry.size {
+            let size_shown = usize::try_from(size).map_or_else(|_| size.to_string(), |n| t.count(n));
             let sha: String = entry.sha256.chars().take(SHORT_SHA).collect();
-            let line = format!("{} · {size} {} · SHA-256 {sha}…", entry.id, words.bytes.as_str());
+            let line = format!("{} · {} · SHA-256 {sha}…", entry.id, words.bytes.text(size, &size_shown));
             Text::new(line).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
         }
         if let Some(error) = &entry.error {
-            Text::new(error.clone()).show(ui);
+            Text::new(plain_text::refusal(&t, error, None)).show(ui);
         }
         let id = entry.id.clone();
         Row::new().show(ui, |ui, _| {
@@ -288,15 +294,17 @@ impl ManagerDialog {
 
     /// The screenshot under the list, while one is shown.
     fn preview(&mut self, ui: &mut Ui, words: &ManagerWords) {
+        let t = Tongue::of(ui);
         let Some(shot) = self.view.preview.clone() else { return };
-        Text::new(format!("{} {}", words.preview_of.as_str(), shot.id)).role(TypeRole::Heading).show(ui);
+        let name = words.preview_of.fill(&[("name", &shot.id)]);
+        Text::new(name.clone()).role(TypeRole::Heading).show(ui);
         match (&shot.image, &shot.error) {
             (_, Some(error)) => {
-                Text::new(error.clone()).show(ui);
+                Text::new(plain_text::refusal(&t, error, None)).show(ui);
             }
             (Some(image), None) => {
                 let make = || (**image).clone();
-                Picture::new(words.preview_of.clone(), PREVIEW_KEY ^ shot.key, make)
+                Picture::new(Label::from(name), PREVIEW_KEY ^ shot.key, make)
                     .aspect(ThumbAspect::new(4, 3))
                     .extent(PictureSize::Thumb(ThumbSize::Large))
                     .show(ui);
@@ -311,6 +319,7 @@ impl ManagerDialog {
     }
 
     fn body(&mut self, ui: &mut Ui, words: &ManagerWords) {
+        let t = Tongue::of(ui);
         let tabs = [Entry::new(0, words.extensions_tab.clone()), Entry::new(1, words.indexes_tab.clone())];
         let shown = self.tab;
         Segmented::new(words.tabs.clone(), Bind::bound(&mut self.tab), &tabs).show(ui);
@@ -334,14 +343,14 @@ impl ManagerDialog {
         if !self.view.failures.is_empty() {
             Text::new(words.failed.clone()).show(ui);
             for (file, reason) in &self.view.failures {
-                Text::new(format!("{file}: {reason}")).shade(Shade::Muted).show(ui);
+                Text::new(format!("{file}: {}", t.message(reason))).shade(Shade::Muted).show(ui);
             }
         }
         if let Some(note) = &self.view.note {
-            Text::new(note.clone()).show(ui);
+            Text::new(t.message(note).into_owned()).show(ui);
         }
         if let Some(problem) = &self.view.problem {
-            Text::new(problem.clone()).show(ui);
+            Text::new(plain_text::refusal(&t, problem, None)).show(ui);
         }
     }
 }
@@ -356,7 +365,7 @@ fn status(e: &ManagerEntry, words: &ManagerWords) -> Label {
     }
     if e.update {
         let installed = e.installed_version.clone().unwrap_or_default();
-        return Label::from(format!("{} {installed}", words.update_to.as_str()));
+        return Label::from(words.update_to.fill(&[("version", &installed)]));
     }
     match e.enabled {
         Some(true) => words.on.clone(),

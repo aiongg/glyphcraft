@@ -39,6 +39,8 @@ use serde_json::{Value, json};
 use super::{baseline, scale_for, stroke_glyph};
 use crate::app::Msg;
 use crate::app::models::kerning_tools::GroupsEditorModel;
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::icons;
 use crate::panels::font_view::cells;
 use crate::shell::kerning_tools::{EditorSide, GroupsView, MAX_DIFFERENCE};
@@ -55,7 +57,8 @@ craft::ui::words! {
         stacked: "glyphcraftGroupsEditor.stacked" = "Stacked";
         groups: "glyphcraftGroupsEditor.groups" = "Kerning Groups";
         no_groups: "glyphcraftGroupsEditor.noGroups" = "No groups on this side";
-        new_tag: "glyphcraftGroupsEditor.newTag" = "new";
+        /// A group without members yet.
+        new_tag: template "glyphcraftGroupsEditor.newTag" = "{group} (new)";
         new_group: "glyphcraftGroupsEditor.newGroup" = "New Group";
         clear: "glyphcraftGroupsEditor.clear" = "Clear Group";
         clear_tip: "glyphcraftGroupsEditor.clearTip" = "Take every member out of this group";
@@ -68,7 +71,10 @@ craft::ui::words! {
         propose: "glyphcraftGroupsEditor.propose" = "Propose Groups";
         propose_tip: "glyphcraftGroupsEditor.proposeTip" = "Group glyphs whose side profiles match, for review";
         proposed: "glyphcraftGroupsEditor.proposed" = "Proposed Groups";
-        skipped: "glyphcraftGroupsEditor.skipped" = "skipped";
+        /// A proposed group of the left or the right side.
+        proposed_left: template "glyphcraftGroupsEditor.proposedLeft" = "left {name}: {glyphs}";
+        proposed_right: template "glyphcraftGroupsEditor.proposedRight" = "right {name}: {glyphs}";
+        skipped: count "glyphcraftGroupsEditor.skipped" = "{n} skipped" | "{n} skipped";
         apply: "glyphcraftGroupsEditor.apply" = "Apply";
         discard: "glyphcraftGroupsEditor.discard" = "Discard";
         glyphs: "glyphcraftGroupsEditor.glyphs" = "Glyphs (drag onto the members)";
@@ -145,7 +151,7 @@ fn group_list(ui: &mut Ui, words: &GroupsEditorWords, model: &GroupsEditorModel,
     // The current group comes last when it has no member yet.
     let mut rows: Vec<(String, String)> = model.groups.iter().map(|g| (g.name.clone(), group_text(&g.name, g.count))).collect();
     if let Some(g) = model.group.as_ref().filter(|_| model.is_new) {
-        rows.push((g.clone(), format!("{g} ({})", words.new_tag.as_str())));
+        rows.push((g.clone(), words.new_tag.fill(&[("group", g.as_str())])));
     }
     let before = model.group.clone().map_or_else(Selection::default, Selection::single);
     let mut after = before.clone();
@@ -280,11 +286,17 @@ fn proposal(ui: &mut Ui, words: &GroupsEditorWords, model: &GroupsEditorModel, s
         return;
     };
     Text::new(words.proposed.clone()).show(ui);
-    let lines: Vec<String> = groups.iter().map(|g| format!("{} {}: {}", g.side, g.name, g.glyphs.join(" "))).collect();
+    let lines: Vec<String> = groups
+        .iter()
+        .map(|g| {
+            let line = if g.side == EditorSide::Right.name() { &words.proposed_right } else { &words.proposed_left };
+            line.fill(&[("name", g.name.as_str()), ("glyphs", g.glyphs.join(" ").as_str())])
+        })
+        .collect();
     let source = keyed(&lines, |line| line.clone()).with_text(|line| Cow::Borrowed(line.as_str()));
     let _ = List::<String>::new(words.proposed.clone()).show_items(ui, &source, &mut |line, _| ListRow::new(line.clone()));
     if model.skipped > 0 {
-        Text::new(format!("{} {}", model.skipped, words.skipped.as_str())).shade(Shade::Muted).show(ui);
+        Text::new(counted(&Tongue::of(ui), &words.skipped, model.skipped)).shade(Shade::Muted).show(ui);
     }
     let _ = Row::new().fill_width().show(ui, |ui, _| {
         if Button::new(words.apply.clone()).show(ui).clicked() {

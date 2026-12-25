@@ -14,7 +14,8 @@ use glyphcraft_model::Font;
 use serde_json::Value;
 
 use super::ChecksWords;
-use crate::app::GlyphCraftApp;
+use crate::app::tongue::Tongue;
+use crate::app::{GlyphCraftApp, notices};
 use crate::places::release::work::{Desk, Progress, Running};
 
 /// The replies to the calls, and the font after them.
@@ -99,12 +100,14 @@ impl Repairs {
         let made = self.first(app)?;
         let mut repair = self.queue.remove(0);
         ui.ctx().request_repaint();
+        let t = Tongue::of(ui);
+        let said = |why: String| notices::why(&t, None, &why);
         let why = match made {
             Ok((replies, font)) => match nothing_done(&replies.iter().collect::<Vec<&Value>>(), &words) {
-                None => self.put(app, &mut repair, font).err(),
+                None => self.put(app, &mut repair, font).err().map(said),
                 why => why,
             },
-            Err(why) => Some(why),
+            Err(why) => Some(said(why)),
         };
         self.vain += u64::from(why.is_some());
         why

@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Color32, Layout, Rect, Ui, pos2};
+use egui::{Align2, Color32, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::DocState;
 use glyphcraft_engine::features::glyph_refs::{Kind, text, tokenize};
 use glyphcraft_engine::include_files::{self, File, IncludeTexts};
@@ -26,12 +26,14 @@ use super::rules::paragraph;
 use super::{FeaturesPlace, FeaturesWords};
 use crate::app::models::Stamp;
 use crate::app::models::font_features::{DiagnosticModel, EntryPane};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::typed::{FileText, file_key};
 use crate::app::{GlyphCraftApp, Msg, ViewMsg};
 use crate::panels::font_info::code_editor::{self, ReadOnly, Room};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, Row, RowTurn};
-use crate::places::kit::{self, Icon, lay_line, say};
+use crate::places::kit::{self, Icon, Way, lay_line, say, way};
 use crate::places::tokens::{Look, bold, font, part};
 
 craft::ui::words! {
@@ -299,11 +301,12 @@ impl FeaturesPlace {
         let look = Look::of(ui);
         let file = &listed.file;
         let inside = Rect::from_min_max(pos2(room.left() + part::L, head.bottom()), pos2(room.right() - part::L, room.bottom()));
-        let y = head.center().y;
+        let (way, y, t) = (Way::of(head), head.center().y, Tongue::of(ui));
+        let anchor = way.anchor(Align2::LEFT_CENTER);
         let (folder, base) = parted(&file.name);
-        let mut x = say(ui, pos2(inside.left(), y), Align2::LEFT_CENTER, base, bold(part::TITLE), look.text).right() + part::M;
+        let mut x = way.rect(say(ui, way.pos(pos2(inside.left(), y)), anchor, base, bold(part::TITLE), look.text)).right() + part::M;
         if !folder.is_empty() {
-            x = say(ui, pos2(x, y), Align2::LEFT_CENTER, folder, font(part::TEXT), look.quiet).right() + part::M;
+            x = way.rect(say(ui, way.pos(pos2(x, y)), anchor, folder, font(part::TEXT), look.quiet)).right() + part::M;
         }
         let slot = cx.slot;
         let texts = &cx.old_window().view.typed_files;
@@ -311,7 +314,9 @@ impl FeaturesPlace {
         let refusal = typed.and_then(FileText::refusal).map(str::to_string);
         let edits = texts.edits;
         for (icon, says, colour) in signs(file, refusal.is_some(), edits, &file_words, look) {
-            x = kit::mark(ui, pos2(x + part::M, y), icon, says, colour).right();
+            let at = Rect::from_min_size(pos2(x + part::M, y), vec2(kit::mark_width(ui, says), 0.0));
+            kit::mark(ui, way.rect(at).left_center(), icon, says, colour);
+            x = at.right();
         }
         ui.painter().hline(head.x_range(), head.bottom() - 0.5, look.rule());
         let mut below = Rect::from_min_max(pos2(inside.left(), inside.top() + part::M), inside.max);
@@ -325,8 +330,10 @@ impl FeaturesPlace {
             let row = Rect::from_min_max(below.min, pos2(below.right(), below.top() + part::field()));
             let button = Button::new(file_words.discard.as_str());
             let at = Rect::from_min_max(pos2(row.right() - button.width(ui), row.top()), row.max);
-            lay_line(ui, row.left_center(), why, font(part::TEXT), look.bad, at.left() - row.left() - part::M);
-            let discards = button.show(ui, at).clicked();
+            let line = Rect::from_min_max(row.left_center(), pos2(at.left() - part::M, row.center().y));
+            let why = plain_text::refusal(&t, why, None);
+            lay_line(ui, way.rect(line).left_center(), &why, font(part::TEXT), look.bad, line.width());
+            let discards = button.show(ui, way.rect(at)).clicked();
             if discards {
                 cx.old_window().view.typed_files.throw(document, &file.name);
                 ui.ctx().request_repaint();
@@ -334,7 +341,8 @@ impl FeaturesPlace {
             }
             below.min.y = row.bottom() + part::M;
         } else if let Some(why) = &file.unread {
-            kit::part(ui, below, "why a file is not read", Layout::top_down(egui::Align::Min), |ui| paragraph(ui, why, look.warn));
+            let why = plain_text::refusal(&t, why, None);
+            kit::part(ui, below, "why a file is not read", Layout::top_down(egui::Align::Min), |ui| paragraph(ui, &why, look.warn));
             return true;
         }
 
@@ -342,10 +350,13 @@ impl FeaturesPlace {
         let problems: Vec<&DiagnosticModel> = pane.diagnostics.iter().filter(|_| known).take(PROBLEMS).collect();
         let under = problems.len() as f32 * PROBLEM;
         let editor = Rect::from_min_max(below.min, pos2(below.right(), (below.bottom() - under).max(below.top() + 40.0)));
-        let out = kit::part(ui, editor, "code of a file", Layout::top_down(egui::Align::Min), |ui| {
-            let because = if edits { ReadOnly::Locked } else { ReadOnly::Files };
-            let room = Room { top: ui.cursor().min.y, height: editor.height(), under: 0.0, mark: *mark, because };
-            code_editor::view(ui, pane, room)
+        // Code is written from the left in every language.
+        let out = way::as_it_is(|| {
+            kit::part(ui, editor, "code of a file", Layout::top_down(egui::Align::Min), |ui| {
+                let because = if edits { ReadOnly::Locked } else { ReadOnly::Files };
+                let room = Room { top: ui.cursor().min.y, height: editor.height(), under: 0.0, mark: *mark, because };
+                code_editor::view(ui, pane, room)
+            })
         });
         problem_lines(ui, &problems, editor.left_bottom(), editor.width(), words);
         for msg in out.sent {

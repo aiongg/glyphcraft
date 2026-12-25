@@ -15,21 +15,23 @@ use super::loss_question::{pending, post};
 use super::windows;
 use crate::app::GlyphCraftApp;
 use crate::app::file_questions::{IncludesQuestion, Question};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of the question about included files.
     pub struct IncludeQuestionWords {
         title: "glyphcraftIncludeQuestion.title" = "Write Included Files?";
         /// Before the names; `{title}` is the document's.
-        message: "glyphcraftIncludeQuestion.message" = "Files {title} includes:";
+        message: template "glyphcraftIncludeQuestion.message" = "Files {title} includes:";
         /// After the name of a file that is not as it was read.
         conflict: "glyphcraftIncludeQuestion.conflict" = "changed on disk too";
         /// After the name of a file that goes along into another folder.
         taken: "glyphcraftIncludeQuestion.taken" = "a different file is there";
         /// After the whole path of a file the font does not read from where it is now.
         elsewhere: "glyphcraftIncludeQuestion.elsewhere" = "not read by this font any more";
-        /// The number of files that are not named; `{count}` is it.
-        more: "glyphcraftIncludeQuestion.more" = "and {count} more";
+        /// How many files are not named.
+        more: count "glyphcraftIncludeQuestion.more" = "and {n} more" | "and {n} more";
         write: "glyphcraftIncludeQuestion.write" = "Write";
         font_only: "glyphcraftIncludeQuestion.fontOnly" = "Font Only";
         font_only_tip: "glyphcraftIncludeQuestion.fontOnlyTip" = "These files stay unsaved";
@@ -75,7 +77,7 @@ impl StackDialog for IncludeDialog {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
-        let words = Env::of(ui).words::<IncludeQuestionWords>();
+        let (words, t) = (Env::of(ui).words::<IncludeQuestionWords>(), Tongue::of(ui));
         let IncludeDialog { question, open, .. } = self;
         let question = &*question;
         let mut value = false;
@@ -85,7 +87,7 @@ impl StackDialog for IncludeDialog {
             .ok_label(words.write.clone())
             .extra_buttons([FooterButton::new(words.font_only.clone(), DialogRole::Other).tooltip(words.font_only_tip.clone())])
             .show(ui, |ui, _, _| {
-                Text::new(words.message.as_str().replace("{title}", &question.title)).show(ui);
+                Text::new(words.message.fill(&[("title", &question.title)])).show(ui);
                 for file in question.files.iter().take(NAMED) {
                     let signs = [(file.elsewhere, &words.elsewhere), (file.taken, &words.taken), (file.conflict, &words.conflict)];
                     let what: Vec<&str> = signs.into_iter().filter(|(is, _)| *is).map(|(_, words)| words.as_str()).collect();
@@ -97,7 +99,7 @@ impl StackDialog for IncludeDialog {
                 }
                 let more = question.files.len().saturating_sub(NAMED);
                 if more > 0 {
-                    Text::new(words.more.as_str().replace("{count}", &more.to_string())).show(ui);
+                    Text::new(counted(&t, &words.more, more)).show(ui);
                 }
                 true
             });

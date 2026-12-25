@@ -38,10 +38,27 @@ use super::fields::{self, Field, Kind};
 use super::spec::{Fields, Mode, Shaped};
 use crate::app::GlyphCraftApp;
 use crate::app::models::font_view::{CellArt, flatten};
+use crate::app::notices::{self, counted};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::masters;
 
 pub use view::{ActionsDialog, ActionsModel};
+
+craft::ui::words! {
+    /// The status line of the Actions window.
+    pub struct ActionsSummaryWords {
+        /// `Round Corners: 2 glyphs, layers Regular and Bold (1 step)`.
+        line: template "glyphcraftActionsSummary.line" = "{action}: {glyphs}, {layers} ({steps})";
+        glyphs: count "glyphcraftActionsSummary.glyphs" = "{n} glyph" | "{n} glyphs";
+        steps: count "glyphcraftActionsSummary.steps" = "{n} step" | "{n} steps";
+        layer: template "glyphcraftActionsSummary.layer" = "layer {name}";
+        /// `{names}`: the names before the last, with commas between them.
+        layers: template "glyphcraftActionsSummary.layers" = "layers {names} and {last}";
+        no_layer: "glyphcraftActionsSummary.noLayer" = "no layer";
+    }
+}
 
 /// The shell command that shows and drives the window.
 pub const ID: &str = "dialog.actions";
@@ -177,6 +194,8 @@ pub struct Shown {
     pub error: Option<String>,
     /// The status line: the action, how many glyphs, which layers, or why it cannot run.
     pub summary: String,
+    /// The same in the language of the window.
+    pub summary_shown: String,
     /// What a run would act on: the glyph count, the layer ids and the step count, or why it cannot run.
     pub glyphs: usize,
     pub layer_ids: Vec<String>,
@@ -195,7 +214,7 @@ impl PartialEq for Shown {
             && self.glyph == other.glyph
             && self.master == other.master
             && self.error == other.error
-            && self.summary == other.summary
+            && (&self.summary, &self.summary_shown) == (&other.summary, &other.summary_shown)
             && (self.glyphs, &self.layer_ids, self.steps, &self.plan_error) == (other.glyphs, &other.layer_ids, other.steps, &other.plan_error)
             && same(&self.before, &other.before)
             && same(&self.after, &other.after)
@@ -293,10 +312,12 @@ pub fn actions() -> Vec<ActionEntry> {
     list.into_iter().map(|(_, e)| e).collect()
 }
 
-/// The actions whose label or id contains `search`, ignoring case.
-pub fn matching<'a>(list: &'a [ActionEntry], search: &str) -> impl Iterator<Item = &'a ActionEntry> {
+/// The actions whose label, in English or in the language of `t`, or id contains `search`, ignoring case.
+pub fn matching<'a>(t: &'a Tongue, list: &'a [ActionEntry], search: &str) -> impl Iterator<Item = &'a ActionEntry> {
     let needle = search.trim().to_lowercase();
-    list.iter().filter(move |e| needle.is_empty() || e.label.to_lowercase().contains(&needle) || e.id.to_lowercase().contains(&needle))
+    let shown = move |e: &ActionEntry, needle: &str| t.command(e.id, e.label).to_lowercase().contains(needle);
+    list.iter()
+        .filter(move |e| needle.is_empty() || e.label.to_lowercase().contains(&needle) || e.id.to_lowercase().contains(&needle) || shown(e, &needle))
 }
 
 /// The command of the action `id`.
@@ -717,6 +738,7 @@ fn preview_key(app: &GlyphCraftApp) -> u64 {
         (doc.id, Arc::as_ptr(&doc.font) as usize).hash(&mut h);
     }
     (&st.command, &st.json, st.scope, &st.category, st.layers, &st.preview_glyph, st.preview).hash(&mut h);
+    app.tongue.generation().hash(&mut h);
     st.form.as_ref().map(|f| Value::Object(f.values.clone()).to_string()).hash(&mut h);
     (&app.view.font_view.selected, &app.view.glyph, &app.view.layers.master, &app.view.layers.layers).hash(&mut h);
     h.finish()
@@ -746,7 +768,8 @@ pub fn refresh(app: &mut GlyphCraftApp) {
         Ok(plan) => {
             shown.glyphs = plan.glyphs.len();
             shown.steps = plan.steps(&plan.glyphs, st.layers).len();
-            shown.summary = summary(app, &plan, shown.steps);
+            shown.summary = notices::plain(summary(app, &Tongue::default(), &plan, shown.steps));
+            shown.summary_shown = summary(app, &app.tongue, &plan, shown.steps);
             if st.preview {
                 compute_preview(app, &st, &plan, &mut shown);
             }
@@ -754,6 +777,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
         }
         Err(e) => {
             shown.summary = e.clone();
+            shown.summary_shown = plain_text::refusal(&app.tongue, &e, app.session.font().ok());
             shown.plan_error = Some(e.clone());
             if st.preview {
                 shown.error = Some(e);
@@ -766,16 +790,19 @@ pub fn refresh(app: &mut GlyphCraftApp) {
 }
 
 /// The status line: `Round Corners: 2 glyphs, layers Regular and Bold (1 step)`.
-fn summary(app: &GlyphCraftApp, plan: &Plan, steps: usize) -> String {
-    let Ok(font) = app.session.font() else { return "no document is open".into() };
+/// In the language of `t`.
+fn summary(app: &GlyphCraftApp, t: &Tongue, plan: &Plan, steps: usize) -> String {
+    let Ok(font) = app.session.font() else { return t.message("no document is open").into_owned() };
+    let words = t.words::<ActionsSummaryWords>();
     let names: Vec<&str> = plan.layers.iter().map(|id| font.masters.iter().find(|m| m.id == *id).map_or(id.as_str(), |m| m.name.as_str())).collect();
     let layers = match names.as_slice() {
-        [one] => format!("layer {one}"),
-        [rest @ .., last] => format!("layers {} and {last}", rest.join(", ")),
-        [] => "no layer".to_string(),
+        [one] => words.layer.fill(&[("name", one)]),
+        [rest @ .., last] => words.layers.fill(&[("names", &rest.join(", ")), ("last", last)]),
+        [] => words.no_layer.as_str().to_string(),
     };
-    let glyphs = plan.glyphs.len();
-    format!("{}: {glyphs} glyph{}, {layers} ({steps} step{})", plan.spec.label, if glyphs == 1 { "" } else { "s" }, if steps == 1 { "" } else { "s" })
+    let (glyphs, steps) = (counted(t, &words.glyphs, plan.glyphs.len()), counted(t, &words.steps, steps));
+    let action = t.command(plan.spec.id, plan.spec.label);
+    words.line.fill(&[("action", &action), ("glyphs", &glyphs), ("layers", &layers), ("steps", &steps)])
 }
 
 /// Runs the action on the preview glyph inside an interaction, keeps the font before and after, and cancels the
@@ -1019,16 +1046,20 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let save_path = string(params, "savePath", MAX_MACRO_TEXT)?;
     if flag(params, "run")? == Some(true) {
         run_action(app, &st)?;
-        st.status = format!("{}: done", spec.map_or("Action", |s| s.label));
+        let command = spec.map_or("Action", |s| s.label);
+        st.status = format!("{command}: done");
     } else if flag(params, "runSet")? == Some(true) {
         run_set(app, &st)?;
-        st.status = format!("{}: done", st.set_title());
+        let command = st.set_title();
+        st.status = format!("{command}: done");
     } else if let Some(source) = string(params, "openSet", MAX_MACRO_TEXT)? {
         open_set(app, &mut st, source)?;
-        st.status = format!("opened {}", st.set_title);
+        let name = &st.set_title;
+        st.status = format!("opened {name}");
     } else if save.is_some() || save_path.is_some() {
         let r = save_set(app, &st, save, save_path, replace)?;
-        st.status = format!("saved {}", r.get("path").and_then(Value::as_str).unwrap_or(""));
+        let path = r.get("path").and_then(Value::as_str).unwrap_or("");
+        st.status = format!("saved {path}");
     }
     st.generation = app.view.actions.generation + 1;
     app.view.actions = st;
@@ -1048,12 +1079,12 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         Some(dialog) => {
             if !st.open {
                 dialog.closing = true;
-            } else if dialog.model.generation != st.generation {
-                dialog.model = ActionsModel::of(st, can_save);
+            } else if dialog.model.generation != st.generation || dialog.model.language != app.tongue.generation() {
+                dialog.model = ActionsModel::of(st, can_save, &app.tongue);
             }
             app.sent.append(&mut dialog.outbox);
         }
-        None if st.open && !super::queued(app, ID) => _ = host.open(ActionsDialog::new(ActionsModel::of(st, can_save))),
+        None if st.open && !super::queued(app, ID) => _ = host.open(ActionsDialog::new(ActionsModel::of(st, can_save, &app.tongue))),
         None => {}
     }
 }

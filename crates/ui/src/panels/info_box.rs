@@ -38,6 +38,8 @@ use serde_json::{Map, Value, json};
 use super::widgets::{self, KeyedNumber};
 use crate::app::Msg;
 use crate::app::models::palette::{GlyphBox, InfoBoxModel, SelectionBox, SelectionKind};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::icons;
 
 craft::ui::words! {
@@ -62,8 +64,8 @@ craft::ui::words! {
         right_group: "glyphcraftInfoBox.rightGroup" = "Right Group";
         top_group: "glyphcraftInfoBox.topGroup" = "Top Group";
         bottom_group: "glyphcraftInfoBox.bottomGroup" = "Bottom Group";
-        /// Before the name of the master whose metrics show.
-        linked: "glyphcraftInfoBox.linked" = "Metrics of master";
+        /// The master whose metrics show.
+        linked: template "glyphcraftInfoBox.linked" = "Metrics of master {master}";
         reference: "glyphcraftInfoBox.reference" = "Reference Point";
         /// The name of the selected anchor.
         anchor: "glyphcraftInfoBox.anchor" = "Anchor";
@@ -75,14 +77,12 @@ craft::ui::words! {
         box_width: "glyphcraftInfoBox.boxWidth" = "W";
         box_height: "glyphcraftInfoBox.boxHeight" = "H";
         lock: "glyphcraftInfoBox.lock" = "Lock Info Box Proportions";
-        /// Before the distance between two selected nodes.
-        distance: "glyphcraftInfoBox.distance" = "Distance";
-        /// Before the selected point count.
-        selected: "glyphcraftInfoBox.selected" = "Selected points";
-        /// Before the layer's point count.
-        total: "glyphcraftInfoBox.total" = "Points in the layer";
-        /// After the count of glyphs selected in text mode.
-        several: "glyphcraftInfoBox.several" = "glyphs selected";
+        /// The distance between two selected nodes.
+        distance: template "glyphcraftInfoBox.distance" = "Distance {value}";
+        /// The selected point count and the layer's.
+        selected: template "glyphcraftInfoBox.selected" = "Selected points {n}  Points in the layer {total}";
+        /// The count of glyphs selected in text mode.
+        several: count "glyphcraftInfoBox.several" = "{n} glyphs selected" | "{n} glyphs selected";
         /// The placeholder of a field whose glyphs differ.
         multiple: "glyphcraftInfoBox.multiple" = "Multiple Values";
         /// The square of the two colour labels.
@@ -154,7 +154,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
 
 fn glyph_part(ui: &mut Ui, words: &InfoBoxWords, g: &GlyphBox, sent: &mut Vec<Msg>) {
     let title = match g.unicode {
-        _ if !g.glyphs.is_empty() => format!("{} {}", g.glyphs.len(), words.several.as_str()),
+        _ if !g.glyphs.is_empty() => counted(&Tongue::of(ui), &words.several, g.glyphs.len()),
         Some(u) => format!("{}  {u:04X}", g.glyph),
         None => g.glyph.clone(),
     };
@@ -223,7 +223,7 @@ fn glyph_part(ui: &mut Ui, words: &InfoBoxWords, g: &GlyphBox, sent: &mut Vec<Ms
         }
     });
     if let Some(master) = &g.linked {
-        Text::new(format!("{} {master}", words.linked.as_str())).shade(Shade::Muted).show(ui);
+        Text::new(words.linked.fill(&[("master", master.as_str())])).shade(Shade::Muted).show(ui);
     }
 }
 
@@ -292,7 +292,9 @@ fn selection_part(ui: &mut Ui, words: &InfoBoxWords, s: &SelectionBox, sent: &mu
         SelectionKind::Box => box_fields(ui, words, s, sent),
     }
     if s.selected > 1 {
-        Text::new(format!("{} {}  {} {}", words.selected.as_str(), s.selected, words.total.as_str(), s.total)).shade(Shade::Muted).show(ui);
+        let t = Tongue::of(ui);
+        let points = words.selected.fill(&[("n", &t.count(s.selected)), ("total", &t.count(s.total))]);
+        Text::new(points).shade(Shade::Muted).show(ui);
     }
 }
 
@@ -353,7 +355,7 @@ fn box_fields(ui: &mut Ui, words: &InfoBoxWords, s: &SelectionBox, sent: &mut Ve
         }
     });
     if let Some(d) = s.distance {
-        Text::new(format!("{} {}", words.distance.as_str(), widgets::format_number(d))).shade(Shade::Muted).show(ui);
+        Text::new(words.distance.fill(&[("value", widgets::format_number(d).as_str())])).shade(Shade::Muted).show(ui);
     }
 }
 

@@ -31,20 +31,23 @@ fn fonts(t: &NativeApp) -> usize {
     t.app.session.documents().len()
 }
 
-/// Settings opens in a window of its own; Keyboard Shortcuts opens inside it and not under it; Close closes Settings and
-/// not the font.
+/// Settings opens in a window of its own; Keyboard Shortcuts is a section of it, not a window or a dialog beside it; Close
+/// closes Settings and not the font.
 #[test]
 fn settings_is_a_window_and_holds_keyboard_shortcuts() {
     let mut t = NativeApp::places();
     let settings = opened(&mut t, "app.settings", json!({}));
     assert!(t.app.dialogs.modal, "the font waits, though the dialog is in another window");
-    t.ok("engine.execute", json!({"command": "settings.editShortcuts", "params": {}}));
+    // The list of sections names them all; this button stands only in the section.
+    assert!(!names(&t, settings, "Import…"));
+    t.ok("engine.execute", json!({"command": "settings.editShortcuts", "params": {"command": "edit.undo"}}));
     t.frames(4);
     assert_eq!(t.windows(), vec![settings]);
-    assert!(names(&t, settings, "Keyboard Shortcuts"));
+    assert_eq!(t.app.view.settings.section, "shortcuts");
+    assert!(names(&t, settings, "Import…"));
+    assert!(!t.app.view.settings.shortcuts.open, "no dialog of its own");
     t.ok("engine.execute", json!({"command": "settings.editShortcuts", "params": {"open": false}}));
     t.frames(4);
-    assert!(!t.app.view.settings.shortcuts.open);
     assert_eq!(t.windows(), vec![settings], "Settings stays");
     t.press(settings, Key::W, COMMAND);
     assert!(t.windows().is_empty() && !t.app.view.settings.open);

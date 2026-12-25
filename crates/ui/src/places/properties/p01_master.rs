@@ -5,7 +5,7 @@
 //! Between two drawings the numbers are calculated and off.
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Sense, Ui, pos2, vec2};
 use glyphcraft_model::{Font, Master, MetricDef, StemDef, metric};
 use serde_json::{Value, json};
@@ -15,7 +15,7 @@ use super::location::{self, Placed};
 use crate::places::kit::panel::{
     Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Row, Section, Text, context_menu, follow, list, one, row, what,
 };
-use crate::places::kit::{Icon, lay_line, number};
+use crate::places::kit::{Icon, Way, lay_line, number};
 use crate::places::shared::scripts;
 use crate::places::tokens::{Look, font, part};
 use crate::places::{PlaceCx, weights};
@@ -182,22 +182,24 @@ pub struct Form {
 
 /// The room of the words before `field`, a room [`row`] gave.
 fn label(ui: &Ui, field: Rect) -> Rect {
-    let left = ui.max_rect().left();
-    Rect::from_min_max(pos2(left, field.top()), pos2((field.left() - part::AFTER_WORDS).max(left), field.bottom()))
+    let (left, way) = (ui.max_rect().left(), Way::of(ui.max_rect()));
+    let field = way.rect(field);
+    way.rect(Rect::from_min_max(pos2(left, field.top()), pos2((field.left() - part::AFTER_WORDS).max(left), field.bottom())))
 }
 
-/// Two fields in the room of one.
+/// Two fields in the room of one, in the order one reads.
 fn halves(room: Rect) -> [Rect; 2] {
     let wide = ((room.width() - part::M) / 2.0).max(0.0);
     let first = Rect::from_min_size(room.min, vec2(wide, room.height()));
-    [first, first.translate(vec2(wide + part::M, 0.0))]
+    [first, first.translate(vec2(wide + part::M, 0.0))].map(|field| Way::of(room).rect(field))
 }
 
 /// A field and the icon after it, whose place is that of the slot of two fields.
 fn with_slot(room: Rect) -> (Rect, Rect) {
     let middle = pos2(room.right() + part::OUT - part::slot() / 2.0, room.center().y);
     let slot = Rect::from_center_size(middle, vec2(part::slot(), part::slot()));
-    (Rect::from_min_max(room.min, pos2(slot.left() - part::XS, room.bottom())), slot)
+    let field = Rect::from_min_max(room.min, pos2(slot.left() - part::XS, room.bottom()));
+    (Way::of(room).rect(field), Way::of(room).rect(slot))
 }
 
 impl Form {
@@ -295,7 +297,7 @@ impl Form {
         let (field, slot) = with_slot(room);
         let now = at.value(font, |m| m.stem_values.get(nth).copied().unwrap_or_default());
         if let Some(turn) = Number::new(name, now).range(0.0..=WIDEST).off(at.master.is_none()).show(ui, field) {
-            follow(cx, words.change_stem.as_str(), turn, |v| at.set("font.master.setStem", json!({ "stem": nth, "value": v })));
+            follow(cx, MasterWords::english().change_stem.as_str(), turn, |v| at.set("font.master.setStem", json!({ "stem": nth, "value": v })));
         }
         if IconButton::new(Icon::Trash, own.delete.as_str()).show(ui, slot).clicked() {
             cx.run("font.stems.remove", json!({ "stem": nth }));
@@ -322,7 +324,9 @@ impl Form {
                     let (field, slot) = with_slot(room);
                     let now = at.value(font, |m| m.number_values.get(nth).copied().unwrap_or_default());
                     if let Some(turn) = Number::new(&def.name, now).decimals(3).off(at.master.is_none()).show(ui, field) {
-                        follow(cx, words.change_number.as_str(), turn, |v| at.set("font.master.setNumber", json!({ "number": nth, "value": v })));
+                        follow(cx, MasterWords::english().change_number.as_str(), turn, |v| {
+                            at.set("font.master.setNumber", json!({ "number": nth, "value": v }))
+                        });
                     }
                     if IconButton::new(Icon::Trash, words.delete_number.as_str()).show(ui, slot).clicked() {
                         cx.run("font.numbers.remove", json!({ "number": nth }));
@@ -339,7 +343,7 @@ impl Form {
 /// The menu of a right click on the words before `room`; `tip` is what more there is to say of them.
 fn on_words(ui: &mut Ui, room: Rect, name: &str, tip: Option<&str>, rows: &[MenuRow]) -> Option<&'static str> {
     let words = label(ui, room);
-    let response = ui.interact(words, ui.scope_id().with(("words", name)), Sense::click());
+    let response = ui.interact(words, ui.scope_id().with("words"), Sense::click());
     let picked = context_menu(ui, &response, name, rows);
     if let Some(tip) = tip {
         let _ = response.on_hover_text(tip);
@@ -394,7 +398,7 @@ fn location(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, at: &At, name: &str,
             let now = at.value(font, |m| glyphcraft_model::axes::design_value(&m.location, nth));
             let placed = Placed { at: now, common: &[], range: None, off: at.master.is_none(), bad: false };
             let (master, tag) = (json!([{ "id": at.master }]), axis.tag.as_str());
-            location::axis_row(ui, cx, font, (nth, axis), &placed, words.moved.as_str(), |v| {
+            location::axis_row(ui, cx, font, (nth, axis), &placed, MasterWords::english().moved.as_str(), |v| {
                 CommandRef::with_params("font.master.set", json!({ "masters": master, "axes": { tag: v } }))
             });
         }
@@ -460,7 +464,7 @@ fn height_row(ui: &mut Ui, cx: &mut PlaceCx<'_>, (nth, def): (usize, &MetricDef)
     let field = Number::new(name, at.value(font, |m| of(m).pos));
     let field = if angle { field.unit("°").range(-STEEPEST..=STEEPEST) } else { field };
     if let Some(turn) = field.off(off || def.kind == metric::BASELINE).show(ui, height) {
-        follow(cx, words.change_height.as_str(), turn, |v| set("position", v));
+        follow(cx, MasterWords::english().change_height.as_str(), turn, |v| set("position", v));
     }
     if angle {
         return;
@@ -469,7 +473,7 @@ fn height_row(ui: &mut Ui, cx: &mut PlaceCx<'_>, (nth, def): (usize, &MetricDef)
     let most = (cx.view.em() * MOST_OVER).round().max(now.unwrap_or_default().abs());
     let name = words.overshoot_of.fill(&[("name", name)]);
     if let Some(turn) = Number::new(name.as_str(), now).range(-most..=most).off(off).show(ui, over) {
-        follow(cx, words.change_height.as_str(), turn, |v| set("zone", v));
+        follow(cx, MasterWords::english().change_height.as_str(), turn, |v| set("zone", v));
     }
 }
 

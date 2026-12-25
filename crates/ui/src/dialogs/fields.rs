@@ -22,6 +22,8 @@ use craft::ui::runtime::requests::PathKind;
 use egui::{Response, Ui};
 use serde_json::{Map, Value, json};
 
+use crate::app::tongue::Tongue;
+
 /// Most fields one dialog may have (a schema read from the engine is capped by it).
 pub const MAX_FIELDS: usize = 64;
 /// Most choices one choice field may offer.
@@ -69,6 +71,49 @@ pub enum Needed {
     },
     /// The dialog does its job without the file.
     Never,
+}
+
+/// Which texts of a field are names out of the font, of documents or of files. They stay as they are; the others show in
+/// the language of the window.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Names {
+    pub label: bool,
+    pub group: bool,
+    pub choices: Choices,
+}
+
+/// Whose texts the choices or rows of a field are.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum Choices {
+    /// The app's.
+    #[default]
+    Ours,
+    Names,
+    /// Names, but for the choices whose word this knows, which are the app's.
+    NamesBut(fn(&str) -> bool),
+}
+
+impl Names {
+    /// Every text is the app's.
+    pub const NONE: Names = Names { label: false, group: false, choices: Choices::Ours };
+    /// The choices or rows are names.
+    pub const CHOICES: Names = Names { choices: Choices::Names, ..Names::NONE };
+    /// The label is a name.
+    pub const LABEL: Names = Names { label: true, ..Names::NONE };
+    /// The heading is a name.
+    pub const GROUP: Names = Names { group: true, ..Names::NONE };
+
+    /// The choices are names, but for those whose word `ours` knows.
+    pub const fn but(ours: fn(&str) -> bool) -> Names {
+        Names { choices: Choices::NamesBut(ours), ..Names::NONE }
+    }
+}
+
+/// `english`, a title, label, choice or line of a dialog, in the language of `t`: a name of a table, or a sentence with
+/// values in it.
+pub fn shown<'a>(t: &'a Tongue, english: &'a str) -> Cow<'a, str> {
+    let name = t.name(english);
+    if name == english { t.message(english) } else { name }
 }
 
 /// What a field holds.
@@ -123,6 +168,8 @@ pub struct Field {
     /// The field whose value this one takes while its lock ([`lock_key`]) is closed (a filter parameter's `sameAs`):
     /// the row is greyed then.
     pub same_as: Option<String>,
+    /// Which of its texts are names.
+    pub names: Names,
 }
 
 /// The key of the lock that ties field `key` to its `same_as` field. It is a value of the dialog but no parameter of
@@ -133,7 +180,17 @@ pub fn lock_key(key: &str) -> String {
 
 impl Field {
     fn of(key: &str, label: &str, kind: Kind, default: Value, doc: &str) -> Self {
-        Field { key: key.into(), label: label.into(), kind, default, doc: doc.into(), group: None, blocks_ok: false, same_as: None }
+        Field {
+            key: key.into(),
+            label: label.into(),
+            kind,
+            default,
+            doc: doc.into(),
+            group: None,
+            blocks_ok: false,
+            same_as: None,
+            names: Names::NONE,
+        }
     }
 
     /// A number field.
@@ -232,18 +289,18 @@ impl Field {
         Self::of(key, label, Kind::Order { labels }, default, doc)
     }
 
-    /// A list that shows `rows` and is not edited; its value is all of them.
+    /// A list that shows `rows`, which are names, and is not edited; its value is all of them.
     pub fn rows(key: &str, label: &str, rows: Vec<String>, doc: &str) -> Self {
         let rows: Vec<String> = rows.into_iter().take(MAX_LIST_ROWS).collect();
-        Self::of(key, label, Kind::List { rows: rows.clone(), select: false }, json!(rows), doc)
+        Self::of(key, label, Kind::List { rows: rows.clone(), select: false }, json!(rows), doc).with_names(Names::CHOICES)
     }
 
-    /// A list of `rows` to select from, the rows in `selected` selected at first.
+    /// A list of `rows`, which are names, to select from, the rows in `selected` selected at first.
     pub fn select_list(key: &str, label: &str, rows: Vec<String>, selected: &[String], doc: &str) -> Self {
         let rows: Vec<String> = rows.into_iter().take(MAX_LIST_ROWS).collect();
         let chosen: HashSet<&str> = selected.iter().map(String::as_str).collect();
         let default = json!(rows.iter().filter(|r| chosen.contains(r.as_str())).collect::<Vec<_>>());
-        Self::of(key, label, Kind::List { rows, select: true }, default, doc)
+        Self::of(key, label, Kind::List { rows, select: true }, default, doc).with_names(Names::CHOICES)
     }
 
     /// A field of a package's own kind, starting as `default`.
@@ -254,6 +311,32 @@ impl Field {
     /// The field under heading `group`.
     pub fn in_group(self, group: &str) -> Self {
         Field { group: Some(group.into()), ..self }
+    }
+
+    /// The field with `names` among its texts.
+    pub fn with_names(self, names: Names) -> Self {
+        Field { names, ..self }
+    }
+
+    /// The label in the language of `t`.
+    pub fn shown_label<'a>(&'a self, t: &'a Tongue) -> Cow<'a, str> {
+        if self.names.label { Cow::Borrowed(&self.label) } else { shown(t, &self.label) }
+    }
+
+    /// The heading in the language of `t`.
+    pub fn shown_group<'a>(&'a self, t: &'a Tongue) -> Option<Cow<'a, str>> {
+        let group = self.group.as_deref()?;
+        Some(if self.names.group { Cow::Borrowed(group) } else { shown(t, group) })
+    }
+
+    /// `english`, the text of the choice or row `word`, in the language of `t`.
+    pub fn shown_choice<'a>(&self, t: &'a Tongue, word: &str, english: &'a str) -> Cow<'a, str> {
+        let ours = match self.names.choices {
+            Choices::Ours => true,
+            Choices::Names => false,
+            Choices::NamesBut(ours) => ours(word),
+        };
+        if ours { shown(t, english) } else { Cow::Borrowed(english) }
     }
 
     /// A field that takes typed text (numbers, text, paths): `ui.dialog.click` gives it the keyboard.
@@ -441,9 +524,9 @@ impl Field {
         m
     }
 
-    /// The craft row the field shows as.
-    pub fn param(&self) -> Param {
-        let label = Label::from(self.label.clone());
+    /// The craft row the field shows as, in the language of `t`.
+    pub fn param(&self, t: &Tongue) -> Param {
+        let label = Label::from(self.shown_label(t).into_owned());
         let param = match &self.kind {
             Kind::Number { min, max } => {
                 let default = self.default.as_f64().unwrap_or(0.0);
@@ -459,8 +542,8 @@ impl Field {
                 if *lines > 1 { param.multiline(*lines).field_chars(if *lines > LONG_TEXT_LINES { 80 } else { 48 }) } else { param }
             }
             Kind::Choice { choices, labels } => {
-                let options =
-                    choices.iter().enumerate().map(|(i, word)| (word.clone(), Label::from(choice_label(labels, i, word).to_string()))).collect();
+                let text = |i: usize, word: &str| Label::from(self.shown_choice(t, word, choice_label(labels, i, word)).into_owned());
+                let options = choices.iter().enumerate().map(|(i, word)| (word.clone(), text(i, word))).collect();
                 Param::new(self.key.clone(), label, ParamKind::choice(options, self.default.as_str().map(str::to_string)))
             }
             Kind::Folder => Param::new(self.key.clone(), label, ParamKind::text("")).browse(PathKind::Folder),
@@ -477,7 +560,7 @@ impl Field {
         };
         // Greyed while the lock ties it to its `same_as` field.
         let param = if self.same_as.is_some() { param.enabled_when(lock_key(&self.key), FieldValue::Bool(false)) } else { param };
-        if self.doc.is_empty() { param } else { param.tooltip(Label::from(self.doc.clone())) }
+        if self.doc.is_empty() { param } else { param.tooltip(Label::from(shown(t, &self.doc).into_owned())) }
     }
 
     /// `value` as the window's row holds it.
@@ -527,8 +610,11 @@ fn custom_row(ui: &mut Ui, fields: &mut DialogFields, cx: &mut CustomContext, fi
         Some(FieldValue::List(items)) => Value::Array(items.iter().filter_map(|i| field.from_field_value(i)).collect()),
         _ => field.default.clone(),
     };
+    let t = Tongue::of(ui);
     let words: Vec<(String, String)> = match &field.kind {
-        Kind::Multi { choices, labels } => choices.iter().enumerate().map(|(i, w)| (w.clone(), choice_label(labels, i, w).to_string())).collect(),
+        Kind::Multi { choices, labels } => {
+            choices.iter().enumerate().map(|(i, w)| (w.clone(), field.shown_choice(&t, w, choice_label(labels, i, w)).into_owned())).collect()
+        }
         Kind::List { rows, select: true } => return select_rows(ui, fields, field, rows, &current),
         Kind::Custom { kind, .. } => {
             if let Some(row) = kind.row {
@@ -541,7 +627,8 @@ fn custom_row(ui: &mut Ui, fields: &mut DialogFields, cx: &mut CustomContext, fi
             // It scrolls by itself, so that what stands over it stays in view.
             let high = f32::from(LIST_ROWS) * ui.text_style_height(&egui::TextStyle::Body) * 1.25;
             let scroll = egui::ScrollArea::vertical().id_salt(("glyphcraftDialogRows", field.key.as_str())).max_height(high);
-            return scroll.show(ui, |ui| Text::new(Label::from(rows.join("\n"))).show(ui)).inner;
+            let lines: Vec<Cow<'_, str>> = rows.iter().map(|row| field.shown_choice(&t, row, row)).collect();
+            return scroll.show(ui, |ui| Text::new(Label::from(lines.join("\n"))).show(ui)).inner;
         }
         _ => return Text::new(Label::Empty).show(ui),
     };
@@ -574,12 +661,14 @@ fn select_rows(ui: &mut Ui, fields: &mut DialogFields, field: &Field, rows: &[St
     let lead = before.last().copied();
     let mut picked = Selection::new(before.clone(), lead, lead);
     let positions: Vec<usize> = (0..rows.len()).collect();
-    let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(rows.get(*at).cloned().unwrap_or_default()));
-    let out = List::<usize>::new(Label::from(field.label.clone()))
+    let t = Tongue::of(ui);
+    let text = |at: &usize| rows.get(*at).map(|row| field.shown_choice(&t, row, row).into_owned()).unwrap_or_default();
+    let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(text(at)));
+    let out = List::<usize>::new(Label::from(field.shown_label(&t).into_owned()))
         .max_rows(LIST_ROWS)
         .selection(Bind::bound(&mut picked))
         .id_salt(("glyphcraftDialogList", field.key.as_str()))
-        .show_items(ui, &source, &mut |at, _| ListRow::new(rows.get(*at).cloned().unwrap_or_default()));
+        .show_items(ui, &source, &mut |at, _| ListRow::new(text(at)));
     let after: HashSet<usize> = picked.items.iter().copied().collect();
     if after != before.iter().copied().collect::<HashSet<_>>() {
         let next: Vec<&String> = rows.iter().enumerate().filter(|(at, _)| after.contains(at)).map(|(_, r)| r).collect();
@@ -597,9 +686,10 @@ fn order_rows(ui: &mut Ui, fields: &mut DialogFields, field: &Field, labels: &[S
     if order.len() != labels.len() || order.iter().any(|i| *i >= labels.len()) {
         order = (0..labels.len()).collect();
     }
-    let text = |at: &usize| labels.get(*at).cloned().unwrap_or_default();
+    let t = Tongue::of(ui);
+    let text = |at: &usize| labels.get(*at).map(|label| field.shown_choice(&t, label, label).into_owned()).unwrap_or_default();
     let source = keyed(&order, |at| *at).with_text(|at| Cow::Owned(text(at)));
-    let out = List::<usize>::new(Label::from(field.label.clone()))
+    let out = List::<usize>::new(Label::from(field.shown_label(&t).into_owned()))
         .max_rows(LIST_ROWS)
         .reorder(ReorderRule::new())
         .id_salt(("glyphcraftDialogOrder", field.key.as_str()))
@@ -656,9 +746,9 @@ pub fn filter_fields(entry: &Value) -> Result<Vec<Field>, String> {
         {
             fields.push(Field::lock(
                 &lock_key(&field.key),
-                &format!("Same as {}", source.label),
+                &format!("Same as {label}", label = source.label),
                 true,
-                &format!("While closed, {} takes the value of {}", field.label, source.label),
+                &format!("While closed, {label} takes the value of {what}", label = field.label, what = source.label),
             ));
             field.same_as = Some(source.key);
         }
@@ -700,6 +790,7 @@ fn filter_field(p: &Value) -> Result<Field, String> {
         group: None,
         blocks_ok: false,
         same_as: None,
+        names: Names::NONE,
     })
 }
 

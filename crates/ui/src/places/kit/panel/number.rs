@@ -8,15 +8,18 @@ use std::ops::RangeInclusive;
 
 use craft::ui::contract::{Entry, Trigger};
 use craft::ui::menu::Menu;
+use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::passes;
 use egui::{Align2, Color32, CursorIcon, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use super::super::controls::shortcut;
 use super::super::field::{Shape, picked, taken_since, typed_number_in};
 use super::super::icon::{self, Icon};
-use super::super::press;
 use super::super::text::{lay_in, say};
+use super::super::way::Way;
+use super::super::{KitWords, key, press};
 use super::{IconButton, MIXED, PATIENCE, Turn, bare_field, faded, field_frame, salted};
+use crate::app::appearance::in_window;
 use crate::places::tokens::{Look, font, part};
 
 /// How many steps one arrow goes with Shift.
@@ -101,13 +104,13 @@ impl<'a> Number<'a> {
         Number { key, ..self }
     }
 
-    /// The letter at its left: X, Y, W, H.
+    /// The letter before it: X, Y, W, H.
     #[must_use]
     pub fn letter(self, letter: &'a str) -> Self {
         Number { letter, ..self }
     }
 
-    /// The sign at its left, where a letter would not say it.
+    /// The sign before it, where a letter would not say it.
     #[must_use]
     pub fn icon(self, icon: Icon) -> Self {
         Number { icon: Some(icon), ..self }
@@ -142,7 +145,7 @@ impl<'a> Number<'a> {
         Number { decimals: decimals.min(DECIMALS), ..self }
     }
 
-    /// What its value comes from, at its right in the accent.
+    /// What its value comes from, at its end in the accent.
     #[must_use]
     pub fn from(self, from: &'a str) -> Self {
         Number { from, ..self }
@@ -248,14 +251,14 @@ impl<'a> Number<'a> {
 
     /// [`Number::show`], and which row of [`Number::more`] was picked.
     pub fn show_more(self, ui: &mut Ui, rect: Rect) -> (Option<Turn<f64>>, Option<usize>) {
-        let id = ui.scope_id().with(("panel.number", self.name)).with("more");
+        let id = ui.scope_id().with(("panel.number", key(ui, self.name))).with("more");
         let turn = self.show(ui, rect);
         (turn, ui.data_mut(|d| d.remove_temp::<usize>(id)))
     }
 
     /// [`Number::show`], and what was entered when it is not a number: a formula such as `= n + 10`.
     pub fn show_text(self, ui: &mut Ui, rect: Rect) -> (Option<Turn<f64>>, Option<String>) {
-        let id = ui.scope_id().with(("panel.number", self.name));
+        let id = ui.scope_id().with(("panel.number", key(ui, self.name)));
         let phase = ui.data(|d| d.get_temp::<Phase>(id));
         let phase = phase.filter(|phase| match phase {
             Phase::Types { since, held: false } => !taken_since(ui.ctx(), id.with("typed"), since + 1),
@@ -279,7 +282,12 @@ impl<'a> Number<'a> {
         self.icon.is_some() || !self.letter.is_empty()
     }
 
-    /// Where the number, written as `text`, stands in `rect`. Where it does not fit, the field gives up the room around it
+    /// The way the field reads. One on the canvas stays as it is in every language, as what it measures does.
+    fn way(&self, rect: Rect) -> Way {
+        if self.quiet.is_some() { Way::STILL } else { Way::of(rect) }
+    }
+
+    /// Where the number, written as `text`, stands in `rect`, counted from the left. Where it does not fit, the field gives up the room around it
     /// first and then its sign: a number is never cut for them.
     fn seat(&self, ui: &Ui, rect: Rect, text: &str) -> Seat {
         let wide = |text: &str| super::super::text::lay(ui.painter(), text, font(part::TEXT), Color32::PLACEHOLDER).size().x;
@@ -314,7 +322,7 @@ impl<'a> Number<'a> {
         if signed {
             self.sign(ui, rect);
         }
-        let typed = bare_field(ui, self.inside(rect, signed), left, id.with("clip"), |ui, at| {
+        let typed = bare_field(ui, self.way(rect), self.inside(rect, signed), left, id.with("clip"), |ui, at| {
             typed_number_in(ui, at, id.with("typed"), (self.name, &text, dash), !held, Shape { relative: self.relative, ..Shape::PANEL })
         });
         let pass = passes(ui.ctx());
@@ -391,7 +399,7 @@ impl<'a> Number<'a> {
             ui.ctx().set_cursor_icon(if self.still { CursorIcon::Text } else { CursorIcon::ResizeHorizontal });
         }
         if let Some(at) = arrows {
-            turn = self.arrows(ui, at, id).map(Turn::Put).or(turn);
+            turn = self.arrows(ui, self.way(rect).rect(at), id).map(Turn::Put).or(turn);
         }
         if !self.common.is_empty() {
             turn = self.common_values(ui, rect, id).map(Turn::Put).or(turn);
@@ -415,7 +423,7 @@ impl<'a> Number<'a> {
             info.current_text_value = Some(text.clone().unwrap_or_default());
             info
         });
-        let look = Look::of(ui);
+        let (look, way) = (Look::of(ui), self.way(rect));
         if self.quiet.is_none() || over || self.bad {
             field_frame(ui, rect, (over, response.has_focus(), self.bad, self.off));
         }
@@ -426,43 +434,47 @@ impl<'a> Number<'a> {
             self.sign(ui, rect);
         }
         if !self.note.is_empty() {
-            ui.painter().circle_filled(pos2(rect.right() - part::XS, rect.top() + part::XS), part::DOT, faded(look.hold, self.off));
+            ui.painter().circle_filled(way.pos(pos2(rect.right() - part::XS, rect.top() + part::XS)), part::DOT, faded(look.hold, self.off));
         }
         if !self.from.is_empty() && arrows.is_none() {
-            right = say(ui, pos2(right, rect.center().y), Align2::RIGHT_CENTER, self.from, font(part::TEXT), faded(look.hold, self.off)).left()
-                - part::XS;
+            let at = way.pos(pos2(right, rect.center().y));
+            let from = say(ui, at, way.anchor(Align2::RIGHT_CENTER), self.from, font(part::TEXT), faded(look.hold, self.off));
+            right = way.rect(from).left() - part::XS;
         }
         let show_unit = !self.unit.is_empty();
         let unit = super::super::text::lay(ui.painter(), self.unit, font(part::TEXT), quiet);
         let room = right - left - if show_unit { unit.size().x + 2.0 } else { 0.0 };
         let words = lay_in(ui.painter(), text.as_deref().unwrap_or(MIXED), font(part::TEXT), if text.is_some() { ink } else { quiet }, room);
         let wide = words.size().x;
-        ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(left, rect.center().y), words.size()).min, words, ink);
+        ui.painter().galley(way.rect(Align2::LEFT_CENTER.anchor_size(pos2(left, rect.center().y), words.size())).min, words, ink);
         if show_unit {
             // On the canvas the unit follows the number; in a panel it stands at the end of the field.
             let at = if self.quiet.is_some() { left + wide + part::XS } else { right - unit.size().x };
             if arrows.is_none_or(|arrows| at + unit.size().x <= arrows.left()) {
-                ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(at, rect.center().y), unit.size()).min, unit, quiet);
+                ui.painter().galley(way.rect(Align2::LEFT_CENTER.anchor_size(pos2(at, rect.center().y), unit.size())).min, unit, quiet);
             }
         }
         if !self.common.is_empty() {
             let at = Rect::from_min_max(pos2(rect.right() - part::CHEVRON_ROOM, rect.top()), rect.max);
-            icon::paint(ui.painter(), at, Icon::Down, part::CHEVRON, quiet);
+            icon::paint(ui.painter(), way.rect(at), Icon::Down, part::CHEVRON, quiet);
         }
     }
 
     fn sign(&self, ui: &Ui, rect: Rect) {
         let look = Look::of(ui);
         let quiet = faded(self.quiet.unwrap_or(look.quiet), self.off);
-        let at = Rect::from_center_size(pos2(rect.left() + part::INSET + part::SIGN / 2.0, rect.center().y), vec2(part::SIGN, part::SIGN));
+        let way = self.way(rect);
+        let at = way.rect(Rect::from_center_size(pos2(rect.left() + part::INSET + part::SIGN / 2.0, rect.center().y), vec2(part::SIGN, part::SIGN)));
         if let Some(icon) = self.icon {
             icon::paint(ui.painter(), at, icon, part::SIGN, quiet);
         } else if !self.letter.is_empty() {
-            say(ui, at.left_center(), Align2::LEFT_CENTER, self.letter, font(part::TEXT), quiet);
+            let start = if way.turns() { at.right_center() } else { at.left_center() };
+            say(ui, start, way.anchor(Align2::LEFT_CENTER), self.letter, font(part::TEXT), quiet);
         }
     }
 
-    /// Where the two arrows stand that show while the pointer is on the field; `None` where they would cover its number.
+    /// Where the two arrows stand that show while the pointer is on the field, counted from the left; `None` where they would
+    /// cover its number.
     fn arrows_at(&self, ui: &Ui, rect: Rect) -> Option<Rect> {
         let end = rect.right() - 1.0 - if self.common.is_empty() { 0.0 } else { part::CHEVRON_ROOM };
         let all = Rect::from_min_max(pos2(end - part::ARROWS, rect.top() + 1.0), pos2(end, rect.bottom() - 1.0));
@@ -496,20 +508,23 @@ impl<'a> Number<'a> {
 
     /// The chevron with the common values. Gives the one that was picked.
     fn common_values(&self, ui: &mut Ui, rect: Rect, id: Id) -> Option<f64> {
-        let at = Rect::from_min_max(pos2(rect.right() - part::CHEVRON_ROOM, rect.top()), rect.max);
+        let at = self.way(rect).rect(Rect::from_min_max(pos2(rect.right() - part::CHEVRON_ROOM, rect.top()), rect.max));
         let response = press(ui, at.shrink(1.0), id.with("common"), self.name, true);
         if response.hovered() {
             let look = Look::of(ui);
             ui.painter().rect_filled(at.shrink(1.0), look.radius_chip, look.hover);
             icon::paint(ui.painter(), at, Icon::Down, part::CHEVRON, look.quiet);
         }
+        let kit = Env::of(ui).words::<KitWords>();
         let entry = |(nth, v): (usize, &f64)| {
-            let words = if self.unit.is_empty() { self.written(*v) } else { format!("{} {}", self.written(*v), self.unit) };
+            let words =
+                if self.unit.is_empty() { self.written(*v) } else { kit.measured.fill(&[("value", self.written(*v).as_str()), ("unit", self.unit)]) };
             Entry::new(nth, words).checked(self.value == Some(*v))
         };
         let mut entries: Vec<Entry<usize>> = self.common.iter().enumerate().map(entry).collect();
         entries.extend(self.more.iter().enumerate().map(|(nth, words)| Entry::new(self.common.len() + nth, words.to_string())));
-        let nth = picked(Menu::new(self.name.to_string()).opened_by(&response, Trigger::Click).pick(ui, &entries).picked, ui)?;
+        let menu = Menu::new(self.name.to_string()).opened_by(&response, Trigger::Click);
+        let nth = in_window(ui, response.id.with("menu"), |ui| picked(menu.pick(ui, &entries).picked, ui))?;
         if let Some(more) = nth.checked_sub(self.common.len()) {
             ui.data_mut(|d| d.insert_temp(id.with("more"), more));
         }
@@ -517,11 +532,12 @@ impl<'a> Number<'a> {
     }
 }
 
-/// A slider with its number at the right and the way back to its usual value. Takes a row over the whole width.
+/// A slider with its number at the end and the way back to its usual value. Takes a row over the whole width.
 #[derive(Clone, Debug)]
 pub struct Slider<'a> {
     number: Number<'a>,
     dots: &'a [f64],
+    still: bool,
     usual: Option<f64>,
     log: bool,
     reset: &'a str,
@@ -530,13 +546,20 @@ pub struct Slider<'a> {
 impl<'a> Slider<'a> {
     /// A slider over the range of `number`, which must have one.
     pub fn new(number: Number<'a>) -> Slider<'a> {
-        Slider { number, dots: &[], usual: None, log: false, reset: "" }
+        Slider { number, dots: &[], still: false, usual: None, log: false, reset: "" }
     }
 
-    /// Dots on the track, which the thumb snaps to: the drawings on an axis.
+    /// Dots on the track, which the thumb snaps to: the drawings on an axis. The track of an axis runs to the right in every
+    /// language, as the row of weights does.
     #[must_use]
     pub fn dots(self, dots: &'a [f64]) -> Self {
-        Slider { dots, ..self }
+        Slider { dots, still: true, ..self }
+    }
+
+    /// The track runs to the right in every language: its value is a distance on the canvas.
+    #[must_use]
+    pub fn still(self) -> Self {
+        Slider { still: true, ..self }
     }
 
     /// The value the button at the end goes back to, and the name of that button.
@@ -580,30 +603,32 @@ impl<'a> Slider<'a> {
         let slot = if self.usual.is_some() { part::slot() + part::XS - part::OUT } else { 0.0 };
         let field = Rect::from_min_max(pos2(rect.right() - slot - part::SLIDER_FIELD, rect.top()), pos2(rect.right() - slot, rect.bottom()));
         let track = Rect::from_min_max(rect.min, pos2((field.left() - part::M).max(rect.left()), rect.bottom()));
-        let mut turn = self.track(ui, track);
+        let way = Way::of(rect);
+        let mut turn = self.track(ui, way.rect(track));
         if let Some(usual) = self.usual {
             let at = Rect::from_center_size(pos2(rect.right() + part::OUT - part::slot() / 2.0, rect.center().y), vec2(part::slot(), part::slot()));
             let same = self.number.value == Some(usual);
             let reset = IconButton::new(Icon::Reset, self.reset).off(same || self.number.off);
-            if salted(ui, ("reset", self.number.name), |ui| reset.show(ui, at)).clicked() {
+            if salted(ui, ("reset", self.number.name), |ui| reset.show(ui, way.rect(at))).clicked() {
                 turn = Some(Turn::Put(usual));
             }
         }
-        self.number.show(ui, field).or(turn)
+        self.number.show(ui, way.rect(field)).or(turn)
     }
 
     /// The track alone, for a slider without a field.
     pub fn track(&self, ui: &Ui, rect: Rect) -> Option<Turn<f64>> {
         let look = Look::of(ui);
         let number = &self.number;
-        let id = ui.scope_id().with(("panel.slider", number.name));
+        let id = ui.scope_id().with(("panel.slider", key(ui, number.name)));
         let response = ui.interact(rect, id, if number.off { Sense::hover() } else { Sense::click_and_drag() });
         let (from, to) = (rect.left() + part::THUMB, rect.right() - part::THUMB);
-        let x = |share: f64| from + (to - from) * share as f32;
+        let way = if self.still { Way::STILL } else { Way::of(rect) };
+        let x = |share: f64| way.x(from + (to - from) * share as f32);
         let mut shown = number.value;
         let mut turn = None;
         let at = response.interact_pointer_pos().filter(|_| to > from);
-        let there = at.map(|at| self.at(f64::from((at.x - from) / (to - from)).clamp(0.0, 1.0)));
+        let there = at.map(|at| self.at(f64::from((way.x(at.x) - from) / (to - from)).clamp(0.0, 1.0)));
         if response.dragged() && ui.input(|i| i.key_pressed(Key::Escape)) {
             ui.ctx().stop_dragging();
             turn = Some(Turn::Back);
@@ -618,7 +643,7 @@ impl<'a> Slider<'a> {
                 (turn, shown) = (Some(Turn::To(there)), Some(there));
             }
         } else if response.has_focus() {
-            turn = self.keys(ui).map(Turn::Put);
+            turn = self.keys(ui, way).map(Turn::Put);
         }
         response.widget_info(|| WidgetInfo::slider(!number.off, shown.unwrap_or(number.range.0), number.name));
         let line = |ends: std::ops::RangeInclusive<f32>, colour: Color32| {
@@ -630,7 +655,7 @@ impl<'a> Slider<'a> {
         }
         if let Some(value) = shown {
             let knob = pos2(x(self.share(value)), rect.center().y);
-            line(rect.left()..=knob.x, look.hold);
+            line(if way.turns() { knob.x..=rect.right() } else { rect.left()..=knob.x }, look.hold);
             let edge = egui::Stroke::new(part::THUMB_EDGE, faded(look.hold, number.off));
             ui.painter().circle(knob, part::THUMB - part::THUMB_EDGE / 2.0, look.paper, edge);
             if response.has_focus() {
@@ -646,12 +671,13 @@ impl<'a> Slider<'a> {
     }
 
     /// Where the arrows of the keyboard lead.
-    fn keys(&self, ui: &Ui) -> Option<f64> {
+    fn keys(&self, ui: &Ui, way: Way) -> Option<f64> {
         let value = self.number.value?;
         let by = ui.input(|i| {
             let far = if i.modifiers.shift { FAR } else { 1.0 };
             let count = |a: Key, b: Key| (i.num_presses(a) + i.num_presses(b)) as f64;
-            (count(Key::ArrowRight, Key::ArrowUp) - count(Key::ArrowLeft, Key::ArrowDown)) * far
+            let (more, less) = if way.turns() { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowRight, Key::ArrowLeft) };
+            (count(more, Key::ArrowUp) - count(less, Key::ArrowDown)) * far
         });
         Some(self.number.checked(value + by * self.number.step)).filter(|to| *to != value)
     }

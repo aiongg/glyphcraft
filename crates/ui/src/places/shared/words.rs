@@ -408,11 +408,15 @@ impl Words {
         // A language the font has no word of is no choice. The others stand as in every list of languages: the usual ones,
         // then the rest by name. They are few, so nothing is hidden.
         let order = cx.language_list();
+        let t = Arc::clone(&cx.app.tongue);
         let languages = lists.iter().filter(|list| list.built_in && (!list.words.is_empty() || list.id == now));
-        let mut languages: Vec<(Option<usize>, &WordList)> = languages.map(|list| (order.usual(&list.id), list)).collect();
-        languages.sort_by(|(a, x), (b, y)| (a.is_none(), a, &x.name).cmp(&(b.is_none(), b, &y.name)));
+        let mut languages: Vec<(Option<usize>, String, &WordList)> =
+            languages.map(|list| (order.usual(&list.id), t.name(&list.name).into_owned(), list)).collect();
+        languages.sort_by(|(a, x, _), (b, y, _)| (a.is_none(), a, x).cmp(&(b.is_none(), b, y)));
+        choices.extend(languages.into_iter().map(|(_, name, list)| Choice::new(list.id.clone(), name)));
+        // The person named these.
         let own = lists.iter().filter(|list| !list.built_in);
-        choices.extend(languages.into_iter().map(|(_, list)| list).chain(own).map(|list| Choice::new(list.id.clone(), list.name.clone())));
+        choices.extend(own.map(|list| Choice::new(list.id.clone(), list.name.clone())));
         choices.push(Choice::new(EDIT.to_string(), words.edit.as_str()));
         let Some(picked) = List::new(words.name.as_str(), Some(&now), &choices).show(ui, rect) else { return false };
         if picked == EDIT {

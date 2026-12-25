@@ -59,27 +59,29 @@ pub(super) const SAVED: &str = "saved";
 craft::ui::words! {
     /// The words of the Layers panel of Edit.
     pub struct PaneWords {
-        version: "glyphcraftCanvasLayers.version" = "Version {when}";
-        layer: "glyphcraftCanvasLayers.layer" = "Layer {number}";
-        path: "glyphcraftCanvasLayers.path" = "Path {number}";
+        version: template "glyphcraftCanvasLayers.version" = "Version {when}";
+        layer: template "glyphcraftCanvasLayers.layer" = "Layer {number}";
+        path: template "glyphcraftCanvasLayers.path" = "Path {number}";
         image: "glyphcraftCanvasLayers.image" = "Image";
         background: "glyphcraftCanvasLayers.sketch" = "Background";
         outline: "glyphcraftCanvasLayers.outline" = "Outline";
         picture: "glyphcraftCanvasLayers.picture" = "Picture";
         color: "glyphcraftCanvasLayers.color" = "Color";
-        between: "glyphcraftCanvasLayers.between" = "Intermediate: {where}";
-        alternate: "glyphcraftCanvasLayers.alternate" = "Range: {where}";
+        /// The two kinds of special drawings.
+        intermediate: "glyphcraftCanvasLayers.intermediate" = "Intermediate";
+        range: "glyphcraftCanvasLayers.range" = "Range";
+        /// What stands behind the range of a drawing that is of both kinds. `{where}` is its place on the axes.
+        between: template "glyphcraftCanvasLayers.between" = "Intermediate: {where}";
         add_between: "glyphcraftCanvasLayers.addBetween" = "Add Intermediate Layer";
         add_alternate: "glyphcraftCanvasLayers.addAlternate" = "Add Range Layer\u{2026}";
         from: "glyphcraftCanvasLayers.from" = "From";
         to: "glyphcraftCanvasLayers.to" = "To";
-        from_on: "glyphcraftCanvasLayers.fromOn" = "From: {axis}";
-        to_on: "glyphcraftCanvasLayers.toOn" = "To: {axis}";
-        place_on: "glyphcraftCanvasLayers.placeOn" = "Place: {axis}";
+        from_on: template "glyphcraftCanvasLayers.fromOn" = "From: {axis}";
+        to_on: template "glyphcraftCanvasLayers.toOn" = "To: {axis}";
+        place_on: template "glyphcraftCanvasLayers.placeOn" = "Place: {axis}";
         to_version: "glyphcraftCanvasLayers.toVersion" = "Turn into Version";
         use_letter: "glyphcraftCanvasLayers.useLetter" = "Move to Top";
-        use_points: "glyphcraftCanvasLayers.usePoints" = "Use {count} Nodes";
-        use_point: "glyphcraftCanvasLayers.usePoint" = "Use 1 Node";
+        use_points: count "glyphcraftCanvasLayers.usePoints" = "Use {n} Node" | "Use {n} Nodes";
         saved: "glyphcraftCanvasLayers.saved" = "Last Saved";
         as_opened: "glyphcraftCanvasLayers.asOpened" = "As Opened";
         other_fonts: "glyphcraftCanvasLayers.otherFonts" = "Other fonts";
@@ -87,13 +89,76 @@ craft::ui::words! {
         fonts: "glyphcraftCanvasLayers.fonts" = "Fonts";
         no_window: "glyphcraftCanvasLayers.noWindow" = "No file window here";
         full: "glyphcraftCanvasLayers.full" = "Background is full";
-        unreadable: "glyphcraftCanvasLayers.unreadable" = "cannot be read";
+        unreadable: template "glyphcraftCanvasLayers.unreadable" = "{file} cannot be read";
         same_as_saved: "glyphcraftCanvasLayers.sameAsSaved" = "Same as saved";
         no_related: "glyphcraftCanvasLayers.noRelated" = "No related glyph";
         no_styles: "glyphcraftCanvasLayers.noStyles" = "No other style";
         no_style_behind: "glyphcraftCanvasLayers.noStyleBehind" = "No style in Background";
         /// Copy to Other Masters while the canvas shows a version, a range or a layer to draw on.
         only_drawing: "glyphcraftCanvasLayers.onlyDrawing" = "Select the glyph in Layers: only its drawing is copied to other masters";
+        copy_to_background: "glyphcraftCanvasLayers.copyToBackground" = "Copy to Background";
+        swap: "glyphcraftCanvasLayers.swap" = "Swap with Background";
+        clear: "glyphcraftCanvasLayers.clear" = "Clear Background";
+        new_version: "glyphcraftCanvasLayers.newVersion" = "New Version";
+        duplicate_version: "glyphcraftCanvasLayers.duplicateVersion" = "Duplicate Version";
+        compare_versions: "glyphcraftCanvasLayers.compareVersions" = "Compare Versions\u{2026}";
+        to_masters: "glyphcraftCanvasLayers.toMasters" = "Copy to Other Masters";
+        edit_base: "glyphcraftCanvasLayers.editBase" = "Edit Base Glyph";
+        show_users: template "glyphcraftCanvasLayers.showUsers" = "Show Glyphs Using {glyph}";
+        /// Over the glyphs that use a component.
+        users_of: template "glyphcraftCanvasLayers.usersOf" = "Glyphs using {glyph}";
+        decompose: "glyphcraftCanvasLayers.decompose" = "Decompose Component";
+        to_glyph: "glyphcraftCanvasLayers.toGlyph" = "Move to Glyph";
+        trace: "glyphcraftCanvasLayers.trace" = "Trace Image\u{2026}";
+        crop: "glyphcraftCanvasLayers.crop" = "Crop Picture";
+        replace: "glyphcraftCanvasLayers.replace" = "Replace Picture\u{2026}";
+        edit_glyph: "glyphcraftCanvasLayers.editGlyph" = "Edit Glyph";
+        group_layers: "glyphcraftCanvasLayers.groupLayers" = "Group Layers";
+        ungroup_layers: "glyphcraftCanvasLayers.ungroupLayers" = "Ungroup Layers";
+        rename: "glyphcraftCanvasLayers.rename" = "Rename";
+        hide_layer: "glyphcraftCanvasLayers.hideLayer" = "Hide Layer";
+        show_layer: "glyphcraftCanvasLayers.showLayer" = "Show Layer";
+        lock_layer: "glyphcraftCanvasLayers.lockLayer" = "Lock Layer";
+        unlock_layer: "glyphcraftCanvasLayers.unlockLayer" = "Unlock Layer";
+        delete_layer: "glyphcraftCanvasLayers.deleteLayer" = "Delete Layer";
+        new_layer: "glyphcraftCanvasLayers.newLayer" = "New Layer";
+        new_group: "glyphcraftCanvasLayers.newGroup" = "New Group";
+        /// The sign of the drawing that goes into the font file.
+        exported: "glyphcraftCanvasLayers.exported" = "Exported";
+        add_glyph: "glyphcraftCanvasLayers.addGlyph" = "Add Glyph to Background";
+        add_style: "glyphcraftCanvasLayers.addStyle" = "Add Style to Background";
+        add_picture: "glyphcraftCanvasLayers.addPicture" = "Add Picture to Background";
+        add_color: "glyphcraftCanvasLayers.addColor" = "Add Color Layer";
+        add_full_color: "glyphcraftCanvasLayers.addFullColor" = "Add Full-Color Layer";
+        add_svg: "glyphcraftCanvasLayers.addSvg" = "Add SVG Layer\u{2026}";
+        add_bitmap: "glyphcraftCanvasLayers.addBitmap" = "Add Bitmap Layer\u{2026}";
+        /// Color layers another master has.
+        add_missing: "glyphcraftCanvasLayers.addMissing" = "Add Missing Color Layers";
+        find_glyph: "glyphcraftCanvasLayers.findGlyph" = "Find glyph";
+        same_left: "glyphcraftCanvasLayers.sameLeft" = "Same left side";
+        same_right: "glyphcraftCanvasLayers.sameRight" = "Same right side";
+        same_width: "glyphcraftCanvasLayers.sameWidth" = "Same width";
+        /// `{typed}` is what was typed for a glyph.
+        not_in_font: template "glyphcraftCanvasLayers.notInFont" = "Not in font: {typed}";
+    }
+}
+
+craft::ui::words! {
+    /// The names of the steps that no button here is called by, in English in the history like all of them.
+    pub struct StepWords {
+        rename_version: "glyphcraftLayerSteps.renameVersion" = "Rename Version";
+        rename_layer: "glyphcraftLayerSteps.renameLayer" = "Rename Layer";
+        change_range: "glyphcraftLayerSteps.changeRange" = "Change Range";
+        change_place: "glyphcraftLayerSteps.changePlace" = "Change Place";
+        move_picture: "glyphcraftLayerSteps.movePicture" = "Move Picture";
+        rotate_picture: "glyphcraftLayerSteps.rotatePicture" = "Rotate Picture";
+        scale_picture: "glyphcraftLayerSteps.scalePicture" = "Scale Picture";
+        change_opacity: "glyphcraftLayerSteps.changeOpacity" = "Change Opacity";
+        change_fill: "glyphcraftLayerSteps.changeFill" = "Change Fill";
+        change_color: "glyphcraftLayerSteps.changeColor" = "Change Color";
+        add_color: "glyphcraftLayerSteps.addColor" = "Add Color";
+        turn_gradient: "glyphcraftLayerSteps.turnGradient" = "Turn Gradient";
+        change_stroke: "glyphcraftLayerSteps.changeStroke" = "Change Stroke";
     }
 }
 
@@ -397,7 +462,10 @@ impl Layers {
         self.blends = glyph.is_some() && !reaches.is_empty();
         let between = self.blends && master.is_none();
         let standing = glyph.as_deref().and_then(|glyph| special::standing(&font, glyph, cx, &reaches));
-        self.stands = standing.map(|layer| special::name(&font, &reaches, layer, &words));
+        self.stands = standing.map(|layer| {
+            let (kind, applies) = special::name(&font, &reaches, layer, &words);
+            format!("{kind}: {applies}")
+        });
         let here = glyph.zip(master).filter(|(g, m)| g.layer(m).is_some());
         match (self.asked.take(), &here) {
             (Some(asked), Some((glyph, master))) => self.act_menu(ui, cx, asked, glyph, master, &words),
@@ -424,7 +492,7 @@ impl Layers {
                 }
                 let Some((glyph, master)) = &here else { return };
                 layers.tree(ui, cx, &font, glyph, master, &reaches, &words);
-                layers.under(ui, cx, &font);
+                layers.under(ui, cx, &font, &words);
             },
             |ui| {
                 let (layers, cx) = &mut *both.borrow_mut();

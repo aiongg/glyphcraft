@@ -10,7 +10,7 @@ use glyphcraft_spacing::{evaluate, glyph_metric, in_sync_with};
 
 use super::super::Canvas;
 use super::links;
-use super::{Space, SpaceToolWords, fill, held};
+use super::{Space, held, step_name};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
@@ -81,13 +81,13 @@ impl Space {
     }
 
     /// Gives a side of the held letter the room of its key, and the sides that follow it theirs.
-    pub(super) fn agree(&mut self, side: Side, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+    pub(super) fn agree(&mut self, side: Side, canvas: &Canvas, cx: &mut PlaceCx<'_>) {
         self.finish(cx);
         self.side = side;
         let Some(held) = held(canvas) else { return };
         let Some(weight) = held.view.weight() else { return };
         let links = self.links(cx);
-        let label = fill(words.space_of.as_str(), "letter", &cx.view.doc.show(&held.name));
+        let label = step_name(&cx.view.doc.show(&held.name));
         let command = links::agree(&cx.view.doc.font, &links, weight, &held.name, side, &label);
         cx.edit(command);
     }

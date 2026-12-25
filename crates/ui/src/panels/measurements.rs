@@ -13,6 +13,7 @@ use serde_json::json;
 
 use crate::app::Msg;
 use crate::app::models::glyph_sections::MeasurementsModel;
+use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of the Measurements panel.
@@ -23,8 +24,8 @@ craft::ui::words! {
         metric: "glyphcraftMeasurements.metric" = "Metric";
         /// A stem without a name.
         stem: "glyphcraftMeasurements.stem" = "Stem";
-        /// After a metric's name: its overshoot field.
-        zone: "glyphcraftMeasurements.zone" = "zone";
+        /// A metric's overshoot field, for screen readers.
+        zone: template "glyphcraftMeasurements.zone" = "{name} zone";
         /// Beside a metric's overshoot field.
         overshoot: "glyphcraftMeasurements.overshoot" = "Overshoot";
         recalculate: "glyphcraftMeasurements.recalculate" = "Recalculate";
@@ -51,7 +52,7 @@ fn number(ui: &mut Ui, shown: impl Into<Label>, label: impl Into<Label>, value: 
 }
 
 fn view(props: &mut Props<'_>, ui: &mut Ui) {
-    let words = Env::of(ui).words::<MeasurementsWords>();
+    let (words, t) = (Env::of(ui).words::<MeasurementsWords>(), Tongue::of(ui));
     let model: &MeasurementsModel = props.model;
     let Some(master) = &model.master else {
         Text::new(words.no_master.clone()).shade(Shade::Muted).show(ui);
@@ -59,14 +60,18 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     };
     let sent = &mut *props.sent;
     for m in &model.metrics {
-        let name = if m.label.is_empty() { words.metric.as_str().to_string() } else { m.label.clone() };
+        let name = match m.label.as_str() {
+            "" => words.metric.as_str().to_string(),
+            label if m.ours => t.name(label).into_owned(),
+            label => label.to_string(),
+        };
         // A long metric name leaves no room for both fields on one line.
         let _ = Row::new().fill_width().wrap(true).show(ui, |ui, _| {
             if let Some(n) = number(ui, name.clone(), name.clone(), m.position) {
                 sent.push(Msg::run("font.master.setMetric", json!({ "masters": [master], "metric": m.index, "position": n })));
             }
             if m.has_zone
-                && let Some(n) = number(ui, words.overshoot.clone(), format!("{name} {}", words.zone.as_str()), m.zone)
+                && let Some(n) = number(ui, words.overshoot.clone(), words.zone.fill(&[("name", name.as_str())]), m.zone)
             {
                 sent.push(Msg::run("font.master.setMetric", json!({ "masters": [master], "metric": m.index, "zone": n })));
             }

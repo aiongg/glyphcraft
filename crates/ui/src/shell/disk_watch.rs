@@ -44,7 +44,7 @@ craft::ui::words! {
     /// The words of the line about a file another program changed.
     pub struct DiskWatchWords {
         /// `{name}` is the file's.
-        changed: "glyphcraftDiskWatch.changed" = "{name} was changed by another program";
+        changed: template "glyphcraftDiskWatch.changed" = "{name} was changed by another program";
         review: "glyphcraftDiskWatch.review" = "Review…";
         take_in: "glyphcraftDiskWatch.takeIn" = "Take In";
         dismiss: "glyphcraftDiskWatch.dismiss" = "Close this message";
@@ -219,6 +219,17 @@ enum Answer {
     Dismiss,
 }
 
+impl Answer {
+    /// Its name in the button's id, the same in every language.
+    fn id(self) -> &'static str {
+        match self {
+            Answer::Review => "review",
+            Answer::TakeIn => "takeIn",
+            Answer::Dismiss => "dismiss",
+        }
+    }
+}
+
 /// Shows the line with its foot at `foot`, in the middle of the window `whole`. While a dialog waits for an answer it
 /// does not show.
 pub fn show(ui: &mut Ui, whole: Rect, foot: f32, app: &mut GlyphCraftApp) {
@@ -228,7 +239,7 @@ pub fn show(ui: &mut Ui, whole: Rect, foot: f32, app: &mut GlyphCraftApp) {
     let Some(state) = app.disk_watch.as_ref().and_then(|watch| watch.shown(&app.session)) else { return };
     let doc = state.doc;
     let words = Env::of(ui).words::<DiskWatchWords>();
-    let text = words.changed.as_str().replace("{name}", &name(&state.file));
+    let text = words.changed.fill(&[("name", &name(&state.file))]);
     let look = Look::of(ui);
     let area = egui::Area::new(Id::unique("glyphcraft.diskWatch")).order(egui::Order::Foreground).fixed_pos(whole.min);
     let answer = area.show(ui.ctx(), |ui| {
@@ -251,7 +262,7 @@ pub fn show(ui: &mut Ui, whole: Rect, foot: f32, app: &mut GlyphCraftApp) {
         for (answer, label, galley) in answers {
             let button = Rect::from_min_size(pos2(x, rect.center().y - size::control() / 2.0), vec2(galley.size().x + 2.0 * gap::M, size::control()));
             x = button.right();
-            let response = kit::press(ui, button, ui.scope_id().with(label), label, true);
+            let response = kit::press(ui, button, ui.scope_id().with(answer.id()), label, true);
             if response.hovered() || response.has_focus() {
                 ui.painter().rect_stroke(button, look.radius, egui::Stroke::new(1.0, ink), egui::StrokeKind::Inside);
             }
@@ -262,7 +273,7 @@ pub fn show(ui: &mut Ui, whole: Rect, foot: f32, app: &mut GlyphCraftApp) {
         }
         let cross = Rect::from_center_size(pos2(x + CROSS / 2.0, rect.center().y), vec2(CROSS, CROSS));
         icon::paint(ui.painter(), cross, Icon::Close, size::icon(), ink);
-        if kit::press(ui, cross, ui.scope_id().with("cross"), words.dismiss.as_str(), true).clicked() {
+        if kit::press(ui, cross, ui.scope_id().with(Answer::Dismiss.id()), words.dismiss.as_str(), true).clicked() {
             pressed = Some(Answer::Dismiss);
         }
         pressed

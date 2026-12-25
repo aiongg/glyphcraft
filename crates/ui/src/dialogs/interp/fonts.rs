@@ -8,7 +8,7 @@
 use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
-use super::super::fields::{Field, Kind, MAX_CHOICES};
+use super::super::fields::{Field, Kind, MAX_CHOICES, Names};
 use super::super::spec::{DialogSpec, Fields, Shaped};
 use super::{OpenFonts, no_link};
 
@@ -49,6 +49,7 @@ fn blend_fields(session: &Session) -> Vec<Field> {
         group: None,
         blocks_ok: false,
         same_as: None,
+        names: Names::CHOICES,
     };
     vec![
         font("a", "From", 0, "The font at 0 percent: the new font copies everything that does not interpolate from it"),
@@ -104,6 +105,7 @@ fn generate_fields(session: &Session) -> Vec<Field> {
             group: None,
             blocks_ok: false,
             same_as: None,
+            names: Names::CHOICES,
         },
         Field::bool("open", "Open the Documents", true, "Open each new document; the last one becomes active"),
         Field::folder("destination", "Save In", "Also save each document into this folder; empty saves nothing"),

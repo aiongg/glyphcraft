@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use craft::behavior::kurbo::{Point, Vec2};
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::cmd::all_layers::{LayerMatch, layer_match};
 use glyphcraft_geom::Segment as Stretch;
@@ -304,7 +304,7 @@ impl Nodes {
             let to = if smooth { "smooth" } else { "corner" };
             let extra = json!({ "points": [[at.0, at.1]], "to": to });
             match masters.filter(|_| !(smooth && pulls)) {
-                Some(masters) => cx.edit(on_masters(hand, words.node_type.as_str(), masters, "path.toggleNodeType", &extra)),
+                Some(masters) => cx.edit(on_masters(hand, NodeWords::english().node_type.as_str(), masters, "path.toggleNodeType", &extra)),
                 // Both handles come at once where there is none yet.
                 None => cx.run(if smooth && pulls { "path.convertNodes" } else { "path.toggleNodeType" }, hand.own(&extra)),
             }
@@ -377,7 +377,7 @@ impl Nodes {
                 if matches!(turn, Turn::Put(_)) {
                     self.keep_number(hand, at);
                 }
-                set_handle(cx, hand, (at.0, handle), from, turn, words);
+                set_handle(cx, hand, (at.0, handle), from, turn);
             }
         }
         let (sign, does) = if handle.is_some() { (Icon::Trash, &words.delete_handle) } else { (Icon::Plus, &words.add_handle) };
@@ -391,8 +391,8 @@ impl Nodes {
 }
 
 /// Puts the handle `handle` of the node at `from` where `turn` says, as a length and an angle.
-pub(super) fn set_handle(cx: &mut PlaceCx<'_>, hand: &Hand, handle: (usize, usize), from: Point, turn: Turn<(f64, f64)>, words: &NodeWords) {
-    follow(cx, words.move_handle.as_str(), turn, |(length, angle)| {
+pub(super) fn set_handle(cx: &mut PlaceCx<'_>, hand: &Hand, handle: (usize, usize), from: Point, turn: Turn<(f64, f64)>) {
+    follow(cx, NodeWords::english().move_handle.as_str(), turn, |(length, angle)| {
         let to = from + arm(length, angle);
         CommandRef::with_params("selection.setPosition", hand.own(&json!({ "points": [[handle.0, handle.1]], "x": to.x, "y": to.y })))
     });
@@ -425,7 +425,8 @@ pub(super) fn position(ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, at: (usiz
     let words = Env::of(ui).words::<NodeWords>();
     let Some(node) = hand.path(at.0).and_then(|path| path.nodes.get(at.1)) else { return };
     let off = off || is_still(hand, at);
-    let label = if node.on_curve() { &words.move_node } else { &words.move_handle };
+    let english = NodeWords::english();
+    let label = if node.on_curve() { &english.move_node } else { &english.move_handle };
     Section::new("node.position", words.position.as_str()).show(ui, cx, |ui, cx| {
         let ([left, right], _) = pair(ui);
         for (rect, name, letter, key, now) in [(left, &words.across, "X", "x", node.x), (right, &words.up, "Y", "y", node.y)] {

@@ -17,11 +17,14 @@ use super::{FontViewWords, keys};
 use crate::app::Msg;
 use crate::app::font_view::{MAX_CELL_SIZE, MIN_CELL_SIZE, ViewMode};
 use crate::app::models::font_view::FontViewModel;
+use crate::app::notices::counted;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::icons;
 
 /// The counts as the status row prints them.
-pub fn counts_text(words: &FontViewWords, selected: usize, shown: usize, total: usize) -> String {
-    format!("{selected} {} · {shown} {} · {total} {}", words.selected.as_str(), words.shown.as_str(), words.in_font.as_str())
+pub fn counts_text(words: &FontViewWords, t: &Tongue, selected: usize, shown: usize, total: usize) -> String {
+    [counted(t, &words.selected, selected), counted(t, &words.shown, shown), counted(t, &words.in_font, total)].join(" · ")
 }
 
 /// Clears the search and the sidebar's choice, keeps the glyphs `selected` and scrolls to the first of them.
@@ -35,7 +38,7 @@ pub fn show_all(selected: &[&str]) -> [Msg; 3] {
 }
 
 pub fn show(ui: &mut Ui, model: &FontViewModel, sent: &mut Vec<Msg>) {
-    let words = Env::of(ui).words::<FontViewWords>();
+    let (words, t) = (Env::of(ui).words::<FontViewWords>(), Tongue::of(ui));
     let selected: Vec<&str> = model.selected.iter().filter_map(|&i| model.name(i)).collect();
     let mut size = model.cell_size;
     let _ = Row::new().fill_width().show(ui, |ui, _| {
@@ -46,15 +49,15 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, sent: &mut Vec<Msg>) {
         if remove.clicked() && !selected.is_empty() {
             sent.push(keys::remove(selected.iter().map(|g| (*g).to_string()).collect()));
         }
-        Text::new(counts_text(&words, model.selected.len(), model.visible.len(), model.rows.len())).show(ui);
+        Text::new(counts_text(&words, &t, model.selected.len(), model.visible.len(), model.rows.len())).show(ui);
         if model.hidden > 0 {
-            Text::new(format!("{} {}", model.hidden, words.hidden.as_str())).show(ui);
+            Text::new(counted(&t, &words.hidden, model.hidden)).show(ui);
             if Button::new(words.show_all.clone()).show(ui).clicked() {
                 sent.extend(show_all(&selected));
             }
         }
         if let Some(error) = &model.error {
-            Text::new(error.clone()).show(ui);
+            Text::new(plain_text::refusal(&t, error, None)).show(ui);
         }
         if model.mode == ViewMode::Grid {
             // `fontView.setCellSize` keeps whole points: a slider that proposes others loses its drag to the rounded value.

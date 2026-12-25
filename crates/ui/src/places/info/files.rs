@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::fields::{self, Fields};
 use super::names::{self, Named, NamesWords};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Row, RowTurn, Section, Text};
 use crate::places::kit::{self, Icon};
@@ -42,6 +43,7 @@ impl Files {
     pub fn page(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, names: Option<&[Named]>) {
         let env = Env::of(ui);
         let (words, called) = (env.words::<FilesPageWords>(), env.words::<NamesWords>());
+        let t = Tongue::of(ui);
         let doc = Rc::clone(&cx.view.doc);
         let styles = &doc.font.instances;
         self.open = self.open.min(styles.len().saturating_sub(1));
@@ -52,7 +54,7 @@ impl Files {
             }
             panel::long_list(ui, "info.files", ROWS * part::row(), styles.len(), |ui, index| {
                 let Some(style) = styles.get(index) else { return };
-                let fault = named(index).filter(|_| style.exports).and_then(|named| names::fault(named, &called));
+                let fault = named(index).filter(|_| style.exports).and_then(|named| names::fault(&t, named, &called));
                 let mut row = Row::new(index, &style.name).on(index == self.open).quiet(if style.exports { "" } else { words.off.as_str() });
                 if let Some(fault) = &fault {
                     row = row.sign(Icon::Warning, Look::of(ui).warn, fault);
@@ -94,7 +96,7 @@ impl Files {
             if file.office != file.menu && !file.whole {
                 told(ui, words.office.as_str(), &file.office);
             }
-            if let Some(fault) = named.filter(|_| style.exports).and_then(|named| names::fault(named, &called)) {
+            if let Some(fault) = named.filter(|_| style.exports).and_then(|named| names::fault(&t, named, &called)) {
                 fields::lines(ui, &fault, Look::of(ui).bad);
             }
         });

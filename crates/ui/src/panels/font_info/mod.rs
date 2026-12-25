@@ -93,7 +93,7 @@ craft::ui::words! {
         remove_row: "glyphcraftFontInfo.removeRow" = "Remove this row";
         /// The field of targets that hold different values.
         multiple: "glyphcraftFontInfo.multiple" = "Multiple Values";
-        code_line: "glyphcraftFontInfo.codeLine" = "Line";
+        code_line: template "glyphcraftFontInfo.codeLine" = "Line {line}: {problem}";
         code_problem: "glyphcraftFontInfo.codeProblem" = "Problem in this parameter's feature code";
         /// A menu whose value is none of its entries.
         choose: "glyphcraftFontInfo.choose" = "Choose…";

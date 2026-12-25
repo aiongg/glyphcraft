@@ -19,13 +19,13 @@ use super::loss_question::{pending, post};
 use super::windows;
 use crate::app::GlyphCraftApp;
 use crate::app::file_questions::{Member, MembersQuestion, Question};
+use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of the question which fonts of a collection to open.
     pub struct CollectionMembersWords {
         title: "glyphcraftCollection.title" = "Open Font Collection";
-        /// After the file's name.
-        message: "glyphcraftCollection.message" = "holds several fonts. Each one chosen opens as its own document.";
+        message: template "glyphcraftCollection.message" = "{file} holds several fonts. Each one chosen opens as its own document.";
         fonts: "glyphcraftCollection.fonts" = "Fonts";
         family: "glyphcraftCollection.family" = "Family";
         style: "glyphcraftCollection.style" = "Style";
@@ -109,7 +109,8 @@ impl StackDialog for MembersDialog {
         let words = Env::of(ui).words::<CollectionMembersWords>();
         let MembersDialog { question, chosen, seen, open, .. } = self;
         let question = &*question;
-        let message = format!("{} {}", question.file, words.message.as_str());
+        let t = Tongue::of(ui);
+        let message = words.message.fill(&[("file", &question.file)]);
         let shown = FormDialog::new(words.title.clone(), Bind::bound(seen))
             .shaped(windows::form(ui, "collectionMembers"))
             .opened(Bind::bound(open))
@@ -135,7 +136,7 @@ impl StackDialog for MembersDialog {
                             .cells(icx.cells())
                             .cell(STYLE, m.style.clone())
                             .cell(POSTSCRIPT, m.postscript.clone())
-                            .cell(GLYPHS, m.glyphs.to_string())
+                            .cell(GLYPHS, usize::try_from(m.glyphs).map_or_else(|_| m.glyphs.to_string(), |n| t.count(n)))
                     });
                 !chosen.items.is_empty()
             });

@@ -12,15 +12,17 @@ use serde_json::{Value, json};
 
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use super::super::kern::chosen::{Chosen, Keys};
-use super::super::{Canvas, Edit};
+use super::super::{Canvas, Edit, refused};
 use crate::app::document_menu;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::places::compare::other::With;
 use crate::places::compare::rows::{Lead, PICTURES, weight_there};
 use crate::places::compare::{Answer, Compare, CompareWords, DISK, Item, VERSIONS};
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{
     Button, Choice, HeadIcon, List, MenuRow, Row, RowTurn, Section, banner, body_and_foot, context_menu, empty, foot, long_list, one, row,
 };
+use crate::places::kit::{Icon, Way};
 use crate::places::shared::pan;
 use crate::places::shared::stand::Stand;
 use crate::places::tokens::{Look, part};
@@ -133,7 +135,8 @@ fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
         KEEP => {
             let set = cx.old_window().session.settings_mut().set(VERSIONS, Value::Bool(!state.keeps));
             if let Err(error) = set {
-                cx.say(error.to_string());
+                let why = refused(cx, &error.to_string());
+                cx.say(why);
             }
         }
         MASTERS => cx.fire(CommandRef::new("edit.compareFonts")),
@@ -201,8 +204,9 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
 
 /// The two lists: the open fonts, and what the active one is compared with.
 fn fonts(ui: &mut Ui, open: &[document_menu::OpenDocument], compare: &Compare, words: &CompareWords) -> Option<Act> {
+    let t = Tongue::of(ui);
     let active = open.iter().position(|font| font.active);
-    let fonts: Vec<Choice<usize>> = open.iter().enumerate().map(|(nth, font)| Choice::new(nth, font.label.as_str())).collect();
+    let fonts: Vec<Choice<usize>> = open.iter().enumerate().map(|(nth, font)| Choice::new(nth, document_menu::drawn(&t, &font.label))).collect();
     let mut with: Vec<Choice<Pick>> = compare.choices(words).into_iter().map(|(with, name)| Choice::new(Pick::With(with), name)).collect();
     if DISK {
         with.push(Choice::new(Pick::Open, words.open_font.as_str()));
@@ -228,7 +232,8 @@ fn waiting(ui: &mut Ui, why: Option<&str>, percent: Option<&str>, words: &Compar
         };
         empty(ui, if why.is_empty() { words.stopped.as_str() } else { words.failed.as_str() });
         if !why.is_empty() {
-            empty(ui, why);
+            let why = plain_text::refusal(&Tongue::of(ui), why, None);
+            empty(ui, &why);
         }
         let rect = one(ui);
         Button::new(words.again.as_str()).show(ui, rect).clicked().then_some(Act::Again)
@@ -242,7 +247,7 @@ fn stop(ui: &mut Ui, words: &CompareWords) -> Option<&'static str> {
     let right = line.right() - part::S;
     let wide = button.width(ui).min((right - line.left() - part::S).max(0.0));
     let rect = Rect::from_center_size(pos2(right - wide / 2.0, line.center().y), vec2(wide, part::field()));
-    button.show(ui, rect).clicked().then_some(STOP)
+    button.show(ui, Way::of(line).rect(rect)).clicked().then_some(STOP)
 }
 
 /// The list of what differs.

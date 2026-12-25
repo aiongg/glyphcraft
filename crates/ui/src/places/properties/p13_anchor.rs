@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::components::default_anchors::font_anchor_names;
 use glyphcraft_engine::components::marks::{attaching_marks, listed_marks};
@@ -94,7 +94,7 @@ impl Form {
         let locked = names.iter().filter_map(|name| layer.parts(hand.side).anchor(name)).any(|(_, anchor)| anchor.info.locked);
         let alone = if let [one] = names.as_slice() { Some(one.as_str()) } else { None };
 
-        let (title, count) = if alone.is_some() { (&words.anchor, String::new()) } else { (&words.anchors, names.len().to_string()) };
+        let (title, count) = if alone.is_some() { (&words.anchor, String::new()) } else { (&words.anchors, cx.app.tongue.count(names.len())) };
         let delete = HeadIcon::new("delete", Icon::Trash, words.delete.as_str()).key("Delete").off(locked || names.is_empty());
         if what(ui, Kind::Icon(Icon::Anchor), title.as_str(), &count, vec![delete]).is_some() {
             cx.run("anchor.remove", hand.own(&json!({ "anchors": names })));
@@ -168,7 +168,7 @@ impl Form {
         }
         // What the anchor is called goes to every master the switch reaches, but not where the name is taken.
         let layers = hand.drawings(|layer| has(layer, now) && !has(layer, &name));
-        cx.edit(hand.each(words.rename.as_str(), &layers, "anchor.rename", &json!({ "anchor": now, "name": name })));
+        cx.edit(hand.each(AnchorWords::english().rename.as_str(), &layers, "anchor.rename", &json!({ "anchor": now, "name": name })));
         self.renamed = Some((now.to_string(), name));
     }
 
@@ -216,12 +216,12 @@ impl Form {
                     self.ends = formula.is_some();
                 }
                 let ends = self.ends;
-                follow(cx, words.moved.as_str(), turn, |to| {
+                follow(cx, AnchorWords::english().moved.as_str(), turn, |to| {
                     let to = now.place.with(json!({ key: to }));
                     match alone.filter(|_| ends) {
                         Some(anchor) => {
                             let clear = step("anchor.setExpressions", hand.own(&json!({ "anchor": anchor, key: "" })));
-                            batch(words.moved.as_str(), vec![clear, step("selection.setPosition", to)])
+                            batch(AnchorWords::english().moved.as_str(), vec![clear, step("selection.setPosition", to)])
                         }
                         None => CommandRef::with_params("selection.setPosition", to),
                     }

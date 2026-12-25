@@ -43,10 +43,10 @@ fn row(index: usize, shape: &Value) -> String {
     match text("kind") {
         "path" => {
             let nodes = shape.get("nodes").and_then(Value::as_array).map_or(0, Vec::len);
-            let open = if shape.get("closed").and_then(Value::as_bool) == Some(false) { ", open" } else { "" };
-            format!("{index}: Path ({nodes} nodes{open})")
+            let open = shape.get("closed").and_then(Value::as_bool) == Some(false);
+            if open { format!("{index}: Path ({nodes} nodes, open)") } else { format!("{index}: Path ({nodes} nodes)") }
         }
-        "component" => format!("{index}: Component {}", text("component")),
+        "component" => format!("{index}: Component {name}", name = text("component")),
         "image" => format!("{index}: Image"),
         _ => format!("{index}: Other shape"),
     }

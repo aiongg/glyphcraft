@@ -8,7 +8,7 @@ use glyphcraft_textlayout::Item;
 
 use super::axis::Axis;
 use super::{Mode, Weights, WeightsWords};
-use crate::places::kit::{self, say};
+use crate::places::kit::{self, Way, say, way};
 use crate::places::shared::doc::MAX_TEXT;
 use crate::places::shared::line::{Line, Stage};
 use crate::places::shared::weights::Weight;
@@ -79,9 +79,11 @@ impl Weights {
         let scale = ((inside.width() - NAMES - 2.0 * gap::XL).max(40.0) / widest).min(tall * 0.72 / em);
         let zooms = self.read_view(ui, canvas, cx, 1.0 / scale.max(f32::EPSILON));
         // The words stand beside the names, each in the room of its row, and move and zoom alike.
-        let room = |rect: Rect| Rect::from_min_max(pos2((rect.left() + NAMES).min(rect.right()), rect.top()), rect.max);
+        let room = |rect: Rect| Way::of(rect).rect(Rect::from_min_max(pos2((rect.left() + NAMES).min(rect.right()), rect.top()), rect.max));
         let row_at = |i: usize| Rect::from_min_size(pos2(inside.left(), inside.top() + i as f32 * tall), vec2(inside.width(), tall));
-        let usual = |rect: Rect| Stage { origin: pos2(rect.left() + NAMES, rect.center().y + em * 0.26 * scale), scale };
+        // Beside names at the right the words begin at the edge of the paper.
+        let from = if way::from_right() { gap::XL } else { NAMES };
+        let usual = |rect: Rect| Stage { origin: pos2(rect.left() + from, rect.center().y + em * 0.26 * scale), scale };
         {
             let (one, stage) = (room(row_at(0)), usual(row_at(0)));
             let all = Rect::from_two_pos(stage.point(0.0, f64::from(em) * 0.5), stage.point(f64::from(widest), 0.0));
@@ -100,10 +102,11 @@ impl Weights {
             }
             let y = rect.center().y;
             let left = rect.left() + gap::XL;
+            let line = |y: f32| Way::of(rect).rect(Rect::from_min_size(pos2(left, y), vec2(NAMES - gap::XL - gap::S, 0.0))).left_center();
             let face = if on { bold(size::TEXT) } else { font(size::TEXT) };
-            kit::text::lay_line(ui, pos2(left, y - 8.0), &row.weight.name, face, if on { look.hold } else { look.text }, NAMES - gap::XL - gap::S);
+            kit::text::lay_line(ui, line(y - 8.0), &row.weight.name, face, if on { look.hold } else { look.text }, NAMES - gap::XL - gap::S);
             let note = if row.drawn { words.drawn.as_str() } else { words.calculated.as_str() };
-            kit::text::lay_line(ui, pos2(left, y + 9.0), note, font(size::SMALL), look.quiet, NAMES - gap::XL - gap::S);
+            kit::text::lay_line(ui, line(y + 9.0), note, font(size::SMALL), look.quiet, NAMES - gap::XL - gap::S);
             let stage = self.pan.in_cell(usual(rect), room(rect).center(), zooms.1);
             let painter = if self.pan.moved() { ui.painter().with_clip_rect(ui.clip_rect().intersect(room(rect))) } else { ui.painter().clone() };
             let ink = if row.drawn || on { look.ink } else { look.between };

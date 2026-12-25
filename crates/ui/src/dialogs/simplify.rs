@@ -6,6 +6,7 @@ use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::fields::{Custom, Field};
+use crate::app::tongue::Tongue;
 use crate::places::kit::panel::{Number, Slider};
 
 const SMOOTHING: Custom = Custom { name: "smoothing", check, row: Some(row) };
@@ -30,10 +31,11 @@ fn row(ui: &mut Ui, fields: &mut DialogFields, _: &mut CustomContext, field: &Fi
         _ => None,
     };
     let now = now.unwrap_or(USUAL);
+    let label = field.shown_label(&Tongue::of(ui)).into_owned();
     let shown = ui.scope(|ui| {
         // The slider takes all the room there is, and a window that fits what it shows offers the whole screen.
         ui.set_max_width(WIDE.min(ui.available_width()));
-        Slider::new(Number::new(&field.label, Some(now)).unit("%").decimals(0).range(0.0..=MOST)).show(ui)
+        Slider::new(Number::new(&label, Some(now)).unit("%").decimals(0).range(0.0..=MOST)).show(ui)
     });
     let start = shown.response.id.with("start");
     if let Some(to) = shown.inner.and_then(|turn| crate::places::shared::turned::value(ui, start, now, turn)) {

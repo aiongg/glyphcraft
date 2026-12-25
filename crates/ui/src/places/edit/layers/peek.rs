@@ -175,7 +175,7 @@ impl Layers {
         let Some(path) = self.chosen.take() else { return };
         if self.behind.file(&path).is_none() {
             let name = file_name(&path);
-            cx.say(format!("{name} {}", Env::of(ui).words::<PaneWords>().unreadable.as_str()));
+            cx.say(Env::of(ui).words::<PaneWords>().unreadable.fill(&[("file", name)]));
             return;
         }
         let edge = behind::first_edge(cx, &cx.glyph.clone());

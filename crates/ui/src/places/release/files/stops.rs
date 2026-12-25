@@ -9,9 +9,11 @@ use glyphcraft_model::{Font, Glyph, Shape};
 use serde_json::{Value, json};
 
 use super::{FOLDERS, Files, FilesWords, Plan, list, listed, text};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::places::edit::checks::blending::{self, BlendingWords};
 use crate::places::kit::panel::{self, Button, Section};
-use crate::places::kit::{self, Chip, Icon, say};
+use crate::places::kit::{self, Chip, Icon, Way, say};
 use crate::places::release::parts;
 use crate::places::shared::doc::Doc;
 use crate::places::tokens::{Look, font, part, size};
@@ -104,13 +106,13 @@ pub(super) enum Why {
 
 impl Why {
     /// It in words.
-    pub fn says(&self, doc: &Doc, plan: &Plan, words: &FilesWords) -> String {
+    pub fn says(&self, t: &Tongue, doc: &Doc, plan: &Plan, words: &FilesWords) -> String {
         let letters = match self {
             Why::Letters(letters) => letters,
-            Why::Text(text) => return text.clone(),
+            Why::Text(text) => return plain_text::refusal(t, text, None),
         };
         let one = |(masters, letters): (Vec<String>, Vec<Arc<str>>)| {
-            let (glyphs, masters) = (listed(doc, &letters, words), named(&doc.font, &masters));
+            let (glyphs, masters) = (listed(t, doc, &letters, words), named(&doc.font, &masters));
             let of = [("glyphs", glyphs.as_str()), ("masters", masters.as_str())];
             match (letters.len(), masters.is_empty()) {
                 (1, false) => words.unmatched_one.fill(&of),
@@ -245,7 +247,7 @@ impl Files {
                 ui.push_id(("cause", nth), |ui| cause.show(ui, cx, words, fresh));
             }
             if causes.len() > ROWS {
-                parts::note(ui, &words.more.fill(&[("n", (causes.len() - ROWS).to_string().as_str())]));
+                parts::note(ui, &words.more.fill(&[("n", Tongue::of(ui).count(causes.len() - ROWS).as_str())]));
             }
             if no_folder {
                 ui.push_id("folder", |ui| {
@@ -280,7 +282,7 @@ impl Cause {
                     row.insert(0, (Button::new(&name).off(!ready), tip.tip.as_str()));
                 }
                 match buttons(ui, &row) {
-                    Some(0) if !fix.is_empty() => blending::fix(ui, cx, fix),
+                    Some(0) if !fix.is_empty() => blending::fix(cx, fix),
                     Some(_) => {
                         if let Some(first) = letters.first() {
                             show_masters(cx, first, letters, at_fault);
@@ -290,7 +292,7 @@ impl Cause {
                 }
             }
             Cause::Other { message, lead } => {
-                head(ui, Icon::Fault, message);
+                head(ui, Icon::Fault, &plain_text::refusal(&Tongue::of(ui), message, None));
                 // A way to each of several letters; "Show" leads to all of them.
                 if let Some(Lead::Letters(letters)) = lead
                     && letters.len() > 1
@@ -319,16 +321,18 @@ pub(super) fn show_masters(cx: &mut PlaceCx<'_>, held: &Arc<str>, letters: &[Arc
     cx.go(weights::DEF.id, at);
 }
 
-/// The sign of an error or a warning and `words`, over as many lines as they need. A screen reader reads them.
+/// The sign of an error or a warning and `words`, over as many lines as they need. A screen reader reads them. Each needs a
+/// scope of ids of its own.
 pub(super) fn head(ui: &mut Ui, sign: Icon, words: &str) {
     let look = Look::of(ui);
     let (colour, ink) = if sign == Icon::Fault { (look.bad, look.bad) } else { (look.warn, look.text) };
     let lead = size::icon() + part::S;
-    let galley = ui.painter().layout(words.to_string(), font(part::TEXT), ink, (ui.available_width() - lead).max(0.0));
+    let galley = kit::lay_lines(ui.painter(), words, font(part::TEXT), ink, (ui.available_width() - lead).max(0.0));
     let rect = ui.allocate_space(vec2(ui.available_width(), galley.size().y.max(size::icon()))).1;
-    kit::icon::paint(ui.painter(), Rect::from_min_size(rect.min, Vec2::splat(size::icon())), sign, size::icon(), colour);
-    ui.painter().galley(rect.min + vec2(lead, 0.0), galley, ink);
-    let response = ui.interact(rect, ui.scope_id().with(("stops", words)), Sense::hover());
+    let way = Way::of(rect);
+    kit::icon::paint(ui.painter(), way.rect(Rect::from_min_size(rect.min, Vec2::splat(size::icon()))), sign, size::icon(), colour);
+    ui.painter().galley(way.rect(Rect::from_min_size(rect.min + vec2(lead, 0.0), galley.size())).min, galley, ink);
+    let response = ui.interact(rect, ui.scope_id().with("stops"), Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
 }
 
@@ -339,22 +343,23 @@ fn glyphs(ui: &mut Ui, cx: &PlaceCx<'_>, letters: &[Arc<str>], words: &FilesWord
     let chips: Vec<Chip> = letters.iter().take(GLYPHS).map(chip).collect();
     kit::chips(ui, "export.stops", &cx.view, cx.ink, &chips, GLYPH, |ui| {
         if letters.len() > GLYPHS {
-            let more = words.more.fill(&[("n", (letters.len() - GLYPHS).to_string().as_str())]);
+            let more = words.more.fill(&[("n", Tongue::of(ui).count(letters.len() - GLYPHS).as_str())]);
             let room = ui.allocate_space(vec2(48.0, GLYPH)).1;
-            say(ui, room.left_center(), Align2::LEFT_CENTER, &more, font(part::TEXT), look.quiet);
+            let way = Way::of(room);
+            say(ui, way.pos(room.left_center()), way.anchor(Align2::LEFT_CENTER), &more, font(part::TEXT), look.quiet);
         }
     })
 }
 
-/// Buttons beside each other from the left, each as wide as its words, with its tooltip. Gives the place of the one that was
-/// pressed.
+/// Buttons beside each other from where one begins to read, each as wide as its words, with its tooltip. Gives the place of
+/// the one that was pressed.
 pub(super) fn buttons(ui: &mut Ui, all: &[(Button<'_>, &str)]) -> Option<usize> {
     let row = panel::one(ui);
     let (mut left, mut pressed) = (row.left(), None);
     for (nth, (button, tip)) in all.iter().enumerate() {
         let at = Rect::from_min_size(pos2(left, row.top()), vec2(button.width(ui), row.height()));
         left = at.right() + part::S;
-        let mut response = button.show(ui, at);
+        let mut response = button.show(ui, Way::of(row).rect(at));
         if !tip.is_empty() {
             response = response.on_hover_text(*tip);
         }

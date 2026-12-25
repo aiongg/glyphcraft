@@ -31,7 +31,7 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Key, Ui};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::{Direction, Position, Side as Stored, facing};
@@ -42,6 +42,7 @@ use super::super::Canvas;
 use super::groups::{Families, base_of};
 use super::values::Pair;
 use super::{Kern, KernToolWords};
+use crate::app::tongue::Tongue;
 use crate::places::properties::p28_groups::{Both, Group, Groups, Pick, group_side};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Kind;
@@ -58,12 +59,10 @@ craft::ui::words! {
         no_group: "glyphcraftKernGroups.noGroup" = "No Group";
         /// Also the undo step.
         new_group: "glyphcraftKernGroups.newGroup" = "New Group";
-        new_group_with_one: "glyphcraftKernGroups.newGroupWithOne" = "New Group with 1 Glyph";
-        new_group_with: "glyphcraftKernGroups.newGroupWith" = "New Group with {count} Glyphs";
+        new_group_with: count "glyphcraftKernGroups.newGroupWith" = "New Group with {n} Glyph" | "New Group with {n} Glyphs";
         /// Over the glyphs a new group can begin with.
         first_glyph: "glyphcraftKernGroups.firstGlyph" = "First glyph of the group";
-        one_glyph: "glyphcraftKernGroups.oneGlyph" = "1 glyph";
-        glyphs: "glyphcraftKernGroups.glyphs" = "{count} glyphs";
+        glyphs: count "glyphcraftKernGroups.glyphs" = "{n} glyph" | "{n} glyphs";
         open_large: "glyphcraftKernGroups.openLarge" = "Open Large View";
         close_large: "glyphcraftKernGroups.closeLarge" = "Close Large View";
         /// Also the undo step.
@@ -95,7 +94,7 @@ craft::ui::words! {
         glyph_size: "glyphcraftKernGroups.glyphSize" = "Glyph size";
         reset: "glyphcraftKernGroups.reset" = "Reset";
         with_accents: "glyphcraftKernGroups.withAccents" = "Accented forms with base";
-        selected: "glyphcraftKernGroups.selected" = "{count} selected";
+        selected: count "glyphcraftKernGroups.selected" = "{n} selected" | "{n} selected";
         similar: "glyphcraftKernGroups.similar" = "Similar, in other groups";
         /// Under a glyph of another group. `{group}` is the name of that group.
         in_group: "glyphcraftKernGroups.inGroup" = "Group {group}";
@@ -108,8 +107,8 @@ craft::ui::words! {
 }
 
 /// How many glyphs, in words.
-fn count(words: &GroupWords, many: usize) -> String {
-    if many == 1 { words.one_glyph.as_str().to_string() } else { super::fill(words.glyphs.as_str(), "count", &many.to_string()) }
+fn count(t: &Tongue, words: &GroupWords, many: usize) -> String {
+    words.glyphs.text(many as u64, &t.count(many))
 }
 
 /// The size of the glyphs in the large view: as it opens, and the least and the largest.
@@ -419,7 +418,7 @@ impl Kern {
     }
 
     /// A key while the large view is open, which has them all. `true` when it had use for it.
-    pub fn large_key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+    pub fn large_key(&mut self, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if self.group.dialog.is_some() {
             return true;
         }
@@ -430,8 +429,7 @@ impl Kern {
             }
             Key::Delete | Key::Backspace if !(press.mods.command || press.mods.ctrl) => {
                 if !press.repeat && self.group.shown().is_some() {
-                    let words = Env::of(ui).words::<GroupWords>();
-                    self.group.put_selected(&Pick::Out, cx, &words);
+                    self.group.put_selected(&Pick::Out, cx);
                 }
                 true
             }
@@ -446,7 +444,7 @@ impl Kern {
     }
 
     /// Does what a control of the groups asked for.
-    pub(super) fn act_on_group(&mut self, act: Act, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &GroupWords) {
+    pub(super) fn act_on_group(&mut self, act: Act, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         self.finish(cx);
         let all = self.group.groups.all(cx);
         match act {
@@ -461,7 +459,7 @@ impl Kern {
                 self.group.naming = true;
             }
             Act::Grid => {
-                let title = self.group.shown().unwrap_or(words.no_group.as_str()).to_string();
+                let title = self.group.shown().map_or_else(|| GroupWords::english().no_group.as_str().to_string(), str::to_string);
                 let names = self.group.names(&all, &cx.view.clone());
                 let names: Vec<&str> = names.iter().map(|name| &**name).collect();
                 cx.go("glyphs", json!({ "show": { "title": title, "names": names } }));
@@ -470,7 +468,7 @@ impl Kern {
             Act::OtherSide => {
                 let Some(members) = self.group.group(&all).map(|group| group.members.clone()) else { return };
                 self.group.side = self.group.side.other();
-                self.group.put(&members, &Pick::New, words.other_side.as_str(), cx);
+                self.group.put(&members, &Pick::New, GroupWords::english().other_side.as_str(), cx);
             }
             Act::Join => join::ask(self, cx),
             Act::Delete => delete::ask(self, cx),

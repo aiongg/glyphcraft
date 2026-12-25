@@ -8,8 +8,8 @@ use egui::{Align2, Color32, Painter, Rect, Ui, pos2};
 use super::book::{Does, Part, Rule, Set};
 use super::fill;
 use super::words::RuleWords;
-use crate::places::kit::lay_line;
 use crate::places::kit::text::say_on;
+use crate::places::kit::{Way, lay_line, way};
 use crate::places::proof::effects;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::View;
@@ -43,6 +43,17 @@ pub struct Pen<'a> {
 }
 
 impl Pen<'_> {
+    /// Where glyphs begin that stand in `room` as one line, at the end of it where one begins to read. Turned they keep their
+    /// order, which is that of the font, so their width must be known first: `draw` draws them unseen and gives it.
+    pub fn begin(&self, room: Rect, draw: impl FnOnce(&Pen<'_>) -> f32) -> f32 {
+        if !way::from_right() {
+            return room.left();
+        }
+        let mut painter = self.painter.clone();
+        painter.set_invisible();
+        (room.right() - draw(&Pen { painter, ..*self })).max(room.left())
+    }
+
     /// Words with their middle at the height `y`; returns how wide they are.
     fn words(&self, words: &str, x: f32, y: f32) -> f32 {
         say_on(&self.painter, pos2(x, y), Align2::LEFT_CENTER, words, font(size::SMALL), self.look.quiet).width()
@@ -78,16 +89,19 @@ impl Pen<'_> {
         (end - CLOSE - x).max(0.0)
     }
 
-    /// Several sets, one after the other as they are read; returns where they end.
-    pub fn sets(&self, sets: &[Set], to_left: bool, (mut x, y): (f32, f32), few: usize, colour: Color32) -> f32 {
+    /// Several sets in `room`, one after the other as they are read.
+    pub fn sets(&self, sets: &[Set], to_left: bool, room: Rect, few: usize, colour: Color32) {
         let mut each: Vec<&Set> = sets.iter().collect();
         if to_left {
             each.reverse();
         }
-        for set in each {
-            x += self.set(set, (x, y), few, colour) + SPACE;
-        }
-        x
+        let line = |pen: &Pen<'_>, mut x: f32| {
+            for set in &each {
+                x += pen.set(set, (x, room.center().y), few, colour) + SPACE;
+            }
+            x
+        };
+        line(self, self.begin(room, |pen| line(pen, 0.0) - SPACE));
     }
 }
 
@@ -110,19 +124,19 @@ impl<'a> With<'a> {
         }
     }
 
-    /// Draws what `rule` looks at from the left of `rect` on: what stands before, what changes, what stands after. Gives
+    /// Draws what `rule` looks at from the beginning of `rect` on: what stands before, what changes, what stands after. Gives
     /// where they end and the sets one can open.
     pub fn takes(self, ui: &Ui, rule: &Rule, rect: Rect) -> (f32, Vec<Zone>) {
-        let look = Look::of(ui);
+        let (look, way) = (Look::of(ui), Way::of(rect));
         match rule.does {
             Does::Code => {
                 lay_line(ui, rect.left_center(), &rule.text, font(part::TEXT), look.quiet, rect.width());
-                return (rect.right(), Vec::new());
+                return (way.x(rect.right()), Vec::new());
             }
             Does::Runs => {
                 let says = fill(self.words.runs.as_str(), "name", rule.runs.as_deref().unwrap_or_default());
                 lay_line(ui, rect.left_center(), &says, font(part::TEXT), look.text, rect.width());
-                return (rect.right(), Vec::new());
+                return (way.x(rect.right()), Vec::new());
             }
             _ => {}
         }
@@ -132,14 +146,19 @@ impl<'a> With<'a> {
             parts.reverse();
         }
         let pen = self.pen(ui, rect);
-        let (mut x, mut zones) = (rect.left(), Vec::new());
-        for (part, colour) in parts {
-            x = pen.part(rule, part, rect, (x, to_left), (FEW, colour), &mut zones);
-        }
-        (x, zones)
+        let line = |pen: &Pen<'_>, mut x: f32, zones: &mut Vec<Zone>| {
+            for (part, colour) in parts {
+                x = pen.part(rule, part, rect, (x, to_left), (FEW, colour), zones);
+            }
+            x
+        };
+        let mut zones = Vec::new();
+        let from = pen.begin(rect, |pen| line(pen, 0.0, &mut Vec::new()) - SPACE);
+        let to = line(&pen, from, &mut zones);
+        (if way.turns() { from - SPACE } else { to }, zones)
     }
 
-    /// Draws what `rule` makes of them from the left of `rect` on.
+    /// Draws what `rule` makes of them from the beginning of `rect` on.
     pub fn gives(self, ui: &Ui, rule: &Rule, rect: Rect) -> Vec<Zone> {
         let look = Look::of(ui);
         let pen = self.pen(ui, rect);
@@ -153,11 +172,13 @@ impl<'a> With<'a> {
                 let mut zones = Vec::new();
                 let few = if rule.does == Does::Choice { FORMS } else { FEW };
                 let to_left = rule.to_left(&self.view.doc.order);
-                pen.part(rule, Part::Results, rect, (rect.left(), to_left), (few, look.ink), &mut zones);
+                let line = |pen: &Pen<'_>, x: f32, zones: &mut Vec<Zone>| pen.part(rule, Part::Results, rect, (x, to_left), (few, look.ink), zones);
+                line(&pen, pen.begin(rect, |pen| line(pen, 0.0, &mut Vec::new()) - SPACE), &mut zones);
                 return zones;
             }
         };
-        pen.words(said, rect.left(), rect.center().y);
+        let y = rect.center().y;
+        pen.words(said, pen.begin(rect, |pen| pen.words(said, 0.0, y)), y);
         Vec::new()
     }
 }

@@ -3,15 +3,17 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::ui::runtime::env::WordSet as _;
 use egui::{Align2, CursorIcon, Key, Layout, Pos2, Rect, Response, ScrollArea, Shape as Painted, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::cells::{Cell, Head};
 use super::edit::{self, Grab};
 use super::known::{Known, live, put_on};
-use super::{Groups, MOVE_ANCHOR, Marks, MarksWords, SIZES, every_master, fill};
+use super::{Groups, MOVE_ANCHOR, Marks, MarksWords, SIZES, every_master};
+use crate::app::tongue::Tongue;
 use crate::places::kit::controls::shortcut;
 use crate::places::kit::panel::{self, IconButton, MenuRow};
-use crate::places::kit::{self, Icon, say};
+use crate::places::kit::{self, Icon, Way, say};
 use crate::places::shared::line::Stage;
 use crate::places::shared::pan;
 use crate::places::shared::store::{Drawn as Glyph, View, WeightKey};
@@ -100,8 +102,8 @@ pub(super) struct Drawn {
 
 /// What a cell is called, with the anchor on a part of a ligature, which has a cell for each.
 fn cell_words(one: &Cell, words: &MarksWords) -> String {
-    let text = if one.part().is_some() { words.on_part.as_str() } else { words.on.as_str() };
-    fill(&fill(&fill(text, "mark", &one.mark), "letter", &one.base), "place", &one.at)
+    let (mark, letter) = (("mark", &*one.mark), ("letter", &*one.base));
+    if one.part().is_some() { words.on_part.fill(&[mark, letter, ("place", &*one.at)]) } else { words.on.fill(&[mark, letter]) }
 }
 
 fn head_words(head: &Head, words: &MarksWords) -> String {
@@ -232,6 +234,7 @@ impl Marks {
             scroll.show_viewport(ui, |ui, seen| {
                 ui.set_height(total);
                 let origin = ui.max_rect().min;
+                let way = Way::of(ui.max_rect());
                 let left = origin.x + SIDE;
                 for (top, line) in &lines {
                     let high = if let Line::Cells(_, _, room) = line { room.over + room.under } else { HEAD };
@@ -245,15 +248,16 @@ impl Marks {
                             let look = Look::of(ui);
                             let at = pos2(left, y + HEAD / 2.0);
                             let words = head_words(head, words);
-                            let end = say(ui, at, Align2::LEFT_CENTER, &words, bold(size::SMALL), look.quiet).right();
-                            let count = cells.len().to_string();
-                            say(ui, pos2(end + gap::M, at.y), Align2::LEFT_CENTER, &count, font(size::SMALL), look.quiet);
+                            let anchor = way.anchor(Align2::LEFT_CENTER);
+                            let end = way.rect(say(ui, way.pos(at), anchor, &words, bold(size::SMALL), look.quiet)).right();
+                            let count = Tongue::of(ui).count(cells.len());
+                            say(ui, way.pos(pos2(end + gap::M, at.y)), anchor, &count, font(size::SMALL), look.quiet);
                         }
                         Line::Cells(group, from, room) => {
                             let Some((_, cells)) = groups.get(*group) else { continue };
                             let before: usize = groups.iter().take(*group).map(|(_, cells)| cells.len()).sum();
                             for (nth, one) in cells.iter().skip(*from).take(per_row).enumerate() {
-                                let rect = Rect::from_min_size(pos2(left + nth as f32 * wide, y), vec2(wide, high));
+                                let rect = way.rect(Rect::from_min_size(pos2(left + nth as f32 * wide, y), vec2(wide, high)));
                                 let reach = reach.get(before + from + nth).copied().unwrap_or_default();
                                 let fits = reach.fit(scale, *room, wide / columns.len().max(1) as f32);
                                 self.drawn.push(Drawn { cell: one.clone(), rect });
@@ -300,6 +304,7 @@ impl Marks {
         let wide = rect.width() / columns.len().max(1) as f32;
         // An anchor can be dragged out of its cell, and its mark goes along.
         let painter = ui.painter().clone();
+        // The weights stand in the order of their axis in every language.
         for (nth, weight_at) in columns.iter().enumerate() {
             let view = cx.view.at(*weight_at);
             let Some(weight) = view.weight().cloned() else { continue };
@@ -324,10 +329,11 @@ impl Marks {
         }
         if one.missing || one.partly {
             let at = Rect::from_min_size(pos2(rect.right() - 2.0 * REACH - gap::XS, rect.top() + gap::XS), vec2(2.0 * REACH, 2.0 * REACH));
+            let at = Way::of(rect).rect(at);
             let plus = ui.push_id(id, |ui| IconButton::new(Icon::Plus, words.give_one.as_str()).show(ui, at)).inner;
             if plus.clicked() {
                 self.select(one, cx);
-                if let Some(command) = edit::give(known, &[Arc::clone(&one.base)], &one.at, words.give_one.as_str()) {
+                if let Some(command) = edit::give(known, &[Arc::clone(&one.base)], &one.at, MarksWords::english().give_one.as_str()) {
                     cx.edit(command);
                 }
             }
@@ -350,7 +356,7 @@ impl Marks {
         let [_, red, _] = look.marks;
         let id = cx.slot.with(("marks.anchor", &one.base, &one.mark, &one.at, weight_at));
         let room = Rect::from_center_size(at, vec2(2.0 * REACH, 2.0 * REACH));
-        let name = fill(&fill(words.anchor_on.as_str(), "place", &one.at), "letter", &one.base);
+        let name = words.anchor_on.fill(&[("place", &*one.at), ("letter", &*one.base)]);
         let response = ui.interact(room, id, egui::Sense::click_and_drag()).on_hover_cursor(CursorIcon::Move);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
         let keys = shortcut(ui.ctx(), "← → ↑ ↓");
@@ -359,7 +365,7 @@ impl Marks {
         match panel::context_menu(ui, &response, &name, &rows) {
             Some("edit") => cx.open_in_edit(Seen::letter(&one.base)),
             Some("remove") => {
-                if let Some(command) = edit::remove(&cx.view.doc.font, &one.base, &one.at, words.remove_anchor.as_str()) {
+                if let Some(command) = edit::remove(&cx.view.doc.font, &one.base, &one.at, MarksWords::english().remove_anchor.as_str()) {
                     cx.edit(command);
                 }
             }

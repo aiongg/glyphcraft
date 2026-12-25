@@ -268,6 +268,8 @@ fn modules(dir: &Path) -> Vec<Row> {
         shell("OverlayDialog", "dialog.overlayFonts", json!({})),
         shell("StartDialog", "window.startWindow", json!({"chooser": true})),
         shell("SettingsDialog", "app.settings", json!({})),
+        // The same command in the window with places, which has a dialog of its own for it.
+        shell("PrefsDialog", "app.settings", json!({})),
         shell("ShortcutsEditor", "settings.editShortcuts", json!({})),
         row("LossDialog", move |t| send(t, Msg::run("file.saveAs", json!({"path": designspace})))),
         row("MembersDialog", move |t| send(t, Msg::run("file.open", json!({"path": ttc})))),
@@ -576,7 +578,7 @@ fn every_dialog_type_has_a_row() {
 #[test]
 fn escape_the_cross_and_cancel_close_every_module_dialog() {
     let dir = folder("modules");
-    check(false, || modules(&dir), faults);
+    check(false, || modules(&dir).into_iter().filter(|row| row.dialog != "PrefsDialog").collect(), faults);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -597,7 +599,8 @@ fn every_dialog_opens_and_closes_in_the_window_with_places() {
 
 /// The dialogs the window with places has.
 fn in_places(dir: &Path) -> Vec<Row> {
-    modules(dir).into_iter().chain(specs()).filter(|row| row.dialog != "craft: the command palette").collect()
+    let elsewhere = ["craft: the command palette", "SettingsDialog"];
+    modules(dir).into_iter().chain(specs()).filter(|row| !elsewhere.contains(&row.dialog)).collect()
 }
 
 #[test]

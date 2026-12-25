@@ -5,31 +5,35 @@
 //! The editor is one for the window, and so is what it says of its text (`app::script_texts`): a text that the folder
 //! lacks stands in the list until one saves or deletes it, also after a restart.
 
+use std::sync::Arc;
+
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::focus::{self, FocusRequest};
 use craft::ui::text::TextField;
 use egui::{Align, FontFamily, FontId, Key, Layout, Modifiers, Rect, Role, ScrollArea, Sense, Shape, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_engine::extensions::MacroEntry;
 use glyphcraft_engine::log::{LogEntry, LogKind};
 use glyphcraft_engine::macros::{Macro, file_stem};
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
-use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
+use super::super::{Edit, refused};
 use crate::app::console::{CONSOLE_COMMAND, ConsoleState, MAX_LINE_BYTES, Suggestion, complete};
 use crate::app::menus_dynamic::runs_macro;
 use crate::app::models::console::ConsoleModel;
-use crate::app::notices::notice;
+use crate::app::notices::written;
 use crate::app::script_texts::Which;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::command_console::{ConsoleWords, editor_field};
 use crate::panels::font_info::code_editor::paint_numbers;
 use crate::places::kit::panel::{
     Button, HeadIcon, IconButton, MenuRow, Row, RowTurn, Text, body_and_foot, empty, list, long_list, one, popover, shut,
 };
-use crate::places::kit::{self, Icon, bare_scroll, lay_line};
+use crate::places::kit::{self, Icon, Way, bare_scroll, lay_line, way};
 use crate::places::tokens::{Look, font, part, size};
 use crate::places::{PlaceCx, inset};
 use crate::shell::dock::PanelId;
@@ -65,6 +69,10 @@ craft::ui::words! {
         /// What a script did, after its name.
         changed: template "glyphcraftScripts.changed" = "{script}: changed";
         same: template "glyphcraftScripts.same" = "{script}: nothing changed";
+        /// Why the text was not saved.
+        no_script: "glyphcraftScripts.noScript" = "The text is no script of the folder";
+        no_folder: "glyphcraftScripts.noFolder" = "There is no script folder";
+        folder_name: "glyphcraftScripts.folderName" = "The name of the script folder can't be read";
     }
 }
 
@@ -104,9 +112,9 @@ pub struct State {
     script: bool,
     unsaved: bool,
     steps: bool,
-    /// What the scripts did, oldest first, and the state of the window's log it was read from.
+    /// What the scripts did, oldest first, the state of the window's log it was read from, and the language it is in.
     log: Vec<String>,
-    read: Option<(u64, u64)>,
+    read: Option<(u64, u64, Option<u64>)>,
     /// The lines the last selection in the text touches.
     lines: Option<(usize, usize)>,
     line: CommandLine,
@@ -158,6 +166,7 @@ fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
         FOLDER => cx.fire(CommandRef::new("script.openScriptsFolder")),
         SAVE => {
             if let Err(why) = state.save(cx.old_window()) {
+                let why = refused(cx, &why);
                 cx.say(why);
             }
         }
@@ -200,25 +209,27 @@ impl State {
         }
     }
 
-    /// Reads the log again once something ran or it was cleared.
-    fn read_log(&mut self, app: &GlyphCraftApp, words: &ScriptWords) {
+    /// Reads the log again once something ran, it was cleared or the window has another language.
+    fn read_log(&mut self, app: &GlyphCraftApp, words: &ScriptWords, t: &Tongue) {
         let (log, console) = (&app.session.extensions().log, &app.view.commands.console);
-        let now = (log.next_seq(), console.shown_from);
+        let now = (log.next_seq(), console.shown_from, t.generation());
         if self.read == Some(now) {
             return;
         }
         self.read = Some(now);
-        self.log = log.from_seq(console.shown_from).filter_map(|entry| did(entry, console.typed.contains(&entry.seq), words)).collect();
+        let font = app.session.active().map(|doc| Arc::clone(&doc.font));
+        let did = |entry: &LogEntry| did(entry, console.typed.contains(&entry.seq), font.as_deref(), words, t);
+        self.log = log.from_seq(console.shown_from).filter_map(did).collect();
         let over = self.log.len().saturating_sub(KEPT);
         self.log.drain(..over);
     }
 
     /// Writes the text to the file of its script.
     fn save(&mut self, app: &mut GlyphCraftApp) -> Result<(), String> {
-        let extensions = app.session.extensions();
-        let path = script(&extensions.macros, app.view.commands.console.scripts.on()).ok_or("The text is no script of the folder")?;
-        let file = extensions.macros_dir.as_ref().ok_or("There is no script folder")?.join(path);
-        macro_editor::save(app, file.to_str().ok_or("The name of the script folder can't be read")?)?;
+        let (extensions, english) = (app.session.extensions(), ScriptWords::english());
+        let path = script(&extensions.macros, app.view.commands.console.scripts.on()).ok_or(english.no_script.as_str())?;
+        let file = extensions.macros_dir.as_ref().ok_or(english.no_folder.as_str())?.join(path);
+        macro_editor::save(app, file.to_str().ok_or(english.folder_name.as_str())?)?;
         app.view.commands.console.wrote_file();
         // What runs is what was read from the folder.
         app.session.execute("script.reloadScripts", &json!({})).map(drop).map_err(|e| e.to_string())
@@ -244,7 +255,7 @@ impl State {
 
 /// What an entry of the window's log says here: that a script ran, a line a script wrote, or a command that was `typed` in
 /// this panel, with its answer. `None` for the commands of the window.
-fn did(entry: &LogEntry, typed: bool, words: &ScriptWords) -> Option<String> {
+fn did(entry: &LogEntry, typed: bool, font: Option<&Font>, words: &ScriptWords, t: &Tongue) -> Option<String> {
     let LogKind::Command { command, result, error, .. } = &entry.kind else { return Some(entry.to_line()) };
     if !runs_macro(command) {
         return typed.then(|| entry.to_line());
@@ -252,10 +263,10 @@ fn did(entry: &LogEntry, typed: bool, words: &ScriptWords) -> Option<String> {
     if let Some(error) = error {
         // It begins with the id of the command that ran the script, which says nothing about the script.
         let why = error.strip_prefix(command.as_str()).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(error);
-        return Some(why.replace(['\n', '\r'], " "));
+        return Some(t.message(&why.replace(['\n', '\r'], " ")).into_owned());
     }
     let reply = result.as_ref()?;
-    notice(command, reply).or_else(|| {
+    written(t, font, command, reply).or_else(|| {
         let title = reply.get("title").and_then(Value::as_str)?;
         let said = if reply.get("changed").and_then(Value::as_bool) == Some(false) { &words.same } else { &words.changed };
         Some(said.fill(&[("script", title)]))
@@ -361,10 +372,11 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let console = Env::of(ui).words::<ConsoleWords>();
     let state = &mut edit.panels.scripts;
     if let Err(why) = state.follow(cx.old_window()) {
+        let why = refused(cx, &why);
         cx.say(why);
     }
     let app = cx.old_window();
-    state.read_log(app, &words);
+    state.read_log(app, &words, &Tongue::of(ui));
     let model: &ConsoleModel = &app.models.console;
     let texts = &app.view.commands.console;
     let entries = &app.session.extensions().macros;
@@ -410,6 +422,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         }
     };
     if let Err(why) = done {
+        let why = refused(cx, &why);
         cx.say(why);
     }
     // The text that shows comes with the next pass.
@@ -439,7 +452,8 @@ fn scripts(ui: &mut Ui, words: &ScriptWords, state: &State, texts: &ConsoleState
         if let Some((folder, _)) = entry.and_then(|entry| entry.path.rsplit_once('/')) {
             row = row.quiet(folder);
         }
-        if let Some(why) = entry.and_then(|entry| entry.error.as_deref()) {
+        let why = entry.and_then(|entry| entry.error.as_deref()).map(|why| Tongue::of(ui).message(why));
+        if let Some(why) = &why {
             row = row.off(true).sign(Icon::Fault, Look::of(ui).bad, why);
         } else if (on && state.unsaved) || (!on && texts.scripts.waits(&which)) {
             row = row.sign(Icon::Changed, Look::of(ui).unsaved, words.unsaved.as_str());
@@ -549,7 +563,8 @@ fn mono() -> FontId {
     FontId::new(font(part::TEXT).size, FontFamily::Monospace)
 }
 
-/// The text of `on` with the numbers of its lines. Gives the lines its last selection touches.
+/// The text of `on` with the numbers of its lines, which stand at its left in every language, as code does. Gives the lines its
+/// last selection touches.
 fn code(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, on: &Which, sent: &mut Vec<Msg>) -> Option<(usize, usize)> {
     let look = Look::of(ui);
     let count = line_count(&model.editor).max(1);
@@ -594,7 +609,8 @@ fn log(ui: &mut Ui, lines: &[String]) {
                 let response = ui.interact(rect, ui.scope_id().with(nth), Sense::hover());
                 let line: String = line.chars().take(DRAWN).collect();
                 response.widget_info(|| WidgetInfo::labeled(Role::Label, true, line.as_str()));
-                lay_line(ui, rect.left_center(), &line, face.clone(), look.quiet, rect.width());
+                // Lines of code begin at the left.
+                way::as_it_is(|| lay_line(ui, rect.left_center(), &line, face.clone(), look.quiet, rect.width()));
             }
         });
     });
@@ -604,7 +620,7 @@ fn log(ui: &mut Ui, lines: &[String]) {
 fn below(ui: &mut Ui, words: &ScriptWords, state: &State, on: &Which, name: &mut String) -> Option<Act> {
     let line = ui.available_rect_before_wrap();
     let side = part::slot();
-    let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
+    let square = |x: f32| Way::of(line).rect(Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side)));
     let left = line.left() + part::S;
     let mut act = None;
     let plus = IconButton::new(Icon::Plus, words.new.as_str()).show(ui, square(left));

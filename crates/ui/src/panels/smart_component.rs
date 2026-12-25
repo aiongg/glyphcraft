@@ -17,7 +17,7 @@ use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Track
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::value_drag::Slider;
 use egui::Ui;
 use serde_json::{Value, json};
@@ -68,7 +68,7 @@ pub fn controls(ui: &mut Ui, model: &SmartModel, sent: &mut Vec<Msg>) {
     }
     for row in &model.rows {
         if let Some(value) = row_control(ui, row) {
-            sent.push(value_command(model, row, value, words.label.as_str()));
+            sent.push(value_command(model, row, value, SmartComponentWords::english().label.as_str()));
         }
     }
 }

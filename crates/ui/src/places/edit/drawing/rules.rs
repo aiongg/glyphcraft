@@ -4,7 +4,7 @@ use craft::behavior::kurbo::Point as KPoint;
 use craft::behavior::{Cursor, CursorPriority};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::cursor;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{CursorIcon, Key, Pos2, Rect, Sense, Ui, vec2};
 use glyphcraft_geom::Point;
 use glyphcraft_model::Shape;
@@ -69,7 +69,6 @@ impl Draw {
         };
         let across = across.on_hover_cursor(CursorIcon::ResizeVertical);
         let down = down.on_hover_cursor(CursorIcon::ResizeHorizontal);
-        let words = Env::of(ui).words::<DrawWords>();
         let edges = Rulers { left: f64::from(rulers.left.right()), top: f64::from(rulers.top.bottom()) };
         for (response, angle) in [(&across, LIES), (&down, STANDS)] {
             // The guide comes with the press; egui tells of a drag only some points later.
@@ -77,7 +76,7 @@ impl Draw {
                 if !cx.old_window().view.display.guides {
                     cx.run("view.showGuides", json!({ "on": true }));
                 }
-                cx.begin(words.add_guide.as_str());
+                cx.begin(DrawWords::english().add_guide.as_str());
                 let index = cx.old_window().models.canvas.glyph.as_ref().map_or(0, |g| g.layer.info.guides.len());
                 self.guide = Some(Pull { angle, index, at: At::Ruler });
             }
@@ -101,7 +100,7 @@ impl Draw {
                 if matches!(pull.at, At::Paper(_)) {
                     // The change starts over, without the guide.
                     cx.cancel();
-                    cx.begin(Env::of(ui).words::<DrawWords>().add_guide.as_str());
+                    cx.begin(DrawWords::english().add_guide.as_str());
                 }
                 pull.at = At::Ruler;
             } else if font.x.is_finite() && font.y.is_finite() {

@@ -27,6 +27,7 @@ use craft::ui::runtime::commands::{CommandRef, FireSource, chord, fire, holder, 
 use craft::ui::runtime::windows::WindowHost;
 use egui::Context;
 
+use super::tongue::Tongue;
 use super::{APP, GlyphCraftApp};
 
 const ABOUT: &str = "app.about";
@@ -60,7 +61,7 @@ fn each_item(nodes: &mut [Node], change: &mut impl FnMut(&mut Item)) {
 /// The app's menus as the Mac shows them. The rows of the drawn menus ask the keymap for their shortcut as they are
 /// drawn; here each item gets the same one. Settings
 /// has the name it has in every Mac app.
-pub fn laid_out(menu: &MenuBar, ctx: &Context) -> Layout {
+pub fn laid_out(menu: &MenuBar, t: &Tongue, ctx: &Context) -> Layout {
     let mut bar = tagged(menu);
     for menu in &mut bar.menus {
         each_item(&mut menu.children, &mut |item| {
@@ -68,19 +69,20 @@ pub fn laid_out(menu: &MenuBar, ctx: &Context) -> Layout {
                 item.shortcut = Some(keys);
             }
             if item.command.id == SETTINGS {
-                item.label = "Settings…".into();
+                item.label = t.name("Settings…").into_owned();
             }
         });
     }
     let keys = |keys: &Chord| holder(ctx, keys);
-    mac_layout(&bar, &LayoutOptions::new(APP.name).keys(&keys))
+    let label = |english: &'static str| t.name(english).into_owned();
+    mac_layout(&bar, &LayoutOptions::new(APP.name).keys(&keys).label(&label))
 }
 
 /// Puts the menu bar up on the Mac. Call it once, as the window is made; elsewhere it does nothing.
 pub fn install(app: &mut GlyphCraftApp, ctx: &Context) {
     // The Window menu lists the open fonts itself; AppKit would add the one window that holds them.
     let options = craft::menu::mac::MacOptions::default().window_list(false).update_while_open(true);
-    app.native_menu = craft::menu::mac::install_with(ctx, &laid_out(&app.catalog.menu, ctx).bar, options);
+    app.native_menu = craft::menu::mac::install_with(ctx, &laid_out(app.catalog.drawn_menu(), &app.tongue, ctx).bar, options);
     if let Some(native) = &mut app.native_menu {
         native.set_modal_rules(ModalRules::default().in_dialogs([crate::dialogs::windows::CLOSE]));
         app.window = Some(ctx.clone());
@@ -146,8 +148,8 @@ pub fn sync(app: &mut GlyphCraftApp, ctx: &Context) {
     let gate = gate(app, ctx);
     let Some(native) = app.native_menu.as_mut() else { return };
     native.set_gate(gate);
-    let menu = &app.catalog.menu;
-    for clash in native.sync_with(&(menu.revision(), keymap_generation(ctx)), || laid_out(menu, ctx)) {
+    let (menu, tongue) = (app.catalog.drawn_menu(), &app.tongue);
+    for clash in native.sync_with(&(app.catalog.menu.revision(), tongue.generation(), keymap_generation(ctx)), || laid_out(menu, tongue, ctx)) {
         log::info!("menu bar: {} is the Mac's {} and the app's {}; {}", clash.shortcut.portable(), clash.system, clash.command.id, clash.resolution);
     }
 }

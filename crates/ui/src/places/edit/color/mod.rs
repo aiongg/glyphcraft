@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use craft::ui::contract::Entry;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Color32, Painter, Response, Ui};
 use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
 use glyphcraft_engine::color::palette::{self, COLOR_PALETTES_PARAM, FOREGROUND_INDEX, PaletteInfo};
@@ -70,13 +70,13 @@ craft::ui::words! {
         /// What one draws on: the letter's black drawing, or one of its color layers.
         drawn_on: "glyphcraftEditColor.drawnOn" = "Drawing on";
         drawing: "glyphcraftEditColor.drawing" = "Black drawing";
-        layer: "glyphcraftEditColor.layer" = "Color {number}";
+        layer: template "glyphcraftEditColor.layer" = "Color {number}";
         text_color: "glyphcraftEditColor.textColor" = "Text color";
         full_color: "glyphcraftEditColor.fullColor" = "Full color";
-        picture: "glyphcraftEditColor.picture" = "Picture {size}";
+        picture: template "glyphcraftEditColor.picture" = "Picture {size}";
         svg: "glyphcraftEditColor.svg" = "SVG";
         layer_color: "glyphcraftEditColor.layerColor" = "Layer color";
-        palette_color: "glyphcraftEditColor.paletteColor" = "Palette color {number}";
+        palette_color: template "glyphcraftEditColor.paletteColor" = "Palette color {number}";
         new_color: "glyphcraftEditColor.newColor" = "New color";
         /// Beside the number of layers that change with a color.
         own_color: "glyphcraftEditColor.ownColor" = "Own color";
@@ -343,9 +343,9 @@ impl Here {
 pub fn name_of(words: &ColorWords, place: usize, kind: &ColorLayerKind) -> String {
     match kind {
         ColorLayerKind::Palette(PaletteEntry::Foreground) => words.text_color.as_str().to_string(),
-        ColorLayerKind::Palette(PaletteEntry::Index(_)) => words.layer.as_str().replace("{number}", &(place + 1).to_string()),
+        ColorLayerKind::Palette(PaletteEntry::Index(_)) => words.layer.fill(&[("number", (place + 1).to_string().as_str())]),
         ColorLayerKind::FullColor => words.full_color.as_str().to_string(),
-        ColorLayerKind::IColor(size) => words.picture.as_str().replace("{size}", &size.to_string()),
+        ColorLayerKind::IColor(size) => words.picture.fill(&[("size", size.to_string().as_str())]),
         ColorLayerKind::Svg => words.svg.as_str().to_string(),
     }
 }
@@ -563,7 +563,7 @@ impl Colors {
         };
         steps.extend(here.in_step().into_iter().filter_map(|m| copy(&here.name, m, &kind)));
         self.expect(here.ids());
-        batch(cx, words.add.as_str(), steps);
+        batch(cx, ColorWords::english().add.as_str(), steps);
     }
 
     /// Goes to the color layer that comes beside those of `before`.
@@ -613,7 +613,7 @@ impl Colors {
         set: &dyn Fn(Paint) -> Vec<Value>,
         cx: &mut PlaceCx<'_>,
     ) {
-        let words = Env::of(ui).words::<ColorWords>();
+        let words = ColorWords::english();
         let label = words.change_color.as_str();
         let shared = if let Paint::Row(row) = now { self.shared(here, row, cx) } else { 0 };
         let mut open = true;

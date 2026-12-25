@@ -35,7 +35,7 @@ impl Weights {
             return;
         }
         let family = self.family(cx);
-        let Some((name, command)) = add::here(&cx.view.doc, &family, held, words) else { return };
+        let Some((name, command)) = add::here(&cx.view.doc, &family, held) else { return };
         let tip = fill(words.add_step.as_str(), "name", &name);
         if kit::button(ui, words.make_style.as_str(), false, true).on_hover_text(tip).clicked() {
             self.finish(cx);
@@ -44,8 +44,8 @@ impl Weights {
     }
 
     /// Adds the weight `which`, and holds it once it is there.
-    pub(super) fn add(&mut self, cx: &mut PlaceCx<'_>, which: (Which, Sides), words: &WeightsWords) {
-        let (plan, command) = match add::ready(&cx.view, which, self.row_at(cx), &self.stems, words) {
+    pub(super) fn add(&mut self, cx: &mut PlaceCx<'_>, which: (Which, Sides)) {
+        let (plan, command) = match add::ready(&cx.view, which, self.row_at(cx), &self.stems, &cx.app.tongue) {
             Some(Ok(ready)) => ready,
             Some(Err(why)) => return cx.say(why),
             None => return,

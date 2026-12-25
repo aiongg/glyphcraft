@@ -8,8 +8,8 @@ use super::eye::ZOOM;
 use super::hand::ZoomBarWords;
 use super::{Edit, EditWords};
 use crate::places::PlaceCx;
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{IconButton, Number};
+use crate::places::kit::{Icon, Way};
 use crate::places::shared::turned;
 use crate::places::tokens::{part, size};
 
@@ -25,6 +25,7 @@ impl Edit {
         let rows = [names.fit_glyph.as_str(), names.fit_line.as_str(), names.fit_all.as_str()];
         let high = part::slot().min(ui.available_height());
         let field = ui.allocate_space(vec2(size::line(WIDE), high)).1;
+        let way = Way::of(field);
         let now = self.canvas.eye.zoom * 100.0;
         let number = Number::new(words.zoom_field.as_str(), Some(now)).unit("%").decimals(0).common(&COMMON).more(&rows);
         let (turn, mut fit) = number.range(*ZOOM.start() * 100.0..=*ZOOM.end() * 100.0).show_more(ui, field);
@@ -37,7 +38,7 @@ impl Edit {
         let mut left = field.right() + part::M;
         for (nth, (((sign, key), name), view)) in signs.into_iter().zip(rows).zip(&views).enumerate() {
             let button = Rect::from_min_size(pos2(left, field.top()), vec2(high, high));
-            if IconButton::new(sign, name).key(key).off(view.is_none()).show(ui, button).clicked() {
+            if IconButton::new(sign, name).key(key).off(view.is_none()).show(ui, way.rect(button)).clicked() {
                 fit = Some(nth);
             }
             left = button.right();

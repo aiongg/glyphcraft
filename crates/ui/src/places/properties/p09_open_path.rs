@@ -23,7 +23,7 @@ impl Form {
         let Some(hand) = Hand::of(of.canvas.as_deref(), cx) else { return };
         let Some((shape, path)) = the_path(&hand) else { return };
         let words = Env::of(ui).words::<PathWords>();
-        what(ui, Kind::Icon(Icon::OpenPath), words.open_path.as_str(), &words.count(path), Vec::new());
+        what(ui, Kind::Icon(Icon::OpenPath), words.open_path.as_str(), &words.count(path, &cx.app.tongue), Vec::new());
         place(ui, &hand, cx);
         stroke::show(ui, &hand, cx, &[shape]);
         Section::new("path.path", words.path.as_str()).show(ui, cx, |ui, cx| closed(ui, &hand, cx, (shape, path)));

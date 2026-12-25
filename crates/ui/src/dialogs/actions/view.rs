@@ -43,6 +43,8 @@ use serde_json::{Map, Value, json};
 use super::{ActionsState, GlyphScope, ID, LayerScope, MAX_JSON_BYTES, MAX_SEARCH_CHARS, action_spec, actions, check_json, matching, preview_art};
 use crate::app::Msg;
 use crate::app::models::font_view::CellArt;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::dialogs::fields::Field;
 use crate::dialogs::late_text::LateText;
 use crate::dialogs::windows;
@@ -104,16 +106,18 @@ const STEP: ColumnKey = ColumnKey::new("step");
 /// One step of the set as the sidebar lists it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StepRow {
-    /// `1. Round Corners`.
+    /// The name of its command, in English.
     pub label: String,
     /// The step's parameters as JSON, for the tooltip.
     pub params: String,
 }
 
-/// What the window shows: a copy of [`ActionsState`].
+/// What the window shows: a copy of [`ActionsState`]. Names and messages are English but for `summary`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ActionsModel {
     pub generation: u64,
+    /// The language the search looked for names in and the summary is in (`Tongue::generation`).
+    pub language: Option<u64>,
     pub search: String,
     /// The actions matching the search: id, label and menu path.
     pub entries: Vec<(String, String, String)>,
@@ -152,7 +156,7 @@ impl PartialEq for FieldRow {
 }
 
 impl ActionsModel {
-    pub fn of(st: &ActionsState, can_save: bool) -> Self {
+    pub fn of(st: &ActionsState, can_save: bool, t: &Tongue) -> Self {
         let list = actions();
         let spec = st.command.as_deref().and_then(|id| action_spec(id).ok());
         let json_error = match (spec, &st.form) {
@@ -162,16 +166,16 @@ impl ActionsModel {
         let steps = st
             .set
             .iter()
-            .enumerate()
-            .map(|(i, step)| {
+            .map(|step| {
                 let label = glyphcraft_engine::find_command(&step.command).map_or(step.command.as_str(), |c| c.label);
-                StepRow { label: format!("{}. {label}", i + 1), params: step.params.to_string() }
+                StepRow { label: label.to_string(), params: step.params.to_string() }
             })
             .collect();
         ActionsModel {
             generation: st.generation,
+            language: t.generation(),
             search: st.search.clone(),
-            entries: matching(&list, &st.search).map(|e| (e.id.to_string(), e.label.to_string(), e.group.clone())).collect(),
+            entries: matching(t, &list, &st.search).map(|e| (e.id.to_string(), e.label.to_string(), e.group.clone())).collect(),
             command: st.command.clone(),
             label: spec.map(|s| s.label.to_string()).unwrap_or_default(),
             doc: spec.map(|s| s.params.to_string()).unwrap_or_default(),
@@ -185,7 +189,7 @@ impl ActionsModel {
             wireframe: st.wireframe,
             art: if st.preview { preview_art(&st.shown) } else { [None, None] },
             preview_error: st.shown.error.clone(),
-            summary: st.shown.summary.clone(),
+            summary: st.shown.summary_shown.clone(),
             status: st.status.clone(),
             set_title: st.set_title.clone(),
             steps,
@@ -280,19 +284,22 @@ fn action_list(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, sent: &mut V
         Text::new(words.none_found.clone()).shade(Shade::Muted).show(ui);
         return;
     }
+    let t = Tongue::of(ui);
+    let menu = |group: &str| group.split(" › ").map(|part| t.name(part)).collect::<Vec<_>>().join(" › ");
     let chosen = m.command.as_deref().and_then(|id| m.entries.iter().position(|(e, _, _)| e == id));
     let mut selection = chosen.map(Selection::single).unwrap_or_default();
     let columns =
         vec![ColumnSpec::new(LABEL, words.action.clone(), ColumnWidth::Content), ColumnSpec::new(MENU, words.menu.clone(), ColumnWidth::Content)];
     let positions: Vec<usize> = (0..m.entries.len()).collect();
-    let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(m.entries.get(*at).map_or_else(String::new, |(_, label, _)| label.clone())));
+    let source = keyed(&positions, |at| *at)
+        .with_text(|at| Cow::Owned(m.entries.get(*at).map_or_else(String::new, |(id, label, _)| t.command(id, label).into_owned())));
     let _ = Table::<usize>::new(words.list.clone(), columns)
         .max_rows(LIST_ROWS)
         .select(SelectMode::Single)
         .selection(Bind::bound(&mut selection))
         .show_items(ui, &source, &mut |at, icx| {
-            let Some((_, label, group)) = m.entries.get(*at) else { return ListRow::new("") };
-            ListRow::new(label.clone()).cells(icx.cells()).cell(MENU, group.clone())
+            let Some((id, label, group)) = m.entries.get(*at) else { return ListRow::new("") };
+            ListRow::new(t.command(id, label).into_owned()).cells(icx.cells()).cell(MENU, menu(group))
         });
     let picked = selection.items.last().copied();
     if picked != chosen
@@ -304,12 +311,13 @@ fn action_list(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, sent: &mut V
 
 /// The chosen action's parameters, scope, preview and buttons.
 fn action_form(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, sent: &mut Vec<Msg>) {
+    let t = Tongue::of(ui);
     Stack::new().show(ui, |ui, _| {
         if m.command.is_none() {
             Text::new(words.choose.clone()).shade(Shade::Muted).show(ui);
             return;
         }
-        Section::new(Label::from(m.label.clone())).show(ui, |ui, _| match &m.form {
+        Section::new(Label::from(t.name(&m.label).into_owned())).show(ui, |ui, _| match &m.form {
             Some((rows, values)) => form_rows(ui, &m.label, rows, values, sent),
             None => {
                 let edit = TextField::new(words.parameters.clone(), Bind::given(m.json.clone()))
@@ -324,7 +332,7 @@ fn action_form(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, sent: &mut V
                     sent.push(post(json!({"json": text})));
                 }
                 if let Some(error) = &m.json_error {
-                    let _ = Notice::new(Tone::Bad, Label::from(error.clone())).show(ui);
+                    let _ = Notice::new(Tone::Bad, Label::from(plain_text::refusal(&t, error, None))).show(ui);
                 }
             }
         });
@@ -342,7 +350,7 @@ fn action_form(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, sent: &mut V
         if m.preview {
             preview_pane(ui, words, m);
             if let Some(error) = &m.preview_error {
-                let _ = Notice::new(Tone::Bad, Label::from(error.clone())).show(ui);
+                let _ = Notice::new(Tone::Bad, Label::from(plain_text::refusal(&t, error, None))).show(ui);
             }
         }
         Row::new().wrap(true).show(ui, |ui, _| {
@@ -353,9 +361,9 @@ fn action_form(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, sent: &mut V
                 sent.push(post(json!({"add": true})));
             }
         });
-        for line in [&m.summary, &m.status] {
+        for line in [m.summary.as_str(), &*t.message(&m.status)] {
             if !line.is_empty() {
-                Text::new(line.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
+                Text::new(line.to_string()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
             }
         }
     });
@@ -363,16 +371,17 @@ fn action_form(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, sent: &mut V
 
 /// The form's fields as parameter rows; a changed row posts `{set: {key: value}}`.
 fn form_rows(ui: &mut Ui, title: &str, rows: &[FieldRow], values: &Map<String, Value>, sent: &mut Vec<Msg>) {
+    let t = Tongue::of(ui);
     let mut params = Vec::with_capacity(rows.len());
     let mut group: Option<&str> = None;
     for FieldRow(field) in rows {
         if field.group.as_deref() != group {
             group = field.group.as_deref();
-            if let Some(heading) = group {
-                params.push(Param::section(Label::from(heading.to_string())));
+            if let Some(heading) = field.shown_group(&t) {
+                params.push(Param::section(Label::from(heading.into_owned())));
             }
         }
-        params.push(field.param());
+        params.push(field.param(&t));
     }
     let mut fields = DialogFields::new();
     for FieldRow(field) in rows {
@@ -381,7 +390,7 @@ fn form_rows(ui: &mut Ui, title: &str, rows: &[FieldRow], values: &Map<String, V
         }
     }
     let before = fields.clone();
-    let _ = ParamRows::new(Label::from(title.to_string()), &params, Bind::bound(&mut fields)).show(ui);
+    let _ = ParamRows::new(Label::from(t.name(title).into_owned()), &params, Bind::bound(&mut fields)).show(ui);
     for FieldRow(field) in rows {
         let (was, now) = (before.get(&field.key), fields.get(&field.key));
         if was != now
@@ -475,14 +484,16 @@ fn sidebar(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, local: &mut Loca
         } else {
             let columns = vec![ColumnSpec::new(STEP, words.step.clone(), ColumnWidth::Content)];
             let positions: Vec<usize> = (0..m.steps.len()).collect();
-            let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(m.steps.get(*at).map_or_else(String::new, |s| s.label.clone())));
+            let t = Tongue::of(ui);
+            let named = |at: usize| m.steps.get(at).map_or_else(String::new, |s| format!("{}. {}", t.count(at + 1), t.name(&s.label)));
+            let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(named(*at)));
             let _ = Table::<usize>::new(words.steps.clone(), columns)
                 .max_rows(LIST_ROWS)
                 .select(SelectMode::Single)
                 .selection(Bind::bound(&mut local.selected))
                 .show_items(ui, &source, &mut |at, icx| {
                     let Some(step) = m.steps.get(*at) else { return ListRow::new("") };
-                    ListRow::new(step.label.clone()).cells(icx.cells()).tooltip(step.params.clone())
+                    ListRow::new(named(*at)).cells(icx.cells()).tooltip(step.params.clone())
                 });
         }
         let selected = local.selected.items.last().copied();
@@ -536,7 +547,7 @@ mod tests {
             command: Some("path.removeOverlap".into()),
             label: "Remove Overlap".into(),
             json: "{}".into(),
-            steps: vec![StepRow { label: "1. Remove Overlap".into(), params: "{}".into() }],
+            steps: vec![StepRow { label: "Remove Overlap".into(), params: "{}".into() }],
             ..ActionsModel::default()
         };
         let posted = Rc::new(RefCell::new(Vec::new()));

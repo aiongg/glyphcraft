@@ -79,6 +79,7 @@ pub mod os2_bits;
 pub mod overlay_fonts;
 pub mod panose;
 pub mod path;
+pub mod prefs;
 pub mod primitive_measurements;
 pub mod print;
 pub mod record_table;
@@ -231,6 +232,17 @@ pub fn find(id: &str) -> Option<DialogSpec> {
         return Some(d);
     }
     filters_with_params().into_iter().find(|(command, _)| generated_id(command) == id).map(|(command, title)| generated(command, title))
+}
+
+/// The title of every dialog and the labels of its actions.
+pub fn titles() -> Vec<&'static str> {
+    let specs = SPECS.iter().flat_map(|specs| specs.iter());
+    let with_tabs = specs.flat_map(|spec| {
+        let tabs = if let Fields::Tabs(list) = spec.fields { list } else { &[] };
+        let all = std::iter::once((spec.title, spec.actions)).chain(tabs.iter().map(|tab| (tab.dialog.title, tab.dialog.actions)));
+        all.flat_map(|(title, actions)| std::iter::once(title).chain(actions.iter().map(|action| action.label)))
+    });
+    with_tabs.chain(filters_with_params().into_iter().map(|(_, title)| title)).collect()
 }
 
 /// The dialog of the command `command`, if it has one. Follow-up questions are not.
