@@ -153,7 +153,8 @@ impl Doc {
         {
             return Some(Rc::clone(o));
         }
-        let kept = old.filter(|o| {
+        // The family name can say which script the font is made for, which what is kept by the order was made with.
+        let kept = old.filter(|o| o.font.family_name == font.family_name).filter(|o| {
             let (a, b) = (o.font.glyphs.as_arcs(), font.glyphs.as_arcs());
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(a, b) || Order::same(a, b))
         });
