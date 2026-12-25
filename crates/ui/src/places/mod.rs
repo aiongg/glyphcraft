@@ -672,7 +672,8 @@ impl PlaceCx<'_> {
         self.go_at(place, None, at);
     }
 
-    /// [`PlaceCx::go`] at the place `stand` on the axes. No line of Edit moves for it.
+    /// [`PlaceCx::go`] at the place `stand` on the axes. In Edit no line moves for a thing that is opened there; without one the
+    /// line in use goes to the place.
     pub fn go_at(&mut self, place: &'static str, stand: Option<Stand>, at: Value) {
         self.end();
         self.asks.push(Ask::Go { place, at, stand });
@@ -753,10 +754,15 @@ impl PlaceCx<'_> {
         }
         self.show_letter(name);
         if self.edits {
-            self.asks.push(Ask::Lead(Wish::Bring(name.into())));
+            self.asks.push(Ask::Lead(Wish::Bring { name: name.into(), at: None }));
         } else {
             (self.picked, self.passes) = (one, true);
         }
+    }
+
+    /// Edit shows the letter `name` as it is at the place `at`, for a panel of it that lists what is drawn in several places.
+    pub(in crate::places::edit) fn hold_at(&mut self, name: &Arc<str>, at: Stand) {
+        self.asks.push(Ask::Lead(Wish::Bring { name: Arc::clone(name), at: Some(at) }));
     }
 
     /// Shows the letter `name` in this place alone, which nobody picked: the one before it is gone or not in the list.

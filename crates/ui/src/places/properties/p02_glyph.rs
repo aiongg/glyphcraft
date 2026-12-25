@@ -193,11 +193,7 @@ impl Way {
 
     pub fn go(self, canvas: Option<&mut Canvas>, cx: &mut PlaceCx<'_>) {
         match (self, canvas) {
-            (Way::To(name) | Way::Open(name), Some(canvas)) => {
-                if !canvas.go(&name, cx) {
-                    canvas.offer_letter(&name, cx);
-                }
-            }
+            (Way::To(name) | Way::Open(name), Some(canvas)) => canvas.open_letter(&name, cx),
             (Way::To(name), None) => cx.hold(&name),
             (Way::Open(name), None) => cx.open_in_edit(Seen::letter(&name)),
             (Way::Grid(title, names), _) => {

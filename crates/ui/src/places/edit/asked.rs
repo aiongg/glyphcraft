@@ -34,8 +34,9 @@ pub enum Wish {
         /// The number the going there was given ([`crate::places::frame::sides::Side::visit`]).
         visit: u64,
     },
-    /// Show this letter where one stands: in a line that has it, else in an offered one.
-    Bring(Arc<str>),
+    /// Show this letter at a place, which is where one stands unless it is named: in a line there that has it, else in an offered
+    /// one. No line moves.
+    Bring { name: Arc<str>, at: Option<Stand> },
     /// The linked side shows this letter: hold it where a line has it. Nothing is offered.
     Follow(Arc<str>),
 }

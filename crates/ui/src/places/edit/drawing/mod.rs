@@ -452,17 +452,11 @@ impl Draw {
         self.entry = None;
         self.away = true;
         let Some(layer) = at.get("layer").and_then(Value::as_str) else { return };
-        if cx.view.doc.font.master(layer).is_ok() {
-            self.at_layer = None;
-            cx.move_to_master(layer);
-            return;
-        }
+        // Edit holds the letter where the master of the drawing is. One of its own there is shown in the next pass.
         let held = Arc::clone(&cx.glyph);
-        let master = cx.view.doc.font.glyph(&held).and_then(|g| g.layers.iter().find(|l| l.id == layer)).map(|l| l.master.clone());
-        let Some(master) = master else { return };
-        // The canvas stays at the weight the drawing belongs to.
-        cx.move_to_master(&master);
-        self.at_layer = Some((held, layer.to_string()));
+        let font = &cx.view.doc.font;
+        let own = font.master(layer).is_err() && font.glyph(&held).is_some_and(|glyph| glyph.layers.iter().any(|own| own.id == layer));
+        self.at_layer = own.then(|| (held, layer.to_string()));
     }
 
     /// What has the keyboard while one draws.

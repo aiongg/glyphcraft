@@ -737,13 +737,13 @@ impl Canvas {
     }
 
     /// Whether a line stands where something is asked for, if a place was named for it.
-    fn is_there(&self, line: &Line) -> bool {
+    pub fn is_there(&self, line: &Line) -> bool {
         let at = || self.stack.get(line.text).map(|text| text.at_of(line.row));
         self.aim.as_ref().is_none_or(|aim| at().is_some_and(|at| at.meets(aim)))
     }
 
     /// Where the letter `name` stands in a line that is one of `these`, with the room of that line: the one that is held, else the
-    /// first of the text one works in, else the topmost.
+    /// row in use, else the first of the text one works in, else the topmost.
     fn find(&self, name: &str, these: impl Fn(&Line) -> bool) -> Option<(Spot, Area)> {
         if let Some((spot, (line, letter))) = self.held.zip(self.held())
             && &*letter.name == name
@@ -751,12 +751,27 @@ impl Canvas {
         {
             return Some((spot, line.area()));
         }
-        let now = self.text().map(|text| text.id);
-        let find = |here: bool| {
-            let mut lines = self.laid.lines.iter().filter(|line| (Some(line.text) == now) == here && these(line));
-            lines.find_map(|line| Some((line.spot(line.named(name)?)?, line.area())))
-        };
-        find(true).or_else(|| find(false))
+        let there = self.laid.lines.iter().filter(|line| these(line));
+        let has = there.filter_map(|line| Some((line, line.spot(line.named(name)?)?)));
+        has.min_by_key(|(line, _)| self.away(line)).map(|(line, spot)| (spot, line.area()))
+    }
+
+    /// How far a line is from the one in use, for a choice among several: the least is the row in use, then come the others of its
+    /// text.
+    pub fn away(&self, line: &Line) -> (bool, bool) {
+        let text = self.text();
+        (text.map(|text| text.id) != Some(line.text), text.map(|text| self.row_in(text)) != Some(line.row))
+    }
+
+    /// Opens the letter `name` from a panel of Edit: where a line that stands at the place of the one in use has it, else in an
+    /// offered one there. No line moves.
+    pub fn open_letter(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        let before = self.aim.clone();
+        self.aim.get_or_insert_with(|| cx.stand());
+        if !self.go(name, cx) {
+            self.offer_letter(name, cx);
+        }
+        self.aim = before;
     }
 
     /// Holds the letter `name` where a text has it: in the text one works in, else in the first one from the top. While
@@ -1918,6 +1933,16 @@ pub fn item(doc: &Doc, name: &Arc<str>) -> Item {
     Item::Glyph { name: Arc::clone(name), typed: code.filter(|c| doc.letter(*c) == Some(name)) }
 }
 
+/// Where the drawing stands that something is to be opened at: a master, or the one that a further drawing of the letter belongs to.
+fn place_of_layer(at: &Value, font: &Font) -> Option<Stand> {
+    let layer = at.get("layer")?.as_str()?;
+    if let Some(at) = Stand::at_master(font, layer) {
+        return Some(at);
+    }
+    let glyph = font.glyph(at.get("glyph")?.as_str()?)?;
+    Stand::at_master(font, &glyph.layers.iter().find(|own| own.id == layer)?.master)
+}
+
 /// How many undo steps the font has: where a step of the texts stands among them. A change that is open is one of them: it
 /// ends before anything else is done.
 fn depth(cx: &mut PlaceCx<'_>) -> usize {
@@ -2639,12 +2664,13 @@ impl Place for Edit {
                     self.canvas.move_to(line, to, drag, cx);
                 }
             }
-            Wish::Bring(name) => {
+            Wish::Bring { name, at } => {
                 self.canvas.wait_no_more();
-                if self.canvas.held().is_some_and(|(_, letter)| letter.name == name) {
+                self.canvas.aim = Some(at.unwrap_or_else(|| cx.stand()));
+                if self.canvas.held().is_some_and(|(line, letter)| letter.name == name && self.canvas.is_there(line)) {
+                    self.canvas.aim = None;
                     return;
                 }
-                self.canvas.aim = Some(cx.stand());
                 self.bring_letter(&name, cx);
                 self.canvas.aim = None;
                 if self.draws_letters() {
@@ -2824,7 +2850,8 @@ impl Place for Edit {
         if self.take_file(at, cx) {
             return;
         }
-        let to = cx.take_asked();
+        let asked = cx.take_asked();
+        let to = place_of_layer(at, &cx.view.doc.font).or(asked);
         self.begin(cx);
         self.canvas.lay(cx);
         self.canvas.wait_no_more();

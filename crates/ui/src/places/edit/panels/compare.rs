@@ -382,11 +382,11 @@ impl State {
     fn hold(&mut self, nth: usize, cx: &mut PlaceCx<'_>) {
         let lead = self.compare.answer(cx).and_then(|answer| self.compare.leads(answer, nth, cx));
         if let Some(Lead::Glyph { name, master }) = lead {
-            if let Some(id) = master {
-                cx.move_to_master(&id);
+            match master.and_then(|id| Stand::at_master(&cx.view.doc.font, &id)) {
+                Some(at) => cx.hold_at(&name, at),
+                None => cx.hold(&name),
             }
-            cx.hold(&name);
-            self.glyph = Some(Arc::clone(&cx.glyph));
+            self.glyph = Some(name);
         }
     }
 

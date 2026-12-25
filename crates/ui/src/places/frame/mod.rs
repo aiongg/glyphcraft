@@ -1445,7 +1445,7 @@ pub(crate) fn go_to_made(app: &mut GlyphCraftApp, name: &str) {
     let second = places.active_side();
     if places.edits(second) {
         places.read(app);
-        places.lead(app, second, Wish::Bring(name.into()));
+        places.lead(app, second, Wish::Bring { name: name.into(), at: None });
     }
     app.places = Some(places);
 }
