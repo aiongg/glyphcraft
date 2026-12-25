@@ -619,8 +619,11 @@ stays in its line and the canvas edits `acutecomb`. A component that is a letter
 letter of the text (`placed::opens` in `crates/components`). The letter lies pale around what
 is open (`part/around.rs`). A bar at the top names it, says "In 89 glyphs", which shows them in Glyphs, and has × to close
 (`part/bar.rs`). A component in what is open opens one level deeper. Escape, after the chosen points, the × and a double
-click beside lead back one level, to the view one came from and with the component selected. Text, Spacing, Kerning and
-Hint close all levels; Hand and Zoom keep them.
+click beside lead back one level, to the view one came from and with the component selected. That view goes by where the letter
+stood in it (`Back`), so it finds the letter also when Undo gave the line another line spacing meanwhile. Beside is all but
+what is open and the black of the other letters: one click on that black opens the letter and leaves the view, one in its white
+or on a space does nothing. Another letter that comes by a command or a panel, such as Next Glyph in Line, comes in the view
+from before (`Canvas::hold`). Text, Spacing, Kerning and Hint close all levels; Hand and Zoom keep them.
 
 **So is a corner shape, a stroke end, a segment or a brush**, by `cornerComponent.editGlyph`, `segmentComponent.editGlyph` and
 `brush.editGlyph` (a double click on its line, Edit Shape in the context menu, Info, Search, for the first two kinds also Edit
