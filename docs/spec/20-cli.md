@@ -1023,7 +1023,7 @@ Renames glyphs everywhere they are referenced: outline table, post or CFF names,
 
 In a source's feature code the glyph names are rewritten by their tokens: class members, range ends, rules, `markClass` and
 GDEF statements, and the glyph of a `${glyph:…}` token. A range whose new ends no longer stand for the same glyphs is written
-out. Automatic entries are rewritten too. Comments, tags, lookup names and predicate tokens stay, and `stillUsed` lists the places that may still use an old name. Included feature files are not read.
+out. Automatic entries are rewritten too. Comments, tags, lookup names and predicate tokens stay, and `stillUsed` lists the places that may still use an old name, in included feature files too, which are not rewritten.
 
 ```
 glyphcraft-cli glyphs rename FONT (--goadb FILE | --map FILE | --production-names | OLD=NEW...) [-o OUT | --in-place]

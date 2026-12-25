@@ -16,6 +16,7 @@
 //! | `font.features.update`: `added`, `updated`, `removed` | `glyphcraftNotice.updated`: how many entries it added, changed and removed |
 //! | `file.importFeatures`: `features`, `replaced`, `sharedTags`, `tagsLeftOut` | `glyphcraftNotice.featuresImported`: which features came in, took the place of the font's, stand twice now or stayed out |
 //! | `color.generateDarkPalette`: `palette`, `name` | `glyphcraftNotice.darkPalette`: the new palette's number and name |
+//! | the commands that rename glyphs: `stillUsed` | `glyphcraftNotice.stillUsed`: the old names, each with a place that keeps it, but for the entries Update writes |
 //! | any command: `formatWarnings`, else `warnings` | `glyphcraftNotice.firstWarning`: the first warning and how many follow |
 //! | any command, last: `skipped` (also in batch `results`) naming locked glyphs of the active font | `glyphcraftNotice.locked` |
 //! | New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Paste of glyphs, Paste Special | `selectGlyphs`: the glyphs it added or made |
@@ -64,6 +65,9 @@ const REPORTS_SKIPPED: [&str; 12] = [
 const REPORTS_INCOMPATIBLE: [&str; 5] =
     ["path.tidyUpPaths", "path.tidyUpPathsForAllMasters", "path.simplify", "path.roundCoordinates", "path.roundCoordinatesForAllMasters"];
 
+/// The commands that rename glyphs. Their replies list under `stillUsed` what keeps an old name.
+const RENAMES_GLYPHS: [&str; 4] = ["glyph.rename", "edit.findAndReplace", "glyph.updateGlyphInfo", "font.renameGlyphsByNamelist"];
+
 /// The commands that add glyphs and say how many.
 const ADDS_GLYPHS: [&str; 7] =
     ["glyph.addGlyphs", "fontView.generateMissingGlyphs", "glyphInfo.addToFont", "glyph.duplicateGlyph", "edit.paste", "edit.pasteSpecial", OUTLINES];
@@ -77,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Describe Command Result",
         [],
         None,
-        "{command: id, params?: object (the parameters it ran with; read for the steps of command.batch), reply: value (what it returned)} what the window says and selects after the command ran: a status notice for the glyphs it skipped or left locked or incompatible, the glyphs it added, the errors and warnings of Compile, the entries Update changed, the features an import added, replaced or left out, a new dark palette and the first format warning; and the glyphs to select in Font View (New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Make Alternate, Paste of glyphs, Paste Special, Import Outlines with `as`). The reply is read leniently: what it lacks is left out. → {notice?: {key: catalog key, args: object, text: English sentence}, selectGlyphs?: [names]}",
+        "{command: id, params?: object (the parameters it ran with; read for the steps of command.batch), reply: value (what it returned)} what the window says and selects after the command ran: a status notice for the glyphs it skipped or left locked or incompatible, the glyphs it added, the errors and warnings of Compile, the entries Update changed, the features an import added, replaced or left out, a new dark palette, the places that keep the old name of a renamed glyph and the first format warning; and the glyphs to select in Font View (New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Make Alternate, Paste of glyphs, Paste Special, Import Outlines with `as`). The reply is read leniently: what it lacks is left out. → {notice?: {key: catalog key, args: object, text: English sentence}, selectGlyphs?: [names]}",
         always,
         describe_result
     )]
@@ -97,6 +101,7 @@ fn describe_result(s: &mut Session, v: &Value) -> Result<Value> {
     let notice = incompatible_after(id, params, reply)
         .or_else(|| width_kept(reply))
         .or_else(|| added_with_warning(id, reply))
+        .or_else(|| still_used(font, id, reply))
         .or_else(|| notice(id, reply))
         .or_else(|| font.and_then(|f| locked(f, reply)));
     let mut out = Map::new();
@@ -480,6 +485,35 @@ fn dark_palette(reply: &Value) -> Option<Notice> {
         None => format!("Added dark palette {index}"),
     };
     Some(Notice { key: "glyphcraftNotice.darkPalette", args: json!({"palette": index, "name": name}), text })
+}
+
+/// `Rename Glyph: old names still in use: l (included file `classes.fea`, line 3)`. An entry of `font` that Update writes
+/// gets the new names by itself and is left out.
+fn still_used(font: Option<&Font>, id: &str, reply: &Value) -> Option<Notice> {
+    if !RENAMES_GLYPHS.contains(&id) {
+        return None;
+    }
+    let automatic = |place: &str| font.is_some_and(|f| glyphcraft_features::rename::is_automatic(&f.features, place));
+    let mut uses = list(reply, "stillUsed")
+        .filter_map(|one| Some((glyph_name(one.get("name")?)?, one.get("place")?.as_str()?)))
+        .filter(|&(_, place)| !automatic(place))
+        .map(|(name, place)| (name, cut(place, MAX_NOTICE_TEXT)));
+    let items: Vec<(&str, String)> = uses.by_ref().take(MAX_NOTICE_NAMES).collect();
+    let more = uses.next().is_some();
+    if items.is_empty() {
+        return None;
+    }
+    let mut shown: Vec<String> = items.iter().map(|(name, place)| format!("{name} ({place})")).collect();
+    if more {
+        shown.push("…".into());
+    }
+    let command = label(id);
+    let args = json!({
+        "command": command,
+        "items": items.iter().map(|(name, place)| json!({"name": name, "place": place})).collect::<Vec<_>>(),
+        "more": more,
+    });
+    Some(Notice { key: "glyphcraftNotice.stillUsed", args, text: format!("{command}: old names still in use: {}", shown.join(", ")) })
 }
 
 /// The first warning of a reply, from `formatWarnings` when the reply has it, else from the command's own `warnings`,

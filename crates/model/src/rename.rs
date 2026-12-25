@@ -5,7 +5,8 @@
 //! by name: components (in layers and their backgrounds), metrics keys (of the glyph and of its
 //! layers), corner, cap, segment and brush components, kerning pairs, UFO groups, the `glyphOrder`
 //! parameter of the font and its instances, the links of global power guides, `MATH` variants, the
-//! CID map and the lists each master keeps of its UFO ([`crate::ufo_kept`]). Text the model does not
+//! CID map, the lists each master keeps of its UFO ([`crate::ufo_kept`]) and what the font keeps of its
+//! designspace (`designspace_names`). Text the model does not
 //! parse into glyph names (feature code, kerning contexts, other custom parameters, other hints,
 //! display strings) is left alone; the report lists where an old name still occurs there.
 //!
@@ -116,6 +117,7 @@ pub fn rename_glyphs(font: &mut Font, renames: &[(String, String)]) -> Result<Re
     update_glyph_order(font, &map, &mut report.updated);
     update_ignored_findings(font, &map, &mut report.updated);
     update_variation_sequences(font, &map, &mut report.updated);
+    crate::designspace_names::rename_glyphs(font, &map, &mut report.updated);
     if font.bitmap_strikes.iter().any(|s| s.glyphs.iter().any(|g| map.contains_key(g.glyph.as_str()))) {
         crate::strike::rename_in_strikes(Arc::make_mut(&mut font.bitmap_strikes).as_mut_slice(), &map);
     }

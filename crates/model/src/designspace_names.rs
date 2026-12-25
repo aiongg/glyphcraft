@@ -1,0 +1,242 @@
+//! The glyph names in what a font keeps of the designspace it was read from.
+//!
+//! The reader keeps the document as read ([`Family::Designspace`] entry [`DOCUMENT`] of the font's [`crate::Extra`]), and the
+//! writer patches it. Three places of it name glyphs that the model holds nowhere else:
+//!
+//! - the substitutions of its `<rules>`, which exports read from the document. Rules that became alternate layers are written
+//!   from those layers, so the names in the document count for nothing then;
+//! - the `<glyph>` elements of a source (a muted glyph) and of an instance (its glyphs, and the glyph each of their masters
+//!   names);
+//! - `public.glyphOrder`, `public.skipExportGlyphs` and the maps by glyph name in its `<lib>` and those of its instances, which
+//!   are the user data of the font and of the instances.
+//!
+//! A renamed glyph is renamed there too.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use glyphcraft_plist::xml::{self, Element};
+use glyphcraft_plist::{Str, Value};
+
+use crate::ufo_kept::{names_in_lib, rename_in_lib};
+use crate::{Family, Font, GlyphReference, UserData};
+
+/// The key of the kept document.
+const DOCUMENT: &str = "document";
+/// The key of the mark that the document's rules became alternate layers.
+const RAISED: &str = "rules";
+
+/// Renames glyphs (old name → new name, all at once) in the kept document and in the lists of its libs, and adds the places to
+/// `out`, each once per name. A document that names none of them keeps its text, as one that does not parse does.
+pub(crate) fn rename_glyphs(font: &mut Font, map: &HashMap<&str, &str>, out: &mut Vec<GlyphReference>) {
+    rename_document(font, map, out);
+    rename_libs(font, map, out);
+}
+
+fn rename_document(font: &mut Font, map: &HashMap<&str, &str>, out: &mut Vec<GlyphReference>) {
+    let Some(text) = font.extra.get(Family::Designspace, DOCUMENT).and_then(Value::as_str) else { return };
+    // Most documents name no glyph, and are not parsed.
+    if !text.contains("<sub") && !text.contains("<glyph") {
+        return;
+    }
+    let Ok(mut doc) = xml::parse(text) else { return };
+    let raised = font.extra.get(Family::Designspace, RAISED).and_then(Value::as_bool) == Some(true);
+    let mut found = Vec::new();
+    for list in doc.root.elements_mut() {
+        let item = match list.name() {
+            "rules" if !raised => "rule",
+            "sources" => "source",
+            "instances" => "instance",
+            _ => continue,
+        };
+        for (i, el) in list.elements_mut().filter(|e| e.name() == item).enumerate() {
+            let place = match el.attr("name").or_else(|| el.attr("stylename")).filter(|name| !name.is_empty()) {
+                Some(name) => format!("designspace {item} `{name}`"),
+                None => format!("designspace {item} {}", i.saturating_add(1)),
+            };
+            let mut names = Names { map, place, seen: HashSet::new(), found: &mut found };
+            match item {
+                "rule" => named(el, "sub").for_each(|sub| names.rename(sub, &["name", "with"])),
+                "source" => named(el, "glyph").for_each(|glyph| names.rename(glyph, &["name"])),
+                _ => {
+                    for glyph in named(el, "glyphs").flat_map(|glyphs| named(glyphs, "glyph")) {
+                        names.rename(glyph, &["name"]);
+                        named(glyph, "masters").flat_map(|masters| named(masters, "master")).for_each(|m| names.rename(m, &["glyphname"]));
+                    }
+                }
+            }
+        }
+    }
+    if found.is_empty() {
+        return;
+    }
+    out.append(&mut found);
+    Arc::make_mut(&mut font.extra).insert(Family::Designspace, DOCUMENT, Value::String(Str::new(doc.write())));
+}
+
+/// The child elements of `parent` called `name`.
+fn named<'e>(parent: &'e mut Element, name: &'static str) -> impl Iterator<Item = &'e mut Element> {
+    parent.elements_mut().filter(move |e| e.name() == name)
+}
+
+/// The renames of one element of the document, and the names found in it.
+struct Names<'a, 'o> {
+    map: &'a HashMap<&'a str, &'a str>,
+    place: String,
+    seen: HashSet<&'a str>,
+    found: &'o mut Vec<GlyphReference>,
+}
+
+impl Names<'_, '_> {
+    /// Renames the glyphs that `attributes` of `el` name.
+    fn rename(&mut self, el: &mut Element, attributes: &[&str]) {
+        for attribute in attributes {
+            let Some((old, new)) = el.attr(attribute).and_then(|name| self.map.get_key_value(name)) else { continue };
+            el.set_attr(*attribute, *new);
+            if self.seen.insert(*old) {
+                self.found.push(GlyphReference { name: old.to_string(), place: self.place.clone() });
+            }
+        }
+    }
+}
+
+fn rename_libs(font: &mut Font, map: &HashMap<&str, &str>, out: &mut Vec<GlyphReference>) {
+    // New names a list had without a glyph: the renamed glyph is none of those.
+    let taken: HashSet<&str> = map.values().copied().filter(|new| !map.contains_key(*new)).collect();
+    let concerned = |data: &UserData| names_in_lib(&data.0).iter().any(|(_, name)| map.contains_key(*name) || taken.contains(*name));
+    let mut rename = |data: &mut UserData, whose: &str| {
+        {
+            let mut seen = HashSet::new();
+            for (key, name) in names_in_lib(&data.0) {
+                if map.contains_key(name) && seen.insert((key, name)) {
+                    out.push(GlyphReference { name: name.to_string(), place: format!("`{key}` of {whose}") });
+                }
+            }
+        }
+        rename_in_lib(&mut data.0, map, &taken);
+    };
+    if concerned(&font.info.user_data) {
+        rename(&mut Arc::make_mut(&mut font.info).user_data, "the font");
+    }
+    if font.instances.iter().any(|i| concerned(&i.user_data)) {
+        for i in Arc::make_mut(&mut font.instances).iter_mut().filter(|i| concerned(&i.user_data)) {
+            let whose = format!("instance `{}`", i.name);
+            rename(&mut i.user_data, &whose);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use glyphcraft_plist::Array;
+
+    use super::*;
+
+    /// A document in which the glyphs `a` and `b` have these names; `quote` stands around the attribute of `a.alt`.
+    fn text(a: &str, b: &str, quote: char) -> String {
+        format!(
+            r#"<?xml version='1.0' encoding='UTF-8'?>
+<designspace format="5.0">
+  <!-- a stays here -->
+  <rules processing="last">
+    <rule name="heavy">
+      <conditionset><condition name="a" minimum="600"/></conditionset>
+      <sub name="{a}" with={quote}a.alt{quote}/>
+      <sub name="{b}" with="gone"/>
+      <sub name="{a}" with="{b}"/>
+    </rule>
+    <rule>
+      <sub name="{b}" with="{a}"/>
+    </rule>
+  </rules>
+  <sources>
+    <source filename="a.ufo" name="a"><glyph name="{a}" mute="1"/></source>
+  </sources>
+  <instances>
+    <instance stylename="Bold">
+      <glyphs><glyph name="{b}"><masters><master glyphname="{a}" source="a"/></masters></glyph></glyphs>
+    </instance>
+  </instances>
+</designspace>
+"#
+        )
+    }
+
+    fn font(text: &str) -> Font {
+        let mut f = Font::new("T");
+        for n in ["a", "a.alt", "b"] {
+            if f.glyph(n).is_none() {
+                f.add_glyph(n, Vec::new(), 500.0).unwrap();
+            }
+        }
+        Arc::make_mut(&mut f.extra).insert(Family::Designspace, DOCUMENT, Value::String(Str::new(text)));
+        f
+    }
+
+    fn document(f: &Font) -> &str {
+        f.extra.get(Family::Designspace, DOCUMENT).and_then(Value::as_str).unwrap()
+    }
+
+    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+    }
+
+    /// Every place that names a glyph follows, two names can change places, and a name that a rule had without a glyph is
+    /// the renamed glyph's; the axis, the source and the file called `a` stay, and so does the rest of the text.
+    #[test]
+    fn a_document_follows_renames_and_swaps() {
+        let read = text("a", "b", '\'');
+        let mut f = font(&read);
+        let r = crate::rename_glyphs(&mut f, &pairs(&[("a", "b"), ("b", "a")])).unwrap();
+        assert_eq!(document(&f), text("b", "a", '"'));
+        let mut places: Vec<(&str, &str)> = r.updated.iter().map(|u| (u.place.as_str(), u.name.as_str())).collect();
+        places.sort_unstable();
+        assert_eq!(
+            places,
+            [
+                ("designspace instance `Bold`", "a"),
+                ("designspace instance `Bold`", "b"),
+                ("designspace rule 2", "a"),
+                ("designspace rule 2", "b"),
+                ("designspace rule `heavy`", "a"),
+                ("designspace rule `heavy`", "b"),
+                ("designspace source `a`", "a"),
+            ]
+        );
+        let mut f = font(&read);
+        crate::rename_glyphs(&mut f, &pairs(&[("a.alt", "gone")])).unwrap();
+        assert_eq!(document(&f), read.replace("with='a.alt'", "with=\"gone\""));
+    }
+
+    /// Rules that became alternate layers, a document that names no renamed glyph and one that does not parse keep their text.
+    #[test]
+    fn a_document_without_the_name_keeps_its_text() {
+        for text in ["<designspace><rules><rule><sub name=\"a\"", "<designspace ><rules><rule><sub name='b' with='c' /></rule></rules></designspace>"]
+        {
+            let mut f = font(text);
+            let r = crate::rename_glyphs(&mut f, &pairs(&[("a", "x")])).unwrap();
+            assert_eq!((document(&f), r.updated.len()), (text, 0));
+        }
+        let rules = "<designspace><rules><rule name=\"BRACKET.a\"><sub name=\"a\" with=\"a.alt\"/></rule></rules></designspace>";
+        let mut f = font(rules);
+        Arc::make_mut(&mut f.extra).insert(Family::Designspace, RAISED, Value::Bool(true));
+        let r = crate::rename_glyphs(&mut f, &pairs(&[("a", "x")])).unwrap();
+        assert_eq!((document(&f), r.updated.len()), (rules, 0));
+    }
+
+    /// The lists in the libs follow; a name one had without a glyph is not the renamed glyph's.
+    #[test]
+    fn the_lists_of_the_libs_follow() {
+        let mut f = font("<designspace/>");
+        let list = |names: &[&str]| Value::Array(Array { items: names.iter().map(|n| Value::String(Str::new(*n))).collect(), ..Default::default() });
+        let data = &mut Arc::make_mut(&mut f.info).user_data.0;
+        data.insert("public.skipExportGlyphs", list(&["a", "ghost", "b"]));
+        data.insert("com.example.list", list(&["a"]));
+        let r = crate::rename_glyphs(&mut f, &pairs(&[("a", "a.new"), ("a.alt", "ghost")])).unwrap();
+        assert_eq!(f.info.user_data.get("public.skipExportGlyphs"), Some(&list(&["a.new", "b"])));
+        assert_eq!(f.info.user_data.get("com.example.list"), Some(&list(&["a"])));
+        assert_eq!(r.updated, [GlyphReference { name: "a".into(), place: "`public.skipExportGlyphs` of the font".into() }]);
+    }
+}

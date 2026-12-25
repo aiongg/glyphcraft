@@ -6,9 +6,12 @@
 use std::collections::BTreeMap;
 
 use glyphcraft_compile::{Flavour, Options, compile};
+use glyphcraft_engine::Session;
+use glyphcraft_interp::doc_rules::document_rules;
 use glyphcraft_io_ufo::Files;
 use glyphcraft_io_ufo::designspace;
 use glyphcraft_model::Target;
+use serde_json::{Value, json};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
 
@@ -166,6 +169,47 @@ fn designspace_instances_take_names_and_classes_from_their_element_as_fontmake_d
         assert_eq!(built.head().unwrap().mac_style().bits(), case.mac_style, "{}", case.style);
         assert_eq!(os2.ach_vend_id().to_string(), "TEST", "{}: the default source's vendor is copied", case.style);
     }
+}
+
+/// The rules go by glyph names: they follow a renaming in the font and in the file, and Undo takes them back.
+#[test]
+fn the_rules_follow_renamed_glyphs_into_the_file() {
+    let dir = glyphcraft_testkit::temp_dir("rules-rename");
+    let _ = std::fs::remove_dir_all(&dir);
+    for (ufo, files) in sources() {
+        for (path, bytes) in files {
+            let path = dir.join(&ufo).join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+    }
+    std::fs::write(dir.join("Slice.designspace"), DOC).unwrap();
+    let file = dir.join("saved").join("Slice.designspace");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+
+    let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+    let subs = |s: &Session| document_rules(s.font().unwrap()).unwrap().rules[0].subs.clone();
+    let pair = |a: &str, b: &str| vec![(a.to_string(), b.to_string())];
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({"path": dir.join("Slice.designspace")}));
+    run(&mut s, "file.saveAs", json!({"path": file}));
+    let plain = std::fs::read_to_string(&file).unwrap();
+    assert!(plain.contains(r#"<sub name="A" with="A.alt"/>"#), "{plain}");
+
+    let r = run(&mut s, "edit.findAndReplace", json!({"glyphs": ["A", "A.alt"], "find": "A", "replace": "Z"}));
+    assert_eq!(subs(&s), pair("Z", "Z.alt"));
+    for name in ["A", "A.alt"] {
+        assert!(r["updated"].as_array().unwrap().contains(&json!({"name": name, "place": "designspace rule `heavy`"})), "{r}");
+    }
+    run(&mut s, "file.save", json!({}));
+    let renamed = plain.replace(r#"<sub name="A" with="A.alt"/>"#, r#"<sub name="Z" with="Z.alt"/>"#);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), renamed);
+
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(subs(&s), pair("A", "A.alt"));
+    run(&mut s, "file.save", json!({}));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), plain);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

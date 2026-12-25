@@ -23,6 +23,7 @@ pub mod cid;
 pub mod corner;
 mod corner_join;
 pub mod curve_type;
+mod designspace_names;
 pub mod drawing;
 mod extra;
 pub mod fc_keys;
