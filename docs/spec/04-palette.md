@@ -216,7 +216,8 @@ separate command that does respect the origin setting (see the path editing note
   interaction, so a drag is one undo step.
 - `origin` takes the four modes of the table above. The shell keeps the chosen mode
   (`transform.setOrigin` is a shell command); the engine command receives it each time.
-  Default: the centre of the selection's box.
+  Default: the centre of the selection's box. In the window the nine points of the panel Transform choose it, and a click
+  with the Rotate or Scale tool makes the clicked point the origin. The nine points in Properties are for X, Y, W and H alone.
 - The selection's box is measured from the addressed nodes and handles, the curves of whole
   paths, the outlines of components, and the anchors, guides and annotations named. For a whole
   layer it is the box of its shapes, or of its anchors when it has none.

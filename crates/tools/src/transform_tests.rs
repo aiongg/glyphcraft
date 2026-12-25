@@ -218,7 +218,10 @@ fn the_rotate_tool_turns_about_the_box_centre_or_the_placed_point() {
     let mut shell = Shell::new(square());
     shell.pointer(&mut tool, Down, 10.0, 20.0, NONE);
     let out = shell.pointer(&mut tool, Up, 10.0, 20.0, NONE);
-    assert_eq!(out.actions, vec![Action::Run { invocation: Invocation::new("transform.setOrigin", json!({"point": [10.0, 20.0]})) }]);
+    assert_eq!(
+        out.actions,
+        vec![Action::Run { invocation: Invocation::new("transform.setOrigin", json!({"mode": "reference", "point": [10.0, 20.0]})) }]
+    );
     shell.settings.reference = Some(Point::new(10.0, 20.0));
     shell.drag(&mut tool, (110.0, 20.0), (10.0, 120.0), NONE);
     assert_eq!(shell.last_preview().params, square_targets(json!({"angle": 90.0, "origin": [10.0, 20.0]})));
