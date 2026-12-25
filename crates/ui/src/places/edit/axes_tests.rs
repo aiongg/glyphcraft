@@ -7,10 +7,12 @@ use std::sync::Arc;
 
 use egui::{Rect, pos2, vec2};
 use glyphcraft_engine::Session;
+use glyphcraft_window::edit::{EditAct, Waits};
 use serde_json::{Value, json};
 
-use super::texts::{RECORD, Spot, TextId};
-use super::{Canvas, Edit, Place, PlaceCx, Reads};
+use super::texts::{RECORD, Spot, TextId, read_texts, reader, spell};
+use super::{Canvas, Edit, EditState, Place, PlaceCx, Reads};
+use crate::places::frame::arrange::Beside;
 use crate::places::shared::stand::Stand;
 use crate::places::testing::{OPTICAL, chord, found, go, key, masters, optical, press, sides, swipe, two_axes};
 use crate::testing::TestApp;
@@ -102,25 +104,32 @@ pub(super) fn pass<R>(t: &mut TestApp, f: impl FnOnce(&mut PlaceCx<'_>) -> R) ->
     out
 }
 
-/// A canvas with `texts` over [`optical`], and the names of its lines.
+/// A canvas begins a pass as [`Edit`] has it do: it reads what the state has by now, and goes on.
+pub(super) fn go_on(canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    canvas.see(&cx.app.view.state, cx.second);
+    canvas.go_on(cx);
+}
+
+/// A canvas with `texts` over [`optical`], and the names of its lines. The state has them for the first side.
 pub(super) fn canvas(texts: &Value) -> (TestApp, Canvas, Vec<TextId>) {
     let mut t = crate::places::testing::started();
     t.app.session = optical();
     t.frames(2);
     // The canvas is asked as one of Edit, whose line says where the window stands.
     go(&mut t, json!({"place": "edit"}));
-    let mut canvas = Canvas::default();
+    let (doc, texts) = pass(&mut t, |cx| (cx.view.doc.id, read_texts(texts, &reader(&cx.view.doc))));
+    t.give_texts(false, texts);
+    let mut canvas = Canvas { doc: Some(doc), ..Canvas::default() };
     pass(&mut t, |cx| {
-        let doc = Rc::clone(&cx.view.doc);
-        canvas.stack.read(texts, &doc);
+        canvas.see(&cx.app.view.state, cx.second);
         canvas.lay(cx);
     });
-    let ids = canvas.stack.mine().iter().map(|text| text.id).collect();
+    let ids = canvas.texts().mine().iter().map(|text| text.id).collect();
     (t, canvas, ids)
 }
 
 pub(super) fn of(canvas: &Canvas) -> Vec<Vec<f64>> {
-    canvas.stack.texts().map(|text| text.at().values().to_vec()).collect()
+    canvas.texts().texts().map(|text| text.at().values().to_vec()).collect()
 }
 
 pub(super) fn first(text: TextId) -> Spot {
@@ -141,7 +150,7 @@ fn expected(nth: usize, t: &TestApp) -> (Vec<f64>, Option<String>, f64) {
 /// The strip takes the line in use to `to`, as [`Place::lead`] does it.
 fn strip(canvas: &mut Canvas, to: [f64; 2], cx: &mut PlaceCx<'_>) {
     let line = canvas.line_in_use().unwrap();
-    canvas.move_to(line, Stand::new(to.to_vec(), None), false, cx);
+    canvas.move_to(line, Stand::new(to.to_vec(), None), false, None, cx);
 }
 
 /// The label of the line `id` takes it to `to` on one axis.
@@ -152,7 +161,7 @@ fn at_label(canvas: &mut Canvas, id: TextId, axis: usize, to: f64, cx: &mut Plac
 
 /// Where the rows of a line stand.
 pub(super) fn rows(canvas: &Canvas, id: TextId) -> Vec<Vec<f64>> {
-    canvas.stack.get(id).unwrap().places().map(|at| at.values().to_vec()).collect()
+    canvas.texts().get(id).unwrap().places().map(|at| at.values().to_vec()).collect()
 }
 
 /// A line that comes into use has the window at its place in the same pass, whatever brings it: its letter, the line as a whole, a
@@ -196,7 +205,7 @@ fn an_axis_moves_one_line_and_leaves_its_weight() {
         assert_eq!(here(cx).0, PLACES[2]);
     });
     for _ in 0..2 {
-        pass(&mut t, |cx| canvas.go_on(false, cx));
+        pass(&mut t, |cx| go_on(&mut canvas, cx));
         assert_eq!(of(&canvas), [[100.0, 18.0], [900.0, 72.0], [100.0, 72.0]]);
         assert_eq!(canvas.in_use(), Some(ids[2]));
     }
@@ -206,7 +215,7 @@ fn an_axis_moves_one_line_and_leaves_its_weight() {
         at_label(&mut canvas, ids[0], 0, 450.0, cx);
         canvas.adopt(ids[1], cx);
     });
-    pass(&mut t, |cx| canvas.go_on(false, cx));
+    pass(&mut t, |cx| go_on(&mut canvas, cx));
     assert_eq!(of(&canvas), [[450.0, 40.0], [900.0, 72.0], [100.0, 72.0]]);
     pass(&mut t, |cx| {
         canvas.adopt(ids[0], cx);
@@ -222,30 +231,32 @@ fn an_axis_moves_one_line_and_leaves_its_weight() {
 fn with_no_line_in_use_the_strip_moves_the_last_one() {
     let (mut t, mut canvas, ids) = canvas(&three());
     pass(&mut t, |cx| canvas.hold(first(ids[1]), cx));
-    pass(&mut t, |cx| canvas.go_on(false, cx));
+    pass(&mut t, |cx| go_on(&mut canvas, cx));
     pass(&mut t, |cx| canvas.deselect(cx));
     pass(&mut t, |cx| {
-        canvas.go_on(false, cx);
+        go_on(&mut canvas, cx);
         assert_eq!((canvas.in_use(), here(cx).0), (None, PLACES[1].to_vec()), "the strip goes on showing it");
         strip(&mut canvas, [100.0, 72.0], cx);
     });
-    pass(&mut t, |cx| canvas.go_on(false, cx));
+    pass(&mut t, |cx| go_on(&mut canvas, cx));
     assert_eq!(of(&canvas), [[100.0, 18.0], [100.0, 72.0], [100.0, 72.0]]);
     assert_eq!((canvas.in_use(), canvas.held_spot().is_none()), (Some(ids[1]), true));
 
     // The last one is gone: the line that stands in its place is meant from then on.
     pass(&mut t, |cx| {
-        at_label(&mut canvas, ids[1], 1, 6.0, cx);
+        let copy = canvas.double_text(ids[1], cx).unwrap();
+        at_label(&mut canvas, copy, 1, 6.0, cx);
+        assert_eq!(here(cx).0, [100.0, 6.0]);
         canvas.deselect(cx);
-        canvas.stack.remove(0, ids[1]);
+        assert!(canvas.undo(false, cx) && canvas.texts().get(copy).is_none());
     });
     pass(&mut t, |cx| {
-        canvas.go_on(false, cx);
+        go_on(&mut canvas, cx);
         assert_eq!((canvas.in_use(), here(cx).0), (None, PLACES[2].to_vec()));
         strip(&mut canvas, [100.0, 6.0], cx);
     });
-    pass(&mut t, |cx| canvas.go_on(false, cx));
-    assert_eq!((of(&canvas), canvas.in_use()), (vec![vec![100.0, 18.0], vec![100.0, 6.0]], Some(ids[2])));
+    pass(&mut t, |cx| go_on(&mut canvas, cx));
+    assert_eq!((of(&canvas), canvas.in_use()), (vec![vec![100.0, 18.0], vec![100.0, 72.0], vec![100.0, 6.0]], Some(ids[2])));
 }
 
 /// A new line is like the one in use, or the one that was last, on every axis and in size and line spacing. The halves of a line
@@ -258,7 +269,7 @@ fn a_new_line_stands_where_the_one_it_comes_from_does() {
         canvas.measure(ids[1], 90.0, 1.5, cx);
         canvas.deselect(cx);
         let new = canvas.new_text(cx).unwrap();
-        let text = canvas.stack.get(new).unwrap();
+        let text = canvas.texts().get(new).unwrap();
         assert_eq!((text.at().values(), text.size, text.lead), (PLACES[1].as_slice(), 90.0, 1.5));
         canvas.adopt(new, cx);
         assert_eq!(here(cx).0, PLACES[1]);
@@ -266,12 +277,12 @@ fn a_new_line_stands_where_the_one_it_comes_from_does() {
 
         canvas.hold(first(ids[2]), cx);
         canvas.offer_letter(&Arc::from("n"), cx);
-        assert_eq!(canvas.stack.strip().unwrap().text.at().values(), PLACES[2]);
+        assert_eq!(canvas.texts().strip().unwrap().text.at().values(), PLACES[2]);
         assert_eq!(here(cx).0, PLACES[2]);
         canvas.close(cx);
 
         at_label(&mut canvas, ids[0], 1, 6.0, cx);
-        canvas.stack.caret(ids[0], 1, 1);
+        canvas.caret(ids[0], 1, 1, cx);
         let under = canvas.split_text(ids[0], cx).unwrap();
         assert_eq!(of(&canvas)[..2], [[100.0, 6.0], [100.0, 6.0]]);
         at_label(&mut canvas, under, 1, 72.0, cx);
@@ -292,10 +303,10 @@ fn the_rows_of_a_line_go_along_on_the_further_axes_and_keep_their_weights() {
     let (mut t, mut canvas, ids) = canvas(&texts);
     pass(&mut t, |cx| canvas.hold(first(ids[0]), cx));
     pass(&mut t, |cx| strip(&mut canvas, [100.0, 72.0], cx));
-    pass(&mut t, |cx| canvas.go_on(false, cx));
+    pass(&mut t, |cx| go_on(&mut canvas, cx));
     assert_eq!(rows(&canvas, ids[0]), [[100.0, 72.0], [900.0, 72.0]]);
     pass(&mut t, |cx| strip(&mut canvas, [900.0, 72.0], cx));
-    pass(&mut t, |cx| canvas.go_on(false, cx));
+    pass(&mut t, |cx| go_on(&mut canvas, cx));
     assert_eq!(rows(&canvas, ids[0]), [[100.0, 72.0], [900.0, 72.0]], "no row goes to the weight of another, and all together to no other weight");
     assert_eq!(canvas.held_spot().map(|spot| spot.item), Some(2), "the n of the second row");
     assert_eq!(of(&canvas)[1..], PLACES[1..]);
@@ -304,7 +315,7 @@ fn the_rows_of_a_line_go_along_on_the_further_axes_and_keep_their_weights() {
         canvas.hold(first(ids[1]), cx);
         at_label(&mut canvas, ids[0], 1, 6.0, cx);
     });
-    pass(&mut t, |cx| canvas.go_on(false, cx));
+    pass(&mut t, |cx| go_on(&mut canvas, cx));
     assert_eq!(rows(&canvas, ids[0]), [[100.0, 6.0], [900.0, 6.0]]);
 }
 
@@ -352,7 +363,7 @@ fn every_weight_is_offered_at_the_place_of_the_line_in_use() {
     pass(&mut t, |cx| {
         canvas.hold(first(ids[1]), cx);
         canvas.offer_weights(&Arc::from("n"), cx);
-        let text = &canvas.stack.strip().unwrap().text;
+        let text = &canvas.texts().strip().unwrap().text;
         assert_eq!(rows(&canvas, text.id), [[100.0, 6.0], [900.0, 6.0]]);
         assert_eq!((canvas.held_spot().map(|spot| text.row_of(spot.item)), here(cx).0), (Some(1), PLACES[1].to_vec()));
     });
@@ -367,12 +378,11 @@ fn a_line_goes_along_with_its_master() {
         let to = [60.0, 0.0, 66.0][nth];
         t.app.session.execute("font.master.set", &json!({"masters": [{"id": "m05"}], "axes": {"opsz": to}})).unwrap();
         pass(&mut t, |cx| {
-            canvas.stack.carry(&cx.view.doc.font, false);
-            canvas.go_on(false, cx);
+            go_on(&mut canvas, cx);
             assert_eq!(here(cx).0, if nth == 2 { [100.0, to] } else { PLACES[0] });
         });
         assert_eq!(of(&canvas), [vec![100.0, 18.0], vec![900.0, 6.0], vec![100.0, to]], "with line {nth} in use");
-        assert!(canvas.stack.noted().is_some(), "a save notes it");
+        assert!(canvas.texts().noted(t.app.session.font().unwrap()).is_some(), "a save notes it");
     }
 }
 
@@ -516,14 +526,14 @@ fn a_letter_held_on_the_other_side_is_held_here_where_a_line_has_it() {
     let (mut t, mut canvas, ids) = canvas(&texts);
     pass(&mut t, |cx| canvas.hold(first(ids[0]), cx));
     for (letter, nth, item) in [("h", 1, 0), ("H", 2, 1), ("n", 2, 0), ("o", 0, 1), ("n", 0, 0), ("g", 0, 0)] {
-        pass(&mut t, |cx| canvas.follow(Arc::from(letter), cx));
+        pass(&mut t, |cx| canvas.act(cx, EditAct::Wait(Waits::Letter(Arc::from(letter)))));
         for _ in 0..2 {
             pass(&mut t, |cx| {
-                canvas.go_on(false, cx);
+                go_on(&mut canvas, cx);
                 assert_eq!((canvas.held_spot(), here(cx).0), (Some(Spot { item, ..first(ids[nth]) }), PLACES[nth].to_vec()), "{letter}");
             });
         }
-        assert_eq!((of(&canvas), canvas.stack.strip().is_none()), (PLACES.map(|at| at.to_vec()).to_vec(), true), "{letter}");
+        assert_eq!((of(&canvas), canvas.texts().strip().is_none()), (PLACES.map(|at| at.to_vec()).to_vec(), true), "{letter}");
     }
 }
 
@@ -552,7 +562,7 @@ fn two_linked_sides_with_edit_move_no_line_of_each_other() {
             let held = [false, true].map(|second| places.glyph_of(&t.app.view.state, second).to_string());
             assert_eq!((now, held), (stands.map(|at| at.to_vec()), [letter, letter].map(String::from)), "second: {second}, used: {used}");
             let master = PLACES.iter().position(|at| *at == stands[usize::from(used)]).unwrap();
-            assert_eq!(t.app.view.layers.master, Some(masters(&t.app.session)[DRAWN[master]].clone()), "second: {second}, used: {used}");
+            assert_eq!(t.app.view.tab().master, Some(masters(&t.app.session)[DRAWN[master]].clone()), "second: {second}, used: {used}");
         }
     }
     // A master chosen for the side in use moves the line there, and no other.
@@ -818,61 +828,86 @@ fn a_label_shows_the_axes_its_own_line_stands_away_on() {
     assert_eq!(shows("Lean"), [Vec::<f64>::new(), vec![]]);
 }
 
+/// The window with Masters on the first side, so that the state has no texts there but those of an [`Edit`] that is none of the
+/// window's. A font that is opened shows there too, for the window's Edit has the other side.
+fn without_edit() -> TestApp {
+    let mut t = crate::places::testing::started();
+    t.beside(Some(("edit", Beside::Right)));
+    t.link(false);
+    t
+}
+
+/// Has `edit` read the font in front for the first side, as the window has the place that shows. Returns the font.
+fn read(t: &mut TestApp, edit: &mut Edit, languages: Option<&[String]>) -> u64 {
+    pass(t, |cx| {
+        Place::see(edit, &cx.app.view.state, false);
+        let (doc, at) = (Rc::clone(&cx.view.doc), cx.stand());
+        let has_texts = cx.app.view.state.doc(doc.id).unwrap().desk(false).edit().is_some();
+        let texts = edit.read(&doc, &Reads { settings: cx.app.session.settings(), languages, at: &at, has_texts });
+        if let Some(texts) = texts {
+            cx.app.act(&texts.of(doc.id, false));
+        }
+        doc.id
+    })
+}
+
+fn ids(edit: &EditState) -> Vec<TextId> {
+    edit.texts().mine().iter().map(|text| text.id).collect()
+}
+
+/// What the state has for the font in front, until `edit` shows it.
+fn came<'a>(t: &'a TestApp, edit: &Edit) -> Option<&'a EditState> {
+    let doc = t.app.session.active().unwrap().id;
+    edit.arrived.iter().any(|made| made.doc == doc).then(|| t.edit(false))
+}
+
 /// The lines of another font are there as soon as the window reads it. Until Edit shows them the canvas is still that of the
 /// font before: when that one comes back meanwhile, nothing happened to it.
 #[test]
 fn the_lines_of_a_font_are_there_before_edit_shows_them() {
-    fn read(t: &mut TestApp, edit: &mut Edit) -> u64 {
-        pass(t, |cx| {
-            let doc = Rc::clone(&cx.view.doc);
-            edit.read(&doc, &Reads { settings: cx.app.session.settings(), languages: None, at: &cx.stand(), glyph: &cx.glyph });
-            doc.id
-        })
-    }
     fn activate(t: &mut TestApp, index: usize) {
         t.app.session.execute("document.activate", &json!({"index": index})).unwrap();
     }
-    let came = |edit: &Edit| edit.arrived.as_ref().map(|waits| waits.canvas.stack.mine().iter().map(|text| text.id).collect::<Vec<_>>());
-    let mut t = crate::places::testing::started();
+    let mut t = without_edit();
     let mut edit = Edit::default();
-    let first = read(&mut t, &mut edit);
-    let waits = came(&edit).unwrap();
+    let first = read(&mut t, &mut edit, None);
+    let waits = ids(came(&t, &edit).unwrap());
     assert!(!waits.is_empty() && !edit.stays(), "nobody saw them yet");
     pass(&mut t, |cx| edit.begin(cx));
-    let ids = |edit: &Edit| edit.canvas.stack.mine().iter().map(|text| text.id).collect::<Vec<_>>();
-    assert_eq!((ids(&edit), edit.font, came(&edit)), (waits, Some(first), None), "the same lines show");
-    let before = edit.canvas.stack.kept();
+    assert_eq!((ids(edit.canvas.mine()), edit.font, came(&t, &edit)), (waits, Some(first), None), "the same lines show");
+    let before = edit.canvas.texts().kept(t.app.session.font().unwrap());
     pass(&mut t, |cx| {
-        let (id, doc) = (ids(&edit)[0], Rc::clone(&cx.view.doc));
-        edit.canvas.write(id, cx, |text| assert!(text.replace(0..text.items.len(), doc.items("ohn", 9))));
+        let (id, doc) = (ids(edit.canvas.mine())[0], Rc::clone(&cx.view.doc));
+        let len = edit.canvas.texts().get(id).unwrap().items.len();
+        assert!(edit.canvas.write(id, 0..len, doc.items("ohn", 9), cx));
         edit.canvas.hold(Spot { text: id, item: 1, nth: 0 }, cx);
         edit.canvas.offer_letter(&"o".into(), cx);
     });
-    let state = |edit: &Edit| (edit.canvas.stack.saved(), ids(edit), edit.canvas.held_spot(), edit.canvas.stack.strip().map(|offer| offer.text.id));
-    let there = state(&edit);
+    let there = edit.canvas.mine().clone();
+    assert!(there.texts().strip().is_some() && there.held().is_some());
 
     let other = glyphcraft_model::Font::clone(&optical().active().unwrap().font);
     t.app.session.add_document(other, None).unwrap();
-    let second = read(&mut t, &mut edit);
-    assert!(second != first && came(&edit).is_some_and(|came| came.iter().all(|id| !there.1.contains(id))));
-    assert_eq!((state(&edit), edit.font), (there.clone(), Some(first)));
+    let second = read(&mut t, &mut edit, None);
+    assert!(second != first && came(&t, &edit).is_some_and(|came| ids(came).iter().all(|id| !ids(&there).contains(id))));
+    assert_eq!((edit.canvas.mine(), edit.font), (&there, Some(first)));
     activate(&mut t, 0);
-    assert_eq!(read(&mut t, &mut edit), first);
-    assert_eq!((state(&edit), came(&edit)), (there, None), "with its offered line, and the names of the lines");
+    assert_eq!(read(&mut t, &mut edit, None), first);
+    assert_eq!((edit.canvas.mine(), came(&t, &edit)), (&there, None), "with its offered line, and the names of the lines");
     pass(&mut t, |cx| {
         edit.canvas.close(cx);
         assert!(edit.canvas.undo(false, cx));
     });
-    assert_eq!(edit.canvas.stack.kept(), before, "and with its steps");
+    assert_eq!(edit.canvas.texts().kept(t.app.session.font().unwrap()), before, "and with its steps");
 
     // Shown, the other one takes its place, and what waited for a font as it was before does not.
     activate(&mut t, 1);
-    read(&mut t, &mut edit);
-    let waited = came(&edit).unwrap();
+    read(&mut t, &mut edit, None);
+    let waited = ids(came(&t, &edit).unwrap());
     t.app.session.execute("spacing.setWidth", &json!({"glyphs": ["n"], "value": 777})).unwrap();
     pass(&mut t, |cx| edit.begin(cx));
     assert_eq!((edit.font, edit.left.iter().map(|left| left.font).collect::<Vec<_>>()), (Some(second), vec![first]));
-    assert_ne!(ids(&edit), waited);
+    assert_ne!(ids(edit.canvas.mine()), waited);
 }
 
 /// The word a font is shown with is that of the letters, the languages and the word lists it has when Edit shows, whatever was
@@ -882,15 +917,12 @@ fn the_word_that_shows_is_chosen_for_the_font_as_it_is_then() {
     let few: Vec<u32> = "ante".chars().map(u32::from).collect();
     let more: Vec<u32> = "anterisoldcuhmpg".chars().map(u32::from).collect();
     let font_of = |drawn: &[u32]| glyphcraft_model::Font::clone(&crate::places::testing::font_of(drawn, &[]).active().unwrap().font);
-    let word = |canvas: &Canvas| super::texts::spell(canvas.stack.mine()[0].items.items());
+    let word = |edit: &EditState| spell(edit.texts().mine()[0].items.items());
     let ready = |t: &mut TestApp, edit: &mut Edit, languages: Option<&[String]>| {
-        pass(t, |cx| {
-            let doc = Rc::clone(&cx.view.doc);
-            edit.read(&doc, &Reads { settings: cx.app.session.settings(), languages, at: &cx.stand(), glyph: &cx.glyph });
-        });
-        edit.arrived.as_ref().map(|waits| (word(&waits.canvas), waits.canvas.stack.mine()[0].id))
+        read(t, edit, languages);
+        came(t, edit).map(|came| (word(came), ids(came)[0]))
     };
-    let mut t = crate::places::testing::started();
+    let mut t = without_edit();
     let mut edit = Edit::default();
     pass(&mut t, |cx| edit.begin(cx));
     t.app.session.add_document(font_of(&few), None).unwrap();
@@ -910,11 +942,12 @@ fn the_word_that_shows_is_chosen_for_the_font_as_it_is_then() {
             Ok(())
         })
         .unwrap();
-    let mut other = Edit::default();
-    pass(&mut t, |cx| {
+    let chosen_now = pass(&mut t, |cx| {
         edit.begin(cx);
-        other.begin(cx);
+        let (doc, at) = (Rc::clone(&cx.view.doc), cx.stand());
+        let with = Reads { settings: cx.app.session.settings(), languages: cx.languages.now(), at: &at, has_texts: false };
+        spell(Edit::default().first_texts(&doc, &with).texts[0].items.items())
     });
-    assert_eq!(word(&edit.canvas), word(&other.canvas));
-    assert_ne!(word(&edit.canvas), before.0);
+    assert_eq!(word(edit.canvas.mine()), chosen_now);
+    assert_ne!(word(edit.canvas.mine()), before.0);
 }
