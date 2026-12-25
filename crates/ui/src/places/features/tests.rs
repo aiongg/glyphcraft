@@ -1513,3 +1513,28 @@ fn a_language_goes_with_its_rules() {
     assert!(code.contains("sub h by n;") && !code.contains("sub n by o;"), "{code}");
     assert_eq!((steps(&t), count(&mut t, "Remove Language: Turkish")), (before + 1, 0));
 }
+
+#[test]
+fn fractions_that_lack_small_figures_offer_to_make_them_from_the_figures() {
+    let mut t = started();
+    for (name, code) in [("one", "0031"), ("two", "0032"), ("onehalf", "00BD"), ("fraction", "2044")] {
+        add_letter(&mut t.app.session, name, Some(code));
+    }
+    // A numerator somebody drew stays as it is; an empty one is lacking like one that is not there.
+    add_letter(&mut t.app.session, "two.numr", None);
+    run(&mut t, "glyph.newGlyph", json!({"name": "one.numr"}));
+    run(&mut t, "font.features.addFeature", json!({"tag": "frac", "code": ""}));
+    run(&mut t, "font.features.setAutomatic", json!({"kind": "feature", "name": "frac", "automatic": true}));
+    go(&mut t, json!({"place": "features"}));
+    let shapes = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).map(|g| g.layers[0].shapes.clone()).unwrap_or_default();
+    let (drawn, before) = (shapes(&t, "two.numr"), steps(&t));
+
+    press(&mut t, "Make Them from the Figures");
+    for name in ["one.numr", "one.dnom", "two.dnom"] {
+        assert!(!shapes(&t, name).is_empty(), "{name}");
+    }
+    assert_eq!(shapes(&t, "two.numr"), drawn);
+    assert!(code(&t).contains("lookup frac_numr"), "{}", code(&t));
+    assert_eq!(steps(&t), before + 1);
+    assert_eq!(count(&mut t, "Make Them from the Figures"), 0);
+}

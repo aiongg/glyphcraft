@@ -15,6 +15,7 @@
 //! | [`draft`], [`maker`] | a rule one makes or changes: its glyphs, and the controls for them |
 //! | [`trial`] | trying it on a copy of the font before it is kept |
 //! | [`due`] | which entries the app writes are out of date |
+//! | [`figures`] | what the fractions the app writes lack, and the step that makes it |
 //! | [`language`], [`words`] | the languages the code names; the words of the rules |
 //!
 //! The values of the chosen entry stand in Properties (`properties::p31_feature`).
@@ -29,6 +30,7 @@ pub mod book;
 pub mod code;
 pub mod draft;
 pub mod due;
+pub mod figures;
 pub mod files;
 pub mod included;
 pub mod language;
@@ -94,6 +96,11 @@ craft::ui::words! {
         /// Before the text without the feature, and before the one with it.
         off: "glyphcraftFeaturesPlace.off" = "Off";
         on: "glyphcraftFeaturesPlace.on" = "On";
+        /// Over the rules of Fractions; `{figures}` lists the figures without a numerator, or without a denominator.
+        no_numerators: "glyphcraftFeaturesPlace.noNumerators" = "No numerators for {figures}";
+        no_denominators: "glyphcraftFeaturesPlace.noDenominators" = "No denominators for {figures}";
+        no_fraction_slash: "glyphcraftFeaturesPlace.noFractionSlash" = "No fraction slash (the glyph fraction)";
+        make_small_figures: "glyphcraftFeaturesPlace.makeSmallFigures" = "Make Them from the Figures";
         /// Over the rules of Standard Ligatures: the glyph `{joined}` is in it only under the name `{single}`.
         rename: "glyphcraftFeaturesPlace.rename" = "Rename {joined} to {single}";
         reading: "glyphcraftFeaturesPlace.reading" = "Reading features…";

@@ -328,6 +328,7 @@ impl FeaturesPlace {
         let lit = chosen || ui.rect_contains_pointer(next_row(ui));
         let sample = self.effects.of(&row.name).filter(|_| feature);
         let forms = self.suggested.of(&row.name).filter(|_| feature && row.disabled);
+        let lacking = figures::lack(&cx.view.doc.font, &key).map(|lack| lack.lines(words).join("\n"));
         let paint = |ui: &Ui, rect: Rect| match forms {
             Some(forms) => picture::small(ui, rect, (&cx.view, cx.ink), &forms.few, GLYPHS, look.ink),
             None => example(ui, rect, sample, cx, look.ink),
@@ -345,6 +346,8 @@ impl FeaturesPlace {
             line = line.sign(Icon::Fault, look.bad, pane_words.wrong.as_str());
         } else if self.pane.due.list().iter().any(|(kind, name)| *kind == key.kind && *name == row.name) {
             line = line.sign(Icon::Refresh, look.warn, pane_words.outdated.as_str());
+        } else if let Some(lacking) = &lacking {
+            line = line.sign(Icon::Fault, look.warn, lacking);
         } else if (feature && !lit) || (row.disabled && !feature) {
             line = line.sign(icon, look.icon, name);
         }
