@@ -19,7 +19,7 @@ use glyphcraft_geom::{Piece, Point};
 use glyphcraft_hinting::{RemapMode, RemapReport, remap_layer};
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::attach::{self, CAP_PREFIX, CapHint};
-use glyphcraft_model::corner::{CornerAlignment, CornerHint};
+use glyphcraft_model::corner::CornerHint;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::super_smooth::resolved_shapes;
 use glyphcraft_model::{
@@ -434,7 +434,7 @@ impl<'f> Making<'f> {
                     }
                     hint.to_hint()
                 }
-                Kind::Cap => CapHint { alignment: CornerAlignment::Both, fit: true, ..CapHint::new(name, run.shape, node) }.to_hint(),
+                Kind::Cap => CapHint::fitted(name, run.shape, node).to_hint(),
             };
             layer.info.hints.push(hint);
         }
