@@ -33,7 +33,7 @@ pub const NO_FILE_MANAGER: PlatformText = PlatformText { id: "open.noFileManager
 /// [`reveal`] of a path that does not exist.
 pub const NO_SUCH_FILE: PlatformText = PlatformText { id: "open.noSuchFile", english: "{path} does not exist" };
 /// Every [`PlatformText`] of this module, for a missing-translation report.
-pub const TEXTS: &[PlatformText] = &[NOT_A_WEB_LINK, NO_BROWSER, NO_FILE_MANAGER, NO_SUCH_FILE];
+pub const TEXTS: &[PlatformText] = &[NOT_A_WEB_LINK, NOT_A_PAGE, NO_BROWSER, NO_FILE_MANAGER, NO_SUCH_FILE];
 
 /// Opens a checked link: the system browser on the desktop, a fake in tests.
 pub type OpenUrlFn = fn(&str) -> Result<(), String>;
