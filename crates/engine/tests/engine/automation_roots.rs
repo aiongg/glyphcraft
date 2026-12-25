@@ -94,7 +94,7 @@ fn a_linked_source_outside_the_read_root_is_missing_at_compile() {
 }
 
 /// A designspace naming the UFO `source` (relative to the designspace's folder).
-fn designspace(source: &str) -> String {
+pub(super) fn designspace(source: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <designspace format="5.0">
@@ -108,7 +108,7 @@ fn designspace(source: &str) -> String {
 }
 
 /// Saves a font with the glyph `glyph` as the UFO `path`.
-fn save_ufo(path: &std::path::Path, glyph: &str) {
+pub(super) fn save_ufo(path: &std::path::Path, glyph: &str) {
     let mut s = Session::with_document();
     run(&mut s, "glyph.newGlyph", json!({"name": glyph}));
     run(&mut s, "path.addPath", json!({"glyph": glyph, "nodes": [{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 100, "y": 100}]}));
