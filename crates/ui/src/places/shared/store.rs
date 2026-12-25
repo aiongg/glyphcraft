@@ -20,7 +20,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use craft::behavior::kurbo::{BezPath, Rect, Shape as _};
 use glyphcraft_engine::Session;
-use glyphcraft_engine::cmd::preview_line::Place;
 use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::interp_cache::{SessionInterpExt as _, unblended};
 use glyphcraft_model::alternates::switches_at;
@@ -322,14 +321,6 @@ impl View {
             (Some(master), Some(glyph)) if self.switches(name) => Rc::new(own(&self.doc.font, glyph, master)),
             _ => self.get(name),
         }
-    }
-
-    /// Where the engine shapes lines of the letters `names` for this weight: at its master, or at its place on the axes
-    /// when one of them has another form there, so that the widths are those of the drawings.
-    pub fn place<'n>(&self, names: impl IntoIterator<Item = &'n str>) -> Option<Place> {
-        let weight = self.weight()?;
-        let master = weight.drawn.clone().filter(|_| !names.into_iter().any(|name| self.switches(name)));
-        Some(master.map_or_else(|| Place::Location(weight.location.clone()), Place::Master))
     }
 
     /// The letter `name` at a place that need not stand in the row: between two weights, or at a drawing beside the row.

@@ -733,9 +733,13 @@ fn a_form_for_a_range_of_weights_shows_at_the_master_in_it() {
     assert_eq!(bold.get("n").width, 1234.0);
     let master = own(&bold, &ids[1]);
     assert_eq!((bold.own("n").width, bold.own("n").bounds), (master.width, master.bounds), "what a typed number changes");
-    use glyphcraft_engine::cmd::preview_line::Place;
-    assert!(matches!(bold.place(["o", "n"]), Some(Place::Location(_))), "shaped with the widths of the drawings");
-    assert!(matches!(bold.place(["o"]), Some(Place::Master(_))) && matches!(light.place(["n"]), Some(Place::Master(_))));
+    // The numbers of the master say so where the form that shows has others.
+    let words = crate::places::glyphs::GlyphsWords::default();
+    let note = |view: &View, name: &str| crate::places::glyphs::fields::notes_of(&[name.into()], view, &words);
+    let [left, width, _] = note(&bold, "n");
+    assert!(left.contains("1000") && width.contains("1234"), "{left}; {width}");
+    assert_eq!(note(&light, "n"), <[String; 3]>::default());
+    assert_eq!(note(&bold, "o"), <[String; 3]>::default());
 }
 
 /// A letter that is one open line has its thickness in words, lists and Checks, which draw from one store, and in the small

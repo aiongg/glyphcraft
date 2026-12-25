@@ -66,10 +66,30 @@ impl Common {
 /// The left side, the width and the right side the letters share at the held weight, in whole units, as its master has
 /// them. A letter with nothing in it has a width alone.
 pub fn room_of(names: &[Arc<str>], cx: &PlaceCx<'_>) -> [Option<f64>; 3] {
-    let drawn = || names.iter().map(|n| cx.view.own(n));
-    let left = same(drawn().map(|d| d.bounds.is_some().then(|| d.left().round()))).flatten();
-    let right = same(drawn().map(|d| d.bounds.is_some().then(|| d.right().round()))).flatten();
-    [left, same(drawn().map(|d| d.width.round())), right]
+    shared(names.iter().map(|n| cx.view.own(n)))
+}
+
+fn shared(drawn: impl Iterator<Item = Rc<Drawn>> + Clone) -> [Option<f64>; 3] {
+    let left = same(drawn.clone().map(|d| d.bounds.is_some().then(|| d.left().round()))).flatten();
+    let right = same(drawn.clone().map(|d| d.bounds.is_some().then(|| d.right().round()))).flatten();
+    [left, same(drawn.map(|d| d.width.round())), right]
+}
+
+/// What to say at the numbers of [`room_of`] where the letters show in another form than their master has, and that one
+/// has another number; empty where there is nothing to say.
+pub fn notes_of(names: &[Arc<str>], view: &View, words: &GlyphsWords) -> [String; 3] {
+    let Some(weight) = view.weight().filter(|_| names.iter().any(|name| view.switches(name))) else { return Default::default() };
+    let own = shared(names.iter().map(|n| view.own(n)));
+    let shown = shared(names.iter().map(|n| view.get(n)));
+    let say = |(own, shown): (Option<f64>, Option<f64>)| match (own, shown) {
+        (Some(own), Some(shown)) if own != shown => {
+            let said = fill(words.other_form.as_str(), "value", &number(shown));
+            fill(&said, "weight", &weight.name)
+        }
+        _ => String::new(),
+    };
+    let ([left, width, right], [l, w, r]) = (own, shown);
+    [(left, l), (width, w), (right, r)].map(say)
 }
 
 pub fn step(command: &str, params: Value) -> Value {
