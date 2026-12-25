@@ -12,6 +12,8 @@
 
 use std::sync::Arc;
 
+use craft::ui::runtime::commands::CommandRef;
+
 use super::about::About;
 use super::{GlyphCraftApp, Msg, Preview, ViewMsg, close};
 
@@ -59,8 +61,8 @@ const FREE_AREAS: &[&str] = &["app.", "files.", "pluginManager.", "project.", "s
 
 pub(crate) fn reach(msg: &Msg) -> Reach {
     match msg {
-        Msg::Run(command) | Msg::Shell(command) => command_reach(&command.id),
-        Msg::Ask(question) => command_reach(&question.command.id),
+        Msg::Run(command) | Msg::Shell(command) => command_reach(command),
+        Msg::Ask(question) => command_reach(&question.command),
         Msg::Change(Preview::Begin(_)) => Reach::Font,
         // Of a change that ended when another font came to the front.
         Msg::Change(_) | Msg::Preview(_) | Msg::Tool(_) => Reach::Moment,
@@ -99,7 +101,22 @@ pub(crate) fn reach(msg: &Msg) -> Reach {
     }
 }
 
-fn command_reach(id: &str) -> Reach {
+/// The parameters by which the commands of the window and its places name something in a font.
+const OF_FONT: &[&str] = &[
+    "axes", "choose", "glyph", "glyphs", "groups", "layer", "line", "master", "node", "pair", "problems", "rows", "select", "spot", "strike",
+    "weight",
+];
+
+fn names_of_font(command: &CommandRef) -> bool {
+    let of_window = command.id == "places.go" || (command.id.starts_with("window.") && !command.id.starts_with("window.project."));
+    of_window && command.params.as_object().is_some_and(|params| params.keys().any(|key| OF_FONT.contains(&key.as_str())))
+}
+
+fn command_reach(command: &CommandRef) -> Reach {
+    let id = command.id.as_str();
+    if names_of_font(command) {
+        return Reach::Font;
+    }
     // A dialog that stays with its font is for the one it is asked for in.
     let free = FREE.contains(&id) || FREE_AREAS.iter().any(|area| id.starts_with(area)) || crate::shell::switches::is_engines(id);
     if free && !crate::dialogs::fonts::keeps(id) { Reach::Window } else { Reach::Font }
@@ -165,14 +182,22 @@ impl Loan {
             let back = self.give_back(app);
             return app.apply_msg(msg).and(back);
         }
-        if own != front {
-            if reach == Reach::Moment {
-                return Ok(());
-            }
+        // What is of the moment is for the font in front without a loan, except a step of a change that began in the loan.
+        let no_change = app.session.interaction().is_none();
+        if own != front || (reach == Reach::Moment && no_change) {
             self.give_back(app)?;
             let front = app.session.active().map(|doc| doc.id);
+            if own != front && reach == Reach::Moment {
+                return Ok(());
+            }
             if let Some(about) = about.filter(|_| own != front) {
-                about.show(app)?;
+                if let Err(error) = about.show(app) {
+                    // The place that asked waits for a reply.
+                    if let (Msg::Ask(question), Some(places)) = (msg, &mut app.places) {
+                        places.answered(question, Err(error.clone()), None);
+                    }
+                    return Err(error);
+                }
                 self.of = own.zip(front);
             }
         }

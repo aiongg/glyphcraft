@@ -143,7 +143,7 @@ fired command becomes one of these messages in `GlyphCraftApp::output`.
 
 A posted message is for the font the window showed as it was posted, and runs in that one, whichever font is in front by
 then; the view does not have to say it (`app/front.rs`, `Posted`). A command that acts on no font goes into `FREE` or
-`FREE_AREAS` there. A new `ViewMsg` says in `front::reach` whether it is of the window, of a font, or only of the moment.
+`FREE_AREAS` there; `places.go` and `window.…` act on a font when a parameter names something in it (`OF_FONT`). A new `ViewMsg` says in `front::reach` whether it is of the window, of a font, or only of the moment.
 
 A new shell command goes in its module's `COMMANDS` slice (`shell/window.rs` is the example). A
 new module adds one `Module` line to `shell::commands::MODULES`.

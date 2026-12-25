@@ -43,6 +43,12 @@ impl Fields {
         cx.ask(FIELD, command, params);
     }
 
+    /// Another font is in front: what was refused was typed for the one before.
+    pub fn another_font(&mut self) {
+        self.asked.clear();
+        self.fault = None;
+    }
+
     /// Carries out `turn` for the field `key` as one undo step, which a drag calls `label`, in English: `command` states the whole change
     /// for a value.
     pub fn turn<T>(&mut self, cx: &mut PlaceCx<'_>, key: &str, label: &str, turn: Turn<T>, command: impl Fn(T) -> CommandRef) {

@@ -156,25 +156,30 @@ pub fn shows(ctx: &Context, doc: Option<u64>) {
     ctx.data_mut(|d| d.insert_temp(font(), doc));
 }
 
-/// The field `id` over the font that shows.
-fn over_font(ctx: &Context, id: Id) -> Id {
-    id.with(ctx.data(|d| d.get_temp::<Option<u64>>(font())).flatten())
+fn shown(ctx: &Context) -> Option<u64> {
+    ctx.data(|d| d.get_temp::<Option<u64>>(font())).flatten()
 }
 
-/// Where the pass is kept in which a field had the keyboard whose text is entered at the end of the typing.
+/// The field `id` over the font that shows.
+fn over_font(ctx: &Context, id: Id) -> Id {
+    id.with(shown(ctx))
+}
+
+/// Where the pass is kept in which a field had the keyboard whose text is entered at the end of the typing, with its font.
 fn typing() -> Id {
     Id::unique("places.field.typing")
 }
 
-/// Whether the keyboard is in a field, in whatever window, whose text is entered at the end of the typing. Not so for a
-/// field that changes its text with every key: nothing in it waits to be entered.
-pub fn types(ctx: &Context) -> bool {
-    ctx.data(|d| d.get_temp::<u64>(typing())).is_some_and(|pass| is_recent(ctx, pass))
+/// The font over which the keyboard is in a field, in whatever window, whose text is entered at the end of the typing. None
+/// for a field that changes its text with every key: nothing in it waits to be entered.
+pub fn types(ctx: &Context) -> Option<u64> {
+    let (pass, font) = ctx.data(|d| d.get_temp::<(u64, Option<u64>)>(typing()))?;
+    font.filter(|_| is_recent(ctx, pass))
 }
 
 /// The typing that [`types`] tells of is over, whether or not its field showed once more.
 pub fn typing_over(ctx: &Context) {
-    ctx.data_mut(|d| d.remove::<u64>(typing()));
+    ctx.data_mut(|d| d.remove::<(u64, Option<u64>)>(typing()));
     ctx.data_mut(|d| d.remove::<u64>(asked()));
 }
 
@@ -419,7 +424,8 @@ fn show(
         let has_focus = holds(ui, &out.response);
         let pass = passes(ui.ctx());
         if has_focus {
-            ui.data_mut(|d| d.insert_temp(typing(), pass));
+            let over = shown(ui.ctx());
+            ui.data_mut(|d| d.insert_temp(typing(), (pass, over)));
         }
         ui.data_mut(|d| match front.filter(|_| has_focus) {
             Some(front) => {

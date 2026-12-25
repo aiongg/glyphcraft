@@ -202,7 +202,10 @@ pub(crate) fn act(app: &mut GlyphCraftApp) -> Result<(), String> {
     let Some(front) = app.dialog_fonts.front.take() else { return Ok(()) };
     let about = About::active(&app.session);
     app.session.lend(front);
-    about.map_or(Ok(()), |about| about.show(app))
+    about.map_or(Ok(()), |about| about.show(app))?;
+    // The module goes on in this pass, and may read the models of the window.
+    app.project();
+    Ok(())
 }
 
 /// Runs the module of `row` for this pass.

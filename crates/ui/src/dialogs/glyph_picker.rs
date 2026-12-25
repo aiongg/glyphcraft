@@ -54,7 +54,7 @@ use crate::canvas::tools::targets::{selected_extra_nodes, selected_segments};
 use crate::panels::font_view::cells;
 use crate::places::shared::cell;
 use crate::shell::commands::{Module, UiCommand};
-use crate::shell::masters::{current_master_id, shown_layer};
+use crate::shell::masters::shown_layer;
 use crate::shell::params::{flag, quoted, string};
 
 craft::ui::words! {
@@ -634,7 +634,7 @@ impl Pictures {
     /// Makes the pictures of `wanted`, all anew once the font or the weight changed. Whether there is a new one.
     fn make(&mut self, app: &GlyphCraftApp, wanted: Vec<String>) -> bool {
         let Ok(font) = app.session.font() else { return false };
-        let master = current_master_id(font, &app.view.layers);
+        let master = crate::shell::tabs::master_of(app, font);
         let of = Some((Stamp::of(&app.session, 0), master.clone()));
         let stale = self.of != of && !self.made.is_empty();
         if self.of != of {
