@@ -14,7 +14,7 @@ use super::texts::{Spot, TextId};
 use super::{Edit, Hit, Lead, Phase, Place, PlaceCx, Pointer};
 use crate::places::frame::arrange::Beside;
 use crate::places::shared::stand::Stand;
-use crate::places::testing::{font_at, found, go, n_at, optical, sides, type_into};
+use crate::places::testing::{font_at, found, go, n_at, optical, rect, sides, type_into};
 use crate::testing::TestApp;
 
 /// The axes of a font, and where its masters stand. It starts from the first one.
@@ -242,6 +242,58 @@ fn a_drag_on_two_axes_leaves_the_row_it_rests_on() {
         assert_eq!(rows(&canvas, ids[0]), [[500.0, 72.0], [900.0, 72.0]]);
         assert_eq!((canvas.line_in_use(), here(cx).0), (Some(row), vec![500.0, 72.0]));
     });
+}
+
+/// A drag on the map in Masters, linked beside Edit: it rests where the second row stands and goes on. The held row alone has
+/// moved at the end, and none has after Escape.
+#[test]
+fn a_drag_on_the_map_in_masters_moves_the_held_row_at_its_end() {
+    let own = |v: f64| json!({"weight": {"name": "", "at": [v, 18.0], "axes": true}});
+    // Where the rows stand, as a save writes it: a row without a place of its own is at that of the text.
+    let stored = |t: &TestApp| -> Vec<Vec<f64>> {
+        let edit = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
+        let text = &edit["texts"]["texts"][0];
+        let at = |weight: &Value| Some(weight["at"].as_array()?.iter().map(|v| v.as_f64().unwrap()).collect::<Vec<f64>>());
+        ["0", "1", "2"].iter().map(|row| at(&text["lines"][*row]["weight"]).or_else(|| at(&text["weight"])).unwrap()).collect()
+    };
+    for escapes in [false, true] {
+        let mut text = line("n\nn\nn", &PLACES[0]);
+        text["lines"] = json!({"0": own(100.0), "1": own(500.0), "2": own(900.0)});
+        let mut t = opened(optical(), &json!({"texts": [text]}), json!({"glyph": "n"}));
+        t.app.places.as_mut().unwrap().beside(Some(("weights", Beside::Right)));
+        t.app.places.as_mut().unwrap().link(true);
+        t.frames(3);
+        go(&mut t, json!({"place": "weights", "second": true, "view": "masters"}));
+        t.frames(3);
+        let before = stored(&t);
+        assert_eq!((window(&t), before.as_slice()), (vec![100.0, 18.0], &[vec![100.0, 18.0], vec![500.0, 18.0], vec![900.0, 18.0]][..]));
+
+        let [from, near, far] = ["Regular", "Medium", "Bold"].map(|name| rect(&mut t, &format!("{name} on map")).center());
+        let end = near + (far - near) * 0.5;
+        button(&mut t, from, true);
+        for at in [from + (near - from) * 0.5, near] {
+            t.frame_with(vec![Event::PointerMoved(at)]);
+        }
+        t.frames(3);
+        assert_eq!((window(&t), stored(&t)), (vec![500.0, 18.0], before.clone()), "it rests at the second row");
+        t.frame_with(vec![Event::PointerMoved(end)]);
+        t.frames(3);
+        let there = window(&t);
+        assert!(there[0] > 560.0 && there[0] < 840.0 && there[1] == 18.0, "{there:?}");
+        assert_eq!(stored(&t), before, "on the way");
+        let mut after = before.clone();
+        if escapes {
+            let escape = |pressed| Event::Key { key: Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+            t.frame_with(vec![escape(true)]);
+            t.frame_with(vec![escape(false)]);
+            t.frames(2);
+        } else {
+            after[0] = there;
+        }
+        button(&mut t, end, false);
+        t.frames(4);
+        assert_eq!((window(&t), stored(&t)), (after[0].clone(), after), "Escape: {escapes}");
+    }
 }
 
 /// What was dragged is there no more, so nobody says that the drag goes on: the line has the last value.

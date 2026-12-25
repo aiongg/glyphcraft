@@ -812,6 +812,36 @@ fn an_axis_gets_a_name_a_range_and_a_map() {
     assert_eq!((points(&t), steps(&t)), (0, before + 6));
 }
 
+/// What is typed in Properties, and the trash can, are for the axis that is marked, wherever it stands among the axes by then. Once
+/// it is gone none is marked, and the trash can does nothing.
+#[test]
+fn what_is_typed_and_deleted_is_of_the_marked_axis() {
+    let mut t = list("axes", 0);
+    t.app.session = two_axes();
+    t.frames(3);
+    let names = |t: &TestApp| t.app.session.font().unwrap().axes.iter().map(|axis| axis.name.clone()).collect::<Vec<_>>();
+    let least = |t: &TestApp, axis: usize| glyphcraft_model::axes::range(t.app.session.font().unwrap(), axis).minimum;
+    click(&mut t, "Breadth");
+    t.ok("engine.execute", json!({"command": "font.axes.reorder", "params": {"order": [1, 0]}}));
+    t.frames(3);
+    enter(&mut t, "Name", "Reach");
+    enter(&mut t, "Minimum", "80");
+    assert_eq!((names(&t), least(&t, 0), least(&t, 1)), (vec!["Reach".to_string(), "Weight".to_string()], 80.0, 100.0));
+    for _ in 0..3 {
+        t.ok("engine.execute", json!({"command": "edit.undo", "params": {}}));
+        t.frames(3);
+    }
+    assert_eq!(names(&t), ["Weight", "Breadth"]);
+    enter(&mut t, "Name", "Reach");
+    assert_eq!(names(&t), ["Weight", "Reach"]);
+    click(&mut t, "Delete Axis");
+    assert_eq!(names(&t), ["Weight"]);
+    let id = element(&mut t, "Delete Axis");
+    t.call("ui.click", json!({"element": id}));
+    t.frames(4);
+    assert_eq!(names(&t), ["Weight"]);
+}
+
 /// The masters the font has stand at the text size of the new axis, not at 0.
 #[test]
 fn a_new_axis_begins_at_its_usual_place() {
