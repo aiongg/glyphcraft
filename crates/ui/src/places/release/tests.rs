@@ -594,3 +594,31 @@ fn an_axis_that_turns_back_stops_the_variable_font_and_a_style_there_is_warned_o
     assert!(there(&mut t, "instance `Far` lies outside the masters"), "a warning a screen reader finds");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// One code on two letters: the row names both and the code, each letter leads to its drawing, and the files are there with the
+/// reason.
+#[test]
+fn a_code_on_two_letters_leads_to_each_of_them() {
+    let dir = folder("one-code");
+    let mut t = harbor();
+    t.app
+        .session
+        .edit("one code twice", |font| {
+            let code = font.glyph("n").and_then(|n| n.unicodes.first().copied()).unwrap();
+            font.glyph_mut("o")?.unicodes.push(code);
+            Ok(())
+        })
+        .unwrap();
+    export(&mut t, &dir);
+    let cause = "U+006E is mapped to both `n` and `o`";
+    wait(&mut t, cause);
+    assert!(there(&mut t, "Stops the Export") && there(&mut t, "HarborVF.ttf") && there(&mut t, "Harbor-Medium.ttf"));
+    for letter in ["o", "n"] {
+        click(&mut t, letter);
+        let shown = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
+        assert_eq!((&shown["place"], &shown["glyph"]), (&json!("edit"), &json!(letter)));
+        key(&mut t, "Escape", json!({}));
+        wait(&mut t, cause);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -170,18 +170,48 @@ pub(crate) fn transformed(contour: &BezPath, transform: Affine, reversed: bool) 
     if (transform.determinant() < 0.0) != reversed { c.reverse_subpaths() } else { c }
 }
 
-/// No code point is mapped to two glyphs. A glyph may have several code points, and the same
-/// mapping twice is no conflict.
+/// Most shared code points [`shared_codes`] lists.
+const MAX_SHARED_CODES: usize = 256;
+
+/// A code point that two glyphs of one font have.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SharedCode {
+    pub codepoint: u32,
+    pub first: String,
+    pub second: String,
+}
+
+impl From<SharedCode> for CompileError {
+    fn from(shared: SharedCode) -> Self {
+        CompileError::DuplicateCodepoint { codepoint: shared.codepoint, first: shared.first, second: shared.second }
+    }
+}
+
+/// No code point is mapped to two glyphs ([`shared_codes`]).
 pub fn check_cmap(glyphs: &[ResolvedGlyph]) -> Result<(), CompileError> {
-    let mut owners: HashMap<u32, &str> = HashMap::new();
-    for g in glyphs {
-        for &cp in &g.unicodes {
-            if let Some(first) = owners.insert(cp, &g.name)
-                && first != g.name
-            {
-                return Err(CompileError::DuplicateCodepoint { codepoint: cp, first: first.to_string(), second: g.name.clone() });
+    let all = glyphs.iter().map(|g| (g.name.as_str(), g.name.as_str(), g.unicodes.as_slice()));
+    shared_codes(all).into_iter().next().map_or(Ok(()), |shared| Err(shared.into()))
+}
+
+/// The code points two of `glyphs` have, at most [`MAX_SHARED_CODES`]. Each glyph is its name in the font file, the name to call
+/// it by, and its code points. A glyph may have several code points, and the same mapping twice is no conflict.
+pub(crate) fn shared_codes<'a>(glyphs: impl Iterator<Item = (&'a str, &'a str, &'a [u32])>) -> Vec<SharedCode> {
+    let mut owners: HashMap<u32, (&str, &str)> = HashMap::new();
+    let mut out: Vec<SharedCode> = Vec::new();
+    for (name, called, codes) in glyphs {
+        for &codepoint in codes {
+            let (owner, first) = *owners.entry(codepoint).or_insert((name, called));
+            if owner == name {
+                continue;
+            }
+            let shared = SharedCode { codepoint, first: first.to_string(), second: called.to_string() };
+            if !out.contains(&shared) {
+                out.push(shared);
+            }
+            if out.len() >= MAX_SHARED_CODES {
+                return out;
             }
         }
     }
-    Ok(())
+    out
 }

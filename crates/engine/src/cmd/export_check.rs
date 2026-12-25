@@ -10,10 +10,11 @@
 //! entry?, line?, column?, axis?, instances?, document?}`; `kind` is `glyphName`, `codepoint`,
 //! `incompatible`, `features`, `glyph`, `axis` or `font`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
+use glyphcraft_compile::preflight::SharedCode;
 use glyphcraft_compile::{CompileError, Options, information};
 use glyphcraft_features::params::apply_instance_params;
 use glyphcraft_features::{EntryDiagnostic, EntryKind};
@@ -161,28 +162,12 @@ pub(super) fn glyph_names_ok(font: &Font) -> bool {
     font.glyphs.iter().filter(|g| g.export).all(|g| validate(&g.name, true).is_ok())
 }
 
-fn codepoint(found: &mut Problems, codepoint: u32, first: &str, second: &str) {
-    found.add(
-        "codepoint",
-        CompileError::DuplicateCodepoint { codepoint, first: first.to_string(), second: second.to_string() }.to_string(),
-        None,
-        json!({ "codepoint": codepoint, "glyph": second, "glyphs": [first, second] }),
-    );
-}
-
-/// The code points two exported glyphs share.
-fn codepoints(font: &Font, found: &mut Problems) {
-    let mut owners: BTreeMap<u32, &str> = BTreeMap::new();
-    for g in font.glyphs.iter().filter(|g| g.export) {
-        for &cp in &g.unicodes {
-            match owners.get(&cp) {
-                Some(first) if *first != g.name => codepoint(found, cp, first, &g.name),
-                Some(_) => {}
-                None => {
-                    owners.insert(cp, &g.name);
-                }
-            }
-        }
+/// The code points `shared` that two glyphs of the font `instance` have.
+pub(super) fn add_shared(found: &mut Problems, instance: Option<&str>, shared: &[SharedCode]) {
+    for shared in shared {
+        let SharedCode { codepoint, first, second } = shared;
+        let message = CompileError::from(shared.clone()).to_string();
+        found.add("codepoint", message, instance, json!({ "codepoint": codepoint, "glyph": second, "glyphs": [first, second] }));
     }
 }
 
@@ -298,8 +283,7 @@ pub(super) fn add_error(found: &mut Problems, font: &Font, job: Option<&Job>, e:
     match e {
         EngineError::Compile(CompileError::Features(list)) => features(found, font, job, list),
         EngineError::Compile(CompileError::DuplicateCodepoint { codepoint: cp, first, second }) => {
-            codepoint(found, *cp, first, second);
-            codepoints(font, found);
+            add_shared(found, instance, &[SharedCode { codepoint: *cp, first: first.clone(), second: second.clone() }]);
         }
         EngineError::Compile(CompileError::Interp(InterpError::Incompatible { glyph, mismatches })) => {
             incompatible(found, instance, glyph, mismatches);
@@ -403,10 +387,10 @@ impl Subject<'_> {
                         let tag = font.axes.get(fault.axis).map(|axis| axis.tag.as_str());
                         found.add("axis", fault.message, label, json!({ "axis": tag }));
                     }
+                    add_shared(found, label, &glyphcraft_compile::var::shared_codes(font, setting, &Options::default()).unwrap_or_default());
                     folds.add_variable(font, setting);
                 }
                 folds.before(&mut warnings);
-                codepoints(font, found);
                 self.variable_feature_code(font, found)?;
                 if limit < settings.len() {
                     warnings.push(not_all_checked(limit, settings.len()));
@@ -543,7 +527,30 @@ pub(super) fn nothing_built(skipped: &[Value]) -> EngineError {
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or("?").to_string();
     let reasons: Vec<String> = skipped.iter().map(|v| format!("{}: {}", text(v, "instance"), text(v, "reason"))).collect();
     let message = format!("nothing could be built ({})", reasons.join("; "));
-    EngineError::Problems { message, data: Box::new(json!({ "errors": [], "skipped": skipped })) }
+    let mut found = Problems::default();
+    for entry in skipped {
+        let name = |v: &Value| v.as_str().map(str::to_string);
+        let shared = entry.get("codepoints").and_then(Value::as_array).into_iter().flatten().filter_map(|shared| {
+            let codepoint = shared.get("codepoint").and_then(Value::as_u64).and_then(|c| u32::try_from(c).ok())?;
+            let glyphs = shared.get("glyphs")?.as_array()?;
+            Some(SharedCode { codepoint, first: name(glyphs.first()?)?, second: name(glyphs.get(1)?)? })
+        });
+        add_shared(&mut found, entry.get("instance").and_then(Value::as_str), &shared.collect::<Vec<_>>());
+    }
+    EngineError::Problems { message, data: Box::new(json!({ "errors": found.list, "skipped": skipped })) }
+}
+
+/// The error of an export of `subjects` that wrote nothing. Where a code point on two glyphs kept fonts from being made, it
+/// lists everything that stops the export, as [`refusal`] does; else why each font was skipped.
+pub(super) fn nothing_written(subjects: &[Subject<'_>], skipped: &[Value]) -> EngineError {
+    if !skipped.iter().any(compile::shares_a_code) {
+        return nothing_built(skipped);
+    }
+    match refusal(subjects, None) {
+        // The check looks at the first fonts only.
+        EngineError::Problems { message, .. } if message.is_empty() => nothing_built(skipped),
+        e => e,
+    }
 }
 
 // ── file.exportCheck ────────────────────────────────────────────────────────────────────────────

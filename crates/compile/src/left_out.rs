@@ -32,6 +32,7 @@ use glyphcraft_interp::{InterpError, Mismatch};
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Font, PropertyValue, Resolved, Shape, Target};
 
+use crate::preflight::SharedCode;
 use crate::{CompileError, Options, export_params, interpolated_source};
 
 /// The instance font of a font as stored and, when asked for, as prepared.
@@ -148,6 +149,14 @@ fn with_stand_ins(
 fn listed(font: &Font, at: &Font, index: usize, options: &Options) -> Result<HashSet<String>, CompileError> {
     let (names, edited) = export_params::exported_set(font, at.resolve(&Target::Instance(index))?, options)?;
     Ok(exported(&names, &edited).collect())
+}
+
+/// The code points two glyphs of a font file made from `resolved` share, with the names the glyphs have in `font`, its source:
+/// what its compile refuses it for ([`CompileError::DuplicateCodepoint`]), with Export, Keep and Remove Glyphs applied.
+pub fn shared_codes(font: &Font, resolved: Resolved, options: &Options) -> Result<Vec<SharedCode>, CompileError> {
+    let (names, edited) = export_params::exported_set(font, resolved, options)?;
+    let exported = names.iter().zip(&edited.glyphs).filter(|(_, g)| g.export);
+    Ok(crate::preflight::shared_codes(exported.map(|(source, g)| (g.name.as_str(), source.as_str(), g.unicodes.as_slice()))))
 }
 
 /// The source names of the glyphs `edited` exports; `names` and `edited` as

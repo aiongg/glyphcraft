@@ -1085,7 +1085,7 @@ status = "docs"
 id = "compile.cmapConflict"
 area = "compile"
 milestone = "M2"
-summary = "One codepoint mapped to two different glyphs is an error that names the codepoint and both glyphs (write-fonts names their ids; GlyphCraft names the glyphs, checked in preflight); identical duplicate mappings are merged silently. One glyph may carry several codepoints."
+summary = "One codepoint mapped to two different glyphs is an error that names the codepoint and both glyphs (write-fonts names their ids; GlyphCraft names the glyphs, checked in preflight). In an export of several fonts only those that hold both glyphs are left out, listed in skipped with error true. Identical duplicate mappings are merged silently. One glyph may carry several codepoints."
 ref = "write-fonts src/tables/cmap.rs (CmapConflict)"
 status = "docs"
 
