@@ -172,6 +172,9 @@ fn a_result_without_a_glyph_takes_back_the_whole_fonts_entry() {
     ] {
         assert_eq!(super::unignore_params(&item(location)), params);
     }
+    let (wide, master) = (json!({"check": "c", "fontWide": true}), json!({"check": "c", "master": "m", "fontWide": true}));
+    assert_eq!(super::once(vec![master.clone(), wide.clone(), wide.clone()]), vec![wide]);
+    assert_eq!(super::once(vec![master.clone()]), vec![master]);
 }
 
 #[test]
