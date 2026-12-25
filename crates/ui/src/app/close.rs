@@ -170,7 +170,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             // document that has no other change than that; without it the question comes. A text its font can't take is
             // asked about either way: the answer quits.
             if super::typed::hold(app, command, None) {
-                return Err(format!("{}. The window asks about it: answer with window.fileQuestion", app.status));
+                let next = matches!(app.view.file_questions.first(), Some((_, super::file_questions::Question::Typed(_))));
+                let after = if next { "" } else { ", after the question that is open already" };
+                return Err(format!("{}. The window asks about it{after}: answer with window.fileQuestion", app.status));
             }
             let left = if discard { unsaved(&app.session) } else { left };
             app.closing.discarded = left.into_iter().filter_map(|item| Some((item, revision(&app.session, item)?))).collect();

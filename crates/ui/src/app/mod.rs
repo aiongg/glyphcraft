@@ -657,6 +657,20 @@ impl GlyphCraftApp {
     /// is applied here too, before the next message. Each command run, and each other failure, goes into the control
     /// channel's events; queries and shell getters, which change nothing, do not.
     fn apply(&mut self, msg: Msg, ask_files: bool, origin: Origin) -> Result<Value, String> {
+        // An answer of a button is its presser's, whoever acts by then, and so is what it says when it fails.
+        if msg.command_id() == Some(close::ANSWER)
+            && let Some(whose) = self.closing.from_window.clone().filter(|whose| *whose != file_access::scope())
+        {
+            return crate::control::within(self, &whose, |app| {
+                let name = failing_name(&msg);
+                let result = app.apply(msg, ask_files, origin);
+                if let Err(error) = &result {
+                    // The caller says the same once more.
+                    app.status = with_name(name, error.clone());
+                }
+                result
+            });
+        }
         let command = msg.command_id().map(str::to_owned);
         let result = self.apply_now(msg, ask_files, origin);
         match command {

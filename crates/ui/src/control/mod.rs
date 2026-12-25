@@ -121,7 +121,7 @@ const READS: &[&str] = &[
 
 /// What a request the automation roots confine gets in place of a message to the person, which may name files outside them
 /// and say what became of them.
-const TO_THE_PERSON: &str = "a message for the person at the computer: it is not told to requests confined to folders";
+pub(crate) const TO_THE_PERSON: &str = "a message for the person at the computer: it is not told to requests confined to folders";
 
 /// Methods whose window input is the pointer's. No key of theirs fires a command, unless they hold modifiers.
 const POINTS: &[&str] = &["ui.click", "ui.drag", "ui.move", "ui.wheel"];
@@ -317,7 +317,8 @@ fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
     app.control.queued = 0;
     note_status(app);
     request_acts(app, method, params);
-    within(app, &Scope::request(app.control.roots.clone()), |app| {
+    let scope = Scope::request(app.control.roots.clone());
+    within(app, &scope, |app| {
         #[cfg(not(target_arch = "wasm32"))]
         if method == "ui.screenshot" {
             return match screenshot::path(params).and_then(|path| Ok((path, window_input::named(app, params)?))) {
@@ -375,7 +376,8 @@ fn run(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, S
     app.control.queued = 0;
     note_status(app);
     request_acts(app, method, params);
-    within(app, &Scope::request(app.control.roots.clone()), |app| run_method(app, method, params))
+    let scope = Scope::request(app.control.roots.clone());
+    within(app, &scope, |app| run_method(app, method, params))
 }
 
 fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
@@ -627,10 +629,15 @@ pub(crate) fn note_status(app: &mut GlyphCraftApp) {
     }
 }
 
+/// Whether the status line was said to the person, as of [`note_status`].
+pub(crate) fn said_to_person(app: &GlyphCraftApp) -> bool {
+    app.control.said.1
+}
+
 /// The status line for a request: its text, or [`TO_THE_PERSON`].
 fn status(app: &mut GlyphCraftApp) -> String {
     note_status(app);
-    if app.control.said.1 && !app.status.is_empty() && file_access::current().is_some() { TO_THE_PERSON.into() } else { app.status.clone() }
+    if said_to_person(app) && !app.status.is_empty() && file_access::current().is_some() { TO_THE_PERSON.into() } else { app.status.clone() }
 }
 
 /// Sets `key` on a JSON object (and does nothing to anything else).

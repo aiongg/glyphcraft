@@ -686,6 +686,7 @@ impl Places {
 
     /// Shows what the app says: a notice, or why something failed ([`said`]).
     fn listen(&mut self, app: &mut GlyphCraftApp) {
+        crate::control::note_status(app);
         let failed = std::mem::take(&mut app.status_failed);
         if let Some(told) = self.told.take().filter(|told| !failed && told.words == app.status) {
             self.status_seen.clone_from(&app.status);
