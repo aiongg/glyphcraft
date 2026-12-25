@@ -157,7 +157,7 @@ fn reread(font: &Font) -> Font {
 }
 
 fn between(font: &Font) -> Lists {
-    let made = glyphcraft_interp::instance_font(font, 1, &Default::default()).unwrap();
+    let made = glyphcraft_interp::instance::instance_font(font, 1, &Default::default()).unwrap();
     let id = made.masters[0].id.clone();
     exported(&made, &Target::Master(id))
 }
@@ -354,7 +354,7 @@ fn the_records_of_a_master_stay_through_changes_of_format_and_what_is_laid_over_
         for i in Arc::make_mut(&mut font.instances) {
             i.user_data.0.insert(glyphcraft_io_ufo::public_info::KEY, Plist::Dict(info.clone()));
         }
-        let mut made = glyphcraft_interp::instance_font(&font, 1, &Default::default()).unwrap();
+        let mut made = glyphcraft_interp::instance::instance_font(&font, 1, &Default::default()).unwrap();
         glyphcraft_io_ufo::public_info::apply(&font, 1, &mut made, None, &mut Vec::new());
         let id = made.masters[0].id.clone();
         names(&made, &Target::Master(id))
@@ -428,7 +428,7 @@ fn a_record_laid_over_a_name_leaves_one_of_its_language() {
         let mut info = glyphcraft_model::plist::Dict::new();
         info.insert("openTypeNameRecords", record("Neuf"));
         Arc::make_mut(&mut font.instances)[1].user_data.0.insert(glyphcraft_io_ufo::public_info::KEY, Plist::Dict(info));
-        let mut made = glyphcraft_interp::instance_font(&font, 1, &Default::default()).unwrap();
+        let mut made = glyphcraft_interp::instance::instance_font(&font, 1, &Default::default()).unwrap();
         glyphcraft_io_ufo::public_info::apply(&font, 1, &mut made, None, &mut Vec::new());
         let id = made.masters[0].id.clone();
         let written = String::from_utf8(ufo::write_built(&made, &id).unwrap()["fontinfo.plist"].clone()).unwrap();
@@ -456,7 +456,7 @@ fn public_font_info_takes_the_place_of_the_fonts_lists() {
         }
         // An entry at a master and one between two.
         for i in 0..2 {
-            let mut made = glyphcraft_interp::instance_font(&font, i, &Default::default()).unwrap();
+            let mut made = glyphcraft_interp::instance::instance_font(&font, i, &Default::default()).unwrap();
             glyphcraft_io_ufo::public_info::apply(&font, i, &mut made, None, &mut Vec::new());
             let id = made.masters[0].id.clone();
             assert_eq!(exported(&made, &Target::Master(id)), want, "{key} {own:?} over {fonts}, entry {i}");
