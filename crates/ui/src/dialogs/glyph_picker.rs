@@ -20,6 +20,10 @@
 //! Typing searches again and highlights the first result; OK (Return) runs the purpose's command with the highlighted
 //! glyph and closes the picker; Cancel (Escape) changes nothing. What the command acts on is fixed when the picker
 //! opens, from the parameters or else from the canvas selection.
+//!
+//! In the window with places a picker that replaces parts which all draw with one glyph asks where: This Glyph runs the
+//! purpose's command, All Glyphs… opens Batch Edit with the step that puts the highlighted glyph in place of that one
+//! everywhere (`places::doors`). Until something is typed it lists the glyphs named like that one first.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -35,6 +39,7 @@ use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::primitives::ContentPainterCx;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
+use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::table::Table;
 use craft::ui::text::TextField;
 use egui::{Rect, Ui, pos2};
@@ -52,6 +57,7 @@ use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools::scene;
 use crate::canvas::tools::targets::{selected_extra_nodes, selected_segments};
 use crate::panels::font_view::cells;
+use crate::places::doors;
 use crate::places::shared::cell;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::masters::{current_master_id, shown_layer};
@@ -72,6 +78,8 @@ craft::ui::words! {
         name: "glyphcraftGlyphPicker.name" = "Name";
         unicode: "glyphcraftGlyphPicker.unicode" = "Unicode";
         choose: "glyphcraftGlyphPicker.choose" = "Choose";
+        this_glyph: "glyphcraftGlyphPicker.thisGlyph" = "This Glyph";
+        all_glyphs: "glyphcraftGlyphPicker.allGlyphs" = "All Glyphs…";
         nothing: "glyphcraftGlyphPicker.nothing" = "No glyph matches";
         new: "glyphcraftGlyphPicker.new" = "New";
         new_tip: template "glyphcraftGlyphPicker.newTip" = "Makes a glyph {prefix}… and opens it for drawing";
@@ -88,6 +96,8 @@ const MAX_RESULTS: usize = 1000;
 const MAX_TARGET_ITEMS: usize = 4096;
 /// Rows the result table shows before it scrolls.
 const LIST_ROWS: u16 = 12;
+/// The index of All Glyphs… among the buttons: the first after OK and Cancel.
+const ALL_GLYPHS: usize = 2;
 /// How strong the sign of a glyph without a drawing is, of the strength of a drawn one.
 const PALE: f32 = 0.35;
 
@@ -98,7 +108,7 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Choose Glyph",
     menu: &[],
     shortcut: None,
-    params: "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, title?: string, select?: name, pick?: bool, new?: bool, open?: bool (default true)} show the glyph picker of a component command. Component purposes search the font as glyph.search does; the corner, cap, segment and brush purposes list the glyphs named _corner.…, _cap.…, _segment.… or _brush.… whose names hold every word of the query. The purpose and its targets are fixed when the picker opens: glyph and layer default to the edited ones, the components to the selected ones, points and extraNodes to the selected nodes and extra nodes, segments to the selected segments (a brush falls back to the selected nodes), and corners, caps, segment components and brushes to the selected ones or those on the selected nodes. title stands over the picker in place of its own: the words of the button that opened it. select highlights a result; pick runs the purpose's command with the highlighted glyph and closes the picker; new (corner, cap, segment and brush purposes) makes an empty glyph instead, named by the query behind the prefix of its kind, opens it and closes the picker",
+    params: "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, title?: string, select?: name, everywhere?: bool, pick?: bool, new?: bool, open?: bool (default true)} show the glyph picker of a component command. Component purposes search the font as glyph.search does; the corner, cap, segment and brush purposes list the glyphs named _corner.…, _cap.…, _segment.… or _brush.… whose names hold every word of the query. The purpose and its targets are fixed when the picker opens: glyph and layer default to the edited ones, the components to the selected ones, points and extraNodes to the selected nodes and extra nodes, segments to the selected segments (a brush falls back to the selected nodes), and corners, caps, segment components and brushes to the selected ones or those on the selected nodes. title stands over the picker in place of its own: the words of the button that opened it. select highlights a result; everywhere, in the window with places and for parts that all draw with one glyph, opens the panel Batch Edit and its view with the step that replaces that glyph with the highlighted one in every glyph, changes nothing by itself and closes the picker; pick runs the purpose's command with the highlighted glyph and closes the picker; new (corner, cap, segment and brush purposes) makes an empty glyph instead, named by the query behind the prefix of its kind, opens it and closes the picker",
 }];
 
 /// What a pick does.
@@ -172,6 +182,18 @@ impl Purpose {
             _ => None,
         }
     }
+
+    /// The parameter that lists the parts the purpose replaces; `None` when it adds one.
+    fn replaces(self) -> Option<&'static str> {
+        match self {
+            Purpose::BaseGlyph => Some("components"),
+            Purpose::CornerGlyph => Some("corners"),
+            Purpose::CapGlyph => Some("caps"),
+            Purpose::SegmentGlyph => Some("segmentComponents"),
+            Purpose::BrushGlyph => Some("brushes"),
+            _ => None,
+        }
+    }
 }
 
 /// One result as the picker lists it.
@@ -193,6 +215,8 @@ pub struct PickerState {
     pub title: Option<String>,
     /// The name of the master its pick is kept to ([`PickerState::keep_to`]).
     pub only: Option<String>,
+    /// The glyph all the parts draw with that a pick replaces, where every glyph can be asked for as well.
+    pub from: Option<String>,
     /// The highlighted result.
     pub selected: Option<String>,
     pub results: Vec<Found>,
@@ -217,6 +241,21 @@ impl PickerState {
         self.only = master.map(|(_, name)| name.to_string());
     }
 
+    /// The glyph that can be replaced in every glyph: a picker that keeps to one master has none.
+    fn replaced(&self) -> Option<&str> {
+        self.from.as_deref().filter(|_| self.only.is_none())
+    }
+
+    /// The command that opens Batch Edit to put the highlighted result in place of [`Self::from`] in every glyph.
+    pub fn everywhere(&self) -> Result<Msg, String> {
+        let from = self.replaced().ok_or("`everywhere` needs parts that all draw with one glyph of the font, in the window with places")?;
+        let part = self.selected.as_deref().ok_or("no result is highlighted")?;
+        if part == from {
+            return Err(format!("choose another glyph than `{}`", quoted(from)));
+        }
+        Ok(Msg::Shell(doors::batch_edit(&json!({ "kind": "replace", "from": from, "part": part }))))
+    }
+
     /// The command a pick of the highlighted result runs.
     pub fn pick(&self) -> Result<Msg, String> {
         let name = self.selected.clone().ok_or("no result is highlighted")?;
@@ -239,10 +278,29 @@ fn refresh(app: &mut GlyphCraftApp, st: &mut PickerState) {
     if st.searched.as_ref() == Some(&key) {
         return;
     }
-    let (results, total, error) = search(app, st.purpose, &st.query);
+    let (mut results, total, error) = search(app, st.purpose, &st.query);
+    if let (true, Some(from), Ok(font)) = (st.query.trim().is_empty(), &st.from, app.session.font()) {
+        similar_first(font, st.purpose, from, &mut results);
+    }
     // Nothing is picked by Enter before a glyph was searched for or clicked.
     st.selected = results.first().filter(|_| !st.query.trim().is_empty()).map(|r| r.name.clone());
     (st.results, st.total, st.error, st.searched) = (results, total, error, Some(key));
+}
+
+/// Puts the glyphs whose name is that of `from` up to the first dot in front, also those beyond the listed ones.
+fn similar_first(font: &Font, purpose: Purpose, from: &str, results: &mut Vec<Found>) {
+    let prefix = purpose.prefix().unwrap_or_default();
+    let stem = |name: &str| name.strip_prefix(prefix).and_then(|rest| rest.split('.').next()).map(str::to_string);
+    let Some(own) = stem(from).filter(|own| !own.is_empty()) else { return };
+    let alike = |name: &str| stem(name).is_some_and(|s| s == own);
+    let similar = font.glyphs.iter().filter(|g| alike(&g.name)).map(|g| {
+        let unicode = if purpose.prefix().is_some() { None } else { g.unicodes.first().map(|u| format!("{u:04X}")) };
+        Found { name: g.name.to_string(), unicode: unicode.unwrap_or_default() }
+    });
+    let mut all: Vec<Found> = similar.take(MAX_RESULTS).collect();
+    all.extend(results.drain(..).filter(|r| !alike(&r.name)));
+    all.truncate(MAX_RESULTS);
+    *results = all;
 }
 
 /// The results for `query`, how many matched, and the refusal.
@@ -445,7 +503,22 @@ fn open(app: &GlyphCraftApp, p: &Value, purpose: Purpose) -> Result<PickerState,
             return Ok(PickerState { purpose, each, ..PickerState::default() });
         }
     }
-    Ok(PickerState { purpose, targets: targets(app, p, purpose)?, ..PickerState::default() })
+    let targets = targets(app, p, purpose)?;
+    // The selection of a background that is being edited is no part of the foreground.
+    let from = if app.view.edit_background && !has_targets(p) { None } else { replaced(app, purpose, &targets) };
+    Ok(PickerState { purpose, targets, from, ..PickerState::default() })
+}
+
+/// The glyph all the parts in `targets` draw with, where Batch Edit can replace it.
+fn replaced(app: &GlyphCraftApp, purpose: Purpose, targets: &Map<String, Value>) -> Option<String> {
+    app.places.as_ref()?;
+    let index = |v: &Value| v.as_u64().and_then(|i| usize::try_from(i).ok());
+    let at: Vec<usize> = targets.get(purpose.replaces()?)?.as_array()?.iter().map(index).collect::<Option<_>>()?;
+    let (components, hints): (&[usize], &[usize]) = if purpose == Purpose::BaseGlyph { (&at, &[]) } else { (&[], &at) };
+    let font = app.session.font().ok()?;
+    let (glyph, layer) = (targets.get("glyph")?.as_str()?, targets.get("layer")?.as_str()?);
+    let part = doors::Part::at(font, glyph, layer, components, hints).ok()?;
+    font.glyph(part.name()).map(|g| g.name.to_string())
 }
 
 /// The selected hints of `layer` that `is` accepts, in selection order.
@@ -514,8 +587,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if flag(p, "new")? == Some(true) {
         return make(app, &next);
     }
-    if flag(p, "pick")? == Some(true) {
-        app.sent.push(next.pick()?);
+    let everywhere = flag(p, "everywhere")? == Some(true);
+    if everywhere || flag(p, "pick")? == Some(true) {
+        app.sent.push(if everywhere { next.everywhere()? } else { next.pick()? });
         app.view.components.picker = None;
         return Ok(());
     }
@@ -571,6 +645,8 @@ struct Intent {
     highlight: Option<String>,
     /// New was pressed.
     new: bool,
+    /// All Glyphs… was pressed.
+    everywhere: bool,
     /// The rows in sight that have no picture yet.
     wanted: Vec<String>,
 }
@@ -692,10 +768,15 @@ impl StackDialog for GlyphPicker {
         let positions: Vec<usize> = (0..shown.results.len()).collect();
         let lead = shown.selected.as_ref().and_then(|s| shown.results.iter().position(|r| &r.name == s));
         let mut selection = lead.map_or_else(Selection::default, Selection::single);
+        let another = shown.selected.is_some() && shown.selected.as_deref() != shown.replaced();
+        let everywhere =
+            shown.replaced().map(|_| FooterButton::new(words.all_glyphs.clone(), DialogRole::Alternative).enabled(another));
+        let ok = if everywhere.is_some() { words.this_glyph.clone() } else { words.choose.clone() };
         let out = FormDialog::new(title, Bind::bound(&mut selection))
             .shaped(windows::form(ui, "glyphPicker"))
             .opened(Bind::bound(open))
-            .ok_label(words.choose.clone())
+            .ok_label(ok)
+            .extra_buttons(everywhere)
             .show(ui, |ui, _, selection| {
                 let typed = TextField::search(words.search.clone(), Bind::given(shown.query.clone())).show(ui);
                 if let Some(q) = typed.events.value().filter(|q| **q != shown.query) {
@@ -745,6 +826,7 @@ impl StackDialog for GlyphPicker {
             (Some(accepted), _) => {
                 // Text typed in the pass of Return has results of its own, whose first is the one that is meant.
                 intent.highlight = if intent.query.is_some() { None } else { picked(&accepted).or_else(|| shown.selected.clone()) };
+                intent.everywhere = out.picked == Some(ALL_GLYPHS);
                 Some(DialogResult::Ok(std::mem::take(intent)))
             }
             (None, Some(_)) => Some(DialogResult::Cancel),
@@ -765,6 +847,7 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     };
     match answer {
         Some(DialogResult::Ok(intent)) => {
+            let everywhere = intent.everywhere;
             follow(app, &mut st, intent);
             if st.selected.is_none() {
                 // Nothing matches what was typed: the picker comes back with it.
@@ -772,7 +855,7 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
                 app.view_changed();
                 return;
             }
-            match st.pick() {
+            match if everywhere { st.everywhere() } else { st.pick() } {
                 Ok(msg) => app.sent.push(msg),
                 Err(e) => app.status = e,
             }

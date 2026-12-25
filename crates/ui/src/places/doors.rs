@@ -141,6 +141,11 @@ impl Part {
         Part::one(glyph, layer, uses)
     }
 
+    /// The glyph it draws with.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     fn one(glyph: &str, layer: &str, uses: Vec<Use>) -> Result<Part, String> {
         let (kind, name, _) = uses.first().cloned().ok_or(SELECT)?;
         if uses.iter().any(|(k, n, _)| *k != kind || *n != name) {
