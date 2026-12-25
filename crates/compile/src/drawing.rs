@@ -340,27 +340,18 @@ pub fn metrics_layer<'a>(font: &Font, glyph: &'a Glyph, layer: &'a Layer) -> &'a
     }
 }
 
-/// Whether `master` takes its metrics from another master.
-fn is_linked(font: &Font, master: &str) -> bool {
-    glyphcraft_spacing::metrics_source(font, master).is_some_and(|s| s.id != master)
-}
-
 /// The vertical width and the vertical origin a compile uses for `glyph` in the master `master`, where a layer states them:
-/// those of its [`metrics_layer`], and the glyph's own for one the linked layer does not state, as fontc does.
+/// those of the master it takes its metrics from ([`metrics_layer`]), and the glyph's own for one that is not stated there, as
+/// fontc does. A `[]` layer counts in place of its master layer, also in a font that is not in plain form.
 pub fn stated_vertical(font: &Font, glyph: &Glyph, master: &str) -> (Option<f64>, Option<f64>) {
-    let own = normal_layer(glyph, master).map_or((None, None), |l| (l.info.vert_width, l.info.vert_origin));
-    match glyph.layer(master) {
-        Some(layer) if is_linked(font, master) => {
-            let source = &metrics_layer(font, glyph, layer).info;
-            (source.vert_width.or(own.0), source.vert_origin.or(own.1))
-        }
-        _ => own,
-    }
+    let Some(own) = normal_layer(glyph, master) else { return (None, None) };
+    let linked = glyphcraft_spacing::metrics_source(font, master).and_then(|source| normal_layer(glyph, &source.id)).unwrap_or(own);
+    (linked.info.vert_width.or(own.info.vert_width), linked.info.vert_origin.or(own.info.vert_origin))
 }
 
 /// Gives each resolved glyph the width of its [`metrics_layer`] and its [`stated_vertical`] metrics.
 fn link_metrics(font: &Font, resolved: &mut Resolved) {
-    if !is_linked(font, &resolved.master) {
+    if glyphcraft_spacing::metrics_source(font, &resolved.master).is_none_or(|s| s.id == resolved.master) {
         return;
     }
     for out in &mut resolved.glyphs {

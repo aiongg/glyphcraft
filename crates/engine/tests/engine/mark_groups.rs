@@ -321,4 +321,7 @@ fn a_height_the_base_states_is_the_edge_above_and_below() {
         assert_eq!(groups_of_ga(masters, mark, false), wanted, "{what}");
     }
     assert_eq!(groups_of_ga([stated, PLAIN], inside, true), both, "the second master has the height of the first");
+    let lower = Tall { origin: Some(150.0), ink: 760.0, ..stated };
+    let first = Tall { origin: Some(0.0), ..stated };
+    assert_eq!([false, true].map(|linked| groups_of_ga([first, lower], inside, linked)), [below, both], "also where it states its own");
 }
