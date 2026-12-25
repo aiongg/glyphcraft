@@ -289,12 +289,13 @@ fn choices(ui: &mut Ui, font: &Font, words: &NodeWords) -> Option<(String, Optio
     picked
 }
 
-/// Hangs the shape `name` on the node `at` in every master that matches, in place of the one that hangs there. One to begin
+/// Hangs the shape `name` on the node `at` in every master that matches, in place of the one that hangs there; a new one is
+/// mirrored where the corner is a mirrored one. One to begin
 /// with is drawn into the font first, in the same step.
 fn put(cx: &mut PlaceCx<'_>, hand: &Hand, at: (usize, usize), now: Option<&Hung>, (name, ready): (&str, Option<&'static Ready>), words: &NodeWords) {
     let (id, extra) = match now {
         Some(now) => (CORNER.set, json!({ "corners": now.hints, "corner": name })),
-        None => ("cornerComponent.add", json!({ "points": [[at.0, at.1]], "corner": name })),
+        None => ("cornerComponent.add", json!({ "points": [[at.0, at.1]], "corner": name, "mirrored": "auto" })),
     };
     let params = everywhere(hand, extra);
     let Some(ready) = ready else {

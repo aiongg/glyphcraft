@@ -1,0 +1,162 @@
+//! `glyph.addShape`: hangs one corner shape or cap at the places [`super::shape_places`] finds, in many glyphs and every
+//! master, as one undo step.
+
+use std::collections::HashSet;
+
+use glyphcraft_model::{Font, Hint, Layer, attach};
+use serde_json::{Value, json};
+
+use super::shape_places::{Found, Group, Planner, State, Wanted};
+use super::*;
+use crate::params::Params;
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![cmd!(
+        "glyph.addShape",
+        "Add Shape",
+        [],
+        None,
+        "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\" (default both; corner shapes only), glyphs: [names], layer?: master id (default: every master), source?: name, replace?: bool | [names]} hangs the corner glyph (_corner.) or cap glyph (_cap.) `shape` at every free place `glyph.shapePlaces` finds in `glyphs` with the same parameters, in every master, intermediate layers included, as one undo step. Every named glyph gets it, also one of another kind than `source`. A corner shape is mirrored where the corner is a mirrored one, and turns with the level edge. The shape has the size, and a cap also the alignment and Fit, that `source` gives it in each master where it uses it; else a corner shape is unscaled, and a cap is aligned to both sides with Fit on. A place where the shape hangs already stays as it is. replace: another corner shape or cap at the place gives way (default false; a list names the glyphs of `glyphs` where it does); a cap covers two corners and goes as a whole. A serif that is only drawn is not replaced. Locked glyphs, glyphs without a place and those whose shape cannot be fitted are left alone and listed in `skipped`, and so are layers built differently from the glyph's first drawn master. A run that would take too much work is refused, and nothing changes → {glyphs: [names of changed glyphs], places: count, replaced: count of places, skipped: [{glyph, layer?, why, reason}]}",
+        has_doc,
+        add_shape
+    )]
+}
+
+/// Which glyphs give up another shape.
+enum Replace {
+    All(bool),
+    These(HashSet<String>),
+}
+
+impl Replace {
+    fn parse(p: &Params, glyphs: &[String]) -> Result<Replace> {
+        match p.get("replace") {
+            None => Ok(Replace::All(false)),
+            Some(Value::Bool(all)) => Ok(Replace::All(*all)),
+            Some(Value::Array(_)) => {
+                let names: HashSet<String> = p.strings("replace")?.into_iter().map(str::to_string).collect();
+                match names.iter().find(|name| !glyphs.contains(name)) {
+                    Some(name) => Err(p.bad(format!("`replace`: `{name}` is not among `glyphs`"))),
+                    None => Ok(Replace::These(names)),
+                }
+            }
+            Some(_) => Err(p.bad("`replace` must be true, false or a list of glyph names")),
+        }
+    }
+
+    fn takes(&self, glyph: &str) -> bool {
+        match self {
+            Replace::All(all) => *all,
+            Replace::These(names) => names.contains(glyph),
+        }
+    }
+}
+
+/// The new hints of one glyph's layers.
+struct Change {
+    glyph: String,
+    layers: Vec<(String, Vec<Hint>)>,
+}
+
+/// How many places of a glyph take the shape, and in how many of them another one gives way.
+#[derive(Default)]
+struct Count {
+    places: usize,
+    replaced: usize,
+}
+
+/// The layers of `glyph` with the shape at the places of `found`; `Err` says why it cannot be fitted.
+fn change(font: &Font, glyph: &str, found: &Found, planner: &Planner<'_>, replace: bool) -> std::result::Result<(Change, Count), String> {
+    let mut out = Change { glyph: glyph.to_string(), layers: Vec::new() };
+    let takes = |state: &State| *state == State::Free || (replace && *state == State::OtherShape);
+    let taken: Vec<_> = found.places.iter().filter(|p| takes(&p.state)).collect();
+    let count = Count { places: taken.len(), replaced: taken.iter().filter(|p| p.state == State::OtherShape).count() };
+    for id in &found.layers {
+        let Some(layer) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id)) else { continue };
+        let mut hints = layer.info.hints.clone();
+        let mut hung = 0usize;
+        for place in &taken {
+            hung += usize::from(place.hang(planner, &layer.master, &mut hints, replace).is_some());
+        }
+        if hung == 0 {
+            continue;
+        }
+        let first_new = hints.len().saturating_sub(hung);
+        let mut fitted: Layer = layer.clone();
+        fitted.info.hints = hints;
+        let fit = attach::fit_layer(font, &fitted).map_err(|e| e.to_string())?;
+        if let Some(failed) = fit.and_then(|fit| fit.failed.into_iter().find(|f| f.hint >= first_new)) {
+            return Err(failed.message);
+        }
+        out.layers.push((id.clone(), fitted.info.hints));
+    }
+    Ok((out, count))
+}
+
+/// Why a glyph with places keeps its drawing.
+fn kept(found: &Found) -> (&'static str, &'static str) {
+    match found.group {
+        Group::NotPossible(why) => (why.word(), why.reason()),
+        Group::OtherShape => ("otherShape", "Another shape sits there"),
+        Group::OwnDrawing => ("ownDrawing", "It has a drawing of its own there, which cannot be replaced"),
+        Group::Included | Group::OtherGlyphs => ("has", "It has the shape already"),
+    }
+}
+
+fn add_shape(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("glyph.addShape", v)?;
+    let font = s.font()?;
+    let wanted = Wanted::parse(&p, font)?;
+    let glyphs = p.opt_glyphs("glyphs", font)?.filter(|list| !list.is_empty()).ok_or_else(|| p.bad("name the glyphs in `glyphs`"))?;
+    let replace = Replace::parse(&p, &glyphs)?;
+    let mut planner = Planner::new(font, s.glyph_data()?, wanted);
+    let mut changes: Vec<Change> = Vec::new();
+    let mut skipped: Vec<Value> = Vec::new();
+    let mut total = Count::default();
+    for name in &glyphs {
+        crate::work::check()?;
+        let Some(glyph) = font.glyph(name) else { continue };
+        let Some(found) = planner.look(glyph, true) else { continue };
+        if planner.work == 0 {
+            return Err(p.bad(format!("the work limit was reached at glyph `{name}`: name fewer glyphs")));
+        }
+        let skip = |why: &str, reason: &str| json!({"glyph": name, "why": why, "reason": reason});
+        match change(font, name, &found, &planner, replace.takes(name)) {
+            Err(why) => {
+                skipped.push(skip("unfitted", &why));
+                continue;
+            }
+            Ok((change, _)) if change.layers.is_empty() => {
+                let (why, reason) = kept(&found);
+                skipped.push(skip(why, reason));
+                continue;
+            }
+            Ok((change, count)) => {
+                changes.push(change);
+                total.places += count.places;
+                total.replaced += count.replaced;
+            }
+        }
+        for mut entry in found.skipped {
+            if let Some(o) = entry.as_object_mut() {
+                o.insert("glyph".into(), json!(name));
+            }
+            skipped.push(entry);
+        }
+    }
+    let changed: Vec<String> = changes.iter().map(|c| c.glyph.clone()).collect();
+    if !changes.is_empty() {
+        s.edit("Add Shape", |font| {
+            for change in changes {
+                let mut glyph = font.glyph_mut(&change.glyph)?;
+                for (id, hints) in change.layers {
+                    if let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == id) {
+                        layer.info.hints = hints;
+                    }
+                }
+            }
+            Ok(())
+        })?;
+    }
+    Ok(json!({"glyphs": changed, "places": total.places, "replaced": total.replaced, "skipped": skipped}))
+}

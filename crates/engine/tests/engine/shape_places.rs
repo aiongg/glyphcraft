@@ -1,0 +1,446 @@
+//! One shape in many glyphs (`glyph.shapePlaces`, `glyph.addShape`): the places letter by letter, in a font whose two
+//! masters have other stems and another ascender, and what hangs there afterwards.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::sync::Arc;
+
+use glyphcraft_engine::{EngineError, Session, work};
+use glyphcraft_model::attach::{cap_hint, fit_layer};
+use glyphcraft_model::corner::{CornerAlignment, CornerHint, corner_hint};
+use glyphcraft_model::{Component, Font, Glyph, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_testkit::{snapshot, temp_dir};
+use serde_json::{Value, json};
+
+const MASTERS: [&str; 2] = ["light", "bold"];
+
+fn run(s: &mut Session, id: &str, p: Value) -> Value {
+    s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
+}
+
+fn run_err(s: &mut Session, id: &str, p: Value) -> String {
+    let before = snapshot(s);
+    let e = s.execute(id, &p).err().unwrap_or_else(|| panic!("{id} {p} succeeded")).to_string();
+    assert_eq!(snapshot(s), before, "{id} {p} failed but changed the session");
+    e
+}
+
+fn lines(closed: bool, points: &[(f64, f64)]) -> Shape {
+    Shape::Path(Path::new(closed, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect()))
+}
+
+fn bar(x: f64, w: f64, y0: f64, y1: f64) -> Shape {
+    lines(true, &[(x, y0), (x + w, y0), (x + w, y1), (x, y1)])
+}
+
+fn round(r: f64) -> Shape {
+    let k = r * 0.55;
+    let quarter = |c1: (f64, f64), c2: (f64, f64), end: (f64, f64)| [(c1, NodeKind::OffCurve), (c2, NodeKind::OffCurve), (end, NodeKind::Curve)];
+    let parts = [
+        quarter((k, -10.0), (r, r - 10.0 - k), (r, r - 10.0)),
+        quarter((r, r - 10.0 + k), (k, 2.0 * r - 10.0), (0.0, 2.0 * r - 10.0)),
+        quarter((-k, 2.0 * r - 10.0), (-r, r - 10.0 + k), (-r, r - 10.0)),
+        quarter((-r, r - 10.0 - k), (-k, -10.0), (0.0, -10.0)),
+    ];
+    Shape::Path(Path::new(true, parts.iter().flatten().map(|&((x, y), kind)| Node::new(x, y, kind)).collect()))
+}
+
+/// What stands in a glyph in one of the masters: `w` is the width of a stem, 80 or 160.
+fn drawing(name: &str, w: f64) -> Vec<Shape> {
+    let bold = w > 100.0;
+    let (reach, high, inward) = if bold { (60.0, 80.0, 20.0) } else { (40.0, 60.0, 10.0) };
+    let above = |light: f64, heavy: f64| if bold { heavy } else { light };
+    match name {
+        // A serif for the left foot, one for the right foot, another shape, one too large for any stem, and a cap.
+        "_corner.serif" => vec![lines(false, &[(0.0, high), (-reach, high), (-reach, 0.0), (inward, 0.0)])],
+        "_corner.right" => vec![lines(false, &[(-inward, 0.0), (reach, 0.0), (reach, high), (0.0, high)])],
+        "_corner.other" => vec![lines(false, &[(0.0, 30.0), (-30.0, 0.0), (15.0, 0.0)])],
+        "_corner.large" => vec![lines(false, &[(0.0, 60.0), (-60.0, 0.0), (45.0, 0.0)])],
+        "_corner.gone" => Vec::from_iter((!bold).then(|| lines(false, &[(0.0, 30.0), (-30.0, 0.0), (15.0, 0.0)]))),
+        "_cap.flat" => vec![lines(false, &[(0.0, 20.0), (-40.0, 20.0), (-40.0, -30.0), (140.0, -30.0), (140.0, 20.0), (100.0, 20.0)])],
+        // Two stems under one bar, which is their common head.
+        "n" => vec![lines(
+            true,
+            &[(50.0, 0.0), (50.0 + w, 0.0), (50.0 + w, 380.0), (400.0, 380.0), (400.0, 0.0), (400.0 + w, 0.0), (400.0 + w, 500.0), (50.0, 500.0)],
+        )],
+        "I" | "one" | "H" | "K" => vec![bar(50.0, w, 0.0, 700.0)],
+        "l" => vec![bar(50.0, w, 0.0, above(800.0, 832.0))],
+        // Far above the line in one master, and in both.
+        "k" => vec![bar(50.0, w, 0.0, above(800.0, 860.0))],
+        "b" => vec![bar(50.0, w, 0.0, 860.0)],
+        "i" => vec![bar(50.0, w, 0.0, 500.0), bar(50.0, w, 600.0, 700.0)],
+        "E" => vec![lines(
+            true,
+            &[(50.0, 0.0), (450.0, 0.0), (450.0, w), (50.0 + w, w), (50.0 + w, 700.0 - w), (450.0, 700.0 - w), (450.0, 700.0), (50.0, 700.0)],
+        )],
+        "V" => vec![lines(true, &[(200.0, 0.0), (300.0, 0.0), (420.0 + w, 700.0), (420.0, 700.0), (250.0, 160.0), (80.0, 700.0), (80.0 - w, 700.0)])],
+        "o" => vec![round(100.0 + w)],
+        "J" => vec![lines(true, &[(50.0, 0.0), (50.0 + w, 40.0), (50.0 + w, 700.0), (50.0, 700.0)])],
+        // Cut at an angle in the bold master only.
+        "N" => vec![lines(true, &[(50.0, 0.0), (50.0 + w, above(0.0, 60.0)), (50.0 + w, 700.0), (50.0, 700.0)])],
+        "L" => vec![lines(true, &[(50.0, 700.0), (50.0 + w, 700.0), (50.0 + w, 0.0), (50.0, 0.0)])],
+        "S" => vec![lines(true, &[(50.0, 0.0), (50.0 + w, 0.0), (225.0 + w, 700.0), (225.0, 700.0)])],
+        // Its serifs are drawn.
+        "T" => vec![lines(
+            true,
+            &[(0.0, 0.0), (100.0 + w, 0.0), (100.0 + w, 40.0), (50.0 + w, 40.0), (50.0 + w, 700.0), (50.0, 700.0), (50.0, 40.0), (0.0, 40.0)],
+        )],
+        // One node more in the bold master.
+        "M" if bold => vec![lines(true, &[(50.0, 0.0), (50.0 + w, 0.0), (50.0 + w, 300.0), (50.0 + w, 700.0), (50.0, 700.0)])],
+        "M" => vec![bar(50.0, w, 0.0, 700.0)],
+        // A node in the middle of the foot.
+        "F" => vec![lines(true, &[(50.0, 0.0), (50.0 + w / 2.0, 0.0), (50.0 + w, 0.0), (50.0 + w, 700.0), (50.0, 700.0)])],
+        "eacute" => vec![Shape::Component(Component::new("n", 0.0, 0.0))],
+        _ => Vec::new(),
+    }
+}
+
+const NAMES: [&str; 26] = [
+    "_corner.serif",
+    "_corner.right",
+    "_corner.other",
+    "_corner.large",
+    "_corner.gone",
+    "_cap.flat",
+    "n",
+    "I",
+    "one",
+    "H",
+    "K",
+    "l",
+    "k",
+    "b",
+    "i",
+    "E",
+    "V",
+    "o",
+    "J",
+    "N",
+    "L",
+    "S",
+    "T",
+    "M",
+    "F",
+    "eacute",
+];
+
+fn session() -> Session {
+    let mut f = Font::new("Places");
+    let first = f.masters[0].clone();
+    let master = |id: &str| Master { id: id.into(), name: id.to_uppercase(), ..first.clone() };
+    f.masters = Arc::new(MASTERS.map(master).to_vec());
+    // The bold ascender stands higher.
+    Arc::make_mut(&mut f.masters)[1].metric_values[0].pos = 826.0;
+    let glyphs: Vec<Arc<Glyph>> = NAMES
+        .iter()
+        .chain(&["space"])
+        .map(|name| {
+            let mut g = Glyph::new(*name);
+            for (id, w) in MASTERS.iter().zip([80.0, 160.0]) {
+                let mut l = Layer::new(*id, 600.0);
+                l.shapes = drawing(name, w);
+                g.layers.push(l);
+            }
+            g.info.locked = *name == "K";
+            Arc::new(g)
+        })
+        .collect();
+    f.glyphs = glyphcraft_model::GlyphTable::from_glyphs(glyphs);
+    if let Shape::Path(path) = &mut f.glyph_mut("H").unwrap().layers[1].shapes[0] {
+        path.info.locked = true;
+    }
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    s
+}
+
+/// The group of a glyph, or why it is not possible, and its places: first node, side, whether mirrored, and state.
+fn told(s: &mut Session, glyph: &str, shape: &str, height: &str, extra: Value) -> (String, Vec<(u64, String, bool, String)>) {
+    let mut p = json!({"shape": shape, "height": height, "glyphs": [glyph]});
+    p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    let r = run(s, "glyph.shapePlaces", p);
+    let g = &r["glyphs"][0];
+    let word = |v: &Value| v.as_str().unwrap().to_string();
+    let places = g["places"].as_array().unwrap().iter().map(|p| {
+        let state = if p["state"] == "no" { word(&p["why"]) } else { word(&p["state"]) };
+        (p["nodes"][0][1].as_u64().unwrap(), word(&p["side"]), p["mirrored"].as_bool().unwrap(), state)
+    });
+    (word(g.get("why").unwrap_or(&g["group"])), places.collect())
+}
+
+/// A serif at the feet and heads of each letter, and in each other case the reason.
+#[test]
+fn every_letter_has_the_places_it_should() {
+    let mut s = session();
+    let free = |node: u64, side: &str| (node, side.to_string(), side == "right", "free".to_string());
+    // At a head the left corner is the mirrored one.
+    let head = |node: u64, side: &str| (node, side.to_string(), side == "left", "free".to_string());
+    let no = |node: u64, side: &str, why: &str| (node, side.to_string(), side == "right", why.to_string());
+    let feet = || vec![free(0, "left"), free(1, "right")];
+    let cases = [
+        ("n", "baseline", "included", vec![free(0, "left"), free(1, "right"), free(4, "left"), free(5, "right")]),
+        // The bar goes on from each outer corner, as at the head of `E`.
+        ("n", "xHeight", "included", vec![head(7, "left"), head(6, "right")]),
+        ("I", "baseline", "included", feet()),
+        ("I", "capHeight", "included", vec![head(3, "left"), head(2, "right")]),
+        ("one", "baseline", "otherGlyphs", feet()),
+        ("l", "ascender", "included", vec![head(3, "left"), head(2, "right")]),
+        ("k", "ascender", "included", vec![head(3, "left"), head(2, "right")]),
+        ("b", "ascender", "nothing", vec![]),
+        ("i", "xHeight", "included", vec![head(3, "left"), head(2, "right")]),
+        ("E", "baseline", "included", vec![free(0, "left")]),
+        ("V", "baseline", "joined", vec![]),
+        ("o", "baseline", "round", vec![]),
+        ("J", "baseline", "slanted", vec![]),
+        ("N", "baseline", "slanted", vec![no(0, "left", "slanted"), no(1, "right", "slanted")]),
+        ("L", "baseline", "direction", vec![]),
+        ("S", "baseline", "included", feet()),
+        ("T", "baseline", "ownDrawing", vec![no(0, "left", "ownDrawing"), no(1, "right", "ownDrawing")]),
+        ("H", "baseline", "lockedPath", vec![no(0, "left", "lockedPath"), no(1, "right", "lockedPath")]),
+        ("K", "baseline", "locked", vec![]),
+        ("eacute", "baseline", "parts", vec![]),
+        ("space", "baseline", "empty", vec![]),
+        ("_corner.serif", "baseline", "itself", vec![]),
+        ("I", "descender", "nothing", vec![]),
+    ];
+    for (glyph, height, group, places) in cases {
+        assert_eq!(told(&mut s, glyph, "_corner.serif", height, json!({})), (group.to_string(), places), "{glyph} {height}");
+    }
+    // The shape drawn for the right foot is mirrored on the other side.
+    let turned = told(&mut s, "I", "_corner.right", "baseline", json!({})).1;
+    assert_eq!(turned.iter().map(|p| p.2).collect::<Vec<_>>(), [true, false]);
+    // One side only.
+    assert_eq!(told(&mut s, "I", "_corner.serif", "baseline", json!({"side": "right"})).1, [free(1, "right")]);
+    assert_eq!(told(&mut s, "E", "_corner.serif", "baseline", json!({"side": "right"})), ("side".to_string(), vec![]));
+    // On both corners it is too large for the light stem, on one it fits.
+    assert_eq!(told(&mut s, "I", "_corner.large", "baseline", json!({})).0, "short");
+    assert_eq!(told(&mut s, "I", "_corner.large", "baseline", json!({"side": "left"})).0, "included");
+    assert_eq!(told(&mut s, "I", "_corner.gone", "baseline", json!({})).0, "noShape");
+    // A cap takes a whole end with nothing in between.
+    assert_eq!(told(&mut s, "I", "_cap.flat", "baseline", json!({})), ("included".into(), vec![(0, "both".into(), false, "free".into())]));
+    assert_eq!(told(&mut s, "I", "_cap.flat", "capHeight", json!({})), ("included".into(), vec![(2, "both".into(), false, "free".into())]));
+    assert_eq!(told(&mut s, "E", "_cap.flat", "baseline", json!({})).0, "side");
+    assert_eq!(told(&mut s, "F", "_cap.flat", "baseline", json!({})).0, "between");
+}
+
+/// The layer that is the cause is named, one drawn otherwise is left out, and what follows its parts is not listed.
+#[test]
+fn the_reply_says_which_layers_and_glyphs_take_part() {
+    let mut s = session();
+    let r = run(&mut s, "glyph.shapePlaces", json!({"shape": "_corner.serif", "height": "baseline"}));
+    let names: Vec<&str> = r["glyphs"].as_array().unwrap().iter().map(|g| g["glyph"].as_str().unwrap()).collect();
+    assert_eq!(names, NAMES.into_iter().filter(|n| !n.starts_with('_') && *n != "eacute").collect::<Vec<_>>());
+    assert_eq!(r["stopped"], Value::Null);
+    let of = |name: &str| r["glyphs"].as_array().unwrap().iter().find(|g| g["glyph"] == name).unwrap().clone();
+    assert_eq!(of("N")["places"][0]["layer"], "bold");
+    assert_eq!(of("M")["skipped"][0]["layer"], "bold");
+    assert_eq!(of("M")["skipped"][0]["why"], "shapes");
+    assert_eq!(of("M")["group"], "included");
+    // Each master at its own place.
+    let right = &of("n")["places"][3];
+    assert_eq!(right["layers"], json!([{"layer": "light", "at": [[480.0, 0.0]]}, {"layer": "bold", "at": [[560.0, 0.0]]}]));
+    assert_eq!((of("n")["add"].clone(), of("T")["add"].clone()), (json!(4), json!(0)));
+    // Only the master that is named.
+    assert_eq!(told(&mut s, "N", "_corner.serif", "baseline", json!({"layer": "light"})).0, "included");
+    assert_eq!(told(&mut s, "N", "_corner.serif", "baseline", json!({"layer": "bold"})).0, "slanted");
+    // The kind goes by the source.
+    assert_eq!(told(&mut s, "one", "_corner.serif", "baseline", json!({"source": "one"})).0, "included");
+    assert_eq!(told(&mut s, "I", "_corner.serif", "baseline", json!({"source": "n"})).0, "otherGlyphs");
+}
+
+fn layer<'s>(s: &'s Session, glyph: &str, master: &str) -> &'s Layer {
+    s.font().unwrap().glyph(glyph).unwrap().layer(master).unwrap()
+}
+
+fn corners(s: &Session, glyph: &str, master: &str) -> Vec<CornerHint> {
+    layer(s, glyph, master).info.hints.iter().map(|h| corner_hint(h).unwrap().unwrap()).collect()
+}
+
+/// The nodes of the first path with everything fitted.
+fn fitted(s: &Session, glyph: &str, master: &str) -> Vec<(f64, f64)> {
+    let fit = fit_layer(s.font().unwrap(), layer(s, glyph, master)).unwrap().unwrap();
+    assert!(fit.failed.is_empty(), "{glyph} {master}: {:?}", fit.failed);
+    let Shape::Path(path) = &fit.shapes[0] else { panic!("no path") };
+    path.nodes.iter().map(|n| (n.x, n.y)).collect()
+}
+
+fn steps(s: &Session) -> usize {
+    s.doc().unwrap().history.undo.len()
+}
+
+/// Every foot stands on the line with its serif outward, at the size the shape has in each master, also under a leaning
+/// stem; one undo step takes all of it back, and a saved font keeps it.
+#[test]
+fn a_serif_is_hung_on_every_foot_in_every_master() {
+    for shape in ["_corner.serif", "_corner.right"] {
+        let mut s = session();
+        let (before, was) = (snapshot(&s)["fonts"].clone(), steps(&s));
+        let p = json!({"shape": shape, "height": "baseline", "glyphs": ["n", "S", "E", "one", "T", "V", "K", "M"]});
+        let r = run(&mut s, "glyph.addShape", p.clone());
+        assert_eq!(r["glyphs"], json!(["n", "S", "E", "one", "M"]), "{shape}: {r}");
+        assert_eq!((r["places"].clone(), r["replaced"].clone()), (json!(11), json!(0)));
+        let skipped: Vec<(&str, &str)> =
+            r["skipped"].as_array().unwrap().iter().map(|e| (e["glyph"].as_str().unwrap(), e["why"].as_str().unwrap())).collect();
+        assert_eq!(skipped, [("T", "ownDrawing"), ("V", "joined"), ("K", "locked"), ("M", "shapes")]);
+        assert_eq!(steps(&s), was + 1);
+
+        for (master, w, reach, high) in [("light", 80.0, 40.0, 60.0), ("bold", 160.0, 60.0, 80.0)] {
+            let nodes = fitted(&s, "n", master);
+            for foot in [50.0, 400.0] {
+                for at in
+                    [(foot - reach, 0.0), (foot - reach, high), (foot, high), (foot + w, high), (foot + w + reach, high), (foot + w + reach, 0.0)]
+                {
+                    assert!(nodes.contains(&at), "{shape}, {master}: no {at:?} in {nodes:?}");
+                }
+            }
+            assert!(nodes.iter().all(|n| n.1 >= 0.0), "{shape}, {master}: {nodes:?}");
+            let nodes = fitted(&s, "S", master);
+            for at in [(50.0 - reach, 0.0), (50.0 - reach, high), (50.0 + w + reach, 0.0), (50.0 + w + reach, high)] {
+                assert!(nodes.contains(&at), "{shape} under a leaning stem, {master}: no {at:?} in {nodes:?}");
+            }
+        }
+        assert_eq!(layer(&s, "M", "bold").info.hints.len(), 0);
+
+        // A second run finds nothing to do.
+        let again = run(&mut s, "glyph.addShape", json!({"shape": shape, "height": "baseline", "glyphs": ["n"]}));
+        assert_eq!((again["glyphs"].clone(), again["skipped"][0]["why"].clone()), (json!([]), json!("has")));
+        assert_eq!(steps(&s), was + 1);
+
+        let after = snapshot(&s)["fonts"].clone();
+        let path = temp_dir("shape-places").join(format!("{shape}.glyphs")).to_string_lossy().into_owned();
+        run(&mut s, "file.saveAs", json!({"path": path}));
+        let mut opened = Session::new();
+        run(&mut opened, "file.open", json!({"path": path}));
+        for glyph in ["n", "S", "E"] {
+            for master in MASTERS {
+                assert_eq!(fitted(&opened, glyph, master), fitted(&s, glyph, master), "{glyph} {master}");
+            }
+        }
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(snapshot(&s)["fonts"], before);
+        run(&mut s, "edit.redo", json!({}));
+        assert_eq!(snapshot(&s)["fonts"], after);
+    }
+}
+
+/// The left head is a right foot upside down.
+#[test]
+fn a_serif_at_the_head_points_down_and_outward() {
+    let mut s = session();
+    run(&mut s, "glyph.addShape", json!({"shape": "_corner.serif", "height": "capHeight", "glyphs": ["I"]}));
+    let nodes = fitted(&s, "I", "light");
+    for at in [(10.0, 700.0), (10.0, 640.0), (50.0, 640.0), (130.0, 640.0), (170.0, 640.0), (170.0, 700.0)] {
+        assert!(nodes.contains(&at), "no {at:?} in {nodes:?}");
+    }
+}
+
+/// Another shape gives way only where that is asked for; one that hangs in one master only comes to the others.
+#[test]
+fn another_shape_gives_way_when_asked() {
+    let mut s = session();
+    for glyph in ["I", "one"] {
+        run(&mut s, "cornerComponent.add", json!({"glyph": glyph, "layer": "light", "points": [[0, 0]], "corner": "_corner.other"}));
+    }
+    run(&mut s, "cornerComponent.add", json!({"glyph": "I", "layer": "bold", "points": [[0, 1]], "corner": "_corner.serif", "mirrored": "auto"}));
+    let kept = corners(&s, "I", "bold")[0].clone();
+    let states: Vec<String> = told(&mut s, "I", "_corner.serif", "baseline", json!({})).1.into_iter().map(|p| p.3).collect();
+    assert_eq!(states, ["otherShape", "free"]);
+
+    let names = |s: &Session, glyph: &str, master: &str| corners(s, glyph, master).into_iter().map(|c| c.name).collect::<Vec<_>>();
+    let p = |replace: Value| json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["I", "one"], "replace": replace});
+    let r = run(&mut s, "glyph.addShape", p(json!(false)));
+    assert_eq!((r["places"].clone(), r["replaced"].clone()), (json!(2), json!(0)));
+    assert_eq!(names(&s, "I", "light"), ["_corner.other", "_corner.serif"]);
+    assert_eq!(corners(&s, "I", "bold"), [kept], "the one that hung there is not touched");
+    run(&mut s, "edit.undo", json!({}));
+
+    let r = run(&mut s, "glyph.addShape", p(json!(["one"])));
+    assert_eq!((r["places"].clone(), r["replaced"].clone()), (json!(3), json!(1)));
+    assert_eq!(names(&s, "I", "light"), ["_corner.other", "_corner.serif"]);
+    assert_eq!(names(&s, "one", "light"), ["_corner.serif", "_corner.serif"]);
+    assert_eq!(names(&s, "one", "bold"), ["_corner.serif", "_corner.serif"]);
+
+    // A cap takes both corners, and gives them back.
+    run(&mut s, "glyph.addShape", json!({"shape": "_cap.flat", "height": "baseline", "glyphs": ["one"], "replace": true}));
+    for master in MASTERS {
+        let hints = &layer(&s, "one", master).info.hints;
+        assert_eq!(hints.len(), 1, "{master}");
+        let cap = cap_hint(&hints[0]).unwrap().unwrap();
+        assert!(cap.fit && cap.alignment == CornerAlignment::Both, "{cap:?}");
+        let nodes = fitted(&s, "one", master);
+        assert!(nodes.iter().any(|n| n.0 < 50.0) && nodes.iter().any(|n| n.1 < 0.0), "{master}: {nodes:?}");
+    }
+    run(&mut s, "glyph.addShape", p(json!(true)));
+    assert_eq!(names(&s, "one", "bold"), ["_corner.serif", "_corner.serif"]);
+}
+
+/// The size comes from the source, from each master its own, and without the sign that mirrors it there.
+#[test]
+fn the_shape_has_the_size_it_has_in_the_source() {
+    let mut s = session();
+    for (master, scale) in [("light", 50), ("bold", 75)] {
+        run(&mut s, "cornerComponent.add", json!({"glyph": "I", "layer": master, "points": [[0, 1]], "corner": "_corner.serif", "mirrored": "auto"}));
+        run(&mut s, "cornerComponent.setScale", json!({"glyph": "I", "layer": master, "corners": [0], "scaleX": -scale, "scaleY": scale + 10}));
+    }
+    run(&mut s, "glyph.addShape", json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["E", "l"], "source": "I"}));
+    let scales = |glyph: &str, master: &str| corners(&s, glyph, master).iter().map(|c| (c.scale.x, c.scale.y)).collect::<Vec<_>>();
+    assert_eq!(scales("l", "light"), [(0.5, 0.6), (-0.5, 0.6)]);
+    assert_eq!(scales("l", "bold"), [(0.75, 0.85), (-0.75, 0.85)]);
+    assert_eq!(scales("E", "bold"), [(0.75, 0.85)]);
+}
+
+/// A corner shape added by hand is mirrored where it has to be, or as one says.
+#[test]
+fn a_corner_added_to_a_node_can_mirror_itself() {
+    let mut s = session();
+    // Feet, then heads; the shape drawn for the right foot is mirrored on the others.
+    let cases =
+        [(0, false, CornerAlignment::Left), (1, true, CornerAlignment::Right), (2, false, CornerAlignment::Left), (3, true, CornerAlignment::Right)];
+    for (node, mirrored, alignment) in cases {
+        for (shape, turned) in [("_corner.serif", mirrored), ("_corner.right", !mirrored)] {
+            let p = json!({"glyph": "I", "layer": "light", "points": [[0, node]], "corner": shape, "mirrored": "auto", "matchLayers": true});
+            run(&mut s, "cornerComponent.add", p);
+            for master in MASTERS {
+                let c = corners(&s, "I", master)[0].clone();
+                assert_eq!((c.scale.x < 0.0, c.scale.y, c.alignment), (turned, 1.0, alignment), "{shape} on node {node}, {master}");
+            }
+            run(&mut s, "edit.undo", json!({}));
+        }
+    }
+    for (value, scale) in [(json!(true), -1.0), (json!(false), 1.0), (Value::Null, 1.0)] {
+        run(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 1]], "corner": "_corner.serif", "mirrored": value}));
+        assert_eq!(corners(&s, "I", "light")[0].scale.x, scale, "{value}");
+    }
+    let e = run_err(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 1]], "corner": "_corner.serif", "mirrored": "yes"}));
+    assert!(e.contains("mirrored"), "{e}");
+}
+
+/// What is refused changes nothing, and so does a run that is cancelled.
+#[test]
+fn refusals_and_a_cancel_change_nothing() {
+    let mut s = session();
+    let cases = [
+        (json!({"shape": "I", "height": "baseline", "glyphs": ["n"]}), "neither"),
+        (json!({"shape": "_corner.none", "height": "baseline", "glyphs": ["n"]}), "no glyph"),
+        (json!({"shape": "_corner.serif", "height": "top", "glyphs": ["n"]}), "`height`"),
+        (json!({"shape": "_corner.serif", "height": "baseline", "side": "up", "glyphs": ["n"]}), "`side`"),
+        (json!({"shape": "_cap.flat", "height": "baseline", "side": "left", "glyphs": ["n"]}), "`side`"),
+        (json!({"shape": "_corner.serif", "height": "baseline", "glyphs": []}), "`glyphs`"),
+        (json!({"shape": "_corner.serif", "height": "baseline"}), "`glyphs`"),
+        (json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["n"], "layer": "thin"}), "`layer`"),
+        (json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["n"], "source": "zz"}), "`source`"),
+        (json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["n"], "replace": ["I"]}), "`replace`"),
+        (json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["n"], "replace": 3}), "`replace`"),
+    ];
+    for (p, wanted) in cases {
+        let e = run_err(&mut s, "glyph.addShape", p.clone());
+        assert!(e.contains(wanted), "{p}: {e}");
+    }
+    let before = snapshot(&s);
+    let token = work::Token::new();
+    assert!(token.cancel());
+    let p = json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["n", "I"]});
+    let r = work::with(token, None, || s.execute("glyph.addShape", &p));
+    assert!(matches!(r, Err(EngineError::Cancelled)), "{r:?}");
+    assert_eq!(snapshot(&s), before);
+}
