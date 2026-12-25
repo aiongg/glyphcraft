@@ -883,6 +883,24 @@ mod tests {
         Some(pairs.iter().map(|(l, r)| (l.to_string(), r.to_string())).collect())
     }
 
+    /// A request that names pairs replaces the open dialog; a bare one keeps what was set in it.
+    #[test]
+    fn a_request_for_pairs_replaces_the_open_dialog() {
+        let mut app = app();
+        let mut host = DialogHost::new();
+        let mut ask = |app: &mut GlyphCraftApp, pairs: &[(&str, &str)], set: Option<Source>| {
+            app.view.kerning.batch = Some(Batch::Distance);
+            app.view.kerning.batch_given = Given { pairs: named(pairs).unwrap(), ..Given::default() };
+            run(&mut host, app);
+            let dialog = host.get_mut::<BatchDialog>().unwrap();
+            dialog.settings.source = set.unwrap_or(dialog.settings.source);
+            dialog.settings.source
+        };
+        ask(&mut app, &[], Some(Source::Typed));
+        assert!(ask(&mut app, &[], None) == Source::Typed);
+        assert!(ask(&mut app, &[("T", "o")], None) == Source::Chosen);
+    }
+
     /// Each source gives the pairs it names.
     #[test]
     fn each_source_gives_its_pairs() {
