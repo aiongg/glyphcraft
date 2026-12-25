@@ -44,6 +44,11 @@ impl Reader {
         Reader(scope.roots.clone())
     }
 
+    /// The scope this reader works in, for work that is done for them once somebody else acts.
+    pub fn scope(&self) -> Scope {
+        if self.is_free() { Scope::PERSON } else { Scope::request(self.0.clone()) }
+    }
+
     /// Whether nothing confines this reader.
     pub fn is_free(&self) -> bool {
         self.0.is_none()
