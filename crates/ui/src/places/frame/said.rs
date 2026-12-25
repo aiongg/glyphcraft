@@ -11,7 +11,7 @@
 //! changed (`shell::disk_watch`) stands above it.
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Event, Id, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;
 
@@ -88,9 +88,11 @@ impl Places {
         self.said = None;
     }
 
-    /// The words that stand in the window now.
-    pub(super) fn said_words(&self, app: &GlyphCraftApp) -> Option<&str> {
-        self.said.as_ref().filter(|said| stands(said, app) == Stands::Here).map(|said| said.words.as_str())
+    /// The words that stand in the window now, in English where they are a row of the catalogs or a message.
+    pub(super) fn said_words(&self, app: &GlyphCraftApp) -> Option<String> {
+        let said = self.said.as_ref().filter(|said| stands(said, app) == Stands::Here)?;
+        let english = if said.status.is_none() { app.tongue.english_of(&said.words).into_iter().next() } else { None };
+        Some(english.unwrap_or_else(|| said.words.clone()))
     }
 }
 
@@ -130,6 +132,9 @@ impl Said {
     /// The words in the language of the window.
     fn drawn(&self, app: &GlyphCraftApp) -> String {
         let t = &app.tongue;
+        if self.goes == Goes::WithSave {
+            return t.words::<FrameWords>().saving.as_str().to_string();
+        }
         match &self.status {
             Some(_) if t.is_english() => self.words.clone(),
             Some(status) => match app.told.as_ref().filter(|told| told.is(status, t)) {
@@ -183,7 +188,7 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
     let foot = row.map_or(line, |row| row.top()) - gap::L;
     let saves = places.said.as_ref().is_some_and(|said| said.goes == Goes::WithSave);
     if app.held.waits() && !saves {
-        let words = Env::of(ui).words::<FrameWords>().saving.as_str().to_string();
+        let words = FrameWords::english().saving.as_str().to_string();
         places.said = Some(Said { goes: Goes::WithSave, ..Said::passing(words, 0.0) });
     } else if (saves && !app.held.waits()) || places.said.as_ref().is_some_and(|said| said.is_past(step_of(app))) {
         places.said = None;

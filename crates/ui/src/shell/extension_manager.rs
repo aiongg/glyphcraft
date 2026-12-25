@@ -388,8 +388,11 @@ pub fn find_entry(session: &Session, id: &str) -> Option<(Entry, String)> {
 fn open_link(app: &mut GlyphCraftApp, command: &str, params: &Value) -> Result<(), String> {
     let id = params.get("id").and_then(Value::as_str).ok_or("give the entry's `id`")?;
     let (entry, _) = find_entry(&app.session, id).ok_or_else(|| format!("no extension index offers {id:?}"))?;
-    let (link, what) = if command == "pluginManager.openWebsite" { (entry.homepage, "website") } else { (entry.funding, "donation page") };
-    let link = link.ok_or_else(|| format!("{id:?} names no {what}"))?;
+    let link = if command == "pluginManager.openWebsite" {
+        entry.homepage.ok_or_else(|| format!("{id:?} names no website"))?
+    } else {
+        entry.funding.ok_or_else(|| format!("{id:?} names no donation page"))?
+    };
     app.opener.open_url(&link)
 }
 

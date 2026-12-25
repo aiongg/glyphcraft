@@ -12,13 +12,17 @@
 //! change at once, but opens the list when the document changed the same things. The dialog itself is
 //! `dialogs::external_changes`.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
+use craft::i18n::fmt;
 use glyphcraft_engine::cmd::external_changes::changed_on_disk;
 use serde_json::{Value, json};
 
 use super::commands::UiCommand;
 use crate::app::GlyphCraftApp;
+use crate::app::notices::{Told, counted};
+use crate::app::tongue::Tongue;
 
 /// The engine command every action runs.
 const REVIEW: &str = "file.reviewExternalChanges";
@@ -26,6 +30,32 @@ const REVIEW: &str = "file.reviewExternalChanges";
 pub const MAX_TEXT_ROWS: usize = 5_000;
 /// Most items one font lists.
 pub const MAX_ITEMS: usize = 10_000;
+
+craft::ui::words! {
+    /// What Take In says after it ran, and the marks of the listed changes.
+    pub struct ExternalChangesNoticeWords {
+        /// `{title}` is the document's.
+        nothing: template "glyphcraftExternalChanges.nothing" = "{title}: the file holds what the font holds";
+        taken: count "glyphcraftExternalChanges.taken" = "{title}: {n} change taken in" | "{title}: {n} changes taken in";
+        /// After `taken` and a comma.
+        locked: count "glyphcraftExternalChanges.lockedStay" = "{n} locked glyph stays as it was" | "{n} locked glyphs stay as they were";
+        /// The changes in the layer (master) `{name}`.
+        layer: template "glyphcraftExternalChanges.layer" = "Layer {name}";
+        /// A changed glyph or part of the font, and in `{marks}` what else is to know about it, with commas.
+        marked: template "glyphcraftExternalChanges.marked" = "{name} ({marks})";
+    }
+}
+
+/// Before the name of a layer in the heading of its changes.
+const LAYER: &str = "Layer ";
+
+/// The heading `title` of the list ([`Line::Header`]) in the language of `t`. The name of a layer stays.
+pub fn heading_drawn(t: &Tongue, title: &str) -> String {
+    match title.strip_prefix(LAYER) {
+        Some(name) => t.words::<ExternalChangesNoticeWords>().layer.fill(&[("name", name)]),
+        None => t.name(title).into_owned(),
+    }
+}
 
 pub const COMMAND: UiCommand = UiCommand {
     id: "dialog.externalChanges",
@@ -82,6 +112,20 @@ pub struct Item {
     /// What `accept` names for it.
     pub accept: Value,
     pub glyph: Option<String>,
+}
+
+impl Item {
+    /// `label` in the language of `t`: `A (added, locked)`. The name of a glyph, which has no space in it, stays.
+    pub fn drawn(&self, t: &Tongue) -> String {
+        let (name, marks) = match self.label.split_once(" (") {
+            Some((name, marks)) => (name, marks.strip_suffix(')')),
+            None => (self.label.as_str(), None),
+        };
+        let name = if self.glyph.is_some() { Cow::Borrowed(name) } else { t.name(name) };
+        let Some(marks) = marks else { return name.into_owned() };
+        let marks: Vec<Cow<'_, str>> = marks.split(", ").map(|mark| t.name(mark)).collect();
+        t.words::<ExternalChangesNoticeWords>().marked.fill(&[("name", &name), ("marks", &marks.join(", "))])
+    }
 }
 
 /// Reviews each of `docs` and opens the dialog for those whose files changed something the document does not have.
@@ -182,13 +226,18 @@ fn take_in(app: &mut GlyphCraftApp, doc: u64) -> Result<(), String> {
     let count = |key: &str| reply.get(key).and_then(Value::as_u64).unwrap_or(0);
     let title = reply.get("title").and_then(Value::as_str).unwrap_or_default();
     let locked = reply.get("skipped").and_then(Value::as_array).map_or(0, Vec::len);
-    let changes = |n: u64| if n == 1 { "1 change".to_string() } else { format!("{n} changes") };
-    app.status = match (count("accepted"), locked) {
-        (0, 0) => format!("{title}: the file holds what the font holds"),
-        (n, 0) => format!("{title}: {} taken in", changes(n)),
-        (n, 1) => format!("{title}: {} taken in, 1 locked glyph stays as it was", changes(n)),
-        (n, locked) => format!("{title}: {} taken in, {locked} locked glyphs stay as they were", changes(n)),
-    };
+    let taken = usize::try_from(count("accepted")).unwrap_or(usize::MAX);
+    let told = Told::of(&app.tongue, |t| {
+        let words = t.words::<ExternalChangesNoticeWords>();
+        if taken == 0 && locked == 0 {
+            return Some(words.nothing.fill(&[("title", title)]));
+        }
+        let said = fmt(&counted(t, &words.taken, taken), &[("title", title)]);
+        Some(if locked == 0 { said } else { format!("{said}, {}", counted(t, &words.locked, locked)) })
+    });
+    if let Some(told) = told {
+        app.notify(told);
+    }
     Ok(())
 }
 
@@ -354,7 +403,7 @@ pub fn lines(report: &Value) -> Vec<Line> {
             let (id, layer_change) = (s(l, "layer"), s(l, "change"));
             let label = if layer_change == "changed" { format!("{name}{suffix}") } else { format!("{name} (layer {layer_change}{mark})") };
             add(
-                format!("Layer {}", s(l, "name")),
+                format!("{LAYER}{}", s(l, "name")),
                 Item { key: format!("l:{id}:{name}"), label, accept: json!({ "glyph": name, "layer": id }), glyph: Some(name.clone()) },
             );
         }
