@@ -990,7 +990,7 @@ impl ArtSources {
             self.store.read(file).map_err(|e| e.to_string()).and_then(|bytes| super::image::decode_pixels(&bytes, MAX_PATTERN_PIXELS)).and_then(
                 |d| {
                     (d.image.width > 0 && d.image.height > 0 && d.units_per_pixel.is_finite() && d.units_per_pixel > 0.0)
-                        .then(|| Pattern { image: Arc::new(d.image), unit: d.units_per_pixel })
+                        .then(|| Pattern { image: Arc::new(d.image), unit: d.units_per_pixel, serial: crate::color_drawing::next_serial() })
                         .ok_or_else(|| "the image is empty".to_string())
                 },
             );

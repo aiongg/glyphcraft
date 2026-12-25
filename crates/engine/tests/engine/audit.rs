@@ -505,6 +505,42 @@ fn the_result_cap_leaves_ignored_results_apart_and_survives_min_severity() {
     assert_eq!(doc["summary"]["ignored"], json!(2));
 }
 
+/// The checks and the counts of `audit.results` go by the ignore list as it is now, as a new run would, whatever the call
+/// narrows the results to.
+#[test]
+fn a_check_of_the_kept_run_passes_with_its_last_result_ignored() {
+    const CHECK: &str = "check.outlines.overlap";
+    for include_passed in [false, true] {
+        let mut s = Session::with_document();
+        overlapping_squares(&mut s, "A");
+        overlapping_squares(&mut s, "B");
+        let ask = json!({"checks": [CHECK, "check.outlines.tinyContour"], "includePassed": include_passed});
+        let agree = |s: &mut Session, what: &str, status: &str| {
+            let kept = run(s, "audit.results", json!({}));
+            let narrowed = run(s, "audit.results", json!({"glyphs": ["C"]}));
+            let runs = run(s, "audit.run", ask.clone());
+            assert_eq!((&kept["checks"], &narrowed["checks"]), (&runs["checks"], &runs["checks"]), "{what}, {include_passed}");
+            for count in ["fail", "warn", "info", "passed", "skipped", "ignored"] {
+                assert_eq!(kept["summary"][count], runs["summary"][count], "{what}, {include_passed}: {count}");
+            }
+            let entry = kept["checks"].as_array().unwrap().iter().find(|c| c["id"] == CHECK);
+            let shown = entry.map_or("", |c| c["status"].as_str().unwrap());
+            let wanted = if status == "pass" && !include_passed { "" } else { status };
+            assert_eq!(shown, wanted, "{what}, {include_passed}");
+        };
+        let first = run(&mut s, "audit.run", ask.clone());
+        let found = first["results"].as_array().unwrap().iter().find(|r| r["check"] == CHECK).unwrap();
+        let status = found["severity"].as_str().unwrap().to_string();
+        agree(&mut s, "nothing ignored", &status);
+        run(&mut s, "audit.ignoreIssue", json!({"check": CHECK, "glyph": "A"}));
+        agree(&mut s, "one of two ignored", &status);
+        run(&mut s, "audit.ignoreIssue", json!({"check": CHECK, "glyph": "B"}));
+        agree(&mut s, "both ignored", "pass");
+        run(&mut s, "edit.undo", json!({}));
+        agree(&mut s, "one ignored again", &status);
+    }
+}
+
 #[test]
 fn audit_fix_leaves_results_on_the_ignore_list_alone_unless_named() {
     const CHECK: &str = "check.outlines.overlap";

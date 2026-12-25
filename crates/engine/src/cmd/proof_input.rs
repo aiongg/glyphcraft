@@ -22,9 +22,10 @@ pub(super) struct Env {
 
 impl Env {
     pub(super) fn of(s: &Session) -> Env {
+        s.look_again();
         Env {
             glyph_data: s.user_glyph_data.clone(),
-            assets: s.assets(),
+            assets: s.files_seen(),
             alignment_off: s.settings().get_bool(super::shared::DISABLE_ALIGNMENT_FOR_IMPORTED) == Some(true),
         }
     }

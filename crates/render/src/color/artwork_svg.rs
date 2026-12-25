@@ -512,7 +512,7 @@ mod tests {
     #[test]
     fn a_pattern_image_is_one_tile_shared_by_its_paths() {
         let image = Arc::new(Rgba8 { width: 2, height: 1, pixels: vec![255, 0, 0, 255, 0, 255, 0, 255] });
-        let p = Pattern { image, unit: 10.0 };
+        let p = Pattern { image, unit: 10.0, serial: 0 };
         let items = vec![
             Item::Pattern { outline: square(0.0, 0.0, 50.0, 50.0), pattern: p.clone() },
             Item::Pattern { outline: square(100.0, 0.0, 150.0, 50.0), pattern: p },

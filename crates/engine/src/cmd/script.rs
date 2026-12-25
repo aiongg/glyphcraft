@@ -223,7 +223,8 @@ fn rerun(s: &mut Session, p: Params) -> Result<Value> {
 }
 
 /// The macro `spec` names: one of the Macros folder, a macro file, or the macro itself. Inside a
-/// run, each named macro is read once and kept in the run's [`MacroRun`].
+/// run, each named macro is read once and kept in the run's [`MacroRun`], until it is saved anew or the listing of the
+/// Macros folder changes.
 fn load(s: &mut Session, p: &Params, spec: &Value) -> Result<Loaded> {
     match spec {
         Value::String(name) => {
@@ -280,8 +281,12 @@ pub(super) fn read_file(p: &Params, name: &str, left: Option<&mut usize>) -> Res
         }
     }
     let m = Macro::parse(&bytes).map_err(|e| p.bad(format!("{name}: {e}")))?;
-    let key = std::fs::canonicalize(path).map_or_else(|_| name.to_string(), |c| c.display().to_string());
-    Ok(LoadedMacro { key: format!("file:{key}"), path: name.to_string(), m: Arc::new(m) })
+    Ok(LoadedMacro { key: file_key(path), path: name.to_string(), m: Arc::new(m) })
+}
+
+/// The key of the macro file `path` ([`LoadedMacro::key`]).
+fn file_key(path: &Path) -> String {
+    format!("file:{}", std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()).display())
 }
 
 /// The arguments of a run: `args`, with `glyphs` and `layers` given beside it.
@@ -577,7 +582,10 @@ fn save_in_folder(s: &mut Session, p: &Params, name: &str, m: &Macro, replace: b
     let target = macros_dir(s, p)?.join(&file);
     work::seal()?;
     write_macro(p, &target, m, replace)?;
-    s.extensions_mut().put_macro(file, m.clone());
+    let ext = s.extensions_mut();
+    // A run may have read it by its path, through a link to a file elsewhere too.
+    ext.forget_loaded(&file_key(&target));
+    ext.put_macro(file, m.clone());
     Ok(target)
 }
 
@@ -605,6 +613,13 @@ fn save_action_set(s: &mut Session, value: &Value) -> Result<Value> {
         Some(path) => {
             let target = PathBuf::from(path);
             write_macro(&p, &target, &m, replace)?;
+            let listed = s.extensions().macros_dir.as_ref().and_then(|dir| macros::path_in_folder(dir, &target));
+            let ext = s.extensions_mut();
+            ext.forget_loaded(&file_key(&target));
+            // A file outside the folder that a link in it leads to is listed anew at the next poll only.
+            if let Some(listed) = listed {
+                ext.put_macro(listed, m);
+            }
             target
         }
         None => save_in_folder(s, &p, name, &m, replace)?,

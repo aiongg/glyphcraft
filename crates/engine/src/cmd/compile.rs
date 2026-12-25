@@ -1380,6 +1380,7 @@ fn swap(stages: &mut [Stage]) -> Result<()> {
         }
         return Ok(());
     };
+    glyphcraft_format::written::touched();
     let mut lost = Vec::new();
     for (stage, count) in stages.iter_mut().zip(moved) {
         for (_, target) in stage.staged.drain(..count) {

@@ -261,6 +261,45 @@ fn a_macro_written_by_a_run_that_fails_is_gone_from_the_list() {
     assert!(s.extensions().find_macro("Made").is_none() && !dir.join("Made.fcmacro").exists());
 }
 
+/// A macro that is saved anew while another one runs it is run as it was saved, by its name and by its file, whichever way it
+/// was saved.
+#[test]
+fn a_macro_saved_during_a_run_is_run_as_saved() {
+    let dir = temp_dir("macros-saved-in-a-run");
+    let mut s = Session::with_document();
+    s.extensions_mut().macros_dir = Some(dir.join("Macros"));
+    run(&mut s, "script.openScriptsFolder", json!({}));
+    std::fs::create_dir_all(dir.join("Macros/Tools")).unwrap();
+    let [beside, inside, deeper] = ["Beside", "Macros/Inside", "Macros/Tools/Deeper"].map(|file| dir.join(format!("{file}.fcmacro")));
+    let own = dir.join("Macros/Own.fcmacro");
+    // The name, the file it is saved to (else the Macros folder), and what the run names it by.
+    let cases = [
+        ("Inner", None, json!("Inner")),
+        ("Beside", Some(&beside), json!(beside)),
+        ("Inside", Some(&inside), json!("Inside")),
+        ("Deeper", Some(&deeper), json!("Tools/Deeper")),
+        ("Own", None, json!(own)),
+    ];
+    for (name, path, called) in cases {
+        let save = |glyph: &str| {
+            let steps = json!([{"command": "glyph.newGlyph", "params": {"name": format!("{name}.{glyph}")}}]);
+            let mut params = json!({"name": name, "replace": true, "steps": steps});
+            if let Some(path) = path {
+                params["path"] = json!(path);
+            }
+            params
+        };
+        run(&mut s, "script.saveActionSet", save("one"));
+        let call = json!({"command": "script.run", "params": {"macro": called}});
+        let outer = json!({"steps": [call, {"command": "script.saveActionSet", "params": save("two")}, call]});
+        run(&mut s, "script.run", json!({"macro": outer}));
+        for glyph in ["one", "two"] {
+            assert!(s.font().unwrap().glyph(&format!("{name}.{glyph}")).is_some(), "{name}.{glyph}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn the_macros_folder_is_listed_saved_to_and_run_from() {
     let dir = temp_dir("macros-folder").join("Macros");

@@ -950,11 +950,23 @@ impl ExtensionState {
         removed
     }
 
+    /// After every change of the listing. The next step of a running macro reads the macros of the folder as they are now.
     fn index_titles(&mut self) {
         self.macro_titles.clear();
         for e in self.macros.iter().filter(|e| e.error.is_none()) {
             self.macro_titles.entry(e.title.clone()).or_insert_with(|| e.path.clone());
         }
+        let mut loaded = std::mem::take(&mut self.macro_run.loaded);
+        let now_listed = |name: &str| name.strip_prefix("name:").is_some_and(|name| self.find_macro(name).is_some());
+        let folder = self.macros_dir.as_ref().and_then(|dir| dir.canonicalize().ok());
+        let in_folder = |key: &str| key.strip_prefix("file:").zip(folder.as_ref()).is_some_and(|(file, dir)| Path::new(file).starts_with(dir));
+        loaded.retain(|name, m| !m.key.starts_with("folder:") && !in_folder(&m.key) && !now_listed(name));
+        self.macro_run.loaded = loaded;
+    }
+
+    /// The macro file with the key `key` was written: the next step of a running macro reads it again.
+    pub fn forget_loaded(&mut self, key: &str) {
+        self.macro_run.loaded.retain(|_, m| m.key != key);
     }
 
     /// The macro of the Macros folder that `name` names: its path (`Tools/Tighten.fcmacro`), its
@@ -1291,7 +1303,7 @@ mod module_checks {
     }
 
     /// What the check modules did in one audit run.
-    #[derive(Debug, Default)]
+    #[derive(Clone, Debug, Default)]
     pub struct ModuleRun {
         /// The modules that ran at least once.
         ran: BTreeSet<String>,
@@ -1326,19 +1338,12 @@ mod module_checks {
             }
         }
 
-        /// The result document's `checks` entries for the modules: each module check id with results
+        /// The result document's `checks` entries for the modules that ran: each module check id with results
         /// (`results` and the worst severity as `status`, from `results`, the counts of the listed
         /// results by check id), each module that failed (`check.plugin.<module>`, status `error`,
-        /// with `message`), each source, binary or family module of `checks` that had nothing to
-        /// read (status `skipped`, with `reason`), and, with `include_passed`, each module that ran
-        /// and reported nothing (status `pass`). Returns the entries, the passes, the skips and the
-        /// errors.
-        pub fn entries(
-            &self,
-            checks: &ModuleChecks,
-            results: &HashMap<&str, (usize, AuditSeverity)>,
-            include_passed: bool,
-        ) -> (Vec<Value>, usize, usize, usize) {
+        /// with `message`) and, with `include_passed`, each module that ran and reported nothing
+        /// (status `pass`). Returns the entries, the passes and the errors.
+        pub fn entries(&self, results: &HashMap<&str, (usize, AuditSeverity)>, include_passed: bool) -> (Vec<Value>, usize, usize) {
             let mut out = Vec::new();
             let mut reported: BTreeSet<&str> = BTreeSet::new();
             for (check, module) in &self.modules_of {
@@ -1360,7 +1365,13 @@ mod module_checks {
                     }
                 }
             }
-            let mut skipped = 0;
+            (out, passed, errors)
+        }
+
+        /// The source, binary and family modules of `checks` that had nothing to read, each by its
+        /// `check.plugin.<module>` with the reason.
+        pub fn left_out(&self, checks: &ModuleChecks) -> Vec<(String, &'static str)> {
+            let mut out = Vec::new();
             for m in &checks.modules {
                 let reason = match m.plugin.manifest().scope {
                     Scope::Layer => continue,
@@ -1369,12 +1380,10 @@ mod module_checks {
                     Scope::Family => "a family check needs at least two compiled fonts",
                 };
                 if !self.ran.contains(m.plugin.id()) {
-                    skipped += 1;
-                    let id = format!("{MODULE_CHECK_PREFIX}{}", m.plugin.id());
-                    out.push(json!({"id": id, "status": "skipped", "results": 0, "reason": reason}));
+                    out.push((format!("{MODULE_CHECK_PREFIX}{}", m.plugin.id()), reason));
                 }
             }
-            (out, passed, skipped, errors)
+            out
         }
     }
 }

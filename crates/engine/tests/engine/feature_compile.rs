@@ -494,7 +494,7 @@ fn compiles() -> u64 {
 /// The preview build kept for the active document's revision and `master`.
 fn kept(s: &Session, master: &str) -> Option<Arc<SharedBuild>> {
     let doc = s.doc().unwrap();
-    s.preview_builds().get(doc.id, doc.revision, master)
+    s.preview_builds().get(doc.id, doc.revision, master, s.includes_seen(doc).key)
 }
 
 /// One edit, one run of the feature compiler: `font.features.compile` takes its diagnostics,
@@ -511,7 +511,6 @@ fn one_edit_runs_the_feature_compiler_once() {
     let state = s.feature_state().unwrap();
     let master = state.master.clone();
     let build = kept(&s, &master).unwrap();
-    assert!(build.source_hash.is_some());
     let fonts = build.result.as_ref().unwrap();
     assert!(Arc::ptr_eq(state.preview.as_ref().unwrap(), &fonts.gsub_only), "Edit View shapes with the kept build");
 
@@ -526,7 +525,13 @@ fn one_edit_runs_the_feature_compiler_once() {
         glyphcraft_engine::compile::Options { glyph_data: glyphcraft_engine::compile::DataRef(Some(s.glyph_data().unwrap())), ..Default::default() };
     let made = build_previews(&doc.font, &master, &options).map(Arc::new).map_err(Arc::new);
     let made_preview = made.as_ref().unwrap().gsub_only.clone();
-    s.preview_builds().put(SharedBuild { doc: doc.id, revision: doc.revision, master: master.clone(), source_hash: None, result: made });
+    s.preview_builds().put(SharedBuild {
+        doc: doc.id,
+        revision: doc.revision,
+        master: master.clone(),
+        includes: s.includes_seen(doc).key,
+        result: made,
+    });
     let before = compiles();
     let r = run(&mut s, "font.features.compile", json!({}));
     assert_eq!((r["ok"].clone(), r["cached"].clone()), (json!(true), json!(false)), "{r}");
@@ -915,7 +920,7 @@ fn a_cancelled_check_of_every_target_gives_nothing() {
         assert!(matches!(found, Err(EngineError::Cancelled)), "{found:?}");
         assert!(compile_ahead(&font, id, revision, &master, &cx, None, &builds, true).is_none());
     });
-    assert!(builds.get(id, revision, &master).is_none());
+    assert!(builds.get(id, revision, &master, cx.includes_key).is_none());
     assert!(compile_ahead(&font, id, revision, &master, &cx, None, &builds, true).is_some_and(|c| c.targets.is_some()));
 }
 
@@ -1072,6 +1077,30 @@ fn a_token_or_parameter_that_fails_at_an_instance_names_it() {
     let d = &r["targetDiagnostics"][0];
     assert_eq!((d["entry"].clone(), d["targets"].clone()), (Value::Null, json!(["instance Middle"])), "{r}");
     assert!(d["message"].as_str().unwrap().starts_with("liga: "), "{d}");
+}
+
+/// A glyph that does not export gets its production name from its code point: with one it did not have, the same code is
+/// compiled anew.
+#[test]
+fn a_code_point_of_a_glyph_that_does_not_export_makes_the_last_compile_out_of_date() {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.newGlyph", json!({"name": "strange"}));
+    s.edit("no export", |font| {
+        font.glyph_mut("strange")?.export = false;
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "sub uni0431 by b;\nsub a by b;"}));
+    let before = run(&mut s, "font.features.compile", json!({}));
+    assert_eq!(before["ok"], json!(false), "no glyph has that name yet: {before}");
+    s.edit("code point", |font| {
+        font.glyph_mut("strange")?.unicodes = vec![0x0431];
+        Ok(())
+    })
+    .unwrap();
+    assert!(!s.feature_state().unwrap().is_current(&s, s.doc().unwrap()));
+    let after = run(&mut s, "font.features.compile", json!({}));
+    assert_eq!((&after["ok"], &after["cached"]), (&json!(true), &json!(false)), "{after}");
 }
 
 #[test]

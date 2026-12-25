@@ -512,6 +512,7 @@ fn move_all(staged: &[Staged]) -> Result<()> {
         }
         let moved = if s.folder { swap_folder(s) } else { std::fs::rename(&s.temp, &s.target) };
         if let Err(e) = moved {
+            glyphcraft_format::written::touched();
             discard(staged.get(i..).unwrap_or_default());
             return Err(EngineError::Io(format!("cannot write {}: {e}", s.target.display())));
         }
