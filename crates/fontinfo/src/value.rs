@@ -146,7 +146,7 @@ fn list_lines<'a>(spec: &ParamSpec, value: &'a Value) -> Result<Vec<&'a str>, Va
 }
 
 /// A number of a Name Table Entry: decimal, octal with a leading 0, or hexadecimal with `0x`.
-fn entry_number(token: &str) -> Option<u16> {
+pub(crate) fn entry_number(token: &str) -> Option<u16> {
     if let Some(hex) = token.strip_prefix("0x").or_else(|| token.strip_prefix("0X")) {
         u16::from_str_radix(hex, 16).ok()
     } else if token.len() > 1
