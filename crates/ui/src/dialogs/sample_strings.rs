@@ -20,9 +20,12 @@ use std::borrow::Cow;
 
 use craft::behavior::{ColumnKey, ColumnWidth, Selection, SelectionChange, keyed};
 use craft::ui::buttons::ToggleButton;
-use craft::ui::contract::{Bind, CollectionEvent, ColumnSpec, LeadSource, Props as _, SelectMode, Show as _, ShowCollection as _, Sizing};
+use craft::ui::contract::{
+    Bind, CollectionEvent, ColumnSpec, FieldLayout, LeadSource, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
+};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::display::{Shade, Text};
+use craft::ui::form::Field;
 use craft::ui::list::ListRow;
 use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::runtime::commands::CommandRef;
@@ -84,6 +87,7 @@ struct Held {
     at: usize,
     count: usize,
     field: Option<egui::Id>,
+    name_field: Option<egui::Id>,
 }
 
 impl Held {
@@ -91,11 +95,11 @@ impl Held {
         egui::Id::unique("settings.strings.held")
     }
 
-    /// Where the held group stands now: at its place, also when another writer changed its strings there, else where it
-    /// moved to.
+    /// Where the held group stands now: at its place, also when another writer changed its strings or its name there,
+    /// else where it moved to.
     fn place(&self, groups: &[Group]) -> Option<usize> {
         let held = self.group.as_ref()?;
-        let there = |g: &Group| g == held || (groups.len() == self.count && g.name == held.name);
+        let there = |g: &Group| g == held || (groups.len() == self.count && (g.name == held.name || g.strings == held.strings));
         if groups.get(self.at).is_some_and(there) {
             return Some(self.at);
         }
@@ -104,11 +108,21 @@ impl Held {
 }
 
 /// The field with the strings of one group, one per line, at least `least` lines high. It shows the group at `selected`;
-/// while one types in it, it stays with its group, wherever a change of the list takes that one. Gives the place of the
-/// group it shows.
-pub(super) fn strings_field(ui: &mut Ui, groups: &[Group], selected: usize, label: Label, least: usize, sent: &mut Vec<Msg>) -> Option<usize> {
+/// while one types in it, it stays with its group, wherever a change of the list takes that one. With `captions` (the
+/// name's and the strings'), as the window with places has it, a field with the group's name stands above, each field
+/// has its caption above it, and the second caption is what the strings' field is called, instead of `label`. Gives the
+/// place of the group it shows.
+pub(super) fn strings_field(
+    ui: &mut Ui,
+    groups: &[Group],
+    selected: usize,
+    label: Label,
+    least: usize,
+    captions: Option<[Label; 2]>,
+    sent: &mut Vec<Msg>,
+) -> Option<usize> {
     let mut held: Held = ui.ctx().data(|data| data.get_temp(Held::memo())).unwrap_or_default();
-    let typing = held.field.is_some_and(|id| ui.memory(|m| m.has_focus(id)) || focus::has(ui.ctx(), id));
+    let typing = [held.field, held.name_field].into_iter().flatten().any(|id| ui.memory(|m| m.has_focus(id)) || focus::has(ui.ctx(), id));
     let place = held.place(groups);
     let followed = place.filter(|_| typing);
     let shown = followed.unwrap_or(selected.min(groups.len().saturating_sub(1)));
@@ -120,16 +134,46 @@ pub(super) fn strings_field(ui: &mut Ui, groups: &[Group], selected: usize, labe
     held.at = shown;
     held.count = groups.len();
     held.field = None;
+    held.name_field = None;
     if followed.is_some_and(|at| at != selected) {
         sent.push(Msg::Shell(CommandRef::with_params("app.settings", json!({ "group": shown }))));
     }
     if let Some(group) = group {
-        let field = TextField::new(label, Bind::given(group.strings.join("\n"))).lines(group.strings.len().clamp(least, 16));
-        let out = field.id_salt("settings.strings").edit_target(held.serial).sizing(Sizing::FillWidth).show(ui);
-        held.field = Some(out.response.id);
-        if let Some(typed) = out.events.committed() {
-            let strings: Vec<&str> = typed.lines().filter(|l| !l.is_empty()).collect();
-            sent.push(Msg::Shell(CommandRef::with_params("settings.setSampleStrings", json!({ "group": shown, "strings": strings }))));
+        let serial = held.serial;
+        if let Some([name, _]) = &captions {
+            let mut out = None;
+            Field::new(name.clone()).layout(FieldLayout::Above).show(ui, |ui, _| {
+                let field = TextField::new(name.clone(), Bind::given(group.name.clone())).limit(MAX_NAME_CHARS);
+                out = Some(field.id_salt("settings.strings.name").edit_target(serial).sizing(Sizing::FillWidth).show(ui));
+            });
+            if let Some(out) = out {
+                held.name_field = Some(out.response.id);
+                if let Some(typed) = out.events.committed().map(|typed| typed.trim())
+                    && !typed.is_empty()
+                    && typed != group.name
+                {
+                    sent.push(Msg::Shell(CommandRef::with_params("settings.renameSampleStringGroup", json!({ "group": shown, "name": typed }))));
+                }
+            }
+        }
+        let strings = |ui: &mut Ui, label: Label| {
+            let field = TextField::new(label, Bind::given(group.strings.join("\n"))).lines(group.strings.len().clamp(least, 16));
+            field.id_salt("settings.strings").edit_target(serial).sizing(Sizing::FillWidth).show(ui)
+        };
+        let out = match captions {
+            Some([_, caption]) => {
+                let mut out = None;
+                Field::new(caption.clone()).layout(FieldLayout::Above).show(ui, |ui, _| out = Some(strings(ui, caption.clone())));
+                out
+            }
+            None => Some(strings(ui, label)),
+        };
+        if let Some(out) = out {
+            held.field = Some(out.response.id);
+            if let Some(typed) = out.events.committed() {
+                let strings: Vec<&str> = typed.lines().filter(|l| !l.is_empty()).collect();
+                sent.push(Msg::Shell(CommandRef::with_params("settings.setSampleStrings", json!({ "group": shown, "strings": strings }))));
+            }
         }
     }
     ui.ctx().data_mut(|data| data.insert_temp(Held::memo(), held));

@@ -574,9 +574,17 @@ fn the_signs_under_a_list_add_to_it_and_bring_it_back() {
     assert_eq!(groups(&t), before);
 }
 
+/// Presses the field under the caption `name`: of what is called so in the section, the lowest.
+fn press_field(t: &mut TestApp, name: &str) {
+    let area = page_area(t);
+    let at = controls(t, name, area).into_iter().max_by(|a, b| a.y.total_cmp(&b.y)).expect("the field");
+    t.ok("ui.click", json!({"x": at.x, "y": at.y}));
+    t.frames(4);
+}
+
 /// Types `text` over the strings of the shown group and keeps the keyboard in the field.
 fn retype(t: &mut TestApp, text: &str) {
-    press(t, "Sample strings, one per line");
+    press_field(t, "One text per line");
     key(t, "a", json!({"cmd": true}));
     t.ok("ui.text", json!({"text": text}));
     t.frames(4);
@@ -596,13 +604,28 @@ fn typed_strings_stay_with_their_group_when_the_group_above_goes() {
 }
 
 #[test]
+fn a_group_of_sample_texts_is_renamed_above_its_strings() {
+    let mut t = opened(Page::SampleTexts);
+    settings(&mut t, json!({"group": 1}));
+    let before = Model::of(&t.app).groups;
+    press_field(&mut t, "Name");
+    key(&mut t, "a", json!({"cmd": true}));
+    t.ok("ui.text", json!({"text": " Mine "}));
+    t.frames(4);
+    press(&mut t, "Find setting");
+    let now = Model::of(&t.app).groups;
+    assert_eq!((now[1].name.as_str(), &now[1].strings), ("Mine", &before[1].strings));
+    assert_eq!((&now[0], &now[2], Model::of(&t.app).group), (&before[0], &before[2], 1));
+}
+
+#[test]
 fn undo_after_a_group_is_removed_leaves_its_neighbor_alone() {
     let mut t = opened(Page::SampleTexts);
     settings(&mut t, json!({"group": 1}));
     let before = Model::of(&t.app).groups;
     retype(&mut t, "HOH");
     press(&mut t, "Remove Group");
-    press(&mut t, "Sample strings, one per line");
+    press_field(&mut t, "One text per line");
     key(&mut t, "z", json!({"cmd": true}));
     press(&mut t, "Find setting");
     assert_eq!(Model::of(&t.app).groups[1], before[2]);
