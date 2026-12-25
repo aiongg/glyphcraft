@@ -176,7 +176,7 @@ default values are left out, so read every key as optional.
 | node | `x`, `y`, `type` (`line`, `curve`, `qcurve`, `offcurve`); `smooth`, `locked`, `name` and others when set. Off-curve nodes come before the on-curve node that ends their segment; in a closed path the first segment wraps around from the last nodes |
 | component | `glyph`; `transform`, either `{"decomposed": {"pos", "scale", "angle", "slant"}}` (angle and slant in degrees) or `{"matrix": [xx, yx, xy, yy, dx, dy]}`, and left out when it is the identity; `info` |
 | anchor | `name`, `x`, `y`; `info` |
-| layer | `id`, `master`, `width`, `shapes`, `anchors`; `info` holds the layer's name, guides, hints, background and other data |
+| layer | `id`, `master`, `width`, `shapes`, `anchors`; `info` holds the layer's name, guides, hints, background and other data. The place of an intermediate layer (`info.attrs.coordinates`) and the ranges of an alternate one (`info.attrs.axis_rules`) are lists in the order of the font's axes |
 
 Locked and hidden paths are passed to filters like the others, and a filter may change them. A
 locked glyph is never passed to a module: given as `glyph` it is refused before any module runs,
