@@ -411,7 +411,7 @@ impl Glyphs {
                 done.from = panel::segments(ui, rect, Some(Source::Font), &segments);
                 let rect = panel::row(ui, own.font.as_str());
                 done.pick = List::new(own.font.as_str(), now.as_ref(), &choices).show(ui, rect);
-                done.kind = kinds(ui, offer, &coming, &words, &kind_words);
+                done.kind = kinds(ui, offer, (&*coming, without), &words, &kind_words);
                 done.glyph = preview(ui, offer, (&*coming, without), &master, (ink, &mut *drawn), (&*own, nothing));
                 counts(ui, &built, &empty);
                 if !notes.is_empty() {
@@ -482,8 +482,15 @@ impl Giving {
 }
 
 /// The kinds of glyphs the font lacks, each with how many. A dash stands before one of which some do not come. Gives the
-/// place of the one pressed, and whether its glyphs are to be left out.
-fn kinds(ui: &mut Ui, offer: Option<&Offer>, coming: &Coming, words: &AddWords, called: &LetterWords) -> Option<(usize, bool)> {
+/// place of the one pressed, and whether its glyphs are to be left out: they are taken in again when one of them is `without`,
+/// also where all of them come because others need them.
+fn kinds(
+    ui: &mut Ui,
+    offer: Option<&Offer>,
+    (coming, without): (&Coming, &HashSet<Arc<str>>),
+    words: &AddWords,
+    called: &LetterWords,
+) -> Option<(usize, bool)> {
     let mut pressed = None;
     let t = Tongue::of(ui);
     let high = ROWS * part::row();
@@ -502,7 +509,7 @@ fn kinds(ui: &mut Ui, offer: Option<&Offer>, coming: &Coming, words: &AddWords, 
             let quiet = fill(words.lacks.as_str(), "count", &t.count(glyphs.len()));
             let (_, turn) = Row::new(("add", called.kind(*kind)), called.kind(*kind)).plain().check(on).quiet(&quiet).show(ui);
             if matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open | RowTurn::Check(_))) {
-                pressed = Some((nth, on == Some(true)));
+                pressed = Some((nth, on == Some(true) && !glyphs.iter().any(|glyph| without.contains(&glyph.name))));
             }
         });
     });
