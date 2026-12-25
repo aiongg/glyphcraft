@@ -6,13 +6,17 @@
 //! the part of the change it takes. Both sides of a smooth node take the smaller one, and so do the two ends of a straight
 //! line and all upright or level lines that lie on one coordinate and run the same way: else a stem would lean.
 //!
+//! The notch between a stem and the arch that comes out of it is no counter ([`Track::notch`]): it ends in a point and is
+//! open on the other side, so nothing closes when both edges take the whole change; the point only moves along the stem.
+//! Were it one, the stem would stay thinner than the arch, since the whole edge takes the smallest part.
+//!
 //! What the factors cannot prevent is found afterwards by [`flaws`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use glyphcraft_geom::{Line, ParamCurve, PathSeg, Point, Rect, Vec2};
 
-use crate::contour::{Contour, Ring, Seg, angle_degrees, round_to_grid};
+use crate::contour::{Contour, Ring, Seg, angle_degrees, dist_to_segment, round_to_grid};
 use crate::stem_filters::path_seg;
 use crate::{PathOpError, stems};
 
@@ -34,6 +38,10 @@ const AS_GOOD_AS_SMOOTH_DEGREES: f64 = 2.0;
 const STRETCH: (f64, f64) = (0.1, 4.0);
 /// A segment that runs along an axis for less than this part of its length says nothing about the stretch on that axis.
 const ALONG: f64 = 0.3;
+/// How far the outline turns at least at the open end of a notch, in degrees.
+const OUTER_CORNER_DEGREES: f64 = 45.0;
+/// How near an outline a point lies on it, in font units.
+const ON_OUTLINE: f64 = 0.01;
 /// How far beside an edge its two sides are tested, in font units.
 const BESIDE: f64 = 0.5;
 /// The side of a loop that counts as a flaw, as a part of the em.
@@ -130,6 +138,23 @@ impl<'r> Track<'r> {
 
     fn meets_smoothly(&self, j: usize) -> bool {
         self.angle(j).is_some_and(|degrees| degrees <= SMOOTH_DEGREES)
+    }
+
+    /// The degrees by which the path turns towards the ink at node `j`; below 0 it turns away, and the white has the corner.
+    fn turn(&self, j: usize, outward: f64) -> Option<f64> {
+        let (a, b) = (self.ring.tangent_in(j)?, self.ring.tangent_out(j)?);
+        Some((a.cross(b) * outward).atan2(a.dot(b)).to_degrees())
+    }
+
+    /// Whether the white at node `j` is a notch: an acute corner that opens to the outside, as between a stem and the arch
+    /// that comes out of it. One of its two edges is straight and ends in an outer corner of the ink; the sides of a
+    /// counter end in corners of the white, or go on smoothly.
+    fn notch(&self, j: usize, outward: f64) -> bool {
+        let ends_outside = |segment: Option<usize>, end: Option<usize>| {
+            segment.is_some_and(|s| self.straight(s)) && end.and_then(|end| self.turn(end, outward)).is_some_and(|turn| turn >= OUTER_CORNER_DEGREES)
+        };
+        let next = self.ring.next(j);
+        self.turn(j, outward).is_some_and(|turn| turn < -90.0) && (ends_outside(Some(j), self.ring.prev(j)) || ends_outside(next, next))
     }
 
     /// The degrees by which the path turns at node `j`.
@@ -261,9 +286,18 @@ impl<'r> Weigh<'r> {
             let n = ring.len();
             let open: Vec<bool> = (0..n).map(|j| !inside(c, j)).collect();
             let is_open = |j: Option<usize>| j.and_then(|j| open.get(j)).copied().unwrap_or(false);
+            let own = track.lines();
+            let notches: Vec<bool> = (0..n).map(|j| track.notch(j, outward)).collect();
+            let is_notch = |j: Option<usize>| j.and_then(|j| notches.get(j)).copied().unwrap_or(false);
             let (mut rooms, mut tucked) = (Vec::with_capacity(n), Vec::with_capacity(n));
             for j in 0..n {
                 let mut list = Vec::new();
+                // The other edges of the notches at the two ends of the segment.
+                let beside = [(ring.prev(j), ring.prev(j)), (Some(j), ring.next(j))].map(|(node, edge)| edge.filter(|_| is_notch(node)));
+                let in_notch = |at: Point| {
+                    let mut lines = own.iter().filter(|(segment, _)| beside.contains(&Some(*segment)));
+                    lines.any(|(_, l)| dist_to_segment(at, l.p0, l.p1) < ON_OUTLINE)
+                };
                 for (t, share) in ROOM.into_iter().filter(|_| is_open(Some(j))) {
                     let Some((from, tangent)) = track.along(j, t) else { continue };
                     let out = Vec2::new(tangent.y, -tangent.x) * outward;
@@ -276,7 +310,11 @@ impl<'r> Weigh<'r> {
                         return None;
                     }
                     let to = push / far;
-                    let Some(free) = room(&lines, from, to, push.dot(out) > 0.0).filter(|d| d.is_finite()) else { continue };
+                    let growing = push.dot(out) > 0.0;
+                    let Some(free) = room(&lines, from, to, growing).filter(|d| d.is_finite()) else { continue };
+                    if growing && in_notch(from + to * free) {
+                        continue;
+                    }
                     list.push(Room { push: far, most: free * share, from: from.x, to: from.x + to.x * free, across: to.x });
                 }
                 rooms.push(list);
