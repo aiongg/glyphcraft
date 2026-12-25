@@ -6,6 +6,12 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
 
 ## State of the tree
 
+- **CTRL.1 (agents in the open window): written on branch `agents-window`, not built or tested yet.** Settings › AI Agents
+  (`crates/ui/src/dialogs/prefs/agents.rs`), the link to the suite's server (`crates/ui/src/control/agents.rs`, `calls.rs`), the
+  settings both programs read (`crates/host/src/agents.rs`), the command line's routes (`apps/glyphcraft-cli/src/agents.rs`,
+  `crates/mcp/src/window.rs`), and texts that are only typed (`crates/engine/src/held_texts.rs`). It goes in together with
+  the rule that a confined request learns nothing of files outside its folders. To try: the macOS package with
+  `glyphcraft-cli` inside the app.
 - **Packaging (REL.1): prepared, no release made.** `packaging/` has scripts for macOS, Windows, Linux, Flatpak and
   FreeBSD, and `docs/releasing.md` says how they are used, what was tried and what needs which platform. The Linux x86_64 packages
   were built, installed and started; the others have not been built. `.github/workflows/release.yml` makes drafts only, does
