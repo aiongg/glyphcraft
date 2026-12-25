@@ -22,7 +22,7 @@ use std::time::UNIX_EPOCH;
 
 use craft::host::{Host, PickRequest};
 use craft::i18n::{DateFormat, DateStyle, DateTime, TimeZone};
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::file_access::{self, Scope};

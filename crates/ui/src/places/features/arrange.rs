@@ -7,6 +7,7 @@ use craft::ui::contract::overlay::Anchor;
 use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _};
 use craft::ui::menu::{Menu, entry_rows};
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::WordSet as _;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Modifiers, Pos2, Response, Ui};
 use serde_json::{Value, json};

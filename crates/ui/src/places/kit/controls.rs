@@ -46,22 +46,36 @@ const MAC_KEYS: [(&str, char, &str); 3] = [("Alt", '\u{2325}', "Option"), ("Shif
 pub fn shortcut(ctx: &egui::Context, keys: &str) -> String {
     let t = Tongue::of_ctx(ctx);
     if ctx.os() != egui::os::OperatingSystem::Mac {
-        return key_names(&t, keys, |_| true);
+        return key_names(&t, keys);
     }
     let font = font(size::CAPTION);
     let signs = ctx.fonts_mut(|f| MAC_KEYS.iter().all(|(_, sign, _)| f.has_glyph(&font, *sign)));
-    let keys = key_names(&t, keys, |k| MAC_KEYS.iter().all(|(word, _, _)| *word != k));
+    let keys = named_keys(&t, keys, |k| MAC_KEYS.iter().all(|(word, _, _)| *word != k));
     let shown = mac_shortcut(&keys, signs);
-    if signs { shown } else { key_names(&t, &shown, |k| MAC_KEYS.iter().any(|(_, _, word)| *word == k)) }
+    if signs { shown } else { named_keys(&t, &shown, |k| MAC_KEYS.iter().any(|(_, _, word)| *word == k)) }
 }
 
-/// `keys` with the names of those that `ours` picks in the language of `t`; a letter or a sign is no name.
-fn key_names(t: &Tongue, keys: &str, ours: impl Fn(&str) -> bool) -> String {
+/// `keys`, such as `Ctrl Shift Z` or `Ctrl+Enter`, with the names of keys in the language of `t`.
+pub fn key_names(t: &Tongue, keys: &str) -> String {
+    named_keys(t, keys, |_| true)
+}
+
+/// [`key_names`] for the keys that `ours` picks. A letter or a sign is no name.
+fn named_keys(t: &Tongue, keys: &str, ours: impl Fn(&str) -> bool) -> String {
     if t.is_english() {
         return keys.to_string();
     }
-    let name = |k| if str::chars(k).nth(1).is_some() && ours(k) { t.name(k) } else { k.into() };
-    keys.split(' ').map(name).collect::<Vec<_>>().join(" ")
+    let mut out = String::with_capacity(keys.len());
+    for part in keys.split_inclusive([' ', '+']) {
+        let key = part.trim_end_matches([' ', '+']);
+        if key.chars().nth(1).is_some() && ours(key) {
+            out.push_str(&t.name(key));
+            out.push_str(part.strip_prefix(key).unwrap_or_default());
+        } else {
+            out.push_str(part);
+        }
+    }
+    out
 }
 
 fn mac_shortcut(keys: &str, signs: bool) -> String {

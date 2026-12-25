@@ -2,7 +2,7 @@
 //! the caret in the code chooses the rule it stands in.
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Layout, Rect, Ui, Vec2, pos2, vec2};
 use glyphcraft_model::Features;
 use serde_json::{Value, json};

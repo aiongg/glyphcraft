@@ -14,6 +14,8 @@ use glyphcraft_engine::ready_letters::{self, Covers, Letter, of_set, once};
 use glyphcraft_model::glyphdata::signs::{SIGNS, also_called};
 use glyphcraft_model::glyphdata::{GlyphData, sets};
 
+use crate::app::tongue::Tongue;
+
 craft::ui::words! {
     /// The words of the lists of sets and languages.
     pub struct ReadyWords {
@@ -53,9 +55,9 @@ pub struct ReadySet {
 const SHOWN: usize = 12;
 
 impl ReadySet {
-    /// Whether a search for `query`, which is [`folded`], finds it.
-    pub fn finds(&self, query: &str) -> bool {
-        let names = [&self.name, &self.script_name, &self.id];
+    /// Whether a search for `query`, which is [`folded`], finds it by its names in English or in the language of `t`.
+    pub fn finds(&self, query: &str, t: &Tongue) -> bool {
+        let names = [&*self.name, &*self.script_name, &*self.id, &*t.name(&self.name), &*t.name(&self.script_name)];
         names.into_iter().any(|t| folded(t).contains(query)) || also_called(&self.id).iter().any(|t| t.starts_with(query))
     }
 
@@ -70,7 +72,7 @@ impl ReadySet {
     }
 
     /// The line about it: the languages it covers, the number of them first, or its first signs.
-    pub fn about(&self, words: &ReadyWords) -> String {
+    pub fn about(&self, words: &ReadyWords, t: &Tongue) -> String {
         if self.is_plain() {
             let signs = self.letters.iter().filter_map(|l| l.code.and_then(char::from_u32));
             let mut line = signs.take(SHOWN).map(String::from).collect::<Vec<String>>().join(" ");
@@ -79,7 +81,7 @@ impl ReadySet {
             }
             return line;
         }
-        let some = self.covers.some.join(", ");
+        let some = self.covers.some.iter().map(|name| t.name(name)).collect::<Vec<_>>().join(", ");
         if some.is_empty() {
             return words.adds.as_str().to_string();
         }
@@ -144,12 +146,19 @@ pub enum SetRow {
 }
 
 /// The rows of `sets`: those `usual` says at the top, the others behind "More sets" by script, the ones of `scripts` before
-/// the rest. A search shows what it finds.
-pub fn rows(sets: &[ReadySet], find: &str, open: bool, scripts: &HashSet<String>, usual: impl Fn(usize, &ReadySet) -> bool) -> Vec<SetRow> {
+/// the rest. A search shows what it finds, also by the names in the language of `t`.
+pub fn rows(
+    t: &Tongue,
+    sets: &[ReadySet],
+    find: &str,
+    open: bool,
+    scripts: &HashSet<String>,
+    usual: impl Fn(usize, &ReadySet) -> bool,
+) -> Vec<SetRow> {
     let query = folded(find);
     let query = query.trim();
     if !query.is_empty() {
-        return sets.iter().enumerate().filter(|(_, s)| s.finds(query)).map(|(at, _)| SetRow::Set(at)).collect();
+        return sets.iter().enumerate().filter(|(_, s)| s.finds(query, t)).map(|(at, _)| SetRow::Set(at)).collect();
     }
     let (top, mut rest): (Vec<_>, Vec<_>) = sets.iter().enumerate().partition(|(at, set)| usual(*at, set));
     let mut out: Vec<SetRow> = top.iter().map(|(at, _)| SetRow::Set(*at)).collect();
@@ -223,13 +232,13 @@ mod tests {
         let sets = [set("a1", "a", true), set("a2", "a", false), set("b1", "b", true), set("b2", "b", false)];
         let of_b = HashSet::from(["b".to_string()]);
         let usual = |_: usize, s: &ReadySet| s.default && s.script == "b";
-        assert_eq!(rows(&sets, "", false, &of_b, usual), [SetRow::Set(2), SetRow::More(3)]);
-        let open = rows(&sets, "", true, &of_b, usual);
+        assert_eq!(rows(&Tongue::default(), &sets, "", false, &of_b, usual), [SetRow::Set(2), SetRow::More(3)]);
+        let open = rows(&Tongue::default(), &sets, "", true, &of_b, usual);
         assert_eq!(open[2..], [SetRow::Script(3), SetRow::Set(3), SetRow::Script(0), SetRow::Set(0), SetRow::Set(1)], "the font's script first");
-        assert_eq!(rows(&sets, "", false, &of_b, |_, _| false).len(), 6, "with nothing at the top all show");
-        assert_eq!(rows(&sets, "", false, &of_b, |_, _| true).len(), 4);
-        assert_eq!(rows(&sets, "SET A", false, &of_b, usual), [SetRow::Set(0), SetRow::Set(1)]);
-        assert_eq!(rows(&sets, "b2", false, &of_b, usual), [SetRow::Set(3)]);
+        assert_eq!(rows(&Tongue::default(), &sets, "", false, &of_b, |_, _| false).len(), 6, "with nothing at the top all show");
+        assert_eq!(rows(&Tongue::default(), &sets, "", false, &of_b, |_, _| true).len(), 4);
+        assert_eq!(rows(&Tongue::default(), &sets, "SET A", false, &of_b, usual), [SetRow::Set(0), SetRow::Set(1)]);
+        assert_eq!(rows(&Tongue::default(), &sets, "b2", false, &of_b, usual), [SetRow::Set(3)]);
     }
 
     #[test]
@@ -249,7 +258,7 @@ mod tests {
         let data = Arc::new(GlyphData::new().unwrap());
         let sets = Ready::default().sets(&data);
         let words = ReadyWords::english();
-        let about = |id: &str| sets.iter().find(|s| s.id == id).unwrap().about(&words);
+        let about = |id: &str| sets.iter().find(|s| s.id == id).unwrap().about(&words, &Tongue::default());
         assert_eq!(about("latin-western-europe"), "32 languages: English, Spanish, French, Portuguese…");
         assert_eq!(about("greek-core"), "Greek");
         assert_eq!(about("latin-plus"), "Adds to the other sets");
@@ -278,7 +287,7 @@ mod tests {
             ("Uppercase", "latin-capitals"),
             ("lowercase", "latin-small-letters"),
         ] {
-            let found = rows(&sets, typed, false, &none, |_, _| false);
+            let found = rows(&Tongue::default(), &sets, typed, false, &none, |_, _| false);
             assert!(found.iter().any(|r| matches!(r, SetRow::Set(at) if sets[*at].id == id)), "{typed}: {found:?}");
         }
     }

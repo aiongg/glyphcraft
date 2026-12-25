@@ -22,7 +22,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
 use craft::host::PickRequest;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::{Session, extensions, file_access};
 use glyphcraft_model::Font;

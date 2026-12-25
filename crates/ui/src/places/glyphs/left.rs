@@ -14,6 +14,7 @@ use super::add::Source;
 use super::data::{self, Cover, FOUND as FOUND_MOST, Item, Set, Wish};
 use super::{Glyphs, GlyphsWords, fill};
 use crate::app::sidebar::path_value;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, HeadIcon, MenuRow, Row, Section};
 use crate::places::kit::{self, Icon};
@@ -412,7 +413,7 @@ impl Glyphs {
         let query = self.query();
         let have = Rc::clone(&self.known.sets_have);
         let ready = self.known.ready_sets();
-        let names = Env::of(ui).words::<ReadyWords>();
+        let (names, t) = (Env::of(ui).words::<ReadyWords>(), Tongue::of(ui));
         let mut go = None;
         let add = HeadIcon::new("add", Icon::Plus, words.all_sets.as_str());
         let pressed = Section::new("glyphs.ready", words.glyph_sets_of.as_str()).icon(add).show(ui, cx, |ui, _| {
@@ -420,14 +421,14 @@ impl Glyphs {
                 for (one, ready) in have.iter().zip(ready.iter()) {
                     let set = Set::Ready(one.id.clone());
                     let on = self.shows(&set);
-                    if !query.as_ref().map_or(one.usual || on, |q| ready.finds(q)) {
+                    if !query.as_ref().map_or(one.usual || on, |q| ready.finds(q, &t)) {
                         continue;
                     }
                     let quiet = share(one.drawn, one.all);
-                    let (mut response, _) = Row::new(("ready", &one.id), &one.name).quiet(&quiet).on(on).show(ui);
+                    let (mut response, _) = Row::new(("ready", &one.id), &t.name(&one.name)).quiet(&quiet).on(on).show(ui);
                     bar(ui, &response, one.drawn, one.all);
                     if response.hovered() {
-                        response = response.on_hover_text(ready.about(&names));
+                        response = response.on_hover_text(ready.about(&names, &t));
                     }
                     if response.clicked() {
                         go = Some(set);

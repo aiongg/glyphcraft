@@ -14,6 +14,7 @@ use glyphcraft_model::glyphdata::{GlyphData, MAX_NAME_BYTES, validate};
 
 use super::data::{Cover, Item, MAX_WISHES, Plan, Set, SetCover, Wish};
 use super::{Glyphs, GlyphsWords, dialog, fill};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, DialogPress, Row, RowTurn, Segment, Text};
 use crate::places::kit::{self, Icon, press_on, say};
@@ -322,7 +323,7 @@ impl Glyphs {
             Source::Sets => {
                 let listing = cx.language_list();
                 let usual = |at: usize, _: &ReadySet| have.get(at).is_some_and(|set| set.usual);
-                let rows = ready_sets::rows(&ready, find, true, listing.scripts(), usual);
+                let rows = ready_sets::rows(&Tongue::of(ui), &ready, find, true, listing.scripts(), usual);
                 rows.into_iter().filter_map(|row| if let SetRow::Set(at) = row { Some(at) } else { None }).collect()
             }
         };
@@ -476,7 +477,7 @@ fn list(ui: &mut Ui, from: Source, lists: &Lists, picked: &[String], words: &Add
                 && response.hovered()
                 && let Some(set) = lists.rows.get(nth).and_then(|at| lists.ready.get(*at))
             {
-                response.on_hover_text(set.about(titles));
+                response.on_hover_text(set.about(titles, &Tongue::of(ui)));
             }
             if matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open | RowTurn::Check(_))) {
                 pressed = Some((key.to_string(), !on));
