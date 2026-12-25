@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Component, Font, Shape};
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Shape};
 use glyphcraft_testkit::{rect, snapshot, temp_dir};
 use serde_json::{Value, json};
 
@@ -242,4 +242,182 @@ fn an_accent_without_its_anchor_goes_where_other_letters_have_it() {
     for id in &ids {
         assert_eq!(parts(&s, "cacute", id), [("c".to_string(), 0.0, 0.0), ("acutecomb".to_string(), 0.0, 0.0)]);
     }
+}
+
+/// What `eacute` holds in one master before it is given `acutecomb`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Holds {
+    Nothing,
+    /// Its letter, moved to the side by hand by this much.
+    Letter(f64),
+    /// Its letter with another form of the accent.
+    Form,
+}
+
+/// What says where the accent goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Says {
+    Anchors,
+    /// Another letter made of the same two, which has the accent placed by hand.
+    Letter,
+    /// Nothing, and the accent is locked, so that it gets no anchor.
+    Nothing,
+}
+
+const WIDTHS: [f64; 2] = [600.0, 640.0];
+
+/// Two masters with an `e`, an accent that has a width of its own, another form of it that attaches by an anchor, and an
+/// `eacute` that holds `holds` in each.
+fn accent_font(holds: [Holds; 2], says: Says) -> (Session, [String; 2]) {
+    let mut s = Session::with_document();
+    run(&mut s, "font.axes.add", json!({}));
+    run(&mut s, "font.master.add", json!({"name": "Bold"}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    for (name, unicodes) in [("acutecomb", vec![0x301]), ("acutecomb.001", vec![]), ("eacute", vec![0xE9]), ("eacute.ss01", vec![])] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": unicodes}));
+    }
+    for id in &ids {
+        run(&mut s, "path.addRectangle", json!({"glyph": "e", "layer": id, "x": 50, "y": 0, "width": 400, "height": 500}));
+        for name in ["acutecomb", "acutecomb.001"] {
+            run(&mut s, "path.addRectangle", json!({"glyph": name, "layer": id, "x": 150, "y": 560, "width": 100, "height": 120}));
+        }
+    }
+    s.edit("fixture", |f| {
+        for i in 0..2 {
+            let wider = 20.0 * i as f64;
+            let mut set = |name: &str, width: f64, anchors: Vec<Anchor>, shapes: Option<Vec<Shape>>| {
+                let mut glyph = f.glyph_mut(name).unwrap();
+                let layer = &mut glyph.layers[i];
+                (layer.width, layer.anchors) = (width, anchors);
+                if let Some(shapes) = shapes {
+                    layer.shapes = shapes;
+                }
+            };
+            let part = |name: &str, x: f64, y: f64, by_hand: bool| {
+                let mut c = Component::new(name, x, y);
+                if by_hand {
+                    c.info.alignment = Alignment::Disabled;
+                }
+                Shape::Component(c)
+            };
+            set("e", WIDTHS[i], vec![Anchor::new("top", 250.0 + wider, 500.0 + wider)], None);
+            let own = if says == Says::Anchors { vec![Anchor::new("_top", 200.0, 490.0)] } else { Vec::new() };
+            set("acutecomb", 300.0, own, None);
+            set("acutecomb.001", 310.0, vec![Anchor::new("_top", 205.0, 500.0)], None);
+            let shapes = match holds[i] {
+                Holds::Nothing => Vec::new(),
+                Holds::Letter(by) => vec![part("e", by, 0.0, by != 0.0)],
+                Holds::Form => vec![part("e", 0.0, 0.0, false), part("acutecomb.001", 45.0 + wider, wider, false)],
+            };
+            set("eacute", if shapes.is_empty() { 500.0 } else { WIDTHS[i] }, Vec::new(), Some(shapes));
+            if says == Says::Letter {
+                let shapes = vec![part("e", 0.0, 0.0, true), part("acutecomb", 70.0 + wider, 5.0 + wider, true)];
+                set("eacute.ss01", WIDTHS[i], Vec::new(), Some(shapes));
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    if says == Says::Nothing {
+        run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["acutecomb"], "locked": true}));
+    }
+    (s, [ids[0].clone(), ids[1].clone()])
+}
+
+/// Every master ends with the accent on its anchor, or from its letter as another letter has it, and with the width of the
+/// letter alone; where nothing says a place the letter stays as it was.
+#[test]
+fn the_accent_stands_on_its_letter_in_every_master_or_is_not_given() {
+    let all = [Holds::Nothing, Holds::Letter(0.0), Holds::Letter(30.0), Holds::Form];
+    for says in [Says::Anchors, Says::Letter, Says::Nothing] {
+        for (first, second) in all.iter().flat_map(|a| all.iter().map(move |b| (*a, *b))) {
+            let holds = [first, second];
+            let case = format!("{holds:?} by {says:?}");
+            let (mut s, ids) = accent_font(holds, says);
+            let before = s.font().unwrap().clone();
+            let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute"]}));
+            if says == Says::Nothing {
+                assert_eq!(names(&out["skipped"]), ["eacute"], "{case}: {out}");
+                assert!(out["skipped"][0]["reason"].as_str().unwrap().contains("is locked"), "{case}: {out}");
+                assert_eq!(s.font().unwrap(), &before, "{case}");
+                continue;
+            }
+            assert_eq!(out["changed"], json!(["eacute"]), "{case}: {out}");
+            for i in 0..2 {
+                let wider = 20.0 * i as f64;
+                let by = if let Holds::Letter(by) = holds[i] { by } else { 0.0 };
+                let (x, y) = if says == Says::Anchors { (50.0 + wider, 10.0 + wider) } else { (70.0 + wider, 5.0 + wider) };
+                let wanted = [("e".to_string(), by, 0.0), ("acutecomb".to_string(), x + by, y)];
+                assert_eq!(parts(&s, "eacute", &ids[i]), wanted, "{case}, master {i}");
+                assert_eq!(s.font().unwrap().glyph("eacute").unwrap().layers[i].width, WIDTHS[i], "{case}, master {i}");
+            }
+        }
+    }
+}
+
+fn names(list: &Value) -> Vec<&str> {
+    list.as_array().unwrap().iter().map(|v| v["glyph"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn a_form_placed_by_hand_keeps_its_place_when_it_is_exchanged() {
+    for says in [Says::Anchors, Says::Letter, Says::Nothing] {
+        let (mut s, ids) = accent_font([Holds::Form; 2], says);
+        run(&mut s, "component.disableAutomaticAlignment", json!({"glyph": "eacute", "layer": ids[1], "components": [1]}));
+        run(&mut s, "component.move", json!({"glyph": "eacute", "layer": ids[1], "components": [1], "dx": 31, "dy": 9}));
+        let by_hand = parts(&s, "eacute", &ids[1])[1].clone();
+        let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute"]}));
+        if says == Says::Nothing {
+            assert_eq!(out["changed"], json!([]), "the first master has it aligned: {out}");
+            continue;
+        }
+        assert_eq!(parts(&s, "eacute", &ids[1])[1], ("acutecomb".to_string(), by_hand.1, by_hand.2), "{says:?}");
+        assert_eq!(s.font().unwrap().glyph("eacute").unwrap().layers[1].width, WIDTHS[1], "{says:?}");
+    }
+}
+
+/// A letter with two marks that holds the one the recipe has last: the first one goes under it on another side, and is
+/// refused on the same.
+#[test]
+fn a_mark_goes_under_one_that_is_there_only_on_another_side() {
+    let mut s = Session::with_document();
+    let marks = [("dieresiscomb", 0x308, 560), ("macroncomb", 0x304, 570), ("dotaccentcomb", 0x307, 580), ("dotbelowcomb", 0x323, -200)];
+    for (name, code, y) in marks {
+        run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": [code]}));
+        run(&mut s, "path.addRectangle", json!({"glyph": name, "x": 150, "y": y, "width": 100, "height": 90}));
+    }
+    for (name, code) in [("udieresismacron", 0x1D6), ("sdotbelowdotaccent", 0x1E69)] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": [code]}));
+    }
+    s.edit("fixture", |f| {
+        for name in ["u", "s"] {
+            let mut glyph = f.glyph_mut(name).unwrap();
+            glyph.layers[0].anchors = vec![Anchor::new("top", 250.0, 500.0), Anchor::new("bottom", 260.0, 0.0)];
+        }
+        for (name, code, y) in marks {
+            let y = f64::from(y);
+            let anchors = match code {
+                0x323 => vec![Anchor::new("_bottom", 200.0, 0.0), Anchor::new("bottom", 200.0, y)],
+                _ => vec![Anchor::new("_top", 200.0, 500.0), Anchor::new("top", 200.0, y + 100.0)],
+            };
+            f.glyph_mut(name).unwrap().layers[0].anchors = anchors;
+        }
+        for (name, held) in [("udieresismacron", ["u", "macroncomb"]), ("sdotbelowdotaccent", ["s", "dotaccentcomb"])] {
+            let shapes = [(held[0], 0.0), (held[1], 50.0)].map(|(part, x)| Shape::Component(Component::new(part, x, 0.0)));
+            f.glyph_mut(name).unwrap().layers[0].shapes = shapes.to_vec();
+        }
+        Ok(())
+    })
+    .unwrap();
+    for name in ["u", "s"] {
+        run(&mut s, "path.addRectangle", json!({"glyph": name, "x": 50, "y": 0, "width": 400, "height": 500}));
+    }
+    let id = s.font().unwrap().masters[0].id.clone();
+    let out = run(&mut s, "glyph.addMark", json!({"mark": "dieresiscomb", "glyphs": ["udieresismacron"]}));
+    assert!(out["skipped"][0]["reason"].as_str().unwrap().contains("`macroncomb` is on it already"), "{out}");
+    assert_eq!(held(&s, "udieresismacron", &id), ["u", "macroncomb"]);
+    let out = run(&mut s, "glyph.addMark", json!({"mark": "dotbelowcomb", "glyphs": ["sdotbelowdotaccent"]}));
+    assert_eq!(out["changed"], json!(["sdotbelowdotaccent"]), "{out}");
+    let wanted = [("s", 0.0, 0.0), ("dotbelowcomb", 60.0, 0.0), ("dotaccentcomb", 50.0, 0.0)].map(|(part, x, y)| (part.to_string(), x, y));
+    assert_eq!(parts(&s, "sdotbelowdotaccent", &id), wanted);
 }

@@ -5,19 +5,23 @@
 //!
 //! Only the name of the part changes, so whatever was set on one use stays: place, transform, alignment, attachment
 //! anchor, lock. A glyph is taken whole or left whole: one layer that cannot take the new part leaves every layer of
-//! the glyph as it was. Backup layers change with the others and refuse nothing: nobody draws from them.
+//! the glyph as it was. So is a glyph with which another one is built that would lose the anchor one of its parts stands on
+//! ([`super::holds`]). Backup layers and backgrounds change with the others and are not checked, since nobody draws from
+//! them, except that no glyph ever contains itself.
+
+use std::collections::HashSet;
 
 use glyphcraft_components::ComponentIndex;
-use glyphcraft_components::align;
 use glyphcraft_components::propagate::base_layer;
 use glyphcraft_model::attach::{fit_layer, used_glyph};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Anchor, Component, Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Anchor, Component, Font, Glyph, Hint, Layer, Shape};
 use serde_json::{Value, json};
 
 use super::attach_segment::{BRUSH, SEGMENT};
 use super::corner::set_entry;
+use super::holds::{Lost, layer_name, lost_hold};
 use super::{CommandSpec, cmd, has_doc};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -33,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Replace in Glyphs",
         [],
         None,
-        "{from: name, to: name, glyphs?: [names] (default every glyph that uses `from`)} points every component of `from`, and every corner, cap, segment component and brush that draws with it, at `to`, on every layer of each glyph, in one undo step. Place, transform, alignment, attachment anchor and lock stay: a part placed by hand keeps its place, an aligned one is placed again. A glyph is left as it is on every layer, and listed with the reason, when it is locked, does not use `from`, would contain itself, `to` is not a glyph of the part's kind or draws nothing for a master, an anchor the part stood by is missing on `to`, or `to` cannot be fitted where `from` was → {from, to, glyphs: [names], skipped: [{glyph, reason}]}",
+        "{from: name, to: name, glyphs?: [names] (default every glyph that uses `from`)} points every component of `from`, and every corner, cap, segment component and brush that draws with it, at `to`, on every layer of each glyph and in the backgrounds, in one undo step. Place, transform, alignment, attachment anchor and lock stay: a part placed by hand keeps its place, an aligned one is placed again. A glyph is left as it is on every layer, and listed with the reason, when it is locked, does not use `from`, would contain itself, `to` is not a glyph of the part's kind or draws nothing for a master, `to` lacks the layer the part is pinned to or an anchor it stood by, a part of the glyph or of one built with it would lose the anchor it stands on, or `to` cannot be fitted where `from` was; backup layers and backgrounds are not checked → {from, to, glyphs: [names], skipped: [{glyph, reason}]}",
         has_doc,
         replace
     )]
@@ -50,6 +54,7 @@ fn replace(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("`from` and `to` are the same glyph"));
     }
     let users: Vec<&Glyph> = match p.opt_glyphs("glyphs", &font)? {
+        Some(names) if names.is_empty() => return Err(p.bad("`glyphs` is empty")),
         Some(names) => names.iter().filter_map(|name| font.glyph(name).map(|g| &**g)).collect(),
         None => font.glyphs.iter().map(|g| &**g).filter(|g| uses(g, from)).collect(),
     };
@@ -57,10 +62,12 @@ fn replace(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("no glyph uses `{from}`")));
     }
     let data = s.glyph_data()?;
-    let swap = Swap { p: &p, font: &font, data: &data, index: ComponentIndex::new(&font), from, to };
+    let swap = Swap { p: &p, font: &font, data: &data, index: ComponentIndex::new(&font), within: within(&font, to), from, to };
+    let mut next = Font::clone(&font);
     let (mut changed, mut skipped) = (Vec::new(), Vec::new());
     for glyph in users {
-        match swap.glyph(glyph) {
+        crate::work::check()?;
+        match swap.glyph(glyph).and_then(|new| swap.put(&mut next, &new).map(|()| new)) {
             Ok(new) => changed.push(new),
             Err(reason) => skipped.push(json!({"glyph": glyph.name, "reason": reason})),
         }
@@ -76,11 +83,32 @@ fn replace(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({"from": from, "to": to, "glyphs": names, "skipped": skipped}))
 }
 
+/// Whether a layer of `glyph`, or its background, draws with `part`.
 fn uses(glyph: &Glyph, part: &str) -> bool {
-    glyph.layers.iter().any(|layer| {
-        layer.shapes.iter().any(|shape| matches!(shape, Shape::Component(c) if c.glyph == part))
-            || layer.info.hints.iter().any(|hint| used_glyph(hint).is_some_and(|(_, name)| name == part))
-    })
+    let draws = |shapes: &[Shape], hints: &[Hint]| {
+        shapes.iter().any(|shape| matches!(shape, Shape::Component(c) if c.glyph == part))
+            || hints.iter().any(|hint| used_glyph(hint).is_some_and(|(_, name)| name == part))
+    };
+    glyph
+        .layers
+        .iter()
+        .any(|layer| draws(&layer.shapes, &layer.info.hints) || layer.info.background.as_ref().is_some_and(|b| draws(&b.shapes, &b.hints)))
+}
+
+/// `name` and every glyph it is built of, directly or through others: those that cannot have it as a component.
+fn within(font: &Font, name: &str) -> HashSet<String> {
+    let mut found = HashSet::from([name.to_string()]);
+    let mut open = vec![name.to_string()];
+    while let Some(name) = open.pop() {
+        for shape in font.glyph(&name).into_iter().flat_map(|g| &g.layers).flat_map(|l| &l.shapes) {
+            if let Shape::Component(c) = shape
+                && found.insert(c.glyph.clone())
+            {
+                open.push(c.glyph.clone());
+            }
+        }
+    }
+    found
 }
 
 struct Swap<'a> {
@@ -88,6 +116,8 @@ struct Swap<'a> {
     font: &'a Font,
     data: &'a GlyphData,
     index: ComponentIndex,
+    /// The glyphs `to` is built of, itself among them.
+    within: HashSet<String>,
     from: &'a str,
     to: &'a str,
 }
@@ -101,6 +131,12 @@ struct Swapped {
     hints: Vec<(usize, &'static str)>,
 }
 
+impl Swapped {
+    fn is_empty(&self) -> bool {
+        self.components.is_empty() && self.hints.is_empty()
+    }
+}
+
 impl Swap<'_> {
     /// `glyph` with the new part in place of the old one on every layer, or why it stays as it is.
     fn glyph(&self, glyph: &Glyph) -> std::result::Result<Glyph, String> {
@@ -111,18 +147,26 @@ impl Swap<'_> {
         let mut out = glyph.clone();
         for layer in out.layers.iter_mut() {
             let mut new = layer.clone();
-            let swapped = self.layer(&mut new);
-            if swapped.components.is_empty() && swapped.hints.is_empty() {
+            // A layer without hints is not touched: its data stays shared.
+            let hints: &mut [Hint] = if layer.info.hints.is_empty() { &mut [] } else { &mut new.info.hints };
+            let swapped = self.point(&mut new.shapes, hints);
+            let mut behind = Swapped::default();
+            if layer.info.background.is_some()
+                && let Some(b) = new.info.background.as_mut()
+            {
+                behind = self.point(&mut b.shapes, &mut b.hints);
+            }
+            if swapped.is_empty() && behind.is_empty() {
                 continue;
             }
-            if !swapped.components.is_empty() && (glyph.name == self.to || self.index.users(&glyph.name).iter().any(|u| u == self.to)) {
+            if !(swapped.components.is_empty() && behind.components.is_empty()) && self.within.contains(&glyph.name) {
                 return Err(format!("a component of `{}` in `{}` would make the glyph contain itself", self.to, glyph.name));
             }
-            for &(_, kind) in &swapped.hints {
-                self.check_kind(kind, &glyph.name)?;
-            }
             if !layer.is_backup_layer() {
-                self.check_components(glyph, layer, &new, &swapped)?;
+                for &(_, kind) in &swapped.hints {
+                    self.check_kind(kind, &glyph.name)?;
+                }
+                self.check_components(layer, &new, &swapped)?;
                 self.check_hints(layer, &new, &swapped)?;
             }
             *layer = new;
@@ -130,10 +174,10 @@ impl Swap<'_> {
         Ok(out)
     }
 
-    /// Points what `layer` draws with the old part at the new one.
-    fn layer(&self, layer: &mut Layer) -> Swapped {
+    /// Points what a layer, or its background, draws with the old part at the new one.
+    fn point(&self, shapes: &mut [Shape], hints: &mut [Hint]) -> Swapped {
         let mut out = Swapped::default();
-        for (i, shape) in layer.shapes.iter_mut().enumerate() {
+        for (i, shape) in shapes.iter_mut().enumerate() {
             if let Shape::Component(c) = shape
                 && c.glyph == self.from
             {
@@ -141,13 +185,9 @@ impl Swap<'_> {
                 out.components.push(i);
             }
         }
-        // A layer without hints is not touched: its data stays shared.
-        let count = layer.info.hints.len();
-        for i in 0..count {
-            let Some(kind) = layer.info.hints.get(i).and_then(used_glyph).filter(|(_, name)| *name == self.from).map(|(kind, _)| kind) else {
-                continue;
-            };
-            if let Some(Plist::Dict(d)) = layer.info.hints.get_mut(i).map(|hint| &mut hint.value) {
+        for (i, hint) in hints.iter_mut().enumerate() {
+            let Some((kind, _)) = used_glyph(hint).filter(|(_, name)| *name == self.from) else { continue };
+            if let Plist::Dict(d) = &mut hint.value {
                 set_entry(d, "name", Some(Plist::String(Str::new(self.to))));
                 out.hints.push((i, kind));
             }
@@ -166,12 +206,17 @@ impl Swap<'_> {
         .map_err(reason)
     }
 
-    /// Refuses `new` when the new part draws nothing where the old one drew, cannot attach by the anchor chosen for the
-    /// old one, or an aligned component would no longer stand on the anchor it stood on.
-    fn check_components(&self, glyph: &Glyph, old: &Layer, new: &Layer, swapped: &Swapped) -> std::result::Result<(), String> {
-        let at = self.layer_name(old);
+    /// Refuses `new` when the new part draws nothing where the old one drew, has not the layer the old one was drawn from,
+    /// or cannot attach by the anchor chosen for the old one.
+    fn check_components(&self, old: &Layer, new: &Layer, swapped: &Swapped) -> std::result::Result<(), String> {
+        let at = layer_name(self.font, old);
+        let pinned = |c: &Component| self.font.glyph(&c.glyph).and_then(|base| c.pinned_layer(base)).map(|l| l.info.name.clone().unwrap_or_default());
         for &i in &swapped.components {
             let (Some(Shape::Component(was)), Some(Shape::Component(now))) = (old.shapes.get(i), new.shapes.get(i)) else { continue };
+            if let (Some(name), None) = (pinned(was), pinned(now)) {
+                let of = if name.is_empty() { "a layer".to_string() } else { format!("the layer `{name}`") };
+                return Err(format!("it is drawn from {of} of `{}`, which `{}` does not have ({at})", self.from, self.to));
+            }
             if self.drawn(old, was) && !self.drawn(new, now) {
                 return Err(format!("`{}` has no drawing for {at}", self.to));
             }
@@ -182,25 +227,39 @@ impl Swap<'_> {
                 return Err(format!("{why} ({at})"));
             }
         }
-        if swapped.components.is_empty() {
-            return Ok(());
+        Ok(())
+    }
+
+    /// Puts `new` into `next`, which holds the glyphs changed before it, unless a component of it or of a glyph built with
+    /// it, directly or through others, would no longer stand on the anchor it stood on.
+    fn put(&self, next: &mut Font, new: &Glyph) -> std::result::Result<(), String> {
+        let set = |font: &mut Font, glyph: Glyph| -> std::result::Result<Glyph, String> {
+            let mut slot = font.glyph_mut(&new.name).map_err(|e| e.to_string())?;
+            Ok(std::mem::replace(&mut *slot, glyph))
+        };
+        let old = set(next, new.clone())?;
+        let kept = self.all_held(next, &new.name);
+        if kept.is_err() {
+            set(next, old)?;
         }
-        // A layer that cannot be laid out as it is has nothing to lose.
-        let Ok(before) = align::held_by(self.font, glyph, old) else { return Ok(()) };
-        let after = align::held_by(self.font, glyph, new).map_err(|e| e.to_string())?;
-        match before.iter().find(|held| !after.contains(held)) {
-            None => Ok(()),
-            Some((i, anchor)) if swapped.components.contains(i) => {
-                Err(format!("`{}` has no anchor to stand on `{anchor}` with, as `{}` does ({at})", self.to, self.from))
-            }
-            Some((i, anchor)) => {
-                let other = match new.shapes.get(*i) {
-                    Some(Shape::Component(c)) => c.glyph.as_str(),
-                    _ => "a component",
-                };
-                Err(format!("`{}` has no anchor `{anchor}` for `{other}` to stand on ({at})", self.to))
+        kept
+    }
+
+    fn all_held(&self, next: &Font, name: &str) -> std::result::Result<(), String> {
+        let (from, to) = (self.from, self.to);
+        if let Some(Lost { swapped, part, anchor, layer }) = lost_hold(self.font, next, name)? {
+            return Err(if swapped {
+                format!("`{to}` has no anchor to stand on `{anchor}` with, as `{from}` does ({layer})")
+            } else {
+                format!("`{to}` has no anchor `{anchor}` for `{part}` to stand on ({layer})")
+            });
+        }
+        for user in self.index.users(name) {
+            if let Some(Lost { part, anchor, layer, .. }) = lost_hold(self.font, next, &user)? {
+                return Err(format!("`{part}` in `{user}`, which is built with it, would no longer stand on `{anchor}` ({layer})"));
             }
         }
+        Ok(())
     }
 
     fn drawn(&self, layer: &Layer, c: &Component) -> bool {
@@ -216,7 +275,7 @@ impl Swap<'_> {
         if swapped.hints.is_empty() {
             return Ok(());
         }
-        let at = self.layer_name(old);
+        let at = layer_name(self.font, old);
         let anchors = |name: &str| self.font.glyph(name).and_then(|g| g.layer(&old.master)).map(|l| l.anchors.as_slice());
         let was = anchors(self.from).unwrap_or_default();
         let Some(now) = anchors(self.to) else { return Err(format!("`{}` has no drawing for {at}", self.to)) };
@@ -231,12 +290,6 @@ impl Swap<'_> {
             Some(f) => Err(format!("`{}` cannot be fitted where `{}` was: {} ({at})", self.to, self.from, f.message)),
             None => Ok(()),
         }
-    }
-
-    /// What messages call the layer: its master.
-    fn layer_name(&self, layer: &Layer) -> String {
-        let master = self.font.masters.iter().find(|m| m.id == layer.master).map_or(layer.master.as_str(), |m| self.font.master_label(m));
-        if layer.is_master_layer() { master.to_string() } else { format!("a layer of {master}") }
     }
 }
 

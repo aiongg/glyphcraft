@@ -179,7 +179,7 @@ fn drawn_box(font: &Font, layer: &Layer, at: usize) -> Option<Rect> {
 
 /// The side of a letter the mark `mark` belongs to, as the anchor it attaches to: by its name, else above for one drawn
 /// above the baseline and below for one drawn under it.
-fn side_of(font: &Font, data: &GlyphData, mark: &str) -> Option<String> {
+pub fn side_of(font: &Font, data: &GlyphData, mark: &str) -> Option<String> {
     if let Some(side) = default_anchor_names(font, data, mark).iter().find_map(|n| target(n)) {
         return Some(side.to_string());
     }
@@ -430,22 +430,30 @@ fn plans(font: &Font, data: &GlyphData, name: &str, parts: &[String], marks: &[b
     out
 }
 
-/// The first of `parts` that is a mark with no anchor to attach by and with no other letter to say where it goes
-/// ([`plans`]): built now, the letter `name` would have it beside itself in `master`.
-pub fn unplaced_mark<'p>(font: &Font, data: &GlyphData, name: &str, parts: &'p [String], master: &str) -> Option<&'p str> {
+/// Which of `parts` of the letter `name` are marks that stand where the other letters of the font say, not on an anchor
+/// ([`plans`]): there [`crate::compose::composite_glyph`] puts them in every master.
+pub fn said_marks(font: &Font, data: &GlyphData, name: &str, parts: &[String]) -> Vec<bool> {
     let marks: Vec<bool> = parts.iter().enumerate().map(|(i, p)| i > 0 && is_mark(font, data, p)).collect();
     if !marks.contains(&true) {
-        return None;
+        return marks;
     }
-    let plans = plans(font, data, name, parts, &marks);
-    parts.iter().zip(&marks).zip(&plans).find_map(|((part, mark), plan)| {
-        let lacks = !names(font, data, part, master).iter().any(|n| target(n).is_some());
-        (*mark && lacks && matches!(plan, Plan::Anchors)).then_some(part.as_str())
-    })
+    let mut base = "";
+    let mut out = Vec::with_capacity(parts.len());
+    for ((part, mark), plan) in parts.iter().zip(&marks).zip(plans(font, data, name, parts, &marks)) {
+        if !mark {
+            base = part.as_str();
+        }
+        out.push(match plan {
+            Plan::Anchors => false,
+            Plan::At(_) => true,
+            Plan::On(side, _) => font.masters.iter().all(|m| usual_place(font, data, base, &m.id, &side).is_some()),
+        });
+    }
+    out
 }
 
-/// `glyph`, just built from `parts` and aligned, with the marks where the other letters of the font have them ([`plans`]). Where alignment would move them again, the layer keeps its components in place, as the letters
-/// of an opened font do.
+/// `glyph`, just built from `parts` and aligned, with the marks where the other letters of the font have them ([`plans`]). Where
+/// alignment would move them again, the layer keeps its components in place, as the letters of an opened font do.
 pub(crate) fn as_in_other_letters(
     font: &Font,
     data: &GlyphData,
