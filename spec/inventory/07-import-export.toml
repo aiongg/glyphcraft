@@ -368,6 +368,7 @@ milestone = "M2"
 summary = "Static export builds an instance that sits exactly at a master from that master's layers, and an instance away from the masters from the font interpolated at its location. An instance that cannot be interpolated (incompatible layers, for example) is skipped and listed in the result with the reason. An export in which nothing can be built fails."
 ref = "docs/plans/M2.md › Open questions: answers for M2"
 status = "inferred"
+notes = "An instance between masters with linked metrics has the widths, vertical metrics and kerning of the masters the links name, weighted as the masters themselves are, as the variable font has at that place. When a run writes instances as sources, a glyph is left out only when a master that counts at one of the run's instances cannot be interpolated with the others; the set is one for the whole run."
 
 [[behavior]]
 id = "export.flavourSubfolders"

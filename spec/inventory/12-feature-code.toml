@@ -2120,7 +2120,7 @@ milestone = "M7"
 summary = "In text fields that support them, `{{{token}}}` is replaced by a computed value when the field is used."
 ref = "Appendix › Text Tokens"
 status = "handbook"
-notes = "Documented, not yet observed. glyphsLib reads tokens with the pattern `{{{` text `}}}` (shortest match) and leaves a token it cannot resolve as written; fontc 1.0.0 expands none. M7 plan § 4: M7.13."
+notes = "Documented, not yet observed. glyphsLib reads tokens with the pattern `{{{` text `}}}` (shortest match) and leaves a token it cannot resolve as written; fontc 1.0.0 expands none. M7 plan § 4: M7.13. In a variable font the tokens are expanded for the variable font setting at the origin master, in every name the font writes (fvar, STAT and the PostScript name prefix included), and before the characters a PostScript name may have are picked. The names of its named instances are expanded as in the static font of the instance. Without a setting the context is the origin master's."
 guesses = [
   "A token GlyphCraft cannot resolve stays in the text as written, and the compile report names it, as glyphsLib leaves it; a misspelt token in the reference app settles it.",
 ]
