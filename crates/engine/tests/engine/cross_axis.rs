@@ -211,6 +211,29 @@ fn font_interpolate_fonts_at_50_and_150_percent() {
     assert_eq!(s.font().unwrap().glyph("A").unwrap().layers[0].width, 600.0);
 }
 
+/// The new font has only what lies between two masters, so the reply names the layers that are not in it.
+#[test]
+fn font_interpolate_fonts_names_the_layers_it_leaves_out() {
+    let mut narrow = simple_font("Narrow", 1.0, 800.0, 0.0);
+    for (glyph, id, name) in [("A", "backup", Some("Before the crossbar")), ("A", "sketch", Some("Sketch")), ("B", "other", None)] {
+        let mut layer = Layer::new("m01", 600.0);
+        layer.id = id.into();
+        layer.info.name = name.map(str::to_string);
+        narrow.glyph_mut(glyph).unwrap().layers.push(layer);
+    }
+    let (mut s, a, b) = two_fonts(narrow, simple_font("Wide", 1.25, 800.0, 0.0));
+    let r = run(&mut s, "font.interpolateFonts", json!({"a": a, "b": b, "amount": 50}));
+    assert_eq!(s.font().unwrap().glyph("A").unwrap().layers.len(), 1);
+    let warnings = r["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{r}");
+    let text = warnings[0].as_str().unwrap();
+    assert!(text.contains("3 layers") && text.contains("A (Before the crossbar, Sketch), B ("), "{text}");
+
+    // Nothing of the first font is missing here.
+    let r = run(&mut s, "font.interpolateFonts", json!({"a": b, "b": a, "amount": 50}));
+    assert_eq!(r.get("warnings"), None, "{r}");
+}
+
 /// A and B share their right side in both fonts. Where only one font has an exception, the other counts with the value of
 /// the group there; a pair of the group that only one font has does not take the exception of a member in the other.
 #[test]
