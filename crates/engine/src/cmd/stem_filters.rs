@@ -48,6 +48,7 @@ const NO_ROOM: &str = "its strokes and counters have no room for the change";
 
 /// Most components of a layer that are looked at beside its paths.
 const MAX_PARTS: usize = 1_000;
+const TOO_LARGE: &str = "what its components draw has too many points";
 /// What a component takes, in work units, for each node, shape and path element read for it, and what it takes at least.
 const PART_WORK: usize = 20;
 const LEAST_PART_WORK: usize = 100;
@@ -263,6 +264,10 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
             if let Some(angle) = angles.get(&(name.to_string(), layer.master.clone())) {
                 layer_metrics.italic_angle = *angle;
             }
+            let whole = if composite { Ok(None) } else { with_parts(&before, layer, &contours, &mut work) };
+            if matches!(whole, Err(TooMuch::Layer)) {
+                return Ok(Some(TOO_LARGE.into()));
+            }
             let cx = Cx {
                 glyph: name,
                 metrics: layer_metrics,
@@ -271,7 +276,7 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
                 grid: step,
                 em,
                 composite,
-                whole: if composite { None } else { with_parts(&before, layer, &contours, &mut work) },
+                whole: whole.unwrap_or_default(),
             };
             let drawn = composite.then(|| contours_from_bez(&resolved(&before, &layer.shapes, &layer.master)));
             let change = op(&cx, drawn.as_deref().unwrap_or(&contours), &mut work)?;
@@ -321,12 +326,20 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
     Ok(v)
 }
 
+/// Why [`with_parts`] gives no answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TooMuch {
+    /// The work does not suffice; what is left of it is 0.
+    Work,
+    /// The layer draws more than [`MAX_OUTLINE_ELEMENTS`].
+    Layer,
+}
+
 /// `contours`, the paths of `layer`, with what the components draw that touch them or one another: together they are one
 /// shape, whose stems count. A mark that stands apart is not part of it. `None` when no component touches.
 ///
-/// Each component is paid for from `work`, also one that stands apart or cannot be read. `work` is left at 0, and the answer is
-/// `None`, when it does not suffice or the layer draws more than [`MAX_OUTLINE_ELEMENTS`].
-pub(super) fn with_parts(font: &Font, layer: &Layer, contours: &[Contour], work: &mut usize) -> Option<Vec<Contour>> {
+/// Each component is paid for from `work`, also one that stands apart or cannot be read.
+pub(super) fn with_parts(font: &Font, layer: &Layer, contours: &[Contour], work: &mut usize) -> std::result::Result<Option<Vec<Contour>>, TooMuch> {
     let bounds = |list: &[Contour]| {
         let boxes = list.iter().filter_map(|c| c.to_bez().ok()).filter(|b| b.elements().len() > 1).map(|b| b.bounding_box());
         boxes.reduce(|a, b| a.union(b))
@@ -340,10 +353,12 @@ pub(super) fn with_parts(font: &Font, layer: &Layer, contours: &[Contour], work:
         // One that cannot be resolved draws nothing.
         let drawn = drawn.unwrap_or_default();
         total = total.saturating_add(drawn.elements().len());
-        let left = work.checked_sub(read.saturating_mul(PART_WORK).max(LEAST_PART_WORK));
-        *work = left.filter(|_| total <= MAX_OUTLINE_ELEMENTS).unwrap_or(0);
+        *work = work.saturating_sub(read.saturating_mul(PART_WORK).max(LEAST_PART_WORK));
         if *work == 0 {
-            return None;
+            return Err(TooMuch::Work);
+        }
+        if total > MAX_OUTLINE_ELEMENTS {
+            return Err(TooMuch::Layer);
         }
         let drawn = contours_from_bez(&drawn);
         apart.extend(bounds(&drawn).map(|around| (drawn, around)));
@@ -358,7 +373,7 @@ pub(super) fn with_parts(font: &Font, layer: &Layer, contours: &[Contour], work:
         }
         *work = work.saturating_sub(apart.len());
         if *work == 0 {
-            return None;
+            return Err(TooMuch::Work);
         }
         let touches = |b: &Rect| b.x0 <= around.x1 && around.x0 <= b.x1 && b.y0 <= around.y1 && around.y0 <= b.y1;
         let (near, far): (Vec<_>, Vec<_>) = apart.into_iter().partition(|(_, b)| touches(b));
@@ -368,7 +383,7 @@ pub(super) fn with_parts(font: &Font, layer: &Layer, contours: &[Contour], work:
             boxes.push(b);
         }
     }
-    (whole.len() > contours.len()).then_some(whole)
+    Ok((whole.len() > contours.len()).then_some(whole))
 }
 
 /// The paths of `layer` as contours, the shape index of each, and the (shape, node)

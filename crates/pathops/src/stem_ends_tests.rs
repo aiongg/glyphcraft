@@ -217,20 +217,23 @@ fn an_end_that_is_none_has_its_reason() {
         &[(60.0, 700.0), (0.0, 610.0), (0.0, 440.0)],
     ]);
     // Two T upside down: thick bars, whose last step to the line is short, and that leave the stem by a curve.
-    let round_tips = drawn(&[
-        &[(210.0, 0.0)],
-        &[(220.0, 0.0), (230.0, 10.0), (230.0, 20.0)],
-        &[(230.0, 60.0)],
-        &[(230.0, 70.0), (220.0, 80.0), (210.0, 80.0)],
-        &[(80.0, 80.0)],
-        &[(80.0, 700.0)],
-        &[(0.0, 700.0)],
-        &[(0.0, 80.0)],
-        &[(-130.0, 80.0)],
-        &[(-140.0, 80.0), (-150.0, 70.0), (-150.0, 60.0)],
-        &[(-150.0, 20.0)],
-        &[(-150.0, 10.0), (-140.0, 0.0), (-130.0, 0.0)],
-    ]);
+    let round_tips = |arm: f64| {
+        let (left, right) = (-arm, 80.0 + arm);
+        drawn(&[
+            &[(right - 20.0, 0.0)],
+            &[(right - 10.0, 0.0), (right, 10.0), (right, 20.0)],
+            &[(right, 60.0)],
+            &[(right, 70.0), (right - 10.0, 80.0), (right - 20.0, 80.0)],
+            &[(80.0, 80.0)],
+            &[(80.0, 700.0)],
+            &[(0.0, 700.0)],
+            &[(0.0, 80.0)],
+            &[(left + 20.0, 80.0)],
+            &[(left + 10.0, 80.0), (left, 70.0), (left, 60.0)],
+            &[(left, 20.0)],
+            &[(left, 10.0), (left + 10.0, 0.0), (left + 20.0, 0.0)],
+        ])
+    };
     let bracketed = drawn(&[
         &[(-250.0, 0.0)],
         &[(330.0, 0.0)],
@@ -321,7 +324,7 @@ fn an_end_that_is_none_has_its_reason() {
     ]);
     // A contour of off-curve nodes alone.
     let blob: Vec<Node> = [(0.0, 0.0), (80.0, 0.0), (80.0, 700.0), (0.0, 700.0)].map(|(x, y)| Node::new(Point::new(x, y), NodeKind::OffCurve)).into();
-    let cases: [(&str, Vec<Contour>, NoEnd); 21] = [
+    let cases: [(&str, Vec<Contour>, NoEnd); 22] = [
         ("the point of a sharp V", vec![sharp_v], NoEnd::Joined),
         ("the bar of Z is no serif of the diagonal", vec![z], NoEnd::Joined),
         ("off-curve nodes only", vec![Contour::new(true, blob)], NoEnd::Round),
@@ -332,7 +335,8 @@ fn an_end_that_is_none_has_its_reason() {
         ("the hook of a heavy J", vec![heavy_hook], NoEnd::Round),
         ("a flat foot that a bowl runs into, as in a", vec![bowl_foot], NoEnd::Joined),
         ("the open bowl of e", vec![open_bowl], NoEnd::Round),
-        ("a narrow T whose bar has round tips", vec![round_tips], NoEnd::Joined),
+        ("a narrow T whose bar has round tips", vec![round_tips(150.0)], NoEnd::Joined),
+        ("one whose line begins near the stem", vec![round_tips(110.0)], NoEnd::Joined),
         ("a T whose bar is joined by a small curve", vec![bracketed], NoEnd::Joined),
         ("a heavy bowl with a narrow counter", vec![heavy_o, counter], NoEnd::Round),
         ("the stem of ? ends above the dot", vec![bar(0.0, 0.0, 80.0, 80.0), bar(0.0, 150.0, 80.0, 700.0)], NoEnd::NoStem),
