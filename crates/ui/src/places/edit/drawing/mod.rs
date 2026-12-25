@@ -42,6 +42,7 @@ use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use self::numbers::{Edited, Typing};
+pub(super) use self::rules::add_guide;
 use super::layers::{self, Layers};
 use crate::app::timing::time;
 use crate::app::{GlyphCraftApp, Msg};

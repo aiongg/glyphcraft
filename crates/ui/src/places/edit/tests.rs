@@ -3649,3 +3649,27 @@ fn properties_folds_and_opens_all_its_sections() {
         assert_eq!(turned(&t), then, "{row}");
     }
 }
+
+/// Cmd+G gives the letter a level guide, or one through the two nodes that are selected, and selects it.
+#[test]
+fn cmd_g_adds_a_guide() {
+    use glyphcraft_tools::{Item, Selection};
+    let mut t = edit();
+    let guides = |t: &TestApp| {
+        let font = t.app.session.font().unwrap();
+        font.glyph("n").unwrap().layer(&font.masters[0].id).unwrap().info.guides.clone()
+    };
+    let before = steps(&t);
+    chord(&mut t, "g");
+    let level = guides(&t);
+    assert_eq!((level.len(), steps(&t)), (1, before + 1), "{}", t.app.status);
+    assert_eq!(level[0].angle, 0.0);
+    assert_eq!(t.app.view.selected().selection.guides.len(), 1);
+    // Two corners across the n from each other: a slanted guide.
+    t.app.select(Selection::from_items([Item::Point(0, 0), Item::Point(0, 2)]));
+    t.frames(4);
+    chord(&mut t, "g");
+    let both = guides(&t);
+    assert_eq!(both.len(), 2, "{}", t.app.status);
+    assert!(both[1].angle % 90.0 != 0.0, "{}", both[1].angle);
+}

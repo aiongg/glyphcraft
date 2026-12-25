@@ -193,6 +193,40 @@ impl Draw {
     }
 }
 
+/// The guide of Cmd+G, for the letter that is edited: through its two selected nodes, else level at the pointer, or in the
+/// middle of the paper when the pointer is not over it. Returns whether there is a letter a guide can go to.
+pub(crate) fn add_guide(ui: &Ui, paper: Rect, cx: &mut PlaceCx<'_>) -> bool {
+    let at = ui.input(|i| i.pointer.hover_pos()).filter(|at| paper.contains(*at)).unwrap_or_else(|| paper.center());
+    let app = cx.old_window();
+    let camera = apply::camera(app);
+    // Where the letter is turned or slanted the canvas gives no level numbers, as at the rulers.
+    let Some(glyph) = app.models.canvas.glyph.as_ref().filter(|_| camera.along().is_some()) else { return false };
+    let (layer, index) = (glyph.layer.id.clone(), glyph.layer.info.guides.len());
+    let selected = app.view.selected().selection.points.clone();
+    let on_curve = |&(shape, node): &(usize, usize)| match glyph.layer.shapes.get(shape) {
+        Some(Shape::Path(path)) => path.nodes.get(node).is_some_and(|n| n.on_curve()),
+        _ => false,
+    };
+    let through: Vec<(usize, usize)> = selected.into_iter().filter(on_curve).collect();
+    let side = if app.view.edits_background() { "background" } else { "foreground" };
+    let font = camera.to_font(at);
+    let mut params = json!({ "glyph": &*cx.glyph, "layer": layer, "side": side });
+    let place = match through.as_slice() {
+        [a, b] => json!({ "throughPoints": [[a.0, a.1], [b.0, b.1]] }),
+        _ if font.x.is_finite() && font.y.is_finite() => json!({ "x": font.x.round(), "y": font.y.round(), "angle": LIES }),
+        _ => return false,
+    };
+    if let (Some(params), Some(place)) = (params.as_object_mut(), place.as_object()) {
+        params.extend(place.clone());
+    }
+    if !cx.old_window().view.display.guides {
+        cx.run("view.showGuides", json!({ "on": true }));
+    }
+    let guide = GuideRef { scope: GuideScope::Local, index };
+    cx.edit_selecting(CommandRef::with_params("guide.add", params), Selection::from_items([Item::Guide(guide)]));
+    true
+}
+
 /// The on-curve points of the letter on the canvas.
 fn nodes(cx: &mut PlaceCx<'_>) -> Vec<(f64, f64)> {
     let Some(glyph) = cx.old_window().models.canvas.glyph.as_ref() else { return Vec::new() };

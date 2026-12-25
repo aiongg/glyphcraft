@@ -2862,6 +2862,10 @@ impl Edit {
         if chord && press.key == Key::Z && self.canvas.undo(press.mods.shift, cx) {
             return true;
         }
+        let guides = chord && !press.mods.shift && !press.mods.alt && press.key == Key::G;
+        if guides && !press.repeat && !self.tool_on().is_some_and(|tool| tool.types()) && !ui.input(|i| i.pointer.any_down()) {
+            return drawing::add_guide(ui, self.canvas.eye.paper, cx);
+        }
         if self.panels.compare.key(press, cx) {
             return true;
         }
