@@ -4,7 +4,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::fields::{self, Field, lock_key};
+use super::fields::{self, Field, Kind, lock_key};
 use super::spec::{DialogSpec, Fields, Mode, Shaped, Tab};
 use crate::Session;
 
@@ -217,6 +217,18 @@ impl Built {
         self.spec.third.filter(|t| self.fields.iter().any(|f| f.key == t.key))
     }
 
+    /// The caption of the third button.
+    fn third_caption(&self) -> Option<&str> {
+        let third = self.third()?;
+        if !third.caption.is_empty() {
+            return Some(third.caption);
+        }
+        match &self.fields.iter().find(|f| f.key == third.key)?.kind {
+            Kind::Choice { choices, labels } => labels.get(choices.iter().position(|choice| choice == third.value)?).map(String::as_str),
+            _ => None,
+        }
+    }
+
     /// What `button` (`ok` or the third button's id) answers: the field and the value it gives it, when the dialog has
     /// a third button.
     pub fn answer(&self, button: &str) -> Result<Option<(&'static str, &'static str)>, String> {
@@ -308,7 +320,10 @@ impl Built {
             out.insert("message".into(), json!(spec.message));
         }
         if let Some(t) = third {
-            out.insert("third".into(), json!({"id": t.id, "caption": t.caption, "key": t.key, "ok": t.ok, "value": t.value}));
+            out.insert(
+                "third".into(),
+                json!({"id": t.id, "caption": self.third_caption().unwrap_or(t.id), "key": t.key, "ok": t.ok, "value": t.value}),
+            );
         }
         let actions: Vec<Value> = spec.actions.iter().map(|a| json!({"id": a.id, "label": a.label, "command": a.command})).collect();
         out.insert("actions".into(), Value::Array(actions));

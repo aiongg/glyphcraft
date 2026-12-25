@@ -16,7 +16,7 @@ pub const SPECS: &[DialogSpec] =
         .run_on_ok()
         .message("The shapes go into a new glyph, in every master that matches.")
         // Asked only when a master doesn't match.
-        .third(Third { id: "own", caption: "In This Master Only", key: "masters", ok: "matching", value: "own", ok_caption: None })];
+        .third(Third { id: "own", caption: "", key: "masters", ok: "matching", value: "own", ok_caption: None })];
 
 /// Most numbered names tried before the suggestion gives up and leaves the name to the person.
 const MAX_SUFFIX: usize = 999;
@@ -38,6 +38,8 @@ fn fields(session: &mut crate::Session, targets: &Map<String, Value>) -> Result<
     }
     let name = suggestion(font, glyph);
     let own = targets.get("layer").and_then(Value::as_str).map(str::to_string).or_else(|| font.masters.first().map(|m| m.id.clone()));
+    let master = own.as_ref().and_then(|layer| font.masters.iter().find(|m| m.id == *layer)).map(|m| font.master_label(m));
+    let only = master.map_or_else(|| "In This Master Only".to_string(), |name| format!("In {name} Only"));
     let unlike = own.map(|layer| crate::cmd::every_master::unlike(font, glyph, &layer)).unwrap_or_default();
     let mut fields = vec![Field {
         default: json!(name),
@@ -51,7 +53,8 @@ fn fields(session: &mut crate::Session, targets: &Map<String, Value>) -> Result<
     if !unlike.is_empty() && targets.get("matchLayers") != Some(&Value::Bool(false)) {
         let names = unlike.into_iter().map(|(_, name, _)| name).collect();
         fields.push(Field::rows("unlike", "Masters that don't match and stay as they are", names, "the masters without the component"));
-        let masters = [("matching", "Every master that matches"), ("own", "This master only")];
+        // The second is what the third button says.
+        let masters = [("matching", "Every master that matches"), ("own", only.as_str())];
         fields.push(Field::choice("masters", "Masters", &masters, "matching", "which masters get the component"));
     }
     Ok(fields)

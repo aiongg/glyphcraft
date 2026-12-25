@@ -164,6 +164,41 @@ fn results_that_differ_stay_and_are_named() {
     assert_eq!(reply["apart"][0]["layer"], "m02", "{reply}");
 }
 
+/// Create Composite draws every master anew, and names those that were drawn in another way. An empty one is not among them.
+#[test]
+fn create_composite_names_the_masters_whose_own_drawing_it_replaced() {
+    let mut s = font(3);
+    let drawn = n(&s);
+    s.edit("parts", |font| {
+        for name in ["A", "acutecomb", "Aacute"] {
+            if font.glyph(name).is_none() {
+                font.add_glyph(name, Vec::new(), 500.0)?;
+            }
+            font.glyph_mut(name)?.layers = drawn.layers.clone();
+        }
+        font.glyph_mut("Aacute")?.layers[2].shapes.clear();
+        Ok(())
+    })
+    .unwrap();
+    s.execute("path.insertNode", &json!({"glyph": "Aacute", "layer": "m02", "segment": [0, 1]})).unwrap();
+    let steps = json!([{"command": "glyph.createComposite", "params": {"glyphs": ["Aacute"], "layer": "m01"}}]);
+    let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).unwrap();
+    let named: Vec<&str> = reply["replaced"].as_array().unwrap().iter().filter_map(|entry| entry["layer"].as_str()).collect();
+    assert_eq!(named, ["m02"], "{reply}");
+    let glyph = Arc::clone(s.font().unwrap().glyph("Aacute").unwrap());
+    assert!(glyph.layers.iter().all(|layer| layer.shapes.len() == 2), "a composite in every master");
+}
+
+/// Repeat Last Filter goes where the filter goes that it repeats.
+#[test]
+fn repeating_a_filter_that_builds_goes_to_all_masters() {
+    let mut s = font(3);
+    s.execute("filter.roundCorners", &json!({"glyph": "n", "layer": "m01", "radius": 10})).unwrap();
+    s.execute("edit.undo", &json!({})).unwrap();
+    let (changed, skipped, _) = every(&mut s, "filter.repeatLastFilter", json!({"glyph": "n", "layer": "m01"}));
+    assert_eq!((changed.len(), skipped.len()), (3, 0));
+}
+
 /// Component from Selection takes nothing by its place in the list from a master that is built differently.
 #[test]
 fn a_component_from_selection_is_made_where_the_masters_match() {
