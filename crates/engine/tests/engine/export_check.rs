@@ -382,3 +382,110 @@ fn a_check_of_more_fonts_than_it_looks_at_says_so() {
     assert!(limited(&check), "{check}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `Axis Mappings` of the Weight axis, `(user, design)`.
+fn map_weight(s: &mut Session, points: &[(f64, f64)]) {
+    s.edit("Map", |font| {
+        let info = Arc::make_mut(&mut font.info);
+        info.params = glyphcraft_interp::params::set_axis_mappings(&info.params, "wght", points).unwrap();
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// The left and right edge and the advance of `A` in the font at `path`, at `wght`.
+fn letter(path: &Path, wght: f32) -> (f32, f32, f32) {
+    use skrifa::MetadataProvider;
+    use skrifa::instance::Size;
+    let bytes = std::fs::read(path).unwrap();
+    let font = skrifa::FontRef::new(&bytes).unwrap();
+    let at = font.axes().location([("wght", wght)]);
+    let glyph = font.charmap().map('A').unwrap();
+    let metrics = font.glyph_metrics(Size::unscaled(), &at);
+    let bounds = metrics.bounds(glyph).unwrap();
+    (bounds.x_min, bounds.x_max, metrics.advance_width(glyph).unwrap())
+}
+
+/// Without a master at the end of the axis the variable font's Bold would have the outlines of the lightest master. It is an
+/// error of that file: an older one stays as it was, and the single styles are written.
+#[test]
+fn a_variable_font_whose_axis_turns_back_is_not_written_and_the_others_are() {
+    let dir = temp("turns-back");
+    let out = dir.join("out");
+    let mut s = two_masters(&dir, false);
+    map_weight(&mut s, &[(400.0, 400.0), (600.0, 700.0), (700.0, 850.0)]);
+    let both = json!({ "formats": ["ttf", "variable"], "destination": out, "timestamp": 0 });
+
+    let check = run(&mut s, "file.exportCheck", json!({ "tab": "variable" }));
+    assert_eq!((kinds(&check["errors"]), &check["errors"][0]["axis"], &check["ok"]), (vec!["axis"], &json!("wght"), &json!(false)), "{check}");
+    let plan = run(&mut s, "font.compilePlan", json!({ "formats": ["ttf", "variable"], "destination": out }));
+    let name = plan["skipped"][0]["files"][0]["name"].as_str().unwrap_or_else(|| panic!("{plan}")).to_string();
+    assert!(plan["outputs"].as_array().unwrap().iter().all(|o| o["source"] != "variable"), "{plan}");
+
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join(&name), b"an older font").unwrap();
+    let made = run(&mut s, "font.compile", both.clone());
+    let left = made["skipped"].as_array().unwrap().iter().find(|e| e["error"] == true).unwrap_or_else(|| panic!("{made}"));
+    let reason = left["reason"].as_str().unwrap();
+    assert!(reason.contains("Weight axis stands at 600, but the axis goes on to 700") && reason.contains("end the axis at 600"), "{reason}");
+    assert!(!made["fonts"].as_array().unwrap().is_empty(), "{made}");
+    for font in made["fonts"].as_array().unwrap() {
+        assert_ne!(font["source"], "variable", "{made}");
+        assert!(Path::new(font["files"][0]["path"].as_str().unwrap()).is_file(), "{made}");
+    }
+    assert_eq!(std::fs::read(out.join(&name)).unwrap(), b"an older font");
+
+    let alone = s.execute("file.exportVariable", &json!({ "destination": out })).unwrap_err().to_string();
+    assert!(alone.contains("the axis goes on to 700"), "{alone}");
+    assert_eq!(std::fs::read(out.join(&name)).unwrap(), b"an older font");
+
+    // With the axis ended at the last master the font is written, and its Bold is the drawing of Bold.
+    map_weight(&mut s, &[(400.0, 400.0), (700.0, 700.0)]);
+    let made = run(&mut s, "font.compile", both);
+    assert!(made["skipped"].as_array().unwrap().iter().all(|e| e["error"] != true), "{made}");
+    assert_eq!(letter(&out.join(&name), 700.0), (80.0, 620.0, 700.0));
+    assert_eq!(letter(&out.join(&name), 400.0), (100.0, 500.0, 600.0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// One variable font setting with a fault costs its own file alone.
+#[test]
+fn of_two_variable_fonts_the_one_that_turns_back_stays_out() {
+    let dir = temp("two-settings");
+    let mut s = two_masters(&dir, false);
+    let wide = glyphcraft_interp::params::set_axis_mappings(&Default::default(), "wght", &[(400.0, 400.0), (900.0, 900.0)]).unwrap();
+    s.edit("Settings", |font| {
+        let setting = |name: &str, params| Instance { name: name.into(), kind: Some("variable".into()), params, ..Default::default() };
+        *Arc::make_mut(&mut font.instances) = vec![setting("Sound", Default::default()), setting("Wide", wide)];
+        Ok(())
+    })
+    .unwrap();
+    let made = run(&mut s, "file.exportVariable", json!({ "destination": dir.join("out"), "timestamp": 0 }));
+    assert_eq!((made["fonts"].as_array().unwrap().len(), &made["fonts"][0]["setting"]), (1, &json!("Sound")), "{made}");
+    assert_eq!((&made["skipped"][0]["instance"], &made["skipped"][0]["error"]), (&json!("Wide"), &json!(true)), "{made}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An opened font whose `avar` map turns back, as a broken or hostile file has it, is not written again.
+#[test]
+fn an_opened_avar_that_turns_back_stops_the_variable_font() {
+    let dir = temp("avar");
+    let mut s = two_masters(&dir, false);
+    map_weight(&mut s, &[(400.0, 400.0), (475.0, 550.0), (550.0, 625.0), (700.0, 700.0)]);
+    let made = run(&mut s, "file.exportVariable", json!({ "destination": dir.join("out"), "timestamp": 0 }));
+    let path = PathBuf::from(made["fonts"][0]["files"][0]["path"].as_str().unwrap());
+    let mut bytes = std::fs::read(&path).unwrap();
+    let word = |bytes: &[u8], at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    let record = (12..).step_by(16).find(|at| &bytes[*at..*at + 4] == b"avar").unwrap();
+    // The header, the count of the only axis, then pairs from -1, 0, 0.25, 0.5 and 1: what 0.5 leads to becomes 0.25.
+    let value = word(&bytes, record + 8) + 8 + 2 + 3 * 4 + 2;
+    bytes[value..value + 2].copy_from_slice(&0x1000u16.to_be_bytes());
+    let broken = dir.join("Broken.ttf");
+    std::fs::write(&broken, &bytes).unwrap();
+
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": broken }));
+    let refused = s.execute("file.exportVariable", &json!({ "destination": dir.join("again") })).unwrap_err().to_string();
+    assert!(refused.contains("the mapping of the Weight axis turns back: 475 stands for 550, but 550 for 475"), "{refused}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
