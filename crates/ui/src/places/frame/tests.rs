@@ -1054,15 +1054,16 @@ fn a_press_on_a_closed_head_opens_the_axis() {
         for (n, name) in more.iter().enumerate() {
             let axis = glyphcraft_model::Axis { name: (*name).into(), tag: name.to_uppercase(), ..Default::default() };
             font.axes.edit().push(axis);
+            let axis = font.axes[n + 2].id;
             let masters = Arc::make_mut(&mut font.masters);
-            masters.iter_mut().for_each(|master| master.location.push(0.0));
+            masters.iter_mut().for_each(|master| master.location.set(axis, 0.0));
             let mut far = masters[0].clone();
             far.id = format!("far{n}");
             far.name = format!("Far {name}");
-            far.location[n + 2] = 50.0;
+            far.location.set(axis, 50.0);
             masters.push(far);
             let instances = Arc::make_mut(&mut font.instances);
-            instances.iter_mut().for_each(|instance| instance.location.push(0.0));
+            instances.iter_mut().for_each(|instance| instance.location.set(axis, 0.0));
             let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
             for name in names {
                 let mut g = font.glyph_mut(&name)?;

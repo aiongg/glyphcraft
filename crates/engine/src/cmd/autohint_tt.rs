@@ -97,7 +97,7 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
     };
     // An instance's run is on the hint master its export reads; a run without one is on every
     // hint master.
-    let at = instance.and_then(|i| font.instances.get(i)).map(|i| hint_master_at(font, &i.location));
+    let at = instance.and_then(|i| font.instances.get(i)).map(|i| hint_master_at(font, &i.location.in_order(&font.axes)));
     let masters = at.map_or_else(|| hint_masters(font), |m| vec![m]);
     let mut runs = Vec::new();
     for master in masters {
@@ -225,7 +225,7 @@ fn hint_layers(p: &Params, font: &Font, glyphs: &[String], master: &str, setting
     }
     let mut out = Outcome::default();
     let prep = prepare(p, font, settings, &mut out)?;
-    let column = font.master(master).ok().map(|m| delta_column_key(&m.location));
+    let column = font.master(master).ok().map(|m| delta_column_key(&m.location.in_order(&font.axes)));
     crate::work::plan(glyphs.len());
     for name in glyphs {
         crate::work::check()?;
@@ -289,7 +289,7 @@ fn hint_special_layers(p: &Params, font: &Font, glyphs: &[String], layer_id: &st
         let Some(prep) = cache.get(&key) else { continue };
         let column = match &at {
             Some(at) => Some(delta_column_key(at)),
-            None => font.master(&layer.master).ok().map(|m| delta_column_key(&m.location)),
+            None => font.master(&layer.master).ok().map(|m| delta_column_key(&m.location.in_order(&font.axes))),
         };
         if let Some(instructions) = hint_layer(font, prep, name, layer, &layer.master, column.as_deref(), &mut out) {
             out.hinted.push(Hinted { glyph: name.clone(), layer: Some(layer.id.clone()), instructions });

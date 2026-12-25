@@ -139,11 +139,11 @@ pub struct CrossModel {
 
 impl CrossModel {
     pub fn of(font: &Font, source: (u64, u64)) -> CrossModel {
-        let master = font.masters.first();
+        let place = font.masters.first().map(|m| m.location.in_order(&font.axes)).unwrap_or_default();
         CrossModel {
             source,
             axes: font.axes.iter().map(|a| (a.tag.clone(), a.name.clone())).collect(),
-            defaults: (0..font.axes.len()).map(|i| master.and_then(|m| m.location.get(i).copied()).unwrap_or(0.0)).collect(),
+            defaults: (0..font.axes.len()).map(|i| place.get(i).copied().unwrap_or(0.0)).collect(),
             stored: mappings(font),
         }
     }

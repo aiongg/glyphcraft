@@ -294,7 +294,7 @@ fn session_with_italic(tt: &[TtInstruction]) -> Session {
         for (from, id) in [(0usize, "m03"), (1, "m04")] {
             let mut m = masters[from].clone();
             (m.id, m.name) = (id.into(), id.into());
-            m.location[1] = 1.0;
+            m.location.set(font.axes[1].id, 1.0);
             masters.push(m);
         }
         let mut g = font.glyph_mut("I")?;

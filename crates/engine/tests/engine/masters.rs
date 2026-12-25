@@ -164,7 +164,7 @@ fn add_appends_an_empty_master_with_a_layer_in_every_glyph() {
     }
 
     run(&mut s, "font.master.add", json!({"name": "Thin", "axes": {"wght": 100}}));
-    assert_eq!(font(&s).masters[3].location, vec![100.0]);
+    assert_eq!(*font(&s).masters[3].location.as_written(), [100.0]);
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(font(&s).masters.len(), 3);
 }

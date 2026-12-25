@@ -184,7 +184,8 @@ fn styles(t: &mut TestApp, change: impl FnOnce(&mut Vec<Instance>)) {
 }
 
 fn add_style(t: &mut TestApp, name: &str, weight: f64) {
-    let location = at(t.app.session.font().unwrap(), weight, 18.0);
+    let font = t.app.session.font().unwrap();
+    let location = font.axes.at(at(font, weight, 18.0));
     styles(t, |styles| {
         let one = Instance { name: name.into(), location, ..styles.first().cloned().unwrap_or_default() };
         styles.insert(0, one);
@@ -281,12 +282,24 @@ fn act(t: &mut TestApp, view: &View, step: Step) -> bool {
         }),
         Step::Drop(name) => styles(t, |styles| styles.retain(|style| style.name != name)),
         Step::DropMaster(id) => run(t, "font.master.remove", json!({"masters": [{"id": id}]})),
-        Step::Move(name, at) => styles(t, |styles| {
-            for style in styles.iter_mut().filter(|style| style.name == name) {
-                style.location[0] = at;
-            }
-        }),
-        Step::MoveAll => styles(t, |styles| styles.iter_mut().filter_map(|style| style.location.first_mut()).for_each(|v| *v += 1.0)),
+        Step::Move(name, at) => {
+            let first = font.axes[0].id;
+            styles(t, |styles| {
+                for style in styles.iter_mut().filter(|style| style.name == name) {
+                    style.location.set(first, at);
+                }
+            });
+        }
+        Step::MoveAll => {
+            let first = font.axes[0].id;
+            styles(t, |styles| {
+                for style in styles.iter_mut() {
+                    if let Some(at) = style.location.on(first).copied() {
+                        style.location.set(first, at + 1.0);
+                    }
+                }
+            });
+        }
         Step::Drag(from, to) => pass(t, |cx| {
             let mut view = view.borrow_mut();
             let listing = view.read_lists(cx);
@@ -327,13 +340,14 @@ fn act(t: &mut TestApp, view: &View, step: Step) -> bool {
             .edit("twin", |font: &mut Font| {
                 let one = font.axes.last().cloned().unwrap();
                 font.axes.edit().push(one);
-                Arc::make_mut(&mut font.masters).iter_mut().for_each(|master| master.location.push(0.0));
-                Arc::make_mut(&mut font.instances).iter_mut().for_each(|style| style.location.push(0.0));
+                let axis = font.axes.last().unwrap().id;
+                Arc::make_mut(&mut font.masters).iter_mut().for_each(|master| master.location.set(axis, 0.0));
+                Arc::make_mut(&mut font.instances).iter_mut().for_each(|style| style.location.set(axis, 0.0));
                 Ok(())
             })
             .unwrap(),
         Step::NewMaster => {
-            let location = at(font, 1000.0, 18.0);
+            let location = font.axes.at(at(font, 1000.0, 18.0));
             t.app
                 .session
                 .edit("master", |font: &mut Font| {
@@ -676,12 +690,11 @@ fn a_drawing_goes_along_with_its_place_and_is_gone_with_it() {
     }
     fn swap(font: &mut Font) {
         font.axes.edit().reverse();
-        Arc::make_mut(&mut font.masters).iter_mut().for_each(|master| master.location.reverse());
     }
     fn one_axis(font: &mut Font) {
         without(font, &["m03", "m04", "m05", "m06"]);
-        font.axes.edit().pop();
-        Arc::make_mut(&mut font.masters).iter_mut().for_each(|master| master.location.truncate(1));
+        let gone = font.axes.edit().pop().unwrap().id;
+        font.forget_axis(gone);
     }
     let at = |values: &[f64], master: Option<&str>| Stand::new(values.to_vec(), master.map(str::to_string));
     let (bold, medium) = (at(&[900.0, 18.0], Some("m02")), at(&[500.0, 18.0], None));
@@ -689,7 +702,12 @@ fn a_drawing_goes_along_with_its_place_and_is_gone_with_it() {
     let cases: [(&str, Change, &Stand, Option<Stand>); 10] = [
         ("its master goes", |font| without(font, &["m02"]), &bold, None),
         ("another master goes", |font| without(font, &["m05"]), &bold, Some(bold.clone())),
-        ("its master moves", |font| Arc::make_mut(&mut font.masters)[1].location[0] = 800.0, &bold, Some(at(&[800.0, 18.0], Some("m02")))),
+        (
+            "its master moves",
+            |font| Arc::make_mut(&mut font.masters)[1].location.set(font.axes[0].id, 800.0),
+            &bold,
+            Some(at(&[800.0, 18.0], Some("m02"))),
+        ),
         ("the axes change places", swap, &bold, Some(at(&[18.0, 900.0], Some("m02")))),
         ("the other axis goes", one_axis, &bold, Some(at(&[900.0], Some("m02")))),
         ("between masters, one of them goes", |font| without(font, &["m02"]), &medium, Some(medium.clone())),

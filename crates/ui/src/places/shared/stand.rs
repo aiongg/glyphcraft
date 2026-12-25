@@ -11,7 +11,6 @@
 //! | The same place once the masters or axes changed | [`Stand::carried`] |
 //! | The font as it is there | [`crate::places::PlaceCx::view_at`] |
 
-
 use glyphcraft_model::{Axis, Font, Master, axes};
 
 use super::weights::{APART, Weight};
@@ -159,6 +158,7 @@ impl Stand {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+    use glyphcraft_model::PerAxis;
     use std::sync::Arc;
 
     use super::*;
@@ -168,7 +168,7 @@ mod tests {
         let mut font = Font::new("Stands");
         font.axes = tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
         let one = font.masters.first().unwrap().clone();
-        let masters = places.iter().enumerate().map(|(i, at)| Master { id: format!("m{i}"), location: at.to_vec(), ..one.clone() });
+        let masters = places.iter().enumerate().map(|(i, at)| Master { id: format!("m{i}"), location: PerAxis::as_read(at.to_vec()), ..one.clone() });
         font.masters = Arc::new(masters.collect());
         font
     }

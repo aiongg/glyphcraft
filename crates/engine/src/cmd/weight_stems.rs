@@ -121,7 +121,7 @@ impl Meter {
         let axis = axis_of(p, &font)?;
         let tag = font.axes.get(axis).map(|a| a.tag.clone()).unwrap_or_default();
         let origin = axes::origin(&font).or(font.masters.first()).ok_or_else(|| p.bad("the font has no masters"))?;
-        let mut home = full(&font, &origin.location);
+        let mut home = full(&font, &origin.location.in_order(&font.axes));
         for (key, value) in p.opt_object("location")?.into_iter().flatten() {
             let i = font.axes.iter().position(|a| a.tag == *key).ok_or_else(|| p.bad(format!("`location`: the font has no axis `{key}`")))?;
             let v = value.as_f64().filter(|v| in_range(*v)).ok_or_else(|| p.bad(format!("`location`: the `{key}` value must be a number")))?;
@@ -286,7 +286,7 @@ fn even_stems(s: &mut Session, v: &Value) -> Result<Value> {
         .instances
         .iter()
         .enumerate()
-        .filter(|(_, i)| i.kind.is_none() && on_line(&meter.home, &i.location, meter.axis))
+        .filter(|(_, i)| i.kind.is_none() && on_line(&meter.home, &i.location.in_order(&font.axes), meter.axis))
         .map(|(i, instance)| (i, instance.location.design(&font.axes, meter.axis)))
         .collect();
     let (mut steps, mut moves) = (Vec::new(), Vec::new());

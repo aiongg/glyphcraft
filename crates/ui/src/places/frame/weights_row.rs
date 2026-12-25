@@ -424,7 +424,7 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
 /// Whether one of the `styles`, by their place in the font, stands at `weight`.
 fn is_one_of(font: &Font, styles: &[usize], weight: &Weight) -> bool {
     let here = |location: &[f64]| weight.location.iter().enumerate().all(|(i, v)| (axes::design_value(location, i) - v).abs() < APART);
-    styles.iter().filter_map(|i| font.instances.get(*i)).any(|style| here(&style.location))
+    styles.iter().filter_map(|i| font.instances.get(*i)).any(|style| here(&style.location.in_order(&font.axes)))
 }
 
 /// A dashed frame in `cell`.
@@ -438,7 +438,7 @@ fn around(painter: &Painter, cell: Rect, stroke: Stroke) {
 fn style_here(doc: &Doc, held: &Weight) -> Option<CommandRef> {
     let font = &doc.font;
     let here = |location: &[f64]| held.location.iter().enumerate().all(|(i, v)| (axes::design_value(location, i) - v).abs() < APART);
-    if font.axes.is_empty() || font.instances.iter().any(|style| style.kind.is_none() && here(&style.location)) {
+    if font.axes.is_empty() || font.instances.iter().any(|style| style.kind.is_none() && here(&style.location.in_order(&font.axes))) {
         return None;
     }
     let weight = font.axes.iter().position(|axis| axis.tag == "wght");

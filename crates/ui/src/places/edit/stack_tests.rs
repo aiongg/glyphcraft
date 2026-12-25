@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Axis, Font, Master};
+use glyphcraft_model::{Axis, Font, Master, PerAxis};
 use glyphcraft_textlayout::Item;
 
 use super::texts::{Own, RowId, Stack, Text, TextId};
@@ -15,7 +15,7 @@ fn font(tags: &[&str], places: &[&[f64]]) -> Arc<Font> {
     let mut font = Font::new("Lines");
     font.axes = tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
     let one = font.masters.first().unwrap().clone();
-    let masters = places.iter().enumerate().map(|(i, at)| Master { id: format!("m{i}"), location: at.to_vec(), ..one.clone() });
+    let masters = places.iter().enumerate().map(|(i, at)| Master { id: format!("m{i}"), location: PerAxis::as_read(at.to_vec()), ..one.clone() });
     font.masters = Arc::new(masters.collect());
     Arc::new(font)
 }

@@ -474,7 +474,8 @@ mod tests {
         let mut now = then.clone();
         let style = Arc::make_mut(&mut now.instances).last_mut().unwrap();
         style.exports = false;
-        style.location[0] += 7.0;
+        let axis = now.axes[0].id;
+        style.location.set(axis, style.location.on(axis).unwrap() + 7.0);
         let facts = compare(&now, &then, &|_, _| true).unwrap().facts;
         assert_eq!(facts.iter().map(|f| (f.about, f.what.as_str())).collect::<Vec<_>>(), [(About::Style, "Book"); 2]);
         assert_eq!((facts[0].then.as_deref(), facts[0].now.as_deref()), (Some("exported"), Some("not exported")));

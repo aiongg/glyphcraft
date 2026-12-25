@@ -297,20 +297,20 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside, held:
             list.push(Weight { name: name.to_string(), location, drawn, along: 0.0, blend: Vec::new() });
         }
     };
-    for instance in font.instances.iter().filter(|i| i.kind.is_none() && here(&i.location)) {
+    for instance in font.instances.iter().filter(|i| i.kind.is_none() && here(&i.location.in_order(&font.axes))) {
         add(&instance.name, instance.location.design(&font.axes, axis), None);
     }
-    for master in font.masters.iter().filter(|m| here(&m.location)) {
+    for master in font.masters.iter().filter(|m| here(&m.location.in_order(&font.axes))) {
         add(font.master_name(master), master.location.design(&font.axes, axis), Some(master.id.clone()));
     }
     // What the weights are called where the font starts from. Along the scales a weight whose own name says as much is
     // called that, for short.
     let mut usual: Vec<(f64, &str)> = Vec::new();
     if scales.iter().any(Scale::away) {
-        let instances = font.instances.iter().filter(|i| i.kind.is_none()).map(|i| (&i.location, i.name.as_str()));
-        let masters = font.masters.iter().map(|m| (&m.location, font.master_name(m)));
+        let instances = font.instances.iter().filter(|i| i.kind.is_none()).map(|i| (i.location.in_order(&font.axes), i.name.as_str()));
+        let masters = font.masters.iter().map(|m| (m.location.in_order(&font.axes), font.master_name(m)));
         for (location, name) in instances.chain(masters).filter(|(location, _)| near(&origin_at, location)) {
-            let v = axes::design_value(location, axis);
+            let v = axes::design_value(&location, axis);
             if usual.len() < MAX_WEIGHTS && v.is_finite() && usual.iter().all(|(at, _)| (at - v).abs() >= APART) {
                 usual.push((v, name));
             }
@@ -374,7 +374,7 @@ fn hold(font: &Font, list: &mut Vec<Weight>, (axis, home): (usize, &[f64]), held
     let mut location = home.to_vec();
     *location.get_mut(axis)? = value;
     let there = |at: &[f64]| (0..location.len()).all(|i| (axes::design_value(at, i) - location.get(i).copied().unwrap_or_default()).abs() < APART);
-    let mut masters = font.masters.iter().filter(|m| there(&m.location));
+    let mut masters = font.masters.iter().filter(|m| there(&m.location.in_order(&font.axes)));
     let asked = masters.clone().find(|m| Some(&m.id) == held.master.as_ref());
     if let Some(weight) = list.iter_mut().find(|w| w.location.get(axis).is_some_and(|v| (v - value).abs() < APART)) {
         if let Some(master) = asked.filter(|m| weight.drawn.as_ref() != Some(&m.id)) {
@@ -383,7 +383,7 @@ fn hold(font: &Font, list: &mut Vec<Weight>, (axis, home): (usize, &[f64]), held
         return None;
     }
     let master = asked.or_else(|| masters.next());
-    let style = || font.instances.iter().find(|i| i.kind.is_none() && there(&i.location)).map(|i| i.name.clone());
+    let style = || font.instances.iter().find(|i| i.kind.is_none() && there(&i.location.in_order(&font.axes))).map(|i| i.name.clone());
     let name = style().or_else(|| master.map(|m| font.master_name(m).to_string()));
     let passes = name.is_none() && between(list, value, axis);
     let name = name.unwrap_or_else(|| number(axes::mapping(font, axis).to_user(value)));

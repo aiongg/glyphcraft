@@ -119,7 +119,7 @@ impl Styles {
         self.0.get_or_init(|| {
             let calculated = font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none() && i.exports);
             let one = |(index, instance): (usize, &glyphcraft_model::Instance)| {
-                let (designspace, _) = Designspace::for_static(font, &instance.location).ok()?;
+                let (designspace, _) = Designspace::for_static(font, &instance.location.in_order(&font.axes)).ok()?;
                 let location = designspace.instance_location(font, index).ok()?;
                 let name = target::instance_name(instance).to_string();
                 Some(Style { index, name, designspace, location, options: options_for(font, index).ok()? })

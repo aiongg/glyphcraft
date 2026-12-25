@@ -157,7 +157,8 @@ fn lists_window(linked: bool) -> (TestApp, Screen) {
 }
 
 fn style(t: &TestApp, at: &[f64]) -> usize {
-    t.app.session.font().unwrap().instances.iter().position(|style| style.location == at).unwrap()
+    let font = t.app.session.font().unwrap();
+    font.instances.iter().position(|style| *style.location.in_order(&font.axes) == *at).unwrap()
 }
 
 fn pick(view: &Screen, t: &mut TestApp, pick: &Pick) {
@@ -348,7 +349,10 @@ fn properties_shows_the_master_that_is_selected() {
     t.app.places.as_mut().unwrap().beside(Some(("edit", Beside::Right)));
     t.app.places.as_mut().unwrap().link(true);
     go(&mut t, json!({"place": "edit", "second": true, "glyph": "n", "axes": {"wght": 100, "opsz": 18}}));
-    let at = |t: &TestApp, id: &str| t.app.session.font().unwrap().master(id).unwrap().location.clone();
+    let at = |t: &TestApp, id: &str| {
+        let font = t.app.session.font().unwrap();
+        font.master(id).unwrap().location.in_order(&font.axes).into_owned()
+    };
     go(&mut t, json!({"place": "weights", "view": "masters", "master": "m06"}));
     t.frames(4);
     let places = t.app.places.as_ref().unwrap();

@@ -418,7 +418,7 @@ mod tests {
         let m = model(&app);
         assert!(m.problems.iter().any(|p| p.code == "masters-share-location" && p.message.contains("Black")), "{:?}", m.problems);
         assert_eq!(m.points.iter().filter(|p| p.problem).count(), 2);
-        let copy = app.session.font().unwrap().masters.iter().rposition(|m| m.location == [900.0, 100.0]).unwrap();
+        let copy = app.session.font().unwrap().masters.iter().rposition(|m| *m.location.as_written() == [900.0, 100.0]).unwrap();
         app.run_now(Msg::run("font.master.setAxisLocation", json!({"masters": [copy], "location": [900, 60]})), false).unwrap();
         app.drain();
         assert!(!shared(&app), "{:?}", model(&app).problems);

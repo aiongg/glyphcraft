@@ -152,7 +152,8 @@ pub fn font_at(axes: &[&str], places: &[&[f64]]) -> Session {
     s.edit("masters", |font| {
         font.axes = axes.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
         let one = font.default_master()?.clone();
-        let named = |(i, at): (usize, &&[f64])| Master { id: format!("m{i}"), name: format!("M{i}"), location: at.to_vec(), ..one.clone() };
+        let named =
+            |(i, at): (usize, &&[f64])| Master { id: format!("m{i}"), name: format!("M{i}"), location: PerAxis::as_read(at.to_vec()), ..one.clone() };
         font.masters = Arc::new(places.iter().enumerate().map(named).collect());
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for name in names {

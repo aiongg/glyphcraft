@@ -100,8 +100,8 @@ fn a_new_axis_is_one_axis_in_all_previews_and_never_one_that_was_there() {
 fn places(s: &Session) -> Vec<(String, BTreeMap<String, f64>)> {
     let font = s.font().unwrap();
     let place = |values: &[f64]| font.axes.iter().zip(values).map(|(axis, value)| (axis.tag.clone(), *value)).collect();
-    let masters = font.masters.iter().map(|m| (m.name.clone(), place(&m.location)));
-    masters.chain(font.instances.iter().map(|i| (i.name.clone(), place(&i.location)))).collect()
+    let masters = font.masters.iter().map(|m| (m.name.clone(), place(&m.location.in_order(&font.axes))));
+    masters.chain(font.instances.iter().map(|i| (i.name.clone(), place(&i.location.in_order(&font.axes))))).collect()
 }
 
 /// [`opened`], saved, and the file as another program wrote it since with `steps`.

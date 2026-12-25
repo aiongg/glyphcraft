@@ -203,7 +203,7 @@ fn add_for_each_master(s: &mut Session, v: &Value) -> Result<Value> {
             warnings.push(format!("another instance is already called `{name}`"));
         }
         made.push((name.clone(), m.id.clone()));
-        added.push(Instance { name, location, ..Instance::default() });
+        added.push(Instance { name, location: font.axes.at(location), ..Instance::default() });
     }
     let places = s.edit("Add Instance for Each Master", |font| {
         let mut places: Vec<usize> = Vec::with_capacity(added.len());
@@ -239,7 +239,7 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     // sub-space of the discrete axes.
     let whole = Designspace::new(font).map_err(|e| interp_error(&p, e))?;
     let full = whole.instance_location(font, index).map_err(|e| interp_error(&p, e))?;
-    let (designspace, _) = Designspace::for_static(font, &inst.location).map_err(|e| interp_error(&p, e))?;
+    let (designspace, _) = Designspace::for_static(font, &inst.location.in_order(&font.axes)).map_err(|e| interp_error(&p, e))?;
     let location = designspace.instance_location(font, index).map_err(|e| interp_error(&p, e))?;
     if let Some(m) = designspace.masters().iter().find(|m| same_location(&m.location.0, &location.0)) {
         return Err(p.bad(format!("master `{}` already sits at the location of instance `{name}`", m.label)));

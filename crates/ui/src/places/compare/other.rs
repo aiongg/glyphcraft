@@ -109,7 +109,13 @@ impl Other {
             let id = there(id)?;
             let master = self.doc.font.masters.iter().find(|m| m.id == id)?;
             let name = self.doc.font.master_name(master).to_string();
-            return Some(Weight { name, location: master.location.clone(), drawn: Some(id.clone()), along: 0.0, blend: vec![(id, 1.0)] });
+            return Some(Weight {
+                name,
+                location: master.location.in_order(&self.doc.font.axes).into_owned(),
+                drawn: Some(id.clone()),
+                along: 0.0,
+                blend: vec![(id, 1.0)],
+            });
         }
         if at.location.is_empty() || at.location.len() != self.doc.font.axes.len() {
             return None;

@@ -568,8 +568,7 @@ fn target_master(font: &Font, target: &Target) -> Option<String> {
         Target::Instance(i) => {
             let inst = font.instances.get(*i).filter(|inst| inst.kind.is_none())?;
             let at = |m: &&glyphcraft_model::Master| {
-                let n = font.axes.len().max(m.location.len()).max(inst.location.len());
-                (0..n).all(|a| {
+                (0..font.axes.len()).all(|a| {
                     let (x, y) = (m.location.design(&font.axes, a), inst.location.design(&font.axes, a));
                     (x - y).abs() <= SAME_LOCATION
                 })

@@ -850,7 +850,9 @@ fn a_new_axis_begins_at_its_usual_place() {
     pick(&mut t, "Add Axis", "Optical size");
     let font = t.app.session.font().unwrap();
     assert_eq!(font.axes[1].tag, "opsz");
-    assert!(font.masters.iter().map(|m| &m.location).chain(font.instances.iter().map(|i| &i.location)).all(|at| at[1] == 12.0));
+    assert!(
+        font.masters.iter().map(|m| &m.location).chain(font.instances.iter().map(|i| &i.location)).all(|at| at.on(font.axes[1].id) == Some(&12.0))
+    );
     assert_eq!(steps(&t), before + 1);
 }
 

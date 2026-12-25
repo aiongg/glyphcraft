@@ -246,7 +246,7 @@ impl Store {
                     let key: (At, Arc<str>) = (there.iter().map(|v| v.to_bits()).collect(), Arc::clone(name));
                     let same = |i: usize, master: &[f64]| axes::design_value(master, i) == axes::design_value(&there, i);
                     // A drawn weight is read from its master.
-                    let drawn = font.masters.iter().any(|m| (0..there.len()).all(|i| same(i, &m.location)));
+                    let drawn = font.masters.iter().any(|m| (0..there.len()).all(|i| same(i, &m.location.in_order(&font.axes))));
                     if !drawn && !kept.get(&key).is_some_and(|k| k.holds(&font)) {
                         wishes.push(Wish { location: there, name: Arc::clone(name), master: None });
                     }
