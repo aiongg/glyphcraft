@@ -279,7 +279,8 @@ fn a_master_stays_selected_while_its_own_change_moves_the_line() {
     t.frames(2);
     lead(&mut t, &[100.0, 60.0]);
     pass(&mut t, |cx| view.lists.mark("m06", cx));
-    let size = |v: f64| crate::app::CommandRef::with_params("font.master.set", json!({"masters": [{"id": "m06"}], "axes": {"opsz": v}}));
+    let size =
+        |v: f64| craft::ui::runtime::commands::CommandRef::with_params("font.master.set", json!({"masters": [{"id": "m06"}], "axes": {"opsz": v}}));
     pass(&mut t, |cx| cx.begin("Optical size"));
     t.frame();
     for v in [66.0, 50.0, 30.0, 64.0, 40.0] {
