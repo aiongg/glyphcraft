@@ -236,6 +236,7 @@ fn sample_fragment() -> Fragment {
     let masters = FragmentMasters {
         glyph: Some("n".into()),
         document: Some(3),
+        session: Some("a1".into()),
         axes: vec!["wght".into()],
         masters: vec![master("m01", 400.0), master("m02", 700.0)],
         from: place("m01", 400.0),
@@ -312,9 +313,15 @@ fn foreign_newer_and_damaged_fragments_are_refused() {
     assert!(matches!(named(clipboard::MAX_FRAGMENT_MASTERS + 1), Err(ClipboardError::TooMany { what: "masters", .. })));
     let layers = several(&layer(""), clipboard::MAX_FRAGMENT_LAYERS + 1);
     assert!(matches!(clipboard::decode(&with("", &layers)), Err(ClipboardError::TooMany { what: "layers", .. })));
-    for (from, sound) in
-        [(r#""glyph":"n""#, true), (r#""document":7"#, true), (r#""glyph":" ""#, false), (r#""glyph":7"#, false), (r#""document":-1"#, false)]
-    {
+    for (from, sound) in [
+        (r#""glyph":"n""#, true),
+        (r#""document":7"#, true),
+        (r#""document":7,"session":"a1""#, true),
+        (r#""glyph":" ""#, false),
+        (r#""glyph":7"#, false),
+        (r#""document":-1"#, false),
+        (r#""session":7"#, false),
+    ] {
         let text = with("", "").replacen(r#""masters":[]"#, &format!(r#""masters":[],{from}"#), 1);
         assert_eq!(clipboard::decode(&text).is_ok(), sound, "{text}");
     }

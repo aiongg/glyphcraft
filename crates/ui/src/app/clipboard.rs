@@ -248,10 +248,10 @@ pub(super) fn whole_glyph(app: &GlyphCraftApp, fired: &CommandRef, targeted: Com
     let Some(glyph) = targeted.params.get("glyph") else { return targeted };
     let mut params = Map::new();
     params.insert("glyphs".into(), json!([glyph]));
-    for key in ["layer", "side"] {
-        if let Some(value) = targeted.params.get(key) {
-            params.insert(key.into(), value.clone());
-        }
+    let shown = ["layer", "side"].into_iter().filter_map(|key| Some((key.to_string(), targeted.params.get(key)?.clone())));
+    let shown: Map<String, Value> = shown.collect();
+    if shown.contains_key("layer") {
+        params.insert("shown".into(), Value::Object(shown));
     }
     CommandRef::with_params(COPY, Value::Object(params))
 }

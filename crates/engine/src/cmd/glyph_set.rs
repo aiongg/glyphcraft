@@ -24,6 +24,7 @@ use glyphcraft_model::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::clipboard_masters::{CopiedFrom, Most};
 use super::common::{locked_entry, skip_locked};
 use super::kerning_group_edits::{Along, keep_all_own_values};
 use super::merged_layers::{set_aside, set_aside_crowded};
@@ -468,6 +469,9 @@ struct GlyphClip {
     /// The number of the font's document in the session it was copied in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     document: Option<u64>,
+    /// Which session that was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    session: Option<String>,
     #[serde(default)]
     active_master: Option<String>,
     /// The layer shown of a single glyph, when it was named.
@@ -537,14 +541,22 @@ fn outline_box(font: &Font, glyph: &Glyph, master: &str) -> Option<Rect> {
     font.outline_of(glyph, master).ok().filter(|b| !b.elements().is_empty()).map(|b| b.bounding_box())
 }
 
-/// The drawing that `layer` and `side` name of the one glyph in `names`; `None` without `layer`.
+/// The drawing that `shown` names of the one glyph in `names`; `None` without it.
 fn shown_drawing<'f>(p: &Params, font: &'f Font, names: &[String]) -> Result<Option<(&'f Layer, LayerSide)>> {
-    let Some(id) = p.opt_str("layer")? else { return Ok(None) };
-    let [name] = names else { return Err(p.bad("`layer` names the drawing shown of one glyph: give a single one in `glyphs`")) };
+    let Some(shown) = p.opt_object("shown")? else { return Ok(None) };
+    let [name] = names else { return Err(p.bad("`shown` names the drawing shown of one glyph: give a single one in `glyphs`")) };
+    let text = |key: &str| match shown.get(key).filter(|value| !value.is_null()) {
+        None => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.as_str())),
+        Some(other) => Err(p.bad(format!("`shown.{key}` must be a string, got {}", kind(other)))),
+    };
+    let id = text("layer")?.ok_or_else(|| p.bad("`shown` must name a `layer`"))?;
     let layer = font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == id));
     let layer = layer.ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{id}`")))?;
-    let side = match p.opt_str("side")? {
-        Some(side) => LayerSide::parse(side).ok_or_else(|| p.bad(format!("`side` must be \"foreground\" or \"background\", got \"{side}\"")))?,
+    let side = match text("side")? {
+        Some(side) => {
+            LayerSide::parse(side).ok_or_else(|| p.bad(format!("`shown.side` must be \"foreground\" or \"background\", got \"{side}\"")))?
+        }
         None => LayerSide::Foreground,
     };
     Ok(Some((layer, side)))
@@ -563,6 +575,7 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
         (None, Some((layer, _))) => layer.master.clone(),
         (None, None) => font.default_master()?.id.clone(),
     };
+    let from = CopiedFrom::active(s)?;
     let mut glyphs = Vec::with_capacity(names.len());
     for name in &names {
         let Some(g) = font.glyph(name) else { continue };
@@ -584,7 +597,8 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
         glyphs_version: Some(paste_scale::mask_version(font)),
         masters: font.masters.iter().map(|m| ClipMaster { id: m.id.clone(), name: m.name.clone(), location: m.location.clone() }).collect(),
         axes: Some(font.axes.iter().map(|axis| axis.tag.clone()).collect()),
-        document: Some(s.doc()?.id),
+        document: from.document,
+        session: from.session,
         active_master: Some(active),
         active_layer: shown.map(|(layer, _)| layer.id.clone()),
         active_background: shown.is_some_and(|(_, side)| side == LayerSide::Background),
@@ -669,7 +683,8 @@ pub(super) fn drawing(text: &str) -> std::result::Result<Option<Fragment>, Strin
         font.axes = Arc::new(axes.iter().map(|tag| Axis { tag: tag.clone(), ..Axis::default() }).collect());
         let master = |m: &ClipMaster| Master { id: m.id.clone(), name: m.name.clone(), location: m.location.clone(), ..Master::default() };
         font.masters = Arc::new(clip.masters.iter().map(master).collect());
-        fragment.masters = super::clipboard_masters::others((&font, clip.document), glyph, layer, &t, &fragment).masters;
+        let from = CopiedFrom { document: clip.document, session: clip.session.clone() };
+        fragment.masters = super::clipboard_masters::others((&font, from), glyph, layer, (&t, &fragment), Most::READ).masters;
     }
     Ok(Some(fragment))
 }

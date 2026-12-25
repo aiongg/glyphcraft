@@ -354,6 +354,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub use self::autokern::{GROUP_DEPTH_SHARE, GROUP_DIFFERENCE, default_round as autokern_default_round};
+pub(crate) use self::clipboard_masters::SessionMark;
 pub use self::clipboard_route::over_another;
 pub(crate) use self::edit::in_document;
 pub(crate) use self::file::{keep_file_notes, of_active};

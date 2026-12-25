@@ -252,7 +252,7 @@ says how each goes to the other masters.
   are left alone. A master that lacks nothing of what was copied, as when an anchor alone was copied and it has one, stays as it
   is and is not named.
 - Another glyph is one of another name, also when the copied one was renamed since, or one in another font while the font it was
-  copied from is open too. A font that was closed and opened again holds the same glyphs.
+  copied from is open too. A font that was closed and opened again holds the same glyphs, also when GlyphCraft was quit in between.
 - Copy with nothing selected in the open glyph copies the whole glyph, as Copy in Glyphs does: every master, the spacing, the anchors
   and the kerning groups. It knows which drawing was shown: the layer, and whether it was the background.
   - Paste in Edit adds that drawing to the open glyph, by the rules here; the width, the kerning groups and all else of the glyph
@@ -265,12 +265,13 @@ says how each goes to the other masters.
   selected takes all that is drawn from the master in use, and copies the drawing, not the whole glyph.
 - Cut in Regular Only takes from Regular and copies from every master that matches, so a later Paste goes by the same rules.
 - The master in use gets the copied parts when the copy has no entry of its own for it. When it has one with nothing in it, as
-  for a master that lacked the copied anchor, the master in use gets nothing.
+  for a master that lacked the copied anchor, the master in use gets nothing. In another glyph with Edit All Masters on, it gets the
+  anchor if it lacks it, as every other master does.
 - A master that can't take its shape, as when it would lie out of range there, is left alone and named, and the others get theirs.
 - A paste in another master than the one it was copied in gives that one its own shape too. In that master only, it is the copied one.
 - An anchor that a master lacks when it is copied with other parts is not made there by Paste.
 - What is too much to copy from all masters (more than 64 others that match, or 50,000 nodes) is cut from the master in use only,
-  and the message says so. A paste then has something for that master alone.
+  and the message says so. A paste then has something for that master alone. A glyph copied whole has no such limit.
 - A copy with Alt and a drag draws by hand: it goes to the master in use, or with Edit All Masters to every one that matches, each
   with a copy of its own shape.
 - Convert to Quadratic is worked out once for all masters that match, so they still match afterwards.

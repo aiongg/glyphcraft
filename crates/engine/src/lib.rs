@@ -646,6 +646,8 @@ pub struct Session {
     saves: Vec<SavedFont>,
     untitled: u32,
     next_id: u64,
+    /// Tells its copies from those of another session, whose documents have the same numbers.
+    mark: cmd::SessionMark,
     /// While `command.batch` runs: the font of each document it changed, as it was before.
     pub(crate) batch: Option<Batch>,
     interaction: Option<Interaction>,

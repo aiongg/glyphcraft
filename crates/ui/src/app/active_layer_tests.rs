@@ -113,12 +113,12 @@ fn copy_on_the_canvas_names_the_shown_drawing_of_the_glyph() {
         copy.params
     };
     let first = first_master(&app);
-    assert_eq!(copy(&mut app), json!({"glyphs": ["A"], "layer": first}));
+    assert_eq!(copy(&mut app), json!({"glyphs": ["A"], "shown": {"layer": first}}));
     app.view.edit_background = true;
-    assert_eq!(copy(&mut app), json!({"glyphs": ["A"], "layer": first, "side": "background"}));
+    assert_eq!(copy(&mut app), json!({"glyphs": ["A"], "shown": {"layer": first, "side": "background"}}));
     app.view.edit_background = false;
     shell(&mut app, "layers.select", json!({"layer": "bk"}));
-    assert_eq!(copy(&mut app), json!({"glyphs": ["A"], "layer": "bk"}));
+    assert_eq!(copy(&mut app), json!({"glyphs": ["A"], "shown": {"layer": "bk"}}));
 }
 
 #[test]
