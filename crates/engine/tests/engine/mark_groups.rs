@@ -183,8 +183,8 @@ fn a_letter_that_was_there_keeps_its_groups_and_an_empty_mark_takes_none_away() 
     s.edit("own groups", |f| {
         f.glyph_mut("zcaron")?.kern_groups.left = Some("own".into());
         f.glyph_mut("n")?.kern_groups.top = Some("n.top".into());
-        for layer in f.glyph_mut("caroncomb")?.layers.iter_mut().chain(f.glyph_mut("caroncomb.alt")?.layers.iter_mut()) {
-            layer.shapes.clear();
+        for mark in ["caroncomb", "caroncomb.alt"] {
+            f.glyph_mut(mark)?.layers.iter_mut().for_each(|layer| layer.shapes.clear());
         }
         Ok(())
     })
