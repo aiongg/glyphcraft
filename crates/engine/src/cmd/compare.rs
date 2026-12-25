@@ -805,6 +805,7 @@ impl Transfer<'_> {
             let id = super::layers::new_layer_id(&format!("{name}|{to}|{}", src.id), taken)
                 .ok_or_else(|| self.p.bad(format!("could not find a free layer id in glyph `{name}`")))?;
             let mut copy = src.clone();
+            copy.forget_ids();
             copy.id = id;
             copy.master = to.to_string();
             next.layers.push(copy);
