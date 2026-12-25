@@ -206,8 +206,9 @@ impl Form {
             }
         }
         let mut now = usize::from(link.is_some());
-        if let Kind::Aligned(parts) = kind {
-            choices = vec![Choice::new(0, doc.show(parts))];
+        if matches!(kind, Kind::Aligned(_)) {
+            let part = links::base(&base.font, &here.weight, name, *side).unwrap_or_default();
+            choices = vec![Choice::new(0, doc.show(&part))];
             now = 0;
         }
         let linked = link.is_some() || matches!(kind, Kind::Aligned(_));

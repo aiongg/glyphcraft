@@ -235,7 +235,7 @@ pub fn take(base: &Base, weight: &Weight, name: &str, side: Option<Side>, text: 
     };
     let Some((to, key)) = entered.link(on) else { return Taken::Unknown };
     // A letter made of parts follows its base already: what is typed is the difference.
-    if let (Entered::Follow(_, extra), Some(side), Some(parts)) = (&entered, side, links::base(&base.font, weight, name, on))
+    if let (Entered::Follow(_, extra), Some(_), Some(parts)) = (&entered, side, links::base(&base.font, weight, name, on))
         && *parts == *to.0
         && to.1 == on
     {

@@ -13,7 +13,6 @@ use super::found::{large, troubled};
 use crate::app::APP;
 use crate::places::release::work::Desk;
 use crate::places::testing::{found, go, hover, press, rect, started, steps, written};
-use crate::shell::dock::PanelId;
 use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 use crate::testing::TestApp;
 
