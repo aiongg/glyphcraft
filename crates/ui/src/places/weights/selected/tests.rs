@@ -93,13 +93,19 @@ fn what_is_marked_measured_and_opened_is_one_drawing() {
             pass(&mut t, |cx| view.select_column(column, cx));
             assert_eq!(held(&view, &mut t, &note), (there.clone(), layer.clone(), true), "{note}");
             if let Source::Only(id) = &column.source {
+                let own = t.app.session.font().unwrap().glyph("n").unwrap().layer(id).unwrap().clone();
                 let gone = json!({"command": "layers.delete", "params": {"glyphs": ["n"], "layers": [id]}});
                 t.ok("engine.execute", gone);
                 t.frames(2);
                 let now = held(&view, &mut t, &note);
                 // Beside the row nothing is left there: then it is the place of the screen, for all of them.
                 assert_eq!((now.0 == there, now.1 == layer, now.2), (column.row.is_some(), false, column.row.is_some()), "{note}, taken out");
-                t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+                // Not by Undo, which leads the line in Edit to what it changed.
+                let back = |font: &mut glyphcraft_model::Font| {
+                    font.glyph_mut("n")?.layers.push(own);
+                    Ok(())
+                };
+                t.app.session.edit("drawn again", back).unwrap();
                 t.frames(2);
                 assert_eq!(held(&view, &mut t, &note), (there.clone(), layer.clone(), true), "{note}, back");
             }
