@@ -2,9 +2,11 @@
 
 use egui::{Event, Modifiers, PointerButton, Pos2, pos2};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Shape;
 use serde_json::json;
 
 use super::ligature::{MAKE, WITH_PREVIOUS, row};
+use super::part_tests::on_screen;
 use super::texts::RECORD;
 use crate::places::testing::{chord, font, found, go, key, pick_row, press, rect, said, steps};
 use crate::testing::TestApp;
@@ -198,19 +200,61 @@ fn the_right_click_with_text_shows_the_letters_it_joins() {
 #[test]
 fn a_right_click_with_select_on_a_small_letter_offers_it_with_each_neighbor() {
     let mut t = sized("hno", 100.0, font());
-    // The numbers of the spacing tool tell where the letters stand.
-    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "h", "side": "left", "fit": false}));
-    t.frames(4);
-    let (left, right) = (rect(&mut t, "Left of h"), rect(&mut t, "Right of h"));
-    let n = pos2(right.right() + 0.3 * (right.right() - left.left()), left.top() - 25.0);
-    key(&mut t, "v", json!({}));
-    t.frames(4);
+    let n = on_n(&mut t);
     right_click(&mut t, n);
     assert_eq!(held(&t), "n");
     assert!(found(&mut t, "Make Ligature no").is_some(), "with the next one");
     press(&mut t, "Make Ligature hn");
     t.frames(4);
     assert_eq!(held(&t), "h_n.liga", "{}", t.app.status);
+}
+
+/// Select, and a point on the n of a line that begins with hn. The numbers of the spacing tool tell where the letters stand.
+fn on_n(t: &mut TestApp) -> Pos2 {
+    go(t, json!({"place": "edit", "tool": "space", "glyph": "h", "side": "left", "fit": false}));
+    t.frames(4);
+    let (left, right) = (rect(t, "Left of h"), rect(t, "Right of h"));
+    key(t, "v", json!({}));
+    t.frames(4);
+    pos2(right.right() + 0.3 * (right.right() - left.left()), left.top() - 25.0)
+}
+
+/// The small letters have a menu of their own, and the drawing has another: one right click opens one of them.
+#[test]
+fn a_right_click_on_the_drawing_opens_no_menu_of_the_letters_behind_it() {
+    let mut t = sized("hno", 100.0, font());
+    let n = on_n(&mut t);
+    right_click(&mut t, n);
+    press(&mut t, "Make Ligature hn");
+    t.frames(4);
+    go(&mut t, json!({"place": "edit", "glyph": "h_n.liga", "fit": true}));
+    t.frames(4);
+    let inside = on_screen(&t, 200.0, 250.0);
+    right_click(&mut t, inside);
+    // A row that only the menu of the drawing has.
+    press(&mut t, "Add Guide");
+    t.frames(4);
+    assert!(found(&mut t, "Make Ligature").is_none(), "no second menu is left");
+}
+
+/// A ligature as small as the line shows it can be taken apart where it was made.
+#[test]
+fn the_menu_of_a_small_ligature_decomposes_it_in_every_master() {
+    let mut t = sized("hno", 100.0, font());
+    let n = on_n(&mut t);
+    right_click(&mut t, n);
+    assert!(found(&mut t, "Decompose Glyph").is_none(), "n has no parts");
+    press(&mut t, "Make Ligature hn");
+    t.frames(4);
+    right_click(&mut t, n);
+    press(&mut t, "Decompose Glyph");
+    t.frames(6);
+    let font = t.app.session.font().unwrap();
+    let glyph = font.glyph("h_n.liga").unwrap();
+    for master in font.masters.iter() {
+        let shapes = &glyph.layer(&master.id).unwrap().shapes;
+        assert!(!shapes.is_empty() && shapes.iter().all(|shape| matches!(shape, Shape::Path(_))), "{}: {}", master.name, t.app.status);
+    }
 }
 
 #[test]

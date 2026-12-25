@@ -9,9 +9,11 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Response, Ui};
 use glyphcraft_engine::cmd::ligature::{FEATURES, MAX_LETTERS};
+use glyphcraft_engine::model::Shape;
 use glyphcraft_textlayout::Item;
 use serde_json::{Value, json};
 
@@ -36,6 +38,9 @@ pub const MOVED: &str = "ligatureFeature";
 pub const MAKE: &str = "places.makeLigature";
 /// Joins the held letter with the one before it.
 pub const WITH_PREVIOUS: &str = "places.makeLigatureWithPrevious";
+
+/// Turns the linked parts of the held letter into outlines.
+const DECOMPOSE: &str = "glyph.decomposeGlyph";
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -305,6 +310,12 @@ impl Canvas {
         Some((some.iter().map(|l| Arc::clone(&l.name)).collect(), at))
     }
 
+    /// Whether the held letter has linked parts in some master.
+    fn held_is_built(&self, doc: &Doc) -> bool {
+        let glyph = self.held().and_then(|(_, letter)| doc.font.glyph(&letter.name));
+        glyph.is_some_and(|glyph| glyph.layers.iter().any(|layer| layer.shapes.iter().any(|shape| matches!(shape, Shape::Component(_)))))
+    }
+
     /// The text and the line of the held letter.
     pub fn held_row(&self) -> Option<(TextId, usize)> {
         self.held().map(|(line, _)| (line.text, line.row))
@@ -413,8 +424,9 @@ impl Edit {
     pub(super) fn letters_menu(&mut self, ui: &mut Ui, paper: &Response, draws: bool, cx: &mut PlaceCx<'_>) {
         if self.draws_letters() {
             // A letter that is large enough is drawn from the next pass on: its menu stays open all the same.
-            if paper.secondary_clicked() {
-                self.ligatures.menu = !draws && self.hold_under_pointer(ui, cx);
+            // The menu hangs on any right click over the canvas, so one on the drawing or on another menu ends it.
+            if paper.secondary_clicked() || ui.input(|i| i.pointer.secondary_released()) {
+                self.ligatures.menu = paper.secondary_clicked() && !draws && self.hold_under_pointer(ui, cx);
             }
             if !self.ligatures.menu {
                 return;
@@ -430,10 +442,14 @@ impl Edit {
             Ok(span) => named(MAKE, span),
             Err(why) => MenuRow::new(MAKE, words.make.as_str()).off_for(Some(why.text(&words).to_string())).icon(Icon::Joined),
         };
-        let rows: Vec<MenuRow> = std::iter::once(make).chain(previous.as_ref().map(|span| named(WITH_PREVIOUS, span))).collect();
+        let decompose = (self.draws_letters() && self.canvas.held_is_built(&doc))
+            .then(|| MenuRow::new(DECOMPOSE, cx.old_window().tongue.command(DECOMPOSE, "Decompose Glyph")).icon(Icon::Decompose));
+        let previous = previous.as_ref().map(|span| named(WITH_PREVIOUS, span));
+        let rows: Vec<MenuRow> = std::iter::once(make).chain(previous).chain(decompose).collect();
         match context_menu(ui, paper, words.menu.as_str(), &rows) {
             Some(MAKE) => self.make_ligature("next", cx),
             Some(WITH_PREVIOUS) => self.make_ligature("previous", cx),
+            Some(DECOMPOSE) => cx.fire(CommandRef::new(DECOMPOSE)),
             _ => {}
         }
     }
