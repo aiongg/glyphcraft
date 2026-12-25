@@ -86,10 +86,12 @@ mod tests {
         let mut t = started();
         for view in ["letter", "word"] {
             for width in [168.0, 232.0] {
-                go(&mut t, json!({"place": "weights", "glyph": "n", "view": view}));
                 let mut window = t.ok("ui.inspect", json!({}))["places"]["window"].clone();
                 window["first"]["right"] = json!({"open": true, "width": width});
                 t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": window}}));
+                t.frames(3);
+                // An arranged window opens with the lists of Masters, whichever view was left.
+                go(&mut t, json!({"place": "weights", "glyph": "n", "view": view}));
                 t.frames(6);
                 let dots = rect(&mut t, "No mark");
                 let dots = dots.with_max_x(dots.left() + super::MARKS);

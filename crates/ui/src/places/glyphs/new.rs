@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Key, Rect, Ui, vec2};
-use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::Font;
+use glyphcraft_model::glyphdata::GlyphData;
 use serde_json::{Value, json};
 
 use super::dialog;

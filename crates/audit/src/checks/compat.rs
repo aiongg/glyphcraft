@@ -895,7 +895,8 @@ fn start_point(g0: &[Item], g1: &[Item], ix: usize, tolerance: f64, matching: &[
     let turned = (area != 0.0 && other != 0.0).then_some((area < 0.0) != (other < 0.0));
     let least = |costs: &[f64]| {
         let ways = ib.rots.iter().map(|rot| rot.0);
-        let allowed: Vec<f64> = costs.iter().zip(ways).map(|(cost, way)| if turned.is_none_or(|t| t == way) { *cost } else { f64::INFINITY }).collect();
+        let allowed: Vec<f64> =
+            costs.iter().zip(ways).map(|(cost, way)| if turned.is_none_or(|t| t == way) { *cost } else { f64::INFINITY }).collect();
         argmin(&allowed).filter(|(_, cost)| cost.is_finite())
     };
     let first = costs(&ia.fwd, &ib.fwd, &ib.rev);

@@ -269,10 +269,6 @@ fn a_number_typed_over_a_line_is_entered_by_a_press_over_another() {
         let mut t = lines();
         let over = fields(&mut t, "Size", false);
         let field = over[from]["id"].as_str().unwrap().to_string();
-        t.ok("ui.click", json!({"element": field}));
-        t.frames(4);
-        let over = fields(&mut t, "Size", false);
-        let field = over[from]["id"].as_str().unwrap().to_string();
         type_only(&mut t, &field, "120");
         drag(&mut t, PointerButton::Primary, center(&over[to]), center(&over[to]));
         assert_eq!(text_sizes(&t), sizes, "from {from} to {to}");
