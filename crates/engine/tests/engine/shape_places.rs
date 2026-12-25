@@ -472,10 +472,17 @@ fn large_components_that_touch_nothing_are_too_complex() {
     };
     let many = |name: &str, count: usize| (0..count).map(|_| Shape::Component(Component::new(name, 0.0, 0.0))).collect::<Vec<_>>();
     let mut font =
-        with(&[("comb", comb), ("hundred", |_| vec![]), ("thousand", |_| vec![]), ("A", |_| vec![]), ("B", |_| vec![])]).font().unwrap().clone();
-    for (glyph, part, count, own) in
-        [("hundred", "comb", 100, false), ("thousand", "comb", 1000, false), ("A", "hundred", 6, true), ("B", "thousand", 6, true)]
-    {
+        with(&[("comb", comb), ("hundred", |_| vec![]), ("thousand", |_| vec![]), ("A", |_| vec![]), ("B", |_| vec![]), ("C", |_| vec![])])
+            .font()
+            .unwrap()
+            .clone();
+    for (glyph, part, count, own) in [
+        ("hundred", "comb", 100, false),
+        ("thousand", "comb", 1000, false),
+        ("A", "hundred", 6, true),
+        ("B", "thousand", 6, true),
+        ("C", "thousand", 1, true),
+    ] {
         let mut glyph = font.glyph_mut(glyph).unwrap();
         for layer in glyph.layers.iter_mut() {
             layer.shapes = Vec::from_iter(own.then(|| bar(50.0, 80.0, 0.0, 700.0)));
@@ -487,10 +494,14 @@ fn large_components_that_touch_nothing_are_too_complex() {
     let r = run(&mut s, "glyph.shapePlaces", json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["A", "B", "I"]}));
     let told: Vec<&Value> = r["glyphs"].as_array().unwrap().iter().map(|g| g.get("why").unwrap_or(&g["group"])).collect();
     assert_eq!(told, ["tooComplex", "tooComplex", "included"]);
-    // A filter that measures the stems with the components leaves the glyph as it is, and goes on with the next one.
-    let r = run(&mut s, "filter.changeWeight", json!({"glyphs": ["A", "I"], "amount": 10}));
-    assert_eq!((&r["glyphs"], &r["skipped"][0]["glyph"]), (&json!(["I"]), &json!("A")), "{r}");
-    assert!(r["skipped"][0]["reason"].as_str().unwrap().contains("too many points"), "{r}");
+    // A filter that measures the stems with the components leaves the glyph as it is, also where a single one is too large to be
+    // drawn, and goes on with the next one.
+    let r = run(&mut s, "filter.changeWeight", json!({"glyphs": ["A", "C", "I"], "amount": 10}));
+    assert_eq!(r["glyphs"], json!(["I"]), "{r}");
+    for (skipped, glyph) in r["skipped"].as_array().unwrap().iter().zip(["A", "C"]) {
+        assert_eq!(skipped["glyph"], glyph, "{r}");
+        assert!(skipped["reason"].as_str().unwrap().contains("too many points"), "{r}");
+    }
 }
 
 /// A shape that hung before still hangs afterwards, on its own edge: a cap that would take the edge of a segment component
@@ -542,7 +553,7 @@ fn only_the_place_that_pushes_a_shape_out_is_refused() {
         layer.anchors = vec![Anchor::new("start", 0.0, 0.0), Anchor::new("end", 100.0, 0.0)];
     }
     s = Session::new();
-    s.add_document(font, None).unwrap();
+    s.add_document(font.clone(), None).unwrap();
     for layer in MASTERS {
         run(&mut s, "brush.add", json!({"glyph": "m", "layer": layer, "segments": [[2, 2]], "brush": "_brush.rod"}));
     }
@@ -555,6 +566,17 @@ fn only_the_place_that_pushes_a_shape_out_is_refused() {
     for master in MASTERS {
         fitted(&s, "m", master);
     }
+    // The bold layer has room for two more hints, and so for the two that the light one takes.
+    let other = Attachment::Segment(SegmentHint::new("_segment.gone", 0, 0)).to_hint();
+    for layer in font.glyph_mut("m").unwrap().layers.iter_mut().filter(|l| l.id == "bold") {
+        layer.info.hints = vec![other.clone(); MAX_LAYER_HINTS - 2];
+    }
+    s = Session::new();
+    s.add_document(font, None).unwrap();
+    run(&mut s, "brush.add", json!({"glyph": "m", "layer": "light", "segments": [[2, 2]], "brush": "_brush.rod"}));
+    let r = run(&mut s, "glyph.shapePlaces", json!({"shape": "_cap.flat", "height": "baseline", "glyphs": ["m"]}));
+    let places = r["glyphs"][0]["places"].as_array().unwrap();
+    assert_eq!(places.iter().map(|p| &p["state"]).collect::<Vec<_>>(), ["free", "free", "no"], "{r}");
 }
 
 /// What cannot be fitted or has no room is no free place, and the command says the same as the query.

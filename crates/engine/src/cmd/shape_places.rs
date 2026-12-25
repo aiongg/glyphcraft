@@ -19,7 +19,7 @@
 //! - On a path that runs clockwise around the ink no scale puts a shape right: such a corner is no place.
 
 use std::cell::LazyCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::{Point, Vec2};
@@ -44,10 +44,11 @@ use crate::params::Params;
 /// Work units one run may spend; past it the query stops and says so, and the command refuses.
 pub const MAX_PLACES_WORK: usize = 4_000_000_000;
 /// Work units one glyph may take. One that needs more is listed as too complex, and the others are looked at all the same.
+/// A component is paid for once it is drawn, so that a single one can take more than this.
 pub const MAX_GLYPH_WORK: usize = 40_000_000;
 /// How far from its line, or from the zone between the line and its overshoot, a stem may end, as a share of the em.
 pub const HEIGHT_TOLERANCE: f64 = 0.01;
-/// What fitting one shape takes for each node of the layer, in work units.
+/// What the fitting takes for each unit of [`attach::fitting_cost`], in work units.
 const FIT_WORK: usize = 20;
 /// How much shorter than the shape a side of the stem may be, in font units.
 const SHORT_SLACK: f64 = 1.0;
@@ -518,6 +519,18 @@ impl Held {
     }
 }
 
+/// A place whose hint cannot stay on a layer, and why.
+type Fault = (usize, Why, Option<String>);
+
+/// What [`Planner::failing`] finds on one layer.
+#[derive(Default)]
+struct Failing {
+    /// The places that fail or push an old hint out by themselves.
+    alone: Vec<Fault>,
+    /// All of them, where the layer does not hold them together.
+    together: Vec<Fault>,
+}
+
 // ── The search ──────────────────────────────────────────────────────────────────────────────────
 
 /// The closed paths of a layer, each with its shape index.
@@ -685,11 +698,13 @@ impl<'f> Planner<'f> {
         Found { group, places, layers: ids, skipped }
     }
 
-    /// `layer` with the shape at the places of `places` that take it, and those that got a hint: the last ones, in this order.
+    /// `layer` with the shape at the places of `places` that take it, first the free ones and then those where another one gives
+    /// way, and the places that got a hint: the last hints, in this order.
     pub fn hung(&self, layer: &Layer, places: &[Place], replace: bool) -> (Layer, Vec<usize>) {
         let mut out = layer.clone();
-        let taken = places.iter().enumerate().filter(|(_, p)| p.takes(replace));
-        let new = taken.filter_map(|(i, p)| p.hang(self, &layer.master, &mut out.info.hints, replace).map(|_| i)).collect();
+        let taken = |gives_way: bool| places.iter().enumerate().filter(move |(_, p)| p.takes(replace) && p.takes(false) != gives_way);
+        let new = taken(false).chain(taken(true));
+        let new = new.filter_map(|(i, p)| p.hang(self, &layer.master, &mut out.info.hints, replace).map(|_| i)).collect();
         (out, new)
     }
 
@@ -701,15 +716,20 @@ impl<'f> Planner<'f> {
             Err(e) => return vec![(None, e.to_string())],
             Ok(fit) => fit.map(|fit| fit.failed).unwrap_or_default(),
         };
-        // The old ones that do not fit without the new ones either.
-        let failing = LazyCell::new(|| {
+        // The positions on `tried` of the old ones that do not fit without the new ones either. The old ones are those of
+        // `layer`, in their order, without those that gave way.
+        let failing: LazyCell<HashSet<usize>, _> = LazyCell::new(|| {
             let fit = attach::fit_layer(self.font, layer).ok().flatten();
-            fit.iter().flat_map(|fit| &fit.failed).filter_map(|f| layer.info.hints.get(f.hint)).collect::<Vec<&Hint>>()
+            let failed: HashSet<usize> = fit.iter().flat_map(|fit| &fit.failed).map(|f| f.hint).collect();
+            let mut before = layer.info.hints.iter().enumerate();
+            let old = tried.info.hints.iter().take(first).enumerate();
+            old.filter(|(_, hint)| before.find(|(_, h)| h == hint).is_some_and(|(i, _)| failed.contains(&i))).map(|(i, _)| i).collect()
         });
         let (old, new) = tried.info.hints.split_at_checked(first).unwrap_or((&tried.info.hints, &[]));
-        let along: Vec<(&Hint, Attachment)> = old
+        let along: Vec<(usize, Attachment)> = old
             .iter()
-            .filter_map(|h| Some((h, attach::attachment(h).ok()??)))
+            .enumerate()
+            .filter_map(|(i, h)| Some((i, attach::attachment(h).ok()??)))
             .filter(|(_, a)| !matches!(a, Attachment::Cap(_)) && self.font.glyph(a.name()).is_some())
             .collect();
         let mut out = Vec::new();
@@ -717,7 +737,7 @@ impl<'f> Planner<'f> {
             let Some(Shape::Path(path)) = layer.shapes.get(cap.shape) else { continue };
             let second = cap.node.checked_add(1).and_then(|n| n.checked_rem(path.nodes.len()));
             let on_edge = |a: &Attachment| second.is_some_and(|node| a.origin() == (cap.shape, node));
-            if let Some((_, a)) = along.iter().find(|(hint, a)| on_edge(a) && !failing.contains(hint)) {
+            if let Some((_, a)) = along.iter().find(|(old, a)| on_edge(a) && !failing.contains(old)) {
                 out.push((Some(i), format!("it would push out the {} `{}`, which lies on the same edge", a.noun(), a.name())));
             }
         }
@@ -726,67 +746,68 @@ impl<'f> Planner<'f> {
                 out.push((Some(new), f.message));
                 continue;
             }
-            if !tried.info.hints.get(f.hint).is_some_and(|hint| failing.contains(&hint)) {
+            if !failing.contains(&f.hint) {
                 out.push((None, format!("it would push out the {} `{}`: {}", f.kind, f.glyph, f.message)));
             }
         }
         out
     }
 
-    /// The places whose new hint cannot stay on `layer` when the shape is hung at all of `places` that take it. An old hint that is
-    /// pushed out counts against the places that push it out alone; where only several together do, against all. `None` once the
-    /// budget is spent.
-    fn failing(&self, layer: &Layer, places: &[Place], replace: bool, work: &mut usize) -> Option<Vec<(usize, Why, Option<String>)>> {
-        let nodes = layer.shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.len() } else { 0 }).fold(1, usize::saturating_add);
-        let mut pay = |tried: &Layer| {
-            // Fitted twice where an old hint is looked at, once with and once without the new ones.
-            let hints = tried.info.hints.len().saturating_add(layer.info.hints.len());
-            spend(work, nodes.saturating_mul(hints).saturating_mul(FIT_WORK))
-        };
+    /// The places whose new hint cannot stay on `layer` when the shape is hung at all of `places` that take it: with `replace`
+    /// those where another one gives way, beside the free ones, which have it already. An old hint that is pushed out counts
+    /// against the places that push it out alone. `None` once the budget is spent.
+    fn failing(&self, layer: &Layer, places: &[Place], replace: bool, work: &mut usize) -> Option<Failing> {
+        let with_free = replace.then(|| self.hung(layer, places, false).0);
+        let layer = with_free.as_ref().unwrap_or(layer);
+        let without = attach::fitting_cost(self.font, layer);
+        // Fitted twice where an old hint is looked at, once with and once without the new ones.
+        let mut pay = |tried: &Layer| spend(work, attach::fitting_cost(self.font, tried).saturating_add(without).saturating_mul(FIT_WORK));
         let (tried, new) = self.hung(layer, places, replace);
+        let mut out = Failing::default();
         if new.is_empty() {
-            return Some(Vec::new());
+            return Some(out);
         }
         if !pay(&tried) {
             return None;
         }
-        let all = |why: Why, detail: Option<String>| new.iter().map(move |&i| (i, why, detail.clone())).collect::<Vec<_>>();
         if tried.info.hints.len() > MAX_LAYER_HINTS {
-            return Some(all(Why::Full, None));
+            out.together.extend(new.iter().map(|&i| (i, Why::Full, None)));
+            return Some(out);
         }
-        let (mut out, mut pushed) = (Vec::new(), None);
+        let mut pushed = None;
         for (hint, message) in self.unfitted(layer, &tried, tried.info.hints.len().saturating_sub(new.len())) {
             match hint {
-                Some(hint) => out.extend(new.get(hint).map(|&i| (i, Why::Unfitted, Some(message)))),
+                Some(hint) => out.alone.extend(new.get(hint).map(|&i| (i, Why::Unfitted, Some(message)))),
                 None => pushed = pushed.or(Some(message)),
             }
         }
         let Some(pushed) = pushed else { return Some(out) };
-        let known = out.len();
+        out.together.extend(new.iter().map(|&i| (i, Why::Unfitted, Some(pushed.clone()))));
         for &i in new.iter().filter(|_| new.len() > 1) {
             let (tried, one) = self.hung(layer, places.get(i..)?.get(..1)?, replace);
             if !pay(&tried) {
                 return None;
             }
             let failed = self.unfitted(layer, &tried, tried.info.hints.len().saturating_sub(one.len()));
-            out.extend(failed.into_iter().find(|(hint, _)| hint.is_none()).map(|(_, message)| (i, Why::Unfitted, Some(message))));
-        }
-        if out.len() == known {
-            out.extend(all(Why::Unfitted, Some(pushed)));
+            out.alone.extend(failed.into_iter().find(|(hint, _)| hint.is_none()).map(|(_, message)| (i, Why::Unfitted, Some(message))));
         }
         Some(out)
     }
 
     /// Hangs the shape at the free places, then also where another one gives way, and marks each place where that fails, until
-    /// all that are left can be hung together.
+    /// all that are left can be hung together or the budget is spent.
     fn try_on(&self, layers: &[&Layer], places: &mut [Place], work: &mut usize) {
         for (replace, judged) in [(false, State::Free), (true, State::OtherShape)] {
             while places.iter().any(|p| p.state == judged) {
-                let mut failed: Vec<(usize, Why, &str, Option<String>)> = Vec::new();
+                let (mut alone, mut together) = (Vec::new(), Vec::new());
                 for layer in layers {
                     let Some(found) = self.failing(layer, places, replace, work) else { return };
-                    failed.extend(found.into_iter().map(|(i, why, detail)| (i, why, layer.id.as_str(), detail)));
+                    let here = |(i, why, detail)| (i, why, layer.id.as_str(), detail);
+                    alone.extend(found.alone.into_iter().map(here));
+                    together.extend(found.together.into_iter().map(here));
                 }
+                // Without the places that fail alone, on whatever layer, the others may fit.
+                let failed = if alone.is_empty() { together } else { alone };
                 let mut marked = false;
                 for (i, why, layer, detail) in failed {
                     if let Some(place) = places.get_mut(i).filter(|p| p.state == judged) {
@@ -1133,5 +1154,27 @@ mod tests {
         planner.work = spent / 2;
         let _ = planner.look(glyph, true);
         assert_eq!(planner.work, 0);
+    }
+
+    /// A shape with many nodes costs more to try on than one with few.
+    #[test]
+    fn the_size_of_the_shape_is_paid_for() {
+        let spent = |steps: u32| {
+            let mut font = Font::new("Work");
+            font.add_glyph("_corner.one", Vec::new(), 0.0).unwrap();
+            let mut points = vec![(0.0, 30.0)];
+            points.extend((0..steps).map(|i| (-30.0, 30.0 - 30.0 * f64::from(i) / f64::from(steps))));
+            points.extend([(-30.0, 0.0), (15.0, 0.0)]);
+            let nodes = points.into_iter().map(|(x, y)| glyphcraft_model::Node::new(x, y, glyphcraft_model::NodeKind::Line)).collect();
+            font.glyph_mut("_corner.one").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(Path::new(false, nodes)));
+            font.glyph_mut("I").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(Path::rect(0.0, 0.0, 80.0, 700.0)));
+            let v = json!({"shape": "_corner.one", "height": "baseline"});
+            let p = Params::new("glyph.shapePlaces", &v).unwrap();
+            let mut planner = Planner::new(&font, crate::glyph_data::builtin().unwrap(), Wanted::parse(&p, &font).unwrap());
+            assert_eq!(planner.look(font.glyph("I").unwrap(), true).unwrap().places.len(), 2);
+            MAX_PLACES_WORK - planner.work
+        };
+        let (small, large) = (spent(1), spent(10_000));
+        assert!(large >= small + 10_000 * FIT_WORK, "{small}, {large}");
     }
 }
