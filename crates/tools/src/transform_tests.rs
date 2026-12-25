@@ -236,6 +236,12 @@ fn the_rotate_tool_turns_about_a_point_of_the_box_or_the_placed_point() {
     shell.drag(&mut tool, (80.0, 0.0), (50.0, 80.0), NONE);
     assert_eq!(shell.last_preview().params, square_targets(json!({"angle": 90.0, "origin": {"mode": "metrics", "metric": "baseline"}})));
 
+    // Hints alone are nothing to turn, wherever the point is.
+    let mut hints = Shell::new(Selection { hints: [0].into(), ..Selection::default() });
+    hints.settings.origin = FixedPoint::At(Point::new(10.0, 20.0));
+    hints.drag(&mut tool, (110.0, 20.0), (10.0, 120.0), NONE);
+    assert!(hints.previews().is_empty());
+
     // Shift: quarter turns.
     let mut shell = Shell::new(square());
     shell.drag(&mut tool, (100.0, 50.0), (60.0, 100.0), Modifiers::SHIFT);
