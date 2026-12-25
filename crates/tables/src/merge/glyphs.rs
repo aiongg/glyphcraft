@@ -382,7 +382,14 @@ fn recalc_bounds(datas: &mut [Vec<u8>], warnings: &mut Vec<String>) -> Result<Ve
         }
     }
     if kept > 0 {
-        warnings.push(format!("the bounds of {kept} glyphs could not be recomputed, so they keep the bounds they store"));
+        warnings.push(format!(
+            "the bounds of {kept} {glyphs}",
+            glyphs = glyphcraft_model::noun(
+                kept,
+                "glyph could not be recomputed, so it keeps the bounds it stores",
+                "glyphs could not be recomputed, so they keep the bounds they store"
+            )
+        ));
     }
     Ok(out)
 }

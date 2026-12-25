@@ -130,9 +130,16 @@ pub fn sample_text(font: &Font, shown: &Text) -> Result<(String, usize), String>
 /// What the page shows, in one line for the person.
 pub fn summary(instance: &str, text: &str, left_out: usize) -> String {
     let chars = text.chars().filter(|c| !c.is_whitespace()).count();
-    let mut s = format!("{instance}: {chars} characters at {MIN_SIZE} to {MAX_SIZE} pixels per em.");
+    let mut s = format!(
+        "{instance}: {chars} {characters} at {MIN_SIZE} to {MAX_SIZE} pixels per em.",
+        characters = glyphcraft_engine::model::noun(chars, "character", "characters")
+    );
     if left_out > 0 {
-        let _ = write!(s, " {left_out} glyphs without a character are left out.");
+        let _ = write!(
+            s,
+            " {left_out} {glyphs} left out.",
+            glyphs = glyphcraft_engine::model::noun(left_out, "glyph without a character is", "glyphs without a character are")
+        );
     }
     s
 }
@@ -224,7 +231,7 @@ mod tests {
         assert_eq!(built.site.font.get(..4), Some(&[0u8, 1, 0, 0][..]), "a TrueType font");
         assert!(built.site.page.contains("font-size:8px") && built.site.page.contains("font-size:80px"));
         assert!(built.site.page.contains(&format!("url(\"{FONT_FILE}\")")));
-        assert!(built.summary.contains("1 glyphs without a character"), "A.alt has no code point: {}", built.summary);
+        assert!(built.summary.contains("1 glyph without a character is"), "A.alt has no code point: {}", built.summary);
 
         let given = Request { text: Some("A<b>\n".into()), ..Request::default() };
         let built = build(&mut s, &given).unwrap();

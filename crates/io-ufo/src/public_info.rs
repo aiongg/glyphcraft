@@ -66,7 +66,7 @@ fn lay(dict: &Dict, made: &mut Font, on_instance: Option<usize>, whose: &str, wa
     let more = left_out.len().saturating_sub(MAX_WARNINGS);
     warnings.extend(left_out.into_iter().take(MAX_WARNINGS).map(|w| format!("{whose} {KEY}: {w}; it was left out")));
     if more > 0 {
-        warnings.push(format!("{whose} {KEY}: {more} more entries were left out"));
+        warnings.push(format!("{whose} {KEY}: {more} more {entries} left out", entries = glyphcraft_model::noun(more, "entry was", "entries were")));
     }
 }
 

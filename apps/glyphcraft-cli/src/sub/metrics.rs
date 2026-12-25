@@ -29,7 +29,7 @@ const OPTIONS: &[OptSpec] = &[
     ),
     OptSpec::value("units", "font|1000", "font", "values in font units, or rescaled to 1000 per em"),
     OptSpec::switch("kerning", false, "add the kerning pairs, flattened from GPOS (or the kern table)"),
-    OptSpec::switch("statistics", false, "add area, centre of mass, variance, covariance, correlation and slant, and font-wide estimates"),
+    OptSpec::switch("statistics", false, "add area, center of mass, variance, covariance, correlation and slant, and font-wide estimates"),
     OptSpec::switch("control-box", false, "with --statistics, measure the control polygon instead of the curves"),
     OptSpec::switch("font-only", false, "with --statistics, print only the font-wide values"),
     OptSpec::list("glyphs", "SELECTOR", "", "glyphs to measure: names, glyph ids, /CID, U+XXXX, ranges, re:PATTERN, *"),

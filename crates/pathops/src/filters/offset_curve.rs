@@ -92,7 +92,7 @@ const PARAMS: &[Param] = &[
         default: Value::Bool(false),
         required: false,
         slot: Slot::None,
-        doc: "make a centred stroke that keeps the layer's height (the paths are first squeezed vertically by the vertical distance at the top and bottom); `auto` in place of the position in the export string",
+        doc: "make a centered stroke that keeps the layer's height (the paths are first squeezed vertically by the vertical distance at the top and bottom); `auto` in place of the position in the export string",
     },
     Param {
         key: "position",
@@ -101,7 +101,7 @@ const PARAMS: &[Param] = &[
         default: Value::Number(50.0),
         required: false,
         slot: Slot::Position(3),
-        doc: "where a stroke lies, in percent: 0 all on the left of the path direction, 100 all on the right, 50 centred; a fraction from 0 to 1 in the export string",
+        doc: "where a stroke lies, in percent: 0 all on the left of the path direction, 100 all on the right, 50 centered; a fraction from 0 to 1 in the export string",
     },
     Param {
         key: "keepCompatible",
@@ -123,7 +123,7 @@ const PARAMS: &[Param] = &[
     },
 ];
 
-const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), shapes?: [index] (with `glyph`: the paths to change, instead of all), horizontal: units (-10000 to 10000), vertical?: units (-10000 to 10000, default: horizontal), makeStroke?: bool (default false), autoStroke?: bool (default false), position?: percent (0 to 100, default 50), keepCompatible?: bool (default false), capStyle?: \"flat\" | \"square\" | \"round\" | \"roundInset\" | \"aligned\" (default \"flat\")} moves the outline sideways: vertical edges by horizontal units and horizontal edges by vertical units, outward for positive values and inward for negative ones, with sharp corners; an open path moves to the right of its direction. With makeStroke every path becomes a stroke outline, horizontal and vertical units wide on each side at position 50 (0: all on the left of the path direction, 100: all on the right), with capStyle at the ends of open paths; autoStroke makes a centred stroke that keeps the layer's height. Curves gain nodes where the offset needs them and overlaps are removed, unless keepCompatible: then every node and handle moves in place and only caps add nodes, so masters stay compatible. Components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Export string: OffsetCurve; horizontal; vertical; makestroke; position (a fraction from 0 to 1, or auto for autoStroke) → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
+const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), shapes?: [index] (with `glyph`: the paths to change, instead of all), horizontal: units (-10000 to 10000), vertical?: units (-10000 to 10000, default: horizontal), makeStroke?: bool (default false), autoStroke?: bool (default false), position?: percent (0 to 100, default 50), keepCompatible?: bool (default false), capStyle?: \"flat\" | \"square\" | \"round\" | \"roundInset\" | \"aligned\" (default \"flat\")} moves the outline sideways: vertical edges by horizontal units and horizontal edges by vertical units, outward for positive values and inward for negative ones, with sharp corners; an open path moves to the right of its direction. With makeStroke every path becomes a stroke outline, horizontal and vertical units wide on each side at position 50 (0: all on the left of the path direction, 100: all on the right), with capStyle at the ends of open paths; autoStroke makes a centered stroke that keeps the layer's height. Curves gain nodes where the offset needs them and overlaps are removed, unless keepCompatible: then every node and handle moves in place and only caps add nodes, so masters stay compatible. Components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Export string: OffsetCurve; horizontal; vertical; makestroke; position (a fraction from 0 to 1, or auto for autoStroke) → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
 
 impl Filter for OffsetCurve {
     fn id(&self) -> &'static str {

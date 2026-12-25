@@ -957,7 +957,12 @@ fn write(req: &ContextualRequest, placeholders: bool) -> Result<Option<Written>,
     }
     if !refused.is_empty() {
         let shown: Vec<String> = refused.iter().take(NAMED_IN_WARNING).cloned().collect();
-        warnings.push(format!("{} contextual anchors were left out, their names are not valid: {}", refused.len(), listed(&shown, refused.len())));
+        warnings.push(format!(
+            "{} contextual {anchors} not valid: {}",
+            refused.len(),
+            listed(&shown, refused.len()),
+            anchors = glyphcraft_model::noun(refused.len(), "anchor was left out, its name is", "anchors were left out, their names are")
+        ));
     }
 
     // The mark classes: the marks of each key some base-side anchor uses.
@@ -1069,7 +1074,12 @@ fn write(req: &ContextualRequest, placeholders: bool) -> Result<Option<Written>,
     }
     if !skipped.is_empty() {
         let shown: Vec<String> = skipped.iter().take(NAMED_IN_WARNING).cloned().collect();
-        warnings.push(format!("{} contextual anchors were left out: {}", skipped.len(), listed(&shown, skipped.len())));
+        warnings.push(format!(
+            "{} contextual {anchors} left out: {}",
+            skipped.len(),
+            listed(&shown, skipped.len()),
+            anchors = glyphcraft_model::noun(skipped.len(), "anchor was", "anchors were")
+        ));
     }
 
     // The plain lookups and the contextual ones, feature by feature, in ufo2ft's order: the
