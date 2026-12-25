@@ -39,6 +39,7 @@ use write_fonts::types::{F2Dot14, FWord, Fixed, GlyphId, GlyphId16, LongDateTime
 use crate::cff;
 use crate::export_params::Web;
 use crate::info::{self, Info};
+use crate::layout_tables::NamePlace;
 use crate::outline::{Flavour, Prepared};
 use crate::ufo_flags;
 use crate::{CompileError, MAX_POST_NAMES, MAX_TT_POINTS, Options, i16_of, ot_round, ranges, u16_of};
@@ -101,7 +102,7 @@ fn build_glyphs(
                 let (points, contours) = (u16::try_from(point_count).unwrap_or(u16::MAX), u16::try_from(simple.contours.len()).unwrap_or(u16::MAX));
                 Built { glyph: if contours == 0 { TtGlyph::Empty } else { TtGlyph::Simple(simple) }, cubic, points, contours }
             }
-            Prepared::Composite(components) => {
+            Prepared::Composite { components, overlaps } => {
                 let mut parts = Vec::with_capacity(components.len());
                 let glyph_flags = stated.get(&g.name);
                 let bases: Vec<&str> = components.iter().map(|c| c.base.as_str()).collect();
@@ -143,12 +144,13 @@ fn build_glyphs(
                         Transform { xx: F2Dot14::from_f64(a), yx: F2Dot14::from_f64(b), xy: F2Dot14::from_f64(cc), yy: F2Dot14::from_f64(d) },
                         // ROUND_XY_TO_GRID unless the source turns it off, as fontc and ufo2ft
                         // write it; OVERLAP_COMPOUND on the first component of a glyph the source
-                        // marks as overlapping (`compile.componentFlags`), or of any in a variable
-                        // font (`compile.overlapFlags`).
+                        // marks as overlapping (`compile.componentFlags`), of one that keeps
+                        // overlapping components (`compile.overlappingComponents`), and of any in a
+                        // variable font (`compile.overlapFlags`).
                         ComponentFlags {
                             round_xy_to_grid: own.round_to_grid.unwrap_or(true),
                             use_my_metrics,
-                            overlap_compound: k == 0 && glyph_flags.is_some_and(|f| f.overlap),
+                            overlap_compound: k == 0 && (*overlaps || glyph_flags.is_some_and(|f| f.overlap)),
                             ..Default::default()
                         },
                     );
@@ -387,8 +389,10 @@ fn truetype(
     let cubic = built.iter().filter(|b| b.cubic.is_some()).count();
     boxes.cubic = cubic > 0;
     if cubic > 0 {
-        warnings
-            .push(format!("{cubic} glyphs are written with cubic curves in glyf (glyphDataFormat 1), a draft of the format that few programs read"));
+        warnings.push(format!(
+            "{cubic} {glyphs} written with cubic curves in glyf (glyphDataFormat 1), a draft of the format that few programs read",
+            glyphs = glyphcraft_model::noun(cubic, "glyph is", "glyphs are")
+        ));
     }
     boxes.loc_format = match loca_format {
         LocaFormat::Short => 0,
@@ -578,11 +582,28 @@ struct CffInput<'a> {
 }
 
 /// Adds the names the feature code's `name` block writes. `allocated` (the IDs and texts the
-/// variable compile added) keep their IDs should the code's meet them.
-pub(crate) fn merge_code_names(names: &mut Vec<info::NameRecord>, code: Option<&[u8]>, allocated: &[(u16, String)], warnings: &mut Vec<String>) {
-    let Some(code) = code else { return };
+/// variable compile added) keep their IDs should the code's meet them. Returns the places of the
+/// records the code has written.
+pub(crate) fn merge_code_names(
+    names: &mut Vec<info::NameRecord>,
+    code: Option<&[u8]>,
+    allocated: &[(u16, String)],
+    warnings: &mut Vec<String>,
+) -> Vec<NamePlace> {
+    let Some(code) = code else { return Vec::new() };
     let protected: Vec<u16> = allocated.iter().map(|(id, _)| *id).filter(|id| *id >= crate::var::names::FIRST_FONT_NAME_ID).collect();
-    crate::layout_tables::merge_names(names, code, &protected, warnings);
+    crate::layout_tables::merge_names(names, code, &protected, warnings)
+}
+
+/// Gives the generated records of name `id` the text `text`, unless the code (its records are at `coded`) states the
+/// Windows English one itself; a record of the code's keeps its text in any case.
+fn set_generated_name(names: &mut [info::NameRecord], id: u16, coded: &[NamePlace], text: &str) {
+    if coded.iter().any(|&(platform, _, language, i)| (platform, language, i) == (3, 0x409, id)) {
+        return;
+    }
+    for r in names.iter_mut().filter(|r| r.id == id && !coded.contains(&(r.platform, r.encoding, r.language, r.id))) {
+        text.clone_into(&mut r.text);
+    }
 }
 
 /// The `CPAL` table, its labels given name IDs above every font-specific ID in `names`, to
@@ -634,22 +655,15 @@ pub fn assemble(
     info::add_names(&mut info, &extra.names);
     info::add_localized_names(&mut info, &extra.localized_names);
     let blocks = &layout.compiled;
-    let generated_version = info.name(5);
-    let generated_unique = info.name(3);
-    merge_code_names(&mut info.names, blocks.name.as_deref(), &extra.names, warnings);
+    let coded = merge_code_names(&mut info.names, blocks.name.as_deref(), &extra.names, warnings);
     // A project compile's version string follows the feature code's FontRevision, unless the
     // code names the version itself.
-    if let (true, Some(revision)) = (options.project.is_some(), blocks.head.font_revision)
-        && info.name(5) == generated_version
-    {
-        let text = crate::makeotf::metrics::version_string(revision);
-        info.names.iter_mut().filter(|r| r.id == 5).for_each(|r| r.text.clone_from(&text));
+    if let (true, Some(revision)) = (options.project.is_some(), blocks.head.font_revision) {
+        set_generated_name(&mut info.names, 5, &coded, &crate::makeotf::metrics::version_string(revision));
     }
     // A project compile writes the reference's unique identifier, with the vendor id and the
     // licence code, unless the feature code sets one.
-    if let Some(project) = options.project.as_ref()
-        && info.name(3) == generated_unique
-    {
+    if let Some(project) = options.project.as_ref() {
         let text = match project.metrics.as_ref() {
             Some(source) => {
                 let vendor = blocks.os2.vendor_id.unwrap_or_else(|| crate::makeotf::metrics::vendor(source.trademark.as_deref()));
@@ -664,7 +678,7 @@ pub fn assemble(
             None => project.licence.as_deref().and_then(|code| info.name(3).map(|id| format!("{id};{code}"))),
         };
         if let Some(text) = text {
-            info.names.iter_mut().filter(|r| r.id == 3).for_each(|r| r.text.clone_from(&text));
+            set_generated_name(&mut info.names, 3, &coded, &text);
         }
     }
     if options.version_stamp {
@@ -698,15 +712,8 @@ pub fn assemble(
         }
         _ => None,
     };
-    if let Some(suffix) = tt_hinting.as_ref().and_then(|h| h.family_suffix.as_deref()) {
-        crate::tt_hints::add_family_suffix(&mut info.names, suffix);
-    }
-    if let Some(suffix) = tt_hinting.as_ref().and_then(|h| h.version_suffix.as_deref()) {
-        for r in info.names.iter_mut().filter(|r| r.id == 5) {
-            if r.text.chars().count() + suffix.chars().count() <= info::MAX_NAME_CHARS {
-                r.text.push_str(suffix);
-            }
-        }
+    if let Some(hinting) = &tt_hinting {
+        hinting.add_to_names(&mut info);
     }
     // Glyphs with a program are written from the points their program was compiled against.
     let instructed: Option<Vec<Prepared>> = tt_hinting.as_ref().filter(|h| !h.glyphs.is_empty()).map(|h| {

@@ -57,7 +57,7 @@ milestone = "M3"
 summary = "GlyphCraft's query of the Export dialog's settings kept from a document's last successful export, per tab: outline format, containers, Remove Overlap, Autohint, CBDT, the export folder and whether its Export Destination box was ticked. The dialog opens with them and Export All reuses the OTF tab's."
 ref = "Import & Export › Exporting Font Files"
 status = "inferred"
-notes = "M3.39. file.exportStatic and file.exportVariable keep the settings they ran with after they succeed; a failing export, and one without a destination, which returns the fonts, keep the settings before. A saved document's settings live in the user settings under export.keptSettings, keyed by its path (at most 64 documents, newest first); an unsaved document's are kept for the session. Entries read from the settings file are checked; one that fails is listed under problems and not used."
+notes = "M3.39. file.exportStatic and file.exportVariable keep the settings they ran with after they succeed; a failing export, and one without a destination, which returns the fonts, keep the settings before. A saved document's settings live in the user settings under export.keptSettings, keyed by its path (at most 64 documents, newest first); an unsaved document's are kept for the session. What is read from the settings file is checked, each tab's settings on their own; what fails is listed under problems and not used, and the next export leaves it in the file."
 guesses = [
   "Settings are kept per document path, not app-wide: the handbook says Export All uses each document's last settings.",
   "An unsaved document's settings last for the session only; after Save As they are kept by path from its next export.",
@@ -1297,19 +1297,20 @@ label = "Features…"
 menu = ["File", "Import"]
 shortcut = ""
 kind = "engine"
-params = '{file?: path, text?: string, onMissingGlyphs?: keep | ask | leaveOut}'
+params = '{file?: path, text?: string, onMissingGlyphs?: keep | ask | leaveOut, onSameTag?: add | ask | replace | leaveOut}'
 area = "features"
 milestone = "M8"
 summary = "Reads a feature file in AFDKO syntax (.fea) and adds the features it contains to the font's feature list in Font Info › Features. How name clashes with existing features, classes and prefixes are resolved is not stated."
 ref = "Import & Export › Importing Font Data › Importing Feature Files"
 status = "handbook"
-notes = "Documented, not yet observed. Built (M8.22) in `crates/engine/src/cmd/features_io.rs`. The file's includes are inlined first, resolved against its folder and then the including file's folder (`fea.include.resolution`) and kept inside the file's folder; 16 MB of text, 4,096 files and 50 levels at most. A text in the form UFO features are written in splits back into its entries with their automatic and disabled flags; any other text splits at the top level: class definitions become classes, `feature tag { … } tag;` blocks features, and each run of other statements and comments between them a prefix. The entries go after the font's as one undo step. Text that is not feature code, such as a font source, is refused. The reply lists the glyphs the code names and the font does not have."
+notes = "Documented, not yet observed. Built (M8.22) in `crates/engine/src/cmd/features_io.rs`. The file's includes are inlined first, resolved against its folder and then the including file's folder (`fea.include.resolution`) and kept inside the file's folder; 16 MB of text, 4,096 files and 50 levels at most. A text in the form UFO features are written in splits back into its entries with their automatic and disabled flags; any other text splits at the top level: class definitions become classes, `feature tag { … } tag;` blocks features, and each run of other statements and comments between them a prefix. The entries go after the font's as one undo step. Text that is not feature code, such as a font source, is refused. The reply lists the glyphs the code names and the font does not have, the features the font has with other code, and what it has word for word, which is left out."
 guesses = [
   "Text counts as feature code when at least half of its statements begin with a word of the language.",
   "Glyphs the font does not have: a script gets the code as it is with a list of them; the window asks first, and leaves out the rules that need them unless told otherwise. Importing the features of another font in the reference app would show whether it says anything.",
   "A `languagesystem` statement the font has already is left out, and so is `DFLT dflt` where the font states any, because it has to be the first of them.",
   "A class or prefix whose name the font already has gets the first free numeric suffix from 2 (`Upper2`), and the imported code's references to a renamed class follow it; importing into a font with clashing names in the reference app would settle it.",
-  "A feature whose tag the font already has is added as a second entry with that tag, because blocks of one tag add up in the feature-file language and a suffixed tag is not a tag; the same check would settle it.",
+  "A feature whose tag the font has with other code: a script gets a second entry with that tag, because blocks of one tag add up in the feature-file language and a suffixed tag is not a tag; the window asks first, and puts the file's in the place of the font's unless told otherwise. The same check would settle it.",
+  "Classes, shared code and features that the font has word for word, as they are or as an export of the font writes them, are left out. An entry that is turned off does not count as one the font has, and an import leaves it as it is.",
   "Each run of top-level statements other than class definitions and feature blocks becomes a prefix named Prefix, and a `# Prefix: name` comment names the prefix after it; importing a file with lookups and language systems in the reference app would settle it.",
   "Statements the split cannot place (a `useExtension` feature, an `anon` block, a class whose value is not a list) stay in a prefix as written rather than failing the import.",
 ]
@@ -1327,24 +1328,25 @@ milestone = "M8"
 summary = "File chooser for the feature file to import."
 ref = "Import & Export › Importing Font Data › Importing Feature Files"
 status = "handbook"
-notes = "Documented, not yet observed. Built (M8.22) in `crates/ui/src/dialogs/import.rs`: a path field, Import runs file.importFeatures once as one undo step, Cancel changes nothing. A file that names glyphs the font does not have leads to dialog.importFeaturesMissingGlyphs before anything changes."
+notes = "Documented, not yet observed. Built (M8.22) in `crates/ui/src/dialogs/import.rs`: a path field, Import runs file.importFeatures once as one undo step, Cancel changes nothing. A file that names glyphs the font does not have, or has features the font has with other code, leads to dialog.importFeaturesMissingGlyphs before anything changes."
 guesses = [
   "The file is typed as a path, as in the other import dialogs, until the shell has a file chooser limited to .fea files.",
 ]
 
 [[panel]]
 id = "dialog.importFeaturesMissingGlyphs"
-label = "Import Features: missing glyphs"
+label = "Import Features: questions"
 location = "dialog"
-controls = ["Missing glyphs: list, each with the features and classes that name it", "Rules that need them: pop-up menu, Leave out (default) or Import (`onMissingGlyphs`)", "Import / Cancel"]
+controls = ["Missing glyphs: list, each with the features and classes that name it", "Rules that need them: pop-up menu, Leave out (default) or Import (`onMissingGlyphs`)", "Features the font has with other code: list, with the shared code or the included file one stands in", "These features: pop-up menu, Replace the font's (default, when one is an entry), Keep the font's or Keep both (`onSameTag`)", "Import / Cancel"]
 area = "features"
 milestone = "M8"
-summary = "Lists the glyphs a feature file names and the font does not have, before anything of the file is imported, and asks whether what needs them stays out."
+summary = "Before anything of a feature file is imported, lists the glyphs it names and the font does not have, and the features the font has with other code; asks whether what needs the glyphs stays out, and which code of a feature stays."
 ref = "Import & Export › Importing Font Data › Importing Feature Files"
 status = "inferred"
 notes = "`crates/ui/src/dialogs/import.rs`. Cancel changes nothing. It opens after the person runs the import, not after a control-channel or MCP run."
 guesses = [
   "That the glyphs are listed first, and that the rules that need them stay out unless one chooses otherwise.",
+  "That the features the font has already are listed first, and that the file's take their place unless one chooses otherwise.",
 ]
 
 [[panel]]
@@ -1364,7 +1366,7 @@ notes = "Built (UI.8) in `crates/ui/src/dialogs/feature_files.rs`. The master is
 id = "dialog.exportFeatures"
 label = "Export Features"
 location = "dialog"
-controls = ["contents pop-up: features, or kerning", "master pop-up", "file field", "Export / Cancel"]
+controls = ["contents pop-up: features, or kerning", "included files pop-up, when the code includes files: put their code in (default), or keep the include lines (`includes`)", "master pop-up", "file field", "Export / Cancel"]
 area = "features"
 milestone = "M8"
 summary = "Asks what file.exportFeatures writes and where."
@@ -1379,15 +1381,16 @@ label = "Export Features…"
 menu = ["File", "Export"]
 shortcut = ""
 kind = "engine"
-params = '{format?: "fea"|"fea-kern", master?: id, path?: path, destination?: folder, fileName?: string}'
+params = '{format?: "fea"|"fea-kern", master?: id, path?: path, destination?: folder, fileName?: string, includes?: "inline"|"keep"}'
 area = "features"
 milestone = "M8"
 summary = "Writes a feature file, or returns its text: the font's enabled prefixes, classes and features assembled for one master as export compiles them (`fea`), or the master's kerning as a `kern` feature, and a `vkrn` feature for vertical pairs, with the groups they use as classes (`fea-kern`). Headless form of the feature-file formats; file.importFeatures reads the first back to the same entries."
 ref = "AFDKO OpenTypeFeatureFileSpecification; Import & Export › Importing Font Data › Importing Feature Files"
 status = "inferred"
-notes = "Built (M8.22) in `crates/engine/src/cmd/features_io.rs`. fea: `glyphcraft_features::assemble` for the master, tokens expanded and the extensions lowered. fea-kern: the stored pairs of the master (of the master it follows, when linked), a lookup per direction holding glyph pairs, then glyph–group pairs as `enum` rules, then group pairs; right-to-left pairs carry `<v 0 v 0>`; vertical pairs go into `feature vkrn` as `<0 0 0 v>`, the y advance the generated `vkrn` has; values rounded half up. `destination` with `fileName` (default Family-Master, Family-Master-kern) adds .fea; the file is written atomically. In the window its dialog is dialog.exportFeatures."
+notes = "Built (M8.22) in `crates/engine/src/cmd/features_io.rs`. fea: `glyphcraft_features::assemble` for the master, tokens expanded and the extensions lowered, with the text of included files in the place of the include statements, as the compiler reads them; `includes: \"keep\"` leaves the statements and lists the files the written one needs. fea-kern: the stored pairs of the master (of the master it follows, when linked), a lookup per direction holding glyph pairs, then glyph–group pairs as `enum` rules, then group pairs; right-to-left pairs carry `<v 0 v 0>`; vertical pairs go into `feature vkrn` as `<0 0 0 v>`, the y advance the generated `vkrn` has; values rounded half up. `destination` with `fileName` (default Family-Master, Family-Master-kern) adds .fea; the file is written atomically. In the window its dialog is dialog.exportFeatures."
 guesses = [
   "The reference app documents no feature-file export; the command exists for the command line and automation.",
+  "The text of included files goes into the exported file, so it stands on its own wherever it is saved.",
   "The fea export assembles the stored entries without running Update first, so automatic entries are written as they were last updated; running Update before the export gives the regenerated code.",
   "The fea-kern export names group classes as the reference's feature code does (`@MMK_L_` for a right-side group, `@MMK_R_` for a left-side group, `@MMK_T_` for a bottom group, `@MMK_B_` for a top group) and leaves out pairs whose glyphs are missing or whose names feature code cannot spell, counting them in the warnings.",
 ]

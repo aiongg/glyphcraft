@@ -51,7 +51,7 @@ fn two_masters() -> Session {
         regular.params.0.push(Param::new("Get Hints From Master", Plist::String(Str::new("Bold"))));
         let mut bold = Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() };
         bold.metric_values = regular.metric_values.clone();
-        if let Some(v) = bold.metric_values.first_mut() {
+        if let Some(v) = bold.metric_values.values_mut().next() {
             *v = MetricValue { pos: 820.0, over: 16.0 };
         }
         masters.push(bold);
@@ -664,7 +664,7 @@ fn disable_masters_keeps_its_masters_when_names_are_shared() {
     let mut s = with_setting(names(&["Bold"]), &[]);
     let r = run(&mut s, "font.master.set", json!({"masters": ["Black"], "name": "Bold"}));
     let w = r["warnings"][0].as_str().unwrap();
-    assert!(w.contains("export `Trial`") && w.contains("master #2"), "{r}");
+    assert!(w.contains("instance `Trial`") && w.contains("master #2"), "{r}");
 }
 
 #[test]
@@ -719,7 +719,7 @@ fn removing_a_master_reports_disable_masters_and_pinned_components() {
     .unwrap();
     let r = run(&mut s, "font.master.remove", json!({"masters": ["m02"]}));
     let has = |needle: &str| r["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains(needle));
-    assert!(has("export `Trial`'s parameter `Disable Masters` names the removed master `Bold`"), "{r}");
+    assert!(has("instance `Trial`'s parameter `Disable Masters` names the deleted master `Bold`"), "{r}");
     assert!(has("the font's parameter `Variation Font Origin`") && has("components in `b`"), "{r}");
     assert_eq!(disable_masters(&s), &names(&["Bold", "Black"]), "the parameter stays");
     let audit = font(&s).info.user_data.get(fc_keys::AUDIT).unwrap().as_dict().unwrap();

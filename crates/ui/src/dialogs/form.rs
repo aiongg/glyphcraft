@@ -753,11 +753,17 @@ pub fn confirm(app: &mut GlyphCraftApp) -> Result<Value, String> {
     confirm_by(app, false)
 }
 
+/// The pass that notes which dialog waits comes later: what closed holds the window no longer.
+fn released(app: &mut GlyphCraftApp) {
+    app.dialogs.modal &= app.dialogs.open.is_some();
+}
+
 /// Puts the font the open dialog is about in front. Once that font was closed, the dialog closes with it.
 fn own_font(app: &mut GlyphCraftApp) -> Result<(), String> {
     let Some(about) = app.dialogs.open.as_ref().and_then(|d| d.about.clone()) else { return Ok(()) };
     if !about.is_open(&app.session) {
         app.dialogs.open = None;
+        released(app);
     }
     about.show(app)
 }
@@ -765,9 +771,16 @@ fn own_font(app: &mut GlyphCraftApp) -> Result<(), String> {
 /// OK: the last preview becomes one undo step, or, in [`Mode::RunOnOk`], the command runs. `person`: the OK button or
 /// `Return` in the window, which may ask for a missing folder.
 fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
+    // With no dialog of this kind open, what holds the window is another's to release.
     if app.dialogs.open.is_none() {
         return Err("no dialog is open".into());
     }
+    let reply = accept(app, person);
+    released(app);
+    reply
+}
+
+fn accept(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     own_font(app)?;
     commit_edit(app)?;
     let Some(d) = &app.dialogs.open else { return Err("no dialog is open".into()) };
@@ -1041,6 +1054,7 @@ pub fn run_action(app: &mut GlyphCraftApp, id: &str) -> Result<Value, String> {
 /// `ui.dialog.cancel` and Cancel: the font as it was when the dialog opened.
 pub fn cancel(app: &mut GlyphCraftApp) -> Result<Value, String> {
     let d = app.dialogs.open.take().ok_or("no dialog is open")?;
+    released(app);
     if d.mode == Mode::Preview && app.session.interaction().is_some() {
         app.session.cancel().map_err(|e| e.to_string())?;
     }
@@ -1054,6 +1068,7 @@ pub fn close_if_gone(app: &mut GlyphCraftApp) {
     let closed = d.about.as_ref().filter(|about| !about.is_open(&app.session)).map(About::closed);
     if closed.is_some() || (d.mode == Mode::Preview && app.session.interaction().is_none()) {
         app.dialogs.open = None;
+        released(app);
     }
     if let Some(words) = closed {
         app.status = words;

@@ -16,13 +16,14 @@
 
 use std::collections::{HashMap, HashSet};
 
+use glyphcraft_fontinfo::made_names::follow_style_names;
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, WEIGHT_CLASS_RANGE, WIDTH_CLASS_RANGE, target, value, warnings as warn};
 use glyphcraft_model::axes::{design_value, mapping};
-use glyphcraft_model::{Font, Instance, PerAxis, PropertyValue, StyleClass};
+use glyphcraft_model::{Axes, Font, Instance, PerAxis, PropertyValue, StyleClass};
 use serde_json::{Map, json};
 
 use super::masters::moved_order;
-use super::style_links::{StyleLinks, unlink_copy};
+use super::style_links::{StyleLinks, own_families, unlink_copy};
 use super::*;
 use crate::params::{Params, kind};
 
@@ -36,28 +37,28 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "font.instance.list",
-            "List Exports",
+            "List Instances",
             [],
             None,
-            "{type?: \"static\"|\"variable\", activeOnly?: bool} the export entries in list order → {instances: [{index, id, type, name, active, weightClass, widthClass, axes: {tag: number}, isBold, isItalic, linkStyle, warnings: [{field: 'styleName'|'styleLinking'|'weightClass', message}]}]}; weightClass and widthClass are 400 and 5 when the source states none; warnings are the cautions the edits give (an unsafe or long style name, a link to another family, a weight class between the standard steps)",
+            "{type?: \"static\"|\"variable\", activeOnly?: bool} the instances and variable font settings in list order → {instances: [{index, id, type, name, active, weightClass, widthClass, axes: {tag: number}, isBold, isItalic, linkStyle, warnings: [{field: 'styleName'|'styleLinking'|'weightClass', message}]}]}; weightClass and widthClass are 400 and 5 when the source states none; warnings are the cautions the edits give (an unsafe or long style name, a link to another family, a weight class between the standard steps)",
             has_doc,
             list
         ),
         cmd!(
             query "font.instance.get",
-            "Get Export",
+            "Get Instance",
             [],
             None,
-            "{instance: id|name|index} one export entry: the fields of font.instance.list plus visible, properties ({key: text, or {language: text} when localized}) and customParameters ([{name, value, enabled}]) → {instance: {…}}",
+            "{instance: id|name|index} one instance or variable font setting: the fields of font.instance.list plus visible, properties ({key: text, or {language: text} when localized}) and customParameters ([{name, value, enabled}]) → {instance: {…}}",
             has_doc,
             get
         ),
         cmd!(
             "font.instance.set",
-            "Edit Export",
+            "Edit Instance",
             [],
             None,
-            "{instances: [id|name|index], active?: bool, styleName?: string, weightClass?: 1–1000, widthClass?: 1–9, axes?: {tag: number}, isBold?: bool, isItalic?: bool, linkStyle?: string (empty: no link)} write the given properties of every named entry as one undo step; axes sets the stored coordinates of the named axes only and leaves the classes alone; the styles that share a style-linked family stay in one: those linked to a renamed style take its new name, unless another style keeps the old one, and a renamed bold or italic is linked to the style it had by its name (through styleMapFamilyNames where Link Style cannot say it), unless isBold, isItalic or linkStyle say otherwise; a stated name an export would build itself (full, PostScript, name table entries…) becomes the one it builds with the new style name; warnings cover the properties given (style name, the stated names it leaves as they are, style linking, weight class) → {changed: [keys], instances: [index], warnings: [string]}",
+            "{instances: [id|name|index], active?: bool, styleName?: string, weightClass?: 1–1000, widthClass?: 1–9, axes?: {tag: number}, isBold?: bool, isItalic?: bool, linkStyle?: string (empty: no link)} write the given properties of every named entry as one undo step; axes sets the stored coordinates of the named axes only and leaves the classes alone; the instances that share a style-linked family stay in one: those linked to a renamed instance take its new name, unless another instance keeps the old one, and a renamed bold or italic is linked to the instance it had by its name (through styleMapFamilyNames where Link Style cannot say it), unless isBold, isItalic or linkStyle say otherwise; a stated name an export would build itself (full, PostScript, name table entries…) becomes the one it builds with the new style name; warnings cover the properties given (style name, the stated names it leaves as they are, style linking, weight class) → {changed: [keys], instances: [index], warnings: [string]}",
             has_doc,
             set
         ),
@@ -72,34 +73,34 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "font.instance.duplicate",
-            "Duplicate Export",
+            "Duplicate Instance",
             [],
             None,
-            "{instances: [id|name|index], to?: integer} copy the named instances or variable font settings as one undo step: each copy goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was. A copy keeps its original's settings, has no id of its own and is named after it with ` copy` (then ` copy 2`…); a style with a Link Style or a stated style-linked family gives a copy without them, a style of its own; warns when it also keeps a PostScript name or file name → {instances: [index of each copy], names: [string], warnings: [string]}",
+            "{instances: [id|name|index], to?: integer} copy the named instances or variable font settings as one undo step: each copy goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was. A copy keeps its original's settings, has no id of its own and is named after it with ` copy` (then ` copy 2`…); an instance with a Link Style or a stated style-linked family gives a copy without them, linked to no other; a stated name that an export would build itself (full name, PostScript name, style-linked family) becomes the one it builds for the copy, every other stays and is listed in the warnings, which also say when the copy shares a PostScript name or file name with its original → {instances: [index of each copy], names: [string], warnings: [string]}",
             has_doc,
             duplicate
         ),
         cmd!(
             "font.instance.remove",
-            "Remove Export",
+            "Delete Instance",
             [],
             None,
-            "{instances: [id|name|index]} delete the named instances or variable font settings as one undo step. A style linked to one of them, and to no other that stays, loses its link; it keeps the Bold checkbox only where its own name says Bold → {removed: count, unlinked: [style names]}",
+            "{instances: [id|name|index]} delete the named instances or variable font settings as one undo step. An instance linked to one of them, and to no other that stays, loses its link; it keeps the Bold checkbox only where its own name says Bold → {removed: count, unlinked: [style names]}",
             has_doc,
             remove
         ),
         cmd!(
             "font.instance.reorder",
-            "Reorder Exports",
+            "Reorder Instances",
             [],
             None,
-            "{instances: [id|name|index] or instance: id|name|index, toIndex: integer} move export entries to another place in the list as one undo step; they end up next to each other in list order, the first of them at position toIndex, counted among the entries that stay; the order does not change any exported file → {index, indices}",
+            "{instances: [id|name|index] or instance: id|name|index, toIndex: integer} move instances and variable font settings to another place in the list as one undo step; they end up next to each other in list order, the first of them at position toIndex, counted among the entries that stay; the order does not change any exported file → {index, indices}",
             has_doc,
             reorder
         ),
         cmd!(
             "font.instance.setActive",
-            "Set Export Active",
+            "Set Instance Active",
             [],
             None,
             "{instances: [id|name|index], active: bool} turn the Active flag on or off; File › Export skips inactive entries → {instances: [index]}",
@@ -463,7 +464,7 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
         is_italic: opt_bool(&p, "isItalic")?,
         link_style: opt_link_style(&p)?,
     };
-    edit_instances(s, &p, "instances", "Edit Export", &changes).map(Edited::full)
+    edit_instances(s, &p, "instances", "Edit Instance", &changes).map(Edited::full)
 }
 
 fn set_active(s: &mut Session, v: &Value) -> Result<Value> {
@@ -580,7 +581,7 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     let axes = opt_axes(&p, s.font()?)?;
     s.edit("Add Instance", |font| {
         if font.instances.len() >= MAX_INSTANCES {
-            return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} export entries")));
+            return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} instances and variable font settings")));
         }
         let none = PerAxis::default();
         let start = font.masters.first().map_or(&none, |m| &m.location);
@@ -608,9 +609,9 @@ fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
     originals.sort_unstable();
     let count = i64::try_from(font.instances.len()).unwrap_or(i64::MAX);
     let to = p.opt_int("to", 0, count)?.and_then(|n| usize::try_from(n).ok());
-    s.edit("Duplicate Export", |font| {
+    s.edit("Duplicate Instance", |font| {
         if font.instances.len().saturating_add(originals.len()) > MAX_INSTANCES {
-            return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} export entries")));
+            return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} instances and variable font settings")));
         }
         let mut taken: HashSet<String> = font.instances.iter().map(|i| target::instance_name(i).to_string()).collect();
         let mut numbers: HashMap<String, usize> = HashMap::new();
@@ -621,9 +622,6 @@ fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
             // An id names one entry.
             copy.id = None;
             let name = copy_name(target::instance_name(&copy), &mut taken, &mut numbers);
-            if copy.properties.get("postscriptFontName").is_some() || copy.params.get("fileName").is_some() {
-                warnings.push(format!("`{name}` keeps the PostScript name or file name of its original: change one before exporting both"));
-            }
             set_copy_name(&mut copy, name);
             unlink_copy(&mut copy);
             warnings.extend(warn::style_name(font, &copy));
@@ -650,9 +648,32 @@ fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
                 }
             }
         }
+        // The copies as their originals are, so that the names made from the style name go with the new one.
+        let mut before = Font { instances: std::sync::Arc::new(list.clone()), ..font.clone() };
+        for (&i, &k) in indexes.iter().zip(&originals) {
+            if let (Some(place), Some(original)) = (std::sync::Arc::make_mut(&mut before.instances).get_mut(i), font.instances.get(k)) {
+                *place = Instance { id: None, ..original.clone() };
+            }
+        }
         font.instances = std::sync::Arc::new(list);
+        follow_style_names(&before, font);
+        own_families(&before, font, &indexes);
+        let stay = super::made_names::follow(&before, font);
+        let shares = |i: &usize| before.instances.get(*i).zip(font.instances.get(*i)).is_some_and(|(original, copy)| shares_file(original, copy));
+        let shared = indexes.iter().zip(&names).filter(|(i, _)| shares(i));
+        let shared =
+            shared.map(|(_, name)| format!("`{name}` keeps the PostScript name or file name of its original: change one before exporting both"));
+        let warnings: Vec<String> = shared.chain(warnings).chain(stay).collect();
         Ok(json!({ "instances": indexes, "names": names, "warnings": warnings }))
     })
+}
+
+/// Whether `copy` states the PostScript name or the file name that `original` states.
+fn shares_file(original: &Instance, copy: &Instance) -> bool {
+    let param = |inst: &Instance, name: &str| inst.params.get(name).and_then(|v| v.as_str()).map(str::to_string);
+    let postscript = |inst: &Instance| param(inst, "postscriptFontName").or_else(|| inst.properties.value("postscriptFontName").map(str::to_string));
+    let same = |a: Option<String>, b: Option<String>| a.is_some() && a == b;
+    same(postscript(original), postscript(copy)) || same(param(original, "fileName"), param(copy, "fileName"))
 }
 
 /// The first of `name copy`, `name copy 2`… that no entry has; `numbers` holds where to go on for
@@ -692,7 +713,7 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     let mut targets = many_targets(&p, s.font()?, "instances")?;
     targets.sort_unstable();
     let count = targets.len();
-    let unlinked = s.edit("Remove Export", |font| {
+    let unlinked = s.edit("Delete Instance", |font| {
         let unlinked = StyleLinks::of(font).release(font, &targets);
         let instances = std::sync::Arc::make_mut(&mut font.instances);
         for &i in targets.iter().rev() {
@@ -716,7 +737,7 @@ fn reorder(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let order = moved_order(&p, font.instances.len(), moved)?;
     if order.changes() {
-        s.edit("Reorder Exports", |font| {
+        s.edit("Reorder Instances", |font| {
             font.instances = std::sync::Arc::new(order.order.iter().filter_map(|i| font.instances.get(*i).cloned()).collect());
             Ok(())
         })?;

@@ -1,5 +1,6 @@
-//! The list of the groups of a side: first the glyphs without one, then every group with its members and their number. A
-//! search finds a group by any member. Glyphs that are dragged here go into the group under the pointer.
+//! The list of the groups of a side: first the glyphs without one, then every group with its members and their number, and
+//! with its name where that is not the name of the glyph it goes by. A search finds a group by its name or any member.
+//! Glyphs that are dragged here go into the group under the pointer.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -145,9 +146,11 @@ impl Page {
                             picture(ui, &view, ink, lead, (rect, part::STRIP_GLYPH));
                         }
                     };
-                    let (name, many) = (others(&view, group), Tongue::of(ui).count(group.members.len()));
+                    let (own, many) = (group.own_name().unwrap_or_default(), Tongue::of(ui).count(group.members.len()));
+                    let others = others(&view, group);
+                    let name = if own.is_empty() { others } else { format!("{own}  {others}") };
                     let drawn = |ui: &Ui, room: Rect| draw_others(ui, &view, ink, group, room);
-                    Row::new(("group", &group.name), &name).paint(LEAD, &paint).drawn(&drawn).quiet(&many).on(on).show(ui)
+                    Row::new(("group", &group.name), &name).paint(LEAD, &paint).before(own).drawn(&drawn).quiet(&many).on(on).show(ui)
                 }
                 None => {
                     let paint = |ui: &Ui, rect: Rect| icon::paint(ui.painter(), rect, Icon::Empty, size::icon(), Look::of(ui).icon);

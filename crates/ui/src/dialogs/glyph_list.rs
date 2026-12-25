@@ -30,8 +30,8 @@ craft::ui::words! {
     pub struct GlyphListWords {
         value: "glyphcraftGlyphList.value" = "Glyphs";
         search: "glyphcraftGlyphList.search" = "Search";
-        more: "glyphcraftGlyphList.more" = "More glyphs match. Type more of the name.";
-        none: "glyphcraftGlyphList.none" = "No glyph matches.";
+        more: "glyphcraftGlyphList.more" = "More matching glyphs not shown";
+        none: "glyphcraftGlyphList.none" = "No glyph matches";
     }
 }
 

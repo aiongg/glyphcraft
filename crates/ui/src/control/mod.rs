@@ -213,6 +213,12 @@ pub struct Control {
 }
 
 impl Control {
+    /// Counts `steps` of window input queued on `window`.
+    fn queue(&mut self, steps: usize, window: egui::ViewportId) {
+        self.queued += steps;
+        self.queued_in = Some(window);
+    }
+
     /// Answers requests from a listener on `127.0.0.1:port`, bound earlier; `ctx` is woken when one arrives.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn listen(&mut self, listener: std::net::TcpListener, ctx: &egui::Context) -> std::io::Result<std::net::SocketAddr> {
@@ -365,6 +371,13 @@ pub(crate) fn frames_before(app: &GlyphCraftApp, method: &str, params: &Value) -
         Some(ctx) if crate::places::frame::left_behind(app, ctx).is_some() => 1,
         _ => 0,
     }
+}
+
+/// Has the element list call the element `shown` of this pass by the id of `known`, in the window that runs: a control that
+/// shows another element while it is in use is one element for an agent, with the id it has at rest. `known` must not show
+/// in the same pass.
+pub(crate) fn known_as(ctx: &egui::Context, shown: egui::Id, known: egui::Id) {
+    elements::known_as(ctx, shown, known);
 }
 
 /// The middle of the part that shows of the element `id`, where a test can rest the pointer.

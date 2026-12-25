@@ -67,7 +67,7 @@ craft::ui::words! {
         new_module: "glyphcraftExtensionManager.newModule" = "New, off";
         /// `{version}`: the one that is installed.
         update_to: template "glyphcraftExtensionManager.updateTo" = "Update offered, installed: {version}";
-        none: "glyphcraftExtensionManager.none" = "No extension matches. Install a module or macro from a file, or add an extension index.";
+        none: "glyphcraftExtensionManager.none" = "No matching extensions";
         website: "glyphcraftExtensionManager.website" = "Website";
         website_tip: "glyphcraftExtensionManager.websiteTip" = "Open the extension's website in the browser";
         donate: "glyphcraftExtensionManager.donate" = "Donate";
@@ -82,7 +82,7 @@ craft::ui::words! {
         close: "glyphcraftExtensionManager.close" = "Close";
         safe_mode: "glyphcraftExtensionManager.safeMode" = "Safe mode: modules are listed but none runs until Help › Load Extensions.";
         failed: "glyphcraftExtensionManager.failed" = "Module files that could not be loaded:";
-        select_hint: "glyphcraftExtensionManager.selectHint" = "Select an extension to install, update, remove or turn it on or off.";
+        select_hint: "glyphcraftExtensionManager.selectHint" = "No extension selected";
     }
 }
 
@@ -138,19 +138,19 @@ impl ManagerDialog {
             closing: false,
             open: true,
         };
-        dialog.take(view);
+        dialog.take(view, false);
         dialog
     }
 
-    /// Shows `view` from now on. The search text the person is typing stays until the app has taken it.
-    fn take(&mut self, view: &ManagerView) {
+    /// Shows `view` from now on. The search text the person is typing stays while `awaited`: a search has been posted
+    /// and the app has not run it. After that the app's text shows, also when another sender changed it.
+    fn take(&mut self, view: &ManagerView, awaited: bool) {
         self.tab = usize::from(view.tab == Tab::Indexes);
         self.state = STATES.iter().position(|s| *s == view.state).unwrap_or(0);
         self.kind = KINDS.iter().position(|k| *k == view.kind).unwrap_or(0);
-        match &self.posted_query {
-            None => self.query = view.query.clone(),
-            Some(q) if *q == view.query => self.posted_query = None,
-            Some(_) => {}
+        if !(awaited && self.posted_query.as_ref().is_some_and(|q| *q != view.query)) {
+            self.posted_query = None;
+            self.query = view.query.clone();
         }
         self.view = view.clone();
     }
@@ -435,7 +435,9 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             if !view.open {
                 dialog.closing = true;
             } else if dialog.view.revision != view.revision {
-                dialog.take(view);
+                let search = "pluginManager.search";
+                let awaited = super::queued(app, search) || posted.iter().any(|m| m.command_id() == Some(search));
+                dialog.take(view, awaited);
             }
             // Reload and Install can change what the indexes offer, which the extension fingerprint does not cover.
             let changes_list =
@@ -562,5 +564,22 @@ mod tests {
         let install = fixture.by_label("Install").expect("Install for an index entry");
         fixture.click(&install).settle();
         assert!(posted.borrow().is_empty(), "Install waits for the download");
+    }
+
+    /// The field keeps the typed text while its search is on the way, and then shows what the app filters by.
+    #[test]
+    fn the_search_field_ends_up_with_the_text_of_the_app() {
+        let mut view = ManagerView::default();
+        let mut dialog = ManagerDialog::new(&view);
+        dialog.query = "typed".into();
+        dialog.posted_query = Some("typed".into());
+        view.query = "of a script".into();
+        dialog.take(&view, true);
+        assert_eq!(dialog.query, "typed");
+        dialog.take(&view, false);
+        assert_eq!(dialog.query, "of a script");
+        view.query = "later".into();
+        dialog.take(&view, false);
+        assert_eq!(dialog.query, "later");
     }
 }

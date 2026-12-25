@@ -106,7 +106,7 @@ fn opened(session: Session, at: serde_json::Value) -> TestApp {
 }
 
 /// How many texts have a label on the canvas, the offered one among them.
-fn labels(t: &mut TestApp) -> usize {
+pub(super) fn labels(t: &mut TestApp) -> usize {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     all["elements"].as_array().unwrap().iter().filter(|e| e["label"].as_str().is_some_and(|name| name.starts_with("Move Line"))).count()
 }
@@ -2854,7 +2854,7 @@ fn letters_the_font_lacks_are_added_from_the_text() {
         ("no\u{301}h", false, "Add U+0301", false, &["acutecomb"]),
         ("n\u{fe}o\u{fe}", false, "Add \u{fe}", false, &["thorn"]),
         ("n\u{fe}\u{14b}h", false, "Add \u{fe}", false, &["thorn"]),
-        ("n\u{fe}\u{14b}h", false, "Add all 2", false, &["eng", "thorn"]),
+        ("n\u{fe}\u{14b}h", false, "Add All 2 Glyphs", false, &["eng", "thorn"]),
     ] {
         let mut s = font();
         if accent {
@@ -3447,4 +3447,34 @@ fn press_in_properties(t: &mut TestApp, name: &str) {
     crate::places::testing::reveal(t, &id);
     t.ok("ui.click", json!({"element": id}));
     t.frames(4);
+}
+
+/// A step back over what was typed into an offered text offers it again. A full canvas refuses without a step.
+#[test]
+fn what_typing_took_over_is_offered_again_and_a_full_canvas_takes_no_step() {
+    let mut stack = Stack::default();
+    stack.offer(Offer { by: "letter", name: "n".into(), text: Text::new(items("nno"), Stand::default(), 120.0), hold: None });
+    let offered = stack.strip().unwrap().text.id;
+    assert!(stack.write(offered, 0, |text| {
+        let _ = text.replace(0..0, items("h"));
+    }));
+    assert!(stack.undo(0));
+    assert_eq!((stack.strip().map(|offer| offer.text.id), stack.mine().len()), (Some(offered), 0));
+    assert!(stack.redo(0));
+    assert_eq!((stack.strip().is_none(), stack.mine().len()), (true, 1));
+    // A removal done again is no offer.
+    assert!(stack.remove(0, offered).is_some());
+    assert!(stack.undo(0));
+    assert!(stack.redo(0));
+    assert!(stack.strip().is_none() && stack.get(offered).is_none());
+    assert!(stack.undo(0));
+
+    let room = super::texts::MAX_LETTERS - 4;
+    stack.add(0, Text::new(items(&"n".repeat(room - 1)), Stand::default(), 120.0), None).unwrap();
+    let blank = stack.add(0, Text::new(Vec::new(), Stand::default(), 120.0), None).unwrap();
+    assert!(!stack.write(blank, 0, |text| {
+        let _ = text.replace(0..0, items("nn"));
+    }));
+    assert!(stack.undo(0));
+    assert!(stack.get(blank).is_none(), "the step back is the one that added the line");
 }

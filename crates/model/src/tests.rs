@@ -195,7 +195,7 @@ fn check_holds_every_limit() {
         let m = f.masters[0].clone();
         Arc::make_mut(&mut f.masters).push(m);
     }));
-    assert!(broken(&|f| Arc::make_mut(&mut f.masters)[0].metric_values[0].pos = f64::NAN));
+    assert!(broken(&|f| Arc::make_mut(&mut f.masters)[0].metric_values.values_mut().next().unwrap().pos = f64::NAN));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().name = "a\u{0}b".into()));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().unicodes = vec![0xD800]));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().unicodes = vec![u32::MAX]));
@@ -208,6 +208,7 @@ fn check_holds_every_limit() {
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].width = -1e308));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Path(path(true, vec![Node::new(0.0, 0.0, NodeKind::Curve)])))));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Component(Component {
+        id: Default::default(),
         glyph: "B".into(),
         transform: Transform::Matrix([f64::NAN; 6]),
         info: Default::default(),
@@ -246,8 +247,8 @@ fn check_refuses_numbers_that_are_not_finite_anywhere_in_the_font() {
     };
     let master = |f: &mut Font, edit: &dyn Fn(&mut Master)| edit(&mut Arc::make_mut(&mut f.masters)[0]);
     refused("master location", &|f| master(f, &|m| m.location = PerAxis::as_read(vec![f64::INFINITY])));
-    refused("stem value", &|f| master(f, &|m| m.stem_values = vec![nan]));
-    refused("number value", &|f| master(f, &|m| m.number_values = vec![nan]));
+    refused("stem value", &|f| master(f, &|m| m.stem_values = crate::Keyed::as_read(vec![nan])));
+    refused("number value", &|f| master(f, &|m| m.number_values = crate::Keyed::as_read(vec![nan])));
     refused("zone", &|f| master(f, &|m| m.zones = vec![AlignmentZone { pos: 0.0, size: nan }]));
     refused("global guide", &|f| master(f, &|m| m.guides = vec![Guide { angle: nan, ..Default::default() }]));
     let axis = |a: Axis| move |f: &mut Font| f.axes = vec![a.clone()].into();
@@ -305,6 +306,27 @@ fn the_name_index_follows_adds_removals_and_renames() {
 }
 
 #[test]
+fn a_removed_glyph_takes_its_variation_sequences_and_the_references_to_its_bitmaps_along() {
+    let mut f = Font::new("Test");
+    let sequence = |glyph: &str, selector| VariationSequence { base: 0x41, selector, glyph: glyph.into() };
+    Arc::make_mut(&mut f.info).variation_sequences = vec![sequence("B", 0xFE00), sequence("C", 0xFE01)];
+    // The strike has no bitmap for B, only a reference to it, as an opened file may.
+    let mut a = StrikeGlyph::empty("A", 6);
+    a.references = ["B", "C"].map(|glyph| BitmapReference { glyph: glyph.into(), x: 0, y: 0 }).to_vec();
+    let mut strike = BitmapStrike::new(12, 1);
+    strike.glyphs = vec![a, StrikeGlyph::empty("C", 6)];
+    f.bitmap_strikes = Arc::new(vec![strike]);
+
+    f.remove_glyph("B").unwrap();
+    assert_eq!(f.info.variation_sequences, [sequence("C", 0xFE01)]);
+    let left: Vec<&str> = f.bitmap_strikes[0].glyphs[0].references.iter().map(|r| r.glyph.as_str()).collect();
+    assert_eq!(left, ["C"]);
+    f.remove_glyph("C").unwrap();
+    assert!(f.info.variation_sequences.is_empty());
+    assert_eq!(f.bitmap_strikes[0].glyphs, [StrikeGlyph::empty("A", 6)]);
+}
+
+#[test]
 fn an_edit_that_changes_nothing_compares_equal_cheaply() {
     let before = Font::new("Test");
     let mut after = before.clone();
@@ -359,6 +381,7 @@ fn component_fan_out_and_far_transforms_are_bounded() {
     for huge in [[1e300, 0.0, 0.0, 1e300, 0.0, 0.0], [1e308, 1e308, -1e308, -1e308, 0.0, 0.0], [1.0, 0.0, 0.0, 1.0, 1e12, 0.0]] {
         let mut g = f.clone();
         g.glyph_mut("B").unwrap().layers[0].shapes = vec![Shape::Component(Component {
+            id: Default::default(),
             glyph: "A".into(),
             transform: Transform::Matrix(huge),
             info: Default::default(),
@@ -404,9 +427,35 @@ fn a_node_stays_32_bytes() {
     assert_eq!(std::mem::size_of::<PathInfoBox>(), 8);
     assert_eq!(std::mem::size_of::<ComponentInfoBox>(), 8);
     assert_eq!(std::mem::size_of::<AnchorInfoBox>(), 8);
-    assert!(std::mem::size_of::<Shape>() <= 104, "{}", std::mem::size_of::<Shape>());
+    assert!(std::mem::size_of::<Shape>() <= 112, "{}", std::mem::size_of::<Shape>());
     let n = Node::new(1.0, 2.0, NodeKind::Line);
     assert!(n.info.is_default());
+}
+
+#[test]
+fn the_ids_of_a_layer_are_in_no_file_and_no_part_of_what_it_says() {
+    let mut layer = Layer::new("m", 500.0);
+    layer.shapes = vec![
+        Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0)),
+        Shape::Component(Component::new("A", 1.0, 2.0)),
+        Shape::Image(Box::default()),
+        Shape::Raw(RawShape::new(Family::Glyphs, plist::Value::String("group".into()))),
+    ];
+    layer.info.guides = vec![Guide::default()];
+    layer.info.hints = vec![Hint::new(Family::Glyphs, plist::Value::String("hint".into()))];
+    let mut font = Font::new("Ids");
+    let mut glyph = Glyph::new("A");
+    glyph.layers = vec![layer];
+    font.glyphs.push(glyph);
+    let bare = font.clone();
+    Ids::of_opened(&mut font, false);
+    let (with, without) = (&font.glyphs[0].layers[0], &bare.glyphs[0].layers[0]);
+    let ids: Vec<ShapeId> = with.shapes.iter().map(Shape::id).chain([with.info.guides[0].id, with.info.hints[0].id]).collect();
+    assert!(ids.iter().all(|id| !id.is_none()), "{ids:?}");
+    assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), ids.len(), "{ids:?}");
+    assert!(without.shapes.iter().all(|shape| shape.id().is_none()));
+    assert_eq!(with, without);
+    assert_eq!(serde_json::to_string(with).unwrap(), serde_json::to_string(without).unwrap());
 }
 
 #[test]

@@ -78,7 +78,7 @@ mod tests {
                 );
                 l.info = Rare::new(LayerInfo {
                     guides: vec![Guide { x: 11.0, y: 250.0, angle: 90.0, ..Default::default() }],
-                    hints: vec![Hint { family: glyphcraft_model::Family::Glyphs, value: PValue::Dict(place) }],
+                    hints: vec![Hint::new(glyphcraft_model::Family::Glyphs, PValue::Dict(place))],
                     background: Some(Background { shapes: vec![Shape::Path(Path::rect(1.0, 3.0, 5.0, 7.0))], ..Default::default() }),
                     ..Default::default()
                 });
@@ -97,9 +97,9 @@ mod tests {
                 c.info.alignment = glyphcraft_model::Alignment::Disabled;
                 l.shapes.push(Shape::Component(c));
             }
-            font.stems = Arc::new(vec![StemDef { name: "Stem".into(), ..Default::default() }]);
+            font.stems = vec![StemDef { name: "Stem".into(), ..Default::default() }].into();
             let m = &mut Arc::make_mut(&mut font.masters)[0];
-            m.stem_values = vec![83.0];
+            m.stem_values = glyphcraft_model::Keyed::as_read(vec![83.0]);
             m.zones = vec![AlignmentZone { pos: 550.0, size: 13.0 }];
             m.params.0.push(Param::new("typoAscender", PValue::Number(Number::int(777))));
             font.kerning = Arc::new(Kerning {
@@ -150,8 +150,8 @@ mod tests {
             let Shape::Component(c) = &font.glyph("B").unwrap().layer("m01").unwrap().shapes[0] else { panic!("component") };
             assert_eq!(c.transform, Transform::Decomposed { pos: (27.0, -18.0), scale: (0.75, 0.5), angle: 10.0, slant: (0.0, 0.0) });
             let m = &font.masters[0];
-            assert_eq!(m.metric_values[0].pos, 1638.0); // ascender 800 → 1638.4
-            assert_eq!(m.stem_values, vec![170.0]);
+            assert_eq!(m.metric_values.on(font.metrics[0].id).unwrap().pos, 1638.0); // ascender 800 → 1638.4
+            assert_eq!(*m.stem_values.in_order(&font.stems), [170.0]);
             assert_eq!(m.zones[0], AlignmentZone { pos: 1126.0, size: 27.0 });
             assert_eq!(m.params.get("typoAscender"), Some(&PValue::Number(Number::int(1591))));
             assert_eq!(font.kerning.ltr.get("m01", "A", "B"), Some(-76.0));

@@ -29,6 +29,7 @@ use glyphcraft_model::{MAX_COORDINATE, NodeKind, Path};
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range};
+use super::keep_marks::keeping_look;
 use super::node::{Plan, with_matched};
 use super::*;
 use crate::params::{Params, TargetKind as K, Targets};
@@ -82,7 +83,8 @@ fn reshape_segment(s: &mut Session, v: &Value) -> Result<Value> {
     let (start, handles, step, by) = {
         let font = s.font()?;
         let r = t.resolve(font)?;
-        let path = r.parts.path(shape).ok_or_else(|| p.bad(format!("shape {shape} is not a path")))?;
+        // As the outline has it: that is the curve a pointer took hold of.
+        let path = &*r.parts.path(shape).ok_or_else(|| p.bad(format!("shape {shape} is not a path")))?.settled();
         let seg = path.segment_ending_at(end).ok_or_else(|| p.bad(format!("node {end} of path {shape} does not end a segment")))?;
         (seg.start, curve(path, &seg.handles, end), grid(font), seg.eval(at).map(|from| to - from))
     };
@@ -102,7 +104,7 @@ fn reshape_segment(s: &mut Session, v: &Value) -> Result<Value> {
         if let (Some(plan), Some(by)) = (&plan, by) {
             plan.apply(font, &p, |_, parts| {
                 let Some(path) = parts.path_mut(shape) else { return Ok(()) };
-                let Some(from) = path.segment_ending_at(end).and_then(|seg| seg.eval(at)) else { return Ok(()) };
+                let Some(from) = path.settled().segment_ending_at(end).and_then(|seg| seg.eval(at)) else { return Ok(()) };
                 let mut reshaped = path.clone();
                 if reshape(&mut reshaped, start, &handles, end, at, from + by, step).is_ok() {
                     *path = reshaped;
@@ -116,8 +118,18 @@ fn reshape_segment(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// Reshapes the segment of `path` from `start` to `end` with `handles` so that its point at `t` lands on `to`. Returns
-/// whether a point moved; `path` may be half changed after an error.
+/// whether a point moved. The handles are lengthened from where the outline has a super-smooth end.
 fn reshape(path: &mut Path, start: usize, handles: &Curve, end: usize, t: f64, to: Point, step: f64) -> std::result::Result<bool, String> {
+    let (new, changed) = keeping_look(path, step, |path| {
+        let mut new = path.clone();
+        reshape_settled(&mut new, start, handles, end, t, to, step).map(|changed| (new, changed))
+    })?;
+    *path = new;
+    Ok(changed)
+}
+
+/// [`reshape`] of a path in its settled form; `path` may be half changed after an error.
+fn reshape_settled(path: &mut Path, start: usize, handles: &Curve, end: usize, t: f64, to: Point, step: f64) -> std::result::Result<bool, String> {
     let (h1, h2) = match handles {
         Curve::Straight => return Ok(false),
         Curve::Cubic(h1, h2) => (*h1, *h2),

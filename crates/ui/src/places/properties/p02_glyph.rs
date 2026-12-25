@@ -24,6 +24,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
 use egui::{Rect, Ui};
+use glyphcraft_engine::components::placed::{At, Opens, copy_at, opens};
 use glyphcraft_model::{Glyph, Layer};
 use serde_json::{Value, json};
 
@@ -90,7 +91,7 @@ craft::ui::words! {
         down: "glyphcraftGlyphForm.down" = "Top to bottom";
         down_to_right: "glyphcraftGlyphForm.downToRight" = "Top to bottom, left to right";
         note: "glyphcraftGlyphForm.note" = "Note";
-        add_note: "glyphcraftGlyphForm.addNote" = "Add note";
+        add_note: "glyphcraftGlyphForm.addNote" = "Add Note";
         /// Parts and anchors. `add_anchor` and `delete_anchor` are also undo steps.
         components: "glyphcraftGlyphForm.components" = "Components";
         add_component: "glyphcraftGlyphForm.addComponent" = "Add Component";
@@ -108,11 +109,11 @@ craft::ui::words! {
         right: "glyphcraftGlyphForm.right" = "Right sidebearing";
         /// The glyphs built from this one; `using` is what their list is called in Glyphs.
         used_in: "glyphcraftGlyphForm.usedIn" = "Used in";
-        using: template "glyphcraftGlyphForm.using" = "Using {glyph}";
+        using: template "glyphcraftGlyphForm.using" = "Glyphs using {glyph}";
         in_grid: "glyphcraftGlyphForm.inGrid" = "Show in Grid";
         similar: "glyphcraftGlyphForm.similar" = "Similar glyphs";
         /// What the glyphs are similar in.
-        similar_in: "glyphcraftGlyphForm.similarIn" = "Similar in";
+        similar_in: "glyphcraftGlyphForm.similarIn" = "Similar by";
         same_left: "glyphcraftGlyphForm.sameLeft" = "Same left side";
         same_right: "glyphcraftGlyphForm.sameRight" = "Same right side";
         same_width: "glyphcraftGlyphForm.sameWidth" = "Same width";
@@ -180,6 +181,8 @@ pub(crate) enum Way {
     Member(Arc<str>, Arc<str>),
     /// It opens in Edit.
     Open(Arc<str>),
+    /// The base glyph of the component `shape` of this layer of `host`: over that one where it opens in place, else as [`Way::Open`].
+    Part { host: String, layer: String, shape: usize },
     /// These glyphs show in the grid, under this title.
     Grid(String, Vec<Arc<str>>),
 }
@@ -199,6 +202,16 @@ impl Way {
             (Way::Member(shown, name), Some(canvas)) => canvas.stand_for(&shown, &name, cx),
             (Way::To(name) | Way::Member(_, name), None) => cx.hold(&name),
             (Way::Open(name), None) => cx.open_in_edit(Seen::letter(&name)),
+            (Way::Part { host, layer, shape }, canvas) => {
+                let (doc, at) = (Rc::clone(&cx.view.doc), At::Shape(shape));
+                let Some(drawn) = doc.font.glyph(&host).and_then(|glyph| glyph.layers.iter().find(|own| own.id == layer)) else { return };
+                let Some(copy) = copy_at(&doc.font, drawn, at) else { return };
+                if doc.data.as_deref().is_some_and(|data| opens(&doc.font, data, drawn, at) == Opens::InPlace) {
+                    cx.run("component.editBaseGlyph", json!({ "in": host, "layer": layer, "side": "foreground", "component": shape }));
+                } else {
+                    Way::Open(copy.glyph.into()).go(canvas, cx);
+                }
+            }
             (Way::Grid(title, names), _) => {
                 let names: Vec<&str> = names.iter().map(|name| &**name).collect();
                 cx.go(glyphs::DEF.id, json!({ "show": { "title": title, "names": names } }));

@@ -11,7 +11,7 @@ use super::super::field::{Shape, Typed, picked, typed_in, typed_live};
 use super::super::icon::{self, Icon};
 use super::super::text::{lay_in, lay_lines, say};
 use super::super::way::Way;
-use super::super::{KitWords, key, named, press, press_on};
+use super::super::{KitWords, key, named, press, press_check, press_on};
 use super::popover::{find_height, find_list_at};
 use super::{FindPick, MIXED, PATIENCE, Row, bare_field, faded, field_frame, tip};
 use crate::app::appearance::in_window;
@@ -501,8 +501,17 @@ pub fn switch(ui: &mut Ui, name: &str, on: Option<bool>, off: bool) -> Option<bo
     switch_noted(ui, name, "", on, off)
 }
 
+/// [`switch`], off for the reason `why`, which its tooltip gives; no reason leaves it as it is.
+pub fn switch_off_for(ui: &mut Ui, name: &str, why: Option<&str>, on: Option<bool>, off: bool) -> Option<bool> {
+    turned(ui, name, ("", why.unwrap_or_default()), on, off || why.is_some())
+}
+
 /// [`switch`] with `note` quiet before the track.
 pub fn switch_noted(ui: &mut Ui, name: &str, note: &str, on: Option<bool>, off: bool) -> Option<bool> {
+    turned(ui, name, (note, ""), on, off)
+}
+
+fn turned(ui: &mut Ui, name: &str, (note, why): (&str, &str), on: Option<bool>, off: bool) -> Option<bool> {
     let look = Look::of(ui);
     let rect = super::one(ui);
     let lit = on == Some(true);
@@ -530,6 +539,7 @@ pub fn switch_noted(ui: &mut Ui, name: &str, note: &str, on: Option<bool>, off: 
         said.widget_info(|| WidgetInfo::labeled(Role::Label, true, note));
         words.max.x = at.left() - part::M;
     }
+    let response = if why.is_empty() { response } else { tip(ui, response, &format!("{name}: {why}"), "") };
     beside(ui, way.rect(words), name, response, off).clicked().then_some(!lit)
 }
 
@@ -542,7 +552,7 @@ fn beside(ui: &Ui, rect: Rect, name: &str, response: Response, off: bool) -> Res
 
 /// The box of a check in `rect`, which is the room to press. Gives what it is to be.
 pub fn check_at(ui: &mut Ui, rect: Rect, name: &str, on: Option<bool>, off: bool) -> Option<bool> {
-    let response = press_on(ui, rect, ui.scope_id().with(("panel.check", key(ui, name))), name, !off, on == Some(true));
+    let response = press_check(ui, rect, ui.scope_id().with(("panel.check", key(ui, name))), name, !off, on);
     check_box(ui, rect.center(), &response, on, off, Look::of(ui).track);
     let clicked = response.clicked();
     tip(ui, response, name, "");
@@ -578,7 +588,7 @@ pub fn check_box(ui: &Ui, middle: egui::Pos2, response: &Response, on: Option<bo
 /// A row with a check before `name`: whether it takes part. Gives what it is to be.
 pub fn check(ui: &mut Ui, name: &str, on: Option<bool>, off: bool) -> Option<bool> {
     let rect = ui.allocate_space(vec2(ui.available_width(), part::check())).1;
-    let response = press_on(ui, rect, ui.scope_id().with(("panel.check", key(ui, name))), name, !off, on == Some(true));
+    let response = press_check(ui, rect, ui.scope_id().with(("panel.check", key(ui, name))), name, !off, on);
     let way = Way::of(rect);
     check_box(ui, way.pos(pos2(rect.left() + part::BOX / 2.0, rect.center().y)), &response, on, off, Look::of(ui).track);
     let words = Rect::from_min_max(pos2(rect.left() + part::BOX + part::INSET, rect.top()), rect.max);
@@ -586,7 +596,7 @@ pub fn check(ui: &mut Ui, name: &str, on: Option<bool>, off: bool) -> Option<boo
 }
 
 /// Where the next chip `wide` points wide goes when chips stand in rows over the width of `area`. `at` counts from the left.
-fn wrapped(at: &mut egui::Pos2, area: Rect, wide: f32) -> Rect {
+pub(super) fn wrapped(at: &mut egui::Pos2, area: Rect, wide: f32) -> Rect {
     let (left, right) = (area.left(), area.right());
     if at.x > left && at.x + wide > right {
         *at = pos2(left, at.y + part::chip() + part::XS);
@@ -597,12 +607,12 @@ fn wrapped(at: &mut egui::Pos2, area: Rect, wide: f32) -> Rect {
 }
 
 /// Takes the room of the rows of chips that end at `at`.
-fn chips_end(ui: &mut Ui, at: egui::Pos2) {
+pub(super) fn chips_end(ui: &mut Ui, at: egui::Pos2) {
     let area = ui.available_rect_before_wrap();
     ui.allocate_space(vec2(area.width(), at.y + part::chip() - area.top()));
 }
 
-/// Chips that are on or off, such as features and languages, in as many rows as they need. Gives the place of the one that
+/// Chips that are on or off, such as languages, in as many rows as they need. Features have [`super::feature_chips`]. Gives the place of the one that
 /// was pressed.
 pub fn chips(ui: &mut Ui, all: &[(&str, bool)]) -> Option<usize> {
     let look = Look::of(ui);

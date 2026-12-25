@@ -24,19 +24,19 @@ pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "audit.glyphsWithIssue",
-            "Glyphs with This Issue",
+            "Glyphs with This Problem",
             [],
             None,
-            "{check: checkId (a layer, glyph or source check; compiled-font checks have no glyphs), masters?: [ids] (only results of those masters)} the names of the glyphs of the open document that have a result of the check, in font order, as audit.run would find them with the document's profile thresholds and without the result cap; results on the ignore list are left out. The names are what a selection of glyphs with this issue holds; nothing is kept or changed → {check, glyphs: [names], count}",
+            "{check: checkId (a layer, glyph or source check; compiled-font checks have no glyphs), masters?: [ids] (only results of those masters)} the names of the glyphs of the open document that have a result of the check, in font order, as audit.run would find them with the document's profile thresholds and without the result cap; results on the ignore list are left out. The names are what a selection of glyphs with this problem holds; nothing is kept or changed → {check, glyphs: [names], count}",
             has_doc,
             glyphs_with_issue
         ),
         cmd!(
             query "audit.quickOutlineErrors",
-            "Quick Outline Errors",
+            "Quick Outline Problems",
             [],
             None,
-            "{glyph: name, layer?: id (default: the default master's layer), maxAngle?: degrees = 0.5} the two faults the quick error display marks, without running the audit: points of the layer that lie on one another (on-curve nodes with the same coordinates) and straight segments within maxAngle of horizontal, vertical or the master's italic angle without being exactly so. Addresses are [shape, node] as the path commands take them → {glyph, layer, italicAngle, overlappingPoints: [{point: [x, y], points: [[shape, node]]}], nearSegments: [{kind: \"horizontal\" | \"vertical\" | \"italic\", segment: [shape, node] (the node that ends it), points: [[shape, node], [shape, node]], angle: degrees off}], count, truncated?: bool}",
+            "{glyph: name, layer?: id (default: the default master's layer), maxAngle?: degrees = 0.5} the two problems the quick display marks, without running the audit: points of the layer that lie on one another (on-curve nodes with the same coordinates) and straight segments within maxAngle of horizontal, vertical or the master's italic angle without being exactly so. Addresses are [shape, node] as the path commands take them → {glyph, layer, italicAngle, overlappingPoints: [{point: [x, y], points: [[shape, node]]}], nearSegments: [{kind: \"horizontal\" | \"vertical\" | \"italic\", segment: [shape, node] (the node that ends it), points: [[shape, node], [shape, node]], angle: degrees off}], count, truncated?: bool}",
             has_doc,
             quick_outline_errors
         ),
@@ -76,6 +76,7 @@ fn quick_outline_errors(s: &mut Session, v: &Value) -> Result<Value> {
     if !(0.0..=MAX_MAX_ANGLE).contains(&max) {
         return Err(p.bad(format!("`maxAngle` must be between 0 and {MAX_MAX_ANGLE} degrees, got {max}")));
     }
+    let data = s.glyph_data()?;
     let font = &s.doc()?.font;
     let name = p.str("glyph")?;
     let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
@@ -87,10 +88,10 @@ fn quick_outline_errors(s: &mut Session, v: &Value) -> Result<Value> {
     let italic = font
         .master(&layer.master)
         .ok()
-        .and_then(|m| shown_metrics::glyph_italic_angle(font, m, Some(glyph), None))
+        .and_then(|m| shown_metrics::glyph_italic_angle(font, m, Some(glyph), Some(&*data)))
         .filter(|a| a.is_finite())
         .unwrap_or(0.0);
-    let (overlaps, segments, truncated) = scan(layer, max, italic);
+    let (overlaps, segments, truncated) = scan(&layer.resolved(), max, italic);
     let count = overlaps.len() + segments.len();
     let mut out = json!({
         "glyph": name,

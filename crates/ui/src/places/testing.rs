@@ -7,7 +7,7 @@ use std::sync::Arc;
 use craft::host::{Host, ScriptedFiles};
 use egui::{CursorIcon, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect, TouchPhase, Vec2, pos2, vec2};
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, Font, Instance, Layer, Master, PerAxis};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Instance, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use crate::app::APP;
@@ -49,6 +49,66 @@ pub fn font() -> Session {
     for master in masters(&s) {
         s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["h"], "layer": master, "value": "=n"})).unwrap();
     }
+    s
+}
+
+/// [`font`] with parts to add and to replace, every one other in each master: stems 80 and 160 wide, two corner shapes, of which
+/// `_corner.slab` hangs at both feet of h, and two forms of the acute. cacute is its letter alone, nacute is drawn, Eacute has
+/// the second form, and there is no aacute.
+pub fn parts() -> Session {
+    let mut s = font();
+    let new = [
+        ("_corner.foot", None),
+        ("_corner.slab", None),
+        ("acutecomb", Some(0x301)),
+        ("acutecomb.001", None),
+        ("cacute", Some(0x107)),
+        ("nacute", Some(0x144)),
+        ("Eacute", Some(0xC9)),
+    ];
+    for (name, code) in new {
+        let unicodes: Vec<u32> = code.into_iter().collect();
+        s.execute("glyph.newGlyph", &json!({"name": name, "unicodes": unicodes})).unwrap();
+    }
+    s.edit("parts", |font| {
+        for (name, high) in [
+            ("n", 500.0),
+            ("h", 700.0),
+            ("H", 700.0),
+            ("a", 500.0),
+            ("c", 500.0),
+            ("E", 700.0),
+            ("nacute", 500.0),
+            ("acutecomb", 90.0),
+            ("acutecomb.001", 60.0),
+        ] {
+            for (layer, stem) in font.glyph_mut(name)?.layers.iter_mut().zip([80.0, 160.0]) {
+                layer.shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 50.0 + stem, high))];
+            }
+        }
+        let line = |points: &[(f64, f64)]| Shape::Path(Path::new(false, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect()));
+        for (layer, (reach, high, inward)) in font.glyph_mut("_corner.foot")?.layers.iter_mut().zip([(40.0, 60.0, 10.0), (60.0, 80.0, 20.0)]) {
+            layer.shapes = vec![line(&[(0.0, high), (-reach, high), (-reach, 0.0), (inward, 0.0)])];
+        }
+        for (layer, reach) in font.glyph_mut("_corner.slab")?.layers.iter_mut().zip([30.0, 45.0]) {
+            layer.shapes = vec![line(&[(0.0, 30.0), (-reach, 0.0), (15.0, 0.0)])];
+        }
+        let letters = [("a", 500.0), ("c", 500.0), ("n", 500.0), ("E", 700.0)].map(|(name, y)| (name, "top", [(250.0, y), (270.0, y + 20.0)]));
+        let marks = ["acutecomb", "acutecomb.001"].map(|name| (name, "_top", [(0.0, 500.0), (0.0, 520.0)]));
+        for (name, anchor, at) in letters.into_iter().chain(marks) {
+            for (layer, (x, y)) in font.glyph_mut(name)?.layers.iter_mut().zip(at) {
+                layer.anchors.push(Anchor::new(anchor, x, y));
+            }
+        }
+        for (name, parts) in [("cacute", &["c"][..]), ("Eacute", &["E", "acutecomb.001"][..])] {
+            for layer in &mut font.glyph_mut(name)?.layers {
+                layer.shapes = parts.iter().map(|part| Shape::Component(Component::new(*part, 0.0, 0.0))).collect();
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    s.execute("glyph.addShape", &json!({"shape": "_corner.slab", "height": "baseline", "glyphs": ["h"]})).unwrap();
     s
 }
 
@@ -207,8 +267,13 @@ pub fn masters(s: &Session) -> Vec<String> {
 
 /// The window as `glyphcraft --new-window` opens it, over [`font`], in Masters at the view of n: no tab of the old window is open.
 pub fn started() -> TestApp {
+    started_with(font())
+}
+
+/// [`started`] over another font that has an n.
+pub fn started_with(session: Session) -> TestApp {
     let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
-    t.app.session = font();
+    t.app.session = session;
     t.frames(2);
     go(&mut t, json!({"place": "weights", "glyph": "n", "view": "letter"}));
     t
@@ -367,7 +432,7 @@ pub fn open_in_bar(t: &mut TestApp, name: &str) {
 }
 
 /// Picks the row `what` of the menu that is open.
-fn pick_row(t: &mut TestApp, what: &str) {
+pub fn pick_row(t: &mut TestApp, what: &str) {
     let all = t.ok("ui.elements", json!({"limit": 1000}));
     let rows = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
     let row = rows.clone().find(|e| e["label"] == what).unwrap_or_else(|| panic!("no `{what}` among {:?}", rows.collect::<Vec<_>>()));
@@ -379,7 +444,7 @@ fn pick_row(t: &mut TestApp, what: &str) {
 /// `Kept in this font` or `Kept on this computer`.
 pub fn keep(t: &mut TestApp, shelf: &str) {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
-    let mut choices: Vec<&Value> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Kept").collect();
+    let mut choices: Vec<&Value> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Saved in").collect();
     choices.sort_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap()));
     let id = choices.first().unwrap_or_else(|| panic!("nothing to choose in {all}"))["id"].clone();
     t.ok("ui.click", json!({"element": id}));

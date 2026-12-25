@@ -6,6 +6,7 @@ use glyphcraft_geom::Shape as _;
 use glyphcraft_model::{StyleClass, metric};
 use serde_json::{Map, Value, json};
 
+use super::custom_params::hidden_records;
 use super::font_fields::{
     fields_json, names_styles, params_json, params_of, properties, property_value_json, scope_of, set_field, target_of, targets_of,
 };
@@ -21,7 +22,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Font Info",
             [],
             None,
-            "{scope?: 'font'|'master'|'instance' (default font), target?: id|name|index (required below the font), keys?: [string]} the Font Info of the font, one master or one export: its built-in fields, its added fields with every language (fields: [{key, label, localizable, value: text | [{language, value}]}]) and its custom parameters (customParameters: [{name, value, enabled}]); `keys` picks top-level entries or added fields by key. Font: {familyName, unitsPerEm, versionMajor, versionMinor, date, masters: [{id, name, ascender, capHeight, xHeight, descender}], glyphCount, fields, customParameters, warnings}; master: {id, name, fields, customParameters}; instance: {id, name, weightClass, widthClass, exports, fields, customParameters, warnings}. warnings: [{field, message}], the cautions font.info.set and font.instance.set give for the current values (font: familyName, unitsPerEm; instance: styleName, styleLinking, weightClass)",
+            "{scope?: 'font'|'master'|'instance' (default font), target?: id|name|index (required below the font), keys?: [string]} the Font Info of the font, one master or one instance: its built-in fields, its added fields with every language (fields: [{key, label, localizable, value: text | [{language, value}]}]) and its custom parameters (customParameters: [{name, value, enabled}]); `keys` picks top-level entries or added fields by key. Font: {familyName, unitsPerEm, versionMajor, versionMinor, date, masters: [{id, name, ascender, capHeight, xHeight, descender}], glyphCount, fields, customParameters, warnings}; master: {id, name, fields, customParameters}; instance: {id, name, weightClass, widthClass, exports, fields, customParameters, warnings}. warnings: [{field, message}], the cautions font.info.set and font.instance.set give for the current values (font: familyName, unitsPerEm; instance: styleName, styleLinking, weightClass)",
             has_doc,
             info_get
         ),
@@ -120,6 +121,7 @@ fn info_set(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let targets = targets_of(&p, s.font()?, scope, "targets")?;
     let names = values.keys().any(|key| names_styles(scope, key));
+    let before = s.font()?.clone();
     let mut warnings = s.edit("Set Font Info", |font| {
         let mut warnings = Vec::new();
         let links = names.then(|| StyleLinks::of(font));
@@ -133,6 +135,7 @@ fn info_set(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(warnings)
     })?;
+    warnings.extend(hidden_records(&before, s.font()?, scope));
     warnings.dedup();
     Ok(json!({ "changed": values.keys().collect::<Vec<_>>(), "warnings": warnings }))
 }

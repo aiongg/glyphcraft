@@ -39,9 +39,8 @@ use std::rc::Rc;
 use glyphcraft_components::AnchorCache;
 use glyphcraft_components::compose;
 use glyphcraft_geom::{Affine, Point, Vec2};
-use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::glyphdata::{Case, Category, GlyphData, Info, SubCategory};
-use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, LayerSide, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::matcher::{
     JOIN_SLACK, MAX_PATTERN_NODES, Match, MatchOptions, Signature, coinciding, fused_fits, match_outline_within, partial_offset, signature,
 };
@@ -49,7 +48,7 @@ use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::{Value, json};
 
 use super::common::{Outcome, grid};
-use super::shared::{hint_shapes, renumber_hints};
+use super::shared::hint_shapes;
 use super::*;
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets, kind};
 
@@ -500,12 +499,10 @@ pub(super) fn settle_alignment(font: &Font, glyph: &Glyph, layer: &mut Layer, cr
     }
 }
 
-/// `layer` (of glyph `glyph`) with the paths of each entry replaced by its component, which takes
-/// the place of the first of them (entries sharing a first path keep their order there), and its hints kept on their nodes ([`renumber_hints`]): a
-/// PostScript end on a replaced path becomes a number, a TrueType instruction or corner component
-/// on one is removed and reported. Also returns the new index of each component, in entry order,
-/// and the renumbered layer side for the session's hint upkeep to leave alone.
-pub(super) fn replace_paths(layer: &Layer, glyph: &str, entries: &[(Vec<usize>, Component)]) -> (Layer, Vec<usize>, Renumbered) {
+/// `layer` with the paths of each entry replaced by its component, which takes
+/// the place of the first of them (entries sharing a first path keep their order there). Also returns the new index of each
+/// component, in entry order.
+pub(super) fn replace_paths(layer: &Layer, entries: &[(Vec<usize>, Component)]) -> (Layer, Vec<usize>) {
     let mut at_first: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     let mut gone: HashSet<usize> = HashSet::new();
     for (e, (shapes, _)) in entries.iter().enumerate() {
@@ -515,7 +512,6 @@ pub(super) fn replace_paths(layer: &Layer, glyph: &str, entries: &[(Vec<usize>, 
         gone.extend(shapes.iter().copied());
     }
     let mut shapes = Vec::with_capacity(layer.shapes.len());
-    let mut map: Vec<Option<usize>> = Vec::with_capacity(layer.shapes.len());
     let mut placed = vec![0usize; entries.len()];
     for (i, shape) in layer.shapes.iter().enumerate() {
         for &e in at_first.get(&i).map_or(&[][..], Vec::as_slice) {
@@ -525,23 +521,13 @@ pub(super) fn replace_paths(layer: &Layer, glyph: &str, entries: &[(Vec<usize>, 
             }
             shapes.push(Shape::Component(c.clone()));
         }
-        if gone.contains(&i) {
-            map.push(None);
-        } else {
-            map.push(Some(shapes.len()));
+        if !gone.contains(&i) {
             shapes.push(shape.clone());
         }
     }
     let mut out = layer.clone();
     out.shapes = shapes;
-    let mut done = Renumbered::default();
-    if !layer.info.hints.is_empty() {
-        // A reference past the old shapes pointed at nothing before and is left as it is.
-        let map = |i: usize| map.get(i).map_or(Some(i), |m| *m);
-        renumber_hints(layer, &mut out, LayerSide::Foreground, glyph, &map, &mut done.report);
-        done.insert(glyph, &layer.id, LayerSide::Foreground);
-    }
-    (out, placed, done)
+    (out, placed)
 }
 
 // ── Parameters ──────────────────────────────────────────────────────────────────────────────────
@@ -610,8 +596,6 @@ struct Detected {
     components: Vec<String>,
     /// Shape indices of the new components in `layer`.
     created: Vec<usize>,
-    /// The side whose hints [`replace_paths`] renumbered, with what that removed or unlinked.
-    renumbered: Renumbered,
 }
 
 /// Takes `units` from `work`; when it holds fewer, empties it and returns false.
@@ -1272,9 +1256,9 @@ fn finish(layer: &Layer, name: &str, t: &Target, bases: &Bases, opts: &MatchOpti
     if entries.is_empty() {
         return None;
     }
-    let (layer, created, renumbered) = replace_paths(layer, name, &entries);
+    let (layer, created) = replace_paths(layer, &entries);
     let components = entries.into_iter().map(|(_, c)| c.glyph).collect();
-    Some(Detected { layer, components, created, renumbered })
+    Some(Detected { layer, components, created })
 }
 
 /// What detection makes of `layer` of glyph `name` (at `order`). A base glyph's layer is worked
@@ -1315,13 +1299,11 @@ fn detect_composites(s: &mut Session, value: &Value) -> Result<Value> {
     let mut out = Outcome::default();
     let mut warnings: Vec<String> = Vec::new();
     let mut changes: Vec<(String, Layer)> = Vec::new();
-    // The hints of the changed layers, renumbered by detection itself.
-    let mut done = Renumbered::default();
     let mut count = 0usize;
     let mut stopped: Option<String> = None;
     let mut work = MAX_DETECT_WORK;
     let mut bases: HashMap<String, Bases<'_>> = HashMap::new();
-    let mut anchors = AnchorCache::new();
+    let mut anchors = AnchorCache::new(&data);
     for name in &glyphs {
         crate::work::check()?;
         if work == 0 {
@@ -1343,7 +1325,6 @@ fn detect_composites(s: &mut Session, value: &Value) -> Result<Value> {
                     settle_alignment(font, glyph, &mut d.layer, &d.created, opts.tolerance, &mut anchors);
                     count += d.components.len();
                     per_layer.push(d.components);
-                    done.extend(d.renumbered);
                     changes.push((name.clone(), d.layer));
                     changed = true;
                 }
@@ -1353,7 +1334,7 @@ fn detect_composites(s: &mut Session, value: &Value) -> Result<Value> {
         if changed {
             out.glyphs.push(name.clone());
             if per_layer.windows(2).any(|w| w.first() != w.get(1)) {
-                warnings.push(format!("glyph `{name}`: its layers got different components, so its masters may no longer be compatible"));
+                warnings.push(format!("glyph `{name}`: its layers got different components, so its masters may no longer match"));
             }
         }
     }
@@ -1370,7 +1351,6 @@ fn detect_composites(s: &mut Session, value: &Value) -> Result<Value> {
             }
             Ok(())
         })?;
-        s.hints_renumbered(done);
     }
     Ok(json!({"glyphs": out.glyphs, "components": count, "skipped": out.skipped, "warnings": warnings, "stopped": stopped}))
 }
@@ -1386,7 +1366,7 @@ fn detect_component(s: &mut Session, value: &Value) -> Result<Value> {
         (a, b) => a.or(b),
     };
     let mut t = Targets::new(ID, p.str("glyph")?, p.opt_str("layer")?.map(str::to_string));
-    let (new_layer, base_name, affine, done) = {
+    let (new_layer, base_name, affine) = {
         let font = s.font()?;
         let r = t.resolve(font)?;
         crate::check_unlocked(r.glyph)?;
@@ -1409,7 +1389,13 @@ fn detect_component(s: &mut Session, value: &Value) -> Result<Value> {
                 Some(Shape::Path(path)) if path.closed && !path.nodes.is_empty() => contours.push(contour(path)),
                 Some(Shape::Path(_)) => return Err(p.bad(format!("path {i} is open or empty; only closed paths make a component"))),
                 Some(_) => return Err(p.bad(format!("shape {i} is not a path"))),
-                None => return Err(p.bad(format!("shape {i} does not resolve: the layer has {} shapes", layer.shapes.len()))),
+                None => {
+                    return Err(p.bad(format!(
+                        "shape {i} does not resolve: the layer has {} {shapes}",
+                        layer.shapes.len(),
+                        shapes = glyphcraft_model::noun(layer.shapes.len(), "shape", "shapes")
+                    )));
+                }
             }
         }
         let sigs = sorted_sigs(&contours);
@@ -1434,11 +1420,11 @@ fn detect_component(s: &mut Session, value: &Value) -> Result<Value> {
             let why = if work == 0 { "the search reached its work limit before finding" } else { "there is" };
             return Err(p.bad(format!("{why} no glyph whose whole outline equals the chosen paths")));
         };
-        let (mut new_layer, placed, done) = replace_paths(layer, &t.glyph, &[(which, component(&base_name, affine))]);
-        settle_alignment(font, r.glyph, &mut new_layer, &placed, opts.tolerance, &mut AnchorCache::new());
+        let (mut new_layer, placed) = replace_paths(layer, &[(which, component(&base_name, affine))]);
+        settle_alignment(font, r.glyph, &mut new_layer, &placed, opts.tolerance, &mut AnchorCache::new(&*s.glyph_data()?));
         t.layer = Some(layer.id.clone());
         t.shapes = placed;
-        (new_layer, base_name, affine, done)
+        (new_layer, base_name, affine)
     };
     s.edit("Detect Component", |font| {
         t.edit_layer(font, |l| {
@@ -1446,6 +1432,5 @@ fn detect_component(s: &mut Session, value: &Value) -> Result<Value> {
             Ok(())
         })
     })?;
-    s.hints_renumbered(done);
     Ok(json!({"glyph": t.glyph, "layer": t.layer, "component": base_name, "transform": affine.as_coeffs(), "selection": t.to_json()}))
 }

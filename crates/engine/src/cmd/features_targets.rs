@@ -455,7 +455,7 @@ pub(crate) fn targets_key(font: &Font) -> Option<u64> {
     }
     for m in font.masters.iter() {
         (&m.id, &m.name).hash(&mut hasher);
-        m.location.in_order(&font.axes).iter().chain(&m.number_values).for_each(|v| v.to_bits().hash(&mut hasher));
+        m.location.in_order(&font.axes).iter().chain(m.number_values.in_order(&font.numbers).iter()).for_each(|v| v.to_bits().hash(&mut hasher));
     }
     for inst in font.instances.iter() {
         (&inst.name, inst.exports, inst.kind.is_some()).hash(&mut hasher);

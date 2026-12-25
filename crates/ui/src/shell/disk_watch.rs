@@ -46,7 +46,7 @@ craft::ui::words! {
         /// `{name}` is the file's.
         changed: template "glyphcraftDiskWatch.changed" = "{name} was changed by another program";
         review: "glyphcraftDiskWatch.review" = "Review…";
-        take_in: "glyphcraftDiskWatch.takeIn" = "Take In";
+        take_in: "glyphcraftDiskWatch.takeIn" = "Load Changes";
         dismiss: "glyphcraftDiskWatch.dismiss" = "Close this message";
     }
 }

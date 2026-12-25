@@ -78,9 +78,9 @@ craft::ui::words! {
         reset: "glyphcraftShortcuts.reset" = "Reset All";
         import: "glyphcraftShortcuts.import" = "Import…";
         export: "glyphcraftShortcuts.export" = "Export…";
-        none: "glyphcraftShortcuts.none" = "Every command has its built-in shortcut.";
-        one: "glyphcraftShortcuts.one" = "One command has a shortcut of your own.";
-        own: count "glyphcraftShortcuts.own" = "{n} command has a shortcut of your own." | "{n} commands have a shortcut of your own.";
+        none: "glyphcraftShortcuts.none" = "No custom shortcuts";
+        one: "glyphcraftShortcuts.one" = "1 custom shortcut";
+        own: count "glyphcraftShortcuts.own" = "{n} custom shortcut" | "{n} custom shortcuts";
         note: "glyphcraftShortcuts.note" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Command, Control, Option or Shift.";
         note_pc: "glyphcraftShortcuts.notePc" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Ctrl, Alt or Shift.";
         /// Why a key cannot be given to a command.
@@ -242,8 +242,9 @@ impl ShortcutsInPage {
         self.state.select(&CommandRef::new(id));
     }
 
-    /// Draws the page and gives the commands for what was done on it.
-    pub fn show(&mut self, ui: &mut Ui) -> Vec<Msg> {
+    /// Draws the page and gives the commands for what was done on it. `rail`: the window with places shows, whose
+    /// fixed keys the dialog lists too.
+    pub fn show(&mut self, ui: &mut Ui, rail: bool) -> Vec<Msg> {
         let now = (as_list(&self.stored), Tongue::of(ui).generation());
         if self.keymap.as_ref().is_none_or(|(of, _)| *of != now) {
             let platform = craft::keymap::egui::platform(ui.ctx());
@@ -251,7 +252,8 @@ impl ShortcutsInPage {
             self.keymap = Some((now, keymap));
         }
         let Some((_, keymap)) = self.keymap.as_mut() else { return Vec::new() };
-        let options = options(&Tongue::of(ui), None);
+        let tools = rail.then(|| held_keys::rows(ui, None));
+        let options = options(&Tongue::of(ui), tools);
         let shown = ShortcutsPage::new(keymap).options(&options).automation_key("glyphcraft.prefs.shortcuts").show(ui, &mut self.state);
         let mut sent: Vec<Msg> = shown.edits.iter().filter_map(|made| edit(&made.command, &made.to)).collect();
         if shown.reset_all {
@@ -570,7 +572,7 @@ mod tests {
             t.ok("engine.execute", json!({"command": EDIT, "params": {}}));
             t.frames(4);
             let shows = |text: &str| t.frames.texts().iter().any(|run| run.text == text);
-            assert_eq!(shows("Remove the last node"), stands, "{tool}, from Settings: {settings}");
+            assert_eq!(shows("Delete the last node"), stands, "{tool}, from Settings: {settings}");
             assert_eq!(shows("Tools \u{203a} Rapid Pen"), stands, "{tool}, from Settings: {settings}");
         }
     }

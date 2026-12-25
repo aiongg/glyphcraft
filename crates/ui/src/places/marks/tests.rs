@@ -168,14 +168,14 @@ fn with_edit_all_masters_an_anchor_moves_in_every_master() {
     }
 }
 
-/// Opens the menu of the row of `mark` and gives its row Add Form for Capitals.
+/// Opens the menu of the row of `mark` and gives its row Add Uppercase Form.
 fn case_row(t: &mut TestApp, mark: &str) -> Value {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let row = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == mark).unwrap()["id"].clone();
     t.ok("ui.click", json!({"element": row, "button": "right"}));
     t.frames(3);
     let all = t.ok("ui.elements", json!({"limit": 2000}));
-    all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Add Form for Capitals").unwrap().clone()
+    all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Add Uppercase Form").unwrap().clone()
 }
 
 #[test]

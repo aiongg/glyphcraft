@@ -17,9 +17,9 @@ pub const SUBCOMMAND: Subcommand =
 const USAGE: &str = "\
   glyphcraft-cli optimize FONT... [--for size|speed] [--subroutinize | --desubroutinize] [--cff-widths] [--charstrings specialize|generalize] [--gpos-compaction N] [--varstore] [--gvar-iup] [options] [-o OUT]
       Re-encode compiled fonts more compactly without changing how they draw or shape. Without
-      an optimisation named, the CFF default and nominal widths are chosen again, CFF and CFF2
-      charstrings are subroutinised, gvar deltas are optimised, the GDEF variation store is
-      merged and COLR layers are shared; naming optimisations runs only those, and --no-STEP
+      an optimization named, the CFF default and nominal widths are chosen again, CFF and CFF2
+      charstrings are subroutinized, gvar deltas are optimized, the GDEF variation store is
+      merged and COLR layers are shared; naming optimizations runs only those, and --no-STEP
       leaves one out (--no-subroutinize). A step that would not make a table smaller is not applied. Each output is INPUT.optimized.EXT unless
       -o, --output-dir or --in-place says otherwise; --report only measures.
       --gpos-compaction 1 to 9 splits class-kerning subtables (default 0: left alone).
@@ -28,7 +28,7 @@ const USAGE: &str = "\
       --charstrings rewrites CFF and CFF2 charstrings with the compact operators (specialize)
       or with rmoveto, rlineto and rrcurveto only (generalize), even when the table grows.
       --for speed expands CFF and CFF2 subroutines and writes every gvar delta, with no size
-      step; it takes no other optimisation.
+      step; it takes no other optimization.
 ";
 
 /// The options, as data (M12.26).
@@ -43,7 +43,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("gpos-compaction", "N", "", "0 leaves class kerning as it is; 1 to 9 split class-kerning subtables"),
     OptSpec::switch("varstore", false, "merge and re-pack the item variation store (--varstore=QUANTUM rounds deltas first)").or_value(),
     OptSpec::switch("gvar-iup", false, "drop gvar deltas that interpolation reproduces (--no-gvar-iup writes every delta)"),
-    OptSpec::switch("drop-implied-oncurves", false, "remove on-curve points midway between their off-curve neighbours"),
+    OptSpec::switch("drop-implied-oncurves", false, "remove on-curve points midway between their off-curve neighbors"),
     OptSpec::switch("colr-layer-reuse", false, "share identical COLR layer sequences"),
     OptSpec::switch("canonical-order", false, "write the tables in the recommended order"),
     OptSpec::switch("report", false, "only measure: print the sizes without writing"),

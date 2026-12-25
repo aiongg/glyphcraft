@@ -1480,11 +1480,7 @@ fn a_feature_typed_by_its_tag_is_the_one_that_is_added() {
     press(&mut t, "Add Feature…");
     enter(&mut t, "Search features", "liga");
     t.frames(3);
-    assert_eq!(names(&t), ["liga"]);
-}
-
-fn names(t: &TestApp) -> Vec<String> {
-    t.app.session.font().unwrap().features.features.iter().map(|f| f.name.clone()).collect()
+    assert_eq!(names(&t, "feature"), ["liga"]);
 }
 
 fn chosen(t: &TestApp) -> Vec<String> {
@@ -1498,7 +1494,7 @@ fn the_feature_one_adds_is_chosen_and_begins_its_first_rule() {
     press(&mut t, "Add Feature…");
     enter(&mut t, "Search features", "calt");
     t.frames(4);
-    assert_eq!((names(&t), chosen(&t)), (vec!["ss01".to_string(), "calt".into()], vec!["calt".to_string()]));
+    assert_eq!((names(&t, "feature"), chosen(&t)), (vec!["ss01".to_string(), "calt".into()], vec!["calt".to_string()]));
     assert_eq!(count(&mut t, "Kind of rule"), 1);
 }
 
@@ -1513,7 +1509,7 @@ fn a_feature_that_comes_back_or_comes_from_elsewhere_leaves_what_is_chosen() {
     t.frames(4);
     run(&mut t, "edit.undo", json!({}));
     t.frames(4);
-    assert_eq!((names(&t).len(), chosen(&t)), (2, vec!["ss01".to_string()]), "Undo brought it back");
+    assert_eq!((names(&t, "feature").len(), chosen(&t)), (2, vec!["ss01".to_string()]), "Undo brought it back");
     assert_eq!(count(&mut t, "Kind of rule"), 0);
 }
 
@@ -1611,4 +1607,30 @@ fn a_small_figure_empty_in_one_master_is_made_there_alone_and_a_locked_one_is_na
     press(&mut t, "Make Them from the Figures");
     assert_eq!(shapes(&t, &masters[0]), drawn);
     assert!(!shapes(&t, masters.last().unwrap()).is_empty());
+}
+
+/// Undo of a deleted feature adds none: no rule is begun for the one that is chosen.
+#[test]
+fn undo_of_a_deleted_feature_begins_no_rule() {
+    let mut t = started();
+    run(&mut t, "font.features.addFeature", json!({"tag": "liga", "code": "sub n by o;"}));
+    run(&mut t, "font.features.addFeature", json!({"tag": "dlig"}));
+    go(&mut t, json!({"place": "features"}));
+    t.frames(4);
+    run(&mut t, "font.features.remove", json!({"entries": [{"kind": "feature", "name": "liga"}]}));
+    t.frames(4);
+    let before = count(&mut t, FROM);
+    run(&mut t, "edit.undo", json!({}));
+    t.frames(4);
+    assert_eq!(count(&mut t, FROM), before);
+    // Nor is one that a step done again brings, the last step there is to do again.
+    go(&mut t, json!({"place": "proof"}));
+    run(&mut t, "font.features.addFeature", json!({"tag": "salt"}));
+    run(&mut t, "edit.undo", json!({}));
+    go(&mut t, json!({"place": "features"}));
+    t.frames(4);
+    let before = count(&mut t, FROM);
+    run(&mut t, "edit.redo", json!({}));
+    t.frames(4);
+    assert_eq!(count(&mut t, FROM), before);
 }

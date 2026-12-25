@@ -10,7 +10,7 @@ use glyphcraft_engine::find_command;
 use super::{Places, lent};
 use crate::app::GlyphCraftApp;
 use crate::places::change::BatchWords;
-use crate::places::used;
+use crate::places::{doors, make, used};
 
 /// The commands of the engine that keep a journal and still leave the glyphs alone begin with one of these.
 const BESIDE: [&str; 8] = ["file.", "settings.", "view.", "window.", "app.", "preview.", "textPreview.", "fontView."];
@@ -24,7 +24,12 @@ fn is_under(id: &str) -> bool {
     if TAKEN.contains(&id) || BESIDE.iter().any(|begin| id.starts_with(begin)) {
         return false;
     }
-    CLIPBOARD.contains(&id) || used::is_for_canvas(id) || used::DELETES.contains(&id) || find_command(id).is_some_and(|spec| spec.journal)
+    // Add to Other Glyphs leaves the glyph alone; Replace and Make change it.
+    CLIPBOARD.contains(&id)
+        || [doors::REPLACE, make::MAKE].contains(&id)
+        || used::is_for_canvas(id)
+        || used::DELETES.contains(&id)
+        || find_command(id).is_some_and(|spec| spec.journal)
 }
 
 /// Whether something lies over the place of a side.
@@ -81,10 +86,20 @@ mod tests {
 
     #[test]
     fn what_changes_or_selects_under_a_view_waits_and_the_rest_runs() {
-        for id in ["edit.cut", "edit.copy", "edit.paste", "edit.deleteInAllMasters", "selection.selectNext", "glyph.newGlyph", "path.addExtremes"] {
+        for id in [
+            "edit.cut",
+            "edit.copy",
+            "edit.paste",
+            "edit.deleteInAllMasters",
+            "selection.selectNext",
+            "glyph.newGlyph",
+            "path.addExtremes",
+            doors::REPLACE,
+            make::MAKE,
+        ] {
             assert!(is_under(id), "{id}");
         }
-        for id in ["edit.undo", "edit.redo", "edit.selectAll", "file.save", "view.selectMaster", "window.togglePanel", "places.go"] {
+        for id in ["edit.undo", "edit.redo", "edit.selectAll", "file.save", "view.selectMaster", "window.togglePanel", "places.go", doors::ADD] {
             assert!(!is_under(id), "{id}");
         }
     }

@@ -284,7 +284,7 @@ the task, in order; when the server refuses some of them, the text says which.
 | `glyphcraft://document` | the open documents, as `inspect_document` returns them |
 | `glyphcraft://font/info` | the active font's Font Info (`font.info.get`) |
 | `glyphcraft://masters` | the masters in list order (`font.master.list`) |
-| `glyphcraft://instances` | the export entries in list order (`font.instance.list`) |
+| `glyphcraft://instances` | the instances and variable font settings in list order (`font.instance.list`) |
 | `glyphcraft://glyphs` | the glyphs in glyph order (`font.listGlyphs`) |
 | `glyphcraft://features` | the prefixes, classes and features in order (`font.features.list`) |
 | `glyphcraft://kerning/{master}` | the stored pairs of the master, named by its id or name (`kerning.listPairs`), at most 10,000; `truncated` is true when the master has more |

@@ -152,6 +152,6 @@ fn format_18_images_are_read_and_a_cut_off_data_table_warns() {
     let cut = rebuilt(&plain, &[], &[(b"CBLC", cblc), (b"CBDT", cbdt[..cbdt.len() - 10].to_vec())]);
     let d = crate::decompile(&cut, None).unwrap();
     let text = d.warnings.join("\n");
-    assert!(text.contains("`CBDT` strike of 20 pixels per em: 1 glyph images could not be used"), "{text}");
+    assert!(text.contains("`CBDT` strike of 20 pixels per em: 1 glyph image could not be used"), "{text}");
     d.font.check().unwrap();
 }

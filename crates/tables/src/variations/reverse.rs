@@ -60,7 +60,7 @@ pub fn reverse_coordinates(font: &SfntFont, target: &[(Tag, f64)], units: Space,
 /// is scored, so the inputs found may differ from the source and map to the same place.
 pub fn roundtrip_coordinates(font: &SfntFont, source: &[(Tag, f64)], units: Space, options: &ReverseOptions) -> Result<Reversed> {
     if units == Space::Mapped {
-        return Err(TablesError::BadOptions("a round trip starts from user or normalised inputs".into()));
+        return Err(TablesError::BadOptions("a round trip starts from user or normalized inputs".into()));
     }
     let forward = map_coordinates(font, &[source.to_vec()], units)?;
     let Some(location) = forward.first() else { return Err(TablesError::invalid("no location was mapped")) };
@@ -489,7 +489,7 @@ pub(super) fn solve(model: &Model, target: &[(Tag, f64)], units: Space, options:
         return Err(bad("the tolerance must be a finite number, 0 or more".into()));
     }
     if units == Space::Mapped {
-        return Err(bad("targets are user or normalised values".into()));
+        return Err(bad("targets are user or normalized values".into()));
     }
     let index = |tag: Tag| model.index_of(tag).ok_or_else(|| bad(format!("unknown axis tag: {}", tag_str(tag))));
     let mut vary: Option<Vec<usize>> = None;
@@ -535,7 +535,7 @@ pub(super) fn solve(model: &Model, target: &[(Tag, f64)], units: Space, options:
     for &(tag, v) in target {
         let i = index(tag)?;
         if !v.is_finite() || (units == Space::Normalized && !(-1.0..=1.0).contains(&v)) {
-            return Err(bad(format!("the target of `{}` must be a finite number, from -1 to 1 when normalised", tag_str(tag))));
+            return Err(bad(format!("the target of `{}` must be a finite number, from -1 to 1 when normalized", tag_str(tag))));
         }
         let (Some(axis), Some(slot)) = (model.axes.get(i), wanted.get_mut(i)) else { continue };
         if slot.is_some() {

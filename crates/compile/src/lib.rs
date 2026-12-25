@@ -72,6 +72,7 @@ pub mod math;
 pub mod names;
 pub mod order;
 pub mod outline;
+pub mod overlapping;
 pub mod parallel;
 pub mod plan;
 pub mod points;
@@ -94,6 +95,8 @@ use std::time::Duration;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, ModelError, Resolved, ResolvedGlyph, Target};
 use write_fonts::types::Tag;
+
+use crate::overlapping::OverlappingComponents;
 
 pub use glyphcraft_geom::stop;
 pub use marks::{PassedAnchors, token_values};
@@ -158,7 +161,7 @@ pub enum CompileError {
     #[error("U+{codepoint:04X} is mapped to both `{first}` and `{second}`")]
     DuplicateCodepoint { codepoint: u32, first: String, second: String },
     #[error(
-        "the font would have {0} glyphs, `.notdef` included; a font holds at most 65,535: leave some out with the Remove Glyphs parameter, or divide them over two exports"
+        "the font would have {0} glyphs, `.notdef` included; a font holds at most 65,535: leave some out with the Remove Glyphs parameter, or divide them over two instances"
     )]
     TooManyGlyphs(usize),
     #[error("cannot build the `{table}` table: {message}")]
@@ -179,7 +182,7 @@ pub enum CompileError {
     ColorRefused(String),
     /// Glyphs whose layers are not compatible, so no variable font can be made
     /// (`compatibility.exportBlocked`); the text names them.
-    #[error("the layers of these glyphs are not compatible, so the variable font cannot be made: {0}")]
+    #[error("the layers of these glyphs do not match, so the variable font cannot be made: {0}")]
     Incompatible(String),
     /// Axes that turn back ([`glyphcraft_interp::Designspace::axis_faults`]), so that the variable font would show wrong
     /// drawings; never empty.
@@ -850,6 +853,7 @@ pub(crate) fn compile_stages_with(
         drop_implied: options.drop_implied_on_curves,
         max_expanded: expansion.left,
         remove_overlap: options.remove_overlap,
+        overlapping: if var.is_some() { OverlappingComponents::Leave } else { OverlappingComponents::of(&resolved, flavour, options) },
         overlap_time_limit: options.overlap_time_limit,
         single_precision: flavour == Flavour::Cff && options.project.as_ref().is_some_and(|p| p.two_decimals),
     };
@@ -860,7 +864,8 @@ pub(crate) fn compile_stages_with(
         }
         None => {
             let filters = source_filters::OutlineFilters::of(font, &resolved.master, false);
-            let outlines = outline::prepare_filtered(&glyphs, &settings, &filters, &mut warnings)?;
+            let held = font.map(|f| overlapping::held(f, &resolved, &glyphs, options)).unwrap_or_default();
+            let outlines = outline::prepare_filtered(&glyphs, &settings, &filters, &held, &mut warnings)?;
             let kern_table = font.and_then(|font| kern_table::build(font, &resolved, &glyphs, flavour, &edits, &mut warnings));
             (outlines, Extra::default(), kern_table)
         }
@@ -894,7 +899,7 @@ pub(crate) fn compile_stages_with(
     } else if let Some(font) = font {
         cid::uvs::finish_source(&mut compiled, font)?;
     }
-    extras::finish(font, &mut compiled, options)?;
+    extras::finish(font, &resolved.master, &mut compiled, options)?;
     Ok(compiled)
 }
 
@@ -916,6 +921,14 @@ pub(crate) fn layout_tables(
     variable: Option<&layout::VariableLayout<'_>>,
     warnings: &mut Vec<String>,
 ) -> Result<layout::LayoutTables, CompileError> {
+    // Said even without layout tables: a `kern` table can still carry the other kerning.
+    if let Some(font) = font {
+        let masters: Vec<&str> = match variable {
+            Some(v) => v.layout.masters().iter().map(|m| m.id.as_str()).collect(),
+            None => vec![resolved.master.as_str()],
+        };
+        kern::warn_contextual(font, &masters, warnings);
+    }
     if options.skip_features {
         return Ok(layout::LayoutTables::default());
     }

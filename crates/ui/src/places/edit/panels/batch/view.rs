@@ -1,5 +1,6 @@
 //! The view of Batch Edit over the canvas: every glyph the recipe is for, as the button would leave it. It draws the font of
-//! the trial run ([`Batch::tried`]), so that it can't differ from what the button does. A press on a glyph leaves it out.
+//! the trial run ([`Batch::tried`]), so that it can't differ from what the button does. A press on a glyph leaves it out, or
+//! takes it in where the steps have it off at first.
 //!
 //! While the view is open no key and no command of the canvas reaches the glyph under it ([`crate::places::Place::covers`]).
 
@@ -23,6 +24,7 @@ use super::{DEF, State};
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
+use crate::places::change::plan::{Group, Section};
 use crate::places::change::recipe::{Pair, Recipe};
 use crate::places::change::skipped::Skipped;
 use crate::places::change::steps::Kind;
@@ -176,7 +178,7 @@ impl State {
         if self.view.open.take().is_none() {
             return false;
         }
-        self.batch.left_out.clear();
+        self.batch.turned.clear();
         self.batch.end_trial();
         self.view.shared = Shared::default();
         true
@@ -216,9 +218,14 @@ impl State {
         if cx.second {
             view.asked = false;
         }
+        let showed = view.showed.replace(shows);
+        let came = showed == Some(false);
+        // The panel closed: a step that a command brought goes with it. One that comes before the panel shows waits for it.
+        if showed == Some(true) && !shows {
+            self.batch.end_lead();
+        }
         let now = (self.batch.recipe().clone(), self.batch.who.clone());
         let does = does(&now.0);
-        let came = view.showed.replace(shows) == Some(false);
         let turned = view.was.as_ref().is_some_and(|was| *was != now);
         let asked = shows && std::mem::take(&mut view.asked);
         let began = Began { landed: self.batch.landed(), doc: cx.view.doc.id };
@@ -291,14 +298,14 @@ impl Edit {
                         Some(text) => vec![sample(&cx.view.doc, text)],
                         None => used,
                     };
-                    view.text(ui, &shows, &lines, cx)
+                    view.text(ui, &shows, &lines, cx).map(Switch::Glyph)
                 }
             }
         });
-        if let Some(name) = pressed
-            && !batch.left_out.remove(&name)
-        {
-            batch.left_out.insert(name);
+        match pressed {
+            Some(Switch::Glyph(name)) => batch.turn(&name),
+            Some(Switch::Group(group)) => batch.turn_group(group),
+            None => {}
         }
         if batch.fulfil() || view.shared.waits {
             ui.ctx().request_repaint();
@@ -344,10 +351,32 @@ fn sample(doc: &Doc, text: &str) -> Letters {
     Letters { names, to_left }
 }
 
+/// What a press in the view switches.
+enum Switch {
+    Glyph(Arc<str>),
+    Group(Group),
+}
+
+/// Glyphs that stand together in the grid, by their places in the list.
+struct Block<'a> {
+    /// What stands over them, and the section it switches; `None` for those that take part from the start.
+    head: Option<(&'a str, &'a Section)>,
+    range: Range<usize>,
+}
+
+impl Block<'_> {
+    /// How high the line over the glyphs is.
+    fn over(&self) -> f32 {
+        if self.head.is_some() { HEAD } else { 0.0 }
+    }
+}
+
 /// What a pass draws.
 struct Shows<'a> {
     words: &'a BatchWords,
     all: Rc<Vec<Pair>>,
+    /// The groups `all` stands in.
+    sections: Rc<Vec<Section>>,
     skipped: Rc<Vec<Skipped>>,
     batch: &'a Batch,
     /// The font as the steps leave it; `None` until the first run ended.
@@ -359,9 +388,31 @@ struct Shows<'a> {
 impl<'a> Shows<'a> {
     fn new(ui: &Ui, batch: &'a Batch, cx: &PlaceCx<'_>, words: &'a BatchWords) -> Shows<'a> {
         let (look, all) = (Look::of(ui), batch.all());
-        let refused = batch.refusal().map(|why| (plain_text::refusal(&Tongue::of(ui), why, Some(&cx.view.doc.font)), look.bad));
-        let says = refused.or_else(|| all.is_empty().then(|| (words.no_glyphs.as_str().to_string(), look.quiet)));
-        Shows { words, all, skipped: batch.skipped(), batch, tried: batch.tried(), says }
+        let says = if let Some(why) = batch.refusal() {
+            Some((plain_text::refusal(&Tongue::of(ui), why, Some(&cx.view.doc.font)), look.bad))
+        } else if let Some(name) = batch.lacks() {
+            Some((words.lacking.fill(&[("glyph", name)]), look.bad))
+        } else if all.is_empty() {
+            // Until the engine answers, nobody knows that there are none.
+            let words = if batch.asks() { &words.searching } else { &words.no_glyphs };
+            Some((words.as_str().to_string(), look.quiet))
+        } else {
+            None
+        };
+        Shows { words, all, sections: batch.sections(), skipped: batch.skipped(), batch, tried: batch.tried(), says }
+    }
+
+    /// The glyphs as they stand in the grid. Those that are made follow the others that take part without a break.
+    fn blocks(&self) -> Vec<Block<'_>> {
+        let mut blocks: Vec<Block<'_>> = Vec::new();
+        for section in self.sections.iter() {
+            let head = section.group.title(self.words).map(|title| (title, section));
+            match blocks.last_mut() {
+                Some(last) if head.is_none() && last.head.is_none() => last.range.end = section.range.end,
+                _ => blocks.push(Block { head, range: section.range.clone() }),
+            }
+        }
+        blocks
     }
 
     /// How high the words over the glyphs are.
@@ -379,14 +430,17 @@ impl<'a> Shows<'a> {
     }
 
     fn is_out(&self, name: &str) -> bool {
-        self.batch.left_out.contains(name)
+        !self.batch.takes_part(name)
     }
 
     /// `response` with the reasons why the steps leave `name` as it is.
     fn told(&self, response: Response, name: &str) -> Response {
         let left = self.batch.untouched().iter().filter(|_| response.hovered()).find(|left| &*left.glyph == name);
         match left {
-            Some(left) => response.on_hover_text(left.lines(self.words).join("\n")),
+            Some(left) => {
+                let left = left.drawn(&Tongue::of_ctx(&response.ctx));
+                response.on_hover_text(left.lines(self.words).join("\n"))
+            }
             None => response,
         }
     }
@@ -457,10 +511,12 @@ impl Show {
 
     // ── Grid ──
 
-    /// Every glyph in a cell, and under them the ones nothing can come of. Gives the one that was pressed.
-    fn grid(&mut self, ui: &mut Ui, shows: &Shows<'_>, cx: &PlaceCx<'_>) -> Option<Arc<str>> {
+    /// Every glyph in a cell, group by group, and under them the ones nothing can come of. Gives what was pressed.
+    fn grid(&mut self, ui: &mut Ui, shows: &Shows<'_>, cx: &PlaceCx<'_>) -> Option<Switch> {
         let grid = Grid::new(self.size as f32, ui.available_width());
-        let own = shows.top() + grid.high(shows.all.len());
+        let blocks = shows.blocks();
+        let high = |block: &Block<'_>| block.over() + grid.high(block.range.len());
+        let own = shows.top() + blocks.iter().map(high).sum::<f32>();
         let others = if shows.skipped.is_empty() { 0.0 } else { HEAD + grid.high(shows.skipped.len()) };
         kit::bare_scroll(ui);
         let mut pressed = None;
@@ -470,12 +526,24 @@ impl Show {
             ui.set_height(own + others + 2.0 * AROUND);
             shows.say(ui, way, corner, wide);
             let in_view = |top: f32, count: usize| grid.seen(seen.top() - AROUND - top, seen.bottom() - AROUND - top, count);
-            for nth in in_view(shows.top(), shows.all.len()) {
-                let Some(pair) = shows.all.get(nth) else { continue };
-                let rect = way.rect(grid.at(nth).translate(corner.to_vec2() + vec2(0.0, shows.top())));
-                if self.cell(ui, shows, cx, pair, rect).clicked() {
-                    pressed = Some(Arc::clone(&pair.to));
+            let mut top = shows.top();
+            for block in &blocks {
+                let first = top + block.over();
+                if let Some((title, section)) = block.head {
+                    let line = Rect::from_min_size(corner + vec2(0.0, top), vec2(wide, HEAD));
+                    if group(ui, way, line, title, section).is_some_and(|response| response.clicked()) {
+                        pressed = Some(Switch::Group(section.group));
+                    }
                 }
+                let pairs = shows.all.get(block.range.clone()).unwrap_or_default();
+                for nth in in_view(first, pairs.len()) {
+                    let Some(pair) = pairs.get(nth) else { continue };
+                    let rect = way.rect(grid.at(nth).translate(corner.to_vec2() + vec2(0.0, first)));
+                    if self.cell(ui, shows, cx, pair, rect).clicked() {
+                        pressed = Some(Switch::Glyph(Arc::clone(&pair.to)));
+                    }
+                }
+                top += high(block);
             }
             if shows.skipped.is_empty() {
                 return;
@@ -494,6 +562,7 @@ impl Show {
                 cell::letter(ui.painter(), look, &cx.view, cx.ink, &skipped.glyph, self.stand(rect, cx), look.pale);
                 below(ui.painter(), rect, &skipped.glyph, look.quiet);
                 if response.hovered() {
+                    let skipped = skipped.drawn(&Tongue::of(ui));
                     let _ = response.on_hover_text(skipped.lines(shows.words).join("\n"));
                 }
             }
@@ -657,6 +726,32 @@ impl Show {
         ink.letter(painter, after, at, scale, look.hold);
         ink.letter(painter, &shared, at, scale, look.ink);
     }
+}
+
+/// The line over a group that is off at first: the check for all of its glyphs, partly on while some of them take part, what
+/// they are and how many. `None` while it is out of sight. `line` counts from where one begins to read.
+fn group(ui: &Ui, way: Way, line: Rect, title: &str, section: &Section) -> Option<Response> {
+    if !ui.is_rect_visible(way.rect(line)) {
+        return None;
+    }
+    let look = Look::of(ui);
+    let words = kit::lay(ui.painter(), title, bold(part::TEXT), look.text);
+    let start = line.left() + part::S + part::BOX + part::INSET;
+    let end = start + words.size().x;
+    let press = Rect::from_min_max(line.min, pos2((end + part::S).min(line.right()), line.bottom()));
+    let id = ui.scope_id().with(("batch group", section.group as u8));
+    let response = kit::press_check(ui, way.rect(press), id, title, true, section.on);
+    if response.hovered() {
+        ui.painter().rect_filled(way.rect(press), part::S, look.band);
+    }
+    let middle = pos2(line.left() + part::S + part::BOX / 2.0, line.center().y);
+    panel::check_box(ui, way.pos(middle), &response, section.on, false, look.edge);
+    let at = Rect::from_min_size(pos2(start, line.center().y - words.size().y / 2.0), words.size());
+    ui.painter().galley(way.rect(at).min, words, look.text);
+    let count = Tongue::of(ui).count(section.range.len());
+    let from = way.pos(pos2(press.right() + part::M - part::S, line.center().y));
+    say(ui, from, way.anchor(Align2::LEFT_CENTER), &count, font(part::TEXT), look.quiet);
+    Some(response)
 }
 
 /// How far `before` moves to the right to stand centered on `after`, in font units.

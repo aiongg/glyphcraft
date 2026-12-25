@@ -1,13 +1,15 @@
 //! Feature files in and out.
 //!
 //! - File › Export › Export Features… (`dialog.exportFeatures`, `file.exportFeatures`): the font's feature code, or a
-//!   master's kerning as feature code, into a `.fea` file.
+//!   master's kerning as feature code, into a `.fea` file. When the code includes files, the dialog asks
+//!   whether their code goes in.
 //! - File › Import › Kerning from Feature File… (`dialog.importKerning`, `metrics.importKerning`): the kerning of a
 //!   feature file into one master, as one undo step.
 //!
 //! Export with no file asks the chooser for one.
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::features_io::includes_files;
 
 use super::export::master_field;
 use super::fields::Field;
@@ -24,7 +26,7 @@ pub const SPECS: &[DialogSpec] = &[
 ];
 
 fn export_fields(session: &Session) -> Vec<Field> {
-    vec![
+    let mut fields = vec![
         Field::choice(
             "format",
             "Contents",
@@ -34,7 +36,18 @@ fn export_fields(session: &Session) -> Vec<Field> {
         ),
         master_field(session, "master", "Master", "The master whose values and kerning are written"),
         Field::save_file("path", "File", &["fea"], "The feature file (.fea) to write"),
-    ]
+    ];
+    if includes_files(session) {
+        let included = Field::choice(
+            "includes",
+            "Included files",
+            &[("inline", "Put Their Code In"), ("keep", "Keep the Include Lines")],
+            "inline",
+            "With Keep the Include Lines the written file needs the included files beside it",
+        );
+        fields.insert(1, included);
+    }
+    fields
 }
 
 fn import_fields(session: &Session) -> Vec<Field> {
@@ -57,6 +70,16 @@ mod tests {
 
     use crate::app::{APP, GlyphCraftApp};
     use crate::dialogs::form;
+
+    /// The export asks about included files only when there are any.
+    #[test]
+    fn the_export_asks_about_included_files() {
+        let mut session = Session::with_document();
+        let asks = |session: &Session| super::export_fields(session).iter().any(|field| field.key == "includes");
+        assert!(!asks(&session));
+        session.execute("font.features.addFeature", &json!({"tag": "liga", "code": "include(liga.fea);"})).unwrap();
+        assert!(asks(&session));
+    }
 
     /// Kerning written by the export dialog comes back through the import dialog as the same pairs.
     #[test]

@@ -129,7 +129,7 @@ fn feature_code_is_coloured_and_its_errors_underlined() {
     assert_eq!(underlined, vec![(4, 5)]);
     let mut colors: Vec<egui::Color32> = sections.iter().map(|s| s.format.color).collect();
     colors.dedup();
-    assert!(colors.len() > 1, "the keyword and the glyph names differ in colour: {colors:?}");
+    assert!(colors.len() > 1, "the keyword and the glyph names differ in color: {colors:?}");
 }
 
 /// Typing a bad statement shows the underline of its check without a commit: the code as typed goes to the app, and the
@@ -439,7 +439,7 @@ fn the_exports_tab_shows_a_parameters_problem_once_its_compile_lands() {
     app.drain();
     assert_eq!(problem(&app), None);
     let known = app.view.font_info.exports.problems.clone().expect("the last compile landed");
-    assert_eq!(known.revision, app.session.doc().expect("a document").revision);
+    assert_eq!(known.reads, crate::shell::feature_work::reads(&app.session, app.session.doc().expect("a document")));
 }
 
 /// Typing a name in the code asks for the names that fit at the caret.

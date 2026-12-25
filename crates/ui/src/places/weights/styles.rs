@@ -46,12 +46,14 @@ impl Weights {
 
     /// Adds the weight `which`, and goes there.
     pub(super) fn add(&mut self, cx: &mut PlaceCx<'_>, which: (Which, Sides)) {
-        let adding = match add::ready(&cx.view, which, self.row_at(cx), &self.stems, &cx.app.tongue) {
-            Some(Ok((_, adding))) => adding,
+        let (plan, adding) = match add::ready(&cx.view, which, self.row_at(cx), &self.stems, &cx.app.tongue) {
+            Some(Ok(ready)) => ready,
             Some(Err(why)) => return cx.say(why),
             None => return,
         };
         self.finish(cx);
+        let words = cx.app.tongue.words::<WeightsWords>();
+        self.begun = plan.style.map(|_| fill(words.drawn_now.as_str(), "name", &plan.name));
         cx.run_then(ADDED, adding.command, Then::Hold(adding.step));
     }
 }

@@ -128,7 +128,7 @@ fn take_changes(app: &mut GlyphCraftApp) -> Option<()> {
             let mut setups = app.kept_places.as_ref().map(Setups::read).unwrap_or_default();
             setups.work.keep(work::SCRIPTS, texts);
             if setups.work.tells() {
-                app.status = "The Macro Panel holds more than this computer keeps. Some of it will be missing after a restart.".into();
+                app.status = "The Macro Panel has more texts than can be remembered. Some will be gone after a restart.".into();
             }
             Some(setups.write())
         }

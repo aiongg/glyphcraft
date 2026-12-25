@@ -183,21 +183,19 @@ fn index(params: &Value, key: &str) -> Result<Option<usize>, String> {
 pub fn run(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let mut listed: Vec<u64> = app.view.extensions.external.fonts.iter().map(|f| f.doc).collect();
     let action = params.get("action").and_then(Value::as_str);
-    if action == Some("takeIn") {
-        listed.extend(document(app, params).ok());
-    }
+    let taken_in = if action == Some("takeIn") { document(app, params).ok() } else { None };
     let result = act(app, params);
     let st = &mut app.view.extensions.external;
     match &result {
         Err(e) => st.note = Some(crate::app::plain_text::message(e).into_owned()),
-        // Closed without an answer: the line that led here stays.
-        Ok(()) if action == Some("close") => {}
-        // What the person dealt with is not told any more, whatever they left out.
-        Ok(()) => {
-            if let Some(watch) = &mut app.disk_watch {
-                listed.iter().filter(|doc| st.fonts.iter().all(|f| f.doc != **doc)).for_each(|doc| watch.done(*doc));
-            }
-        }
+        Ok(()) => listed.extend(taken_in),
+    }
+    // What left the list was dealt with and is not told any more, also when another font failed. Closed without an
+    // answer, the line that led here stays.
+    if action != Some("close")
+        && let Some(watch) = &mut app.disk_watch
+    {
+        listed.iter().filter(|doc| st.fonts.iter().all(|f| f.doc != **doc)).for_each(|doc| watch.done(*doc));
     }
     st.revision = st.revision.wrapping_add(1);
     result
@@ -269,14 +267,13 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
             let fonts: Vec<u64> = app.view.extensions.external.fonts.iter().map(|f| f.doc).collect();
             let mut failed = None;
             for doc in fonts {
-                if let Err(e) = review(app, doc, json!({ "accept": "all" })) {
+                if let Err(e) = take_listed(app, doc, json!("all")) {
                     failed.get_or_insert(e);
                 }
             }
             if let Some(e) = failed {
                 return Err(e);
             }
-            close(&mut app.view.extensions.external);
         }
         Some("acceptSelected") => {
             let st = &app.view.extensions.external;
@@ -289,15 +286,7 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
                     _ => None,
                 })
                 .collect();
-            review(app, doc, json!({ "accept": accept }))?;
-            let st = &mut app.view.extensions.external;
-            st.fonts.retain(|f| f.doc != doc);
-            if st.fonts.is_empty() {
-                close(st);
-            } else {
-                st.selected = 0;
-                refresh_lines(st);
-            }
+            take_listed(app, doc, json!(accept))?;
         }
         Some("showText") => {
             let glyph = params.get("glyph").and_then(Value::as_str).ok_or("showText needs `glyph`")?.to_string();
@@ -341,6 +330,24 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
         Some(other) => return Err(format!("unknown action `{other}`")),
     }
     app.view.extensions.external.note = None;
+    Ok(())
+}
+
+/// Takes the changes `accept` names into the listed document `doc`, which then leaves the list. A document closed since
+/// it was listed leaves it too: nothing can be taken into it.
+fn take_listed(app: &mut GlyphCraftApp, doc: u64, accept: Value) -> Result<(), String> {
+    let open = app.session.documents().iter().any(|d| d.id == doc);
+    if open {
+        review(app, doc, json!({ "accept": accept }))?;
+    }
+    let st = &mut app.view.extensions.external;
+    st.fonts.retain(|f| f.doc != doc);
+    if st.fonts.is_empty() {
+        close(st);
+    } else {
+        st.selected = 0;
+        refresh_lines(st);
+    }
     Ok(())
 }
 
@@ -498,6 +505,37 @@ mod tests {
         assert_eq!(width("A"), 1234.0);
         assert_ne!(width("B"), 1234.0);
         assert!(font.glyphs.get("A.alt").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_all_keeps_listed_only_the_open_fonts_it_could_not_read() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-next-update-all-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = [dir.join("A.glyphs"), dir.join("B.glyphs")];
+        let mut app = GlyphCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(crate::app::APP).build()));
+        for path in &paths {
+            app.run_now(Msg::run("file.new", json!({})), false).unwrap();
+            app.run_now(Msg::run("file.saveAs", json!({ "path": path })), false).unwrap();
+            let mut other = Session::new();
+            other.execute("file.open", &json!({ "path": path })).unwrap();
+            other.execute("spacing.setWidth", &json!({ "glyphs": ["A"], "value": 1234 })).unwrap();
+            other.execute("file.save", &json!({})).unwrap();
+        }
+        shell(&mut app, json!({})).unwrap();
+        let listed = |app: &GlyphCraftApp| app.view.extensions.external.fonts.iter().map(|f| f.doc).collect::<Vec<_>>();
+        let docs = listed(&app);
+        assert_eq!(docs.len(), 2);
+
+        std::fs::write(&paths[0], "not a font").unwrap();
+        assert!(shell(&mut app, json!({ "action": "updateAll" })).is_err());
+        assert_eq!(listed(&app), [docs[0]], "the font that was taken in left the list");
+
+        app.run_now(Msg::run("document.activate", json!({ "index": 0 })), false).unwrap();
+        app.run_now(Msg::run("file.close", json!({ "discard": true })), false).unwrap();
+        shell(&mut app, json!({ "action": "acceptSelected" })).unwrap();
+        assert!(!app.view.extensions.external.open, "a closed font is not left listed");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -40,13 +40,11 @@ pub const MASK_MODE_KEY: &str = "maskMode";
 /// A stroke size or position as a number. A stored expression that is not a plain number cannot
 /// be evaluated yet.
 fn number(d: &Option<Dimension>, what: &str) -> Result<Option<f64>, String> {
-    match d {
-        None => Ok(None),
-        Some(Dimension::Number(n)) => Ok(Some(*n)),
-        Some(Dimension::Expression(e)) => match e.trim().parse::<f64>() {
-            Ok(n) if n.is_finite() => Ok(Some(n)),
-            _ => Err(format!("the {what} `{e}` is an expression, which cannot be evaluated yet")),
-        },
+    let Some(d) = d else { return Ok(None) };
+    match (d.number(), d) {
+        (Some(n), _) => Ok(Some(n)),
+        (None, Dimension::Number(n)) => Ok(Some(*n)),
+        (None, Dimension::Expression(e)) => Err(format!("the {what} `{e}` is an expression, which cannot be evaluated yet")),
     }
 }
 

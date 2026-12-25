@@ -338,7 +338,7 @@ fn finish(s: &mut Session, doc: Value, o: &mut Output) -> Outcome {
     }
     if found > 0 || errors > 0 {
         let level = ["fail", "warn", "info"].get(usize::from(o.fail_on)).copied().unwrap_or("fail");
-        let message = if o.quiet { String::new() } else { format!("{found} results at or above {level}, {errors} checks failed to run") };
+        let message = if o.quiet { String::new() } else { format!("results at or above {level}: {found}, checks that failed to run: {errors}") };
         return Err(Failure::Found(message));
     }
     Ok(())
@@ -459,9 +459,9 @@ fn note_fix(fixed: &Value) {
     }
     let applied = count("applied") + count("changed");
     let skipped = count("skipped") + count("failed");
-    io::note(&format!("{applied} repairs applied"));
+    io::note(&format!("{applied} {repairs} applied", repairs = glyphcraft_engine::model::noun(applied, "repair", "repairs")));
     if skipped > 0 {
-        io::note(&format!("{skipped} repairs not made"));
+        io::note(&format!("{skipped} {repairs} not made", repairs = glyphcraft_engine::model::noun(skipped, "repair", "repairs")));
     }
     let outputs = fixed.get("outputs").and_then(Value::as_array).into_iter().flatten();
     for path in fixed.get("output").into_iter().chain(outputs).filter_map(Value::as_str) {
@@ -889,7 +889,10 @@ fn outlines_of(s: &mut Session, p: &args::Parsed, input: &str, mut call: Map<Str
         let count = |key: &str| doc.get(key).and_then(Value::as_array).map_or(0, Vec::len);
         let (examined, unchanged) = (count("examined"), count("skipped"));
         if !quiet {
-            io::note(&format!("{input}: {examined} glyphs examined, {unchanged} unchanged since the last run"));
+            io::note(&format!(
+                "{input}: {examined} {glyphs} examined, {unchanged} unchanged since the last run",
+                glyphs = glyphcraft_engine::model::noun(examined, "glyph", "glyphs")
+            ));
         }
         let output = p.value("output").or_else(|| p.value("output-file")).filter(|v| !v.is_empty());
         let home = if fix { output.unwrap_or(input) } else { input };

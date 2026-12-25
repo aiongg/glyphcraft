@@ -79,7 +79,7 @@ pub fn segment_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
             continue;
         }
         let selected = |n: usize| selection.points.contains(&(index, n));
-        for segment in path_segments(&path.node_points(), path.closed) {
+        for segment in path_segments(&path.resolved().node_points(), path.closed) {
             if !(selected(segment.start) && selected(segment.end) || segment.handles.iter().any(|&h| selected(h))) {
                 continue;
             }
@@ -155,17 +155,10 @@ pub fn selection_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
         .filter(|[s1, _, s2, _]| shown(cx, *s1) && shown(cx, *s2))
         .filter_map(|&[s1, n1, s2, n2]| extra_node_at(&glyph.layer, (s1, n1), (s2, n2)))
         .map(|e| cx.camera.to_screen(e.at));
-    let nodes = cx
-        .tools
-        .selection
-        .points
-        .iter()
-        .filter(|(s, _)| shown(cx, *s))
-        .filter_map(|&(s, n)| match glyph.layer.shapes.get(s)? {
-            ModelShape::Path(p) => p.nodes.get(n).map(|node| (node, start_direction(p, n, &cx.camera))),
-            _ => None,
-        })
-        .map(|(node, begins)| (cx.camera.to_screen(node.point()), node, begins));
+    let nodes = cx.tools.selection.points.iter().filter(|(s, _)| shown(cx, *s)).filter_map(|&(s, n)| match glyph.layer.shapes.get(s)? {
+        ModelShape::Path(p) => p.nodes.get(n).map(|node| (cx.camera.to_screen(node.point()), (p, n), start_direction(p, n, &cx.camera))),
+        _ => None,
+    });
     match &cx.tokens.hollow {
         Some(mark) => {
             let full = nodes.filter(|(at, ..)| usable(*at)).map(|(at, node, begins)| selected(at, node, begins, cx.tokens, mark));

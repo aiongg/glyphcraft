@@ -336,7 +336,16 @@ fn an_edit_writes_the_new_value() {
     // A layer of a new document gets its fields written.
     let mut l = Layer::new("m01", 500.0);
     l.info.vert_origin = Some(10.0);
-    l.info.annotations.push(Annotation { kind: "Plus".into(), x: 1.0, y: 2.0, angle: 0.0, text: None, width: 0.0, extra: Extra::new() });
+    l.info.annotations.push(Annotation {
+        id: Default::default(),
+        kind: "Plus".into(),
+        x: 1.0,
+        y: 2.0,
+        angle: 0.0,
+        text: None,
+        width: 0.0,
+        extra: Extra::new(),
+    });
     assert_eq!(write(&l, 3), "{\nannotations = (\n{\npos = (1,2);\ntype = Plus;\n}\n);\nlayerId = m01;\nvertOrigin = 10;\nwidth = 500;\n}");
 }
 
@@ -365,7 +374,7 @@ fn version_2_reports_attributes_its_names_do_not_say() {
     assert_eq!(losses(&glyph(&l), 2), ["layer attributes that the layers' names do not say (1)"]);
     l.info.attrs.svg = false;
     l.info.color = Some(ColorLabel::Rgba([0.5, 0.0, 0.0, 1.0]));
-    assert_eq!(losses(&glyph(&l), 3), ["the layers' colours, rounded to 8 bits (1)"]);
+    assert_eq!(losses(&glyph(&l), 3), ["the layers' colors, rounded to 8 bits (1)"]);
 }
 
 #[test]
@@ -397,7 +406,7 @@ fn hints_read_from_a_ufo_are_written_in_the_versions_form() {
     }
     let ufo = Value::Dict(d);
     let mut l = Layer::new("m01", 600.0);
-    l.info.hints = vec![Hint { family: glyphcraft_model::Family::Ufo, value: ufo.clone() }];
+    l.info.hints = vec![Hint::new(glyphcraft_model::Family::Ufo, ufo.clone())];
     let v3 = write(&l, 3);
     assert!(v3.contains("hints = (\n{\nhorizontal = 1;\norigin = (0,0);\ntarget = (0,3);\ntype = Stem;\n}\n);"), "{v3}");
     let v2 = write(&l, 2);

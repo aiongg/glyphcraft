@@ -1,26 +1,32 @@
 //! The panel Batch Edit (card B1): the same steps for many glyphs. The recipe, its run and its file are in
 //! [`crate::places::change`], the view of the glyphs over the canvas in [`view`].
 
+mod lists;
 mod view;
+
+use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::{is_recent, passes};
-use egui::{Align2, Rect, Ui, ViewportId, pos2, vec2};
+use egui::{Align2, Rect, Role, Sense, Ui, ViewportId, WidgetInfo, pos2, vec2};
+use glyphcraft_model::Font;
 use serde_json::Value;
 
+use self::lists::{Lists, What};
 use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::change::recipe::{Make, Recipe, ending_of};
-use crate::places::change::skipped::Report;
-use crate::places::change::steps::{Kind, MAX_STEPS, Step, Way};
+use crate::places::change::skipped::{Report, Why};
+use crate::places::change::steps::{Height, Kind, MAX_STEPS, Side, Sort, Step, Way, is_corner_name, replaces};
 use crate::places::change::{Batch, BatchWords, File, Who};
 use crate::places::kit::panel::{
-    Button, Choice, HeadIcon, IconButton, List, MenuRow, Number, Row, RowTurn, Section, Segment, Slider, Text, Turn, body_and_foot, check, chips,
-    long_list, menu, one, pair, row, segments, sides,
+    Button, Choice, HeadIcon, IconButton, List, MenuRow, Number, Row, RowTurn, Section, Segment, Slider, Text, Turn, banner, body_and_foot, check,
+    chips, long_list, menu, one, pair, row, segments, sides,
 };
-use crate::places::kit::{Icon, say, way};
+use crate::places::kit::{Icon, lay_line, say, way};
 use crate::places::shared::letters::LetterWords;
 use crate::places::tokens::{Look, font, part};
 
@@ -39,6 +45,7 @@ const SEEN: f32 = 8.0;
 #[derive(Default)]
 pub struct State {
     pub batch: Batch,
+    lists: Lists,
     /// What the number that is dragged was before.
     begun: Option<f64>,
     /// The pass the panel showed in last, and where it stood then, in which window.
@@ -53,8 +60,18 @@ impl State {
         self.view.ask();
     }
 
-    /// Adds a step that scales, unless one that scales, slants or moves is there, and has the view open.
+    /// Somebody comes to the panel with `step`, which a command brought, or for the recipe that is their own.
+    pub fn come(&mut self, step: Option<&Value>, font: &Font) {
+        match step.and_then(|step| Step::handed(step, font).ok()) {
+            Some(step) => self.batch.lead(step),
+            None => self.batch.end_lead(),
+        }
+        self.ask();
+    }
+
+    /// Adds a step that scales to one's own recipe, unless one that scales, slants or moves is there, and has the view open.
     pub fn offer_transform(&mut self) {
+        self.batch.end_lead();
         self.ask();
         let mut recipe = self.batch.recipe().clone();
         let there = recipe.steps.iter().any(|step| matches!(step.kind, Kind::Size | Kind::Slant | Kind::Move));
@@ -94,7 +111,7 @@ fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
 }
 
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let State { batch, begun, seen, stood, .. } = &mut edit.panels.batch;
+    let State { batch, lists, begun, seen, stood, .. } = &mut edit.panels.batch;
     let words = Env::of(ui).words::<BatchWords>();
     if !is_recent(ui.ctx(), *seen) {
         batch.shown_again();
@@ -109,16 +126,28 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let count = batch.count();
     let does = if recipe.makes_new() { &words.add } else { &words.change };
     let label = does.text(count as u64, &Tongue::of(ui).count(count));
+    let left = match going {
+        Some(done) => format!("{:.0} %", (done * 100.0).floor()),
+        None if batch.asks() => words.searching.as_str().to_string(),
+        None => String::new(),
+    };
     let body = |ui: &mut Ui| {
+        if let Some((icon, text)) = wrong(ui, cx, batch, &words) {
+            banner(ui, icon, &text, Vec::new());
+        }
         let who = which(ui, cx, batch, &mut recipe, &words);
-        steps(ui, cx, &mut recipe, begun, &words);
+        steps(ui, cx, &mut recipe, lists, begun, &words);
         result(ui, cx, batch, &mut recipe, begun, &words);
         if let Some(last) = &last {
             last_run(ui, cx, last, fresh, &words);
         }
         who
     };
-    let (who, pressed) = body_and_foot(ui, "edit.batch", body, |ui| below(ui, going, &label, ready, &words));
+    let (who, pressed) = body_and_foot(ui, "edit.batch", body, |ui| {
+        let button = if going.is_some() { Button::new(words.stop.as_str()) } else { Button::new(&label).main().off(!ready) };
+        let pressed = if going.is_some() { Pressed::Stop } else { Pressed::Go };
+        below(ui, &left, button).then_some(pressed)
+    });
     if recipe != *batch.recipe() {
         batch.set(recipe);
     }
@@ -146,6 +175,18 @@ fn turned(value: &mut f64, turn: Option<Turn<f64>>, begun: &mut Option<f64>) {
     }
 }
 
+/// What the panel says over its sections: why the steps cannot be carried out, or where the search for their glyphs ended.
+fn wrong(ui: &Ui, cx: &PlaceCx<'_>, batch: &Batch, words: &BatchWords) -> Option<(Icon, String)> {
+    if let Some(why) = batch.refusal() {
+        return Some((Icon::Fault, plain_text::refusal(&Tongue::of(ui), why, Some(&cx.view.doc.font))));
+    }
+    if let Some(name) = batch.lacks() {
+        return Some((Icon::Fault, words.lacking.fill(&[("glyph", name)])));
+    }
+    let ended = batch.stopped_at().filter(|_| !batch.asks())?;
+    Some((Icon::Warning, words.search_ended.fill(&[("glyph", ended)])))
+}
+
 /// Which glyphs change, and in which masters. Gives another choice of glyphs.
 fn which(ui: &mut Ui, cx: &PlaceCx<'_>, batch: &Batch, recipe: &mut Recipe, words: &BatchWords) -> Option<Who> {
     let kinds = Env::of(ui).words::<LetterWords>();
@@ -158,7 +199,7 @@ fn which(ui: &mut Ui, cx: &PlaceCx<'_>, batch: &Batch, recipe: &mut Recipe, word
         doc.order.sections.iter().map(|(kind, range)| Choice::new(Who::Kind(*kind), kinds.kind(*kind)).note(cx.app.tongue.count(range.len()))),
     );
     glyphs.extend(batch.own_sets().map(|(path, name, count)| Choice::new(Who::Own(path.clone()), name).note(cx.app.tongue.count(count))));
-    let several = doc.font.masters.len() > 1 && !recipe.makes_new();
+    let several = doc.font.masters.len() > 1 && !recipe.makes_new() && !recipe.takes_every_master();
     let held = cx.view.weight().and_then(|w| w.nearest()).filter(|_| several);
     let held = held.and_then(|id| doc.font.masters.iter().find(|m| m.id == id)).map(|m| doc.font.master_name(m).to_string());
     ui.add_space(part::M);
@@ -177,13 +218,12 @@ fn which(ui: &mut Ui, cx: &PlaceCx<'_>, batch: &Batch, recipe: &mut Recipe, word
 }
 
 /// The steps, a section each, and the button that adds one.
-fn steps(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &mut Recipe, begun: &mut Option<f64>, words: &BatchWords) {
-    let em = cx.view.em();
+fn steps(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &mut Recipe, lists: &mut Lists, begun: &mut Option<f64>, words: &BatchWords) {
     let mut gone = None;
     for (nth, step) in recipe.steps.iter_mut().enumerate() {
         let trash = HeadIcon::new("delete", Icon::Trash, words.delete_step.as_str());
-        let section = Section::new(step.kind.id(), step.kind.title(words)).empty(step.kind.bare()).icon(trash);
-        let pressed = ui.push_id(("batch.step", nth), |ui| section.show(ui, cx, |ui, _| fields(ui, step, em, begun, words))).inner;
+        let section = Section::new(step.kind.id(), step.title(words)).empty(step.kind.bare()).icon(trash);
+        let pressed = ui.push_id(("batch.step", nth), |ui| section.show(ui, cx, |ui, cx| fields(ui, cx, step, lists, begun, words))).inner;
         if pressed.is_some() {
             gone = Some(nth);
         }
@@ -193,8 +233,15 @@ fn steps(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &mut Recipe, begun: &mut Opt
     }
     let above = ui.allocate_space(vec2(ui.available_width(), part::L)).1;
     ui.painter().hline(above.x_range(), above.top() + 0.5, Look::of(ui).rule());
-    let mut kinds: Vec<MenuRow> = Kind::ALL.iter().map(|kind| MenuRow::new(kind.id(), kind.title(words))).collect();
-    kinds.insert(Kind::USUAL.min(kinds.len()), MenuRow::Line);
+    // An accent makes the letters themselves.
+    let new = recipe.makes_new();
+    let offered = |kinds: &[Kind]| -> Vec<MenuRow> {
+        kinds.iter().map(|kind| MenuRow::new(kind.id(), kind.title(words)).off(new && *kind == Kind::Accent)).collect()
+    };
+    let (usual, more) = Kind::ALL.split_at(Kind::USUAL);
+    let mut kinds = offered(usual);
+    kinds.push(MenuRow::Line);
+    kinds.extend(offered(more));
     let added = Section::bare(ui, "batch.add", |ui| {
         let rect = one(ui);
         let button = Button::new(words.add_step.as_str()).icon(Icon::Plus).off(recipe.steps.len() >= MAX_STEPS).show(ui, rect);
@@ -202,13 +249,15 @@ fn steps(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &mut Recipe, begun: &mut Opt
     });
     if let Some(kind) = added.and_then(Kind::of) {
         let width = cx.view.get(&cx.glyph).width;
-        recipe.steps.push(Step::neutral(kind, if width > 0.0 { width } else { em / 2.0 }));
+        let mut step = Step::neutral(kind, if width > 0.0 { width } else { cx.view.em() / 2.0 });
+        lists.preset(&mut step, cx);
+        recipe.steps.push(step);
     }
 }
 
-/// The numbers of a step.
-fn fields(ui: &mut Ui, step: &mut Step, em: f64, begun: &mut Option<f64>, words: &BatchWords) {
-    if let Some(((low, high), log)) = step.kind.track(step.way, em) {
+/// What a step is given: its numbers, or the glyphs it names.
+fn fields(ui: &mut Ui, cx: &PlaceCx<'_>, step: &mut Step, lists: &mut Lists, begun: &mut Option<f64>, words: &BatchWords) {
+    if let Some(((low, high), log)) = step.kind.track(step.way, cx.view.em()) {
         let unit = match (step.kind, step.way) {
             (Kind::Size | Kind::Width, _) | (Kind::Thickness, Way::Percent) => "%",
             (Kind::Slant, _) => "°",
@@ -251,6 +300,14 @@ fn fields(ui: &mut Ui, step: &mut Step, em: f64, begun: &mut Option<f64>, words:
             let turn = Number::new(words.angle.as_str(), Some(step.b)).range(-360.0..=360.0).unit("°").show(ui, rect);
             turned(&mut step.b, turn, begun);
         }
+        Kind::Shape => shape(ui, cx, step, lists, words),
+        Kind::Accent => {
+            let field = Field { name: words.accent.as_str(), find: words.find_accent.as_str(), none: words.no_accents.as_str() };
+            if let Some(name) = named(ui, cx, lists, (What::Accent, &step.part), &field) {
+                step.part = name;
+            }
+        }
+        Kind::Replace => exchange(ui, cx, step, lists, words),
         _ => {}
     }
     if !step.kind.ways().is_empty() {
@@ -263,12 +320,102 @@ fn fields(ui: &mut Ui, step: &mut Step, em: f64, begun: &mut Option<f64>, words:
     }
 }
 
+/// The words of a field that names a glyph: its own, those of its search, and what it says where the font has none.
+struct Field<'a> {
+    name: &'a str,
+    find: &'a str,
+    none: &'a str,
+}
+
+/// The field for a glyph of the sort `what` that stands at `now`. Gives the name of another one that was picked.
+fn named(ui: &mut Ui, cx: &PlaceCx<'_>, lists: &mut Lists, (what, now): (What<'_>, &str), field: &Field<'_>) -> Option<String> {
+    let offer = lists.offer(what, now, cx);
+    let rect = row(ui, field.name);
+    if offer.choices.is_empty() {
+        let none = [Choice::new(false, field.none)];
+        let _ = List::new(field.name, Some(&false), &none).off(true).show(ui, rect);
+        return None;
+    }
+    let now: Arc<str> = now.into();
+    let picked = List::new(field.name, Some(&now), &offer.choices).find(field.find).bad(offer.bad).show(ui, rect);
+    picked.map(|name| name.to_string())
+}
+
+/// The shape, the height it hangs at and, for a corner shape, the side of the stem.
+fn shape(ui: &mut Ui, cx: &PlaceCx<'_>, step: &mut Step, lists: &mut Lists, words: &BatchWords) {
+    let field = Field { name: words.shape.as_str(), find: words.find_shape.as_str(), none: words.no_shapes.as_str() };
+    if let Some(name) = named(ui, cx, lists, (What::Shape, &step.part), &field) {
+        // A cap had no side.
+        if Sort::of(&step.part) == Sort::Cap {
+            step.side = side_at(step.height);
+        }
+        step.part = name;
+    }
+    let heights = [
+        (Height::Baseline, &words.baseline),
+        (Height::XHeight, &words.x_height),
+        (Height::CapHeight, &words.cap_height),
+        (Height::Ascender, &words.ascender),
+        (Height::Descender, &words.descender),
+    ];
+    let heights = heights.map(|(height, words)| Choice::new(height, words.as_str()));
+    let rect = row(ui, words.height.as_str());
+    if let Some(height) = List::new(words.height.as_str(), Some(&step.height), &heights).show(ui, rect) {
+        // The usual side goes with the height; another one stays.
+        if step.side == side_at(step.height) {
+            step.side = side_at(height);
+        }
+        step.height = height;
+    }
+    if is_corner_name(&step.part) {
+        let (left, right) = (Segment::words(Side::Left, words.left.as_str()), Segment::words(Side::Right, words.right.as_str()));
+        // They are the sides of a letter: the left one stands at the left also in a window that reads from the right.
+        let [first, second] = if way::from_right() { [right, left] } else { [left, right] };
+        let sides = [first, second, Segment::words(Side::Both, words.both.as_str())];
+        let rect = row(ui, words.side.as_str());
+        if let Some(side) = segments(ui, rect, Some(step.side), &sides) {
+            step.side = side;
+        }
+    }
+}
+
+/// The side a corner shape begins with at `height`: feet and capitals have it on both, the top of a small stem on the left.
+fn side_at(height: Height) -> Side {
+    if matches!(height, Height::XHeight | Height::Ascender) { Side::Left } else { Side::Both }
+}
+
+/// The part that goes and the one that takes its place.
+fn exchange(ui: &mut Ui, cx: &PlaceCx<'_>, step: &mut Step, lists: &mut Lists, words: &BatchWords) {
+    let field = Field { name: words.from.as_str(), find: words.find_component.as_str(), none: words.no_components.as_str() };
+    if let Some(name) = named(ui, cx, lists, (What::From, &step.from), &field) {
+        step.from = name;
+        // What was chosen for a part of another sort cannot take the place of this one, and neither can the part itself.
+        if !replaces(&step.part, &step.from) {
+            step.part.clear();
+        }
+    }
+    if step.from.is_empty() {
+        let rect = row(ui, words.to.as_str());
+        let _ = List::<bool>::new(words.to.as_str(), None, &[]).off(true).show(ui, rect);
+        return;
+    }
+    let (find, none) = match Sort::of(&step.from) {
+        Sort::Glyph => (&words.find_glyph, &words.no_glyphs),
+        _ => (&words.find_shape, &words.no_shapes),
+    };
+    let field = Field { name: words.to.as_str(), find: find.as_str(), none: none.as_str() };
+    if let Some(name) = named(ui, cx, lists, (What::To(&step.from), &step.part), &field) {
+        step.part = name;
+    }
+}
+
 /// Whether the glyphs themselves change or new ones are made, and which.
 fn result(ui: &mut Ui, cx: &mut PlaceCx<'_>, batch: &Batch, recipe: &mut Recipe, begun: &mut Option<f64>, words: &BatchWords) {
     let em = cx.view.em();
     let mut bad = None;
     Section::new("batch.result", words.result.as_str()).show(ui, cx, |ui, _| {
-        let ways = [Segment::words(false, words.change_glyphs.as_str()), Segment::words(true, words.new_glyphs.as_str())];
+        let new = Segment::words(true, words.new_glyphs.as_str()).off(recipe.keeps_glyphs());
+        let ways = [Segment::words(false, words.change_glyphs.as_str()), new];
         let rect = one(ui);
         match segments(ui, rect, Some(recipe.makes_new()), &ways) {
             Some(true) => recipe.make = Make::copies(),
@@ -276,8 +423,16 @@ fn result(ui: &mut Ui, cx: &mut PlaceCx<'_>, batch: &Batch, recipe: &mut Recipe,
             None => {}
         }
         bad = made(ui, recipe, em, begun, words);
+        // What a command says is a sentence of its own for each glyph: the view has them.
+        let mut said = 0_usize;
         for (why, count) in batch.beside() {
-            counted(ui, why.words(words), count);
+            match why {
+                Why::Said(_) => said = said.saturating_add(count),
+                _ => counted(ui, why.words(words), count),
+            }
+        }
+        if said > 0 {
+            counted(ui, words.not_possible.as_str(), said);
         }
         if batch.decomposed() > 0 {
             counted(ui, words.decomposed.as_str(), batch.decomposed());
@@ -429,22 +584,22 @@ fn suffix(ui: &mut Ui, ending: &mut String, words: &BatchWords) -> Option<String
     }
 }
 
-/// The bottom row: the button that carries the recipe out, or how far the run is and the one that stops it.
-fn below(ui: &mut Ui, going: Option<f32>, label: &str, ready: bool, words: &BatchWords) -> Option<Pressed> {
+/// The bottom row: `button`, and what goes on at the other end: how far the run is, or that the glyphs are still looked for.
+/// Gives whether the button was pressed.
+fn below(ui: &mut Ui, left: &str, button: Button<'_>) -> bool {
     let line = ui.available_rect_before_wrap();
     let way = way::Way::of(line);
-    let button = if let Some(done) = going {
-        let text = format!("{:.0} %", (done * 100.0).floor());
-        let at = way.pos(pos2(line.left() + part::SIDE, line.center().y));
-        say(ui, at, way.anchor(Align2::LEFT_CENTER), &text, font(part::TEXT), Look::of(ui).quiet);
-        Button::new(words.stop.as_str())
-    } else {
-        Button::new(label).main().off(!ready)
-    };
     let right = line.right() - part::S;
     let wide = button.width(ui).min((right - line.left() - part::S).max(0.0));
     let rect = Rect::from_center_size(pos2(right - wide / 2.0, line.center().y), vec2(wide, part::field()));
-    button.show(ui, way.rect(rect)).clicked().then_some(if going.is_some() { Pressed::Stop } else { Pressed::Go })
+    let room = Rect::from_min_max(pos2(line.left() + part::SIDE, line.top()), pos2(rect.left() - part::S, line.bottom()));
+    if !left.is_empty() && room.width() > 0.0 {
+        let room = way.rect(room);
+        let response = ui.interact(room, ui.scope_id().with("batch.goes on"), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, left));
+        lay_line(ui, room.left_center(), left, font(part::TEXT), Look::of(ui).quiet, room.width());
+    }
+    button.show(ui, way.rect(rect)).clicked()
 }
 
 /// The recipe among the work this computer keeps.

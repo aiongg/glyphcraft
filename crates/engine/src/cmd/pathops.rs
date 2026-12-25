@@ -35,12 +35,13 @@ use super::common::{Outcome, each_layer, grid, in_range, scope};
 use super::contour_order;
 use super::corner_helpers::handles_of;
 use super::corner_made::{self, CornerKind};
+use super::keep_marks::{Marks, as_drawn};
 use super::node::{Plan, group, is_together, segments_of_handles, undo_label, with_matched};
 use super::*;
-use crate::EngineError;
 use crate::interp_cache::InterpCache;
 use crate::params::{Params, TargetKind as K, Targets, kind};
 use crate::prelude::*;
+use crate::{EngineError, Told};
 
 /// Open Corner's overlap, as a share of the em, for a master without stems of either direction.
 const DEFAULT_OVERLAP_SHARE: f64 = 0.04;
@@ -80,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(&[K::Glyphs]),
         cmd!(
             "transform.booleanUnion",
-            "Union",
+            "Unite",
             [],
             None,
             "{glyph: name, layer?: id, side?, shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}. Merges the closed paths into their combined outline (nonzero rule); open paths stay as they are. With `glyphs`, a locked glyph or a layer that cannot be done is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
@@ -173,7 +174,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Tidy up Paths",
             ["Path"],
             Some("Cmd+Shift+T"),
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], straighten?: units (0 to 100, default 0)} or {glyphs: [names], layer?: id | layers?: [ids], straighten?}. On the nodes in `points`, the paths in `shapes`, or every path: straight curves become lines when either end node is selected (with `straighten`, also curves that stray less than that many units from the line between their ends), a node on the one before it is merged into it, a node on the line between its on-curve neighbours is removed when its segments run along that line (lines, or curves whose handles lie on it), and each node becomes smooth when a curve meets it and its directions are within 1°, else a corner. Removing points can break compatibility with other masters: `incompatible` lists the glyphs whose layers could interpolate before and no longer can → {glyphs, skipped, incompatible: [names], selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], straighten?: units (0 to 100, default 0)} or {glyphs: [names], layer?: id | layers?: [ids], straighten?}. On the nodes in `points`, the paths in `shapes`, or every path: straight curves become lines when either end node is selected (with `straighten`, also curves that stray less than that many units from the line between their ends), a node on the one before it is merged into it, a node on the line between its on-curve neighbors is removed when its segments run along that line (lines, or curves whose handles lie on it), and each node becomes smooth when a curve meets it and its directions are within 1°, else a corner. Removing points can break compatibility with other masters: `incompatible` lists the glyphs whose layers could interpolate before and no longer can → {glyphs, skipped, incompatible: [names], selection?: {glyph, layer, shapes}}",
             has_doc,
             tidy_up_paths
         )
@@ -290,6 +291,17 @@ pub fn specs() -> Vec<CommandSpec> {
 struct Picked {
     points: Vec<(usize, usize)>,
     shapes: Vec<usize>,
+    /// The paths were combined with each other, and that changed them ([`note_merged`]).
+    merged: bool,
+}
+
+/// The form of its paths an operation reads ([`glyphcraft_model::super_smooth`]).
+#[derive(Clone, Copy, PartialEq)]
+enum Reads {
+    /// [`Path::resolved`]: the operation makes a new outline.
+    Outline,
+    /// [`Path::settled`]: it rewrites part of each path and keeps its look, on the grid of this step.
+    Look(f64),
 }
 
 /// The paths of one layer side that take part in an operation, as contours whose nodes are tagged
@@ -297,32 +309,67 @@ struct Picked {
 struct Input {
     /// The shape index of each contour.
     slots: Vec<usize>,
-    /// The paths as they were.
+    /// The paths as the operation reads them.
     paths: Vec<Path>,
+    /// Those of them that are drawn with super-smooth nodes, as they are drawn, by contour.
+    drawn: BTreeMap<usize, Path>,
     contours: Vec<po::Contour>,
     /// For each tag, the contour and node it was given to.
     origin: Vec<(usize, usize)>,
+    /// The grid's step; 0 for [`Reads::Outline`], whose paths have no marks.
+    step: f64,
 }
 
 impl Input {
-    fn new(shapes: &[Shape], take: impl Fn(usize) -> bool) -> Self {
-        let mut input = Self { slots: Vec::new(), paths: Vec::new(), contours: Vec::new(), origin: Vec::new() };
+    fn new(shapes: &[Shape], reads: Reads, take: impl Fn(usize) -> bool) -> Self {
+        let step = if let Reads::Look(step) = reads { step } else { 0.0 };
+        let mut input = Self { slots: Vec::new(), paths: Vec::new(), drawn: BTreeMap::new(), contours: Vec::new(), origin: Vec::new(), step };
         for (i, shape) in shapes.iter().enumerate() {
             let Shape::Path(path) = shape else { continue };
             if !take(i) {
                 continue;
             }
             let c = input.contours.len();
+            if path.has_super_smooth() {
+                input.drawn.insert(c, path.clone());
+            }
+            let path = match reads {
+                Reads::Outline => path.resolved(),
+                Reads::Look(_) => path.settled(),
+            };
             let mut nodes = Vec::with_capacity(path.nodes.len());
             for (k, n) in path.nodes.iter().enumerate() {
                 nodes.push(po::Node { point: n.point(), kind: po_kind(n.kind), smooth: n.smooth, tag: Some(input.origin.len()) });
                 input.origin.push((c, k));
             }
             input.slots.push(i);
-            input.paths.push(path.clone());
             input.contours.push(po::Contour::new(path.closed, nodes));
+            input.paths.push(path.into_owned());
         }
         input
+    }
+
+    /// The path of the contour `c` as it was drawn.
+    fn before(&self, c: usize) -> Option<&Path> {
+        self.drawn.get(&c).or_else(|| self.paths.get(c))
+    }
+
+    /// Gives the result paths their super-smooth nodes back: those the operation left as they were, and with [`Reads::Look`] those
+    /// that still have a meaning.
+    fn put_marks(&self, paths: &mut [(usize, Path)]) {
+        if self.drawn.is_empty() {
+            return;
+        }
+        let marks = Marks::of(self.drawn.values());
+        let mut taken = BTreeSet::new();
+        for (source, path) in paths {
+            marks.put(path, self.step);
+            // The path it comes from first: another one can have the same nodes.
+            let own = self.drawn.get_key_value(&*source);
+            let same = own.into_iter().chain(&self.drawn).filter(|(c, _)| !taken.contains(*c));
+            let same = same.filter_map(|(c, drawn)| Some((*c, self.paths.get(*c)?, drawn))).find(|(_, read, drawn)| as_drawn(path, read, drawn));
+            taken.extend(same.map(|(c, ..)| c));
+        }
     }
 }
 
@@ -333,19 +380,21 @@ struct Done {
     contours: Vec<(Option<usize>, po::Contour)>,
     /// Nodes to select, as (result contour, node).
     selection: Vec<(usize, usize)>,
+    /// The contours were combined with each other: nodes that another one covers went, and crossings came.
+    merged: bool,
 }
 
 impl Done {
     fn merged(contours: Vec<po::Contour>) -> Self {
-        Self { contours: contours.into_iter().map(|c| (None, c)).collect(), selection: Vec::new() }
+        Self { contours: contours.into_iter().map(|c| (None, c)).collect(), selection: Vec::new(), merged: true }
     }
 
     fn in_place(contours: Vec<po::Contour>) -> Self {
-        Self { contours: contours.into_iter().enumerate().map(|(i, c)| (Some(i), c)).collect(), selection: Vec::new() }
+        Self { contours: contours.into_iter().enumerate().map(|(i, c)| (Some(i), c)).collect(), selection: Vec::new(), merged: false }
     }
 
     fn rewired(r: po::Rewired) -> Self {
-        Self { contours: r.sources.into_iter().map(Some).zip(r.contours).collect(), selection: r.selection }
+        Self { contours: r.sources.into_iter().map(Some).zip(r.contours).collect(), selection: r.selection, merged: false }
     }
 }
 
@@ -374,9 +423,26 @@ fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
     let mut used_tags = HashSet::new();
     let mut used_paths = HashSet::new();
     let mut out = Vec::with_capacity(done.contours.len());
-    for (source, contour) in &done.contours {
-        let tagged = contour.nodes.iter().find_map(|n| n.tag).and_then(|t| input.origin.get(t)).map(|&(c, _)| c);
-        let source = source.filter(|s| *s < input.paths.len()).or(tagged).unwrap_or(0);
+    let sources: Vec<usize> = done
+        .contours
+        .iter()
+        .map(|(source, contour)| {
+            let tagged = contour.nodes.iter().find_map(|n| n.tag).and_then(|t| input.origin.get(t)).map(|&(c, _)| c);
+            source.filter(|s| *s < input.paths.len()).or(tagged).unwrap_or(0)
+        })
+        .collect();
+    // Contours that touch in a node both have it. It is the one of the contour that its own path became, else of the first.
+    let mut homes: HashMap<usize, usize> = HashMap::new();
+    for own in [true, false] {
+        for (at, ((_, contour), source)) in done.contours.iter().zip(&sources).enumerate() {
+            for t in contour.nodes.iter().filter_map(|n| n.tag) {
+                if !own || input.origin.get(t).is_some_and(|(c, _)| c == source) {
+                    homes.entry(t).or_insert(at);
+                }
+            }
+        }
+    }
+    for (at, ((_, contour), source)) in done.contours.iter().zip(sources).enumerate() {
         let mut nodes = Vec::with_capacity(contour.nodes.len());
         for n in &contour.nodes {
             if !(in_range(n.point.x) && in_range(n.point.y)) {
@@ -390,6 +456,11 @@ fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
                 Some((t, input.paths.get(c)?.nodes.get(k)?))
             });
             if let Some((t, old)) = old {
+                // `homes` has a tag until its node is taken.
+                if old.on_curve() == m.on_curve() && homes.get(&t) == Some(&at) {
+                    m.id = old.id;
+                    homes.remove(&t);
+                }
                 m.tangent = old.tangent && m.smooth;
                 m.locked = old.locked;
                 m.orientation = old.orientation;
@@ -402,6 +473,7 @@ fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
         }
         let mut path = Path::new(contour.closed, nodes);
         if let Some(old) = input.paths.get(source) {
+            path.id = old.id;
             path.info = old.info.clone();
             path.extra = old.extra.clone();
             if !used_paths.insert(source) && path.info.identifier.is_some() {
@@ -495,11 +567,15 @@ fn apply_ordered<T: Send + 'static>(
     if keep_order {
         paths = in_earlier_order(&input, paths);
     }
+    input.put_marks(&mut paths);
+    let as_before =
+        |paths: &[(usize, Path)]| paths.len() == input.paths.len() && paths.iter().enumerate().all(|(c, (_, path))| input.before(c) == Some(path));
+    let merged = done.merged && !as_before(&paths);
     let index = place(shapes, &input, paths);
     let points = done.selection.iter().filter_map(|&(r, k)| index.get(r).map(|&s| (s, k))).collect();
     let mut made = index;
     made.sort_unstable();
-    Ok(Some((Picked { points, shapes: made }, more)))
+    Ok(Some((Picked { points, shapes: made, merged }, more)))
 }
 
 /// Paths with their slots in the layer's path order.
@@ -608,6 +684,11 @@ fn form(p: &Params, font: &Font) -> Result<Form> {
     Ok(Form::Many(scope(p, font)?))
 }
 
+/// Says that the edit combined paths when `picked` does: an instruction or corner on a node that went moves to the nearest one made.
+fn note_merged(told: &mut Told, picked: Option<&Picked>) {
+    told.done.overlap |= picked.is_some_and(|picked| picked.merged);
+}
+
 /// Runs `op` on the addressed layers and returns `{glyphs, skipped, selection?}`. `op` gets the
 /// layer, the side, and the target object when one glyph is addressed with `glyph`; it returns
 /// what to select (`None`: nothing to do), or why it leaves the layer alone. `lists` are the
@@ -623,23 +704,28 @@ fn run_layers(
         Form::One(t) => {
             takes_only(p, &t, lists)?;
             let layer = t.layer_id(s.font()?)?;
-            let picked = s.edit(label, |font| {
-                t.edit_layer(font, |l| {
+            let picked = s.edit_told(label, |font, told| {
+                let picked = t.edit_layer(font, |l| {
                     // Editing a background the layer does not have would add an empty one.
                     if t.side == LayerSide::Background && l.info.background.is_none() {
                         return Ok(None);
                     }
                     op(l, t.side, Some(&t)).map_err(|m| p.bad(m))
-                })
+                })?;
+                note_merged(told, picked.as_ref());
+                Ok(picked)
             })?;
             let selection = selection_json(p, &t, &layer, picked);
             Ok(json!({"glyphs": [t.glyph], "skipped": [], "selection": selection}))
         }
         Form::Many(scope) => {
             let single = scope.single;
-            let out = s.edit(label, |font| {
+            let out = s.edit_told(label, |font, told| {
                 each_layer(font, &scope, p.command(), |_, layer| match op(layer, LayerSide::Foreground, None) {
-                    Ok(_) => Ok(None),
+                    Ok(picked) => {
+                        note_merged(told, picked.as_ref());
+                        Ok(None)
+                    }
                     Err(why) if single => Err(p.bad(why)),
                     Err(why) => Ok(Some(why)),
                 })
@@ -706,12 +792,15 @@ fn run_all_masters(
     op: impl Fn(&mut Layer, LayerSide, Option<&Targets>) -> Op<Option<Picked>>,
 ) -> Result<Value> {
     let (glyphs, single) = all_masters_glyphs(p, s.font()?)?;
-    let out = s.edit(label, |font| {
+    let out = s.edit_told(label, |font, told| {
         each_glyph(font, &glyphs, single, which, |name, layers, out| {
             let mut changed = false;
             for layer in layers {
                 match op(layer, LayerSide::Foreground, None) {
-                    Ok(_) => changed = true,
+                    Ok(picked) => {
+                        note_merged(told, picked.as_ref());
+                        changed = true;
+                    }
                     Err(why) => out.skip(name, Some(layer.id.as_str()), why),
                 }
             }
@@ -771,7 +860,7 @@ fn remove_overlap_in(
 ) -> Op<Option<Picked>> {
     let shapes = layer.parts_mut(side).shapes;
     let chosen = chosen_paths(t, shapes)?;
-    let input = Input::new(shapes, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
+    let input = Input::new(shapes, Reads::Outline, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
     let job = move |c: Vec<po::Contour>| -> std::result::Result<(Done, ()), PathOpError> {
         let mut contours = c;
         let mut work = po::MAX_CORNER_WORK;
@@ -827,10 +916,10 @@ fn boolean_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, (op, amon
     let shapes = layer.parts_mut(side).shapes;
     let chosen = chosen_paths(t, shapes)?;
     if op == BoolOp::Union {
-        let input = Input::new(shapes, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
+        let input = Input::new(shapes, Reads::Outline, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
         return apply(shapes, input, TIME_LIMIT, move |c| Ok(Done::merged(po::boolean(&c, &[], BoolOp::Union, grid)?)));
     }
-    let mut input = Input::new(shapes, |_| true);
+    let mut input = Input::new(shapes, Reads::Outline, |_| true);
     let front = |input: &Input| -> Vec<bool> {
         let front = input.contours.iter().rposition(fills);
         (0..input.contours.len()).map(|i| Some(i) == front).collect()
@@ -839,7 +928,7 @@ fn boolean_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, (op, amon
     // the frontmost closed path against those behind it; with `among` those of the selection alone.
     let selected = match &chosen {
         Some(set) if among || among_themselves(&input, set) => {
-            input = Input::new(shapes, |i| set.contains(&i));
+            input = Input::new(shapes, Reads::Outline, |i| set.contains(&i));
             front(&input)
         }
         Some(set) => input.slots.iter().map(|s| set.contains(s)).collect(),
@@ -873,7 +962,7 @@ fn boolean(s: &mut Session, v: &Value, id: &'static str, label: &str, op: BoolOp
 }
 
 fn boolean_union(s: &mut Session, v: &Value) -> Result<Value> {
-    boolean(s, v, "transform.booleanUnion", "Union", BoolOp::Union)
+    boolean(s, v, "transform.booleanUnion", "Unite", BoolOp::Union)
 }
 
 fn boolean_subtract(s: &mut Session, v: &Value) -> Result<Value> {
@@ -951,7 +1040,7 @@ struct Put {
 
 /// Where Correct Path Direction puts the paths and components of `shapes`, drawn in `master`; `None` without a path.
 fn corrected(shapes: &[Shape], master: &str, outlines: &Outlines) -> Op<Option<Vec<Put>>> {
-    let mut input = Input::new(shapes, |_| true);
+    let mut input = Input::new(shapes, Reads::Outline, |_| true);
     if input.contours.is_empty() {
         return Ok(None);
     }
@@ -989,7 +1078,7 @@ fn put_in_order(shapes: &mut Vec<Shape>, order: &[Put], edited: &[Shape]) -> Op<
             };
             let node = |&(was, kind): &(Option<usize>, NodeKind)| match was {
                 Some(was) => path.nodes.get(was).cloned().map(|mut node| {
-                    node.kind = kind;
+                    node.set_kind(kind);
                     node
                 }),
                 None => start(kind),
@@ -1170,12 +1259,12 @@ fn correct_path_direction_for_all_masters(s: &mut Session, v: &Value) -> Result<
 
 /// Runs `f` on each path that takes part (with its selected nodes, or `None` for all of them) and
 /// puts each result in its place.
-fn each_contour<F>(shapes: &mut Vec<Shape>, t: Option<&Targets>, f: F) -> Op<Option<Picked>>
+fn each_contour<F>(shapes: &mut Vec<Shape>, t: Option<&Targets>, step: f64, f: F) -> Op<Option<Picked>>
 where
     F: Fn(&po::Contour, Option<&[usize]>) -> std::result::Result<po::Contour, PathOpError> + Send + 'static,
 {
     let choice = chosen_nodes(t, shapes)?;
-    let input = Input::new(shapes, |i| choice.as_ref().is_none_or(|m| m.contains_key(&i)));
+    let input = Input::new(shapes, Reads::Look(step), |i| choice.as_ref().is_none_or(|m| m.contains_key(&i)));
     let selected: Vec<Option<Vec<usize>>> = input.slots.iter().map(|s| choice.as_ref().and_then(|m| m.get(s).cloned().flatten())).collect();
     apply(shapes, input, TIME_LIMIT, move |contours| {
         let out = contours.iter().zip(&selected).map(|(c, sel)| f(c, sel.as_deref())).collect::<std::result::Result<Vec<_>, _>>()?;
@@ -1191,7 +1280,7 @@ fn extremes(s: &mut Session, v: &Value, id: &'static str, label: &str, force: bo
     }
     let options = po::ExtremesOptions { force, grid: grid(s.font()?), min_segment };
     run_layers(s, &p, label, &["points", "shapes"], |layer, side, t| {
-        each_contour(layer.parts_mut(side).shapes, t, move |c, sel| po::add_extremes(c, sel, options))
+        each_contour(layer.parts_mut(side).shapes, t, options.grid, move |c, sel| po::add_extremes(c, sel, options))
     })
 }
 
@@ -1207,7 +1296,7 @@ fn add_inflections(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.addInflections", v)?;
     let grid = grid(s.font()?);
     run_layers(s, &p, "Add Inflections", &["points", "shapes"], |layer, side, t| {
-        each_contour(layer.parts_mut(side).shapes, t, move |c, sel| po::add_inflections(c, sel, grid).map(|(c, _)| c))
+        each_contour(layer.parts_mut(side).shapes, t, grid, move |c, sel| po::add_inflections(c, sel, grid).map(|(c, _)| c))
     })
 }
 
@@ -1220,8 +1309,9 @@ fn tidy_up_paths(s: &mut Session, v: &Value) -> Result<Value> {
         v => v.unwrap_or(0.0),
     };
     let before = font_before(s)?;
+    let step = grid(s.font()?);
     let out = run_layers(s, &p, "Tidy up Paths", &["points", "shapes"], |layer, side, t| {
-        each_contour(layer.parts_mut(side).shapes, t, move |c, sel| po::tidy_up_straightening(c, sel, straighten))
+        each_contour(layer.parts_mut(side).shapes, t, step, move |c, sel| po::tidy_up_straightening(c, sel, straighten))
     })?;
     Ok(note_incompatible(s, before, out))
 }
@@ -1229,8 +1319,9 @@ fn tidy_up_paths(s: &mut Session, v: &Value) -> Result<Value> {
 fn tidy_up_paths_for_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.tidyUpPathsForAllMasters", v)?;
     let before = font_before(s)?;
+    let step = grid(s.font()?);
     let out = run_all_masters(s, &p, "Tidy up Paths for All Masters", master_layer, |layer, side, t| {
-        each_contour(layer.parts_mut(side).shapes, t, po::tidy_up)
+        each_contour(layer.parts_mut(side).shapes, t, step, po::tidy_up)
     })?;
     Ok(note_incompatible(s, before, out))
 }
@@ -1253,7 +1344,7 @@ fn simplify(s: &mut Session, v: &Value) -> Result<Value> {
         let shapes = layer.parts_mut(side).shapes;
         let chosen = chosen_paths(t, shapes)?;
         let free = |i: usize| matches!(shapes.get(i), Some(Shape::Path(path)) if !path.info.locked);
-        let input = Input::new(shapes, |i| free(i) && chosen.as_ref().is_none_or(|c| c.contains(&i)));
+        let input = Input::new(shapes, Reads::Outline, |i| free(i) && chosen.as_ref().is_none_or(|c| c.contains(&i)));
         apply(shapes, input, TIME_LIMIT, move |contours| {
             Ok(Done::in_place(contours.iter().map(|c| po::simplify(c, tolerance, step)).collect::<std::result::Result<_, _>>()?))
         })
@@ -1328,13 +1419,12 @@ type Corners = BTreeMap<usize, BTreeSet<usize>>;
 
 /// Opens `corners` among `shapes`. Returns what to select and the corners that opened.
 fn open_corners_in(shapes: &mut Vec<Shape>, corners: &Corners, overlap: Vec2, step: f64) -> Op<Option<(Picked, Corners)>> {
-    let input = Input::new(shapes, |i| corners.contains_key(&i));
+    let input = Input::new(shapes, Reads::Look(step), |i| corners.contains_key(&i));
     let slots = input.slots.clone();
-    let before: Vec<Option<Path>> =
-        slots.iter().map(|s| if let Some(Shape::Path(path)) = shapes.get(*s) { Some(path.clone()) } else { None }).collect();
+    let before = input.paths.clone();
     let lists: Vec<Vec<usize>> = slots.iter().map(|s| corners.get(s).map(|n| n.iter().copied().collect()).unwrap_or_default()).collect();
     let done = apply_with(shapes, input, TIME_LIMIT, move |contours| {
-        let mut done = Done { contours: Vec::new(), selection: Vec::new() };
+        let mut done = Done { contours: Vec::new(), selection: Vec::new(), merged: false };
         let mut open = Vec::new();
         for (i, (c, nodes)) in contours.iter().zip(&lists).enumerate() {
             let opened = po::open_corners(c, nodes, overlap, step)?;
@@ -1348,7 +1438,7 @@ fn open_corners_in(shapes: &mut Vec<Shape>, corners: &Corners, overlap: Vec2, st
     // Sides that go past the corner by different lengths have no one size.
     if overlap.x == overlap.y {
         for ((slot, sharp), corners) in slots.iter().zip(&before).zip(&open) {
-            if let (Some(sharp), Some(Shape::Path(cut))) = (sharp, shapes.get_mut(*slot)) {
+            if let Some(Shape::Path(cut)) = shapes.get_mut(*slot) {
                 let corners: Vec<usize> = corners.to_vec();
                 corner_made::remember(sharp, cut, &corners, CornerKind::Open, |_| overlap.x);
             }
@@ -1433,7 +1523,7 @@ pub(super) fn reconnect_nodes_as(s: &mut Session, v: &Value, command: &'static s
     let picked = s.edit(&undo_label(&p, "Reconnect Nodes"), |font| {
         let done = t.edit_layer(font, |l| {
             let shapes = l.parts_mut(t.side).shapes;
-            let input = Input::new(shapes, |_| true);
+            let input = Input::new(shapes, Reads::Look(step), |_| true);
             let at: HashMap<usize, usize> = input.slots.iter().enumerate().map(|(c, &s)| (s, c)).collect();
             let nodes = t
                 .points
@@ -1454,7 +1544,7 @@ pub(super) fn reconnect_nodes_as(s: &mut Session, v: &Value, command: &'static s
         if let Some(plan) = &plan {
             plan.apply(font, &p, |_, parts| {
                 let pairs = pairs.clone();
-                let input = Input::new(parts.shapes, |_| true);
+                let input = Input::new(parts.shapes, Reads::Look(step), |_| true);
                 let picked = apply(parts.shapes, input, TIME_LIMIT, move |c| Ok(Done::rewired(po::reconnect_pairs(&c, &pairs, step)?)))?;
                 if let Some(picked) = &picked {
                     drop_corner_records(parts.shapes, picked);
@@ -1502,7 +1592,7 @@ pub(super) fn cut_with_line_as(s: &mut Session, v: &Value, command: &'static str
             }
             let shapes = l.parts_mut(t.side).shapes;
             let chosen = chosen_paths(Some(&t), shapes).map_err(|m| p.bad(m))?;
-            let input = Input::new(shapes, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
+            let input = Input::new(shapes, Reads::Look(step), |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
             apply_with(shapes, input, TIME_LIMIT, move |c| {
                 let cuts = po::find_cuts(&c, from, to)?;
                 Ok((Done::rewired(po::cut_at(&c, &cuts, step)?), (cuts, c)))
@@ -1513,7 +1603,7 @@ pub(super) fn cut_with_line_as(s: &mut Session, v: &Value, command: &'static str
         if let Some(plan) = &plan {
             let input = |shapes: &[Shape]| -> Op<Input> {
                 let chosen = chosen_paths(Some(&t), shapes)?;
-                Ok(Input::new(shapes, |i| chosen.as_ref().is_none_or(|c| c.contains(&i))))
+                Ok(Input::new(shapes, Reads::Look(step), |i| chosen.as_ref().is_none_or(|c| c.contains(&i))))
             };
             let carried = plan.carry_cut(font, &p, |layer| {
                 let there = input(layer.parts(t.side).shapes)?.contours;
@@ -1545,7 +1635,7 @@ fn erase_in(
     by: (f64, f64),
 ) -> Op<Option<Vec<usize>>> {
     let free = |i: usize| matches!(shapes.get(i), Some(Shape::Path(path)) if !path.info.locked);
-    let mut input = Input::new(shapes, |i| free(i) && chosen.is_none_or(|c| c.contains(&i)));
+    let mut input = Input::new(shapes, Reads::Outline, |i| free(i) && chosen.is_none_or(|c| c.contains(&i)));
     if input.contours.is_empty() {
         return Ok(None);
     }
@@ -1557,8 +1647,9 @@ fn erase_in(
     if !erased.changed {
         return Ok(None);
     }
-    let done = Done { contours: erased.contours.into_iter().map(|(from, c)| (Some(from), c)).collect(), selection: Vec::new() };
-    let paths = to_paths(&input, &done)?;
+    let done = Done { contours: erased.contours.into_iter().map(|(from, c)| (Some(from), c)).collect(), selection: Vec::new(), merged: false };
+    let mut paths = to_paths(&input, &done)?;
+    input.put_marks(&mut paths);
     let mut left = place(shapes, &input, paths);
     left.sort_unstable();
     Ok(Some(left))
@@ -1613,7 +1704,7 @@ fn erase(s: &mut Session, v: &Value) -> Result<Value> {
     // What was selected stays selected; the indices of the other shapes may have moved.
     let changed = left.is_some();
     let shapes = if t.shapes.is_empty() { Vec::new() } else { left.unwrap_or_else(|| t.shapes.clone()) };
-    let selection = selection_json(&p, &t, &layer, Some(Picked { points: Vec::new(), shapes }));
+    let selection = selection_json(&p, &t, &layer, Some(Picked { shapes, ..Picked::default() }));
     Ok(with_matched(json!({ "changed": changed, "selection": selection }), plan))
 }
 
@@ -1851,9 +1942,11 @@ pub(super) fn convert_shapes(shapes: &mut [Shape], quadratic: bool, tolerance: f
     let mut count = 0;
     for shape in shapes {
         let Shape::Path(path) = shape else { continue };
+        let read = path.settled();
         let done =
-            if quadratic { quadratic_paths(&[&*path], tolerance, step, mixed).and_then(|(mut v, n)| Some((v.pop()?, n))) } else { cubic_path(path) };
-        if let Some((new, n)) = done {
+            if quadratic { quadratic_paths(&[&*read], tolerance, step, mixed).and_then(|(mut v, n)| Some((v.pop()?, n))) } else { cubic_path(&read) };
+        if let Some((mut new, n)) = done {
+            Marks::of([&*path]).put(&mut new, step);
             *path = new;
             count += n;
         }
@@ -1897,9 +1990,11 @@ fn convert_layers(layers: &mut [&mut Layer], quadratic: bool, tolerance: f64, st
                 p.list_like(first);
             });
         }
-        let Some((new, n)) = quadratic_paths(&paths.iter().collect::<Vec<&Path>>(), tolerance, step, mixed) else { continue };
-        for (list, path) in drawn.iter_mut().zip(new) {
+        let read: Vec<Path> = paths.iter().map(|path| path.settled().into_owned()).collect();
+        let Some((new, n)) = quadratic_paths(&read.iter().collect::<Vec<&Path>>(), tolerance, step, mixed) else { continue };
+        for (list, mut path) in drawn.iter_mut().zip(new) {
             if let Some(old) = list.get_mut(i) {
+                Marks::of([&**old]).put(&mut path, step);
                 **old = path;
             }
         }
@@ -2111,7 +2206,7 @@ mod tests {
         let mut shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)), Shape::Path(Path::rect(50.0, 50.0, 150.0, 150.0))];
         let before = shapes.clone();
         let (tx, rx) = std::sync::mpsc::channel::<()>();
-        let input = Input::new(&shapes, |_| true);
+        let input = Input::new(&shapes, Reads::Outline, |_| true);
         let out = apply(&mut shapes, input, Duration::from_millis(20), move |c| {
             let _ = rx.recv();
             Ok(Done::merged(c))
@@ -2132,7 +2227,7 @@ mod tests {
             n.info.name = Some("corner".into());
         }
         let mut shapes = vec![Shape::Path(path)];
-        let input = Input::new(&shapes, |_| true);
+        let input = Input::new(&shapes, Reads::Outline, |_| true);
         let picked = apply(&mut shapes, input, TIME_LIMIT, |c| {
             Ok(Done::rewired(po::cut_with_line(&c, Point::new(50.0, -10.0), Point::new(50.0, 110.0), 1.0)?))
         })

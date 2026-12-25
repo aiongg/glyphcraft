@@ -17,7 +17,7 @@ impl Memory {
 
     pub fn charge(&mut self, bytes: usize) -> Result<(), SubrError> {
         let used = self.used.checked_add(bytes).filter(|&u| u <= self.limit);
-        let used = used.ok_or(SubrError::TooLarge { what: "bytes of working memory to subroutinise", limit: self.limit })?;
+        let used = used.ok_or(SubrError::TooLarge { what: "bytes of working memory to subroutinize", limit: self.limit })?;
         self.used = used;
         self.peak = self.peak.max(used);
         Ok(())

@@ -208,7 +208,7 @@ every command a dialog can run when it opens. In the running app `dialog.open` o
 | `ui.tool.list` | | the pointer tools (the command `tool.list`): `{active, tools: [{id, label, shortcut, group}]}` |
 | `ui.pointer` | `{events: [{kind, x, y, space?, mods?}]}` | drives the active tool like the mouse; see below |
 | `ui.key` | `{key, shift?, alt?, cmd?, ctrl?, action?}` | a key as the keyboard gives it; see below |
-| `ui.text` | `{text}` | types as the keyboard does, at most 4,096 characters: into the open dialog's field that has the keyboard, else into the text field that has it, in the window that has the keyboard (a floating panel's OS window after a `ui.click` in it), at the next frame (`{field: true}`); else, in text mode, into the tab's text at the cursor (`{typed: true}`); otherwise it types nothing (`{typed: false}`) |
+| `ui.text` | `{text}` | types as the keyboard does, at most 4,096 characters: into the open dialog's field that has the keyboard, else into the text field that has it, in the window that has the keyboard (a floating panel's OS window after a `ui.click` in it), at the next frame (`{field: true}`); else nothing while a dialog waits for an answer (`{typed: false, dialog: true}`); else, in text mode, into the tab's text at the cursor (`{typed: true}`); otherwise it types nothing (`{typed: false}`) |
 | `ui.dialog.inspect` | | the open dialog: `{open, dialog, title, command, mode: "preview" \| "runOnOk", message, tabs, fields: [{id, label, kind, value, focused, min?, max?, choices?, labels?, default, doc}], editing, params, error, actions, buttons, captions: {ok, cancel}, canChooseFolder}`; a dialog with a third button lists its id in `buttons` (`["ok", "replace", "cancel"]`) and its caption in `captions`; `{open: false}` when none is. `tabs` (`[{id, tab, label, active}]`) and `actions` (`[{id, label, command}]`) are `null` when the dialog has none |
 | `ui.dialog.set` | `{field, value}` | gives a field of the open dialog a value and previews it; a number field also takes text. The `ui.dialog.inspect` reply |
 | `ui.dialog.confirm` | | OK: the preview becomes one undo step, `{confirmed, changed, command, params}`; in a `runOnOk` dialog the command runs once, `{confirmed, command, params, result}`, and a failure keeps the dialog open |
@@ -241,10 +241,11 @@ every command a dialog can run when it opens. In the running app `dialog.open` o
 
 | Key | Holds |
 |---|---|
-| `display` | the View toggles, by the names above: `nodes`, `nodesInBackground`, `extraNodes`, `pathDirection`, `metrics`, `metricsNames`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `fillPreview`, `anchors`, `groupMembers`, `hints`, `masterCompatibility`, `keepLayerSelectionInSync`, `showImage` |
+| `display` | the View toggles, by the names above: `nodes`, `nodesInBackground`, `extraNodes`, `pathDirection`, `metrics`, `metricsNames`, `alignmentZones`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `fillPreview`, `anchors`, `groupMembers`, `hints`, `masterCompatibility`, `keepLayerSelectionInSync`, `showImage` |
 | `switches` | every menu row that turns something on or off, by command id, and whether it is on (the row's check mark) |
 | `selectedGlyphs` | Font View's selection, in the order it was made |
 | `editing` | the edited glyph while an Edit View tab shows, else `null` |
+| `placed` | what is open in place inside a letter: `{in, path, glyph, by}`, the letter, the way to the component as `{shape: index}` or `{hint: index}` for each level, the glyph that is edited, and the affine (6 numbers) from its units to the letter's; else `null` |
 | `interaction` | the label of the interaction in progress (a drag, a previewing dialog), else `null` |
 | `dialog` | the open form dialog's id, else `null`; `ui.dialog.inspect` has its fields |
 | `transform` | the Transformations panel's settings, as `transform.getSettings` returns them |
@@ -478,13 +479,13 @@ and values are cut at 500 characters.
 
 | Key | Value |
 |---|---|
-| `id` | the element's id, 16 hexadecimal digits: the same from frame to frame while it shows |
+| `id` | the element's id, 16 hexadecimal digits: the same from frame to frame while it shows, also while a number field is typed in, which turns its role from `spinButton` to `textInput` |
 | `window` | `main`, or the OS window's id |
 | `role` | such as `button`, `textInput`, `spinButton`, `checkBox`, `tab`, `label` |
 | `label` | its name, in the language of the window; `""` when it has none |
 | `english` | only while the window shows in another language: the English of `label`, where it has one |
 | `value` | its text or number, when it has one |
-| `in` | the label of the nearest labelled element around it |
+| `in` | the label of the nearest labeled element around it |
 | `rect` | `[x0, y0, x1, y1]` in main-window points; `null` while its window has not reported where it is |
 | `visible` | whether part of it shows: `false` when it is scrolled or clipped away |
 | `enabled`, `focused`, `selected`, `expanded` | its states; the last three only where they apply |
@@ -502,7 +503,8 @@ input did takes several rounds of frames and is answered after the last:
   its text selected and replaced, and Tab commits it; a list of suggestions the typing opened is
   closed first with Escape, so the text stays as given. Nothing is typed, and the request fails,
   when the click did not give the field the keyboard. Line breaks are taken by multi-line fields
-  only; other control characters are refused.
+  only; other control characters are refused. The Tab can open the next number field for typing:
+  it is a `textInput` then, with the id it had.
 - `set: "choice"`: `value` is the label of an option, in any case where only one matches. The list
   opens and the option is clicked; one that is not in view is typed first, which brings it there.
   `{changed: false}` when it is chosen already. A label the list does not show is refused with the
@@ -532,7 +534,7 @@ without a leading `show`, `set` or `toggle`, first letter lower case.
 | Keys | Switch |
 |---|---|
 | `nodes`, `nodesInForeground`, `nodesInBackground`, `extraNodes`, `pathDirection` | Show Nodes and its submenu |
-| `metrics`, `metricsNames`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `anchors`, `hints`, `image`, `groupMembers`, `masterCompatibility` | the View menu's Show items |
+| `metrics`, `metricsNames`, `alignmentZones`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `anchors`, `hints`, `image`, `groupMembers`, `masterCompatibility` | the View menu's Show items |
 | `fillPreview`; `outline` | Fill Preview; `outline: true` is Fill Preview off |
 | `tunniLines`, `curveTension`, `curveLength`, `indexes`, `detailsAcrossGlyphs`, `lockOutline`, `metricsBeam`, `stemWidths`, `counterWidths`, `cornerAngles`, `quickMeasurement`, `measurementLine`, `spacingCutOff` | the editing aids |
 | `suggestHandles`, `suggestLines`, `suggestDistance`, `suggestStems` | the suggestions |

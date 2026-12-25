@@ -56,7 +56,7 @@ craft::ui::words! {
         remove: "glyphcraftRecordTable.remove" = "Remove this record";
         bad_size: "glyphcraftRecordTable.badSize" = "A size is a whole number from 0 to 65535, each one once";
         bad_entry: "glyphcraftRecordTable.badEntry" = "Fill Name ID, Platform, Encoding and Language from the left, one word each";
-        empty: "glyphcraftRecordTable.empty" = "No records. Add one.";
+        empty: "glyphcraftRecordTable.empty" = "No records";
     }
 }
 

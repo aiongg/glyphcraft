@@ -517,7 +517,7 @@ mod tests {
     fn axis_of_a_font() -> AxisId {
         let mut font = Font::new("Map");
         font.axes = vec![Axis::default()].into();
-        glyphcraft_model::Ids::default().number(&mut font, None);
+        glyphcraft_model::Ids::of_opened(&mut font, true);
         font.axes.first().map(|axis| axis.id).unwrap_or_default()
     }
 }

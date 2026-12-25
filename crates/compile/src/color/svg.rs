@@ -110,7 +110,7 @@ fn paint_document(
     let doc = glyph_document(name, paint, &draw, &lookup, gid, palette).map_err(|e| e.to_string())?;
     if doc.outlined_over_budget > 0 {
         warnings.push(format!(
-            "glyph `{name}`: its references to other colour glyphs draw more than {MAX_SVG_PAINT_VISITS} paints in SVG, so {} of them are drawn as their outlines",
+            "glyph `{name}`: its references to other color glyphs draw more than {MAX_SVG_PAINT_VISITS} paints in SVG, so {} of them are drawn as their outlines",
             doc.outlined_over_budget
         ));
     }
@@ -119,14 +119,14 @@ fn paint_document(
     missing.dedup();
     for m in missing {
         warnings.push(format!(
-            "glyph `{name}`: the component of `{m}` on a colour layer is drawn as its outline in SVG: `{m}` has no colour layers that convert to SVG"
+            "glyph `{name}`: the component of `{m}` on a color layer is drawn as its outline in SVG: `{m}` has no color layers that convert to SVG"
         ));
     }
     if let Some(e) = failure.into_inner() {
         return Err(e);
     }
     if has_sweep(paint) {
-        warnings.push(format!("glyph `{name}`: SVG has no conic gradient, so its conic gradient is drawn in its first colour"));
+        warnings.push(format!("glyph `{name}`: SVG has no conic gradient, so its conic gradient is drawn in its first color"));
     }
     Ok(doc.text)
 }

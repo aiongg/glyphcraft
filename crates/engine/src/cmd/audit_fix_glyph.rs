@@ -15,14 +15,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use glyphcraft_audit::{Finding, Leaders};
 use glyphcraft_components::propagate::base_layer;
 use glyphcraft_geom::{Affine, Piece, Point, Segment, Vec2, round_point};
-use glyphcraft_hinting::Renumbered;
-use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, LayerSide, MAX_COMPONENT_DEPTH, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COMPONENT_DEPTH, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::{OpenCorner, find_open_corners};
 use serde_json::{Value, json};
 
 use super::common::{components_by_lock, grid};
+use super::keep_marks::Marks;
 use super::match_masters::compatible;
-use super::shared::{MAX_LAYER_SHAPES, renumber_hints};
+use super::shared::MAX_LAYER_SHAPES;
 use super::*;
 use crate::params::{MAX_TARGETS, Params, TargetKind as K, Targets, kind};
 
@@ -57,8 +57,8 @@ fn erase_open_corners(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.eraseOpenCorners", v)?;
     let t = Targets::parse(&p)?;
     let step = grid(s.font()?);
-    let (erased, skipped) = s.edit("Erase Open Corners", |font| {
-        t.edit_layer(font, |layer| {
+    let (erased, skipped) = s.edit_told("Erase Open Corners", |font, told| {
+        let (erased, skipped) = t.edit_layer(font, |layer| {
             let mut parts = layer.parts_mut(t.side);
             let mut wanted: BTreeMap<usize, Vec<(usize, Point)>> = BTreeMap::new();
             for &(shape, node) in &t.points {
@@ -81,7 +81,10 @@ fn erase_open_corners(s: &mut Session, v: &Value) -> Result<Value> {
                 skipped.extend(left.into_iter().map(|n| json!([shape, n])));
             }
             Ok((erased, skipped))
-        })
+        })?;
+        // Both nodes of a corner go and the crossing comes, as when Remove Overlap erases it.
+        told.done.overlap = erased > 0;
+        Ok((erased, skipped))
     })?;
     let mut sel = Targets::new("path.eraseOpenCorners", t.glyph.clone(), t.layer.clone());
     sel.side = t.side;
@@ -92,8 +95,9 @@ fn erase_open_corners(s: &mut Session, v: &Value) -> Result<Value> {
 /// unchanged path), or every one. Returns the new path, how many corners went, and the asked
 /// nodes that had none.
 fn erase_in_path(path: &Path, asked: Option<&[(usize, Point)]>, step: f64) -> Result<(Path, usize, Vec<usize>)> {
-    let mut out = path.clone();
-    let mut left: Vec<(usize, Point)> = asked.map(<[_]>::to_vec).unwrap_or_default();
+    let mut out = path.settled().into_owned();
+    let place = |(n, at): &(usize, Point)| (*n, out.nodes.get(*n).map_or(*at, Node::point));
+    let mut left: Vec<(usize, Point)> = asked.unwrap_or_default().iter().map(place).collect();
     let mut count = 0usize;
     // Each erase removes a segment, so the loop ends.
     let rounds = path.segments().len();
@@ -112,6 +116,8 @@ fn erase_in_path(path: &Path, asked: Option<&[(usize, Point)]>, step: f64) -> Re
         out = next;
         count += 1;
     }
+    // A corner that was erased beside a super-smooth node cut its curve; a path without corners stays as it is drawn.
+    Marks::of([path]).put(&mut out, step);
     Ok((out, count, left.into_iter().map(|(n, _)| n).collect()))
 }
 
@@ -284,8 +290,7 @@ fn flatten_components(s: &mut Session, v: &Value) -> Result<Value> {
             Some(set)
         }
     };
-    let (replaced, skipped, added, done) = s.edit("Flatten Components", |font| {
-        let mut done = Renumbered::default();
+    let (replaced, skipped, added) = s.edit("Flatten Components", |font| {
         let (layer, replaced, skipped, added) = {
             let r = t.resolve(font)?;
             crate::check_unlocked(r.glyph)?;
@@ -298,17 +303,21 @@ fn flatten_components(s: &mut Session, v: &Value) -> Result<Value> {
                         }
                         Some(Shape::Component(_)) => {}
                         Some(_) => return Err(p.bad(format!("shape {i} is not a component"))),
-                        None => return Err(p.bad(format!("shape {i} does not resolve: the layer has {} shapes", layer.shapes.len()))),
+                        None => {
+                            return Err(p.bad(format!(
+                                "shape {i} does not resolve: the layer has {} {shapes}",
+                                layer.shapes.len(),
+                                shapes = glyphcraft_model::noun(layer.shapes.len(), "shape", "shapes")
+                            )));
+                        }
                     }
                 }
             }
             let mut shapes = Vec::with_capacity(layer.shapes.len());
-            let mut map: Vec<Option<usize>> = Vec::with_capacity(layer.shapes.len());
             let (mut replaced, mut skipped, mut added) = (0usize, Vec::new(), Vec::new());
             let mut budget = MAX_LAYER_SHAPES;
             for (i, shape) in layer.shapes.iter().enumerate() {
                 let Shape::Component(c) = shape else {
-                    map.push(Some(shapes.len()));
                     shapes.push(shape.clone());
                     continue;
                 };
@@ -319,7 +328,6 @@ fn flatten_components(s: &mut Session, v: &Value) -> Result<Value> {
                     if named && (chosen.is_some() || nested) {
                         skipped.push(i);
                     }
-                    map.push(Some(shapes.len()));
                     shapes.push(shape.clone());
                     continue;
                 }
@@ -327,7 +335,6 @@ fn flatten_components(s: &mut Session, v: &Value) -> Result<Value> {
                 innermost(font, layer, c, c.affine(), 1, &mut budget, &mut parts).ok_or_else(|| {
                     p.bad(format!("shape {i}: the components nest deeper than {MAX_COMPONENT_DEPTH} levels or exceed {MAX_LAYER_SHAPES}"))
                 })?;
-                map.push(None);
                 for part in parts {
                     added.push(shapes.len());
                     shapes.push(Shape::Component(part));
@@ -339,23 +346,14 @@ fn flatten_components(s: &mut Session, v: &Value) -> Result<Value> {
             }
             let mut out = layer.clone();
             out.shapes = shapes;
-            if !layer.info.hints.is_empty() {
-                // Components replace components: paths keep their indices, so PostScript hints and
-                // TrueType instructions stay as they are and corner components follow their shapes.
-                // A reference past the old shapes pointed at nothing before and is left as it is.
-                let remap = |i: usize| map.get(i).map_or(Some(i), |m| *m);
-                renumber_hints(layer, &mut out, LayerSide::Foreground, &t.glyph, &remap, &mut done.report);
-                done.insert(&t.glyph, &layer.id, LayerSide::Foreground);
-            }
             (out, replaced, skipped, added)
         };
         t.edit_layer(font, |l| {
             *l = layer;
             Ok(())
         })?;
-        Ok((replaced, skipped, added, done))
+        Ok((replaced, skipped, added))
     })?;
-    s.hints_renumbered(done);
     t.layer = Some(t.layer_id(s.font()?)?);
     t.shapes = added;
     Ok(json!({"replaced": replaced, "skipped": skipped, "selection": t.to_json()}))
@@ -496,7 +494,7 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
             for f in findings.iter().filter(|f| f.code == "contour-order") {
                 let order = &f.location.order;
                 if moved_to.is_some() || order.len() != layer.shapes.len() {
-                    out.skipped.push((f.check, "the result does not say how to make the masters compatible".to_string()));
+                    out.skipped.push((f.check, "the result does not say how to make the masters match".to_string()));
                     continue;
                 }
                 let mut inverse = vec![0; order.len()];
@@ -522,7 +520,7 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
                     _ => None,
                 };
                 let Some((shape, node)) = start else {
-                    out.skipped.push((f.check, "the result does not say how to make the masters compatible".to_string()));
+                    out.skipped.push((f.check, "the result does not say how to make the masters match".to_string()));
                     continue;
                 };
                 let shape = moved_to.as_ref().and_then(|m| m.get(shape).copied()).unwrap_or(shape);

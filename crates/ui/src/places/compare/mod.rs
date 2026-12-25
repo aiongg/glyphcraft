@@ -77,9 +77,9 @@ craft::ui::words! {
         names: "glyphcraftCompare.names" = "Names";
         heights: "glyphcraftCompare.heights" = "Heights";
         masters: "glyphcraftCompare.masters" = "Masters";
-        styles: "glyphcraftCompare.styles" = "Styles";
+        styles: "glyphcraftCompare.styles" = "Instances";
         /// Before the name of a style that differs.
-        style: "glyphcraftCompare.style" = "Style";
+        style: "glyphcraftCompare.style" = "Instance";
         /// A style, and what became of it.
         style_is: template "glyphcraftCompare.styleIs" = "{style}: {value}";
         exported: "glyphcraftCompare.exported" = "exported";
@@ -522,7 +522,10 @@ impl Compare {
         let read = old.map(|a| a.other.read.clone());
         self.hurry = false;
         let (font, saved, with) = (Arc::clone(&now.font), Arc::clone(&now.saved), now.with.clone());
-        let job = move |_: &mut Session, desk: &Desk| other::work(&font, &with, &saved, read, desk);
+        let job = move |s: &mut Session, desk: &Desk| {
+            let data = s.glyph_data().map_err(|e| e.to_string())?;
+            other::work(&font, &data, &with, &saved, read, desk)
+        };
         let running = self.scope.run(|| Running::start(cx, "compare fonts", job));
         self.job = running.map(|running| Job { of: now, running });
     }
@@ -629,7 +632,13 @@ impl Compare {
         {
             return Some(Rc::clone(plan));
         }
-        let plan = Rc::new(Matched::of(&cx.view.doc.font, &answer.other.read.font).plan([&**there], true, None, answer.of.with.kin()));
+        let plan = Rc::new(Matched::of(&cx.view.doc.font, &answer.other.read.font).plan(
+            cx.view.doc.data.as_deref()?,
+            [&**there],
+            true,
+            None,
+            answer.of.with.kin(),
+        ));
         self.planned = Some((answer.serial, Arc::clone(there), Rc::clone(&plan)));
         Some(plan)
     }

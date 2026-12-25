@@ -251,7 +251,7 @@ fn a_shape_of_a_full_color_layer_gets_a_gradient_in_every_weight_and_a_color_bac
         let colors: Vec<_> = gradient.stops.iter().map(|s| of_shape(&s.color, |_| None).unwrap()).collect();
         assert!(matches!(colors[..], [a, b] if a != b && a.a == 255 && b.a == 255), "both ends show: {colors:?}");
     }
-    choose(&mut t, "Kind of fill", "Round");
+    choose(&mut t, "Kind of fill", "Radial");
     assert!(attrs(&t, "n")[1].gradient.as_ref().is_some_and(|g| matches!(g.kind, GradientKind::Radial { .. })));
     choose(&mut t, "Kind of fill", "Solid");
     for attrs in attrs(&t, "n") {

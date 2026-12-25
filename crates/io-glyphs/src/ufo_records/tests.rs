@@ -143,7 +143,13 @@ fn the_user_data_of_nodes_components_and_anchors_keeps_its_types() {
         c.info.user_data = user(first + 2);
         let mut a = Anchor::new("top", 50.0, 700.0);
         a.info.user_data = user(first + 3);
-        (vec![Shape::Path(Path { closed: true, nodes, info: Default::default(), extra: Extra::new() }), Shape::Component(c)], vec![a])
+        (
+            vec![
+                Shape::Path(Path { id: Default::default(), closed: true, nodes, info: Default::default(), extra: Extra::new() }),
+                Shape::Component(c),
+            ],
+            vec![a],
+        )
     };
     for version in [2, 3, 4] {
         let mut font = Font::new("Shapes");
@@ -180,7 +186,7 @@ fn a_node_with_types_in_its_user_data_keeps_the_layout_of_the_file() {
         nodes[1].info.name = Some("foo".into());
         nodes[1].info.user_data = UserData(user.clone());
         font.glyph_mut("A").unwrap().layers[0].shapes =
-            vec![Shape::Path(Path { closed: true, nodes, info: Default::default(), extra: Extra::new() })];
+            vec![Shape::Path(Path { id: Default::default(), closed: true, nodes, info: Default::default(), extra: Extra::new() })];
         let written = write(&font).unwrap();
         assert_eq!(written.matches(ours).count(), 1, "{version}: {written}");
         let file = written.replace(ours, theirs);

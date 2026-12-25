@@ -1049,7 +1049,11 @@ fn gpos_pairs(p: &Provider<'_>, count: usize, budget: &mut KernBudget, warnings:
         }
     }
     if flattener.skipped > 0 {
-        warnings.push(format!("{} damaged kerning lookups or subtables were skipped", flattener.skipped));
+        warnings.push(format!(
+            "{} damaged kerning {lookups} skipped",
+            flattener.skipped,
+            lookups = glyphcraft_model::noun(flattener.skipped, "lookup or subtable was", "lookups or subtables were")
+        ));
     }
     Some(total)
 }

@@ -45,7 +45,7 @@ const KEYS: &[&str] = &[
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         query "font.proofStyles",
-        "List Proof Styles",
+        "List Masters and Instances for Proofs",
         [],
         None,
         "{} the masters and static instances of the active document that `font.proof` with `document` can show → {styles: [{kind: \"master\"|\"instance\", id?: master id (masters), index?: position in the font's instances (instances), label: name (`#n` for an unnamed instance, which is also what `instance` takes), default: bool (the default master)}]}",

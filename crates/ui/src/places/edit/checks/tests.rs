@@ -283,7 +283,7 @@ fn a_repair_says_how_many_glyphs_it_repaired_and_why_the_others_stay() {
         open(&mut t);
         assert!(wait(&mut t, |t| counts(t, DETAIL, 3)), "two of n, one of o");
         icon(&mut t, DETAIL, "Fix");
-        let words = "Fixed in 1 glyph. Not fixed in 1: the weights would no longer match.";
+        let words = "Fixed in 1 glyph. Not fixed in 1: the masters would no longer match.";
         assert!(wait(&mut t, |t| said(t) == words), "recorded: {recorded}, {}", said(&mut t));
     }
 }
@@ -311,7 +311,7 @@ fn a_row_has_fix_only_where_something_can_be_repaired() {
     assert!(wait(&mut t, |t| !fixes(t, DETAIL)));
     t.frames.advance(2.0);
     t.frames(3);
-    assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Not fixed: the weights would no longer match")));
+    assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Not fixed: the masters would no longer match")));
 }
 
 /// A node of o is smooth in Regular and in Bold and makes a corner between them: its line names the glyph and both masters,
@@ -372,7 +372,7 @@ fn ring_at_a_kink(beside: Option<[Path; 2]>) -> bool {
     let mut paint = t.frames.take_paint().unwrap();
     paint.textures_delta.clear();
     // The button stands in the middle of the column; the drawings beside it may have rings of their own.
-    let column = rect(&mut t, "Draw it here").x_range();
+    let column = rect(&mut t, "Draw Here").x_range();
     paint.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Circle(c) if c.radius == 13.0 && column.contains(c.center.x)))
 }
 
@@ -441,6 +441,33 @@ fn a_fault_is_ignored_in_one_glyph_or_in_all_and_comes_back_with_the_ignored() {
     assert!(wait(&mut t, |t| found(t, FAULT).is_some()));
     icon(&mut t, FAULT, "Stop Ignoring");
     assert!(wait(&mut t, |t| counts(t, FAULT, 4)));
+}
+
+/// Stop Ignoring on the row of a letter takes back what was ignored for the whole font alone: the own entry of another
+/// letter stays.
+#[test]
+fn stop_ignoring_in_one_glyph_keeps_the_entries_of_the_others() {
+    let mut t = faulty(&["n", "o"], "n");
+    open(&mut t);
+    assert!(wait(&mut t, |t| counts(t, FAULT, 4)));
+    about(&mut t, "Glyph");
+    assert!(counts(&mut t, FAULT, 2));
+    icon(&mut t, FAULT, "Ignore");
+    assert!(wait(&mut t, |t| found(t, FAULT).is_none()));
+    about(&mut t, "Font");
+    icon(&mut t, FAULT, "Ignore");
+    assert!(wait(&mut t, |t| found(t, FAULT).is_none()));
+
+    go(&mut t, json!({"place": "edit", "glyph": "o"}));
+    about(&mut t, "Glyph");
+    panel_menu(&mut t);
+    press(&mut t, "Show Ignored");
+    assert!(wait(&mut t, |t| found(t, FAULT).is_some()));
+    icon(&mut t, FAULT, "Stop Ignoring");
+    t.frames(20);
+    let listed = t.app.session.execute("audit.listIgnored", &json!({})).unwrap();
+    let entries = listed["entries"].as_array().unwrap();
+    assert_eq!(entries.iter().map(|e| e["glyph"].as_str()).collect::<Vec<_>>(), [Some("n")], "{listed}");
 }
 
 #[test]

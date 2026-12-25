@@ -10,7 +10,7 @@ craft::ui::words! {
     pub struct PlainWords {
         direction: "glyphcraftFaults.direction" = "Wrong path direction";
         open: "glyphcraftFaults.open" = "Open paths";
-        open_between: "glyphcraftFaults.openBetween" = "Masters don't match: open paths";
+        open_between: "glyphcraftFaults.openBetween" = "Masters don’t match: open paths";
         broken: "glyphcraftFaults.broken" = "Broken paths";
         overlap: "glyphcraftFaults.overlap" = "Overlapping paths";
         far: "glyphcraftFaults.far" = "Nodes too far out";
@@ -24,18 +24,18 @@ craft::ui::words! {
         lines: "glyphcraftFaults.lines" = "Different line spacing on Mac and Windows";
         cut: "glyphcraftFaults.cut" = "Wrong heights for Windows";
         slant: "glyphcraftFaults.slant" = "Wrong italic angle";
-        fixed: "glyphcraftFaults.fixed" = "Equal widths not marked";
+        fixed: "glyphcraftFaults.fixed" = "Monospaced, but not marked";
         thin: "glyphcraftFaults.thin" = "Thin strokes on old Windows";
         below_zero: "glyphcraftFaults.belowZero" = "Negative width";
         no_width: "glyphcraftFaults.noWidth" = "Width 0 in a master";
         licenses: "glyphcraftFaults.licenses" = "Different embedding permissions";
-        shapes_differ: "glyphcraftFaults.shapesDiffer" = "Masters don't match: paths";
-        points_differ: "glyphcraftFaults.pointsDiffer" = "Masters don't match: nodes";
-        kinds_differ: "glyphcraftFaults.kindsDiffer" = "Masters don't match: node types";
-        order_differs: "glyphcraftFaults.orderDiffers" = "Masters don't match: order";
-        way_differs: "glyphcraftFaults.wayDiffers" = "Masters don't match: direction";
-        start_differs: "glyphcraftFaults.startDiffers" = "Masters don't match: start node";
-        parts_differ: "glyphcraftFaults.partsDiffer" = "Masters don't match: components";
+        shapes_differ: "glyphcraftFaults.shapesDiffer" = "Masters don’t match: paths";
+        points_differ: "glyphcraftFaults.pointsDiffer" = "Masters don’t match: nodes";
+        kinds_differ: "glyphcraftFaults.kindsDiffer" = "Masters don’t match: node types";
+        order_differs: "glyphcraftFaults.orderDiffers" = "Masters don’t match: order";
+        way_differs: "glyphcraftFaults.wayDiffers" = "Masters don’t match: direction";
+        start_differs: "glyphcraftFaults.startDiffers" = "Masters don’t match: start node";
+        parts_differ: "glyphcraftFaults.partsDiffer" = "Masters don’t match: components";
         no_part: "glyphcraftFaults.noPart" = "Missing components";
         empty_part: "glyphcraftFaults.emptyPart" = "Empty components";
         circle: "glyphcraftFaults.circle" = "Circular components";

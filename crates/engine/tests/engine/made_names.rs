@@ -1,5 +1,5 @@
 //! The stated names of a font, its masters and its export entries after a new style name: one that an export would have
-//! built itself is the one it builds now, every other name stays and is named in the reply.
+//! built itself is the one it builds now, every other name stays and is named in the reply. So it is with a copy.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::BTreeMap;
@@ -241,7 +241,7 @@ fn a_chosen_name_stays_and_is_named() {
         let now = if *key == ENTRY { entry.params.get(ENTRY).and_then(Plist::as_str) } else { entry.properties.value(key) };
         assert_eq!(now, Some(*expected), "{what}");
         let own = expected.split_once("; ").map_or(*expected, |(_, name)| name);
-        let is_named = |w: &String| w.contains(STAYS) && w.contains(&format!("{key} `{own}` of the export entry"));
+        let is_named = |w: &String| w.contains(STAYS) && w.contains(&format!("{key} `{own}` of the instance"));
         assert_eq!(said.iter().any(is_named), *named, "{what}: {said:?}");
         assert_eq!(said.iter().any(|w| w.contains("at most 63 characters")), *expected == cut, "{what}: {said:?}");
     }
@@ -381,7 +381,7 @@ fn names_from_above_that_an_entry_outgrows() {
         let said = rename(&mut s, true, to);
         assert_eq!(font(&s).instances[0].properties.value("postscriptFontName"), own, "{to}");
         for words in [STAYS, "at most 63 characters"] {
-            let named = said.iter().any(|w| w.contains(words) && w.contains("of the export entry"));
+            let named = said.iter().any(|w| w.contains(words) && w.contains("of the instance"));
             assert_eq!(named, says == Some(words), "{to}: {said:?}");
         }
     }
@@ -408,6 +408,119 @@ fn a_family_of_one_export_entry_reaches_its_stated_names() {
     let names = |i: usize| ["postscriptFullNames", "postscriptFontName"].map(|key| font(&s).instances[i].properties.value(key).unwrap());
     assert_eq!(names(0), ["Port Text Light", "PortText-Light"]);
     assert_eq!(names(1), ["Test Sans Light", "TestSans-Light"]);
+}
+
+fn duplicated(s: &mut Session, p: Value) -> Vec<String> {
+    warnings(&run(s, "font.instance.duplicate", p))
+}
+
+/// A copy of an export entry that states the names it would export anyway, or has them from its master or the font, exports
+/// what a copy of one without them does.
+#[test]
+fn a_copy_of_an_export_entry_gets_the_names_an_export_builds() {
+    const FIELDS: [(u16, &str, bool); 7] = [
+        (1, "styleMapFamilyNames", true),
+        (2, "styleMapStyleNames", true),
+        (3, "uniqueID", false),
+        (4, "postscriptFullNames", true),
+        (6, "postscriptFontName", false),
+        (16, "preferredFamilyNames", true),
+        (17, "preferredSubfamilyNames", true),
+    ];
+    for style in ["Light", "Regular", "Bold", "Medium Italic"] {
+        for (way, place) in ["fields", "table entries"].into_iter().flat_map(|way| ["entry", "master", "font"].map(|place| (way, place))) {
+            let what = format!("{style}, {way} of the {place}");
+            let plain = one(style, SourceFormat::Glyphs);
+            let names = english(&plain, &Target::Instance(0));
+            let state = |properties: &mut Properties, params: &mut Params| {
+                if way == "fields" {
+                    FIELDS.iter().for_each(|(id, key, localized)| properties.set(key, &names[id], *localized));
+                } else {
+                    params.0.extend(names.iter().map(|(id, name)| Param::new(ENTRY, text(&format!("{id} 3 1 1033; {name}")))));
+                }
+            };
+            let mut stated = plain.clone();
+            match place {
+                "entry" => {
+                    let entry = &mut Arc::make_mut(&mut stated.instances)[0];
+                    state(&mut entry.properties, &mut entry.params);
+                }
+                "master" => {
+                    let master = &mut Arc::make_mut(&mut stated.masters)[0];
+                    state(&mut master.properties, &mut master.params);
+                }
+                _ => {
+                    let info = Arc::make_mut(&mut stated.info);
+                    state(&mut info.properties, &mut info.params);
+                }
+            }
+            let (mut built, mut s) = (opened(plain), opened(stated));
+            let before = font(&s).clone();
+            duplicated(&mut built, json!({"instances": [0]}));
+            let said = duplicated(&mut s, json!({"instances": [0]}));
+            assert_eq!(english(font(&s), &Target::Instance(1)), english(font(&built), &Target::Instance(1)), "{what}");
+            assert_eq!(english(font(&s), &Target::Instance(0)), names, "{what}: the original");
+            assert!(!said.iter().any(|w| w.contains(STAYS) || w.contains("PostScript name")), "{what}: {said:?}");
+            run(&mut s, "edit.undo", json!({}));
+            assert_eq!(font(&s), &before, "{what}: one step");
+        }
+    }
+}
+
+/// A chosen name stays with the copy and is named; one that names the exported file is one that both have.
+#[test]
+fn a_copy_of_an_export_entry_keeps_chosen_names() {
+    let (field, param) = (false, true);
+    for (is_param, key, name, expected, stays, shared) in [
+        (field, "postscriptFontName", "TestSans-Light", "TestSans-Lightcopy", false, false),
+        (field, "postscriptFontName", "Chosen-Light", "Chosen-Light", true, true),
+        (param, "postscriptFontName", "TestSans-Light", "TestSans-Lightcopy", false, false),
+        (param, "postscriptFontName", "Chosen-Light", "Chosen-Light", true, true),
+        (param, "fileName", "Chosen", "Chosen", false, true),
+        (field, "postscriptFullNames", "Fat One", "Fat One", true, false),
+        (param, ENTRY, "6; TestSans-Light", "6; TestSans-Lightcopy", false, false),
+        (param, ENTRY, "4; Fat One", "4; Fat One", true, false),
+    ] {
+        let what = format!("{key} `{name}`, a parameter: {is_param}");
+        let mut before = one("Light", SourceFormat::Glyphs);
+        let entry = &mut Arc::make_mut(&mut before.instances)[0];
+        if is_param {
+            entry.params.0.push(Param::new(key, text(name)));
+        } else {
+            entry.properties.set(key, name, key.ends_with("Names"));
+        }
+        let mut s = opened(before);
+        let said = duplicated(&mut s, json!({"instances": [0]}));
+        let copy = &font(&s).instances[1];
+        let now = if is_param { copy.params.get(key).and_then(Plist::as_str) } else { copy.properties.value(key) };
+        assert_eq!(now, Some(expected), "{what}");
+        assert_eq!(said.iter().any(|w| w.contains(STAYS) && w.contains("of the instance `Light copy`")), stays, "{what}: {said:?}");
+        assert_eq!(said.iter().any(|w| w.contains("`Light copy` keeps the PostScript name")), shared, "{what}: {said:?}");
+    }
+}
+
+/// Several copies at another place of the list each get their own names, the one between masters too. A copy of a master
+/// has the name of its original and the names made from it, which follow the name it gets.
+#[test]
+fn several_copies_and_a_copy_of_a_master_get_names_of_their_own() {
+    let key = "postscriptFontName";
+    let mut before = two(["Regular", "Bold"]);
+    Arc::make_mut(&mut before.instances).push(Instance { location: PerAxis::as_read(vec![550.0]), ..flagged("Medium") });
+    for entry in Arc::make_mut(&mut before.instances) {
+        let name = format!("TestSans-{}", entry.name);
+        entry.properties.set(key, &name, false);
+    }
+    Arc::make_mut(&mut before.masters)[1].properties.set(key, "TestSans-Bold", false);
+    let mut s = opened(before);
+    let said = duplicated(&mut s, json!({"instances": [2, 0], "to": 1}));
+    assert!(!said.iter().any(|w| w.contains("PostScript name")), "{said:?}");
+    let entries: Vec<&str> = font(&s).instances.iter().filter_map(|i| i.properties.value(key)).collect();
+    assert_eq!(entries, ["TestSans-Regular", "TestSans-Regularcopy", "TestSans-Mediumcopy", "TestSans-Bold", "TestSans-Medium"]);
+
+    run(&mut s, "font.master.duplicate", json!({"masters": [1], "axes": {"wght": 800}}));
+    run(&mut s, "font.master.set", json!({"masters": [2], "name": "Heavy"}));
+    let masters: Vec<Option<&str>> = font(&s).masters.iter().map(|m| m.properties.value(key)).collect();
+    assert_eq!(masters, [None, Some("TestSans-Bold"), Some("TestSans-Heavy")]);
 }
 
 /// A designspace of two masters, `styles`, whose UFOs state `names` beside their style names.

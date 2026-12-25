@@ -17,6 +17,7 @@ use glyphcraft_pathops::geometry_helpers as gh;
 use serde_json::{Value, json};
 
 use super::common::{each_layer, grid, in_range, scope};
+use super::keep_marks::Marks;
 use super::*;
 use crate::params::{GuideScope, Params, TargetKind as K, Targets};
 
@@ -56,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Space Points Evenly",
             ["Path", "Align Points"],
             None,
-            "{glyph: name, layer?: id, side?, points: [[shape, node]], byRegion?: bool = false, within?: units = 100 (0 to 10000)}. Three or more points: along the axis where they spread most, the lowest and highest stay and the others go to equal steps between them, in their order. byRegion: points whose axis coordinates are at most `within` apart form a region, and each region moves as one so that the centers of the regions are equally spaced (three regions or more). One on-curve node: it moves along the line through its two on-curve neighbours to the middle between them, keeping its distance from that line. An on-curve node's handles move with it unless they are listed too; moved points are rounded to the grid → {axis?: \"x\" | \"y\", selection}",
+            "{glyph: name, layer?: id, side?, points: [[shape, node]], byRegion?: bool = false, within?: units = 100 (0 to 10000)}. Three or more points: along the axis where they spread most, the lowest and highest stay and the others go to equal steps between them, in their order. byRegion: points whose axis coordinates are at most `within` apart form a region, and each region moves as one so that the centers of the regions are equally spaced (three regions or more). One on-curve node: it moves along the line through its two on-curve neighbors to the middle between them, keeping its distance from that line. An on-curve node's handles move with it unless they are listed too; moved points are rounded to the grid → {axis?: \"x\" | \"y\", selection}",
             has_doc,
             space_points
         )
@@ -76,7 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Make Arc",
             ["Path", "Curves"],
             None,
-            "{glyph: name, layer?: id, side?, segments?: [[shape, node]], ends?: [[shape, node], [shape, node]]}. Each segment becomes an elliptical arc between its two nodes that leaves the first along the direction the path arrives there and reaches the second along the direction the path leaves there (at an open end without a neighbouring segment, the segment's own direction). Where those two tangent lines meet ahead of the nodes, the arc is a quarter of the ellipse they frame (a quarter circle when they meet square and at equal distances); where the directions are opposite, it is half an ellipse with a new node in the middle. Any other pair of directions has no such arc and refuses. The result is cubic, rounded to the grid; both nodes become smooth where a neighbouring segment gave the direction. `ends` instead of `segments` names two open ends, of two open paths or both ends of one, and joins them with the arc a segment between them would become, by the same rule: the two paths become one at the lower shape index, or the one path closes; ends that lie on each other refuse. One undo step → {selection: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, segments?: [[shape, node]], ends?: [[shape, node], [shape, node]]}. Each segment becomes an elliptical arc between its two nodes that leaves the first along the direction the path arrives there and reaches the second along the direction the path leaves there (at an open end without a neighboring segment, the segment's own direction). Where those two tangent lines meet ahead of the nodes, the arc is a quarter of the ellipse they frame (a quarter circle when they meet square and at equal distances); where the directions are opposite, it is half an ellipse with a new node in the middle. Any other pair of directions has no such arc and refuses. The result is cubic, rounded to the grid; both nodes become smooth where a neighboring segment gave the direction. `ends` instead of `segments` names two open ends, of two open paths or both ends of one, and joins them with the arc a segment between them would become, by the same rule: the two paths become one at the lower shape index, or the one path closes; ends that lie on each other refuse. One undo step → {selection: {glyph, layer, shapes}}",
             has_doc,
             make_arc
         )
@@ -193,6 +194,13 @@ fn rebuild(path: &Path, out: &BTreeMap<usize, (Segment, Replacement)>) -> (Path,
 /// changing its shape. A cut that rounds onto an end node or onto the cut before it is dropped,
 /// and so is every cut on a malformed segment. Returns the new path and the new nodes' indices.
 fn split_path(path: &Path, cuts: &BTreeMap<usize, Vec<f64>>, step: f64) -> (Path, Vec<usize>) {
+    let (mut out, fresh) = split_settled(&path.settled(), cuts, step);
+    Marks::of([path]).put(&mut out, step);
+    (out, fresh)
+}
+
+/// [`split_path`] of a path in its settled form.
+fn split_settled(path: &Path, cuts: &BTreeMap<usize, Vec<f64>>, step: f64) -> (Path, Vec<usize>) {
     let mut out = BTreeMap::new();
     for seg in path.segments() {
         let Some(ts) = cuts.get(&seg.end) else { continue };
@@ -340,7 +348,7 @@ fn add_intersections(
         if chosen.is_some_and(|c| !c.contains(&i)) {
             continue;
         }
-        for seg in path.segments() {
+        for seg in path.settled().segments() {
             owners.push((i, seg.end, !path.info.locked));
             pieces.push(seg.pieces);
         }
@@ -513,9 +521,10 @@ fn make_parallel(s: &mut Session, v: &Value) -> Result<Value> {
                 gh::parallelogram_corner(pos(a)?, pos(opposite)?, pos(c)?)
             }
             n => {
-                return Err(
-                    p.bad(format!("found {n} straight segments between the nodes: give two separate ones or the four sides of a quadrilateral"))
-                );
+                return Err(p.bad(format!(
+                    "found {n} {segments} between the nodes: give two separate ones or the four sides of a quadrilateral",
+                    segments = glyphcraft_model::noun(n, "straight segment", "straight segments")
+                )));
             }
         };
         (moved, round_point(to, step))
@@ -572,9 +581,9 @@ fn space_points(s: &mut Session, v: &Value) -> Result<Value> {
                     None
                 };
                 let (Some(prev), Some(next)) = (on_side(false), on_side(true)) else {
-                    return Err(p.bad("the node needs an on-curve neighbour on each side"));
+                    return Err(p.bad("the node needs an on-curve neighbor on each side"));
                 };
-                let to = gh::centre_between(prev, at((*sh, *n))?, next).ok_or_else(|| p.bad("the node's two neighbours are at the same place"))?;
+                let to = gh::centre_between(prev, at((*sh, *n))?, next).ok_or_else(|| p.bad("the node's two neighbors are at the same place"))?;
                 (vec![((*sh, *n), round_point(to, step))], None)
             }
             [_, _] => return Err(p.bad("give one on-curve node, or three or more points")),
@@ -790,7 +799,8 @@ fn make_arc(s: &mut Session, v: &Value) -> Result<Value> {
 
 /// Turns the segment of `path` that ends at node `end` into the arc of Make Arc.
 fn arc_segment(path: &mut Path, end: usize, step: f64) -> std::result::Result<(), String> {
-    let (seg, before, smooth_start, smooth_end) = arc_nodes(path, end, step)?;
+    let (marks, settled) = (Marks::of([&*path]), path.settled().into_owned());
+    let (seg, before, smooth_start, smooth_end) = arc_nodes(&settled, end, step)?;
     // Where the two nodes are after the rebuild: the handles before them are gone, and the new
     // nodes go before the end node unless the segment wraps to the tail.
     let wraps = seg.end <= seg.start;
@@ -801,13 +811,14 @@ fn arc_segment(path: &mut Path, end: usize, step: f64) -> std::result::Result<()
     let (start, end_at) = (shift(seg.start, before.len()), shift(seg.end, before.len()));
     let mut out = BTreeMap::new();
     out.insert(seg.end, (seg, Replacement { before: before.into_iter().map(|n| (n, false)).collect(), end_kind: NodeKind::Curve }));
-    let (new, _) = rebuild(path, &out);
+    let (new, _) = rebuild(&settled, &out);
     *path = new;
     for (i, smooth) in [(start, smooth_start), (end_at, smooth_end)] {
         if smooth && let Some(n) = path.nodes.get_mut(i) {
             n.smooth = true;
         }
     }
+    marks.put(path, step);
     Ok(())
 }
 
@@ -857,9 +868,9 @@ fn join_with_arc(shapes: &mut Vec<Shape>, a: (usize, usize), b: (usize, usize), 
     }
     let (mut path, joint) = if a.0 == b.0 {
         // The closing segment runs from the last node to the first.
-        (super::node::close_open_path(pa, false)?, 0)
+        (super::node::close_open_path(pa, false, step)?, 0)
     } else {
-        let (path, at) = super::node::join_open_paths(pa, a.1, pb, b.1, false)?;
+        let (path, at) = super::node::join_open_paths(pa, a.1, pb, b.1, false, step)?;
         let joint = at.last().copied().ok_or("the paths could not be joined")?;
         (path, joint)
     };
@@ -896,7 +907,7 @@ fn insert_node_at(s: &mut Session, v: &Value) -> Result<Value> {
         t.edit_layer(font, |l| {
             let mut parts = l.parts_mut(t.side);
             let path = parts.path_mut(shape).ok_or_else(|| p.bad("`segment` does not resolve"))?;
-            let seg = path.segment_ending_at(end).ok_or_else(|| p.bad("`segment` does not resolve"))?;
+            let seg = path.settled().segment_ending_at(end).ok_or_else(|| p.bad("`segment` does not resolve"))?;
             let ts = gh::axis_crossings(&seg.pieces, vertical, value);
             if ts.is_empty() {
                 return Err(p.bad(format!("the segment does not reach {what}")));
@@ -1006,6 +1017,7 @@ fn slice_contours(s: &mut Session, v: &Value) -> Result<Value> {
             for (i, shape) in shapes.iter_mut().enumerate() {
                 let Shape::Path(path) = shape else { continue };
                 let cuts: BTreeMap<usize, Vec<f64>> = path
+                    .settled()
                     .segments()
                     .into_iter()
                     .map(|seg| (seg.end, gh::line_crossings(&seg.pieces, origin, dir)))

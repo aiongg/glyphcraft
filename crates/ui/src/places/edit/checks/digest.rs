@@ -323,7 +323,7 @@ mod tests {
                 vec![(&one, replies(&["o"], &[back("o", "tidy", "shape")], &[("o", "tidy"), ("o", "round")]))],
                 "Fixed in 1 glyph. Not fixed in 1: the glyph would look different.",
             ),
-            (vec![(&one, replies(&["o"], &[back("o", "tidy", "shape")], &[("o", "round")]))], "Fixed in 1 glyph. Faults left in 1."),
+            (vec![(&one, replies(&["o"], &[back("o", "tidy", "shape")], &[("o", "round")]))], "Fixed in 1 glyph. Problems left in 1."),
             // A later call repairs what an earlier one could not, and is not about H.
             (
                 vec![
@@ -333,7 +333,7 @@ mod tests {
                 "Fixed in 2 glyphs. Not fixed in 1: the glyph would look different.",
             ),
             // One that was repaired has a fault again.
-            (vec![(&one, replies(&["o"], &[], &[])), (&one, replies(&[], &[], &[("o", "round")]))], "Fixed in 1 glyph. Faults left in 1."),
+            (vec![(&one, replies(&["o"], &[], &[])), (&one, replies(&[], &[], &[("o", "round")]))], "Fixed in 1 glyph. Problems left in 1."),
             (vec![(&font, loose(&[], &[]))], "Fixed."),
             (vec![(&two, loose(&[held("h", "locked")], &[("h", "tidy")]))], "Fixed in 1 glyph. Not fixed in 1: locked."),
             (vec![(&two, loose(&[], &[("o", "tidy"), ("h", "tidy")]))], "Nothing could be fixed"),
@@ -347,7 +347,7 @@ mod tests {
                         &[("o", "tidy"), ("h", "tidy"), ("H", "tidy")],
                     ),
                 )],
-                "Not fixed: the weights would no longer match. Press the glyph to draw it.",
+                "Not fixed: the masters would no longer match. Press the glyph to draw it.",
             ),
         ];
         for (calls, wanted) in cases {
@@ -368,7 +368,7 @@ mod tests {
         for (call, stay) in [(asks(&["o", "h", "n", "e"]), 2), (asks(&[]), 3)] {
             let mut digest = Digest::before([&without], None);
             digest.add(&call, &reply);
-            assert_eq!(read(&digest), format!("Fixed in 2 glyphs. Faults left in 1. Not fixed in {stay}: Fix can't repair that."));
+            assert_eq!(read(&digest), format!("Fixed in 2 glyphs. Problems left in 1. Not fixed in {stay}: no automatic fix."));
         }
     }
 
@@ -425,16 +425,16 @@ mod tests {
         let reasons = [
             (json!({}), "", "Nothing could be fixed"),
             (json!({"held": "locked"}), "Not fixed in 1: locked.", "Not fixed: the glyph or one of its components is locked."),
-            (json!({"held": "components"}), "Not fixed in 1: Fix All leaves components together.", "Nothing could be fixed"),
+            (json!({"held": "components"}), "Not fixed in 1: components aren’t decomposed with Fix All.", "Nothing could be fixed"),
             (
                 json!({"takenBack": "blending"}),
-                "Not fixed in 1: the weights would no longer match.",
-                "Not fixed: the weights would no longer match. Press the glyph to draw it.",
+                "Not fixed in 1: the masters would no longer match.",
+                "Not fixed: the masters would no longer match. Press the glyph to draw it.",
             ),
             (
                 json!({"takenBack": "faults"}),
-                "Not fixed in 1: that would make more faults than it repairs.",
-                "Not fixed: that would make more faults than it repairs. Press the glyph to draw it.",
+                "Not fixed in 1: that would make more problems than it solves.",
+                "Not fixed: that would make more problems than it solves. Press the glyph to draw it.",
             ),
             (
                 json!({"takenBack": "shape"}),
@@ -515,8 +515,8 @@ mod tests {
                                         let stay = match (stays, step) {
                                             (false, _) => "",
                                             (true, _) if !beside.is_empty() => *beside,
-                                            (true, true) => "Faults left in 1.",
-                                            (true, false) => "Not fixed in 1: Fix can't repair that.",
+                                            (true, true) => "Problems left in 1.",
+                                            (true, false) => "Not fixed in 1: no automatic fix.",
                                         };
                                         let new = if new { "New: Open paths (1)." } else { "" };
                                         [fixed, stay, new].into_iter().filter(|part| !part.is_empty()).collect::<Vec<&str>>().join(" ")
@@ -535,10 +535,10 @@ mod tests {
         let held = json!({"glyph": "o", "held": "locked"});
         for (stays, skipped, still, wanted) in [
             (false, vec![], false, "Fixed in 2 glyphs."),
-            (false, vec![], true, "Fixed in 2 glyphs. Not fixed in 1: Fix can't repair that."),
-            (true, vec![], false, "Fixed in 1 glyph. Not fixed in 1: Fix can't repair that."),
+            (false, vec![], true, "Fixed in 2 glyphs. Not fixed in 1: no automatic fix."),
+            (true, vec![], false, "Fixed in 1 glyph. Not fixed in 1: no automatic fix."),
             (true, vec![held.clone()], false, "Fixed in 1 glyph. Not fixed in 1: locked."),
-            (true, vec![held.clone()], true, "Fixed in 1 glyph. Not fixed in 1: locked. Not fixed in 1: Fix can't repair that."),
+            (true, vec![held.clone()], true, "Fixed in 1 glyph. Not fixed in 1: locked. Not fixed in 1: no automatic fix."),
         ] {
             let found = |glyphs: &[&str]| kinds(&glyphs.iter().map(|glyph| (TWICE, *glyph, true)).collect::<Vec<(&str, &str, bool)>>());
             let call = |glyphs: &[&str]| json!({"checks": [TWICE], "glyphs": glyphs});
@@ -701,9 +701,9 @@ mod tests {
         digest.add(&json!({"checks": [open, count, twice], "glyphs": ["n", "o", "h", "H"]}), &reply);
         digest.settle(&before, &after);
         let words = [
-            "Fixed in 1 glyph. Faults left in 1.",
-            "Not fixed in 1: that would make more faults than it repairs.",
-            "Not fixed in 1: Fix can't repair that.",
+            "Fixed in 1 glyph. Problems left in 1.",
+            "Not fixed in 1: that would make more problems than it solves.",
+            "Not fixed in 1: no automatic fix.",
         ];
         assert_eq!(read(&digest), words.join(" "));
         digest.settle(&after, &before);

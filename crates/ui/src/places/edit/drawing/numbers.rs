@@ -206,11 +206,15 @@ fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: 
         let one = n.chars().next().filter(|_| n.chars().count() == 1).and_then(|c| doc.letter(c)).cloned();
         one.or_else(|| doc.font.glyph(n).map(|g| g.name.as_str().into()))
     };
-    let base = Base { font: Arc::clone(&doc.font), links: Rc::new(Links::read(&doc.font)) };
+    let base = Base {
+        font: Arc::clone(&doc.font),
+        data: doc.data.clone(),
+        links: Rc::new(Links::read_at(&doc.font, doc.data.as_deref(), weight.nearest())),
+    };
     let parts: Vec<String> = match side {
-        Some(side) => links::base(&doc.font, &weight, &held, side).into_iter().collect(),
+        Some(side) => links::base(&doc.font, doc.data.as_deref(), &weight, &held, side).into_iter().collect(),
         None => {
-            let mut both = links::bases(&doc.font, &weight, &held).map_or_else(Vec::new, Vec::from);
+            let mut both = links::bases(&doc.font, doc.data.as_deref(), &weight, &held).map_or_else(Vec::new, Vec::from);
             both.dedup();
             both
         }
@@ -219,7 +223,7 @@ fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: 
     let (to, kept) = match sides::take(&base, &weight, &held, side, text, parts.is_empty(), letter) {
         Taken::Number { value, named } => (value, named.then_some(value)),
         Taken::More(more) => {
-            let beyond = side.and_then(|side| links::offset(&doc.font, &weight, &held, side));
+            let beyond = side.and_then(|side| links::offset(&doc.font, &base.links, &weight, &held, side));
             (beyond.map_or(more, |beyond| now + more - beyond), None)
         }
         Taken::Link(key) => {
@@ -256,7 +260,7 @@ fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>) {
     let Some(weight) = cx.view.weight().cloned() else { return };
     let doc = Rc::clone(&cx.view.doc);
     let held = Arc::clone(&cx.glyph);
-    let links = Links::read(&doc.font);
+    let links = Links::read_at(&doc.font, doc.data.as_deref(), weight.nearest());
     // The number a side has already ends its link all the same.
     if delta.abs() < 1e-6 && links.of(&held, side).is_none() {
         return;
@@ -274,7 +278,7 @@ fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>) {
         let glyph = doc.font.glyph(name)?;
         glyphcraft_spacing::glyph_metric(&doc.font, glyph, links::layer(glyph, master)?, links::field(side)).ok().flatten()
     };
-    let mut all = links::release(&doc.font, &[(Arc::clone(&held), side)], now, &label);
+    let mut all = links::release(&doc.font, &links, &[(Arc::clone(&held), side)], now, &label);
     let moved = links::shift(&doc.font, &links.without(&held, side), &weight, &held, side, delta, &label);
     if let (Some(Value::Array(steps)), Some(Value::Array(more))) = (all.params.get_mut("steps"), moved.params.get("steps")) {
         steps.extend(more.iter().cloned());

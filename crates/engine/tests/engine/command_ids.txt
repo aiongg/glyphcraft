@@ -256,6 +256,7 @@ path.cutWithLineInAllMasters
 path.convertNodes
 path.openAtLine
 path.addNodesAtLine
+path.toggleSuperSmooth
 path.reshapeSegment
 fitCurve.setRange
 fitCurve.applyStep
@@ -914,6 +915,7 @@ glyph.shapePlaces
 glyph.addShape
 cornerComponent.fromSelection
 capComponent.fromSelection
+glyph.shapeFromSelection
 anchor.setExpressions
 anchor.removeExpressions
 glyph.setAutoLayerRecipe
@@ -1000,6 +1002,7 @@ view.showExtraNodes
 view.showPathDirection
 view.showMetrics
 view.showMetricsNames
+view.showAlignmentZones
 view.showInfo
 view.showBackground
 view.showGuides

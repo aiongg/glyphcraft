@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_geom::expr::Expr;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, MAX_COORDINATE, param_flag};
-use glyphcraft_spacing::{Field, derives_metrics, glyph_metric};
+use glyphcraft_spacing::{Field, derives_metrics_with, glyph_metric};
 use serde_json::{Value, json};
 
 use super::links::{self, Edge, Entered, Links};
@@ -80,14 +81,14 @@ pub fn monospaced(font: &Font) -> bool {
 }
 
 /// How the glyph `name` is spaced at `weight`. `stands` says that it takes room on its line.
-pub fn kind(font: &Font, weight: &Weight, name: &str, stands: bool, mono: bool) -> Kind {
+pub fn kind(font: &Font, data: Option<&GlyphData>, weight: &Weight, name: &str, stands: bool, mono: bool) -> Kind {
     let Some(glyph) = font.glyph(name) else { return Kind::Missing };
     let drawn = links::sources(font, weight, name);
     let Some(layer) = drawn.iter().find_map(|id| links::layer(glyph, id)) else { return Kind::Missing };
     if !stands || layer.width <= 0.0 {
         Kind::Mark
-    } else if derives_metrics(font, layer) {
-        let mut bases = links::bases(font, weight, name).map_or_else(Vec::new, Vec::from);
+    } else if derives_metrics_with(font, data, glyph, layer) {
+        let mut bases = links::bases(font, data, weight, name).map_or_else(Vec::new, Vec::from);
         bases.dedup();
         Kind::Aligned(bases)
     } else if layer.shapes.is_empty() {
@@ -131,6 +132,7 @@ pub fn joined(font: &Font, weight: &Weight, name: &str, to_left: bool, side: Sid
 #[derive(Clone)]
 pub struct Base {
     pub font: Arc<Font>,
+    pub data: Option<Arc<GlyphData>>,
     pub links: std::rc::Rc<Links>,
 }
 
@@ -139,7 +141,7 @@ pub struct Base {
 pub fn joining(view: &View, links: &Links, mono: bool, root: &Edge, names: &[Arc<str>], side: Side) -> (Vec<(Edge, f64)>, bool) {
     let own = side_of(&view.own(&root.0), root.1);
     let kin = links.kin(&root.0, root.1);
-    let free = |name: &str| view.weight().is_some_and(|w| kind(&view.doc.font, w, name, true, mono) == Kind::Free);
+    let free = |name: &str| view.weight().is_some_and(|w| kind(&view.doc.font, view.doc.data.as_deref(), w, name, true, mono) == Kind::Free);
     let mut edges: Vec<Edge> = names.iter().filter(|n| free(n)).map(|n| (Arc::clone(n), side)).filter(|e| !kin.contains(e)).collect();
     let some = !edges.is_empty();
     edges.retain(|(name, side)| !links.loops(name, Some(*side), root));
@@ -236,7 +238,7 @@ pub fn take(base: &Base, weight: &Weight, name: &str, side: Option<Side>, text: 
     };
     let Some((to, key)) = entered.link(on) else { return Taken::Unknown };
     // A letter made of parts follows its base already: what is typed is the difference.
-    if let (Entered::Follow(_, extra), Some(_), Some(parts)) = (&entered, side, links::base(&base.font, weight, name, on))
+    if let (Entered::Follow(_, extra), Some(_), Some(parts)) = (&entered, side, links::base(&base.font, base.data.as_deref(), weight, name, on))
         && *parts == *to.0
         && to.1 == on
     {

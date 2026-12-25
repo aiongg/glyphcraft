@@ -248,6 +248,33 @@ fn crops_are_set_reset_and_fitted_to_the_layer_bounds() {
 }
 
 #[test]
+fn an_svg_image_has_its_viewport_for_box_crop_and_size() {
+    let dir = folder("svg");
+    let file = write(&dir, "A.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"/>"#);
+    let mut s = Session::with_document();
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "value": 600}));
+    run(&mut s, "glyph.addImage", json!({"files": [file]}));
+    run_err(&mut s, "image.setCrop", json!({"glyph": "A", "rect": [350, 0, 100, 10]}));
+    run(&mut s, "image.setTransform", json!({"glyph": "A", "x": -100, "y": -300}));
+    let r = run(&mut s, "image.setCropToLayerBounds", json!({"glyph": "A"}));
+    assert_eq!(r["image"]["crop"], json!([100.0, 100.0, 300.0, 200.0]));
+    // A transformation about the box's center: the crop shown is 0 to 300 across, -200 to 0 up.
+    run(&mut s, "transform.scale", json!({"glyph": "A", "image": true, "x": 200}));
+    let i = info(&mut s, "A");
+    assert_eq!((i["x"].as_f64(), i["y"].as_f64(), i["width"].as_f64()), (Some(-350.0), Some(-500.0), Some(800.0)));
+}
+
+#[test]
+fn the_whole_of_an_svg_with_a_fractional_size_can_be_cropped() {
+    let dir = folder("svg-fraction");
+    let file = write(&dir, "A.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" width="12.7" height="8.1"/>"#);
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addImage", json!({"files": [file]}));
+    run(&mut s, "image.setCrop", json!({"glyph": "A", "rect": [0, 0, 12.7, 8.1]}));
+    assert!(run_err(&mut s, "image.setCrop", json!({"glyph": "A", "rect": [0, 0, 12.8, 8.1]})).contains("beyond"));
+}
+
+#[test]
 fn a_locked_image_keeps_its_place_until_unlocked() {
     let dir = folder("lock");
     let file = write(&dir, "A.png", &png(400, 300, None));

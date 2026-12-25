@@ -38,6 +38,7 @@ craft::ui::words! {
         /// What the font lacks of a language or a set.
         lacks: "glyphcraftAddGlyphs.lacks" = "+ {count}";
         from_components: "glyphcraftAddGlyphs.fromComponents" = "From components: {count}";
+        follow_full: "glyphcraftAddGlyphs.followFull" = "No more languages can be followed (limit: {count})";
         empty: "glyphcraftAddGlyphs.empty" = "Empty: {count}";
         add: count "glyphcraftAddGlyphs.add" = "Add {n} Glyph" | "Add {n} Glyphs";
         cancel: "glyphcraftAddGlyphs.cancel" = "Cancel";
@@ -73,6 +74,12 @@ struct Asked {
     picked: Vec<String>,
     /// The state of what is known beside the font.
     epoch: u64,
+}
+
+/// Says that no more languages can be followed.
+pub(super) fn say_full(ui: &Ui, cx: &mut PlaceCx<'_>) {
+    let words = Env::of(ui).words::<AddWords>();
+    cx.say(&fill(words.follow_full.as_str(), "count", &Tongue::of(ui).count(MAX_FOLLOWED)));
 }
 
 /// The state of the dialog.
@@ -291,13 +298,19 @@ impl Glyphs {
             return None;
         }
         if done.press == Some(DialogPress::Other) {
-            self.follow_all(&adding.languages, cx);
+            if !self.follow_all(&adding.languages, cx) {
+                say_full(ui, cx);
+            }
             return None;
         }
         if count > 0 && (done.enter || done.press == Some(DialogPress::Main)) {
             match from {
                 Source::Type => {}
-                Source::Languages => self.follow_all(&adding.languages, cx),
+                Source::Languages => {
+                    if !self.follow_all(&adding.languages, cx) {
+                        say_full(ui, cx);
+                    }
+                }
                 // The set stays in view with what is to be drawn of it.
                 Source::Sets => {
                     if let [id] = adding.sets.as_slice() {
@@ -337,24 +350,35 @@ impl Glyphs {
     }
 
     /// Follows a language in the left pane, or no longer. The languages shown there become the person's choice.
-    pub(super) fn set_followed(&self, key: &str, on: bool, cx: &mut PlaceCx<'_>) {
+    ///
+    /// `false` where the list is full and `key` stays out.
+    pub(super) fn set_followed(&self, key: &str, on: bool, cx: &mut PlaceCx<'_>) -> bool {
         let mut list = self.known.followed().to_vec();
         list.retain(|l| l != key);
-        if on && list.len() < MAX_FOLLOWED {
+        let full = on && list.len() >= MAX_FOLLOWED;
+        if on && !full {
             list.push(key.to_string());
         }
         cx.languages.choose(list);
+        !full
     }
 
-    /// Follows all of `keys` beside the languages followed before.
-    fn follow_all(&self, keys: &[String], cx: &mut PlaceCx<'_>) {
+    /// Follows all of `keys` beside the languages followed before; `false` where the list has no room for all of them.
+    fn follow_all(&self, keys: &[String], cx: &mut PlaceCx<'_>) -> bool {
         let mut list = self.known.followed().to_vec();
+        let mut all = true;
         for key in keys {
-            if !list.contains(key) && list.len() < MAX_FOLLOWED {
+            if list.contains(key) {
+                continue;
+            }
+            if list.len() < MAX_FOLLOWED {
                 list.push(key.clone());
+            } else {
+                all = false;
             }
         }
         cx.languages.choose(list);
+        all
     }
 
     /// Finds the glyphs asked for that the font lacks, once per change of what is asked or of the font.

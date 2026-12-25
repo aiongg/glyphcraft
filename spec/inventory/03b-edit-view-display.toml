@@ -84,7 +84,7 @@ controls = [
   "vertical scale in percent",
   "slant to the right, in degrees",
   "rotation, counterclockwise degrees",
-  "arrow button, top right: insert the base glyph into the tab text left of the current glyph and start editing it",
+  "arrow button, top right: edit the base glyph; a letter goes into the tab text left of the current glyph, an accent opens where it stands in Edit of the window with places",
   "Align Automatically and Lock checkboxes",
   "Decompose button, and Flatten on a component of a glyph made of components",
   "Drawn From: the layer of the base glyph a single component shows, and a position on each axis of the font",
@@ -94,7 +94,7 @@ milestone = "M6"
 summary = "Second Info box that appears to the right of the main one while a component is selected and describes the glyph the component references. Position edits are ignored while the component is automatically aligned."
 ref = "Edit View › Measuring › Measuring with the Info box"
 status = "handbook"
-notes = "Documented, not yet observed. M6.11: `crates/ui/src/panels/info_box_component.rs`. The box sits to the right of the selection box while Show Info is on and a component is selected. The name opens the glyph picker for component.setBaseGlyph; the fields run component.setTransform; the arrow runs component.editBaseGlyph. X and Y are greyed out on an aligned component (only X when it is aligned horizontally) and every field on a locked one. Several selected: the box shows their number after the name, a field holds the value they share and is empty where they differ (the name reads `Multi`), an edit sets all of them in one undo step, and the arrow opens the first one's glyph (M6.34). Members that cannot take the edit (locked, or a position on an aligned one) are left alone and named in the status line; the handbook states that the box appears with one or multiple components selected. Below the fields (`info_box_component_state.rs`) the checkboxes run component.enableAutomaticAlignment, component.disableAutomaticAlignment, component.lock and component.unlock on the members they can change, the buttons run component.decompose and component.flatten, and Drawn From and the axis fields run component.setInstanceLocation."
+notes = "Documented, not yet observed. M6.11: `crates/ui/src/panels/info_box_component.rs`. The box sits to the right of the selection box while Show Info is on and a component is selected. The name opens the glyph picker for component.setBaseGlyph; the fields run component.setTransform; the arrow runs component.editBaseGlyph, which in Edit of the window with places opens a mark, or a glyph neither exported nor encoded, where the component stands. X and Y are greyed out on an aligned component (only X when it is aligned horizontally) and every field on a locked one. Several selected: the box shows their number after the name, a field holds the value they share and is empty where they differ (the name reads `Multi`), an edit sets all of them in one undo step, and the arrow opens the first one's glyph (M6.34). Members that cannot take the edit (locked, or a position on an aligned one) are left alone and named in the status line; the handbook states that the box appears with one or multiple components selected. Below the fields (`info_box_component_state.rs`) the checkboxes run component.enableAutomaticAlignment, component.disableAutomaticAlignment, component.lock and component.unlock on the members they can change, the buttons run component.decompose and component.flatten, and Drawn From and the axis fields run component.setInstanceLocation."
 guesses = [
   "The checkboxes, the Decompose and Flatten buttons and Drawn From in the box are our own; the handbook lists none of them there, and the reference app has the first three in the component's context menu.",
   "An edit in the box with several components selected sets the value on every one that can take it, X and Y included (they move to the same place), and the anchor menu lists the anchors all of them share; the reference app with two components selected settles it.",
@@ -307,13 +307,20 @@ label = "Edit Base Glyph"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{component?: index, glyph?: name} → {glyph}"
+params = "{component?: index, glyph?: name, in?: name, layer?: id, side?: foreground|background} → {glyph}"
 area = "components"
 milestone = "M6"
-summary = "Arrow button of the component Info box: inserts the referenced glyph into the Edit View text immediately left of the current glyph and makes it the glyph being edited."
+summary = "Edits the glyph a component references. A letter goes into the Edit View text immediately left of the current glyph and becomes the glyph being edited; an accent, or a part with no place in text, opens where the component stands in Edit of the window with places."
 ref = "Edit View › Measuring › Measuring with the Info box"
 status = "handbook"
-notes = "M6.10: a shell command; the Select tool's double-click on a component runs it with that component. `glyph` names the base glyph directly, else `component` is a shape index of the edited layer, else the one selected component is used; the base glyph goes in just before the edited glyph and becomes the edited glyph."
+notes = "M6.10: a shell command; the Select tool's double-click on a component runs it with that component. `glyph` names the base glyph directly, else `component` is a shape index of the edited layer, else the one selected component is used; the base glyph goes in just before the edited glyph and becomes the edited glyph. CANVAS.2: in Edit of the window with places a mark that is not Spacing Combining, or a glyph that is neither exported nor encoded, opens over the letter that has it, where the component stands (`crates/ui/src/places/edit/part.rs`); a component scaled to nothing or in the background opens its base in the text; `in`, `layer` and `side` name that letter, its layer and which drawing of it, else they are the edited ones. Every way in runs this command: double click, Info box, Properties, Layers and Search. What opens in place has the letter's name in `placed` of `ui.inspect`."
+guesses = [
+  "No source says that the reference app edits an accent inside the letter; there the base glyph always joins the text. Opening it in place is our difference, for marks and for glyphs that are neither exported nor encoded.",
+  "A spacing accent such as acute opens in place like a nonspacing one, since older fonts build é with it. Only a mark of the subcategory Spacing Combining, which has a width of its own in the text, opens as a letter.",
+  "Escape goes back from the accent to the letter one level at a time, after what is selected and before the letter is let go of. That is no command of its own, as elsewhere with Escape.",
+  "Choosing Text, Spacing, Kerning or Hint closes the accent and goes on with the letter. Hand and Zoom keep it open.",
+  "The command keeps the label Edit Base Glyph where the glyph opens in place.",
+]
 
 [[behavior]]
 id = "infoBox.currentGlyphDefinition"
@@ -677,7 +684,7 @@ kind = "engine"
 params = "{on?: bool}"
 area = "guides-metrics"
 milestone = "M3"
-summary = "Toggles the horizontal and vertical metric lines and the alignment zones of the glyph in Edit View."
+summary = "Toggles the horizontal and vertical metric lines of the glyph in Edit View."
 ref = "Edit View › Glyph Display › View Options"
 status = "handbook"
 
@@ -693,6 +700,23 @@ milestone = "M3"
 summary = "Toggles text labels on the metric lines in Edit View."
 ref = "Edit View › Glyph Display › View Options"
 status = "handbook"
+
+[[command]]
+id = "view.showAlignmentZones"
+label = "Show Alignment Zones"
+menu = ["View"]
+shortcut = ""
+kind = "engine"
+params = "{on?: bool}"
+area = "guides-metrics"
+milestone = "M3"
+summary = "Toggles the bands of the alignment zones in Edit View, apart from the metric lines."
+ref = "Edit View › Glyph Display › View Options"
+status = "inferred"
+own = true
+guesses = [
+  "A switch of its own for the zones, on at first, is ours; the zones are hidden with the Text, Spacing and Kerning tools.",
+]
 
 [[command]]
 id = "view.showHints"
@@ -1551,7 +1575,7 @@ own = true
 
 [[command]]
 id = "textPreview.setStyle"
-label = "Preview Font Style"
+label = "Preview Master or Instance"
 menu = []
 shortcut = ""
 kind = "ui"

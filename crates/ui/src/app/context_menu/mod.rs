@@ -73,8 +73,10 @@ use crate::app::models::hint_canvas::{BadgeKind, Choice, TtMark};
 use crate::app::{GlyphCraftApp, Msg, names, targets};
 use crate::canvas::hinting::SelectedInstructions;
 use crate::canvas::tools::{self, apply};
-use crate::places::commands::COLOR_SHAPE;
+use crate::places::commands::{COLOR_SHAPE, edit_side};
+use crate::places::doors;
 use crate::places::frame::Places;
+use crate::places::make;
 use crate::shell::every_master;
 
 pub const CANVAS: &str = "canvas";
@@ -149,6 +151,9 @@ pub const POINT_ITEMS: &[&str] = &["hint.tt.snapPoint", "hint.tt.addStemHint", "
 /// The component section's Show Smart Glyph Settings: the settings of the clicked component's glyph.
 const SMART_GLYPH_SETTINGS: &str = "smartGlyph.showSettings";
 
+/// The component section's Change Component Glyph, and Replace Component for one master.
+const SET_BASE_GLYPH: &str = "component.setBaseGlyph";
+
 /// The anchor section's Edit Anchor Name: the field that renames the one selected anchor at its place.
 const EDIT_ANCHOR_NAME: &str = "anchor.editName";
 
@@ -156,6 +161,9 @@ const EDIT_ANCHOR_NAME: &str = "anchor.editName";
 /// `CommandSpec::context`). One the app does not have yet is left out.
 const UI_CONTEXT: &[(&str, &[&str])] = &[
     (COLOR_SHAPE, &[NODE, SEGMENT, PATH]),
+    (make::MAKE, &[PATH, NODE, SEGMENT, COMPONENT]),
+    (doors::ADD, &[COMPONENT, NODE, SEGMENT]),
+    (doors::REPLACE, &[COMPONENT, NODE, SEGMENT]),
     ("path.focusOnSelectedPath", &[NODE, PATH]),
     ("path.clearFocusOnPaths", &[CANVAS]),
     ("glyph.showGlyphsUsingAsComponent", &[CANVAS]),
@@ -190,7 +198,7 @@ pub const ASKS: &[&str] = &["glyph.componentFromSelection"];
 /// the picker's purpose.
 const PICKS: &[(&str, &str)] = &[
     ("glyph.addComponent", "addComponent"),
-    ("component.setBaseGlyph", "baseGlyph"),
+    (SET_BASE_GLYPH, "baseGlyph"),
     ("cornerComponent.add", "addCorner"),
     ("capComponent.add", "addCap"),
     ("segmentComponent.add", "addSegment"),
@@ -235,6 +243,7 @@ const ORDER: &[&str] = &[
     "hint.tt.addDelta",
     "path.toggleNodeType",
     "path.toggleNodeTypeInAllMasters",
+    "path.toggleSuperSmooth",
     "path.convertSegmentToCurve",
     "path.convertSegmentToCurveInAllMasters",
     "path.connectNodes",
@@ -514,6 +523,16 @@ pub fn open_canvas(app: &mut GlyphCraftApp, at: Point, space: Space) -> Result<(
     Ok(())
 }
 
+/// Makes the rows of the open canvas menu again, once something they say became known.
+pub fn renew(app: &mut GlyphCraftApp) {
+    let Some(mut menu) = app.context_menus.canvas.take() else { return };
+    if menu.glyphs.is_empty() && still(app, &menu) {
+        let kinds: Vec<&'static str> = menu.sections.iter().map(|s| s.context).collect();
+        menu.sections = sections_on(app, &kinds, menu.hit.as_ref());
+    }
+    app.context_menus.canvas = Some(menu);
+}
+
 /// Opens the canvas menu in text mode: its items act on the glyphs of the text selection, else on the edited glyph.
 fn open_on_text(app: &mut GlyphCraftApp, screen: [f32; 2], pos: Point) -> Result<(), String> {
     let glyph = scene_glyph(app).ok_or("no glyph is being edited")?;
@@ -739,10 +758,20 @@ pub fn sections(app: &GlyphCraftApp, kinds: &[&'static str]) -> Vec<Section> {
     // On a guide the menu offers the guide's commands; adding a guide is for clicks off guides.
     let on_guide = kinds.contains(&GUIDE);
     let text_mode = crate::canvas::text::text_mode(&app.view);
+    let in_edit = app.places.as_ref().and_then(edit_side).is_some();
     let visible = |id: &str| match &scene {
         _ if text_mode && !glyph_item(id) => false,
         // Only Edit, in the window with places, has the panels it leads to.
         _ if id == COLOR_SHAPE && !app.places.as_ref().is_some_and(Places::docks) => false,
+        // Replace takes its place where Edit shows, for every glyph as well. It refuses parts of different kinds, of which this
+        // one changes the components.
+        _ if id == SET_BASE_GLYPH && in_edit && !doors::mixed(app) => false,
+        _ if matches!(id, doors::ADD | doors::REPLACE) => {
+            in_edit && scene.as_ref().is_some_and(|(scene, selection)| doors::kind(&scene.layer, scene.side, selection).is_some())
+        }
+        _ if id == make::MAKE => in_edit && scene.as_ref().is_some_and(|(scene, selection)| make::has_row(&scene.layer, selection)),
+        // Make stands for it.
+        _ if id == make::COMPONENT && in_edit => false,
         _ if on_guide && matches!(id, "guide.add" | "guide.addGlobal") => false,
         _ if HIDDEN.contains(&id) => false,
         _ if app.places.is_some() && every_master::left_out(id) => false,
@@ -834,8 +863,18 @@ fn unlock_params(app: &GlyphCraftApp, menu: &CanvasMenu, id: &str) -> Option<Val
 /// The submenu "In Regular Only" for what `sections` offer now.
 fn master_section(app: &GlyphCraftApp, sections: &[Section]) -> Option<Section> {
     let (_, name) = every_master::in_use(app)?;
-    let items = sections.iter().flat_map(|s| &s.items).filter(|i| i.enabled && every_master::offered(i.command, &Value::Null));
-    let choices: Vec<ItemChoice> = items.map(|i| ItemChoice { value: i.command.to_string(), label: i.label.to_string(), checked: false }).collect();
+    let component = scene_of(app).and_then(|(scene, selection)| doors::kind(&scene.layer, scene.side, selection)) == Some(doors::Kind::Component);
+    // Replace asks where; for one master the command itself is the way.
+    let own = |i: &ContextItem| match i.command {
+        doors::REPLACE if component => (SET_BASE_GLYPH, i.label.to_string()),
+        make::MAKE if make::is_component(app) => (make::COMPONENT, names::label(make::COMPONENT, "").into_owned()),
+        id => (id, i.label.to_string()),
+    };
+    let items = sections.iter().flat_map(|s| &s.items).filter(|i| i.enabled).map(own);
+    let choices: Vec<ItemChoice> = items
+        .filter(|(id, _)| every_master::offered(id, &Value::Null))
+        .map(|(id, label)| ItemChoice { value: id.to_string(), label, checked: false })
+        .collect();
     let item = ContextItem {
         command: every_master::ONLY,
         label: every_master::only_name(&name).into(),
@@ -862,7 +901,11 @@ fn item(app: &GlyphCraftApp, at: Option<&(Scene<'_>, &Selection)>, c: &Candidate
     let label = at.and_then(|(scene, selection)| item_state::label(scene, selection, c.id)).unwrap_or(c.label);
     ContextItem {
         command: c.id,
-        label: if app.catalog.in_places() { names::label(c.id, label) } else { label.into() },
+        label: match make::label(app).filter(|_| c.id == make::MAKE) {
+            Some(name) => name.into(),
+            None if app.catalog.in_places() => names::label(c.id, label),
+            None => label.into(),
+        },
         enabled: check.is_ok(),
         disabled_reason: check.err(),
         checked: match c.id {
@@ -1031,6 +1074,8 @@ fn ui_enabled(app: &GlyphCraftApp, id: &str) -> Result<(), String> {
     let selection = &app.tools.selection;
     match id {
         "path.focusOnSelectedPath" if selection.points.is_empty() => Err("select a point of the paths to focus on first".into()),
+        make::MAKE => make::lacks(app).map_or(Ok(()), Err),
+        doors::ADD | doors::REPLACE => doors::lacks(app, id).map_or(Ok(()), Err),
         COLOR_SHAPE if app.view.edit_background => Err("go back from the sketch to the drawing first".into()),
         "path.clearFocusOnPaths" if app.tools.focus.is_none() => Err("no path has the focus".into()),
         GUIDE_PROPERTIES if selection.guides.len() != 1 => Err("select one guide first".into()),
@@ -1154,6 +1199,11 @@ pub fn params_for(app: &mut GlyphCraftApp, menu: &CanvasMenu, id: &str) -> Value
         "path.setReversePaths" => {
             let reversed = scene_says(&|scene, selection| json!(item_state::paths_reversed(scene, selection)));
             m.insert("reverse".into(), json!(reversed != Some(Value::Bool(true))));
+        }
+        // One step for all of them, as the check mark has it. The command by itself switches each node.
+        "path.toggleSuperSmooth" => {
+            let marked = scene_says(&|scene, selection| json!(item_state::super_smooth(scene, selection)));
+            m.insert("on".into(), json!(marked != Some(Value::Bool(true))));
         }
         "path.setMask" => {
             let shapes: Vec<usize> = m

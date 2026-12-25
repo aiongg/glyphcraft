@@ -59,6 +59,11 @@ pub fn specs() -> Vec<CommandSpec> {
             always,
             |s, v| flip(s, v, "view.showMetricsNames")
         ),
+        cmd!("view.showAlignmentZones", "Show Alignment Zones", ["View"], None, "{on?: bool} (omitted: toggle) → {on: bool}", always, |s, v| flip(
+            s,
+            v,
+            "view.showAlignmentZones"
+        )),
         cmd!("view.showInfo", "Show Info", ["View"], Some("Cmd+Shift+I"), "{on?: bool} (omitted: toggle) → {on: bool}", always, |s, v| flip(
             s,
             v,
@@ -278,7 +283,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Suggest Lines",
             ["View", "Suggest"],
             None,
-            "{on?: bool} while nodes are dragged, snap to the continuations of nearby straight segments and handles, perpendiculars of diagonal guides, and centrelines between facing edges (omitted: toggle) → {on: bool}",
+            "{on?: bool} while nodes are dragged, snap to the continuations of nearby straight segments and handles, perpendiculars of diagonal guides, and centerlines between facing edges (omitted: toggle) → {on: bool}",
             always,
             |s, v| flip(s, v, "view.suggestLines")
         ),
@@ -314,7 +319,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Show Counter Widths",
             ["View", "Measure"],
             None,
-            "{on?: bool} label the white space between neighbouring stems of the edited layer with its width or height (omitted: toggle) → {on: bool}",
+            "{on?: bool} label the white space between neighboring stems of the edited layer with its width or height (omitted: toggle) → {on: bool}",
             always,
             |s, v| flip(s, v, "view.showCounterWidths")
         ),

@@ -117,12 +117,23 @@ pub struct EditTabs {
     document: Option<u64>,
     /// The tab sets of the other open documents, by document id.
     others: BTreeMap<u64, DocumentTabs>,
+    /// The glyph renames seen, for Undo and Redo.
+    renamed: upkeep::Renamed,
 }
 
 impl Default for EditTabs {
     /// A window opens on Font View with no Edit View tab.
     fn default() -> Self {
-        EditTabs { tabs: Vec::new(), active: None, live: None, closed: Vec::new(), next_id: 1, document: None, others: BTreeMap::new() }
+        EditTabs {
+            tabs: Vec::new(),
+            active: None,
+            live: None,
+            closed: Vec::new(),
+            next_id: 1,
+            document: None,
+            others: BTreeMap::new(),
+            renamed: upkeep::Renamed::default(),
+        }
     }
 }
 
@@ -217,11 +228,10 @@ pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), S
 fn position(p: &Map<String, Value>, key: &str, positions: usize) -> Result<Option<usize>, String> {
     let Some(value) = p.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
     let n = value.as_u64().ok_or_else(|| format!("`{key}` must be a tab position (1 is Font View)"))?;
-    usize::try_from(n)
-        .ok()
-        .filter(|i| (1..=positions).contains(i))
-        .map(Some)
-        .ok_or_else(|| format!("there is no tab at position {n} (1 is Font View; {positions} positions now)"))
+    usize::try_from(n).ok().filter(|i| (1..=positions).contains(i)).map(Some).ok_or_else(|| {
+        let word = glyphcraft_model::noun(positions, "position", "positions");
+        format!("there is no tab at position {n} (1 is Font View; {positions} {word} now)")
+    })
 }
 
 /// `view.newTab`: the glyphs the parameters name, else the showing tab's edited glyph, else Font View's selection.

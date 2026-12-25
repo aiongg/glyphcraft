@@ -28,7 +28,7 @@ pub(crate) fn image_data(data: &Element, format: i64) -> Result<Vec<u8>> {
     match data.name.as_str() {
         "rawimagedata" => read_hex(&data.text),
         "rowimagedata" | "bitwiseimagedata" if format >= 17 => {
-            Err(TablesError::Unsupported(format!("a colour bitmap (image format {format}) given as '{}'; only 'rawimagedata' is read", data.name)))
+            Err(TablesError::Unsupported(format!("a color bitmap (image format {format}) given as '{}'; only 'rawimagedata' is read", data.name)))
         }
         "rowimagedata" => rows(data, format, false),
         "bitwiseimagedata" => rows(data, format, true),

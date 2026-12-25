@@ -258,7 +258,7 @@ fn letters_in_another_order_are_repaired_by_one_button() {
     let mut t = turned();
     let drawn = t.app.session.font().unwrap().glyph("o").unwrap().layers.clone();
     export(&mut t, &dir);
-    wait(&mut t, "Masters don't match: Regular, Bold");
+    wait(&mut t, "Masters don’t match: Regular, Bold");
     let before = steps(&t);
     click(&mut t, "Fix 1 Glyph");
     wait(&mut t, "Export 3 Files");
@@ -315,7 +315,7 @@ fn an_open_path_is_another_finding_and_leads_to_the_checks() {
     wait(&mut t, "Show Checks");
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!there(&mut t, "Stops the Export"));
-    assert!(t.frames.texts().iter().any(|run| run.text.contains("other finding")));
+    assert!(t.frames.texts().iter().any(|run| run.text.contains("other problem")));
     click(&mut t, "Show Checks");
     let places = t.app.places.as_ref().unwrap();
     assert_eq!(places.first.place, "edit");
@@ -347,7 +347,7 @@ fn a_file_that_is_not_written_stays_with_the_reason() {
     wait(&mut t, "Harbor-Medium.ttf");
     assert!(there(&mut t, "Harbor-Medium.woff2") && there(&mut t, "HarborVF.ttf"));
     // Of two masters nobody can say which one is at fault.
-    let why = "Unavailable: o doesn't match";
+    let why = "Unavailable: o doesn’t match";
     assert_eq!(t.frames.texts().iter().filter(|run| run.text.starts_with(why)).count(), 3, "one for each file");
     let button = element(&mut t, "Export Files");
     let all = t.ok("ui.elements", json!({"prefix": "Export Files"}));
@@ -386,7 +386,7 @@ fn letters_that_do_not_match_lead_to_their_drawing_and_to_masters() {
     let dir = folder("stops");
     let mut t = unmatched();
     export(&mut t, &dir);
-    let cause = "Masters don't match: Regular, Bold";
+    let cause = "Masters don’t match: Regular, Bold";
     wait(&mut t, cause);
     assert!(!there(&mut t, "Fix"), "no order makes them match");
     click(&mut t, "o");
@@ -471,7 +471,7 @@ fn a_file_that_can_be_made_is_made_beside_one_that_can_not() {
         })
         .unwrap();
     go(&mut t, json!({"place": "release"}));
-    wait(&mut t, "Masters don't match: Bold");
+    wait(&mut t, "Masters don’t match: Bold");
     // Text and Medium, each as TTF and for the web, and the variable font.
     wait(&mut t, "Export 2 of 5 Files");
 }

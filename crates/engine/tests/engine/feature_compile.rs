@@ -244,6 +244,36 @@ fn complete_offers_glyphs_classes_lookups_and_numbers_by_position() {
 }
 
 #[test]
+fn complete_offers_no_name_that_only_a_disabled_entry_defines() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.features.addClass", json!({"name": "Upper", "code": "A B"}));
+    run(&mut s, "font.features.addPrefix", json!({"code": "lookup Smallcaps { sub a by A; } Smallcaps;"}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "sub f by f;"}));
+    let labels = |s: &mut Session, kind: &str, code: &str| -> Vec<String> {
+        let name = if kind == "feature" { "liga" } else { "" };
+        let p = json!({"kind": kind, "name": name, "index": 0, "position": code.len(), "code": code});
+        let r = run(s, "font.features.complete", p);
+        r["completions"].as_array().unwrap().iter().map(|c| c["label"].as_str().unwrap().to_string()).collect()
+    };
+    let prefix = s.font().unwrap().features.prefixes[0].name.clone();
+    let entries = json!([{"kind": "class", "name": "Upper"}, {"kind": "prefix", "name": prefix}]);
+    run(&mut s, "font.features.setDisabled", json!({"entries": entries, "disabled": true}));
+    assert!(labels(&mut s, "feature", "sub @Up").is_empty());
+    assert!(labels(&mut s, "feature", "lookup Sm").is_empty());
+}
+
+#[test]
+fn preview_name_shows_a_disabled_class_only_when_nothing_else_has_its_name() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.features.addClass", json!({"name": "Upper", "code": "A B"}));
+    run(&mut s, "font.features.setDisabled", json!({"entries": [{"kind": "class", "name": "Upper"}], "disabled": true}));
+    let preview = |s: &mut Session| run(s, "font.features.previewName", json!({"name": "@Upper"}))["glyphs"].clone();
+    assert_eq!(preview(&mut s), json!(["A", "B"]));
+    run(&mut s, "font.features.addPrefix", json!({"code": "@Upper = [c];"}));
+    assert_eq!(preview(&mut s), json!(["c"]));
+}
+
+#[test]
 fn preview_name_lists_a_glyph_or_the_members_of_a_class() {
     let mut s = Session::with_document();
     run(&mut s, "font.features.addClass", json!({"name": "Lower", "code": "a b"}));
@@ -777,16 +807,16 @@ fn two_masters() -> Session {
     use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, NumberDef};
     let mut f = Font::new("Targets Sans");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
-    f.numbers = Arc::new(vec![NumberDef { name: "gap".into(), ..Default::default() }]);
+    f.numbers = vec![NumberDef { name: "gap".into(), ..Default::default() }].into();
     let mut masters = (*f.masters).clone();
     masters[0].name = "Regular".into();
     masters[0].location = PerAxis::as_read(vec![400.0]);
-    masters[0].number_values = vec![-100.0];
+    masters[0].number_values = glyphcraft_model::Keyed::as_read(vec![-100.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
     bold.location = PerAxis::as_read(vec![700.0]);
-    bold.number_values = vec![100.0];
+    bold.number_values = glyphcraft_model::Keyed::as_read(vec![100.0]);
     masters.push(bold);
     f.masters = Arc::new(masters);
     let glyphs = f
@@ -896,7 +926,7 @@ fn a_renamed_number_drops_the_check_of_every_target() {
     .unwrap();
     assert!(s.target_check().is_some(), "the code does not read the date");
     s.edit("number", |font| {
-        Arc::make_mut(&mut font.numbers)[0].name = "space".into();
+        font.numbers.edit()[0].name = "space".into();
         Ok(())
     })
     .unwrap();

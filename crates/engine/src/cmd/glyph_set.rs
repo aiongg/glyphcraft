@@ -84,7 +84,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste Special",
             ["Edit"],
             Some("Cmd+Alt+V"),
-            "{json | text: string (the copied glyphs edit.copy returns for `glyphs`), mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"] (default all), targets?: [names], master?: id (default the first master), allMasters?: bool, background?: bool (default true), scale?: bool (default true)} pastes copied glyphs over existing ones. Glyphs copied in a font of other units per em are scaled to this font's as edit.paste scales them, side bearings and widths included; `scale: false` pastes the numbers as they are. A locked glyph, and one whose pasted components would refer back to it, is left out and listed in `skipped`; a locked target still takes its place in the pairing of selected. sameName overwrites the glyph of the same name and adds copied glyphs the font lacks; selected overwrites `targets`, taken in glyph order and paired with the copied glyphs in copy order, keeping the targets' names (extra copied glyphs are dropped); in either, an intermediate layer that would stand where another source of the glyph does, the target's own too, becomes a backup layer, with a warning; asComponents adds each copied glyph as a component to every target on `master`, or on every master with allMasters (at most 500,000 components in one call). Parts: all is the whole glyph but its name and code points; activeLayer the layer shown when copying, into the target's `master` layer; kerningGroups and metricsKeys those values; lsb, rsb and width the numbers per master (rsb wins over width). With background false the copied backgrounds are left out: sameName and selected keep the target's background on every layer they replace, and added glyphs have none. Masters are matched by id, then name, then position → {mode, glyphs: [changed targets], added: [names], skipped: [{glyph, reason}], scaled?: {from, to} (units per em), warnings?: [string] (shapes kept at their old size, layers that became backup layers)}",
+            "{json | text: string (the copied glyphs edit.copy returns for `glyphs`), mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"] (default all), targets?: [names], master?: id (default the first master), allMasters?: bool, background?: bool (default true), scale?: bool (default true)} pastes copied glyphs over existing ones. Glyphs copied in a font of other units per em are scaled to this font's as edit.paste scales them, side bearings and widths included; `scale: false` pastes the numbers as they are. A locked glyph, and one whose pasted components would refer back to it, is left out and listed in `skipped`; a locked target still takes its place in the pairing of selected. sameName overwrites the glyph of the same name and adds copied glyphs the font lacks; selected overwrites `targets`, taken in glyph order and paired with the copied glyphs in copy order, keeping the targets' names (extra copied glyphs are dropped); in either, an intermediate layer that would stand where another source of the glyph does, the target's own too, becomes a backup layer, with a warning; asComponents adds each copied glyph as a component to every target on `master`, or on every master with allMasters (at most 500,000 components in one call); a master the target has no layer for is listed in `skipped`, and a target without a layer for any of them is not in `glyphs`. Parts: all is the whole glyph but its name and code points; activeLayer the layer shown when copying, into the target's `master` layer; kerningGroups and metricsKeys those values; lsb, rsb and width the numbers per master (rsb wins over width). With background false the copied backgrounds are left out: sameName and selected keep the target's background on every layer they replace, and added glyphs have none. Masters are matched by id, then name, then position → {mode, glyphs: [changed targets], added: [names], skipped: [{glyph, reason}], scaled?: {from, to} (units per em), warnings?: [string] (shapes kept at their old size, layers that became backup layers)}",
             has_doc,
             paste_special
         ),
@@ -1196,7 +1196,16 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
                 }
             }
         }
-        let plan: Vec<(String, Vec<String>)> = targets.iter().filter_map(|t| planned.remove(t).map(|b| (t.clone(), b))).collect();
+        let mut plan: Vec<(String, Vec<String>)> = targets.iter().filter_map(|t| planned.remove(t).map(|b| (t.clone(), b))).collect();
+        plan.retain(|(t, _)| {
+            let Some(target) = font.glyph(t) else { return false };
+            let missing: Vec<&String> = masters.iter().filter(|m| target.layer(m).is_none()).collect();
+            for m in &missing {
+                let name = font.master(m).map_or(m.as_str(), |master| master.name.as_str());
+                skipped.push(json!({"glyph": t, "reason": format!("`{t}` has no layer for the master `{name}`, so no component was added there")}));
+            }
+            missing.len() < masters.len()
+        });
         for c in clip.glyphs.iter().filter(|c| font.glyph(&c.glyph.name).is_none()) {
             skipped.push(json!({"glyph": c.glyph.name, "reason": "the font has no glyph of this name, so its components show no outline"}));
         }
@@ -1289,7 +1298,8 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     let added: Vec<String> = new_glyphs.iter().map(|g| g.name.clone()).collect();
     with_backups.retain(|n| added.contains(n));
     with_backups.extend(writes.iter().filter(|o| parts.all && o.whole.1).map(|o| o.target.clone()));
-    let notes = s.edit("Paste Special", |font| {
+    // The hints and guides of a pasted layer come with its drawing, so they are on their nodes as they are.
+    let notes = s.edit_told("Paste Special", |font, told| {
         let both = BothGuides::of(font);
         let before = font.clone();
         let mut notes = Vec::new();
@@ -1297,6 +1307,15 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
             let mut g = font.glyph_mut(&o.target)?;
             for reason in apply(&mut g, o, &parts, background, &shown, both) {
                 notes.push(json!({"glyph": o.target, "reason": reason}));
+            }
+            for layer in g.layers.iter_mut().filter(|l| parts.all || (parts.active_layer && l.id == shown)) {
+                // Its nodes have the numbers of the layer they were copied from.
+                layer.forget_ids();
+                told.done.put_back(&o.target, &layer.id);
+            }
+            if parts.all {
+                // The stored selections came with the drawing they are of.
+                told.done.put_back(&o.target, "");
             }
         }
         insert_by_sort_key(font, &data, new_glyphs)?;

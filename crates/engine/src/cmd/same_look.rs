@@ -79,7 +79,7 @@ fn near(a: f64, b: f64, limit: f64) -> bool {
 pub(super) enum Thing {
     /// A component of this glyph.
     Glyph(String),
-    /// A path, by the bits of its nodes.
+    /// A path, by the bits of its nodes as the outline has them.
     Path(Vec<(u64, u64)>),
 }
 
@@ -211,7 +211,7 @@ impl<'a> Drawer<'a> {
 }
 
 fn bits(path: &Path) -> Vec<(u64, u64)> {
-    path.nodes.iter().map(|n| (n.x.to_bits(), n.y.to_bits())).collect()
+    path.resolved().nodes.iter().map(|n| (n.x.to_bits(), n.y.to_bits())).collect()
 }
 
 #[cfg(test)]

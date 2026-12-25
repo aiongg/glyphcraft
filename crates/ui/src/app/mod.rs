@@ -61,7 +61,7 @@ use std::sync::Arc;
 
 use craft::behavior::CanvasView;
 use craft::behavior::dock::Workspace;
-use craft::behavior::kurbo::Point;
+use craft::behavior::kurbo::{Affine, Point};
 use craft::host::{AppInfo, Host};
 use craft::ui::contract::Tracked;
 use craft::ui::rails::{LastUsed, RailTool, ToolSlot};
@@ -71,6 +71,7 @@ use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::app::ShellApp;
 use craft::ui::shell::embed::CloseDecision;
 use glyphcraft_engine::cmd::every_master::Open;
+use glyphcraft_engine::components::placed::has_inverse;
 use glyphcraft_engine::{Session, file_access};
 use serde_json::{Map, Value, json};
 
@@ -79,6 +80,7 @@ use self::files::Picks;
 use self::models::{Models, ProjectCx, Stamp};
 pub use self::msg::{Msg, Preview, ViewMsg};
 use self::notices::Told;
+use crate::canvas::camera::{Camera, Placed};
 use crate::shell::dock::{self, PanelId};
 use crate::shell::every_weight;
 
@@ -116,6 +118,9 @@ pub struct ViewState {
     pub lent: crate::places::frame::panels::Lent,
     /// The document canvas's view.
     pub canvas: CanvasView,
+    /// Where in the letter of the line the glyph is edited, while it is open there and not as a letter of its own. Read it
+    /// with [`ViewState::stands`]: it may still be about the glyph from before.
+    pub placed: Option<Placed>,
     /// The canvas's display toggles (View menu).
     pub display: crate::canvas::Display,
     /// The canvas edits the background of the layer (`path.editBackground`).
@@ -216,6 +221,21 @@ impl ViewState {
         let [light, dark_look] = &self.looks;
         if dark { dark_look } else { light }
     }
+
+    /// Where the edited glyph stands in the letter of the line, while it is open there.
+    pub fn stands(&self) -> Option<&Placed> {
+        self.placed.as_ref().filter(|placed| self.glyph.as_ref() == Some(&placed.glyph) && has_inverse(placed.by))
+    }
+
+    /// The edited glyph's units to those of the letter in the line, while it is open there.
+    pub fn place(&self) -> Option<Affine> {
+        self.stands().map(|placed| placed.by)
+    }
+
+    /// Screen points per unit of the edited glyph.
+    pub fn scale(&self) -> f64 {
+        Camera::new(self.canvas, 0.0).placed(self.place()).scale()
+    }
 }
 
 impl Default for ViewState {
@@ -229,6 +249,7 @@ impl Default for ViewState {
             workspace: dock::default_workspace(),
             lent: Default::default(),
             canvas: CanvasView::new(egui::Rect::NOTHING, Point::ZERO, 1.0),
+            placed: None,
             display: crate::canvas::Display::default(),
             edit_background: false,
             unchecked_masters: Default::default(),
@@ -339,6 +360,8 @@ pub struct GlyphCraftApp {
     pub(crate) dialog_fonts: crate::dialogs::fonts::Fonts,
     /// The open form dialog (`dialogs::form`).
     pub dialogs: crate::dialogs::form::DialogState,
+    /// What the drawing that is selected would become as a shared part.
+    pub makes: crate::places::make::Makes,
     /// The open canvas and glyph context menus.
     pub context_menus: context_menu::ContextMenus,
     /// Text for the system clipboard and a paste waiting for its text.
@@ -477,6 +500,7 @@ impl GlyphCraftApp {
             tt: Default::default(),
             dialog_fonts: Default::default(),
             dialogs: crate::dialogs::form::DialogState::default(),
+            makes: crate::places::make::Makes::default(),
             context_menus: context_menu::ContextMenus::default(),
             clipboard: clipboard::Clipboard::default(),
             overlays: Default::default(),
@@ -569,6 +593,7 @@ impl GlyphCraftApp {
         crate::control::note_status(self);
         // Before the messages: the click that closed the field may have changed what is edited.
         crate::canvas::anchor_editor::finish(self);
+        crate::canvas::annotation_editor::finish_first(self);
         let mut failed = typed::follow(self);
         // No other font can come to the front during a drag or over a dialog with a preview: answers wait for its end.
         // A change a place has open ends with the message.
@@ -616,6 +641,8 @@ impl GlyphCraftApp {
             crate::canvas::tools::apply::sync(self);
             crate::canvas::text::sync(self);
             self.tools.refresh();
+            let spacing = crate::shell::space_center::shows(self);
+            self.space_preview.end_if_hidden(spacing);
         });
         // After the tabs, which enter a name typed in the font of before.
         crate::canvas::anchor_editor::drop_stale(self);
@@ -954,7 +981,11 @@ impl GlyphCraftApp {
                     let warns = own
                         .as_ref()
                         .filter(|(one, own)| one.id == "edit.paste" || own.get("matched").is_none())
-                        .and_then(|(one, own)| self.notice(&one.id, own));
+                        .and_then(|(one, own)| self.notice(&one.id, own))
+                        .or_else(|| {
+                            let (id, reply) = own.as_ref().map_or((&command.id, &reply), |(one, own)| (&one.id, *own));
+                            notices::of_bends(&self.tongue, id, reply)
+                        });
                     if let Some(warns) = warns {
                         told.words = format!("{}. {}", told.words.trim_end_matches('.'), warns.english);
                         told.shown = if self.tongue.is_english() {

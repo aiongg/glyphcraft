@@ -213,6 +213,8 @@ fn take_in(path: &Path, nodes: &BTreeSet<usize>, lines: &BTreeSet<usize>) -> (Pa
     for &k in nodes {
         if let Some(node) = out.nodes.get_mut(k) {
             (node.smooth, node.tangent) = (false, false);
+            // A corner is no super-smooth node, and it would be one again when it gets new handles.
+            node.set_super_smooth(false);
         }
     }
     let (mut map, mut left) = (Vec::with_capacity(path.nodes.len()), Vec::with_capacity(path.nodes.len()));

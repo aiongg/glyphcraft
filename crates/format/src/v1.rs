@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use glyphcraft_model::plist::{Array, Dict, Layout, Number, Value};
-use glyphcraft_model::{Extra, Family, GlyphTable, MetricDef, MetricValue, NodeKind, Transform, metric};
+use glyphcraft_model::{Extra, Family, GlyphTable, Keyed, MetricDef, MetricValue, NodeKind, Transform, metric};
 use serde::Deserialize;
 use serde_json::Map;
 
@@ -164,7 +164,7 @@ impl Font {
             .map(|m| glyphcraft_model::Master {
                 id: m.id,
                 name: m.name,
-                metric_values: [m.ascender, m.cap_height, m.x_height, m.descender].into_iter().map(|pos| MetricValue { pos, over: 0.0 }).collect(),
+                metric_values: Keyed::as_read([m.ascender, m.cap_height, m.x_height, m.descender].map(|pos| MetricValue { pos, over: 0.0 }).to_vec()),
                 extra: extra_of(m.extra),
                 ..Default::default()
             })
@@ -178,9 +178,9 @@ impl Font {
             version_minor: self.version_minor,
             axes: Default::default(),
             instances: Arc::default(),
-            metrics: Arc::new(kinds.iter().map(|k| MetricDef::new(k)).collect()),
-            stems: Arc::default(),
-            numbers: Arc::default(),
+            metrics: kinds.iter().map(|k| MetricDef::new(k)).collect(),
+            stems: Default::default(),
+            numbers: Default::default(),
             masters: Arc::new(masters),
             glyphs: GlyphTable::from_glyphs(glyphs),
             info: Default::default(),
@@ -223,6 +223,7 @@ impl Layer {
                 .into_iter()
                 .map(|s| match s {
                     Shape::Path(p) => glyphcraft_model::Shape::Path(glyphcraft_model::Path {
+                        id: Default::default(),
                         closed: p.closed,
                         nodes: p
                             .nodes
@@ -241,6 +242,7 @@ impl Layer {
                         extra: extra_of(p.extra),
                     }),
                     Shape::Component(c) => glyphcraft_model::Shape::Component(glyphcraft_model::Component {
+                        id: Default::default(),
                         glyph: c.glyph,
                         transform: Transform::Matrix(c.transform),
                         info: Default::default(),

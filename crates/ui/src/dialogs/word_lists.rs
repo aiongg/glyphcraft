@@ -57,7 +57,7 @@ craft::ui::words! {
         restore_tip: "glyphcraftWordLists.restoreTip" = "The list as it came with GlyphCraft";
         name: "glyphcraftWordLists.name" = "Name";
         words: "glyphcraftWordLists.words" = "Words, with spaces between them";
-        gone: "glyphcraftWordLists.gone" = "This list is not offered. Bring Back offers it again.";
+        gone: "glyphcraftWordLists.gone" = "List hidden";
         /// `{count}`: how many of the typed words were not taken.
         left_out: template "glyphcraftWordLists.leftOut" = "Words left out: {count}. A word has at most {longest} characters, a list at most {most} words.";
     }
@@ -204,7 +204,7 @@ pub(super) fn contents(ui: &mut Ui, model: &WordListsModel, sent: &mut Vec<Msg>)
         }
     }
     let field = TextField::new(words.words.clone(), Bind::given(list.words.join(" "))).lines(LINES).limit(MAX_TEXT);
-    let left_out_at = egui::Id::new(("words left out", list.id.as_str()));
+    let left_out_at = egui::Id::unique(("words left out", list.id.as_str()));
     if let Some(typed) = field.id_salt(("word list words", list.id.as_str())).sizing(Sizing::FillWidth).show(ui).events.committed() {
         let (typed, left_out) = read(typed);
         ui.ctx().data_mut(|data| data.insert_temp(left_out_at, left_out));

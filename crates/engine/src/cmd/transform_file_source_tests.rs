@@ -4,7 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use glyphcraft_model::{Anchor, Axis, Component, Font, Guide, Layer, Master, Path as Contour, PerAxis, Shape, guide_data};
+use glyphcraft_model::corner::CornerHint;
+use glyphcraft_model::{
+    Anchor, Axis, Background, Component, Font, Guide, Layer, Master, Node, NodeKind, Path as Contour, PerAxis, Shape, guide_data,
+};
 use serde_json::json;
 
 use crate::Session;
@@ -230,6 +233,55 @@ fn a_glyph_table_keeps_and_renames_the_listed_glyphs() {
     assert_eq!(renamed.width, 1000.0);
     // Its base is gone, so it is outlines, where the composite was: A at (30, 40) moved by 880.
     assert_eq!(nodes(renamed)[0], (30.0, 920.0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Shifting `A` rewrites the offset of `B`, which the table does not list.
+#[test]
+fn a_glyph_table_counts_only_changed_glyphs_that_it_writes() {
+    let dir = scratch("table-count");
+    let input = saved(&dir, &two_masters());
+    let table = json!([
+        {"source": ".notdef", "output": ".notdef", "x": 0, "y": 0},
+        {"source": "A", "output": "A", "x": 5, "y": 0}
+    ]);
+    let r = run(&input, &dir.join("out.glyphcraft"), json!({"glyphTable": table})).unwrap();
+    assert_eq!(r["glyphsChanged"], 1, "{r}");
+    // `B` alone does not move, and is written as outlines because `A` goes.
+    let table = json!([
+        {"source": ".notdef", "output": ".notdef", "x": 0, "y": 0},
+        {"source": "B", "output": "B", "x": 0, "y": 0}
+    ]);
+    let r = run(&input, &dir.join("decomposed.glyphcraft"), json!({"glyphTable": table})).unwrap();
+    assert_eq!(r["glyphsChanged"], 1, "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The table shifts nothing: the listed glyphs change because of the ones that go, each through another use of them.
+#[test]
+fn a_glyph_table_counts_every_glyph_that_loses_what_it_uses() {
+    let dir = scratch("table-uses");
+    let mut font = two_masters();
+    for name in ["_corner.one", "cornered", "keyed", "backed", "alone"] {
+        font.add_glyph(name, Vec::new(), 200.0).unwrap();
+    }
+    let corner = [(0.0, 50.0), (-50.0, 50.0), (-50.0, 0.0), (25.0, 0.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+    font.glyph_mut("_corner.one").unwrap().layers[0].shapes = vec![Shape::Path(Contour::new(false, corner.to_vec()))];
+    for name in ["cornered", "alone"] {
+        font.glyph_mut(name).unwrap().layers[0].shapes = vec![Shape::Path(Contour::rect(0.0, 0.0, 200.0, 700.0))];
+    }
+    font.glyph_mut("cornered").unwrap().layers[0].info.hints = vec![CornerHint::new("_corner.one", 0, 0).to_hint()];
+    font.glyph_mut("keyed").unwrap().info.metrics_keys.left = Some("=A".into());
+    let background = Background { shapes: vec![Shape::Component(Component::new("A", 30.0, 40.0))], ..Background::default() };
+    font.glyph_mut("backed").unwrap().layers[0].info.background = Some(background);
+    let input = saved(&dir, &font);
+    let same = |name: &str| json!({"source": name, "output": name, "x": 0, "y": 0});
+    let mut table = vec![same(".notdef")];
+    for (name, changed) in [("alone", 0), ("cornered", 1), ("keyed", 2), ("backed", 3)] {
+        table.push(same(name));
+        let r = run(&input, &dir.join(format!("{name}.glyphcraft")), json!({"glyphTable": table})).unwrap();
+        assert_eq!(r["glyphsChanged"], changed, "{name}: {r}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

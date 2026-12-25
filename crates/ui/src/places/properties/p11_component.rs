@@ -19,6 +19,8 @@ use super::Of;
 use super::hand::{Hand, batch, step};
 use crate::app::models::component_state::{ComponentState, component_state};
 use crate::app::models::components::{ComponentBox, component_box};
+use crate::app::tongue::Tongue;
+use crate::places::doors::{self, Part, Rows};
 use crate::places::kit::panel::{
     Button, Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Section, Turn, follow, one, pair, row, salted, switch_noted, what,
 };
@@ -38,9 +40,6 @@ craft::ui::words! {
         /// The title of those glyphs in the grid.
         users: template "glyphcraftComponentForm.users" = "Glyphs using {name}";
         edit_base: "glyphcraftComponentForm.editBase" = "Edit Base Glyph";
-        replace: "glyphcraftComponentForm.replace" = "Replace Base Glyph…";
-        /// The title of the list of glyphs that opens for it.
-        replace_title: "glyphcraftComponentForm.replaceTitle" = "Replace Base Glyph";
         decompose: "glyphcraftComponentForm.decompose" = "Decompose Component";
         flatten: "glyphcraftComponentForm.flatten" = "Flatten Component";
         lock: "glyphcraftComponentForm.lock" = "Lock Component";
@@ -100,7 +99,7 @@ impl Placing {
     fn of(hand: &Hand, part: &ComponentBox) -> Placing {
         let (mut all, mut none, mut some, mut free) = (false, false, false, false);
         for layer in reached(hand) {
-            let state = component_state(hand.font(), layer, &part.components);
+            let state = component_state(hand.font(), hand.doc.data.as_deref(), &hand.glyph, layer, &part.components);
             free |= !state.alignable.is_empty();
             match state.aligned.len() {
                 0 => none = true,
@@ -134,7 +133,7 @@ fn off_in<'a>(hand: &'a Hand, list: &[usize]) -> Vec<&'a str> {
             continue;
         }
         masters += 1;
-        let state = component_state(hand.font(), layer, list);
+        let state = component_state(hand.font(), hand.doc.data.as_deref(), &hand.glyph, layer, list);
         if state.aligned.len() < state.count {
             off.push(master.name.as_str());
         }
@@ -169,12 +168,24 @@ impl Parts {
         let layers = self.hand.drawings(|layer| are_components(layer, &self.part.components));
         let steps: Vec<Value> = layers
             .iter()
-            .map(|layer| (layer, which(component_state(self.hand.font(), layer, &self.part.components))))
+            .map(|layer| {
+                (layer, which(component_state(self.hand.font(), self.hand.doc.data.as_deref(), &self.hand.glyph, layer, &self.part.components)))
+            })
             .filter(|(_, list)| !list.is_empty())
             .map(|(layer, list)| step(id, self.hand.on(&layer.id, &json!({ "components": list }))))
             .collect();
         if !steps.is_empty() {
             cx.edit(batch(label, steps));
+        }
+    }
+
+    /// Opens the base glyph the components have in common, where the first of them stands.
+    fn open_base(&self, cx: &mut PlaceCx<'_>) {
+        if let Some(first) = self.part.components.first() {
+            cx.run(
+                "component.editBaseGlyph",
+                json!({ "in": self.hand.glyph, "layer": self.hand.layer_id, "side": self.hand.side.as_str(), "component": first }),
+            );
         }
     }
 
@@ -210,7 +221,7 @@ impl Parts {
         ];
         match (what(ui, kind, name, "", icons), base) {
             (Some("using"), Some(base)) => show_users(cx, base),
-            (Some("base"), Some(base)) => cx.run("component.editBaseGlyph", json!({ "glyph": base })),
+            (Some("base"), Some(_)) => self.open_base(cx),
             _ => {}
         }
     }
@@ -232,7 +243,7 @@ impl Parts {
 
     /// Those of the components that `which` takes on one of the drawings alignment reaches.
     fn among(&self, which: impl Fn(&Layer, ComponentState) -> Vec<usize>) -> Vec<usize> {
-        let state = |layer: &Layer| component_state(self.hand.font(), layer, &self.part.components);
+        let state = |layer: &Layer| component_state(self.hand.font(), self.hand.doc.data.as_deref(), &self.hand.glyph, layer, &self.part.components);
         let all: BTreeSet<usize> = reached(&self.hand).into_iter().flat_map(|layer| which(layer, state(layer))).collect();
         all.into_iter().collect()
     }
@@ -361,10 +372,11 @@ fn show_users(cx: &mut PlaceCx<'_>, base: &str) {
 }
 
 /// What the rows behind the three dots of the panel can do to the components that are selected.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(super) struct Menu {
     /// They have one base glyph.
     base: bool,
+    doors: Rows,
     unlocked: bool,
     locked: bool,
     lockable: bool,
@@ -373,12 +385,15 @@ pub(super) struct Menu {
 }
 
 impl Menu {
-    pub fn of(parts: &Parts) -> Menu {
+    pub fn of(parts: &Parts, cx: &mut PlaceCx<'_>) -> Menu {
+        let hand = &parts.hand;
+        let here = Part::at(hand.font(), &hand.glyph, &hand.layer_id, &parts.part.components, &[]);
         let (part, state) = (&parts.part, &parts.part.state);
         let changed = [(part.scale_x, 100.0), (part.scale_y, 100.0), (part.slant, 0.0), (part.rotation, 0.0)];
         let changed = changed.iter().any(|(now, plain)| now.is_none_or(|now| (now - plain).abs() > 1e-6));
         Menu {
             base: part.base.is_some(),
+            doors: Rows::on(cx.old_window(), hand.side, doors::Kind::Component, here),
             unlocked: !parts.unlocked().is_empty(),
             locked: state.count > 0 && state.locked.len() == state.count,
             lockable: !(state.locked.is_empty() && state.lockable.is_empty()),
@@ -387,11 +402,13 @@ impl Menu {
         }
     }
 
-    pub fn rows(self, ui: &Ui) -> Vec<MenuRow> {
+    pub fn rows(&self, ui: &Ui) -> Vec<MenuRow> {
         let words = Env::of(ui).words::<ComponentWords>();
+        let [add, replace] = self.doors.show(&Tongue::of(ui));
         vec![
             MenuRow::new("component.base", words.edit_base.as_str()).off(!self.base),
-            MenuRow::new("component.replace", words.replace.as_str()).off(!self.unlocked),
+            add,
+            replace,
             MenuRow::Line,
             MenuRow::new("component.lock", words.lock.as_str()).on(self.locked).off(!self.lockable),
             MenuRow::new("component.reset", words.reset.as_str()).off(!self.changed),
@@ -408,14 +425,11 @@ pub(super) fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
     let state = &parts.part.state;
     match id {
         "component.base" => {
-            if let Some(base) = &parts.part.base {
-                cx.run("component.editBaseGlyph", json!({ "glyph": base }));
+            if parts.part.base.is_some() {
+                parts.open_base(cx);
             }
         }
-        "component.replace" => {
-            let picker = json!({ "purpose": "baseGlyph", "title": words.replace_title.as_str(), "components": parts.unlocked() });
-            cx.run(crate::dialogs::glyph_picker::COMMAND, parts.hand.own(&picker));
-        }
+        doors::ADD | doors::REPLACE => cx.run(id, parts.hand.own(&json!({ "components": parts.part.components }))),
         "component.lock" if state.lockable.is_empty() => parts.each(cx, words.unlock.as_str(), "component.unlock", |state| state.locked),
         "component.lock" => parts.each(cx, words.lock.as_str(), "component.lock", |state| state.lockable),
         "component.reset" => cx.edit(parts.set(&[("scaleX", 100.0), ("scaleY", 100.0), ("slant", 0.0), ("rotation", 0.0)])),
@@ -438,7 +452,7 @@ pub struct Form {
 impl Form {
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
         let Some(parts) = Parts::of(of, cx) else { return };
-        self.menu = Menu::of(&parts);
+        self.menu = Menu::of(&parts, cx);
         let words = Env::of(ui).words::<ComponentWords>();
         let words: &ComponentWords = &words;
         parts.head(ui, cx, words, None);

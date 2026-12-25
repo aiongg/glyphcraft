@@ -104,7 +104,7 @@ fn family(tags: &[&str], places: &[(&str, &[f64])]) -> Session {
     let master = |(i, (name, at)): (usize, &(&str, &[f64]))| Master {
         id: format!("m{:02}", i + 1),
         name: (*name).into(),
-        location: at.to_vec(),
+        location: PerAxis::as_read(at.to_vec()),
         ..first.clone()
     };
     f.masters = Arc::new(places.iter().enumerate().map(master).collect());
@@ -382,7 +382,7 @@ fn font_instance_duplicate_names_each_copy_and_undoes_in_one_step() {
 fn font_instance_duplicate_renames_the_style_names_property_and_warns_of_shared_file_names() {
     let mut light = instance("");
     light.properties.set("styleNames", "Light", true);
-    light.properties.set("postscriptFontName", "TestSans-Light", false);
+    light.properties.set("postscriptFontName", "Chosen-Light", false);
     let mut s = font(vec![light]);
     let out = run(&mut s, "font.instance.duplicate", json!({"instances": [0]}));
     assert_eq!(out["names"], json!(["Light copy"]));

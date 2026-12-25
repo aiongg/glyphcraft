@@ -53,7 +53,7 @@ fn layer_text(font: &Font, layer: &Layer, width: f64, depth: usize, out: &mut St
                 if path.nodes.len() < 2 {
                     continue;
                 }
-                for (i, node) in path.nodes.iter().enumerate() {
+                for (i, node) in path.resolved().nodes.iter().enumerate() {
                     let kind = match node.kind {
                         NodeKind::OffCurve => "",
                         _ if i == 0 && !path.closed => "m",

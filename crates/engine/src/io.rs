@@ -24,6 +24,7 @@ use std::time::SystemTime;
 use glyphcraft_color::AssetStore;
 use glyphcraft_geom::parallel::{Failure, map};
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Family, FileStore, Font, Shape, SourceFormat};
 use serde_json::{Value, json};
 
@@ -1021,16 +1022,34 @@ pub(crate) fn keep_anchors(font: &mut Font, format: SaveFormat) -> bool {
     format != SaveFormat::Native && glyphcraft_compile::keep_passed_anchors(font, format.is_ufo())
 }
 
+/// Keeps what each master's lists of several parts say (the code pages, the selection bits, the name records) when a
+/// document of another format becomes a UFO or a designspace, where a master's list takes the place of the font's, or the
+/// other way round, where they add up ([`glyphcraft_model::master_lists`]). The caller then makes `font` one of `format`.
+/// Whether anything changed.
+pub(crate) fn keep_lists(font: &mut Font, format: SaveFormat) -> bool {
+    use glyphcraft_model::master_lists::{into_glyphs, into_ufo, mark_stated_whole};
+    match (glyphcraft_model::is_ufo_family(font.source.format), format) {
+        (false, SaveFormat::Ufo | SaveFormat::Ufoz | SaveFormat::Designspace) => {
+            let changed = into_ufo(font);
+            mark_stated_whole(Arc::make_mut(&mut font.extra));
+            changed
+        }
+        (true, SaveFormat::Glyphs | SaveFormat::GlyphsPackage) => into_glyphs(font),
+        _ => false,
+    }
+}
+
 /// `font` with its files where a save in `format` looks for them ([`place_files`]) and its
-/// advances and the anchors of its composites kept ([`keep_advances`], [`keep_anchors`]), and the
-/// losses of that; `None` when nothing changes.
+/// advances, the anchors of its composites and its masters' lists kept ([`keep_advances`],
+/// [`keep_anchors`], [`keep_lists`]), and the losses of that; `None` when nothing changes.
 fn placed(font: &Font, format: SaveFormat) -> Option<(Font, Vec<Value>)> {
     if format == SaveFormat::Native || font.source.format == format.source() {
         return None;
     }
     let mut font = font.clone();
     let anchors = keep_anchors(&mut font, format);
-    if !keep_advances(&mut font, format) && !anchors && font.files.is_empty() {
+    let lists = keep_lists(&mut font, format);
+    if !keep_advances(&mut font, format) && !anchors && !lists && font.files.is_empty() {
         return None;
     }
     let (losses, _) = place_files(&mut font, format, None);
@@ -1337,20 +1356,21 @@ enum Body {
 /// What is at `path` is replaced, for a designspace with the UFOs it names. Any other file or UFO
 /// where a designspace's UFO goes is refused before anything is written.
 pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
-    let prepared = prepare_save(font, path, format)?;
+    let prepared = prepare_save(font, &*crate::glyph_data::builtin()?, path, format)?;
     prepared.check(path, &Replace::Named(&[]))?;
     prepared.write(path)
 }
 
-/// Makes everything a save of `font` to `path` in `format` writes ([`save`]), and writes nothing.
-pub(crate) fn prepare_save(font: &Font, path: &Path, format: SaveFormat) -> Result<PreparedSave> {
+/// Makes everything a save of `font` to `path` in `format` writes ([`save`]), and writes nothing. `data` is the glyph data
+/// the font was opened with: a UFO leaves out the alignment that opening worked out with it.
+pub(crate) fn prepare_save(font: &Font, data: &GlyphData, path: &Path, format: SaveFormat) -> Result<PreparedSave> {
     let own = crate::linked::unlinked(font);
     let (moved, dropped) = placed(&own, format).unzip();
     let font: &Font = moved.as_ref().unwrap_or(&own);
     let files_from = if format == SaveFormat::Designspace { FilesFrom::Designspace } else { FilesFrom::Single };
     let converted = if format.is_ufo() { ufo_images_as_png(font, files_from) } else { None };
     let font: &Font = converted.as_ref().unwrap_or(font);
-    let stated = if format.is_ufo() { crate::stated_placement::as_stated(font) } else { None };
+    let stated = if format.is_ufo() { crate::stated_placement::as_stated(font, data) } else { None };
     let font: &Font = stated.as_ref().unwrap_or(font);
     let mut losses = loss_report(font, format);
     losses.extend(dropped.unwrap_or_default());
@@ -1700,10 +1720,11 @@ fn ufo_strike_losses(font: &Font) -> Option<Value> {
 /// Writes each of `masters` as its own UFO 3 into the folder `destination`. With `images`, the
 /// image files the master's layers name outside a UFO go into its `images/` folder
 /// ([`crate::image_carry::into_ufo`]).
-pub fn export_ufos(font: &Font, masters: &[String], destination: &Path, images: Option<ImageFiles<'_>>) -> Result<Exported> {
-    let mut font = crate::stated_placement::as_stated(font).unwrap_or_else(|| font.clone());
+pub fn export_ufos(font: &Font, data: &GlyphData, masters: &[String], destination: &Path, images: Option<ImageFiles<'_>>) -> Result<Exported> {
+    let mut font = crate::stated_placement::as_stated(font, data).unwrap_or_else(|| font.clone());
     font.source.ufo_version = Some(3);
     keep_anchors(&mut font, SaveFormat::Ufo);
+    keep_lists(&mut font, SaveFormat::Ufo);
     if let Some(converted) = ufo_images_as_png(&font, FilesFrom::PerMaster) {
         font = converted;
     }

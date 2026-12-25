@@ -19,7 +19,8 @@ use glyphcraft_components::align::{AlignMode, aligned_components};
 use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::places::Places;
-use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, LayerSide, Master, Shape, SourceFormat, axes};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, Master, Shape, SourceFormat};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, members};
 
 use crate::cmd::merged_layers::leave_out_crowded;
@@ -273,7 +274,7 @@ impl<'f> Matched<'f> {
 
     /// In what the letter `a` differs from `b` of the other font by itself, and at which drawings. `black` counts down
     /// the letters whose black is compared closely.
-    pub fn what(&self, a: &Arc<Glyph>, b: &Arc<Glyph>, black: &mut usize) -> (What, Vec<String>) {
+    pub fn what(&self, data: &GlyphData, a: &Arc<Glyph>, b: &Arc<Glyph>, black: &mut usize) -> (What, Vec<String>) {
         let mut all = What { codes: a.name != b.name || !same_codes(&a.unicodes, &b.unicodes), ..What::default() };
         let mut at = Vec::new();
         if Arc::ptr_eq(a, b) {
@@ -296,7 +297,7 @@ impl<'f> Matched<'f> {
                         space: off.0.abs() > self.near || (x.width - y.width).abs() > self.near,
                         ..What::default()
                     };
-                    if (what.drawn || what.moved || what.space) && self.rounded(x, y) {
+                    if (what.drawn || what.moved || what.space) && self.rounded(data, (a, x), (b, y)) {
                         (what, off) = (What::default(), (0.0, 0.0));
                     }
                     What { anchors: !self.loose && anchors_differ(x, y, off), ..what }
@@ -312,18 +313,28 @@ impl<'f> Matched<'f> {
         (all, at)
     }
 
-    /// Whether the layers `x` here and `y` there differ by no more than rounding, where automatic alignment places
-    /// everything on both. A file states whole units and alignment works them out: taking `y` would give `x` again.
-    fn rounded(&self, x: &Layer, y: &Layer) -> bool {
-        let follows = |font: &Font, layer: &Layer| {
-            let aligned = aligned_components(font, layer);
-            !layer.shapes.is_empty() && aligned.len() == layer.shapes.len() && aligned.iter().all(|(_, mode)| *mode != AlignMode::Horizontal)
+    /// Whether the layers `x` here and `y` there, each with its glyph, differ by no more than rounding, where automatic
+    /// alignment places everything on both. A file states whole units and alignment works them out: taking `y` would give
+    /// `x` again. A height that is the designer's has to be the same on both.
+    fn rounded(&self, data: &GlyphData, (a, x): (&Glyph, &Layer), (b, y): (&Glyph, &Layer)) -> bool {
+        let follows = |font: &Font, glyph: &Glyph, layer: &Layer| {
+            let aligned = aligned_components(font, data, glyph, layer);
+            let height = |i: &usize| match layer.shapes.get(*i) {
+                Some(Shape::Component(c)) => {
+                    let [.., y] = c.affine().as_coeffs();
+                    y
+                }
+                _ => 0.0,
+            };
+            let free: Vec<f64> = aligned.iter().filter(|(_, mode)| *mode == AlignMode::Horizontal).map(|(i, _)| height(i)).collect();
+            (!layer.shapes.is_empty() && aligned.len() == layer.shapes.len()).then_some(free)
         };
         let by = ROUNDING - EXACT;
         (x.width - y.width).abs() <= by
             && shift(&x.shapes, &y.shapes, &self.renamed, by).is_some_and(|(dx, dy)| dx.abs() <= by && dy.abs() <= by)
-            && follows(self.now, x)
-            && follows(self.then, y)
+            && follows(self.now, a, x)
+                .zip(follows(self.then, b, y))
+                .is_some_and(|(here, there)| here.len() == there.len() && here.iter().zip(&there).all(|(p, q)| (p - q).abs() <= self.near))
     }
 }
 
@@ -417,7 +428,7 @@ impl Matched<'_> {
     /// What comes along when the letters the other font calls `chosen` are taken, `with_parts` or without those they are
     /// made of, at the drawing `only` of the font or at all of them. `kin` says that both are the same font at different
     /// times: then the layers beside the drawings come too. A name the other font lacks is passed over.
-    pub fn plan<'n>(&self, chosen: impl IntoIterator<Item = &'n str>, with_parts: bool, only: Option<&str>, kin: bool) -> Plan {
+    pub fn plan<'n>(&self, data: &GlyphData, chosen: impl IntoIterator<Item = &'n str>, with_parts: bool, only: Option<&str>, kin: bool) -> Plan {
         let mut out = Plan::default();
         let mut black = BLACK;
         // Whether a letter that is taken gets the layers beside its drawings too, as `take` does it.
@@ -435,7 +446,7 @@ impl Matched<'_> {
                     out.locked.push(here.name.clone());
                     continue;
                 }
-                if self.what(here, old, &mut black).0.matters() {
+                if self.what(data, here, old, &mut black).0.matters() {
                     changed.insert(&here.name);
                 }
             }
@@ -454,7 +465,7 @@ impl Matched<'_> {
                     out.along.push(old.name.clone());
                     continue;
                 };
-                let differs = self.what(here, old, &mut black).0.matters();
+                let differs = self.what(data, here, old, &mut black).0.matters();
                 names.push((old.name.as_str(), differs && !here.info.locked && layered(false)));
                 if !differs {
                     continue;
@@ -469,7 +480,7 @@ impl Matched<'_> {
         }
         if !changed.is_empty() {
             out.follow = followers(self.now, &changed);
-            out.held = self.held(&out, only, &mut black);
+            out.held = self.held(data, &out, only, &mut black);
             let held: HashSet<&str> = out.held.iter().map(|there| self.name_here(there)).collect();
             out.follow.retain(|name| !held.contains(name.as_str()));
         }
@@ -477,7 +488,7 @@ impl Matched<'_> {
     }
 
     /// [`Plan::held`] of a plan with its letters and those that follow, at the drawing `only` or at all of them.
-    fn held(&self, plan: &Plan, only: Option<&str>, black: &mut usize) -> Vec<String> {
+    fn held(&self, data: &GlyphData, plan: &Plan, only: Option<&str>, black: &mut usize) -> Vec<String> {
         // A compiled font says nothing of alignment.
         if self.loose || plan.follow.is_empty() {
             return Vec::new();
@@ -485,10 +496,10 @@ impl Matched<'_> {
         let follow: HashSet<&str> = plan.follow.iter().map(String::as_str).collect();
         // Those hold what they need by themselves.
         let taken: HashSet<&str> = plan.letters.iter().map(String::as_str).collect();
-        let mut copies = Copies::new(self.then, self.now);
+        let mut copies = Copies::new(self.then, self.now, data);
         let mut out = Vec::new();
         for (here, old) in self.both.iter().filter(|(here, old)| follow.contains(here.name.as_str()) && !taken.contains(old.name.as_str())) {
-            let what = self.what(here, old, black).0;
+            let what = self.what(data, here, old, black).0;
             if here.info.locked || what.drawn || what.moved || what.space {
                 continue;
             }
@@ -515,12 +526,12 @@ impl Matched<'_> {
     /// Takes the letters of `plan` over into `font`, the font [`Matched::now`] on its way to change, whose numbers the axes of
     /// [`Matched::then`] have: at the drawing `only`
     /// of it, or at all of them. `kin` says that both are the same font at different times, so that everything else a
-    /// letter holds comes back with it. Returns the layers whose hints came with them, and the letters with a layer that
+    /// letter holds comes back with it. Returns the layers that came whole, with their hints and guides, and the letters with a layer that
     /// comes back where another source of the letter stands by now: that layer is left out of interpolation.
-    pub(crate) fn take(&self, font: &mut Font, plan: &Plan, only: Option<&str>, kin: bool) -> (Renumbered, Vec<String>) {
+    pub(crate) fn take(&self, font: &mut Font, data: &GlyphData, plan: &Plan, only: Option<&str>, kin: bool) -> (Renumbered, Vec<String>) {
         let keyed = image_carry::keyed(self.then);
         let from = keyed.as_ref().unwrap_or(self.then);
-        let copies = Copies::new(self.then, self.now);
+        let copies = Copies::new(self.then, self.now, data);
         let mut taking = Taking { matched: self, from, kin, copies, places: Places::of(font), done: Renumbered::default(), left_out: Vec::new() };
         let mut codes: HashSet<u32> = font.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
         // Parts first: a letter that is added needs what it is made of.
@@ -602,6 +613,10 @@ impl Taking<'_, '_> {
         let mut out = layer.clone();
         // This goes by the names there.
         self.copies.place(&old.name, [layer], &mut out);
+        if out.id != id {
+            // The numbers of its nodes are those of another layer.
+            out.forget_ids();
+        }
         (out.id, out.master) = (id.to_string(), master.to_string());
         out.shapes.iter_mut().for_each(|s| self.rename(s));
         if out.info.background.is_some()
@@ -628,17 +643,11 @@ impl Taking<'_, '_> {
         }
     }
 
-    fn note(&mut self, glyph: &str, layer: &str) {
-        for side in [LayerSide::Foreground, LayerSide::Background] {
-            self.done.insert(glyph, layer, side);
-        }
-    }
-
     /// Puts the drawing `there` of `old` in the place of the drawing `here` of `glyph`.
     fn put(&mut self, glyph: &mut Glyph, old: &Glyph, here: &str, there: &str) {
         let Some(layer) = old.layer(there) else { return };
         let layer = self.layer(old, layer, here, here);
-        self.note(&glyph.name, here);
+        self.done.put_back(&glyph.name, here);
         match glyph.layer_mut(here) {
             Some(mine) => *mine = layer,
             None => glyph.layers.push(layer),
@@ -651,7 +660,7 @@ impl Taking<'_, '_> {
         for layer in old.layers.iter().filter(|l| !l.is_master_layer()) {
             let Some(master) = self.master_here(&layer.master).map(str::to_string) else { continue };
             let layer = self.layer(old, layer, &layer.id, &master);
-            self.note(&glyph.name, &layer.id);
+            self.done.put_back(&glyph.name, &layer.id);
             glyph.layers.push(layer);
         }
         // The layers under the other masters were there before.

@@ -29,14 +29,14 @@ const MAX_NAME: usize = 255;
 craft::ui::words! {
     pub struct NewWords {
         title: "glyphcraftNewGlyph.title" = "New Glyph";
-        field: "glyphcraftNewGlyph.field" = "Name, character or code";
+        field: "glyphcraftNewGlyph.field" = "Name, character or Unicode";
         add: "glyphcraftNewGlyph.add" = "Add Glyph";
         edit: "glyphcraftNewGlyph.edit" = "Edit Glyph";
         cancel: "glyphcraftNewGlyph.cancel" = "Cancel";
-        digit: "glyphcraftNewGlyph.digit" = "Name can't begin with a digit";
-        sign: template "glyphcraftNewGlyph.sign" = "Name can't contain “{sign}”";
-        long: "glyphcraftNewGlyph.long" = "Name is too long";
-        no_code: "glyphcraftNewGlyph.noCode" = "No character has this code";
+        digit: "glyphcraftNewGlyph.digit" = "Name can’t begin with a digit";
+        sign: template "glyphcraftNewGlyph.sign" = "Name can’t contain “{sign}”";
+        long: "glyphcraftNewGlyph.long" = "Name too long";
+        no_code: "glyphcraftNewGlyph.noCode" = "Unknown Unicode value";
     }
 }
 

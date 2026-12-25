@@ -540,7 +540,7 @@ impl<'a> Writer<'a> {
             ColorRef::Foreground { alpha } => Ok(("currentColor".to_string(), alpha_of(alpha)?)),
             ColorRef::Rgba(c) => {
                 if !c.iter().all(|v| v.is_finite()) {
-                    return Err(self.bad("a colour component is not a number"));
+                    return Err(self.bad("a color component is not a number"));
                 }
                 let [r, g, b, a] = c.map(|v| v.clamp(0.0, 1.0));
                 let byte = |v: f64| (v * 255.0).round() as u8;

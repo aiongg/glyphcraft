@@ -33,13 +33,13 @@ use std::sync::Arc;
 use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target};
 use glyphcraft_interp::GlyphSources;
 use glyphcraft_interp::designspace::{Designspace, Location};
-use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer};
+use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer, source_weights};
 use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS, AxisLocationEntry, VIRTUAL_MASTER};
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::axes::{self, Mapping};
 use glyphcraft_model::plist::{Num, Str, Value as PValue};
 use glyphcraft_model::{
-    Axis, AxisId, AxisRule, Family, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master,
+    Axes, Axis, AxisId, AxisRule, Defs, Family, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master,
     MasterKerning, MetricDef, NumberDef, Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys, guide_data,
 };
 use serde_json::{Map, Value, json};
@@ -541,6 +541,8 @@ fn replace_with_instance(s: &mut Session, v: &Value) -> Result<Value> {
                 out.anchors = new.anchors;
                 out.info.vert_width = new.info.vert_width;
                 out.info.vert_origin = new.info.vert_origin;
+                let weights = source_weights(font, &sources, &location, &options).unwrap_or_default();
+                glyphcraft_interp::marks::put_back(&mut out, &super::special_layers::with_a_part(glyph, &weights));
                 replaced.push((name.clone(), out));
             }
             Err(e) => skip(e.to_string()),
@@ -886,7 +888,12 @@ fn merge_fonts_to_masters(s: &mut Session, v: &Value) -> Result<Value> {
         let label = crate::doc_ref::spoken(s, r);
         if unfiled > 0 {
             warnings.push(format!(
-                "`{label}`: {unfiled} image files are in a compressed or unsaved UFO, so its images of them name no file here; save that font as a .ufo folder or a .designspace first"
+                "`{label}`: {unfiled} {files} no file here; save that font as a .ufo folder or a .designspace first",
+                files = glyphcraft_model::noun(
+                    unfiled,
+                    "image file is in a compressed or unsaved UFO, so its images of it name",
+                    "image files are in a compressed or unsaved UFO, so its images of them name"
+                )
             ));
         }
         fonts.push((label, font));
@@ -982,10 +989,10 @@ fn merged_defs<T: Clone>(sources: &[MergeSource<'_>], defs: impl Fn(&Font) -> &[
     out
 }
 
-/// A master's values re-ordered for the merged definitions: a definition its font lacks has the
-/// default value.
-fn values_for<T, V: Copy + Default>(merged: &[T], own: &[T], values: &[V], same: impl Fn(&T, &T) -> bool) -> Vec<V> {
-    merged.iter().map(|d| own.iter().position(|x| same(x, d)).and_then(|i| values.get(i).copied()).unwrap_or_default()).collect()
+/// A master's values in the order of the merged definitions, `value` giving the one for a definition of its own font: a definition its
+/// font lacks has the default value.
+fn values_for<T, V: Copy + Default>(merged: &[T], own: &[T], value: impl Fn(&T) -> Option<V>, same: impl Fn(&T, &T) -> bool) -> Vec<V> {
+    merged.iter().map(|d| own.iter().find(|x| same(x, d)).and_then(&value).unwrap_or_default()).collect()
 }
 
 /// A layer id of the 8-4-4-4-12 hex form, new in `glyph`. It depends only on `seed`, so a replay
@@ -1044,7 +1051,13 @@ fn merge_sources(fonts: &[(String, Arc<Font>)]) -> std::result::Result<(&Font, V
     for (label, font) in fonts {
         let master = match font.masters.as_slice() {
             [m] => m,
-            list => return Err(format!("`{label}` has {} masters: each font to merge needs exactly one", list.len())),
+            list => {
+                return Err(format!(
+                    "`{label}` has {} {masters}: each font to merge needs exactly one",
+                    list.len(),
+                    masters = glyphcraft_model::noun(list.len(), "master", "masters")
+                ));
+            }
         };
         if font.units_per_em != base.units_per_em {
             return Err(format!("`{label}` has {} units per em and the first font {}", font.units_per_em, base.units_per_em));
@@ -1090,14 +1103,21 @@ fn merge_by_style(base: &Font, sources: Vec<MergeSource<'_>>) -> std::result::Re
         let own = super::merged_layers::fit(s.font, &axes, &location(s));
         if own.set_aside > 0 {
             notes.push(format!(
-                "`{label}`: {} intermediate and alternate layers are on an axis the merged font does not have, or has at another place for this font; they are backup layers now",
-                own.set_aside
+                "`{label}`: {} {layers} on an axis the merged font does not have, or has at another place for this font; {layers_word}",
+                own.set_aside,
+                layers = glyphcraft_model::noun(own.set_aside, "intermediate or alternate layer is", "intermediate and alternate layers are"),
+                layers_word = glyphcraft_model::noun(own.set_aside, "it is a backup layer now", "they are backup layers now")
             ));
         }
         if own.moved_components > 0 {
             notes.push(format!(
-                "`{label}`: components of {} layers were drawn at a location on such an axis; they are drawn at the master now",
-                own.moved_components
+                "`{label}`: components of {} {layers} drawn at the master now",
+                own.moved_components,
+                layers = glyphcraft_model::noun(
+                    own.moved_components,
+                    "layer were drawn at a location on such an axis; they are",
+                    "layers were drawn at a location on such an axis; they are"
+                )
             ));
         }
         if glyphcraft_interp::doc_rules::document_rules(s.font).is_some() {
@@ -1124,7 +1144,12 @@ fn merge_by_style(base: &Font, sources: Vec<MergeSource<'_>>) -> std::result::Re
     }
     if crowded > 0 {
         notes.push(format!(
-            "{crowded} intermediate layers stand where a master or an intermediate layer of another font does; they are backup layers now"
+            "{crowded} {layers}",
+            layers = glyphcraft_model::noun(
+                crowded,
+                "intermediate layer stands where a master or an intermediate layer of another font does; it is a backup layer now",
+                "intermediate layers stand where a master or an intermediate layer of another font does; they are backup layers now"
+            )
         ));
     }
     leave_designspaces(&mut out);
@@ -1193,9 +1218,9 @@ fn assemble(
     names: Option<&[String]>,
 ) -> std::result::Result<(Font, Vec<String>), String> {
     let axes = Axes::from(axes);
-    let metrics = merged_defs(sources, |f| f.metrics.as_slice(), same_metric);
-    let stems = merged_defs(sources, |f| f.stems.as_slice(), same_stem);
-    let numbers = merged_defs(sources, |f| f.numbers.as_slice(), same_number);
+    let metrics = Defs::from(merged_defs(sources, |f| &*f.metrics, same_metric));
+    let stems = Defs::from(merged_defs(sources, |f| &*f.stems, same_stem));
+    let numbers = Defs::from(merged_defs(sources, |f| &*f.numbers, same_number));
     if metrics.len() > MAX_METRIC_DEFS {
         return Err(format!("the fonts define {} metrics together; a font has at most {MAX_METRIC_DEFS}", metrics.len()));
     }
@@ -1228,10 +1253,10 @@ fn assemble(
             m.name = id.clone();
         }
         m.location = axes.at(location(src));
-        m.metric_values = values_for(metrics.as_slice(), src.font.metrics.as_slice(), src.master.metric_values.as_slice(), same_metric);
+        m.metric_values = metrics.at(values_for(&metrics, &src.font.metrics, |d| src.master.metric_values.on(d.id).copied(), same_metric));
         guide_data::renumber_lines(&mut m, |i| src.font.metrics.get(i).and_then(|d| metrics.iter().position(|o| same_metric(o, d))));
-        m.stem_values = values_for(stems.as_slice(), src.font.stems.as_slice(), src.master.stem_values.as_slice(), same_stem);
-        m.number_values = values_for(numbers.as_slice(), src.font.numbers.as_slice(), src.master.number_values.as_slice(), same_number);
+        m.stem_values = stems.at(values_for(&stems, &src.font.stems, |d| src.master.stem_values.on(d.id).copied(), same_stem));
+        m.number_values = numbers.at(values_for(&numbers, &src.font.numbers, |d| src.master.number_values.on(d.id).copied(), same_number));
         // The master belongs to the new document, not to the file it came from.
         crate::linked::unmark(&mut m.user_data);
         masters.push(m);
@@ -1339,9 +1364,9 @@ fn assemble(
     // A font with several masters that no single input file describes.
     out.source = Source::default();
     out.axes = axes;
-    out.metrics = Arc::new(metrics);
-    out.stems = Arc::new(stems);
-    out.numbers = Arc::new(numbers);
+    out.metrics = metrics;
+    out.stems = stems;
+    out.numbers = numbers;
     out.masters = Arc::new(masters);
     out.instances = Arc::new(instances);
     // Each instance carries its own class; a font-wide one would give every instance the first font's.

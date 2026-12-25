@@ -234,7 +234,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     check_lists(&p, &t, false, "takes no target lists: it adds an annotation to the layer")?;
     let layer = t.layer_id(s.font()?)?;
     t.layer = Some(layer.clone());
-    let mut note = Annotation { kind: kind.stored().into(), x, y, angle: 0.0, text: None, width: 0.0, extra: Extra::new() };
+    let mut note = Annotation { id: Default::default(), kind: kind.stored().into(), x, y, angle: 0.0, text: None, width: 0.0, extra: Extra::new() };
     match kind {
         Kind::Text => note.width = DEFAULT_TEXT_WIDTH,
         Kind::Arrow => note.angle = DEFAULT_ARROW_ANGLE,

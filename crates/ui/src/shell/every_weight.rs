@@ -45,7 +45,7 @@ const LOCKED_PART: &str = "the component is locked";
 craft::ui::words! {
     /// What a dialog says that the switch does not reach.
     pub struct EveryWeightWords {
-        alone: "glyphcraftEveryWeight.alone" = "Changes this weight only";
+        alone: "glyphcraftEveryWeight.alone" = "Changes this master only";
         /// The weights that did not take a change, each with the reason.
         left_out: template "glyphcraftEveryWeight.leftOut" = "Not changed: {list}";
     }
@@ -119,6 +119,7 @@ const REPEATED: &[&str] = &[
     "path.tidyUpPaths",
     "path.toggleNodeType",
     "path.toggleNodeTypeKeepingOutline",
+    "path.toggleSuperSmooth",
     "smartComponent.setValue",
     "transform.booleanExclude",
     "transform.booleanIntersect",
@@ -511,6 +512,7 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
 /// already, horizontally only perhaps, stays as it is. A locked one that is off is not taken, and its weight is named.
 fn still_off(app: &GlyphCraftApp, steps: Vec<Step>, left_out: &mut Vec<LeftOut>) -> Vec<Step> {
     let Some(font) = app.session.interaction_start().or_else(|| app.session.font().ok()) else { return steps };
+    let data = app.session.glyph_data().ok();
     let off = |(id, mut params): Step| {
         let glyph = font.glyph(params.get("glyph")?.as_str()?)?;
         let on = params.get("layer")?.as_str()?;
@@ -519,7 +521,7 @@ fn still_off(app: &GlyphCraftApp, steps: Vec<Step>, left_out: &mut Vec<LeftOut>)
             Some(list) => list.iter().filter_map(|i| usize::try_from(i.as_u64()?).ok()).collect(),
             None => (0..layer.shapes.len()).collect(),
         };
-        let state = component_state(font, layer, &listed);
+        let state = component_state(font, data.as_deref(), &glyph.name, layer, &listed);
         if state.locked.iter().any(|i| !state.aligned.contains(i)) {
             let left = (layer_title(font, layer), LOCKED_PART.to_string());
             if !left_out.contains(&left) {

@@ -54,11 +54,12 @@ pub(super) fn fresh(old: &[Value], new: &[Value], by_glyph: bool) -> Vec<Fresh> 
         let was: HashSet<String> = was.into_iter().collect();
         now.iter().any(|g| !was.contains(g))
     };
+    let identity = |item: &str| glyphcraft_io_ufo::ufo::loss_line_identity(item).to_string();
     let mut out = Vec::new();
     for entry in new {
         let was = old.iter().find(|b| key(b) == key(entry));
-        let had: HashSet<String> = was.map(items).unwrap_or_default().into_iter().collect();
-        let added: Vec<String> = items(entry).into_iter().filter(|i| !had.contains(i)).collect();
+        let had: HashSet<String> = was.map(items).unwrap_or_default().iter().map(|i| identity(i)).collect();
+        let added: Vec<String> = items(entry).into_iter().filter(|i| !had.contains(&identity(i))).collect();
         let grew = entries(entry).saturating_sub(was.map(entries).unwrap_or(0));
         if !added.is_empty() || grew > 0 || (by_glyph && was.is_some_and(|was| elsewhere(was, entry))) {
             out.push(Fresh { entry: entry.clone(), added, grew });

@@ -436,7 +436,7 @@ options = [
   "--subroutinize / --no-subroutinize, --max-subrs N: force CFF subroutines on or off and cap their number in one index (0 means the format limit, 65535; default 65533)",
   "--optimize-widths / --no-optimize-widths: choose defaultWidthX and nominalWidthX so the widths take the fewest bytes, or keep the values the source gives (default)",
   "--cid-keyed[=R-O-S]: build each static CFF font of a source without a character collection CID-keyed, CID n for glyph n, with one Font DICT holding the font's hinting values (Adobe-Identity-0 unless a collection is given); a source with a Registry-Ordering-Supplement and a glyph-to-CID map keeps its own collection",
-  "--keep-outline-table: with a compiled OTF source opened with its CFF or CFF2 table, embed that table unchanged while the glyph order is unchanged",
+  "--keep-outline-table: with a compiled OTF source opened with its CFF or CFF2 table, embed that table unchanged while the glyph order, outlines and advances are unchanged",
   "--optimize-gvar / --no-optimize-gvar: omit deltas that interpolation of untouched points reproduces (default on)",
   "--colr-layer-reuse / --no-colr-layer-reuse: accepted and changes nothing: no variable COLR table is built",
   "--exclude-table TAG: leave this table out of each static or variable font; repeatable and comma-separated; head, maxp, hhea, hmtx, glyf, loca, CFF and CFF2 are refused, and so are the tables a variable font cannot be read without with a variable format; not with an interpolatable format or --collection",
@@ -2645,7 +2645,7 @@ status = "docs"
 notes = "interpolateBinaryLayout (M12.22e) is read at the top level of the parameters, as font.instantiate reads it, not inside the features group: true or the folder of the compiled masters. Each instance's compiled font gets the GPOS interpolated from those masters and the default master's GDEF and GSUB (shared with font.instantiate); every layout is interpolated before the first font is compiled, and the files are staged with the rest of the build, so a failing run writes nothing. A .glyphs source without a family name names its files after Unnamed font, as glyphsLib does. M2.8 reads formats, instances (a list of names, or one regular expression), variableFonts (a regular expression or a list of setting names), familyName, optimizeDeltas, outputLayout (flat or by-format, fontmake's folders) and nameBy (filename or postscript-name) at the top level; the grouped parameters arrive with M2.12 and M2.13. Variable results join the fonts list with source variable, their format and fileName. With only variable formats the static-only parameters (instances, mastersAsInstances, cbdt, subset, stubDsig, passThroughTables) are refused, and a variable format does not go with collection, interpolateBinaryLayout or a project compile. M2.12 builds the features group: file (replacement feature code, read with the checks of the project compile's feature file: inside the automation read root, at most 16 MiB, UTF-8), includeDir, mtiSource (FontDame sources through the M12.13 reader), writers (\"none\", or kern, mark, curs, gdef or class names with an optional mode, and \"...\" for the source's writers), generateGdef, debugFile (written after the fonts; a failure to write it is a warning), stubGsub and namesOverride (true only); variable: false and expandToInstances: true are refused with the reason; debugLookups and kernClass0 are not read yet and are refused as unsupported. The group's paths are checked against the automation roots by the command, since only top-level parameters are declared. file and mtiSource do not go with a project compile, which reads featureFile. nameBy postscript-name names a variable font's file by its name ID 6 too, by the rule of the static fonts. A variable font without a PostScript name of its own (variablePostscriptFontName, or the setting's PostScript Font Name) has the one of a static font at its origin; it then keeps its file name (Variable Font File Name, fileName or the default ending in VF) unless it is the only font of its folder. It also keeps it when another variable font of the run has its PostScript name, as PostScript or file name, or a static font beside it has a file of that name, in either case. So no variable font takes a PostScript name that is another font's file name. Folders of the export entries are not told apart in this. Fonts that have one file name for another reason (two variable fonts with one file name, a kept file name that is a static font's PostScript name, two static fonts with one PostScript name) are written as without nameBy: the later one stays, with a warning."
 guesses = [
   "--cmap-v reads the vertical Unicode CMap as a Unicode CMap of the font's collection and adds the code points it gives a glyph's CID that no glyph has from --cid-cmap; the reference's use of the vertical CMap is not documented beyond its path.",
-  "--keep-outline-table keeps the CFF or CFF2 table of a compiled source only while the built glyph order equals the opened one; otherwise the built table stays, with a warning. The other tables are built from the model.",
+  "--keep-outline-table keeps the CFF or CFF2 table of a compiled source only while the built glyph order, the outlines and the advances equal the opened ones; otherwise the built table stays, with a warning. The other tables are built from the model.",
   "--lookup-final-names without --apply-goadb takes a glyph's code points from the final name (as the third column or a uniXXXX/uXXXXX name reads) instead of the source name.",
   "--show-final-names names glyphs by their final name in the project compile's warnings and errors; messages from other stages keep the names those stages use.",
   "Several masters with an axis and no formats build a variable TTF, as fontc does; fontmake builds static masters there. A static-only parameter, a project compile or a .otf destination file keeps the static default.",
@@ -3332,7 +3332,7 @@ notes = "The engine side of `features convert`; see that row for the conversion.
 
 [[command]]
 id = "layout.normalize"
-label = "Normalise Layout Rules"
+label = "Normalize Layout Rules"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -3931,7 +3931,7 @@ guesses = ["Every difference is selected at first."]
 
 [[command]]
 id = "font.proofStyles"
-label = "List Proof Styles"
+label = "List Masters and Instances for Proofs"
 menu = []
 shortcut = ""
 kind = "engine"

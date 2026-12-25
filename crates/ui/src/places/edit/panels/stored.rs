@@ -42,7 +42,7 @@ pub struct Stored {
 impl Stored {
     pub fn read(&mut self, canvas: &Canvas, cx: &mut PlaceCx<'_>) {
         let doc = Rc::clone(&cx.view.doc);
-        let glyph = canvas.held().and_then(|(_, letter)| doc.font.glyph(&letter.name));
+        let glyph = canvas.edited_name().and_then(|name| doc.font.glyph(name));
         let app = cx.old_window();
         let selection = &app.tools.selection;
         self.any = glyph.is_some() && !(selection.points.is_empty() && selection.shapes.is_empty() && selection.anchors.is_empty());

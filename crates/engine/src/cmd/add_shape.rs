@@ -4,8 +4,8 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use glyphcraft_hinting::{RemapReport, Renumbered};
-use glyphcraft_model::{Glyph, Hint, LayerSide, Shape};
+use glyphcraft_hinting::RemapReport;
+use glyphcraft_model::{Glyph, Hint, Shape};
 use serde_json::{Value, json};
 
 use super::common::grid;
@@ -187,25 +187,22 @@ fn add_within(s: &mut Session, v: &Value, limit: usize) -> Result<Value> {
     }
     let changed: Vec<String> = changes.iter().map(|c| c.glyph.clone()).collect();
     if !changes.is_empty() {
-        let renumbered = s.edit("Add Shape", |font| {
-            let mut out = Renumbered::default();
+        s.edit_told("Add Shape", |font, told| {
             for change in changes {
                 let mut glyph = font.glyph_mut(&change.glyph)?;
+                let mut report = Some(change.report);
                 for new in change.layers {
                     let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == new.id) else { continue };
                     if let Some(shapes) = new.shapes {
-                        out.insert(&change.glyph, &new.id, LayerSide::Foreground);
+                        // The report is one for all layers.
+                        told.hints_kept(&change.glyph, &new.id, report.take().unwrap_or_default());
                         layer.shapes = shapes;
                     }
                     layer.info.hints = new.hints;
                 }
-                out.report.removed.extend(change.report.removed);
-                out.report.unlinked += change.report.unlinked;
-                out.report.moved += change.report.moved;
             }
-            Ok(out)
+            Ok(())
         })?;
-        s.hints_renumbered(renumbered);
     }
     Ok(json!({"glyphs": changed, "places": total.places, "replaced": total.replaced, "skipped": skipped}))
 }

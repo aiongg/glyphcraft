@@ -412,8 +412,9 @@ impl Difference {
             Difference::NoPath => format!("{here}: shape {shape} is a path, and {there} has no path in its place"),
             Difference::Segments { node } => format!("{here}: shape {shape} has other segments than on {there} from node {} on", node + 1),
             Difference::Closed => format!("{here}: shape {shape} is open on one layer and closed on the other, {there}"),
-            Difference::Nodes { here: 1, there: b } => format!("{here}: shape {shape} has 1 node against {b} on {there}"),
-            Difference::Nodes { here: a, there: b } => format!("{here}: shape {shape} has {a} nodes against {b} on {there}"),
+            Difference::Nodes { here: a, there: b } => {
+                format!("{here}: shape {shape} has {a} {nodes} against {b} on {there}", nodes = glyphcraft_model::noun(a, "node", "nodes"))
+            }
             Difference::Turns(degrees) => format!("{here}: this segment of shape {shape} turns by {}° against {there}", degrees.round()),
         }
     }
@@ -465,9 +466,9 @@ fn segment_states(font: &Font, layer: &Layer, others: &[&Layer], notes: &mut usi
     out
 }
 
-/// `path` with its nodes listed from its start node on, as the nodes of two layers correspond.
+/// `path` as the outline has it, with its nodes listed from its start node on, as the nodes of two layers correspond.
 fn from_start(path: &Path) -> Path {
-    let mut out = path.clone();
+    let mut out = path.resolved().into_owned();
     out.nodes.rotate_left(path.start());
     out
 }

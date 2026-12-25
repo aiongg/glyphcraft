@@ -49,6 +49,18 @@ fn width(app: &GlyphCraftApp, glyph: &str) -> f64 {
     app.session.font().unwrap().glyph(glyph).unwrap().layers[0].width
 }
 
+/// A chosen style stays on its master when the master is renamed, and back again with Undo.
+#[test]
+fn a_chosen_style_follows_its_masters_name() {
+    let mut app = app();
+    let (master, first) = app.session.font().map(|f| (f.masters[0].id.clone(), f.masters[0].name.clone())).unwrap();
+    shell(&mut app, "textPreview.setStyle", json!({"instance": first})).unwrap();
+    exec(&mut app, "font.master.set", json!({"masters": [master], "name": "Black"}));
+    assert_eq!(app.view.text_preview.style.as_deref(), Some("Black"));
+    exec(&mut app, "edit.undo", json!({}));
+    assert_eq!(app.view.text_preview.style.as_deref(), Some(first.as_str()));
+}
+
 /// Text, size, orientation, writing direction and find each change what the preview places.
 #[test]
 fn text_preview_commands_change_what_the_projection_places() {
@@ -175,7 +187,7 @@ fn text_preview_draws_colour_glyphs_from_the_compiled_font() {
     set_now(&mut app.models.text_preview, 1.0);
     app.drain();
     let p = page(&app);
-    let Some(Some(a)) = p.colors.rasters.get("A") else { panic!("A draws in colour: {:?}", app.models.text_preview.view.message) };
+    let Some(Some(a)) = p.colors.rasters.get("A") else { panic!("A draws in color: {:?}", app.models.text_preview.view.message) };
     assert!((p.colors.pixel_scale - p.scale).abs() < 1e-9, "drawn at one pixel per point until the view reports its own");
     let red = a.image.pixels.as_chunks::<4>().0.iter().filter(|px| **px == [255, 0, 0, 255]).count();
     assert!(red > 0, "palette row 0 fills the square");

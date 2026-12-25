@@ -8,6 +8,7 @@
 //! cross-check in `cargo xtask glyphdata --check` lists the differences with glyphsLib.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::Error;
 use crate::agl;
@@ -129,17 +130,28 @@ struct Custom {
     by_legacy: HashMap<u32, usize>,
 }
 
-/// The glyph database: the built-in tables and custom records on top.
+/// The glyph database: the built-in tables and custom records on top. A copy shares the records.
 #[derive(Clone)]
 pub struct GlyphData {
     tables: &'static Tables,
-    custom: Custom,
+    custom: Arc<Custom>,
+}
+
+impl std::fmt::Debug for GlyphData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GlyphData").field("custom records", &self.custom.records.len()).finish_non_exhaustive()
+    }
 }
 
 impl GlyphData {
     /// The built-in database.
     pub fn new() -> Result<GlyphData, Error> {
-        Ok(GlyphData { tables: crate::tables::builtin()?, custom: Custom::default() })
+        Ok(GlyphData { tables: crate::tables::builtin()?, custom: Arc::default() })
+    }
+
+    /// Whether `other` is a copy of this database, or both are the built-in one: what was read from one is so for the other.
+    pub fn is_same(&self, other: &GlyphData) -> bool {
+        Arc::ptr_eq(&self.custom, &other.custom) || (self.custom.records.is_empty() && other.custom.records.is_empty())
     }
 
     /// The built-in database with custom records on top. `layers` are files in order: a later
@@ -190,7 +202,7 @@ impl GlyphData {
                 custom.by_code_point.entry(cp).or_insert(i);
             }
         }
-        Ok(GlyphData { tables: crate::tables::builtin()?, custom })
+        Ok(GlyphData { tables: crate::tables::builtin()?, custom: Arc::new(custom) })
     }
 
     /// Reads custom glyph data files (their bytes, in order) and puts them on the built-in

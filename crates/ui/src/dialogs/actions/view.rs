@@ -58,8 +58,8 @@ craft::ui::words! {
         list: "glyphcraftActions.list" = "Actions";
         action: "glyphcraftActions.action" = "Action";
         menu: "glyphcraftActions.menu" = "Menu";
-        none_found: "glyphcraftActions.noneFound" = "No action matches the search.";
-        choose: "glyphcraftActions.choose" = "Choose an action from the list.";
+        none_found: "glyphcraftActions.noneFound" = "No matching actions";
+        choose: "glyphcraftActions.choose" = "No action selected";
         parameters: "glyphcraftActions.parameters" = "Parameters (JSON)";
         scope: "glyphcraftActions.scope" = "Scope";
         current_glyph: "glyphcraftActions.currentGlyph" = "Current Glyph";
@@ -82,7 +82,7 @@ craft::ui::words! {
         set_title: "glyphcraftActions.setTitle" = "Title";
         steps: "glyphcraftActions.steps" = "Steps";
         step: "glyphcraftActions.step" = "Step";
-        empty_set: "glyphcraftActions.emptySet" = "Add actions to build a set.";
+        empty_set: "glyphcraftActions.emptySet" = "No actions in the set";
         remove: "glyphcraftActions.remove" = "Remove";
         clear: "glyphcraftActions.clear" = "Clear";
         name: "glyphcraftActions.name" = "Name or path";

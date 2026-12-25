@@ -137,7 +137,7 @@ fn cases() -> Vec<(&'static str, u32, String, &'static str, Back)> {
         ("an image with an empty file name", 2, "<image fileName=\"\"/>".into(), "+image; !Image", Same),
         ("an image scale that is not a number", 2, image("xScale=\"a\""), "+image; !Image", Same),
         ("an image offset that is not a number", 2, image("yOffset=\"a\""), "+image; !Image", Same),
-        ("an image colour that is not a number", 2, image("color=\"1,1,1,x\""), "image a.png; !Color", Same),
+        ("an image color that is not a number", 2, image("color=\"1,1,1,x\""), "image a.png; !Color", Same),
         // Guidelines.
         ("a guideline with all three values", 2, "<guideline x=\"1\" y=\"2\" angle=\"3\"/>".into(), "guide 1 2 3", Same),
         ("a guideline without an angle", 2, "<guideline x=\"1\" y=\"2\"/>".into(), "guide 1 2 0", Same),
@@ -152,7 +152,7 @@ fn cases() -> Vec<(&'static str, u32, String, &'static str, Back)> {
         ("a guideline with an empty identifier", 2, "<guideline x=\"1\" identifier=\"\"/>".into(), "guide 1 0 90; !Identifier", Same),
         // Anchors.
         (
-            "an anchor with a colour and an identifier",
+            "an anchor with a color and an identifier",
             2,
             "<anchor x=\"1\" y=\"2\" name=\"top\" color=\"0,1,0,1\" identifier=\"i\"/>".into(),
             "anchor 1 2#i@0,1,0,1",
@@ -221,7 +221,7 @@ fn cases() -> Vec<(&'static str, u32, String, &'static str, Back)> {
         ("off-curve points alone", 2, c("oooo"), "closed oooo", Same),
         ("loose off-curve points at the end of an open contour", 2, c("mlo"), "raw; !Contour", Same),
         // The lib.
-        ("a mark colour of three numbers", 2, "<lib><dict><key>public.markColor</key><string>1,0,0</string></dict></lib>".into(), "!Color", Same),
+        ("a mark color of three numbers", 2, "<lib><dict><key>public.markColor</key><string>1,0,0</string></dict></lib>".into(), "!Color", Same),
         // Format 1.
         ("a guideline in format 1", 1, "<guideline x=\"1\"/>".into(), "+guideline; !Unknown", Same),
         ("an image in format 1", 1, "<image fileName=\"a.png\"/>".into(), "+image; !Unknown", Same),

@@ -5,6 +5,7 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::components::auto_layer::set_layer_recipe;
+use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Layer, Shape, Transform};
 use glyphcraft_model::PerAxis;
 use glyphcraft_testkit::{rect, snapshot, temp_dir};
@@ -582,7 +583,7 @@ fn a_glyph_built_with_the_letter_keeps_its_hold_or_stands_on_the_new_accent() {
             anchor(f, with_top, "top", 200.0, if with_top == "acutecomb" { 680.0 } else { 700.0 });
             set_parts(f, "zz", &["eacute", "hat"]);
             for id in &ids {
-                let aligned = glyphcraft_engine::components::align::align_layer(f, "zz", id).unwrap().unwrap();
+                let aligned = glyphcraft_engine::components::align::align_layer(f, &GlyphData::new().unwrap(), "zz", id).unwrap().unwrap();
                 *f.glyph_mut("zz").unwrap().layer_mut(id).unwrap() = aligned;
             }
             Ok(())
@@ -749,7 +750,7 @@ fn an_empty_layer_between_the_masters_gets_the_letters_side_by_side() {
 /// Puts the parts of `glyphs` where alignment has them, one glyph after the other.
 fn align(f: &mut Font, glyphs: &[&str], ids: &[String]) {
     for (glyph, id) in glyphs.iter().flat_map(|glyph| ids.iter().map(move |id| (glyph, id))) {
-        if let Some(aligned) = glyphcraft_engine::components::align::align_layer(f, glyph, id).unwrap() {
+        if let Some(aligned) = glyphcraft_engine::components::align::align_layer(f, &GlyphData::new().unwrap(), glyph, id).unwrap() {
             *f.glyph_mut(glyph).unwrap().layer_mut(id).unwrap() = aligned;
         }
     }

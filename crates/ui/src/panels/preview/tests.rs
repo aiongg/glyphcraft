@@ -139,6 +139,19 @@ fn the_location_choice_follows_the_sliders() {
     assert!(app.models.preview_area.master_chosen);
 }
 
+/// Each preview keeps the location set for it.
+#[test]
+fn a_location_set_for_one_preview_leaves_the_other() {
+    let mut app = instance_app();
+    run(&mut app, shell("window.previewPanel", json!({"on": true}))).unwrap();
+    let external = app.session.designspace().unwrap().axes()[0].external;
+    let at = |part: f64| external.minimum + (external.maximum - external.minimum) * part;
+    run(&mut app, shell("view.setLocation", json!({"location": {"wght": at(1.0)}, "target": "panel"}))).unwrap();
+    run(&mut app, shell("view.setLocation", json!({"location": {"wght": at(0.5)}, "target": "area"}))).unwrap();
+    assert_eq!(advances(&app.models.preview_area), [300.0, 500.0]);
+    assert_eq!(advances(&app.models.preview_panel), [400.0, 700.0]);
+}
+
 #[test]
 fn set_instance_lays_the_line_out_at_the_instance_and_the_panel_keeps_its_own_choice() {
     let mut app = instance_app();

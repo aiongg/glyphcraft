@@ -40,7 +40,7 @@ craft::ui::words! {
         differ: "glyphcraftInfoLines.differ" = "Masters differ";
         uneven: "glyphcraftInfoLines.uneven" = "Mac and Windows differ";
         same: "glyphcraftInfoLines.same" = "Use Same Values";
-        own: "glyphcraftInfoLines.own" = "Own values in some styles";
+        own: "glyphcraftInfoLines.own" = "Own values in some instances";
         step: "glyphcraftInfoLines.step" = "Line Spacing";
         open_cut: template "glyphcraftInfoLines.openCut" = "Cut-off glyphs: {n}";
     }

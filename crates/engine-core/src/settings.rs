@@ -172,6 +172,7 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "appearance.color.smoothNodes.light", kind: Kind::Color, default: DefaultValue::Text("#2fa84f") },
     SettingDef { id: "appearance.displayMarkCloud", kind: Kind::Bool, default: DefaultValue::Bool(true) },
     SettingDef { id: "appearance.displayUnicodeValue", kind: Kind::Bool, default: DefaultValue::Bool(false) },
+    SettingDef { id: "appearance.featureCodes", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.guideOpacity", kind: Kind::Number { min: 0.0, max: 100.0 }, default: DefaultValue::Number(100.0) },
     SettingDef {
         id: "appearance.guideOpacity.globalGuides",
@@ -326,6 +327,13 @@ pub const SCREEN: &[ScreenDef] = &[
         "New Window Design",
         "The window with places (Glyphs, Draw, Space) instead of the one with panels. It changes when you choose OK.",
         "Window",
+        "appearance",
+    ),
+    screen(
+        "appearance.featureCodes",
+        "Show Feature Codes",
+        "Chips that switch features show the code of four letters instead of the name.",
+        "Features",
         "appearance",
     ),
     screen(

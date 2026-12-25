@@ -68,7 +68,8 @@ use self::sides::Side;
 use super::edit::asked::Wish;
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock, Handed};
-use super::edit::kern::groups::GoneWords;
+use super::edit::kern::groups::RegroupWords;
+use super::edit::part::PartAt;
 use super::follow::Answer;
 use super::kit::{self, Way, field};
 use super::shared::doc::Doc;
@@ -78,7 +79,7 @@ use super::shared::pan::{Move, Off};
 use super::shared::rows::Rows;
 use super::shared::stand::Stand;
 use super::shared::store::{Store, View};
-use super::tokens::{Look, gap, size};
+use super::tokens::{Look, gap, part, size};
 use super::{Ask, Parts, Place, PlaceCx, PlaceDef, Press, Reads, def};
 use super::{info, moved, used};
 use crate::app::about::About;
@@ -94,29 +95,31 @@ craft::ui::words! {
         open: "glyphcraftFrame.open" = "Open";
         redo: "glyphcraftFrame.redo" = "Redo";
         nothing_to_delete: "glyphcraftFrame.nothingToDelete" = "Nothing is selected to delete in the panel you used last";
-        panes: "glyphcraftFrame.panes" = "Panes on or off";
+        panes: "glyphcraftFrame.panes" = "Show or Hide Panels";
+        hide_panels: "glyphcraftFrame.hidePanels" = "Hide Panels";
+        show_panels: "glyphcraftFrame.showPanels" = "Show Panels";
         search: "glyphcraftFrame.search" = "Search";
-        weights: "glyphcraftFrame.weights" = "Weights";
+        weights: "glyphcraftFrame.weights" = "Masters";
         /// The weights of a font that has no axes.
         axis: "glyphcraftFrame.axis" = "Weight";
         open_axis: "glyphcraftFrame.openAxis" = "Open Axis";
         reset: "glyphcraftFrame.reset" = "Reset";
-        add_style: "glyphcraftFrame.addStyle" = "Add Style";
+        add_style: "glyphcraftFrame.addStyle" = "Add Instance";
         animate: "glyphcraftFrame.animate" = "Animate Axes";
         width_left: "glyphcraftFrame.widthLeft" = "Width of the left pane";
         width_right: "glyphcraftFrame.widthRight" = "Width of the right pane";
-        width_second: "glyphcraftFrame.widthSecond" = "Room of the second place";
-        place: "glyphcraftFrame.place" = "Place";
-        close: "glyphcraftFrame.close" = "Close this place";
+        width_second: "glyphcraftFrame.widthSecond" = "Divider";
+        place: "glyphcraftFrame.place" = "Screen";
+        close: "glyphcraftFrame.close" = "Close This Screen";
         dismiss: "glyphcraftFrame.dismiss" = "Close this message";
         saving: "glyphcraftFrame.saving" = "Saving…";
-        linked: "glyphcraftFrame.linked" = "Shows the same glyph and weight";
+        linked: "glyphcraftFrame.linked" = "Shows the same glyph and master";
         paper: "glyphcraftFrame.paper" = "Paper";
         /// In the menu at the sign of a drawing that does not blend.
         hide_points: "glyphcraftFrame.hidePoints" = "Hide nodes";
         in_masters: "glyphcraftFrame.inMasters" = "Open in Masters";
         /// `{style}` can't be calculated, since the masters don't match; `{master}` is the one that differs, or a component.
-        style_missing: template "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn't match";
+        style_missing: template "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn’t match";
         style_unpoled: template "glyphcraftFrame.styleUnpoled" = "{style} is unavailable: {part} has no drawings for its properties in {masters}";
         /// What of a place is too large to keep, after the place's name in `tooLarge`.
         large_scripts: "glyphcraftFrame.largeScripts" = "unsaved scripts";
@@ -126,7 +129,7 @@ craft::ui::words! {
         large_recipe: "glyphcraftFrame.largeRecipe" = "Batch Edit recipe";
         large_checked: "glyphcraftFrame.largeChecked" = "checked kerning pairs";
         /// `{place}` is a place, or several with commas.
-        too_large: template "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
+        too_large: template "glyphcraftFrame.tooLarge" = "{place} has more texts and settings than can be remembered. Some will be gone after a restart. The font is not affected.";
     }
 }
 
@@ -577,6 +580,18 @@ impl Places {
         self.second.as_ref().filter(|_| self.on_second).unwrap_or(&self.first)
     }
 
+    /// Whether the place that has the keys shows one glyph of a line alone; `None` where it shows no lines.
+    pub fn one_glyph(&self) -> Option<bool> {
+        let slot = self.active();
+        slot.made.get(slot.place)?.one_glyph()
+    }
+
+    /// Whether that place has a glyph after (`next`) or before the held one in the line.
+    pub fn has_in_line(&self, next: bool) -> bool {
+        let slot = self.active();
+        slot.made.get(slot.place).is_some_and(|made| made.has_in_line(next))
+    }
+
     /// The tool that is on in the place that has the keys; empty where it has none.
     pub fn held_tool(&self) -> &'static str {
         let slot = self.active();
@@ -771,15 +786,16 @@ impl Places {
             let gone = elsewhere(&answer);
             let Answer { question, out, ran } = answer;
             let out = if gone { Err(GONE.into()) } else { out };
-            if let Some(gone) = question.gone {
+            if let Some(regrouped) = question.regrouped {
                 if out.is_ok() {
-                    let words = gone.told(&Env::of(ui).words::<GoneWords>(), &app.tongue);
+                    let words = regrouped.told(&Env::of(ui).words::<RegroupWords>(), &app.tongue);
                     self.tell(app, said::Said::undoable(words, said::step_of(app), ui.input(|i| i.time)));
                 }
                 continue;
             }
             let second = self.second.as_ref().is_some_and(|s| s.id == question.slot);
-            if !second && self.first.id != question.slot {
+            // Font Info goes on in the first slot when the slots are made anew, and its answers with it: it counts them.
+            if !second && self.first.id != question.slot && question.place != info::ID {
                 continue;
             }
             if !question.tag.is_empty() {
@@ -1174,6 +1190,7 @@ fn bring(app: &mut GlyphCraftApp, about: &About) -> bool {
 
 /// One pass of the window. The state is taken out of the app for it, so places can be lent both.
 fn pass(app: &mut GlyphCraftApp, ui: &mut Ui) {
+    super::make::tend(app, ui.ctx());
     let Some(mut places) = app.places.take() else { return };
     app.view.between = places.between();
     let begun = timing::clock();
@@ -1222,6 +1239,7 @@ fn pass(app: &mut GlyphCraftApp, ui: &mut Ui) {
     // The menus are the title bar and the places a row under it, else the places are the title bar. Both rows have a
     // fixed height: a slot as high as its content would run it twice in a pass, and each of its buttons with it.
     let menus = menu_bar::drawn(app);
+    let strips = app.view.lent.bare;
     AppShell::new(WindowKey::main())
         .title_bar(
             |_: &GlyphCraftApp| None,
@@ -1232,7 +1250,7 @@ fn pass(app: &mut GlyphCraftApp, ui: &mut Ui) {
             },
         )
         .top(
-            ShellSlot::new("glyphcraft.places").visible(menus),
+            ShellSlot::new("glyphcraft.places").visible(menus && !strips),
             |_: &GlyphCraftApp| None,
             |ui, cx, app: &mut GlyphCraftApp| timing::time("top", || lent(app, |places, app| top::row(ui, cx.rect, places, app))),
         )
@@ -1533,7 +1551,7 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         return;
     }
     match press.key {
-        Key::Backslash => places.show_panes(None),
+        Key::Backslash | Key::F => places.show_panes(None),
         Key::Escape => {
             let to = places.back().unwrap_or(&super::glyphs::DEF);
             places.go(app, second, to.id, &Value::Null);
@@ -1557,7 +1575,9 @@ fn foot_of(places: &Places) -> Option<bool> {
         slot.and_then(|slot| slot.made.get(slot.place)).is_some_and(|made| made.has_foot())
     };
     let active = places.on_second && places.second.is_some();
-    [active, !active].into_iter().find(|second| places.doc.is_some() && has(*second))
+    // A second place that is hidden with the panels has no row to show.
+    let shows = |second: bool| !second || !places.window.bare;
+    [active, !active].into_iter().find(|second| places.doc.is_some() && shows(*second) && has(*second))
 }
 
 /// The row at the bottom, which a place fills.
@@ -1566,11 +1586,21 @@ fn foot(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp, se
     ui.painter().rect_filled(row, 0.0, look.frame);
     ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
     let inside = Rect::from_min_max(row.min + vec2(gap::S, 1.0), row.max - vec2(gap::S, 0.0));
-    places.with(app, second, |made, cx| {
+    let (way, high) = (Way::of(inside), part::slot().min(inside.height()));
+    let button = Rect::from_min_size(pos2(inside.right() - high, inside.center().y - high / 2.0), vec2(high, high));
+    let inside = way.rect(inside.with_max_x(button.left() - gap::S));
+    let (words, hidden) = (Env::of(ui).words::<FrameWords>(), places.window.bare);
+    let name = if hidden { &words.show_panels } else { &words.hide_panels };
+    let shows = places.with(app, second, |made, cx| {
         if !made.clean() {
             kit::part(ui, inside, "foot", egui::Layout::left_to_right(egui::Align::Center), |ui| made.foot(ui, cx));
         }
+        !made.clean()
     });
+    if shows == Some(true) && kit::panel::IconButton::new(kit::Icon::Expand, name.as_str()).key("F").on(hidden).show(ui, way.rect(button)).clicked() {
+        places.show_panes(None);
+        ui.ctx().request_repaint();
+    }
 }
 
 /// The app committed the change a place had open, or it could not begin.
@@ -1727,6 +1757,51 @@ pub(crate) fn open_drawing(app: &mut GlyphCraftApp, glyph: &str, layer: Option<&
     }
     app.places = Some(places);
     old_window::note(app);
+}
+
+/// Edit opens the original of a copy where the copy stands, whatever place shows: where Edit shows already, else in the place that
+/// has the keys. The old window goes there too, for the commands that follow in the message that runs.
+pub(crate) fn open_part(app: &mut GlyphCraftApp, wanted: PartAt) {
+    let Some(mut places) = app.places.take() else { return };
+    places.read(app);
+    let second = places.side_that_edits().unwrap_or_else(|| {
+        let second = places.active_side();
+        let from = places.slot(second).map(|slot| slot.place);
+        places.go_at(app, second, EDIT, &json!({ "glyph": &*wanted.host, "layer": wanted.layer, "tool": "select" }), None);
+        // As from any press in a place that leads to drawing.
+        if let Some(from) = from.filter(|from| places.returns_to(second, from)) {
+            places.back = Some((second, from));
+        }
+        second
+    });
+    let base = Arc::clone(&wanted.base);
+    places.lead(app, second, Wish::Part(wanted));
+    if let Some(view) = places.view_of(second).filter(|view| view.doc.font.glyph(&base).is_some()) {
+        // Edit did it already, unless the letter is still on its way.
+        point(app, &base, view.weight().and_then(|weight| weight.nearest()));
+    }
+    app.places = Some(places);
+    old_window::note(app);
+}
+
+/// Closes what is open inside the letter of the Edit that shows: a step along the line goes from the letter in it.
+pub(crate) fn leave_part(app: &mut GlyphCraftApp) {
+    let Some(mut places) = app.places.take() else { return };
+    places.read(app);
+    if let Some(second) = places.side_that_edits() {
+        places.lead(app, second, Wish::Leave);
+    }
+    app.places = Some(places);
+}
+
+/// Has the old window show what Edit holds while Edit has the keys, whatever tool is on: a command that goes elsewhere in it
+/// begins there, and Edit goes along.
+pub(crate) fn from_held(app: &mut GlyphCraftApp) {
+    let Some(places) = app.places.take() else { return };
+    if places.edits(places.active_side()) {
+        places.point(app);
+    }
+    app.places = Some(places);
 }
 
 /// The hand or the zoom of the canvas one draws on moved it: the place that draws there has the view.

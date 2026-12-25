@@ -5,12 +5,14 @@
 //! | `glyph.matchMasters`, `glyph.relocateStartPoints`, the two hinting Autohints, `document.mergeFromFile`, the edits that take `matchLayers`, the commands "in All Masters": `skipped` | the label, then each skipped glyph with its reason |
 //! | `font.info.pasteRows`: `skipped` | the label, then each skipped row with its reason |
 //! | `component.setTransform`, `component.setAnchor` on several components: `skipped` | the label, then the base glyph of each skipped component with its reason |
+//! | `path.toggleSuperSmooth`: `refused`, `ordinary` | how many nodes stayed as they are and how many are drawn as ordinary ones, each with the first reason |
 //! | the transformations: `freed` | that a part placed automatically is placed by hand from now on |
 //! | `color.generateDarkPalette`: `palette`, `name` | the new palette's number and name |
 //! | `kerning.buildGroups`, `font.buildFromConstructions` | how many groups or glyphs it built (`dialogs::font_questions::notice`) |
 //! | `file.removeTestInstalls`: `removed`, `kept` | how many fonts were deleted and how many stayed |
 //! | `font.features.compile`: `errors`, `warnings`, `targetErrors`, `targetWarnings` | how many errors and warnings the code has |
 //! | `font.features.update`: `added`, `updated`, `removed` | how many entries it added, changed and removed |
+//! | `file.importFeatures`: `features`, `replaced`, `sharedTags`, `tagsLeftOut`, `counts` | which features came in, took the place of the font's, stand twice now or stayed out |
 //! | `document.compareWithFile`: `same` | that nothing differs |
 //! | `file.exportEncodingFile`, `font.exportNamelist`: `skippedCount` | how many glyphs the file leaves out |
 //! | a macro, an action set or macro text run: `named`, `changed` | the letters it names itself and changed, or that it changed nothing |
@@ -65,9 +67,25 @@ craft::ui::words! {
         kept: count "glyphcraftNotice.kept" = "{n} kept" | "{n} kept";
         nothing_to_update: "glyphcraftNotice.nothingToUpdate" = "every automatic entry is up to date";
         same: "glyphcraftNotice.same" = "the font and the file do not differ";
+        /// What an import of feature code did: a list of the parts below.
+        features_imported: template "glyphcraftNotice.featuresImported" = "Import Features: {list}";
+        features_added: template "glyphcraftNotice.featuresAdded" = "added {tags}";
+        features_replaced: template "glyphcraftNotice.featuresReplaced" = "replaced {tags}";
+        /// Features the font has twice after the import.
+        features_twice: template "glyphcraftNotice.featuresTwice" = "the font and the file both have {tags}: both apply";
+        /// Features of the file that did not come in.
+        features_kept: template "glyphcraftNotice.featuresKept" = "kept the font's own {tags}";
+        /// How many classes and pieces of shared code came in, when no feature did.
+        entries_in: count "glyphcraftNotice.featureEntriesIn" = "{n} entry added" | "{n} entries added";
+        features_known: "glyphcraftNotice.featuresKnown" = "the font has all of it already";
         /// How many glyphs a written list leaves out.
         left_out: count "glyphcraftNotice.leftOutOfFile" =
             "{n} glyph left out: the file cannot hold its name" | "{n} glyphs left out: the file cannot hold their names";
+        /// The nodes that cannot be super-smooth, and why.
+        nodes_left: count "glyphcraftNotice.nodesLeft" = "{n} node left as it is: {why}" | "{n} nodes left as they are: {why}";
+        /// The super-smooth nodes that are drawn as ordinary ones, and why.
+        nodes_ordinary: count "glyphcraftNotice.nodesOrdinary" =
+            "{n} node drawn as an ordinary one: {why}" | "{n} nodes drawn as ordinary ones: {why}";
         /// The first warning, and how many follow.
         more_warnings: count "glyphcraftNotice.moreWarnings" = "{first} (+{n} more warning)" | "{first} (+{n} more warnings)";
     }
@@ -120,6 +138,8 @@ impl Told {
 pub fn plain(text: String) -> String {
     if text.is_ascii() { text } else { craft::i18n::strip_isolates(&text) }
 }
+
+const SUPER_SMOOTH: &str = "path.toggleSuperSmooth";
 
 /// The commands whose reply lists, under `skipped`, the glyphs, layers or components they left alone.
 const REPORTS_SKIPPED: [&str; 7] = [
@@ -175,11 +195,32 @@ fn freed(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     Some(of_command(t, id, t.words::<ReplyNoticeWords>().by_hand.as_str()))
 }
 
+/// `2 nodes drawn as ordinary ones: a handle of the node has no length`, for super-smooth nodes; `reason` in English.
+pub fn ordinary(t: &Tongue, n: usize, reason: &str) -> String {
+    fmt(&counted(t, &t.words::<ReplyNoticeWords>().nodes_ordinary, n), &[("why", why(t, None, reason).as_str())])
+}
+
+/// What `path.toggleSuperSmooth` says of the nodes that did not become what was asked.
+fn bends(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
+    let list = |key: &str| {
+        let list = reply.get(key)?.as_array()?;
+        Some((list.len(), list.first()?.get("why")?.as_str()?))
+    };
+    let left = |(n, reason): (usize, &str)| fmt(&counted(t, &t.words::<ReplyNoticeWords>().nodes_left, n), &[("why", why(t, None, reason).as_str())]);
+    let said: Vec<String> = [list("refused").map(left), list("ordinary").map(|(n, reason)| ordinary(t, n, reason))].into_iter().flatten().collect();
+    (id == SUPER_SMOOTH && !said.is_empty()).then(|| of_command(t, id, &said.join(". ")))
+}
+
+/// [`bends`] beside what the window says of the masters.
+pub fn of_bends(t: &Tongue, id: &str, reply: &Value) -> Option<Told> {
+    Told::of(t, |t| bends(t, id, reply))
+}
+
 /// The notice of [`told`] in the language of `t`.
 pub fn written(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Option<String> {
     // What a change says of other weights stands beside what it says of the parts it took out of their places.
     let skipped = skipped(t, font, id, reply).filter(|_| reports_skipped(id, reply));
-    let said: Vec<String> = [skipped, freed(t, id, reply)].into_iter().flatten().collect();
+    let said: Vec<String> = [skipped, freed(t, id, reply), bends(t, id, reply)].into_iter().flatten().collect();
     if !said.is_empty() {
         return Some(said.join(". "));
     }
@@ -191,6 +232,9 @@ pub fn written(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Opti
     }
     if id == "font.features.update" {
         return Some(updated(t, reply));
+    }
+    if id == "file.importFeatures" {
+        return imported_features(t, reply);
     }
     if super::menus_dynamic::runs_macro(id) {
         return named_letters(t, reply).or_else(|| format_warning(t, font, reply));
@@ -334,6 +378,39 @@ fn updated(t: &Tongue, reply: &Value) -> String {
     of_command(t, "font.features.update", &text)
 }
 
+/// `Import Features: added smcp, replaced liga`. `None` for a run that only asked.
+fn imported_features(t: &Tongue, reply: &Value) -> Option<String> {
+    let counts = reply.get("counts")?;
+    let words = t.words::<ReplyNoticeWords>();
+    let tags = |key: &str| -> Vec<&str> { reply.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect() };
+    let (replaced, twice, kept) = (tags("replaced"), tags("sharedTags"), tags("tagsLeftOut"));
+    let mut added: Vec<&str> = Vec::new();
+    for tag in tags("features") {
+        if ![&replaced, &twice, &added].iter().any(|list| list.contains(&tag)) {
+            added.push(tag);
+        }
+    }
+    let list = |tags: &[&str]| {
+        let mut shown: Vec<&str> = tags.iter().copied().take(MAX_NOTICE_NAMES).collect();
+        if tags.len() > MAX_NOTICE_NAMES {
+            shown.push("…");
+        }
+        shown.join(", ")
+    };
+    let parts =
+        [(&added, &words.features_added), (&replaced, &words.features_replaced), (&twice, &words.features_twice), (&kept, &words.features_kept)];
+    let mut parts: Vec<String> =
+        parts.into_iter().filter(|(tags, _)| !tags.is_empty()).map(|(tags, word)| word.fill(&[("tags", list(tags).as_str())])).collect();
+    if parts.is_empty() {
+        let count = |key: &str| counts.get(key).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
+        parts.push(match count("prefixes").saturating_add(count("classes")) {
+            0 => words.features_known.as_str().to_string(),
+            n => counted(t, &words.entries_in, n),
+        });
+    }
+    Some(words.features_imported.fill(&[("list", parts.join("; ").as_str())]))
+}
+
 /// `Added dark palette 2: Dark`.
 fn dark_palette(t: &Tongue, reply: &Value) -> Option<String> {
     let index = reply.get("palette")?.as_u64()?.to_string();
@@ -393,6 +470,42 @@ mod tests {
         assert_eq!(notice("anchor.setExpressions", &reply).as_deref(), Some("there is no anchor `mid`"));
         let reply = json!({"hinted": [], "skipped": [{"glyph": "l", "reason": "no stems"}], "warnings": []});
         assert_eq!(notice("hint.tt.autohintGlyph", &reply).as_deref(), Some("Autohint: skipped l (no stems)"));
+    }
+
+    /// Toggle Super Smooth names the nodes it left alone and those that show no difference.
+    #[test]
+    fn super_smooth_says_which_nodes_are_not() {
+        let beside = json!({"point": [0, 0], "why": "the node is not between two curves"});
+        let bare = json!({"point": [0, 3], "why": "a handle of the node has no length"});
+        let left = "Toggle Super Smooth: 2 nodes left as they are: the node is not between two curves";
+        let drawn = "1 node drawn as an ordinary one: a handle of the node has no length";
+        let table = [
+            (json!({"selection": {}}), None),
+            (json!({"refused": [beside, beside]}), Some(left.to_string())),
+            (json!({"ordinary": [bare]}), Some(format!("Toggle Super Smooth: {drawn}"))),
+            (json!({"refused": [beside, beside], "ordinary": [bare], "matched": [], "skipped": []}), Some(format!("{left}. {drawn}"))),
+        ];
+        for (reply, said) in table {
+            assert_eq!(notice("path.toggleSuperSmooth", &reply), said, "{reply}");
+        }
+    }
+
+    /// An import of feature code says what became of the features the font had; one that only asks says nothing yet.
+    #[test]
+    fn an_import_of_features_says_what_it_did() {
+        let said = |reply: serde_json::Value| notice("file.importFeatures", &reply);
+        let reply = json!({
+            "counts": {"prefixes": 0, "classes": 1, "features": 4},
+            "features": ["liga", "locl", "smcp", "liga"],
+            "replaced": ["liga"],
+            "sharedTags": ["locl"],
+            "tagsLeftOut": ["case"],
+        });
+        let text = "Import Features: added smcp; replaced liga; the font and the file both have locl: both apply; kept the font's own case";
+        assert_eq!(said(reply).as_deref(), Some(text));
+        let nothing = json!({"counts": {"prefixes": 0, "classes": 0, "features": 0}, "features": []});
+        assert_eq!(said(nothing).as_deref(), Some("Import Features: the font has all of it already"));
+        assert_eq!(said(json!({"sameTags": [{"tag": "liga"}], "missingGlyphs": []})), None);
     }
 
     /// Generate Dark Palette from its Font menu row adds a palette and says so in the status line.
