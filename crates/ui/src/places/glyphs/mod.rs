@@ -514,6 +514,27 @@ impl Glyphs {
         cx.old_window().tab(TabAct::Set(names));
     }
 
+    /// The line under the grid: how many glyphs stand in it, and how many of them are selected.
+    fn status(&self, ui: &mut Ui, row: Rect, cx: &PlaceCx<'_>, words: &GlyphsWords) {
+        let look = Look::of(ui);
+        ui.painter().rect_filled(row, 0.0, look.frame);
+        ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
+        // Without this a click here would be one on the paper, which leaves a single glyph selected.
+        let response = ui.interact(row, cx.slot.with("glyphs.status"), Sense::click_and_drag());
+        let t = Tongue::of(ui);
+        let all = self.grid.letters();
+        let selected = self.picked.iter().filter(|name| self.grid.place_of(name).is_some()).count();
+        let text = if selected == 0 {
+            counted(&t, &words.letters, all)
+        } else {
+            fmt(&counted(&t, &words.selected_of, all), &[("selected", &t.count(selected))])
+        };
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+        let way = kit::Way::of(row);
+        let at = way.pos(pos2(row.left() + gap::S, row.center().y));
+        kit::say(ui, at, way.anchor(Align2::LEFT_CENTER), &text, font(size::SMALL), look.quiet);
+    }
+
     /// The chosen letters the font has; the one that is shown when none is chosen.
     fn real(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         let there = |n: &&Arc<str>| cx.view.doc.font.glyph(n).is_some();
@@ -1460,27 +1481,6 @@ impl Place for Glyphs {
         }
         self.letter_menu(ui, canvas, cx, &words);
         self.table_menus(ui, canvas, cx, &words, &kinds);
-    }
-
-    /// The line under the grid: how many glyphs stand in it, and how many of them are selected.
-    fn status(&self, ui: &mut Ui, row: Rect, cx: &PlaceCx<'_>, words: &GlyphsWords) {
-        let look = Look::of(ui);
-        ui.painter().rect_filled(row, 0.0, look.frame);
-        ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
-        // Without this a click here would be one on the paper, which leaves a single glyph selected.
-        let response = ui.interact(row, cx.slot.with("glyphs.status"), Sense::click_and_drag());
-        let t = Tongue::of(ui);
-        let all = self.grid.letters();
-        let selected = self.picked.iter().filter(|name| self.grid.place_of(name).is_some()).count();
-        let text = if selected == 0 {
-            counted(&t, &words.letters, all)
-        } else {
-            fmt(&counted(&t, &words.selected_of, all), &[("selected", &t.count(selected))])
-        };
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
-        let way = kit::Way::of(row);
-        let at = way.pos(pos2(row.left() + gap::S, row.center().y));
-        kit::say(ui, at, way.anchor(Align2::LEFT_CENTER), &text, font(size::SMALL), look.quiet);
     }
 
     fn right_shows(&mut self, shows: bool) {

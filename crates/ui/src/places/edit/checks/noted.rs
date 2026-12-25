@@ -17,6 +17,9 @@ use crate::places::release::work::{Checked, Desk};
 /// Most fonts whose findings are kept, the one looked at longest ago first to go.
 const MAX_FONTS: usize = 8;
 
+/// Most renames a look under way takes along; after more it is given up.
+const MAX_SINCE: usize = 64;
+
 /// A font at a revision, with what stands for the files its feature code includes.
 type At = (u64, u64, u64);
 
@@ -34,6 +37,8 @@ pub struct Noted {
     /// The look [`Noted::ask`] began, and the font it is of.
     look: Checked<At, Result<Found, String>>,
     wanted: Option<At>,
+    /// The changes of names that came while it ran: its answer may still have the old ones.
+    since: Vec<FontChange>,
 }
 
 /// The glyphs with a fault that is not ignored, as the dot of the panel counts them; a pair counts for both.
@@ -55,12 +60,12 @@ impl Noted {
 
     /// Keeps what a look at the whole font `at` found; `files`: what a look at its files found is among the `kinds`. A look
     /// at an earlier revision, or one without the files where they are known, changes nothing.
-    pub fn keep<'a>(&mut self, at: At, files: bool, kinds: impl Iterator<Item = &'a Arc<Kind>>) {
+    pub fn keep<'a>(&mut self, at: At, files: bool, kinds: impl Iterator<Item = &'a Arc<Kind>>) -> bool {
         let place = self.fonts.iter().position(|one| one.at.0 == at.0);
         if let Some(had) = place.and_then(|i| self.fonts.get(i))
             && (had.at.1 > at.1 || (had.at == at && had.files >= files))
         {
-            return;
+            return false;
         }
         if let Some(i) = place {
             self.fonts.remove(i);
@@ -68,6 +73,7 @@ impl Noted {
             self.fonts.remove(0);
         }
         self.fonts.push(Of { at, files, names: Rc::new(named(kinds)) });
+        true
     }
 
     /// Looks at the whole font `at` unless something is known of it. A large font is looked at when asked, as in Checks; a
@@ -76,7 +82,7 @@ impl Noted {
         let known = self.fonts.iter().find(|one| one.at.0 == at.0);
         let enough = known.is_some_and(|one| large || one.at == at);
         if !enough && !self.looking(at.0) {
-            self.look = Checked::default();
+            self.give_up();
             self.wanted = Some(at);
         }
     }
@@ -87,8 +93,7 @@ impl Noted {
         // A look copies the font in front, and not while something is dragged.
         let front = app.session.active().map(|doc| doc.id);
         if front != Some(at.0) {
-            self.look = Checked::default();
-            self.wanted = None;
+            self.give_up();
             return;
         }
         if app.session.interaction().is_some() && self.look.progress().is_none() {
@@ -99,17 +104,39 @@ impl Noted {
             return;
         }
         let kinds = self.look.last().and_then(|answer| answer.as_ref().ok()).map(|found| found.kinds.clone());
-        self.look = Checked::default();
-        self.wanted = None;
-        if let Some(kinds) = kinds {
-            self.keep(at, false, kinds.iter());
+        let since = std::mem::take(&mut self.since);
+        self.give_up();
+        if let Some(kinds) = kinds
+            && self.keep(at, false, kinds.iter())
+        {
+            for change in &since {
+                self.follow(change);
+            }
         }
         ctx.request_repaint();
     }
 
-    /// Takes renamed glyphs along and lets go of removed ones.
+    fn give_up(&mut self) {
+        self.look = Checked::default();
+        self.wanted = None;
+        self.since.clear();
+    }
+
+    /// Takes renamed glyphs along. A removed one stays: the set shows only what the font has, and an Undo brings it back.
     pub fn carry(&mut self, change: &FontChange) {
-        let Some(names) = Names::of(change).filter(|names| !names.same_glyphs()) else { return };
+        if !self.follow(change) || !self.looking(change.document) {
+            return;
+        }
+        if self.since.len() < MAX_SINCE {
+            self.since.push(change.clone());
+        } else {
+            self.give_up();
+        }
+    }
+
+    /// Whether `change` gave or took names, which what is kept of its font then has.
+    fn follow(&mut self, change: &FontChange) -> bool {
+        let Some(names) = Names::of(change).filter(|names| !names.same_glyphs()) else { return false };
         if let Some(one) = self.fonts.iter_mut().find(|one| one.at.0 == change.document) {
             let carried = one.names.iter().map(|name| {
                 let mut name = Arc::clone(name);
@@ -118,5 +145,6 @@ impl Noted {
             });
             one.names = Rc::new(carried.filter(|name| &**name != NO_GLYPH).collect());
         }
+        true
     }
 }

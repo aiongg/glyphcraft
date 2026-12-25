@@ -906,12 +906,16 @@ impl Known {
         if same && checking == self.checking {
             return;
         }
-        self.checking = checking;
-        let there = now.as_ref().map(|names| names.iter().filter(|name| font.glyph(name).is_some()).cloned().collect());
+        let there: Option<HashSet<Arc<str>>> = now.as_ref().map(|names| names.iter().filter(|name| font.glyph(name).is_some()).cloned().collect());
         self.noted = now;
         self.noted_in = Some(font);
-        self.issues = there.map(Rc::new);
-        self.epoch += 1;
+        let there = there.map(Rc::new);
+        // Most changes of a font leave the answer as it is, and then the grid stays as it lies.
+        if checking != self.checking || there != self.issues {
+            self.checking = checking;
+            self.issues = there;
+            self.epoch += 1;
+        }
     }
 
     /// The ready-made sets.

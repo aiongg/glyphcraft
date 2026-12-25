@@ -1,12 +1,16 @@
 //! The kerning groups: the tab of the panel Kerning (card K2) and the large view (cards K4 and K10).
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use std::sync::Arc;
+
 use egui::{PointerButton, Rect, pos2};
-use glyphcraft_model::{Component, Shape};
+use glyphcraft_model::plist::Value as Plist;
+use glyphcraft_model::{Component, Param, Shape};
+use glyphcraft_spacing::LINK_WITH_FIRST_MASTER;
 use serde_json::json;
 
 use super::{group_of, kern, run, started, turned};
-use crate::places::testing::{drag, enter, font, found, hover, key, press, said, steps, type_into, written};
+use crate::places::testing::{chord, drag, enter, font, found, hover, key, press, said, steps, type_into, written};
 use crate::testing::TestApp;
 
 /// n and h share their right side, and H has a group of its own; both groups are kerned with o. The tab shows the right
@@ -452,4 +456,33 @@ fn groups_are_copied_from_another_open_font_in_one_step() {
     let grouped = ["n", "h"].map(|name| group_of(&t, name));
     assert_eq!(grouped, [Some("n".to_string()), Some("n".to_string())]);
     assert_eq!((kern(&t, "n", "o", 0), steps(&t)), (Some(-30.0), before + 1));
+}
+
+/// While a weight shows that takes its kerning from another one, the groups are copied all the same, and the pairs that are
+/// asked for go where it takes them from.
+#[test]
+fn groups_and_pairs_are_copied_while_a_linked_weight_shows() {
+    let mut s = font();
+    s.edit("link", |font| {
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[1].params.0.push(Param::new(LINK_WITH_FIRST_MASTER, Plist::Bool(true)));
+        Ok(())
+    })
+    .unwrap();
+    let mut t = started(s, "n", "o");
+    let mut other = font().font().unwrap().clone();
+    other.glyph_mut("n").unwrap().kern_groups.right = Some("n".into());
+    let regular = other.masters[0].id.clone();
+    Arc::make_mut(&mut other.kerning).ltr.set(&regular, "n", "o", -50.0);
+    t.app.session.add_document(other, None).unwrap();
+    run(&mut t, "document.activate", json!({"index": 0}));
+    chord(&mut t, "2");
+    key(&mut t, "G", json!({}));
+    let dots = called(&mut t, "Panel Menu").into_iter().min_by(|a, b| a.left().total_cmp(&b.left())).unwrap();
+    click(&mut t, dots);
+    press(&mut t, "Copy Groups from Font…");
+    t.frames(4);
+    press(&mut t, "Copy pairs too");
+    answer(&mut t, "Copy");
+    assert_eq!((group_of(&t, "n").as_deref(), kern(&t, "n", "o", 0)), (Some("n"), Some(-50.0)));
 }
