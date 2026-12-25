@@ -18,7 +18,7 @@ use glyphcraft_io_svg::{
 };
 use glyphcraft_io_ufo::glif;
 use glyphcraft_model::guide_data::{self, Link};
-use glyphcraft_model::guide_follow::{place_x, placed_x};
+use glyphcraft_model::guide_follow::{can_place, place_x, placed_x};
 use glyphcraft_model::plist::openstep::{self, Dialect};
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PlistValue};
 use glyphcraft_model::{
@@ -808,8 +808,10 @@ fn content_bounds(f: &Fragment, width: f64) -> Option<Rect> {
     bounds(points)
 }
 
-/// Moves everything in `f` by `(dx, dy)` and rounds it to the grid, in a layer `width` wide.
-fn place(f: &mut Fragment, dx: f64, dy: f64, step: f64, width: f64) {
+/// Moves everything in `f` by `(dx, dy)` and rounds it to the grid, in a layer `width` wide. `false` when a guide's x
+/// went further from what it counts from than it can be stored.
+#[must_use]
+fn place(f: &mut Fragment, dx: f64, dy: f64, step: f64, width: f64) -> bool {
     let r = |v: f64, d: f64| round_to_grid(v + d, step);
     for shape in &mut f.shapes {
         match shape {
@@ -832,11 +834,15 @@ fn place(f: &mut Fragment, dx: f64, dy: f64, step: f64, width: f64) {
         a.x = r(a.x, dx);
         a.y = r(a.y, dy);
     }
+    let mut fits = true;
     for g in &mut f.guides {
-        let x = r(placed_x(&g.guide, g.scope.into(), width), dx);
+        let now = placed_x(&g.guide, g.scope.into(), width);
+        let x = r(now, dx);
+        fits &= x == now || can_place(&g.guide, x, g.scope.into(), width);
         place_x(&mut g.guide, x, g.scope.into(), width);
         g.guide.y = r(g.guide.y, dy);
     }
+    fits
 }
 
 fn paste(s: &mut Session, p: &Value) -> Result<Value> {
@@ -985,12 +991,18 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     // What goes back unmoved stands where it stood, also beside the grid.
     let still = dx == 0.0 && dy == 0.0 && scale.is_none();
     if !(still && has_own) {
-        place(&mut fragment, dx, dy, step, width);
-        place(&mut kept, dx, dy, step, width);
+        if !place(&mut fragment, dx, dy, step, width) {
+            return Err(p.bad(format!("a guide would be further than {MAX_COORDINATE} from what its x counts from")));
+        }
+        // Anchors only.
+        let _ = place(&mut kept, dx, dy, step, width);
     }
     if !still {
         // As far as the one in hand: what lies further right in a wider master stays so.
-        matched.iter_mut().for_each(|(_, own)| place(own, dx, dy, step, 0.0));
+        // Shapes and anchors only: no guide to refuse.
+        for (_, own) in &mut matched {
+            let _ = place(own, dx, dy, step, 0.0);
+        }
     }
     let placed = content_bounds(&fragment, width);
     if drawn_on.is_some() && placed.is_some_and(|b| !(in_range(b.min_y()) && in_range(b.max_y()))) {
