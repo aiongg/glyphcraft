@@ -626,7 +626,9 @@ pub fn design_for_user(font: &Font, i: usize, master: &Master, user: f64) -> f64
     let own = design_value(&master.location, i);
     let Some(axis) = font.axes.get(i).filter(|_| user.is_finite()) else { return own };
     let map = mapping(font, i);
+    // The styles show the scale of the axis where the font has one master only.
     let designs = font.masters.iter().map(|m| design_value(&m.location, i)).chain(map.pairs().iter().map(|(_, design)| *design));
+    let designs = designs.chain(active_instances(font).map(|inst| design_value(&inst.location, i)));
     let spread = ends(designs).map_or(0.0, |(low, high)| high - low);
     let tidy = |v: f64| tidy(v, spread);
     if mapping_parameter(font, &axis.tag).is_some_and(|pairs| !pairs.is_empty()) {
@@ -1226,6 +1228,11 @@ mod tests {
         let mut fine = font(&[("Weight", "wght")], &[("Thin", &[0.0]), ("Black", &[1.0])]);
         fine.instances = Arc::new(vec![inst(100.0, 0.0), inst(900.0, 1.0)]);
         let at = design_for_user(&fine, 0, &from(0.9), 433.0);
+        assert!((at - 0.41625).abs() < 1e-4, "{at}");
+        // So it is where Thin is the only master and the styles alone reach 1.
+        let mut thin = font(&[("Weight", "wght")], &[("Thin", &[0.0])]);
+        thin.instances = fine.instances.clone();
+        let at = design_for_user(&thin, 0, &from(0.9), 433.0);
         assert!((at - 0.41625).abs() < 1e-4, "{at}");
         // Regular alone, at 100: a Bold of 700 fits as badly there as at 700, where nothing stands.
         let mut one = font(&[("Weight", "wght")], &[("Regular", &[100.0])]);
