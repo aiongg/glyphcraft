@@ -688,6 +688,29 @@ fn a_filled_master_keeps_its_anchor() {
     }
 }
 
+/// An anchor alone that is there already, and that the copy lacks for the master in use, says that nothing changed.
+#[test]
+fn a_paste_of_what_is_there_says_that_nothing_changed() {
+    let mut t = opened();
+    switch(&mut t, true);
+    let edit = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+        for (nth, layer) in font.glyph_mut("n")?.layers.iter_mut().enumerate() {
+            layer.anchors = if nth == 0 { vec![Anchor::new("top", 11.0, 600.0)] } else { Vec::new() };
+        }
+        font.glyph_mut("H")?.layers.iter_mut().for_each(|layer| layer.anchors = vec![Anchor::new("top", 11.0, 600.0)]);
+        Ok(())
+    };
+    t.app.session.edit("anchors", edit).unwrap();
+    t.frames(2);
+    clip(&mut t, "edit.copy", &json!({"anchors": ["top"]}));
+    let text = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+    let big = |t: &TestApp| Arc::clone(t.app.session.font().unwrap().glyph("H").unwrap());
+    let before = big(&t);
+    run(&mut t, CommandRef::with_params("edit.paste", json!({"glyph": "H", "layer": "m03", "text": text})));
+    assert!(changed(&before, &big(&t)).is_empty());
+    assert_eq!(said(&mut t), "Nothing changed.");
+}
+
 /// Edit All Masters counts as it is when a paste is made, also for one that was named while it was on, as the button of a message
 /// makes it again.
 #[test]

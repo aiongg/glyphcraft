@@ -120,6 +120,7 @@ craft::ui::words! {
         glyphs_one: "glyphcraftEveryMaster.glyphsOne" = "{done} in {glyphs} glyphs, {master} only";
         some_one: "glyphcraftEveryMaster.someOne" = "{done} in {whole} of {glyphs} glyphs, {master} only";
         /// Correct Path Direction had nothing to do.
+        unchanged: "glyphcraftEveryMaster.unchanged" = "Nothing changed.";
         right: "glyphcraftEveryMaster.right" = "Nothing changed. All paths run the right way.";
         right_in: "glyphcraftEveryMaster.rightIn" = "Nothing changed. All paths run the right way in {master}.";
         right_behind: "glyphcraftEveryMaster.rightBehind" = "Nothing changed. All paths run the right way in the background.";
@@ -561,7 +562,10 @@ fn done_in((before, font): (&Font, &Font), doc: Option<&Doc>, open: &Open, asked
         let results = reply.get("results").and_then(Value::as_array).into_iter().flatten();
         let replies: Vec<&Value> = std::iter::once(reply).chain(results).collect();
         let locked = locks.and_then(|locks| locks.nothing(glyphs, &replies));
-        return locked.or_else(|| all_right(font, (id, params), &names, alone, &replies));
+        // An anchor alone was copied, and the letter has it, or the copy has none for the master in use.
+        let nothing = id == "edit.paste" && replies.iter().any(|reply| reply.get("pasted").and_then(Value::as_u64) == Some(0));
+        let unchanged = || nothing.then(|| Told { words: EveryMasterWords::english().unchanged.as_str().to_string(), button: None });
+        return locked.or_else(|| all_right(font, (id, params), &names, alone, &replies)).or_else(unchanged);
     }
     let words = EveryMasterWords::english();
     let done = done(&words, id, label);

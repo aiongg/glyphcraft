@@ -33,8 +33,8 @@
 //! - An anchor that a master lacked beside other parts is lacking there after the paste too.
 //! - The parts of more than [`MAX_FRAGMENT_LAYERS`] other layers, or more than [`MAX_OTHER_PARTS`] nodes, shapes and anchors in
 //!   them, are not copied. A cut that would go to all of them then stays on the layer in hand, so that nothing is taken away
-//!   that a paste could not give back. A glyph copied whole holds all its layers, and its drawing is taken from all of them
-//!   ([`Most::READ`]).
+//!   that a paste could not give back. A glyph copied whole holds all its layers, and its drawing is taken from all of them, up
+//!   to 1,024 that match ([`Most::READ`]).
 
 use std::collections::HashSet;
 use std::hash::{BuildHasher as _, Hasher as _, RandomState};
@@ -47,12 +47,14 @@ use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Anchor, AxisRule, Font, Glyph, Layer, LayerSide, Master};
 
 use super::every_master::{blends_with, takers};
-use super::node::differs;
+use super::node::differs_from;
 use crate::Session;
 use crate::params::Targets;
 
 /// Most nodes, shapes and anchors a copy holds of the layers beside the one in hand, which are about 2.5 MB of text.
 pub(super) const MAX_OTHER_PARTS: usize = 50_000;
+/// Most other layers that are taken from a glyph that was copied whole.
+const MAX_READ_LAYERS: usize = 1024;
 /// How far two places on an axis may be from each other to count as the same, in design units.
 const SAME_PLACE: f64 = 1e-6;
 /// Why a copy holds nothing of the other layers when their parts make it too long.
@@ -106,8 +108,8 @@ pub(super) struct Most {
 impl Most {
     /// For a copy, which becomes text.
     pub const COPIED: Self = Self { masters: MAX_FRAGMENT_MASTERS, layers: MAX_FRAGMENT_LAYERS, parts: MAX_OTHER_PARTS };
-    /// For a glyph read from text, which is in memory already: the limits it was read with hold it.
-    pub const READ: Self = Self { masters: usize::MAX, layers: usize::MAX, parts: usize::MAX };
+    /// For a glyph read from text, which is in memory already: the limits it was read with hold it, and one for its layers.
+    pub const READ: Self = Self { masters: usize::MAX, layers: MAX_READ_LAYERS, parts: usize::MAX };
 }
 
 /// What the other layers of `glyph` that match `layer` have of the things `t` names, of which `own` are those of `layer`.
@@ -141,7 +143,8 @@ pub(super) fn others((font, copied): (&Font, CopiedFrom), glyph: &Glyph, layer: 
 
 /// The parts of the layers that match `layer`, for [`others`]. An error says why a copy can't hold them.
 fn drawn_there(font: &Font, (glyph, layer): (&Glyph, &Layer), t: &Targets, own: &Fragment, most: Most) -> Result<Vec<FragmentLayer>, String> {
-    let matching: Vec<&Layer> = blends_with(glyph, layer).filter(|other| differs(other, layer, true).is_none()).collect();
+    let differs = differs_from(layer, true);
+    let matching: Vec<&Layer> = blends_with(glyph, layer).filter(|other| differs(other).is_none()).collect();
     if matching.len() > most.layers {
         return Err(format!("more than {} other masters are too many to copy at once", most.layers));
     }
