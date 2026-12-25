@@ -1351,7 +1351,7 @@ fn open_corners_in(shapes: &mut Vec<Shape>, corners: &Corners, overlap: Vec2, st
     if overlap.x == overlap.y {
         for ((slot, sharp), corners) in slots.iter().zip(&before).zip(&open) {
             if let (Some(sharp), Some(Shape::Path(cut))) = (sharp, shapes.get_mut(*slot)) {
-                let corners: Vec<usize> = corners.iter().copied().collect();
+                let corners: Vec<usize> = corners.to_vec();
                 corner_made::remember(sharp, cut, &corners, CornerKind::Open, |_| overlap.x);
             }
         }

@@ -302,7 +302,8 @@ impl<'a> Rows<'a> {
         // The own pairs of a first glyph come before those of any group, so it has their values as long as it has them.
         let always = self.change.position == Position::First && !keeping.drops_same;
         let mut at: HashMap<Option<&str>, usize> = HashMap::new();
-        let mut by_group: Vec<(Option<&str>, Vec<(&str, &Row)>)> = Vec::new();
+        type Members<'g, 'r> = (Option<&'g str>, Vec<(&'g str, &'r Row)>);
+        let mut by_group: Vec<Members> = Vec::new();
         for (glyph, group) in glyphs.iter().copied() {
             let own = self.row(&Side::Glyph(glyph.to_string()));
             // A glyph without a pair of its own has the values of the group.

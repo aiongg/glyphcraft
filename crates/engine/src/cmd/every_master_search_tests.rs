@@ -464,10 +464,11 @@ fn set_apart(a: &Layer, b: &Layer) -> f64 {
 fn distance_of(a: &Layer, b: &Layer, turned: bool) -> f64 {
     let mut b = b.clone();
     for (own, shape) in a.shapes.iter().zip(&mut b.shapes) {
-        if turned && names(own) != names(shape) {
-            if let Shape::Path(path) = shape {
-                path.reverse();
-            }
+        if turned
+            && names(own) != names(shape)
+            && let Shape::Path(path) = shape
+        {
+            path.reverse();
         }
     }
     distance(a, &b, false)
