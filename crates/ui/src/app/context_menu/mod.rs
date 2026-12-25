@@ -75,6 +75,7 @@ use crate::canvas::hinting::SelectedInstructions;
 use crate::canvas::tools::{self, apply};
 use crate::places::commands::{COLOR_SHAPE, edit_side};
 use crate::places::doors;
+use crate::places::edit::ligature;
 use crate::places::frame::Places;
 use crate::places::make;
 use crate::shell::every_master;
@@ -164,6 +165,8 @@ const UI_CONTEXT: &[(&str, &[&str])] = &[
     (make::MAKE, &[PATH, NODE, SEGMENT, COMPONENT]),
     (doors::ADD, &[COMPONENT, NODE, SEGMENT]),
     (doors::REPLACE, &[COMPONENT, NODE, SEGMENT]),
+    (ligature::MAKE, &[CANVAS]),
+    (ligature::WITH_PREVIOUS, &[CANVAS]),
     ("path.focusOnSelectedPath", &[NODE, PATH]),
     ("path.clearFocusOnPaths", &[CANVAS]),
     ("glyph.showGlyphsUsingAsComponent", &[CANVAS]),
@@ -267,6 +270,8 @@ const ORDER: &[&str] = &[
     "path.unlockPath",
     "glyph.setExport",
     "glyph.toggleLocked",
+    ligature::MAKE,
+    ligature::WITH_PREVIOUS,
     "glyph.makeAlternate",
     SHOW_IN_FONT_VIEW,
     "path.expandOutline",
@@ -766,6 +771,7 @@ pub fn sections(app: &GlyphCraftApp, kinds: &[&'static str]) -> Vec<Section> {
         // Replace takes its place where Edit shows, for every glyph as well. It refuses parts of different kinds, of which this
         // one changes the components.
         _ if id == SET_BASE_GLYPH && in_edit && !doors::mixed(app) => false,
+        _ if matches!(id, ligature::MAKE | ligature::WITH_PREVIOUS) => ligature::row(app, id).is_some(),
         _ if matches!(id, doors::ADD | doors::REPLACE) => {
             in_edit && scene.as_ref().is_some_and(|(scene, selection)| doors::kind(&scene.layer, scene.side, selection).is_some())
         }
@@ -901,8 +907,8 @@ fn item(app: &GlyphCraftApp, at: Option<&(Scene<'_>, &Selection)>, c: &Candidate
     let label = at.and_then(|(scene, selection)| item_state::label(scene, selection, c.id)).unwrap_or(c.label);
     ContextItem {
         command: c.id,
-        label: match make::label(app).filter(|_| c.id == make::MAKE) {
-            Some(name) => name.into(),
+        label: match ligature::row(app, c.id).or_else(|| make::label(app).filter(|_| c.id == make::MAKE)) {
+            Some(row) => row.into(),
             None if app.catalog.in_places() => names::label(c.id, label),
             None => label.into(),
         },

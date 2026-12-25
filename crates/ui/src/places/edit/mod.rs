@@ -11,6 +11,7 @@
 //! | [`zoom`] | the zoom in percent and what to fit, in the row at the bottom of the window |
 //! | [`tool`] | what a tool is, and the list of them |
 //! | [`again`] | the way back to the glyph one let go of |
+//! | [`ligature`] | Make Ligature: the letters it joins, its menu, and what undo brings back |
 //! | [`lacks`] | the characters of a text that the font lacks, and the buttons that add them |
 //! | [`missing`] | the row over the axes: what is missing of a glyph whose masters don't match, and its repair |
 //! | [`undone`] | undo and redo bring what they change into view |
@@ -45,6 +46,7 @@ mod label;
 pub mod lacks;
 pub mod lay;
 pub mod layers;
+pub mod ligature;
 pub mod missing;
 pub mod outline;
 mod pane;
@@ -751,6 +753,7 @@ impl Canvas {
             let _ = text.replace(0..0, vec![new]);
         });
         self.stack.rest();
+        self.brings(id, 0, name, cx);
         self.hold(Spot { text: id, item: 0, nth: 0 }, cx);
         self.reveal_held();
         true
@@ -769,6 +772,7 @@ impl Canvas {
             let _ = text.replace(items, vec![new]);
         });
         self.stack.rest();
+        self.brings(spot.text, at, name, cx);
         Some(Spot { text: spot.text, item: at, nth: 0 })
     }
 
@@ -2290,6 +2294,7 @@ pub struct Edit {
     late: bool,
     checks: checks::Checks,
     lacks: lacks::Lacks,
+    ligatures: ligature::Ligatures,
     /// What is missing of the held letter.
     missing: crate::places::shared::missing::Watch,
 }
@@ -2319,6 +2324,7 @@ impl Default for Edit {
             late: false,
             checks: checks::Checks::default(),
             lacks: lacks::Lacks::default(),
+            ligatures: Default::default(),
             missing: Default::default(),
         }
     }
@@ -2974,6 +2980,7 @@ impl Place for Edit {
         }
         self.canvas.go_on(types, cx);
         self.arrive(cx);
+        self.follow_ligature(cx);
         if let Some(changed) = self.canvas.out_of_sight(cx) {
             // A line that shows the drawing that changed is taken, else the letter comes in one that stands there.
             // A word that was opened meanwhile still comes.
@@ -3040,7 +3047,9 @@ impl Place for Edit {
         self.canvas.clean = space;
         if !draws && !self.look_around(ui, paper, space) {
             self.point(ui, paper, cx);
+            self.letters_menu(ui, paper, cx);
         }
+        self.offer_ligatures(ui, cx);
         self.canvas.follow_zoom();
         let look = Look::of(ui);
         let ink = cx.ink;
@@ -3367,6 +3376,11 @@ impl Place for Edit {
         }
         // What is asked for shows on the canvas.
         self.panels.batch.close_view();
+        if let Some(which) = at.get("ligature").and_then(Value::as_str) {
+            self.begin(cx);
+            self.canvas.lay(cx);
+            return self.make_ligature(which, cx);
+        }
         let asked = cx.take_asked();
         let to = place_of_layer(at, &cx.view.doc.font).or(asked);
         self.begin(cx);
@@ -3541,6 +3555,12 @@ impl Place for Edit {
             }
             return;
         }
+        if tag == ligature::TAG {
+            return self.ligature_answer(out, cx);
+        }
+        if tag == ligature::MOVED {
+            return self.ligature_moved(out);
+        }
         if tag == lacks::TAG {
             self.lacks.answer(out, cx);
             return;
@@ -3677,6 +3697,8 @@ mod alone_tests;
 mod axes_tests;
 #[cfg(test)]
 mod between_tests;
+#[cfg(test)]
+mod ligature_tests;
 #[cfg(test)]
 mod part_tests;
 #[cfg(test)]

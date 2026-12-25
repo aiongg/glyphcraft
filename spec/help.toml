@@ -74,6 +74,8 @@
 # Glyph
 "glyph.newGlyph" = "Adds an empty glyph with a layer for every master."
 "glyph.removeGlyph" = "Removes glyphs from the font. You decide what happens to glyphs that use them as components or in their spacing, and to the feature rules that need them."
+"glyph.makeLigature" = "Makes one glyph of two or more letters that stand side by side, and writes the rule that joins them."
+"glyph.setLigatureFeature" = "Moves a ligature to another feature, with its rule and, where the name decides, its name."
 "glyph.makeAlternate" = "Gives each glyph a second form, such as O.ss01, and writes the feature of a stylistic set that switches it on."
 "glyph.duplicateGlyph" = "Makes a copy of each glyph under a new name, without its code points."
 "glyph.addGlyphs" = "Adds glyphs from a list of names, characters or code point ranges, and can build composites from recipes."
@@ -335,6 +337,8 @@
 "view.previousGlyphInLine" = "Goes to the glyph before this one in the line."
 "view.nextGlyphInLine" = "Goes to the glyph after this one in the line."
 "view.splitWindow" = "Shows or hides a second place beside the one you work in."
+"places.makeLigature" = "Joins letters side by side in Edit into one glyph, with the rule that joins them."
+"places.makeLigatureWithPrevious" = "Joins the held letter in Edit with the one before it into one glyph."
 "places.colorShape" = "Gives the selected shapes of a glyph a color."
 "places.showSimilarGlyph" = "Shows or hides a glyph with similar strokes behind the one you draw."
 "glyph.inThisMasterOnly" = "Runs a command that changes how a glyph is built on the master in use only, and leaves the other masters as they are."

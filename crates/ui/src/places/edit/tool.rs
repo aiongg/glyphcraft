@@ -1,6 +1,7 @@
 //! What a tool is. A tool acts on every letter or gap of every text, in the weight of its line; choosing another one
 //! changes neither the texts nor the view (`docs/ui-canvas.md`).
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use craft::keymap::Chord;
@@ -10,6 +11,7 @@ use serde_json::Value;
 
 use super::Canvas;
 use super::hit::Hit;
+use super::texts::TextId;
 use crate::places::kit::Icon;
 use crate::places::properties::Thing;
 use crate::places::shared::ink::Ink;
@@ -132,6 +134,17 @@ pub trait Tool {
     fn thing(&self, canvas: &Canvas) -> Option<Thing> {
         let _ = canvas;
         None
+    }
+
+    /// The letters side by side that are selected, by their items, for a tool that selects such.
+    fn letters(&self, canvas: &Canvas) -> Option<(TextId, Range<usize>)> {
+        let _ = canvas;
+        None
+    }
+
+    /// Whether what it selects is letters side by side ([`Tool::letters`]).
+    fn takes_letters(&self) -> bool {
+        false
     }
 
     /// The pointer did something.

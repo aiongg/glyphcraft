@@ -798,7 +798,7 @@ fn search_puts_first_what_a_word_means() {
         ("release", "Export"),
         ("change", "Batch Edit"),
         ("compare", "Compare"),
-        ("alternate", "Make an Alternate"),
+        ("alternate", "Make Alternate"),
         ("svg", "Outlines"),
         ("Illustrator", "Outlines"),
         ("add component", "Add Component"),

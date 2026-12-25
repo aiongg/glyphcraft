@@ -502,7 +502,7 @@ impl Glyphs {
     /// first.
     pub(in crate::places) fn add_wishes(plan: &Plan, tag: &'static str, cx: &mut PlaceCx<'_>) {
         if !plan.wishes.is_empty() {
-            let how = json!({ "text": plan.text(), "onExisting": "keep", "keepNames": plan.keeps_names(), "joins": true });
+            let how = json!({ "text": plan.text(), "onExisting": "keep", "keepNames": plan.keeps_names(), "joins": true, "ligatures": true });
             cx.ask(tag, "glyph.addGlyphs", how);
         }
     }
