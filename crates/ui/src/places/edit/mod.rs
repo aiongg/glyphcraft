@@ -383,7 +383,8 @@ impl Canvas {
             Some((at, stack.get(id)?.row_with(row)?))
         });
         let letter = self.letter.clone();
-        Left { font, texts, kept: stack.kept(), known: stack.known.clone(), changed, made, eye, fitted: self.fitted, held, used, letter }
+        let past = stack.past();
+        Left { font, texts, kept: stack.kept(), known: stack.known.clone(), past, changed, made, eye, fitted: self.fitted, held, used, letter }
     }
 
     /// The held letter and its line. Kern's gap hangs on it ([`Line::gap_of`]), and so does the letter open for drawing.
@@ -1904,6 +1905,8 @@ struct Left {
     /// something ([`Stack::noted`]).
     kept: Value,
     known: Vec<Known>,
+    /// Where they stood before the masters or axes changed.
+    past: texts::Past,
     changed: bool,
     /// They are somebody's ([`Stack::made`]).
     made: bool,
@@ -2179,6 +2182,7 @@ impl Edit {
         }
         if let Some(left) = left {
             canvas.stack.known.clone_from(&left.known);
+            canvas.stack.take_past(&left.past);
             if left.changed {
                 canvas.stack.unsaved();
             }
@@ -3058,6 +3062,12 @@ impl Place for Edit {
         for tool in &mut self.tools {
             tool.settle();
         }
+    }
+
+    fn another_font(&mut self) {
+        self.panels.properties.another_font();
+        self.lacks.another_font();
+        self.tools.iter_mut().for_each(|tool| tool.another_font());
     }
 
     fn hidden(&mut self) {

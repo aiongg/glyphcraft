@@ -44,6 +44,13 @@ pub struct State {
     stored: Stored,
 }
 
+impl State {
+    /// Another font is in front: a form keeps what is typed and chosen in it by names and numbers.
+    pub fn another_font(&mut self) {
+        (self.forms, self.shown) = (Properties::default(), None);
+    }
+}
+
 fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
     let State { forms, shown, stored } = &edit.panels.properties;
     let mut rows = shown.as_ref().map(|thing| forms.menu(thing, ui)).unwrap_or_default();

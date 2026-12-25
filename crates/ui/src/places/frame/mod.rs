@@ -973,6 +973,15 @@ impl Places {
         std::iter::once(&mut self.first).chain(self.second.as_mut())
     }
 
+    /// Has the search and every place let go of what is of the font before.
+    fn another_font(&mut self) {
+        self.search.another_font();
+        for place in self.slots_mut().flat_map(|slot| slot.made.values_mut()) {
+            place.settle();
+            place.another_font();
+        }
+    }
+
     /// Reads the font again when it changed. Where every side stands goes along with it, before anything asks for that.
     pub fn read(&mut self, app: &mut GlyphCraftApp) {
         let other = self.doc.as_ref().map(|d| d.id) != app.session.active().map(|d| d.id);
@@ -983,6 +992,9 @@ impl Places {
         let old = std::mem::replace(&mut self.doc, doc);
         if other {
             self.store = Rc::default();
+            if old.is_some() {
+                self.another_font();
+            }
         }
         match self.doc.clone() {
             None => self.rows = Rows::default(),

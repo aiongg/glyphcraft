@@ -6,9 +6,12 @@ use std::sync::Arc;
 
 use glyphcraft_model::{Axis, Font, Master};
 use glyphcraft_textlayout::Item;
+use serde_json::json;
 
 use super::texts::{Own, RowId, Stack, Text, TextId};
+use crate::places::shared::doc::Doc;
 use crate::places::shared::stand::Stand;
+use crate::places::testing::font_at;
 
 /// A font with these axes and a master at each of `places`, called `m0`, `m1` …; it starts from the first.
 fn font(tags: &[&str], places: &[&[f64]]) -> Arc<Font> {
@@ -119,6 +122,28 @@ fn a_line_goes_along_with_its_own_master_and_comes_back_with_undo() {
     stack.carry(&before, false);
     assert_eq!(of(&stack), [900.0, 900.0, 300.0]);
     assert_eq!([first, second].map(|id| stack.get(id).unwrap().at().master().map(str::to_string)), [Some("m1".into()), Some("m2".into())]);
+}
+
+/// The texts are read anew when their font comes back to the front. A master that was deleted before that still has its line
+/// once undo brings it back.
+#[test]
+fn a_line_finds_its_master_again_after_another_font_showed() {
+    let mut session = font_at(&["wght"], &[&[100.0], &[900.0]]);
+    let whole = Doc::read(&mut session, None).unwrap();
+    let (mut stack, id) = line(&whole.font, &[&[100.0], &[900.0]]);
+    session.execute("font.master.remove", &json!({"masters": ["m1"]})).unwrap();
+    let less = Doc::read(&mut session, Some(&whole)).unwrap();
+    stack.carry(&less.font, false);
+    let gone = places(&stack, id);
+
+    let mut back = Stack::default();
+    back.read(&stack.saved(), &less);
+    back.take_past(&stack.past());
+    let id = back.mine()[0].id;
+    assert_eq!(places(&back, id), gone);
+    session.execute("edit.undo", &json!({})).unwrap();
+    back.carry(&Doc::read(&mut session, Some(&less)).unwrap().font, false);
+    assert_eq!(places(&back, id), [[100.0], [900.0]]);
 }
 
 /// A master that is dragged past a line and back leaves it where it is, whether the change is given up or kept.

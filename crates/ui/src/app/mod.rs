@@ -607,7 +607,6 @@ impl GlyphCraftApp {
         }
         // A save that waited runs in the scope it was asked for in, inside another one.
         crate::control::note_status(self);
-        crate::canvas::anchor_editor::drop_stale(self);
         // A shell command may have switched or closed the active document: its tab set shows before anything reads
         // the tabs, and again after a close the drain answered.
         timing::time("sync", || {
@@ -617,11 +616,19 @@ impl GlyphCraftApp {
             crate::canvas::text::sync(self);
             self.tools.refresh();
         });
+        // After the tabs, which enter a name typed in the font of before.
+        crate::canvas::anchor_editor::drop_stale(self);
         close::after_drain(self);
         crate::shell::tabs::follow_document(self);
         crate::canvas::text::sync_layer(self);
         timing::time("models", || self.project());
         crate::canvas::text::after_project(self);
+        // What was left open in the font of before runs in the next drain.
+        if !front::is_idle(self)
+            && let Some(ctx) = &self.window
+        {
+            ctx.request_repaint();
+        }
         timing::time("events", || crate::control::events::observe(self));
     }
 

@@ -1081,6 +1081,12 @@ const CHIP_ROOM: f32 = 40.0;
 const COMMON: [f64; 6] = [24.0, 36.0, 48.0, 72.0, 96.0, 144.0];
 
 impl Place for Glyphs {
+    /// The rest goes when the font shows here ([`Glyphs::begin`]).
+    fn another_font(&mut self) {
+        self.properties = Properties::default();
+        (self.menu, self.band) = (None, None);
+    }
+
     fn options(&mut self, ui: &mut Ui, _: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<GlyphsWords>();
         ui.spacing_mut().item_spacing.x = part::S;
