@@ -66,6 +66,8 @@ use crate::clock::same_but_last_change;
 use crate::{EngineError, Result, Session};
 use marks::Marks;
 
+#[path = "every_master_between.rs"]
+mod between;
 #[path = "every_master_marks.rs"]
 mod marks;
 #[path = "every_master_order.rs"]
@@ -511,7 +513,7 @@ impl EveryMaster {
         let lent = if lists.is_some() { Lent::to(s, id, &parts)? } else { Lent::default() };
         // What the step is compared with has the lent locks too.
         let was = Arc::clone(&s.doc()?.font);
-        let marks = Marks::put(s, id, &parts)?;
+        let marks = Marks::put(s, id, &alone, &parts)?;
         let reply = match goes {
             Goes::Settled(all) => self.settled(s, (id, all), &alone, &parts),
             Goes::Together => self.together(s, id, alone.clone(), place, parts.iter()),
@@ -589,7 +591,7 @@ impl EveryMaster {
         self.touch(parts.iter().map(|part| (part.glyph.clone(), part.own.clone())));
         let lent = Lent::to(s, id, &parts)?;
         let was = Arc::clone(&s.doc()?.font);
-        let marks = Marks::put(s, id, &parts)?;
+        let marks = Marks::put(s, id, map, &parts)?;
         let reply = if matches!(goes, Goes::Together | Goes::EachWay) && !parts.is_empty() {
             self.together_listed(s, id, map, &parts, unmatched(&font, glyphs, layers))
         } else {
@@ -1451,3 +1453,7 @@ mod made_up;
 #[cfg(test)]
 #[path = "every_master_search_tests.rs"]
 mod search;
+
+#[cfg(test)]
+#[path = "every_master_measure.rs"]
+mod measure;

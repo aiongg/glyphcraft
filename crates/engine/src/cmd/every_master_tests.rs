@@ -703,6 +703,32 @@ fn a_master_whose_nodes_may_not_pair_up_stays_as_it_was() {
     }
 }
 
+/// An I with serifs, of five bars, whose outline Offset Curve begins at another corner in the bold master, with as many nodes: the weight
+/// halfway tells. The same without the two ends of the serif stays paired.
+#[test]
+fn a_master_that_is_drawn_wrong_halfway_stays_as_it_was() {
+    let bars = |bars: &[[f64; 4]]| -> Vec<Shape> {
+        let bar = |&[x, y, w, h]: &[f64; 4]| [(x + w, y), (x + w, y + h), (x, y + h), (x, y)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+        bars.iter().map(|at| Shape::Path(Path::new(true, bar(at).to_vec()))).collect()
+    };
+    let regular =
+        [[260.0, 0.0, 80.0, 700.0], [150.0, 0.0, 300.0, 80.0], [150.0, 620.0, 300.0, 80.0], [150.0, 0.0, 32.0, 120.0], [418.0, 0.0, 32.0, 120.0]];
+    let bold =
+        [[250.0, 0.0, 100.0, 700.0], [150.0, 0.0, 300.0, 100.0], [150.0, 604.0, 300.0, 100.0], [150.0, 0.0, 40.0, 140.0], [410.0, 0.0, 40.0, 140.0]];
+    super::between::LIMIT.set(Some(2.0));
+    for (count, wrong) in [(5, true), (3, false)] {
+        let mut s = font(2);
+        each(&mut s, |nth, layer| layer.shapes = bars(&[&regular, &bold][nth][..count]));
+        let before = n(&s);
+        let (_, skipped, reply) = every(&mut s, "filter.offsetCurve", json!({"glyph": "n", "layer": "m01", "horizontal": 10, "vertical": 10}));
+        let unsure = if wrong { vec![("m02".to_string(), "unsure".to_string())] } else { Vec::new() };
+        assert_eq!(skipped, unsure, "{count} bars: {reply}");
+        assert!(n(&s).layers[0] != before.layers[0], "{count} bars");
+        assert_eq!(n(&s).layers[1] == before.layers[1], wrong, "{count} bars");
+    }
+    super::between::LIMIT.set(None);
+}
+
 /// What an earlier step of the batch did to a master that is put back stays.
 #[test]
 fn only_what_the_step_did_is_put_back() {
