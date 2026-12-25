@@ -34,7 +34,7 @@ impl<T> Choice<T> {
         Choice { value, words: words.into(), note: String::new(), key: "", icon: None, off: false, why: String::new() }
     }
 
-    /// Off for the reason `why`, which its tooltip in the menu gives.
+    /// Off for the reason `why`, which its tooltip in the menu gives. A list with a search shows it off without the reason.
     #[must_use]
     pub fn off_for(self, why: impl Into<String>) -> Self {
         Choice { off: true, why: why.into(), ..self }

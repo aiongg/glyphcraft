@@ -516,9 +516,10 @@ fn a_second_place_opens_from_the_menu_and_from_search() {
     let names = answers(&mut t, "side by side");
     assert!(names.iter().any(|name| name.starts_with("Split Window")), "{names:?}");
     key(&mut t, "Escape", json!({}));
-    go(&mut t, json!({"place": "glyphs"}));
+    go(&mut t, json!({"place": "glyphs", "glyph": "o"}));
     choose(&mut t);
     assert_eq!(two(&t), ("glyphs", Some("edit")));
+    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(true), "o", "the glyph that was picked, not the one Edit was left at");
 }
 
 /// The words of a place about its command stand in the place of the notice; those about a failure do not.

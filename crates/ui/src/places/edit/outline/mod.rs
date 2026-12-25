@@ -332,7 +332,7 @@ pub(in crate::places::edit) fn clear_of(rect: Rect, taken: &[Rect], desk: Rect) 
         at = if right + at.width() <= desk.right() {
             Rect::from_min_size(pos2(right, at.top()), at.size())
         } else {
-            Rect::from_min_size(pos2(rect.left(), (other.top() - gap::S - at.height()).max(desk.top())), at.size())
+            Rect::from_min_size(pos2(at.left(), (other.top() - gap::S - at.height()).max(desk.top())), at.size())
         };
     }
     at

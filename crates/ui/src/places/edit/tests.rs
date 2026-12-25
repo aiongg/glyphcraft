@@ -1580,7 +1580,7 @@ fn the_offer_to_draw_covers_nothing_one_can_press() {
     let offer = Rect::from_min_max(pos2(10.0, 100.0), pos2(150.0, 130.0));
     let add = Rect::from_min_max(pos2(4.0, 100.0), pos2(28.0, 126.0));
     let label = Rect::from_min_max(pos2(0.0, 110.0), pos2(400.0, 134.0));
-    for (taken, moves) in [(vec![], (false, false)), (vec![add], (true, false)), (vec![label], (false, true)), (vec![add, label], (false, true))] {
+    for (taken, moves) in [(vec![], (false, false)), (vec![add], (true, false)), (vec![label], (false, true)), (vec![add, label], (true, true))] {
         let at = clear_of(offer, &taken, desk);
         assert!(taken.iter().all(|other| !other.intersects(at)) && desk.contains_rect(at), "{at:?} on {taken:?}");
         assert_eq!((at.left() > offer.left(), at.top() < offer.top()), moves, "{taken:?}");
