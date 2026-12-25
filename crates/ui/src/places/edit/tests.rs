@@ -1757,6 +1757,21 @@ fn the_bar_of_the_pencil_changes_the_line_just_drawn() {
     let moved = line(&t);
     set(&mut t, "Smoothing", "90");
     assert_eq!((line(&t).nodes, t.app.tools.options.smoothing), (moved.nodes, 90.0));
+
+    // The next line has a stroke from the start, and it is the one that is selected then.
+    let next: Vec<egui::Pos2> = (0..=20u8).map(|i| on_screen(&t, f64::from(i) * 20.0, 100.0 + f64::from(i % 4) * 9.0)).collect();
+    t.frame_with(vec![Event::PointerMoved(next[0])]);
+    t.frame_with(vec![button(next[0], true)]);
+    for at in &next[1..] {
+        t.frame_with(vec![Event::PointerMoved(*at)]);
+    }
+    t.frame_with(vec![button(next[next.len() - 1], false)]);
+    t.frames(4);
+    set(&mut t, "Stroke thickness", "70");
+    let widths: Vec<_> =
+        shapes_of(&t, "n")[had..].iter().map(|s| if let Shape::Path(p) = s { p.info.attrs.stroke_width.clone() } else { None }).collect();
+    let wide = |w: f64| Some(glyphcraft_engine::model::Dimension::Number(w));
+    assert_eq!(widths, [wide(50.0), wide(70.0)]);
 }
 
 /// The canvas that draws the held letter covers the paper: the others are painted on it, once.

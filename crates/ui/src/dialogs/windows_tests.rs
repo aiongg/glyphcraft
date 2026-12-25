@@ -259,6 +259,19 @@ fn long_texts_wrap_in_export_results() {
     }
 }
 
+/// The window of Simplify Path is as small as its one slider asks.
+#[test]
+fn simplify_path_opens_small() {
+    let mut t = NativeApp::on_a_screen();
+    let nodes = json!([{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 50, "y": 90}]);
+    t.app.session.execute("glyph.newGlyph", &json!({"name": "n"})).ok();
+    t.app.session.execute("path.addPath", &json!({"glyph": "n", "nodes": nodes})).unwrap();
+    let window = opened(&mut t, "dialog.open", json!({"dialog": "dialog.simplifyPath", "params": {"glyph": "n"}}));
+    t.frames(20);
+    let size = t.place(window).size();
+    assert!(size.x < 400.0 && size.y < 200.0, "{size}");
+}
+
 /// The labels of a row of fields stand beside them, also the longest one.
 #[test]
 fn fields_in_a_row_stand_on_one_line() {

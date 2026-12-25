@@ -3,7 +3,8 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::output::Invocation;
+use crate::output::{Action, Invocation, Output};
+use crate::selection::{Item, Selection};
 use crate::tool::ToolSettings;
 
 /// `add`, a `path.addPath` for the shape `shape` or a `command.batch` that adds it, with a stroke of `width` units; as it is
@@ -23,6 +24,17 @@ pub fn stroked(add: Invocation, target: &Map<String, Value>, shape: usize, width
     }
     let steps = [json!({"command": add.id, "params": add.params}), stroke];
     Invocation::new("command.batch", json!({"label": "Draw Stroke", "steps": steps}))
+}
+
+/// Runs [`stroked`] and selects the new path. A single command says itself what it added; a batch doesn't.
+pub fn drawn(add: Invocation, target: &Map<String, Value>, shape: usize, width: Option<f64>) -> Output {
+    let invocation = stroked(add, target, shape, width);
+    let several = invocation.id == "command.batch";
+    let mut out = Output::with(Action::Run { invocation });
+    if several {
+        out.push(Action::Select { selection: Selection::from_items([Item::Shape(shape)]) });
+    }
+    out
 }
 
 /// The thickness the pens draw with.
