@@ -174,6 +174,24 @@ fn transform_each_gives_its_commands_font() {
     same_as_command(|| drawn("A", &[SQUARE]), "dialog.transformEach", given, "transform.each", params);
 }
 
+#[test]
+fn a_dialog_leaves_the_grid_aside_while_snap_to_grid_is_off() {
+    for (snap, left) in [(true, 100.0), (false, 107.0)] {
+        let mut app = drawn("A", &[SQUARE]);
+        app.session.execute("font.settings.set", &json!({"gridSpacing": 50})).unwrap();
+        app.tools.options.snap_grid = snap;
+        open(&mut app, json!({"dialog": "dialog.transformEach"}));
+        call(&mut app, "ui.dialog.set", json!({"field": "moveX", "value": 7}));
+        call(&mut app, "ui.dialog.confirm", json!({}));
+        let glyph = app.session.font().unwrap().glyph("A").unwrap().clone();
+        let bounds = glyph.layers[0].shapes.iter().filter_map(|shape| match shape {
+            glyphcraft_engine::model::Shape::Path(path) => path.nodes.iter().map(|n| n.x).reduce(f64::min),
+            _ => None,
+        });
+        assert_eq!(bounds.collect::<Vec<_>>(), [left], "snap to grid: {snap}");
+    }
+}
+
 fn dotted() -> GlyphCraftApp {
     let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     let square = |x: i32, y: i32| -> Vec<Value> {

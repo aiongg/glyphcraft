@@ -182,9 +182,8 @@ fn set_pixels(s: &mut Session, v: &Value) -> Result<Value> {
         let layer = t.resolve(&font)?.layer;
         (layer.id.clone(), mode.on(&filled(layer, spacing).0, &cells))
     };
-    // Pixels of the other kind are removed without the glyph of this one.
-    let paints = mode != Mode::Remove || font.glyph(pixel_glyph(!round)).is_none();
-    if paints && font.glyph(name).is_none() {
+    // Pixels of either kind are removed without the glyph of this one.
+    if mode != Mode::Remove && font.glyph(name).is_none() {
         let mut reply = json!({
             "glyph": t.glyph, "layer": layer, "mode": mode.name(), "added": [], "removed": [], "pixelGlyphMissing": true,
         });

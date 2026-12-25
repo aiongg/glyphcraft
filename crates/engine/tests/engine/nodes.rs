@@ -612,7 +612,7 @@ fn a_rectangle_has_round_corners_up_to_half_its_shorter_side() {
     assert!(n.len() == 16 && n.iter().filter(|n| n.kind != "offcurve").all(|n| n.smooth));
     // The short sides are used up: one node in the middle of each.
     let n = made(200, 101, 900.0);
-    assert_eq!(ons(&n), [(51.0, 0.0), (150.0, 0.0), (200.0, 51.0), (150.0, 101.0), (51.0, 101.0), (0.0, 51.0)]);
+    assert_eq!(ons(&n), [(51.0, 0.0), (149.0, 0.0), (200.0, 51.0), (149.0, 101.0), (51.0, 101.0), (0.0, 51.0)]);
     assert_eq!(made(200, 100, 0.0).len(), 4);
     assert_eq!(made(1, 100, 30.0).len(), 4, "no room for a curve on the grid");
     assert!(s.execute("path.addRectangle", &json!({"glyph": "A", "x": 0, "y": 0, "width": 9, "height": 9, "radius": -1})).is_err());

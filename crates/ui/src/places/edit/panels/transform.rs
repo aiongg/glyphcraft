@@ -129,7 +129,7 @@ struct Can {
     paths: bool,
     /// Two open ends are selected.
     join: bool,
-    /// There is a smooth node among what is selected.
+    /// There is a smooth node between two curves among what is selected.
     smooth: bool,
 }
 
@@ -417,11 +417,11 @@ fn smooth_nodes(hand: &Hand) -> Option<Value> {
     (!points.is_empty()).then(|| hand.own(&json!({ "points": points })))
 }
 
-/// The address of the smooth nodes among the nodes and on the paths that are selected; without either that of the drawing.
-/// `None` where there is no smooth node.
+/// The address of the smooth nodes between two curves among the nodes and on the paths that are selected; without either
+/// that of the drawing. `None` where there is no such node.
 fn nodes_to_align(hand: &Hand) -> Option<Value> {
     let layer = hand.layer()?.parts(hand.side);
-    let smooth = |path: &Path, node: usize| path.nodes.get(node).is_some_and(|node| node.on_curve() && node.smooth);
+    let smooth = |path: &Path, node: usize| path.nodes.get(node).is_some_and(|node| node.smooth) && path.joint(node).is_some();
     if arrange::paths(hand).is_none() {
         let any = layer.shapes.iter().any(|shape| matches!(shape, Shape::Path(path) if (0..path.nodes.len()).any(|nth| smooth(path, nth))));
         return any.then(|| hand.own(&json!({})));

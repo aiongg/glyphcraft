@@ -254,7 +254,7 @@ params = "{glyph, layer?, side?, points?: [[shape, node]], glyph: name} or {glyp
 area = "path-ops"
 milestone = "M13"
 summary = "Moves each selected smooth node onto the extreme of the curve beside it, with its handles exactly horizontal or vertical, and fits the two curves to the outline there was. All smooth nodes of the layer when nothing is selected. Our own; from the menu of the tab Align in the panel Transform."
-ref = "docs/ui-places.md"
+ref = "docs/ui-canvas.md"
 status = "inferred"
 own = true
 guesses = [
@@ -3772,7 +3772,7 @@ controls = ["Horizontal and vertical scale fields", "Angle field", "X and Y move
 area = "drawing"
 milestone = "M3"
 summary = "Options dialog of Transform Each, previewed live, opened from the menu of the panel Transform. It opens on a change of nothing. Our own."
-ref = "docs/ui-places.md"
+ref = "docs/ui-canvas.md"
 status = "inferred"
 own = true
 

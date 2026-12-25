@@ -89,11 +89,6 @@ pub enum Unchanged {
 }
 
 impl Unchanged {
-    /// Whether a node a command found by itself may well be like this, so that a drawing where every node is needs no change.
-    pub fn is_usual(self) -> bool {
-        matches!(self, Self::AtExtreme | Self::NoExtreme | Self::ShapeChanges)
-    }
-
     pub fn message(self) -> &'static str {
         match self {
             Self::NotAJoint => "the node is not between two curve segments with handles",

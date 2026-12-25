@@ -682,15 +682,17 @@ pub fn keep_to(app: &mut GlyphCraftApp, master: Option<(&str, &str)>) {
 }
 
 /// `run`, a dialog's command, for every weight while the switch in Edit is on and the dialog is about a master's drawing, and
-/// which weights do not take it.
+/// which weights do not take it. While Snap to Grid is off it leaves the grid aside, as an edit on the canvas does.
 fn for_every_weight(app: &GlyphCraftApp, run: CommandRef) -> (CommandRef, Option<notices::Told>) {
-    match every_weight::for_dialog(app, &run) {
+    let (mut run, left_out) = match every_weight::for_dialog(app, &run) {
         Some(every) => {
             let left_out = every.told(&app.tongue);
             (every.command, left_out)
         }
         None => (run, None),
-    }
+    };
+    crate::canvas::tools::options::off_grid(app, &run.id, &mut run.params);
+    (run, left_out)
 }
 
 /// Why a request may not work on the open dialog.
