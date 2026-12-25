@@ -332,6 +332,13 @@ impl<'f> Leaders<'f> {
         }
         out
     }
+
+    /// The same layers and those they follow, each with the layer it is compared with, which stands before it; `None` for
+    /// the first of them.
+    pub fn compared<'a>(&'a self, glyph: &'a Glyph) -> Vec<(&'a Layer, Option<&'a Layer>)> {
+        let parts = participants(self.font, glyph, &self.tree, &self.space);
+        parts.iter().map(|part| (part.layer, part.parent.and_then(|p| parts.get(p)).map(|p| p.layer))).collect()
+    }
 }
 
 /// How a layer is named in messages: the master's name for a master layer, else the layer's.
