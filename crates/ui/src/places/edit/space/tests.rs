@@ -8,7 +8,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::instance::{interpolate_layer, master_weights};
 use glyphcraft_engine::interp::sources::{GlyphSources, set_inactive};
 use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
-use glyphcraft_model::{Anchor, Axis, Component, Instance, Shape};
+use glyphcraft_model::{Anchor, Axis, AxisRule, Component, Instance, Shape};
 use glyphcraft_spacing::{Field, glyph_metric};
 use serde_json::{Value, json};
 
@@ -1081,4 +1081,88 @@ fn a_followed_side_at_an_intermediate_layer_is_not_out_of_step() {
         let weight = between_masters(&s, &[place]);
         assert_eq!(agree::asked(s.font().unwrap(), &weight, "h", Side::Left), None, "{place}");
     }
+}
+
+/// A key on a plain alternate layer reads the other letter's master, so that is the drawing that moves.
+#[test]
+fn a_follower_in_an_alternate_range_gets_the_typed_number() {
+    let mut s = font();
+    s.edit("alternate layers from 400 on", |font| {
+        for name in ["n", "h"] {
+            let master = font.default_master()?.id.clone();
+            let mut glyph = font.glyph_mut(name)?;
+            let mut layer = glyph.layer(&master).unwrap().clone();
+            layer.id = format!("{name}-alt");
+            layer.info.attrs.axis_rules = vec![AxisRule { min: Some(400.0), max: None }];
+            glyph.layers.push(layer);
+        }
+        Ok(())
+    })
+    .unwrap();
+    s.execute("spacing.increaseLeftSidebearing", &json!({"glyphs": ["n"], "layer": "n-alt", "amount": 17})).unwrap();
+    let (from, weight) = (based(&s), between_masters(&s, &[500.0]));
+    let now = calculated(&s, "h", &[500.0])[0];
+    assert_eq!(rules::stopped(&from, &Kind::Free, &weight, "h", &[Side::Left]), None);
+    let command = rules::shift(&from, &Kind::Free, &weight, "h", Side::Left, 42.0 - now, "Space");
+    s.execute(&command.id, &command.params).unwrap();
+    assert_eq!(calculated(&s, "h", &[500.0])[0].round(), 42.0);
+}
+
+/// Intermediate layers stand at the same place whatever master each names.
+#[test]
+fn a_leader_layer_of_another_master_at_the_same_place_moves() {
+    let mut s = font();
+    intermediate(&mut s, "i", &[600.0], true, &["n", "h"]);
+    s.edit("the layer of n names Bold", |font| {
+        for layer in &mut font.glyph_mut("n")?.layers {
+            if layer.id == "n-i" {
+                layer.master = "m02".into();
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let (from, weight) = (based(&s), between_masters(&s, &[500.0]));
+    assert_eq!(rules::stopped(&from, &Kind::Free, &weight, "h", &[Side::Left]), None);
+    let now = calculated(&s, "h", &[500.0])[0];
+    let command = rules::shift(&from, &Kind::Free, &weight, "h", Side::Left, 42.0 - now, "Space");
+    s.execute(&command.id, &command.params).unwrap();
+    assert_eq!(calculated(&s, "h", &[500.0])[0].round(), 42.0);
+}
+
+/// An intermediate layer whose key has no value keeps its room, and does not keep the masters from changing.
+#[test]
+fn a_layer_whose_key_has_no_value_stops_nothing() {
+    let mut s = font();
+    intermediate(&mut s, "i", &[600.0], true, &["h"]);
+    // The masters of n no longer match, so n cannot be calculated at the layer of h.
+    s.edit("n does not interpolate", |font| {
+        let mut glyph = font.glyph_mut("n")?;
+        for layer in &mut glyph.layers {
+            if layer.id == "m02" {
+                let more = layer.shapes[0].clone();
+                layer.shapes.push(more);
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let left = |s: &Session, name: &str, id: &str| {
+        let font = s.font().unwrap();
+        let glyph = font.glyph(name).unwrap();
+        glyph_metric(font, glyph, links::layer(glyph, id).unwrap(), Field::Left).unwrap().unwrap()
+    };
+    let light = masters(&s)[0].clone();
+    let (from, at) = (based(&s), between_masters(&s, &[500.0]));
+    let layer = left(&s, "h", "h-i");
+    let before = left(&s, "h", &light);
+    let all = rules::every(&from.font, &at);
+    let command = rules::shift(&from, &Kind::Free, &all, "n", Side::Left, 5.0, "Space");
+    s.execute(&command.id, &command.params).unwrap();
+    assert_eq!((left(&s, "h", &light), left(&s, "h", "h-i")), (before + 5.0, layer));
+
+    let from = based(&s);
+    let follow = links::follow(&from.font, &from.links, &[(("h".into(), Side::Left), 3.0)], &("n".into(), Side::Left), "Space");
+    s.execute(&follow.id, &follow.params).unwrap();
+    assert_eq!(left(&s, "h", &light), left(&s, "n", &light) + 3.0);
 }
