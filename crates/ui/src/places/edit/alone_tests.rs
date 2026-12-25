@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::texts::RECORD;
 use crate::canvas::camera::Camera;
-use crate::places::testing::{chord, font, font_of, found, go, key, press, rect, sides, steps};
+use crate::places::testing::{chord, font, font_of, found, go, key, pinch, press, rect, sides, steps};
 use crate::testing::TestApp;
 
 const ALT: fn() -> Value = || json!({"alt": true});
@@ -80,6 +80,18 @@ fn beside(t: &TestApp) -> Pos2 {
     pos2(paper.left() + 60.0, paper.center().y)
 }
 
+/// Presses a glyph in the panel Glyphs. The row over the canvas has the same names.
+fn pick(t: &mut TestApp, name: &str) {
+    let paper = t.app.view.canvas.rect;
+    let all = t.ok("ui.elements", json!({"prefix": name}));
+    let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap_or(f64::NAN) as f32;
+    let at = |e: &Value| pos2((side(e, 0) + side(e, 2)) / 2.0, (side(e, 1) + side(e, 3)) / 2.0);
+    let outside = |e: &&Value| e["label"] == name && at(e).x.is_finite() && !paper.contains(at(e));
+    let id = all["elements"].as_array().unwrap().iter().find(outside).unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone();
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
 /// Where the held letter stands and how large, to compare two moments.
 fn stands(t: &TestApp) -> (Pos2, f64) {
     (on_screen(t, 0.0, 0.0), zoom(t))
@@ -129,7 +141,8 @@ fn the_lines_come_back_as_they_stood() {
     let before = stands(&t);
     switch(&mut t);
     let fitted = zoom(&t);
-    crate::places::testing::pinch(&mut t, t.app.view.canvas.rect.center(), 1.3);
+    let middle = t.app.view.canvas.rect.center();
+    pinch(&mut t, middle, 1.3);
     assert!(zoom(&t) > fitted);
     switch(&mut t);
     assert!(!is_alone(&t) && same(before, stands(&t)), "{before:?} {:?}", stands(&t));
@@ -220,13 +233,11 @@ fn keys_that_change_the_line_do_nothing() {
 #[test]
 fn a_glyph_pressed_in_glyphs_is_gone_to_or_added_and_replaces_none() {
     let mut t = alone("nonho", "h");
-    press(&mut t, "o");
-    t.frames(3);
+    pick(&mut t, "o");
     key(&mut t, "ArrowLeft", json!({}));
     t.frames(3);
     assert_eq!((held(&t).as_str(), written(&t).as_str()), ("h", "nonho"), "the o after the h was held");
-    press(&mut t, "H");
-    t.frames(4);
+    pick(&mut t, "H");
     assert_eq!((held(&t).as_str(), written(&t).as_str(), is_alone(&t)), ("H", "nonhHo", true));
     chord(&mut t, "z");
     t.frames(4);
@@ -255,7 +266,7 @@ fn a_base_glyph_comes_behind_the_glyph_made_of_it() {
     let mut s = font();
     s.execute("glyph.newGlyph", &json!({"name": "ntilde"})).unwrap();
     s.execute("glyph.setUnicodes", &json!({"glyphs": ["ntilde"], "unicodes": ["00F1"]})).unwrap();
-    s.execute("component.add", &json!({"glyph": "ntilde", "base": "n"})).unwrap();
+    s.execute("glyph.addComponent", &json!({"glyph": "ntilde", "component": "n"})).unwrap();
     let mut t = lines_of(s, "oñh", "ntilde");
     switch(&mut t);
     t.ok("engine.execute", json!({"command": "component.editBaseGlyph", "params": {"glyph": "n"}}));
@@ -269,12 +280,11 @@ fn a_base_glyph_comes_behind_the_glyph_made_of_it() {
 /// Text, Spacing and Kerning need the neighbors.
 #[test]
 fn the_tools_for_neighbors_lead_back_to_the_lines() {
-    for (name, id) in [("t", "typing"), ("s", "space"), ("k", "kern")] {
+    for name in ["t", "s", "k"] {
         let mut t = alone("no", "n");
-        go(&mut t, json!({"place": "edit", "tool": id}));
+        key(&mut t, name, json!({}));
         t.frames(3);
-        assert!(!is_alone(&t), "{name}");
-        assert_eq!(written(&t), "no", "{name}");
+        assert_eq!((is_alone(&t), written(&t).as_str()), (false, "no"), "{name}");
     }
 }
 

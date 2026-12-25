@@ -75,7 +75,7 @@ impl Edit {
             let at = Rect::from_min_size(pos2(x, row.center().y - side / 2.0), Vec2::splat(side));
             let there = self.canvas.beside_held(right);
             let button = IconButton::new(Icon::Fold, name.as_str()).key(if right { "Alt →" } else { "Alt ←" }).off(there.is_none());
-            let show = || button.show(ui, at).clicked();
+            let mut show = || button.show(ui, at).clicked();
             let pressed = if right { show() } else { way::the_other_way(show) };
             if pressed {
                 go = there;
