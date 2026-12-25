@@ -723,16 +723,24 @@ fn write(session: &mut Session, desk: &Desk, order: &Order) -> Outcome {
             break;
         }
     }
-    if let Some(page) = page.as_ref().filter(|_| !out.stopped && !out.files.is_empty()) {
+    if let Some(page) = page {
         desk.begin(steps.len(), all);
-        let mut params = page.params.clone();
-        params.insert("files".into(), out.files.iter().map(|file| Value::from(file.path.to_string_lossy())).collect());
-        params.insert("output".into(), json!(Path::new(folder).join(&page.name)));
-        let reply = desk.run(session, "file.exportWebPage", &Value::Object(params));
-        out.take_page(reply, desk);
+        add_page(session, desk, page, folder, &mut out);
     }
     out.warnings.retain(|warning| !breaks::told(warning, breaking));
     out
+}
+
+/// Writes the test page of the files in `out` into `folder`, unless the export was stopped or wrote none.
+fn add_page(session: &mut Session, desk: &Desk, page: &PageOrder, folder: &str, out: &mut Outcome) {
+    if out.stopped || out.files.is_empty() {
+        return;
+    }
+    let mut params = page.params.clone();
+    params.insert("files".into(), out.files.iter().map(|file| Value::from(file.path.to_string_lossy())).collect());
+    params.insert("output".into(), json!(Path::new(folder).join(&page.name)));
+    let reply = desk.run(session, "file.exportWebPage", &Value::Object(params));
+    out.take_page(reply, desk);
 }
 
 /// `styles` without those in `out`.
@@ -1383,11 +1391,25 @@ mod tests {
         };
         let page = dir.join("Harbor-Test.html");
         let out = write(&mut s, &Desk::alone(), &order(vec![1]));
-        assert_eq!((out.files.len(), out.page.as_deref(), out.errors), (2, Some(page.as_path()), Vec::new()));
+        assert_eq!((out.files.len(), out.page.as_deref(), out.errors.len()), (2, Some(page.as_path()), 0));
         let html = std::fs::read_to_string(&page).unwrap();
         assert!(html.contains("Light.ttf") && !html.contains("Bold.ttf"));
 
         std::fs::write(&page, "old").unwrap();
+        let fonts = || Outcome { files: out.files.iter().filter(|file| file.path != page).cloned().collect(), ..Outcome::default() };
+        let folder = dir.to_str().unwrap();
+        let new = || PageOrder { name: "Harbor-Test.html".into(), params: Map::new() };
+        // Stopped after the fonts were written, and while the page is made.
+        let mut after = Outcome { stopped: true, ..fonts() };
+        add_page(&mut s, &Desk::alone(), &new(), folder, &mut after);
+        assert_eq!((after.files.len(), after.page), (1, None));
+        let mut during = fonts();
+        let stopped = Desk::alone();
+        stopped.stop();
+        add_page(&mut s, &stopped, &new(), folder, &mut during);
+        assert_eq!((during.stopped, during.files.len(), during.page, during.errors), (true, 1, None, Vec::new()));
+        assert_eq!(std::fs::read(&page).unwrap(), b"old");
+
         let stopped = Desk::alone();
         stopped.stop();
         let out = write(&mut s, &stopped, &order(Vec::new()));

@@ -24,8 +24,9 @@ const MAX_WORD: usize = 200;
 const MAX_SAMPLE: usize = 20_000;
 /// Most names of features.
 const MAX_NAMES: usize = 1_024;
-/// Most characters the name of the page takes from the family.
+/// Most characters the name of the page takes from the family, and most bytes, of which file systems allow 255 for a name.
 const MAX_FAMILY: usize = 64;
+const MAX_FAMILY_BYTES: usize = 200;
 /// How many letters stand for a font that has none of the sample texts.
 const LETTERS: usize = 64;
 /// The sample texts, in the order they are tried.
@@ -55,7 +56,12 @@ pub fn specs() -> Vec<CommandSpec> {
 /// The name of the page for `family`, as the font files have theirs: without spaces and what file systems refuse.
 pub fn file_name(family: &str) -> String {
     let refused = |c: char| c.is_whitespace() || c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|');
-    let kept: String = family.chars().filter(|c| !refused(*c)).skip_while(|c| *c == '.').take(MAX_FAMILY).collect();
+    let mut bytes = 0_usize;
+    let fits = |c: &char| {
+        bytes = bytes.saturating_add(c.len_utf8());
+        bytes <= MAX_FAMILY_BYTES
+    };
+    let kept: String = family.chars().filter(|c| !refused(*c)).skip_while(|c| *c == '.').take(MAX_FAMILY).take_while(fits).collect();
     format!("{}-Test.html", if kept.is_empty() { "Font" } else { &kept })
 }
 
@@ -166,13 +172,13 @@ fn features(page: &WebPage, names: &Map<String, Value>) -> Vec<WebFeature> {
     switched.map(switch).collect()
 }
 
-/// A text of at most [`MAX_SAMPLE`] characters; `None` where it is blank.
+/// A text of at most [`MAX_SAMPLE`] characters with plain line feeds; `None` where it is blank.
 fn text(p: &Params<'_>, key: &str) -> Result<Option<String>> {
     let Some(text) = p.opt_str(key)?.filter(|text| !text.trim().is_empty()) else { return Ok(None) };
     if text.chars().nth(MAX_SAMPLE).is_some() {
         return Err(p.bad(format!("`{key}` holds at most {MAX_SAMPLE} characters")));
     }
-    Ok(Some(text.to_string()))
+    Ok(Some(text.replace("\r\n", "\n").replace('\r', "\n")))
 }
 
 /// The object `key`, whose values are texts of at most [`MAX_WORD`] characters.
@@ -225,6 +231,7 @@ mod tests {
         ] {
             assert_eq!(file_name(family), name);
         }
+        assert!(file_name(&"𐐀".repeat(300)).len() <= 255);
     }
 
     #[cfg(unix)]

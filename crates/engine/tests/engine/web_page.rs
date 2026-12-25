@@ -160,7 +160,8 @@ fn a_variable_font_has_the_places_of_its_styles_as_steps_and_even_ones_on_an_axi
     let (out, html) = page(&mut s, json!({ "files": files }));
     assert_eq!(out["fonts"], 1);
     let steps = |axis: usize| -> Vec<String> {
-        let rules = html.split(&format!("body:has(#a0-{axis}-")).skip(1);
+        let start = format!("body:has(#a0-{axis}-");
+        let rules = html.split(start.as_str()).skip(1);
         rules.map(|rule| rule.split_once(&format!("--a0-{axis}:")).unwrap().1.split('}').next().unwrap().to_string()).collect()
     };
     assert_eq!(steps(0), ["100", "400", "700"]);
@@ -171,6 +172,29 @@ fn a_variable_font_has_the_places_of_its_styles_as_steps_and_even_ones_on_an_axi
     // Its styles are the rows, since there is no file for each.
     assert!(html.contains("<bdi>Regular</bdi> 400</small>") && html.contains("&quot;wght&quot; 400,&quot;wdth&quot; 100"), "{html}");
     assert!(html.contains("font-weight: 100 700;") && html.contains("font-stretch: 60% 100%;"), "{html}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A hidden axis has no steps, and the rows still show each style at its place on it.
+#[test]
+fn a_hidden_axis_keeps_the_styles_apart() {
+    let dir = folder("hidden");
+    let axes = [("Weight", "wght"), ("Width", "wdth")];
+    let styles: [(&str, &[f64]); 2] = [("Regular", &[100.0, 100.0]), ("Narrow", &[100.0, 60.0])];
+    let mut s = font("Harbor", "Harbo", &axes, &[&[100.0, 100.0], &[700.0, 100.0], &[100.0, 60.0]], &styles);
+    s.edit("hidden", |font| {
+        for axis in font.axes.edit().iter_mut().filter(|axis| axis.tag == "wdth") {
+            axis.hidden = true;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let files = compile(&mut s, &dir, "variable", &["plain"]);
+    let (_, html) = page(&mut s, json!({ "files": files }));
+    assert!(html.contains("<bdi>Weight</bdi>") && !html.contains("<bdi>Width</bdi>"), "{html}");
+    for width in [100, 60] {
+        assert_eq!(count(&html, &format!("--axes:&quot;wght&quot; 100,&quot;wdth&quot; {width}\"")), 1, "{html}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -221,10 +245,11 @@ fn names_never_become_markup() {
     let files = compile(&mut s, &dir, "ttf", &["plain"]);
     let wild = "\"><img src=x onerror=\"y\">";
     let params =
-        json!({ "files": files, "featureNames": { "ss01": wild }, "sample": "</textarea><script>", "line": wild, "words": { "text": wild } });
+        json!({ "files": files, "featureNames": { "ss01": wild }, "sample": "</textarea>\r\n<script>", "line": wild, "words": { "text": wild } });
     let (out, html) = page(&mut s, params);
     assert_eq!(out["fonts"], 2);
     assert!(html.contains("&lt;script&gt;alert(1)") && html.contains("&lt;b&gt;"), "the names are there to read: {html}");
+    assert!(html.contains(">\n&lt;/textarea&gt;\n&lt;script&gt;</textarea>"), "{html}");
     assert_eq!((count(&html, "</style>"), count(&html, "</textarea>")), (1, 1));
     let style = html.split_once("<style>").unwrap().1.split_once("</style>").unwrap().0;
     assert!(!style.contains("Rock \"") && !style.contains("onclick="), "no name is in the style sheet but in a link: {style}");
