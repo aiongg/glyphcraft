@@ -4,8 +4,10 @@ use std::collections::BTreeSet;
 
 use glyphcraft_engine::fontinfo::{catalog, fields};
 use glyphcraft_engine::{fontinfo::Scope, help, menu_layout, menu_tables, settings};
+use glyphcraft_pathops::filters::{self, ParamKind};
 use glyphcraft_ui::app::{menu_alternates, names, plain_text, tongue};
 use glyphcraft_ui::shell::commands::MODULES;
+use serde_json::{Value, json};
 
 /// A name of a table.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -101,8 +103,25 @@ pub fn read() -> Vec<Named> {
         add(feature.name, format!("feature {}", feature.tag), false);
     }
     // Without a document or settings of a person these are the built-in ones.
-    for language in glyphcraft_engine::Session::new().languages().unwrap_or_default().iter() {
+    let mut session = glyphcraft_engine::Session::new();
+    for language in session.languages().unwrap_or_default().iter() {
         add(&language.name, format!("language {}", language.id), false);
+    }
+    let ready = session.query("glyphData.glyphSets", &json!({})).unwrap_or_default();
+    let list = |of: &Value, key: &str| of.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let text = |of: &Value, key: &str| of.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+    for script in list(&ready, "scripts") {
+        add(&text(&script, "name"), format!("script {}", text(&script, "script")), false);
+        for set in list(&script, "sets") {
+            add(&text(&set, "name"), format!("glyph set {}", text(&set, "id")), false);
+        }
+    }
+    for filter in filters::registry() {
+        for param in filter.params() {
+            if let ParamKind::Choice(words) = param.kind {
+                words.iter().for_each(|word| add(word, format!("a choice of {} {}", filter.id(), param.key), false));
+            }
+        }
     }
     for parameter in catalog::all() {
         add(parameter.summary, format!("custom parameter {}", parameter.name), false);

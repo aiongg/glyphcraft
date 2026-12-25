@@ -150,6 +150,8 @@ fn the_list_has_the_tables_and_no_kept_text() {
         ("Vendor ID", false),
         ("Standard Ligatures", false),
         ("Hausa", false),
+        ("Small letters", false),
+        ("flat", false),
         (OF_COMMAND, false),
     ] {
         assert_eq!(by_source.get(text).map(|entry| (entry.old, entry.is_message())), Some((old, false)), "{text}");
