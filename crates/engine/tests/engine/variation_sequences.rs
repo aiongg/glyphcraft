@@ -99,6 +99,31 @@ fn a_sequence_is_replaced_removed_and_follows_a_rename() {
     assert!(s.font().unwrap().info.variation_sequences.is_empty());
 }
 
+/// A new glyph with the name of a removed one does not take over its sequences. Undo and Revert Glyph bring them back with
+/// the glyph.
+#[test]
+fn sequences_go_with_their_glyph_and_come_back_with_it() {
+    let dir = temp("removed");
+    let mut s = session();
+    for (selector, glyph) in [("FE00", "a.alt"), ("FE01", "zero")] {
+        run(&mut s, "font.variationSequences.add", json!({"base": "0061", "selector": selector, "glyph": glyph}));
+    }
+    run(&mut s, "file.saveAs", json!({"path": dir.join("Sequences.glyphcraft")}));
+    let named = |s: &Session| s.font().unwrap().info.variation_sequences.iter().map(|v| v.glyph.clone()).collect::<Vec<String>>();
+
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["a.alt"]}));
+    run(&mut s, "glyph.newGlyph", json!({"name": "a.alt"}));
+    assert_eq!(named(&s), ["zero"]);
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(named(&s), ["a.alt", "zero"], "one undo step with the glyph");
+
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["a.alt"]}));
+    run(&mut s, "file.revertGlyph", json!({"glyphs": ["a.alt"]}));
+    assert_eq!(named(&s), ["a.alt", "zero"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn the_list_is_saved_in_a_ufo_and_in_a_glyphs_file() {
     let dir = temp("formats");

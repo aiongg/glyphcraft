@@ -960,19 +960,31 @@ impl Font {
         Ok(())
     }
 
-    /// Removes the first glyph called `name`, and its bitmaps and the references to them from the
-    /// strikes when no other glyph has that name.
+    /// Removes the first glyph called `name`, and what [`Font::forget_glyphs`] takes out when no other glyph has that name.
     pub fn remove_glyph(&mut self, name: &str) -> Result<(), ModelError> {
         self.glyphs.remove(name).ok_or_else(|| ModelError::NoSuchGlyph(name.to_string()))?;
-        if self.glyph(name).is_none() && self.bitmap_strikes.iter().any(|s| s.glyph(name).is_some()) {
+        if self.glyph(name).is_none() {
+            self.forget_glyphs(|n| n == name);
+        }
+        Ok(())
+    }
+
+    /// Takes out what belongs to glyphs that are gone, by name: their variation sequences, their bitmaps, and the references
+    /// to them in the bitmaps of other glyphs. A new glyph with one of the names would take these over. Whatever removes
+    /// glyphs from a document calls it.
+    pub fn forget_glyphs(&mut self, gone: impl Fn(&str) -> bool) {
+        if self.info.variation_sequences.iter().any(|s| gone(&s.glyph)) {
+            Arc::make_mut(&mut self.info).variation_sequences.retain(|s| !gone(&s.glyph));
+        }
+        let named = |s: &BitmapStrike| s.glyphs.iter().any(|g| gone(&g.glyph) || g.references.iter().any(|r| gone(&r.glyph)));
+        if self.bitmap_strikes.iter().any(named) {
             for s in Arc::make_mut(&mut self.bitmap_strikes).iter_mut() {
-                s.glyphs.retain(|g| g.glyph != name);
+                s.glyphs.retain(|g| !gone(&g.glyph));
                 for g in s.glyphs.iter_mut() {
-                    g.references.retain(|r| r.glyph != name);
+                    g.references.retain(|r| !gone(&r.glyph));
                 }
             }
         }
-        Ok(())
     }
 
     /// The outline of `glyph` on `master` with its components resolved, in font units.

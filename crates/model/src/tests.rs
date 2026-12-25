@@ -304,6 +304,27 @@ fn the_name_index_follows_adds_removals_and_renames() {
 }
 
 #[test]
+fn a_removed_glyph_takes_its_variation_sequences_and_the_references_to_its_bitmaps_along() {
+    let mut f = Font::new("Test");
+    let sequence = |glyph: &str, selector| VariationSequence { base: 0x41, selector, glyph: glyph.into() };
+    Arc::make_mut(&mut f.info).variation_sequences = vec![sequence("B", 0xFE00), sequence("C", 0xFE01)];
+    // The strike has no bitmap for B, only a reference to it, as an opened file may.
+    let mut a = StrikeGlyph::empty("A", 6);
+    a.references = ["B", "C"].map(|glyph| BitmapReference { glyph: glyph.into(), x: 0, y: 0 }).to_vec();
+    let mut strike = BitmapStrike::new(12, 1);
+    strike.glyphs = vec![a, StrikeGlyph::empty("C", 6)];
+    f.bitmap_strikes = Arc::new(vec![strike]);
+
+    f.remove_glyph("B").unwrap();
+    assert_eq!(f.info.variation_sequences, [sequence("C", 0xFE01)]);
+    let left: Vec<&str> = f.bitmap_strikes[0].glyphs[0].references.iter().map(|r| r.glyph.as_str()).collect();
+    assert_eq!(left, ["C"]);
+    f.remove_glyph("C").unwrap();
+    assert!(f.info.variation_sequences.is_empty());
+    assert_eq!(f.bitmap_strikes[0].glyphs, [StrikeGlyph::empty("A", 6)]);
+}
+
+#[test]
 fn an_edit_that_changes_nothing_compares_equal_cheaply() {
     let before = Font::new("Test");
     let mut after = before.clone();
