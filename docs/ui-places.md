@@ -271,7 +271,8 @@ the ranking by speakers are the owner's decision; keep them.
   since and Width have no property of the engine and are kept as rules in its rule language. Empty means still to be drawn:
   it leaves out what is meant to be blank (`isBlank` there, `glyphdata::is_blank` for a character), as Checks and Export do.
 - **Sets together** (`Showing::also`): sets of one group of the left pane add up, groups narrow each other (`Set::group`).
-- **What looks at every letter** (sets that fill themselves, letters out of step) waits while a button of the pointer is down.
+- **What looks at every letter** (sets that fill themselves, letters out of step, letters whose masters don't match) waits
+  while a button of the pointer is down. The masters are compared in parts, one in each pass (`Known::check_masters`).
 - **Typing over the grid** finds a letter or a sign: `Press::text` is what a key typed, and `Place::typed` gets a character that
   came without a key the window knows. Figures are the weights; `+ / , .` keep their own work. A sign that comes less than
   a second after another one goes on with it (`Glyphs::sign`): both go into the search field, which has the keyboard from

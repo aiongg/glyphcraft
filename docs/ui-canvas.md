@@ -305,12 +305,19 @@ of another version gives way to the workspace one begins with (`frame/mod.rs`, `
 **While a panel is dragged** nothing about the font is worked out for the panels: they rest until the button comes up
 (`Dock::moving`). Give the dock the same arrangement until it changed, since a clone has it read every panel again.
 
+**Masters that don't match** (`edit/missing.rs`, `shared/missing.rs`): a row over the axes says which styles of the held
+letter are unavailable, the first cause, and has the button that repairs it. `glyphcraft_interp::missing` gives the styles
+and the nearest master, `causes` of `interpolation.checkCompatibility` the cause and the steps of the repair;
+`shared::missing::Watch` picks the master to name and looks only when the letter, a part of it, the masters or the styles
+changed, never during a drag or while a path is open. Read what it found with `shared::missing::of(ctx, slot, glyph)`; the
+words are `MissingWords` (`missing`, `why`, `style`) and, for a part of a glyph, `shared::part_names`. The row lies over the
+lowest part of the paper, so the view does not move.
+
 **Checks** (`edit/checks/`) sorts the results of `audit.run` by the place that repairs them (`Repair::of`, by the group of
 the check). A run works on a copy of the font in a thread of its own (`Checked` in `release/work.rs`) and gives its
 `AuditMemory` to the next one, which examines only the glyphs that changed. The run that the engine keeps for commands and
-agents stays as it is, so Fix and Ignore name checks and letters, never result ids. While the list is closed only the held
-letter is checked, for the sign beside it (`Checks::sign`). Checks of the compiled files take long: they run from the
-menu of the list, and in Export, which shows the number of errors.
+agents stays as it is, so Fix and Ignore name checks and letters, never result ids. Checks of the compiled files take
+long: they run from the menu of the list, and in Export, which shows the number of errors.
 
 Where the system has no windows for them (a browser, full screen), floating panels stand inside the main window. craft's
 dock has no bottom edge, so the row of weights is a part of the frame, which one can only hide.
