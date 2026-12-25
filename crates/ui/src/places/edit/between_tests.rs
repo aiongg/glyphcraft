@@ -12,6 +12,9 @@ use serde_json::{Value, json};
 
 use crate::app::Msg;
 use crate::app::clipboard::{PasteKind, paste_msg};
+use crate::app::context_menu::item_state::objects_wanted;
+use crate::app::targets::between_masters;
+use crate::canvas::images::drop;
 use crate::places::testing::{font, go, key, started};
 use crate::testing::TestApp;
 
@@ -53,7 +56,7 @@ fn is_off(t: &mut TestApp, id: &str) -> bool {
 }
 
 /// The commands that are off at Medium and not in a master are those whose target is a drawing, and all of those but the pastes,
-/// which wait for the clipboard to say what they paste, and Delete.
+/// which wait for the clipboard to say what they paste, Delete and Transformations.
 #[test]
 fn just_the_commands_whose_target_is_a_drawing_are_off_between() {
     let off = |weight: usize| -> Vec<&'static CommandSpec> {
@@ -72,15 +75,19 @@ fn just_the_commands_whose_target_is_a_drawing_are_off_between() {
     // Things in a layer, or the layer. Glyphs alone are a drawing when the window adds the layer that shows.
     let drawing = |spec: &CommandSpec| spec.targets.iter().any(|kind| *kind != TargetKind::Glyphs);
     let in_layer = |spec: &CommandSpec| spec.targets.contains(&TargetKind::Glyphs) && layer_param(spec).is_some();
+    // Of all masters, and of nothing that is selected in one.
+    let every = |spec: &CommandSpec| spec.id.ends_with("AllMasters") && objects_wanted(spec).is_none();
     for spec in &medium {
-        assert!(drawing(spec) || in_layer(spec) || spec.id.starts_with("hint."), "{} has no drawing for a target", spec.id);
+        let known = drawing(spec) || in_layer(spec) || spec.id.starts_with("hint.") || drop::takes_layer(spec.id);
+        assert!(known && !every(spec), "{} has no drawing for a target", spec.id);
     }
-    // Delete goes where its key goes, to a list that was used last too.
-    let aside = ["edit.paste", "edit.pasteSpecial", "edit.pasteAttributes", "edit.pasteAfter", "edit.delete"];
+    // Delete goes where its key goes, to a list that was used last too. Transformations opens the panel Transform.
+    let aside = ["edit.paste", "edit.pasteSpecial", "edit.pasteAttributes", "edit.pasteAfter", "edit.delete", "path.transformations"];
     let ours = |id: &str| matches!(crate::app::GlyphCraftApp::route(CommandRef::new(id)), Msg::Run(_));
     let on: Vec<&str> = command_specs()
         .iter()
-        .filter(|spec| spec.journal && !spec.writes_files && drawing(spec) && ours(spec.id) && !aside.contains(&spec.id))
+        .filter(|spec| spec.journal && !spec.writes_files && (drawing(spec) || in_layer(spec)) && !every(spec))
+        .filter(|spec| ours(spec.id) && !aside.contains(&spec.id))
         .filter(|spec| !medium.iter().any(|off| off.id == spec.id))
         .map(|spec| spec.id)
         .collect();
@@ -97,7 +104,6 @@ fn what_is_no_drawing_stays_on_between() {
         "file.open",
         "file.new",
         "file.close",
-        "file.importOutlines",
         "file.importMetrics",
         "edit.undo",
         "edit.redo",
@@ -158,7 +164,9 @@ fn no_command_changes_one_master_from_between() {
             t.app.tools.selection = Selection::from_items([Item::Shape(0)]);
             let Ok(Some(Msg::Run(command))) = t.app.fired(CommandRef::new(spec.id)) else { continue };
             let params = if command.params.is_null() { json!({}) } else { command.params.clone() };
-            if changes_one(|s| drop(s.execute(&command.id, &params))) {
+            if changes_one(|s| {
+                let _ = s.execute(&command.id, &params);
+            }) {
                 found.push(spec.id);
             }
         }
@@ -205,4 +213,34 @@ fn a_command_that_names_its_master_runs_from_between() {
     let named = CommandRef::with_params("path.reverseContours", json!({"glyph": "n", "layer": master}));
     assert!(matches!(t.app.fired(named), Ok(Some(Msg::Run(_)))));
     assert!(t.app.fired(CommandRef::new("glyph.duplicateGlyph")).is_ok(), "a whole glyph is no drawing");
+}
+
+/// A command for all masters runs from between, on the glyph: what is selected belongs to a drawing that doesn't show.
+#[test]
+fn a_command_for_all_masters_runs_from_between_on_the_whole_glyph() {
+    let mut t = at(1);
+    for id in ["path.reverseContoursForAllMasters", "glyph.addComponentAllMasters"] {
+        assert!(!is_off(&mut t, id), "{id}");
+    }
+    let Ok(Some(Msg::Run(command))) = t.app.fired(CommandRef::new("path.reverseContoursForAllMasters")) else { panic!("it runs") };
+    assert!(command.params.get("shapes").is_none(), "{command:?}");
+}
+
+/// Outlines and images are refused before a file is asked for, when it was chosen, and when it is dropped on the canvas.
+#[test]
+fn no_file_goes_into_a_master_from_between() {
+    let file = std::env::temp_dir().join("n.png");
+    for (weight, open) in [(0, true), (1, false)] {
+        let mut t = at(weight);
+        for id in ["file.importOutlines", "glyph.addImage"] {
+            assert_eq!(is_off(&mut t, id), !open, "{id} at {weight}");
+            let chosen = CommandRef::with_params(id, json!({"files": [file.to_string_lossy()]}));
+            assert_eq!(between_masters(&t.app, &chosen).is_some(), !open, "{id} with a file at {weight}");
+        }
+        t.app.sent.clear();
+        t.app.status.clear();
+        drop::place(&mut t.app, std::slice::from_ref(&file));
+        assert_eq!(t.app.sent.is_empty(), !open, "a drop at {weight}");
+        assert_eq!(t.app.status.contains(WHY), !open, "a drop at {weight}");
+    }
 }

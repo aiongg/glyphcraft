@@ -675,7 +675,14 @@ impl GlyphCraftApp {
                 about.show(self)?;
                 let inner = match *inner {
                     // The letters it goes into are those chosen in the font it is about.
-                    Msg::Run(command) => Msg::Run(crate::canvas::images::drop::picked(self, command)),
+                    Msg::Run(command) => {
+                        // The weight may be another one than when the files were asked for.
+                        let off = crate::canvas::images::drop::takes_layer(&command.id).then(|| targets::between_masters(self, &command));
+                        if let Some(why) = off.flatten() {
+                            return Err(why);
+                        }
+                        Msg::Run(crate::canvas::images::drop::picked(self, command))
+                    }
                     other => other,
                 };
                 self.apply_now(inner, ask_files, origin)

@@ -21,7 +21,7 @@ use super::font_view::MAX_BATCH_GLYPHS;
 use super::{GlyphCraftApp, ViewState, select_glyph_first};
 use crate::app::context_menu::item_state;
 use crate::canvas::tools::targets::{LayerParam, layer_param, with_targets};
-use crate::canvas::{hinting, text};
+use crate::canvas::{hinting, images, text};
 use crate::shell::masters;
 
 /// What runs several commands as one undo step.
@@ -277,13 +277,17 @@ pub(crate) fn target_sets(command: &CommandRef, id: &str) -> Vec<Map<String, Val
 
 /// Whether `spec`, fired without targets, changes the drawing that shows: its targets are a layer or things in one, or glyphs
 /// in the layer that shows. What takes no such target (of the file, the font as a whole, a script, a view) changes none, and
-/// what writes files changes no font.
+/// what writes files changes no font. A command for all masters changes no single one, unless it wants something selected in
+/// the drawing.
 fn changes_shown_drawing(app: &GlyphCraftApp, spec: &CommandSpec) -> bool {
     if !spec.journal || spec.writes_files {
         return false;
     }
+    if spec.id.ends_with("AllMasters") && item_state::objects_wanted(spec).is_none() {
+        return false;
+    }
     let takes = |kind: &TargetKind| *kind != TargetKind::Glyphs || layer_param(spec).is_some();
-    spec.targets.iter().any(takes) || hinting::takes_layer(app, spec.id)
+    spec.targets.iter().any(takes) || images::drop::takes_layer(spec.id) || hinting::takes_layer(app, spec.id)
 }
 
 /// Why `spec`, fired without targets, does not run at the weight one holds: that is calculated from masters, and the change
@@ -300,7 +304,7 @@ pub(crate) fn no_drawing(weight: &str) -> String {
 }
 
 /// [`off_between`] for a command as it was fired. One that names its glyph or master itself says what it changes, and runs.
-pub(super) fn between_masters(app: &GlyphCraftApp, fired: &CommandRef) -> Option<String> {
+pub(crate) fn between_masters(app: &GlyphCraftApp, fired: &CommandRef) -> Option<String> {
     let names = |key: &&str| fired.params.get(*key).is_some_and(|value| !value.is_null());
     if ["glyph", "glyphs", "layer", "layers", "master"].iter().any(|key| names(key)) || text::text_mode(&app.view) {
         return None;

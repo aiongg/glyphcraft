@@ -19,6 +19,7 @@ use glyphcraft_engine::model::LayerSide;
 use serde_json::{Map, Value, json};
 
 use crate::app::files::BITMAP_EXTENSIONS;
+use crate::app::targets::between_masters;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools;
 
@@ -34,6 +35,14 @@ fn image_paths<'a>(paths: impl Iterator<Item = &'a std::path::Path>) -> Vec<Stri
         .take(MAX_ADD_IMAGE_FILES)
         .map(|p| p.to_string_lossy().into_owned())
         .collect()
+}
+
+const IMPORT_OUTLINES: &str = "file.importOutlines";
+const ADD_IMAGE: &str = "glyph.addImage";
+
+/// Whether the command `id` gets the layer that shows once its files are chosen ([`picked`]): it has no targets that say so.
+pub fn takes_layer(id: &str) -> bool {
+    [IMPORT_OUTLINES, ADD_IMAGE].contains(&id)
 }
 
 /// Takes the image files dropped on the canvas out of this frame's input and places them. Runs in `logic`, after the
@@ -53,10 +62,23 @@ pub fn take(app: &mut GlyphCraftApp, ctx: &egui::Context) {
         i.raw.dropped_files = rest;
         ours.iter().map(|f| f.path().to_path_buf()).collect()
     });
-    if let Some((command, params)) = layer_image(app, &paths) {
+    place(app, &paths);
+}
+
+/// Places the image files `paths`, dropped on the canvas; says why not at a weight where no drawing is open.
+pub fn place(app: &mut GlyphCraftApp, paths: &[PathBuf]) {
+    if image_paths(paths.iter().map(PathBuf::as_path)).is_empty() {
+        return;
+    }
+    if let Some(why) = between_masters(app, &CommandRef::new(ADD_IMAGE)) {
+        app.status_failed = true;
+        app.status = why;
+        return;
+    }
+    if let Some((command, params)) = layer_image(app, paths) {
         app.sent.push(Msg::run(command, params));
-    } else if let Some(params) = canvas_params(app, &paths) {
-        app.sent.push(Msg::run("glyph.addImage", params));
+    } else if let Some(params) = canvas_params(app, paths) {
+        app.sent.push(Msg::run(ADD_IMAGE, params));
     }
 }
 
@@ -142,14 +164,14 @@ fn outline_params(app: &GlyphCraftApp, files: &[Value]) -> Option<Value> {
 /// match. Any other command stays as it is, and so does one that names its glyphs or layer.
 pub fn picked(app: &GlyphCraftApp, command: CommandRef) -> CommandRef {
     let given = command.params.as_object();
-    if command.id == "file.importOutlines" && given.is_some_and(|m| !m.contains_key("glyphs") && !m.contains_key("layer")) {
+    if command.id == IMPORT_OUTLINES && given.is_some_and(|m| !m.contains_key("glyphs") && !m.contains_key("layer")) {
         let files = given.and_then(|m| m.get("files")).and_then(Value::as_array);
         let Some(Value::Object(targets)) = files.and_then(|files| outline_params(app, files)) else { return command };
         let mut params = given.cloned().unwrap_or_default();
         params.extend(targets);
         return CommandRef::with_params(command.id, Value::Object(params));
     }
-    if command.id != "glyph.addImage" || given.is_none_or(|m| m.contains_key("glyphs") || m.contains_key("layer")) {
+    if command.id != ADD_IMAGE || given.is_none_or(|m| m.contains_key("glyphs") || m.contains_key("layer")) {
         return command;
     }
     let files = given.and_then(|m| m.get("files")).and_then(Value::as_array);
