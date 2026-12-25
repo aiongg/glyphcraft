@@ -491,7 +491,7 @@
 "fitCurve.increase" = "Lengthens the handles of curve segments to the next preset step."
 "fitCurve.decrease" = "Shortens the handles of curve segments to the next preset step down."
 "fitCurve.balanceHandles" = "Gives both handles of each curve segment the average of their two relative lengths."
-"font.info.set" = "Sets values such as names, version or units per em for the font, masters or instances. Outlines are not scaled."
+"font.info.set" = "Sets values such as names, version or units per em for the font, masters or instances. A new family name also goes into the full and PostScript names made from the old one. Outlines are not scaled."
 "font.info.addField" = "Adds an extra information field to the font, masters or instances."
 "font.info.removeField" = "Removes added information fields. Built-in fields stay."
 "font.info.setLocalizedValue" = "Adds or changes the text of a field in one language."

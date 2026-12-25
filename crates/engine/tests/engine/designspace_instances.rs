@@ -375,3 +375,70 @@ fn feature_code_beside_a_designspace_is_read_by_checks_and_exports() {
     assert_eq!(r["skipped"], json!([]), "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The English names of a compiled font, by name ID.
+fn english_names(bytes: &[u8]) -> BTreeMap<u16, String> {
+    let font = FontRef::new(bytes).unwrap();
+    let table = font.name().unwrap();
+    let data = table.string_data();
+    let english = table.name_record().iter().filter(|r| r.platform_id() == 3 && r.language_id() == 0x409);
+    english.map(|r| (r.name_id().to_u16(), r.string(data).unwrap().chars().collect())).collect()
+}
+
+/// A variable font takes the names its default master states, so a new family name has to reach them: in every font
+/// made afterwards, in the saved UFOs, and in one undo step.
+#[test]
+fn a_new_family_name_reaches_the_names_the_masters_state() {
+    use glyphcraft_engine::Session;
+    use serde_json::json;
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-family-of-masters-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (style, stem, full) in [("Light", 100, "Slice Light"), ("Bold", 300, "Fat One")] {
+        let info = format!(
+            "<key>openTypeNamePreferredFamilyName</key><string>Slice</string><key>openTypeNamePreferredSubfamilyName</key><string>{style}</string>\
+<key>styleMapFamilyName</key><string>Slice {style}</string><key>styleMapStyleName</key><string>regular</string>\
+<key>postscriptFontName</key><string>Slice-{style}</string><key>postscriptFullName</key><string>{full}</string>\
+<key>openTypeNameUniqueID</key><string>1.0;TEST;Slice-{style}</string>"
+        );
+        put(&dir.join(format!("Slice-{style}.ufo")), &ufo(style, stem, &info));
+    }
+    let path = dir.join("Slice.designspace");
+    std::fs::write(&path, DOC).unwrap();
+    let mut s = Session::new();
+    s.execute("file.open", &json!({ "path": path })).unwrap();
+
+    let variable = |s: &Session| {
+        let options = Options { skip_features: true, remove_overlap: false, ..Options::default() };
+        let var = glyphcraft_compile::var::VariableOptions::default();
+        english_names(&glyphcraft_compile::var::compile_variable(s.font().unwrap(), None, &options, &var).unwrap().compiled.bytes)
+    };
+    let before = variable(&s);
+    for id in [1, 3, 4, 6, 16] {
+        assert!(before.get(&id).is_some_and(|name| name.contains("Slice")), "name {id} of {before:?}");
+    }
+
+    let r = s.execute("font.info.set", &json!({ "values": { "familyName": "Lector Pro" } })).unwrap();
+    let after = variable(&s);
+    // The unique identifier here holds the PostScript name.
+    let family = |id: u16| if matches!(id, 3 | 6 | 25) { "LectorPro" } else { "Lector Pro" };
+    let expected: BTreeMap<u16, String> = before.iter().map(|(id, name)| (*id, name.replace("Slice", family(*id)))).collect();
+    assert_eq!(after, expected);
+    let warnings = r["warnings"].to_string();
+    assert!(warnings.contains("postscriptFullName `Fat One` of the master `Bold`"), "{warnings}");
+    assert!(!warnings.contains("`Slice"), "{warnings}");
+
+    let options = Options { skip_features: true, remove_overlap: false, ..Options::default() };
+    let medium = compile(s.font().unwrap(), &Target::Instance(0), Flavour::TrueType, &options).unwrap();
+    assert_eq!(english_names(&medium.bytes).get(&1).map(String::as_str), Some("Lector Pro Medium"));
+
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(variable(&s), before, "one step takes all names back");
+    s.execute("edit.redo", &json!({})).unwrap();
+    s.execute("file.save", &json!({})).unwrap();
+    for style in ["Light", "Bold"] {
+        let info = std::fs::read_to_string(dir.join(format!("Slice-{style}.ufo/fontinfo.plist"))).unwrap();
+        assert!(!info.contains("Slice") && info.contains(&format!("LectorPro-{style}")), "{info}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
