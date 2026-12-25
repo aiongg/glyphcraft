@@ -455,7 +455,8 @@ mod tests {
 
         let (mut s, _) = attached(Policy::unrestricted(), None);
         let all = names(&mut s);
-        assert_eq!(all.len(), 5 + crate::tasks::NAMES.len() + TOOLS.len());
+        assert_eq!(all.len(), 6 + crate::tasks::NAMES.len() + TOOLS.len());
+        assert!(all.iter().any(|n| n == "agent_folders"), "{all:?}");
         assert!(
             ["screenshot", "render", "elements", "pointer", "click", "set", "key", "text", "menu", "dialog_confirm"]
                 .iter()

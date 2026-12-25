@@ -836,7 +836,7 @@ mod tests {
         write(&mut t, "no.such {}");
         press(&mut t, "Run Script");
         t.frames(3);
-        assert!(found(&mut t, "line 1").is_some());
+        assert!(found(&mut t, "Line 1: ").is_some());
         let _ = std::fs::remove_dir_all(folder);
     }
 

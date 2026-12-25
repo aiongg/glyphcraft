@@ -299,7 +299,7 @@ fn conditions(body: &str) -> Option<Vec<Condition>> {
 /// Takes the records that can never hold out of a table's feature variations; `true` when none is left.
 pub(crate) fn drop_never(variations: &mut FeatureVariations) -> bool {
     let never = |set: &ConditionSet| condition_key(set).iter().any(|(_, low, high)| low > high);
-    variations.feature_variation_records.retain(|record| !record.condition_set.as_ref().is_some_and(&never));
+    variations.feature_variation_records.retain(|record| !record.condition_set.as_ref().is_some_and(never));
     variations.feature_variation_records.is_empty()
 }
 

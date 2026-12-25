@@ -648,7 +648,7 @@ mod tests {
         assert!(nothing.undone);
         assert_eq!(nothing.error.to_string(), stop().to_string(), "nothing was written");
 
-        let cancelled = save_together(false, || both().and_then(|()| Err::<(), _>(EngineError::Cancelled))).err().unwrap();
+        let cancelled = save_together(false, || both().and(Err::<(), _>(EngineError::Cancelled))).err().unwrap();
         assert!(cancelled.undone && matches!(cancelled.error, EngineError::Cancelled));
         assert_eq!(std::fs::read(&old).unwrap(), b"old");
 

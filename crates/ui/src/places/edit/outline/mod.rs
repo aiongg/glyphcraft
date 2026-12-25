@@ -578,10 +578,11 @@ impl Tool for Outline {
                 // clicks that lead back opens nothing there.
                 let hit = dragged(at).map_or(Some(hit), |from| Hit::of(&laid, &canvas.eye, from));
                 hit.and_then(|hit| ink_spot(&hit, canvas)).filter(|_| !takes_press(app, at))
+            } else if is_select(app.view.tool) && takes_press(app, at) {
+                // Both clicks of a double one are for what lies there of the held letter, as one alone is.
+                None
             } else if twice || !is_select(app.view.tool) {
                 spot_at(&hit, canvas, twice)
-            } else if takes_press(app, at) {
-                None
             } else if let Some(from) = dragged(at) {
                 // A small box in the white opens nothing; a letter whose black was pressed opens all the same.
                 Hit::of(&laid, &canvas.eye, from).and_then(|hit| ink_spot(&hit, canvas))

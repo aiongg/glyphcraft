@@ -1850,7 +1850,7 @@ fn problems_outside_the_entries_show_and_compile_and_update_give_a_notice() {
         .iter()
         .filter_map(|shape| if let egui::Shape::Text(t) = shape { Some(t.galley.job.text.clone()) } else { None })
         .collect();
-    for text in ["mark lookup is broken (variable font)", "Changed since the last compile"] {
+    for text in ["Mark lookup is broken (variable font)", "Changed since the last compile"] {
         assert!(painted.iter().any(|p| p == text), "{text}: {painted:?}");
     }
 

@@ -412,7 +412,7 @@ fn the_way_back_from_a_serif_finds_the_letter_in_lines_laid_out_anew() {
     }
 }
 
-/// The fitting has no place for a serif without a drawing. The hint has one, unless it names no node: that serif goes into the line.
+/// The fitting has no place for a serif without a drawing. The hint has one, unless it names no path: that serif goes into the line.
 #[test]
 fn a_serif_that_can_not_be_fitted_opens_alone_on_its_node() {
     let mut t = opened_in(upright(&serif()), LETTER);
@@ -425,7 +425,7 @@ fn a_serif_that_can_not_be_fitted_opens_alone_on_its_node() {
     run(&mut t, "path.addRectangle", json!({"glyph": "_corner.serif", "x": 0, "y": 0, "width": 40, "height": 30}));
     assert_eq!((now(&t), t.app.view.place()), (inside("_corner.serif"), Some(ON_NODE)));
 
-    let mut t = opened_in(upright(&CornerHint::new("_corner.serif", 0, 9).to_hint()), LETTER);
+    let mut t = opened_in(upright(&CornerHint::new("_corner.serif", 9, 3).to_hint()), LETTER);
     run(&mut t, "cornerComponent.editGlyph", json!({"corner": SHAPE}));
     assert_eq!(now(&t), itself("_corner.serif"));
 }

@@ -65,6 +65,22 @@ fn wait(t: &mut TestApp, name: &str) {
     element(t, name);
 }
 
+/// As [`wait`], until the button can be pressed too: after another folder was chosen its name is there before the check is through.
+fn wait_ready(t: &mut TestApp, name: &str) {
+    let ready = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"role": "button", "prefix": name}));
+        all["elements"].as_array().unwrap().iter().any(|e| e["enabled"] == true)
+    };
+    for _ in 0..600 {
+        if ready(t) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        t.frames(2);
+    }
+    panic!("`{name}` stays off");
+}
+
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("glyphcraft-ui-release-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -769,13 +785,13 @@ fn the_font_folder_of_design_apps_is_offered_and_never_made() {
     t.ok("ui.click", json!({"element": chevron}));
     t.frames(4);
     pick_row(&mut t, fonts.to_str().unwrap());
-    wait(&mut t, "Export 3 Files");
+    wait_ready(&mut t, "Export 3 Files");
     std::fs::remove_dir(&fonts).unwrap();
     click(&mut t, "Export 3 Files");
     assert_eq!((said(&mut t), fonts.exists()), (json!("No folder"), false));
     // A folder in it would make it too.
     enter(&mut t, "Folder", fonts.join("Harbor").to_str().unwrap());
-    wait(&mut t, "Export 3 Files");
+    wait_ready(&mut t, "Export 3 Files");
     click(&mut t, "Export 3 Files");
     assert_eq!((said(&mut t), fonts.exists()), (json!("No folder"), false));
     assert!(!there(&mut t, "Export Anyway"), "refused before anything is asked");

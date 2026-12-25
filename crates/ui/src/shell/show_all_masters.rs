@@ -210,9 +210,9 @@ mod tests {
         shell(&mut app, "view.showPreviousTab", json!({}));
         assert_eq!((active(&app), own(&app)[4].clone()), ("mid".to_string(), Some("mid".to_string())));
 
-        // A layer that is gone gives way to the glyph's shown layer.
+        // A layer that is gone gives way to that of its master, whatever the tab draws in.
         app.session.execute("layers.delete", &json!({"glyphs": ["n"], "layers": ["mid"]})).unwrap();
         app.drain();
-        assert_eq!(active(&app), first);
+        assert_eq!((active(&app), own(&app)[4].clone()), (second.clone(), Some(second)));
     }
 }

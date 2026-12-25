@@ -2776,7 +2776,7 @@ fn a_click_in_the_room_of_another_letter_opens_it() {
     }
 }
 
-/// What belongs to the open letter keeps a click also in the room of another one: a node, a side, a guide.
+/// What belongs to the open letter keeps a click and a double click also in the room of another one: a node, a side, a guide.
 #[test]
 fn what_belongs_to_the_open_letter_goes_before_the_room_of_another() {
     // n is 300 wide and its black goes to 450, into the room of o, whose black goes from 340 to 760.
@@ -2787,13 +2787,16 @@ fn what_belongs_to_the_open_letter_goes_before_the_room_of_another() {
         ("the white beside them", 600.0, 575.0, "o"),
         ("the black of o", 700.0, 250.0, "o"),
     ] {
-        let mut s = with_text("no", 400.0);
-        s.execute("spacing.setWidth", &json!({"glyphs": ["n"], "value": 300})).unwrap();
-        s.execute("guide.add", &json!({"glyph": "n", "x": 0, "y": 650, "angle": 0})).unwrap();
-        let mut t = edit_of(s);
-        let at = on_screen(&t, x, y);
-        click(&mut t, at);
-        assert_eq!(held(&t), then, "{what}");
+        for count in [1, 2] {
+            let mut s = with_text("no", 400.0);
+            s.execute("spacing.setWidth", &json!({"glyphs": ["n"], "value": 300})).unwrap();
+            s.execute("guide.add", &json!({"glyph": "n", "x": 0, "y": 650, "angle": 0})).unwrap();
+            let mut t = edit_of(s);
+            let at = on_screen(&t, x, y);
+            t.ok("ui.click", json!({"x": at.x, "y": at.y, "count": count}));
+            t.frames(4);
+            assert_eq!(held(&t), then, "{what}, clicks: {count}");
+        }
     }
 }
 

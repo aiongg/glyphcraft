@@ -68,6 +68,13 @@ fn hold(t: &mut TestApp, glyph: &str, items: &[Item]) {
     t.app.select(Selection::from_items(items.to_vec()));
 }
 
+/// [`hold`] in the background. Each side of a drawing has a selection of its own, so the side comes first.
+fn hold_behind(t: &mut TestApp, glyph: &str, item: Item) {
+    hold(t, glyph, &[]);
+    t.app.tab(TabAct::Side(LayerSide::Background));
+    t.app.select(Selection::from_items([item]));
+}
+
 /// The command the door `id` sends, or why it is refused, which the grey row says as well.
 fn ask(t: &mut TestApp, id: &str) -> Result<CommandRef, String> {
     let done = steps(t);
@@ -250,8 +257,7 @@ fn the_right_click_in_the_background_says_why() {
             Ok(())
         })
         .unwrap();
-    hold(&mut t, "pair", &[Item::Shape(0)]);
-    t.app.tab(TabAct::Side(LayerSide::Background));
+    hold_behind(&mut t, "pair", Item::Shape(0));
     let rows = right_click(&t, &[crate::app::context_menu::COMPONENT]);
     for id in [ADD, REPLACE] {
         assert!(rows.contains(&(id, Some(BACKGROUND.into()))), "{rows:?}");
@@ -274,8 +280,7 @@ fn the_background_has_no_door() {
     let mut t = drawn();
     let master = masters(&t.app.session)[0].clone();
     run(&mut t, "path.selectionToBackground", json!({"glyph": "n", "layer": master, "side": "foreground"}));
-    hold(&mut t, "n", &[MARK]);
-    t.app.tab(TabAct::Side(LayerSide::Background));
+    hold_behind(&mut t, "n", MARK);
     assert_eq!(ask(&mut t, ADD), Err(BACKGROUND.into()));
     assert_eq!(ask(&mut t, REPLACE), Err(BACKGROUND.into()));
 }

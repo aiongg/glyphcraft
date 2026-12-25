@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::app::{APP, GlyphCraftApp};
 use crate::places::edit::texts::Text;
 use crate::places::frame::Places;
-use crate::places::frame::arrange::Beside;
+use crate::places::frame::arrange::{Arrangement, Beside};
 use crate::testing::TestApp;
 
 impl TestApp {
@@ -328,6 +328,16 @@ pub fn started_with(session: Session) -> TestApp {
     t.app.session = session;
     t.frames(2);
     go(&mut t, json!({"place": "weights", "glyph": "n", "view": "letter"}));
+    t
+}
+
+/// The window as it opens with `place` on the first side and Edit on the second: over `session`, whose Edit never showed on the first.
+pub fn with_edit_beside(place: &str, session: Session) -> TestApp {
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    let window = Arrangement::read(&json!({"first": {"place": place}, "second": {"place": "edit"}}));
+    t.with_places(|places, app| places.arrange(app, window));
+    t.app.session = session;
+    t.frames(2);
     t
 }
 
