@@ -11,7 +11,7 @@ use glyphcraft_geom::{BezPath, PathEl};
 use glyphcraft_model::{Alignment, Anchor, Component, Glyph, Layer, PerAxis, Shape};
 use serde_json::{Value, json};
 
-use super::make_shape::{Drawn, M, changed, lines, run, run_err, session};
+use super::make_shape::{Drawn, M, as_told, asked, changed, lines, run, run_err, session};
 
 const MAKE: &str = "glyph.componentFromSelection";
 
@@ -99,7 +99,13 @@ fn hooks(m: M) -> Vec<Shape> {
 fn equal_and_mirrored_drawings_become_components_of_the_same_glyph() {
     let mut s = session(&[("x", hooks)]);
     let (was, before) = (drawn(&s, "x"), s.font().unwrap().clone());
-    let r = run(&mut s, MAKE, json!({"glyph": "x", "shapes": [1]}));
+    // The whole path by its nodes.
+    let nodes = s.font().unwrap().glyph("x").unwrap().layers[0].path(1).unwrap().nodes.len();
+    let points: Vec<[usize; 2]> = (0..nodes).map(|node| [1, node]).collect();
+    let told = asked(&mut s, json!({"glyph": "x", "points": points}));
+    assert_eq!((&told["command"], &told["params"]["shapes"]), (&json!(MAKE), &json!([1])), "{told}");
+    let r = run(&mut s, MAKE, told["params"].clone());
+    as_told(&told, &r, "a hook");
     assert_eq!((&r["name"], &r["created"], &r["linked"]), (&json!("_part.x"), &json!(true), &json!(2)), "{r}");
     assert_eq!((&r["components"], &r["component"], &r["selection"]["shapes"]), (&json!([1, 0, 2]), &json!(1), &json!([1])), "{r}");
     assert_eq!(drawn(&s, "x"), was);

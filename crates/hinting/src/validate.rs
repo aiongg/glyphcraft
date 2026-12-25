@@ -249,7 +249,7 @@ mod tests {
     fn with_zones(zones: &[(f64, f64)]) -> Font {
         let mut font = Font::new("T");
         let m = master(&mut font);
-        m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        m.metric_values.values_mut().for_each(|v| v.over = 0.0);
         m.zones = zones.iter().map(|&(pos, size)| AlignmentZone { pos, size }).collect();
         font
     }
@@ -306,8 +306,8 @@ mod tests {
     #[test]
     fn stem_rules_report_their_cases() {
         let mut font = Font::new("T");
-        Arc::make_mut(&mut font.stems).extend((0..14).map(|i| StemDef { name: format!("s{i}"), horizontal: false, ..StemDef::default() }));
-        master(&mut font).stem_values = (0..14).map(|i| if i == 3 { 0.0 } else { 80.0 }).collect();
+        font.stems.edit().extend((0..14).map(|i| StemDef { name: format!("s{i}"), horizontal: false, ..StemDef::default() }));
+        master(&mut font).stem_values = glyphcraft_model::Keyed::as_read((0..14).map(|i| if i == 3 { 0.0 } else { 80.0 }).collect());
         assert_eq!(rules(&font), ["stems.tooMany", "stems.notPositive"]);
         let mut font = Font::new("T");
         master(&mut font)

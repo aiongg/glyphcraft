@@ -30,11 +30,16 @@ fn layer(f: &mut Font, glyph: &str, master: &str, width: f64, rect: Option<(f64,
 /// the expected texts of [`expansion_equals_the_reference_library_on_both_masters`].
 fn font() -> Font {
     let mut f = Font::new("Tokens");
-    f.numbers = Arc::new(vec![NumberDef { name: "tracking".into(), ..Default::default() }, NumberDef { name: "shift".into(), ..Default::default() }]);
+    f.numbers = vec![NumberDef { name: "tracking".into(), ..Default::default() }, NumberDef { name: "shift".into(), ..Default::default() }].into();
     {
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].number_values = vec![10.0, -4.0];
-        masters.push(Master { id: "m02".into(), name: "Bold".into(), number_values: vec![30.0, 6.0], ..Default::default() });
+        masters[0].number_values = glyphcraft_model::Keyed::as_read(vec![10.0, -4.0]);
+        masters.push(Master {
+            id: "m02".into(),
+            name: "Bold".into(),
+            number_values: glyphcraft_model::Keyed::as_read(vec![30.0, 6.0]),
+            ..Default::default()
+        });
     }
     f.add_glyph("period", vec![0x2E], 250.0).unwrap();
     layer(&mut f, "period", "m01", 250.0, Some((50.0, 0.0, 200.0, 100.0)), &[("top", 125.0, 500.0)]);
@@ -275,7 +280,7 @@ fn variable_tokens_vary_only_in_metric_statements() {
     assert_eq!(run("pos a b ${100 - tracking};"), "pos a b (wght=100:90 wght=900:70);");
     // The compiler reads `$name` only when the name is not one of its keywords.
     let mut keyword = f.clone();
-    Arc::make_mut(&mut keyword.numbers)[0].name = "mark".into();
+    keyword.numbers.edit()[0].name = "mark".into();
     let marks = MasterValues::new(&keyword, &data, "m01").unwrap().for_variable_font();
     assert_eq!(expand("pos a b $mark;", &marks, EntryKind::Feature).unwrap().0, "pos a b (wght=100:10 wght=900:30);");
     assert_eq!(run("pos a <${tracking / 2} 0 0 0>;"), "pos a <(wght=100:5 wght=900:15) 0 0 0>;");

@@ -89,6 +89,27 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   Letters outside the canvas, in lines, lists and the cells of Glyphs, follow the same rule (`View::shown_at`, `cell::letter`).
   A style that can be calculated and comes out broken shows as it is, in the strip with the sign alone.
 
+### One glyph alone
+
+`edit/alone.rs`, the row at the top in `edit/row.rs`. Edit shows the held glyph of a line and nothing else of the lines, which
+stay the only record of what one works on: `Canvas::alone` is a way of looking at them, never saved.
+
+- All lines stay laid out. What is painted, what a click is on and what the view goes by asks `shows_letter`, `shows_line` and
+  `Canvas::hit`. A new thing that is painted or pressed on the canvas asks them too.
+- In: a double click with Select on a glyph, the sign One Glyph at the lower left, `view.oneGlyph`. Out: a double click beside its
+  field, the sign Lines, the same command, Escape after the nodes and the tool, and choosing Text, Spacing or Kerning. The lines come
+  back at the zoom and place they had.
+- The view is fitted on the way in. After that the same glyph stays where it is on the screen whatever moves it in its line, and
+  another one comes to the middle at the same zoom (`settle_alone`).
+- Alt with an arrow goes along the line, also among the lines; alone, a plain arrow does while no node is selected. An arrow goes
+  where it points, over spaces, and stops at the end of the line. Home, End and Backspace leave the line as it is.
+- Glyphs goes to a glyph the line has and puts another one behind the held one, between spaces where the font
+  would make a ligature or a joined form of it. Edit Base Glyph puts the base there as well, also among
+  the lines (`bring_behind`).
+
+**Hide Panels** (F or `\`) leaves the canvas and the row under it, whose sign at the right end brings the rest back. The lines
+do not move on the screen.
+
 ### Colors
 
 `edit/color/` has everything about colors.
@@ -456,6 +477,14 @@ both sides the view is the first one's, as the panels are. While the view is ope
 and no dropped image changes the glyph under it or what is selected there (`Place::covers`, `frame/covered.rs`); all but a
 key say so. Files that were being chosen for Add Image and a paste that was being read when the view opened still arrive.
 Undo is the font's.
+
+A drawing that is selected becomes a shared part with one row (`places/make.rs`), whose name follows the selection: Make Corner
+Shape for nodes at a corner, Make Stroke End for nodes across the end of a stroke, Make Component for whole paths. Where equal
+drawings of the glyph become the same part, the row says how many: Make Corner Shape for 4 Corners. The count is worked out
+beside the window, and a menu that is open gets it when it is known. There is no dialog: the glyph looks as before in every
+master, the part is selected, and Add to Other Glyphs… is the next row. The row stands in Glyph, in the right click on the
+selection, in the menu of Properties and in Search, and says why when it can't work. Component from Selection, which asks for
+a name, is under "In Regular Only".
 
 A part that is selected leads there as well (`places/doors.rs`): Add to Other Glyphs… for an accent, a corner shape or a
 stroke end opens the view with the step that adds it, at the height it has in this glyph; a corner shape at the x-height and the ascender goes on the side it has here, elsewhere on both. Replace Component…,

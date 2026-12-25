@@ -132,8 +132,9 @@ on.
 | Command | Shortcut | Shows |
 |---|---|---|
 | `view.showNodes` (submenu: `view.showNodesInForeground`, `view.showNodesInBackground`, `view.showExtraNodes`) | | on- and off-curve points, per side, and Extra Nodes |
-| `view.showMetrics` | | vertical and horizontal metric lines and alignment zones |
+| `view.showMetrics` | | vertical and horizontal metric lines |
 | `view.showMetricsNames` | | labels on the metric lines |
+| `view.showAlignmentZones` | | the bands of the alignment zones in Edit, on by default |
 | `view.showHints` | | PostScript hints only |
 | `view.showAnchors` | | anchors of the current glyph |
 | `view.showInfo` | Cmd+Shift+I | Info box and the Palette's contextual controls |
