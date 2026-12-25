@@ -354,7 +354,9 @@ struct Before {
 /// Gives the keyboard back to the window that had it when a question, or another dialog that is answered first, came up over the
 /// main one. craft hides the windows one works beside meanwhile. When it shows one again it gives the keyboard to the window
 /// that has it at that moment, the main one, as soon as the shown window reports it. So the window is given it again
-/// until that is over ([`RETURNS`]). A press in the main window leaves the keyboard there. Returns the open question.
+/// until that is over ([`RETURNS`]). A press in the main window leaves the keyboard there. Who goes to it in that time in
+/// another way, with F6, Alt+Tab or a press on its title bar, is not told from craft and comes back to the window.
+/// Returns the open question.
 fn note_question(ctx: &Context) -> Option<Id> {
     let id = Id::unique("glyphcraft.keyboardBefore");
     let host = WindowHost::of(ctx);
