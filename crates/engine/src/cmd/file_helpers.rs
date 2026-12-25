@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::guide_follow::BothGuides;
-use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, ModelError, Shape};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, MAX_COORDINATE, MAX_GLYPHS, ModelError, Shape};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert Glyph",
             ["File"],
             None,
-            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids], points?: [[shape, node]] (with one glyph and one layer)} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back at its saved position. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. An intermediate layer that comes back where another source of the glyph stands by now, as a master added since, is left out of interpolation, as glyph.setSourceActive does it, with a warning. With `points` only the places of these points go back, and whether each is smooth; refused where the shape has other points in the saved file. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched. A locked glyph whose layers or metrics keys would change is skipped → {reverted: [names], unchanged: [names], skipped: [{glyph, reason}], warnings?: [string]}",
+            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids], points?: [[shape, node]] (with one glyph and one layer)} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back behind the glyph it follows in the saved file, or the nearest one before that which is still there. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. An intermediate layer that comes back where another source of the glyph stands by now, as a master added since, is left out of interpolation, as glyph.setSourceActive does it, with a warning. With `points` only the places of these points go back, and whether each is smooth; refused where the shape has other points in the saved file. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched. A locked glyph whose layers or metrics keys would change is skipped → {reverted: [names], unchanged: [names], skipped: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             revert_glyph
         )
@@ -170,8 +170,8 @@ fn with_points(to: &Layer, from: &Layer, points: &[(usize, usize)]) -> std::resu
 
 /// What one glyph's revert does.
 enum Revert {
-    /// Replace the glyph; with a position, put a deleted one back there.
-    Whole { glyph: Glyph, restore_at: Option<usize> },
+    /// Replace the glyph, or put a deleted one back.
+    Whole { glyph: Glyph, deleted: bool },
     /// Restore some layers.
     Layers { name: String, layers: Vec<Layer> },
 }
@@ -196,6 +196,41 @@ fn restored(font: &Font, saved: &Font, old: &Glyph, current: Option<&Glyph>) -> 
         }
     }
     glyph
+}
+
+/// Puts the deleted glyphs `back` into `font`: each right behind the nearest glyph before it in the saved order that the
+/// font has, so that no glyph deleted or added since the save shifts it. One without such a glyph goes before the first
+/// saved glyph that is there.
+fn put_back(font: &mut Font, saved: &Font, back: Vec<Glyph>) {
+    if back.is_empty() {
+        return;
+    }
+    let mut back: HashMap<String, Glyph> = back.into_iter().map(|g| (g.name.clone(), g)).collect();
+    let mut front: Vec<Arc<Glyph>> = Vec::new();
+    let mut behind: HashMap<usize, Vec<Arc<Glyph>>> = HashMap::new();
+    let (mut first, mut last): (Option<usize>, Option<usize>) = (None, None);
+    for g in saved.glyphs.iter() {
+        if let Some(glyph) = back.remove(&g.name) {
+            let place = match last {
+                Some(at) => behind.entry(at).or_default(),
+                None => &mut front,
+            };
+            place.push(Arc::new(glyph));
+        } else if let Some(at) = font.glyphs.position(&g.name) {
+            first = first.or(Some(at));
+            last = Some(at);
+        }
+    }
+    let mut glyphs = Vec::with_capacity(font.glyphs.len());
+    for (i, g) in font.glyphs.iter().enumerate() {
+        if first == Some(i) {
+            glyphs.append(&mut front);
+        }
+        glyphs.push(Arc::clone(g));
+        glyphs.extend(behind.remove(&i).unwrap_or_default());
+    }
+    glyphs.append(&mut front);
+    font.glyphs = GlyphTable::from_glyphs(glyphs);
 }
 
 /// The layers `glyph` has as `old`, a glyph of the saved font, keep their components where they are there.
@@ -280,8 +315,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                     skipped.push(locked_entry(name));
                     continue;
                 }
-                let restore_at = if current.is_some() { None } else { Some(saved.glyphs.position(name).unwrap_or(usize::MAX)) };
-                plan.push(Revert::Whole { glyph, restore_at });
+                plan.push(Revert::Whole { glyph, deleted: current.is_none() });
                 reverted.push(name.clone());
                 if left {
                     crowded.push(name.clone());
@@ -354,16 +388,18 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     if !plan.is_empty() {
         s.edit("Revert Glyph", |font| {
             let before = font.clone();
+            let mut back = Vec::new();
             for r in plan {
                 match r {
-                    Revert::Whole { glyph, restore_at: None } => {
+                    Revert::Whole { glyph, deleted: true } => back.push(glyph),
+                    Revert::Whole { glyph, deleted: false } => {
                         let name = glyph.name.clone();
                         *font.glyph_mut(&name)? = glyph;
                     }
-                    Revert::Whole { glyph, restore_at: Some(at) } => font.glyphs.insert(at, glyph),
                     Revert::Layers { name, layers } => font.glyph_mut(&name)?.layers = layers,
                 }
             }
+            put_back(font, &saved, back);
             keep_all_own_values(p.command(), font, &before, &Along::Version(&Version::of_same(&saved)))
         })?;
     }
