@@ -19,7 +19,7 @@ use crate::places::edit::missing;
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Icon, KitWords, icon, number, press, say};
 use crate::places::shared::cell;
-use crate::places::shared::letters::mark_of;
+use crate::places::shared::labels::Marked;
 use crate::places::shared::order::Order;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, gap, size};
@@ -746,7 +746,7 @@ fn letter(
                 }
             }
             if style.colors {
-                mark = glyph.and_then(|g| mark_of(g.info.color.as_ref())).and_then(|m| look.marks.get(m));
+                mark = glyph.and_then(|g| Marked::of(g.info.color.as_ref()).color(look));
             }
             if cap > 0.0 { caption_of(view, name, style.caption) } else { Vec::new() }
         }
@@ -780,7 +780,7 @@ fn letter(
     }
     if let Some(mark) = mark {
         let bar = Rect::from_min_size(pos2(rect.left() + rect.width() * 0.1, rect.top()), vec2(rect.width() * 0.8, 3.0));
-        ui.painter().rect_filled(bar, 1.5, *mark);
+        ui.painter().rect_filled(bar, 1.5, mark);
     }
     if plus.is_some_and(|plus| plus.clicked()) {
         hits.push(Hit::Add(i));

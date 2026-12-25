@@ -23,7 +23,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Settings Schema",
             [],
             None,
-            "{} every preference with what a settings screen needs, and the ids other commands write → {sections: [{id, label, built, reason? (why there is no such section)}] (in the order a screen shows them), settings: [{id, label, help, section (a sections id), group (a heading within the section), order (ascending within the screen), restart?: true (a change shows after a restart), inert?: string (why the stored value changes nothing), kind: \"bool\"|\"choice\"|\"number\"|\"text\"|\"color\", choices?: [string] (a choice), min?, max? (a number), default, defaultFrom?: id (the default is the value of that other preference), value (the default while none is set), isSet}], reserved: [{id, writtenBy: [command id]}]}; settings.set refuses the reserved ids",
+            "{} every preference with what a settings screen needs, and the ids other commands write → {sections: [{id, label, built, reason? (why there is no such section)}] (in the order a screen shows them), settings: [{id, label, help, section (a sections id), group (a heading within the section), order (ascending within the screen), restart?: true (a change shows after a restart), inert?: string (why the stored value changes nothing), kind: \"bool\"|\"choice\"|\"number\"|\"text\"|\"color\", choices?: [string] (a choice), min?, max? (a number), maxChars? (a text that is a name in one line), default, defaultFrom?: id (the default is the value of that other preference), value (the default while none is set), isSet}], reserved: [{id, writtenBy: [command id]}]}; settings.set refuses the reserved ids",
             always,
             schema
         ),

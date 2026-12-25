@@ -387,6 +387,13 @@ the ranking by speakers are the owner's decision; keep them.
   several levels, whichever part comes first) and, among letters without case, what stands on the same part. Lists of
   letters show the groups (`LetterWords::finds`); Enter and Search (Ctrl K) take only the letters.
 
+- **The five color labels** (`shared/labels.rs`) have one set of names in the whole window: To check, To redraw, Done, Blue,
+  Purple, or the name the person gave one in Settings. Take them from `LabelNames::of(ui)` or `cx.app.labels`, and read a
+  glyph's color with `Marked::of`. The colors of a file that are near a label read as that label; pink, the grays and a color
+  of its own are none of them and show as themselves, with the name of the color. Giving a label leaves a glyph alone whose
+  color reads as it already (`labels::without`). In the rules of a smart set a label of several colors is a group with a rule for
+  each, drawn as one rule (`label_node`, `label_in` in `glyphs/rules.rs`); a rule with one color finds that color alone.
+
 ### Sets of letters
 
 - **Ready-made sets** come from the glyph data (`glyphData.glyphSets`), one per script marked as the one to begin with. They

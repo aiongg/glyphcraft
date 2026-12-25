@@ -56,6 +56,7 @@ use super::kit::panel::{self, Button, IconButton, List, MenuRow, Number, Segment
 use super::kit::{self, Icon};
 use super::properties::{Of, Properties, Thing};
 use super::shared::cell;
+use super::shared::labels::{COLORS, LabelNames, without};
 use super::shared::language_list::Finder;
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
@@ -338,6 +339,8 @@ pub struct Glyphs {
     found: Finder,
     /// The words of the last pass, for the answers that come between two.
     words: Option<Arc<GlyphsWords>>,
+    /// The names of the labels the grid was laid out with.
+    labels: Arc<LabelNames>,
 }
 
 impl Default for Glyphs {
@@ -388,6 +391,7 @@ impl Default for Glyphs {
             adds_held: false,
             found: Finder::default(),
             words: None,
+            labels: Arc::default(),
         }
     }
 }
@@ -645,9 +649,10 @@ impl Glyphs {
 
     fn set_mark(&mut self, mark: Option<usize>, cx: &mut PlaceCx<'_>) {
         let names = self.real(cx);
-        if !names.is_empty() {
-            let label = mark.and_then(|m| super::shared::letters::MARK_LABELS.get(m)).map_or(Value::Null, |l| json!(l));
-            cx.run("glyph.setColorLabel", json!({ "glyphs": strings(&names), "color": label }));
+        let glyphs = without(&cx.view.doc.font, &names, mark);
+        if !glyphs.is_empty() {
+            let label = mark.and_then(|m| COLORS.get(m)).map_or(Value::Null, |(_, color)| json!(color));
+            cx.run("glyph.setColorLabel", json!({ "glyphs": glyphs, "color": label }));
         }
     }
 
@@ -1065,12 +1070,12 @@ impl Glyphs {
     }
 
     /// What a set is called on the chip above the grid: a language and a ready-made set in the language of `t`.
-    fn set_name(&self, set: &Set, words: &GlyphsWords, kinds: &LetterWords, t: &Tongue) -> String {
+    fn set_name(&self, set: &Set, words: &GlyphsWords, kinds: &LetterWords, labels: &LabelNames, t: &Tongue) -> String {
         match set {
             Set::All => kinds.all.as_str().to_string(),
             Set::Kind(kind) => kinds.kind(*kind).to_string(),
             Set::Missing => words.missing_group.as_str().to_string(),
-            Set::Mark(mark) => kinds.mark(*mark).to_string(),
+            Set::Mark(mark) => labels.label(*mark).to_string(),
             Set::Noted => words.noted.as_str().to_string(),
             Set::Changed => words.changed.as_str().to_string(),
             Set::Off => words.off.as_str().to_string(),
@@ -1152,7 +1157,7 @@ impl Glyphs {
 
     /// What narrows the grid, each with a cross: the one way back. The chips end at `end`, counted from the left of the row.
     fn chips(&mut self, ui: &mut Ui, end: f32, words: &GlyphsWords) {
-        let (kinds, t) = (Env::of(ui).words::<LetterWords>(), Tongue::of(ui));
+        let (kinds, labels, t) = (Env::of(ui).words::<LetterWords>(), LabelNames::of(ui), Tongue::of(ui));
         let mut sets: Vec<Set> = Vec::new();
         if self.show.set != Set::All {
             sets.push(self.show.set.clone());
@@ -1165,7 +1170,7 @@ impl Glyphs {
             return;
         }
         let rect = way.rect(egui::Rect::from_min_size(pos2(line.left(), line.center().y - room.y / 2.0), room));
-        let names: Vec<String> = sets.iter().map(|set| self.set_name(set, words, &kinds, &t)).collect();
+        let names: Vec<String> = sets.iter().map(|set| self.set_name(set, words, &kinds, &labels, &t)).collect();
         // One line that scrolls: every chip can be reached and taken off.
         let text = Look::of(ui).text;
         let wide: f32 = names.iter().map(|name| kit::lay(ui.painter(), name, font(part::TEXT), text).size().x.ceil() + CHIP_ROOM).sum();
@@ -1329,6 +1334,11 @@ impl Place for Glyphs {
         }
         let words = Env::of(ui).words::<GlyphsWords>();
         let kinds = Env::of(ui).words::<LetterWords>();
+        if self.labels != cx.app.labels {
+            // The sections have the names in their titles.
+            self.labels = Arc::clone(&cx.app.labels);
+            self.known.epoch += 1;
+        }
         self.words = Some(Arc::clone(&words));
         self.begin(cx);
         if !self.stand_in(cx) {
@@ -1391,7 +1401,8 @@ impl Place for Glyphs {
             let says = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
             self.enter_adds = says.filter(|_| !(self.right_shows && self.adds_chosen()));
         }
-        let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale, unmatched: &unmatched };
+        let labels = Arc::clone(&cx.app.labels);
+        let extra = Extra { table: &self.table, labels: &labels, stale: &stale, unmatched: &unmatched };
         let whole = ui.available_rect_before_wrap();
         let foot = if self.enter_adds.is_some() { ADDS } else { 0.0 };
         let paper = whole.with_max_y((whole.bottom() - foot).max(whole.top()));
@@ -1424,7 +1435,7 @@ impl Place for Glyphs {
             self.choose_one(&lead, cx);
         }
         self.letter_menu(ui, canvas, cx, &words);
-        self.table_menus(ui, canvas, cx, &words, &kinds);
+        self.table_menus(ui, canvas, cx, &words);
     }
 
     fn right_shows(&mut self, shows: bool) {
