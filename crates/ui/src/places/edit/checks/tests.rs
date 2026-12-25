@@ -192,6 +192,19 @@ fn the_dot_counts_the_faults_of_one_letter() {
     assert_eq!(count(&mut untidy(&["n"], "n"), "n"), 0);
 }
 
+/// The icon of the closed panel says how many faults the held letter has, and only its title at a letter without one.
+#[test]
+fn the_icon_of_checks_says_that_the_held_glyph_has_a_fault() {
+    const SAID: &str = "Checks: 2 problems in this glyph";
+    let mut t = faulty(&["n", "o"], "n");
+    assert!(wait(&mut t, |t| found(t, SAID).is_some()), "one in each weight");
+    go(&mut t, json!({"place": "edit", "glyph": "h"}));
+    assert_eq!(found(&mut t, "Checks:"), None, "those of n are not those of h");
+    assert!(found(&mut t, "Checks").is_some());
+    go(&mut t, json!({"place": "edit", "glyph": "o"}));
+    assert!(wait(&mut t, |t| found(t, SAID).is_some()));
+}
+
 /// Whoever follows the dot finds the list at the held glyph; whoever was sent to the font finds that.
 #[test]
 fn checks_opens_at_the_held_glyph_when_it_has_a_fault() {

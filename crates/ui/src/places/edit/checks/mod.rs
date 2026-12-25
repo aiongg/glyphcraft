@@ -285,9 +285,9 @@ impl Checks {
     }
 
     /// What the dot at the icon of the panel says: how many faults the held letter has. `None`, and no dot, without one; what
-    /// makes no file wrong is none. Called in every pass that shows the icon. The look at the whole font counts while it is of the font as it is now. Else the
-    /// letter is looked at alone, away from the window, once the font stood still. Another letter or a change ends that look,
-    /// and while something is dragged none begins and the dot stays.
+    /// makes no file wrong is none. Called in every pass that shows the icon. The look at the whole font counts while it is of
+    /// the font as it is now. Else the letter is looked at alone, away from the window, once the font stood still. Another
+    /// letter or a change ends that look, and while something is dragged none begins and the dot stays.
     pub fn dot(&mut self, words: &ChecksWords, ctx: &Context, cx: &mut PlaceCx<'_>) -> Option<String> {
         let at = now(cx);
         let glyph = Arc::clone(&cx.focus.glyph);
