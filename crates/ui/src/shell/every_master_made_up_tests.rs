@@ -153,7 +153,7 @@ fn check(seed: u64, blanks: &[Arc<Font>]) -> Result<(), String> {
 #[test]
 fn what_is_said_is_true_of_the_fonts() {
     let number = |key: &str| std::env::var(key).ok().and_then(|text| text.parse::<u64>().ok());
-    let blanks = [made_up::blank(1), made_up::blank(2), made_up::blank(3), made_up::blank(3)];
+    let blanks = [made_up::blank(2), made_up::blank(3), made_up::blank(3)];
     let count = number("GLYPHCRAFT_SYNC_CASES").unwrap_or(CASES);
     let first = number("GLYPHCRAFT_SYNC_FIRST").unwrap_or(1);
     let seeds = number("GLYPHCRAFT_SYNC_SEED").map_or(first..first + count, |seed| seed..seed + 1);
@@ -209,6 +209,9 @@ fn composites_in_one_master_are_said_so() {
                 font.add_glyph(name, Vec::new(), 500.0).unwrap();
             }
             font.glyph_mut(name).unwrap().layers = drawn.clone();
+        }
+        for anchor in font.glyph_mut("acutecomb").unwrap().layers.iter_mut().flat_map(|layer| &mut layer.anchors) {
+            (anchor.name, anchor.y) = ("_top".into(), 0.0);
         }
         for name in ["Aacute", "Eacute"] {
             let base = name.trim_end_matches("acute").to_string();

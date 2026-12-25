@@ -138,6 +138,8 @@ struct Left {
     held: Spot,
     eye: Eye,
     view: CanvasView,
+    /// What [`Eye::to_pixels`] gave for it.
+    off: f64,
     /// Its hand or its zoom was on.
     moves: bool,
 }
@@ -241,10 +243,11 @@ impl Outline {
             return;
         }
         let app = cx.old_window();
-        let (view, top) = (app.view.canvas, app.models.canvas.glyph.as_ref().map(|g| g.ascender));
+        let (mut view, top) = (app.view.canvas, app.models.canvas.glyph.as_ref().map(|g| g.ascender));
         if view.zoom == left.view.zoom && view.center == left.view.center {
             return;
         }
+        view.center.y += left.off;
         let mut eye = canvas.eye;
         if let (Some(top), Some((line, letter))) = (top, canvas.held()) {
             eye.take_back(&view, line, letter, top);
@@ -326,6 +329,12 @@ fn spot_at(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
     line.spot(line.ink_at(hit.x, hit.y).or(hit.letter.filter(|_| room))?)
 }
 
+/// The letter whose black a press was on.
+fn ink_spot(hit: &Hit, canvas: &Canvas) -> Option<Spot> {
+    let line = canvas.laid.lines.get(hit.line)?;
+    line.spot(line.ink_at(hit.x, hit.y)?)
+}
+
 /// The letter a click of Select opens while one is open: the one whose black it was on, else the one in whose room it was.
 /// In the room of the held letter, also where that of another one lies over it, it lets go of the points and no more. `room`:
 /// nothing of the held letter lies there that a click in the room of another one would take.
@@ -333,7 +342,7 @@ fn next_spot(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
     let line = canvas.laid.lines.get(hit.line)?;
     let held = canvas.held_spot().and_then(|spot| canvas.laid.find(spot)).filter(|(l, _)| *l == hit.line);
     let own = held.and_then(|(_, i)| line.letters.get(i)).is_some_and(|held| hit.x >= held.x && hit.x < held.x + held.drawn.width);
-    if own { line.spot(line.ink_at(hit.x, hit.y)?) } else { spot_at(hit, canvas, room) }
+    if own { ink_spot(hit, canvas) } else { spot_at(hit, canvas, room) }
 }
 
 impl Tool for Outline {
@@ -353,7 +362,7 @@ impl Tool for Outline {
         self.show_for("", cx);
         self.draw.settle();
         (self.button, self.seen, self.ready, self.waits) = (None, None, false, 0);
-        (self.tried, self.left, self.parts) = (None, None, None);
+        (self.tried, self.left, self.parts, self.pressed) = (None, None, None, None);
     }
 
     fn button(&self) -> Option<&'static str> {
@@ -406,6 +415,9 @@ impl Tool for Outline {
     }
 
     fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        // Also while the letter is still on its way: the click that ends this press may come once it is there.
+        let pressed = ui.input(|i| i.pointer.interact_pos().filter(|_| i.pointer.primary_pressed()));
+        self.pressed = pressed.or(self.pressed);
         if !self.ready {
             self.offer_drawing(ui, canvas, cx);
             return;
@@ -428,7 +440,8 @@ impl Tool for Outline {
         }
         let Some(paper_id) = canvas.paper else { return };
         let Some(top) = cx.old_window().models.canvas.glyph.as_ref().map(|g| g.ascender) else { return };
-        let lent = canvas.eye.lend(line, letter, top);
+        let mut lent = canvas.eye.lend(line, letter, top);
+        let off = Eye::to_pixels(&mut lent, top, ui.pixels_per_point());
         cx.old_window().view.canvas = lent;
         canvas.layers.color.black = canvas.text().is_some_and(|text| text.black);
         canvas.layers.below = canvas.lift(ui.ctx());
@@ -437,15 +450,15 @@ impl Tool for Outline {
         let after = cx.old_window().view.canvas;
         if after.zoom != lent.zoom || after.center != lent.center {
             let before = canvas.eye;
-            canvas.eye.take_back(&after, line, letter, top);
+            let mut exact = after;
+            exact.center.y += off;
+            canvas.eye.take_back(&exact, line, letter, top);
             if after.zoom == lent.zoom {
                 canvas.stop_at_the_end(&before);
             }
             ui.ctx().request_repaint();
         }
-        self.left = Some(Left { held, eye: canvas.eye, view: after, moves: moves(cx) });
-        let pressed = ui.input(|i| i.pointer.interact_pos().filter(|_| i.pointer.primary_pressed()));
-        self.pressed = pressed.or(self.pressed);
+        self.left = Some(Left { held, eye: canvas.eye, view: after, off, moves: moves(cx) });
         // Another letter of any text opens with a click ([`next_spot`], [`spot_at`]), while one selects or hints.
         let app = cx.old_window();
         if !(selects(app.view.tool) || app.view.tool == glyphcraft_tools::hint::ID) {
@@ -459,7 +472,6 @@ impl Tool for Outline {
         let at = at.filter(|at| paper.contains(*at) && ui.ctx().layer_id_at(*at).is_none_or(|l| l.order == Order::Background));
         // The tool begins its selection box sooner than the window calls a press a drag.
         let drags = |at: Pos2| self.pressed.is_some_and(|from| from.distance(at) >= ToolTokens::standard().drag_threshold);
-        let at = at.filter(|at| twice || !drags(*at));
         let Some(at) = at.filter(|at| !canvas.is_covered(*at) && !self.draw.takes_click(app, *at)) else { return };
         if canvas.is_beside(at) {
             canvas.click_beside(at, cx);
@@ -468,6 +480,9 @@ impl Tool for Outline {
                 spot_at(&hit, canvas, twice)
             } else if takes_press(app, at) {
                 None
+            } else if drags(at) {
+                // A small box in the white opens nothing; a letter whose black was pressed opens all the same.
+                ink_spot(&hit, canvas)
             } else {
                 next_spot(&hit, canvas, !on_image(app, at))
             };

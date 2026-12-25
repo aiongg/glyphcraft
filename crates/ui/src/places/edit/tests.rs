@@ -1,6 +1,7 @@
 //! What the canvas promises its tools, without a window.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use craft::behavior::CanvasView;
 use craft::behavior::kurbo::Point;
 use egui::{Event, Key, Modifiers, Rect, pos2, vec2};
 use glyphcraft_engine::Session;
@@ -12,7 +13,8 @@ use serde_json::{Value, json};
 use super::eye::Eye;
 use super::texts::{At, Offer, Own, RECORD, Stack, Text, follow, followed, joined};
 use crate::places::testing::{
-    chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, numbers, press, rect, show, sides, steps, swipe, type_into, window,
+    chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, numbers, pinch, press, rect, show, sides, steps, swipe, type_into,
+    window,
 };
 use crate::places::tokens::LIGHT;
 use crate::testing::TestApp;
@@ -23,6 +25,23 @@ fn items(text: &str) -> Vec<Item> {
 
 fn words(stack: &Stack) -> Vec<String> {
     stack.mine().iter().map(|t| super::texts::spell(t.items.items())).collect()
+}
+
+/// The open letter stands on a whole pixel, and a pan slower than half a pixel a pass still moves it.
+#[test]
+fn a_slow_pan_moves_a_letter_that_stands_on_whole_pixels() {
+    for pixels in [1.0, 1.5, 2.0] {
+        let mut view = CanvasView::new(Rect::from_min_size(pos2(3.0, 7.0), vec2(801.0, 603.0)), Point::new(11.0, 100.3), 0.37);
+        let base = |view: &CanvasView| f64::from(view.rect.center().y) + (800.0 - view.center.y) * view.zoom;
+        let start = base(&view);
+        for _ in 0..20 {
+            let off = Eye::to_pixels(&mut view, 800.0, pixels);
+            let at = base(&view) * f64::from(pixels);
+            assert!((at - at.round()).abs() < 1e-6, "{at}");
+            view.center.y += off - 0.2 / view.zoom;
+        }
+        assert!((base(&view) - start - 4.0).abs() < 1e-6, "{pixels}");
+    }
 }
 
 /// Undo goes back through the texts and the font in the order things happened.
@@ -573,18 +592,19 @@ fn a_small_letter_is_selected_and_not_drawn_until_a_drawing_tool_comes_near() {
 /// arrows then move that part.
 #[test]
 fn a_small_letter_opens_with_a_double_click_and_with_a_part_chosen_in_a_panel() {
-    let twice = |t: &mut TestApp| {
-        let on = on_screen(t, 250.0, 250.0);
-        t.ok("ui.click", json!({"x": on.x, "y": on.y, "count": 2}));
-    };
-    let picked = |t: &mut TestApp| press(t, "Path 1");
-    let ways: [(&str, &dyn Fn(&mut TestApp)); 2] = [("a double click", &twice), ("a row of Layers", &picked)];
+    let twice = |t: &mut TestApp, on: egui::Pos2| drop(t.ok("ui.click", json!({"x": on.x, "y": on.y, "count": 2})));
+    let picked = |t: &mut TestApp, _: egui::Pos2| press(t, "Path 1");
+    let ways: [(&str, &dyn Fn(&mut TestApp, egui::Pos2)); 2] = [("a double click", &twice), ("a row of Layers", &picked)];
     for (way, open) in ways {
-        let mut t = edit_of(with_text("no", 110.0));
+        let mut t = edit_of(with_text("no", 200.0));
+        // Under the pointer the letter stays where it is while it gets small.
+        let on = on_screen(&t, 250.0, 250.0);
+        pinch(&mut t, on, 0.5);
         let em = stands(&t).0;
-        open(&mut t);
+        assert!((em - 100.0).abs() < 2.0, "{way}: {em}");
+        open(&mut t, on);
         t.frames(4);
-        assert!(stands(&t).0 > em, "{way}");
+        assert!(stands(&t).0 > 300.0, "{way}: {} at {on:?}, {} is held", stands(&t).0, held(&t));
         if way == "a double click" {
             assert!(draws(&mut t), "{way}");
             continue;
@@ -1649,11 +1669,8 @@ fn edit_opens_at_the_letter_asked_for() {
 
 #[test]
 fn a_letter_no_text_has_is_offered_in_a_line_of_its_own() {
-    let mut t = edit();
-    key(&mut t, "t", json!({}));
-    chord(&mut t, "a");
-    t.ok("ui.text", json!({"text": "nn"}));
-    key(&mut t, "Escape", json!({}));
+    // Small enough for both lines to have their label on the paper.
+    let mut t = edit_of(with_text("nn", 100.0));
     go(&mut t, json!({"place": "edit", "glyph": "H", "fit": false}));
     t.frames(4);
     assert_eq!((written(&t), labels(&mut t), held(&t)), (vec!["nn".to_string()], 2, "H".to_string()));
@@ -1666,11 +1683,8 @@ fn a_letter_no_text_has_is_offered_in_a_line_of_its_own() {
 /// The word another place shows comes along, also where a text here has the letter; a text that has the word is used.
 #[test]
 fn a_letter_opened_from_a_word_stands_in_that_word() {
-    let mut t = edit();
-    key(&mut t, "t", json!({}));
-    chord(&mut t, "a");
-    t.ok("ui.text", json!({"text": "nn"}));
-    key(&mut t, "Escape", json!({}));
+    // Small enough for both lines to have their label on the paper.
+    let mut t = edit_of(with_text("nn", 100.0));
     let at = json!({"place": "edit", "glyph": "n", "fit": false, "word": "hon", "item": 2, "weight": 2});
     go(&mut t, at.clone());
     t.frames(6);
@@ -1918,8 +1932,18 @@ fn the_bar_of_the_pencil_changes_the_line_just_drawn() {
     set(&mut t, "Smoothing", "0");
     assert_eq!(line(&t).nodes, close.nodes, "from the way of the hand, not from the calm line");
 
-    set(&mut t, "Stroke thickness", "36");
+    // The line has no stroke: the number is for the next one.
     let width = |t: &TestApp| line(t).info.attrs.stroke_width.clone();
+    set(&mut t, "Stroke thickness", "24");
+    assert_eq!((width(&t), t.app.tools.options.pencil_stroke), (None, 24.0));
+
+    // With a stroke, the number is that of the line and of the next one.
+    let layer = t.app.session.font().unwrap().glyph("n").unwrap().layers[0].id.clone();
+    let give = json!({"glyph": "n", "layer": layer, "shapes": [had], "width": 30});
+    t.ok("engine.execute", json!({"command": "path.setStroke", "params": give}));
+    t.frames(4);
+    assert_eq!(t.app.tools.options.pencil_stroke, 30.0);
+    set(&mut t, "Stroke thickness", "36");
     assert_eq!(width(&t), Some(glyphcraft_engine::model::Dimension::Number(36.0)));
     assert_eq!((line(&t).nodes, t.app.tools.options.pencil_stroke), (close.nodes.clone(), 36.0));
 
@@ -1930,8 +1954,7 @@ fn the_bar_of_the_pencil_changes_the_line_just_drawn() {
     assert_eq!((width(&t), t.app.tools.options.stroke), (Some(glyphcraft_engine::model::Dimension::Number(50.0)), 50.0));
     key(&mut t, "n", json!({}));
 
-    // A node that was moved ends it: the number is for the next line again.
-    let layer = t.app.session.font().unwrap().glyph("n").unwrap().layers[0].id.clone();
+    // A node that was moved ends it: the smoothing is for the next line again.
     let move_one = json!({"glyph": "n", "layer": layer, "points": [[had, 0]], "dx": 5, "dy": 0});
     t.ok("engine.execute", json!({"command": "selection.move", "params": move_one}));
     t.frames(4);
@@ -2428,9 +2451,10 @@ fn escape_lets_go_and_stays() {
     }
     t.frames(3);
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
-    assert!(!draws(&mut t));
+    // Layers offers the glyph one let go of. Select All would select it again.
+    assert!(found(&mut t, "Edit n").is_some());
     click(&mut t, middle);
-    assert!(draws(&mut t));
+    assert!(found(&mut t, "Edit n").is_none() && draws(&mut t));
 }
 
 /// With Select, Escape lets go of the letter and takes no line away.
@@ -2570,6 +2594,16 @@ fn a_drag_and_a_click_with_a_key_in_the_white_of_another_letter_leave_it() {
     }
 }
 
+/// A press on the black of a letter opens it also when the hand moves before it lets go, up to where the window sees a drag.
+#[test]
+fn a_shaky_click_opens_the_letter_whose_black_it_is_on() {
+    let mut t = edit_of(with_text("no", 400.0));
+    let at = on_screen(&t, 730.0, 250.0);
+    drag(&mut t, egui::PointerButton::Primary, at, at + vec2(4.0, 0.0));
+    t.frames(4);
+    assert_eq!(held(&t), "o");
+}
+
 /// The room of a letter opens it wherever the letter stands: a second time in the line, in another line, or with nothing drawn.
 #[test]
 fn the_white_opens_the_same_letter_again_one_of_another_line_and_a_space() {
@@ -2587,7 +2621,6 @@ fn the_white_opens_the_same_letter_again_one_of_another_line_and_a_space() {
 
     let mut s = with_text("n o", 400.0);
     s.edit("a space", |font| {
-        font.add_glyph("space", Vec::new(), 300.0)?;
         let mut layers = font.glyph("n").map(|n| n.layers.clone()).unwrap_or_default();
         for layer in &mut layers {
             (layer.shapes, layer.width) = (Vec::new(), 300.0);
@@ -2607,10 +2640,10 @@ fn the_white_opens_the_same_letter_again_one_of_another_line_and_a_space() {
 #[test]
 fn a_number_typed_before_the_click_on_another_letter_is_kept() {
     let mut t = edit_of(with_text("no", 400.0));
+    show(&mut t, "view.showInfo");
     let at = on_screen(&t, 700.0, 600.0);
-    let id = numbers(&mut t, "Width").remove(0);
-    t.ok("ui.click", json!({"element": id}));
-    t.frames(3);
+    let number = rect(&mut t, "Width").center();
+    click(&mut t, number);
     t.ok("ui.text", json!({"text": "500"}));
     click(&mut t, at);
     assert_eq!((held(&t).as_str(), sides(&t, "n", 0).1), ("o", 500.0));

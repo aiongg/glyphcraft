@@ -177,7 +177,12 @@ fn several_chosen_letters_open_side_by_side_in_edit() {
     }
     let now = first(&mut t);
     assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("h")), "{passes:?}");
-    assert!(texts(&mut t).contains("hi"), "the line has both: {passes:?}");
+    // The line is offered: it is among the person's texts once something is typed in it.
+    key(&mut t, "t", json!({}));
+    t.ok("ui.text", json!({"text": "o"}));
+    t.frames(4);
+    let now = texts(&mut t);
+    assert!(["ohi", "hoi", "hio"].iter().any(|line| now.contains(line)), "the line has both: {now} {passes:?}");
 }
 
 #[test]
@@ -1400,8 +1405,11 @@ fn a_folder_of_sets_is_made_takes_a_dragged_set_and_goes_without_it() {
     let mut t = glyphs();
     t.ok("engine.execute", json!({"command": "fontView.addListFilter", "params": {"name": "Rounds", "glyphs": ["o"]}}));
     t.frames(3);
-    t.ok("ui.menu.invoke", json!({"command": "fontView.addFilterFolder"}));
-    t.frames(3);
+    // From the menu of the left pane, the first of the two that have one.
+    let dots = called(&mut t, "Panel Menu").remove(0);
+    click(&mut t, &dots);
+    let item = called(&mut t, "New Folder").remove(0);
+    click(&mut t, &item);
     name_the_set(&mut t, "Shapes");
     assert_eq!(on_computer(&t), ["Rounds", "Shapes"]);
     let folder = called(&mut t, "Shapes").remove(0);

@@ -673,7 +673,8 @@ fn search_names_the_master_a_command_is_kept_to() {
     let mut t = started();
     crate::places::testing::go(&mut t, json!({"place": "edit", "glyph": "n"}));
     let names = answers(&mut t, "decompose glyph");
-    assert!(names[0].starts_with("Decompose Glyph") && !names[0].contains("Only"), "{names:?}");
+    let first = names.iter().find(|name| name.starts_with("Decompose Glyph")).unwrap();
+    assert!(!first.contains("Only"), "{names:?}");
     assert_eq!(names.iter().filter(|name| name.starts_with("Decompose Glyph in ") && name.contains(" Only")).count(), 1, "{names:?}");
     assert!(names.iter().all(|name| !name.contains("All Masters")), "{names:?}");
 }

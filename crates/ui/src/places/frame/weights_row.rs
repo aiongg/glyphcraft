@@ -176,6 +176,8 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     if held.values().get(axis).is_some_and(|at| *at != v) {
         places.leads(app, second);
         places.move_to(app, second, there);
+        // The canvas is drawn after the row, at the new place.
+        places.store.follow(&mut app.session, places.held_places());
         ui.ctx().request_repaint();
     }
 }
