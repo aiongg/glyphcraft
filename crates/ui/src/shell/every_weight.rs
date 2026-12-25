@@ -127,8 +127,9 @@ const MOVES: &[&str] = &["path.setCurveTension", "path.slideNode"];
 const NOT_REPEATED: &[&str] = &["filter.glyphAsImage", "filter.repeatLastFilter"];
 
 /// The commands that reach every weight without being asked. For `path.setCorner` Properties names the weights: a kind goes to
-/// all that have a corner there, a size to those the switch and the checks of the masters say.
-const ITSELF: &[&str] = &["component.setBaseGlyph", "glyph.addComponent", "glyph.componentFromSelection", "glyph.createComposite", "path.setCorner"];
+/// all that have a corner there, a size to those the switch and the checks of the masters say. Paste Special has a choice for it.
+const ITSELF: &[&str] =
+    &["component.setBaseGlyph", "edit.pasteSpecial", "glyph.addComponent", "glyph.componentFromSelection", "glyph.createComposite", "path.setCorner"];
 
 /// The commands that move a drawing in its own width: each master has its own, so none has to match.
 const LISTS: &[&str] = &["spacing.centerInWidth"];
@@ -144,7 +145,6 @@ const ADDS: &[&str] =
 /// for a layer, what lies beside its drawing.
 const ALONE: &[&str] = &[
     "autometer.setStemWidth",
-    "edit.pasteSpecial",
     "glyph.addImage",
     "glyph.replaceWithInstance",
     "path.insertNodeAt",

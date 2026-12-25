@@ -82,6 +82,7 @@ fn every_control_and_dialog_follows_the_switch_or_says_that_it_does_not() {
         ("filter.changeWeight", Follows::Repeats),
         ("smartComponent.setValue", Follows::Repeats),
         ("path.expandOutlineForAllMasters", Follows::Itself),
+        ("edit.pasteSpecial", Follows::Itself),
         ("path.setStroke", Follows::Alone),
         ("guide.setProperties", Follows::Alone),
     ] {
