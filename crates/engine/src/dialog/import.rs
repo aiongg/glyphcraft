@@ -259,9 +259,14 @@ fn ask_about_features(request: &Value, result: &Value) -> Option<Map<String, Val
     if asked.is_empty() || result.get("sameTags").is_none() || result.get("counts").is_some() {
         return None;
     }
-    asked.into_iter().for_each(|key| {
-        given.remove(key);
-    });
+    // What the run did not ask about is settled: the command does this without a word of it.
+    for (key, unasked) in [(ON_MISSING, "keep"), (ON_SAME, "add")] {
+        if asked.contains(&key) {
+            given.remove(key);
+        } else {
+            given.entry(key).or_insert(json!(unasked));
+        }
+    }
     Some(given)
 }
 
@@ -271,23 +276,24 @@ fn lacking_row(missing: &MissingGlyph) -> String {
     format!("{} ({})", missing.name, entries.join(", "))
 }
 
-/// A feature the font has too, and where it stands when that is not a feature entry, which alone can be replaced.
+/// A feature the font has too, and where it stands when that is not a feature entry, which alone can be replaced. An entry
+/// that includes a file names it: once it is replaced, the font no longer follows the file.
 fn same_row(same: &SameTag) -> String {
     let place = same.file.as_deref().unwrap_or("shared code");
     match (same.shared_code, same.entry) {
-        (false, _) => same.tag.clone(),
+        (false, _) => same.file.as_ref().map_or_else(|| same.tag.clone(), |file| format!("{} (includes {file})", same.tag)),
         (true, false) => format!("{} (in {place})", same.tag),
         (true, true) => format!("{} (also in {place})", same.tag),
     }
 }
 
 fn question_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<Vec<Field>, String> {
-    let code = targets.iter().filter(|(key, _)| ["file", "text"].contains(&key.as_str()));
-    let code: Map<String, Value> = code.map(|(key, value)| (key.clone(), value.clone())).collect();
-    let questions = import_questions(session, &Value::Object(code)).map_err(|e| e.to_string())?;
+    let given = targets.iter().filter(|(key, _)| ["file", "text", ON_MISSING, ON_SAME].contains(&key.as_str()));
+    let given: Map<String, Value> = given.map(|(key, value)| (key.clone(), value.clone())).collect();
+    let questions = import_questions(session, &Value::Object(given)).map_err(|e| e.to_string())?;
     let (missing, same) = (questions.missing, questions.same);
     let mut fields = Vec::new();
-    if !missing.is_empty() && !targets.contains_key(ON_MISSING) {
+    if !missing.is_empty() {
         let label = format!("Missing glyphs ({})", missing.len());
         let rows = missing.iter().map(lacking_row).collect();
         fields.push(Field::rows("missing", &label, rows, "The glyphs, each with the features and classes that name it"));
@@ -299,7 +305,7 @@ fn question_fields(session: &mut Session, targets: &Map<String, Value>) -> Resul
             "Leave out also takes the glyphs out of classes; with Import the code has errors until the glyphs are there",
         ));
     }
-    if !same.is_empty() && !targets.contains_key(ON_SAME) {
+    if !same.is_empty() {
         let label = format!("Features the font has with other code ({})", same.len());
         let help = "One in shared code or in an included file can't be replaced there";
         fields.push(Field::rows("same", &label, same.iter().map(same_row).collect(), help));

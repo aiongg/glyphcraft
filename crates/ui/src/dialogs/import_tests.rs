@@ -168,6 +168,20 @@ fn a_feature_the_font_has_is_asked_about_before_the_import() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Only what the run asked about is asked: this one brings code in whatever glyphs it names, as it does by itself.
+#[test]
+fn a_run_that_asked_about_features_alone_is_not_asked_about_glyphs() {
+    let mut app = plain();
+    app.session.execute("font.features.addFeature", &json!({"tag": "liga", "code": "sub A by a;"})).unwrap();
+    let request = json!({"text": "feature liga {\n  sub f i by f_i;\n} liga;\n", "onSameTag": "ask"});
+    let reply = app.session.execute("file.importFeatures", &request).unwrap();
+    let given = super::ask_about_features(&request, &reply).unwrap();
+    assert_eq!((&given["onMissingGlyphs"], given.get("onSameTag")), (&json!("keep"), None));
+    let fields = super::question_fields(&mut app.session, &given).unwrap();
+    let keys: Vec<&str> = fields.iter().map(|field| field.key.as_str()).collect();
+    assert_eq!(keys, ["same", "onSameTag"]);
+}
+
 /// OK waits for the file a dialog reads, and not for one it can do without: another source, typed rules, an optional
 /// CMap. Confirming before that names the field in plain words.
 #[test]

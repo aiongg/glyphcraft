@@ -1309,7 +1309,7 @@ guesses = [
   "A `languagesystem` statement the font has already is left out, and so is `DFLT dflt` where the font states any, because it has to be the first of them.",
   "A class or prefix whose name the font already has gets the first free numeric suffix from 2 (`Upper2`), and the imported code's references to a renamed class follow it; importing into a font with clashing names in the reference app would settle it.",
   "A feature whose tag the font has with other code: a script gets a second entry with that tag, because blocks of one tag add up in the feature-file language and a suffixed tag is not a tag; the window asks first, and puts the file's in the place of the font's unless told otherwise. The same check would settle it.",
-  "Classes, shared code and features that the font has word for word are left out, so importing what the same font exported adds nothing.",
+  "Classes, shared code and features that the font has word for word, as they are or as an export of the font writes them, are left out. An entry that is turned off does not count as one the font has, and an import leaves it as it is.",
   "Each run of top-level statements other than class definitions and feature blocks becomes a prefix named Prefix, and a `# Prefix: name` comment names the prefix after it; importing a file with lookups and language systems in the reference app would settle it.",
   "Statements the split cannot place (a `useExtension` feature, an `anon` block, a class whose value is not a list) stay in a prefix as written rather than failing the import.",
 ]

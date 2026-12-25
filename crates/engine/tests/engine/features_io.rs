@@ -308,6 +308,50 @@ fn what_the_font_has_word_for_word_is_not_brought_in_again() {
     assert_eq!((names(&fx.features), fx.features[1].code.trim()), (vec!["liga", "smcp"], "sub a by @Letters2;"));
 }
 
+/// What an export writes in the place of a token is known as well, and so is one of two entries when the other is turned off.
+#[test]
+fn an_export_is_known_in_the_form_it_is_written_in() {
+    let mut f = Font::new("Features Test");
+    {
+        let fx = Arc::make_mut(&mut f.features);
+        fx.classes = vec![snippet("Small", "$[name endswith \".sc\"]")];
+        fx.features = vec![snippet("liga", "sub f i by fi;"), snippet("liga", "sub f l by fl;")];
+        fx.features[1].disabled = true;
+    }
+    let mut s = session(f);
+    run(&mut s, "glyph.newGlyph", json!({"name": "a.sc"}));
+    let text = run(&mut s, "file.exportFeatures", json!({}))["text"].as_str().unwrap().to_string();
+    assert!(text.contains("a.sc") && !text.contains('$'), "{text}");
+    let r = run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": "ask"}));
+    assert_eq!(r["counts"], json!({"prefixes": 0, "classes": 0, "features": 0}), "{r}");
+}
+
+/// A `useExtension` feature stays in shared code, where it counts as the feature it is: it is asked about, takes the place of the
+/// font's entry, or stays out while the code around it comes in.
+#[test]
+fn a_feature_that_stays_in_shared_code_is_the_same_feature() {
+    let text = "lookup L { sub a by c; } L;\nfeature liga useExtension {\n  sub f f by ff;\n} liga;\n";
+    let import = |how: &str| {
+        let mut f = Font::new("Features Test");
+        Arc::make_mut(&mut f.features).features = vec![snippet("liga", "sub f i by fi;"), snippet("case", "sub a by b;")];
+        let mut s = session(f);
+        let reply = run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": how}));
+        let fx = features(&s);
+        let shared: String = fx.prefixes.iter().map(|p| p.code.as_str()).collect();
+        let tags: Vec<String> = fx.features.iter().map(|entry| entry.name.clone()).collect();
+        (reply, tags, shared.contains("lookup L"), shared.contains("useExtension"))
+    };
+    let (reply, ..) = import("ask");
+    assert_eq!((&reply["sameTags"][0]["tag"], reply.get("counts")), (&json!("liga"), None));
+    let (reply, tags, lookup, block) = import("add");
+    assert_eq!((&reply["sharedTags"], tags.len(), lookup, block), (&json!(["liga"]), 2, true, true));
+    let (reply, tags, lookup, block) = import("replace");
+    assert_eq!((&reply["replaced"], &reply["sharedTags"]), (&json!(["liga"]), &json!([])));
+    assert_eq!((tags, lookup, block), (vec!["case".to_string()], true, true));
+    let (reply, tags, lookup, block) = import("leaveOut");
+    assert_eq!((&reply["tagsLeftOut"], tags.len(), lookup, block), (&json!(["liga"]), 2, true, false));
+}
+
 #[test]
 fn import_features_refuses_hostile_files_with_messages() {
     let mut s = session(Font::new("Features Test"));
