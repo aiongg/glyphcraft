@@ -9,7 +9,8 @@ pub(crate) use glyphcraft_hinting::shape_refs::{hint_shapes, move_hint_origin, m
 use glyphcraft_model::fc_keys::STORED_SELECTIONS;
 use glyphcraft_model::guide_data::line_links;
 use glyphcraft_model::guide_follow::{self, BothGuides, Reference};
-use glyphcraft_model::{Font, Glyph, Guide, Hint, Layer, MAX_COORDINATE, Renamed, Shape, Transform};
+use glyphcraft_model::plist::Value as PValue;
+use glyphcraft_model::{Font, Glyph, Guide, Hint, Layer, MAX_COORDINATE, Master, Renamed, Shape, Transform};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::metrics_source;
 
@@ -36,27 +37,62 @@ pub(crate) fn hint_shapes_on(hint: &Hint, shapes: &[Shape]) -> Vec<usize> {
     refs.into_iter().map(|p| slots.get(p).copied().unwrap_or(usize::MAX)).collect()
 }
 
-/// Says in `done` what of `next`, which takes parts of a file into `old`, names nodes from outside their layer by the numbers of
-/// that file: the stored selections of a glyph and, where the lists of the masters are the file's (`masters`), the links of the
-/// metric lines, wherever they differ. In the drawing of the file those are right. What says the same in both follows the nodes: the
-/// program that wrote the file may not know it. For that the global guides that are the same stay the ones they were. `renames` are
-/// the glyphs that `next` renames.
-pub(crate) fn note_lists_of_file(old: &Font, next: &mut Font, renames: &[Renamed], masters: bool, done: &mut Renumbered) {
+/// Says in `done` what of `next`, which takes parts of `file` into `old`, names nodes by the numbers of that file.
+///
+/// - A layer that has the drawing, the hints and the guides of the file: they are right for each other.
+/// - From outside their layer the stored selections of a glyph and, where the lists of the masters are the file's (`masters`), the
+///   links of the metric lines. Where they differ from those of `old` they are right in the drawing of the file. Where all say the same
+///   they follow the nodes, since the program that wrote the file may not know them, and stand when their node is gone
+///   ([`Renumbered::same_in_file`]). So do the links of the global guides, which stay the guides they were for that.
+///
+/// `renames` are the glyphs that `next` renames.
+pub(crate) fn note_lists_of_file(old: &Font, next: &mut Font, file: &Font, renames: &[Renamed], masters: bool, done: &mut Renumbered) {
+    fn selections(glyph: &Glyph) -> Option<&PValue> {
+        glyph.info.user_data.get(STORED_SELECTIONS)
+    }
+    fn is_drawn_as(a: &Layer, b: &Layer) -> bool {
+        a.shapes == b.shapes && a.info.hints == b.info.hints && a.info.guides == b.info.guides && a.info.background == b.info.background
+    }
+    fn master<'f>(font: &'f Font, id: &str) -> Option<&'f Master> {
+        font.masters.iter().find(|master| master.id == id)
+    }
     done.set_renames(renames);
-    let selections = |glyph: &Glyph| glyph.info.user_data.get(STORED_SELECTIONS).cloned();
-    let mut differ: Vec<String> = Vec::new();
+    // By glyph and layer id, as [`Renumbered::states`] has them.
+    let (mut right, mut same): (Vec<(String, String)>, Vec<String>) = Default::default();
     for (i, glyph) in next.glyphs.as_arcs().iter().enumerate() {
-        if glyphcraft_hinting::changed_from(old, i, glyph, done).is_some_and(|was| selections(was) != selections(glyph)) {
-            differ.push(glyph.name.to_string());
+        let Some(was) = glyphcraft_hinting::changed_from(old, i, glyph, done) else { continue };
+        let there = file.glyph(&glyph.name);
+        let kept = selections(glyph);
+        if kept != selections(was) {
+            right.push((glyph.name.to_string(), String::new()));
+        } else if kept.is_some() && there.is_some_and(|there| selections(there) == kept) {
+            same.push(glyph.name.to_string());
+        }
+        for layer in
+            glyph.layers.iter().filter(|layer| !layer.info.hints.is_empty() || !layer.info.guides.is_empty() || layer.info.background.is_some())
+        {
+            if there.is_some_and(|there| there.layers.iter().any(|of_file| is_drawn_as(of_file, layer))) {
+                right.push((glyph.name.to_string(), layer.id.to_string()));
+            }
         }
     }
-    differ.iter().for_each(|name| done.put_back(name, ""));
+    right.iter().for_each(|(glyph, layer)| done.put_back(glyph, layer));
+    same.iter().for_each(|glyph| done.same_in_file(glyph, ""));
+
+    let there = |id: &str| master(old, id);
+    if masters && next.masters.iter().any(|master| there(&master.id).is_some_and(|was| line_links(was) != line_links(master))) {
+        done.put_back("", "");
+    }
+    if next.masters.iter().all(|one| master(file, &one.id).map(line_links).unwrap_or_default() == line_links(one)) {
+        done.same_in_file("", "");
+    }
+    for one in next.masters.iter().filter(|one| !one.guides.is_empty()) {
+        if master(file, &one.id).is_some_and(|of_file| of_file.guides == one.guides) {
+            done.same_in_file("", &one.id);
+        }
+    }
     if !masters || Arc::ptr_eq(&old.masters, &next.masters) {
         return;
-    }
-    let there = |id: &str| old.masters.iter().find(|master| master.id == id);
-    if next.masters.iter().any(|master| there(&master.id).is_some_and(|was| line_links(was) != line_links(master))) {
-        done.put_back("", "");
     }
     for master in Arc::make_mut(&mut next.masters) {
         if let Some(was) = there(&master.id).filter(|was| !was.guides.is_empty() && was.guides == master.guides) {

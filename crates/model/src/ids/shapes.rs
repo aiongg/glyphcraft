@@ -15,6 +15,7 @@
 //! What this can't tell is a single node of another layer in a path of this one: whoever puts it there takes its id away first
 //! ([`Node::anew`]).
 
+use std::cell::OnceCell;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -26,6 +27,12 @@ use crate::{Annotation, Font, Glyph, Guide, Hint, Layer, LayerSide, Node, NodeKi
 
 /// Places closer than this are the same place.
 const SAME: f64 = 1e-6;
+
+/// How far from its place, along x and along y, the node can lie that one became one with ([`Kept::node`]).
+const NEAR: f64 = 0.5;
+
+/// The most nodes of one unit square that are asked for that. More lie there only in a file made to be slow.
+const MAX_NEAR: usize = 64;
 
 /// The documents that were opened so far.
 static DOCUMENTS: AtomicU32 = AtomicU32::new(0);
@@ -816,6 +823,14 @@ impl<'n, 'a> Found<'n, 'a> {
     }
 }
 
+/// The nodes of a layer by side, by whether they are on the curve and by the unit square they lie in.
+type Squares = HashMap<(usize, bool, i64, i64), Vec<usize>>;
+
+fn square(node: &Node) -> (i64, i64) {
+    // Coordinates are finite and bounded by the model's check; the casts saturate in any case.
+    (node.x.floor() as i64, node.y.floor() as i64)
+}
+
 /// Where the shapes and nodes of a layer are after an edit, on either side of it.
 pub struct Kept<'a> {
     now: Nodes<'a>,
@@ -826,6 +841,8 @@ pub struct Kept<'a> {
     old: Vec<bool>,
     /// For each shape of a side before, where it is.
     shapes: Both<Vec<Option<Place>>>,
+    /// The nodes of `now` that were there before, sorted out when the first one that is gone is asked for.
+    squares: OnceCell<Squares>,
 }
 
 impl<'a> Kept<'a> {
@@ -867,14 +884,47 @@ impl<'a> Kept<'a> {
                 }
             }
         }
-        Kept { now, was, nodes, old: found.iter().map(Option::is_some).collect(), shapes }
+        Kept { now, was, nodes, old: found.iter().map(Option::is_some).collect(), shapes, squares: OnceCell::new() }
     }
 
-    /// Where the node `node` of the shape `shape` of `side` is, `None` when it is gone or never was.
+    /// Where the node `node` of the shape `shape` of `side` is, `None` when it is gone or never was. Two nodes that became one, as
+    /// where overlapping paths are united or open ends are joined, are both where that one is: a node that is gone is the one that
+    /// was there before as well and lies at its place now, within half a unit ([`NEAR`]).
     pub fn node(&self, side: LayerSide, shape: usize, node: usize) -> Option<(LayerSide, usize, usize)> {
         let old = self.was.of_shape((nth(side), shape)).nth(node)?;
-        let spot = self.now.list.get(self.nodes.get(old).copied().flatten()?)?;
+        let spot = self.now.list.get(self.nodes.get(old).copied().flatten().or_else(|| self.merged(old))?)?;
         Some((side_of(spot.side), spot.shape, spot.nth))
+    }
+
+    /// The node of `now` that `old`, which is gone, became one with: the nearest, of several one in the same path, then the first.
+    fn merged(&self, old: usize) -> Option<usize> {
+        let gone = self.was.list.get(old)?;
+        let squares = self.squares.get_or_init(|| {
+            let mut squares = Squares::new();
+            for (new, (spot, _)) in self.now.list.iter().zip(&self.old).enumerate().filter(|(_, (_, old))| **old) {
+                let (x, y) = square(spot.node);
+                let there = squares.entry((spot.side, spot.node.on_curve(), x, y)).or_default();
+                if there.len() < MAX_NEAR {
+                    there.push(new);
+                }
+            }
+            squares
+        });
+        let path = self.shapes.get(gone.side).and_then(|list| list.get(gone.shape)).copied().flatten();
+        let (x, y) = square(gone.node);
+        let mut best: Option<(i64, bool, usize)> = None;
+        for (dx, dy) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy))) {
+            let there = squares.get(&(gone.side, gone.node.on_curve(), x.saturating_add(dx), y.saturating_add(dy)));
+            for new in there.into_iter().flatten() {
+                let Some(spot) = self.now.list.get(*new) else { continue };
+                let far = (spot.node.x - gone.node.x).abs().max((spot.node.y - gone.node.y).abs());
+                let one = ((far / SAME).round() as i64, path != Some((spot.side, spot.shape)), *new);
+                if far <= NEAR && best.is_none_or(|best| one < best) {
+                    best = Some(one);
+                }
+            }
+        }
+        best.map(|(_, _, new)| new)
     }
 
     /// Whether `side` had a node `node` in its shape `shape`.
@@ -955,21 +1005,26 @@ fn side_of(nth: usize) -> LayerSide {
 }
 
 impl Layer {
-    /// Gives the shapes and nodes that have no id one that nothing in `was` has, the layer as the edit found it. For a layer that is
+    /// Gives the shapes and nodes that have no id one that nothing in `was` has, the layer as the edit found it, with both its sides.
+    /// So it does with a shape that came from another layer or glyph, whose nodes have the numbers of others here. For a layer that is
     /// changed again before the edit is over: [`Kept::worked_out`] then knows them from one change to the next. The end of the edit
     /// takes them for new ones, as it does those without an id.
     pub fn fill_ids(&mut self, was: &Layer) {
         let mut node = highest_node(self).max(highest_node(was));
-        let shapes = [&*self, was].into_iter().flat_map(|layer| sides(layer)).flat_map(|side| side.shapes).map(Shape::id);
+        let own: HashSet<ShapeId> = sides(was).into_iter().flat_map(|side| side.shapes).map(Shape::id).collect();
+        let shapes = [&*self, was].into_iter().flat_map(sides).flat_map(|side| side.shapes).map(Shape::id);
         let mut number = shapes.filter(|id| id.document == ShapeId::ANEW.document).map(|id| id.number).max().unwrap_or(0);
         let mut fill = |shapes: &mut [Shape]| {
             for shape in shapes.iter_mut() {
-                if shape.id().is_none() || shape.id() == ShapeId::ANEW {
+                let id = shape.id();
+                // One filled in before counts under the number no document has.
+                let foreign = !id.is_none() && id.document != ShapeId::ANEW.document && !own.contains(&id);
+                if foreign || id.is_none() || id == ShapeId::ANEW {
                     number = number.saturating_add(1);
                     shape.set_id(ShapeId { document: ShapeId::ANEW.document, number });
                 }
                 let Shape::Path(path) = shape else { continue };
-                for one in path.nodes.iter_mut().filter(|one| one.id.is_none()) {
+                for one in path.nodes.iter_mut().filter(|one| foreign || one.id.is_none()) {
                     node = node.saturating_add(1);
                     one.id = NodeId::of(node);
                 }

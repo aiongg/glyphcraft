@@ -298,7 +298,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
                 warnings.extend(links.follow_merge(&mut next, &[], everything.then_some(&disk)));
             }
             keep_all_own_values(p.command(), &mut next, &cur, &Along::Version(&Version::of_same(&disk)))?;
-            replace_font(s, i, "Accept External Changes", next, picks.parts.contains("masters"))?;
+            replace_font(s, i, "Accept External Changes", next, &disk, picks.parts.contains("masters"))?;
             let accepted = picks.count(&diff);
             (accepted, diff.items().saturating_sub(accepted))
         }
@@ -898,8 +898,8 @@ fn merge_glyph(mine: &Glyph, theirs: &Glyph, attributes: bool, layers: &BTreeSet
 
 /// Puts `next` in place of document `i`'s font as one undo step, with the checks
 /// [`Session::edit`] makes (locked glyphs, the model's checks). The glyphs keep the file's
-/// last-change stamps: nothing here was edited in this app. `masters`: those of `next` are the file's.
-fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, masters: bool) -> Result<()> {
+/// last-change stamps: nothing here was edited in this app. `file` is the font read from there; `masters`: those of `next` are its own.
+fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, file: &Font, masters: bool) -> Result<()> {
     let mut upkeep = glyphcraft_hinting::Upkeep::default();
     let (id, before, revision) = {
         let doc = s.docs_mut().get_mut(i).ok_or(EngineError::NoDocument)?;
@@ -907,7 +907,7 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, masters:
             return Ok(());
         }
         let mut done = glyphcraft_hinting::Renumbered::default();
-        super::shared::note_lists_of_file(&doc.font, &mut next, &[], masters, &mut done);
+        super::shared::note_lists_of_file(&doc.font, &mut next, file, &[], masters, &mut done);
         doc.ids.number(&mut next, &doc.font, &[]);
         crate::follow_nodes(&doc.font, &mut next, &done, true, &mut upkeep);
         if let Some(name) = crate::locked_glyph_changed(&next, &doc.font) {

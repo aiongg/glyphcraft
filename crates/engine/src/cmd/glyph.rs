@@ -224,14 +224,14 @@ struct Side<'a> {
     glyph: &'a str,
     /// The side's shapes and hints, in the layer's master.
     layer: Layer,
-    /// The same as the edit found it.
-    found: Layer,
+    /// The whole layer as the edit found it.
+    found: &'a Layer,
     /// The layer's id in messages, marked for a background.
     place: String,
 }
 
 impl<'a> Side<'a> {
-    fn new(glyph: &'a str, layer: &Layer, side: LayerSide) -> Option<Self> {
+    fn new(glyph: &'a str, layer: &'a Layer, side: LayerSide) -> Option<Self> {
         let mut place = layer.id.clone();
         let mut own = layer.clone();
         // On both sides each id would be there twice.
@@ -244,7 +244,7 @@ impl<'a> Side<'a> {
             own.info.hints.clone_from(&b.hints);
             place.push_str(" (background)");
         }
-        Some(Self { glyph, found: own.clone(), layer: own, place })
+        Some(Self { glyph, found: layer, layer: own, place })
     }
 
     /// `layer` with the message name in place of its id, holding `hints`.
@@ -314,7 +314,7 @@ impl<'a> Side<'a> {
 
     /// Goes on from `next`. What was fitted gets ids, by which it is known after the next step.
     fn take(&mut self, mut next: Layer) {
-        next.fill_ids(&self.found);
+        next.fill_ids(self.found);
         self.layer = next;
     }
 

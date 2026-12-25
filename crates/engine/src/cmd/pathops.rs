@@ -374,9 +374,26 @@ fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
     let mut used_tags = HashSet::new();
     let mut used_paths = HashSet::new();
     let mut out = Vec::with_capacity(done.contours.len());
-    for (source, contour) in &done.contours {
-        let tagged = contour.nodes.iter().find_map(|n| n.tag).and_then(|t| input.origin.get(t)).map(|&(c, _)| c);
-        let source = source.filter(|s| *s < input.paths.len()).or(tagged).unwrap_or(0);
+    let sources: Vec<usize> = done
+        .contours
+        .iter()
+        .map(|(source, contour)| {
+            let tagged = contour.nodes.iter().find_map(|n| n.tag).and_then(|t| input.origin.get(t)).map(|&(c, _)| c);
+            source.filter(|s| *s < input.paths.len()).or(tagged).unwrap_or(0)
+        })
+        .collect();
+    // Contours that touch in a node both have it. It is the one of the contour that its own path became, else of the first.
+    let mut homes: HashMap<usize, usize> = HashMap::new();
+    for own in [true, false] {
+        for (at, ((_, contour), source)) in done.contours.iter().zip(&sources).enumerate() {
+            for t in contour.nodes.iter().filter_map(|n| n.tag) {
+                if !own || input.origin.get(t).is_some_and(|(c, _)| c == source) {
+                    homes.entry(t).or_insert(at);
+                }
+            }
+        }
+    }
+    for (at, ((_, contour), source)) in done.contours.iter().zip(sources).enumerate() {
         let mut nodes = Vec::with_capacity(contour.nodes.len());
         for n in &contour.nodes {
             if !(in_range(n.point.x) && in_range(n.point.y)) {
@@ -390,8 +407,10 @@ fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
                 Some((t, input.paths.get(c)?.nodes.get(k)?))
             });
             if let Some((t, old)) = old {
-                if old.on_curve() == m.on_curve() {
+                // `homes` has a tag until its node is taken.
+                if old.on_curve() == m.on_curve() && homes.get(&t) == Some(&at) {
                     m.id = old.id;
+                    homes.remove(&t);
                 }
                 m.tangent = old.tangent && m.smooth;
                 m.locked = old.locked;

@@ -554,10 +554,10 @@ impl EveryMaster {
     fn unmark(&mut self, s: &mut Session, marks: Marks) -> Result<()> {
         let left = marks.take_off(s)?;
         self.twisted.extend(left.twisted);
-        for (glyph, layer) in left.unsure {
-            s.upkeep.forget(&glyph, &layer);
-            self.keep_reason(&glyph, &layer, UNSURE);
+        for (glyph, layer) in &left.unsure {
+            self.keep_reason(glyph, layer, UNSURE);
         }
+        s.upkeep.forget(&left.unsure.into_iter().collect());
         Ok(())
     }
 
@@ -662,12 +662,10 @@ impl EveryMaster {
         }
         // What the step says of hints it removed is not so for a layer that is as it was.
         let undone: Vec<&Part> = if left { back.clone() } else { parts.iter().collect() };
-        for part in undone {
-            part.take.iter().for_each(|layer| s.upkeep.forget(&part.glyph, layer));
-            if !left {
-                s.upkeep.forget(&part.glyph, &part.own);
-            }
-        }
+        let layers = |part: &&Part| {
+            part.take.iter().chain((!left).then_some(&part.own)).map(|id| (part.glyph.to_string(), id.to_string())).collect::<Vec<_>>()
+        };
+        s.upkeep.forget(&undone.iter().flat_map(layers).collect());
         if back.is_empty() {
             return Ok(());
         }
