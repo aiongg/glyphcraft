@@ -8,10 +8,12 @@
 //! The picker lists modules and macros too, and one chosen there is installed (`app/dropped.rs`).
 //!
 //! [`take_dropped`] runs before the frame is drawn: it removes the font files from the frame's dropped files and
-//! posts a `file.open` for each, so the canvas, which places dropped images, sees only the rest.
+//! posts a `file.open` for each, so the canvas, which places dropped images, sees only the rest. [`requested`] does the
+//! same for the files macOS hands a running app, which come as events and not on the command line.
 
 use std::path::Path;
 
+use craft::platform::open::Intake;
 use craft::ui::runtime::commands::CommandRef;
 use serde_json::json;
 
@@ -102,6 +104,35 @@ fn is_font(file: &egui::DroppedFileHandle) -> bool {
     file.path().file_name().and_then(|n| n.to_str()).is_some_and(opens_on_drop)
 }
 
+/// Does what the system asks of the running app: opens the files (Finder, Open With, a drop on the Dock icon), at most
+/// [`MAX_OPENED`], and quits as the close box does, asking about unsaved work first. While the question about unsaved changes is open nothing opens. The status line
+/// says what was not opened.
+pub fn requested(app: &mut GlyphCraftApp, ctx: &egui::Context, requests: Vec<Intake>) {
+    let mut files = Vec::new();
+    let mut quit = false;
+    for request in requests {
+        match request {
+            Intake::Open(paths) => files.extend(paths),
+            Intake::Quit => quit = true,
+            // Drops arrive in the window's input (`take_dropped`), and GlyphCraft has no action of its own to open for.
+            _ => {}
+        }
+    }
+    if !files.is_empty() && app.closing.is_open() {
+        app.status = format!("Files not opened ({}): answer the question about unsaved changes first", files.len());
+    } else {
+        for path in files.iter().take(MAX_OPENED) {
+            app.sent.push(Msg::run("file.open", json!({ "path": path.to_string_lossy() })));
+        }
+        if files.len() > MAX_OPENED {
+            app.status = format!("opened the first {MAX_OPENED} of {} files", files.len());
+        }
+    }
+    if quit {
+        ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+    }
+}
+
 /// Takes the dropped font files out of this frame's input and posts a `file.open` for each one that has a path on
 /// disk, at most [`MAX_OPENED`]. On the web a dropped file has no path, so it is not opened from a drop there. While
 /// the question about unsaved changes is open nothing opens. The status line says what was not opened.
@@ -129,5 +160,44 @@ pub fn take_dropped(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     }
     if files.len() > MAX_OPENED {
         app.status = format!("opened the first {MAX_OPENED} of {} dropped font files", files.len());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use craft::host::Host;
+    use glyphcraft_engine::Session;
+
+    use super::*;
+
+    /// A file opened from the Finder opens beside the document already open, and one that is open already is not opened
+    /// twice. While the question about unsaved changes is open files are left alone, with a message.
+    #[test]
+    fn files_the_system_hands_over_open_unless_the_window_is_closing() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-requested-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(crate::app::APP).build()));
+        let paths: Vec<PathBuf> = ["One.glyphcraft", "Two.glyphcraft"].iter().map(|n| dir.join(n)).collect();
+        for path in &paths {
+            app.run_now(Msg::run("file.saveAs", json!({"path": path.to_string_lossy()})), false).unwrap();
+        }
+        assert_eq!(app.session.documents().len(), 1);
+        requested(&mut app, &ctx, vec![Intake::Open(paths.clone())]);
+        app.drain();
+        assert_eq!(app.session.documents().len(), 2, "{}", app.status);
+
+        app.run_now(Msg::run("glyph.newGlyph", json!({"name": "a.one"})), false).unwrap();
+        let _ = crate::app::close::close_requested(&mut app);
+        assert!(app.closing.is_open());
+        requested(&mut app, &ctx, vec![Intake::Open(paths)]);
+        assert!(app.sent.is_empty());
+        assert!(app.status.starts_with("Files not opened (2)"), "{}", app.status);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

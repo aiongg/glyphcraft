@@ -76,6 +76,11 @@ pub struct Options {
     pub icon: Option<egui::IconData>,
 }
 
+/// The application id, which a Linux desktop matches with the installed `.desktop` file to show the window's icon and
+/// name. `packaging/env.sh` has the same one, and `packaging/set-app-id.sh` changes both.
+#[cfg(not(target_arch = "wasm32"))]
+pub const APP_ID: &str = "ai.storyteller.glyphcraft";
+
 /// Opens the desktop window where it was last and runs it until it closes.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run(mut options: Options) -> Result<(), String> {
@@ -88,7 +93,7 @@ pub fn run(mut options: Options) -> Result<(), String> {
     const WINDOW: [f32; 2] = [1280.0, 800.0];
     const WINDOW_MIN: [f32; 2] = [640.0, 480.0];
     let placement = Arc::new(Mutex::new(window_store(options.settings_dir.as_deref())));
-    let mut spec = AppSpec::new("glyphcraft", "GlyphCraft", Defaults::new(WINDOW, WINDOW_MIN)).placement(Arc::clone(&placement));
+    let mut spec = AppSpec::new(APP_ID, "GlyphCraft", Defaults::new(WINDOW, WINDOW_MIN)).placement(Arc::clone(&placement));
     // On a Mac the bar of the window with places is the title bar, with the system's buttons over it. This can only be
     // chosen before the window exists: a window switched later keeps the title bar it has.
     if cfg!(target_os = "macos") && opens_places(&mut options) {
