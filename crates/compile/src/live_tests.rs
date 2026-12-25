@@ -16,19 +16,24 @@ fn kerning(pairs: &[(&str, &str, &str, f64)]) -> Kerning {
 #[test]
 fn new_pairs_are_told_from_changed_and_removed_ones() {
     let base = [("m", "A", "V", -10.0), ("m", "@MMK_L_A", "@MMK_R_V", -20.0), ("n", "T", "o", -5.0)];
-    type Case<'a> = (&'a [(&'a str, &'a str, &'a str, f64)], Option<&'a [(&'a str, &'a str)]>);
+    type Case<'a> = (&'a [(&'a str, &'a str, &'a str, f64)], Option<&'a [(&'a str, &'a str, &'a str)]>);
     let cases: [Case; 8] = [
         (&base, Some(&[])),
         (&[("m", "A", "V", 0.0), base[1], base[2]], Some(&[])),
-        (&[base[0], base[1], ("m", "A", "W", 1.0), base[2]], Some(&[("A", "W")])),
-        (&[base[0], base[1], base[2], ("m", "L", "T", 1.0)], Some(&[("L", "T")])),
-        (&[("k", "L", "T", 1.0), base[0], base[1], base[2]], Some(&[("L", "T")])),
+        (&[base[0], base[1], ("m", "A", "W", 1.0), base[2]], Some(&[("m", "A", "W")])),
+        (&[base[0], base[1], base[2], ("m", "L", "T", 1.0)], Some(&[("m", "L", "T")])),
+        (&[("k", "L", "T", 1.0), base[0], base[1], base[2]], Some(&[("k", "L", "T")])),
         (&[base[1], base[0], base[2]], Some(&[])),
         (&[base[0], ("m", "@MMK_L_A", "@MMK_R_V", 0.0), base[2]], None),
         (&[base[0], base[1]], None),
     ];
     for (i, (now, expected)) in cases.iter().enumerate() {
-        let expected = expected.map(|list| list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>());
+        let pair = |(master, first, second): &(&str, &str, &str)| NewPair {
+            master: master.to_string(),
+            first: first.to_string(),
+            second: second.to_string(),
+        };
+        let expected = expected.map(|list| list.iter().map(pair).collect::<Vec<_>>());
         assert_eq!(new_pairs(&kerning(&base), &kerning(now)), expected, "case {i}");
     }
     let zero = kerning(&[("m", "@MMK_L_A", "@MMK_R_V", 0.0)]);

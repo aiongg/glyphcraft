@@ -316,6 +316,34 @@ fn a_window_asks_for_lines_without_writing_the_automatic_code() {
     assert_eq!(places_of(&live.lines), places_of(&from_a_full_build(&s, &place, &texts())));
 }
 
+/// The language systems that automatic code lists are those of the scripts that kern in any master. A line of the first
+/// master stands after a pair that only that one got, of a script it kerned before; the first pair of a script in another
+/// master takes a build, whatever the first master kerns.
+#[test]
+fn a_first_pair_in_another_master_takes_a_build_where_automatic_code_lists_the_scripts() {
+    let mut f = font();
+    let listed = "languagesystem DFLT dflt;\nlanguagesystem latn dflt;\n".into();
+    let prefix = Snippet { name: "Languagesystems".into(), code: listed, automatic: true, ..Snippet::default() };
+    Arc::make_mut(&mut f.features).prefixes.push(prefix);
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let place = Place::Master("thin".into());
+    let ask = LinesAsk::new(texts(), place.clone());
+    lines(&mut s, &ask).unwrap();
+    for (master, first, second, answered) in
+        [("thin", "O", "@MMK_R_V", true), ("black", "Ge-cy", "Ve-cy", false), ("thin", "Ge-cy", "Ve-cy", false), ("thin", "Ve-cy", "Ge-cy", true)]
+    {
+        s.edit("a pair", |f| {
+            Arc::make_mut(&mut f.kerning).ltr.set(master, first, second, -25.0);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(lines_now(&mut s, &ask).unwrap().is_ok(), answered, "{first} {second} in {master}");
+        let live = lines(&mut s, &ask).unwrap();
+        assert_eq!(places_of(&live.lines), places_of(&from_a_full_build(&s, &place, &texts())), "{first} {second} in {master}");
+    }
+}
+
 /// While a font is built after an edit, a line stands as the last one shaped it: joined, with its marks, at the widths of
 /// now. A line that font cannot show is left out.
 #[test]
