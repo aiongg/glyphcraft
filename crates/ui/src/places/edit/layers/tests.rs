@@ -545,6 +545,29 @@ fn a_group_of_layers_hides_and_locks_takes_a_row_in_and_is_taken_apart() {
     assert_eq!(groups(&t), [stems(), stems()], "one step");
 }
 
+/// The row of a locked shape shows as selected, the canvas selects nothing, and neither Delete nor the trash can takes it.
+#[test]
+fn a_locked_shape_is_lit_in_its_row_and_stays() {
+    let mut t = at(LIGHT);
+    t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "o"}}));
+    t.frames(4);
+    let shapes = |t: &TestApp| layers(t)[0].shapes.len();
+    let count = shapes(&t);
+    let trash = |t: &mut TestApp| control(t, "Delete Layer", false)["enabled"] == true;
+    choose(&mut t, "o");
+    assert!(trash(&mut t));
+    sign(&mut t, "o", "Lock Layer");
+    choose(&mut t, "o");
+    assert!(t.app.tools.selection.is_empty());
+    assert!(!trash(&mut t));
+    key(&mut t, "Delete", json!({}));
+    assert_eq!(shapes(&t), count);
+    sign(&mut t, "o", "Unlock Layer");
+    choose(&mut t, "o");
+    key(&mut t, "Delete", json!({}));
+    assert_eq!(shapes(&t), count - 1);
+}
+
 #[test]
 fn a_range_turns_into_a_version_that_is_renamed_and_deleted_in_every_master() {
     let mut t = at(BOLD);

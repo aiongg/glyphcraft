@@ -536,7 +536,8 @@ impl Layers {
         rows
     }
 
-    /// The rows that show as selected: those pressed, else what is selected on the canvas, else the drawing shown.
+    /// The rows that show as selected: those pressed, else what is selected on the canvas, else the locked shape whose
+    /// row was pressed, which the canvas doesn't select, else the drawing shown.
     pub(super) fn lit(&self, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph, master: &str) -> Vec<Key> {
         let shown = shown(font, cx, glyph).unwrap_or_default();
         let selection = &cx.old_window().tools.selection;
@@ -548,6 +549,12 @@ impl Layers {
         }
         if !shapes.is_empty() {
             return shapes.into_iter().map(|s| Key::Shape(shown.clone(), s)).collect();
+        }
+        if let Some(key) = &self.shape
+            && matches!(key, Key::Shape(on, _) if *on == shown)
+            && super::act::is_locked(glyph, master, &shown, key)
+        {
+            return vec![key.clone()];
         }
         if cx.old_window().view.edit_background {
             return vec![Key::Outline];

@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 
 use crate::event::{Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite, near_box, usable};
-use crate::hit::hit_test;
+use crate::hit::pick_test;
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, badge_number, badge_percent};
 use crate::scene::Scene;
 use crate::selection::Selection;
@@ -279,7 +279,7 @@ pub fn grab_at(cx: &Context<'_>, pos: Point) -> Option<(Rect, Grab)> {
         return None;
     }
     // An object in the band is the Select tool's to click or drag.
-    if hit_test(cx.scene, &cx.view, pos, cx.settings.hit_tolerance).is_some() {
+    if pick_test(cx.scene, &cx.view, pos, cx.settings.hit_tolerance, false).is_some() {
         return None;
     }
     let side = |v: f64, lo: f64, hi: f64| {
