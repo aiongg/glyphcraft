@@ -3,7 +3,7 @@
 //! store. `selection.move`, `edit.delete` and the Palette transformations reach the image through
 //! their `image` flag and the helpers at the end of this file.
 //!
-//! Rows: `glyph.addImage`, `image.setTransform`, `image.lock`, `image.unlock`, `image.setCrop`,
+//! Rows: `glyph.addImage`, `image.setTransform`, `image.lock`, `image.unlock`, `image.setOpacity`, `image.setCrop`,
 //! `image.setCropToLayerBounds`, `image.resetCrop`, `image.getInfo`; the behaviour rows
 //! `image.defaultPlacement`, `image.lockedNotSelectable` (commands), `image.supportedFormats`,
 //! `image.directManipulation` (the `image` flag), `fontView.image.addImageSingle`,
@@ -86,6 +86,16 @@ pub fn specs() -> Vec<CommandSpec> {
         )
         .targets(&[TargetKind::Layer])
         .context(&["canvas.image"]),
+        cmd!(
+            "image.setOpacity",
+            "Set Image Opacity",
+            [],
+            None,
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", opacity: percent, 0 to 100} set how strongly the layer's image is drawn; an image without one is drawn at 50. A locked image takes it too → {glyph, layer, image}",
+            has_doc,
+            set_opacity
+        )
+        .targets(&[TargetKind::Layer]),
         cmd!(
             "image.setCrop",
             "Crop Image",
@@ -629,6 +639,20 @@ fn lock(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn unlock(s: &mut Session, p: &Value) -> Result<Value> {
     set_locked(s, p, "image.unlock", "Unlock Image", false)
+}
+
+fn set_opacity(s: &mut Session, p: &Value) -> Result<Value> {
+    let p = Params::new("image.setOpacity", p)?;
+    let t = layer_targets(s, &p)?;
+    let opacity = p.opt_f64("opacity")?.ok_or_else(|| p.bad("`opacity` is missing"))?;
+    if !(0.0..=100.0).contains(&opacity) {
+        return Err(p.bad(format!("`opacity` must be from 0 to 100, got {opacity}")));
+    }
+    edit_image(s, &p, &t, "Set Image Opacity", true, |image| {
+        image.alpha = Some(opacity);
+        Ok(())
+    })?;
+    edited(s, &p, &t)
 }
 
 fn set_crop(s: &mut Session, p: &Value) -> Result<Value> {

@@ -43,6 +43,7 @@ pub mod preview_host;
 pub mod print_host;
 pub mod recovery;
 pub mod saving;
+pub mod script_texts;
 pub mod shortcuts;
 pub mod sidebar;
 pub mod startup;
@@ -1151,7 +1152,8 @@ fn ends_change(msg: &Msg) -> bool {
         Msg::Run(command) | Msg::Shell(command) => {
             glyphcraft_engine::find_command(&command.id).is_none_or(|spec| spec.journal) && crate::shell::getters::find(&command.id).is_none()
         }
-        Msg::Preview(_) | Msg::Tool(_) | Msg::For(..) | Msg::Show(_) => true,
+        Msg::Tool(input) => !input.passes_by(),
+        Msg::Preview(_) | Msg::For(..) | Msg::Show(_) => true,
         // An `Ask` runs its command as one of the first two; `Change` looks after itself.
         Msg::Ask(_) | Msg::Change(_) | Msg::View(_) => false,
     }
@@ -1222,9 +1224,13 @@ impl GlyphCraftApp {
                 continue;
             }
             // A key fires only the commands whose shortcut works where the window is (a tool's keys not in Font View).
-            if by_key && !catalog::shortcut_works(&command.id, self.font_view_shows(), self.view.tool) {
-                continue;
-            }
+            // Another one may have the same key there.
+            let command = if by_key && !catalog::shortcut_works(&command.id, self.font_view_shows(), self.view.tool) {
+                let Some(other) = shortcuts::instead(self, &command) else { continue };
+                other
+            } else {
+                command
+            };
             // A spacing or kerning key pressed while a button has the keyboard acts on the text as it does on the canvas.
             if by_key && let Some(id) = crate::canvas::text::input::side_shortcut(&command.id) {
                 if fired.phase != FirePhase::Release

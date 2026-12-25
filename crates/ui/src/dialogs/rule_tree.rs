@@ -71,7 +71,7 @@ const VALUE_CHARS: usize = 1024;
 pub const MATCH: [(&str, &str); 3] = [("all", "All"), ("any", "Any"), ("none", "None")];
 
 /// The rule properties with their labels, in the pop-up's order.
-pub const PROPERTIES: [(&str, &str); 27] = [
+pub const PROPERTIES: [(&str, &str); 28] = [
     ("glyphName", "Glyph Name"),
     ("countOfPaths", "Count of Paths"),
     ("countOfComponents", "Count of Components"),
@@ -94,6 +94,7 @@ pub const PROPERTIES: [(&str, &str); 27] = [
     ("hasMetricsKeys", "Has Metrics Keys"),
     ("metricsKeysOutOfSync", "Metrics Keys Out of Sync"),
     ("hasKerningGroups", "Has Kerning Groups"),
+    ("hasKerningPairs", "Has Kerning Pairs"),
     ("masterCompatible", "Master Compatible"),
     ("hasSpecialLayers", "Has Special Layers"),
     ("colorLabel", "Color Label"),
@@ -161,6 +162,7 @@ fn value_kind(property: &str) -> ValueKind {
         | "hasMetricsKeys"
         | "metricsKeysOutOfSync"
         | "hasKerningGroups"
+        | "hasKerningPairs"
         | "masterCompatible"
         | "hasSpecialLayers" => ValueKind::Bool,
         "case" => ValueKind::Case,

@@ -464,6 +464,20 @@ guesses = [
 ]
 
 [[command]]
+id = "view.fitAllLines"
+label = "Fit All Lines"
+menu = ["View"]
+shortcut = "Cmd+Shift+0"
+kind = "ui"
+params = "{}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows all lines of text of the canvas in Edit, never larger than at 100 %. In other places it is the usual view."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+notes = "GlyphCraft's own command; the reference has no counterpart."
+
+[[command]]
 id = "view.zoomToActualSize"
 label = "Zoom to Actual Size"
 menu = ["View"]
@@ -1009,7 +1023,7 @@ label = "Assign Background…"
 menu = ["Path"]
 shortcut = ""
 kind = "engine"
-params = "{file?: path | font?: index|title|path (default: this font), glyphs?: [names], master?: id, masterMap?: {id: source master}, onUnmatchedMaster?: position | ask} → {glyphs: [names], skipped: [{glyph, layer?, reason}], unmatched?: [{master, name, source}]}"
+params = "{file?: path | font?: index|title|path (default: this font), glyphs?: [names], master?: id, masterMap?: {id: source master}, onUnmatchedMaster?: position | ask, scale?: bool} → {glyphs: [names], skipped: [{glyph, layer?, reason}], unmatched?: [{master, name, source}], scaled?: {from, to}, warnings?: [text]}"
 area = "layers"
 milestone = "M3"
 summary = "Copies outlines from another font file into the background of every selected glyph. Glyphs are matched by name and masters by name, then by position; glyphs the source lacks are skipped and listed. Choosing the font itself as the source snapshots the current outlines so later edits can be compared against them."
@@ -1019,6 +1033,7 @@ notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 
 guesses = [
   "Glyphs are matched by name and masters by name, then by position; a source with fewer masters gives its first (03b question 3).",
   "From the menu the command asks for its source, this font first, then the open documents and a font file; when a master has no source master of its name, a second dialog asks which one it takes. Path › Assign Background… in the reference app, with a second font open whose masters have other names, settles both.",
+  "Outlines of a source with other units per em are scaled to this font's, so that they stand behind at their size in the em.",
 ]
 observe = [
   "Open two fonts whose masters have different names and choose Path › Assign Background… with two glyphs selected: which sources are offered, and what happens to the masters?",
@@ -2418,6 +2433,23 @@ milestone = "M11"
 summary = "Makes a locked image selectable and editable again. Since selection is impossible for a locked image, the reference offers this only in the context menu opened by right-clicking the image."
 ref = "Edit View › Images › Manipulating Images"
 status = "handbook"
+
+[[command]]
+id = "image.setOpacity"
+label = "Set Image Opacity"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", opacity: percent}"
+area = "color"
+milestone = "M11"
+summary = "Sets how strongly the layer's image is drawn, from 0 to 100 percent. The file format stores the value with the image; an image without one is drawn at 50 percent."
+ref = "Edit View › Images"
+status = "inferred"
+notes = "The value is the `alpha` of the file format's background image. In the app it is the slider Opacity in Properties of a picture."
+guesses = [
+  "A locked image takes a new opacity: the lock is about its place.",
+]
 
 [[command]]
 id = "image.setCrop"

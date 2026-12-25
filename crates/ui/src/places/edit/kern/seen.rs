@@ -1,9 +1,9 @@
-//! Which pairs one has looked at, kept on this computer and in the font.
+//! Which pairs one has checked, by the box in the list or with Return, kept on this computer and in the font.
 //!
 //! A mark holds what the pair's values were, so a pair that changed since is told apart. On this computer all marks are
 //! one text, a part of the window's work (`frame/work.rs`): `F` and the font, then one line per pair, newest first. The font
-//! carries its own marks as such lines, sorted, so that whoever opens it sees what was looked at ([`Seen::note`]). A
-//! pair counts as looked at when either knows it with the values it has.
+//! carries its own marks as such lines, sorted, so that whoever opens it sees what was checked ([`Seen::note`]). A
+//! pair counts as checked when either knows it with the values it has.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

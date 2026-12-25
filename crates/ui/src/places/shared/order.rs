@@ -101,7 +101,16 @@ pub struct Entry {
     pub base: Arc<str>,
     /// Its first code point.
     pub code: Option<u32>,
+    /// The other code points that lead to it.
+    pub more: Box<[u32]>,
     pub flow: Flow,
+}
+
+impl Entry {
+    /// Whether `code` is one of the glyph's code points.
+    pub fn has(&self, code: u32) -> bool {
+        self.code == Some(code) || self.more.contains(&code)
+    }
 }
 
 /// The font's letters, sorted.
@@ -287,7 +296,19 @@ impl Order {
             let plain = code.is_some_and(|c| c < 128);
             // The codes of some joiners lie among the letters of a script.
             let flow = if kind == Kind::Blank { Flow::Either } else { flow_of(font, glyph, base) };
-            entries.push((kind, !plain, i, Entry { name: glyph.name.as_str().into(), kind, base: base.unwrap_or(&glyph.name).into(), code, flow }));
+            entries.push((
+                kind,
+                !plain,
+                i,
+                Entry {
+                    name: glyph.name.as_str().into(),
+                    kind,
+                    base: base.unwrap_or(&glyph.name).into(),
+                    code,
+                    more: glyph.unicodes.iter().skip(1).copied().collect(),
+                    flow,
+                },
+            ));
         }
         let many = |kind: Kind| entries.iter().filter(|(k, ..)| *k == kind).count();
         let letters_first = many(Kind::Letter) > many(Kind::Upper).max(many(Kind::Lower));
@@ -423,12 +444,12 @@ impl Order {
         let lower = text.to_lowercase();
         let word = format!(" {lower}");
         let telling = !COMMON.iter().any(|common| common.starts_with(&lower));
-        let it = one.and_then(|_| self.entries.iter().position(|e| e.code == one));
+        let it = one.and_then(|_| self.entries.iter().position(|e| one.is_some_and(|c| e.has(c))));
         let rank = |at: usize, e: &Entry| -> Option<u8> {
-            if one.is_some() && e.code == one {
+            if one.is_some_and(|c| e.has(c)) {
                 return Some(0);
             }
-            if &*e.name == text || (code.is_some() && e.code == code) {
+            if &*e.name == text || code.is_some_and(|c| e.has(c)) {
                 return Some(1);
             }
             if one.is_some() {
@@ -520,6 +541,16 @@ mod tests {
             assert_eq!(order.search(text, 1).first().map(|at| &*order.entries[*at].name), Some("uni0020"), "{text}");
         }
         assert_eq!(doc.show("uni200D"), "uni200D", "a sign that shows nothing goes by its name");
+    }
+
+    #[test]
+    fn every_code_of_a_glyph_finds_it() {
+        let mut s = font_of(&[0x2FD3], &[]);
+        s.execute("glyph.setUnicodes", &serde_json::json!({"glyphs": ["uni2FD3"], "unicodes": [0x2FD3, 0x9F8D]})).unwrap();
+        let doc = Doc::read(&mut s, None).unwrap();
+        for text in ["\u{2FD3}", "\u{9F8D}", "9F8D", "U+9F8D"] {
+            assert_eq!(names(&doc, &doc.order.search(text, 2)), ["uni2FD3"], "{text}");
+        }
     }
 
     /// Whichever part comes first, and also through a part of a part and beside an outline.

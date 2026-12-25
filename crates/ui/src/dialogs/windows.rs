@@ -259,8 +259,8 @@ pub fn is_apart(ui: &Ui) -> bool {
 }
 
 /// The keys in the window of a dialog one works beside, and [`note_key`]. Call it after the body. Escape in a text field
-/// leaves the field, and any other one closes the window: craft does neither in a dialog without buttons. The key of the
-/// search goes to the main window ([`passed_on`]).
+/// leaves the field, and any other one closes the window: craft does neither in a dialog without buttons. The keys of the
+/// search and of Undo and Redo go to the main window ([`passed_on`]) unless something here took them.
 pub fn own_keys(ui: &Ui, cx: &mut BodyCx<'_>) {
     if !is_apart(ui) || ui.is_sizing_pass() {
         return;
@@ -279,8 +279,10 @@ pub fn own_keys(ui: &Ui, cx: &mut BodyCx<'_>) {
         // the keyboard.
         cx.request_close();
     }
-    let search = |event: &Event| matches!(event, Event::Key { key, pressed: true, modifiers, .. } if search::is_key(*key, *modifiers));
-    let passed: Vec<Event> = left.into_iter().filter(search).collect();
+    let steps = |key: Key, mods: Modifiers| key == Key::Z && mods.command && !mods.alt;
+    let main = |key: Key, mods: Modifiers| search::is_key(key, mods) || steps(key, mods);
+    let mains = |event: &Event| matches!(event, Event::Key { key, pressed: true, modifiers, .. } if main(*key, *modifiers));
+    let passed: Vec<Event> = left.into_iter().filter(mains).collect();
     if !passed.is_empty() {
         let pass = ctx.cumulative_pass_nr_for(ViewportId::ROOT);
         ctx.data_mut(|data| data.insert_temp(passed_keys(), (pass, passed)));

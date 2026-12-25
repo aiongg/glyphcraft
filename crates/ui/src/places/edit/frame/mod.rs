@@ -31,10 +31,11 @@ use craft::ui::primitives::{Glyph, IconSpec, paint_icon};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::drag;
 use craft::ui::runtime::env::{Direction, Env, Overrides, WordSet as _, with_env};
+use craft::ui::runtime::focus;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::style::{DataColor, UiTokens};
 use craft_ext::ui::runtime::pointer::end_lost_press;
-use egui::{Align, Color32, Event, Layout, Painter, Pos2, Rect, Ui, UiBuilder, Vec2, vec2};
+use egui::{Align, Color32, Event, Layout, Painter, Pos2, Rect, Ui, UiBuilder, Vec2, ViewportId, vec2};
 use serde_json::{Value, json};
 
 use self::panels::{Body, PANELS, PanelDef, Stands};
@@ -127,7 +128,8 @@ pub struct Dock {
     brought: Option<(PanelId, PanelId)>,
     /// Panels the person put behind another while their tool was on: no tool brings them to the front again.
     left: Vec<PanelId>,
-    /// Keys nothing took in the windows of floating panels, and whether the panel used last stands in the window.
+    /// Keys nothing took in the windows of floating panels, and whether Delete goes on from there: the panel used last stands in
+    /// the window, or the canvas is what was used last.
     pub keys: Vec<(Event, bool)>,
     /// A panel, a window or an edge is being dragged: nothing about the font changes until the button comes up.
     pub moving: bool,
@@ -337,6 +339,9 @@ pub fn show_panel(places: &mut Places, app: &mut GlyphCraftApp, panel: PanelId, 
         dock.flyout = None;
     } else {
         dock::set_shown(workspace, panel, false);
+    }
+    if let Some(ctx) = &app.window {
+        used::opens(ctx);
     }
     app.view_changed();
     Ok(())
@@ -592,9 +597,19 @@ impl DockPanels<PanelId> for Panels<'_> {
         }
         ui.painter().rect_filled(room, 0.0, Look::of(ui).pane);
         self.places.with(self.app, false, |made, cx| {
+            // In a field that was drawn before this panel.
+            let elsewhere = used::entered(ui.ctx());
             used::part(ui, with_tabs, here, |ui| {
                 kit::part(ui, room, (cx.slot, def.id), Layout::top_down(Align::Min), |ui| time(def.id, || made.panel(def.id, ui, cx)));
             });
+            if def.panel() == panels::PROPERTIES && !elsewhere && used::entered(ui.ctx()) {
+                // One goes on with what is selected on the canvas.
+                cx.uses_middle(ui.ctx());
+                if ui.ctx().viewport_id() != ViewportId::ROOT {
+                    // The keys of a window in which nothing has the keyboard come to the main one.
+                    focus::release_keyboard(ui.ctx());
+                }
+            }
         });
         ui.allocate_rect(room, egui::Sense::hover());
     }
@@ -699,6 +714,7 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
     let hide = if places.window.bare || clean { HidePanels::All } else { clear.as_ref().map_or(HidePanels::None, HidePanels::Except) };
     let mut flyout = places.dock.flyout.filter(|panel| given.layout().opens_in_flyout(panel));
     let raise = places.dock.raise.take().filter(|panel| given.layout().floating.iter().any(|window| window.contains(panel)));
+    let before = flyout;
     let workspace = Arc::clone(&given);
     let mut panels = Panels { places: &mut *places, app: &mut *app, parts, clean };
     let out = kit::part(ui, rect, "edit.dock", Layout::top_down(Align::Min), |ui| {
@@ -720,12 +736,18 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
         dock.picked(picked);
     }
     let ctx = ui.ctx();
+    // One who opens it with a key goes on in the panel.
+    if flyout != before && ctx.input(|i| i.pointer.any_pressed() || i.pointer.any_released()) {
+        used::opens(ctx);
+    }
     if !out.window_events.is_empty() {
         let layout = workspace.layout();
-        let last = used::name(ctx).and_then(|name| layout.panels().into_iter().find(|panel| panel.id() == name));
+        let name = used::name(ctx);
+        let last = name.and_then(|name| layout.panels().into_iter().find(|panel| panel.id() == name));
         for keys in out.window_events {
             let window = layout.floating.iter().find(|window| window.contains(&keys.panel));
-            let reaches = window.zip(last).is_some_and(|(window, last)| window.contains(last));
+            // While the middle is what was used last, Delete is its own from each of these windows.
+            let reaches = name.is_none() || window.zip(last).is_some_and(|(window, last)| window.contains(last));
             dock.keys.extend(keys.events.into_iter().map(|event| (event, reaches)));
         }
     }

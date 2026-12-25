@@ -159,7 +159,7 @@ fn align_moves_a_whole_path_as_one_object_and_other_nodes_by_themselves() {
     let (first, second) = (all(0, &[0, 1, 2, 3]), all(1, &[0, 1, 2, 3]));
     // The on-curve nodes of the round shape, which is what a window has selected of it, and those with their handles.
     let (corners, every) = (all(2, &[0, 3, 6, 9]), all(2, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]));
-    let mut mixed = points(&[first.clone()]);
+    let mut mixed = points(std::slice::from_ref(&first));
     mixed["shapes"] = json!([1]);
     // What is selected, the command, and how far each node goes: a shape's nodes all alike, or those named here.
     let cases: &[(&str, Value, &str, Moves)] = &[
@@ -512,4 +512,53 @@ fn distribute_makes_the_distances_equal_or_as_large_as_told() {
     run(&mut s, "transform.distribute", json!({"glyph": "A", "shapes": [0, 1], "axis": "vertical", "gap": 10}));
     assert_eq!(corners(&mut s, "A"), [(0.0, 0.0), (225.0, 110.0), (400.0, 0.0)]);
     run_err(&mut s, "transform.distribute", json!({"glyph": "A", "axis": "both"}));
+}
+
+/// Two rings of 300 with a hole of 200, the second 400 to the right and 50 up.
+fn two_rings() -> Session {
+    let mut s = Session::with_document();
+    for (x, y) in [(0.0, 0.0), (400.0, 50.0)] {
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(x, y, x + 300.0, y + 300.0)}));
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(x + 40.0, y + 50.0, x + 240.0, y + 250.0)}));
+    }
+    s
+}
+
+#[test]
+fn a_ring_keeps_its_hole_when_it_is_aligned() {
+    let apart = [(0.0, 0.0), (40.0, 50.0), (400.0, 50.0), (440.0, 100.0)];
+    let left = [(0.0, 0.0), (40.0, 50.0), (0.0, 50.0), (40.0, 100.0)];
+    for (what, targets, wanted) in [
+        ("everything selected", json!({"glyph": "A", "shapes": [0, 1, 2, 3]}), left),
+        ("nothing selected", json!({"glyph": "A"}), left),
+        ("the outer paths alone", json!({"glyph": "A", "shapes": [0, 2]}), left),
+        ("a hole and the other ring", json!({"glyph": "A", "shapes": [1, 2]}), left),
+        // The paths of one ring move inside it.
+        ("one ring", json!({"glyph": "A", "shapes": [0, 1]}), [(0.0, 0.0), (0.0, 50.0), (400.0, 50.0), (440.0, 100.0)]),
+        ("one outer path", json!({"glyph": "A", "shapes": [0]}), apart),
+    ] {
+        let mut s = two_rings();
+        run(&mut s, "transform.alignLeft", targets);
+        assert_eq!(corners(&mut s, "A"), wanted, "{what}");
+    }
+    // Brought to the glyph, a ring that is selected whole stays one.
+    let mut s = two_rings();
+    run(&mut s, "transform.alignLeft", json!({"glyph": "A", "shapes": [2, 3], "to": "glyph"}));
+    assert_eq!(corners(&mut s, "A"), left);
+}
+
+#[test]
+fn transform_again_repeats_the_last_turn_on_other_paths() {
+    let mut s = two_rects();
+    run_err(&mut s, "transform.again", json!({"glyph": "A"}));
+    run(
+        &mut s,
+        "transform.scale",
+        json!({"glyph": "A", "shapes": [0], "x": 50, "origin": {"mode": "box", "boxPoint": "bottomLeft"}, "matchLayers": false}),
+    );
+    let done = run(&mut s, "transform.again", json!({"glyph": "A", "shapes": [1]}));
+    assert_eq!(done["repeated"]["command"], "transform.scale");
+    assert_eq!(done["repeated"]["params"]["matchLayers"], false, "it stays with the one master");
+    let nodes = nodes(&mut s, "A");
+    assert_eq!((nodes[0][2], nodes[1][0], nodes[1][2]), ((50.0, 50.0), (200.0, 50.0), (225.0, 175.0)));
 }

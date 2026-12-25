@@ -67,6 +67,7 @@ impl Sheet<'_> {
             }
             let left = if line.to_left { f64::from(width) - self.edge - line.width * scale } else { self.edge };
             let base = y(line.base).round();
+            let fit = self.fit.map(|fit| (fit, line.view.key()));
             for letter in &line.letters {
                 let mut at = (left + letter.x * scale, base - letter.y * scale);
                 if self.fit.is_some() {
@@ -86,7 +87,7 @@ impl Sheet<'_> {
                     parts.ink.extend(Affine::translate(at) * lacking(letter.drawn.width.max(units * NO_PICTURE), units));
                     continue;
                 }
-                let fitted = self.fit.and_then(|fit| fit.letter(line.view.weight, &letter.name, self.em.round().clamp(1.0, 400.0) as u16));
+                let fitted = fit.as_ref().and_then(|(fit, weight)| fit.letter(weight, &letter.name, self.em.round().clamp(1.0, 400.0) as u16));
                 match fitted {
                     Some(path) => parts.ink.extend(Affine::translate(at) * Affine::scale(1.0 / scale) * path),
                     None => parts.ink.extend(Affine::translate(at) * &letter.drawn.outline),

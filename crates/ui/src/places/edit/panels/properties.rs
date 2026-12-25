@@ -70,13 +70,6 @@ fn picked_row(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
     }
 }
 
-impl State {
-    /// No change that one can take back is open any more.
-    pub fn settle(&mut self) {
-        self.forms.settle();
-    }
-}
-
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let sent = cx.old_window().sent.len();
     show_form(edit, ui, cx);
@@ -84,8 +77,8 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
 }
 
 fn show_form(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let open = edit.panels.properties.forms.tend(ui, &edit.canvas, cx);
-    let thing = open.unwrap_or_else(|| selected(edit, cx));
+    edit.panels.properties.forms.tend(ui, &edit.canvas, cx);
+    let thing = selected(edit, cx);
     let Edit { panels, canvas, tools, .. } = edit;
     panels.properties.stored.read(canvas, cx);
     if !panels.properties.forms.show(ui, &mut Of { thing: &thing, canvas: Some(canvas), kern: bodies::kern(tools), to: None }, cx) {

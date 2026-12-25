@@ -61,7 +61,8 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             duplicate_glyph
         )
-        .targets(&[TargetKind::Glyphs]),
+        .targets(&[TargetKind::Glyphs])
+        .when("fontView"),
         cmd!(
             "glyphInfo.addToFont",
             "Add to Font",

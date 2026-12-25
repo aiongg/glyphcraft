@@ -44,7 +44,7 @@ fn click(t: &mut TestApp, rect: Rect) {
 }
 
 /// The large view of the group of n and h, with its part `part`. Gives the room under its bar.
-fn large(t: &mut TestApp, part: &str) -> Rect {
+pub(super) fn large(t: &mut TestApp, part: &str) -> Rect {
     let edge = edge(t);
     let row = left_of(t, edge, "h")[0];
     click(t, row);
@@ -224,7 +224,7 @@ fn the_overlay_shows_first_what_differs_most() {
     let (h, n) = (of(&mut t, "h"), of(&mut t, "n"));
     assert!(h.top() == n.top() && h.left() < n.left(), "{h:?} {n:?}");
     let number = |t: &TestApp, cell: Rect| -> f32 {
-        let run = t.frames.texts().into_iter().find(|run| cell.contains(run.rect.center())).unwrap();
+        let run = t.frames.texts().iter().find(|run| cell.contains(run.rect.center())).unwrap();
         run.text.parse().unwrap()
     };
     assert_eq!(number(&t, n), 0.0);
@@ -234,4 +234,31 @@ fn the_overlay_shows_first_what_differs_most() {
     assert!(reads(&t, "1 selected"));
     press(&mut t, "Remove Glyph from Group");
     assert_eq!((group_of(&t, "h"), group_of(&t, "n").as_deref()), (None, Some("n")));
+}
+
+#[test]
+fn delete_takes_the_selected_glyph_out_of_the_group_and_leaves_the_pair_on_the_canvas() {
+    let mut t = grouped();
+    let edge = edge(&mut t);
+    let row = left_of(&mut t, edge, "h")[0];
+    click(&mut t, row);
+    let member = left_of(&mut t, edge, "h").pop().unwrap();
+    click(&mut t, member);
+    key(&mut t, "Delete", json!({}));
+    assert_eq!((group_of(&t, "h"), group_of(&t, "n")), (None, Some("n".to_string())));
+    assert_eq!(kern(&t, "n", "o", 0), Some(-30.0));
+}
+
+#[test]
+fn return_takes_a_glyph_in_the_list_of_new_group_which_stays_open_for_the_next() {
+    let mut t = grouped();
+    press(&mut t, "New Group");
+    for name in ["o", "H"] {
+        t.ok("ui.text", json!({ "text": name }));
+        t.frames(2);
+        key(&mut t, "Return", json!({}));
+        t.frames(3);
+    }
+    assert_eq!((group_of(&t, "o"), group_of(&t, "H")), (Some("o".to_string()), Some("o".to_string())));
+    assert!(found(&mut t, "Find glyph").is_some());
 }

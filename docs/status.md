@@ -19,12 +19,11 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
     twice in a layer the last one counts, with a warning. Newsreader (upright and italic) exports as a variable font with the
     outlines and widths of fontmake's in all 658 glyphs, at the default and at four corners.
   - A glyph that comes into a kerning group keeps a value of its own as an exception, in every master and on both sides.
-  - Open: a font whose only changes are in the lines on the canvas closes without a question; text in the panel Scripts is not
-    asked about at quit; a tap whose press and release come in one pass can put a typed value into the next row of a list; so can
-    a field in a floating panel that is a system window of its own. An
-    edit in all masters skips a master whose path begins at another node. After a number typed in Properties for selected nodes,
-    Delete does nothing until the canvas is used. On the canvas, a drag on an intermediate drawing moves the matching masters too
-    while Edit All Masters is on.
+  - Open: a font whose only changes are in the lines on the canvas closes without a question; a tap whose press and release come
+    in one pass can put a typed value into the next row of a list; so can a field in a floating panel that is a system window of
+    its own. An edit in all masters skips a master whose path begins at another node. After a number typed in Properties for
+    selected nodes, Delete does nothing until the canvas is used. On the canvas, a drag on an intermediate drawing moves the
+    matching masters too while Edit All Masters is on.
 - **UI.22 (cheap edits in UFO and designspace fonts): built.** The warning about what the file cannot hold
   (`crates/engine/src/cmd/format_warnings.rs`) is worked out from the glyphs and the kerning a command changed. In Newsreader
   (designspace, 9 masters, release build) a one-glyph edit or a kerning pair takes 2 to 3 ms, against 320 to 390 ms for a

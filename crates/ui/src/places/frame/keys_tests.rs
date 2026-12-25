@@ -133,7 +133,9 @@ fn enter_in_a_number_ends_the_typing() {
 #[test]
 fn escape_lets_go_of_a_field_with_nothing_to_put_back() {
     let none: fn(&mut TestApp) = |_| {};
-    let rows: [(&str, Value, fn(&mut TestApp), &str, usize); 6] = [
+    // What is tried, where, how it is reached, the field and how many are called so.
+    type Row<'a> = (&'a str, Value, fn(&mut TestApp), &'a str, usize);
+    let rows: [Row<'_>; 6] = [
         ("search of Glyphs", json!({"place": "glyphs"}), none, "Find glyph", 1),
         ("search in a list", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Find pair", 2),
         ("number", json!({"place": "edit", "tool": "space", "glyph": "n"}), none, "Left sidebearing", 2),

@@ -42,7 +42,7 @@ fn high(canvas: &Canvas, line: &Line) -> Rangef {
 }
 
 /// The middle of the value of a gap on the screen.
-fn value_at(canvas: &Canvas, line: &Line, gap: &Gap) -> Pos2 {
+pub(super) fn value_at(canvas: &Canvas, line: &Line, gap: &Gap) -> Pos2 {
     let stage = canvas.eye.stage(line, 0.0);
     pos2((stage.x(gap.from) + stage.x(gap.to)) / 2.0, high(canvas, line).max + LOW)
 }

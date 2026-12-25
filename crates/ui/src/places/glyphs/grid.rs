@@ -12,6 +12,7 @@ use super::GlyphsWords;
 use super::data::{Item, Section, Showing, width_of};
 use super::table::{self, Col, Extra, To};
 use crate::places::PlaceCx;
+use crate::places::edit::missing;
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Icon, icon, number, press, say};
 use crate::places::shared::cell;
@@ -542,7 +543,8 @@ impl Grid {
                             let Some(cell) = self.cells.get(i) else { continue };
                             let rect = Rect::from_min_size(origin + vec2(cell.x, row.y), vec2(cell.width, row.height));
                             let on = picked.contains(cell.item.name());
-                            letter(ui, cx, rect, i, &cell.item, style, cap, on, extra.stale.contains(cell.item.name()), words, &mut hits);
+                            let signs = (extra.stale.contains(cell.item.name()), extra.unmatched.contains(cell.item.name()));
+                            letter(ui, cx, rect, i, &cell.item, style, cap, on, signs, words, &mut hits);
                         }
                     }
                 }
@@ -614,7 +616,7 @@ fn caption_of(view: &View, name: &str, caption: Caption) -> Vec<String> {
         lines.push(name.to_string());
     }
     if caption.code {
-        let code = view.doc.font.glyph(name).and_then(|g| g.unicodes.first().copied());
+        let code = view.doc.font.glyph(name).and_then(|g| crate::places::properties::p02_glyph::shown_code(&g.unicodes));
         lines.push(code.map_or_else(|| "–".to_string(), |c| format!("{c:04X}")));
     }
     if caption.width {
@@ -637,7 +639,7 @@ fn letter(
     style: &Style,
     cap: f32,
     on: bool,
-    stale: bool,
+    (stale, unmatched): (bool, bool),
     words: &GlyphsWords,
     hits: &mut Vec<Hit>,
 ) {
@@ -651,6 +653,16 @@ fn letter(
         };
         WidgetInfo::selected(Role::Button, true, on, name)
     });
+    // Without a caption nothing below tells the name; a caption that is cut tells itself.
+    let response = if cap > 0.0 {
+        response
+    } else {
+        response.on_hover_text(match item {
+            Item::Has(name) => &**name,
+            Item::Lacks(wish) => &*wish.name,
+        })
+    };
+    let response = if unmatched { missing::tell(ui, response, &view.doc.font, item.name()) } else { response };
     let ground = Rect::from_min_max(rect.min + vec2(1.0, 0.0), rect.max - vec2(1.0, 2.0));
     if on || response.hovered() {
         ui.painter().rect_filled(ground, look.radius_chip, if on { look.soft } else { look.band });
@@ -672,7 +684,7 @@ fn letter(
             let mut signs = 0.0;
             for (shows, sign, colour) in [
                 (!export, Icon::ExportOff, look.quiet),
-                (stale, Icon::Warning, look.warn),
+                (stale || unmatched, Icon::Warning, look.warn),
                 (glyph.is_some_and(|g| !g.info.note.trim().is_empty()), Icon::Note, look.quiet),
             ] {
                 if shows {
@@ -710,6 +722,7 @@ fn letter(
         let galley = lay_in(ui.painter(), line, font(size::CAPTION), colour, rect.width() - gap::S);
         let at = pos2(rect.center().x, top + n as f32 * CAPTION_LINE);
         let text = Align2::CENTER_CENTER.anchor_size(at, galley.size());
+        kit::tell_cut(ui, text, &galley, line);
         ui.painter().galley(text.min, galley, colour);
     }
     if let Some(mark) = mark {

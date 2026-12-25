@@ -6,7 +6,8 @@
 //! ([`save`], once per frame, and [`flush`] as the window closes). The UI crate reads and writes no files itself;
 //! without a store nothing is kept. View state kept between runs lives in the settings too (the reporter switches,
 //! `view.shownReporters`); [`load`] puts it back in the view. The dock's layout is kept beside the settings
-//! (`shell::kept_layout`), and with it what the window with places keeps (`places::frame::arrange`).
+//! (`shell::kept_layout`), and with it what the window with places keeps (`places::frame::arrange`), the unsaved texts of the
+//! Macro Panel's editor among it (`script_texts`).
 
 use std::time::Duration;
 
@@ -15,7 +16,7 @@ use glyphcraft_engine::Session;
 use serde_json::Value;
 
 use super::GlyphCraftApp;
-use crate::places::frame::arrange::MAX_PANELS;
+use crate::places::frame::arrange::{MAX_PANELS, Setups};
 use crate::places::frame::work;
 use crate::shell::dock::{self, PanelId};
 use crate::shell::kept_layout::{self, ClosedPalette};
@@ -69,6 +70,9 @@ pub fn load(app: &mut GlyphCraftApp) {
         None => {}
     }
     app.kept_places = layout.as_ref().and_then(|l| l.get("places")).cloned();
+    if let Some(texts) = app.kept_places.as_ref().and_then(|places| places.get("work")?.get(work::SCRIPTS)) {
+        app.view.commands.console.take_texts(texts);
+    }
     app.kept_layout = Some((app.view.workspace.clone(), app.view.palette.hidden.clone()));
     for problem in &problems {
         log::warn!("{problem}");
@@ -104,7 +108,25 @@ pub fn flush(app: &mut GlyphCraftApp) {
 
 /// Hands the store the settings and the layout when they changed; `None` without a store.
 fn take_changes(app: &mut GlyphCraftApp) -> Option<()> {
-    let places = app.places.as_ref().map(|p| p.stored_value()).or_else(|| app.kept_places.clone());
+    let texts = app.view.commands.console.note_texts();
+    let places = match (&app.places, texts) {
+        (Some(places), texts) => {
+            if let Some(texts) = texts {
+                places.keep_scripts(texts);
+            }
+            Some(places.stored_value())
+        }
+        // The window with panels has the same editor, and leaves the rest of what is kept as it is.
+        (None, Some(texts)) => {
+            let mut setups = app.kept_places.as_ref().map(Setups::read).unwrap_or_default();
+            setups.work.keep(work::SCRIPTS, texts);
+            if setups.work.tells() {
+                app.status = "The Macro Panel holds more than this computer keeps. Some of it will be missing after a restart.".into();
+            }
+            Some(setups.write())
+        }
+        (None, None) => app.kept_places.clone(),
+    };
     // The window says it in its next pass.
     if app.places.as_ref().is_some_and(|p| p.work_too_large())
         && let Some(ctx) = &app.window

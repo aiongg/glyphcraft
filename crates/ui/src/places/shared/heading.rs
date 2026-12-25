@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::letters::{LetterWords, MARK_LABELS, mark_of};
 use crate::places::kit::{self, say};
+use crate::places::properties::p02_glyph::shown_code;
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
 
@@ -45,7 +46,7 @@ pub fn row(ui: &mut Ui, cx: &PlaceCx<'_>) -> Option<Value> {
     let look = Look::of(ui);
     let marks = Env::of(ui).words::<LetterWords>();
     let held = Arc::clone(&cx.focus.glyph);
-    let code = cx.view.doc.order.entry(&held).and_then(|e| e.code).map(|c| format!("U+{c:04X}")).unwrap_or_default();
+    let code = cx.view.doc.font.glyph(&held).and_then(|g| shown_code(&g.unicodes)).map(|c| format!("U+{c:04X}")).unwrap_or_default();
     let now = cx.view.doc.font.glyph(&held).and_then(|g| mark_of(g.info.color.as_ref()));
     let name = cx.view.doc.show(&held);
     let mut set = None;
@@ -85,10 +86,12 @@ mod tests {
         let mut t = started();
         for view in ["letter", "word"] {
             for width in [168.0, 232.0] {
-                go(&mut t, json!({"place": "weights", "glyph": "n", "view": view}));
                 let mut window = t.ok("ui.inspect", json!({}))["places"]["window"].clone();
                 window["first"]["right"] = json!({"open": true, "width": width});
                 t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": window}}));
+                t.frames(3);
+                // An arranged window opens with the lists of Masters, whichever view was left.
+                go(&mut t, json!({"place": "weights", "glyph": "n", "view": view}));
                 t.frames(6);
                 let dots = rect(&mut t, "No mark");
                 let dots = dots.with_max_x(dots.left() + super::MARKS);

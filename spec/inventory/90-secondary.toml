@@ -456,6 +456,24 @@ status = "inferred"
 own = true
 
 [[command]]
+id = "path.setCorner"
+label = "Set Corner"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph, layer?, side?, points: [[shape, node]], kind: sharp | round | inkTrap | open | loop, size?: number}"
+area = "path-ops"
+milestone = "M13"
+summary = "Makes a corner sharp, round, open, or one with an ink trap or a loop, of a size. A corner that was cut earlier changes as a whole, by any of its nodes, also after the font was saved and opened."
+ref = "FontLab 8 What's new › Edit & refine › Scissors tool; Ink traps and rounded corners"
+status = "inferred"
+origin = "fontlab"
+notes = "Our own command: the section Corner of Properties runs it. The first node of a cut corner keeps a record in its user data (`com.glyphcraft.corner`)."
+guesses = [
+  "A corner that was cut counts as one while its points stand to each other as they did after the cut; the curves beside it come back exactly when they have not changed since, else as they go on. A rounding or open corner without a record counts when cutting it again gives the same nodes within two units.",
+]
+
+[[command]]
 id = "path.makeInkTrap"
 label = "Make Ink Trap"
 menu = ["Path", "Nodes"]
@@ -3695,6 +3713,18 @@ status = "inferred"
 origin = "fontforge"
 
 [[panel]]
+id = "dialog.simplifyPath"
+label = "Simplify Path"
+location = "dialog"
+controls = ["Smoothing slider"]
+area = "path-ops"
+milestone = "M3"
+summary = "Options dialog of Simplify Path, previewed live, opened from the Path menu and from the panel Transform. Our own."
+ref = "Edit View › Pencil Tool"
+status = "inferred"
+own = true
+
+[[panel]]
 id = "dialog.filterChangeXHeight"
 label = "Change x-Height"
 location = "dialog"
@@ -5015,7 +5045,7 @@ guesses = [
   "The menu item's dialog stores the groups at once, as one undo step, for two or more glyphs selected in Font View, else for every letter and figure; the Kerning Groups Editor shows a proposal first.",
   "Progress and cancel: per side, one unit per glyph profile read and one per glyph grouped; a cancel stops and changes nothing. Our choice.",
   "Two glyphs fall in one group while the root mean square of their side profiles' differences over the band stays under maxDifference (by default 1.5% of the em, our choice); FontForge does not describe its grouping rule.",
-  "Each profile is compared as its depth inward from the side's extreme, clipped to `depth`, or to `depthShare` of the x-height (default 0.4: past the serifs, which cover most of a depth of 0.2, where H and X count as alike; on the corpus measure, docs/plans/M13.md § \"M13.21c\", shares from 10% to 50% agree with the sources' groups about equally well); rows inside the x-height (cap height) where only one glyph has ink count as the full clipping depth, rows in the overshoot zones where only one has ink are left out. Over several masters the largest difference counts.",
+  "Each profile is compared as its depth inward from the side's extreme, clipped to `depth`, or to `depthShare` of the x-height (default 0.4: past the serifs, which cover most of a depth of 0.2, where H and X count as alike; on the corpus measure, docs/plans/M13.md § \"M13.21c\", shares from 10% to 50% agree with the sources' groups about equally well); rows inside the x-height (cap height) where only one glyph has ink count as the full clipping depth, rows in the overshoot zones where only one has ink are left out. Glyphs of a script other than Latin, Greek, Cyrillic, Armenian and Coptic, glyphs the glyph data does not know, and all glyphs of a master whose x-height or cap height is missing or 0 are compared over their whole height, each script for itself, where a row with ink in only one counts from 2% of the em beyond the other's ink; the depth is then a share of half the em if there is no x-height. Over several masters the largest difference counts. No group is made where the depth is at most 1.41 times maxDifference, as sides that differ in half of their rows would count as alike.",
   "Glyphs are taken in glyph order; each joins the group whose members all lie within maxDifference (the closest such group), else starts one, and lowercase never shares a group with capitals and figures.",
   "A group of two or more glyphs is named after its first member (`.2`, `.3`… when another glyph keeps that name); a glyph left alone gets no group and keeps what it has.",
   "Without `replaceExisting`, glyphs that have a group on a side keep it and are left out of that side; `apply` defaults to false, so the call proposes until told to apply.",

@@ -240,15 +240,15 @@ fn a_mark_stands_on_its_glyph_at_the_stops_of_a_further_axis() {
     t.frames(2);
     mark(&mut t, "acutecomb", "_top");
     for layer in masters(&t.app.session) {
-        // The narrow drawings have it further left.
-        let x = if ["m03", "m04"].contains(&layer.as_str()) { 150 } else { 250 };
+        // The narrow drawings have it further left, by more than what whole pixels leave open below.
+        let x = if ["m03", "m04"].contains(&layer.as_str()) { 50 } else { 250 };
         run(&mut t, "anchor.add", json!({"glyph": "n", "layer": layer, "name": "top", "x": x, "y": 500}));
     }
     go(&mut t, json!({"place": "marks", "glyph": "n", "spot": "top", "weight": 0}));
     t.frames(3);
     press(&mut t, "acutecomb on n");
     t.frames(6);
-    for (stop, x) in [("Width 75", 150.0), ("Width 100", 250.0)] {
+    for (stop, x) in [("Width 75", 50.0), ("Width 100", 250.0)] {
         let cell = rect(&mut t, stop);
         t.frames.record_paint();
         t.frame();
@@ -262,8 +262,9 @@ fn a_mark_stands_on_its_glyph_at_the_stops_of_a_further_axis() {
         let [mark, base] = drawn[..] else { panic!("{stop}: {drawn:?}") };
         // The mark is 80 units wide with its anchor in the middle; n begins 50 units from its origin.
         let units = (mark.center().x - base.left()) * 80.0 / mark.width();
-        // A small letter is drawn on whole pixels, so that each of the two can be off by almost one.
+        // A small letter is drawn on whole pixels, so that each of the two can be off by almost one. Half of the way between
+        // the two places tells them apart.
         let near = 2.0 * 80.0 / mark.width();
-        assert!((units - (x - 50.0)).abs() < near && near < 40.0, "{stop}: {units}, {near}");
+        assert!((units - (x - 50.0)).abs() < near && near < 100.0, "{stop}: {units}, {near}");
     }
 }

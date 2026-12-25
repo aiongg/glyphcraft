@@ -7,8 +7,9 @@
 //! | [`eye`] | the view: the one way between the canvas and the screen |
 //! | [`hit`] | what a point is on |
 //! | [`label`] | the label over each line: its fields, moving, copying and deleting it, and Add Line under the last one |
-//! | [`zoom`] | the zoom in percent and Fit Glyph, in the row at the bottom of the window |
+//! | [`zoom`] | the zoom in percent and what to fit, in the row at the bottom of the window |
 //! | [`tool`] | what a tool is, and the list of them |
+//! | [`again`] | the way back to the glyph one let go of |
 //! | [`lacks`] | the characters of a text that the font lacks, and the buttons that add them |
 //! | [`missing`] | the row over the axes: what is missing of a glyph whose masters don't match, and its repair |
 //! | [`undone`] | undo and redo bring what they change into view |
@@ -26,6 +27,7 @@
 //! [`Canvas`] is what every tool works on, [`Edit`] the place: it lays the canvas out, paints it, and hands events to the
 //! tool that is on.
 
+mod again;
 mod bar;
 pub mod checks;
 pub mod color;
@@ -68,7 +70,7 @@ use egui::layers::ShapeIdx;
 use egui::{Align2, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
 use glyphcraft_engine::{DocState, font_record};
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, metric};
 use glyphcraft_textlayout::Item;
 use glyphcraft_tools::Selection;
 use serde_json::{Map, Value, json};
@@ -144,7 +146,6 @@ craft::ui::words! {
         delete_line: "glyphcraftEdit.deleteLine" = "Delete Line";
         add_line: "glyphcraftEdit.addLine" = "Add Line";
         zoom_field: "glyphcraftEdit.zoomField" = "Zoom";
-        fit_glyph: "glyphcraftEdit.fitGlyph" = "Fit Glyph";
         no_number: "glyphcraftEdit.noNumber" = "Not a number";
         full: "glyphcraftEdit.full" = "No room for another line";
     }
@@ -168,8 +169,14 @@ const GUTTER: f64 = 44.0;
 const ABOVE: f64 = 26.0;
 /// The room a thing that is brought into view gets around it, on the canvas.
 const AIR: f64 = 24.0;
-/// The part of the paper that a letter takes which is fitted to it.
-const FRAME: f64 = 0.84;
+/// What a view that is fitted to something leaves free at its sides, and over and under it, on the screen; on a small paper
+/// no more than this part of it.
+const FREE: Vec2 = vec2(70.0, 45.0);
+const FREE_PART: f32 = 0.15;
+/// The room before the caret on the side one types towards, on the screen.
+const AHEAD: f64 = 80.0;
+/// A letter that is opened leaves the view as it is when an em is at least so high on the screen.
+const LARGE: f64 = 240.0;
 /// The points per em on the screen a letter has after one came near to it.
 const NEAR: f64 = 320.0;
 /// The parts of the paper's width and height that the words a font is shown with take, and of its height with an offered
@@ -256,6 +263,17 @@ enum On {
     /// The caret before an item of the text.
     Caret(usize),
     Line,
+    /// Where the line begins, at its upper edge.
+    Start,
+}
+
+/// How a letter that was opened is brought into view ([`Canvas::bring_whole`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Opened {
+    /// Wholly in sight.
+    Whole,
+    /// Large enough to draw in.
+    Large,
 }
 
 /// A place in a text that stays where it is on the screen while the look of the text changes: its size, line spacing,
@@ -287,6 +305,8 @@ pub struct Canvas {
     /// How deep the rulers at the left and the top of the paper are; 0 while they don't show.
     edge: f32,
     held: Option<Spot>,
+    /// The letter that was held last ([`Canvas::select_again`]).
+    was: Option<Spot>,
     /// The text of the letter one let go of: it stays the one in use, until a click beside all of them.
     last: Option<TextId>,
     /// The line one selected as a whole ([`Canvas::whole_line`]).
@@ -303,8 +323,16 @@ pub struct Canvas {
     fresh: Option<Fresh>,
     fitted: Option<Fitted>,
     still: Option<Still>,
-    /// Another place opened a letter, which is to be wholly in sight ([`Canvas::bring_whole`]).
-    opened: bool,
+    /// A letter was opened, which is to come into view ([`Canvas::bring_whole`]).
+    opened: Option<Opened>,
+    /// The view from before the letter was fitted to the paper, for Ctrl 0 to go back to.
+    away: Option<Eye>,
+    /// The zoom the line in use was last brought into view at ([`Canvas::keep_line`]).
+    zoomed: f64,
+    /// A line got another size or line spacing, and what one works on is to be in view then.
+    sized: bool,
+    /// Space is held: only the letters show.
+    clean: bool,
     /// The tool that is on types: what one has in hand is the caret.
     types: bool,
     /// The letter a text was offered for, until its text is shaped ([`Canvas::insist`]).
@@ -370,7 +398,7 @@ impl Canvas {
     /// Nothing is selected any more: no letter and no line.
     pub fn deselect(&mut self, cx: &mut PlaceCx<'_>) {
         (self.held, self.last, self.chosen) = (None, None, None);
-        cx.old_window().tools.selection = Selection::new();
+        drop_inside(cx);
     }
 
     /// The line that is selected as a whole, by a click beside its letters or on its label.
@@ -437,7 +465,7 @@ impl Canvas {
     /// Gives a line another size or line spacing: an undo step, the whole of a drag one.
     pub fn measure(&mut self, id: TextId, size: f32, lead: f32, cx: &mut PlaceCx<'_>) {
         let offered = self.adopt(id, cx);
-        self.stay();
+        self.stay_sized();
         if offered {
             // The step that made it the person's has it.
             let (size, lead) = (size.clamp(*SIZES.start(), *SIZES.end()), lead.clamp(*LEADS.start(), *LEADS.end()));
@@ -485,6 +513,11 @@ impl Canvas {
             self.hold(spot, cx);
             return true;
         }
+        self.begin_with(name, cx)
+    }
+
+    /// Begins a new line with the letter `name` and holds it. `false` when the canvas is full.
+    fn begin_with(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) -> bool {
         let new = item(&cx.view.doc, name);
         let Some(id) = self.new_text(cx) else { return false };
         self.write(id, cx, |text| {
@@ -538,7 +571,7 @@ impl Canvas {
 
     /// Holds a letter. The window goes to it and to the weight of its line; that ends a change that is open for another.
     pub fn hold(&mut self, spot: Spot, cx: &mut PlaceCx<'_>) {
-        (self.held, self.chosen) = (Some(spot), None);
+        (self.held, self.was, self.chosen) = (Some(spot), Some(spot), None);
         let Some((name, weight)) = self.held().map(|(line, letter)| (Arc::clone(&letter.name), line.view.weight)) else { return };
         if !name.is_empty() {
             cx.hold(&name);
@@ -596,12 +629,145 @@ impl Canvas {
         }
     }
 
-    /// Where on the screen a zoom by key stands still: in the middle of the paper, or as near to it as the held letter is.
-    fn zoom_at(&self) -> Pos2 {
-        let middle = self.desk().center();
-        let Some(area) = self.held().map(|(line, letter)| letter_area(line, letter)) else { return middle };
-        let screen = |x: f64, y: f64| self.eye.to_screen((x, y).into());
-        Rect::from_two_pos(screen(area.x0, area.y0), screen(area.x1, area.y1)).clamp(middle)
+    /// The room of what one works on: the caret while one types, else the held letter.
+    fn hand_area(&self) -> Option<Area> {
+        if !self.types {
+            return self.held().map(|(line, letter)| letter_area(line, letter));
+        }
+        let text = self.text()?;
+        let caret = text.items.cursor();
+        let line = self.laid.lines.iter().find(|l| l.text == text.id && l.items.start <= caret && caret <= l.items.end)?;
+        let x = line.left + line.caret_x(caret) * line.scale;
+        Some(Area::new(x, line.top, x, line.bottom))
+    }
+
+    /// Where a part of the canvas is on the screen.
+    fn on_screen(&self, area: Area) -> Rect {
+        Rect::from_two_pos(self.eye.to_screen((area.x0, area.y0).into()), self.eye.to_screen((area.x1, area.y1).into()))
+    }
+
+    /// Zooms by a factor around what one works on, also where that was out of view; with neither a letter nor a caret around
+    /// the middle of the paper.
+    pub fn zoom_by(&mut self, by: f64) {
+        let desk = self.desk();
+        let middle = desk.center();
+        let mut about = middle;
+        if let Some(area) = self.hand_area() {
+            if !self.on_screen(area).intersects(desk) {
+                self.eye.pull(middle - self.on_screen(area).center());
+            }
+            about = self.on_screen(area).clamp(middle);
+        }
+        self.eye.grow(by, about);
+        self.keep_line();
+        self.zoomed = self.eye.zoom;
+        self.reveal_hand();
+    }
+
+    /// Brings what one works on into view, where the paper has room for all of it.
+    fn reveal_hand(&mut self) {
+        let Some(area) = self.hand_area() else { return };
+        let (room, desk) = (self.on_screen(area), self.desk());
+        if room.width() <= desk.width() && room.height() <= desk.height() {
+            self.reveal(area);
+        }
+    }
+
+    /// The line in use stands wholly in view where the paper is wide enough for it: when a part of it is out of view, it begins
+    /// at the gutter again.
+    fn keep_line(&mut self) {
+        let desk = self.desk();
+        if !self.whole || self.fresh.is_some() || !desk.is_positive() {
+            return;
+        }
+        let Some(id) = self.text().map(|text| text.id) else { return };
+        let mut lines = self.laid.lines.iter().filter(|line| line.text == id).peekable();
+        let to_left = lines.peek().is_some_and(|line| line.to_left);
+        let Some(area) = lines.map(Line::area).reduce(|a, b| a.union(b)).filter(Area::is_finite) else { return };
+        let top = self.laid.blocks.iter().find(|block| block.text == id).map_or(area.y0, |block| self.top_of(block));
+        let (zoom, paper, edge) = (self.eye.zoom, self.eye.paper, f64::from(self.edge));
+        if area.width() * zoom + GUTTER + AHEAD > f64::from(desk.width()) {
+            return;
+        }
+        let all = self.on_screen(area);
+        if all.left() < desk.left() || all.right() > desk.right() {
+            self.eye.at.x = if to_left { area.x1 + (GUTTER - f64::from(paper.width())) / zoom } else { area.x0 - (GUTTER + edge) / zoom };
+        }
+        if (area.y1 - top) * zoom <= f64::from(desk.height()) {
+            let x = self.eye.at.x;
+            self.eye.show(Area::new(x, top - edge / zoom, x, area.y1));
+        }
+    }
+
+    /// After a zoom by the wheel, a pinch or a click of the Zoom tool.
+    fn follow_zoom(&mut self) {
+        if (self.eye.zoom - self.zoomed).abs() > 1e-9 {
+            self.zoomed = self.eye.zoom;
+            self.keep_line();
+        }
+    }
+
+    /// Once a line that got another size stands still, brings what one works on into view.
+    fn follow_size(&mut self) {
+        if self.sized && self.whole && self.fresh.is_none() {
+            self.sized = false;
+            self.keep_line();
+            self.reveal_hand();
+        }
+    }
+
+    /// Looks at the canvas as `eye` does.
+    pub fn frame(&mut self, eye: Eye) {
+        self.eye = Eye { paper: self.eye.paper, ..eye };
+        self.zoomed = eye.zoom;
+    }
+
+    /// Fits the held letter to the paper and remembers the view from before; where it is fitted already, with `back` set,
+    /// goes back to that one. Without a letter it is the line, and on an empty canvas the first view.
+    pub fn fit_glyph(&mut self, back: bool) {
+        let [glyph, line, _] = self.fits();
+        let Some(eye) = glyph.or(line) else {
+            let home = self.home(true);
+            self.frame(home);
+            return;
+        };
+        if !alike(&eye, &self.eye) {
+            self.away = Some(self.eye);
+            self.frame(eye);
+        } else if back && let Some(away) = self.away.take() {
+            self.frame(away);
+        }
+    }
+
+    /// Moves the view by hand.
+    pub fn pull(&mut self, by: Vec2) {
+        let before = self.eye;
+        self.eye.pull(by);
+        self.stop_at_the_end(&before);
+    }
+
+    /// A view moved by hand goes no further than to where half of the paper is empty; what is smaller than that stays in view
+    /// as a whole. A view that was further out already may stay there.
+    pub fn stop_at_the_end(&mut self, before: &Eye) {
+        let areas = self.laid.lines.iter().map(Line::area);
+        let Some(all) = areas.reduce(|a, b| a.union(b)).filter(Area::is_finite) else { return };
+        let (desk, zoom, edge) = (self.desk(), self.eye.zoom, f64::from(self.edge) / self.eye.zoom);
+        let top = self.laid.blocks.first().map_or(all.y0, |block| self.top_of(block).min(all.y0));
+        // `at` is where the paper begins on the canvas, `was` where it did.
+        let one = |at: f64, was: f64, (low, high): (f64, f64), room: f32| {
+            let (room, size) = (f64::from(room) / zoom, high - low);
+            let least = low - (room / 2.0).max(room - size) - edge;
+            let most = high - (room / 2.0).min(size) - edge;
+            if at < least {
+                at.max(least.min(was))
+            } else if at > most {
+                at.min(most.max(was))
+            } else {
+                at
+            }
+        };
+        self.eye.at.x = one(self.eye.at.x, before.at.x, (all.x0, all.x1), desk.width());
+        self.eye.at.y = one(self.eye.at.y, before.at.y, (top, all.y1), desk.height());
     }
 
     /// The view in which `area` fills the paper, zoomed at most `most` times.
@@ -610,7 +776,8 @@ impl Canvas {
         if !desk.is_positive() {
             return None;
         }
-        let zoom = (f64::from(desk.width()) / area.width().max(1.0)).min(f64::from(desk.height()) / area.height().max(1.0)) * FRAME;
+        let part = |room: f32, free: f32, takes: f64| f64::from(room - 2.0 * free.min(room * FREE_PART)) / takes.max(1.0);
+        let zoom = part(desk.width(), FREE.x, area.width()).min(part(desk.height(), FREE.y, area.height()));
         let mut eye = self.eye;
         eye.grow(zoom.min(most) / eye.zoom, desk.center());
         let by = desk.center() - eye.paper.min;
@@ -618,28 +785,15 @@ impl Canvas {
         Some(eye).filter(|eye| eye.at.x.is_finite() && eye.at.y.is_finite())
     }
 
-    /// The views Ctrl 0 goes through: the held letter, its line, and where there are more lines all of them. One that shows
-    /// the same as the one before it is left out.
-    fn frames(&self) -> Vec<Eye> {
+    /// The views of Fit Glyph, Fit Line and Fit All Lines: the held letter, the line one works in and all lines fill the paper.
+    pub fn fits(&self) -> [Option<Eye>; 3] {
         let lines = &self.laid.lines;
         let held = self.held();
-        let line = held.map(|(line, _)| line).or_else(|| lines.first().filter(|_| lines.len() == 1));
-        let all = lines.iter().map(Line::area).reduce(|a, b| a.union(b)).filter(|_| lines.len() > 1);
-        let views = [
-            held.and_then(|(line, letter)| self.filled(letter_area(line, letter), f64::INFINITY)),
-            line.and_then(|line| self.filled(line.area(), f64::INFINITY)),
-            all.and_then(|area| self.filled(area, 1.0)),
-        ];
-        let mut frames: Vec<Eye> = views.into_iter().flatten().collect();
-        frames.dedup_by(|next, before| alike(next, before));
-        frames
-    }
-
-    /// What Ctrl 0 shows now: the one after the view that is on, else the first.
-    fn next_frame(&self) -> Option<Eye> {
-        let frames = self.frames();
-        let now = frames.iter().position(|eye| alike(eye, &self.eye));
-        frames.get(now.map_or(0, |at| (at + 1) % frames.len().max(1))).copied()
+        let glyph = held.and_then(|(line, letter)| self.filled(whole_glyph(line, letter), f64::INFINITY));
+        let used = held.map(|(line, _)| line).or_else(|| lines.iter().find(|line| Some(line.text) == self.in_use())).or_else(|| lines.first());
+        let line = used.and_then(|line| self.filled(line.area(), f64::INFINITY));
+        let all = lines.iter().map(Line::area).reduce(|a, b| a.union(b)).and_then(|area| self.filled(area, 1.0));
+        [glyph, line, all]
     }
 
     /// The line, where in it `on` begins, and how wide that is, in font units.
@@ -678,6 +832,16 @@ impl Canvas {
     /// The text one works in is about to be laid out anew: what one has in hand stays where it is on the screen. That is the
     /// caret while one types, else the held letter, and where neither shows, the middle of what shows of the text.
     fn stay(&mut self) {
+        self.stay_at(false);
+    }
+
+    /// As [`Canvas::stay`] for another size or line spacing: without a held letter the line stays where it begins.
+    fn stay_sized(&mut self) {
+        self.sized = true;
+        self.stay_at(true);
+    }
+
+    fn stay_at(&mut self, sized: bool) {
         // Texts that were just opened get a view of their own, and a change that is not laid out yet goes on.
         if self.fresh.is_some() || self.still.is_some_and(|still| (still.eye.at, still.eye.zoom) == (self.eye.at, self.eye.zoom)) {
             return;
@@ -685,6 +849,19 @@ impl Canvas {
         self.still = None;
         let Some(text) = self.text().filter(|_| self.desk().is_positive()) else { return };
         let (id, caret) = (text.id, text.items.cursor());
+        if sized && (self.types || self.held.is_none()) {
+            let first = self.laid.lines.iter().find(|line| line.text == id);
+            self.still = first.map(|line| Still {
+                text: id,
+                row: line.row,
+                on: On::Start,
+                part: 0.0,
+                up: 0.0,
+                at: self.eye.to_screen(start_of(line)),
+                eye: self.eye,
+            });
+            return;
+        }
         let hand =
             if self.types { Some((text.row_of(caret), On::Caret(caret))) } else { self.held.map(|spot| (text.row_of(spot.item), On::Letter(spot))) };
         self.still = hand.and_then(|(row, on)| self.still_at(id, row, on)).or_else(|| {
@@ -701,7 +878,10 @@ impl Canvas {
             return;
         }
         let there = self.room(still.text, still.row, still.on);
-        let there = there.map(|(line, x, width)| Point::new(line.left + (x + still.part * width) * line.scale, line.base - still.up * line.scale));
+        let there = there.map(|(line, x, width)| match still.on {
+            On::Start => start_of(line),
+            _ => Point::new(line.left + (x + still.part * width) * line.scale, line.base - still.up * line.scale),
+        });
         let Some(there) = there else { return };
         let mut eye = self.eye;
         eye.pull(still.at - eye.to_screen(there));
@@ -759,20 +939,30 @@ impl Canvas {
         Area::new(area.x0 - x - edge, area.y0 - y - edge, area.x1 + x, area.y1 + y)
     }
 
-    /// Once the texts stand still, brings the held letter wholly into sight after another place opened it. The view zooms
-    /// out only for a letter larger than the paper.
-    fn bring_whole(&mut self) {
-        if !self.opened || !self.whole || self.fresh.is_some() || !self.desk().is_positive() {
+    /// Once the texts stand still, brings a letter that was opened into view. One to draw in (`draws`) is fitted to the paper,
+    /// unless it is large and wholly in view already. With another tool it is wholly in sight, and the view zooms out only for
+    /// a letter larger than the paper.
+    fn bring_whole(&mut self, draws: bool) {
+        if !self.whole || self.fresh.is_some() || !self.desk().is_positive() {
             return;
         }
-        self.opened = false;
+        let Some(opened) = self.opened.take() else { return };
+        if draws && opened == Opened::Large {
+            let large = self
+                .held()
+                .is_some_and(|(line, letter)| self.points(line) >= LARGE && self.desk().contains_rect(self.on_screen(whole_glyph(line, letter))));
+            if !large {
+                self.fit_glyph(false);
+            }
+            return;
+        }
         let Some(area) = self.held().map(|(line, letter)| letter_area(line, letter)) else { return };
         let desk = self.desk();
         let (wide, high) = (area.width() * self.eye.zoom, area.height() * self.eye.zoom);
         if (wide > f64::from(desk.width()) || high > f64::from(desk.height()))
             && let Some(eye) = self.filled(area, self.eye.zoom)
         {
-            self.eye = eye;
+            self.frame(eye);
         }
         self.reveal(area);
     }
@@ -1016,12 +1206,13 @@ impl Canvas {
         }
     }
 
-    /// Brings the caret of a text into view, with some room around it on the screen. Of a line higher than the
-    /// paper the baseline shows, with more room over it than under it. `false` while the text does not stand still yet.
+    /// Brings the caret of a text into view, with room for more letters on both sides of it; a line the paper has room for
+    /// stands in view as a whole ([`Canvas::keep_line`]). Of a line higher than the paper the baseline shows, with more room over it than under it. `false` while the text does not stand still yet.
     pub fn reveal_caret(&mut self, id: TextId, caret: usize) -> bool {
         if !self.whole || self.fresh.is_some() || !self.eye.paper.is_positive() {
             return false;
         }
+        self.keep_line();
         let laid = Rc::clone(&self.laid);
         let Some(line) = laid.lines.iter().find(|l| l.text == id && l.items.start <= caret && caret <= l.items.end) else { return true };
         let zoom = self.eye.zoom;
@@ -1030,7 +1221,13 @@ impl Canvas {
         let high = f64::from(self.eye.paper.height()) / zoom;
         let (top, bottom) = (line.top - edge - air, line.bottom + air);
         let (top, bottom) = if bottom - top <= high { (top, bottom) } else { (line.base - 0.4 * high, line.base + 0.15 * high) };
-        self.eye.show(Area::new(x - edge - air, top, x + air, bottom));
+        let ahead = AHEAD.min(f64::from(self.desk().width()) / 3.0) / zoom;
+        // Before the first letter there is nothing to see but the gutter.
+        let gutter = GUTTER / zoom;
+        let area = line.area();
+        let (before, after) = (ahead.min(x - area.x0 + gutter), ahead.min(area.x1 - x + gutter));
+        let (before, after) = if line.to_left { (ahead, after.max(0.0)) } else { (before.max(0.0), ahead) };
+        self.eye.show(Area::new(x - edge - before, top, x + after, bottom));
         true
     }
 
@@ -1050,7 +1247,7 @@ impl Canvas {
         }
         let before = self.before.take();
         if let Some((eye, _)) = before {
-            self.eye = Eye { paper: self.eye.paper, ..eye };
+            self.frame(eye);
         }
         self.lay(cx);
         if self.held().is_none() {
@@ -1126,7 +1323,7 @@ impl Canvas {
         let used = self.in_use().and_then(|id| self.stack.texts().position(|text| text.id == id));
         let still = self.still;
         if self.stack.measures(redo) {
-            self.stay();
+            self.stay_sized();
         }
         let done = if redo { self.stack.redo(depth) } else { self.stack.undo(depth) };
         if !done {
@@ -1365,18 +1562,30 @@ impl Canvas {
         })
     }
 
-    /// The letters that show, without the one today's canvas draws (`skip`).
+    /// The letters that show, without the one today's canvas draws (`skip`). Those of the line in use lie on top.
     fn paint_letters(&self, painter: &Painter, look: &Look, ink: &Ink, skip: Option<Spot>) {
+        self.paint_lines(painter, look, ink, skip, false);
+        self.paint_lines(painter, look, ink, skip, true);
+    }
+
+    /// Those of the lines not in use, or of the one that is.
+    fn paint_lines(&self, painter: &Painter, look: &Look, ink: &Ink, skip: Option<Spot>, used: bool) {
         let skip = skip.and_then(|spot| self.laid.find(spot));
         let held = self.held.and_then(|spot| self.laid.find(spot));
         let seen = self.laid.seen(&self.eye);
+        let on_top = self.in_use();
         for (l, line) in self.laid.lines.iter().enumerate().skip(seen.start).take(seen.len()) {
+            if (Some(line.text) == on_top) != used {
+                continue;
+            }
             let black = self.stack.get(line.text).is_some_and(|text| text.black);
             let colors = line.view.weight().filter(|_| !black).and_then(|weight| self.layers.color.letters(weight));
             for (i, letter) in line.letters.iter().enumerate() {
                 let stage = self.eye.stage(line, letter.x);
+                // A letter whose drawings don't match shows as the nearest master has it.
+                let near = if matches!(letter.drawn.lacks, Some(Lacks::Blend(_))) { line.view.nearest(&letter.name) } else { None };
                 if letter.missing.is_none() && letter.drawn.bounds.is_none() && !cell::stands(&line.view, &letter.name) {
-                    self.paint_undrawn(painter, look, (line, letter), &stage, held == Some((l, i)));
+                    self.paint_undrawn(painter, look, (line, letter), &stage, (held == Some((l, i)), near.is_some()));
                 }
                 if skip == Some((l, i)) {
                     continue;
@@ -1387,6 +1596,10 @@ impl Canvas {
                     let (at, scale) = (stage.point(0.0, letter.y), f64::from(stage.scale));
                     let to_screen = Affine::new([scale, 0.0, 0.0, -scale, f64::from(at.x), f64::from(at.y)]);
                     crate::canvas::color::paint::draw(painter, art, to_screen, swatch::text(look.ink));
+                    continue;
+                }
+                if let Some(near) = near {
+                    ink.letter(painter, &near, stage.point(0.0, letter.y), stage.scale, look.pale);
                     continue;
                 }
                 if no_picture(line, letter) {
@@ -1409,13 +1622,15 @@ impl Canvas {
     }
 
     /// A letter that is not drawn yet: its sign, pale, as in the lists of letters, or its number or name where the window's
-    /// font has no sign for it, and the sides of the held one. They show where the drawing goes and are no part of it.
-    fn paint_undrawn(&self, painter: &Painter, look: &Look, (line, letter): (&Line, &Letter), stage: &Stage, held: bool) {
+    /// font has no sign for it, and the sides of the held one. They show where the drawing goes and are no part of it. Of one that
+    /// shows as the nearest master has it (`near`) only the sides.
+    fn paint_undrawn(&self, painter: &Painter, look: &Look, (line, letter): (&Line, &Letter), stage: &Stage, (held, near): (bool, bool)) {
         let width = letter.drawn.width;
-        if let Some(sign) = cell::sign(&line.view.doc, &letter.name) {
+        if let Some(sign) = cell::sign(&line.view.doc, &letter.name).filter(|_| !near) {
             let (foot, size) = (stage.point(width / 2.0, 0.0), cell::sign_size(&line.view, &sign, stage.scale));
             cell::put_sign(painter, &sign, foot, size, f32::INFINITY, look.pale);
-        } else if !no_picture(line, letter)
+        } else if !near
+            && !no_picture(line, letter)
             && !cell::is_blank(&line.view, &letter.name)
             && let Some(told) = cell::told(&line.view.doc, &letter.name)
         {
@@ -1467,15 +1682,40 @@ fn letter_area(line: &Line, letter: &Letter) -> Area {
     Area::new(x(letter.x), line.top, x(letter.x + letter.drawn.width), line.bottom)
 }
 
+/// A glyph from the descender to the ascender of the font, and more where it is taller, deeper or wider than its room.
+fn whole_glyph(line: &Line, letter: &Letter) -> Area {
+    let y = |y: f64| line.base - y * line.scale;
+    let area = letter_area(line, letter);
+    let room = Area::new(area.x0, y(line.view.level(metric::ASCENDER, 0.74)), area.x1, y(line.view.level(metric::DESCENDER, -0.26))).abs();
+    let x = |x: f64| line.left + (letter.x + x) * line.scale;
+    let drawn = letter.drawn.bounds.map(|b| Area::new(x(b.x0), y(letter.y + b.y1), x(b.x1), y(letter.y + b.y0)));
+    drawn.filter(Area::is_finite).map_or(room, |drawn| room.union(drawn))
+}
+
+/// Where a line begins, at its upper edge.
+fn start_of(line: &Line) -> Point {
+    let area = line.area();
+    Point::new(if line.to_left { area.x1 } else { area.x0 }, area.y0)
+}
+
+/// Lets go of what is selected inside the letter.
+fn drop_inside(cx: &mut PlaceCx<'_>) {
+    let tools = &mut cx.old_window().tools;
+    tools.image = false;
+    tools.selection = Selection::new();
+}
+
 /// The glyph `name` as an item of a text: typed where the font has a character for it, so that it joins its neighbours.
 pub fn item(doc: &Doc, name: &Arc<str>) -> Item {
     let code = doc.order.entry(name).and_then(|e| e.code).and_then(char::from_u32);
     Item::Glyph { name: Arc::clone(name), typed: code.filter(|c| doc.letter(*c) == Some(name)) }
 }
 
-/// How many undo steps the font has: where a step of the texts stands among them.
+/// How many undo steps the font has: where a step of the texts stands among them. A change that is open is one of them: it
+/// ends before anything else is done.
 fn depth(cx: &mut PlaceCx<'_>) -> usize {
-    cx.old_window().session.active().map_or(0, |doc| doc.history.undo.len())
+    let app = cx.old_window();
+    app.session.active().map_or(0, |doc| doc.history.undo.len()) + usize::from(app.change_open)
 }
 
 /// What a press did while a field had the keyboard. It waits until every field was drawn once more for what is held, and
@@ -1495,6 +1735,8 @@ pub struct Edit {
     /// The tool that is on, and its button.
     on: usize,
     button: &'static str,
+    /// The button of the pass before: another one may select the last glyph again ([`again`]).
+    before: &'static str,
     /// The button another place opened Edit with.
     led_to: Option<&'static str>,
     /// The tools the buttons of the rail show: of each that stands for several, the one that was on last.
@@ -1533,6 +1775,7 @@ impl Default for Edit {
             tools: TOOLS.iter().map(|tool| (tool.make)()).collect(),
             on: 0,
             button,
+            before: button,
             led_to: None,
             faces: Vec::new(),
             letters: Letters::default(),
@@ -1560,6 +1803,20 @@ impl Edit {
         Some(f(tool.as_mut(), &mut self.canvas))
     }
 
+    /// Whether the tool that is on draws letters, whether or not one is open.
+    fn draws_letters(&self) -> bool {
+        TOOLS.get(self.on).is_some_and(|tool| tool.id == outline::DEF.id)
+    }
+
+    /// The letter `name` was pressed in the list of letters. A double click opens it large: its first press put it there.
+    fn pick(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        if self.letters.twice && self.draws_letters() && self.canvas.held().is_some_and(|(_, letter)| letter.name == *name) {
+            self.canvas.opened = Some(Opened::Large);
+            return;
+        }
+        self.tool(|tool, canvas| tool.pick(name, canvas, cx));
+    }
+
     /// What stands under a letter in the list of letters: both sides while Space is on.
     fn letter_note(&self) -> Option<Caption<'static>> {
         let spaces = TOOLS.get(self.on).is_some_and(|tool| tool.id == space::DEF.id);
@@ -1569,6 +1826,12 @@ impl Edit {
     /// The Kerning tool while the large view of its groups lies over the canvas.
     fn large_groups(&mut self) -> Option<&mut kern::Kern> {
         frame::bodies::kern(&mut self.tools).filter(|kern| kern.large())
+    }
+
+    /// The Kerning tool while the Text tool is on: it kerns the pair at the caret.
+    fn at_caret(&mut self) -> Option<(&mut kern::Kern, &Canvas)> {
+        TOOLS.get(self.on).filter(|tool| tool.id == typing::DEF.id)?;
+        Some((frame::bodies::kern(&mut self.tools)?, &self.canvas))
     }
 
     fn tool_on(&self) -> Option<&dyn Tool> {
@@ -1592,10 +1855,11 @@ impl Edit {
         let Some(at) = TOOLS.iter().position(|tool| tool.buttons.iter().any(|b| b.id == button)) else { return };
         if at != self.on {
             cx.commit();
-            self.tool(|tool, canvas| {
+            // The change may be of a tool that works beside the one that is on, as Kerning does for the caret.
+            for tool in &mut self.tools {
                 tool.settle();
-                tool.leave(canvas, cx);
-            });
+            }
+            self.tool(|tool, canvas| tool.leave(canvas, cx));
             self.pressed = None;
             self.waits.clear();
         }
@@ -1675,7 +1939,7 @@ impl Edit {
         }
         self.choose(self.button, cx);
         if let Some(left) = left {
-            self.canvas.eye = Eye { paper: self.canvas.eye.paper, ..left.eye };
+            self.canvas.frame(left.eye);
             self.canvas.fitted = left.fitted;
         }
     }
@@ -1718,11 +1982,11 @@ impl Edit {
             self.canvas.eye.grow(f64::from(by), at);
         } else if over {
             let by = ui.input(|i| i.smooth_scroll_delta());
-            self.canvas.eye.pull(by);
+            self.canvas.pull(by);
         }
         let pulls = paper.dragged_by(PointerButton::Middle) || (space && self.pressed.is_none() && paper.dragged_by(PointerButton::Primary));
         if pulls {
-            self.canvas.eye.pull(paper.drag_delta());
+            self.canvas.pull(paper.drag_delta());
         }
         pulls || (space && self.pressed.is_none())
     }
@@ -1780,6 +2044,10 @@ impl Edit {
             Phase::Press => self.pressed = Some((at, pointer.hit.clone())),
             Phase::Drop | Phase::Click | Phase::Double => self.pressed = None,
             Phase::Hover | Phase::Drag => {}
+        }
+        // The label takes its own clicks and lies over the letters; a drag that begins on it is the tool's.
+        if matches!(phase, Phase::Press | Phase::Click | Phase::Double) && self.canvas.is_covered(at) && (types || phase != Phase::Press) {
+            return;
         }
         // A click beside the letters selects the line, one beside all lines deselects. A tool that types does it as the
         // button goes down.
@@ -1881,6 +2149,7 @@ fn left_by_press(ui: &Ui) -> bool {
 /// The keys under which a file that was chosen for a panel comes to [`Edit::take_file`].
 pub const IMPORT_TEXTS: &str = "importTexts";
 pub const SAVE_PICTURE: &str = "savePicture";
+pub const BACKGROUND_FONT: &str = "backgroundFont";
 
 impl Edit {
     /// Hands a file one chose to the panel that asked for it. Whether there was one: nothing else changes then.
@@ -1890,6 +2159,8 @@ impl Edit {
             self.text_panel.import(&path, cx);
         } else if let Some(path) = file(SAVE_PICTURE) {
             self.preview.write(&path, cx);
+        } else if let Some(path) = file(BACKGROUND_FONT) {
+            self.canvas.layers.choose_font(&path);
         } else {
             return false;
         }
@@ -1932,7 +2203,7 @@ impl Place for Edit {
         let held = Arc::clone(&cx.focus.glyph);
         let note = self.letter_note();
         if let Some(name) = self.letters.show(ui, &cx.view, cx.ink, &held, note) {
-            self.tool(|tool, canvas| tool.pick(&name, canvas, cx));
+            self.pick(&name, cx);
         }
     }
 
@@ -1968,6 +2239,9 @@ impl Place for Edit {
             self.led(cx);
         } else if let Some(name) = went {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
+            if self.draws_letters() {
+                self.canvas.opened = self.canvas.opened.or(Some(Opened::Large));
+            }
         }
         if let Some(changed) = self.canvas.out_of_sight(cx) {
             self.tool(|tool, canvas| {
@@ -1982,31 +2256,47 @@ impl Place for Edit {
             ui.ctx().request_repaint();
         }
         if self.lead.is_none() {
-            self.canvas.bring_whole();
+            let draws = self.draws_letters();
+            self.canvas.bring_whole(draws);
+        }
+        if !ui.input(|i| i.pointer.any_down()) {
+            self.canvas.follow_size();
         }
         self.tool(|tool, canvas| tool.pass(ui, canvas, cx));
+        if let Some((kern, canvas)) = self.at_caret() {
+            kern.caret_pass(ui, canvas, cx);
+        }
         self.canvas.sweep(types, cx);
         if let Some(button) = self.tool_on().and_then(|tool| tool.button()) {
             self.turn_to(button);
         }
-        let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == paper.id);
+        // By a key, the rail, the menu or a command.
+        if std::mem::replace(&mut self.before, self.button) != self.button && again::draws(self.button) {
+            self.canvas.select_again(cx);
+        }
+        let focused = ui.ctx().memory(|m| m.focused());
+        let here = focused.is_none_or(|id| id == paper.id);
         // What is typed in a dialog is not for the text behind it, wherever the keyboard is.
         if types && cx.active && !modal_open(ui.ctx()) {
             if here {
                 self.write(ui, cx);
             } else {
-                // Another control has the keyboard: what it leaves of the letters comes with their keys.
-                self.late = true;
+                // Another control has the keyboard: what it leaves of the letters comes with their keys, or to
+                // [`Place::typed`]. What an open menu leaves is for nobody.
+                self.late = !used::menu_open(ui.ctx());
                 if left_by_press(ui) {
                     let _ = focus::request(ui.ctx(), FocusTarget::Id(paper.id));
                 }
             }
         }
         let draws = self.tool_on().is_some_and(|tool| tool.draws());
-        let space = here && cx.active && !types && !draws && ui.input(|i| i.key_down(Key::Space));
+        let on_board = self.tool_on().and_then(|tool| tool.board()).is_some_and(|board| focused == Some(board));
+        let space = (here || on_board) && cx.active && !types && pan::space(ui.ctx());
+        self.canvas.clean = space;
         if !draws && !self.look_around(ui, paper, space) {
             self.point(ui, paper, cx);
         }
+        self.canvas.follow_zoom();
         let look = Look::of(ui);
         let ink = cx.ink;
         let painter = ui.painter().clone();
@@ -2023,8 +2313,13 @@ impl Place for Edit {
         self.canvas.find_signs(cx);
         time("letters", || self.canvas.paint_letters(&painter, look, ink, open));
         self.canvas.painted = Some((painter.layer_id(), first.0..painter.add(Shape::Noop).0));
-        if !space {
+        if !space || draws {
             self.tool(|tool, canvas| tool.over(ui, canvas, cx));
+        }
+        if !space {
+            if let Some((kern, canvas)) = self.at_caret() {
+                kern.caret_value(ui, canvas);
+            }
             self.lacks.signs(ui, &self.canvas, cx);
         }
         self.lacks.pass(ui, cx);
@@ -2099,11 +2394,15 @@ impl Place for Edit {
         }
         let types = self.tool_on().is_some_and(|tool| tool.types());
         if types
-            && self.late
+            && (self.late || press.handed)
             && let Some(text) = press.text
         {
             cx.uses_middle(ui.ctx());
             self.tool(|tool, canvas| tool.typed(text.encode_utf8(&mut [0; 4]), canvas, cx));
+            return true;
+        }
+        if self.at_caret().is_some_and(|(kern, canvas)| kern.caret_key(ui, press, canvas, cx)) {
+            cx.uses_middle(ui.ctx());
             return true;
         }
         // Escape lets go of something, and what has Cmd is a command: neither says that one goes on working on the canvas.
@@ -2136,12 +2435,26 @@ impl Place for Edit {
         }
         match press.key {
             Key::Escape => self.let_go(cx),
+            Key::Enter if !types && press.mods == Modifiers::NONE && self.canvas.select_again(cx) => {
+                cx.uses_middle(ui.ctx());
+                true
+            }
             Key::Slash if !types && press.mods == Modifiers::NONE => {
                 self.letters.focus_find = true;
                 true
             }
             _ => types && !chord,
         }
+    }
+
+    /// For the caret. What came in the main window while the canvas had the keyboard is written already ([`Edit::write`]).
+    fn typed(&mut self, ui: &Ui, text: &str, handed: bool, cx: &mut PlaceCx<'_>) -> bool {
+        if !(self.late || handed) || self.large_groups().is_some() || !self.takes_text() {
+            return false;
+        }
+        cx.uses_middle(ui.ctx());
+        self.tool(|tool, canvas| tool.typed(text, canvas, cx));
+        true
     }
 
     fn claims(&self) -> &'static [Chord] {
@@ -2227,15 +2540,33 @@ impl Place for Edit {
         let asked = at.get("glyph").and_then(Value::as_str).map(Arc::<str>::from).or(chosen);
         let asked = asked.filter(|name| cx.view.doc.font.glyph(name).is_some());
         self.lead = asked.as_ref().and_then(|name| Lead::read(at, name));
-        self.canvas.opened |= at.get("glyph").is_some();
-        if let Some(lead) = &self.lead {
+        let new_line = at.get("line").and_then(Value::as_str) == Some(NEW_LINE);
+        let named = asked.clone().filter(|name| new_line && at.get("glyph").and_then(Value::as_str) == Some(&**name));
+        if at.get("glyph").is_some() {
+            let fits = at.get("fit").and_then(Value::as_bool) != Some(false);
+            self.canvas.opened = Some(if fits { Opened::Large } else { Opened::Whole });
+        }
+        if let Some(name) = named.as_ref() {
+            self.lead = None;
+            if !self.draws_letters() {
+                self.choose("select", cx);
+            }
+            self.canvas.deselect(cx);
+            if !self.canvas.begin_with(name, cx) {
+                self.canvas.offer_letter(name, cx);
+            }
+        } else if let Some(lead) = &self.lead {
             // The word is offered with it: brought before, the letter would be held already and the word left out.
             cx.hold(&lead.glyph);
         } else if at.get("weights").and_then(Value::as_bool) == Some(true) {
             let name = asked.unwrap_or_else(|| Arc::clone(&cx.focus.glyph));
             self.canvas.offer_weights(&name, cx);
+            self.canvas.opened = self.canvas.opened.map(|_| Opened::Whole);
         } else {
             let several = self.canvas.offer_letters(at, cx);
+            if several {
+                self.canvas.opened = self.canvas.opened.map(|_| Opened::Whole);
+            }
             if !several && let Some(name) = asked.filter(|name| *name != cx.focus.glyph || self.canvas.held.is_none()) {
                 self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
             }
@@ -2252,7 +2583,12 @@ impl Place for Edit {
         if let Some(what) = at.get("checks").and_then(Value::as_str) {
             self.checks.turn_to(what, cx);
         }
-        if at.get("line").and_then(Value::as_str) == Some(NEW_LINE) {
+        match at.get("transform").and_then(Value::as_str) {
+            Some("panel") => self.panels.transform.begin_at_front(),
+            Some("batch") => self.panels.batch.offer_transform(),
+            _ => {}
+        }
+        if new_line && named.is_none() {
             self.start_line(cx);
         }
         if ["with", "path"].iter().any(|key| at.get(*key).is_some_and(Value::is_string)) {
@@ -2272,17 +2608,18 @@ impl Place for Edit {
             kern.zoom_large(what.factor());
             return true;
         }
-        let middle = self.canvas.eye.paper.center();
         match what {
-            Move::In | Move::Out => {
-                let at = self.canvas.zoom_at();
-                self.canvas.eye.grow(what.factor().map_or(1.0, f64::from), at);
+            Move::In | Move::Out => self.canvas.zoom_by(what.factor().map_or(1.0, f64::from)),
+            Move::Back => self.canvas.fit_glyph(true),
+            Move::All => {
+                if let [_, _, Some(eye)] = self.canvas.fits() {
+                    self.canvas.frame(eye);
+                }
             }
-            Move::Back => self.canvas.eye = self.canvas.next_frame().unwrap_or_else(|| self.canvas.home(true)),
             Move::Actual => {
                 let one = self.canvas.held().map(|(line, _)| line.scale).or_else(|| Some(f64::from(self.canvas.text()?.size) / cx.view.em()));
                 if let Some(one) = one.filter(|one| *one > 0.0) {
-                    self.canvas.eye.grow(1.0 / (one * self.canvas.eye.zoom), middle);
+                    self.canvas.zoom_by(1.0 / (one * self.canvas.eye.zoom));
                 }
             }
         }
@@ -2312,7 +2649,6 @@ impl Place for Edit {
 
     fn settle(&mut self) {
         self.pressed = None;
-        self.panels.properties.settle();
         for tool in &mut self.tools {
             tool.settle();
         }
@@ -2392,7 +2728,7 @@ impl Place for Edit {
     /// The texts are given only once they are somebody's.
     fn work(&self) -> Vec<(&'static str, Value)> {
         let mut work: Vec<(&'static str, Value)> = self.tools.iter().flat_map(|tool| tool.work()).collect();
-        if self.font.is_some() && (self.canvas.stack.made() || self.canvas.stack.strip().is_some()) {
+        if self.font.is_some() && self.canvas.stack.made() {
             work.push(("edit.texts", self.canvas.stack.kept()));
         }
         work.push(("edit.own", self.text_panel.own()));
@@ -2407,6 +2743,8 @@ impl Place for Edit {
         match part {
             // The lines are those of the font's file.
             "edit.texts" => {}
+            // The window has them, not one Edit.
+            super::frame::work::SCRIPTS => {}
             "edit.own" => self.text_panel.take_own(value),
             "edit.behind" => self.canvas.layers.restore(&json!({ "behind": value })),
             "edit.previewWeight" => self.preview.take_weight(value),

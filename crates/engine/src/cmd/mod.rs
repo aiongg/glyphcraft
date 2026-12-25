@@ -283,6 +283,7 @@ mod context_menu;
 mod context_menu_rules;
 mod corner;
 pub mod corner_helpers;
+pub mod corner_made;
 pub mod corner_sizes;
 pub mod cross_axis;
 mod derived_glyphs;
@@ -329,7 +330,7 @@ mod segment_reshape;
 mod selections;
 mod stat_labels;
 pub mod status;
-mod stem_filters;
+pub(crate) mod stem_filters;
 mod tab_previews;
 mod tabs;
 pub mod tension;
@@ -786,6 +787,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     tension::specs,
     thickness::specs,
     corner_helpers::specs,
+    corner_made::specs,
     geometry_helpers::specs,
     find_outline::specs,
     nonlinear::specs,

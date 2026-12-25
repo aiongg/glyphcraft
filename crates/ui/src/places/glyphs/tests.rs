@@ -1058,6 +1058,29 @@ fn a_letter_out_of_step_with_what_it_follows_is_listed_and_set_right() {
     assert!(called(&mut t, "Update 1 Glyphs").is_empty());
 }
 
+/// A letter whose masters don't match has a set, and says at the pointer which styles can't be used.
+#[test]
+fn a_letter_with_unavailable_styles_is_listed_and_says_which() {
+    let mut t = glyphs();
+    assert!(called(&mut t, "Styles unavailable").is_empty(), "there is none");
+    let bold = crate::places::testing::masters(&t.app.session)[1].clone();
+    let more = json!({"glyph": "o", "layer": bold, "x": 0, "y": 0, "width": 20, "height": 20});
+    t.ok("engine.execute", json!({"command": "path.addRectangle", "params": more}));
+    t.frames(4);
+    press_row(&mut t, "Styles unavailable");
+    assert_eq!(first(&mut t)["glyph"], json!("o"));
+    let at = place(&mut t, "o");
+    hover(&mut t, at.center());
+    let told = (0..120).any(|_| {
+        t.frame();
+        reads(&t, "Medium is unavailable")
+    });
+    assert!(told);
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    t.frames(4);
+    assert_eq!(called(&mut t, "Styles unavailable").len(), 1, "the set one looks at stays, empty");
+}
+
 /// m follows h, and h follows n: m is in step until h is set right.
 #[test]
 fn setting_the_letters_out_of_step_right_leaves_none_that_follow_them_behind() {

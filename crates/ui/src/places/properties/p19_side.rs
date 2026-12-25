@@ -20,7 +20,7 @@ use crate::places::edit::space::{asked, letter_of, reads_link, side_of};
 use crate::places::kit::panel::{self, Choice, HeadIcon, IconButton, List, Number, Section, Strip, StripPick, Turn, follow, one, pair, switch, what};
 use crate::places::kit::{Icon, number};
 use crate::places::shared::line::Side;
-use crate::places::shared::store::View;
+use crate::places::shared::store::{View, WeightKey};
 use crate::places::shared::turned;
 use crate::places::shared::weights::Weight;
 
@@ -67,7 +67,7 @@ struct Read {
 
 /// The glyphs of the strips, and the side, the state of the font and the weight they are for.
 struct Near {
-    of: (Arc<str>, Side, u64, usize),
+    of: (Arc<str>, Side, u64, WeightKey),
     linked: Rc<Vec<Arc<str>>>,
     same: Rc<Vec<Arc<str>>>,
 }
@@ -272,7 +272,7 @@ impl Form {
 
     /// Finds the glyphs of the strips, once for each state of the font. While a change is open they stay.
     fn look_near(&mut self, here: &Here<'_>, cx: &PlaceCx<'_>) {
-        let of = (Arc::clone(here.name), here.side, here.view.doc.revision, here.view.weight);
+        let of = (Arc::clone(here.name), here.side, here.view.doc.revision, here.view.key());
         let same_side = |near: &Near| near.of.0 == of.0 && near.of.1 == of.1;
         if self.near.as_ref().is_some_and(|near| near.of == of || (cx.changing() && same_side(near))) {
             return;

@@ -10,10 +10,10 @@
 //!
 //! The checks run on a copy of the font on a thread of their own (`release::work`), again when the font stood still for
 //! a moment, and examine only the drawings that changed ([`glyphcraft_engine::AuditMemory`]). The whole font is looked at
-//! while the list shows. Those that need the finished files compile them, so they run when one asks.
+//! while the list shows. Those that need the finished files compile them, so they run when one asks. For the dot at the icon
+//! of the panel ([`Checks::dot`]) the held letter alone is looked at, in a large font too.
 //!
-//! In a large font ([`found::large`]) nothing but the held letter, while the list is about it, is looked at before somebody
-//! presses Check Again, and again after each change of the font; Fix All is not tried there.
+//! In a large font ([`found::large`]) nothing but the held letter is looked at before somebody presses Check Again, and again after each change of the font; Fix All is not tried there.
 //!
 //! What Fix All does is tried on such a copy first ([`found::try_all`]), so it is off where nothing can be repaired. The press takes the font from there, and the repair of one kind is
 //! made on a copy too: nothing is checked or compiled in the window. A look or a trial ends as soon as the font is another

@@ -109,6 +109,8 @@ pub struct Press {
     pub repeat: bool,
     /// The character it typed.
     pub text: Option<char>,
+    /// It came in the window of a panel: nothing in the main window heard it, whatever has the keyboard there.
+    pub handed: bool,
 }
 
 /// A place: one instance per slot of the window. Every method has a default, so a place says only what it has.
@@ -245,10 +247,10 @@ pub trait Place {
         false
     }
 
-    /// A character was typed with no key the window knows, such as a letter with AltGr or one of another keyboard. `true`
-    /// when it was for this place.
-    fn typed(&mut self, ui: &Ui, typed: char, cx: &mut PlaceCx<'_>) -> bool {
-        let _ = (ui, typed, cx);
+    /// A text was typed with no key the window knows, such as a letter with AltGr or one of another keyboard, or one of
+    /// several characters, whatever key ended it. `handed` as in [`Press`]. `true` when it was for this place.
+    fn typed(&mut self, ui: &Ui, text: &str, handed: bool, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (ui, text, handed, cx);
         false
     }
 
@@ -475,8 +477,8 @@ pub struct PlaceCx<'a> {
 }
 
 impl PlaceCx<'_> {
-    /// A key went to the middle of this place, or what was pressed in a panel goes on there: Delete is the middle's now
-    /// ([`used`]).
+    /// A key went to the middle of this place, or what was pressed or entered in a panel goes on there: Delete is the middle's
+    /// now, and the canvas asks for the keyboard ([`used`]).
     pub fn uses_middle(&self, ctx: &egui::Context) {
         used::middle(ctx);
     }

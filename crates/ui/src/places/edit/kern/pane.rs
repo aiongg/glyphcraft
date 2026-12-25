@@ -25,13 +25,13 @@ impl Kern {
             [(Icon::ChevronUp, words.previous_pair.as_str(), "\u{2191}", -1), (Icon::Down, words.next_pair.as_str(), "\u{2193}", 1)]
         {
             if bar::icon(ui, IconButton::new(sign, name).key(key)) {
-                self.next(by, canvas, cx);
+                self.walk(by, canvas, cx);
             }
         }
         let target = self.target(canvas);
         let now = target.as_ref().map(|t| show(&t.view, &t.pair)).unwrap_or_default();
         let rect = bar::room(ui, PAIR);
-        if let Some(text) = Text::new(words.pair.as_str(), Some(&now)).key("Enter").show(ui, rect) {
+        if let Some(text) = Text::new(words.pair.as_str(), Some(&now)).key("/").show(ui, rect) {
             match within(&Reading::of(&cx.view, text.trim())).first() {
                 Some(pair) => self.go_to(pair, canvas, cx),
                 None => cx.say(words.no_such_pair.as_str()),
