@@ -243,12 +243,22 @@ pub(crate) fn exported_set(font: &Font, mut resolved: Resolved, options: &crate:
 
 /// The glyphs of a TrueType font exported from `font` at `target`, in its glyph order: the name each has there and its name
 /// in `font`. They are the compile's own steps, without the glyphs of colour layers, which it adds at the end. For text that
-/// names glyphs by their index in the exported font.
+/// names glyphs by their index in the exported font. For a variable font setting they are those of its variable font.
 pub fn exported_order(font: &Font, target: &Target, options: &crate::Options) -> Result<Vec<(String, String)>, CompileError> {
     let mut quiet = Vec::new();
     let plain = glyphcraft_model::alternates::in_plain_form(font);
     let filtered = crate::source_filters::apply(plain.as_ref().unwrap_or(font), &mut quiet)?;
-    let (source, prepared) = crate::sources_at(&filtered, target, options, &mut quiet)?;
+    let setting = match target {
+        Target::Instance(i) if filtered.instances.get(*i).is_some_and(|entry| entry.kind.is_some()) => Some(*i),
+        _ => None,
+    };
+    let of_setting = crate::var::setting_font(&filtered, setting);
+    let origin = match setting {
+        Some(_) => crate::var::variable_designspace(&of_setting, setting)?.origin().map(|origin| Target::Master(origin.id.clone())),
+        None => None,
+    };
+    let target = origin.as_ref().unwrap_or(target);
+    let (source, prepared) = crate::sources_at(&of_setting, target, options, &mut quiet)?;
     let (names, mut exported) = exported_set(&source, crate::drawing::resolve(&prepared, target)?, options)?;
     let mut glyphs = std::mem::take(&mut exported.glyphs);
     let mut sources: HashMap<String, String> = HashMap::new();

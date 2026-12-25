@@ -606,8 +606,8 @@ fn default_vf_filename(inst: &Instance, family: &str) -> String {
     f.replace(' ', "")
 }
 
-/// The endings a `<variable-font>`'s file name may have that are no part of the font's name: fontmake and varLib put
-/// the ending of the format they build in their place, varLib also for a written `{ext}`.
+/// The endings a `<variable-font>`'s file name may have that are no part of the font's name: fontmake puts the ending of
+/// the format it builds in their place, and varLib for a written `{ext}`.
 const FONT_ENDINGS: [&str; 5] = [".ttf", ".otf", ".woff", ".woff2", ".{ext}"];
 
 /// The `filename` of a `<variable-font>` as its folder, the name of the file and its ending ([`FONT_ENDINGS`], else none).
