@@ -8,6 +8,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Font, Shape};
 use glyphcraft_textlayout::Item;
 use glyphcraft_window::edit::EditAct;
+use glyphcraft_window::shared::Shared;
 use serde_json::{Value, json};
 
 use super::eye::Eye;
@@ -51,7 +52,11 @@ fn read_by(value: &Value, doc: &Doc, given: bool) -> Stack {
 }
 
 fn words(stack: &Stack) -> Vec<String> {
-    stack.mine().iter().map(|t| super::texts::spell(t.items.items())).collect()
+    stack.mine().iter().map(|text| words_of(text)).collect()
+}
+
+fn words_of(text: &Text) -> String {
+    super::texts::spell(text.items.items())
 }
 
 /// The open letter stands on a whole pixel, and a pan slower than half a pixel a pass still moves it.
@@ -301,7 +306,19 @@ fn two_canvases_join_their_texts_in_the_font() {
             let look = |name: &str| read_by(&named_all(name), &doc, false).mine()[0].clone();
             let mut known = [read.known.to_vec(), read.known.to_vec()];
             for step in *steps {
-                let mine = [step.0, step.1].map(|names| names.split_whitespace().map(look).collect::<Vec<_>>());
+                let mine = [step.0, step.1].map(|names| {
+                    let names: Vec<&str> = names.split_whitespace().collect();
+                    let texts = names.iter().enumerate().map(|(at, name)| {
+                        // A line keeps its number from step to step.
+                        let nth = names.iter().take(at).filter(|other| *other == name).count();
+                        let own = read.mine().iter().filter(|text| words_of(text) == *name).nth(nth).map(|text| text.id);
+                        let typed = name.bytes().fold(nth as u64 + 1, |id, byte| (id << 8) | u64::from(byte));
+                        let mut text = Text::clone(&look(name));
+                        text.id = own.unwrap_or(typed);
+                        Shared::new(text)
+                    });
+                    texts.collect::<Vec<_>>()
+                });
                 let order: [usize; 4] = if left_first { [0, 1, 0, 1] } else { [1, 0, 1, 0] };
                 for side in order {
                     let note = joined(&doc.font, &known[side], &mine[side], &held);
