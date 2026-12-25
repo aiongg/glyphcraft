@@ -376,7 +376,10 @@ fn rules_for_one(
         if !case.listed && apart.contains(&at) && (match_now || !matched) {
             return Err(format!("apart: {at:?} is listed, matched before: {matched}, matches now: {match_now}"));
         }
-        if apart.contains(&at) && !skipped.contains(&at) && !BY_DRAWING.contains(&id) && case.steps.len() == 1 {
+        // Whether two nodes are a corner that was made before is seen on each drawing: the short side of a path that crosses itself
+        // can look like a loop in one master only.
+        let by_look = BY_DRAWING.contains(&id) || id == "path.setCorner";
+        if apart.contains(&at) && !skipped.contains(&at) && !by_look && case.steps.len() == 1 {
             return Err(format!("apart: {at:?} took part and does not match, for a command that keeps masters alike"));
         }
         // Built differently, and left out.
