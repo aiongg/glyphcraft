@@ -12,6 +12,7 @@
 //! of OK, whose result decides whether the dialog stays open.
 
 use craft::host::{PickId, PickRequest, Picked};
+use glyphcraft_engine::cmd::every_master::Open;
 use serde_json::{Map, Value, json};
 
 use std::collections::HashMap;
@@ -571,7 +572,11 @@ fn preview(app: &mut GlyphCraftApp) {
     let (run, left_out) = for_every_weight(app, asked.clone());
     let result = app.session.preview(&run.id, &run.params);
     let fonts = app.session.interaction_start().zip(app.session.font().ok()).filter(|_| app.places.is_some());
-    let told = result.as_ref().ok().zip(fonts).and_then(|(reply, (before, font))| every_master::message((before, font), doc_of(app), &asked, reply));
+    let told = result
+        .as_ref()
+        .ok()
+        .zip(fonts)
+        .and_then(|(reply, (before, font))| every_master::message((before, font), doc_of(app), &Open::of(&app.session), &asked, reply));
     if let Some(d) = app.dialogs.open.as_mut() {
         d.told = told;
         d.said = result.as_ref().ok().and_then(|reply| crate::app::notices::notice(&run.id, reply)).or(left_out);
@@ -786,8 +791,9 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
             if let Some((began, name)) = began.zip(name) {
                 app.session.name_newest_step(began, &name);
             }
-            let told =
-                before.zip(app.session.font().ok()).and_then(|(before, font)| every_master::message((&before, font), doc_of(app), &asked, &result));
+            let told = before
+                .zip(app.session.font().ok())
+                .and_then(|(before, font)| every_master::message((&before, font), doc_of(app), &Open::of(&app.session), &asked, &result));
             match told {
                 Some(told) => app.tell(told),
                 None => {

@@ -6,8 +6,9 @@ use std::sync::Arc;
 use glyphcraft_model::{Alignment, Anchor, Axis, AxisRule, Background, Component, Glyph, Guide, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
-use super::{MAX_OTHER_PARTS, differs};
+use super::{MAX_OTHER_PARTS, Open, differs};
 use crate::Session;
+use crate::cmd::every_master::pastes_into_others;
 
 fn rectangle(x: f64, y: f64, width: f64, height: f64) -> Shape {
     let corners = [(x, y), (x + width, y), (x + width, y + height), (x, y + height)];
@@ -880,5 +881,81 @@ fn paste_special_takes_a_glyph_copied_in_edit() {
         assert_eq!(w.layers[0].shapes, seen.shapes, "{shown}");
         assert!(w.layers[0].is_master_layer() && w.layers[0].info.attrs.is_empty(), "{shown}");
         s.execute("edit.undo", &json!({})).unwrap();
+    }
+}
+
+/// A layer that gets the shapes of the one in hand keeps the anchors it has, where they are, and gets those it lacks. One that gets
+/// nothing so is not listed.
+#[test]
+fn a_filled_layer_keeps_the_anchors_it_has() {
+    let both = json!({"shapes": [1], "anchors": ["top", "bottom"], "everyMaster": true});
+    let top = json!({"anchors": ["top"], "everyMaster": true});
+    // What is copied of n, what w lacks in m03, and which anchors that gets, if it is listed.
+    let cases: [(&Value, &str, Option<&[&str]>); 4] =
+        [(&both, "", Some(&[])), (&both, "bottom", Some(&["bottom"])), (&top, "", None), (&top, "top", Some(&["top"]))];
+    for (parts, lacks, gets) in cases {
+        let case = format!("{parts}, m03 lacks {lacks:?}");
+        let mut s = font(&PLACES);
+        // The copy has nothing for m03.
+        s.edit("nothing there", |font| {
+            {
+                let mut n = font.glyph_mut("n")?;
+                n.layers[2].anchors.clear();
+                if parts.get("shapes").is_some() {
+                    n.layers[2].shapes.clear();
+                }
+            }
+            Ok(font.glyph_mut("w")?.layers[2].anchors.retain(|anchor| anchor.name != lacks))
+        })
+        .unwrap();
+        let text = copy(&mut s, parts.clone());
+        let (n, before) = (glyph(&s, "n"), glyph(&s, "w"));
+        let (reply, ..) = every(&mut s, "edit.paste", on("w", "m01", &json!({"json": text, "fillOthers": true})));
+        let after = glyph(&s, "w");
+        let listed = reply["matched"].as_array().unwrap().iter().find(|entry| entry["layer"] == "m03");
+        let listed = listed.map(|entry| (entry["anchors"].clone(), entry["filled"].clone()));
+        assert_eq!(listed, gets.map(|names| (json!(names), json!(true))), "{case}");
+        let of = |glyph: &Glyph, layer: usize, name: &str| glyph.layers[layer].anchors.iter().find(|anchor| anchor.name == name).cloned();
+        for name in ["top", "bottom"] {
+            let there = of(&before, 2, name);
+            let expected = if gets.is_some_and(|names| names.contains(&name)) { of(&n, 0, name) } else { there };
+            assert_eq!(of(&after, 2, name), expected, "{case}, {name}");
+        }
+        assert_eq!(after.layers[2].shapes.len(), before.layers[2].shapes.len() + usize::from(parts.get("shapes").is_some()), "{case}");
+        // The copy has its own for m02, which replaces what is there.
+        assert_eq!(of(&after, 1, "top"), of(&n, 1, "top"), "{case}");
+    }
+}
+
+/// A glyph of the same name in another document is another one while the document of the copy is open too. A font that was closed
+/// and opened again is the same. What another master would get is told by the same rule.
+#[test]
+fn a_font_that_is_opened_again_holds_the_same_glyph() {
+    // Whether the font is closed after the copy, whether it is opened once more, and whether m02 and m03 get the shape in hand.
+    for (closed, again, filled) in [(false, false, false), (false, true, true), (true, true, false)] {
+        let mut s = font(&PLACES);
+        s.edit("in one alone", |font| Ok(font.glyph_mut("n")?.layers.iter_mut().skip(1).for_each(|layer| layer.shapes.clear()))).unwrap();
+        let text = second(&mut s);
+        let copy = s.font().unwrap().clone();
+        if closed {
+            s.execute("file.close", &json!({"discard": true})).unwrap();
+        }
+        if again {
+            s.add_document(copy, None).unwrap();
+        }
+        s.edit("empty", |font| Ok(font.glyph_mut("n")?.layers[0].shapes.clear())).unwrap();
+        let params = on("n", "m01", &json!({"json": text, "fillOthers": true}));
+        let told = pastes_into_others(s.font().unwrap(), params.as_object().unwrap(), &Open::of(&s));
+        let (_, matched, skipped) = every(&mut s, "edit.paste", params);
+        let case = format!("closed {closed}, opened again {again}");
+        assert_eq!((told, matched.len(), skipped.len()), (filled, if filled { 2 } else { 0 }, if filled { 0 } else { 2 }), "{case}");
+    }
+    // An anchor that the others have is nothing for them.
+    let mut s = font(&PLACES);
+    s.edit("in one alone", |font| Ok(font.glyph_mut("n")?.layers.iter_mut().skip(1).for_each(|layer| layer.anchors.clear()))).unwrap();
+    let text = copy(&mut s, json!({"anchors": ["top"], "everyMaster": true}));
+    for (name, told) in [("w", false), ("e", true)] {
+        let params = on(name, "m01", &json!({"json": text, "fillOthers": true}));
+        assert_eq!(pastes_into_others(s.font().unwrap(), params.as_object().unwrap(), &Open::of(&s)), told, "{name}");
     }
 }

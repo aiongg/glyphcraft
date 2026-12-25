@@ -11,7 +11,7 @@ use glyphcraft_engine::model::{Font, Layer, Path, Shape};
 use serde_json::{Value, json};
 
 use super::made_up::{self, Rng};
-use super::{BATCH, layer_at, message};
+use super::{BATCH, Open, layer_at, message};
 
 const CASES: u64 = 120;
 
@@ -80,7 +80,7 @@ fn check(seed: u64, blanks: &[Arc<Font>]) -> Result<(), String> {
     }
     let command = CommandRef::with_params(BATCH, json!({"label": "Test", "steps": [{"command": id, "params": params}], "everyMaster": true}));
     let Some((before, after, reply)) = ran(&font, &command) else { return Ok(()) };
-    let told = message((&before, &after), None, &command, &reply);
+    let told = message((&before, &after), None, &Open::default(), &command, &reply);
     let words = told.as_ref().map(|told| told.words.clone()).unwrap_or_default();
     let changed = changed(&before, &after);
     let fail = |why: &str| Err(format!("seed {seed}, {id} at {hand} of {glyphs:?}: {why}: \"{words}\"; changed {changed:?}; {reply}"));
@@ -163,7 +163,7 @@ fn said_after(change: impl FnOnce(&mut Font), steps: Value) -> (String, Font) {
     change(&mut font);
     let command = CommandRef::with_params(BATCH, json!({"label": "Test", "steps": steps, "everyMaster": true}));
     let (before, after, reply) = ran(&Arc::new(font), &command).unwrap();
-    (message((&before, &after), None, &command, &reply).map(|told| told.words).unwrap_or_default(), after)
+    (message((&before, &after), None, &Open::default(), &command, &reply).map(|told| told.words).unwrap_or_default(), after)
 }
 
 /// Correct Path Direction says something of a background, of a glyph of components, and of layers it did not look at.

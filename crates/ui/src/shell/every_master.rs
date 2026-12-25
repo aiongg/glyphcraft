@@ -19,13 +19,13 @@
 //!
 //! Copy and Cut ask for the same parts of the other masters ([`naming`]), whatever a cut takes them from: a paste knows by that
 //! what it has for each. With Edit All Masters on, a paste in another glyph gives a master for which the copy has nothing the
-//! same as the one in use.
+//! same shapes as the one in use, and the anchors it lacks.
 
 use std::collections::BTreeSet;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
-use glyphcraft_engine::cmd::every_master::{Goes, REPEAT, goes, goes_now, parted};
+use glyphcraft_engine::cmd::every_master::{Goes, Open, REPEAT, goes, goes_now, parted};
 use glyphcraft_engine::interp::labels::layer_title;
 use glyphcraft_engine::interp::{Designspace, missing};
 use glyphcraft_engine::model::{Font, Layer, Shape};
@@ -368,14 +368,15 @@ pub fn naming(app: &GlyphCraftApp, mut command: CommandRef) -> CommandRef {
     if app.places.is_some() && app.session.font().is_ok_and(|font| font.masters.len() > 1) {
         let on = super::every_weight::on(app);
         each_step(&mut command, |id, params| {
-            let asked = match id {
-                COPY | CUT => "everyMaster",
-                PASTE if on => "fillOthers",
+            let (asked, value) = match id {
+                COPY | CUT => ("everyMaster", true),
+                // Also when it is off: a paste made again from a message was named when it may have been on.
+                PASTE => ("fillOthers", on),
                 _ => return,
             };
             // Whole glyphs have all their masters.
             if params.contains_key("glyph") {
-                params.insert(asked.into(), Value::Bool(true));
+                params.insert(asked.into(), Value::Bool(value));
             }
         });
     }
@@ -508,8 +509,8 @@ pub fn step_name(font: &Font, command: &CommandRef) -> Option<String> {
 /// done, which were left out and why, and whether they still match. `None` for a command that has nothing to do with the
 /// masters, and for one that changed nothing: then what the command itself says counts, such as that a glyph is locked. Only
 /// when that is because its parts are locked, or because all paths run the right way, this says so, also in a font with one
-/// master. `doc` has the characters of the parts it names.
-pub fn message((before, font): (&Font, &Font), doc: Option<&Doc>, asked: &CommandRef, reply: &Value) -> Option<Told> {
+/// master. `doc` has the characters of the parts it names, and `open` are the documents that are open.
+pub fn message((before, font): (&Font, &Font), doc: Option<&Doc>, open: &Open, asked: &CommandRef, reply: &Value) -> Option<Told> {
     // Batch Edit has its own words.
     if asked.id == BATCH && asked.params.get("everyMaster").is_some_and(|every| every.as_str() == Some(LISTED)) {
         return None;
@@ -544,7 +545,7 @@ pub fn message((before, font): (&Font, &Font), doc: Option<&Doc>, asked: &Comman
         let Some(apart) = glyphs_in(params).find(|glyph| !parted(before, font, glyph, own).is_empty()) else {
             return Some(Told { words: one, button: None });
         };
-        if id == PASTE && !glyphcraft_engine::cmd::every_master::pastes_into_others(before, &all_layers(params)) {
+        if id == PASTE && !glyphcraft_engine::cmd::every_master::pastes_into_others(before, &all_layers(params), open) {
             return Some(Told { words: format!("{one}. {}", unavailable(font, apart)), button: None });
         }
         let mut again = asked.clone();
@@ -635,19 +636,21 @@ pub fn message((before, font): (&Font, &Font), doc: Option<&Doc>, asked: &Comman
     // Nothing went to another master, as when all that is drawn was deleted: then the one is named.
     let of_one = only.as_deref().filter(|_| glyphs < 2).map(one);
     let said = of_one.or(of_several).unwrap_or_else(|| put(pattern.as_str()).replace("{glyphs}", &glyphs.to_string()));
+    // Which masters got the same as the one in use is said before anything else.
+    let with = |more: Option<String>| [Some(format!("{said}.")), filled.clone(), more].into_iter().flatten().collect::<Vec<_>>().join(" ");
     let redrawn: BTreeSet<&str> = list("replaced").filter_map(|entry| entry.get("name")?.as_str()).collect();
     if !redrawn.is_empty() {
         let names = every_name(&words, &redrawn.into_iter().collect::<Vec<_>>());
-        return Some(Told { words: format!("{said}. {}", words.redrawn.as_str().replace("{master}", &names)), button: undo() });
+        return Some(Told { words: with(Some(words.redrawn.as_str().replace("{master}", &names))), button: undo() });
     }
     if let Some(apart) = apart {
-        return Some(Told { words: format!("{said}. {}", unavailable(font, apart)), button: undo() });
+        return Some(Told { words: with(Some(unavailable(font, apart))), button: undo() });
     }
     if let Some((stays, button)) = locks.filter(|_| glyphs < 2).and_then(|locks| locks.stays()) {
-        return Some(Told { words: format!("{said}. {stays}"), button });
+        return Some(Told { words: with(Some(stays)), button });
     }
-    if let Some(filled) = filled {
-        return Some(Told { words: format!("{said}. {filled}"), button: None });
+    if filled.is_some() {
+        return Some(Told { words: with(None), button: None });
     }
     (!quiet).then_some(Told { words: said, button: None })
 }

@@ -6,11 +6,11 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::{Designspace, missing};
-use glyphcraft_engine::model::{Font, Glyph, Layer, Shape};
+use glyphcraft_engine::model::{Anchor, Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
-use super::{ONLY, for_chosen, keep, left_out, offered};
+use super::{ONLY, Open, for_chosen, keep, left_out, message, offered};
 use crate::app::Msg;
 use crate::app::clipboard::{PasteKind, paste_msg};
 use crate::places::testing::{font, go, masters, said, steps};
@@ -632,6 +632,82 @@ fn in_another_glyph_the_switch_fills_the_masters_that_match() {
     }
 }
 
+/// A master that gets the shape of Regular keeps its anchor, and one that gets nothing so is not named.
+#[test]
+fn a_filled_master_keeps_its_anchor() {
+    for (parts, words) in [
+        (json!({"shapes": [1], "anchors": ["top"]}), "Pasted in 3 masters. Black got the same as Regular."),
+        (json!({"anchors": ["top"]}), "Pasted in 2 masters"),
+    ] {
+        let mut t = opened();
+        switch(&mut t, true);
+        let edit = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            for (nth, layer) in font.glyph_mut("H")?.layers.iter_mut().enumerate() {
+                layer.anchors.push(Anchor::new("top", 11.0, 600.0 + nth as f64));
+            }
+            let mut n = font.glyph_mut("n")?;
+            n.layers[2].anchors.clear();
+            if parts.get("shapes").is_some() {
+                n.layers[2].shapes.clear();
+            }
+            Ok(())
+        };
+        t.app.session.edit("anchors", edit).unwrap();
+        t.frames(2);
+        clip(&mut t, "edit.copy", &parts);
+        let text = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+        run(&mut t, CommandRef::with_params("edit.paste", json!({"glyph": "H", "layer": "m01", "text": text})));
+        let big = Arc::clone(t.app.session.font().unwrap().glyph("H").unwrap());
+        assert_eq!(big.layers[2].anchors, [Anchor::new("top", 11.0, 602.0)], "{parts}");
+        assert_eq!(said(&mut t), words, "{parts}");
+    }
+}
+
+/// Edit All Masters counts as it is when a paste is made, also for one that was named while it was on, as the button of a message
+/// makes it again.
+#[test]
+fn a_paste_goes_by_the_switch_as_it_is() {
+    for (on, words) in
+        [(true, "Pasted in 3 masters. Black got the same as Regular."), (false, "Pasted in 2 of 3 masters. The copy has nothing for Black.")]
+    {
+        let mut t = opened();
+        clear(&mut t, "n", 2);
+        clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
+        let text = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+        switch(&mut t, on);
+        run(&mut t, CommandRef::with_params("edit.paste", json!({"glyph": "H", "layer": "m01", "text": text, "fillOthers": !on})));
+        assert_eq!(said(&mut t), words);
+    }
+}
+
+/// Which masters got the same as Regular is said whatever else there is to say.
+#[test]
+fn the_message_names_the_filled_masters_beside_anything_else() {
+    // Regular and Black change, Bold no longer matches them, and in Bold a component is locked.
+    let mut start = three().font().unwrap().clone();
+    if let Some(Shape::Component(o)) = start.glyph_mut("n").unwrap().layers[1].shapes.last_mut() {
+        o.info.locked = true;
+    }
+    let mut after = start.clone();
+    for layer in [0, 2] {
+        after.glyph_mut("n").unwrap().layers[layer].shapes.remove(0);
+    }
+    let step = json!({"glyphs": ["n"], "layer": "m01"});
+    let filled = json!([{"matched": [{"glyph": "n", "layer": "m03", "filled": true}]}]);
+    for (id, key, entry, more) in [
+        ("edit.paste", "matched", json!({"glyph": "n", "layer": "m03"}), ""),
+        ("edit.paste", "apart", json!({"glyph": "n", "layer": "m02"}), "Medium is unavailable."),
+        ("edit.paste", "replaced", json!({"glyph": "n", "layer": "m02", "name": "Bold"}), "The drawing in Bold was replaced."),
+        ("transform.mirrorHorizontal", "matched", json!({"glyph": "n", "layer": "m03"}), "stays as it is."),
+    ] {
+        let mut reply = json!({"matched": [], "skipped": [], "apart": [], "replaced": [], "results": filled});
+        reply[key] = json!([entry]);
+        let asked = CommandRef::with_params(id, step.clone());
+        let words = message((&start, &after), None, &Open::default(), &asked, &reply).unwrap().words;
+        assert!(words.contains(". Black got the same as Regular.") && words.ends_with(more), "{id}, {key}: {words}");
+    }
+}
+
 /// After a paste kept to Regular the message offers it for all masters only when another one would get something.
 #[test]
 fn a_paste_in_one_master_offers_the_others_only_what_the_copy_has() {
@@ -661,6 +737,30 @@ fn a_paste_in_one_master_offers_the_others_only_what_the_copy_has() {
         assert_eq!(said(&mut t), "Pasted in Regular only. Medium is unavailable.", "{case}");
         let all = t.ok("ui.elements", json!({"limit": 1000}));
         assert_eq!(all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "Paste in All Masters"), offer, "{case}");
+    }
+}
+
+/// The offer knows the open fonts: n of another one is another glyph, so its masters would get the same as Regular.
+#[test]
+fn the_offer_after_a_paste_in_one_master_knows_the_open_fonts() {
+    for elsewhere in [false, true] {
+        let mut t = opened();
+        switch(&mut t, true);
+        without_the_second(&mut t, &[1, 2]);
+        clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
+        let text = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+        if elsewhere {
+            let font = t.app.session.font().unwrap().clone();
+            t.app.session.add_document(font, None).unwrap();
+            t.frames(3);
+            go(&mut t, json!({"place": "edit", "glyph": "n"}));
+        }
+        without_the_second(&mut t, &[0]);
+        clip(&mut t, "edit.paste", &json!({"text": text, "matchLayers": false}));
+        assert_eq!(said(&mut t), "Pasted in Regular only. Medium is unavailable.", "elsewhere {elsewhere}");
+        let all = t.ok("ui.elements", json!({"limit": 1000}));
+        let offer = all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "Paste in All Masters");
+        assert_eq!(offer, elsewhere);
     }
 }
 

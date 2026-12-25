@@ -67,6 +67,7 @@ use craft::ui::runtime::env::RootEnv;
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::app::ShellApp;
 use craft::ui::shell::embed::CloseDecision;
+use glyphcraft_engine::cmd::every_master::Open;
 use glyphcraft_engine::{Session, file_access};
 use serde_json::{Map, Value, json};
 
@@ -828,7 +829,8 @@ impl GlyphCraftApp {
                 let drawing = drew || (self.tools.by_tool && self.tools.drawing());
                 let told = of_masters.filter(|_| !drawing).zip(font_before).zip(self.session.font().ok());
                 let doc = self.places.as_ref().and_then(|places| places.doc.as_deref());
-                let told = told.and_then(|((asked, before), font)| crate::shell::every_master::message((&before, font), doc, &asked, &reply));
+                let open = Open::of(&self.session);
+                let told = told.and_then(|((asked, before), font)| crate::shell::every_master::message((&before, font), doc, &open, &asked, &reply));
                 if let Some(mut told) = told {
                     // What the command itself warns of. The layers it left alone are in the message.
                     let warns = own
