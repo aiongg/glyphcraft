@@ -204,8 +204,9 @@ with Tidy up Paths or manual cleanup. Works with tablets and styluses.
 
 In GlyphCraft the options bar has Smoothing and a stroke thickness. While the line drawn last is the
 one path selected and nobody has touched its nodes, Smoothing changes it, fitted anew to the
-positions of the hand (`path.setNodes`). For any other path there is Simplify. The thickness is that
-of the selected open path (`path.setStroke`, 0 for no stroke). Both also hold for the next line.
+positions of the hand (`path.setNodes`). For any other path there is Simplify. With the Pencil and
+the pens alike the thickness is that of the selected path when it has a stroke (`path.setStroke`).
+Both numbers also hold for the next line.
 
 ### Primitives (`rectangle`, `ellipse`, `F`)
 
