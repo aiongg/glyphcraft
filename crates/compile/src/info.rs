@@ -31,7 +31,9 @@ use std::sync::Arc;
 
 use glyphcraft_model::param_names::{ITALIC_ANGLE, STYLE_FLAGS};
 use glyphcraft_model::plist::{Num, Value};
-use glyphcraft_model::{DEFAULT_LANGUAGE, Font, GlyphTable, Instance, Params, PropertyValue, Resolved, Target, is_ufo_family, language_id};
+use glyphcraft_model::{
+    DEFAULT_LANGUAGE, Font, GlyphTable, Instance, ModelError, Params, PropertyValue, Resolved, Target, is_ufo_family, language_id,
+};
 use write_fonts::tables::head::Flags;
 use write_fonts::tables::os2::SelectionFlags;
 use write_fonts::types::Tag;
@@ -94,6 +96,29 @@ pub struct GlobalMetrics {
     pub vhea_caret_slope_rise: f64,
     pub vhea_caret_slope_run: f64,
     pub vhea_caret_offset: f64,
+}
+
+impl GlobalMetrics {
+    /// Those of a build of the master `id` of `font`, whose glyphs are not read.
+    pub fn of_master(font: &Font, id: &str) -> Result<GlobalMetrics, ModelError> {
+        let bare = Font { glyphs: GlyphTable::default(), kerning: Arc::default(), ..font.clone() };
+        let resolved = crate::drawing::resolve(&bare, &Target::Master(id.to_string()))?;
+        Ok(metrics(&resolved, stated_angle(&resolved, &mut Vec::new()), is_ufo_family(resolved.format)))
+    }
+
+    /// The y of the vertical origin of a glyph that states `origin`, which is measured down from the typographic ascender;
+    /// without one it is that ascender.
+    pub(crate) fn vertical_origin(&self, origin: Option<f64>) -> i16 {
+        crate::i16_of(origin.map_or(self.typo_ascender, |o| self.typo_ascender - o))
+    }
+
+    /// The y of the top and of the bottom of the vertical advance of a glyph that states the height `height` and the origin
+    /// `origin`, each falling back to these metrics, in the whole units `vmtx` holds (`compile.verticalMetrics`).
+    pub fn vertical_box(&self, height: Option<f64>, origin: Option<f64>) -> (f64, f64) {
+        let height = crate::u16_of(height.unwrap_or(self.typo_ascender - self.typo_descender));
+        let top = f64::from(self.vertical_origin(origin));
+        (top, top - f64::from(height))
+    }
 }
 
 /// What the tables say about the font besides its glyphs.
@@ -582,6 +607,11 @@ fn italic_angle_param(params: &Params, warnings: &mut Vec<String>) -> Option<f64
     None
 }
 
+/// The angle the tables state, counter-clockwise: the parameter's, else the metric's.
+fn stated_angle(font: &Resolved, warnings: &mut Vec<String>) -> f64 {
+    -italic_angle_param(&font.params, warnings).unwrap_or(font.metrics.italic_angle)
+}
+
 /// Derives what the tables say about `font`. `style` is the style name used for the names when
 /// not empty (the compile option), else the resolved master's or instance's.
 pub fn derive(font: &Resolved, style: &str, warnings: &mut Vec<String>) -> Info {
@@ -596,7 +626,7 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
     // The parameter replaces the metric in the angle the tables state (`post`, `CFF `, the caret
     // slope, the sub- and superscript offsets); the style flags still follow the master.
     let metric_angle = -font.metrics.italic_angle;
-    let italic_angle = italic_angle_param(params, warnings).map_or(metric_angle, |a| -a);
+    let italic_angle = stated_angle(font, warnings);
     // A static instance of a UFO-family source states its style-map names as a designspace
     // instance does; a master's come from its font information.
     let linked = linked_names(font, family, style, warnings);

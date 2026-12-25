@@ -560,9 +560,8 @@ impl Vertical {
     /// From a layer's own vertical width and origin, each falling back to `metrics`, with the
     /// values `vmtx` would write (`compile.verticalMetrics`).
     fn new(width: Option<f64>, origin: Option<f64>, metrics: &crate::info::GlobalMetrics) -> Vertical {
-        let height = crate::u16_of(width.unwrap_or(metrics.typo_ascender - metrics.typo_descender));
-        let top = crate::i16_of(origin.map_or(metrics.typo_ascender, |o| metrics.typo_ascender - o));
-        Vertical { top: f64::from(top), bottom: f64::from(top) - f64::from(height) }
+        let (top, bottom) = metrics.vertical_box(width, origin);
+        Vertical { top, bottom }
     }
 }
 
