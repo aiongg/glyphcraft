@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::{Point, Shape as _};
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Color32, Pos2, Rect, StrokeKind, Ui, pos2, vec2};
 use serde_json::Value;
 
@@ -206,7 +206,7 @@ fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: 
     };
     let base = Base { font: Arc::clone(&doc.font), links: Rc::new(Links::read(&doc.font)) };
     let parts = links::base(&doc.font, &weight, &held);
-    let label = words.space_of.as_str().replace("{letter}", &doc.show(&held));
+    let label = DrawWords::english().space_of.fill(&[("letter", doc.show(&held).as_str())]);
     let (to, kept) = match sides::take(&base, &weight, &held, side, text, parts.is_none(), letter) {
         Taken::Number { value, named } => (value, named.then_some(value)),
         Taken::More(more) => {
@@ -221,7 +221,7 @@ fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: 
             return;
         }
         Taken::Loops => return cx.say(words.loops.as_str()),
-        Taken::Cannot => return cx.say(words.aligned.as_str().replace("{base}", &doc.show(&parts.unwrap_or_default()))),
+        Taken::Cannot => return cx.say(words.aligned.fill(&[("base", doc.show(&parts.unwrap_or_default()).as_str())])),
         Taken::Unknown => return cx.say(words.no_number.as_str()),
     };
     if side.is_none() && to < 0.0 {
@@ -231,16 +231,16 @@ fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: 
         cx.edit(links::set_width(&doc.font, &base.links, &weight, &held, to - now, &label));
     } else {
         // A width is given by the room on the right.
-        move_side(side.unwrap_or(Side::Right), to - now, cx, words);
+        move_side(side.unwrap_or(Side::Right), to - now, cx);
     }
     if let Some(value) = kept {
-        cx.say(words.kept.as_str().replace("{value}", &number(value)));
+        cx.say(words.kept.fill(&[("value", number(value).as_str())]));
     }
 }
 
 /// Moves a side of the held letter by `delta` units, with the sides that follow it. A side that followed another one
 /// stands on its own from then on. A letter made of parts keeps the difference to the room of its parts.
-fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>, words: &DrawWords) {
+fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>) {
     let Some(weight) = cx.view.weight().cloned() else { return };
     let doc = Rc::clone(&cx.view.doc);
     let held = Arc::clone(&cx.focus.glyph);
@@ -249,7 +249,7 @@ fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>, words: &DrawWords) {
     if delta.abs() < 1e-6 && links.of(&held, side).is_none() {
         return;
     }
-    let label = words.space_of.as_str().replace("{letter}", &doc.show(&held));
+    let label = DrawWords::english().space_of.fill(&[("letter", doc.show(&held).as_str())]);
     if let Some(command) = links::shift_parts(&doc.font, &links, &weight, &held, side, delta, &label) {
         cx.edit(command);
         return;

@@ -12,8 +12,9 @@ use serde_json::{Value, json};
 
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use super::super::kern::chosen::{Chosen, Keys};
-use super::super::{Canvas, Edit};
+use super::super::{Canvas, Edit, refused};
 use crate::app::document_menu;
+use crate::app::tongue::Tongue;
 use crate::places::compare::other::With;
 use crate::places::compare::rows::{Lead, PICTURES, weight_there};
 use crate::places::compare::{Answer, Compare, CompareWords, DISK, Item, VERSIONS};
@@ -132,7 +133,8 @@ fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
         KEEP => {
             let set = cx.old_window().session.settings_mut().set(VERSIONS, Value::Bool(!state.keeps));
             if let Err(error) = set {
-                cx.say(error.to_string());
+                let why = refused(cx, &error.to_string());
+                cx.say(why);
             }
         }
         MASTERS => cx.fire(CommandRef::new("edit.compareFonts")),
@@ -200,8 +202,9 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
 
 /// The two lists: the open fonts, and what the active one is compared with.
 fn fonts(ui: &mut Ui, open: &[document_menu::OpenDocument], compare: &Compare, words: &CompareWords) -> Option<Act> {
+    let t = Tongue::of(ui);
     let active = open.iter().position(|font| font.active);
-    let fonts: Vec<Choice<usize>> = open.iter().enumerate().map(|(nth, font)| Choice::new(nth, font.label.as_str())).collect();
+    let fonts: Vec<Choice<usize>> = open.iter().enumerate().map(|(nth, font)| Choice::new(nth, document_menu::drawn(&t, &font.label))).collect();
     let mut with: Vec<Choice<Pick>> = compare.choices(words).into_iter().map(|(with, name)| Choice::new(Pick::With(with), name)).collect();
     if DISK {
         with.push(Choice::new(Pick::Open, words.open_font.as_str()));

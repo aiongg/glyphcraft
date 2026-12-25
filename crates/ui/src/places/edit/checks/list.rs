@@ -12,6 +12,7 @@ use glyphcraft_model::Font;
 use super::found::{About, Kind, Letter};
 use super::plain::PlainWords;
 use super::{Act, Answer, At, Checks, ChecksWords, Shows, found, now, tint};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::controls::focus_ring;
 use crate::places::kit::panel::{self, HeadIcon, RowTurn, Section, Segment, Strip, StripPick};
@@ -177,7 +178,7 @@ impl Checks {
                 ui.ctx().request_repaint();
             }
             Some("grid") => {
-                let title = selected.map_or(words.title.as_str(), |row| self.label(&row.kind)).to_string();
+                let title = selected.map_or_else(|| words.title.as_str().to_string(), |row| self.label(&row.kind, &Tongue::of(ui)).into_owned());
                 let names = selected.map_or_else(|| glyphs(&list.rows, &cx.view.doc.font), |row| glyphs([row], &cx.view.doc.font));
                 acts.push(Act::Grid(title, names));
             }
@@ -201,7 +202,7 @@ impl Checks {
     fn body(&self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &ChecksWords, list: &List, acts: &mut Vec<Act>) {
         let look = Look::of(ui);
         if let Some(why) = failure(if self.shows == Shows::Files { &self.files } else { &self.whole }) {
-            panel::banner(ui, Icon::Fault, why, Vec::new());
+            panel::banner(ui, Icon::Fault, &Tongue::of(ui).message(why), Vec::new());
         }
         ui.add_space(part::M);
         Section::bare(ui, "checks.list", |ui| {
@@ -265,7 +266,9 @@ impl Checks {
             kit::mark(ui, rect.left_center(), icon, "", colour);
         };
         let count = if row.count > 0 { row.count.to_string() } else { String::new() };
-        let line = panel::Row::new(("fault", &key), self.label(kind)).paint(size::icon(), &paint).quiet(&count).icons(icons);
+        let t = Tongue::of(ui);
+        let label = self.label(kind, &t);
+        let line = panel::Row::new(("fault", &key), &label).paint(size::icon(), &paint).quiet(&count).icons(icons);
         let line = line.on(selected).off(self.pending(row));
         let (_, turn) = if row.ignored() {
             ui.push_id(("checks.ignored", &key), |ui| {
@@ -302,7 +305,8 @@ impl Checks {
         let room = ui.available_rect_before_wrap();
         let corner = pos2(room.left() + size::icon() + part::S, room.top() + part::XS);
         let mut child = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_max(corner, room.max)).id_salt(("checks.strip", row.kind.key())));
-        let more = || Act::Grid(self.label(&row.kind).to_string(), glyphs([row], &cx.view.doc.font));
+        let t = Tongue::of(ui);
+        let more = || Act::Grid(self.label(&row.kind, &t).into_owned(), glyphs([row], &cx.view.doc.font));
         if row.kind.about == About::Pairs {
             acts.extend(pairs(&mut child, cx, row).map(|pick| pick.map_or_else(more, |i| Act::Go(Arc::clone(&row.kind), Some(i)))));
         } else {
