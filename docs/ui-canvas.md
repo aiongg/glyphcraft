@@ -287,8 +287,9 @@ of another version gives way to the workspace one begins with (`frame/mod.rs`, `
 letter are unavailable, the first cause, and has the button that repairs it. `glyphcraft_interp::missing` gives the styles
 and the nearest master, `causes` of `interpolation.checkCompatibility` the cause and the steps of the repair;
 `shared::missing::Watch` picks the master to name and looks only when the letter, a part of it, the masters or the styles
-changed, never during a drag or while a path is open. Read what it found with `shared::missing::of(ctx, slot, glyph)`; the
-words are `MissingWords` (`missing`, `why`, `style`) and, for a part of a glyph, `shared::part_names`. The row lies over the
+changed, never during a drag or while a path is open. `Told::distorts` says that the styles can be calculated but come out
+broken, since a path begins elsewhere or runs the other way in a master (`Told::distorted`). Read what it found with `shared::missing::of(ctx, slot, glyph)`; the
+words are `MissingWords` (`styles`, `why`, `style`, `repair`) and, for a part of a glyph, `shared::part_names`. The row lies over the
 lowest part of the paper, so the view does not move.
 
 **Checks** (`edit/checks/`) sorts the results of `audit.run` by the place that repairs them (`Repair::of`, by the group of
