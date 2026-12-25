@@ -145,6 +145,8 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   - Once the middle is used its canvas asks for the keyboard (`used::canvas_asks`), and so it does when a panel comes out of its
     icon by a press or a command: the panel is not used yet. A field that is typed in, a menu, a dialog and a list with
     `kit::keep_keys` keep it. One who opens the panel with a key on its icon goes on in the panel.
+  - Tab, F6 and the arrows use the part they lead to, as a press does. On a control reached in this way Delete never takes
+    anything of the drawing (`used::walked`).
   - A key from the window of a panel has `Press::handed`: the canvas did not hear it, whatever has the keyboard in the main
     window. A place that reads keys of its own from the input takes these in `Place::key` and `Place::typed`.
   - In a pane or panel the key deletes only the very thing the person picked there, while the panel shows it as selected. A
