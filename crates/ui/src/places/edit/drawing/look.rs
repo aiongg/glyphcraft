@@ -5,16 +5,17 @@ use egui::Color32;
 use glyphcraft_engine::settings::UserSettings;
 
 use crate::canvas::hinting::tokens::HintTokens;
-use crate::canvas::tokens::{Hollow, Tokens};
+use crate::canvas::tokens::{Hollow, Tokens, chosen};
 use crate::places::edit::layers::{self, DrawsOn};
 use crate::places::tokens::{Look, size};
 
-/// What the canvas draws the colour items `items` with under `settings` in `look`, for the settings to show: these are the
-/// colours of [`tokens`]. `None` for an item Edit has no use for.
+/// What Edit draws the colour items `items` with under `settings` in `look`, for the settings to show: the colours of
+/// [`tokens`], and for the canvas the chosen one, which Edit lays on the paper, else the paper's. `None` for an item Edit
+/// has no use for.
 pub fn drawn<const N: usize>(settings: &UserSettings, look: &Look, items: [&str; N]) -> [Option<Color32>; N] {
     let t = tokens(&Tokens::in_look(settings, look), look, false);
     items.map(|item| match item {
-        "canvas" => Some(t.canvas),
+        "canvas" => Some(chosen(settings, "canvas", look.dark).unwrap_or(look.paper)),
         "foregroundStroke" => Some(t.outline),
         "cornerNodes" => Some(t.node_corner),
         "smoothNodes" => Some(t.node_smooth),

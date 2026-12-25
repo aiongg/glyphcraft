@@ -232,6 +232,10 @@ pub fn body(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
     kit::part(ui, foot, "prefs.foot", Layout::top_down(egui::Align::Min), |ui| {
         press = panel::dialog_foot(ui, None, Button::new(w.cancel.as_str()), Button::new(w.ok.as_str()));
     });
+    // A drag whose row went away while the button was down is over with the button.
+    if !ui.input(|i| i.pointer.any_down()) {
+        local.drag = None;
+    }
     press
 }
 

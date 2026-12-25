@@ -119,6 +119,8 @@ pub struct Drag {
     before: Vec<Msg>,
     /// Escape gave it up: what the control still says until the button comes up counts for nothing.
     over: bool,
+    /// The value it wrote last: what the window shows may be a pass behind.
+    wrote: Option<f64>,
 }
 
 /// Whether a drag goes on that Escape gives up.
@@ -134,25 +136,28 @@ pub fn give_up(drag: &mut Option<Drag>, sent: &mut Vec<Msg>) {
     }
 }
 
-/// The value the row `item` is to have after `turn`, `None` for a part of a drag that writes nothing.
-fn follow(turn: Turn<f64>, item: Item, state: &State, drag: &mut Option<Drag>, sent: &mut Vec<Msg>) -> Option<f64> {
-    let begun = || Some(Drag { item, before: item.keep(state), over: false });
-    let own = drag.as_ref().filter(|drag| drag.item == item);
-    let over = own.is_some_and(|drag| drag.over);
+/// The value to write to the row `item`, which shows `now`, after `turn`; `None` where there is nothing to write.
+pub(super) fn follow(turn: Turn<f64>, item: Item, now: Option<f64>, state: &State, drag: &mut Option<Drag>, sent: &mut Vec<Msg>) -> Option<f64> {
+    let begun = || Drag { item, before: item.keep(state), over: false, wrote: None };
     match turn {
-        Turn::Begin => *drag = begun(),
-        Turn::To(_) if over => {}
+        Turn::Begin => *drag = Some(begun()),
         Turn::To(v) => {
-            if own.is_none() {
-                *drag = begun();
+            if drag.as_ref().is_none_or(|drag| drag.item != item) {
+                *drag = Some(begun());
             }
-            return Some(v);
+            if let Some(drag) = drag.as_mut().filter(|drag| !drag.over)
+                && Some(v) != drag.wrote.or(now)
+            {
+                drag.wrote = Some(v);
+                return Some(v);
+            }
         }
         Turn::Done(v) => {
-            *drag = None;
-            return (!over).then_some(v);
+            let own = drag.take().filter(|drag| drag.item == item);
+            let (over, wrote) = own.map_or((false, None), |drag| (drag.over, drag.wrote));
+            return Some(v).filter(|v| !over && Some(*v) != wrote.or(now));
         }
-        Turn::Put(v) => return Some(v),
+        Turn::Put(v) => return Some(v).filter(|v| Some(*v) != now),
         Turn::Back => give_up(drag, sent),
     }
     None
@@ -210,13 +215,13 @@ pub fn row(ui: &mut Ui, item: Item, state: &State, w: &PrefsWords, drag: &mut Op
             let at = Rect::from_min_size(cells.control.min, vec2(cells.control.width().min(160.0), cells.control.height()));
             let field = Number::new(name, now).range(range).unit(unit).common(common).decimals(decimals(now));
             let turn = panel::salted(ui, id, |ui| field.show(ui, at));
-            picked = turn.and_then(|turn| follow(turn, item, state, drag, sent)).filter(|v| Some(*v) != now).map(number);
+            picked = turn.and_then(|turn| follow(turn, item, now, state, drag, sent)).map(number);
         }
         Kind::Slider => {
             let now = value.as_f64();
             let field = Number::new(name, now).range(0.0..=100.0).unit(w.percent.as_str()).decimals(decimals(now));
             let turn = panel::salted(ui, id, |ui| Slider::new(field).show_in(ui, cells.control));
-            picked = turn.and_then(|turn| follow(turn, item, state, drag, sent)).filter(|v| Some(*v) != now).map(number);
+            picked = turn.and_then(|turn| follow(turn, item, now, state, drag, sent)).map(number);
         }
         Kind::Path => {
             let text = value.as_str().unwrap_or_default();

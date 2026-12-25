@@ -110,13 +110,15 @@ impl Draw {
             self.stays = None;
             return false;
         }
-        let (look, words) = (Look::of(ui), Env::of(ui).words::<DrawWords>());
+        let words = Env::of(ui).words::<DrawWords>();
         let why = match &stays.by {
             Some(name) => words.held_by.fill(&[("name", name.as_str())]),
             None => words.placed.as_str().to_string(),
         };
         let area = Area::new(cx.slot.with("part stays")).order(Order::Foreground).fixed_pos(stays.at + vec2(gap::M, gap::M)).constrain_to(room);
         let shown = area.show(ui.ctx(), |ui| {
+            // A layer of its own has the window's look, also over paper that is kept light.
+            let look = Look::of(ui);
             let frame = Frame::new().fill(look.paper).stroke(look.control_edge(false)).corner_radius(look.radius_menu).inner_margin(Margin::same(8));
             frame
                 .show(ui, |ui| {

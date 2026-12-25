@@ -4,7 +4,8 @@
 //! content follow it too, unless Settings › Appearance › Always use Light Mode keeps them
 //! light under a dark window; then the view is shown in a light [`ThemeScope`] of the theme chosen for light, and the
 //! canvas takes the light colour set. The window chrome, panels and sidebars stay in the window's mode, and so does what
-//! opens over such a view as a layer of its own ([`in_window`]).
+//! opens over such a view as a layer of its own ([`in_window`]); the two value lists in the rows of Font View, in the
+//! window without places, take the view's.
 
 use std::sync::Arc;
 

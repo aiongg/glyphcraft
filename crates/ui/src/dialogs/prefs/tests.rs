@@ -15,6 +15,7 @@ use glyphcraft_engine::settings::{POWER_GUIDE_KINDS, SCREEN};
 use serde_json::{Value, json};
 
 use super::model::Model;
+use super::rows::follow;
 use super::table::{COLOR_ITEMS, Item, Page, State, color_chosen, reset_color, reset_page, same, write_color};
 use super::words::PrefsWords;
 use super::{Local, body, pick};
@@ -23,6 +24,7 @@ use crate::app::models::color::Rgba8;
 use crate::canvas::tokens::{HEIGHT_OPACITY, Tokens, color_id};
 use crate::dialogs::settings_rows::set;
 use crate::places::kit;
+use crate::places::kit::panel::Turn;
 use crate::places::testing::{element, key, press, rect, started, type_into, window, written};
 use crate::places::tokens::{DARK, LIGHT, Look, part};
 use crate::testing::TestApp;
@@ -325,8 +327,22 @@ fn a_narrow_window_picks_the_section_from_a_list() {
     assert_eq!(*sent.borrow(), [pick(Page::Editing)]);
 }
 
-/// Each colour as Edit draws it, light and dark: the theme's, for nodes the accent, until one chooses; then the chosen one,
-/// also where it is the one the code falls back to.
+/// A drag is compared with what it wrote last, not with what the window showed a pass earlier.
+#[test]
+fn a_drag_back_to_where_it_began_writes_that_value() {
+    let t = opened(Page::Editing);
+    let state = State::of(&t.app);
+    let (mut drag, mut sent) = (None, Vec::new());
+    let mut turn = |turn| follow(turn, Item::SlowDrag, Some(6.0), &state, &mut drag, &mut sent);
+    assert_eq!(turn(Turn::Begin), None);
+    assert_eq!(turn(Turn::To(6.0)), None, "nothing moved");
+    assert_eq!(turn(Turn::To(7.0)), Some(7.0));
+    // The window still shows 6: it has not heard of the 7.
+    assert_eq!(turn(Turn::Done(6.0)), Some(6.0));
+}
+
+/// Each colour as Edit draws it, light and dark: the theme's, for nodes the accent, until one chooses; then the chosen one.
+/// A chosen canvas colour is drawn also where it is the one the code falls back to.
 #[test]
 fn a_color_shows_as_edit_draws_it() {
     let rgba = |c: Color32| c.to_srgba_unmultiplied();
@@ -356,6 +372,8 @@ fn a_color_shows_as_edit_draws_it() {
         }
     }
     assert!(COLOR_ITEMS.iter().zip(table(&LIGHT)).all(|(item, row)| *item == row.0), "every colour is in the table");
+    post(&mut t, [set(&color_id("canvas", false), json!("#f4f4f4"))]);
+    assert_eq!(Model::of(&t.app).colors.get("canvas", false), crate::app::models::color::parse_hex("#f4f4f4"));
 }
 
 /// The height lines have an opacity of their own beside their colour: it shows, Reset is offered for it and takes it away,
