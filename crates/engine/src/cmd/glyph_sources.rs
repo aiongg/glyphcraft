@@ -9,10 +9,10 @@
 //! exports skip a marked layer. The origin master's layer always takes part.
 
 use glyphcraft_interp::instance::source_weights;
-use glyphcraft_interp::labels::special_label;
+use glyphcraft_interp::labels::{layer_title, special_label};
 use glyphcraft_interp::sources::{is_inactive, set_inactive};
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, Source};
-use glyphcraft_model::{Font, Layer};
+use glyphcraft_model::{Font, Glyph, Layer};
 use serde_json::{Map, Value, json};
 
 use super::common::in_range;
@@ -148,6 +148,20 @@ fn can_be_source(layer: &Layer) -> bool {
     layer.is_master_layer() || (special && outline)
 }
 
+/// What the source is called that takes part where `layer`, one that is left out, stands.
+fn already_there(font: &Font, glyph: &Glyph, sources: &GlyphSources, layer: &Layer) -> Option<String> {
+    let own = sources.inactive.iter().find(|s| s.layer_id == layer.id)?;
+    let of = |id: &str| glyph.layers.iter().find(|l| l.id == id);
+    sources
+        .main
+        .iter()
+        .chain(sources.alternates.iter().flat_map(|set| &set.sources))
+        .filter(|s| s.location == own.location)
+        .filter_map(|s| of(&s.layer_id))
+        .find(|there| there.info.attrs.axis_rules == layer.info.attrs.axis_rules)
+        .map(|there| layer_title(font, there))
+}
+
 fn set_source_active(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("glyph.setSourceActive", value)?;
     let glyph = p.str("glyph")?.to_string();
@@ -168,7 +182,8 @@ fn set_source_active(s: &mut Session, value: &Value) -> Result<Value> {
     if active != is_inactive(layer) {
         return Ok(reply(false));
     }
-    let readable_before = GlyphSources::of(font, &designspace, &glyph).is_ok();
+    let before = GlyphSources::of(font, &designspace, &glyph).ok();
+    let taken = before.as_ref().and_then(|before| already_there(font, g, before, layer));
     s.edit(if active { "Use Source in Interpolation" } else { "Leave Source Out of Interpolation" }, |font| {
         {
             let mut g = font.glyph_mut(&glyph)?;
@@ -179,7 +194,10 @@ fn set_source_active(s: &mut Session, value: &Value) -> Result<Value> {
             Ok(after) if !active && after.main.iter().any(|m| m.layer_id == id) => {
                 Err(p.bad("the origin master's layer always takes part in interpolation"))
             }
-            Err(reason) if readable_before => Err(p.bad(format!("refused: glyph `{glyph}` could no longer interpolate: {reason}"))),
+            Err(reason) if before.is_some() => Err(p.bad(match &taken {
+                Some(taken) => format!("{taken} of `{glyph}` stands at the same place and is used; leave that one out first"),
+                None => format!("refused: glyph `{glyph}` could no longer interpolate: {reason}"),
+            })),
             _ => Ok(()),
         }
     })?;
