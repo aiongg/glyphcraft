@@ -1,6 +1,9 @@
 //! How a row of Font Info goes along with a change of the font ([`crate::app::carry`]). It has no id: it is named by its key and
 //! its number among the rows of that key, and shows the values of all selected masters or exports.
 
+use std::any::TypeId;
+use std::collections::HashMap;
+
 use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_engine::fontinfo::Scope;
 use glyphcraft_engine::fontinfo::rows::{Row, RowKind, rows_of};
@@ -11,12 +14,57 @@ use crate::app::carry::{moves_rows, row_in};
 use crate::app::models::font_exports::shown_exports;
 use crate::app::models::font_masters::shown_masters;
 
-/// The selected rows, and the texts that were refused in a row.
+/// What each open dialog of Font Info writes to, by the type of the dialog.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WritesTo(HashMap<TypeId, Written>);
+
+#[derive(Clone, Debug, PartialEq)]
+struct Written {
+    doc: u64,
+    target: Target,
+    /// `None` for a dialog that adds rows.
+    row: Option<RowKey>,
+}
+
+impl Written {
+    /// Whether something of it is left after `change`.
+    fn carry(&mut self, change: &FontChange) -> bool {
+        if let Some(row) = &mut self.row {
+            let Some(now) = RowsAfter::of(change, &self.target).row(row) else { return false };
+            *row = now;
+        }
+        let scope = self.target.scope;
+        self.target.indices = self.target.indices.iter().filter_map(|at| place_after(change, scope, *at)).collect();
+        self.target.indices.sort_unstable();
+        !self.target.below_font() || !self.target.indices.is_empty()
+    }
+}
+
+/// The dialog `D` opens over the font in front, for the row `row` of a parameter in `target`, by its name and number, or to add
+/// rows there. The font can change until OK.
+pub(crate) fn opened<D: 'static>(app: &mut GlyphCraftApp, target: &Target, row: Option<(&str, usize)>) {
+    let Some(doc) = app.session.active().map(|doc| doc.id) else { return };
+    let row = row.map(|(name, index)| RowKey { param: true, key: name.into(), index });
+    app.view.font_info.writes_to.0.insert(TypeId::of::<D>(), Written { doc, target: target.clone(), row });
+}
+
+/// Where the dialog `D`, which was closed with OK, writes to now: the masters or styles that are left, and the number of the row, 0
+/// for one that adds rows. `None`, which the status line tells, when that is gone or can't be told.
+pub(crate) fn answered<D: 'static>(app: &mut GlyphCraftApp) -> Option<(Target, usize)> {
+    let to = app.view.font_info.writes_to.0.remove(&TypeId::of::<D>());
+    if to.is_none() {
+        app.status = "Nothing stored: what the dialog was open for was changed or removed meanwhile".into();
+    }
+    to.map(|to| (to.target, to.row.map_or(0, |row| row.index)))
+}
+
+/// The selected rows, the texts that were refused in a row, and what the open dialogs write to.
 pub(crate) fn carry(app: &mut GlyphCraftApp, change: &FontChange) {
     if !moves_rows(change) {
         return;
     }
     let view = &mut app.view.font_info;
+    view.writes_to.0.retain(|_, to| to.doc != change.document || to.carry(change));
     if let Some(ctx) = &app.window {
         let shown = [Scope::Master, Scope::Instance].map(|scope| shown_before(view, change, scope));
         crate::panels::font_info::param_value::carry_refused(ctx, change, shown);

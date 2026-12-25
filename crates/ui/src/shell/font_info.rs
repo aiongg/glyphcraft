@@ -263,6 +263,7 @@ pub struct FontInfoView {
     pub exports: super::font_info_tabs::ExportsView,
     pub masters: super::font_info_masters::MastersTabView,
     pub rows: RowsView,
+    pub(super) writes_to: super::font_info_rows::WritesTo,
 }
 
 /// The `font.info.openDialog` parameters that ask for `dialog`.

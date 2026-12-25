@@ -16,6 +16,7 @@ use crate::app::models::font_info::{RowModel, rows};
 use crate::app::{APP, GlyphCraftApp, Msg};
 use crate::panels::font_info::param_value;
 use crate::shell::font_info::{RowKey, RowsView, Target};
+use crate::shell::font_info_rows;
 use crate::shell::kerning_window::row_id;
 use crate::shell::picked::Picked;
 
@@ -326,6 +327,44 @@ fn a_pick_stays_with_its_thing_through_every_kind_of_change() {
         case.run(&thing.one_before_goes);
         case.run(&("file.revertToSaved", json!({})));
         case.is(Some(&it), "taken back to its file");
+    }
+}
+
+/// A dialog of Font Info writes into the row it was opened for, in the styles that are left, or nowhere.
+#[test]
+fn an_open_dialog_of_font_info_writes_where_it_was_opened_for() {
+    struct Over;
+    let filter_goes = |index: usize| {
+        let params = json!({"scope": "instance", "targets": ["Book"], "name": "Filter", "index": index});
+        ("font.customParameters.remove", params)
+    };
+    let style_goes = |name: &str| ("font.instance.remove", json!({"instances": [name]}));
+    // Book has three rows of this name, and the dialog is open for the second.
+    let row = Some(("Filter", 1));
+    let cases = [
+        ("nothing happens", vec![1], row, vec![], Some((vec![1], 1))),
+        ("a style before it goes", vec![1], row, vec![style_goes("Thin")], Some((vec![0], 1))),
+        ("the row before it goes", vec![1], row, vec![filter_goes(0)], Some((vec![1], 0))),
+        ("the same, undone", vec![1], row, vec![filter_goes(0), ("edit.undo", json!({}))], Some((vec![1], 1))),
+        ("the row goes", vec![1], row, vec![filter_goes(1)], None),
+        ("its style goes", vec![1], row, vec![style_goes("Book")], None),
+        ("one of two styles goes", vec![0, 2], None, vec![style_goes("Thin")], Some((vec![1], 0))),
+        ("both go", vec![0, 2], None, vec![style_goes("Thin"), style_goes("Black")], None),
+    ];
+    for (what, styles, row, changes, want) in cases {
+        let mut session = Session::new();
+        session.add_document(font(), None).unwrap();
+        let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
+        app.drain();
+        font_info_rows::opened::<Over>(&mut app, &Target { scope: Scope::Instance, indices: styles }, row);
+        for (id, params) in changes {
+            app.session.execute(id, &params).unwrap();
+            app.drain();
+        }
+        app.status.clear();
+        let to = font_info_rows::answered::<Over>(&mut app);
+        assert_eq!(to.map(|(target, index)| (target.indices, index)), want, "{what}");
+        assert_eq!(app.status.is_empty(), want.is_some(), "{what}: {}", app.status);
     }
 }
 

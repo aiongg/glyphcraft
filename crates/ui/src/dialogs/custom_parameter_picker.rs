@@ -27,6 +27,7 @@ use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
+use crate::shell::font_info_rows::{answered, opened};
 
 craft::ui::words! {
     /// The words of the Add Custom Parameter picker.
@@ -194,10 +195,10 @@ impl StackDialog for ParameterPicker {
 
 /// Opens the picker a row asked for, lists what its search finds, and posts what Add picked.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
-    if let Some(InfoDialog::ParameterPicker(target)) = &app.view.font_info.request {
-        let picker = ParameterPicker::new(target.clone());
+    if let Some(InfoDialog::ParameterPicker(target)) = app.view.font_info.request.clone() {
         app.view.font_info.request = None;
-        host.open(picker);
+        opened::<ParameterPicker>(app, &target, None);
+        host.open(ParameterPicker::new(target));
     }
     if let Some((project, instances)) = app.view.project.picker.take() {
         // Its answer names the project.
@@ -231,7 +232,7 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     }
     let Some(result) = host.take::<ParameterPicker>() else { return };
     let adding = app.view.project.adding.take();
-    if let DialogResult::Ok((target, project, names)) = result {
+    if let DialogResult::Ok((_, project, names)) = result {
         if let Some(project) = project {
             // The list can have changed while the picker was open.
             let rows = adding.filter(|(of, _)| *of == project).map(|(_, rows)| rows).unwrap_or_default();
@@ -241,6 +242,7 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             app.sent.extend(project_adds(project, &rows, &names));
             return;
         }
+        let Some((target, _)) = answered::<ParameterPicker>(app) else { return };
         for name in names {
             let mut p = target.params();
             p.insert("name".into(), json!(name));

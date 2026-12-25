@@ -17,7 +17,7 @@
 //! |---|---|
 //! | The colors of the panel Palettes | `places::edit::panels::palettes` |
 //! | The stem or number that gets another name in Properties | `places::properties` |
-//! | The rows of Font Info, and texts refused in them | `shell::font_info_rows` |
+//! | The rows of Font Info, texts refused in them, and where its open dialogs write to | `shell::font_info_rows` |
 //! | The selected TrueType instructions | `shell::tabs::picks` |
 //! | The row and the sheet of the editor of TrueType zones and stems | `dialogs::tt::zones` |
 //! | The instances ticked in Generate Instances | `dialogs::interp::fonts` |
