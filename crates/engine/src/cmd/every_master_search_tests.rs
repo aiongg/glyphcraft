@@ -244,10 +244,17 @@ fn paired(a: &Layer, b: &Layer, turned: bool) -> bool {
     a.shapes.len() == b.shapes.len() && a.shapes.iter().zip(&b.shapes).all(|(a, b)| same(a, b))
 }
 
-/// How far the nodes at the same places of two drawings are from each other, at most.
-fn distance(a: &Layer, b: &Layer) -> f64 {
+/// How far the nodes at the same places of two drawings are from each other, at most. With `drawn`, only those that a step has not
+/// made: a command may put a new one elsewhere on the same curve in each drawing.
+fn distance(a: &Layer, b: &Layer, drawn: bool) -> f64 {
     let pairs = (0..a.shapes.len()).filter_map(|at| Some((path_at(a, at)?, path_at(b, at)?)));
-    let far = pairs.map(|(a, b)| a.from_start().zip(b.from_start()).map(|(a, b)| a.point().distance(b.point())).fold(0.0, f64::max));
+    let far = pairs.map(|(a, b)| {
+        a.from_start()
+            .zip(b.from_start())
+            .filter(|(a, _)| !drawn || (a.on_curve() && a.info.name.is_some()))
+            .map(|(a, b)| a.point().distance(b.point()))
+            .fold(0.0, f64::max)
+    });
     far.fold(0.0, f64::max)
 }
 
@@ -377,7 +384,7 @@ fn rules_for_one(
         if !paired(now, other, false) {
             return Err(format!("twisted: {at:?} has other nodes at the same places than the layer in hand"));
         }
-        let (far, limit) = (distance(now, other), 2.0 * distance_of(was, other_was, each_way) + 120.0);
+        let (far, limit) = (distance(now, other, BY_DRAWING.contains(&id)), 2.0 * distance_of(was, other_was, each_way) + 120.0);
         // Where two sides that are nearly parallel meet, or an arc between them, is far away in one and near in the other.
         if far > limit && !["path.makeArc", "path.replaceWithCorner"].contains(&id) {
             let (own, other) = (json!(now.shapes), json!(other.shapes));
@@ -403,7 +410,7 @@ fn distance_of(a: &Layer, b: &Layer, turned: bool) -> f64 {
             }
         }
     }
-    distance(a, &b)
+    distance(a, &b, false)
 }
 
 /// A shape that is locked in one of the layers that take part is as it was in all of them, and no lock comes or goes.
