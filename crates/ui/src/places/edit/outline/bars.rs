@@ -5,8 +5,8 @@
 //! |---|---|
 //! | Select, Lasso | the bounding box, flips, making one shape of several |
 //! | Convert Node | what a click makes, and whether the handles stay |
-//! | the pens | the kind of curves, and drawing a stroke |
-//! | Pencil | smoothing, thickness |
+//! | the pens | the kind of curves, drawing a stroke, the thickness of the selected stroke or the next |
+//! | Pencil | smoothing of the line just drawn, thickness as with the pens |
 //! | Stroke Thickness | at the node or the whole stroke, and which edges |
 //! | Pixel | the grid of the font |
 //! | Rectangle, Ellipse | which of them, and the size a click makes |
@@ -145,14 +145,14 @@ pub fn show(ui: &mut Ui, button: &str, hints: Hints, canvas: &Canvas, cx: &mut P
     match button {
         "select" | "lasso" => select(ui, cx, words),
         "convert" => convert(ui, cx, words),
-        "pen" => pens(ui, cx, words),
+        "pen" => pens(ui, canvas, cx, words),
         "rapid" => {
             rapid(ui, cx, words);
-            pens(ui, cx, words);
+            pens(ui, canvas, cx, words);
         }
         "spiro" => {
             spiro(ui, cx, words);
-            pens(ui, cx, words);
+            pens(ui, canvas, cx, words);
         }
         "pencil" => pencil(ui, canvas, cx, words),
         "thickness" => thickness(ui, cx, words),
@@ -273,7 +273,7 @@ fn spiro(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     line(ui);
 }
 
-fn pens(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
+fn pens(ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let now = bar::options(cx);
     let quadratic = draws_quadratic(cx, &now);
     let kinds = [Segment::icon(false, Icon::Cubic, words.cubic.as_str()), Segment::icon(true, Icon::Quadratic, words.quadratic.as_str())];
@@ -284,8 +284,8 @@ fn pens(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     if icon(ui, IconButton::new(Icon::AsStroke, words.as_stroke.as_str()).on(now.as_stroke)) {
         set(cx, "asStroke", json!(!now.as_stroke));
     }
-    let field = Number::new(words.thickness.as_str(), Some(now.stroke)).icon(Icon::StrokeWidth).range(ToolOptions::STROKE);
-    option(ui, cx, "stroke", field.off(!now.as_stroke), now.stroke, FIELD);
+    let selected = Line::of(canvas, cx);
+    stroke_width(ui, cx, words, selected.as_ref(), *ToolOptions::STROKE.start(), !now.as_stroke, |options| &mut options.stroke);
 }
 
 /// The one path that is selected.
@@ -331,15 +331,17 @@ impl Line {
     }
 }
 
-/// Smoothing changes the line that was just drawn, from the positions of the hand; thickness is that of the selected line.
-/// Both hold for the next line too.
+/// Smoothing changes the line that was just drawn, from the positions of the hand, and holds for the next line too.
 fn pencil(ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let selected = Line::of(canvas, cx);
     // While a value is dragged, the font shows what the last one gave.
     let held = cx.slot.with("pencil smooths");
     let going = cx.changing() && ui.data(|d| d.get_temp::<bool>(held)).unwrap_or(false);
     let smoothed = selected.as_ref().and_then(|line| line.smoothing(cx));
-    let now = smoothed.unwrap_or(bar::options(cx).smoothing);
+    if let Some(smoothing) = smoothed {
+        cx.old_window().tools.options.smoothing = smoothing;
+    }
+    let now = bar::options(cx).smoothing;
     label(ui, words.smoothing.as_str());
     let field = Number::new(words.smoothing.as_str(), Some(now)).unit("%").decimals(0).range(0.0..=100.0);
     let track = bar::room(ui, LONG);
@@ -361,24 +363,45 @@ fn pencil(ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &ToolBarWor
         }
     }
     line(ui);
+    stroke_width(ui, cx, words, selected.as_ref(), 0.0, false, |options| &mut options.pencil_stroke);
+}
+
+/// The field for the thickness of a stroke, from `least` on: that of the selected path when it has one, and always `next`, the
+/// one for the next line. Without a stroke there it is `off` when the tool draws none.
+fn stroke_width(
+    ui: &mut Ui,
+    cx: &mut PlaceCx<'_>,
+    words: &ToolBarWords,
+    selected: Option<&Line>,
+    least: f64,
+    off: bool,
+    next: fn(&mut ToolOptions) -> &mut f64,
+) {
+    let name = words.thickness.as_str();
     let stroke = StrokeModel::clone(&cx.old_window().models.palette.stroke);
     // In a full-color layer the thickness stands with the color of the stroke.
-    let open = |line: &&Line| {
-        let colored = line.hand.layer().and_then(kinds::kind) == Some(ColorLayerKind::FullColor);
-        !colored && line.hand.path(line.shape).is_some_and(|path| !path.closed)
+    let selected = selected.filter(|line| line.hand.layer().and_then(kinds::kind) != Some(ColorLayerKind::FullColor));
+    let thick = stroke.width.filter(|_| stroke.stroked && selected.is_some());
+    // A value dragged to 0 takes the stroke away until it is dragged on.
+    let held = cx.slot.with("stroke of the selected path");
+    let going = cx.changing() && ui.data(|d| d.get_temp::<bool>(held)).unwrap_or(false);
+    let now = match thick {
+        Some(width) => {
+            *next(&mut cx.old_window().tools.options) = width;
+            width
+        }
+        None => *next(&mut cx.old_window().tools.options),
     };
-    let thick = selected.as_ref().filter(open);
-    let now = if thick.is_some() { stroke.width.unwrap_or(0.0) } else { bar::options(cx).pencil_stroke };
-    let field = Number::new(words.thickness.as_str(), Some(now)).icon(Icon::StrokeWidth).range(0.0..=*ToolOptions::STROKE.end());
-    if let Some(turn) = number(ui, field, FIELD) {
-        let id = cx.slot.with(("tool option", "pencilStroke"));
-        if let Some(value) = turned::value(ui, id, now, turn) {
-            cx.old_window().tools.options.pencil_stroke = value;
-        }
-        if let Some(line) = thick {
-            let width = |to: f64| if to > 0.0 { json!(to) } else { Value::Null };
-            follow(cx, words.thickness.as_str(), turn, |to| line.command("path.setStroke", json!({ "width": width(to) })));
-        }
+    let on = thick.is_some() || going;
+    let field = Number::new(name, Some(now)).icon(Icon::StrokeWidth).range(least..=*ToolOptions::STROKE.end()).off(off && !on);
+    let Some(turn) = number(ui, field, FIELD) else { return };
+    if let Some(value) = turned::value(ui, cx.slot.with(("tool option", "thickness")), now, turn) {
+        *next(&mut cx.old_window().tools.options) = value;
+    }
+    if let Some(line) = selected.filter(|_| on) {
+        ui.data_mut(|d| d.insert_temp(held, matches!(turn, Turn::Begin | Turn::To(_))));
+        let width = |to: f64| if to > 0.0 { json!(to) } else { Value::Null };
+        follow(cx, name, turn, |to| line.command("path.setStroke", json!({ "width": width(to) })));
     }
 }
 
