@@ -28,7 +28,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{FileStore, Font, SourceFormat};
 use glyphcraft_plist::openstep::{self, Dialect};
-use glyphcraft_plist::{Array, Dict, Layout, Str, Value};
+use glyphcraft_plist::{Array, Dict, Layout, Num, Str, Value};
 
 use crate::lenient::MAX_WARNINGS;
 use crate::{GlyphsError, Result, bad, read_root, take, unread, write_root};
@@ -144,6 +144,34 @@ fn text<'a>(files: &'a Files, path: &str) -> Result<&'a str> {
     std::str::from_utf8(bytes).map_err(|_| bad(path, "not UTF-8 text"))
 }
 
+/// Whether a layer of the glyph file `glyph` has its shapes where format version `version` has none:
+/// version 2 keeps them in `paths` and `components`, later ones in `shapes`.
+fn has_shapes_of_other_version(glyph: &Value, version: i64) -> bool {
+    let keys: &[&str] = if version < 3 { &["shapes"] } else { &["paths", "components"] };
+    let filled = |layer: &Dict| keys.iter().any(|key| matches!(layer.get(key), Some(Value::Array(a)) if !a.items.is_empty()));
+    let Some(Value::Array(layers)) = glyph.as_dict().and_then(|d| d.get("layers")) else { return false };
+    layers.items.iter().filter_map(Value::as_dict).any(filled)
+}
+
+/// Most glyphs [`other_version_line`] names.
+const MAX_NAMED: usize = 10;
+
+/// The warning for `glyphs`, those of [`has_shapes_of_other_version`].
+fn other_version_line(glyphs: &[String], version: i64) -> Option<String> {
+    let mut named: Vec<String> = glyphs.iter().take(MAX_NAMED).map(|n| format!("`{n}`")).collect();
+    let more = glyphs.len().saturating_sub(MAX_NAMED);
+    if more > 0 {
+        named.push(format!("and {more} more"));
+    }
+    (!glyphs.is_empty()).then(|| {
+        format!(
+            "the package says that it is of format version {version}, but these glyphs have shapes of another version, which are not shown: {}. \
+             A save that stopped halfway can leave a package like this",
+            named.join(", ")
+        )
+    })
+}
+
 /// Reads a package from its files.
 pub fn read_package(files: &Files) -> Result<Font> {
     read_package_reporting(files).map(|(font, _)| font)
@@ -157,6 +185,10 @@ pub fn read_package_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
     if root.get("glyphs").is_some() {
         return Err(bad(FONTINFO, "glyphs belong in the glyphs folder"));
     }
+    let version = match root.get(".formatVersion").and_then(Value::as_num) {
+        Some(Num::Int(version)) => version,
+        _ => 2,
+    };
     let mut warnings = Vec::new();
     let mut consumed: Vec<String> = Vec::new();
     // What is left of a side file once the keys the root holds are read out of it.
@@ -223,6 +255,7 @@ pub fn read_package_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
     // Each glyph file, by glyph name.
     let mut by_name: BTreeMap<String, (String, Value)> = BTreeMap::new();
     let mut stray: Vec<(String, String)> = Vec::new();
+    let mut of_other_version: Vec<String> = Vec::new();
     for path in files.keys().filter(|p| p.starts_with(GLYPHS_DIR) && p.ends_with(".glyph")) {
         let stem = path.get(GLYPHS_DIR.len()..path.len() - ".glyph".len()).unwrap_or_default();
         if stem.contains('/') {
@@ -232,6 +265,9 @@ pub fn read_package_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
         let name =
             doc.root.as_dict().and_then(|d| d.get("glyphname")).and_then(Value::as_str).ok_or_else(|| bad(path, "a glyph file has no glyphname"))?;
         let name = name.to_string();
+        if has_shapes_of_other_version(&doc.root, version) {
+            of_other_version.push(name.clone());
+        }
         stray.push((stem.to_string(), name.clone()));
         if by_name.insert(name.clone(), (stem.to_string(), doc.root)).is_some() {
             return Err(bad(path, format!("two glyph files hold `{name}`")));
@@ -255,6 +291,7 @@ pub fn read_package_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
         "glyphs".into(),
         Value::Array(Array { items: ordered.into_iter().map(|(_, v)| v).collect(), layout: Layout::Multiline, ..Default::default() }),
     ));
+    warnings.extend(other_version_line(&of_other_version, version));
     let (mut font, root_warnings) = read_root(root)?;
     warnings.extend(root_warnings);
     font.source.format = SourceFormat::GlyphsPackage;

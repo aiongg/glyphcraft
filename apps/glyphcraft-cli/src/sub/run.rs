@@ -275,7 +275,7 @@ impl Steps for Window {
     fn open(&mut self, path: &str) -> Outcome {
         io::detail(&format!("opening {path} in the window"));
         io::stage("file.open", || self.call("engine.execute", &json!({"command": "file.open", "params": io::open_params(path)})))
-            .map(|_| ())
+            .map(|opened| io::warn_of(path, &opened))
             .map_err(Failure::Input)
     }
     fn execute(&mut self, id: &str, params: &Value) -> Result<Value, Failure> {
