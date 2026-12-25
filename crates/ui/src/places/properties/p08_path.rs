@@ -12,6 +12,7 @@ use super::arrange::{self, ArrangeWords};
 use super::hand::{Hand, batch};
 use super::p05_smooth::curvature;
 use super::{Of, nodes, stroke};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Kind, Section, Segment, row, segments, switch, what};
@@ -21,13 +22,14 @@ craft::ui::words! {
     pub struct PathWords {
         path: "glyphcraftPathForm.path" = "Path";
         open_path: "glyphcraftPathForm.openPath" = "Open path";
-        /// `{count}` things of one kind that are selected.
-        nodes: "glyphcraftPathForm.nodes" = "{count} nodes";
-        one_node: "glyphcraftPathForm.oneNode" = "1 node";
-        handles: "glyphcraftPathForm.handles" = "{count} handles";
-        paths: "glyphcraftPathForm.paths" = "{count} paths";
+        /// How many nodes a path has.
+        nodes: count "glyphcraftPathForm.nodes" = "{n} node" | "{n} nodes";
+        /// `{n}` things of one kind that are selected.
+        chosen_nodes: count "glyphcraftPathForm.chosenNodes" = "{n} nodes" | "{n} nodes";
+        handles: count "glyphcraftPathForm.handles" = "{n} handles" | "{n} handles";
+        paths: count "glyphcraftPathForm.paths" = "{n} paths" | "{n} paths";
         /// Of several kinds, such as a path and a component.
-        objects: "glyphcraftPathForm.objects" = "{count} objects";
+        objects: count "glyphcraftPathForm.objects" = "{n} objects" | "{n} objects";
         closed: "glyphcraftPathForm.closed" = "Closed";
         subtract: "glyphcraftPathForm.subtract" = "Subtract from glyph";
         direction: "glyphcraftPathForm.direction" = "Direction";
@@ -38,17 +40,10 @@ craft::ui::words! {
 
 impl PathWords {
     /// How many nodes `path` has.
-    pub(super) fn count(&self, path: &Path) -> String {
-        match path.nodes.iter().filter(|node| node.on_curve()).count() {
-            1 => self.one_node.as_str().to_string(),
-            count => numbered(self.nodes.as_str(), count),
-        }
+    pub(super) fn count(&self, path: &Path, t: &Tongue) -> String {
+        let count = path.nodes.iter().filter(|node| node.on_curve()).count();
+        self.nodes.text(count as u64, &t.count(count))
     }
-}
-
-/// `words` with the number `count` in it.
-pub(super) fn numbered(words: &str, count: usize) -> String {
-    words.replace("{count}", &count.to_string())
 }
 
 /// The form shows. Until then the place shows what it did before.
@@ -63,7 +58,7 @@ impl Form {
         let Some(hand) = Hand::of(of.canvas.as_deref(), cx) else { return };
         let Some((shape, path)) = the_path(&hand) else { return };
         let words = Env::of(ui).words::<PathWords>();
-        what(ui, Kind::Icon(Icon::Path), words.path.as_str(), &words.count(path), Vec::new());
+        what(ui, Kind::Icon(Icon::Path), words.path.as_str(), &words.count(path, &cx.app.tongue), Vec::new());
         place(ui, &hand, cx);
         Section::new("path.path", words.path.as_str()).show(ui, cx, |ui, cx| {
             closed(ui, &hand, cx, (shape, path));

@@ -6,7 +6,7 @@
 //! color of the stroke.
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
 use glyphcraft_model::Shape;
@@ -102,7 +102,8 @@ pub(super) fn show(ui: &mut Ui, hand: &Hand, cx: &mut PlaceCx<'_>, shapes: &[usi
     if shapes.is_empty() || (colored && !stroke.stroked) {
         return;
     }
-    let lines = Lines { hand, shapes, label: words.change.as_str() };
+    let english = StrokeFormWords::english();
+    let lines = Lines { hand, shapes, label: english.change.as_str() };
     let icon = if stroke.stroked {
         HeadIcon::new("remove", Icon::Trash, words.remove.as_str()).off(colored)
     } else {

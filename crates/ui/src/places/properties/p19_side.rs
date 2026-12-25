@@ -4,7 +4,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_model::Font;
 use glyphcraft_spacing::glyph_metric;
@@ -35,7 +35,7 @@ craft::ui::words! {
         link: "glyphcraftSide.link" = "Linked sidebearing";
         no_link: "glyphcraftSide.noLink" = "No Link";
         /// The button at a side that no longer has the value its link gives.
-        set_to: "glyphcraftSide.setTo" = "Set to {value}";
+        set_to: template "glyphcraftSide.setTo" = "Set to {value}";
         linked: "glyphcraftSide.linked" = "Linked glyphs";
         in_grid: "glyphcraftSide.inGrid" = "Show in Grid";
         same_left: "glyphcraftSide.sameLeft" = "Same left side";
@@ -49,12 +49,12 @@ craft::ui::words! {
         link_step: "glyphcraftSide.linkStep" = "Link Sidebearing";
         unlink_step: "glyphcraftSide.unlinkStep" = "Unlink Sidebearing";
         /// Said when a change at a place between drawings goes to those.
-        changed_in: "glyphcraftSide.changedIn" = "Changed in {weights}";
+        changed_in: template "glyphcraftSide.changedIn" = "Changed in {weights}";
         /// What the window says when a value is not taken, or taken as a number.
         unknown: "glyphcraftSide.unknown" = "Glyph not found";
         loops: "glyphcraftSide.loops" = "Glyphs already linked";
         locked: "glyphcraftSide.locked" = "Sidebearing locked";
-        kept: "glyphcraftSide.kept" = "Kept as a number: {value}";
+        kept: template "glyphcraftSide.kept" = "Kept as a number: {value}";
     }
 }
 
@@ -125,7 +125,7 @@ impl Form {
         });
         if pressed.is_some() {
             let names: Vec<&str> = linked.iter().map(|name| &**name).collect();
-            cx.go("glyphs", json!({ "show": { "title": words.linked.as_str(), "names": names } }));
+            cx.go("glyphs", json!({ "show": { "title": SideWords::english().linked.as_str(), "names": names } }));
         }
         let title = if *side == Side::Left { words.same_left.as_str() } else { words.same_right.as_str() };
         let all = HeadIcon::new("link", Icon::Chain, words.link_all.as_str()).off(same.is_empty() || here.kind != Kind::Free);
@@ -138,7 +138,7 @@ impl Form {
             if sides.is_empty() {
                 cx.say(if some { words.loops.as_str() } else { words.locked.as_str() });
             } else {
-                cx.edit(links::follow(&here.base.font, &here.base.links, &sides, &root, words.link_step.as_str()));
+                cx.edit(links::follow(&here.base.font, &here.base.links, &sides, &root, SideWords::english().link_step.as_str()));
             }
         }
         let Some(canvas) = of.canvas.as_deref_mut() else { return };
@@ -217,7 +217,7 @@ impl Form {
             let rect = match off {
                 Some(to) => {
                     let ([first, second], slot) = pair(ui);
-                    let name = words.set_to.as_str().replace("{value}", &number(to.round()));
+                    let name = words.set_to.fill(&[("value", &number(to.round()))]);
                     done.agree = IconButton::new(Icon::Refresh, &name).show(ui, slot).clicked();
                     first.union(second)
                 }
@@ -236,17 +236,17 @@ impl Form {
         } else if let Some(text) = done.text {
             enter(&text, here, cx, words);
         } else if done.agree {
-            cx.edit(links::agree(&base.font, &base.links, &here.weight, name, *side, words.change.as_str()));
+            cx.edit(links::agree(&base.font, &base.links, &here.weight, name, *side, SideWords::english().change.as_str()));
         } else if let Some(to) = done.link {
             let me: Edge = (Arc::clone(name), *side);
             let command = match to.checked_sub(1).and_then(|at| others.get(at)) {
-                Some(to) => links::follow(&base.font, &base.links, &[(me, 0.0)], to, words.link_step.as_str()),
+                Some(to) => links::follow(&base.font, &base.links, &[(me, 0.0)], to, SideWords::english().link_step.as_str()),
                 None => {
                     let has = |name: &str, master: &str, side: Side| {
                         let glyph = base.font.glyph(name)?;
                         glyph_metric(&base.font, glyph, glyph.layer(master)?, links::field(side)).ok().flatten()
                     };
-                    links::release(&base.font, &[me], has, words.unlink_step.as_str())
+                    links::release(&base.font, &[me], has, SideWords::english().unlink_step.as_str())
                 }
             };
             cx.edit(command);
@@ -262,8 +262,8 @@ impl Form {
             tell_between(here, cx, words);
         }
         let Some((base, from)) = &self.from else { return };
-        follow(cx, words.change.as_str(), turn, |to| {
-            sides::shift(base, &here.kind, &here.weight, here.name, here.side, to - from, words.change.as_str())
+        follow(cx, SideWords::english().change.as_str(), turn, |to| {
+            sides::shift(base, &here.kind, &here.weight, here.name, here.side, to - from, SideWords::english().change.as_str())
         });
         if !matches!(turn, Turn::Begin | Turn::To(_)) {
             self.from = None;
@@ -297,7 +297,7 @@ impl Form {
 fn tell_between(here: &Here<'_>, cx: &mut PlaceCx<'_>, words: &SideWords) {
     let names = here.weight.between(&here.base.font).join(", ");
     if !names.is_empty() {
-        cx.say(words.changed_in.as_str().replace("{weights}", &names));
+        cx.say(words.changed_in.fill(&[("weights", &names)]));
     }
 }
 
@@ -310,7 +310,7 @@ fn enter(text: &str, here: &Here<'_>, cx: &mut PlaceCx<'_>, words: &SideWords) {
         Taken::Number { value, named } => (value - now, named.then_some(value)),
         Taken::More(more) => (more - links::offset(&base.font, weight, name, *side).unwrap_or(*now), None),
         Taken::Link(key) => {
-            cx.edit(links::hold(&base.font, &base.links, &[(Arc::clone(name), *side)], &key, words.link_step.as_str()));
+            cx.edit(links::hold(&base.font, &base.links, &[(Arc::clone(name), *side)], &key, SideWords::english().link_step.as_str()));
             return;
         }
         Taken::Loops => return cx.say(words.loops.as_str()),
@@ -320,10 +320,10 @@ fn enter(text: &str, here: &Here<'_>, cx: &mut PlaceCx<'_>, words: &SideWords) {
     // A number takes the place of a multiple, also one that is the same.
     if delta.abs() > 1e-6 || base.links.of(name, *side).is_some_and(|link| link.scaled) {
         tell_between(here, cx, words);
-        cx.edit(sides::shift(base, kind, weight, name, *side, delta, words.change.as_str()));
+        cx.edit(sides::shift(base, kind, weight, name, *side, delta, SideWords::english().change.as_str()));
     }
     if let Some(value) = kept {
-        cx.say(words.kept.as_str().replace("{value}", &number(value)));
+        cx.say(words.kept.fill(&[("value", &number(value))]));
     }
 }
 
