@@ -91,6 +91,7 @@ const TAKES: &[&str] = &[
     "transform.booleanSubtract",
     "transform.booleanUnion",
     "transform.distribute",
+    "transform.each",
     "transform.mirrorHorizontal",
     "transform.mirrorVertical",
     "transform.reverseScale",

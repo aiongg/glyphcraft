@@ -431,8 +431,7 @@ fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
     match tab {
         Tab::Transform => vec![
             row("again", words.again.as_str(), can.again),
-            // Nothing in the engine turns each thing about itself.
-            row("each", words.each.as_str(), false),
+            row("each", words.each.as_str(), can.turn),
             row("reset", words.reset_values.as_str(), true),
         ],
         Tab::Align => vec![
@@ -472,6 +471,10 @@ fn picked_row(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
                 let command = corners(cx, id).unwrap_or_else(|| CommandRef::with_params(id, with(&reach(&hand, cx, true), &Value::Object(told))));
                 cx.edit(command);
             }
+        }
+        "each" => {
+            let address = reach(&hand, cx, false);
+            cx.fire(CommandRef::with_params("transform.each", address));
         }
         "width" | "height" => cx.run("path.scaleToSameSize", hand.own(&json!({ "shapes": paths(&hand), "dimension": id }))),
         "quadratic" | "cubic" => {

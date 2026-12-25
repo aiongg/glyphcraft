@@ -562,3 +562,49 @@ fn transform_again_repeats_the_last_turn_on_other_paths() {
     let nodes = nodes(&mut s, "A");
     assert_eq!((nodes[0][2], nodes[1][0], nodes[1][2]), ((50.0, 50.0), (200.0, 50.0), (225.0, 175.0)));
 }
+
+/// Every object is scaled and turned about its own center; a ring keeps its hole, and an anchor beside the one shape
+/// that is drawn goes along with it once.
+#[test]
+fn transform_each_turns_and_scales_every_object_about_its_own_center() {
+    let mut s = two_rects();
+    let shapes = |extra: Value| {
+        let mut p = json!({"glyph": "A", "shapes": [0, 1]});
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        p
+    };
+    let (before, steps) = (fonts(&s), undo_steps(&s));
+    let idle = run(&mut s, "transform.each", shapes(json!({})));
+    assert!(idle["changed"] == 0 && idle["message"].is_string() && fonts(&s) == before && undo_steps(&s) == steps);
+    one_undo_step(&mut s, "transform.each", shapes(json!({"scaleX": 50, "scaleY": 100, "moveY": 10})));
+    let all = nodes(&mut s, "A");
+    assert_eq!((all[0][0], all[0][2]), ((25.0, 10.0), (75.0, 110.0)));
+    assert_eq!((all[1][0], all[1][2]), ((213.0, 60.0), (238.0, 310.0)), "212.5 and 237.5, rounded");
+
+    let mut s = two_rings();
+    let sizes = |s: &mut Session| -> Vec<(f64, f64)> {
+        let low = |list: &[f64]| list.iter().copied().fold(f64::INFINITY, f64::min);
+        let high = |list: &[f64]| list.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let across = |path: Vec<(f64, f64)>| path.into_iter().map(|(x, _)| x).collect::<Vec<_>>();
+        nodes(s, "A").into_iter().map(across).map(|x| (low(&x) + high(&x), high(&x) - low(&x))).collect()
+    };
+    let before = sizes(&mut s);
+    run(&mut s, "transform.each", json!({"glyph": "A", "scaleX": 200}));
+    let after = sizes(&mut s);
+    for (was, is) in before.iter().zip(&after) {
+        assert_eq!(is.1, 2.0 * was.1, "each path is twice as wide");
+    }
+    // A hole keeps its place in its ring: twice as far from the middle of the ring as before.
+    for (ring, hole) in [(0, 1), (2, 3)] {
+        assert_eq!(after[ring].0, before[ring].0, "the ring stays");
+        assert_eq!(after[hole].0 - after[ring].0, 2.0 * (before[hole].0 - before[ring].0));
+    }
+
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 100.0, 100.0)}));
+    run(&mut s, "anchor.add", json!({"glyph": "A", "name": "top", "x": 50, "y": 100}));
+    let anchor = |s: &Session| s.font().unwrap().glyph("A").unwrap().layers[0].anchor("top").map(|a| (a.x, a.y)).unwrap();
+    let from = anchor(&s);
+    run(&mut s, "transform.each", json!({"glyph": "A", "shapes": [0], "anchors": ["top"], "moveX": 30}));
+    assert_eq!(anchor(&s), (from.0 + 30.0, from.1));
+}

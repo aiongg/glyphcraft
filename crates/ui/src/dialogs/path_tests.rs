@@ -167,6 +167,13 @@ fn simplify_path_gives_its_commands_font() {
     same_as_command(app, "dialog.simplifyPath", json!({"smoothing": 80}), "path.simplify", json!({"glyph": "A", "smoothing": 80}));
 }
 
+#[test]
+fn transform_each_gives_its_commands_font() {
+    let given = json!({"scaleX": 50, "scaleY": 80, "rotate": 90, "moveX": 5});
+    let params = json!({"glyph": "A", "scaleX": 50, "scaleY": 80, "rotate": 90, "moveX": 5});
+    same_as_command(|| drawn("A", &[SQUARE]), "dialog.transformEach", given, "transform.each", params);
+}
+
 fn dotted() -> GlyphCraftApp {
     let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     let square = |x: i32, y: i32| -> Vec<Value> {

@@ -3746,6 +3746,18 @@ status = "inferred"
 origin = "fontforge"
 
 [[panel]]
+id = "dialog.transformEach"
+label = "Transform Each"
+location = "dialog"
+controls = ["Horizontal and vertical scale fields", "Angle field", "X and Y move fields"]
+area = "drawing"
+milestone = "M3"
+summary = "Options dialog of Transform Each, previewed live, opened from the menu of the panel Transform. It opens on a change of nothing. Our own."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[panel]]
 id = "dialog.simplifyPath"
 label = "Simplify Path"
 location = "dialog"

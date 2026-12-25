@@ -194,6 +194,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("path.addInflections", "inflection points"),
     ("path.roundCoordinates", "snap to grid, whole numbers, integer coordinates"),
     ("transform.show", "transformations, rotate, scale, mirror, flip, slant, skew, move, free transform"),
+    ("transform.each", "scale each, rotate each, individual centers"),
     ("path.alignSelection", "align nodes, align left, distribute, line up"),
     ("autometer.setStemWidth", "change stem, set thickness, stem thickness"),
     ("path.spacePoints", "distribute, even spacing"),

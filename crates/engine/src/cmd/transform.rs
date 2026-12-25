@@ -41,6 +41,8 @@ use super::*;
 use crate::EngineError;
 use crate::params::{GuideScope, Params, ResolvedTargets, TargetKind, Targets, kind};
 
+mod each;
+
 /// A node as (shape index, node index).
 type NodeRef = (usize, usize);
 
@@ -180,6 +182,7 @@ pub fn specs() -> Vec<CommandSpec> {
         )
         .targets(TRANSFORM_TARGETS)
         .when("editView"),
+        each::spec(),
         cmd!(
             "transform.alignLeft",
             "Align Left",

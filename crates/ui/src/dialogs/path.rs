@@ -9,6 +9,7 @@
 //! - Transform Metrics (`dialog.transformMetrics`, Glyph › Transform Metrics): one advance width, or new sidebearings,
 //!   for the selected glyph layers. The Width checkbox chooses the mode: on sends `width` and `onBothSides`; off sends
 //!   `lsb` and `rsb` for the sides whose checkboxes are on, and `relative`. It opens on a change of nothing.
+//! - `dialog.transformEach`: Transform Each, scale, angle and move of every selected thing about its own center.
 //! - `dialog.simplifyPath`: Simplify Path, a slider ([`super::simplify`]).
 //! - The stem filters: Adjust Stems, Change Weight, Condense / Extend and Change x-Height, each previewed as its
 //!   `filter.*` command runs it. Adjust Stems shows one rule per direction; the command takes more rules over the
@@ -60,6 +61,7 @@ pub const SPECS: &[DialogSpec] = &[
         Fields::Shaped(Shaped { fields: condense_fields, given: condense_given, params: condense_params, link: no_link }),
     ),
     DialogSpec::new("dialog.filterChangeXHeight", "Change x-Height", "filter.changeXHeight", Fields::Fixed(x_height_fields)),
+    DialogSpec::new("dialog.transformEach", "Transform Each", "transform.each", Fields::Fixed(each_fields)),
     DialogSpec::new("dialog.simplifyPath", "Simplify Path", "path.simplify", Fields::Fixed(super::simplify::fields)),
     // Edit › Find › Replace Outline….
     DialogSpec::new("dialog.findOutline", "Replace Outline", REPLACE_COMMAND, Fields::Fixed(replace_fields))
@@ -76,6 +78,18 @@ pub const SPECS: &[DialogSpec] = &[
 ];
 
 fn no_link(_: &mut Map<String, Value>, _: &str) {}
+
+/// How each selected thing is scaled and turned about its own center, and moved. It opens on a change of nothing.
+fn each_fields(_: &glyphcraft_engine::Session) -> Vec<Field> {
+    let move_by = |key, label, doc| Field::number(key, label, -MAX_COORDINATE, MAX_COORDINATE, 0.0, doc).in_group("Move");
+    vec![
+        Field::number("scaleX", "Horizontal", -1_000.0, 1_000.0, 100.0, "Scale across in percent; below 0 it flips").in_group("Scale"),
+        Field::number("scaleY", "Vertical", -1_000.0, 1_000.0, 100.0, "Scale up and down in percent; below 0 it flips").in_group("Scale"),
+        Field::number("rotate", "Angle", -360.0, 360.0, 0.0, "Turn in degrees, counter-clockwise"),
+        move_by("moveX", "X", "Move to the right in font units"),
+        move_by("moveY", "Y", "Move up in font units"),
+    ]
+}
 
 // ── Transformations ─────────────────────────────────────────────────────────────────────────────────────────────────
 
