@@ -74,7 +74,8 @@ pub enum Kind {
     },
     /// A string of at most [`MAX_TEXT_BYTES`].
     Text,
-    /// A name in one line: at most [`MAX_NAME_CHARS`] characters, none of them a control character. It can be empty.
+    /// A name in one line: at most [`MAX_NAME_CHARS`] characters, none of them a control character or one that turns the
+    /// direction of the text. It can be empty ([`name_shows`]).
     Name,
     /// A colour as `#rrggbb` or `#rrggbbaa` (hexadecimal, alpha last).
     Color,
@@ -824,7 +825,24 @@ fn is_color(s: &str) -> bool {
 
 /// Whether `s` can be a [`Kind::Name`].
 fn is_name(s: &str) -> bool {
-    s.chars().count() <= MAX_NAME_CHARS && !s.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    s.chars().count() <= MAX_NAME_CHARS && !s.chars().any(steers)
+}
+
+/// Whether `c` breaks a line or turns the direction of the text around it, besides the control characters.
+fn steers(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Whether a [`Kind::Name`] has something one can see. One of spaces and invisible characters alone counts as empty.
+pub fn name_shows(name: &str) -> bool {
+    let unseen = |c: char| {
+        matches!(
+            c,
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}'
+        ) || matches!(c, '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}')
+            || matches!(c, '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+    };
+    name.chars().any(|c| !c.is_whitespace() && !steers(c) && !unseen(c))
 }
 
 /// Checks a value against a live setting's kind.
@@ -1237,12 +1255,21 @@ mod tests {
         let longest = "ß".repeat(MAX_NAME_CHARS);
         s.set(orange, json!(longest)).unwrap();
         s.set(red, json!(longest)).unwrap();
-        for bad in [json!("x".repeat(MAX_NAME_CHARS + 1)), json!("To\ncheck"), json!("a\u{0}"), json!("a\u{2028}b"), json!(4)] {
+        for bad in [
+            json!("x".repeat(MAX_NAME_CHARS + 1)),
+            json!("To\ncheck"),
+            json!("a\u{0}"),
+            json!("a\u{2028}b"),
+            json!("a\u{202e}b"),
+            json!("\u{2066}a"),
+            json!(4),
+        ] {
             assert!(matches!(s.set(orange, bad.clone()), Err(SettingsError::BadValue { .. })), "{bad}");
         }
         assert_eq!(s.get(orange).unwrap(), json!(longest));
         s.set(orange, Value::Null).unwrap();
         assert_eq!(s.get(orange).unwrap(), json!(""));
+        assert_eq!(["", " ", "\u{200b}\u{200e}", "\u{feff}", "a", "\u{200e}\u{5d0}"].map(name_shows), [false, false, false, false, true, true]);
     }
 
     #[test]
