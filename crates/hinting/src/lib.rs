@@ -39,7 +39,6 @@
 //! Limits are named in [`error`]; every function returns [`HintingError`] instead of panicking.
 #![forbid(unsafe_code)]
 
-mod certain;
 pub mod choices;
 pub mod control;
 pub mod error;
@@ -53,6 +52,8 @@ pub mod replay;
 pub mod settings;
 pub mod shape_refs;
 pub mod stem_choice;
+#[cfg(test)]
+mod super_smooth_tests;
 pub mod tt;
 pub mod tt_auto;
 pub mod tt_font;
@@ -63,7 +64,6 @@ mod tt_testfont;
 pub mod tt_text;
 pub mod validate;
 
-pub use certain::certain_nodes;
 pub use error::{
     HintingError, MAX_CONTROL_LINES, MAX_CONTROL_TEXT, MAX_CVT_ENTRIES, MAX_DELTA_COLUMNS, MAX_DELTA_PPM, MAX_INSTRUCTOR_PPM, MAX_LAYER_HINTS,
     MAX_PS_BLUE_PAIRS, MAX_PS_OTHER_BLUE_PAIRS, MAX_PS_STEMS_WRITTEN, MAX_SOURCE_STEMS, MAX_SOURCE_ZONES, MAX_TT_STEMS, MAX_TT_ZONES,
@@ -74,8 +74,8 @@ pub use noderef::{Edge, NodeOrder, NodeRef, TtPoint};
 pub use point_map::{PointMap, VecPointMap};
 pub use ps::{PsHint, PsHintKind, ps_hints, set_ps_hints};
 pub use remap::{
-    InFile, RemapMode, RemapReport, Renumbered, ShapeNode, Upkeep, changed_from, follow_layers, follow_masters, follows_nodes, listed_like,
-    remap_after_edit, remap_layer,
+    InFile, RemapMode, RemapReport, Renumbered, Upkeep, changed_from, follow_layers, follow_masters, follows_nodes, listed_like, remap_after_edit,
+    remap_layer,
 };
 pub use remap_guides::metric_place;
 pub use replay::{TouchedState, unmet_needs};
