@@ -409,9 +409,9 @@ fn load_source(s: &Session, p: &Params) -> Result<Source> {
             }
             parse_text(p, "text", t)
         }
-        (None, None, Some(_)) => {
+        (None, None, Some(named)) => {
             let active = s.doc()?.id;
-            let doc = super::shared::named_or_active(s, p, "sourceDocument")?;
+            let doc = s.documents().get(super::shared::document_index(s, p, "sourceDocument", named)?).ok_or(EngineError::NoDocument)?;
             if doc.id == active {
                 return Err(p.bad("`sourceDocument` is the document the metrics go into; pick another open document"));
             }

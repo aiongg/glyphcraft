@@ -151,7 +151,8 @@ take it by its reference: the text `document:` and the `id` that `document.inspe
 reference keeps meaning that font whatever is opened, closed or renamed, and is refused once the font was closed. A
 title or the path the font was opened from is taken as well, and is refused with the candidates when two open fonts have
 it; so is, where the command's params say `index`, the font's position in `document.inspect`, which moves when a font
-before it is closed. Ids count from 1 in every session, so a recorded macro and the log hold the path or title instead.
+before it is closed. Ids count from 1 in every session, so a macro and the log hold the path or title instead; a font
+never saved is `Untitled` there, which in another session is whatever font has that title.
 
 ### Live previews without a window
 

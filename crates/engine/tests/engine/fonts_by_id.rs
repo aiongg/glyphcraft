@@ -205,7 +205,9 @@ impl Outcome {
 fn drop_positions(reply: &mut Value) {
     match reply {
         Value::Object(map) => {
-            map.retain(|key, v| key != "document" || !v.is_number());
+            // The review of a file gives its document's place beside its title.
+            let of_document = map.contains_key("title") && map.contains_key("path");
+            map.retain(|key, v| !v.is_number() || !(key == "document" || (key == "index" && of_document)));
             map.values_mut().for_each(drop_positions);
         }
         Value::Array(items) => items.iter_mut().for_each(drop_positions),
@@ -469,4 +471,57 @@ fn a_recorded_macro_finds_its_font_in_another_session() {
     assert_eq!(doc_ref::of(next.documents()[2].id), world.refs[SECOND], "the id belongs to the other font of that title");
     run(&mut next, "script.run", json!({ "macro": recorded }));
     assert!(*next.font().unwrap() == own, "the background is the one of the font it was recorded with");
+}
+
+/// A dialog takes a value however it names the font, as its command does, and holds the reference.
+#[test]
+fn a_dialog_takes_a_path_and_a_title_while_it_is_open() {
+    let world = World::new("set");
+    let mut s = world.open(as_it_is);
+    let open = json!({"dialog": "dialog.exportFontsAs", "params": {"fonts": ["Own"], "profiles": ["OpenType TT"], "destination": world.out()}});
+    let session = run(&mut s, "dialog.open", open)["session"].clone();
+    for (given, held) in [(json!("Decoy"), DECOY), (json!(world.path(SECOND)), SECOND), (json!(world.refs[OWN]), OWN)] {
+        let shown = run(&mut s, "dialog.set", json!({"session": session, "key": "fonts", "value": [given]}));
+        assert_eq!((&shown["errors"], &shown["values"]["fonts"]), (&json!([]), &json!([world.refs[held]])), "{given}: {shown}");
+    }
+    let shown = run(&mut s, "dialog.set", json!({"session": session, "key": "fonts", "value": ["Brand"]}));
+    assert!(shown["errors"].to_string().contains(&world.refs[FIRST]), "two fonts have the title: {shown}");
+    assert_eq!(shown["values"]["fonts"], json!([world.refs[OWN]]), "{shown}");
+}
+
+/// A lone name is a list of one. A number in `document`, which other commands read as an id, is no position.
+#[test]
+fn a_lone_name_is_a_list_and_a_number_no_document() {
+    let world = World::new("lone");
+    for (id, key, more) in [
+        ("file.exportAll", "documents", json!({"timestamp": 0})),
+        ("file.exportWithProfiles", "fonts", json!({"profiles": ["OpenType TT"], "timestamp": 0})),
+    ] {
+        let written = |given: Value| {
+            let mut p = more.clone();
+            (p["destination"], p[key]) = (json!(world.out()), given);
+            run(&mut world.open(as_it_is), id, p);
+            world.written()
+        };
+        let one = written(json!("Decoy"));
+        assert!(!one.is_empty(), "{id}");
+        assert!(one == written(json!(["Decoy"])), "{id}");
+    }
+    let mut s = world.open(exported);
+    for id in ["file.exportCheck", "file.exportSettings"] {
+        assert!(s.execute(id, &json!({"document": 2})).is_err(), "{id}");
+    }
+}
+
+/// An action set is kept in a file, so its steps name the font, not its id in this session.
+#[test]
+fn a_saved_action_set_names_its_font() {
+    let world = World::new("set-file");
+    let mut s = world.open(as_it_is);
+    std::fs::create_dir_all(world.out()).unwrap();
+    let path = FsPath::new(&world.out()).join("behind.fcmacro").display().to_string();
+    let step = json!({"command": "path.assignBackground", "params": {"font": world.refs[SECOND], "glyphs": ["A"]}});
+    run(&mut s, "script.saveActionSet", json!({"name": "behind", "path": path, "steps": [step]}));
+    let kept = std::fs::read_to_string(&path).unwrap();
+    assert!(!kept.contains("document:") && kept.contains(&json!(world.path(SECOND)).to_string()), "{kept}");
 }

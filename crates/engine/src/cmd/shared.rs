@@ -384,11 +384,20 @@ pub(crate) fn open_document<'a>(s: &'a Session, p: &Params, what: &str, text: &s
     Ok(id.and_then(|id| s.documents().iter().find(|d| d.id == id)))
 }
 
-/// The document a query reads: the open one the parameter `what` names, else the active one.
+/// The fonts the list `key` names; one that stands alone is a list of one.
+pub(crate) fn font_list<'a>(p: &Params<'a>, key: &str) -> Result<Option<&'a [serde_json::Value]>> {
+    match p.get(key) {
+        Some(one @ serde_json::Value::String(_)) => Ok(Some(std::slice::from_ref(one))),
+        _ => Ok(p.opt_array(key)?.map(Vec::as_slice)),
+    }
+}
+
+/// The document a query reads: the open one the parameter `what` names, else the active one. A number is refused: in
+/// `document` other commands read it as an id, elsewhere it is a position.
 pub(crate) fn named_or_active<'a>(s: &'a Session, p: &Params, what: &str) -> Result<&'a crate::DocState> {
-    match p.get(what) {
+    match p.opt_str(what)? {
         None => s.doc(),
-        Some(v) => s.documents().get(document_index(s, p, what, v)?).ok_or(crate::EngineError::NoDocument),
+        Some(text) => s.documents().get(document_index(s, p, what, &text.into())?).ok_or(crate::EngineError::NoDocument),
     }
 }
 
