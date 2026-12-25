@@ -1280,6 +1280,12 @@ fn choice_steps(app: &mut GlyphCraftApp, menu: &CanvasMenu, id: &str, value: &st
                 Msg::Run(command) => every_master::keep(command, master.as_deref()),
                 // The picker keeps its pick to the layer when it is told so as it opens.
                 Msg::Shell(command) if command.id == crate::dialogs::glyph_picker::COMMAND => every_master::keep(command, master.as_deref()),
+                // So does the dialog.
+                Msg::Shell(command) if command.id == crate::dialogs::form::OPEN => {
+                    if let Some(params) = command.params.as_object_mut() {
+                        params.insert("only".into(), json!(true));
+                    }
+                }
                 _ => {}
             }
         }

@@ -35,7 +35,7 @@ use super::common::{Outcome, each_layer, grid, in_range, scope};
 use super::contour_order;
 use super::corner_helpers::handles_of;
 use super::corner_made::{self, CornerKind};
-use super::node::{Plan, group, segments_of_handles, undo_label, with_matched};
+use super::node::{Plan, group, is_together, segments_of_handles, undo_label, with_matched};
 use super::*;
 use crate::EngineError;
 use crate::interp_cache::InterpCache;
@@ -675,7 +675,7 @@ fn each_glyph(
     font: &mut Font,
     glyphs: &[String],
     single: bool,
-    which: fn(&Layer) -> bool,
+    which: impl Fn(&Layer) -> bool,
     mut f: impl FnMut(&str, Vec<&mut Layer>, &mut Outcome) -> Result<bool>,
 ) -> Result<Outcome> {
     let mut out = Outcome::default();
@@ -717,6 +717,34 @@ fn run_all_masters(
             }
             Ok(changed)
         })
+    })?;
+    Ok(out.to_json())
+}
+
+/// Runs `f` once per glyph on the layers `layers` lists, the first of them the one in hand: what is worked out for all of
+/// them at once keeps them alike (`matchLayers: "together"`, sent by [`super::every_master`]). `f` returns whether it changed
+/// the glyph and may add skips.
+fn run_together(s: &mut Session, p: &Params, label: &str, f: impl Fn(&str, &mut [&mut Layer], &mut Outcome) -> Op<bool>) -> Result<Value> {
+    let scope = scope(p, s.font()?)?;
+    let place = |l: &Layer| scope.layers.iter().position(|id| *id == l.id);
+    let out = s.edit(label, |font| {
+        each_glyph(
+            font,
+            &scope.glyphs,
+            scope.single,
+            |l| place(l).is_some(),
+            |name, mut layers, out| {
+                layers.sort_by_key(|l| place(l));
+                match f(name, &mut layers, out) {
+                    Err(why) if scope.single => Err(p.bad(why)),
+                    Err(why) => {
+                        out.skip(name, None, why);
+                        Ok(false)
+                    }
+                    Ok(changed) => Ok(changed),
+                }
+            },
+        )
     })?;
     Ok(out.to_json())
 }
@@ -900,9 +928,17 @@ fn bounds_of(path: &BezPath) -> Option<Rect> {
     (!path.elements().is_empty()).then(|| path.bounding_box())
 }
 
-fn correct_direction_in(layer: &mut Layer, side: LayerSide, outlines: &Outlines) -> Op<Option<Picked>> {
-    let master = layer.master.clone();
-    let shapes = layer.parts_mut(side).shapes;
+/// A path or component in its new place among the shapes.
+struct Put {
+    /// The shape it was.
+    from: usize,
+    /// Of a path: its nodes in their new order, each by the index it had and its kind now. One without an index is the
+    /// start a path of off-curve nodes only gets, between its last node and its first.
+    nodes: Vec<(Option<usize>, NodeKind)>,
+}
+
+/// Where Correct Path Direction puts the paths and components of `shapes`, drawn in `master`; `None` without a path.
+fn corrected(shapes: &[Shape], master: &str, outlines: &Outlines) -> Op<Option<Vec<Put>>> {
     let mut input = Input::new(shapes, |_| true);
     if input.contours.is_empty() {
         return Ok(None);
@@ -910,19 +946,51 @@ fn correct_direction_in(layer: &mut Layer, side: LayerSide, outlines: &Outlines)
     let contours = std::mem::take(&mut input.contours);
     let directed =
         run_with_time_limit(TIME_LIMIT, move || po::correct_direction(&contours)).map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
-    let done = Done { contours: directed.order.into_iter().map(Some).zip(directed.contours).collect(), selection: Vec::new() };
-    let paths = to_paths(&input, &done)?;
     // Paths and components sorted together, as the paths among themselves are sorted.
-    let mut items: Vec<((f64, f64), Shape)> =
-        paths.into_iter().map(|(_, path)| (po::shape_order(path.to_bez().ok().as_ref().and_then(bounds_of)), Shape::Path(path))).collect();
-    for shape in shapes.iter() {
+    let mut items: Vec<((f64, f64), Put)> = Vec::with_capacity(shapes.len());
+    for (source, contour) in directed.order.into_iter().zip(directed.contours) {
+        let (Some(path), Some(&from)) = (input.paths.get(source), input.slots.get(source)) else { continue };
+        let was = |n: &po::Node| n.tag.and_then(|t| input.origin.get(t)).map(|&(_, k)| k);
+        let nodes = contour.nodes.iter().map(|n| (was(n), model_kind(n.kind))).collect();
+        items.push((po::shape_order(bounds_of(&path.to_bez()?)), Put { from, nodes }));
+    }
+    for (from, shape) in shapes.iter().enumerate() {
         if let Shape::Component(c) = shape {
-            let b = serde_json::to_string(c).ok().and_then(|json| outlines.get(&(json, master.clone()))).and_then(bounds_of);
-            items.push((po::shape_order(b), shape.clone()));
+            let b = serde_json::to_string(c).ok().and_then(|json| outlines.get(&(json, master.to_string()))).and_then(bounds_of);
+            items.push((po::shape_order(b), Put { from, nodes: Vec::new() }));
         }
     }
     items.sort_by(|a, b| a.0.0.total_cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)));
-    let mut items = items.into_iter().map(|(_, shape)| shape);
+    Ok(Some(items.into_iter().map(|(_, put)| put).collect()))
+}
+
+/// Puts `shapes`, built like `edited` (the shapes `order` was worked out for), in that order; the other shapes keep their
+/// places. Fails, and changes nothing, when they are built differently.
+fn put_in_order(shapes: &mut Vec<Shape>, order: &[Put], edited: &[Shape]) -> Op<()> {
+    let moved = |put: &Put| match (shapes.get(put.from)?, edited.get(put.from)?) {
+        (Shape::Path(path), Shape::Path(like)) => {
+            let mut path = path.clone();
+            path.list_like(like);
+            let start = |kind: NodeKind| {
+                let at = path.nodes.last()?.point().midpoint(path.nodes.first()?.point());
+                Some(Node::new(at.x, at.y, kind))
+            };
+            let node = |&(was, kind): &(Option<usize>, NodeKind)| match was {
+                Some(was) => path.nodes.get(was).cloned().map(|mut node| {
+                    node.kind = kind;
+                    node
+                }),
+                None => start(kind),
+            };
+            let nodes = put.nodes.iter().map(node).collect::<Option<Vec<Node>>>()?;
+            path.nodes = nodes;
+            Some(Shape::Path(path))
+        }
+        (own @ Shape::Component(_), Shape::Component(_)) => Some(own.clone()),
+        _ => None,
+    };
+    let items = order.iter().map(moved).collect::<Option<Vec<Shape>>>().filter(|_| shapes.len() == edited.len());
+    let mut items = items.ok_or("its shapes or node types differ from the edited layer's")?.into_iter();
     let mut out = Vec::with_capacity(shapes.len());
     for shape in std::mem::take(shapes) {
         if matches!(shape, Shape::Path(_) | Shape::Component(_)) {
@@ -933,13 +1001,41 @@ fn correct_direction_in(layer: &mut Layer, side: LayerSide, outlines: &Outlines)
     }
     out.extend(items);
     *shapes = out;
+    Ok(())
+}
+
+fn correct_direction_in(layer: &mut Layer, side: LayerSide, outlines: &Outlines) -> Op<Option<Picked>> {
+    let master = layer.master.clone();
+    let shapes = layer.parts_mut(side).shapes;
+    let edited = shapes.clone();
+    let Some(order) = corrected(&edited, &master, outlines)? else { return Ok(None) };
+    put_in_order(shapes, &order, &edited)?;
     Ok(Some(Picked::default()))
+}
+
+/// Correct Path Direction on `layers`, all of which are built the same way: worked out on the first, and the same order,
+/// directions and start nodes on the others.
+fn correct_together(glyph: &str, layers: &mut [&mut Layer], outlines: &Outlines, out: &mut Outcome) -> Op<bool> {
+    let Some((first, others)) = layers.split_first_mut() else { return Ok(false) };
+    let edited = first.shapes.clone();
+    let Some(order) = corrected(&edited, &first.master, outlines)? else { return Ok(false) };
+    put_in_order(&mut first.shapes, &order, &edited)?;
+    for other in others {
+        if let Err(why) = put_in_order(&mut other.shapes, &order, &edited) {
+            out.skip(glyph, Some(other.id.as_str()), why);
+        }
+    }
+    Ok(true)
 }
 
 fn correct_path_direction(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.correctPathDirection", v)?;
+    const LABEL: &str = "Correct Path Direction";
     let outlines = component_outlines(s.font()?, &named_glyphs(&p, s.font()?));
-    run_layers(s, &p, "Correct Path Direction", &[], |layer, side, _| correct_direction_in(layer, side, &outlines))
+    if is_together(&p) {
+        return run_together(s, &p, LABEL, |glyph, layers, out| correct_together(glyph, layers, &outlines, out));
+    }
+    run_layers(s, &p, LABEL, &[], |layer, side, _| correct_direction_in(layer, side, &outlines))
 }
 
 fn correct_path_direction_for_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
@@ -1677,6 +1773,12 @@ fn convert(s: &mut Session, v: &Value, id: &'static str, label: &str, quadratic:
             })
         })?
         .to_json()
+    } else if is_together(&p) {
+        run_together(s, &p, label, |_, layers, _| {
+            let n = convert_layers(layers, quadratic, tolerance, step, mixed);
+            count.set(count.get().saturating_add(n));
+            Ok(n > 0)
+        })?
     } else {
         run_layers(s, &p, label, &[], |layer, side, _| {
             let n = convert_shapes(layer.parts_mut(side).shapes, quadratic, tolerance, step, mixed);
