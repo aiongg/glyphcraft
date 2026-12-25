@@ -511,6 +511,7 @@ mod tests {
     fn an_edge_without_ink_casts_no_shadow() {
         let line = contours("M0,0 L0,300 Z");
         assert_eq!(verdict(Op::Extrude, &line, &[], &[]), Verdict::Right);
+        assert_eq!(check(Op::Extrude, &line), Some(Verdict::Right));
         let shadow = contours("M0,0 L26,15 L26,315 L0,300 Z");
         assert!(matches!(verdict(Op::Extrude, &line, &[], &shadow), Verdict::Wrong(_)));
         // The lower edge goes on to the right of the square and comes back.
