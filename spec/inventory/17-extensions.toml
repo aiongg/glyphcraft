@@ -941,7 +941,7 @@ status = "inferred"
 own = true
 notes = "Decision 0005 lists checks among the module kinds. Module checks belong to the audit group `plugin` and the scope of their module (layer modules: `source`), carry no fix, and are listed in `checks` by their ids; a module that ran and reported nothing is a pass under `check.plugin.<module id>`. None run in safe mode."
 guesses = [
-  "Module checks run under every profile that has built-in checks of their scope (layer modules: layer checks, so not under opentype) unless the profile excludes them, and under a profile that names them; user feedback on which profiles should include them would settle it.",
+  "Module checks run under every profile that has built-in checks of their scope (layer modules: the same scope as source modules) unless the profile excludes them, and under a profile that names them; user feedback on which profiles should include them would settle it.",
   "A binary or family module names the tables it needs in its manifest, since a module cannot call the host while it runs; one call takes at most 32 MiB of table data, 16,384 name records, 4 MiB of name text and 1,114,112 cmap entries; a module that needs more would settle it.",
   "A source module receives the font info, masters and glyph names, code points and export switches, not the outlines; a source check that needs outlines would settle it.",
   "A module that fails on a layer is listed once as `check.plugin.<module id>` with status `error` and is not run on the remaining layers of that audit run, so a slow or broken module costs one time-out per run; user feedback would settle it.",
