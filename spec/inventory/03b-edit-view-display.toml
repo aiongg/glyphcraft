@@ -464,6 +464,20 @@ guesses = [
 ]
 
 [[command]]
+id = "view.fitAllLines"
+label = "Fit All Lines"
+menu = ["View"]
+shortcut = "Cmd+Shift+0"
+kind = "ui"
+params = "{}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows all lines of text of the canvas in Edit, never larger than at 100 %. In other places it is the usual view."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+notes = "GlyphCraft's own command; the reference has no counterpart."
+
+[[command]]
 id = "view.zoomToActualSize"
 label = "Zoom to Actual Size"
 menu = ["View"]
@@ -637,6 +651,20 @@ guesses = [
   "Two segments that cross twice show two Extra Nodes, though the hinting commands name only one of them.",
 ]
 observe = ["Turn Extra Nodes on over two overlapping squares and over an arch crossing a bar twice, and count the marks."]
+
+[[command]]
+id = "view.showPathDirection"
+label = "Path Direction"
+menu = ["View", "Nodes"]
+shortcut = ""
+kind = "engine"
+params = "{on?: bool}"
+area = "drawing"
+milestone = "M3"
+summary = "Shows an arrowhead in the middle of every segment of the edited layer's paths, in the direction of the path. Off in a new session."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+notes = "GlyphCraft's own command; the reference has no counterpart. Segments shorter than 48 points on the screen have no arrowhead (`crates/ui/src/canvas/paint/directions.rs`). The start node of a path shows its direction without this switch."
 
 [[command]]
 id = "view.showMetrics"

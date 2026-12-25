@@ -17,6 +17,7 @@ use super::faults::{self, Fault, Flaw, Kink, What, outline};
 use super::lists::Listing;
 use super::pane::{Telling, named, tell};
 use super::{Mode, Weights, WeightsWords, edit, fill};
+use crate::canvas::paint::nodes::{dashed_ring, start_mark};
 use crate::places::edit::checks::blending;
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_and_foot, context_menu, empty, foot, list, tabs};
 use crate::places::kit::{self, Icon, icon, number, press};
@@ -78,6 +79,9 @@ const ACROSS: usize = 5;
 const BASE: f32 = 0.26;
 /// Most paths of a picture that have a number or a start.
 const MAX_STARTS: usize = 40;
+/// The size of the arrowhead where a path begins, as a part of the one on the canvas, and the ring where the others begin.
+const START_MARK: f32 = 0.75;
+const BEGIN_RING: f32 = 6.0;
 /// The most of the pane that the panel takes.
 const SHARE: f32 = 0.45;
 
@@ -172,18 +176,43 @@ fn paint(ui: &Ui, cx: &PlaceCx<'_>, weight: &Weight, name: &str, rect: Rect, siz
     (at, scale)
 }
 
-/// What is wrong with the drawing `id`, on its picture: a ring at the place, where its paths begin, and their numbers where
-/// they stand in another order.
+/// What is wrong with the drawing `id`, on its picture: a ring at the place, an arrowhead where each path begins, with a ring
+/// of dashes where the others begin it, and the numbers of the paths where they stand in another order.
 fn mark(ui: &Ui, rect: Rect, (origin, scale): (egui::Pos2, f32), glyph: &Glyph, id: &str, fault: &Fault) {
     let look = Look::of(ui);
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
     let at = |x: f64, y: f64| origin + vec2(x as f32 * scale, -y as f32 * scale);
+    // The whole path, where one is at fault.
+    let wrong = fault.path(glyph).filter(|_| fault.layer == id);
+    if let Some(path) = wrong.and_then(|path| path.to_bez().ok()) {
+        let (scale, x, y) = (f64::from(scale), f64::from(origin.x), f64::from(origin.y));
+        for line in crate::canvas::paint::flatten(&path, Affine::new([scale, 0.0, 0.0, -scale, x, y])) {
+            painter.add(egui::Shape::line(line, Stroke::new(1.0, look.bad)));
+        }
+    }
     let numbers = fault.what == What::Order;
     if let Some(layer) = glyph.layer(id).filter(|_| numbers || matches!(fault.what, What::Start | What::Direction)) {
         for (nth, shape) in outline(layer).enumerate().take(MAX_STARTS) {
             let Shape::Path(path) = shape else { continue };
-            let Some(first) = path.nodes.first().map(|n| at(n.x, n.y)) else { continue };
-            painter.circle_filled(first, 2.0, look.hold);
+            let Some(node) = path.nodes.get(path.start()) else { continue };
+            let first = at(node.x, node.y);
+            // The path that is named warns, in the drawing that is named.
+            let warns = !numbers && wrong.is_some_and(|wrong| std::ptr::eq(wrong, path));
+            let ink = if warns { look.warn } else { look.hold };
+            // It points to the next node that lies elsewhere.
+            let ahead = path.from_start().map(|n| at(n.x, n.y) - first).find(|way| way.length() > 0.01);
+            match ahead.filter(|_| !numbers) {
+                Some(way) => {
+                    let mark = start_mark(first, way.normalized(), node.smooth, START_MARK);
+                    painter.add(egui::Shape::convex_polygon(mark, look.paper, Stroke::new(1.2, ink)));
+                }
+                None => {
+                    painter.circle_filled(first, 2.0, ink);
+                }
+            }
+            if let Some(begin) = fault.cause.as_ref().filter(|_| warns).and_then(|cause| path.nodes.get(cause.begin?)) {
+                painter.extend(dashed_ring(at(begin.x, begin.y), BEGIN_RING, Stroke::new(1.2, look.warn)));
+            }
             if numbers {
                 let laid = kit::lay(&painter, &(nth + 1).to_string(), font(size::CAPTION), look.hold);
                 painter.galley(Align2::LEFT_CENTER.anchor_size(first + vec2(3.0, 0.0), laid.size()).min, laid, look.hold);
@@ -193,17 +222,10 @@ fn mark(ui: &Ui, rect: Rect, (origin, scale): (egui::Pos2, f32), glyph: &Glyph, 
     if fault.layer != id && !(fault.either && fault.against == id) {
         return;
     }
-    // The whole path, where one is at fault.
-    if fault.layer == id
-        && let Some(path) = fault.path(glyph).and_then(|path| path.to_bez().ok())
-    {
-        let (scale, x, y) = (f64::from(scale), f64::from(origin.x), f64::from(origin.y));
-        for line in crate::canvas::paint::flatten(&path, Affine::new([scale, 0.0, 0.0, -scale, x, y])) {
-            painter.add(egui::Shape::line(line, Stroke::new(1.0, look.bad)));
-        }
-    }
     icon::paint(&painter, Rect::from_min_size(rect.right_top() - vec2(16.0, -2.0), Vec2::splat(12.0)), Icon::Warning, 12.0, look.warn);
-    if let Some((x, y)) = fault.at.filter(|_| fault.layer == id) {
+    // Where a path begins or runs wrong, its arrowhead says it.
+    let said = matches!(fault.what, What::Start | What::Direction);
+    if let Some((x, y)) = fault.at.filter(|_| fault.layer == id && !said) {
         painter.circle_stroke(at(x, y), 5.0, Stroke::new(1.5, look.bad));
     }
 }

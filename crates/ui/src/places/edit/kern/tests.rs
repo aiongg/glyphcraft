@@ -26,7 +26,7 @@ use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
 use crate::places::testing::{
-    clashes, drag, font, font_of, found, go, hover, kept, key, masters, numbers, press, rect, said, steps, two_axes, type_into,
+    chord, clashes, drag, font, font_of, found, go, hover, kept, key, masters, numbers, press, rect, said, steps, two_axes, type_into,
 };
 use crate::testing::TestApp;
 
@@ -99,11 +99,11 @@ fn arrows_kern_the_gap_in_the_weight_of_its_line_as_one_step() {
 }
 
 #[test]
-fn a_value_typed_in_the_options_bar_kerns_and_0_takes_it_away() {
+fn a_value_typed_in_the_options_bar_kerns_and_delete_takes_it_away() {
     let mut t = started(font(), "n", "o");
     kern_by(&mut t, "-40");
     assert_eq!(kern(&t, "n", "o", 0), Some(-40.0));
-    key(&mut t, "0", json!({}));
+    key(&mut t, "Delete", json!({}));
     assert_eq!(kern(&t, "n", "o", 0), None);
 }
 
@@ -137,7 +137,7 @@ fn a_change_between_the_drawings_names_those_it_goes_to() {
     let mut t = started(two_axes(), "n", "o");
     key(&mut t, "ArrowLeft", json!({}));
     assert!(!said(&mut t).to_string().contains("Changed in"), "at a drawn weight");
-    key(&mut t, "0", json!({}));
+    key(&mut t, "Delete", json!({}));
     assert!(found(&mut t, "Weights that change").is_none());
     go(&mut t, json!({"place": "edit", "axes": {"wdth": 88}, "weight": 0}));
     t.frames(4);
@@ -147,7 +147,7 @@ fn a_change_between_the_drawings_names_those_it_goes_to() {
         match how {
             "arrow" => key(&mut t, "ArrowLeft", json!({"shift": true})),
             "typed" => kern_by(&mut t, "-50"),
-            _ => key(&mut t, "0", json!({})),
+            _ => key(&mut t, "Delete", json!({})),
         }
         assert_eq!(said(&mut t), "Changed in Regular, Narrow Regular", "{how}");
         // Long enough for a run of presses to end.
@@ -291,12 +291,12 @@ fn kerning_of_another_weight_is_locked() {
     let at = pos2(gap.x, gap.y - 40.0);
     assert_eq!(hover(&mut t, at), CursorIcon::ResizeHorizontal);
     let before = steps(&t);
-    key(&mut t, "3", json!({}));
+    chord(&mut t, "2");
     let gap = rect(&mut t, "0 at the gap").center();
     assert_eq!(hover(&mut t, pos2(gap.x, gap.y - 40.0)), CursorIcon::Default);
     assert!(found(&mut t, "Kerning of ").is_some());
     key(&mut t, "ArrowLeft", json!({}));
-    key(&mut t, "0", json!({}));
+    key(&mut t, "Delete", json!({}));
     assert_eq!(steps(&t), before);
 }
 

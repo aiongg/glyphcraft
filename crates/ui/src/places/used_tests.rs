@@ -326,17 +326,11 @@ fn change(t: &mut TestApp, value: i32) {
     run(t, "kerning.setPair", json!({"left": "H", "right": "H", "value": value}));
 }
 
-/// Goes to the last weight of the row, or from there to the first one, with its number.
+/// Goes to the second master, or from there to the first one, with its key.
 fn turn_weight(t: &mut TestApp) {
     let before = looks(t).1;
-    let numbers: &[&str] = if before == 0 { &["3", "2"] } else { &["1"] };
-    for number in numbers {
-        // The number of a weight the row does not have does nothing.
-        if looks(t).1 == before {
-            key(t, number, json!({}));
-            t.frames(2);
-        }
-    }
+    chord(t, if before == 0 { "2" } else { "1" });
+    t.frames(2);
 }
 
 /// Goes to another glyph in the same place, as an agent does.

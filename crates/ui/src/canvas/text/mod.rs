@@ -245,6 +245,7 @@ pub fn display(view: &ViewState) -> crate::canvas::Display {
         display.nodes = false;
         display.nodes_in_background = false;
         display.extra_nodes = false;
+        display.path_direction = false;
         display.anchors = false;
     }
     display

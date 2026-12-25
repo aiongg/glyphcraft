@@ -195,6 +195,11 @@ pub trait Tool {
         false
     }
 
+    /// What has the keyboard while the letter is drawn, beside the paper.
+    fn board(&self) -> Option<egui::Id> {
+        None
+    }
+
     /// Paints between the height lines and the letters.
     fn under(&self, painter: &Painter, look: &Look, canvas: &Canvas) {
         let _ = (painter, look, canvas);

@@ -271,7 +271,7 @@ fn a_change_between_the_drawings_names_them() {
     key(&mut t, "ArrowRight", json!({}));
     assert!(!said(&mut t).to_string().contains("Changed in"), "at a drawn weight");
     run_over(&mut t);
-    key(&mut t, "2", json!({}));
+    go(&mut t, json!({"place": "edit", "weight": 1}));
     for how in ["arrow", "typed"] {
         let before = [0, 1].map(|master| sides(&t, "o", master).0);
         if how == "arrow" {
@@ -318,8 +318,8 @@ fn mono() -> TestApp {
 fn a_monospaced_letter_keeps_its_width() {
     let mut t = mono();
     go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "uni0061"}));
-    for (weight, moved) in [("1", [1.0, 0.0]), ("2", [1.0, 1.0]), ("3", [0.0, 1.0])] {
-        key(&mut t, weight, json!({}));
+    for (weight, moved) in [(0, [1.0, 0.0]), (1, [1.0, 1.0]), (2, [0.0, 1.0])] {
+        go(&mut t, json!({"place": "edit", "weight": weight}));
         let before = [0, 1].map(|master| sides(&t, "uni0061", master));
         key(&mut t, "ArrowRight", json!({}));
         run_over(&mut t);
@@ -577,7 +577,7 @@ fn a_drawing_moves_inside_a_width_that_follows() {
 fn a_change_goes_to_the_weight_of_the_line() {
     let mut t = opened("o");
     let (light, bold) = (sides(&t, "o", 0), sides(&t, "o", 1));
-    key(&mut t, "3", json!({}));
+    chord(&mut t, "2");
     key(&mut t, "ArrowRight", json!({}));
     run_over(&mut t);
     assert_eq!((sides(&t, "o", 0), sides(&t, "o", 1).0), (light, bold.0 + 1.0));
