@@ -207,7 +207,10 @@ impl State {
     /// opened now.
     fn turn(&mut self, ui: &Ui, large: bool, cx: &mut PlaceCx<'_>) -> bool {
         // The panels are those of the first side: beside it nobody could change this recipe.
-        let there = !cx.second && (cx.old_window().view.panel_in_front(DEF.panel()) || is_recent(ui.ctx(), self.seen));
+        let drawn = is_recent(ui.ctx(), self.seen);
+        let window = &cx.old_window().view;
+        let stands = window.panel_in_front(DEF.panel()) || (drawn && window.panel_beside_icon(DEF.panel()));
+        let there = !cx.second && stands;
         let view = &mut self.view;
         let waits = !there && !cx.second && view.back > 0 && view.showed == Some(true);
         view.back = if there { 0 } else { view.back.saturating_sub(1) };

@@ -582,10 +582,10 @@ mod tests {
             s.execute("glyph.newGlyph", &serde_json::json!({"name": name, "unicodes": [0xE000]})).unwrap();
         }
         let first = Doc::read(&mut s, None).unwrap();
-        assert_eq!(first.letter('\u{e000}').map(|n| n.as_ref()), Some("a.old"));
-        s.execute("glyph.setExport", &serde_json::json!({"glyphs": ["a.old"], "export": false})).unwrap();
+        assert_eq!(first.letter('\u{e000}').map(|n| n.as_ref()), Some("a.new"), "the first in the order of the font");
+        s.execute("glyph.setExport", &serde_json::json!({"glyphs": ["a.new"], "export": false})).unwrap();
         let then = Doc::read(&mut s, Some(&first)).unwrap();
-        assert_eq!(then.letter('\u{e000}').map(|n| n.as_ref()), Some("a.new"));
+        assert_eq!(then.letter('\u{e000}').map(|n| n.as_ref()), Some("a.old"));
     }
 
     /// Light has the first place in the row at every breadth.

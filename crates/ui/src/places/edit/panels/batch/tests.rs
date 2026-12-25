@@ -652,6 +652,15 @@ fn pick(t: &mut TestApp, field: &str, value: &str) {
     click(t, &row);
 }
 
+/// As [`pick`], for a list with more rows than one sees at once: types the name into its search first.
+fn find_and_pick(t: &mut TestApp, field: &str, value: &str) {
+    press(t, field);
+    t.ok("ui.text", json!({"text": value}));
+    t.frames(3);
+    let row = called(t, value).pop().unwrap_or_else(|| panic!("no `{value}` in `{field}`")).0;
+    click(t, &row);
+}
+
 /// What `ui.elements` tells of the control of the panel called `name`.
 fn state(t: &mut TestApp, name: &str) -> Value {
     let id = control(t, name).unwrap_or_else(|| panic!("no `{name}` in the panel"));
@@ -749,7 +758,9 @@ fn another_part_to_replace_clears_the_new_one_of_another_sort() {
     assert!(!has_list(&mut t, "Masters"));
     assert_eq!(state(&mut t, "To")["enabled"], json!(false), "nothing is chosen to replace");
     pick(&mut t, "From", "acutecomb.001");
-    pick(&mut t, "To", "acutecomb");
+    // Every glyph of the font could take its place.
+    find_and_pick(&mut t, "To", "acutecomb");
+    assert_eq!(kept(&mut t)["steps"][0]["part"], json!("acutecomb"));
     settles(&mut t, "Change 1 Glyph");
 
     pick(&mut t, "From", "_corner.slab");
