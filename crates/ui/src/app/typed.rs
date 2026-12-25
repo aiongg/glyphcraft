@@ -30,9 +30,8 @@ use std::borrow::Cow;
 
 use craft::ui::runtime::commands::CommandRef;
 use egui::Id;
-use glyphcraft_engine::Session;
-use glyphcraft_engine::held_texts::HeldText;
 use glyphcraft_engine::include_files::File;
+use glyphcraft_engine::{Session, held_texts};
 use glyphcraft_model::{Features, Snippet};
 use serde_json::json;
 
@@ -624,8 +623,8 @@ pub(super) fn only_typed(app: &mut GlyphCraftApp) -> Vec<Unkept> {
 }
 
 /// [`only_typed`] for the engine, whose commands answer a request with it.
-pub(super) fn held(app: &mut GlyphCraftApp) -> Vec<HeldText> {
-    only_typed(app).into_iter().map(|text| HeldText { document: text.document, name: text.name }).collect()
+pub(super) fn held(app: &mut GlyphCraftApp) -> Vec<held_texts::HeldText> {
+    only_typed(app).into_iter().map(|text| held_texts::HeldText { document: text.document, name: text.name }).collect()
 }
 
 /// Before a person's `command` saves or closes the document `of`, or every one: [`keep`]. Whether it has to wait, because
