@@ -484,6 +484,8 @@ the held letter alone, and paints every other letter itself.
 - At a weight between two drawings the letters stay filled under the drawing tools too. A press or a drag on the held
   letter offers a drawing of it there (`Outline::offer_drawing`, `Layers::draw_between`). Space and Kern work there.
   Properties shows the glyph, and Transform is off: what is selected belongs to a drawing that doesn't show (`Hand::of`).
+  Nothing changes one master from there (`ViewState::between`): commands that take the drawing that shows are off in the
+  menus, for keys, in the tool bar and for a paste, and say why (`targets::off_between`). A command that names its master runs.
 - The hand of today's canvas (Space, Cmd+Space) sends its move after the pass; the next one takes it over before anything
   is painted (`Outline::take_view`).
 - `ViewState::tool` is never `text` in Edit. When a menu sets it, Edit takes its own Text tool and puts Select back.
