@@ -457,6 +457,14 @@ and no dropped image changes the glyph under it or what is selected there (`Plac
 key say so. Files that were being chosen for Add Image and a paste that was being read when the view opened still arrive.
 Undo is the font's.
 
+A drawing that is selected becomes a shared part with one row (`places/make.rs`), whose name follows the selection: Make Corner
+Shape for nodes at a corner, Make Stroke End for nodes across the end of a stroke, Make Component for whole paths. Where equal
+drawings of the glyph become the same part, the row says how many: Make Corner Shape for 4 Corners. The count is worked out
+beside the window, and a menu that is open gets it when it is known. There is no dialog: the glyph looks as before in every
+master, the part is selected, and Add to Other Glyphs… is the next row. The row stands in Glyph, in the right click on the
+selection, in the menu of Properties and in Search, and says why when it can't work. Component from Selection, which asks for
+a name, is under "In Regular Only".
+
 A part that is selected leads there as well (`places/doors.rs`): Add to Other Glyphs… for an accent, a corner shape or a
 stroke end opens the view with the step that adds it, at the height it has in this glyph; a corner shape at the x-height and the ascender goes on the side it has here, elsewhere on both. Replace Component…,
 Replace Corner Shape… and so on open the glyph picker, where This Glyph replaces the part here and All Glyphs… opens the view

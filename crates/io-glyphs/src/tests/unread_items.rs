@@ -215,7 +215,7 @@ fn an_axis_or_stem_that_cannot_be_read_keeps_its_place() {
     assert_eq!(write(&font).unwrap(), text);
 
     font.axes.edit().push(Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() });
-    Arc::make_mut(&mut font.stems)[1].name = "renamed".into();
+    font.stems.edit()[1].name = "renamed".into();
     assert!(!info_losses(&font).iter().any(|l| l.contains("could not be read")), "{:?}", info_losses(&font));
     let out = write(&font).unwrap();
     assert!(out.contains("},\nOdd,\n{\nhidden = 2;\nname = Slant;\n},\n{\nname = Width;"), "{out}");
@@ -224,7 +224,7 @@ fn an_axis_or_stem_that_cannot_be_read_keeps_its_place() {
     assert_eq!((back.axes.len(), back.stems.len()), (4, 2));
 
     // A name in place of the item replaces it, and the save says so.
-    Arc::make_mut(&mut font.stems)[0].name = "new".into();
+    font.stems.edit()[0].name = "new".into();
     assert!(info_losses(&font).iter().any(|l| l.contains("number 1 in the list `stems`")), "{:?}", info_losses(&font));
 }
 
@@ -235,7 +235,7 @@ fn a_value_list_that_cannot_be_read_is_named_before_values_replace_it() {
     assert!(warnings.len() == 1 && warnings[0].contains("master `Regular`: `stemValues`"), "{warnings:?}");
     assert!(!info_losses(&font).iter().any(|l| l.contains("could not be read")), "{:?}", info_losses(&font));
     assert_eq!(write(&font).unwrap(), text);
-    Arc::make_mut(&mut font.masters)[0].stem_values = vec![1.0, 2.0];
+    Arc::make_mut(&mut font.masters)[0].stem_values = Keyed::as_read(vec![1.0, 2.0]);
     assert!(info_losses(&font).iter().any(|l| l.contains("master `Regular`: `stemValues`")), "{:?}", info_losses(&font));
 }
 
@@ -294,7 +294,7 @@ fn a_value_list_that_cannot_be_read_is_named_once_a_definition_is_removed() {
     assert_eq!(write(&font).unwrap(), text);
     let named = |f: &Font| info_losses(f).iter().filter(|l| l.contains("which value of `stemValues`")).count();
     assert_eq!(named(&font), 0);
-    Arc::make_mut(&mut font.stems).remove(0);
+    font.stems.edit().remove(0);
     assert_eq!(named(&font), 1, "{:?}", info_losses(&font));
 }
 

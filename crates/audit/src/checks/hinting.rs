@@ -1106,8 +1106,7 @@ fn master_at(master: &Master) -> Location {
 /// The heights of a master's metric lines, the baseline included; the italic angle is not one.
 fn metric_lines(font: &Font, master: &Master) -> Vec<f64> {
     font.metrics
-        .iter()
-        .zip(master.metric_values.iter())
+        .with(&master.metric_values)
         .filter(|(d, _)| d.kind != metric::ITALIC_ANGLE)
         .map(|(_, v)| v.pos)
         .chain([0.0])

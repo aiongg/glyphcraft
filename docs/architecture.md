@@ -96,17 +96,21 @@ master's; `Shape::{Path, Component}`; `Component { glyph, transform }` with the 
 written (`Decomposed` or `Matrix`). Every struct keeps what it has no field for in an `Extra`:
 entries tagged by format family, each a property-list value with its spelling and layout.
 
-**Axes and places on them** (`crates/model/src/per_axis.rs`, `axis_list.rs`, `ids.rs`):
+**Axes, metrics, stems and numbers, and the values on them** (`crates/model/src/per_axis.rs`, `axis_list.rs`, `by_master.rs`, `ids.rs`):
 
-- Every axis and style of an open document has a number (`AxisId`, `StyleId`) that no other gets, also not after Undo.
+- Every axis, metric, stem, number and style of an open document has a number (`AxisId`, `MetricId`, `StemId`, `NumberId`, `StyleId`)
+  that no other gets, also not after Undo.
+- The definitions are lists of the font (`Defs`), read as slices and changed through `edit()`, which numbers a new one.
 - `PerAxis` is a value for each of some axes: the place of a master or a style, what an intermediate or alternate layer says. It
   names its axes by their numbers. Their order is in `Font::axes` alone, so a new order changes no position.
 - For a list in the order of the axes ask `in_order(&font.axes)`, for one value `design` or `at_place`; `font.axes.at(list)` makes a
   position from a list.
-- Two fonts count their axes separately. Before a master, a style or a layer goes from one font into another, or is compared with
-  it, `Font::with_ids_of` gives the axes with the same tags the same numbers. A layer that goes as text takes `Layer::leave_axes`,
-  and `Layer::join_axes` on the way back.
-- A file has positions as lists: `Font::as_file` is the font numbered 1, 2, 3 in the order of its axes, and a font is always
+- A master's metric, stem and number values are kept in the same way (`Keyed`). `font.metrics.with(&values)` goes through the
+  definitions that have a value; who takes a definition out calls `Font::forget` for its values.
+- Two fonts count separately. Before a master, a style or a layer goes from one font into another, or is compared with
+  it, `Font::with_ids_of` gives the axes with the same tags the same numbers, and so with metrics, stems and numbers that are the
+  same. A layer that goes as text takes `Layer::leave_axes`, and `Layer::join_axes` on the way back.
+- A file has positions as lists: `Font::as_file` is the font numbered 1, 2, 3 in the order of its lists, and a font is always
   serialized so.
 
 **Planned (M1):** the full model of [`docs/spec/30-source-formats.md`](spec/30-source-formats.md)

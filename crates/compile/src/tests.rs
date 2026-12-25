@@ -1136,8 +1136,8 @@ fn parameters_override_the_defaults() {
         glyphcraft_model::plist::Value::Array(glyphcraft_model::plist::Array { items: vec![], ..Default::default() }),
     ));
     let m = Arc::make_mut(&mut f.masters);
-    let i = f.metrics.iter().position(|d| d.kind == glyphcraft_model::metric::ITALIC_ANGLE).unwrap_or(usize::MAX);
-    if let Some(v) = m[0].metric_values.get_mut(i) {
+    let angle = f.metrics.iter().find(|d| d.kind == glyphcraft_model::metric::ITALIC_ANGLE).map(|d| d.id).unwrap_or_default();
+    if let Some(v) = m[0].metric_values.on_mut(angle) {
         v.pos = 10.0;
     }
     let out = compile_sample(&f);
@@ -1415,13 +1415,13 @@ fn cff_dicts_hold_the_names_numbers_zones_and_stems() {
     // Stems of both directions, a zone of the master's own, parameters for the rest, another em.
     let mut f = sample();
     f.units_per_em = 2048;
-    Arc::make_mut(&mut f.stems).extend([
+    f.stems.edit().extend([
         glyphcraft_model::StemDef { horizontal: true, ..Default::default() },
         glyphcraft_model::StemDef { horizontal: true, ..Default::default() },
         glyphcraft_model::StemDef::default(),
     ]);
     let master = &mut Arc::make_mut(&mut f.masters)[0];
-    master.stem_values = vec![42.4, 30.0, 80.6];
+    master.stem_values = glyphcraft_model::Keyed::as_read(vec![42.4, 30.0, 80.6]);
     master.zones.push(glyphcraft_model::AlignmentZone { pos: 600.0, size: 12.0 });
     param(&mut f, "blueScale", real(0.05));
     int_param(&mut f, "blueShift", 5);
@@ -1442,10 +1442,10 @@ fn cff_dicts_hold_the_names_numbers_zones_and_stems() {
 
     // One direction of stems only: none written; no zones: no blue entries at all.
     let mut f = sample();
-    Arc::make_mut(&mut f.stems).push(glyphcraft_model::StemDef::default());
+    f.stems.edit().push(glyphcraft_model::StemDef::default());
     let master = &mut Arc::make_mut(&mut f.masters)[0];
-    master.stem_values = vec![80.0];
-    master.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+    master.stem_values = glyphcraft_model::Keyed::as_read(vec![80.0]);
+    master.metric_values.values_mut().for_each(|v| v.over = 0.0);
     let p = dicts(&compile_otf(&f).bytes).private;
     assert!(!p.iter().any(|e| matches!(e, Entry::StdVw(_) | Entry::StemSnapV(_) | Entry::BlueValues(_) | Entry::BlueFuzz(_))), "{p:?}");
 }
@@ -1454,10 +1454,10 @@ fn cff_dicts_hold_the_names_numbers_zones_and_stems() {
 fn stems_and_zones_beyond_the_cff_limits_are_left_out_with_a_warning() {
     let with_stems = |count: usize| {
         let mut f = sample();
-        Arc::make_mut(&mut f.stems).push(glyphcraft_model::StemDef { horizontal: true, ..Default::default() });
-        Arc::make_mut(&mut f.stems).extend((0..count).map(|_| glyphcraft_model::StemDef::default()));
+        f.stems.edit().push(glyphcraft_model::StemDef { horizontal: true, ..Default::default() });
+        f.stems.edit().extend((0..count).map(|_| glyphcraft_model::StemDef::default()));
         let master = &mut Arc::make_mut(&mut f.masters)[0];
-        master.stem_values = std::iter::once(30.0).chain((0..count).map(|i| 200.0 - i as f64)).collect();
+        master.stem_values = glyphcraft_model::Keyed::as_read(std::iter::once(30.0).chain((0..count).map(|i| 200.0 - i as f64)).collect());
         f
     };
     let snap_v = |p: &[Entry]| p.iter().find_map(|e| if let Entry::StemSnapV(s) = e { Some(s.values().len()) } else { None });

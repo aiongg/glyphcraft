@@ -139,7 +139,7 @@ fn with(more: &[(&str, Drawn)]) -> Session {
     let master = |id: &str| Master { id: id.into(), name: id.to_uppercase(), ..first.clone() };
     f.masters = Arc::new(MASTERS.map(master).to_vec());
     // The bold ascender stands higher.
-    Arc::make_mut(&mut f.masters)[1].metric_values[0].pos = 826.0;
+    Arc::make_mut(&mut f.masters)[1].metric_values.on_mut(f.metrics[0].id).unwrap().pos = 826.0;
     let glyphs: Vec<Arc<Glyph>> = NAMES
         .iter()
         .chain(&["space"])

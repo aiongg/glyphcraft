@@ -195,6 +195,7 @@ const GLYPH: &[Entry] = &[
     Row("glyph.addComponentAllMasters"),
     Row("glyph.componentFromSelection"),
     Row("glyph.decomposeGlyph"),
+    Row("places.makeShape"),
     Row("places.addToOthers"),
     Row("places.replacePart"),
     Line,
