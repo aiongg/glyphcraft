@@ -330,38 +330,95 @@ variable fonts:
 | Refers to a missing glyph | What the font has |
 |---|---|
 | A component | The base glyph's outline in the composite (§ 1.3), as both reference compilers do |
-| A feature rule | The code without the rule (below) |
+| A feature rule | The tables without the rule (below) |
 | Kerning, anchors, generated marks | The pairs, groups and marks of the glyphs that are there |
 | Metrics, vertical metrics, variation data | The entries of the glyphs that are there |
 | A color layer built from a color glyph | That component as its outline, with a warning |
 | An alternate layer's substitution | The feature variations without it; a record that loses all of its substitutions keeps its place |
 | `MATH` data | The data without the glyph, with a warning |
 
-The feature code in the source stays as it is. Before the compiler reads it, `crates/fea`
-(`left_out.rs`) takes out what needs a missing glyph:
+The feature code in the source stays as it is. It is compiled as it is written, with every glyph of the
+source, the ones left out numbered behind the font's own. Then `crates/fea` (`cut.rs`) takes those out of the
+finished `GSUB`, `GPOS` and `GDEF`, and refuses to write a table that still names one:
 
-- A class loses the glyph. Classes that a substitution replaces one for one lose the pair, so the
-  other pairs stay together.
-- A rule with a place in its sequence or its result that has no glyph left goes, and so does the last
-  anchor of a mark rule. An alternate set loses the glyph, so later alternates move up, as in
-  fontTools' subsetter.
-- A lookup or feature that loses a rule and does nothing more goes, and so do the calls of the
-  lookup and the lines of `aalt` that name the feature. Nothing is generated in place of a feature
-  that goes. Its class and anchor definitions stay, since later code may use them.
-- A contextual rule that only called such lookups becomes an `ignore` rule: its context still keeps
-  the later rules of the lookup from applying, as it does in the full font.
-- `lookupflag` with a mark class or filtering set that has no glyph left becomes `IgnoreMarks`,
-  which skips the same marks.
+- A class or coverage loses the glyph, and so do pairs, marks, bases, ligature carets, attachment points,
+  glyph classes and `vmtx` values.
+- A rule with a place in its sequence that has no glyph left goes, and so does one without a context that loses its
+  result. An `ignore` rule goes only for a place without a glyph, so nothing applies more widely. An alternate set
+  loses the glyph, so later alternates move up, as in fontTools' subsetter.
+- A contextual rule stays when what it does is gone, its result or all of the lookups it calls: its context still keeps the later rules of
+  the lookup from applying. A reverse chaining rule whose result goes does the same.
+- A subtable for kerning classes stays while a first glyph is left, whatever is left of the second classes. It
+  settles every pair of that glyph, so no later subtable gains one.
+- Lookups, mark sets and the script and language records keep their places, empty if need be. A language with
+  a record of its own by a rule that went does not get the features of the default language.
+- A feature goes when none of its lookups does anything any more. It still counts as written, so nothing is
+  generated in its place.
 
-Text is therefore shaped as in the full font whenever every glyph is in the font at every step of the
-shaping. It is not when a missing glyph is only a step on the way (`a` to a missing `a.x` to `b`), nor
-where two subtables of a class kerning lookup overlap and the first loses its last rule for a glyph.
+**Every rule that stays acts on the glyphs that stay exactly as in the full font.** Text is therefore shaped as
+in the full font whenever every glyph is in the font at every step of the shaping. It is not when a missing
+glyph is only a step on the way: with `a` to `a.x` in one lookup, `a.x` to `b` in the next and no `a.x` in the
+font, `a` stays `a`. Nor does a rule begin to apply that another one of its lookup took the place of: of
+`sub a by b;` and `sub a by a.x;` in one lookup the later one counts, so `a` stays `a` too, and the compiler
+warns of the two. The warning below lists the rules that need such a glyph.
 
 One warning of the export, and of `file.exportCheck` before it, says how many rules went and lists
-them with their places and the glyphs they need. A name that neither the font nor its source has is
-still an error, one for each name, at the first rule that uses it. It stops only the fonts whose code
-uses it: a static export writes the others and lists this one in `skipped` with `error`. A rule that
-goes for a missing glyph does not need its other names.
+them with their places and the glyphs they need. The list comes from a pass over the text (`left_out.rs`). When
+that reaches a limit, a warning says so instead, and the font is made all the same.
+
+The errors are those of the full font, also in a rule that goes for a missing glyph: a name that neither the font
+nor its source has is one error, at the first rule that uses it. An error stops only the fonts whose
+code has it: a static export writes the others and lists this one in `skipped` with `error`.
+
+A glyph's own name wins over a production name, also when the font is made without that glyph.
+Where Rename Glyphs gives a glyph of the font the name of one that is left out, the name is the first one's.
+
+Code whose rules go from the text instead, by the same pass:
+
+- **Remove Glyph** with its feature code, since the source itself loses the glyph.
+- An export of a source with so many glyphs that the font's own and those left out are together more than the
+  65,535 that glyph ids can number.
+
+There the pass writes what keeps the rules that stay acting as they did:
+
+- A lookup or feature that loses a rule and does nothing more goes, and so do the calls of the
+  lookup and the lines of `aalt` that name the feature. Its class and anchor definitions stay, since later code
+  may use them, and so do the `script`, `language` and `lookupflag` statements of a lookup block in a feature,
+  which hold for the rules behind the block.
+- A contextual rule that only called such lookups becomes an `ignore` rule, for substitutions and for positions. So
+  does a contextual substitution that loses its result and nothing else (`sub a' b by a.sc;` becomes
+  `ignore sub a' b;`). Where only some glyphs of a class lose theirs, an `ignore` rule for those stands behind it.
+  A reverse chaining rule replaces such a glyph by itself. A positioning rule has no other result to lose: without
+  its marks it lacks a place in its sequence, and goes. The patterns of an `except` rule that goes stay.
+- `lookupflag` with a mark class or filtering set that has no glyph left becomes `IgnoreMarks`,
+  which skips the same marks.
+- The compiler puts neighboring rules of one type and with one set of flags into one lookup, of which only one
+  rule applies at a place in the text. Rules that a rule or a lookup block between them, or a flag that differed
+  by a missing glyph alone, kept in two lookups stay in two: a lookup block without rules is written between
+  them (`lookup lookup_end_1 { } lookup_end_1;`, with a number no entry has yet, on or off), or in a lookup block an `ignore` rule of `.notdef`. Single
+  substitutions and deletions (`by NULL`) that a one-to-many rule held in one lookup stay in one behind
+  `sub [] by NULL;`. Remove Glyph goes by the MakeOTF Compatibility Mode of the default master.
+- The name of a lookup block stands for the last lookup in it. When nothing of that is left, an `ignore` rule of
+  `.notdef`, which does nothing, takes its place; the name would else stand for the lookup before it.
+- Where the classes of class kerning overlap, the first subtable that has the first glyph settles the pair.
+  A first glyph that never reached a rule for that reason goes from the rule; the rule goes when none is
+  left, and is not listed, as it never applied. Where two subtables would become one that later rules do not
+  fit in, a pair that adds nothing keeps them apart.
+- A script or language has a record only by a feature with rules for it. When the last one goes, and text of
+  it would get the features of the default language or script, an `ignore` rule of `.notdef` stays in its place,
+  with the feature block around it (`records.rs`). What `# Automatic Code` or an included file adds is not
+  known there, so the rule may be written without need. In the source it goes into an entry written by hand: an
+  automatic entry is written anew, so none is relied on to keep the record either. A language that only automatic
+  entries had rules for loses its record with them.
+- Remove Glyph reads the entries that are on without those that are off, as a compile does. What an entry that is
+  off loses is worked out with all of them.
+
+In rewritten text a name that no glyph has and classes of different sizes in a substitution that replaces one
+for one, counted with the missing glyphs, stay errors. Where the pass cannot tell the size of a class (a `$[…]`
+token), the classes of the rule keep the missing names, which are errors then. A statement that cannot be read
+stays with its block. A rule that goes takes its own errors with it. Classes that hold more glyphs together than
+the limit, and code that grows larger than the limit when classes are written out in its rules, are refused
+before they are written.
 
 The reference compilers differ from this and from each other:
 
@@ -811,7 +868,7 @@ all five.
 | Missing .notdef | generated (per fontc comments on ufo2ft) | generated box, variable if metrics vary | kept as is; `-addn` substitutes a designed one | generated box |
 | Production names | map + uniXXXX + ligature naming | the source's map only (front ends fill it) | GOADB aliases, only with `-r`/`-ga` | map + uniXXXX |
 | Unicode assignment | from source glyphs | from source glyphs | GOADB, then AGLFN, then uniXXXX names | from source glyphs |
-| cmap subtables | (0,3)+(3,1) format 4; (0,4)+(3,10) format 12 if needed | same (uses write-fonts) | adds a Mac subtable; UVS from a file | fontc rule |
+| cmap subtables | (0,3)+(3,1) format 4; (0,4)+(3,10) format 12 if needed | same (uses write-fonts) | adds a Mac subtable; UVS from a file | fontc rule; a map that its format 4 builder may not be able to write gets the shortest segments, and format 12 alone when those are over 65,535 bytes |
 | name platforms | Windows only | Windows only | Windows + Mac unless `-omitMacNames` | Windows only; Mac records with Export Mac Name Table Entries or Compatible name Table |
 | Version string | `Version M.mmm` | same plus `;fontc <ver>` | `Version x.xxx;addfeatures <ver>`, "Development" unless `-r` | `Version M.mmm;GlyphCraft <ver>` from exports (the `versionStamp` option); a stated version string as written, `%d` forms filled; feature code's `FontRevision` reaches it only in a project compile, as in makeotf |
 | Unique id | `ver;vendor;psname` | same | `x.xxx;vendor;FontName[;license]` | fontc style |

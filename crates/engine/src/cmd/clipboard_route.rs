@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Classify Clipboard Text",
             [],
             None,
-            "{text: string} → {flavour: \"glyphs\" | \"corners\" | \"attachments\" | \"attributes\" | \"drawing\" | \"infoRows\" | \"featureEntries\" | \"kerningPairs\" | \"glif\" | \"svg\" | \"json\" | \"glyphsDict\" | \"text\"}: what clipboard text holds, tested in that order: copied glyphs (Copy in Font View), copied corner components, copied caps, segment components or brushes, copied attributes, a copied drawing, Font Info rows (ours or the reference app's property list), feature entries, kerning pairs (kerning text), a GLIF document, an SVG document, other JSON, .glyphs text, or plain text",
+            "{text: string} → {flavour: \"glyphs\" | \"corners\" | \"attachments\" | \"attributes\" | \"drawing\" | \"infoRows\" | \"featureEntries\" | \"kerningPairs\" | \"glif\" | \"svg\" | \"json\" | \"glyphsDict\" | \"text\"}: what clipboard text holds, tested in that order: copied glyphs (Copy in Font View, or in Edit View with nothing selected in the glyph), copied corner components, copied caps, segment components or brushes, copied attributes, a copied drawing, Font Info rows (ours or the reference app's property list), feature entries, kerning pairs (kerning text), a GLIF document, an SVG document, other JSON, .glyphs text, or plain text",
             always,
             classify_clipboard
         ),
@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Paste Target",
             [],
             None,
-            "{text?: string (the clipboard text; the reply's params carry it), flavour?: name (what `edit.classifyClipboard` says; default: from text), front: \"fontView\" | \"canvas\" | \"fontInfo\" | \"features\" | \"kerning\" | \"project\" (where the paste goes: Font View, the edited glyph, a Font Info tab with rows, the Features sidebar, the Kerning window, a project's instance list), special?: bool (Paste Special), attributes?: bool (Paste Attributes), glyphs?: [name] (the glyphs selected in Font View), editedGlyph?: name, master?: id (the current master, or the master of the layer the canvas shows), targets?: object (the canvas targets: glyph, layer, side, shapes…, as commands.resolveTargets gives them), points?: [[shape, node]] (the selected nodes), infoTarget?: {scope, targets?} (the shown Font Info tab), direction?: \"ltr\" | \"rtl\" | \"vertical\" (the Kerning window's), project?: id} → {command, params, readsPdf?: bool} | {dialog, params} | {refused: text}: the command a paste runs. Features: font.features.pasteEntries; Font Info rows: font.info.pasteRows; the Kerning window: the paste-kerning dialog; a project: window.project.paste; Paste Attributes: edit.pasteAttributes on the canvas targets; Paste Special: its dialog with the glyphs to paste over, copied glyphs only; Font View: edit.paste of copied glyphs into the font; the canvas: edit.paste into the edited glyph, with the selected nodes for copied corner components and attachments, and `readsPdf` when the text is not something edit.paste reads, so a host that has the clipboard's PDF pastes that instead",
+            "{text?: string (the clipboard text; the reply's params carry it), flavour?: name (what `edit.classifyClipboard` says; default: from text), front: \"fontView\" | \"canvas\" | \"fontInfo\" | \"features\" | \"kerning\" | \"project\" (where the paste goes: Font View, the edited glyph, a Font Info tab with rows, the Features sidebar, the Kerning window, a project's instance list), special?: bool (Paste Special), attributes?: bool (Paste Attributes), glyphs?: [name] (the glyphs selected in Font View), editedGlyph?: name, master?: id (the current master, or the master of the layer the canvas shows), targets?: object (the canvas targets: glyph, layer, side, shapes…, as commands.resolveTargets gives them), points?: [[shape, node]] (the selected nodes), infoTarget?: {scope, targets?} (the shown Font Info tab), direction?: \"ltr\" | \"rtl\" | \"vertical\" (the Kerning window's), project?: id} → {command, params, readsPdf?: bool} | {dialog, params} | {refused: text}: the command a paste runs. Features: font.features.pasteEntries; Font Info rows: font.info.pasteRows; the Kerning window: the paste-kerning dialog; a project: window.project.paste; Paste Attributes: edit.pasteAttributes on the canvas targets; Paste Special: its dialog with the glyphs to paste over, copied glyphs only, and in the mode selected when one copied glyph goes over one other; Font View: edit.paste of copied glyphs into the font; the canvas: edit.paste into the edited glyph, with the selected nodes for copied corner components and attachments and the drawing of a single copied glyph (`intoGlyph`), and `readsPdf` when the text is not something edit.paste reads, so a host that has the clipboard's PDF pastes that instead",
             always,
             paste_target
         ),
@@ -128,6 +128,13 @@ fn run(command: &str, params: Map<String, Value>) -> Value {
 
 fn refused(text: impl Into<String>) -> Value {
     json!({ "refused": text.into() })
+}
+
+/// Whether the copied glyphs in `text` are a single one and it goes over a single other glyph: Paste Special then begins with
+/// Selected Glyphs, since the one of the same name is not meant.
+pub fn over_another(text: &str, targets: &[String]) -> bool {
+    let [target] = targets else { return false };
+    matches!(super::glyph_set::copied_names(text).as_slice(), [copied] if copied != target)
 }
 
 fn paste_target(_: &mut Session, v: &Value) -> Result<Value> {
@@ -215,6 +222,10 @@ fn paste_target(_: &mut Session, v: &Value) -> Result<Value> {
             (false, None) => Vec::new(),
         };
         let mut m = Map::new();
+        let names: Vec<String> = over.iter().filter_map(Value::as_str).map(str::to_string).collect();
+        if text.is_some_and(|text| over_another(text, &names)) {
+            m.insert("mode".into(), json!("selected"));
+        }
         if !over.is_empty() {
             m.insert("targets".into(), Value::Array(over));
         }
@@ -234,6 +245,9 @@ fn paste_target(_: &mut Session, v: &Value) -> Result<Value> {
     m.entry("glyph").or_insert_with(|| json!(glyph));
     if matches!(flavour, "corners" | "attachments") && !points.is_empty() {
         m.insert("points".into(), Value::Array(points));
+    }
+    if flavour == "glyphs" {
+        m.insert("intoGlyph".into(), json!(true));
     }
     let mut reply = run("edit.paste", with_text(m));
     if !pasteable(flavour)

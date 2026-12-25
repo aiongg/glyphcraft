@@ -77,6 +77,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `edit.copy` (M3, inferred, live): Copy
   - Guess: The clipboard text is our JSON format with an SVG flavour; what the reference puts on the clipboard is not documented.
   - Guess: The GLIF flavour holds the copied outlines, components, anchors and local guides in a layer as wide as the copied one, under the glyph's name, without code points; which text the reference writes for a copied glyph is not documented.
+  - Guess: With nothing selected in the open glyph, Copy in Edit View copies the whole glyph, as in Font View; no source says what the reference copies then.
 - [ ] `edit.copyAttributes` (M3, docs, live): Copy Attributes
   - Guess: The attributes are the stroke's width, height, position, join, caps and cap axis, the fill flag, the fill and stroke colours, gradient, shadows and mask of a path, and the type and name of a node; no source lists them.
   - Guess: The items are in the Edit menu; the release notes name only a sidebar.
@@ -2063,6 +2064,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Right-click a sidebar entry with a badge and press Generate at once: note what is added.
 - [ ] `dialog.pasteSpecial` (panel, M4, handbook): Paste Special
   - Guess: The dialog opens on Glyphs With Same Name with All Data ticked. Settled by observation.
+  - Guess: With one copied glyph and one other to paste over it opens on Selected Glyphs, since the glyph of the same name is not meant.
   - Observe: Open Paste Special for the first time and write down which mode and which boxes are on.
 - [ ] `dialog.removeGlyph` (panel, M4, handbook): Remove Glyph Confirmation
   - Guess: Decompose is the default button because it keeps other glyphs' outlines; observing the reference dialog would settle it.
@@ -2475,7 +2477,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The correction only translates: it moves the pasted box's bottom left to the origin.
   - Guess: The buttons read Move and Keep Position, with the line "The pasted outline lies outside the glyph box." above the fields.
 - [ ] `clipboard` (format, M3, inferred): Clipboard flavours for shapes, glyphs and kerning
-  - Open (our design, not confirmed): Copy places three flavours on the clipboard: our own JSON fragment of the model (shapes, anchors, whole layers or glyphs, or kerning pairs, with every attribute), an SVG path for drawing applications, and plain text. Paste prefers our JSON, then SVG, then PDF, as vector applications offer them; pasted artwork far outside the glyph box triggers the bounds-correction prompt and coordinates are rounded to the grid unless the grid is zero.
+  - Open (our design, not confirmed): Copy places three flavours on the clipboard: our own JSON fragment of the model (shapes, anchors, whole layers or glyphs, or kerning pairs, with every attribute), an SVG path for drawing applications, and plain text. Paste prefers our JSON, then SVG, then PDF, as vector applications offer them; pasted artwork far outside the glyph box triggers the bounds-correction prompt and coordinates are rounded to the grid as paste.roundsToGrid says.
 - [ ] `file.openRecent` (M4, inferred, live): Open Recent
   - Guess: The list holds the last ten documents opened or saved, newest first; a file that no longer exists is left out of the Start Window's list and greyed out in the submenu. Settled by observing the Start Window and the menu.
   - Guess: The command needs an index, a path or clear; the window's submenu stands for it, and window.startWindow shows the Start Window's list.

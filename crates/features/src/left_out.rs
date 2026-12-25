@@ -1,11 +1,11 @@
-//! The glyphs of a source that a font is made without, and what the feature code loses with them:
-//! for a compile ([`with_left_out`]), and for good, when the glyphs leave the source ([`take_out`]).
-//! The rules are `glyphcraft_fea`'s ([`glyphcraft_fea::left_out_rules`]).
+//! The glyphs of a source that a font is made without. A compile is told of them, and its layout tables
+//! lose them ([`with_left_out`]); when they leave the source, the feature code loses the rules that need
+//! them ([`take_out`], by [`glyphcraft_fea::left_out_rules`]).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
-use glyphcraft_fea::{Diagnostic, GlyphOrder, LeftOutGlyph, Limits, VirtualFiles};
+use glyphcraft_fea::{Cut, Diagnostic, GlyphOrder, LOOKUP_END, LeftOutGlyph, Limits, SourceCode, VirtualFiles};
 use glyphcraft_model::cid::CidFont;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Glyph, Snippet, is_ufo_family};
@@ -13,6 +13,7 @@ use glyphcraft_model::{Features, Font, Glyph, Snippet, is_ufo_family};
 use crate::MAX_ENTRY_BYTES;
 use crate::assemble::{MORX_PREFIX, ROOT_FILE, entry_path};
 use crate::glyph_refs::{Kind, tokenize};
+use crate::params::compatibility_mode;
 use crate::source_map::{EntryDiagnostic, EntryKind, EntryRef};
 
 /// Most characters of a rule a report quotes.
@@ -26,10 +27,13 @@ fn production_name(font: &Font, data: Option<&GlyphData>, glyph: &Glyph) -> Opti
     stated.or_else(|| data.map(|data| data.production_name(&glyph.name, &glyph.unicodes)))
 }
 
-/// `order`, a font's glyphs, with the glyphs of its source `font` that are not among them: the code
-/// loses the rules that need one of those.
-pub fn with_left_out(order: GlyphOrder, font: &Font, data: Option<&GlyphData>) -> GlyphOrder {
-    let left: Vec<&Glyph> = font.glyphs.iter().filter(|g| order.id(&g.name).is_none()).map(|g| &**g).collect();
+/// `order`, a font's glyphs, with the glyphs of its source `font` that are not among them: the code may
+/// name them, and the tables made of it have none of them. `renamed` gives the glyphs of `font` that have
+/// another name in the font and its code, by the source's name.
+pub fn with_left_out(order: GlyphOrder, font: &Font, data: Option<&GlyphData>, renamed: &BTreeMap<String, String>) -> GlyphOrder {
+    let called = |g: &Glyph| renamed.get(&g.name).unwrap_or(&g.name).clone();
+    let glyphs = font.glyphs.iter().map(|g| &**g);
+    let left: Vec<(&Glyph, String)> = glyphs.map(|g| (g, called(g))).filter(|(_, name)| !order.has_name(name)).collect();
     if left.is_empty() {
         return order;
     }
@@ -38,7 +42,11 @@ pub fn with_left_out(order: GlyphOrder, font: &Font, data: Option<&GlyphData>) -
     let cids = cid.as_ref().map(CidFont::cid_map).unwrap_or_default();
     let glyphs: Vec<LeftOutGlyph> = left
         .into_iter()
-        .map(|g| LeftOutGlyph { name: g.name.clone(), production_name: production_name(font, data, g), cid: cids.get(g.name.as_str()).copied() })
+        .map(|(g, name)| {
+            // A production name stays with the name.
+            let named = if name == g.name { Some(g) } else { font.glyph(&name).map(|g| &**g) };
+            LeftOutGlyph { production_name: named.and_then(|g| production_name(font, data, g)), cid: cids.get(g.name.as_str()).copied(), name }
+        })
         .collect();
     order.with_left_out(glyphs)
 }
@@ -88,7 +96,8 @@ pub struct TakenRule {
 
 /// The feature code of `font` without what needs one of `gone`, in the entries written by hand, those
 /// that are off among them. An entry of which nothing is left goes. What the glyphs' names do inside
-/// `$…` tokens, included files and instance parameters stays. `Err` says why the code cannot be read.
+/// `$…` tokens, included files and instance parameters stays. The rules left keep to the lookups that a font
+/// of the default master puts them in ([`compatibility_mode`]). `Err` says why the code cannot be read.
 pub fn take_out(font: &Font, data: Option<&GlyphData>, gone: &HashSet<&str>) -> Result<TakenOut, String> {
     let kept: Vec<&Glyph> = font.glyphs.iter().filter(|g| !gone.contains(g.name.as_str())).map(|g| &**g).collect();
     let mut names: Vec<String> = kept.iter().map(|g| g.name.clone()).collect();
@@ -97,33 +106,29 @@ pub fn take_out(font: &Font, data: Option<&GlyphData>, gone: &HashSet<&str>) -> 
     }
     let productions: Vec<(&str, String)> = kept.iter().filter_map(|g| Some((g.name.as_str(), production_name(font, data, g)?))).collect();
     let order = GlyphOrder::new(names).map_err(|d| d.message)?.with_production_names(productions.iter().map(|(name, p)| (*name, p.as_str())));
-    let order = with_left_out(order, font, data);
+    let order = with_left_out(order, font, data, &BTreeMap::new());
 
-    // Entries that are off come last, so that a class of theirs stands in for no other's.
+    let bare = Font { glyphs: Default::default(), ..font.clone() };
+    let apart = bare.default_target().and_then(|target| bare.resolve(&target)).is_ok_and(|font| compatibility_mode(&font.params));
     let code = &font.features;
-    let groups = [(EntryKind::Class, &code.classes), (EntryKind::Prefix, &code.prefixes), (EntryKind::Feature, &code.features)];
-    let mut pieces: Vec<Piece<'_>> = Vec::new();
-    for off in [false, true] {
-        for (kind, list) in groups {
-            for (index, entry) in list.iter().enumerate().filter(|(_, e)| e.disabled == off && !(kind == EntryKind::Prefix && e.name == MORX_PREFIX))
-            {
-                if entry.code.len() > MAX_ENTRY_BYTES {
-                    return Err(format!("the code of `{}` is too long", entry.name));
-                }
-                pieces.push(Piece::new(EntryRef { kind, index }, entry));
-            }
-        }
+    let on = pieces(code, false)?;
+    let off = pieces(code, true)?;
+    // The entries that are on are read as they are compiled, without the others: one that is off keeps no
+    // language, no feature `aalt` names and no class. Those that are off are read behind them, for themselves
+    // alone, so that a class of theirs stands in for no other's.
+    // The names of lookups that are written are new among all entries, also those of the other reading.
+    let mut reserved: HashSet<String> = on.iter().chain(&off).flat_map(|piece| lookup_ends(&piece.entry.code)).collect();
+    let mut cut = cut_of(&[&on], &order, apart, &reserved)?;
+    if !off.is_empty() {
+        let paths: HashSet<&str> = off.iter().map(|piece| piece.path.as_str()).collect();
+        reserved.extend(cut.edits.iter().flat_map(|(_, edits)| edits).flat_map(|(_, with)| lookup_ends(with)));
+        let behind = cut_of(&[&on, &off], &order, apart, &reserved)?;
+        cut.edits.extend(behind.edits.into_iter().filter(|(path, _)| paths.contains(path.as_str())));
+        cut.rules.extend(behind.rules.into_iter().filter(|rule| paths.contains(rule.file.as_str())));
     }
-    let root: Vec<String> = pieces.iter().map(|piece| format!("include({});", piece.path)).collect();
-    let mut files = VirtualFiles::new(ROOT_FILE, &root.join("\n")).map_err(|d| d.message)?;
-    for piece in &pieces {
-        files.insert(&piece.path, &piece.text).map_err(|d| d.message)?;
-    }
-    let cut = glyphcraft_fea::left_out_rules(&files, &order, &Limits::default())
-        .map_err(|found| found.into_iter().next().map(|d| d.message).unwrap_or_default())?;
 
     // Automatic entries are written anew without the glyphs.
-    let by_hand: HashMap<&str, &Piece<'_>> = pieces.iter().filter(|p| !p.entry.automatic).map(|p| (p.path.as_str(), p)).collect();
+    let by_hand: HashMap<&str, &Piece<'_>> = on.iter().chain(&off).filter(|p| !p.entry.automatic).map(|p| (p.path.as_str(), p)).collect();
     let rules = cut.rules.iter().filter_map(|rule| Some(by_hand.get(rule.file.as_str())?.rule(rule.span.clone()))).collect();
     let mut features: Features = (**code).clone();
     let mut empty: HashSet<EntryRef> = HashSet::new();
@@ -147,6 +152,45 @@ pub fn take_out(font: &Font, data: Option<&GlyphData>, gone: &HashSet<&str>) -> 
     Ok(TakenOut { features, rules })
 }
 
+/// The entries of `code` that are on, or off, in the order they are compiled in.
+fn pieces(code: &Features, off: bool) -> Result<Vec<Piece<'_>>, String> {
+    let groups = [(EntryKind::Class, &code.classes), (EntryKind::Prefix, &code.prefixes), (EntryKind::Feature, &code.features)];
+    let mut out = Vec::new();
+    for (kind, list) in groups {
+        for (index, entry) in list.iter().enumerate().filter(|(_, e)| e.disabled == off && !(kind == EntryKind::Prefix && e.name == MORX_PREFIX)) {
+            if entry.code.len() > MAX_ENTRY_BYTES {
+                return Err(format!("the code of `{}` is too long", entry.name));
+            }
+            out.push(Piece::new(EntryRef { kind, index }, entry));
+        }
+    }
+    Ok(out)
+}
+
+/// The words of `code` that may be the names of lookup blocks an earlier removal wrote.
+fn lookup_ends(code: &str) -> impl Iterator<Item = String> + '_ {
+    let words = code.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')));
+    words.filter(|word| word.starts_with(LOOKUP_END)).map(String::from)
+}
+
+/// What the code of the entries in `lists` loses, read as one file; `apart` with a lookup for each type of rule.
+/// No lookup gets one of the names `reserved`.
+fn cut_of(lists: &[&[Piece<'_>]], order: &GlyphOrder, apart: bool, reserved: &HashSet<String>) -> Result<Cut, String> {
+    let pieces = || lists.iter().copied().flatten();
+    let root: Vec<String> = pieces().map(|piece| format!("include({});", piece.path)).collect();
+    let mut files = VirtualFiles::new(ROOT_FILE, &root.join("\n")).map_err(|d| d.message)?;
+    for piece in pieces() {
+        files.insert(&piece.path, &piece.text).map_err(|d| d.message)?;
+    }
+    let code = SourceCode {
+        remade: pieces().filter(|piece| piece.entry.automatic).map(|piece| piece.path.as_str()).collect(),
+        written: pieces().map(|piece| (piece.path.as_str(), piece.written.as_str())).collect(),
+        reserved: reserved.clone(),
+    };
+    glyphcraft_fea::left_out_rules(&files, order, &Limits::default(), apart, &code)
+        .map_err(|found| found.into_iter().next().map(|d| d.message).unwrap_or_default())
+}
+
 fn group(features: &mut Features, kind: EntryKind) -> &mut Vec<Snippet> {
     match kind {
         EntryKind::Prefix => &mut features.prefixes,
@@ -160,7 +204,10 @@ struct Piece<'a> {
     at: EntryRef,
     entry: &'a Snippet,
     path: String,
+    /// The entry's code between its head and tail, its tokens masked.
     text: String,
+    /// The same with the tokens, which are as long.
+    written: String,
     /// The bytes of `text` before the entry's code.
     head: usize,
 }
@@ -173,8 +220,8 @@ impl<'a> Piece<'a> {
             EntryKind::Prefix => (String::new(), String::new()),
             EntryKind::Feature => (format!("feature {name} {{\n"), format!("\n}} {name};")),
         };
-        let text = format!("{head}{}{tail}", masked(&entry.code));
-        Self { at, entry, path: entry_path(at), text, head: head.len() }
+        let whole = |code: &str| format!("{head}{code}{tail}");
+        Self { at, entry, path: entry_path(at), text: whole(&masked(&entry.code)), written: whole(&entry.code), head: head.len() }
     }
 
     fn rule(&self, span: Range<usize>) -> TakenRule {

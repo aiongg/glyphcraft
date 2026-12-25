@@ -36,6 +36,8 @@ use super::PlaceCx;
 use super::glyphs::data::Known;
 use super::release::work::{Desk, Running};
 use super::shared::order::{Entry, Kind};
+use crate::app::targets::BATCH;
+use crate::shell::every_master::LISTED;
 
 craft::ui::words! {
     /// The words of the panel Batch Edit.
@@ -111,6 +113,7 @@ craft::ui::words! {
         components: "glyphcraftBatch.components" = "Components";
         aligned: "glyphcraftBatch.aligned" = "Automatic alignment";
         no_stem: "glyphcraftBatch.noStem" = "No stem found";
+        unsure: "glyphcraftBatch.unsure" = "Nodes might not match";
         no_change: "glyphcraftBatch.noChange" = "Nothing to change";
         not_made: "glyphcraftBatch.notMade" = "Not made";
         failed: "glyphcraftBatch.failed" = "Failed";
@@ -287,7 +290,7 @@ fn work(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pair]) -> Re
             return Err(String::new());
         }
         let blend = mixed.contains(&*pair.to) && !mixed_before.contains(&*pair.from);
-        if blend || run::fault(&before, &after, pair, &order.masters).is_some() {
+        if blend || notes.is_twisted(&pair.to) || run::fault(&before, &after, pair, &order.masters).is_some() {
             wrong.insert(Arc::clone(&pair.to));
         }
         let (did, left) = notes.outcome(&before, &after, pair, &order.masters, &changing);
@@ -575,8 +578,9 @@ impl Batch {
             // The same commands again, so that they can be recorded and repeated like any others.
             let steps: Vec<Value> = out.ran.iter().map(|(id, params)| json!({ "command": id, "params": params })).collect();
             self.landing = Some(said);
-            // Its own choice of masters counts, also when it is a single one.
-            cx.ask(TAG, "command.batch", json!({ "label": work.label, "steps": steps, "everyMaster": false }));
+            // Its own choice of masters counts, also when it is a single one. Of several those that match stay alike.
+            let every = if work.order.masters.len() > 1 { json!(LISTED) } else { json!(false) };
+            cx.ask(TAG, BATCH, json!({ "label": work.label, "steps": steps, "everyMaster": every }));
             return;
         }
         let font = out.font;

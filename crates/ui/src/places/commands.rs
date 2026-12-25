@@ -33,7 +33,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (the weight it is drawn at is held), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",
@@ -165,8 +165,11 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                     return Err("the font has no such glyph".to_string());
                 }
                 let to = asked_place(places, p, place, second)?;
-                // A weight that is named shows its own drawing, and none between the weights.
-                let own = to.as_ref().filter(|_| p.get("weight").is_some()).and_then(|to| to.master().map(str::to_string));
+                // A weight or a master that is named shows its own drawing, and none between the weights.
+                let own = to
+                    .as_ref()
+                    .filter(|_| ["weight", "master"].iter().any(|named| p.get(*named).is_some_and(|v| !v.is_null())))
+                    .and_then(|to| to.master().map(str::to_string));
                 if second && places.second.is_none() {
                     places.beside(Some((place, arrange::Beside::Right)));
                 }
@@ -243,8 +246,8 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 /// The place on the axes that `axes` and `weight` of `places.go` ask for, from where the side would stand without them
 /// ([`Places::view_there`]). `weight` counts in the row that goes through the place `axes` names.
 fn asked_place(places: &Places, p: &Value, place: &str, second: bool) -> Result<Option<Stand>, String> {
-    let (axes, weight) = (p.get("axes"), p.get("weight").and_then(Value::as_u64));
-    if axes.is_none() && weight.is_none() {
+    let (axes, weight, master) = (p.get("axes"), p.get("weight").and_then(Value::as_u64), string(p, "master")?);
+    if axes.is_none() && weight.is_none() && master.is_none() {
         return Ok(None);
     }
     let mut view = places.view_there(second, place, p).ok_or("no font is open")?;
@@ -263,6 +266,9 @@ fn asked_place(places: &Places, p: &Value, place: &str, second: bool) -> Result<
         let count = view.doc.weights.len();
         let there = usize::try_from(weight).ok().and_then(|weight| view.doc.weights.get(weight));
         to = there.map(Stand::of).ok_or_else(|| format!("the row has {count} weights"))?;
+    }
+    if let Some(master) = master {
+        to = Stand::at_master(&view.doc.font, master).ok_or("the font has no such master")?;
     }
     Ok(Some(to))
 }
@@ -377,6 +383,11 @@ fn at_keys<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut dyn super::Place, &mu
     out
 }
 
+/// Whether a caret stands in a text of the place that has the keys: then Cut and Paste are about that text.
+pub fn has_caret(app: &mut GlyphCraftApp) -> bool {
+    at_keys(app, |place, _| place.takes_text()) == Some(true)
+}
+
 /// The text of the clipboard goes to the caret of the place that has the keys.
 pub fn paste_text(app: &mut GlyphCraftApp, text: &str) {
     let _ = at_keys(app, |place, cx| place.paste_text(text, cx));
@@ -402,7 +413,7 @@ fn edits_text(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
             true
         }
         "edit.paste" | "edit.pasteSpecial" => {
-            if at_keys(app, |place, _| place.takes_text()) != Some(true) {
+            if !has_caret(app) {
                 return false;
             }
             match command.params.get("text").and_then(Value::as_str) {

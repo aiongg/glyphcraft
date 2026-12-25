@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use super::glyph_menu::{self, GlyphAction, MAX_MENU_TAGS, Mark};
 use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::control;
+use crate::testing::TestApp;
 
 fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
@@ -452,4 +453,27 @@ fn escape_over_the_control_channel_closes_the_canvas_menu() {
     let reply = t.ok("ui.key", json!({"key": "Escape"}));
     assert_eq!(reply["contextMenu"], true, "{reply}");
     assert!(t.app.context_menus.canvas.is_none(), "Escape closed the canvas menu");
+}
+
+/// Before the canvas has a size a point on it has no place on the screen. What would open or act there is refused and
+/// changes nothing, and the window goes on.
+#[test]
+fn a_point_without_a_place_on_the_screen_opens_no_menu_and_reaches_no_tool() {
+    let at = |space: &str| json!({"x": 0, "y": 0, "space": space});
+    for (method, params) in [
+        ("ui.contextMenu.list", at("font")),
+        ("ui.contextMenu.list", at("screen")),
+        ("engine.execute", json!({"command": "contextMenu.open", "params": at("font")})),
+        ("engine.execute", json!({"command": "contextMenu.open", "params": at("screen")})),
+        ("ui.pointer", json!({"events": [{"kind": "down", "x": 0, "y": 0, "space": "screen"}]})),
+    ] {
+        let mut t = TestApp::new();
+        t.app.view.canvas = CanvasView::new(Rect::NOTHING, KPoint::ZERO, 1.0);
+        let before = (t.app.tools.selection.clone(), t.app.session.inspect());
+        let reply = control::dispatch(&mut t.app, method, &params);
+        t.frames(2);
+        assert!(reply.as_ref().is_err_and(|e| e.contains("no size yet")), "{method} {params}: {reply:?}");
+        assert!(t.app.context_menus.canvas.is_none() && !t.app.tools.toolbox.busy(), "{method} {params}");
+        assert_eq!((t.app.tools.selection.clone(), t.app.session.inspect()), before, "{method} {params}");
+    }
 }

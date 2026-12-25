@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_compile::layout::tells_rules_left_out;
 use glyphcraft_compile::var::{VariableOptions, compile_variable, rules_left_out};
-use glyphcraft_compile::{Compiled, Flavour, Options, compile};
+use glyphcraft_compile::{CompileError, Compiled, Flavour, Options, compile};
 use glyphcraft_engine::Session;
 use glyphcraft_features::left_out::take_out;
 use glyphcraft_model::plist::{Array, Value as Plist};
@@ -63,9 +63,16 @@ fn font() -> Font {
     font
 }
 
+fn made(font: &Font, flavour: Flavour) -> Result<Compiled, CompileError> {
+    compile(font, &Target::Master(font.masters[0].id.clone()), flavour, &Options::default())
+}
+
 fn statically(font: &Font) -> Compiled {
-    let target = Target::Master(font.masters[0].id.clone());
-    compile(font, &target, Flavour::TrueType, &Options::default()).unwrap_or_else(|e| panic!("{e}"))
+    made(font, Flavour::TrueType).unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn with_cubics(font: &Font) -> Compiled {
+    made(font, Flavour::Cff).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn variable(font: &Font) -> Compiled {
@@ -74,8 +81,13 @@ fn variable(font: &Font) -> Compiled {
 
 /// Each glyph `text` is shaped to at `wght`, by name with its advance and offsets.
 fn shaped(font: &Compiled, wght: f32, text: &str) -> Vec<(String, [i32; 3])> {
+    shaped_in(font, wght, text, None)
+}
+
+/// The same for text of a language.
+fn shaped_in(font: &Compiled, wght: f32, text: &str, language: Option<&str>) -> Vec<(String, [i32; 3])> {
     let shaper = ShapingFont::new(Arc::from(font.bytes.as_slice()), &[]).unwrap().at_location(&[(Tag::new(b"wght"), wght)]);
-    let request = ShapeRequest { script: Some(Tag::new(b"Latn")), ..ShapeRequest::new(text) };
+    let request = ShapeRequest { script: Some(Tag::new(b"Latn")), language, ..ShapeRequest::new(text) };
     let glyphs = shape(&shaper, &request).unwrap();
     glyphs.iter().map(|g| (font.glyph_order[usize::from(g.glyph)].clone(), [g.x_advance, g.x_offset, g.y_offset])).collect()
 }
@@ -150,6 +162,112 @@ fn a_font_with_fewer_glyphs_shapes_the_kept_letters_as_the_full_font() {
     assert!(before.is_some_and(|w| variable(&kept).warnings.contains(&w)));
 }
 
+/// Each rule that stays acts on the glyphs that stay as in the full font, whatever stood between, before or around it.
+#[test]
+fn the_rules_left_act_as_in_the_full_font() {
+    let cases = [
+        // Two lookups that a rule kept apart.
+        ("ccmp", "sub f i by a;\nsub b' c by b.alt;\nsub a c by c.alt;"),
+        ("ccmp", "sub f i by f_i;\nsub a by b;\nsub b by c c;"),
+        ("ccmp", "sub a by b;\nlookup l {\n  sub f i by f_i;\n} l;\nsub b by c;"),
+        ("kern", "pos a 5;\npos a b.alt -10;\npos a 10;"),
+        // One lookup that a rule held together.
+        ("ccmp", "sub a by b;\nsub f by f_i i;\nsub b by NULL;"),
+        // Two lookups of one block.
+        ("ccmp", "lookup l {\n  sub a by f;\n  sub b by b.alt b;\n  sub f i by c;\n} l;"),
+        // What a lookup block sets for the rules behind it.
+        ("ccmp", "lookup l {\n  lookupflag IgnoreMarks;\n  sub f i by f_i;\n} l;\nsub a c by c.alt;"),
+        ("ccmp", "lookup l {\n  script latn;\n  sub f i by f_i;\n} l;\nsub a c by c.alt;"),
+        // Patterns that hold later rules off.
+        ("calt", "except a b sub b by b.alt;\nsub b' by c;"),
+        ("calt", "lookup l {\n  sub b by b.alt;\n} l;\nsub a' lookup l b;\nsub a' by c;"),
+        // Kerned classes that overlap.
+        ("kern", "pos [a b.alt] c 10;\npos [a] b 5;"),
+        ("kern", "pos [a] [b.alt] 10;\npos [a] [b.alt c] 5;"),
+        ("kern", "pos [a b.alt] [c] 10;\npos [b a] [i] 5;\npos [b a] [c f] 7;"),
+        ("kern", "pos [a] [b.alt] 10;\nsubtable;\npos a c 5;\npos b c 5;"),
+    ];
+    let gone = HashSet::from(GONE);
+    for (tag, code) in cases {
+        let mut full = font();
+        full.features = Arc::new(Features {
+            prefixes: vec![entry("Start", "languagesystem DFLT dflt;\nlanguagesystem latn dflt;")],
+            features: vec![entry(tag, code)],
+            ..Features::default()
+        });
+        let mut hidden = full.clone();
+        let mut removed = full.clone();
+        removed.features = Arc::new(take_out(&full, None, &gone).unwrap().features);
+        for name in GONE {
+            hidden.glyph_mut(name).unwrap().export = false;
+            removed.remove_glyph(name).unwrap();
+        }
+        let whole = statically(&full);
+        for (way, font) in [("export off", &hidden), ("removed", &removed)] {
+            let fewer = statically(font);
+            let mut compared = 0;
+            for text in texts() {
+                let want = shaped(&whole, 100.0, &text);
+                if want.iter().any(|(name, _)| gone.contains(name.as_str())) {
+                    continue;
+                }
+                assert_eq!(shaped(&fewer, 100.0, &text), want, "{way}, {text:?}: {code}\n{:?}", font.features.features);
+                compared += 1;
+            }
+            assert!(compared > 50, "{way}, {compared}: {code}");
+        }
+    }
+}
+
+/// A language has a record of its own by a rule that goes. Its text still does not get the ligatures of the default
+/// language, in a font of either kind of outline and in a variable one.
+#[test]
+fn a_language_without_its_rules_does_not_get_those_of_the_default_one() {
+    let mut full = font();
+    full.features = Arc::new(Features {
+        prefixes: vec![entry("Start", "languagesystem latn dflt;")],
+        features: vec![entry("liga", "sub f i by c.alt;"), entry("locl", "script latn;\nlanguage TRK;\nsub a by b.alt;")],
+        ..Features::default()
+    });
+    let mut hidden = full.clone();
+    let mut removed = full.clone();
+    removed.features = Arc::new(take_out(&full, None, &HashSet::from(GONE)).unwrap().features);
+    for name in GONE {
+        hidden.glyph_mut(name).unwrap().export = false;
+        removed.remove_glyph(name).unwrap();
+    }
+    type Make = fn(&Font) -> Compiled;
+    let kinds: [(&str, Make); 3] = [("static", statically), ("CFF", with_cubics), ("variable", variable)];
+    for (kind, make) in kinds {
+        let whole = make(&full);
+        for (way, font) in [("export off", &hidden), ("removed", &removed)] {
+            let fewer = make(font);
+            let names = |text: &str, language| shaped_in(&fewer, 100.0, text, language).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+            assert_eq!((names("fi", None), names("fi", Some("tr"))), (vec!["c.alt".to_string()], vec!["f".into(), "i".into()]), "{kind}, {way}");
+            for text in texts().iter().filter(|text| !text.contains('a')) {
+                for language in [None, Some("tr")] {
+                    assert_eq!(
+                        shaped_in(&fewer, 100.0, text, language),
+                        shaped_in(&whole, 100.0, text, language),
+                        "{kind}, {way}, {language:?}: {text:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The code is compiled as it is written: a mistake in a rule stops the export also when the rule goes for a glyph.
+#[test]
+fn a_mistake_in_a_rule_that_goes_stops_the_export() {
+    let mut font = font();
+    font.features = Arc::new(Features { features: vec![entry("liga", "sub f i by f_i;\nsub f nothere by f_i;")], ..Features::default() });
+    font.glyph_mut("f_i").unwrap().export = false;
+    let error = made(&font, Flavour::TrueType).unwrap_err().to_string();
+    assert!(error.contains("nothere"), "{error}");
+    assert!(compile_variable(&font, None, &Options::default(), &VariableOptions::default()).is_err());
+}
+
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
 }
@@ -202,7 +320,7 @@ fn removing_a_glyph_takes_its_rules_out_in_the_same_step() {
     assert_eq!(reply["rulesRemoved"].as_array().unwrap().len(), 4, "{reply}");
     assert_eq!(code(&s, "liga").as_deref(), Some("sub f f i by f_f_i;"));
     assert_eq!(code(&s, "calt").as_deref(), Some("ignore sub [a b]' c;\nsub a' c by a.alt;"));
-    assert_eq!(code(&s, "rclt").as_deref(), Some("sub [a c]' f by @Alt;"));
+    assert_eq!(code(&s, "rclt").as_deref(), Some("sub [a c]' f by @Alt; ignore sub b' f;"));
     assert_eq!(code(&s, "kern").as_deref(), Some("pos [a] c -20;"));
     assert!(s.font().unwrap().features.classes.iter().any(|c| c.name == "Alt" && c.code == "a.alt c.alt"));
     run(&mut s, "edit.undo", json!({}));

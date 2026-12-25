@@ -11,6 +11,9 @@
 //! | `Itself` | it goes to every weight in any case |
 //! | `Alone` | it changes the edited weight only, and its dialog says so ([`says_alone`]) |
 //!
+//! A paste of what was copied from every master gives each its own ([`super::every_master::pastes_own`]), so `Adds` is for any
+//! other.
+//!
 //! The canvas tools ask for `matchLayers` themselves where they need it (`glyphcraft_tools::all_layers`). Space, Marks and
 //! Weights have choices of their own for how many weights they change, so the switch counts in Edit, and in the
 //! window without places.
@@ -124,8 +127,9 @@ const MOVES: &[&str] = &["path.setCurveTension", "path.slideNode"];
 const NOT_REPEATED: &[&str] = &["filter.glyphAsImage", "filter.repeatLastFilter"];
 
 /// The commands that reach every weight without being asked. For `path.setCorner` Properties names the weights: a kind goes to
-/// all that have a corner there, a size to those the switch and the checks of the masters say.
-const ITSELF: &[&str] = &["component.setBaseGlyph", "glyph.addComponent", "glyph.componentFromSelection", "glyph.createComposite", "path.setCorner"];
+/// all that have a corner there, a size to those the switch and the checks of the masters say. Paste Special has a choice for it.
+const ITSELF: &[&str] =
+    &["component.setBaseGlyph", "edit.pasteSpecial", "glyph.addComponent", "glyph.componentFromSelection", "glyph.createComposite", "path.setCorner"];
 
 /// The commands that move a drawing in its own width: each master has its own, so none has to match.
 const LISTS: &[&str] = &["spacing.centerInWidth"];
@@ -141,7 +145,6 @@ const ADDS: &[&str] =
 /// for a layer, what lies beside its drawing.
 const ALONE: &[&str] = &[
     "autometer.setStemWidth",
-    "edit.pasteSpecial",
     "glyph.addImage",
     "glyph.replaceWithInstance",
     "path.insertNodeAt",
@@ -264,7 +267,9 @@ pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywher
     if super::every_master::has_chosen(command) {
         return None;
     }
-    if let Some(every) = adding(app, command) {
+    if !super::every_master::pastes_own(app, command)
+        && let Some(every) = adding(app, command)
+    {
         return Some(every);
     }
     if command.id == AUTO_SPACE {

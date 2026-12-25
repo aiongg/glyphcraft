@@ -36,6 +36,10 @@ pub(crate) fn extend(gpos: &[u8]) -> Option<Vec<u8>> {
             continue;
         }
         let PositionLookup::Pair(pair) = &mut **lookup else { continue };
+        // An extension lookup has its type in its subtables.
+        if pair.subtables.is_empty() {
+            continue;
+        }
         let mut wrapped = Lookup::new(
             pair.lookup_flag,
             std::mem::take(&mut pair.subtables).into_iter().map(|s| ExtensionSubtable::Pair(ExtensionPosFormat1::new(2, s.into_inner()))).collect(),
