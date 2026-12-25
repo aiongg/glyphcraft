@@ -282,7 +282,8 @@ pub(super) struct Hand<'a> {
     pub open: &'a Open,
     pub glyph: &'a str,
     pub layer: &'a str,
-    /// Every layer keeps the anchors it has, as in a paste of a glyph that was copied whole.
+    /// The other layers keep the anchors they have, as in a paste of a glyph that was copied whole. For the layer in hand the paste
+    /// sees to that itself.
     pub keeps_anchors: bool,
 }
 
@@ -297,7 +298,7 @@ impl Hand<'_> {
 pub(super) struct Each {
     /// For the layer in hand; `None` when it gets the parts as they were copied.
     pub own: Option<Drawn>,
-    /// The names of the anchors that the layer in hand keeps, whatever was copied: it is filled as the others are.
+    /// The names of the anchors that the layer in hand keeps when it is filled as the others are.
     pub keeps: HashSet<String>,
     pub others: Vec<Taker>,
 }
