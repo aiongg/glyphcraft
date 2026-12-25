@@ -11,6 +11,7 @@ use std::sync::Arc;
 use craft::behavior::CanvasView;
 use craft::ui::runtime::env::{Env, Label};
 use egui::{Align, Key, Layout, Order, Painter, PointerButton, Rect, Ui, pos2, vec2};
+use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
 
 use self::bars::Pick;
@@ -26,10 +27,11 @@ use crate::places::edit::drawing::{Draw, select_tool, selects};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, size};
-use crate::places::{PlaceCx, Press, inset, properties};
+use crate::places::{PlaceCx, Press, inset, properties, used};
 
 /// Letters can be drawn from this many points per em on the screen on: their points can still be told apart. Smaller
-/// ones stay filled; a click selects one, and a press of a tool that draws comes near to it.
+/// ones stay filled; a click selects one. A double click, a press of a tool that draws and a part chosen in a panel come near
+/// to it.
 const AIM: f64 = 120.0;
 /// How much of its color the field of the selected glyph has.
 const FIELD_TINT: f32 = 0.35;
@@ -71,6 +73,7 @@ pub const DEF: ToolDef = ToolDef {
             note: "annotationText",
             tried: None,
             left: None,
+            parts: None,
         })
     },
 };
@@ -121,6 +124,8 @@ struct Outline {
     tried: Option<(Arc<str>, usize)>,
     /// How today's canvas was left in the last pass.
     left: Option<Left>,
+    /// The held letter in the last pass, and what was selected in it.
+    parts: Option<(Spot, Selection)>,
 }
 
 /// The view of today's canvas at the end of a pass, and what it was made from.
@@ -245,7 +250,31 @@ impl Outline {
         }
     }
 
-    /// A press holds the letter, and with a tool that draws comes near to one that is too small for it. No letter is open here
+    /// Whether the held letter is one of the font and too small to aim at.
+    fn is_small(canvas: &Canvas) -> bool {
+        canvas.held().is_some_and(|(line, letter)| letter.missing.is_none() && canvas.points(line) < AIM)
+    }
+
+    /// Comes near to a small letter when a part of it was chosen in a panel: only a letter that is open shows which part it
+    /// is, and moves it with the arrows.
+    fn follow_parts(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let Some(held) = canvas.held_spot() else {
+            self.parts = None;
+            return;
+        };
+        let now = &cx.old_window().tools.selection;
+        let known = self.parts.as_ref().filter(|(spot, _)| *spot == held);
+        if known.is_some_and(|(_, before)| before == now) {
+            return;
+        }
+        let chosen = known.is_some() && !now.is_empty();
+        self.parts = Some((held, now.clone()));
+        if chosen && !used::is_middle(ui.ctx(), cx.slot, cx.place) && !is_between(cx) && Self::is_small(canvas) {
+            canvas.approach();
+        }
+    }
+
+    /// A press holds the letter; with a tool that draws, or twice, it comes near to one that is too small for it. No letter is open here
     /// and there are no points to let go of, so one is pressed anywhere in its room.
     fn press(&self, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if matches!(pointer.phase, Phase::Click | Phase::Double)
@@ -253,7 +282,8 @@ impl Outline {
         {
             let Some(spot) = spot_at(hit, canvas, true) else { return };
             canvas.hold(spot, cx);
-            if self.button != Some("select") && canvas.held().is_some_and(|(line, _)| canvas.points(line) < AIM) {
+            let draws = self.button != Some("select") || matches!(pointer.phase, Phase::Double);
+            if draws && Self::is_small(canvas) {
                 canvas.approach();
             }
         }
@@ -308,7 +338,7 @@ impl Tool for Outline {
         self.show_for("", cx);
         self.draw.settle();
         (self.button, self.seen, self.ready, self.waits) = (None, None, false, 0);
-        (self.tried, self.left) = (None, None);
+        (self.tried, self.left, self.parts) = (None, None, None);
     }
 
     fn button(&self) -> Option<&'static str> {
@@ -329,6 +359,7 @@ impl Tool for Outline {
             }
         }
         self.take_view(canvas, cx);
+        self.follow_parts(ui, canvas, cx);
         self.ready = self.point(ui, canvas, cx);
     }
 

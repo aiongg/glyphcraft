@@ -563,6 +563,62 @@ fn a_small_letter_is_selected_and_not_drawn_until_a_drawing_tool_comes_near() {
     assert!(draws(&mut edit_of(with_text("n", 130.0))));
 }
 
+/// A letter too small to aim at comes near and opens with a double click, and when a part of it is chosen in a panel: the
+/// arrows then move that part.
+#[test]
+fn a_small_letter_opens_with_a_double_click_and_with_a_part_chosen_in_a_panel() {
+    let twice = |t: &mut TestApp| {
+        let on = on_screen(t, 250.0, 250.0);
+        click(t, on);
+        click(t, on);
+    };
+    let picked = |t: &mut TestApp| press(t, "Path 1");
+    let ways: [(&str, &dyn Fn(&mut TestApp)); 2] = [("a double click", &twice), ("a row of Layers", &picked)];
+    for (way, open) in ways {
+        let mut t = edit_of(with_text("no", 110.0));
+        let em = stands(&t).0;
+        open(&mut t);
+        t.frames(4);
+        assert!(stands(&t).0 > em, "{way}");
+        if way == "a double click" {
+            assert!(draws(&mut t), "{way}");
+            continue;
+        }
+        let before = sides(&t, "n", 0).0;
+        key(&mut t, "ArrowRight", json!({}));
+        assert_eq!(sides(&t, "n", 0).0, before + 1.0, "{way}");
+    }
+}
+
+/// A glyph the exported font lacks or no character reaches stands in its line as itself: a click holds it, and the letter after
+/// it stands behind its width.
+#[test]
+fn glyphs_that_are_not_exported_stand_in_a_line_as_themselves() {
+    for (name, text) in [("_corner.x", "n/_corner.x o"), (".notdef", "n/.notdef o"), ("h", "nho")] {
+        let mut s = noted(font(), text, 200.0);
+        s.edit("a glyph to put in", |font| {
+            if font.glyph(name).is_none() {
+                font.add_glyph(name, Vec::new(), 700.0)?;
+            }
+            let layers = font.glyph("n").map(|n| n.layers.clone()).unwrap_or_default();
+            let mut glyph = font.glyph_mut(name)?;
+            glyph.layers = layers;
+            glyph.layers.iter_mut().for_each(|layer| layer.width = 700.0);
+            glyph.export = name == ".notdef";
+            Ok(())
+        })
+        .unwrap();
+        let mut t = edit_of(s);
+        let width = |t: &TestApp| t.app.session.font().unwrap().glyph(&held(t)).unwrap().layers[0].width;
+        for next in [name, "o"] {
+            let on = on_screen(&t, width(&t) + 250.0, 250.0);
+            click(&mut t, on);
+            t.frames(4);
+            assert_eq!(held(&t), next, "{text}");
+        }
+    }
+}
+
 /// What a letter is drawn with in its first master.
 fn shapes_of(t: &TestApp, name: &str) -> Vec<Shape> {
     t.app.session.font().unwrap().glyph(name).unwrap().layers[0].shapes.clone()
