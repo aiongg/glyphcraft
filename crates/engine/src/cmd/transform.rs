@@ -1021,6 +1021,11 @@ struct Ran {
     freed: Vec<Value>,
 }
 
+/// Whether a job changes the placed image only: it is given without target lists.
+fn image_alone(image: bool, t: &Targets) -> bool {
+    image && !t.has_lists()
+}
+
 /// Runs `lin` about `origin`, then `shift`, on every job, as one undo step. A `lin` that mirrors
 /// flips the corners and caps of the paths it moves whole ([`mirror_attached`]).
 ///
@@ -1047,9 +1052,8 @@ fn run_jobs(
     let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
     let data = if matches!(origin, Origin::Metric(_)) { s.glyph_data().ok() } else { None };
     s.edit(label, |font| {
-        // The image alone, when it is given without target lists.
         let chosen = |t: &Targets, r: &ResolvedTargets<'_>| -> Result<Selection> {
-            if image.is_some() && !t.has_lists() { Ok(Selection::default()) } else { movable(t, r.parts, r.master) }
+            if image_alone(image.is_some(), t) { Ok(Selection::default()) } else { movable(t, r.parts, r.master) }
         };
         let mut maps = Vec::with_capacity(jobs.len());
         // Jobs come glyph by glyph: the script is looked up once per glyph.
@@ -1225,7 +1229,7 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
     let step = PaletteStep { doc, revision: 0, before, jobs, image: image.is_some(), origin, lin, origins: Vec::new() };
     let ran = match undone_layers(s, &step)? {
         Some((layers, origins)) => {
-            restore(s, &p, label, &step.jobs, layers, mirror_attached::mirrors(lin))?;
+            restore(s, &p, label, &step.jobs, layers, step.image, mirror_attached::mirrors(lin))?;
             Ran { origins, inexact: Vec::new(), freed: Vec::new() }
         }
         None => run_jobs(s, &p, label, &step.jobs, origin, lin, Vec2::ZERO, image, None)?,
@@ -1370,13 +1374,13 @@ fn undoes(last: Affine, next: Affine) -> bool {
 
 /// Puts back each job's layer from before the transformation being undone, and the master's
 /// global guides where a job moved some, as one undo step. `mirrored`: that transformation
-/// mirrored, so it reversed the paths of a layer with corners on them.
-fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: Vec<Layer>, mirrored: bool) -> Result<()> {
+/// mirrored, so it reversed the paths of a layer with corners on them; with `image` alone it moved no path.
+fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: Vec<Layer>, image: bool, mirrored: bool) -> Result<()> {
     let before = s.slot::<LastPalette>().and_then(|l| l.0.as_ref()).map(|l| l.before.clone()).ok_or_else(|| p.bad("nothing to undo exactly"))?;
     s.edit(label, |font| {
         let mut relinks = mirror_attached::Relinks::default();
         for (t, old) in jobs.iter().zip(layers) {
-            let turns = if mirrored && t.side == LayerSide::Foreground {
+            let turns = if mirrored && t.side == LayerSide::Foreground && !image_alone(image, t) {
                 let r = t.resolve(font)?;
                 mirror_attached::turns(r.layer, &whole_paths(r.parts, &selection(t, r.parts)))
             } else {
