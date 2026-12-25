@@ -42,6 +42,12 @@ fn moves_of(steps: &Value) -> Vec<Move> {
     list.iter().filter_map(one).filter(|m| (m.to - m.from).abs() >= APART).collect()
 }
 
+/// Whether a style has no place to go to: then no moves does not mean that the steps are even.
+fn lost(steps: &Value) -> bool {
+    let list = steps.get("steps").and_then(Value::as_array);
+    list.is_some_and(|s| s.iter().any(|s| s.get("to").is_none_or(Value::is_null)))
+}
+
 impl Weights {
     /// Spreads the calculated styles between the masters of the line of `weight`, so that the stem of `letter` grows by as
     /// many units from style to style.
@@ -52,12 +58,13 @@ impl Weights {
             Err(refusal) => return cx.say(plain_text::refusal(&cx.app.tongue, &refusal, Some(&cx.view.doc.font))),
         };
         let moves: Vec<Value> = moves_of(&out).iter().map(|m| json!({ "from": m.from, "to": m.to })).collect();
+        let lost = lost(&out);
         match out.get("axis") {
             Some(tag) if !moves.is_empty() => {
                 self.proposal = None;
                 cx.edit(batch(label, vec![step("font.instance.setPlaces", json!({ "axis": tag, "moves": moves }))]));
             }
-            _ => cx.say(words.steps_even.as_str()),
+            _ => cx.say(if lost { words.steps_none.as_str() } else { words.steps_even.as_str() }),
         }
     }
 
@@ -125,7 +132,7 @@ impl Weights {
             Err(refusal) => cx.say(plain_text::refusal(&cx.app.tongue, &refusal, Some(&cx.view.doc.font))),
             Ok(out) => {
                 let moves = moves_of(&out);
-                let lost = out.pointer("/steps").and_then(Value::as_array).is_some_and(|s| s.iter().any(|s| s.get("to").is_none_or(Value::is_null)));
+                let lost = lost(&out);
                 if moves.is_empty() {
                     self.proposal = None;
                     cx.say(if lost { words.steps_none.as_str() } else { words.steps_even.as_str() });

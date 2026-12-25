@@ -76,6 +76,32 @@ fn a_letter_says_how_thick_it_is_and_where_it_has_a_wanted_thickness() {
 }
 
 #[test]
+fn even_steps_leave_a_style_that_would_cross_one_off_the_line() {
+    let mut f = session().font().unwrap().clone();
+    f.axes = vec![
+        Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() },
+        Axis { name: "Width".into(), tag: "wdth".into(), ..Axis::default() },
+    ]
+    .into();
+    for master in Arc::make_mut(&mut f.masters) {
+        master.location.push(100.0);
+    }
+    let styles = Arc::make_mut(&mut f.instances);
+    for style in styles.iter_mut() {
+        style.location.push(100.0);
+    }
+    styles.push(Instance { name: "Condensed".into(), location: vec![400.0, 75.0], ..Instance::default() });
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+
+    // Medium would go from 500 to 347, past the condensed style at 400.
+    let ratio = run(&mut s, "interpolation.evenStems", json!({"glyph": "l", "by": "ratio"}));
+    assert_eq!(ratio["steps"][1]["to"], Value::Null, "{ratio}");
+    assert_eq!(ratio["moves"].as_array().unwrap().len(), 2, "{ratio}");
+    run(&mut s, "font.instance.setPlaces", json!({"axis": "wght", "moves": ratio["moves"]}));
+}
+
+#[test]
 fn even_steps_are_proposed_by_units_and_by_ratio() {
     let mut s = session();
     let even = run(&mut s, "interpolation.evenStems", json!({"glyph": "l", "by": "units"}));
