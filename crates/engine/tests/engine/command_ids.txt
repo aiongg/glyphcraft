@@ -764,6 +764,7 @@ glyph.addImage
 image.setTransform
 image.lock
 image.unlock
+image.setOpacity
 image.setCrop
 image.setCropToLayerBounds
 image.resetCrop

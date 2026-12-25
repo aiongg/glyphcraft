@@ -150,7 +150,8 @@ fn what_is_said_of_a_font_stays_with_it() {
         [("glyph.removeGlyph", json!({"glyphs": ["nowhere"]}), false), ("file.saveAs", json!({"path": "/nowhere/at/all.glyphs"}), true)]
     {
         t.app.sent.push(crate::app::Msg::run(command, params));
-        t.frames(2);
+        // "Saving…" stands before a save is done.
+        t.frames(4);
         assert!(about_the_first(&mut t), "{command}");
         t.app.sent.push(crate::app::Msg::run("file.new", json!({})));
         t.frames(2);
@@ -1024,23 +1025,36 @@ fn a_condensed_drawing_is_named_as_itself_in_the_row() {
     assert_eq!(*t.app.places.as_ref().unwrap().doc.as_ref().unwrap().names, ["Condensed", "Bold"]);
 }
 
-/// Bold has a shape more than Light: a sign stands at it. A press holds Bold, shows on the canvas which point goes with
-/// which, and leads to the place that repairs it.
+/// Bold has a shape more than Regular: in every place but Edit a sign stands at it. A press holds Bold and shows on the
+/// canvas of Edit which point goes with which. There the row over the weights says what is wrong in place of the sign, and leads to
+/// the place that repairs it.
 #[test]
 fn a_sign_at_a_weight_that_does_not_blend_shows_the_points_and_leads_to_the_repair() {
+    let held = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        let drawn = places.doc.as_ref().unwrap().weights[places.first.focus.weight].drawn.clone();
+        (places.first.place, drawn)
+    };
+    let found = crate::places::testing::found;
     let mut t = started();
-    go(&mut t, json!({"place": "edit", "glyph": "n", "weight": 0}));
+    go(&mut t, json!({"place": "glyphs", "glyph": "n", "weight": 0}));
     let sign = "Does not blend";
-    assert!(crate::places::testing::found(&mut t, sign).is_none());
+    assert!(found(&mut t, sign).is_none());
     t.app.session.execute("path.addRectangle", &json!({"glyph": "n", "layer": "m02", "x": 600, "y": 0, "width": 40, "height": 90})).unwrap();
     t.frames(3);
     press(&mut t, sign);
     assert!(t.app.view.display.master_compatibility);
-    let places = t.app.places.as_ref().unwrap();
-    let drawn = places.doc.as_ref().unwrap().weights[places.first.focus.weight].drawn.clone();
-    assert_eq!((places.first.place, drawn.as_deref()), ("edit", Some("m02")));
-    press(&mut t, "Open in Masters");
-    assert_eq!(t.app.places.as_ref().unwrap().first.place, "weights");
+    assert_eq!(held(&t), ("edit", Some("m02".to_string())));
+    t.frames(4);
+    assert!(found(&mut t, "Medium is unavailable. Bold has 2 shapes (paths), Regular 1").is_some());
+    assert!(found(&mut t, sign).is_none(), "the row says it");
+
+    go(&mut t, json!({"place": "edit", "glyph": "n", "weight": 0}));
+    let buttons = t.ok("ui.elements", json!({"role": "button", "prefix": "Show", "limit": 2000}));
+    let show = buttons["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Show").unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": show}));
+    t.frames(4);
+    assert_eq!(held(&t), ("weights", Some("m02".to_string())));
 }
 
 /// The narrow Bold one holds is drawn for another width from now on: the row goes there with it, and nowhere else.

@@ -417,8 +417,8 @@ impl Tool for Outline {
         cx.old_window().view.canvas = lent;
         canvas.layers.color.black = canvas.text().is_some_and(|text| text.black);
         canvas.layers.below = canvas.lift(ui.ctx());
-        let clean = canvas.clean;
-        self.draw.drawing(ui, paper_id, clean, cx, &mut canvas.layers);
+        let (clean, covered) = (canvas.clean, canvas.covered);
+        self.draw.drawing(ui, paper_id, (clean, covered), cx, &mut canvas.layers);
         let after = cx.old_window().view.canvas;
         if after.zoom != lent.zoom || after.center != lent.center {
             let before = canvas.eye;

@@ -342,6 +342,8 @@ pub struct Canvas {
     undone: Option<undone::Undone>,
     /// Where the labels of the lines stand on the screen, as they were painted last.
     labelled: Vec<Rect>,
+    /// How much of the lower part of the paper the row lies over that says which styles can't be used.
+    covered: f32,
     /// What has the keyboard while the paper does.
     pub paper: Option<Id>,
     /// The shapes of this pass that are the ground, the letters and what a tool shows under them.
@@ -423,6 +425,13 @@ impl Canvas {
             Some(id) => self.choose_line(id, cx),
             None => self.deselect(cx),
         }
+    }
+
+    /// Where something under a line goes that begins at `y` on the screen and reaches `need` further down: it stays over the
+    /// row that covers the lower part of the paper. What is below the paper stays there.
+    fn uncovered(&self, y: f32, need: f32) -> f32 {
+        let end = self.eye.paper.bottom();
+        if self.covered <= 0.0 || y >= end { y } else { y.min(end - self.covered - need) }
     }
 
     /// Whether a point of the screen is on a label or on what else stands over the canvas.
@@ -2527,6 +2536,10 @@ impl Place for Edit {
             kern.select_group(cx);
             return true;
         }
+        if self.draws_letters() {
+            // What the command selects is of the last glyph. While that one is let go of, Delete is for the line.
+            self.canvas.select_again(cx);
+        }
         self.tool(|tool, canvas| tool.select_all(canvas, cx)).unwrap_or(false)
     }
 
@@ -2554,6 +2567,8 @@ impl Place for Edit {
             let fits = at.get("fit").and_then(Value::as_bool) != Some(false);
             self.canvas.opened = Some(if fits { Opened::Large } else { Opened::Whole });
         }
+        // The weight that was asked for with a thing to show.
+        let mut held_at = None;
         if let Some(name) = named.as_ref() {
             self.lead = None;
             if !self.draws_letters() {
@@ -2579,12 +2594,17 @@ impl Place for Edit {
                 self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
             }
             // The text goes along in the next pass, as after a press in the row of weights.
-            if let Some(weight) = weight_of(at) {
+            held_at = weight_of(at);
+            if let Some(weight) = held_at {
                 cx.hold_weight(weight);
             }
         }
         self.led(cx);
         self.tool(|tool, canvas| tool.open(at, canvas, cx));
+        // A tool that holds what it was opened at, such as a gap, takes the weight its line still has.
+        if let Some(weight) = held_at {
+            cx.hold_weight(weight);
+        }
         if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {
             self.canvas.layers.color.lead_to(lead);
         }

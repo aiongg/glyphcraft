@@ -13,7 +13,7 @@ use glyphcraft_pathops::{self as po, corner_helpers as ch};
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range, master_metrics};
-use super::corner_made::{CornerKind, fitting, remember};
+use super::corner_made::{CornerKind, drop_gone, fitting, remember};
 use super::node::group;
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
@@ -326,6 +326,7 @@ fn replace_with_corner(s: &mut Session, v: &Value) -> Result<Value> {
                     p.bad(if jobs.len() > 1 { format!("path {shape}: {e}") } else { e.to_string() })
                 })?;
                 *path = to_path(&changed.contour, path);
+                drop_gone(path, &changed.nodes);
                 out.extend(changed.nodes.iter().map(|&n| (shape, n)));
             }
             Ok(out)

@@ -1,0 +1,14 @@
+#!/bin/sh
+# AppImage entry point: the app, or the command line when the AppImage is started as
+# `GlyphCraft.AppImage --cli …` or through a link named glyphcraft-cli.
+set -u
+bin="$(dirname "$(readlink -f "$0")")/usr/bin"
+if [ "${1:-}" = --cli ]; then
+  shift
+  exec "$bin/glyphcraft-cli" "$@"
+fi
+# The runtime keeps the name the AppImage was started by in ARGV0.
+case "${ARGV0:-}" in
+  glyphcraft-cli | */glyphcraft-cli) exec "$bin/glyphcraft-cli" "$@" ;;
+esac
+exec "$bin/glyphcraft" "$@"
