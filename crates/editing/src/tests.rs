@@ -451,34 +451,90 @@ fn undo_brings_back_the_selection_of_its_own_document_and_side() {
     assert!(kept.selection.is_empty(), "nothing was selected in it yet");
 }
 
-/// A change with a preview that ends where it began leaves the selection as it was then, though a preview in between took
-/// the node away. What the person selected meanwhile stays.
+/// What happens while a change with a preview runs.
+enum Meanwhile {
+    Preview(&'static str, Value),
+    Select(Selection),
+    Focus(Vec<usize>),
+    Show(&'static str),
+}
+
+/// A change with a preview that ends without a step leaves the selection as it was when it began, though a preview in
+/// between took away what was selected. What the person selected meanwhile stays, and so does what is selected after
+/// another glyph was shown.
 #[test]
 fn a_change_that_ends_where_it_began_keeps_the_selection() {
-    for (other, commit) in [(None, true), (None, false), (Some(points(&[(0, 2)])), true)] {
+    use Meanwhile::{Focus, Preview, Select, Show};
+    let node = || points(&[(0, 1)]);
+    let anchor = || Selection { anchors: ["top".to_string()].into(), ..Selection::default() };
+    let delete = || Preview("edit.delete", json!({"glyph": "A", "points": [[0, 1]]}));
+    let remove = || Preview("anchor.remove", json!({"glyph": "A", "anchors": ["top"]}));
+    let nothing = || Preview("selection.move", json!({"glyph": "A", "points": [[0, 1]], "dx": 0, "dy": 0}));
+    let other = || Select(points(&[(0, 2)]));
+    // What was selected, what happens, whether it is committed, and what is selected and in focus then.
+    let rows = [
+        ("a node that comes back", node(), vec![delete(), nothing()], true, node(), None),
+        ("the same, cancelled", node(), vec![delete(), nothing()], false, node(), None),
+        ("cancelled without its node", node(), vec![delete()], false, node(), None),
+        ("an anchor that comes back", anchor(), vec![remove(), nothing()], true, anchor(), None),
+        ("cancelled without its anchor", anchor(), vec![remove()], false, anchor(), None),
+        ("another node, committed", node(), vec![delete(), nothing(), other()], true, points(&[(0, 2)]), None),
+        ("another node, cancelled", node(), vec![nothing(), other()], false, points(&[(0, 2)]), None),
+        (
+            "another node, which a preview takes away",
+            node(),
+            vec![other(), Preview("edit.delete", json!({"glyph": "A", "points": [[0, 2]]}))],
+            false,
+            points(&[(0, 2)]),
+            None,
+        ),
+        ("a focus", node(), vec![nothing(), Focus(vec![0])], true, node(), Some(vec![0])),
+        ("another glyph and back", node(), vec![nothing(), Show("B"), Show("A")], true, Selection::new(), None),
+    ];
+    for (row, before, meanwhile, commit, after, focus) in rows {
         let mut s = session();
+        run(&mut s, "path.addRectangle", json!({"glyph": "B", "x": 0, "y": 0, "width": 50, "height": 50}));
+        run(&mut s, "anchor.add", json!({"glyph": "A", "name": "top", "x": 200, "y": 400}));
         let (mut edit, mut kept) = (edit_a(), KeptSelection::default());
         kept.sync(&s, &mut edit, SceneOptions::default());
-        kept.selection = points(&[(0, 1)]);
+        kept.selection = before;
         kept.sync(&s, &mut edit, SceneOptions::default());
         s.begin("change").unwrap();
-        s.preview("edit.delete", &json!({"glyph": "A", "points": [[0, 1]]})).unwrap();
-        kept.sync(&s, &mut edit, SceneOptions::default());
-        assert!(kept.selection.is_empty());
-        s.preview("selection.move", &json!({"glyph": "A", "points": [[0, 1]], "dx": 0, "dy": 0})).unwrap();
-        kept.sync(&s, &mut edit, SceneOptions::default());
-        if let Some(other) = &other {
-            kept.selection = other.clone();
+        for step in meanwhile {
+            match step {
+                Preview(id, params) => drop(s.preview(id, &params).unwrap_or_else(|e| panic!("{row}: {id}: {e}"))),
+                Select(selection) => kept.selection = selection,
+                Focus(paths) => edit.focus = Some(paths),
+                Show(glyph) => edit.glyph = Some(glyph.into()),
+            }
             kept.sync(&s, &mut edit, SceneOptions::default());
         }
         if commit {
-            assert!(!s.commit().unwrap());
+            assert!(!s.commit().unwrap(), "{row}");
         } else {
             s.cancel().unwrap();
         }
         kept.sync(&s, &mut edit, SceneOptions::default());
-        assert_eq!(kept.selection, other.unwrap_or_else(|| points(&[(0, 1)])));
+        assert_eq!((kept.selection, edit.focus), (after, focus), "{row}");
     }
+}
+
+/// What a preview's reply selects is not the person's choice: a cancelled change brings back what was selected.
+#[test]
+fn a_previews_reply_is_not_a_choice() {
+    let mut s = session();
+    let (mut edit, mut kept) = (edit_a(), KeptSelection::default());
+    kept.sync(&s, &mut edit, SceneOptions::default());
+    kept.selection = points(&[(0, 1)]);
+    kept.sync(&s, &mut edit, SceneOptions::default());
+    s.begin("change").unwrap();
+    s.preview("selection.move", &json!({"glyph": "A", "points": [[0, 1]], "dx": 0, "dy": 0})).unwrap();
+    kept.after_command(&s, &mut edit, Some(points(&[(0, 2)])));
+    kept.sync(&s, &mut edit, SceneOptions::default());
+    assert_eq!(kept.selection, points(&[(0, 2)]));
+    s.cancel().unwrap();
+    kept.sync(&s, &mut edit, SceneOptions::default());
+    assert_eq!(kept.selection, points(&[(0, 1)]));
 }
 
 /// A glyph that undo brings back, after it was removed or renamed, has its selection again.

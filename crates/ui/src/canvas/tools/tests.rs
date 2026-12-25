@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::ToolInput;
 use super::bridge::ToolBridge;
-use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, Preview, ViewMsg};
 use crate::canvas::ActiveTool;
 use crate::canvas::camera::Camera;
 
@@ -317,6 +317,81 @@ fn each_tab_keeps_its_own_selection() {
     assert_eq!(held(&app), [(300.0, 300.0)]);
     run(&mut app, "edit.undo", json!({}));
     assert_eq!((selection(&app), held(&app)), (json!({"points": [[0, 1]]}), vec![(300.0, 100.0)]));
+}
+
+/// Two tabs on A: the second and the third.
+fn two_tabs() -> GlyphCraftApp {
+    let mut app = edit_app();
+    show_glyph(&mut app, "B");
+    shell(&mut app, "view.newTab", json!({"glyphs": ["A"]}));
+    shell(&mut app, "view.showTab", json!({"index": 2}));
+    show_glyph(&mut app, "A");
+    app
+}
+
+/// A change that is still open when another tab is shown belongs to the tab it was made in, with what was selected there
+/// when it began.
+#[test]
+fn a_change_ended_by_a_tab_switch_belongs_to_its_tab() {
+    let mut app = two_tabs();
+    shell(&mut app, "selection.set", json!({"points": [[0, 0]]}));
+    app.sent.push(Msg::Change(Preview::Begin("change".into())));
+    let delete = CommandRef::with_params("edit.delete", json!({"glyph": "A", "points": [[0, 0]]}));
+    app.sent.push(Msg::Change(Preview::Update(delete)));
+    shell(&mut app, "view.showTab", json!({"index": 3}));
+    assert_eq!(app.session.interaction(), None);
+    shell(&mut app, "view.showTab", json!({"index": 2}));
+    assert!(app.tools.selection.is_empty());
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!((selection(&app), held(&app)), (json!({"points": [[0, 0]]}), vec![(100.0, 100.0)]));
+}
+
+/// A step the window has not heard of yet when another tab is shown belongs to the tab it was made in.
+#[test]
+fn a_step_made_right_before_a_tab_switch_belongs_to_its_tab() {
+    let mut app = two_tabs();
+    shell(&mut app, "selection.set", json!({"points": [[0, 0]]}));
+    app.session.begin("change").unwrap();
+    super::apply::sync(&mut app);
+    app.session.preview("edit.delete", &json!({"glyph": "A", "points": [[0, 0]]})).unwrap();
+    assert!(app.session.commit().unwrap());
+    shell(&mut app, "view.showTab", json!({"index": 3}));
+    shell(&mut app, "view.showTab", json!({"index": 2}));
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!((selection(&app), held(&app)), (json!({"points": [[0, 0]]}), vec![(100.0, 100.0)]));
+}
+
+/// A tab that goes behind another while an interaction runs keeps what was selected before the previews.
+#[test]
+fn a_tab_left_during_an_interaction_keeps_its_node() {
+    let mut app = two_tabs();
+    shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
+    app.session.begin("change").unwrap();
+    super::apply::sync(&mut app);
+    app.session.preview("edit.delete", &json!({"glyph": "A", "points": [[0, 1]]})).unwrap();
+    super::apply::sync(&mut app);
+    assert!(app.tools.selection.is_empty());
+    shell(&mut app, "view.showTab", json!({"index": 3}));
+    app.session.cancel().unwrap();
+    shell(&mut app, "view.showTab", json!({"index": 2}));
+    assert_eq!((selection(&app), held(&app)), (json!({"points": [[0, 1]]}), vec![(300.0, 100.0)]));
+}
+
+/// A tab that shows while an interaction runs keeps its node when that ends, though the node has another number since the
+/// tab showed last.
+#[test]
+fn a_tab_shown_during_an_interaction_stays_on_its_node() {
+    let mut app = two_tabs();
+    shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
+    shell(&mut app, "view.showTab", json!({"index": 3}));
+    run(&mut app, "edit.delete", json!({"glyph": "A", "points": [[0, 0]]}));
+    app.session.begin("change").unwrap();
+    shell(&mut app, "view.showTab", json!({"index": 2}));
+    super::apply::sync(&mut app);
+    assert_eq!(held(&app), [(300.0, 100.0)]);
+    app.session.cancel().unwrap();
+    super::apply::sync(&mut app);
+    assert_eq!((selection(&app), held(&app)), (json!({"points": [[0, 0]]}), vec![(300.0, 100.0)]));
 }
 
 /// The nodes remembered for Font View are the same nodes after the glyph was changed there.

@@ -202,6 +202,7 @@ pub fn sync(app: &mut GlyphCraftApp) {
         // A panel or a command selected something else: what is locked stays out, whoever selects.
         app.tools.selection.retain_free(&scene);
     }
+    app.tools.left();
     if app.tools.selection != app.tools.vetted {
         app.tools.vetted.clone_from(&app.tools.selection);
     }
@@ -209,6 +210,7 @@ pub fn sync(app: &mut GlyphCraftApp) {
         && let Ok(switch) = app.tools.toolbox.select(app.view.tool)
     {
         let _ = apply(app, switch.output);
+        follow(app);
     }
     if !app.tools.selection.hints.is_empty() {
         // Hidden hints cannot be acted on; hints an edit removed are no longer selected. Corner components are
@@ -224,8 +226,7 @@ pub fn sync(app: &mut GlyphCraftApp) {
         };
         app.tools.selection.hints.retain(|i| corners.contains(i) || (marks.shown && marks.get(*i).is_some()));
     }
-    // What is left is what is selected.
-    follow(app);
+    app.tools.left();
     let base = app.tools.toolbox.base_id();
     app.active_tool.set_tool(base);
 }
