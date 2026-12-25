@@ -715,12 +715,15 @@ fn a_master_built_differently_stays() {
         assert_eq!(outlines(&s, "l"), was);
         assert_eq!(s.font().unwrap().glyph("_corner.l").unwrap().layer("bold").unwrap().shapes.len(), 0);
     }
-    // The same outline, listed from a handle on: it blends with the light one and would no longer.
+    // Both begin at the end of the curve, but the bold one is listed from its handles on: it blends with the light one and would
+    // no longer.
     let mut s = changed(&[("l", bracket)], |font| {
-        let Shape::Path(p) = &mut font.glyph_mut("l").unwrap().layers[1].shapes[0] else { panic!("no path") };
-        p.nodes.rotate_left(5);
+        for (layer, first) in font.glyph_mut("l").unwrap().layers.iter_mut().zip([7, 5]) {
+            let Shape::Path(p) = &mut layer.shapes[0] else { panic!("no path") };
+            p.nodes.rotate_left(first);
+        }
     });
-    let e = run_err(&mut s, CORNER, json!({"glyph": "l", "points": points(&[4, 7, 8, 0])}));
+    let e = run_err(&mut s, CORNER, json!({"glyph": "l", "points": points(&[6, 0, 1, 2])}));
     assert!(e.contains("BOLD") && e.contains("Make Node First"), "{e}");
 }
 
