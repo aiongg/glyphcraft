@@ -81,12 +81,12 @@ pub struct Form {
 }
 
 /// The points of the axis as the commands on its map count them: its own, else those the font gives.
-fn points(font: &Font, index: usize, tag: &str) -> Vec<Point> {
+pub(super) fn points(font: &Font, index: usize, tag: &str) -> Vec<Point> {
     axes::mapping_parameter(font, tag).filter(|own| !own.is_empty()).unwrap_or_else(|| axes::mapping(font, index).into_pairs())
 }
 
 /// Has the place `design` of the axis be the number `v` in the finished font.
-fn stands_for(points: &[Point], tag: &str, design: f64, v: f64) -> CommandRef {
+pub(super) fn stands_for(points: &[Point], tag: &str, design: f64, v: f64) -> CommandRef {
     match points.iter().position(|(_, at)| (at - design).abs() < APART) {
         Some(index) => set_point(tag, index, (v, design)),
         None => CommandRef::with_params("axisMappings.addPoint", json!({ "axis": tag, "internal": design, "external": v })),

@@ -434,7 +434,7 @@ fn style_here(doc: &Doc, held: &Weight, words: &WeightsWords) -> Option<CommandR
     // The first style brings one for every drawing, this one among them.
     let mut steps = add::of_drawings(font);
     if steps.is_empty() || held.drawn.is_none() {
-        steps.push(add::style(font, &name, add::places(font, &held.location), class));
+        steps.extend(add::named_style(font, &name, add::places(font, &held.location), class.round()));
     }
     let label = fill(words.add_step.as_str(), "name", &name);
     Some(CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps })))

@@ -540,6 +540,21 @@ fn a_calculated_style_becomes_a_master_and_is_calculated_again() {
     assert!(!goes(&mut t), "the font starts from it");
 }
 
+/// Bold is drawn at 900, and people see 700: the lists say 700, and Location has both.
+#[test]
+fn a_place_has_the_value_everywhere_and_the_source_value_beside_it() {
+    let mut t = list("styles", 1);
+    let set = |points: serde_json::Value| json!({"scope": "font", "name": "Axis Mappings", "value": {"wght": points}, "addMissing": true});
+    t.app.session.execute("font.customParameters.set", &set(json!({"100": 100, "700": 900}))).unwrap();
+    t.frames(4);
+    let place = |t: &TestApp| t.app.session.font().unwrap().instances[0].location[0];
+    assert!(t.frames.texts().iter().any(|run| run.text == "400"), "Medium, drawn at 500");
+    enter(&mut t, "Weight", "550");
+    assert_eq!(place(&t), 700.0, "along the map");
+    enter(&mut t, "Weight: source", "300");
+    assert_eq!(place(&t), 300.0);
+}
+
 /// The variable font has nothing to go on to past the last master, and a style there is extrapolated.
 #[test]
 fn a_style_past_the_last_master_is_not_exported_until_a_master_reaches_it_again() {
