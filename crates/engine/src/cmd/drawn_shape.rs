@@ -375,9 +375,16 @@ impl Compared {
     pub fn of(a: &[Shape], b: &[Shape], work: &mut usize) -> Option<Compared> {
         let pieces = |shapes: &[Shape]| -> Vec<Piece> {
             let paths = shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None });
-            paths.flat_map(|p| p.segments()).flat_map(|s| s.pieces).filter(|p| controls(p).windows(2).any(|w| w.first() != w.last())).collect()
+            paths.flat_map(|p| p.segments()).flat_map(|s| s.pieces).collect()
         };
-        let (a, b) = (pieces(a), pieces(b));
+        Compared::between(pieces(a), pieces(b), work)
+    }
+
+    /// Two drawings by their pieces, in whatever order. Pieces without a length count for nothing.
+    pub fn between(mut a: Vec<Piece>, mut b: Vec<Piece>, work: &mut usize) -> Option<Compared> {
+        let has_length = |p: &Piece| controls(p).windows(2).any(|w| w.first() != w.last());
+        a.retain(has_length);
+        b.retain(has_length);
         spend(work, a.len().saturating_add(b.len())).then_some(())?;
         let key = |piece: &Piece| -> Vec<(u64, u64)> { controls(piece).iter().map(|p| ((p.x + 0.0).to_bits(), (p.y + 0.0).to_bits())).collect() };
         let mut count: HashMap<Vec<(u64, u64)>, usize> = HashMap::new();

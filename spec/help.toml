@@ -86,6 +86,7 @@
 "glyph.addComponentAllMasters" = "Places another glyph inside this one as a component on every master."
 "glyph.decomposeGlyph" = "Turns the components of the layer into ordinary paths."
 "glyph.decomposeGlyphForAllMasters" = "Turns the components into ordinary paths on every master."
+"glyph.addShape" = "Hangs a corner or cap glyph on the stems of many glyphs at one height, in every master, and can take the place of serifs that are only drawn."
 "glyph.componentFromSelection" = "Moves the selected shapes into a glyph of their own, puts it back as a component, and links equal drawings to it."
 "glyph.addSmallCaps" = "Makes small capitals from your capitals and lowercase letters, keeping the stem weight under control."
 "glyph.addSubSuperscripts" = "Makes smaller, raised or lowered copies of glyphs for subscripts, superscripts and fraction figures."

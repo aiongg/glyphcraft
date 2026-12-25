@@ -21,9 +21,9 @@ use glyphcraft_model::attach::{self, CAP_PREFIX, CapHint};
 use glyphcraft_model::corner::{CornerAlignment, CornerHint};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Anchor, Font, Glyph, Layer, LayerSide, MAX_GLYPHS, MAX_LAYER_HINTS, MAX_NAME_LEN, Path, Shape, insertion_index};
-use glyphcraft_pathops::Contour;
 use glyphcraft_pathops::direction::correct_direction;
 use glyphcraft_pathops::matcher::{MAX_PATTERN_NODES, MatchOptions, match_outline_where};
+use glyphcraft_pathops::{Contour, contours_from_bez};
 use serde_json::{Value, json};
 
 use super::corner::{CORNER_PREFIX, file_index, level_edge_leaves};
@@ -57,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Make Corner Shape",
             [],
             None,
-            "{glyph: name, layer?: id (a master layer), points: [[shape, node]], name?: string (starts with _corner.)} make a corner glyph of what is drawn at a corner, such as half a serif. `points` are the nodes of the drawing, from the one where it leaves the outline to the one where it comes back; the outline beside them has to be straight and to meet in a corner, and the path has to run in the right direction. The drawing moves into the corner glyph, the outline gets its plain corner, and the corner glyph hangs there. It is drawn as for the left foot of a stem and mirrored where it was drawn for a right one. Most drawings with quadratic curves cannot be mirrored: they are made of a left foot, and right ones are not linked. This happens in every master and intermediate layer that is built like the layer, as one undo step, and the glyph looks the same: where any layer would come out more than 1 unit different, or with a curve of another kind, the command is refused with that layer and nothing changes. So it is where one of the layers lists a path from a handle on and the others do not. Corners of the glyph with the same drawing, mirrored ones too, get the corner glyph as well (`linked` counts them); `notLinked` lists those that stay as they are, with the reason: they would look different, are locked, or make no corner in a layer. Without `name` a corner glyph that draws the same already is used (`created` false); else the new one is _corner. and the glyph's name, with .001, .002… while that is taken. With `name` a new one is always made; a name that is taken is an error. Hints on the outline stay on their nodes. On nodes of the drawing a PostScript hint keeps its place as a number, and TrueType instructions and shapes go → {name, created: bool, glyph, layer, corners: [hint indices, the selected place first], linked: count, notLinked: [{nodes: [[shape, first], [shape, last]], reason}], layers: [ids changed], skipped: [{layer, why, reason}], selection: {glyph, layer, corners}}",
+            "{glyph: name, layer?: id (a master layer), points: [[shape, node]], name?: string (starts with _corner.)} make a corner glyph of what is drawn at a corner, such as half a serif. `points` are the nodes of the drawing, from the one where it leaves the outline to the one where it comes back; the outline beside them has to be straight and to meet in a corner, and the path has to run in the right direction. The drawing moves into the corner glyph, the outline gets its plain corner, and the corner glyph hangs there. It is drawn as for the left foot of a stem and mirrored where it was drawn for a right one. Most drawings with quadratic curves cannot be mirrored: they are made of a left foot, and right ones are not linked. This happens in every master and intermediate layer that is built like the layer, as one undo step, and the glyph looks the same: where any layer would come out more than 1 unit different, or with a curve of another kind, the command is refused with that layer and nothing changes. So it is where one of the layers lists a path from a handle on and the others do not, or where a node of the drawing moves on a curve between the masters. Corners of the glyph with the same drawing, mirrored ones too, get the corner glyph as well (`linked` counts them); `notLinked` lists those that stay as they are, with the reason: they would look different, are locked, share a node with the selected one, or make no corner in a layer. Without `name` a corner glyph that draws the same already is used (`created` false); else the new one is _corner. and the glyph's name, with .001, .002… while that is taken. With `name` a new one is always made; a name that is taken is an error. Hints on the outline stay on their nodes. On nodes of the drawing a PostScript hint keeps its place as a number, and TrueType instructions and shapes go → {name, created: bool, glyph, layer, corners: [hint indices, the selected place first], linked: count, notLinked: [{nodes: [[shape, first], [shape, last]], reason}], layers: [ids changed], skipped: [{layer, why, reason}], selection: {glyph, layer, corners}}",
             has_doc,
             corner_from_selection
         )
@@ -67,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Make Stroke End",
             [],
             None,
-            "{glyph: name, layer?: id (a master layer), points: [[shape, node]], name?: string (starts with _cap.)} make a cap glyph of what is drawn at the end of a stroke, such as a whole foot or a round end. `points` are the nodes of the drawing, from the one where it leaves the one side of the stroke to the one where it comes back to the other; the two sides have to run alike, and the path in the right direction. The drawing moves into the cap glyph, the stroke gets a flat end with one node on each side, and the cap glyph hangs there with Fit on. This happens in every master and intermediate layer that is built like the layer, as one undo step, and the glyph looks the same: where any layer would come out more than 1 unit different, or with a curve of another kind, the command is refused with that layer and nothing changes. So it is where one of the layers lists a path from a handle on and the others do not. Ends of the glyph with the same drawing, also turned half round, get the cap glyph as well (`linked` counts them); a mirrored one does not, since a cap cannot be mirrored. `notLinked` lists those that stay as they are, with the reason: they would look different, are locked, or make no end in a layer. Without `name` a cap glyph that draws the same already is used (`created` false); else the new one is _cap. and the glyph's name, with .001, .002… while that is taken. With `name` a new one is always made; a name that is taken is an error. Hints on the outline stay on their nodes. On nodes of the drawing a PostScript hint keeps its place as a number, and TrueType instructions and shapes go → {name, created: bool, glyph, layer, caps: [hint indices, the selected place first], linked: count, notLinked: [{nodes: [[shape, first], [shape, last]], reason}], layers: [ids changed], skipped: [{layer, why, reason}], selection: {glyph, layer, caps}}",
+            "{glyph: name, layer?: id (a master layer), points: [[shape, node]], name?: string (starts with _cap.)} make a cap glyph of what is drawn at the end of a stroke, such as a whole foot or a round end. `points` are the nodes of the drawing, from the one where it leaves the one side of the stroke to the one where it comes back to the other; the two sides have to run alike, and the path in the right direction. The drawing moves into the cap glyph, the stroke gets a flat end with one node on each side, and the cap glyph hangs there with Fit on. This happens in every master and intermediate layer that is built like the layer, as one undo step, and the glyph looks the same: where any layer would come out more than 1 unit different, or with a curve of another kind, the command is refused with that layer and nothing changes. So it is where one of the layers lists a path from a handle on and the others do not, or where a node of the drawing moves on a curve between the masters. Ends of the glyph with the same drawing, also turned half round, get the cap glyph as well (`linked` counts them); a mirrored one does not, since a cap cannot be mirrored. `notLinked` lists those that stay as they are, with the reason: they would look different, are locked, share a node with the selected one, or make no end in a layer. Without `name` a cap glyph that draws the same already is used (`created` false); else the new one is _cap. and the glyph's name, with .001, .002… while that is taken. With `name` a new one is always made; a name that is taken is an error. Hints on the outline stay on their nodes. On nodes of the drawing a PostScript hint keeps its place as a number, and TrueType instructions and shapes go → {name, created: bool, glyph, layer, caps: [hint indices, the selected place first], linked: count, notLinked: [{nodes: [[shape, first], [shape, last]], reason}], layers: [ids changed], skipped: [{layer, why, reason}], selection: {glyph, layer, caps}}",
             has_doc,
             cap_from_selection
         )
@@ -177,7 +177,7 @@ impl<'f> Making<'f> {
         if kind == Kind::Corner {
             out.runs = vec![Run { leaves: out.leaves(&run), ..run }];
         }
-        if let Some(part) = out.parts.iter().find(|part| runs_wrong(part.layer, run.shape)) {
+        if let Some(part) = out.parts.iter().find(|part| runs_wrong(font, part.layer, run.shape)) {
             return Err(part.unfit("the path runs in the wrong direction: Correct Path Direction turns it round"));
         }
         out.find_equal()?;
@@ -295,21 +295,36 @@ impl<'f> Making<'f> {
         let pattern = [contour(&Path::new(false, nodes))];
         let options = MatchOptions { tolerance: CLOSE, flips: true, max_matches: MAX_EQUAL, ..MatchOptions::default() };
         let kind = self.kind;
+        // Drawn like the selected one, and one of its nodes goes with that: the one that divides its level edge.
+        let mut shared: Vec<Run> = Vec::new();
         let run_of = |m: &glyphcraft_pathops::matcher::Match| {
             let run = m.runs.first()?;
             let mirrored = m.transform.determinant() < 0.0;
             let len = *lengths.get(run.contour)?;
             let found = Run { shape: *paths.get(run.contour)?, first: run.start, count: run.len, leaves: own.leaves != mirrored };
             // A drawing equal to its own mirror image is found on its own nodes too.
-            (!found.meets(&own, len) && !(mirrored && kind == Kind::Cap)).then_some(found)
+            (!found.meets(&short, len) && !(mirrored && kind == Kind::Cap)).then(|| (found, found.meets(&own, len)))
         };
         let mut work = self.work;
-        let found = match_outline_where(&pattern, &target, &options, &mut work, &mut |m| run_of(m).is_some());
+        let found = match_outline_where(&pattern, &target, &options, &mut work, &mut |m| match run_of(m) {
+            Some((run, true)) => {
+                // It may be found mirrored as well.
+                if !shared.iter().any(|other| (other.shape, other.first) == (run.shape, run.first)) {
+                    shared.push(run);
+                }
+                false
+            }
+            Some((_, false)) => true,
+            None => false,
+        });
         self.work = work;
         if work == 0 {
             return Err(Stop::Spent);
         }
-        'runs: for run in found.iter().filter_map(run_of) {
+        for run in shared {
+            self.leave(run, "it shares a node with the selected drawing".into());
+        }
+        'runs: for (run, _) in found.iter().filter_map(run_of) {
             for at in 0..self.parts.len() {
                 self.pay(run.count)?;
                 if let Err(why) = self.seat(at, &run) {
@@ -605,11 +620,23 @@ impl<'f> Making<'f> {
     }
 }
 
-/// Whether the path `shape` of a layer runs clockwise where it is filled, or the other way where it is a hole. A drawing of such
-/// a path would be stored upside down.
-fn runs_wrong(layer: &Layer, shape: usize) -> bool {
-    let paths = layer.shapes.iter().enumerate().filter_map(|(i, s)| if let Shape::Path(p) = s { Some((i, p)) } else { None });
-    let (shapes, contours): (Vec<usize>, Vec<Contour>) = paths.map(|(i, p)| (i, contour(p))).unzip();
+/// Whether the path `shape` of a layer runs clockwise where it is filled, or the other way where it is a hole, also one in a
+/// component. An outward corner of such a path would be stored as an inward one is, and its shape would fit inward corners
+/// only. False when a component cannot be drawn, since the path may be a hole in it.
+fn runs_wrong(font: &Font, layer: &Layer, shape: usize) -> bool {
+    let (mut shapes, mut contours): (Vec<usize>, Vec<Contour>) = (Vec::new(), Vec::new());
+    for (i, s) in layer.shapes.iter().enumerate() {
+        let drawn = match s {
+            Shape::Path(p) => vec![contour(p)],
+            Shape::Component(c) => {
+                let Ok(outline) = font.component_outline(c, &layer.master) else { return false };
+                contours_from_bez(&outline)
+            }
+            Shape::Image(_) | Shape::Raw(_) => continue,
+        };
+        shapes.resize(shapes.len().saturating_add(drawn.len()), i);
+        contours.extend(drawn);
+    }
     let turn = |contour: &Contour| -> f64 {
         let points = contour.nodes.iter().map(|n| n.point.to_vec2());
         points.clone().zip(points.cycle().skip(1)).map(|(a, b)| a.cross(b)).sum()

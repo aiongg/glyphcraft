@@ -1,30 +1,32 @@
 //! Component from Selection (`glyph.componentFromSelection`): the selected shapes become a glyph of their own and a component
 //! of it stands where they were.
 //!
-//! - **The glyph looks the same afterwards.** A component stands where its drawing was, within [`CLOSE`], in every layer that
-//!   takes part. Automatic alignment is turned off on the components it would move ([`settle`]).
+//! - **The glyph looks the same afterwards**, and the command proves it ([`keep_look`]): each layer that takes part is compared
+//!   with what it was once the parts are aligned, and where it is more than [`CLOSE`] different anywhere, the command refuses
+//!   and nothing changes. Automatic alignment is turned off on the components it would move, in the glyph and in the new one.
 //! - The layers that take part are the masters and intermediate layers that are built like the edited one ([`layers`]).
 //! - **Equal drawings are linked.** Closed paths of the glyph with the same drawing, moved or mirrored, become components in
 //!   the same step ([`equal`]). Without a name, a `_part.` glyph that draws the same is used and no glyph is made.
 //! - **An accent gets the name it has in the font** ([`accent_of`]): the stroke over the e in é becomes acutecomb. Where the
 //!   font has drawn that one differently, it becomes a variant, acutecomb.001. An accent gets its anchors as Set Anchors
 //!   gives them, with the attaching one where the letter holds it, and so does the letter below when it has none
-//!   ([`give_anchors`]). An accent stands once in a letter, so no equal drawings are looked for.
+//!   ([`give_anchors`]). Anchors placed by hand stay as they are. An accent stands once in a letter, so no equal drawings are
+//!   looked for. Other letters that show the accent where nothing holds it are named ([`astray`]).
 
 use std::collections::{BTreeSet, HashSet};
 
 use glyphcraft_components::AnchorCache;
-use glyphcraft_components::align::{align_layer_cached, anchored_place};
-use glyphcraft_components::compose::{composition_of, is_mark};
+use glyphcraft_components::align::anchored_place;
+use glyphcraft_components::compose::{composition_of, is_mark, path_to};
 use glyphcraft_components::default_anchors::{default_anchor_names, font_anchors};
-use glyphcraft_components::first_places::moves_placed_parts;
+use glyphcraft_components::first_places::{given_empty, moves_placed_parts};
 use glyphcraft_components::own_names::OwnNames;
 use glyphcraft_components::propagate::{BaseRead, base_read};
 use glyphcraft_geom::{Affine, Rect, Shape as _, round_to_grid};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Alignment, Component, Font, Glyph, Hint, Layer, LayerSide, MAX_GLYPHS, Shape, insertion_index};
+use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Hint, Layer, LayerSide, MAX_GLYPHS, Shape, insertion_index};
 use glyphcraft_pathops::Contour;
 use glyphcraft_pathops::matcher::{Match, MatchOptions, match_outline_where};
 use serde_json::{Value, json};
@@ -34,6 +36,7 @@ use super::detect::{base_outline, component, contour, dressed, replace_paths, ro
 use super::every_master::blends_with;
 use super::make_shape::CLOSE;
 use super::node::differs;
+use super::same_look::{Look, look, settled};
 use super::shared::{hint_shapes_on, renumber_hints};
 use super::*;
 use crate::params::{Params, Targets};
@@ -41,8 +44,14 @@ use crate::params::{Params, Targets};
 const PART: &str = "_part.";
 /// Most equal drawings of a glyph that are linked in one step.
 const MAX_EQUAL: usize = 256;
-/// Node comparisons one call may make to find equal drawings.
+/// Node comparisons each step of a call may make: looking for a glyph that is there, and for equal drawings.
 const MAX_EQUAL_WORK: usize = 200_000_000;
+/// Work units the layers may take to be compared with what they were ([`look`]).
+const MAX_LOOK_WORK: usize = 1_000_000_000;
+/// How exactly a distance is measured, on the safe side.
+const MEASURED: f64 = 1e-3;
+/// Most letters named in one warning.
+const MAX_NAMED: usize = 8;
 
 // ── Names ───────────────────────────────────────────────────────────────────────────────────────
 
@@ -85,11 +94,12 @@ fn has_drawing(glyph: &Glyph) -> bool {
     glyph.layers.iter().any(|l| !l.shapes.is_empty())
 }
 
-/// The glyph a new drawing of `accent` goes into: the accent itself while the font has none or an empty one, else a variant.
+/// The glyph a new drawing of `accent` goes into: the accent itself while the font has none or an empty one that is not locked,
+/// else a variant.
 fn new_accent(font: &Font, accent: &str) -> (String, Make) {
     match font.glyph(accent) {
         None => (accent.to_string(), Make::New),
-        Some(glyph) if !has_drawing(glyph) => (accent.to_string(), Make::Fill),
+        Some(glyph) if !has_drawing(glyph) && !glyph.info.locked => (accent.to_string(), Make::Fill),
         Some(_) => (numbered(font, accent).unwrap_or_else(|| accent.to_string()), Make::New),
     }
 }
@@ -278,7 +288,8 @@ fn drawing_of(font: &Font, glyph: &Glyph, take: &[&Layer]) -> Option<Vec<Vec<Con
 }
 
 /// The first `_part.` glyph, or with `accent` the first of its variants, that draws the shapes `picked` on every layer of
-/// `take`. An accent is not mirrored: its anchors would change sides.
+/// `take`, and holds no component of `glyph` on another one. An accent is not mirrored: its anchors would change sides. `None`
+/// also when `work` is spent, which is then 0.
 fn known(font: &Font, glyph: &Glyph, take: &[&Layer], picked: &BTreeSet<usize>, accent: Option<&str>, work: &mut usize) -> Result<Option<Known>> {
     let search = Search { font, take, among: picked.iter().copied().collect(), flips: accent.is_none(), most: 1 };
     let family = |name: &str| accent.map_or_else(|| name.starts_with(PART), |accent| is_a(name, accent));
@@ -289,7 +300,9 @@ fn known(font: &Font, glyph: &Glyph, take: &[&Layer], picked: &BTreeSet<usize>, 
             continue;
         }
         let Some((places, _)) = equal(&search, &drawing, work) else { return Ok(None) };
-        if let Some(place) = places.into_iter().next() {
+        if let Some(place) = places.into_iter().next()
+            && path_to(font, &other.name, &glyph.name).is_none()
+        {
             return Ok(Some(Known { name: other.name.clone(), drawing, at: place.at }));
         }
     }
@@ -433,8 +446,10 @@ fn take_out(layer: &Layer, k: usize, picked: &BTreeSet<usize>, glyph: &str, part
 
 // ── The accent's anchors, alignment ─────────────────────────────────────────────────────────────
 
-/// Adds the default anchors that the layers `ids` of `name` lack. A layer whose drawing can't be read stays as it is.
-fn add_defaults(font: &mut Font, data: &GlyphData, own: &OwnNames, name: &str, ids: &[String]) -> Result<()> {
+/// Adds the default anchors that the layers `ids` of `name` lack, and returns them as (layer, anchor). A layer whose drawing
+/// can't be read stays as it is.
+fn add_defaults(font: &mut Font, data: &GlyphData, own: &OwnNames, name: &str, ids: &[String]) -> Result<HashSet<(String, String)>> {
+    let mut given = HashSet::new();
     for id in ids {
         let Ok(mut new) = font_anchors(font, data, own, name, id) else { continue };
         let step = grid(font);
@@ -442,41 +457,59 @@ fn add_defaults(font: &mut Font, data: &GlyphData, own: &OwnNames, name: &str, i
             (anchor.x, anchor.y) = (round_to_grid(anchor.x, step), round_to_grid(anchor.y, step));
         }
         if let Some(layer) = font.glyph_mut(name)?.layers.iter_mut().find(|l| l.id == *id) {
+            given.extend(new.iter().map(|a| (id.clone(), a.name.clone())));
             layer.anchors.extend(new);
         }
     }
-    Ok(())
+    Ok(given)
+}
+
+fn attaches(layer: &Layer) -> bool {
+    layer.anchors.iter().any(is_attaching)
+}
+
+fn is_attaching(anchor: &Anchor) -> bool {
+    anchor.name.len() > 1 && anchor.name.starts_with('_')
 }
 
 /// Gives the accent `part`, whose component stands at the shape index `at` on each of those layers of `glyph`, the anchors
-/// it lacks, and the letter below its own when nothing holds the accent. The attaching anchor of a new drawing goes where the
-/// letter holds it, so that the accent stands where it was drawn. Nothing is given that would move a part of another letter.
-fn give_anchors(font: &mut Font, data: &GlyphData, glyph: &str, part: &Part, at: &[(String, usize)]) -> Result<()> {
+/// it lacks, and the letter below its own on the layers where nothing holds the accent. Where all anchors a new drawing
+/// attaches by are given here, they go where the letter holds them, so that the accent stands where it was drawn. A letter, and
+/// an accent that was drawn already, get nothing that would move a part of another letter. `old`: the font before the command.
+fn give_anchors(font: &mut Font, old: &Font, data: &GlyphData, glyph: &str, part: &Part, at: &[(String, usize)]) -> Result<()> {
     let own = OwnNames::of(font, data);
     let name = part.name.as_str();
     let mut next = font.clone();
     if part.make == Make::Fill {
-        // Those of an empty accent stand where its drawing was expected.
+        // Those a layer got while it was empty stand where a drawing was expected. Others were placed by hand.
         let usual = default_anchor_names(font, data, name);
         for layer in &mut next.glyph_mut(name)?.layers {
-            layer.anchors.retain(|a| a.info.locked || !usual.contains(&a.name));
+            if given_empty(old, data, name, &layer.id) {
+                layer.anchors.retain(|a| a.info.locked || !usual.contains(&a.name));
+            }
         }
     }
-    let attaches = |l: &Layer| l.anchors.iter().any(|a| a.name.len() > 1 && a.name.starts_with('_'));
     let ids = |font: &Font, name: &str, wanted: &dyn Fn(&Layer) -> bool| -> Vec<String> {
-        font.glyph(name).map(|g| g.layers.iter().filter(|l| wanted(l)).map(|l| l.id.clone()).collect()).unwrap_or_default()
+        let Some(glyph) = font.glyph(name) else { return Vec::new() };
+        glyph.layers.iter().filter(|l| l.is_source_layer() && wanted(l)).map(|l| l.id.clone()).collect()
     };
     let lacking = ids(&next, name, &|l| part.make != Make::Known || !attaches(l));
     let locked = |name: &str| font.glyph(name).is_none_or(|g| g.info.locked);
+    let mut given = HashSet::new();
     if part.make != Make::Known || !locked(name) {
-        add_defaults(&mut next, data, &own, name, &lacking)?;
-        if part.make != Make::Known || !moves_placed_parts(font, data, &next, &[part.name.clone()], glyph) {
+        let more = add_defaults(&mut next, data, &own, name, &lacking)?;
+        if part.make != Make::Known || !moves_placed_parts(font, data, &next, std::slice::from_ref(&part.name), glyph) {
             *font = next;
+            given = more;
         }
     }
 
-    let holds = |font: &Font| at.iter().any(|(layer, shape)| matches!(anchored_place(font, glyph, layer, *shape), Ok(Some(_))));
-    if !holds(font) {
+    // The layers on which an anchor holds the accent.
+    let held = |font: &Font| -> HashSet<String> {
+        at.iter().filter(|(id, shape)| matches!(anchored_place(font, glyph, id, *shape), Ok(Some(_)))).map(|(id, _)| id.clone()).collect()
+    };
+    let before = held(font);
+    if before.len() < at.len() {
         let shapes = at.first().and_then(|(id, _)| font.glyph(glyph)?.layers.iter().find(|l| l.id == *id)).map(|l| l.shapes.clone());
         let letter = shapes.unwrap_or_default().into_iter().find_map(|s| match s {
             Shape::Component(c) if c.glyph != name && !is_mark(font, data, &c.glyph) => Some(c.glyph),
@@ -484,9 +517,9 @@ fn give_anchors(font: &mut Font, data: &GlyphData, glyph: &str, part: &Part, at:
         });
         if let Some(letter) = letter.filter(|letter| font.glyph(letter).is_some_and(|g| !g.info.locked)) {
             let mut next = font.clone();
-            let drawn = ids(font, &letter, &|l| l.is_master_layer() && !l.shapes.is_empty());
+            let drawn = ids(font, &letter, &|l| !l.shapes.is_empty() && !before.contains(&l.id));
             add_defaults(&mut next, data, &own, &letter, &drawn)?;
-            if holds(&next) && !moves_placed_parts(font, data, &next, &[letter], glyph) {
+            if held(&next).len() > before.len() && !moves_placed_parts(font, data, &next, &[letter], glyph) {
                 *font = next;
             }
         }
@@ -497,8 +530,11 @@ fn give_anchors(font: &mut Font, data: &GlyphData, glyph: &str, part: &Part, at:
     }
     for (id, shape) in at {
         let Ok(Some(place)) = anchored_place(font, glyph, id, *shape) else { continue };
-        if let Some(layer) = font.glyph_mut(name)?.layers.iter_mut().find(|l| l.id == *id) {
-            for anchor in layer.anchors.iter_mut().filter(|a| a.name.starts_with('_') && !a.info.locked) {
+        let is_given = |a: &Anchor| given.contains(&(id.clone(), a.name.clone()));
+        if let Some(layer) = font.glyph_mut(name)?.layers.iter_mut().find(|l| l.id == *id)
+            && layer.anchors.iter().filter(|a| is_attaching(a)).all(is_given)
+        {
+            for anchor in layer.anchors.iter_mut().filter(|a| is_attaching(a)) {
                 anchor.x += place.x;
                 anchor.y += place.y;
             }
@@ -507,28 +543,99 @@ fn give_anchors(font: &mut Font, data: &GlyphData, glyph: &str, part: &Part, at:
     Ok(())
 }
 
-/// Turns automatic alignment off on the components of `layer` that it would move: the new ones at `placed`, and those that
-/// it leaves alone only while paths stand beside them, as they did on `before`. How many that are; `None` when the layer
-/// would look different all the same.
-fn settle(font: &Font, glyph: &Glyph, before: &Layer, layer: &mut Layer, placed: &[usize]) -> Option<usize> {
-    let held = before.shapes.iter().any(|s| matches!(s, Shape::Path(_)));
-    let loose: Vec<usize> = layer
-        .shapes
-        .iter()
-        .enumerate()
-        .filter(|(i, s)| matches!(s, Shape::Component(c) if placed.contains(i) || (held && c.info.alignment == Alignment::Default)))
-        .map(|(i, _)| i)
-        .collect();
-    settle_alignment(font, glyph, layer, &loose, CLOSE, &mut AnchorCache::new());
-    if let Some(aligned) = align_layer_cached(font, glyph, layer, &mut AnchorCache::new()).ok()? {
-        let offset = |s: &Shape| if let Shape::Component(c) = s { c.affine().translation() } else { glyphcraft_geom::Vec2::ZERO };
-        let moved = layer.shapes.iter().zip(&aligned.shapes).any(|(was, now)| (offset(now) - offset(was)).hypot() > CLOSE);
-        if moved || (aligned.width - layer.width).abs() > CLOSE {
-            return None;
+/// Turns automatic alignment off on the components of `glyph`'s layers `ids` that it would move by more than `tol`, or on all
+/// of a layer that would get another width. Adds the layers, with how many components that are, to `off`.
+fn settle(font: &mut Font, glyph: &str, ids: &[String], tol: f64, off: &mut Vec<String>) -> Result<()> {
+    let Some(now) = font.glyph(glyph).map(|g| Glyph::clone(g)) else { return Ok(()) };
+    let mut cache = AnchorCache::new();
+    for layer in now.layers.iter().filter(|l| ids.contains(&l.id)) {
+        let is_on = |s: &Shape| matches!(s, Shape::Component(c) if c.info.alignment != Alignment::Disabled);
+        let on: Vec<usize> = layer.shapes.iter().enumerate().filter(|(_, s)| is_on(s)).map(|(i, _)| i).collect();
+        let mut held = layer.clone();
+        settle_alignment(font, &now, &mut held, &on, tol, &mut cache);
+        let left = held.shapes.iter().filter(|s| is_on(s)).count();
+        if left == on.len() {
+            continue;
+        }
+        off.push(format!("`{glyph}`, layer `{}`: automatic alignment is off for parts it would move: {}", layer.id, on.len().saturating_sub(left)));
+        if let Some(slot) = font.glyph_mut(glyph)?.layers.iter_mut().find(|l| l.id == layer.id) {
+            *slot = held;
         }
     }
-    let off = |i: &&usize| matches!(layer.shapes.get(**i), Some(Shape::Component(c)) if c.info.alignment == Alignment::Disabled);
-    Some(loose.iter().filter(off).count())
+    Ok(())
+}
+
+/// The layers `ids` of `glyph` drawn as they were in `old`, with the parts in `font` as they are when they can stay aligned: that
+/// is tried first, then with alignment off where it moves a part more than [`CLOSE`], then where it moves one at all. The font as
+/// the command leaves it once the parts are aligned, or why the glyph would look different.
+fn keep_look(
+    font: &mut Font,
+    old: &Font,
+    data: &GlyphData,
+    glyph: &str,
+    part: &Part,
+    ids: &[String],
+    warnings: &mut Vec<String>,
+) -> Result<std::result::Result<Font, String>> {
+    let mut why = String::new();
+    for tol in [None, Some(CLOSE), Some(0.0)] {
+        let mut next = font.clone();
+        let mut off = Vec::new();
+        if let Some(tol) = tol {
+            if part.make != Make::Known {
+                // What is taken out keeps its place in the new glyph exactly, since the letter adds what it is off.
+                let all: Vec<String> = next.glyph(&part.name).map(|g| g.layers.iter().map(|l| l.id.clone()).collect()).unwrap_or_default();
+                settle(&mut next, &part.name, &all, 0.0, &mut off)?;
+            }
+            settle(&mut next, glyph, ids, tol, &mut off)?;
+        }
+        let done = match settled(old, &next, data) {
+            Ok(done) => done,
+            Err(e) => return Ok(Err(format!("the parts cannot be aligned: {e}"))),
+        };
+        let mut work = MAX_LOOK_WORK;
+        let other = ids.iter().find_map(|id| match look(old, &done, glyph, id, CLOSE + MEASURED, &mut work) {
+            Look::Other(why) => Some((id, why)),
+            Look::Same | Look::Unknown => None,
+        });
+        if let Some((id, reason)) = other {
+            if why.is_empty() {
+                let layer = old.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id));
+                why = format!("{}: {reason}", layer.map_or_else(|| id.clone(), |l| layer_title(old, l)));
+            }
+            continue;
+        }
+        if work == 0 {
+            if tol != Some(0.0) {
+                // Not seen, so the way that moves the least.
+                continue;
+            }
+            off.push("the glyph has too many points to compare it with what it was".to_string());
+        }
+        warnings.append(&mut off);
+        *font = next;
+        return Ok(Ok(done));
+    }
+    Ok(Err(why))
+}
+
+/// The letters of `new` that show the new drawing of the accent `name` where no anchor holds it, or whose width it changed; the
+/// layers `ids` of `glyph` are left out.
+fn astray(old: &Font, new: &Font, name: &str, glyph: &str, ids: &[String]) -> Vec<String> {
+    let is_off = |user: &Glyph, layer: &Layer| {
+        let shows = |s: &Shape| matches!(s, Shape::Component(c) if c.glyph == name);
+        if !layer.is_source_layer() || (user.name == glyph && ids.contains(&layer.id)) || !layer.shapes.iter().any(shows) {
+            return false;
+        }
+        let was = old.glyph(&user.name).and_then(|g| g.layers.iter().find(|l| l.id == layer.id));
+        let stands = |i: usize, c: &Component| match anchored_place(new, &user.name, &layer.id, i) {
+            Ok(Some(at)) => (at.to_vec2() - c.affine().translation()).hypot() <= CLOSE,
+            _ => false,
+        };
+        was.is_some_and(|was| (was.width - layer.width).abs() > CLOSE)
+            || layer.shapes.iter().enumerate().any(|(i, s)| matches!(s, Shape::Component(c) if c.glyph == name && !stands(i, c)))
+    };
+    new.glyphs.iter().filter(|user| user.layers.iter().any(|l| is_off(user, l))).map(|user| user.name.clone()).collect()
 }
 
 // ── The command ─────────────────────────────────────────────────────────────────────────────────
@@ -610,6 +717,7 @@ fn make(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, own: bool, d
         return Err(p.bad(format!("layer `{id}` is not a master layer: Component from Selection works on master layers")));
     }
     let picked = picked(p, t, r.layer)?;
+    let old = font.clone();
     let glyph = Glyph::clone(r.glyph);
     let source = glyph.layers.iter().find(|l| l.id == id).ok_or_else(|| p.bad(format!("there is no layer `{id}`")))?;
     let (take, skipped) = layers(font, &glyph, source, own);
@@ -617,9 +725,12 @@ fn make(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, own: bool, d
 
     let plain = all_plain(&take, &picked);
     let accent = if plain { accent_of(font, data, &glyph, source, &picked) } else { None };
-    let mut work = MAX_EQUAL_WORK;
     let wanted = p.opt_str("name")?;
+    let mut work = MAX_EQUAL_WORK;
     let found = if plain && wanted.is_none() { known(font, &glyph, &take, &picked, accent.as_deref(), &mut work)? } else { None };
+    if work == 0 {
+        warnings.push("the font has too many parts to compare them all: one that draws the same may be there already".to_string());
+    }
     let (part, drawing) = match found {
         Some(Known { name, drawing, at }) => (Part { name, make: Make::Known, accent: accent.is_some(), at }, drawing),
         None => {
@@ -643,9 +754,16 @@ fn make(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, own: bool, d
     if plain && !part.accent {
         let hung: Vec<_> = take.iter().map(|l| dressed(l)).collect();
         let among = (0..source.shapes.len()).filter(|i| !picked.contains(i) && is_plain(&take, &hung, *i)).collect();
-        let search = Search { font, take: &take, among, flips: true, most: MAX_EQUAL };
+        let search = Search { font, take: &take, among, flips: true, most: MAX_EQUAL + 1 };
+        work = MAX_EQUAL_WORK;
         match equal(&search, &drawing, &mut work) {
-            Some(found) => (places, not_linked) = found,
+            Some(found) => {
+                (places, not_linked) = found;
+                if places.len() > MAX_EQUAL {
+                    places.truncate(MAX_EQUAL);
+                    warnings.push(format!("more than {MAX_EQUAL} drawings are equal: only the first {MAX_EQUAL} are linked"));
+                }
+            }
             None => warnings.push("the glyph has too many points to look for equal drawings: only the selected one is linked".to_string()),
         }
     }
@@ -671,17 +789,17 @@ fn make(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, own: bool, d
     }
     if part.accent {
         let at: Vec<(String, usize)> = taken.iter().filter_map(|t| Some((t.layer.id.clone(), *t.placed.first()?))).collect();
-        give_anchors(font, data, &glyph.name, &part, &at)?;
+        give_anchors(font, &old, data, &glyph.name, &part, &at)?;
     }
-    for (before, out) in take.iter().zip(&mut taken) {
-        let now = Glyph::clone(font.glyph(&glyph.name).ok_or_else(|| p.bad("the glyph is gone"))?);
-        let off = settle(font, &now, before, &mut out.layer, &out.placed)
-            .ok_or_else(|| p.bad(format!("{}: automatic alignment would make the glyph look different", layer_title(font, before))))?;
-        if off > 0 {
-            warnings.push(format!("layer `{}`: automatic alignment is off for parts it would move: {off}", before.id));
-            if let Some(slot) = font.glyph_mut(&glyph.name)?.layers.iter_mut().find(|l| l.id == out.layer.id) {
-                slot.clone_from(&out.layer);
-            }
+    let ids: Vec<String> = taken.iter().map(|t| t.layer.id.clone()).collect();
+    let settled = keep_look(font, &old, data, &glyph.name, &part, &ids, &mut warnings)?.map_err(|why| p.bad(why))?;
+    if part.accent && part.make != Make::Known {
+        let letters = astray(&old, &settled, &part.name, &glyph.name, &ids);
+        if !letters.is_empty() {
+            let more = letters.len().saturating_sub(MAX_NAMED);
+            let named = letters.iter().take(MAX_NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
+            let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
+            warnings.push(format!("`{}` shows where no anchor holds it, or gives another width, in {named}{rest}", part.name));
         }
     }
     let components = taken.into_iter().next().map(|t| t.placed).unwrap_or_default();
