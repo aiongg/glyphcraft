@@ -224,7 +224,7 @@ impl StackDialog for SmartGlyphDialog {
 fn properties_tab(ui: &mut Ui, words: &SmartSettingsWords, glyph: &str, data: &SmartGlyphData, outbox: &mut Vec<Msg>) {
     for (i, p) in data.properties.iter().enumerate() {
         let _ = Row::new().show(ui, |ui, _| {
-            let named = TextField::new(words.name.clone(), Bind::given(p.name.clone())).id_salt(("name", i)).show(ui);
+            let named = TextField::new(words.name.clone(), Bind::given(p.name.clone())).select_on_focus().id_salt(("name", i)).show(ui);
             if let Some(name) = named.events.committed().filter(|n| n.trim() != p.name && !n.trim().is_empty()) {
                 outbox.push(Msg::run("smartGlyph.setProperty", json!({"glyph": glyph, "property": p.name, "name": name.trim()})));
             }

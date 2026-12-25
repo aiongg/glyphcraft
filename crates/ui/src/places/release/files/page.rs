@@ -9,7 +9,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Color32, Rect, Ui, pos2, vec2};
 
 use super::stops::head;
-use super::{FOLDERS, Files, FilesWords, Outcome, breaks, label, plan, steps, varies, version};
+use super::{FOLDERS, Files, FilesWords, Outcome, STALE, breaks, label, plan, steps, varies, version};
 use crate::app::plain_text;
 use crate::app::tongue::{Tongue, host_of};
 use crate::places::kit::panel::{self, Button, Row, Section};
@@ -131,7 +131,7 @@ impl Files {
                 panel::empty(ui, words.no_format.as_str());
                 return;
             }
-            if let Some(why) = failure {
+            if let Some(why) = failure.filter(|_| fresh) {
                 parts::told(ui, "check", &plain_text::refusal(&t, why, None), font(part::TEXT), Look::of(ui).bad);
                 return;
             }
@@ -143,12 +143,19 @@ impl Files {
                 panel::empty(ui, if fresh { words.no_files.as_str() } else { words.checking.as_str() });
                 return;
             }
-            if let Some(folder) = folder {
-                let there = if plan.there > 0 { words.there.fill(&[("n", t.count(plan.there).as_str())]) } else { String::new() };
-                panel::over_list(ui, &folder.to_string_lossy(), &there);
+            let said = match plan.there {
+                _ if !fresh => words.checking_again.as_str().to_string(),
+                0 => String::new(),
+                there => words.there.fill(&[("n", t.count(there).as_str())]),
+            };
+            if folder.is_some() || !fresh {
+                panel::over_list(ui, &folder.as_ref().map(|folder| folder.to_string_lossy()).unwrap_or_default(), &said);
             }
             let letters = parts::own_letters(&doc, SAMPLE).unwrap_or_else(|| vec![Arc::clone(&cx.glyph)]);
             panel::list(ui, |ui| {
+                if !fresh {
+                    ui.multiply_opacity(STALE);
+                }
                 for (nth, file) in plan.files.iter().take(SHOWN).enumerate() {
                     let of = |style: &&weights::family::Style| {
                         let instance = style.instance.and_then(|index| Some((index, doc.font.instances.get(index)?)));

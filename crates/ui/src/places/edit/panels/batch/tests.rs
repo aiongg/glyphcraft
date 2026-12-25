@@ -225,6 +225,29 @@ fn superscripts_and_subscripts_are_made_in_every_master() {
     }
 }
 
+#[test]
+fn numerators_of_the_panel_stand_at_the_top_of_the_figures() {
+    let mut t = panel();
+    t.app.session.execute("glyph.newGlyph", &json!({"name": "one", "unicodes": ["0031"]})).unwrap();
+    for master in masters(&t.app.session) {
+        let low = json!({"glyph": "one", "layer": master, "x": 40, "y": 0, "width": 300, "height": 500});
+        t.app.session.execute("path.addRectangle", &low).unwrap();
+    }
+    t.app.view.font_view.selected = vec!["one".into()];
+    t.frames(3);
+    press(&mut t, "New glyphs");
+    press(&mut t, "Kind");
+    let row = called(&mut t, "Subscripts / Superscripts").pop().unwrap().0;
+    click(&mut t, &row);
+    press(&mut t, "numr");
+    run(&mut t, "Add 3 Glyphs");
+    let font = t.app.session.font().unwrap();
+    for master in masters(&t.app.session) {
+        let top = font.outline("one.numr", &master).unwrap().bounding_box().y1;
+        assert!((top - 500.0).abs() <= 3.0, "{top}");
+    }
+}
+
 /// The recipe goes into a file and comes back from one; a file that is something else leaves it as it was.
 #[test]
 fn a_recipe_is_saved_and_opened_by_the_menu_of_the_panel() {

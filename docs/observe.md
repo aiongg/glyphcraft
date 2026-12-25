@@ -3472,6 +3472,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `glyph.addSubSuperscripts` (M13, docs, live): Add Subscripts / Superscripts…
   - Guess: The raise of 450 units is read per 1000 units of the em and scaled to the font's units per em; running the command on a 2048-unit font in the reference would settle it.
   - Guess: subs and sinf default to a drop of 150 units per 1000 and dnom to no shift, where the reference has one raise for every feature; the reference documents no subscript default.
+  - Guess: numr defaults, on each master, to the figures' height (the top of one, else of seven, else the cap height) times one minus the scale, so the top of a numerator stands at the top of the figures; without any of them it takes the raise of 450 units per 1000.
   - Guess: Without glyphs, the figures zero to nine are used, as in the reference's example; the reference always works on the Font View selection.
   - Guess: A suffix without a leading dot gets one (sups gives one.sups); the reference's handling of a bare extension would settle it.
   - Observe: Select the figures of a test font, run Add Subscripts/Superscripts with the defaults and feature sups, and record the copies' names, heights, offsets and stem widths, and the lookup.

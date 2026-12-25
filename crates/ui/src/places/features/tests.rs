@@ -1558,3 +1558,57 @@ fn a_language_goes_with_its_rules() {
     assert!(code.contains("sub h by n;") && !code.contains("sub n by o;"), "{code}");
     assert_eq!((steps(&t), count(&mut t, "Remove Language: Turkish")), (before + 1, 0));
 }
+
+#[test]
+fn fractions_that_lack_small_figures_offer_to_make_them_from_the_figures() {
+    let mut t = started();
+    for (name, code) in [("one", "0031"), ("two", "0032"), ("onehalf", "00BD"), ("fraction", "2044")] {
+        add_letter(&mut t.app.session, name, Some(code));
+    }
+    // A numerator somebody drew stays as it is; an empty one is lacking like one that is not there.
+    add_letter(&mut t.app.session, "two.numr", None);
+    run(&mut t, "glyph.newGlyph", json!({"name": "one.numr"}));
+    run(&mut t, "font.features.addFeature", json!({"tag": "frac", "code": ""}));
+    run(&mut t, "font.features.setAutomatic", json!({"kind": "feature", "name": "frac", "automatic": true}));
+    go(&mut t, json!({"place": "features"}));
+    let shapes = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).map(|g| g.layers[0].shapes.clone()).unwrap_or_default();
+    let (drawn, before) = (shapes(&t, "two.numr"), steps(&t));
+
+    press(&mut t, "Make Them from the Figures");
+    for name in ["one.numr", "one.dnom", "two.dnom"] {
+        assert!(!shapes(&t, name).is_empty(), "{name}");
+    }
+    assert_eq!(shapes(&t, "two.numr"), drawn);
+    assert!(code(&t).contains("lookup frac_numr"), "{}", code(&t));
+    assert_eq!(steps(&t), before + 1);
+    assert_eq!(count(&mut t, "Make Them from the Figures"), 0);
+}
+
+#[test]
+fn a_small_figure_empty_in_one_master_is_made_there_alone_and_a_locked_one_is_named() {
+    let mut t = started();
+    for (name, code) in [("one", "0031"), ("two", "0032"), ("fraction", "2044")] {
+        add_letter(&mut t.app.session, name, Some(code));
+    }
+    add_letter(&mut t.app.session, "one.dnom", None);
+    add_letter(&mut t.app.session, "two.dnom", None);
+    let masters = masters(&t.app.session);
+    let last = t.app.session.font().unwrap().masters.last().unwrap().name.clone();
+    run(&mut t, "glyph.newGlyph", json!({"name": "one.numr"}));
+    run(&mut t, "path.addRectangle", json!({"glyph": "one.numr", "layer": masters[0], "x": 0, "y": 0, "width": 100, "height": 100}));
+    run(&mut t, "glyph.newGlyph", json!({"name": "two.numr"}));
+    run(&mut t, "glyph.toggleLocked", json!({"glyph": "two.numr", "locked": true}));
+    run(&mut t, "font.features.addFeature", json!({"tag": "frac", "code": ""}));
+    run(&mut t, "font.features.setAutomatic", json!({"kind": "feature", "name": "frac", "automatic": true}));
+    go(&mut t, json!({"place": "features"}));
+    let shapes = |t: &TestApp, master: &str| t.app.session.font().unwrap().glyph("one.numr").unwrap().layer(master).unwrap().shapes.clone();
+    let drawn = shapes(&t, &masters[0]);
+    for line in ["No numerators for 1 in ", "Locked, so not made: two.numr"] {
+        assert!(t.frames.texts().iter().any(|run| run.text.starts_with(line)), "{line}");
+    }
+    assert!(t.frames.texts().iter().any(|run| run.text.contains(&last)));
+
+    press(&mut t, "Make Them from the Figures");
+    assert_eq!(shapes(&t, &masters[0]), drawn);
+    assert!(!shapes(&t, masters.last().unwrap()).is_empty());
+}

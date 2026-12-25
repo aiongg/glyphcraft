@@ -22,7 +22,7 @@ use craft::ui::tabs::{Tab, TabKind, TabStrip};
 use egui::Ui;
 use serde_json::{Map, Value};
 
-use super::fields::{Field, shown as in_language};
+use super::fields::{Field, Kind, shown as in_language};
 use super::form::{self, OpenDialog};
 use super::windows;
 use crate::app::GlyphCraftApp;
@@ -144,7 +144,10 @@ impl FormView {
                     params.push(Param::section(Label::from(heading.into_owned())));
                 }
             }
-            params.push(field.param(t));
+            let param = field.param(t);
+            // A name that is filled in is an offer or the name as it was: typing replaces it.
+            let named = matches!(field.key.as_str(), "name" | "newName") && matches!(field.kind, Kind::Text { lines: 1, .. });
+            params.push(if named { param.select_on_focus() } else { param });
         }
         params
     }

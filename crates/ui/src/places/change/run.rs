@@ -228,10 +228,13 @@ fn make(runner: &mut Runner<'_>, order: &Order, pairs: &[Pair]) -> Result<(), St
                 if from.is_empty() {
                     continue;
                 }
-                let params = json!({
+                let mut params = json!({
                     "glyphs": from, "suffix": set.ending, "feature": set.feature,
-                    "scale": size / 100.0, "stemScale": stems / 100.0, "shiftY": (set.up * em / 1000.0).round(),
+                    "scale": size / 100.0, "stemScale": stems / 100.0,
                 });
+                if let (Some(up), Some(map)) = (set.up, params.as_object_mut()) {
+                    map.insert("shiftY".into(), json!((up * em / 1000.0).round()));
+                }
                 runner.make("glyph.addSubSuperscripts", params, Some(&made(own.iter().copied())))?;
             }
         }

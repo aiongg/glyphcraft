@@ -645,3 +645,21 @@ fn a_code_on_two_letters_leads_to_each_of_them() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_old_result_says_it_is_checked_again_and_a_press_waits_for_the_new_one() {
+    let dir = folder("stale");
+    let mut t = harbor();
+    export(&mut t, &dir);
+    wait(&mut t, "Export 3 Files");
+    t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["n"], "value": 600}}));
+    t.frames(1);
+    assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Checking again")));
+    click(&mut t, "Export After Checking");
+    assert!(files(&dir).is_empty() && !there(&mut t, "Export Anyway"), "nothing is asked or written before the check is through");
+    // The new result asks about the letters without a drawing, then the files are written.
+    wait(&mut t, "Export Anyway");
+    click(&mut t, "Export Anyway");
+    wait(&mut t, "Files exported: 3");
+    let _ = std::fs::remove_dir_all(&dir);
+}
