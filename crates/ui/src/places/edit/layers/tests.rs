@@ -935,6 +935,32 @@ fn a_font_file_behind_is_read_once_until_the_window_comes_back() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn a_font_file_behind_is_read_anew_once_it_changed_on_disk() {
+    let mut t = at_n();
+    let path = std::env::temp_dir().join(format!("glyphcraft-ui-layers-changed-{}.glyphcraft", std::process::id()));
+    let file: Arc<str> = path.to_string_lossy().into_owned().into();
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": path}}));
+    let mut kept = super::behind::Behind::default();
+    let read = |kept: &mut super::behind::Behind, t: &TestApp| {
+        kept.look(t.app.session.files_seen());
+        kept.file(&file).unwrap()
+    };
+    let first = read(&mut kept, &t);
+    assert!(Arc::ptr_eq(&first, &read(&mut kept, &t)));
+    t.app
+        .session
+        .edit("another family", |font| {
+            font.family_name = "Another family name".into();
+            Ok(())
+        })
+        .unwrap();
+    t.ok("engine.execute", json!({"command": "file.save", "params": {}}));
+    t.app.session.look_again();
+    assert_eq!(read(&mut kept, &t).family_name, "Another family name");
+    let _ = std::fs::remove_file(path);
+}
+
 /// A PNG file as the picture of n.
 fn picture_in_n(t: &mut TestApp, name: &str) -> PathBuf {
     let file = std::env::temp_dir().join(format!("glyphcraft-ui-layers-{name}-{}.png", std::process::id()));

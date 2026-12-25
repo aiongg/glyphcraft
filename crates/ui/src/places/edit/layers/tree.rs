@@ -16,7 +16,7 @@ use crate::places::PlaceCx;
 use crate::places::edit::color::{ColorWords, Paint, gaps, name_of as color_name};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, Edge, HeadIcon, LayerRow, LayerTurn};
-use crate::places::shared::store::Drawn;
+use crate::places::shared::store::{Drawn, Parts};
 use crate::places::tokens::{Look, part};
 use crate::places::used::{self, Thing};
 
@@ -119,6 +119,8 @@ fn hide_under(rows: &mut [Item], drawn: impl Fn(&Key) -> bool) {
 /// The pictures of the shapes of one drawing.
 struct Shapes {
     glyph: Arc<Glyph>,
+    /// The glyph and all it is made of: a component shows its base as that was.
+    made_of: Parts,
     layer: String,
     drawn: Vec<Rc<Drawn>>,
 }
@@ -129,7 +131,7 @@ pub(super) struct Pictures(Vec<Rc<Shapes>>);
 impl Pictures {
     /// The pictures of the shapes of `layer`, each alone.
     fn of(&mut self, font: &Font, glyph: &Arc<Glyph>, layer: &Layer) -> Rc<Shapes> {
-        let same = |k: &&Rc<Shapes>| Arc::ptr_eq(&k.glyph, glyph) && k.layer == layer.id;
+        let same = |k: &&Rc<Shapes>| Arc::ptr_eq(&k.glyph, glyph) && k.layer == layer.id && k.made_of.stand_in(font);
         if let Some(kept) = self.0.iter().find(same) {
             return Rc::clone(kept);
         }
@@ -149,7 +151,7 @@ impl Pictures {
                 Rc::new(Drawn::new(shown_layer_outline(font, glyph, &alone).unwrap_or_default(), layer.width))
             })
             .collect();
-        let made = Rc::new(Shapes { glyph: Arc::clone(glyph), layer: layer.id.clone(), drawn });
+        let made = Rc::new(Shapes { glyph: Arc::clone(glyph), made_of: Parts::of(font, glyph), layer: layer.id.clone(), drawn });
         if self.0.len() >= KEPT {
             self.0.drain(..KEPT / 2);
         }
@@ -597,5 +599,29 @@ impl Layers {
             Some(l) if is_version(l) => Key::Version(shown),
             _ => Key::Color(shown),
         }]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use glyphcraft_model::{Component, GlyphTable};
+
+    use super::*;
+
+    #[test]
+    fn a_picture_of_a_component_is_made_anew_once_its_base_changes() {
+        let base = Glyph { layers: vec![Layer::new("m", 500.0)], ..Glyph::new("a") };
+        let mut layer = Layer::new("m", 500.0);
+        layer.shapes = vec![Shape::Component(Component::new("a", 0.0, 0.0))];
+        let part = Glyph { layers: vec![layer.clone()], ..Glyph::new("b") };
+        let mut font = Font { glyphs: GlyphTable::from_glyphs(vec![Arc::new(base), Arc::new(part)]), ..Font::new("Parts") };
+        let mut pictures = Pictures::default();
+        let glyph = Arc::clone(font.glyphs.as_arcs().last().unwrap());
+        let first = pictures.of(&font, &glyph, &layer);
+        assert!(Rc::ptr_eq(&first, &pictures.of(&font, &glyph, &layer)));
+        font.glyph_mut("a").unwrap().layers[0].width += 10.0;
+        assert!(!Rc::ptr_eq(&first, &pictures.of(&font, &glyph, &layer)));
     }
 }

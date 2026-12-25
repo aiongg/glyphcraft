@@ -8,6 +8,8 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{BezPath, PathEl, Point};
 use egui::{Color32, Painter, Stroke};
 use glyphcraft_engine::cmd::stroke::shown_layer_outline;
+use glyphcraft_engine::color::AssetStore as _;
+use glyphcraft_engine::kept_files::FilesSeen;
 use glyphcraft_model::{Font, Layer, LayerSide};
 use serde_json::{Map, Value, json};
 
@@ -143,8 +145,10 @@ pub struct Behind {
     /// Versions shown behind, by layer, the last one that was turned on at the end; [`SAVED`] is the letter in the file.
     compare: Vec<String>,
     kept: Vec<Kept>,
-    /// Font files read; `None` for one that cannot be.
-    files: Vec<(Arc<str>, Option<Arc<Font>>)>,
+    /// Font files read, each with the state it was in; no font for one that cannot be read.
+    files: Vec<(Arc<str>, Option<u64>, Option<Arc<Font>>)>,
+    /// The files as the last look found them ([`Behind::look`]).
+    seen: Option<Arc<FilesSeen>>,
     similar: Option<AlikeFor>,
 }
 
@@ -396,21 +400,29 @@ impl Behind {
 
     /// The font file at `path`, read once: every pass asks for the files of all [`ENTRIES`].
     pub(super) fn file(&mut self, path: &Arc<str>) -> Option<Arc<Font>> {
-        if let Some((_, font)) = self.files.iter().find(|(p, _)| p == path) {
+        if let Some((.., font)) = self.files.iter().find(|(p, ..)| p == path) {
             return font.clone();
         }
+        // Noted before the file is read, so that a change meanwhile is seen at the next look.
+        let state = self.seen.as_ref().and_then(|seen| seen.version(path));
         let font = Reference::read(path).ok().map(|r| Arc::new(r.font));
         if self.files.len() >= ENTRIES {
             let entries = &self.entries;
-            self.files.retain(|(p, _)| entries.iter().any(|e| matches!(&e.from, Source::File(listed) if listed == p)));
+            self.files.retain(|(p, ..)| entries.iter().any(|e| matches!(&e.from, Source::File(listed) if listed == p)));
         }
-        self.files.push((Arc::clone(path), font.clone()));
+        self.files.push((Arc::clone(path), state, font.clone()));
         font
     }
 
     /// The files that could not be read are tried again: they may be there now.
     pub(super) fn reread(&mut self) {
-        self.files.retain(|(_, font)| font.is_some());
+        self.files.retain(|(.., font)| font.is_some());
+    }
+
+    /// Takes the files as the last look found them: one that another program changed is read again.
+    pub(super) fn look(&mut self, seen: Arc<FilesSeen>) {
+        self.files.retain(|(path, state, _)| seen.version(path) == *state);
+        self.seen = Some(seen);
     }
 
     /// The outline of `entry`, its scale against the held letter's em, and the letter's name.
