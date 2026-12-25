@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, KernGroups, metric};
+use glyphcraft_engine::model::{Anchor, KernGroups, Path, Shape, metric};
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -117,4 +117,78 @@ fn in_a_slanted_master_the_mark_is_measured_along_the_angle() {
         })
         .unwrap();
     check(&mut slanted, &[("ecaron", Some("e.left"), Some("e.right")), ("ncaron", None, Some("n.right"))]);
+}
+
+/// The groups above and below `glyph`, and its left one.
+fn upright(s: &Session, glyph: &str) -> [String; 3] {
+    let g = &s.font().unwrap().glyph(glyph).unwrap().kern_groups;
+    [&g.left, &g.top, &g.bottom].map(|group| group.clone().unwrap_or_default())
+}
+
+/// A mark drawn higher than its letter takes the group above away, one drawn lower the group below, also in one master only;
+/// one within the letter or a hundredth of the em past it neither.
+#[test]
+fn the_groups_above_and_below_go_where_the_mark_is_drawn_past_the_letter() {
+    // How high the letter's box reaches in each master; the caron's reaches 800.
+    let heights = [("e", [500.0, 500.0]), ("h", [810.0, 700.0]), ("k", [810.0, 795.0]), ("n", [900.0, 900.0])];
+    let bases = heights.map(|(name, _)| (name, "top", [250.0, 250.0], Some("side"), None));
+    let (mut s, ids) = session(&bases);
+    s.edit("heights and groups", |f| {
+        for (name, tall) in heights {
+            let mut g = f.glyph_mut(name)?;
+            (g.kern_groups.top, g.kern_groups.bottom) = (Some("above".into()), Some("below".into()));
+            for (id, y) in ids.iter().zip(tall) {
+                g.layers.iter_mut().find(|l| l.id == *id).unwrap().shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 450.0, y))];
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let names = ["ecaron", "hcaron", "kcaron", "ncaron"];
+    let out = run(&mut s, "glyph.addMark", json!({"mark": "caroncomb", "glyphs": names}));
+    assert_eq!(out["skipped"], json!([]), "{out}");
+    assert_eq!(names.map(|name| upright(&s, name)[1].clone()), ["", "", "above", "above"]);
+    assert_eq!(names.map(|name| upright(&s, name)[2].clone()), ["below"; 4]);
+
+    // A dot from 40 to 100 below the letters.
+    let (mut s, ids) = session(&bases);
+    run(&mut s, "glyph.newGlyph", json!({"name": "dotbelowcomb", "unicodes": [0x323]}));
+    s.edit("below", |f| {
+        for layer in f.glyph_mut("dotbelowcomb")?.layers.iter_mut() {
+            layer.width = 0.0;
+            layer.anchors.push(Anchor::new("_bottom", 0.0, 0.0));
+            layer.shapes = vec![Shape::Path(Path::rect(-30.0, -100.0, 30.0, -40.0))];
+        }
+        for name in ["e", "n"] {
+            let mut g = f.glyph_mut(name)?;
+            (g.kern_groups.top, g.kern_groups.bottom) = (Some("above".into()), Some("below".into()));
+            for layer in g.layers.iter_mut().filter(|l| ids.contains(&l.id)) {
+                layer.anchors.push(Anchor::new("bottom", 250.0, 0.0));
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "glyph.addMark", json!({"mark": "dotbelowcomb", "glyphs": ["edotbelow", "ndotbelow"]}));
+    assert_eq!(out["skipped"], json!([]), "{out}");
+    assert_eq!(["edotbelow", "ndotbelow"].map(|name| upright(&s, name)), [["side", "above", ""]; 2]);
+}
+
+/// A letter that is there keeps its groups though its base has others, and one with an empty mark gets them all.
+#[test]
+fn a_letter_that_was_there_keeps_its_groups_and_an_empty_mark_takes_none_away() {
+    let (mut s, _) =
+        session(&[("z", "top", [250.0, 250.0], Some("z.left"), Some("z.right")), ("n", "top", [500.0; 2], Some("n.left"), Some("n.right"))]);
+    run(&mut s, "glyph.newGlyph", json!({"name": "zcaron", "unicodes": [0x17E]}));
+    s.edit("own groups", |f| {
+        f.glyph_mut("zcaron")?.kern_groups.left = Some("own".into());
+        f.glyph_mut("n")?.kern_groups.top = Some("n.top".into());
+        for layer in f.glyph_mut("caroncomb")?.layers.iter_mut().chain(f.glyph_mut("caroncomb.alt")?.layers.iter_mut()) {
+            layer.shapes.clear();
+        }
+        Ok(())
+    })
+    .unwrap();
+    check(&mut s, &[("zcaron", Some("own"), None), ("ncaron", Some("n.left"), Some("n.right"))]);
+    assert_eq!(upright(&s, "ncaron")[1], "n.top");
 }

@@ -7,7 +7,12 @@
 //!   only one.
 //! - On a side where a mark reaches past the advance width in any master, the letter gets none: ď and ľ do not end where d
 //!   and l do, and their pairs would push the next letter into the caron. What is drawn is measured, along the italic angle
-//!   in a slanted master, and [`MAX_OVERHANG`] does not count. A master in which the base has nothing drawn says nothing.
+//!   in a slanted master, and [`MAX_OVERHANG`] does not count.
+//! - Above, it gets none where a mark is drawn higher than its letters, and below none where one is drawn lower, in any
+//!   master and by more than [`MAX_OVERHANG`]: é does not end where e does, ş not where s does. Most fonts state no height
+//!   for a glyph as they do a width, so what the letters draw is the edge.
+//! - A master in which the letters or the mark have nothing drawn says nothing. So a letter whose base or mark is empty in
+//!   every master gets all groups of its base, and keeps them when the drawing comes later.
 //! - A side on which the base has no group gets none.
 
 use glyphcraft_components::compose::is_mark;
@@ -16,7 +21,7 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Component, Font, Glyph, KernGroups, Layer, Shape};
 use glyphcraft_spacing::measure::slant_at;
 
-/// How far a mark may reach past the advance width and the side still counts as the base's, in ems.
+/// How far a mark may reach past an edge and the side still counts as the base's, in ems.
 const MAX_OVERHANG: f64 = 0.01;
 
 /// The groups of `letter`, a glyph of `font` as it is drawn there: none when it is not built of components alone, the first of
@@ -28,13 +33,13 @@ pub(crate) fn groups_of(font: &Font, data: &GlyphData, letter: &Glyph) -> KernGr
     }
     let bases: Vec<&KernGroups> =
         parts.iter().filter(|c| !is_mark(font, data, &c.glyph)).filter_map(|c| font.glyph(&c.glyph)).map(|g| &g.kern_groups).collect();
-    let (past_left, past_right) = marks_reach_past(font, data, letter);
+    let past = marks_reach_past(font, data, letter);
     let only = if let [only] = bases.as_slice() { Some(*only) } else { None };
     KernGroups {
-        left: bases.first().filter(|_| !past_left).and_then(|g| g.left.clone()),
-        right: bases.last().filter(|_| !past_right).and_then(|g| g.right.clone()),
-        top: only.and_then(|g| g.top.clone()),
-        bottom: only.and_then(|g| g.bottom.clone()),
+        left: bases.first().filter(|_| !past.left).and_then(|g| g.left.clone()),
+        right: bases.last().filter(|_| !past.right).and_then(|g| g.right.clone()),
+        top: only.filter(|_| !past.top).and_then(|g| g.top.clone()),
+        bottom: only.filter(|_| !past.bottom).and_then(|g| g.bottom.clone()),
     }
 }
 
@@ -43,10 +48,19 @@ fn components(layer: &Layer) -> Option<Vec<&Component>> {
     layer.shapes.iter().map(|s| if let Shape::Component(c) = s { Some(c) } else { None }).collect()
 }
 
-/// Whether a mark of `glyph` reaches past its advance width on the left and on the right, in any master.
-fn marks_reach_past(font: &Font, data: &GlyphData, glyph: &Glyph) -> (bool, bool) {
+/// The sides on which a mark of a glyph reaches past the edge.
+#[derive(Default)]
+struct Past {
+    left: bool,
+    right: bool,
+    top: bool,
+    bottom: bool,
+}
+
+/// Where a mark of `glyph` reaches past its advance width, or past what its letters draw above and below, in any master.
+fn marks_reach_past(font: &Font, data: &GlyphData, glyph: &Glyph) -> Past {
     let slack = MAX_OVERHANG * f64::from(font.units_per_em);
-    let (mut left, mut right) = (false, false);
+    let mut past = Past::default();
     for layer in glyph.layers.iter().filter(|l| l.is_source_layer()) {
         // A point at height `y` is measured from where a line at the italic angle stands there.
         let at_baseline = slant_at(font, glyph, layer, 0.0);
@@ -59,15 +73,15 @@ fn marks_reach_past(font: &Font, data: &GlyphData, glyph: &Glyph) -> (bool, bool
         };
         let parts = components(layer).unwrap_or_default();
         let (marks, letters): (Vec<&Component>, Vec<&Component>) = parts.into_iter().partition(|c| is_mark(font, data, &c.glyph));
-        if !letters.into_iter().any(|c| drawn(c).is_some()) {
-            continue;
-        }
+        let Some(edges) = letters.into_iter().filter_map(drawn).reduce(|a, b| a.union(b)) else { continue };
         for mark in marks.into_iter().filter_map(drawn) {
-            left |= mark.x0 < -slack;
-            right |= mark.x1 > layer.width + slack;
+            past.left |= mark.x0 < -slack;
+            past.right |= mark.x1 > layer.width + slack;
+            past.top |= mark.y1 > edges.y1 + slack;
+            past.bottom |= mark.y0 < edges.y0 - slack;
         }
     }
-    (left, right)
+    past
 }
 
 #[cfg(test)]
