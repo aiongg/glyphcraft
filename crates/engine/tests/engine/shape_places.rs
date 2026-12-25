@@ -3,6 +3,8 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_engine::{EngineError, Session, work};
@@ -222,7 +224,7 @@ fn every_letter_has_the_places_it_should() {
     for (glyph, height, group, places) in cases {
         assert_eq!(told(&mut s, glyph, "_corner.serif", height, json!({})), (group.to_string(), places), "{glyph} {height}");
     }
-    // The shape drawn for the right foot is mirrored on the other side.
+    // The shape drawn for the right foot would have to be mirrored on the other side.
     let turned = told(&mut s, "I", "_corner.right", "baseline", json!({})).1;
     assert_eq!(turned.iter().map(|p| (p.2, p.3.as_str())).collect::<Vec<_>>(), [(true, "rightOnly"), (false, "free")]);
     // One side only.
@@ -373,6 +375,10 @@ fn the_alignment_of_the_source_turns_nothing_over() {
             for layer in MASTERS {
                 run(&mut s, add, json!({"glyph": "I", "layer": layer, "points": points, what: shape}));
                 run(&mut s, set, json!({"glyph": "I", "layer": layer, key: [0], "mode": mode}));
+                if what == "cap" {
+                    // As wide as each stem, so that both sides reach equally far.
+                    run(&mut s, "capComponent.setFit", json!({"glyph": "I", "layer": layer, key: [0], "fit": true}));
+                }
             }
             for height in ["baseline", "capHeight"] {
                 run(&mut s, "glyph.addShape", json!({"shape": shape, "height": height, "glyphs": ["one"], "source": "I"}));
@@ -542,19 +548,46 @@ fn the_shape_has_the_size_it_has_in_the_source() {
 #[test]
 fn a_corner_added_to_a_node_can_mirror_itself() {
     let mut s = session();
-    // Feet, then heads; the shape drawn for the right foot is mirrored on the others.
-    let cases =
-        [(0, false, CornerAlignment::Left), (1, true, CornerAlignment::Right), (2, false, CornerAlignment::Left), (3, true, CornerAlignment::Right)];
-    for (node, mirrored, alignment) in cases {
-        for (shape, turned) in [("_corner.serif", mirrored), ("_corner.right", !mirrored)] {
-            let p = json!({"glyph": "I", "layer": "light", "points": [[0, node]], "corner": shape, "mirrored": "auto", "matchLayers": true});
-            run(&mut s, "cornerComponent.add", p);
+    // Left and right foot, then right and left head. One drawn for the right foot cannot be mirrored: a place that would need it
+    // is refused, by the command for many glyphs too.
+    let (left, right) = (CornerAlignment::Left, CornerAlignment::Right);
+    let cases = [
+        ("_corner.serif", 0, "baseline", "left", Some((false, left))),
+        ("_corner.serif", 1, "baseline", "right", Some((true, right))),
+        ("_corner.serif", 2, "capHeight", "right", Some((false, left))),
+        ("_corner.serif", 3, "capHeight", "left", Some((true, right))),
+        ("_corner.right", 0, "baseline", "left", None),
+        ("_corner.right", 1, "baseline", "right", Some((false, right))),
+        ("_corner.right", 2, "capHeight", "right", None),
+        ("_corner.right", 3, "capHeight", "left", Some((false, right))),
+    ];
+    for (shape, node, height, side, wanted) in cases {
+        let one = json!({"glyph": "I", "layer": "light", "points": [[0, node]], "corner": shape, "mirrored": "auto", "matchLayers": true});
+        let many = json!({"shape": shape, "height": height, "side": side, "glyphs": ["I"]});
+        let Some(wanted) = wanted else {
+            let e = run_err(&mut s, "cornerComponent.add", one);
+            assert!(e.contains(&format!("[0, {node}]: The shape is drawn for the other side")), "{shape} on node {node}: {e}");
+            let r = run(&mut s, "glyph.addShape", many);
+            assert_eq!((&r["glyphs"], &r["skipped"][0]["why"]), (&json!([]), &json!("rightOnly")), "{shape} on node {node}: {r}");
+            continue;
+        };
+        for (id, p) in [("cornerComponent.add", one), ("glyph.addShape", many)] {
+            run(&mut s, id, p);
             for master in MASTERS {
                 let c = corners(&s, "I", master)[0].clone();
-                assert_eq!((c.scale.x < 0.0, c.scale.y, c.alignment), (turned, 1.0, alignment), "{shape} on node {node}, {master}");
+                assert_eq!((c.scale.x < 0.0, c.alignment), wanted, "{id}: {shape} on node {node}, {master}");
+                assert_eq!(c.scale.y, 1.0);
             }
             run(&mut s, "edit.undo", json!({}));
         }
+    }
+    // One place that is refused takes the others with it; by the word of the user it is mirrored all the same.
+    let p = |mirrored: Value| json!({"glyph": "I", "layer": "light", "points": [[0, 1], [0, 0]], "corner": "_corner.right", "mirrored": mirrored});
+    run_err(&mut s, "cornerComponent.add", p(json!("auto")));
+    for (word, scale) in [(true, -1.0), (false, 1.0)] {
+        run(&mut s, "cornerComponent.add", p(json!(word)));
+        assert!(corners(&s, "I", "light").iter().all(|c| c.scale.x == scale));
+        run(&mut s, "edit.undo", json!({}));
     }
     // Under a stem that leans by 50 degrees the level edge is still the level one.
     let mut leaning = with(&[("X.leg", |w| vec![lines(true, &[(0.0, 0.0), (w * 2.0, 0.0), (834.0 + w * 2.0, 700.0), (834.0, 700.0)])])]);
@@ -596,4 +629,20 @@ fn refusals_and_a_cancel_change_nothing() {
     let r = work::with(token, None, || s.execute("glyph.addShape", &p));
     assert!(matches!(r, Err(EngineError::Cancelled)), "{r:?}");
     assert_eq!(snapshot(&s), before);
+    // In the middle: the first glyph is done when the second one begins.
+    for id in ["glyph.addShape", "glyph.shapePlaces"] {
+        let (token, seen) = (work::Token::new(), Rc::new(RefCell::new(Vec::new())));
+        let (stop, log) = (token.clone(), Rc::clone(&seen));
+        let report: work::Report = Rc::new(move |done, total, name: &str| {
+            log.borrow_mut().push((done, total, name.to_string()));
+            if name == "I" {
+                stop.cancel();
+            }
+        });
+        let p = json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["n", "I", "S"]});
+        let r = work::with(token, Some(report), || s.execute(id, &p));
+        assert!(matches!(r, Err(EngineError::Cancelled)), "{id}: {r:?}");
+        assert_eq!(*seen.borrow(), [(1, 3, "n".to_string()), (2, 3, "I".to_string())], "{id}");
+        assert_eq!(snapshot(&s), before, "{id}");
+    }
 }

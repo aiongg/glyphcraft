@@ -42,7 +42,7 @@ pub const DRAWING_DEPTH: f64 = 0.2;
 /// How far it reaches sideways from the stem, and how far when its end is thin: less than half as thick as the stem is wide.
 /// The bar of a `T` in a narrow face reaches as far as the serifs of a wide one, and is thicker.
 pub const DRAWING_REACH: f64 = 0.1;
-pub const THIN_DRAWING_REACH: f64 = 0.15;
+pub const THIN_DRAWING_REACH: f64 = 0.2;
 /// Most on-curve nodes it has.
 const DRAWING_NODES: usize = 12;
 /// Widest stem, as a share of the em.
@@ -444,6 +444,10 @@ impl Search<'_> {
         let (depth, reach) = (self.options.em * DRAWING_DEPTH, self.options.em * THIN_DRAWING_REACH);
         let width = (x_at(other, at.y) - x_at(own, at.y)).abs();
         let mut way = vec![node];
+        // What the outline does where it leaves the side counts: round the bottom of a narrow counter the way comes to the
+        // other stroke, which joins nothing.
+        let turns = Way::new(ring, node, forward).is_some_and(|step| step.line().is_none());
+        let ends_as = |step: &Way| if turns { NoEnd::Round } else { leads(step, own, other) };
         for _ in 0..DRAWING_NODES {
             let Some(last) = way.last().copied() else { break };
             let Some(step) = Way::new(ring, last, forward) else { break };
@@ -452,7 +456,7 @@ impl Search<'_> {
                 (p.x - x_at(own, p.y)).abs() <= reach && inside <= depth.min(ALONG) && -inside <= depth * 2.0
             };
             if !step.pieces.iter().all(|piece| [piece.start(), piece.end(), piece.eval(0.5)].into_iter().all(near)) || way.contains(&step.to) {
-                why = why.or(Some(leads(&step, own, other)));
+                why = why.or(Some(ends_as(&step)));
                 break;
             }
             way.push(step.to);
@@ -471,7 +475,7 @@ impl Search<'_> {
                     return Some(Ok(Terminal { contour, run, way, stem, outward }));
                 }
                 Ok(_) => {}
-                Err(_) => why = why.or(Way::new(ring, step.to, forward).map(|step| leads(&step, own, other))),
+                Err(_) => why = why.or(Way::new(ring, step.to, forward).map(|step| ends_as(&step))),
             }
         }
         Some(Err(why.unwrap_or(NoEnd::NoStem)))

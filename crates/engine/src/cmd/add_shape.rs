@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use glyphcraft_model::{Font, Hint, attach};
 use serde_json::{Value, json};
 
-use super::shape_places::{Found, Group, Planner, State, Wanted};
+use super::shape_places::{Found, Group, MAX_PLACES_WORK, Planner, State, Wanted};
 use super::*;
 use crate::params::Params;
 
@@ -109,17 +109,24 @@ fn kept(glyph: &str, found: &Found, replace: bool) -> Value {
 }
 
 fn add_shape(s: &mut Session, v: &Value) -> Result<Value> {
+    add_within(s, v, MAX_PLACES_WORK)
+}
+
+fn add_within(s: &mut Session, v: &Value, limit: usize) -> Result<Value> {
     let p = Params::new("glyph.addShape", v)?;
     let font = s.font()?;
     let wanted = Wanted::parse(&p, font)?;
     let glyphs = p.opt_glyphs("glyphs", font)?.filter(|list| !list.is_empty()).ok_or_else(|| p.bad("name the glyphs in `glyphs`"))?;
     let replace = Replace::parse(&p, &glyphs)?;
     let mut planner = Planner::new(font, s.glyph_data()?, wanted);
+    planner.work = limit;
+    crate::work::plan(glyphs.len());
     let mut changes: Vec<Change> = Vec::new();
     let mut skipped: Vec<Value> = Vec::new();
     let mut total = Count::default();
     for name in &glyphs {
         crate::work::check()?;
+        crate::work::advance(1, name);
         let Some(glyph) = font.glyph(name) else { continue };
         let Some(found) = planner.look(glyph, true) else { continue };
         if planner.work == 0 {
@@ -164,4 +171,39 @@ fn add_shape(s: &mut Session, v: &Value) -> Result<Value> {
         })?;
     }
     Ok(json!({"glyphs": changed, "places": total.places, "replaced": total.replaced, "skipped": skipped}))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use glyphcraft_model::{Path, Shape};
+
+    use super::*;
+
+    /// A run that comes to the work limit in its second glyph leaves the first one alone too, and says where it was.
+    #[test]
+    fn a_run_past_the_work_limit_changes_nothing() {
+        let mut font = Font::new("Work");
+        font.add_glyph("_corner.one", Vec::new(), 0.0).unwrap();
+        let line = |x: f64, y: f64| glyphcraft_model::Node::new(x, y, glyphcraft_model::NodeKind::Line);
+        let serif = Path::new(false, vec![line(0.0, 30.0), line(-30.0, 0.0), line(15.0, 0.0)]);
+        font.glyph_mut("_corner.one").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(serif));
+        for name in ["I", "H"] {
+            font.glyph_mut(name).unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(Path::rect(0.0, 0.0, 80.0, 700.0)));
+        }
+        let mut s = Session::new();
+        s.add_document(font, None).unwrap();
+        let v = json!({"shape": "_corner.one", "height": "baseline", "glyphs": ["I", "H"]});
+        // The least that does for one glyph, and so not for two.
+        let one = json!({"shape": "_corner.one", "height": "baseline", "glyphs": ["I"]});
+        let least = (1..40).map(|k| 1usize << k).find(|&limit| add_within(&mut s, &one, limit).is_ok_and(|r| r["places"] == 2)).unwrap();
+        s.execute("edit.undo", &json!({})).unwrap();
+        let before = s.doc().unwrap().font.clone();
+        let short = (least / 2..=least).find(|&limit| add_within(&mut s, &one, limit).is_ok()).unwrap();
+        s.execute("edit.undo", &json!({})).unwrap();
+        let e = add_within(&mut s, &v, short + 1).unwrap_err().to_string();
+        assert!(e.contains("glyph `H`"), "{e}");
+        assert_eq!(s.doc().unwrap().font.glyph("I").unwrap(), before.glyph("I").unwrap());
+        assert_eq!(add_within(&mut s, &v, usize::MAX).unwrap()["places"], 4);
+    }
 }

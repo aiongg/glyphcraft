@@ -14,8 +14,7 @@
 //! - Components are ink: a stem that a component's arm joins has no free corner there. Only the glyph's own nodes take a shape.
 //! - A place is free when the shape was hung and fitted there on every layer. The command leaves the hints of the same
 //!   try ([`Planner::hung`]).
-//! - A shape drawn for the right foot goes only where it need not be mirrored: the fitting, like that of the reference
-//!   compilers, takes the start of a corner's path for its end on the stem, and would cut the stem at the wrong place.
+//! - A shape drawn for the right foot goes only where it need not be mirrored ([`mirrored`]).
 //! - On a path that runs clockwise around the ink no scale puts a shape right: such a corner is no place.
 
 use std::collections::HashMap;
@@ -405,7 +404,7 @@ impl Place {
             Kind::Corner => {
                 let scale = used.map_or(Vec2::new(1.0, 1.0), |u| u.scale);
                 let for_right = planner.sizes.get(master).copied().flatten().is_some_and(|s| s.for_right);
-                let scale = Vec2::new(if self.leaves == for_right { -scale.x } else { scale.x }, scale.y);
+                let scale = Vec2::new(if mirrored(for_right, self.leaves).ok()? { -scale.x } else { scale.x }, scale.y);
                 // Never the source's: turned by both strokes or by none, the shape points elsewhere at other corners.
                 CornerHint { scale, alignment: alignment(self.leaves), ..CornerHint::new(name, self.path, node) }.to_hint()
             }
@@ -430,6 +429,17 @@ impl Place {
 /// The alignment of a shape at a corner whose level edge begins there (`leaves`) or ends there: it turns with that edge.
 pub(super) fn alignment(leaves: bool) -> CornerAlignment {
     if leaves { CornerAlignment::Left } else { CornerAlignment::Right }
+}
+
+/// Whether a corner shape is mirrored at such a corner. One drawn for the right foot (`for_right`) stands only where it need
+/// not be: the fitting, like that of the reference compilers, takes the start of a corner's path for its end on the stem, and
+/// would cut the stem at the wrong place.
+pub(super) fn mirrored(for_right: bool, leaves: bool) -> std::result::Result<bool, Why> {
+    match (for_right, leaves) {
+        (true, true) => Err(Why::RightOnly),
+        (true, false) => Ok(false),
+        (false, leaves) => Ok(!leaves),
+    }
 }
 
 /// Whether the corner glyph `name` is drawn for the right foot of a stem: its path begins on the level edge and ends on the
@@ -817,7 +827,7 @@ impl<'f> Planner<'f> {
                 Kind::Corner => "right",
             },
             leaves: first.leaves,
-            mirrored: self.wanted.kind == Kind::Corner && first.leaves == for_right,
+            mirrored: self.wanted.kind == Kind::Corner && mirrored(for_right, first.leaves).unwrap_or(true),
             state: State::Free,
             detail: None,
             width: spot.width,
@@ -864,8 +874,11 @@ impl<'f> Planner<'f> {
         let plain = spot.corners.iter().all(|c| c.drawn.is_none());
         match (self.wanted.kind, seats.as_slice(), spot.corners.as_slice()) {
             (Kind::Cap, [first, _], [_, second]) if plain && first.next != second.node => return Err(Why::Between),
-            (Kind::Corner, _, [corner]) if size.for_right && corner.leaves => return Err(Why::RightOnly),
-            (Kind::Corner, [own], [corner]) if plain => {
+            (Kind::Corner, [own], [corner]) => {
+                mirrored(size.for_right, corner.leaves)?;
+                if !plain {
+                    return Ok(vec![own.at]);
+                }
                 let scale = self.uses.get(&drawing.layer.master).map_or(Vec2::new(1.0, 1.0), |u| u.scale);
                 // The shapes on both corners share the level edge.
                 let shared = spot.partner.is_some_and(|p| {
@@ -912,8 +925,10 @@ fn shape_places(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let mut glyphs = Vec::new();
     let mut stopped = None;
+    crate::work::plan(names.len());
     for name in names {
         crate::work::check()?;
+        crate::work::advance(1, name);
         let Some(glyph) = font.glyph(name) else { continue };
         let Some(found) = planner.look(glyph, named.is_some()) else { continue };
         if planner.work == 0 {
