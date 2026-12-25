@@ -750,8 +750,10 @@ impl Checks {
                         let spot = letter.map_or(&kind.spot, |letter| &letter.spot);
                         let code = Arc::clone(&cx.view.doc.font.features);
                         cx.go_at("features", stand, with_name(json!({})));
+                        // Its bytes are of the code that was looked at; in any other they are other text.
+                        let same = self.whole.fresh(&now(cx));
                         if let Some((entry, bytes)) = spot.as_ref().and_then(|spot| spot.now(&code)) {
-                            show_code(cx.old_window(), entry, bytes);
+                            show_code(cx.old_window(), entry, bytes.filter(|_| same));
                         }
                     }
                     Repair::Weights => cx.go_at("weights", stand, with_name(json!({ "view": if name.is_some() { "letter" } else { "styles" } }))),
