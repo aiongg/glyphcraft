@@ -59,7 +59,7 @@ use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
 use super::edit::checks::repairs::Repairs;
-use super::edit::frame::{self as edit_frame, Dock};
+use super::edit::frame::{self as edit_frame, Dock, Handed};
 use super::edit::kern::groups::GoneWords;
 use super::kit::{self, Way};
 use super::shared::doc::Doc;
@@ -1228,6 +1228,8 @@ struct Came {
     reaches: bool,
     /// As in [`Press::handed`].
     handed: bool,
+    /// As in [`Press::control`].
+    control: bool,
 }
 
 /// Whether a text without a key goes to the place. A control that has the keyboard, such as an open menu, may have read it;
@@ -1245,8 +1247,8 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     // What came in the windows of floating panels and nothing there took is for the window too, and the keys of the search
     // and of Undo and Redo from every window one works beside.
     let mut floating = std::mem::take(&mut places.dock.keys);
-    floating.extend(crate::dialogs::windows::passed_on(&ctx).into_iter().map(|event| (event, false)));
-    let floating = floating.into_iter().map(|(event, reaches)| Came { event, reaches, handed: true });
+    floating.extend(crate::dialogs::windows::passed_on(&ctx).into_iter().map(|event| Handed { event, reaches: false, control: false }));
+    let floating = floating.into_iter().map(|Handed { event, reaches, control }| Came { event, reaches, handed: true, control });
     if places.search.open || crate::dialogs::windows::modal_open(&ctx) {
         return;
     }
@@ -1267,9 +1269,9 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let on_canvas = focus::document_focused(&ctx) || crate::canvas::text::text_mode(&app.view);
     let focused = ctx.memory(|m| m.focused()).filter(|id| !typing && !on_canvas && !kit::keeps_keys(&ctx, *id));
     let button = focused.and_then(|id| ctx.read_response(id)).filter(|response| response.sense.senses_click());
-    let own = keys::unclaimed_events(&ctx).into_iter().map(|event| Came { event, reaches: true, handed: false });
+    let own = keys::unclaimed_events(&ctx).into_iter().map(|event| Came { event, reaches: true, handed: false, control: false });
     let mut events = own.chain(floating).peekable();
-    while let Some(Came { event, reaches, handed }) = events.next() {
+    while let Some(Came { event, reaches, handed, control }) = events.next() {
         let (key, repeat, modifiers) = match event {
             Event::Key { key, pressed: true, repeat, modifiers, .. } => (key, repeat, modifiers),
             Event::Text(text) if is_for_place(&ctx, places) => {
@@ -1287,7 +1289,7 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             continue;
         }
         let text = text.and_then(|came| if let Event::Text(text) = came.event { Some(text) } else { None });
-        let press = Press { key, mods: modifiers, repeat, text: text.as_deref().and_then(one), handed };
+        let press = Press { key, mods: modifiers, repeat, text: text.as_deref().and_then(one), handed, control };
         if panels::key(places, app, press) || info::window::key(places, press) {
             continue;
         }

@@ -10,14 +10,14 @@ use craft::ui::contract::{Entry, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::passes;
-use egui::{Align2, Color32, CursorIcon, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, EventFilter, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use super::super::controls::shortcut;
 use super::super::field::{Shape, picked, taken_since, typed_number_in};
 use super::super::icon::{self, Icon};
 use super::super::text::{lay_in, say};
 use super::super::way::Way;
-use super::super::{KitWords, key, press};
+use super::super::{KitWords, key, press, take_keys};
 use super::{IconButton, MIXED, PATIENCE, Turn, bare_field, faded, field_frame, salted};
 use crate::app::appearance::in_window;
 use crate::places::tokens::{Look, font, part};
@@ -643,6 +643,8 @@ impl<'a> Slider<'a> {
                 (turn, shown) = (Some(Turn::To(there)), Some(there));
             }
         } else if response.has_focus() {
+            let arrows = EventFilter { horizontal_arrows: true, vertical_arrows: true, ..EventFilter::default() };
+            ui.memory_mut(|m| m.set_focus_lock_filter(id, arrows));
             turn = self.keys(ui, way).map(Turn::Put);
         }
         response.widget_info(|| WidgetInfo::slider(!number.off, shown.unwrap_or(number.range.0), number.name));
@@ -670,15 +672,23 @@ impl<'a> Slider<'a> {
         turn
     }
 
-    /// Where the arrows of the keyboard lead.
+    /// Where the arrows of the keyboard lead. They are the slider's own, at its ends and without a value too.
     fn keys(&self, ui: &Ui, way: Way) -> Option<f64> {
-        let value = self.number.value?;
-        let by = ui.input(|i| {
-            let far = if i.modifiers.shift { FAR } else { 1.0 };
-            let count = |a: Key, b: Key| (i.num_presses(a) + i.num_presses(b)) as f64;
-            let (more, less) = if way.turns() { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowRight, Key::ArrowLeft) };
-            (count(more, Key::ArrowUp) - count(less, Key::ArrowDown)) * far
+        let far = if ui.input(|i| i.modifiers.shift) { FAR } else { 1.0 };
+        let (more, less) = if way.turns() { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowRight, Key::ArrowLeft) };
+        let mut by = 0.0;
+        take_keys(ui, |key| {
+            let step = match key {
+                Key::ArrowUp => far,
+                Key::ArrowDown => -far,
+                _ if key == more => far,
+                _ if key == less => -far,
+                _ => return false,
+            };
+            by += step;
+            true
         });
+        let value = self.number.value?;
         Some(self.number.checked(value + by * self.number.step)).filter(|to| *to != value)
     }
 }

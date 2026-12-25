@@ -316,11 +316,26 @@ fn an_end_past_the_last_master_is_brought_back_to_it() {
     run(&mut s, "font.axes.setEnds", json!({"axis": "wght", "maximum": faults[0].from}));
     assert_eq!(map(&s), [(200.0, 20.0), (400.0, 80.0)]);
     assert!(glyphcraft_interp::axes_that_turn_back(s.font().unwrap()).is_empty());
+    assert_eq!(exported(&s), ["ExtraLight", "Light", "Regular"], "the others were inside the axis");
     run(&mut s, "edit.undo", json!({}));
 
     // Between the last master and the end the axis is cut on its line, too.
     run(&mut s, "font.axes.setEnds", json!({"axis": "wght", "maximum": 550}));
     assert_eq!(map(&s).last(), Some(&(550.0, 135.0)));
+}
+
+/// The stated range goes on past Bold: Black was inside it, Ultra was not.
+#[test]
+fn an_end_typed_leaves_out_a_style_no_master_reached() {
+    let mut font = family();
+    Arc::make_mut(&mut font.axes)[0].range = Some(AxisRange { minimum: 20.0, default: 80.0, maximum: 250.0 });
+    let more = [("Black", 220.0), ("Ultra", 300.0)];
+    Arc::make_mut(&mut font.instances).extend(more.map(|(name, at)| Instance { name: name.into(), location: vec![at], ..Instance::default() }));
+    let mut s = open(font);
+    let r = run(&mut s, "font.axes.setEnds", json!({"axis": "wght", "maximum": 150}));
+    assert_eq!(ends(&s, 0), (20.0, 80.0, 150.0));
+    assert_eq!(exported(&s), ["ExtraLight", "Light", "Regular", "Medium", "Ultra"]);
+    assert_eq!(r["warnings"][1], "Off for export: SemiBold, Bold, Black.");
 }
 
 #[test]

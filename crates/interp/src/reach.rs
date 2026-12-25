@@ -13,7 +13,8 @@
 //!   placed further out, by the user values the styles there state. The styles stay switched off:
 //!   [`reached_again`] names them, for whoever asks the person.
 //!
-//! What lay beyond the masters before the edit stays as it was: a source may extrapolate on purpose.
+//! What lay beyond the masters before one is removed, or past the axis before its end is typed, stays as it was: a
+//! source may extrapolate on purpose.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -297,9 +298,10 @@ fn with_end(mut points: Vec<Point>, low: bool, to: f64, hold: Hold) -> Vec<Point
     points
 }
 
-/// Has axis `i` begin at the user value `minimum` and end at `maximum`, where these are given, and switches off
-/// the styles that lie beyond the axis then. Refuses an axis with a list of values, a number that is no usable
-/// one, a minimum that is not under the maximum, and an end that would leave out the place the font starts from.
+/// Has axis `i` begin at the user value `minimum` and end at `maximum`, where these are given, and switches off the
+/// styles that lie beyond the axis then and did not before. Refuses an axis with a list of values, a number that is
+/// no usable one, a minimum that is not under the maximum, and an end that would leave out the place the font
+/// starts from.
 pub fn set_ends(font: &mut Font, i: usize, minimum: Option<f64>, maximum: Option<f64>) -> Result<Reach, InterpError> {
     let axis = font.axes.get(i).ok_or_else(|| InterpError::UnknownAxis(format!("number {}", i + 1)))?;
     let (tag, stated) = (axis.tag.clone(), axis.range);
@@ -365,11 +367,7 @@ pub fn set_ends(font: &mut Font, i: usize, minimum: Option<f64>, maximum: Option
         axis.range = Some(AxisRange { minimum: low, default: r.default.max(low).min(high), maximum: high });
     }
     let past = exported_past_ends(font, i);
-    let off = switch_off(font, past, || {
-        let mut already = exported_past_ends(&before, i);
-        already.extend(exported_beyond(&before));
-        already
-    });
+    let off = switch_off(font, past, || exported_past_ends(&before, i));
     Ok(told(font, &before, off))
 }
 
