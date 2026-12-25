@@ -51,6 +51,8 @@ use crate::places::tokens::{Look, bold, font, part};
 
 /// The size the window opens at.
 const SIZE: Vec2 = vec2(760.0, 620.0);
+/// More than craft's title row and pads take of [`SIZE`].
+const HEAD: f32 = 80.0;
 /// The width of the list of sections.
 const LIST: f32 = 184.0;
 /// Narrower than this the list is a field at the top.
@@ -174,12 +176,24 @@ impl StackDialog for PrefsDialog {
         let mut press = None;
         // An Escape during a drag is the drag's, also where craft hands it to the dialog.
         let dragged = rows::drags(local.drag.as_ref());
-        let shown = windows::listing(ui, "settings", SIZE)(dialog).show(ui, |ui, _| {
+        // A scrolling body gets a room taller than the window, with the foot below what shows: the parts that can be
+        // long scroll by themselves.
+        let dialog = windows::listing(ui, "settings", SIZE)(dialog).overlay(|overlay| overlay.body_scroll(false));
+        let shown = dialog.show(ui, |ui, cx| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             if !ui.is_sizing_pass() && !keys::escape_places(ui.ctx()).is_empty() {
                 give_up(ui, local, outbox);
             }
-            press = body(ui, model, local, &w, outbox, asked);
+            // What shows of the body: down to the end of its rect, and of the window.
+            let room = ui.available_rect_before_wrap();
+            let bottom = cx.rect.bottom().min(ui.ctx().content_rect().bottom());
+            if ui.is_sizing_pass() || !bottom.is_finite() || bottom <= room.top() {
+                press = body(ui, model, local, &w, outbox, asked);
+                return;
+            }
+            let room = Rect::from_min_max(room.min, pos2(room.right(), bottom));
+            ui.allocate_rect(room, Sense::hover());
+            press = kit::part(ui, room, "prefs.room", Layout::top_down(egui::Align::Min), |ui| body(ui, model, local, &w, outbox, asked));
         });
         match shown.output.closed {
             Some(CloseReason::Escape) if dragged => give_up(ui, local, outbox),
@@ -206,7 +220,7 @@ pub fn body(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
     let look = Look::of(ui);
     let mut room = ui.available_rect_before_wrap();
     if !room.is_finite() || ui.is_sizing_pass() {
-        room = Rect::from_min_size(room.min, SIZE);
+        room = Rect::from_min_size(room.min, vec2(SIZE.x, SIZE.y - HEAD));
         ui.allocate_rect(room, Sense::hover());
         return None;
     }
