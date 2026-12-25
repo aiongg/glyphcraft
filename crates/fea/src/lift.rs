@@ -5,8 +5,8 @@
 //! H4.fea.1: `fea.table.vmtx`).
 //!
 //! First the code of includes inside blocks is put in place, and CIDs
-//! are written as glyph names (`splice.rs`); then what needs a glyph the font is made without is
-//! taken out (`left_out.rs`).
+//! are written as glyph names (`splice.rs`); then the rules that need a glyph the font is made without
+//! are listed, or taken out where the code cannot be compiled with those glyphs (`left_out.rs`).
 //!
 //! | Statement | What happens |
 //! |---|---|
@@ -55,7 +55,7 @@ use write_fonts_052::tables::layout::DeviceOrVariationIndex;
 
 use crate::alias::Rewrites;
 use crate::dialect::{System, Systems};
-use crate::left_out::{LeftOutRule, Purpose};
+use crate::left_out::{Cut, LeftOutRule, Purpose};
 use crate::resolve::{Loaded, byte_order_mark, skip_comment, skip_string};
 use crate::revision::RevisionRule;
 use crate::splice::{SpliceMap, Spliced};
@@ -122,11 +122,11 @@ pub(crate) struct Lifted {
     pub(crate) files: Loaded,
     /// Where the text came from before anything else was rewritten.
     spliced: SpliceMap,
-    /// Per file that lost rules, which happens before the other rewrites: where, in order.
+    /// Per file that rules were taken out of, which happens before the other rewrites: where, in order.
     cuts: HashMap<String, Vec<Placed>>,
-    /// The rules it lost, placed in the files as written.
+    /// The rules that need a glyph the font is made without, placed in the files as written.
     pub(crate) rules_left_out: Vec<LeftOutRule>,
-    /// The tags of the features of which nothing is left.
+    /// The tags of the features taken out whole.
     pub(crate) features_left_out: Vec<String>,
     /// Per file whose production names were replaced, which happens last: where, in order.
     aliases: HashMap<String, Vec<Placed>>,
@@ -191,6 +191,9 @@ pub(crate) struct Scope<'a> {
     pub(crate) revision: RevisionRule,
     /// [`crate::CompileRequest::lookup_per_rule_type`]
     pub(crate) lookup_per_rule_type: bool,
+    /// The font's own glyphs, when the code is compiled with those left out too: the rules that need one of
+    /// those are listed for it and stay in the code.
+    pub(crate) font: Option<&'a GlyphOrder>,
 }
 
 /// Where a variable value of a table block goes.
@@ -506,11 +509,23 @@ fn os2_field<'a>(values: &'a mut Os2Values, keyword: &str) -> Option<&'a mut Opt
 }
 
 /// The code reached from `root` without the statements of this module: includes inside blocks
-/// put in place, CIDs written as names, the rules that need a glyph `order` leaves out taken out,
-/// variable values read with `scope`. Errors name the files as written.
+/// put in place, CIDs written as names, variable values read with `scope`. The rules that need a glyph
+/// the font is made without are listed for [`Scope::font`], or taken out when `order` leaves the glyph out.
+/// Errors name the files as written.
 pub(crate) fn lift(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
     let Spliced { files, map, warnings } = crate::splice::splice(root, files, order, limits)?;
-    let cut = crate::left_out::cut(root, &files, order, limits, Purpose { source: false, lookup_per_rule_type: scope.lookup_per_rule_type })?;
+    let purpose = Purpose { source: false, lookup_per_rule_type: scope.lookup_per_rule_type };
+    let mut unlisted = None;
+    let cut = match scope.font {
+        // A list that cannot be made stops nothing: the tables lose the glyphs without it.
+        Some(font) => {
+            crate::left_out::cut(root, &files, font, limits, purpose).map(|cut| Cut { rules: cut.rules, ..Cut::default() }).unwrap_or_else(|why| {
+                unlisted = why.into_iter().next();
+                Cut::default()
+            })
+        }
+        None => crate::left_out::cut(root, &files, order, limits, purpose)?,
+    };
     let (mut texts, mut cuts) = (BTreeMap::new(), HashMap::new());
     for (path, edits) in cut.edits {
         let Some(text) = files.get(&path) else { continue };
@@ -536,6 +551,10 @@ pub(crate) fn lift(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limi
     })?;
     out.warnings.iter_mut().chain(&mut out.anonymous_warnings).for_each(place);
     out.warnings.splice(0..0, warnings);
+    out.warnings.extend(unlisted.map(|why| {
+        let message = format!("the rules left out for glyphs that aren't exported could not be listed: {}", why.message);
+        Diagnostic::request(Severity::Warning, message)
+    }));
     for variable in &mut out.variables {
         (variable.file, variable.span) = origin(&variable.file, variable.span.clone());
     }

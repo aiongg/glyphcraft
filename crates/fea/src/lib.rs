@@ -46,8 +46,12 @@
 //!
 //! - Rules that lose their effect because another rule of the same lookup takes their place are
 //!   reported as warnings (`conflicts.rs`).
-//! - What needs a glyph the source has and the font is made without ([`GlyphOrder::with_left_out`]) is
-//!   taken out of the code, and [`Compiled::left_out`] lists the rules (`left_out.rs`).
+//! - Code may name glyphs that the source has and the font is made without ([`GlyphOrder::with_left_out`]).
+//!   It is compiled with them, so that its errors and its lookups are those of the full font, and then
+//!   they go from the tables with what needs them (`cut.rs`). [`Compiled::left_out`] lists the rules that
+//!   go, which a pass over the text finds (`left_out.rs`); [`left_out_rules`] gives what that pass would
+//!   change in the text, for a source that loses the glyphs. Where the glyphs of both are more than glyph
+//!   ids can number, the text is changed before it is compiled instead.
 //! - Statements fea-rs does not read are taken out of the code before it runs and applied to what
 //!   it builds (`lift.rs`, `base.rs`).
 //! - Code that its released version compiles in another way than feaLib and its own later source is
@@ -75,7 +79,6 @@ mod alias;
 mod base;
 mod check;
 mod conflicts;
-#[cfg_attr(not(test), expect(dead_code, reason = "the exports call it from the next step of fault 44 on"))]
 mod cut;
 #[cfg(test)]
 mod cut_tests;
@@ -98,6 +101,7 @@ mod output;
 mod overflow;
 mod overlap;
 mod provider;
+mod records;
 mod resolve;
 mod revision;
 #[cfg(test)]

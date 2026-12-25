@@ -39,7 +39,7 @@ pub(crate) enum RuleKind {
 
 impl RuleKind {
     /// Whether a rule of this type positions glyphs.
-    fn positions(self) -> bool {
+    pub(crate) fn positions(self) -> bool {
         use RuleKind::*;
         matches!(self, PosSingle | PosPair | Cursive | MarkToBase | MarkToLigature | MarkToMark | PosContext)
     }

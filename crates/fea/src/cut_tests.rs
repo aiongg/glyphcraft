@@ -1,7 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! A font cut from the full one shapes the text of its glyphs as the full font does.
+//! A font cut from the full one shapes the text of its glyphs as the full font does, cut here or by a
+//! whole compile.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use fea_rs::GlyphMap;
 use fea_rs::compile::{Compilation, NopFeatureProvider, NopVariationInfo, Opts};
@@ -22,7 +23,10 @@ use write_fonts_052::tables::maxp::Maxp;
 use write_fonts_052::{FontBuilder, dump_table};
 
 use crate::cut::{check, cut};
-use crate::{GlyphId16, Tag};
+use crate::{
+    CompileRequest, Compiled, Diagnostic, GlyphClass, GlyphId16, GlyphOrder, LeftOutGlyph, Limits, MAX_GLYPHS, Severity, Tag, VirtualFiles, compile,
+    first_pass,
+};
 
 const KEPT: &str = ".notdef a b c d f i a.sc c.sc acute";
 const LEFT_OUT: &str = "b.sc f_i grave a.x";
@@ -65,22 +69,25 @@ fn full(code: &str) -> Compilation {
     }
 }
 
+/// The bytes of `GSUB`, `GPOS` and `GDEF`.
+type Tables = [Option<Vec<u8>>; 3];
+
+fn dumped(gsub: Option<&Gsub>, gpos: Option<&Gpos>, gdef: Option<&Gdef>) -> Tables {
+    [gsub.map(|t| dump_table(t).unwrap()), gpos.map(|t| dump_table(t).unwrap()), gdef.map(|t| dump_table(t).unwrap())]
+}
+
 /// The font of `glyphs` glyphs, the advances of which differ.
-fn font(glyphs: usize, gsub: Option<&Gsub>, gpos: Option<&Gpos>, gdef: Option<&Gdef>) -> harfrust::Font {
+fn font(glyphs: usize, tables: Tables) -> harfrust::Font {
     let mut font = FontBuilder::new();
     font.add_table(&Head { units_per_em: 1000, ..Head::default() }).unwrap();
     font.add_table(&Maxp::new(glyphs as u16)).unwrap();
     font.add_table(&Hhea { number_of_h_metrics: glyphs as u16, ..Hhea::default() }).unwrap();
     font.add_table(&Hmtx::new((0..glyphs).map(|id| LongMetric::new(500 + 10 * id as u16, 0)).collect(), Vec::new())).unwrap();
     font.add_table(&Cmap::from_mappings((1..glyphs).map(|id| (letter(id), GlyphId16::new(id as u16).into()))).unwrap()).unwrap();
-    if let Some(gsub) = gsub {
-        font.add_raw(Tag::new(b"GSUB"), dump_table(gsub).unwrap());
-    }
-    if let Some(gpos) = gpos {
-        font.add_raw(Tag::new(b"GPOS"), dump_table(gpos).unwrap());
-    }
-    if let Some(gdef) = gdef {
-        font.add_raw(Tag::new(b"GDEF"), dump_table(gdef).unwrap());
+    for (tag, table) in [b"GSUB", b"GPOS", b"GDEF"].into_iter().zip(tables) {
+        if let Some(table) = table {
+            font.add_raw(Tag::new(tag), table);
+        }
     }
     let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(font.build());
     harfrust::Font::new(read_fonts::model::Blob::Shared(bytes), 0).unwrap()
@@ -139,14 +146,15 @@ fn up_to(gsub: &Gsub, end: usize) -> Gsub {
     gsub
 }
 
-fn texts(code: &str) -> Vec<String> {
+/// Every string of up to `length` of the letters.
+fn texts(code: &str, length: usize) -> Vec<String> {
     let words: Vec<&str> = code.split(|c: char| !(c.is_ascii_alphanumeric() || "._".contains(c))).collect();
     let mut ids: Vec<usize> = (1..kept()).collect();
     ids.sort_by_key(|&id| !words.contains(&names()[id]));
     let letters: Vec<char> = ids.into_iter().take(LETTERS).map(letter).collect();
     let mut all = vec![String::new()];
     let mut start = 0;
-    for _ in 0..4 {
+    for _ in 0..length {
         let end = all.len();
         for i in start..end {
             all.extend(letters.iter().map(|c| format!("{}{c}", all[i])).collect::<Vec<_>>());
@@ -169,15 +177,23 @@ fn compare_tables(code: &str, gsub: Option<Gsub>, gpos: Option<Gpos>, gdef: Opti
     cut(kept(), &mut small_gsub, &mut small_gpos, &mut small_gdef).unwrap_or_else(|why| panic!("{code}: {why}"));
     let lists = [gsub.as_ref().map(|t| &t.feature_list), gpos.as_ref().map(|t| &t.feature_list)];
     let tags: Vec<Tag> = lists.into_iter().flatten().flat_map(|list| &list.feature_records).map(|record| record.feature_tag).collect();
+    let whole = dumped(gsub.as_ref(), gpos.as_ref(), gdef.as_ref());
+    compare_fonts(code, &tags, gsub.as_ref(), &whole, &dumped(small_gsub.as_ref(), small_gpos.as_ref(), small_gdef.as_ref()), 4)
+}
+
+/// The same with the tables of both fonts as bytes; `gsub` is the full one's.
+fn compare_fonts(code: &str, tags: &[Tag], gsub: Option<&Gsub>, full: &Tables, cut: &Tables, length: usize) -> Compared {
     let all = names().len();
+    let [_, _, gdef] = full;
     let mut compared = Compared::default();
     for language in [None, Some("tr")] {
-        let small = Shaper::new(font(kept(), small_gsub.as_ref(), small_gpos.as_ref(), small_gdef.as_ref()), &tags, language);
-        let plain = Shaper::new(font(kept(), None, None, small_gdef.as_ref()), &[], language);
-        let whole = Shaper::new(font(all, gsub.as_ref(), gpos.as_ref(), gdef.as_ref()), &tags, language);
+        let small = Shaper::new(font(kept(), cut.clone()), tags, language);
+        let plain = Shaper::new(font(kept(), [None, None, cut[2].clone()]), &[], language);
+        let whole = Shaper::new(font(all, full.clone()), tags, language);
         let ends = gsub.iter().flat_map(|gsub| (1..=gsub.lookup_list.lookups.len()).map(|end| up_to(gsub, end)));
-        let steps: Vec<Shaper> = ends.map(|gsub| Shaper::new(font(all, Some(&gsub), None, gdef.as_ref()), &tags, language)).collect();
-        for text in texts(code) {
+        let step = |gsub: Gsub| Shaper::new(font(all, [Some(dump_table(&gsub).unwrap()), None, gdef.clone()]), tags, language);
+        let steps: Vec<Shaper> = ends.map(step).collect();
+        for text in texts(code, length) {
             let got = small.shape(&text);
             assert!(got.iter().all(|glyph| glyph[0] < kept() as i64), "{code}: {text:?}: {got:?}");
             if steps.iter().any(|step| step.shape(&text).iter().any(|glyph| glyph[0] >= kept() as i64)) {
@@ -509,4 +525,198 @@ fn the_check_refuses_every_table_that_was_not_cut() {
         assert_eq!(check(names().len(), gsub, gpos, gdef), Ok(()), "{code}");
         assert_eq!(check(kept(), gsub, gpos, gdef).is_err(), LEFT_OUT.split(' ').any(|name| code.contains(name)), "{code}");
     }
+}
+
+// ── Through the whole compile ──
+
+fn list(names: &str) -> Vec<String> {
+    names.split(' ').map(String::from).collect()
+}
+
+fn left_out(names: Vec<String>) -> impl Iterator<Item = LeftOutGlyph> {
+    names.into_iter().map(|name| LeftOutGlyph { name, ..LeftOutGlyph::default() })
+}
+
+/// The font with every glyph, the one without some, and that one of a source with more glyphs than glyph
+/// ids can number, for which the text of the code loses its rules.
+static WHOLE: LazyLock<GlyphOrder> = LazyLock::new(|| GlyphOrder::new([list(KEPT), list(LEFT_OUT)].concat()).unwrap());
+static FEWER: LazyLock<GlyphOrder> = LazyLock::new(|| GlyphOrder::new(list(KEPT)).unwrap().with_left_out(left_out(list(LEFT_OUT))));
+static CROWDED: LazyLock<GlyphOrder> = LazyLock::new(|| {
+    let unused = (0..MAX_GLYPHS).map(|n| format!("unused{n}")).collect();
+    GlyphOrder::new(list(KEPT)).unwrap().with_left_out(left_out([list(LEFT_OUT), unused].concat()))
+});
+
+fn compiled(code: &str, order: &GlyphOrder, lookup_per_rule_type: bool) -> Result<Compiled, Vec<Diagnostic>> {
+    let files = VirtualFiles::new("features.fea", code).unwrap();
+    compile(&CompileRequest { lookup_per_rule_type, ..CompileRequest::new(&files, order) })
+}
+
+fn assert_same(code: &str, order: &GlyphOrder, lookup_per_rule_type: bool) {
+    use write_fonts_052::read::{FontData, FontRead};
+    let of = |order: &GlyphOrder| compiled(code, order, lookup_per_rule_type).unwrap_or_else(|why| panic!("{code}: {why:#?}"));
+    let (whole, fewer) = (of(&WHOLE), of(order));
+    assert!(whole.left_out.is_empty() && !fewer.left_out.is_empty(), "{code}: {:?}", fewer.left_out);
+    let tags: Vec<Tag> = whole.features.iter().map(|feature| feature.tag).collect();
+    let gsub = whole.gsub.as_deref().map(|bytes| Gsub::read(FontData::new(bytes)).unwrap());
+    let tables = |c: &Compiled| [c.gsub.clone(), c.gpos.clone(), c.gdef.clone()];
+    let compared = compare_fonts(code, &tags, gsub.as_ref(), &tables(&whole), &tables(&fewer), 3);
+    assert!(compared.different.is_none() && compared.texts > 100, "{code}: {compared:?}");
+}
+
+/// Languages and scripts that only a rule that goes gives a record of their own. Without it their text would
+/// get the features of the default language, or of the default script.
+const RECORDS: [&str; 9] = [
+    "languagesystem latn dflt; feature liga { sub f i by c.sc; } liga; feature locl { script latn; language TRK; sub a by b.sc; } locl;",
+    "languagesystem latn dflt; feature liga { sub f i by c.sc; } liga; feature locl { sub c by b.sc; script latn; language TRK exclude_dflt; \
+     sub a by b.sc; } locl;",
+    "languagesystem DFLT dflt; feature liga { sub f i by c.sc; } liga; feature locl { script latn; sub a by b.sc; } locl;",
+    "languagesystem latn dflt; languagesystem latn TRK; feature liga { script latn; sub f i by c.sc; } liga; feature ss01 { sub a by b.sc; } ss01;",
+    "languagesystem latn dflt; lookup l { sub a by b.sc; } l; feature liga { sub f i by c.sc; } liga; feature locl { script latn; language TRK; \
+     lookup l; } locl;",
+    "languagesystem latn dflt; feature liga { sub f i by c.sc; } liga; feature locl { script latn; lookup l { language TRK; sub a by b.sc; } l; } locl;",
+    "languagesystem latn dflt; feature kern { pos a c 10; } kern; feature cpsp { script latn; language TRK; pos a b.sc 5; } cpsp;",
+    "languagesystem latn dflt; feature liga { sub f i by c.sc; } liga; feature locl { script latn; language TRK; pos a 5; sub a by b.sc; pos b 7; } locl;",
+    "languagesystem latn dflt; feature liga { sub f i by c.sc; } liga; feature locl { script latn; language TRK; ignore sub b.sc a'; pos a 5; } locl;",
+];
+
+/// Code in which the rules left could act in another way without those between, before or around them.
+const NEIGHBORS: [&str; 26] = [
+    "feature ccmp { sub f i by a; sub b' c by b.sc; sub a c by c.sc; } ccmp;",
+    "feature kern { pos a 5; pos a b.sc -10; pos a 10; } kern;",
+    "feature ss01 { sub a by b; lookup l { sub f i by f_i; } l; sub b by c; } ss01;",
+    "feature ss01 { lookupflag UseMarkFilteringSet [acute grave]; sub a by b; lookupflag UseMarkFilteringSet [acute]; sub b by c; } ss01; \
+     feature ss02 { sub f i by f_i; } ss02;",
+    "feature ss01 { sub f i by f_i; sub a by b; sub b by c d; } ss01;",
+    "feature ss01 { sub a by b; sub f by f_i i; sub b by NULL; } ss01;",
+    "feature ss01 { lookup l { sub a by f; sub b by b.sc b; sub f i by c; } l; } ss01;",
+    "feature ss01 { lookup l { lookupflag IgnoreMarks; sub f i by f_i; } l; sub a c by c.sc; } ss01;",
+    "languagesystem DFLT dflt; feature ss01 { sub a by b; lookup l { script latn; lookupflag RightToLeft; lookupflag IgnoreMarks; sub f i by f_i; } l; \
+     sub a c by c.sc; } ss01;",
+    "lookup l { sub a by b; sub b by c c; sub f i by f_i; } l; feature ss01 { lookup l; } ss01;",
+    "lookup l { sub a by b; sub b by c c; sub f i by f_i; } l; feature calt { sub a' lookup l c; } calt;",
+    "feature ss01 { lookup l { sub a by b; sub b by c c; sub f i by f_i; } l; } ss01; feature ss02 { lookup l; } ss02;",
+    "lookup l { sub a by b; ignore sub b.sc' c; } l; feature ss01 { lookup l; } ss01;",
+    "lookup l { pos a 5; ignore pos b.sc' c; } l; feature kern { lookup l; } kern;",
+    "languagesystem DFLT dflt; languagesystem latn dflt; feature ss01 { lookup l { sub a by b; script latn; sub f i by f_i; } l; } ss01; \
+     feature ss02 { lookup l; } ss02;",
+    "feature calt { except a b sub b by b.sc; sub b' by c; } calt;",
+    "lookup l { sub b by b.sc; } l; feature calt { sub [a b]' lookup l c; sub a' c by a.sc; } calt;",
+    "feature kern { pos [a b.sc] c 10; pos [a] d 5; pos b.sc d 5; } kern;",
+    "feature kern { pos [a] [b.sc] 10; pos [a] [b.sc c] 5; pos b c 5; } kern;",
+    "feature kern { pos [a] [b.sc] 10; subtable; pos a c 5; enum pos [a b] d 5; } kern;",
+    "feature kern { pos [a b.sc] [c] 10; pos [b a] [d] 5; pos [b a] [c f] 7; pos b.sc d 1; } kern;",
+    "feature aalt { feature liga; feature smcp; } aalt; lookup l { sub f i by f_i; } l; feature liga { lookup l; } liga; feature smcp { sub a by a.sc; } smcp;",
+    "feature smcp { sub [a b c] by [a.sc b.sc c.sc]; sub f i by f_i; } smcp;",
+    "feature ss01 { @x = [a b.sc]; sub b by b.sc; } ss01; feature ss02 { sub @x by c; } ss02;",
+    "markClass acute <anchor 0 0> @TOP; markClass grave <anchor 0 0> @LOW; feature mark { pos base a <anchor 1 1> mark @TOP <anchor 2 2> mark @LOW; \
+     pos base c <anchor 3 3> mark @LOW; } mark;",
+    "feature ccmp { sub f i by f_i; lookupflag UseMarkFilteringSet [grave]; sub f i by a; } ccmp;",
+];
+
+/// Compiled with the glyphs and then cut, or from text without the rules: both shape as the full font does.
+#[test]
+fn a_font_compiled_without_glyphs_shapes_the_others_as_the_full_one() {
+    for code in RECORDS.iter().chain(&NEIGHBORS) {
+        assert_same(code, &FEWER, false);
+        assert_same(code, &CROWDED, false);
+    }
+    let types = "feature liga { sub a by b; sub f i by f_i; sub b by c; } liga;";
+    for order in [&*FEWER, &*CROWDED] {
+        assert_same(types, order, true);
+    }
+}
+
+/// `a` becomes `b` by way of a glyph the font does not have: nothing leads to `b` then.
+#[test]
+fn a_step_through_a_left_out_glyph_leaves_the_first_one() {
+    let code = "feature ss01 { lookup l { sub a by a.x; } l; lookup m { sub a.x by b; } m; } ss01;";
+    for (order, count, want) in [(&*WHOLE, names().len(), "b"), (&*FEWER, kept(), "a")] {
+        let compiled = compiled(code, order, false).unwrap();
+        let shaper = Shaper::new(font(count, [compiled.gsub, None, None]), &[Tag::new(b"ss01")], None);
+        assert_eq!(shaper.shape("a")[0][0], i64::from(glyph(want).to_u16()));
+        assert_eq!(compiled.left_out.len(), if want == "a" { 2 } else { 0 });
+    }
+}
+
+/// The compiler reads the whole code, so a rule does not take its error with it.
+#[test]
+fn errors_in_rules_that_go_are_errors() {
+    for (code, message) in [
+        ("feature liga { sub nosuch f by f_i; sub a by c; } liga;", Diagnostic::NO_GLYPH),
+        ("feature smcp { sub [a b] by [b.sc]; sub f_i by nosuch; } smcp;", Diagnostic::NO_GLYPH),
+        ("feature smcp { sub [a b.sc] by [a.sc b c]; } smcp;", "the replacement class has 3 glyphs and the target class 2"),
+    ] {
+        let found = compiled(code, &FEWER, false).unwrap_err();
+        let whole = compiled(code, &WHOLE, false).unwrap_err();
+        assert_eq!(found, whole, "{code}");
+        assert!(found.iter().any(|d| d.message.contains(message)), "{code}: {found:#?}");
+    }
+}
+
+/// Nothing that comes out of a compile names a glyph the font does not have.
+#[test]
+fn every_result_is_without_the_glyphs() {
+    let code = "table GDEF { GlyphClassDef [a b.sc], [f_i], [acute grave], ; } GDEF; table vmtx { VertAdvanceY a 900; VertAdvanceY b.sc 800; \
+                VertOriginY f_i 700; } vmtx; feature ss01 { sub a by b; sub b by b.sc; } ss01; feature ss02 { sub c by b.sc; } ss02;";
+    let of = compiled(code, &FEWER, false).unwrap();
+    assert_eq!(of.vmtx.advances.keys().copied().collect::<Vec<_>>(), [glyph("a")]);
+    assert!(of.vmtx.origins.is_empty());
+    assert_eq!(of.features.iter().map(|f| f.tag).collect::<Vec<_>>(), [Tag::new(b"ss01")]);
+    assert_eq!(of.left_out.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["sub b by b.sc;", "sub c by b.sc;"]);
+
+    let files = VirtualFiles::new("features.fea", code).unwrap();
+    let request = CompileRequest::new(&files, &FEWER);
+    let first = first_pass(&request).unwrap();
+    // The feature counts as written, so nothing is generated in its place.
+    assert_eq!(first.features, [(Tag::new(b"ss01"), false), (Tag::new(b"ss02"), false)]);
+    let classes: Vec<_> = first.gdef_classes.unwrap().into_iter().collect();
+    assert_eq!(classes, [(glyph("a"), GlyphClass::Base), (glyph("acute"), GlyphClass::Mark)]);
+    let read = |bytes: Option<Vec<u8>>| {
+        use write_fonts_052::read::{FontData, FontRead};
+        Gsub::read(FontData::new(&bytes.unwrap())).unwrap()
+    };
+    assert_eq!(check(kept(), Some(&read(first.gsub)), None, None), Ok(()));
+    assert_eq!(check(kept(), Some(&read(of.gsub)), None, None), Ok(()));
+
+    // Each lookup keeps its number, and the place it was written at.
+    let debug = compile(&CompileRequest { debug_lookups: true, ..request }).unwrap().lookup_debug.unwrap();
+    assert!(debug.gsub.len() == 2 && debug.gsub.iter().all(|origin| origin.place.is_some()), "{debug:?}");
+    assert_eq!(debug.gsub.iter().map(|origin| origin.feature.is_some()).collect::<Vec<_>>(), [true, false]);
+}
+
+/// The list of rules is for the user: when it would take too much, the font is made without it.
+#[test]
+fn a_list_of_rules_that_cannot_be_made_stops_no_compile() {
+    let names = |letter: char| (0..100).map(|n| format!("{letter}{n}")).collect::<Vec<_>>();
+    let mut kept = [vec![".notdef".to_string()], names('x'), names('y')].concat();
+    let gone = kept.pop().unwrap();
+    let order = GlyphOrder::new(kept).unwrap().with_left_out(left_out(vec![gone]));
+    let rules: String = (0..99).map(|n| format!("sub @x' y{n} by @y;\n")).collect();
+    let code = format!("@x = [{}];\n@y = [{}];\nfeature ss01 {{\n{rules}}} ss01;", names('x').join(" "), names('y').join(" "));
+    let files = VirtualFiles::new("features.fea", &code).unwrap();
+    let limits = Limits { text_bytes: 10_000, ..Limits::NATIVE };
+    let of = compile(&CompileRequest { limits, ..CompileRequest::new(&files, &order) }).unwrap();
+    assert!(of.gsub.is_some() && of.left_out.is_empty());
+    assert!(of.warnings.iter().any(|d| d.severity == Severity::Warning && d.message.contains("could not be listed")), "{:?}", of.warnings);
+}
+
+#[test]
+fn names_of_left_out_glyphs_stand_for_them() {
+    let with = |name: &str, production: &str, cid: u32| LeftOutGlyph { name: name.into(), production_name: Some(production.into()), cid: Some(cid) };
+    let font = GlyphOrder::new(list(".notdef a b"))
+        .unwrap()
+        .with_production_names([("a", "uni0061"), ("b", "x")])
+        .with_cids([("a", 1), ("b", 2)])
+        // A glyph of the font has the first name; the last is another's production name.
+        .with_left_out([with("a", "q", 7), with("c", "b", 1), with("d", "uni0061", 3), with("x", "uni0078", 4)]);
+    assert_eq!((font.len(), font.id("c"), font.id("uni0061"), font.id("x")), (3, None, Some(GlyphId16::new(1)), None));
+    let all = font.with_all().unwrap();
+    let ids = ["a", "b", "c", "d", "x", "uni0061", "uni0078", "q"].map(|name| all.id(name).map(|id| id.to_u16()));
+    assert_eq!(ids, [Some(1), Some(2), Some(3), Some(4), Some(5), Some(1), Some(5), None]);
+    assert_eq!([1, 2, 3, 4, 7].map(|cid| all.cid_name(cid)), [Some("a"), Some("b"), Some("d"), Some("x"), None]);
+
+    // The last glyph id there is, and one more.
+    let font = || GlyphOrder::new((1..MAX_GLYPHS).map(|n| format!("g{n}")).collect()).unwrap();
+    assert_eq!(font().with_left_out([with("c", "c1", 1)]).with_all().unwrap().len(), MAX_GLYPHS);
+    assert!(font().with_left_out([with("c", "c1", 1), with("d", "d1", 2)]).with_all().is_none());
 }
