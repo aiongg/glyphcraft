@@ -1008,7 +1008,9 @@ impl GlyphCraftApp {
             Preview::Commit => self.end_change(),
             Preview::Cancel => {
                 self.change_open = false;
-                self.session.cancel().map(drop).map_err(|e| e.to_string())
+                let cancelled = self.session.cancel();
+                crate::canvas::tools::apply::follow(self);
+                cancelled.map_err(|e| e.to_string())
             }
         }
     }
@@ -1023,7 +1025,10 @@ impl GlyphCraftApp {
         if self.session.interaction().is_none() {
             return Ok(());
         }
-        self.session.commit().map(drop).map_err(|e| e.to_string())
+        let committed = self.session.commit();
+        // The step belongs to the tab that shows now, whatever the message that ended the change shows next.
+        crate::canvas::tools::apply::follow(self);
+        committed.map(drop).map_err(|e| e.to_string())
     }
 
     /// Copies what each panel shows into its view model when the engine or the view state moved.

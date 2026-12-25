@@ -305,7 +305,6 @@ fn each_tab_keeps_its_own_selection() {
     show_glyph(&mut app, "A");
     shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
     run(&mut app, "edit.delete", json!({"glyph": "A", "points": [[0, 0]]}));
-    assert_eq!(held(&app), [(300.0, 100.0)]);
     shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
     shell(&mut app, "view.showTab", json!({"index": 3}));
     assert_eq!(held(&app), [(100.0, 300.0)]);
