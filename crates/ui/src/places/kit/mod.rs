@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use craft::host::Host;
 use craft::i18n::{CalendarDate, DateStyle, DateTime, Lang};
 use craft::ui::runtime::env::Env;
-use egui::{Id, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo};
+use egui::{Event, Id, Key, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo};
 
 use crate::app::tongue::Tongue;
 
@@ -139,7 +139,55 @@ pub fn keeps_keys(ctx: &egui::Context, id: egui::Id) -> bool {
     ctx.data(|d| d.get_temp::<egui::Id>(keeper())) == Some(id)
 }
 
+/// Hands the keys that went down to `takes`, for a control that has the keyboard and reads them itself. A key it says `true` to
+/// is the control's own: neither it nor what it types is heard by anything else, such as the canvas.
+pub fn take_keys(ui: &Ui, mut takes: impl FnMut(Key) -> bool) {
+    ui.input_mut(|i| {
+        let mut taken = false;
+        i.events.retain(|event| match event {
+            Event::Key { key, pressed: true, .. } => {
+                taken = takes(*key);
+                !taken
+            }
+            // What a key types comes right after it.
+            Event::Text(_) => !std::mem::take(&mut taken),
+            _ => {
+                taken = false;
+                true
+            }
+        });
+    });
+}
+
 /// Scroll bars of `ui` without a track: on light paper the theme's track is darker than the handle on it.
 pub fn bare_scroll(ui: &mut Ui) {
     ui.visuals_mut().extreme_bg_color = egui::Color32::TRANSPARENT;
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Context, Event, Key, Modifiers, RawInput};
+
+    use super::take_keys;
+
+    /// With a key goes the character it types, and nothing else.
+    #[test]
+    fn a_key_a_control_takes_is_heard_by_nothing_else() {
+        let down = |key, modifiers| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        let text = |text: &str| Event::Text(text.into());
+        let others = [down(Key::A, Modifiers::NONE), text("a"), text(" ")];
+        let mut events = vec![down(Key::Space, Modifiers::NONE), text(" ")];
+        events.extend(others.clone());
+        events.push(down(Key::ArrowLeft, Modifiers::SHIFT));
+        let (mut heard, mut left) = (Vec::new(), Vec::new());
+        let _ = Context::default().run_ui(RawInput { events, ..RawInput::default() }, |ui| {
+            take_keys(ui, |key| {
+                heard.push(key);
+                key != Key::A
+            });
+            left.extend(ui.input(|i| i.events.clone()));
+        });
+        assert_eq!(heard, [Key::Space, Key::A, Key::ArrowLeft]);
+        assert_eq!(left, others);
+    }
 }

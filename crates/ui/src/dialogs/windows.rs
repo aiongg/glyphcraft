@@ -21,7 +21,9 @@
 //! Afterwards the person may push it over the edge. A window at the size of its content grows with it, when the body says how
 //! much there is ([`fits`]).
 //!
-//! A window one works beside that is chosen from a menu opens once the menu has faded ([`waits`]).
+//! A window one works beside opens once the menu it was chosen from, or a question over the main window, has faded
+//! ([`waits`]). The window that had the keyboard when a question came up has it again after the question
+//! ([`note_question`]).
 //!
 //! What is typed from the command that opens a window until the window has the keyboard is for its field, and never for
 //! what is behind it (`craft_ext`, `keys::gate`).
@@ -72,6 +74,8 @@ const SLIP: f32 = 48.0;
 
 /// The longest a window waits for a menu to fade, in seconds.
 const FADES: f64 = 0.5;
+/// How long after a question the window that had the keyboard before it is looked for, in seconds.
+const RETURNS: f64 = 1.0;
 
 type Places = Arc<Mutex<Store>>;
 
@@ -329,12 +333,51 @@ fn popups() -> Id {
     Id::unique("glyphcraft.popups")
 }
 
-/// Notes the menus, lists and popovers of the main window that are open or fading. Call it once in a pass of that window,
-/// before the dialogs.
+/// What had the keyboard while no question was open.
+#[derive(Clone, Copy)]
+struct Before {
+    window: ViewportId,
+    /// The question that is open or fades, and since when it is answered.
+    question: Option<Id>,
+    answered: Option<f64>,
+}
+
+/// Gives the keyboard back to the window that had it when a question, or another dialog that is answered first, came up over the
+/// main one. craft takes the windows one works beside away meanwhile, and gives the main window the keyboard when the question
+/// fades under them. A press in the main window leaves the keyboard there. Returns the open question.
+fn note_question(ctx: &Context) -> Option<Id> {
+    let id = Id::unique("glyphcraft.keyboardBefore");
+    let host = WindowHost::of(ctx);
+    let open = if overlay::any_open(ctx, overlay::OpenFilter::AnyModal) { overlay::top(ctx) } else { None };
+    let now = Before { window: host.key_window(), question: None, answered: None };
+    let mut before = ctx.data(|data| data.get_temp::<Before>(id)).unwrap_or(now);
+    if open.is_some() {
+        (before.question, before.answered) = (open, None);
+    } else if let Some(question) = before.question {
+        let (time, pressed) = ctx.input(|i| (i.time, i.pointer.any_pressed()));
+        let since = *before.answered.get_or_insert(time);
+        if before.window == ViewportId::ROOT || pressed || time - since > RETURNS {
+            before = now;
+        } else if overlay::entry(ctx, question).is_none() && host.is_open(before.window) && host.any_focused() {
+            host.act(before.window, WindowAction::Focus);
+            before.question = None;
+        } else {
+            ctx.request_repaint();
+        }
+    } else {
+        before = now;
+    }
+    ctx.data_mut(|data| data.insert_temp(id, before));
+    open
+}
+
+/// Notes the menus, lists, popovers and questions of the main window that are open or fading, and gives the keyboard back after
+/// a question. Call it once in a pass of that window, before the dialogs.
 pub fn note_popups(ctx: &Context) {
+    let question = note_question(ctx);
     let mut noted: Vec<Id> = ctx.data(|data| data.get_temp(popups())).unwrap_or_default();
     noted.retain(|id| overlay::entry(ctx, *id).is_some());
-    for (id, ..) in overlay::open_popups(ctx) {
+    for id in overlay::open_popups(ctx).into_iter().map(|(id, ..)| id).chain(question) {
         if !noted.contains(&id) {
             noted.push(id);
         }
@@ -343,8 +386,8 @@ pub fn note_popups(ctx: &Context) {
 }
 
 /// Whether the window `name`, which one works beside, is not shown in this pass, though it stays open: while the search is
-/// open, over which it would lie, and as it opens until the menu it was chosen from has faded. craft lifts a menu that
-/// fades under a new window into a window of its own and then gives the main window the keyboard, which the new one had.
+/// open, over which it would lie, and as it opens until the menu it was chosen from, or a question, has faded. craft lifts
+/// what fades under a new window into a window of its own and then gives the main window the keyboard, which the new one had.
 pub fn waits(ui: &Ui, name: &str) -> bool {
     let ctx = ui.ctx();
     if !opens(ui) {

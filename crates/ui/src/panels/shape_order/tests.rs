@@ -144,7 +144,7 @@ fn a_row_dragged_to_the_top_posts_the_layers_new_order() {
     fixture.drag(&last, above_first - last.center()).settle();
     assert_eq!(
         *posted.borrow(),
-        vec![Msg::run("glyph.setShapeOrder", json!({"glyph": "A", "layer": "m01", "order": [2, 0, 1]}))],
+        vec![Msg::run("glyph.setShapeOrder", json!({"glyph": "A", "layer": "m01", "order": [2, 0, 1], "matchLayers": false}))],
         "{:?}",
         posted.borrow()
     );

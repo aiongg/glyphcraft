@@ -696,10 +696,17 @@ fn a_text_without_a_key_goes_to_the_caret_from_a_button_too() {
     }
 }
 
-/// The keyboard is in the window of a panel, on nothing there. What one types is written once at the caret on the canvas,
-/// although that has the keyboard of the main window, and Backspace takes it back.
+/// The keyboard is in the window of a panel, on nothing there or on its tab, as the window opened and after a press in it. What
+/// one types is written once at the caret on the canvas, although that has the keyboard of the main window, and Backspace takes
+/// it back.
 #[test]
 fn what_is_typed_in_the_window_of_a_panel_goes_to_the_caret() {
+    for pressed in [false, true] {
+        types_from_a_window(pressed);
+    }
+}
+
+fn types_from_a_window(pressed: bool) {
     let mut t = NativeApp::places();
     t.app.session = with_text();
     t.frames(2);
@@ -709,6 +716,9 @@ fn what_is_typed_in_the_window_of_a_panel_goes_to_the_caret() {
         t.press(ViewportId::ROOT, key, Modifiers::NONE);
     }
     t.focus(window);
+    if pressed {
+        press_in(&mut t, window);
+    }
     let down = |pressed| Event::Key { key: Key::N, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
     let steps: [(Vec<Event>, &str); 3] = [
         (vec![down(true), Event::Text("n".into())], "nhno"),
@@ -718,15 +728,27 @@ fn what_is_typed_in_the_window_of_a_panel_goes_to_the_caret() {
     for (events, wanted) in steps {
         t.window_frame(window, events);
         t.frames(2);
-        assert_eq!(written_in(&t.app)[0]["text"], wanted);
+        assert_eq!(written_in(&t.app)[0]["text"], wanted, "a press in the window: {pressed}");
     }
     t.press(window, Key::Backspace, Modifiers::NONE);
-    assert_eq!(written_in(&t.app)[0]["text"], "nhnhoo");
+    assert_eq!(written_in(&t.app)[0]["text"], "nhnhoo", "a press in the window: {pressed}");
+}
+
+/// Presses the middle of the window `id`.
+fn press_in(t: &mut NativeApp, id: ViewportId) {
+    let pos = Rect::from_min_size(Pos2::ZERO, t.place(id).size()).center();
+    let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.window_frame(id, vec![Event::PointerMoved(pos), button(true)]);
+    t.window_frame(id, vec![button(false)]);
 }
 
 /// Opens a panel in a window of its own.
 fn own_window(t: &mut NativeApp) -> ViewportId {
-    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.tables"}}));
+    own_window_of(t, "edit.tables")
+}
+
+fn own_window_of(t: &mut NativeApp, panel: &str) -> ViewportId {
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": panel}}));
     t.frames(8);
     t.windows()[0]
 }
@@ -744,10 +766,7 @@ fn keys_in_the_window_of_a_panel_reach_the_canvas_that_was_used_last() {
         t.app.tools.selection = Selection::from_items((0..4).map(|node| Item::Point(0, node)));
         t.frames(4);
         if used {
-            let pos = Rect::from_min_size(Pos2::ZERO, t.place(window).size()).center();
-            let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
-            t.window_frame(window, vec![Event::PointerMoved(pos), button(true)]);
-            t.window_frame(window, vec![button(false)]);
+            press_in(&mut t, window);
         }
         let before = corner(&t.app);
         t.press(window, key, Modifiers::NONE);
@@ -756,6 +775,52 @@ fn keys_in_the_window_of_a_panel_reach_the_canvas_that_was_used_last() {
         if key == Key::ArrowRight {
             assert_eq!(corner(&t.app), before.map(|x| x + 1.0), "one step");
         }
+    }
+}
+
+/// The nodes of n are selected, the canvas is what was used last, and one goes with Tab to the control `name` in the window of
+/// Bitmaps. A key that control has a use for is its own, and Delete is nobody's there.
+#[test]
+fn a_control_one_went_to_in_the_window_of_a_panel_has_its_keys_alone() {
+    let open = |name: &str| {
+        let mut t = NativeApp::places();
+        t.app.session = crate::places::testing::font();
+        t.frames(2);
+        t.ok("engine.execute", json!({"command": "bitmap.setStrikes", "params": {"add": [{"ppem": 12, "depth": 4}]}}));
+        t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "glyph": "n"}}));
+        let window = own_window_of(&mut t, "edit.bitmaps");
+        t.app.tools.selection = Selection::from_items((0..4).map(|node| Item::Point(0, node)));
+        t.frames(4);
+        let focused = |t: &NativeApp| t.window(window, |w| w.tree.as_ref().and_then(|tree| tree.name_of(tree.focused_key()).map(str::to_string)));
+        for _ in 0..12 {
+            if focused(&t).as_deref() == Some(name) {
+                return (t, window);
+            }
+            t.press(window, Key::Tab, Modifiers::NONE);
+        }
+        panic!("Tab does not lead to {name}");
+    };
+    let (mut t, window) = open("Shade");
+    let before = corner(&t.app);
+    let steps = [
+        (Key::ArrowLeft, Modifiers::NONE, 14),
+        (Key::ArrowDown, Modifiers::NONE, 13),
+        (Key::ArrowLeft, Modifiers::SHIFT, 3),
+        (Key::ArrowUp, Modifiers::NONE, 4),
+        (Key::ArrowRight, Modifiers::SHIFT, 14),
+        (Key::ArrowRight, Modifiers::NONE, 15),
+        (Key::ArrowRight, Modifiers::NONE, 15),
+    ];
+    for (key, modifiers, shade) in steps {
+        t.press(window, key, modifiers);
+        assert_eq!(t.app.view.bitmap_editor.level, Some(shade), "{key:?} {modifiers:?}");
+        assert_eq!(corner(&t.app), before, "{key:?} {modifiers:?}: the nodes stay");
+    }
+    drop(t);
+    for key in [Key::Delete, Key::Backspace, Key::ArrowRight] {
+        let (mut t, window) = open("Redraw from Outline");
+        t.press(window, key, Modifiers::NONE);
+        assert_eq!((shapes_in(&t.app)[0], corner(&t.app)), (1, before), "{key:?} on a button");
     }
 }
 

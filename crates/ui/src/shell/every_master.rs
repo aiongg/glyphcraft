@@ -618,11 +618,18 @@ fn kept(params: &Map<String, Value>) -> bool {
     stays(params) || params.get("masters").and_then(Value::as_str) == Some("own")
 }
 
-/// The styles of `font` that can't be calculated for `glyph` now: "Medium and SemiBold are unavailable."
-fn unavailable(t: &Tongue, font: &Font, glyph: &str) -> String {
+/// The styles of `font` that can't be calculated for `glyph` now: "Medium and SemiBold are unavailable." `None` when it differs
+/// from the layer `own` only in that one of them is empty: the styles are calculated from the masters that are drawn.
+fn unavailable(t: &Tongue, (before, font): (&Font, &Font), glyph: &str, own: &str) -> Option<String> {
     let missing = Designspace::new(font).map(|space| missing::styles(font, &space, glyph)).unwrap_or_default();
     let names = missing.iter().map(|style| font.instances.get(style.instance).map(|style| style.name.clone()).unwrap_or_default());
-    full(t, &t.words::<MissingWords>().missing(&names.collect::<Vec<_>>()))
+    let names = names.collect::<Vec<_>>();
+    let is_empty = |id: &str| layer_at(font, glyph, id).is_none_or(|layer| layer.shapes.is_empty());
+    let has_styles = font.instances.iter().any(|style| style.kind.as_deref() != Some("variable"));
+    if names.is_empty() && has_styles && (is_empty(own) || parted(before, font, glyph, own).iter().all(|layer| layer.shapes.is_empty())) {
+        return None;
+    }
+    Some(full(t, &t.words::<MissingWords>().missing(&names)))
 }
 
 /// What the history calls `command` when it was kept to one master: "Decompose Glyph in Regular Only".
@@ -743,7 +750,7 @@ fn done_in(t: &Tongue, (before, font): (&Font, &Font), doc: Option<&Doc>, open: 
         let Some(apart) = glyphs_in(params).find(|glyph| !parted(before, font, glyph, own).is_empty()) else {
             return Some(Told::new(one, None));
         };
-        let said = and_then(t, &one, &unavailable(t, font, apart));
+        let said = unavailable(t, (before, font), apart, own).map_or_else(|| one.clone(), |lost| and_then(t, &one, &lost));
         if id == PASTE && !glyphcraft_engine::cmd::every_master::pastes_into_others(before, &all_layers(params), open) {
             return Some(Told::new(said, None));
         }
@@ -852,8 +859,8 @@ fn done_in(t: &Tongue, (before, font): (&Font, &Font), doc: Option<&Doc>, open: 
         let names = every_name(t, &redrawn.into_iter().collect::<Vec<_>>());
         return Some(Told::new(with(Some(fmt(words.redrawn.as_str(), &[("master", names.as_str())]))), undo()));
     }
-    if let Some(apart) = apart {
-        return Some(Told::new(with(Some(unavailable(t, font, apart))), undo()));
+    if let Some(lost) = apart.and_then(|apart| unavailable(t, (before, font), apart, own)) {
+        return Some(Told::new(with(Some(lost)), undo()));
     }
     if let Some((stays, button)) = locks.filter(|_| glyphs < 2).and_then(|locks| locks.stays(t)) {
         return Some(Told::new(with(Some(stays)), button));
