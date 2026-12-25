@@ -260,15 +260,26 @@ impl Canvas {
         Some(Placed { root: letter.name.to_string(), path: walk.steps.iter().map(|step| step.at).collect(), glyph, by: walk.by, hangs: walk.hangs })
     }
 
-    /// Whether what is open has a place in the held letter now, or had one when the drag that goes on began.
+    /// Whether the line stands at the weight at which what is open was asked for last. There a copy that can't be fitted for the
+    /// moment, as a shape that was emptied to be drawn again, keeps its last place.
+    fn keeps_place(&self) -> bool {
+        let drawn = self.held().and_then(|(line, _)| line.view.weight()?.drawn.as_deref());
+        drawn.is_some() && drawn == self.part_view.asked.as_deref()
+    }
+
+    /// Whether what is open has a place in the held letter now, or had one that is kept: through a drag that goes on, and through
+    /// [`Canvas::keeps_place`].
     pub(super) fn has_place(&self, cx: &mut PlaceCx<'_>) -> bool {
-        (self.part_view.still.is_some() && cx.old_window().tools.changes()) || self.placed(&cx.view.doc.font).is_some()
+        (self.part_view.still.is_some() && (cx.old_window().tools.changes() || self.keeps_place())) || self.placed(&cx.view.doc.font).is_some()
     }
 
     /// Tells today's canvas where the glyph it edits stands in the held letter, or that it is the letter itself.
     pub(super) fn place_view(&mut self, cx: &mut PlaceCx<'_>) {
-        let still = self.part_view.still.take().filter(|_| cx.old_window().tools.changes());
-        let placed = still.or_else(|| self.placed(&cx.view.doc.font));
+        let still = self.part_view.still.take();
+        let placed = match still {
+            Some(still) if cx.old_window().tools.changes() => Some(still),
+            still => self.placed(&cx.view.doc.font).or_else(|| still.filter(|_| self.keeps_place())),
+        };
         self.part_view.still.clone_from(&placed);
         cx.old_window().view.placed = placed;
     }
@@ -388,7 +399,9 @@ impl Canvas {
         // The letter itself may have another name now, which the line shows in the next pass.
         let Some(root) = doc.font.glyph(&letter.name) else { return };
         let walk = walk(part, &doc.font, &letter.name, master, before, &self.part_view.fits);
-        if walk.lacks || (walk.unplaced && drags) {
+        // At the same weight the shape stays open while it has no place: what is drawn next goes into it, not into the letter.
+        let same = self.part_view.asked.as_deref() == Some(master);
+        if walk.lacks || (walk.unplaced && (drags || same)) {
             return;
         }
         let asks = (self.part_view.asked.as_deref() != Some(master)).then(|| master.to_string());

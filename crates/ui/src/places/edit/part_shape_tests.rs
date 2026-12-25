@@ -279,6 +279,18 @@ fn the_serif_is_found_again_until_it_is_gone() {
     assert_eq!(now(&t), itself(LETTER));
 }
 
+#[test]
+fn an_emptied_serif_stays_open_to_be_drawn_again() {
+    let mut t = serif_open([&UPRIGHT; 2]);
+    let layer = masters(&t.app.session).remove(0);
+    let letter = t.app.session.font().unwrap().glyph(LETTER).unwrap().layers.clone();
+    run(&mut t, "edit.delete", json!({"glyph": "_corner.serif", "layer": layer, "shapes": [0]}));
+    t.frames(4);
+    assert_eq!(now(&t), inside("_corner.serif"));
+    assert!(t.app.view.stands().is_some(), "it stands where it stood");
+    assert_eq!(t.app.session.font().unwrap().glyph(LETTER).unwrap().layers, letter);
+}
+
 /// Without the serif the bare corner of the letter would lie under it. The number in the bar counts the glyphs that a serif hangs on.
 #[test]
 fn the_letter_is_pale_with_the_open_serif() {

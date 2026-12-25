@@ -107,8 +107,9 @@ impl Canvas {
         let assets: Arc<dyn AssetStore> = cx.old_window().session.files_seen();
         let way = walk(&key.part, &font, &key.root, &key.master, None, &self.part_view.fits);
         if way.steps.len() != key.part.steps.len() {
-            // Halfway through a drag a serif may fit nowhere.
-            return before.filter(|_| cx.old_window().tools.changes());
+            // Halfway through a drag, or emptied to be drawn again, a serif may fit nowhere: the letter stays as it was shown.
+            let kept = cx.old_window().tools.changes() || self.keeps_place();
+            return before.filter(|_| kept);
         }
         let (mut plain, mut colors) = (BezPath::new(), Vec::new());
         for host in &way.hosts {
