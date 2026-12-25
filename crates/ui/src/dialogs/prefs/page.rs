@@ -137,11 +137,17 @@ fn keys(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent: &mu
     let bar = part::field() + 2.0 * part::S;
     let below = Rect::from_min_max(pos2(room.left(), (room.bottom() - bar).max(room.top())), room.max);
     // The command a reset just took a shortcut from is named under the table.
-    let note = if model.lost_shortcut.is_some() { part::field() } else { 0.0 };
+    let note = if model.lost_shortcut.is_empty() { 0.0 } else { part::field() };
     let above = Rect::from_min_max(room.min, pos2(room.right(), (below.top() - note).max(room.top())));
-    if let Some(command) = &model.lost_shortcut {
+    if !model.lost_shortcut.is_empty() {
         let t = Tongue::of(ui);
-        let said = w.lost_shortcut.fill(&[("command", &t.name(command))]);
+        let said = match model.lost_shortcut.as_slice() {
+            [command] => w.lost_shortcut.fill(&[("command", &t.name(command))]),
+            commands => {
+                let names: Vec<String> = commands.iter().map(|command| t.name(command).into_owned()).collect();
+                w.lost_shortcuts.fill(&[("commands", &names.join(", "))])
+            }
+        };
         let line = Rect::from_min_max(pos2(room.left(), above.bottom()), pos2(room.right(), below.top()));
         let look = Look::of(ui);
         kit::lay_line(ui, line.left_center(), &said, font(part::TEXT), look.text, line.width());

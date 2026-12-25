@@ -268,8 +268,8 @@ pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) {
     // A reset that was not asked to take the key names the holders too, and resets nothing.
     let done = reply.get("reset").and_then(Value::as_array).is_some_and(|reset| !reset.is_empty());
     let holders = reply.get("conflicts").and_then(Value::as_array).into_iter().flatten();
-    let lost: Vec<&str> = holders.filter_map(|holder| holder.get("label")?.as_str()).collect();
-    app.view.settings.lost_shortcut = (done && !lost.is_empty()).then(|| lost.join(", "));
+    let lost = holders.filter_map(|holder| holder.get("label")?.as_str()).map(str::to_string);
+    app.view.settings.lost_shortcut = if done { lost.collect() } else { Vec::new() };
 }
 
 /// The command for what the table did to the shortcut of `of`.

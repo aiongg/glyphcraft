@@ -42,7 +42,8 @@ pub fn colors(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) {
         let row = cells.row;
         let way = Way::of(row);
         let name = color_name(w, item);
-        rows::label(ui, cells.label, name, None);
+        let before = Rect::from_min_size(row.min, vec2((names - part::S).max(0.0), ROW));
+        rows::label(ui, way.rect(before), name, None);
         for (nth, dark, set_name) in [(0.0, false, w.light.as_str()), (1.0, true, w.dark.as_str())] {
             let color = model.colors.get(item, dark);
             // The whole height of the row: craft's swatch is taller than a field.

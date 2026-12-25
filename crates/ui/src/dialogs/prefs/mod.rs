@@ -57,6 +57,8 @@ use crate::places::tokens::{Look, bold, font, part};
 
 /// The size the window opens at.
 const SIZE: Vec2 = vec2(760.0, 620.0);
+/// The least size of the window: a list still shows rows.
+const LEAST: Vec2 = vec2(360.0, 400.0);
 /// More than craft's title row and pads take of [`SIZE`].
 const HEAD: f32 = 80.0;
 /// The room at the two sides of a section, from the line of the list and to the edge of the window.
@@ -188,7 +190,7 @@ impl StackDialog for PrefsDialog {
         let dragged = rows::drags(local.drag.as_ref());
         // A scrolling body gets a room taller than the window, with the foot below what shows: the parts that can be
         // long scroll by themselves.
-        let dialog = windows::listing(ui, "settings", SIZE)(dialog).overlay(|overlay| overlay.body_scroll(false));
+        let dialog = windows::listing(ui, "settings", SIZE)(dialog).overlay(|overlay| overlay.body_scroll(false).min_size(LEAST));
         let shown = dialog.show(ui, |ui, cx| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             if !ui.is_sizing_pass() && !keys::escape_places(ui.ctx()).is_empty() {
@@ -246,7 +248,7 @@ pub fn body(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
     let above = Rect::from_min_max(logical.min, pos2(logical.right(), foot.top()));
     let narrow = room.width() < NARROW;
     let (list, content) = if narrow {
-        let top = Rect::from_min_size(above.min, vec2(above.width(), 2.0 * (part::field() + part::S) + part::S));
+        let top = Rect::from_min_size(above.min, vec2(above.width(), 2.0 * part::field() + 2.0 * part::M + part::S));
         (top, Rect::from_min_max(pos2(above.left(), top.bottom()), above.max))
     } else {
         let list = Rect::from_min_size(above.min, vec2(LIST, above.height()));
@@ -425,7 +427,7 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             }
             None if super::queued(app, "app.settings") => {}
             None => {
-                app.view.settings.lost_shortcut = None;
+                app.view.settings.lost_shortcut.clear();
                 let mut dialog = PrefsDialog::new(Model::of(app));
                 dialog.sync(app);
                 host.open(dialog);
