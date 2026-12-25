@@ -368,7 +368,7 @@ mod tests {
         for (call, stay) in [(asks(&["o", "h", "n", "e"]), 2), (asks(&[]), 3)] {
             let mut digest = Digest::before([&without], None);
             digest.add(&call, &reply);
-            assert_eq!(read(&digest), format!("Fixed in 2 glyphs. Problems left in 1. Not fixed in {stay}: Fix can’t repair that."));
+            assert_eq!(read(&digest), format!("Fixed in 2 glyphs. Problems left in 1. Not fixed in {stay}: no automatic fix."));
         }
     }
 
@@ -425,7 +425,7 @@ mod tests {
         let reasons = [
             (json!({}), "", "Nothing could be fixed"),
             (json!({"held": "locked"}), "Not fixed in 1: locked.", "Not fixed: the glyph or one of its components is locked."),
-            (json!({"held": "components"}), "Not fixed in 1: Fix All leaves components together.", "Nothing could be fixed"),
+            (json!({"held": "components"}), "Not fixed in 1: components aren’t decomposed with Fix All.", "Nothing could be fixed"),
             (
                 json!({"takenBack": "blending"}),
                 "Not fixed in 1: the masters would no longer match.",

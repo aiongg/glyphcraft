@@ -78,9 +78,9 @@ craft::ui::words! {
         reset: "glyphcraftShortcuts.reset" = "Reset All";
         import: "glyphcraftShortcuts.import" = "Import…";
         export: "glyphcraftShortcuts.export" = "Export…";
-        none: "glyphcraftShortcuts.none" = "Every command has its built-in shortcut.";
-        one: "glyphcraftShortcuts.one" = "One command has a shortcut of your own.";
-        own: count "glyphcraftShortcuts.own" = "{n} command has a shortcut of your own." | "{n} commands have a shortcut of your own.";
+        none: "glyphcraftShortcuts.none" = "No custom shortcuts";
+        one: "glyphcraftShortcuts.one" = "1 custom shortcut";
+        own: count "glyphcraftShortcuts.own" = "{n} custom shortcut" | "{n} custom shortcuts";
         note: "glyphcraftShortcuts.note" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Command, Control, Option or Shift.";
         note_pc: "glyphcraftShortcuts.notePc" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Ctrl, Alt or Shift.";
         /// Why a key cannot be given to a command.

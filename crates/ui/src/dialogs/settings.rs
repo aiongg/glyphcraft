@@ -77,7 +77,7 @@ craft::ui::words! {
         as_text_no_font: "glyphcraftSettings.asTextNoFont" = "Every setting as a line of text. Open a font first.";
         strings: "glyphcraftSettings.strings" = "Sample strings, one per line";
         defaults: "glyphcraftSettings.defaults" = "Default";
-        no_groups: "glyphcraftSettings.noGroups" = "No groups. Add one with Add Group, or restore the built-in ones with Default.";
+        no_groups: "glyphcraftSettings.noGroups" = "No groups";
         address: "glyphcraftSettings.address" = "Address to open on the device";
         not_served: "glyphcraftSettings.notServed" = "The page is served while External Preview is on, in the desktop app.";
         waiting: "glyphcraftSettings.waiting" = "Devices waiting for an answer";
@@ -88,7 +88,7 @@ craft::ui::words! {
         trusted: template "glyphcraftSettings.trusted" = "Trusted devices: {names}";
         reset_devices: "glyphcraftSettings.resetDevices" = "Reset";
         device_asks: template "glyphcraftSettings.deviceAsks" = "A device asks to see External Preview: {device}";
-        device_note: "glyphcraftSettings.deviceNote" = "Accept only a device you know. Later leaves it waiting in the Sharing section of the settings.";
+        device_note: "glyphcraftSettings.deviceNote" = "Accept only a device you know. Press Later to decide in the Sharing section of the settings.";
     }
 }
 

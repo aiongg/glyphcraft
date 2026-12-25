@@ -55,7 +55,7 @@ use super::properties::{Of, Properties, Thing};
 use super::shared::language_list::Finder;
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
-use super::tokens::{Look, bold, font, gap, part};
+use super::tokens::{Look, font, gap, part};
 use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
 use crate::app::notices::counted;
@@ -67,7 +67,7 @@ craft::ui::words! {
         /// The place's name in the bar.
         title: "glyphcraftGlyphs.title" = "Glyphs";
         // The grid.
-        nothing_missing: "glyphcraftGlyphs.nothingMissing" = "Nothing is missing";
+        nothing_missing: "glyphcraftGlyphs.nothingMissing" = "No missing glyphs";
         some_of: template "glyphcraftGlyphs.someOf" = "{has} of {of}";
         lacks: "glyphcraftGlyphs.lacks" = "not in the font";
         // The bar above the grid.
@@ -176,15 +176,15 @@ craft::ui::words! {
         like_none: "glyphcraftGlyphs.likeNone" = "No similar glyphs";
         letters: count "glyphcraftGlyphs.letters" = "{n} glyph" | "{n} glyphs";
         /// Said at a side or a width of the master, while the glyph shows in its form for a range of weights.
-        other_form: "glyphcraftGlyphs.otherForm" = "Drawn in {weight}. The form shown has {value}";
+        other_form: "glyphcraftGlyphs.otherForm" = "Value of {weight}. Form shown: {value}";
         open_line: "glyphcraftGlyphs.openLine" = "Open in One Line";
         change_them: "glyphcraftGlyphs.changeThem" = "Batch Edit…";
         make_set: "glyphcraftGlyphs.makeSet" = "New Set from Selection…";
         add_it: "glyphcraftGlyphs.addIt" = "Add to Font";
-        /// Under the letters, while the chosen ones are not in the font.
-        enter_adds: "glyphcraftGlyphs.enterAdds" = "{letter} is not in the font. Enter adds it.";
+        /// The button under the letters, while the chosen ones are not in the font. Enter does the same.
+        enter_adds: "glyphcraftGlyphs.enterAdds" = "Add {letter}";
         enter_adds_all: count "glyphcraftGlyphs.enterAddsAll" =
-            "{n} glyph is not in the font. Enter adds it." | "{n} glyphs are not in the font. Enter adds them.";
+            "Add {n} Glyph" | "Add {n} Glyphs";
         was_added: "glyphcraftGlyphs.wasAdded" = "{letter} was added to the font";
         were_added: count "glyphcraftGlyphs.wereAdded" = "{n} glyph was added to the font" | "{n} glyphs were added to the font";
         // The table.
@@ -233,9 +233,8 @@ const GOES_ON: f64 = 1.0;
 const OWN_DUE: u8 = 3;
 /// Most earlier choices kept for Undo to go back to.
 const MAX_PAST: usize = 32;
-/// The line that says what Enter adds: its height, and the size of its letters.
+/// The height of the row with the button that adds what Enter adds.
 const ADDS: f32 = 48.0;
-const ADDS_TEXT: f32 = 18.0;
 
 /// The state of one instance of Glyphs.
 pub struct Glyphs {
@@ -298,8 +297,13 @@ pub struct Glyphs {
     /// The dialog that is open, and whether another place just asked for it: it stays when another font shows.
     open: Option<dialog::Open>,
     asked: bool,
-    /// What the grid says of the chosen letters while Enter would add them to the font.
+    /// The words of the button that adds the letters Enter would add, and where it stood last.
     enter_adds: Option<String>,
+    adds_at: Option<egui::Rect>,
+    /// That button is about the sign of the search and not about the chosen letters.
+    adds_found: bool,
+    /// The pointer went down on that button and is not up again.
+    adds_held: bool,
     /// The languages the search of the left pane finds.
     found: Finder,
     /// The words of the last pass, for the answers that come between two.
@@ -347,6 +351,9 @@ impl Default for Glyphs {
             open: None,
             asked: false,
             enter_adds: None,
+            adds_at: None,
+            adds_found: false,
+            adds_held: false,
             found: Finder::default(),
             words: None,
         }
@@ -532,6 +539,15 @@ impl Glyphs {
             return;
         }
         self.open_letters(&names, cx);
+    }
+
+    /// The button does what Enter does: adds the sign of the search, else the chosen letters, and opens them.
+    fn add_as_enter(&mut self, cx: &mut PlaceCx<'_>) {
+        if self.adds_found {
+            self.open_found(cx);
+        } else {
+            self.open_chosen(cx);
+        }
     }
 
     /// What Enter adds where the keyboard is: over the letters the chosen ones, when the font lacks them all, and in the
@@ -1194,7 +1210,6 @@ impl Place for Glyphs {
         let words = Env::of(ui).words::<GlyphsWords>();
         let kinds = Env::of(ui).words::<LetterWords>();
         self.words = Some(Arc::clone(&words));
-        self.enter_adds = None;
         self.begin(cx);
         if !self.stand_in(cx) {
             return;
@@ -1244,8 +1259,17 @@ impl Place for Glyphs {
         self.dialogs(ui, cx, &words);
         let style = self.style();
         let (stale, unmatched) = (Rc::clone(&self.known.stale), Rc::clone(&self.known.unmatched));
-        // The line about what Enter adds stands under the last letters, or under what one sees of a long list.
-        self.enter_adds = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
+        // The button stands under the last letters, or under what one sees of a long list. A press on it takes the keyboard from
+        // the search field: until the pointer is up it stays the one that was pressed.
+        let (pressed, up) = ui.input(|i| {
+            let at = if i.pointer.primary_pressed() { i.pointer.interact_pos() } else { None };
+            (at, !i.pointer.primary_down() && !i.pointer.primary_released())
+        });
+        self.adds_held = !up && (self.adds_held || pressed.zip(self.adds_at).is_some_and(|(at, button)| button.contains(at)));
+        if !self.adds_held || self.enter_adds.is_none() {
+            self.adds_found = self.in_find;
+            self.enter_adds = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
+        }
         let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale, unmatched: &unmatched };
         let whole = ui.available_rect_before_wrap();
         let foot = if self.enter_adds.is_some() { ADDS } else { 0.0 };
@@ -1253,12 +1277,17 @@ impl Place for Glyphs {
         let hits = kit::part(ui, paper, "letters", Layout::top_down(Align::Min), |ui| {
             self.grid.show(ui, canvas, cx, &style, (&self.on, &self.lead), &extra, &words)
         });
-        if let Some(line) = &self.enter_adds {
+        self.adds_at = None;
+        if let Some(line) = self.enter_adds.clone() {
             let top = (paper.top() + self.grid.end()).min(paper.bottom());
             let wide = whole.width() - 2.0 * grid::SIDE;
             let room = egui::Rect::from_min_size(pos2(whole.left() + grid::SIDE + gap::XS, top), egui::vec2(wide, ADDS));
-            let at = pos2(kit::Way::of(whole).rect(room).left(), top + ADDS / 2.0);
-            kit::lay_line(ui, at, line, bold(ADDS_TEXT), Look::of(ui).text, wide);
+            let room = kit::Way::of(whole).rect(room);
+            let button = kit::part(ui, room, "adds", Layout::left_to_right(Align::Center), |ui| kit::button(ui, &line, false, true));
+            self.adds_at = Some(button.rect);
+            if button.clicked() {
+                self.add_as_enter(cx);
+            }
         }
         self.act(hits, cx, &words);
         self.table.tend(&cx.view.doc.font);

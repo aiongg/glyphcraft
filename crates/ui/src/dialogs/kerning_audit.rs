@@ -53,7 +53,7 @@ craft::ui::words! {
         add_exceptions: "glyphcraftKerningAudit.addExceptions" = "Add Exceptions";
         close: "glyphcraftKerningAudit.close" = "Close";
         findings: "glyphcraftKerningAudit.findings" = "Glyph pairs closer than the threshold";
-        none_found: "glyphcraftKerningAudit.noneFound" = "No glyph pair comes closer than the threshold.";
+        none_found: "glyphcraftKerningAudit.noneFound" = "No pairs below the threshold";
         found: count "glyphcraftKerningAudit.found" = "{n} glyph pair closer than the threshold" | "{n} glyph pairs closer than the threshold";
         measured: count "glyphcraftKerningAudit.measured" = "{n} measured" | "{n} measured";
         skipped: count "glyphcraftKerningAudit.skipped" = "{n} skipped" | "{n} skipped";

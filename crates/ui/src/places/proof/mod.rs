@@ -82,9 +82,9 @@ craft::ui::words! {
         lead: "glyphcraftProof.lead" = "Line spacing";
         text_field: "glyphcraftProof.textField" = "Text of the page";
         remove: "glyphcraftProof.remove" = "Delete Text";
-        removed: "glyphcraftProof.removed" = "The text is gone. Undo brings it back.";
+        removed: "glyphcraftProof.removed" = "Text deleted. Press Undo to restore.";
         /// After Undo brought back a removed text over the one that was typed since.
-        aside: "glyphcraftProof.aside" = "The text you typed since is set aside. Redo brings it back, as long as nothing else is changed.";
+        aside: "glyphcraftProof.aside" = "The text you typed since is set aside. Press Redo to restore, before you change anything else.";
         /// After a text went out of the font, where this computer has another one in its place.
         other_shows: "glyphcraftProof.otherShows" = "Your other text, kept on this computer, shows now";
         page: "glyphcraftProof.page" = "Page";

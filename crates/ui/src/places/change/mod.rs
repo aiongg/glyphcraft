@@ -165,9 +165,9 @@ craft::ui::words! {
         locked_path: "glyphcraftBatch.lockedPath" = "Locked path";
         own_drawing: "glyphcraftBatch.ownDrawing" = "Own Drawing";
         unlike: "glyphcraftBatch.unlike" = "Built differently";
-        no_letter: "glyphcraftBatch.noLetter" = "Its letter is missing";
-        no_accent: "glyphcraftBatch.noAccent" = "Doesn’t take the accent";
-        unused: "glyphcraftBatch.unused" = "Doesn’t use it";
+        no_letter: "glyphcraftBatch.noLetter" = "Base letter missing";
+        no_accent: "glyphcraftBatch.noAccent" = "Not used with this accent";
+        unused: "glyphcraftBatch.unused" = "Component not used";
         unsearched: "glyphcraftBatch.unsearched" = "Not searched";
         // How far the search for the glyphs of the steps is.
         searching: "glyphcraftBatch.searching" = "Searching…";

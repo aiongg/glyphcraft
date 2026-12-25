@@ -10,7 +10,7 @@ craft::ui::words! {
     /// The words of a place that is not built yet.
     pub struct LaterWords {
         /// The page's title; `{place}` is the place's name.
-        title: template "glyphcraftPlaces.laterTitle" = "{place} is not built yet";
+        title: template "glyphcraftPlaces.laterTitle" = "{place} not available yet";
         /// Under the title.
         text: "glyphcraftPlaces.laterText" = "To use this, turn off “New window design” in Settings.";
     }

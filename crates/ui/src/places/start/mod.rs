@@ -43,7 +43,7 @@ craft::ui::words! {
         now: "glyphcraftPlaceStart.now" = "Open now";
         not_saved: "glyphcraftPlaceStart.notSaved" = "Not saved yet";
         none: "glyphcraftPlaceStart.none" = "No fonts yet";
-        none_note: "glyphcraftPlaceStart.noneNote" = "Fonts you open or save are listed here.";
+        none_note: "glyphcraftPlaceStart.noneNote" = "Recently opened or saved fonts";
     }
 }
 

@@ -76,7 +76,7 @@ craft::ui::words! {
         fix_direction: "glyphcraftReleaseFiles.fixDirection" = "Fix Direction";
         fix_order: "glyphcraftReleaseFiles.fixOrder" = "Fix Order";
         /// What the checks find beside that.
-        others: count "glyphcraftReleaseFiles.others" = "{n} problem that doesn’t stop the export" | "{n} problems that don’t stop the export";
+        others: count "glyphcraftReleaseFiles.others" = "{n} other problem" | "{n} other problems";
         no_others: "glyphcraftReleaseFiles.noOthers" = "No other problems";
         not_checked: "glyphcraftReleaseFiles.notChecked" = "Not checked";
         show_checks: "glyphcraftReleaseFiles.showChecks" = "Show Checks";
@@ -92,7 +92,7 @@ craft::ui::words! {
         /// Has the checks of the styles be the switches of the font again.
         all: "glyphcraftReleaseFiles.all" = "All";
         /// At a style that the font's own switch leaves out.
-        off: "glyphcraftReleaseFiles.off" = "Export is off in Masters";
+        off: "glyphcraftReleaseFiles.off" = "Export off in Masters";
         /// The font's own switch, which says whether a style becomes a file.
         exports: template "glyphcraftReleaseFiles.exports" = "Becomes a file: {style}";
         options: "glyphcraftReleaseFiles.options" = "Options";

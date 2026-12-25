@@ -44,7 +44,7 @@ craft::ui::words! {
         items: "glyphcraftExternalChanges.items" = "Changed items";
         section: "glyphcraftExternalChanges.section" = "Part";
         item: "glyphcraftExternalChanges.item" = "Item";
-        none: "glyphcraftExternalChanges.none" = "Nothing to accept.";
+        none: "glyphcraftExternalChanges.none" = "No changes to accept";
         text: template "glyphcraftExternalChanges.text" = "{glyph}: the file's lines (+) and the document's (−)";
         text_list: "glyphcraftExternalChanges.textList" = "Stored text";
         op: "glyphcraftExternalChanges.op" = "Change";

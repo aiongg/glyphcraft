@@ -427,7 +427,7 @@ fn enter_says_that_it_adds_a_letter_before_and_after() {
     let mut t = glyphs();
     t.frame_with(typed_sign('&'));
     t.frames(3);
-    assert!(reads(&t, "& is not in the font. Enter adds it."));
+    assert!(reads(&t, "Add &"));
     let before = steps(&t);
     key(&mut t, "Enter", json!({}));
     t.frames(3);
@@ -438,10 +438,30 @@ fn enter_says_that_it_adds_a_letter_before_and_after() {
     assert_eq!((has(&t, "ampersand"), steps(&t), said(&mut t)), (false, before, Value::Null));
 }
 
+/// The button that names what Enter adds does the same, also while the search field has the keyboard.
+#[test]
+fn a_click_on_add_adds_the_letter_as_enter_does() {
+    for in_search in [false, true] {
+        let mut t = glyphs();
+        if in_search {
+            let field = element(&mut t, "Find glyph");
+            click(&mut t, &field);
+            t.ok("ui.text", json!({"text": "&"}));
+        } else {
+            t.frame_with(typed_sign('&'));
+        }
+        t.frames(3);
+        let button = element(&mut t, "Add &");
+        click(&mut t, &button);
+        t.frames(3);
+        assert_eq!((has(&t, "ampersand"), first(&mut t)["place"].clone()), (true, json!("edit")), "in the search: {in_search}");
+    }
+}
+
 /// With the keyboard in the search the line says what the first Enter does there, whatever was chosen before.
 #[test]
 fn enter_in_the_search_does_what_the_line_says() {
-    let line = "& is not in the font. Enter adds it.";
+    let line = "Add &";
     // What is typed, one part after another; whether the line shows then; what one Enter leads to, and whether it adds.
     for (parts, says, place, glyph, adds) in [
         (&["&"][..], true, "edit", "ampersand", true),
@@ -644,7 +664,7 @@ fn a_language_found_by_its_own_name_is_added_and_what_it_lacks_is_missing() {
     t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
     go(&mut t, json!({"place": "glyphs"}));
     press_row(&mut t, "Missing");
-    assert!(reads(&t, "Nothing is missing"));
+    assert!(reads(&t, "No missing glyphs"));
     enter(&mut t, "Find glyph", "Čeština");
     row_menu(&mut t, "Czech", "Add Language");
     press_row(&mut t, "Missing");

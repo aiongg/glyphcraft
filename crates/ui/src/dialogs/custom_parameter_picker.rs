@@ -37,7 +37,7 @@ craft::ui::words! {
         list: "glyphcraftParameterPicker.list" = "Parameters";
         name: "glyphcraftParameterPicker.name" = "Name";
         kind: "glyphcraftParameterPicker.kind" = "Kind";
-        none: "glyphcraftParameterPicker.none" = "No parameter matches the search.";
+        none: "glyphcraftParameterPicker.none" = "No matching parameters";
     }
 }
 
