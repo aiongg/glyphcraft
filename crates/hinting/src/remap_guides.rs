@@ -70,19 +70,13 @@ fn line_links_renamed(master: &Master, names: &HashMap<&str, &str>) -> Vec<(Metr
     links
 }
 
-/// Where the metric at `i` of the old list is in the new one; `None` when it was removed. A definition
-/// edited where it stands keeps its place.
+/// Where the metric at `i` of the old list is in the new one; `None` when it was removed.
 fn metric_place(old: &Font, new: &Font, i: usize) -> Option<usize> {
-    let was = old.metrics.get(i)?;
-    if new.metrics.get(i) == Some(was) {
-        return Some(i);
-    }
-    new.metrics.iter().position(|d| d == was).or_else(|| (old.metrics.len() == new.metrics.len()).then_some(i))
+    old.metrics.get(i).and_then(|was| new.metrics.place(was.id))
 }
 
 /// Keeps each metric line's links with its metric when the font's metric list changes; the links
-/// of a removed metric go with it. A definition edited where it stands keeps its links. `done` says
-/// which glyphs the edit renamed.
+/// of a removed metric go with it. `done` says which glyphs the edit renamed.
 pub(crate) fn renumber_line_links(old: &Font, new: &mut Font, done: &Renumbered) {
     if old.metrics.shares(&new.metrics) {
         return;

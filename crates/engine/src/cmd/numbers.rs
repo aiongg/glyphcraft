@@ -2,8 +2,8 @@
 //!
 //! Commands: `font.numbers.list`, `add`, `rename`, `remove`, `font.master.setNumber`.
 //!
-//! The font holds the names ([`glyphcraft_model::Font::numbers`]); each master holds its values in
-//! a list of its own ([`glyphcraft_model::Master::number_values`]), where a missing value counts as 0.
+//! The font holds the names ([`glyphcraft_model::Font::numbers`]); each master holds its values by the ids of the
+//! numbers ([`glyphcraft_model::Master::number_values`]), where a missing value counts as 0.
 
 use std::collections::HashSet;
 use std::sync::Arc;

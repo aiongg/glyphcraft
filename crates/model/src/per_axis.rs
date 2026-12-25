@@ -472,8 +472,8 @@ impl Font {
     }
 
     /// The font with its axes, metrics, stems and numbers counted 1, 2, 3 … as they stand now and everything that goes by them a list from
-    /// the first on, which is how a file has it and how it is read again. A font is serialized through it, every writer of a file format starts with it, and so does
-    /// whoever compares an open font with one that was read by itself.
+    /// the first on, which is how a file has it and how it is read again. A font is serialized through it, every writer of a file format
+    /// starts with it, and so does whoever compares an open font with one that was read by itself.
     pub fn as_file(&self) -> Cow<'_, Font> {
         let axes = || self.axes.iter().zip(1..).all(|(axis, number)| axis.id.number() == number);
         let positions = || self.masters.iter().map(|m| &m.location).chain(self.instances.iter().map(|s| &s.location)).all(PerAxis::is_counted);
