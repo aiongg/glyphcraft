@@ -472,16 +472,17 @@ fn master_param(f: &mut Font, master: usize, name: &str, v: glyphcraft_model::pl
     Arc::make_mut(&mut f.masters)[master].params.0.push(glyphcraft_model::Param::new(name, v));
 }
 
-/// Where the master layer it follows carries a range, the `[]` layer beside it has the height, read from the source as from
-/// the plain form a build takes.
+/// Where the master layer it follows carries a range, the `[]` layer beside it has the width and the height, read from the
+/// source as from its plain form.
 #[test]
-fn a_linked_master_takes_the_height_of_the_normal_drawing() {
+fn a_linked_master_takes_the_advances_of_the_normal_drawing() {
     use glyphcraft_model::AxisRule;
     let mut f = two_masters();
     let mut a = f.glyph_mut("A").unwrap();
     let mut normal = a.layers[0].clone();
     normal.id = "normal".into();
     normal.info.attrs.axis_rules = vec![AxisRule::default()];
+    normal.width = 640.0;
     normal.info.vert_width = Some(1000.0);
     a.layers[0].info.attrs.axis_rules = vec![AxisRule { min: Some(120.0), ..AxisRule::default() }];
     a.layers[0].info.vert_width = Some(900.0);
@@ -494,6 +495,9 @@ fn a_linked_master_takes_the_height_of_the_normal_drawing() {
     for font in [&f, &plain] {
         let of = |master: &str| drawing::stated_vertical(font, font.glyph("A").unwrap(), master);
         assert_eq!((of("m01"), of("m02")), ((Some(1000.0), None), (Some(1000.0), Some(30.0))));
+        let resolved = drawing::resolve(font, &Target::Master("m02".into())).unwrap();
+        let a = resolved.glyphs.iter().find(|g| g.name == "A").unwrap();
+        assert_eq!((a.width, a.vert_width, a.vert_origin), (640.0, Some(1000.0), Some(30.0)));
     }
 }
 
