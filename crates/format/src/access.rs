@@ -247,6 +247,11 @@ impl Drop for Restore {
     }
 }
 
+/// Whether `error` says that automation roots kept something from a file, or from a command that reaches files past them.
+pub fn is_refusal(error: &str) -> bool {
+    error.contains("automation path rejected") || error.contains("automation filesystem access") || error.contains("automation roots")
+}
+
 /// The scope this thread works in.
 pub fn scope() -> Scope {
     SCOPE.with(|s| s.borrow().clone())
