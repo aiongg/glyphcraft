@@ -563,7 +563,7 @@ fn note(app: &mut GlyphCraftApp) {
 }
 
 /// The person did something.
-fn person_acts(app: &mut GlyphCraftApp) {
+pub(crate) fn person_acts(app: &mut GlyphCraftApp) {
     app.control.person_at = Some(now(app));
     app.control.person_waits = app.control.by == By::Request;
 }
@@ -669,8 +669,7 @@ pub fn act<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) 
     within(app, &scope, f)
 }
 
-/// Runs `f`, what was pressed or entered in a dialog of the window, for whoever did it: for the request that acted last only
-/// while window input of its may still be at work, else for the person. A request that ran a command pressed nothing.
+/// Runs `f`, what was pressed or entered in a dialog of the window, for whoever did it ([`persons_press`]).
 pub(crate) fn pressed<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
     if persons_press(app) {
         return persons(app, f);
@@ -679,19 +678,23 @@ pub(crate) fn pressed<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraft
     within(app, &scope, f)
 }
 
-/// Whether what is pressed in the window is the person's although a request acted last.
+/// Whether what is pressed in the window is the person's although a request acted last: they did something since, or hold a
+/// button or key, and no window input of a request may be at work. That a request only ran a command is not enough, for a
+/// command can end the typing in a field, and the text there may be a request's.
 fn persons_press(app: &mut GlyphCraftApp) -> bool {
     note(app);
-    app.control.scope().is_request() && app.control.input == Input::Idle && !app.control.presses
+    let acts = app.control.person_waits || app.window.as_ref().is_some_and(gate::holding);
+    app.control.scope().is_request() && acts && app.control.input == Input::Idle && !app.control.presses
 }
 
-/// Posts `msgs`, what was pressed or entered in a dialog that acts by messages, for whoever did it, as [`pressed`] has it. They
-/// are for the window, whichever font is in front.
+/// Posts `msgs`, what was pressed or entered in Settings, for whoever did it, as [`pressed`] has it. They are for the window,
+/// whichever font is in front. In the window with panels a request may type in Settings too, and a press of the person's can
+/// enter that text: there they are for whoever acted last.
 pub(crate) fn post_pressed(app: &mut GlyphCraftApp, msgs: Vec<crate::app::Msg>) {
     if msgs.is_empty() {
         return;
     }
-    if persons_press(app) {
+    if app.places.is_some() && persons_press(app) {
         person_acts(app);
         app.control.pressed.extend(msgs);
     } else {

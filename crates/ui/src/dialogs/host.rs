@@ -209,7 +209,7 @@ impl SpecDialog {
         self.untaken.clear();
     }
 
-    /// Why OK would not run what the person entered.
+    /// Why OK, or an item of the actions menu, would not run what the person entered.
     fn blocks_ok(&self) -> Option<String> {
         if self.held { Some(NOT_TAKEN.into()) } else { self.untaken.values().next().cloned() }
     }
@@ -400,7 +400,7 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         if app.dialogs.open.as_ref().map(|d| d.serial) != open {
             break;
         }
-        if matches!(event, Event::Confirm | Event::Third)
+        if matches!(event, Event::Confirm | Event::Third | Event::Action(_))
             && let Some(why) = shown.as_ref().and_then(|d| d.blocks_ok())
         {
             crate::control::pressed(app, |app| app.status.clone_from(&why));
@@ -502,6 +502,9 @@ mod tests {
         let asks = json!({"id": 1, "method": "engine.execute", "params": {"command": "glyph.newGlyph", "params": {"name": "new"}}});
         let mut enter = |app: &mut GlyphCraftApp, folder: &str| {
             assert_eq!(crate::control::handle(app, &asks)["id"], 1);
+            if folder != "/nobody" {
+                crate::control::person_acts(app);
+            }
             let shown = host.get_mut::<SpecDialog>().unwrap();
             shown.rows = DialogFields::new();
             shown.events.push(Event::Set("destination".into(), json!(folder)));
@@ -515,11 +518,13 @@ mod tests {
             app.dialogs.open.as_ref().unwrap().params()["destination"].clone()
         };
         assert_eq!(enter(&mut app, "/first"), "/first");
+        assert_eq!(enter(&mut app, "/nobody"), "/first", "a command of the request's entered what stood in the row");
         assert_eq!(enter(&mut app, "/second"), "/first");
         assert_eq!(app.status, super::NOT_TAKEN);
 
         // The button comes up once the agent's clicks have settled: OK under it was pressed for the change.
         crate::control::pressing(&mut app, false);
+        crate::control::person_acts(&mut app);
         app.status.clear();
         let shown = host.get_mut::<SpecDialog>().unwrap();
         assert_eq!(shown.view.error.as_deref(), Some(super::NOT_TAKEN));
@@ -544,6 +549,7 @@ mod tests {
         run(&mut host, &mut app);
         let asks = json!({"id": 1, "method": "engine.execute", "params": {"command": "glyph.newGlyph", "params": {"name": "new"}}});
         assert_eq!(crate::control::handle(&mut app, &asks)["id"], 1);
+        crate::control::person_acts(&mut app);
         host.get_mut::<SpecDialog>().unwrap().events.extend([Event::Set("destination".into(), json!("a\0b")), Event::Confirm]);
         crate::control::within(&mut app, &request, |app| run(&mut host, app));
         assert!(app.status.contains("must be a folder path"), "{}", app.status);

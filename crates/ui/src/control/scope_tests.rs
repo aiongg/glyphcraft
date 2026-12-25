@@ -262,13 +262,18 @@ fn what_is_pressed_in_settings_is_the_persons_beside_a_busy_agent() {
     let folders = Folders::new("pressed");
     let mut t = started();
     folders.confine(&mut t);
-    for clicks in [false, true] {
-        let file = folders.outside(if clicks { "Clicks.glyphcraft" } else { "Busy.glyphcraft" });
-        assert_eq!(execute(&mut t, "glyph.newGlyph", json!({"name": format!("busy{clicks}")}))["ok"], true);
+    // Without an act of the person's, it is a text of the request's that a command entered.
+    for (name, acts, clicks) in [("nobody", false, false), ("clicks", true, true), ("busy", true, false)] {
+        let file = folders.outside(&format!("{name}.glyphcraft"));
+        t.frames(SETTLES as usize);
+        assert_eq!(execute(&mut t, "glyph.newGlyph", json!({"name": name}))["ok"], true);
+        if acts {
+            gate::acted(&t.frames.ctx);
+        }
         super::pressing(&mut t.app, clicks);
         super::post_pressed(&mut t.app, vec![Msg::run("file.saveAs", json!({"path": file}))]);
         t.frames(12);
-        assert_eq!(file.exists(), !clicks, "{}", t.app.status);
+        assert_eq!(file.exists(), acts && !clicks, "{name}: {}", t.app.status);
     }
 }
 

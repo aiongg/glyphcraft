@@ -295,6 +295,14 @@ impl ActionsState {
         }
     }
 
+    /// The state as this thread runs it: a request that may not be told the scope works on the default one, and the window keeps
+    /// the person's.
+    fn for_here(&self) -> ActionsState {
+        let mut own = self.clone();
+        own.own_scope();
+        own
+    }
+
     fn say(&mut self, status: String) {
         (self.status, self.status_reader) = (status, Reader::here());
     }
@@ -1056,7 +1064,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         // The preview of the same parameters for somebody else is another one.
         (st.params_reader, st.shown) = (Reader::here(), Shown::default());
     }
-    if ["scope", "category", "layers", "run", "add", "runSet", "save", "savePath"].into_iter().any(|key| asked(params, key)) {
+    if ["scope", "category", "layers"].into_iter().any(|key| asked(params, key)) {
         st.own_scope();
     }
     if let Some(word) = string(params, "scope", MAX_SEARCH_CHARS)? {
@@ -1100,7 +1108,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 
     // The sidebar's edits.
     if flag(params, "add")? == Some(true) {
-        let steps = set_steps(app, &st)?;
+        let steps = set_steps(app, &st.for_here())?;
         if st.set.len() + steps.len() > MAX_MACRO_STEPS {
             return Err(format!("an action set holds at most {MAX_MACRO_STEPS} steps"));
         }
@@ -1129,11 +1137,11 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let save = string(params, "save", MAX_MACRO_TEXT)?;
     let save_path = string(params, "savePath", MAX_MACRO_TEXT)?;
     if flag(params, "run")? == Some(true) {
-        run_action(app, &st)?;
+        run_action(app, &st.for_here())?;
         let command = spec.map_or("Action", |s| s.label);
         st.say(format!("{command}: done"));
     } else if flag(params, "runSet")? == Some(true) {
-        run_set(app, &st)?;
+        run_set(app, &st.for_here())?;
         let said = format!("{}: done", st.set_title());
         st.say(said);
     } else if let Some(source) = string(params, "openSet", MAX_MACRO_TEXT)? {
