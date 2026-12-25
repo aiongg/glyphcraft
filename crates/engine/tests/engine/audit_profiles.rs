@@ -372,6 +372,31 @@ fn an_ignored_issue_occurs_until_a_later_run_finds_nothing() {
     assert_eq!(occurs(&mut s), json!(false), "the check ran and found nothing");
 }
 
+/// `fontWide` takes back the entry of the whole font and leaves that of a glyph.
+#[test]
+fn font_wide_takes_back_the_whole_fonts_entry_alone() {
+    const CHECK: &str = "check.outlines.overlap";
+    let glyph = json!({"check": CHECK, "glyph": "A"});
+    let whole = json!({"check": CHECK});
+    // The entries there are, and how many stay; `None` where there is nothing to take back.
+    let cases = [(vec![&glyph], None), (vec![&whole], Some(0)), (vec![&glyph, &whole], Some(1)), (Vec::new(), None)];
+    for (there, stay) in cases {
+        let mut s = Session::with_document();
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 100.0, 100.0), "closed": true}));
+        for entry in there {
+            run(&mut s, "audit.ignoreIssue", entry.clone());
+        }
+        let call = json!({"check": CHECK, "fontWide": true});
+        let Some(stay) = stay else {
+            assert!(refused(&mut s, "audit.unignoreIssue", call).contains("matches"));
+            continue;
+        };
+        assert_eq!(run(&mut s, "audit.unignoreIssue", call), json!({"removed": 1, "entries": stay}));
+        let listed = run(&mut s, "audit.listIgnored", json!({}));
+        assert!(listed["entries"].as_array().unwrap().iter().all(|e| e["glyph"] == "A"), "{listed}");
+    }
+}
+
 #[test]
 fn a_user_store_with_too_many_profiles_is_not_written_back() {
     use glyphcraft_engine::settings::Reserved;
