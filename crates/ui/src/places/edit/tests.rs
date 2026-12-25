@@ -3261,10 +3261,15 @@ fn a_view_asked_for_waits_for_the_letter_opened_before_it() {
             assert_eq!(held(&t), name, "{tool}, at once: {at_once}");
             assert!(in_the_middle(&t, (50.0, 450.0), vec2(12.0, 0.0)), "{tool}, {name}, at once: {at_once}");
             if tool == "t" {
-                let at = t.app.view.canvas.center;
+                // The view stands far above the line; the caret has the line in it.
+                let baseline = |t: &TestApp| t.app.view.canvas.rect.y_range().contains(on_screen(t, 0.0, 0.0).y);
+                assert!(!baseline(&t), "{name}, at once: {at_once}");
                 key(&mut t, "ArrowLeft", json!({}));
                 t.frames(2);
-                assert_ne!(t.app.view.canvas.center, at, "the view goes with the caret again");
+                // Today's canvas, which tells where the letter stands, goes to the letter at the caret for a command alone.
+                crate::places::frame::outside_command(&mut t.app);
+                t.frames(3);
+                assert!(baseline(&t), "{name}, at once: {at_once}: the view goes with the caret again");
             }
         }
     }

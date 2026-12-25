@@ -447,8 +447,10 @@ pub fn begin(places: &mut Places, app: &mut GlyphCraftApp) {
     }
     view.lent.rail = None;
     view.lent.bare = strips;
+    view.lent.flyout = None;
     if docks {
         changed |= redirect(dock, &mut view.workspace);
+        view.lent.flyout = dock.flyout;
         dock.follow(&mut view.workspace, tool);
         let revision = view.workspace.revision();
         if dock.shown.as_ref().is_none_or(|(of, _)| *of != revision) {

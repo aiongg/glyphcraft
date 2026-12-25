@@ -267,8 +267,8 @@ is listed under Open questions and cross-referenced as (Q-n).
 - **AA-7** An auto-aligned component cannot be moved, and position values typed into its Info box
   have no effect. (`components.autoAlignedCannotMove`) GlyphCraft makes one exception: a drag or an
   arrow key on a component that only stands beside other shapes turns its alignment off and moves it, as one undo
-  step, on the edited layer, and with Select All Layers on every matching layer. One that an anchor holds,
-  or that is alone on its layer, stays. Turning, scaling, slanting, mirroring, a new width or height,
+  step, on the edited layer, and with Select All Layers on every matching layer. One that an anchor holds
+  stays, and one that is alone on its layer moves up and down only (AA-8). Turning, scaling, slanting, mirroring, a new width or height,
   aligning and Transformations are about a point the person chose: a component that alignment would
   put back elsewhere afterwards leaves automatic alignment in the same undo step, whatever placed it,
   and the window says so; one that stands where alignment has it stays aligned.

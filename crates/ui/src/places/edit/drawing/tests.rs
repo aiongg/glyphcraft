@@ -180,7 +180,7 @@ fn a_thickness_is_offered_only_where_points_can_move() {
         let mut t = open(s, "i");
         press(&mut t, "Show Stems");
         let all = t.ok("ui.elements", json!({"limit": 1000}));
-        all["elements"].as_array().unwrap().iter().any(|e| e["label"].as_str().is_some_and(|n| n.contains("make ")))
+        all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "First stem Set to 90")
     };
     assert!(offered(true));
     assert!(!offered(false));
