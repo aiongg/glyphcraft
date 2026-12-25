@@ -743,6 +743,7 @@
 "project.openRecovered" = "Opens a recovered copy of a project, with its changes still unsaved."
 "settings.addSampleStringGroup" = "Adds a new group of sample strings."
 "settings.removeSampleStringGroup" = "Deletes a group of sample strings and everything in it."
+"settings.renameSampleStringGroup" = "Gives a group of sample strings another name."
 "settings.setSampleStrings" = "Replaces the strings in one sample string group."
 "settings.addWordList" = "Adds a list of your own words to look at glyphs in."
 "settings.setWordList" = "Changes the words of a word list, or the name of one of your own."

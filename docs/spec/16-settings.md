@@ -171,6 +171,8 @@ these strings for insertion (see the Edit View text notes).
 
 - Plus adds a group (`settings.addSampleStringGroup`), minus deletes the selected group
   (`settings.removeSampleStringGroup`).
+- The window with places names the shown group in a field above its strings
+  (`settings.renameSampleStringGroup`).
 - The text field shows the selected group, one string per line (`settings.setSampleStrings` headless).
 - Default (`settings.resetSampleStrings`) restores the built-in strings and deletes custom groups.
 
