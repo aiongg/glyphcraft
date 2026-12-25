@@ -158,6 +158,7 @@ mod features_dots;
 mod features_entries;
 mod features_io;
 mod features_rules;
+mod fewer_glyphs;
 mod file_format_picks;
 mod file_helpers;
 mod file_picker;
