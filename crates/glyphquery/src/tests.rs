@@ -46,6 +46,7 @@ fn font() -> Font {
     {
         let mut c = font.glyph_mut("C").unwrap();
         c.layers[1].info.annotations.push(Annotation {
+            id: Default::default(),
             kind: "Text".into(),
             x: 0.0,
             y: 0.0,

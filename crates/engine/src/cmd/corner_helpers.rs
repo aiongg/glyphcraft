@@ -139,7 +139,7 @@ pub(super) fn to_path(c: &po::Contour, old: &Path) -> Path {
             m
         })
         .collect();
-    Path { closed: c.closed, nodes, info: old.info.clone(), extra: old.extra.clone() }
+    Path { id: Default::default(), closed: c.closed, nodes, info: old.info.clone(), extra: old.extra.clone() }
 }
 
 fn op_err(p: &Params, e: po::PathOpError) -> crate::EngineError {

@@ -674,7 +674,7 @@ pub(crate) fn read_layer(v: Value, at: &str) -> Result<Layer> {
 }
 
 fn raw(value: Value) -> Shape {
-    Shape::Raw(RawShape { family: Family::Glyphs, value })
+    Shape::Raw(RawShape::new(Family::Glyphs, value))
 }
 
 /// The key under which a node keeps its string as read, when the writer would write another one.
@@ -791,7 +791,7 @@ pub(crate) fn read_path(v: Value) -> Option<Shape> {
     } else {
         glyphcraft_model::Rare::new(PathInfo { locked: crate::layer::take_flag(&mut d, "locked", 2), ..Default::default() })
     };
-    let path = Path { closed, nodes, info, extra: into_extra(d) };
+    let path = Path { id: Default::default(), closed, nodes, info, extra: into_extra(d) };
     path.to_bez().ok()?;
     Some(Shape::Path(path))
 }
@@ -813,7 +813,7 @@ fn read_component(v: Value) -> Option<Shape> {
     };
     let info =
         if d.is_empty() { glyphcraft_model::Rare::default() } else { glyphcraft_model::Rare::new(crate::shape::take_component_info(&mut d, 2)) };
-    Some(Shape::Component(Component { glyph, transform: Transform::Matrix(m), info, extra: into_extra(d) }))
+    Some(Shape::Component(Component { id: Default::default(), glyph, transform: Transform::Matrix(m), info, extra: into_extra(d) }))
 }
 
 fn read_anchor(v: Value, at: &str) -> Result<Anchor> {

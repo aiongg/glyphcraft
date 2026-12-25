@@ -120,11 +120,11 @@ impl PsHint {
         if let (Some(v), Some(old)) = (&self.source, &old)
             && old.same_as(self)
         {
-            return Hint { family, value: v.clone() };
+            return Hint::new(family, v.clone());
         }
         let mut d = self.source.as_ref().and_then(|v| v.as_dict().cloned()).unwrap_or_default();
         self.write(&mut d, old.as_ref(), syntax, order);
-        Hint { family, value: Value::Dict(d) }
+        Hint::new(family, Value::Dict(d))
     }
 
     fn write(&self, d: &mut Dict, old: Option<&PsHint>, syntax: Syntax, order: &NodeOrder) {
@@ -377,7 +377,7 @@ mod tests {
 
     fn hints(text: &str) -> Vec<Hint> {
         let v = openstep::parse_value(text).unwrap();
-        v.as_array().unwrap().items.iter().map(|value| Hint { family: Family::Glyphs, value: value.clone() }).collect()
+        v.as_array().unwrap().items.iter().map(|value| Hint::new(Family::Glyphs, value.clone())).collect()
     }
 
     fn text(v: &Value) -> String {
@@ -567,7 +567,7 @@ type = Corner;
 
     #[test]
     fn ufo_family_hints_carry_every_key_glyphslib_reads() {
-        let mut layer = info(vec![Hint { family: Family::Ufo, value: openstep::parse_value("{type = Corner; name = x;}").unwrap() }]);
+        let mut layer = info(vec![Hint::new(Family::Ufo, openstep::parse_value("{type = Corner; name = x;}").unwrap())]);
         set_ps_hints(&mut layer, &[PsHint::ghost(false, Edge::Node(NodeRef::new(0, 2)))]).unwrap();
         let h = &layer.info.hints[1];
         assert_eq!(h.family, Family::Ufo);

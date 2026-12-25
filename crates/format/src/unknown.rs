@@ -502,7 +502,13 @@ mod tests {
         {
             let mut a = font.glyph_mut("A").unwrap();
             let transform = Transform::Decomposed { pos: (10.0, 0.0), scale: (1.0, 1.0), angle: 0.0, slant: (0.0, 0.0) };
-            a.layers[0].shapes.push(Shape::Component(Component { glyph: "B".into(), transform, info: Default::default(), extra: Extra::new() }));
+            a.layers[0].shapes.push(Shape::Component(Component {
+                id: Default::default(),
+                glyph: "B".into(),
+                transform,
+                info: Default::default(),
+                extra: Extra::new(),
+            }));
         }
         serde_json::from_slice(&save(&font).unwrap()).unwrap()
     }

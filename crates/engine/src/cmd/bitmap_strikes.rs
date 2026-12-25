@@ -401,6 +401,7 @@ fn import_as_background(
         let file = folder.join(&name);
         let stored = s.stored_image_path(&file.to_string_lossy()).ok_or_else(|| p.bad(format!("`{}` is not a usable file path", file.display())))?;
         let image = Image {
+            id: Default::default(),
             path: Some(stored),
             transform: Transform::Decomposed { pos, scale: (unit, unit), angle: 0.0, slant: (0.0, 0.0) },
             crop: None,

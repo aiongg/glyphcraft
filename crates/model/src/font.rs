@@ -14,7 +14,7 @@ use crate::axis_list::Axes;
 use crate::features::{Features, Group};
 use crate::glyph::{Component, Glyph, Layer, Path, Shape};
 use crate::glyph_info::check_glyph_info;
-use crate::ids::{AxisId, StyleId};
+use crate::ids::{AxisId, ShapeId, StyleId};
 use crate::info::{Params, Properties, UserData};
 use crate::kerning::Kerning;
 use crate::layer_info::check_layer_info;
@@ -144,8 +144,11 @@ pub struct NumberDef {
 
 /// A guideline: a line through a point at an angle in degrees, stored as the source states it
 /// (`docs/spec/30-source-formats.md` § 2.9 has the open question on its direction).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Guide {
+    /// Which one of the open document this is. It is in no file and no part of what two guides are compared by.
+    #[serde(skip)]
+    pub id: ShapeId,
     /// As stored: for a guide referenced to the right, the distance from the right sidebearing.
     #[serde(default)]
     pub x: f64,
@@ -178,6 +181,24 @@ pub struct Guide {
     pub identifier: Option<String>,
     #[serde(default, skip_serializing_if = "crate::guide_follow::no_unknown_data", serialize_with = "crate::guide_follow::serialize_unknown_data")]
     pub extra: Extra,
+}
+
+impl PartialEq for Guide {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { id: _, x, y, angle, name, locked, angle_locked, show_measurement, filter, orientation, color, identifier, extra } = self;
+        *x == other.x
+            && *y == other.y
+            && *angle == other.angle
+            && *name == other.name
+            && *locked == other.locked
+            && *angle_locked == other.angle_locked
+            && *show_measurement == other.show_measurement
+            && *filter == other.filter
+            && *orientation == other.orientation
+            && *color == other.color
+            && *identifier == other.identifier
+            && *extra == other.extra
+    }
 }
 
 fn is_zero(v: &f64) -> bool {

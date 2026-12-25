@@ -1588,7 +1588,7 @@ mod tests {
         s.edit("raw shape", |f| {
             let mut b = f.glyph_mut("B")?;
             let l = &mut b.layers[0];
-            l.shapes.push(Shape::Raw(RawShape { family: Family::Glyphs, value: plist::Value::String("group".into()) }));
+            l.shapes.push(Shape::Raw(RawShape::new(Family::Glyphs, plist::Value::String("group".into()))));
             l.shapes.push(Shape::Component(Component::new("A", 10.0, 20.0)));
             Ok(())
         })
