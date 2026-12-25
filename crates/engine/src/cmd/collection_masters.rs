@@ -99,7 +99,7 @@ pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
     let mut taken: std::collections::HashSet<String> = font.masters.iter().map(|m| m.id.clone()).collect();
     let mut masters = font.masters.as_ref().clone();
     if let Some(m) = masters.first_mut() {
-        m.location = place(first.weight, first.width);
+        m.location = PerAxis::as_read(place(first.weight, first.width));
     }
     let base_defs = font.metrics.clone();
     let mut kerning = font.kerning.as_ref().clone();

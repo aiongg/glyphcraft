@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_model::axes::design_value;
-use glyphcraft_model::{
+use glyphcraft_model::{PerAxis, 
     AlignmentZone, Axis, AxisLabel, AxisRange, Extra, Family, Instance, KernFirst, LangName, Localized, MetricDef, MetricValue, NumberDef, Param,
     Property, PropertyValue, Settings, StemDef, StyleClass, StyleMapStated, UserData,
 };
@@ -723,7 +723,7 @@ pub(super) fn instance_fields(i: &Instance, axes: usize) -> Fields {
     f.put("isBold", Value::Bool(i.is_bold));
     f.put("isItalic", Value::Bool(i.is_italic));
     f.put("linkStyle", optional(&i.link_style));
-    f.put("location", location_value(&i.location, axes));
+    f.put("location", location_value(&i.location.as_written(), axes));
     f.put("manualInterpolation", Value::Bool(i.manual_interpolation));
     f.put("name", text(&i.name));
     f.put("styleMapStated", i.style_map_stated.map_or_else(unset, |s| list(vec![Value::Bool(s.family), Value::Bool(s.style)])));
@@ -764,7 +764,7 @@ pub(super) fn set_instance_field(i: &mut Instance, key: &str, v: &Value) -> bool
         "isBold" => plain(&mut i.is_bold, v.as_bool()),
         "isItalic" => plain(&mut i.is_italic, v.as_bool()),
         "linkStyle" => optional(&mut i.link_style, unset, string(v)),
-        "location" => plain(&mut i.location, location_of(v)),
+        "location" => plain(&mut i.location, location_of(v).map(PerAxis::as_read)),
         "manualInterpolation" => plain(&mut i.manual_interpolation, v.as_bool()),
         "name" => plain(&mut i.name, string(v)),
         "styleMapStated" => {

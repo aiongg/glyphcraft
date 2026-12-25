@@ -376,8 +376,8 @@ fn set_master_locations(s: &mut Session, v: &Value) -> Result<Value> {
         for &i in &masters {
             let Some(m) = list.get_mut(i) else { continue };
             let label = if m.name.is_empty() { m.id.clone() } else { m.name.clone() };
-            if let Some(slot) = m.location.get_mut(axis) {
-                *slot = move_value(&p, &map, *slot, || format!("master `{label}`"))?;
+            if let Some((id, old)) = font.axes.get(axis).and_then(|a| Some((a.id, *m.location.on(a.id)?))) {
+                m.location.set(id, move_value(&p, &map, old, || format!("master `{label}`"))?);
             }
             master_ids.push(m.id.clone());
         }
@@ -385,8 +385,8 @@ fn set_master_locations(s: &mut Session, v: &Value) -> Result<Value> {
         for &i in &instances {
             let Some(inst) = list.get_mut(i) else { continue };
             let label = if inst.name.is_empty() { format!("#{i}") } else { inst.name.clone() };
-            if let Some(slot) = inst.location.get_mut(axis) {
-                *slot = move_value(&p, &map, *slot, || format!("instance `{label}`"))?;
+            if let Some((id, old)) = font.axes.get(axis).and_then(|a| Some((a.id, *inst.location.on(a.id)?))) {
+                inst.location.set(id, move_value(&p, &map, old, || format!("instance `{label}`"))?);
             }
         }
         let (mut virtual_masters, mut layers, mut mapped) = (0usize, 0usize, false);
@@ -744,7 +744,7 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("the font's axis `{tag}` is called `{}`, not `{n}`", axis.name)));
     }
     let start = match existing {
-        Some(i) => original.location.get(i).copied().unwrap_or(0.0),
+        Some(i) => original.location.in_order(&font.axes).get(i).copied().unwrap_or(0.0),
         None => given_start,
     };
     if start == location {
@@ -1180,6 +1180,7 @@ fn assemble(
     location: impl Fn(&MergeSource<'_>) -> Vec<f64>,
     names: Option<&[String]>,
 ) -> std::result::Result<(Font, Vec<String>), String> {
+    let axes = Axes::from(axes);
     let metrics = merged_defs(sources, |f| f.metrics.as_slice(), same_metric);
     let stems = merged_defs(sources, |f| f.stems.as_slice(), same_stem);
     let numbers = merged_defs(sources, |f| f.numbers.as_slice(), same_number);
@@ -1214,7 +1215,7 @@ fn assemble(
         if names.is_some() {
             m.name = id.clone();
         }
-        m.location = location(src);
+        m.location = axes.at(location(src));
         m.metric_values = values_for(metrics.as_slice(), src.font.metrics.as_slice(), src.master.metric_values.as_slice(), same_metric);
         guide_data::renumber_lines(&mut m, |i| src.font.metrics.get(i).and_then(|d| metrics.iter().position(|o| same_metric(o, d))));
         m.stem_values = values_for(stems.as_slice(), src.font.stems.as_slice(), src.master.stem_values.as_slice(), same_stem);
@@ -1325,7 +1326,7 @@ fn assemble(
     let mut out = Font::clone(base);
     // A font with several masters that no single input file describes.
     out.source = Source::default();
-    out.axes = axes.into();
+    out.axes = axes;
     out.metrics = Arc::new(metrics);
     out.stems = Arc::new(stems);
     out.numbers = Arc::new(numbers);

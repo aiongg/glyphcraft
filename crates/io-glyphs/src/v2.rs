@@ -45,7 +45,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{
+use glyphcraft_model::{PerAxis, 
     AlignmentZone, Anchor, Axis, Component, Extra, Family, Font, FontInfo, Glyph, GlyphTable, Guide, Instance, Layer, MAX_COORDINATE, Master,
     MetricDef, MetricValue, NameParts, Node, NodeInfo, NodeKind, Param, Params, Path, PathInfo, Properties, RawShape, Settings, Shape, Source,
     SourceFormat, StemDef, Transform, guide_data, guide_follow, metric,
@@ -537,7 +537,7 @@ fn read_master(v: Value, at: &str, axes: usize, stems: bool) -> Result<(Master, 
     let master = Master {
         id,
         name,
-        location,
+        location: PerAxis::as_read(location),
         metric_values: values,
         icon,
         visible,
@@ -896,7 +896,7 @@ fn write_master(font: &Font, m: &Master) -> Result<Value> {
     for (key, part) in [("weight", &m.name_parts.weight), ("width", &m.name_parts.width), ("custom", &m.name_parts.custom)] {
         design::push_text(&mut e, key, part);
     }
-    push_slots(&mut e, &m.extra, &MASTER_SLOTS, &m.location, font.axes.len())?;
+    push_slots(&mut e, &m.extra, &MASTER_SLOTS, &m.location.as_written(), font.axes.len())?;
     let (mut h, mut v) = (Vec::new(), Vec::new());
     for (def, x) in font.stems.iter().zip(&m.stem_values) {
         if def.horizontal { &mut h } else { &mut v }.push(num(*x, &at)?);
@@ -1228,7 +1228,7 @@ fn says_zero(v: Option<&Value>) -> bool {
 fn read_instance(v: &Value, axes: usize) -> Option<Instance> {
     let mut d = v.as_dict()?.clone();
     let mut i = Instance { name: take_text(&mut d, "name").unwrap_or_default(), ..Default::default() };
-    i.location = take_slots(&mut d, &INSTANCE_SLOTS, axes);
+    i.location = PerAxis::as_read(take_slots(&mut d, &INSTANCE_SLOTS, axes));
     // Both keys stay as written; the writer adds one only when the field changes.
     i.exports = !(says_zero(d.get("active")) || says_zero(d.get("exports")));
     design::take_instance_fields(&mut d, &mut i);
@@ -1244,7 +1244,7 @@ fn write_instance(i: &Instance, axes: usize) -> Result<Value> {
     if !i.name.is_empty() {
         e.push(("name".into(), string(&i.name)));
     }
-    push_slots(&mut e, &i.extra, &INSTANCE_SLOTS, &i.location, axes)?;
+    push_slots(&mut e, &i.extra, &INSTANCE_SLOTS, &i.location.as_written(), axes)?;
     let off: Vec<&str> = ["active", "exports"].into_iter().filter(|k| says_zero(i.extra.get(Family::Glyphs, k))).collect();
     if i.exports {
         e.extend(off.into_iter().map(|k| (k.into(), int(1))));

@@ -871,7 +871,7 @@ pub struct StyleFamily {
 /// without interpolating, is put at the first one: no name depends on the place.
 pub fn names_only(font: &Font) -> Font {
     let mut out = Font { glyphs: GlyphTable::default(), kerning: Arc::default(), ..font.clone() };
-    let between = |i: &Instance| i.kind.is_none() && font.master_at(&i.location).is_none();
+    let between = |i: &Instance| i.kind.is_none() && font.master_at(&i.location.in_order(&font.axes)).is_none();
     if let Some(first) = font.masters.first()
         && font.instances.iter().any(between)
     {

@@ -303,9 +303,10 @@ fn masters_are_compared_with_their_neighbour_toward_the_default() {
 fn the_master_graph_lists_every_master_after_its_neighbour_with_its_place() {
     let mut font = font();
     font.axes.edit().push(Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() });
+    let slope = font.axes[1].id;
     let masters = Arc::make_mut(&mut font.masters);
     for m in masters.iter_mut() {
-        m.location.push(0.0);
+        m.location.set(slope, 0.0);
     }
     masters.push(Master { id: "m03".into(), name: "Light".into(), location: PerAxis::as_read(vec![300.0, 0.0]), ..Default::default() });
     masters.push(Master { id: "m04".into(), name: "Medium".into(), location: PerAxis::as_read(vec![550.0, 0.0]), ..Default::default() });

@@ -1001,8 +1001,9 @@ mod tests {
         let mut font = source(false);
         font.source.format = SourceFormat::Designspace;
         font.axes.edit().insert(0, Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Axis::default() });
+        let slope = font.axes[0].id;
         for m in Arc::make_mut(&mut font.masters) {
-            m.location.insert(0, 0.0);
+            m.location.set(slope, 0.0);
         }
         font.instances = Arc::new(Vec::new());
         let tags = |input: &StatInput| input.axes.iter().map(|a| a.tag.to_string()).collect::<Vec<_>>();

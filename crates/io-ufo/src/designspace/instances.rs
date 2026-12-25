@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 
 use glyphcraft_model::axes::{Mapping, number_value};
-use glyphcraft_model::{
+use glyphcraft_model::{PerAxis, 
     DEFAULT_LANGUAGE, Font, Instance, Localized, Param, Params, Properties, Property, PropertyValue, StyleClass, StyleMapStated, UserData,
 };
 use glyphcraft_plist::xml::{self, Element, Node as XNode};
@@ -534,7 +534,7 @@ fn fill_classes(inst: &mut Instance, typed: &[&str], derived: &(Option<StyleClas
 /// An `<instance>` element as an instance.
 pub(super) fn read_static(el: &Element, ctx: &Ctx<'_>) -> Result<Instance> {
     let name = el.attr("stylename").or_else(|| el.attr("name")).unwrap_or("").to_string();
-    let mut inst = Instance { name, location: read_location(el, ctx.axes, ctx.labels)?, ..Default::default() };
+    let mut inst = Instance { name, location: PerAxis::as_read(read_location(el, ctx.axes, ctx.labels)?), ..Default::default() };
     let typed = read_lib(el, ctx.unit, &mut inst)?;
     if let Some(f) = el.attr("familyname")
         && family_of(&inst, ctx.family) != f
@@ -583,7 +583,7 @@ pub(super) fn read_static(el: &Element, ctx: &Ctx<'_>) -> Result<Instance> {
         Some(_) => {}
         None => inst.params.set(STYLE_MAP_FAMILY, text(&map_family)),
     }
-    let derived = derived_classes(ctx.axes, &inst.location);
+    let derived = derived_classes(ctx.axes, &inst.location.as_written());
     fill_classes(&mut inst, &typed, &derived);
     Ok(inst)
 }
@@ -658,7 +658,7 @@ pub(super) fn static_element(font: &Font, inst: &Instance, names: &[String], axe
     let (smfn, smsn) = stylemap(inst, &family);
     el.set_attr("stylemapfamilyname", smfn);
     el.set_attr("stylemapstylename", smsn);
-    let lib = new_lib(inst, &derived_classes(axes, &inst.location));
+    let lib = new_lib(inst, &derived_classes(axes, &inst.location.as_written()));
     if !lib.is_empty() {
         el = el.with_child(lib_element(&lib));
     }
@@ -675,7 +675,7 @@ pub(super) fn variable_element(font: &Font, inst: &Instance, names: &[String]) -
         let mut subset = Element::new("axis-subset").with_attr("name", n);
         // A discrete axis takes one value: fontTools refuses a subset that names no value.
         if let Some(axis) = font.axes.get(i).filter(|a| !a.values.is_empty()) {
-            let value = match inst.location.get(i) {
+            let value = match inst.location.on(axis.id) {
                 Some(&design) => glyphcraft_model::axes::mapping(font, i).to_user(design),
                 None => axis.range.map_or_else(|| axis.values.first().copied().unwrap_or(0.0), |r| r.default),
             };
@@ -812,7 +812,7 @@ pub(super) fn patch_static(el: &mut Element, kept: &Instance, model: &Instance, 
             super::insert_child(el, i, n, unit, level);
         }
     }
-    patch_location(el, axes, ctx.labels, names, &model.location, unit, level);
+    patch_location(el, axes, ctx.labels, names, &model.location.as_written(), unit, level);
     let (kept_ps, ps) = (ps_name_of(kept), ps_name_of(model));
     if kept_ps != ps {
         match ps {
@@ -834,7 +834,7 @@ pub(super) fn patch_static(el: &mut Element, kept: &Instance, model: &Instance, 
         el.set_attr("stylemapfamilyname", smfn);
         el.set_attr("stylemapstylename", smsn);
     }
-    patch_lib(el, model, &derived_classes(axes, &model.location), unit, level)
+    patch_lib(el, model, &derived_classes(axes, &model.location.as_written()), unit, level)
 }
 
 /// Brings a kept `<variable-font>` to the model's variable instance.

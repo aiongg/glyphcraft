@@ -323,7 +323,7 @@ fn copy_kerning(from: &Kerning, from_master: &str, to: &mut Kerning, to_master: 
 fn base_font(src: &Source) -> Result<Font> {
     let mut font = Font::clone(&src.font);
     let mut master = src.font.master(&src.master)?.clone();
-    master.location.clear();
+    master.location = PerAxis::default();
     master.params.remove(COLOR_PALETTES_PARAM);
     for v in &mut master.metric_values {
         v.pos *= src.k;

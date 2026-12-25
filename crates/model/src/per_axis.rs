@@ -130,22 +130,32 @@ impl<T: Missing> PerAxis<T> {
         list.extend(loose);
         Cow::Owned(list)
     }
-}
 
-/// By the numbers of the axes, which are their places in a font as it is written ([`Font::as_file`]).
-impl<T: Missing + Serialize> Serialize for PerAxis<T> {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+    /// The list a file has for this position, by the numbers of the axes: the way back from [`PerAxis::as_read`]. It holds only in a
+    /// font numbered as a file is, which is one that was just read or comes from [`Font::as_file`]; readers and writers of files use
+    /// it. Everything else asks with the axes at hand ([`PerAxis::in_order`]).
+    pub fn as_written(&self) -> Cow<'_, [T]> {
+        let place = |axis: &AxisId| usize::try_from(axis.number()).unwrap_or(usize::MAX).saturating_sub(1);
+        if self.axes.iter().enumerate().all(|(at, axis)| place(axis) == at) {
+            return Cow::Borrowed(&self.values);
+        }
         let mut list: Vec<T> = Vec::with_capacity(self.values.len());
         for (axis, value) in self.axes.iter().zip(&self.values) {
-            let place = usize::try_from(axis.number()).unwrap_or(usize::MAX).saturating_sub(1);
             // Only a font nobody gave the numbers of a file has gaps wider than a list can be.
-            while list.len() < place.min(MAX_AXES) {
+            while list.len() < place(axis).min(MAX_AXES) {
                 list.push(T::missing(list.len()));
             }
             list.push(value.clone());
         }
-        list.serialize(s)
+        Cow::Owned(list)
     }
+}
+
+/// How a font writes the position of a master or a style: by the numbers of the axes, which are their places in a font numbered as a
+/// file is ([`Font::as_file`]). A position by itself can't be written: whoever gives one out as a list asks for its order first
+/// ([`PerAxis::in_order`]).
+pub(crate) fn write<S: Serializer>(position: &PerAxis<f64>, s: S) -> Result<S::Ok, S::Error> {
+    position.as_written().serialize(s)
 }
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for PerAxis<T> {

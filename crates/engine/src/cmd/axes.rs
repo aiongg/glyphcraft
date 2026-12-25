@@ -341,11 +341,11 @@ fn read_location(p: &Params, font: &Font) -> Result<Vec<(usize, f64)>> {
 }
 
 /// `old` in full (one coordinate per axis) with `values` written in.
-fn placed(old: &[f64], axis_count: usize, values: &[(usize, f64)]) -> Vec<f64> {
-    let mut next: Vec<f64> = (0..axis_count).map(|i| design_value(old, i)).collect();
+fn placed(old: &PerAxis<f64>, axes: &Axes, values: &[(usize, f64)]) -> PerAxis<f64> {
+    let mut next = axes.at((0..axes.len()).map(|i| old.design(axes, i)));
     for &(i, v) in values {
-        if let Some(slot) = next.get_mut(i) {
-            *slot = v;
+        if let Some(axis) = axes.get(i) {
+            next.set(axis.id, v);
         }
     }
     next
@@ -356,17 +356,16 @@ fn is_setting(inst: &Instance) -> bool {
 }
 
 /// The bits of a location, with −0 and 0 the same, for grouping equal locations.
-fn location_key(location: &[f64], axis_count: usize) -> Vec<u64> {
-    (0..axis_count).map(|i| design_value(location, i)).map(|v| if v == 0.0 { 0 } else { v.to_bits() }).collect()
+fn location_key(location: &PerAxis<f64>, axes: &[Axis]) -> Vec<u64> {
+    (0..axes.len()).map(|i| location.design(axes, i)).map(|v| if v == 0.0 { 0 } else { v.to_bits() }).collect()
 }
 
 /// One warning for each group of masters that share a location.
 fn shared_location_warnings(font: &Font) -> Vec<String> {
-    let n = font.axes.len();
     let mut groups: Vec<(Vec<u64>, Vec<&str>)> = Vec::new();
     let mut at: HashMap<Vec<u64>, usize> = HashMap::new();
     for m in font.masters.iter() {
-        let key = location_key(&m.location, n);
+        let key = location_key(&m.location, &font.axes);
         match at.get(&key).and_then(|&g| groups.get_mut(g)) {
             Some((_, names)) => names.push(&m.name),
             None => {
@@ -393,10 +392,6 @@ fn shared_location_warnings(font: &Font) -> Vec<String> {
 pub(super) struct Remap(pub(super) Vec<Option<usize>>);
 
 impl Remap {
-    fn location(&self, old: &[f64]) -> Vec<f64> {
-        self.0.iter().map(|o| o.map_or(NEW_AXIS_VALUE, |i| design_value(old, i))).collect()
-    }
-
     /// An intermediate layer's coordinates; a missing entry inherits the master's value, so
     /// trailing ones are left out. A layer that had coordinates keeps at least one entry and so
     /// stays an intermediate layer.
@@ -431,23 +426,26 @@ impl Remap {
     }
 }
 
-/// Rewrites the master and instance locations, and with `layers` the special layers'
-/// coordinates and ranges. Glyphs whose layers do not change stay shared.
-fn apply_remap(font: &mut Font, remap: &Remap, layers: bool) {
+/// Changes the position of every master and instance, but of a variable font setting only one it states.
+fn each_position(font: &mut Font, change: impl Fn(&mut PerAxis<f64>, &Axes)) {
     for m in Arc::make_mut(&mut font.masters).iter_mut() {
-        m.location = remap.location(&m.location);
+        change(&mut m.location, &font.axes);
     }
     if !font.instances.is_empty() {
-        for inst in Arc::make_mut(&mut font.instances).iter_mut() {
-            if is_setting(inst) && inst.location.is_empty() {
-                continue;
-            }
-            inst.location = remap.location(&inst.location);
+        for inst in Arc::make_mut(&mut font.instances).iter_mut().filter(|inst| !is_setting(inst) || !inst.location.is_empty()) {
+            change(&mut inst.location, &font.axes);
         }
     }
-    if !layers {
-        return;
-    }
+}
+
+/// Gives every position a value on each axis. What one that is left out stands for goes by the place of the axis, so it has to be
+/// written before the axes change places.
+fn fill_positions(font: &mut Font) {
+    each_position(font, |position, axes| *position = placed(position, axes, &[]));
+}
+
+/// Rewrites the coordinates and ranges of the special layers. Glyphs whose layers do not change stay shared.
+fn apply_remap(font: &mut Font, remap: &Remap) {
     for gi in 0..font.glyphs.len() {
         let Some(g) = font.glyphs.as_arcs().get(gi) else { continue };
         let changes: Vec<(usize, Vec<Option<f64>>, Vec<AxisRule>)> = g
@@ -676,10 +674,12 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     let index = font.axes.len();
     let axis = Axis { name: name.clone(), tag, hidden, ..Default::default() };
     let out = axis_json(index, &axis);
-    let remap = Remap((0..index).map(Some).chain(std::iter::once(None)).collect());
     s.edit("Add Axis", |font| {
-        apply_remap(font, &remap, false);
+        fill_positions(font);
         font.axes.edit().push(axis);
+        if let Some(added) = font.axes.last().map(|axis| axis.id) {
+            each_position(font, |position, _| position.set(added, NEW_AXIS_VALUE));
+        }
         rewrite_params(font, &ParamEdit::Add { name: &name });
         Ok(())
     })?;
@@ -779,9 +779,11 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     let user_default = glyphcraft_model::axes::mapping(font, i).default;
     let notes = s.edit("Remove Axis", |font| {
         let mut notes = axis_refs::move_local_interpolation(font, &remap.0);
-        apply_remap(font, &remap, true);
+        apply_remap(font, &remap);
+        fill_positions(font);
         if i < font.axes.len() {
-            font.axes.edit().remove(i);
+            let gone = font.axes.edit().remove(i).id;
+            font.forget_axis(gone);
         }
         let (name, tag) = ((!shares.name).then_some(axis.name.as_str()), (!shares.tag).then_some(axis.tag.as_str()));
         rewrite_params(font, &ParamEdit::Remove { name, tag });
@@ -843,7 +845,8 @@ fn reorder(s: &mut Session, v: &Value) -> Result<Value> {
     let warnings = s.edit("Reorder Axes", |font| {
         let notes = axis_refs::move_local_interpolation(font, &remap.0);
         let next: Vec<Axis> = perm.iter().filter_map(|&i| font.axes.get(i).cloned()).collect();
-        apply_remap(font, &remap, true);
+        apply_remap(font, &remap);
+        fill_positions(font);
         *font.axes.edit() = next;
         rewrite_params(font, &ParamEdit::Reorder { names: &names, tags: &tags });
         Ok(notes)
@@ -858,13 +861,12 @@ fn set_master_location(s: &mut Session, v: &Value) -> Result<Value> {
     let refs = target::parse_list(raw).map_err(|e| p.bad(e.to_string()))?;
     let indices = target::masters(font, &refs).map_err(|e| p.bad(e.to_string()))?;
     let values = read_location(&p, font)?;
-    let n = font.axes.len();
     let ids: Vec<String> = indices.iter().filter_map(|&i| font.masters.get(i).map(|m| m.id.clone())).collect();
     s.edit("Set Master Axes Coordinates", |font| {
         let masters = Arc::make_mut(&mut font.masters);
         for &i in &indices {
             if let Some(m) = masters.get_mut(i) {
-                m.location = placed(&m.location, n, &values);
+                m.location = placed(&m.location, &font.axes, &values);
             }
         }
         Ok(())
@@ -880,12 +882,11 @@ fn set_instance_location(s: &mut Session, v: &Value) -> Result<Value> {
     let refs = target::parse_list(raw).map_err(|e| p.bad(e.to_string()))?;
     let indices = target::instances(font, &refs).map_err(|e| p.bad(e.to_string()))?;
     let values = read_location(&p, font)?;
-    let n = font.axes.len();
     s.edit("Set Instance Axes Coordinates", |font| {
         let instances = Arc::make_mut(&mut font.instances);
         for &i in &indices {
             if let Some(inst) = instances.get_mut(i) {
-                inst.location = placed(&inst.location, n, &values);
+                inst.location = placed(&inst.location, &font.axes, &values);
             }
         }
         Ok(())
