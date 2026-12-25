@@ -60,8 +60,9 @@ itself, also for a character that a cut face lacks and for names in any other sc
 A language that no face can show, such as Japanese on a Linux system without a Japanese font, is off in Settings and says
 that it needs a font; a window that would open in it is in English (`app::tongue::drawable`).
 
-Cutting the faces needs a C++ compiler for the build, and nothing in the program: craft-font-subset compiles
-HarfBuzz's subsetter from source. On Linux that is `g++` or `clang++`; Xcode's tools and Visual Studio's have one.
+Every build of the window needs a C++ compiler, also one without `CRAFT_FONTS_DIR`: craft-font-subset, which cuts the faces,
+compiles HarfBuzz's subsetter from source. Nothing of it is in the program. On Linux that is `g++` or `clang++`; Xcode's
+tools and Visual Studio's have one.
 
 ## Requirements
 
@@ -194,5 +195,5 @@ files, new commands in new modules, atomic manifest writes, clean up your target
 ## Not here yet
 
 Listed so nobody looks for them: the web app crate and its `trunk` build, packaging and release
-scripts, localisation catalogues, the performance suite, property-test dependencies, a CI workflow
+scripts, translations of the interface, the performance suite, property-test dependencies, a CI workflow
 file (the gate is one command; wire it to whichever CI the repository's home provides).

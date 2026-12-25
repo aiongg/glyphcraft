@@ -721,7 +721,7 @@ impl Places {
         for (question, out) in std::mem::take(&mut self.answers) {
             if let Some(gone) = question.gone {
                 if out.is_ok() {
-                    let words = gone.told(&Env::of(ui).words::<GoneWords>());
+                    let words = gone.told(&Env::of(ui).words::<GoneWords>(), &app.tongue);
                     self.tell(app, said::Said::undoable(words, said::step_of(app), ui.input(|i| i.time)));
                 }
                 continue;

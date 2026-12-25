@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 
 use super::GlyphCraftApp;
 use super::menus_dynamic::MAX_ROWS;
+use super::notices::plain;
 
 const RECALL: &str = "edit.recallSelection";
 const STEP: &str = "kerning.stepGroupMember";
@@ -141,7 +142,7 @@ fn set_rows(app: &GlyphCraftApp) -> Vec<Row> {
     for (row, entry) in out.iter_mut().zip(macros.iter()) {
         row.enabled = entry.error.is_none();
         row.tooltip = match &entry.error {
-            Some(error) => Some(words.unreadable.fill(&[("error", error.as_str())])),
+            Some(error) => Some(plain(words.unreadable.fill(&[("error", error.as_str())]))),
             None => Some(entry.description.clone()).filter(|d| !d.trim().is_empty()),
         };
     }

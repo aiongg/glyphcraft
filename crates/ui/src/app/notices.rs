@@ -114,8 +114,9 @@ impl Told {
     }
 }
 
-/// The English `text` as the status line and the control channel have it: without the marks of direction that filling a
-/// template puts around a Hebrew or Arabic value.
+/// The English `text` as everything but the drawn window has it: without the marks of direction that filling a template puts
+/// around a Hebrew or Arabic value. What a template of `english()` or of `Tongue::default()` gives goes through this, or is
+/// filled with `craft::i18n::fmt_plain`, before it becomes a status, a step, a tooltip of the menu or a reply.
 pub fn plain(text: String) -> String {
     if text.is_ascii() { text } else { craft::i18n::strip_isolates(&text) }
 }

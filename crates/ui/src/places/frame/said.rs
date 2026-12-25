@@ -17,7 +17,7 @@ use egui::{Context, Event, Id, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;
 
 use super::{FrameWords, Places};
-use crate::app::{GlyphCraftApp, names, plain_text};
+use crate::app::{GlyphCraftApp, names, notices, plain_text};
 use crate::places::kit::{self, Icon, Way, icon};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
@@ -103,7 +103,7 @@ impl Places {
     pub(super) fn said_words(&self, app: &GlyphCraftApp) -> Option<String> {
         let said = self.said.as_ref().filter(|said| stands(said, app) == Stands::Here)?;
         let english = if said.status.is_none() { app.tongue.english_of(&said.words).into_iter().next() } else { None };
-        Some(english.unwrap_or_else(|| said.words.clone()))
+        Some(notices::plain(english.unwrap_or_else(|| said.words.clone())))
     }
 }
 

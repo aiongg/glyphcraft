@@ -141,7 +141,7 @@ fn which(ui: &mut Ui, cx: &PlaceCx<'_>, batch: &Batch, recipe: &mut Recipe, word
     let doc = &cx.view.doc;
     let mut glyphs = vec![
         Choice::new(Who::Selected, words.selected.as_str()),
-        Choice::new(Who::All, words.all.as_str()).note(doc.order.letters().count().to_string()),
+        Choice::new(Who::All, words.all.as_str()).note(cx.app.tongue.count(doc.order.letters().count())),
     ];
     glyphs.extend(
         doc.order.sections.iter().map(|(kind, range)| Choice::new(Who::Kind(*kind), kinds.kind(*kind)).note(cx.app.tongue.count(range.len()))),

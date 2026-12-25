@@ -12,6 +12,13 @@ const GERMAN: &str = "@id\tlanguage.name\tDeutsch\n\
     \tExport Font\tSchrift exportieren\n\
     \tnode\tPunkt\n\
     \tBold\tFett\n\
+    @msg\tBold\tFett\n\
+    \tundo\trückgängig\n\
+    \tBegin again\tVon vorn\n\
+    @id\tpath.reverseContours\tRichtung umkehren\n\
+    @msg\tPaste: the clipboard holds no text\tIn der Ablage ist kein Text\n\
+    @msg\tnothing to {list}\tnichts {list} zu machen\n\
+    @msg\t{title}: the font has no axes\t{title}: Schrift ohne Achsen\n\
     \t“{name}”\t„{name}“\n\
     \t{command}: {why}\t{command} – {why}\n\
     @msg\tskipped {list}\t{list} ausgelassen\n\
@@ -74,6 +81,9 @@ fn messages_of_every_shape_are_translated() {
         ("select a glyph first; no such file", "wählen Sie zuerst eine Glyphe; die Datei fehlt"),
         ("run `path.makeArc` first", "zuerst „Bogen bilden“ ausführen"),
         ("Make Arc: select a glyph first", "Bogen bilden – wählen Sie zuerst eine Glyphe"),
+        ("Paste: the clipboard holds no text", "In der Ablage ist kein Text"),
+        ("Begin again: command.batch: step 0 (`path.makeArc`) failed: path.makeArc: no such file", "Von vorn – die Datei fehlt"),
+        ("nothing to undo", "nichts rückgängig zu machen"),
         ("something nobody translated: at all", "something nobody translated: at all"),
         ("broken row", "broken row"),
         ("the value 7 is too large", "the value 7 is too large"),
@@ -84,8 +94,9 @@ fn messages_of_every_shape_are_translated() {
     assert_eq!(plain_text::refusal(&t, "path.makeArc: node is locked", None), "node ist gesperrt");
 }
 
-/// A name out of the font that reads like a word of the app stays, wherever it stands in a message: in front of a colon or
-/// after one, in a list, among several sentences, as a value.
+/// A name out of a font that reads like a word of the app stays, wherever it stands in a message: in front of a colon or
+/// after one, in a list, among several sentences, as a value; also with another font open or none, and where the catalog
+/// has a row for a message that is this one word.
 #[test]
 fn names_of_the_font_stay_where_they_read_like_ours() {
     let t = tongue("de", GERMAN);
@@ -100,10 +111,16 @@ fn names_of_the_font_stay_where_they_read_like_ours() {
         ("no such file: Bold", "die Datei fehlt – Bold"),
         ("skipped Bold, node", "Bold, node ausgelassen"),
         ("Bold\nno such file", "Bold\ndie Datei fehlt"),
+        ("node: no such file", "node – die Datei fehlt"),
+        ("nothing to Bold", "nichts Bold zu machen"),
+        ("Bold: the font has no axes", "Bold: Schrift ohne Achsen"),
     ] {
         assert_eq!(t.message(english), german, "{english}");
-        assert_eq!(plain_text::said(&t, english, Some(font), |head| head.into()), german, "{english}");
+        for font in [Some(font), None] {
+            assert_eq!(plain_text::said(&t, english, font, |head| head.into()), german, "{english}");
+        }
     }
+    assert_eq!(t.message("Make Arc: the font has no axes"), "Bogen bilden: Schrift ohne Achsen", "a title that is ours");
     assert_eq!(plain_text::said(&t, "path.makeArc: Bold", Some(font), |head| head.into()), "Bogen bilden – Bold");
     assert_eq!(t.message("Make Arc: select a glyph first"), "Bogen bilden: zuerst eine Glyphe wählen", "a label that is ours");
     assert_eq!(t.name("Bold"), "Fett", "the word of the app");
@@ -131,6 +148,15 @@ fn the_english_of_a_notice_has_no_marks_of_direction() {
             assert!(told.english.contains("גופן") && !told.english.contains(['\u{2068}', '\u{2069}']), "{told:?}");
         }
     }
+}
+
+/// The English of a translation is never the id of its row.
+#[test]
+fn backwards_from_a_row_for_one_command() {
+    let t = tongue("de", GERMAN);
+    let label = plain_text::label_of("path.reverseContours").expect("a command");
+    assert_eq!(t.english_of("Richtung umkehren"), [crate::app::names::label("path.reverseContours", label)]);
+    assert!(t.english_of("Deutsch").is_empty(), "language.name");
 }
 
 /// In English the window says what the control channel says.

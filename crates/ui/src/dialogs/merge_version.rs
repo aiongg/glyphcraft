@@ -134,8 +134,7 @@ fn merge_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<V
         return Err(format!("Too many differences to list. Compare fewer parts or only the selected glyphs. Found: {n}", n = changes.len()));
     }
     let words = MergeWords::english();
-    let rows: Vec<Value> =
-        changes.iter().filter_map(|change| Some(json!({"id": change.get("id")?.as_str()?, "text": describe(change, &words)}))).collect();
+    let rows: Vec<Value> = changes.iter().filter_map(|change| Some(describe(change, &words).row(change.get("id")?.as_str()?))).collect();
     let ids: Vec<Value> = rows.iter().filter_map(|row| row.get("id").cloned()).collect();
     Ok(vec![Field::custom(
         TAKE,
@@ -147,8 +146,43 @@ fn merge_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<V
     )])
 }
 
-/// One difference as a line: `A, Bold: width changed (500 → 520)`.
-fn describe(change: &Value, words: &MergeWords) -> String {
+/// One difference: `A, Bold: width changed (500 → 520)`.
+struct Difference {
+    /// The glyph, or the part of the font in our words.
+    of: String,
+    ours: bool,
+    /// The name of a master, or nothing.
+    master: String,
+    done: String,
+}
+
+impl Difference {
+    fn row(&self, id: &str) -> Value {
+        json!({"id": id, "text": self.line(), "of": self.of, "ours": self.ours, "master": self.master, "done": self.done})
+    }
+
+    /// In English.
+    fn line(&self) -> String {
+        format!("{}: {}", with_master(&self.of, &self.master), self.done)
+    }
+}
+
+fn with_master(of: &str, master: &str) -> String {
+    if master.is_empty() { of.to_owned() } else { format!("{of}, {master}") }
+}
+
+/// A row of the list ([`Difference::row`]) in the language of `t`. The names of a glyph and a master stay.
+fn drawn(t: &Tongue, row: &Value) -> String {
+    let text = |key: &str| row.get(key).and_then(Value::as_str).unwrap_or_default();
+    if t.is_english() {
+        return text("text").to_owned();
+    }
+    let ours = row.get("ours").and_then(Value::as_bool).unwrap_or_default();
+    let of = if ours { t.name(text("of")) } else { Cow::Borrowed(text("of")) };
+    t.of_command(&with_master(&of, text("master")), &t.message(text("done")))
+}
+
+fn describe(change: &Value, words: &MergeWords) -> Difference {
     let text = |key: &str| change.get(key).and_then(Value::as_str).unwrap_or_default();
     let part = match text("part") {
         "info" => &words.info,
@@ -159,30 +193,31 @@ fn describe(change: &Value, words: &MergeWords) -> String {
         "features" => &words.features,
         _ => &words.glyphs,
     };
-    let target = match text("glyph") {
-        "" => part.as_str(),
-        glyph => glyph,
+    let (of, ours) = match text("glyph") {
+        "" => (part.as_str(), true),
+        glyph => (glyph, false),
     };
-    let what = spaced(text("field"));
-    let named = !what.is_empty();
-    // Whole sentences, for the list shows them translated.
-    let done = match (text("kind"), change.get("a").and_then(short).zip(change.get("b").and_then(short))) {
-        ("added", _) if named => format!("{what} added"),
+    Difference { of: of.to_owned(), ours, master: text("master").to_owned(), done: message(change) }
+}
+
+/// What is different, as a whole sentence, for the list shows it translated.
+fn message(change: &Value) -> String {
+    let text = |key: &str| change.get(key).and_then(Value::as_str).unwrap_or_default();
+    let field = spaced(text("field"));
+    let named = !field.is_empty();
+    match (text("kind"), change.get("a").and_then(short).zip(change.get("b").and_then(short))) {
+        ("added", _) if named => format!("{field} added"),
         ("added", _) => "added".to_string(),
-        ("removed", _) if named => format!("{what} removed"),
+        ("removed", _) if named => format!("{field} removed"),
         ("removed", _) => "removed".to_string(),
-        ("renamed", Some((a, b))) if named => format!("{what} renamed ({a} → {b})"),
+        ("renamed", Some((a, b))) if named => format!("{field} renamed ({a} → {b})"),
         ("renamed", Some((a, b))) => format!("renamed ({a} → {b})"),
-        ("renamed", None) if named => format!("{what} renamed"),
+        ("renamed", None) if named => format!("{field} renamed"),
         ("renamed", None) => "renamed".to_string(),
-        (_, Some((a, b))) if named => format!("{what} changed ({a} → {b})"),
+        (_, Some((a, b))) if named => format!("{field} changed ({a} → {b})"),
         (_, Some((a, b))) => format!("changed ({a} → {b})"),
-        (_, None) if named => format!("{what} changed"),
+        (_, None) if named => format!("{field} changed"),
         (_, None) => "changed".to_string(),
-    };
-    match text("master") {
-        "" => format!("{target}: {done}"),
-        master => format!("{target}, {master}: {done}"),
     }
 }
 
@@ -216,10 +251,10 @@ fn short(value: &Value) -> Option<String> {
 }
 
 /// The rows of the list: id and text.
-fn rows_of(field: &Field) -> Vec<(&str, &str)> {
+fn rows_of(field: &Field) -> Vec<(&str, &Value)> {
     let Kind::Custom { data, .. } = &field.kind else { return Vec::new() };
     let list = data.get("rows").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    list.iter().filter_map(|r| Some((r.get("id")?.as_str()?, r.get("text")?.as_str()?))).collect()
+    list.iter().filter_map(|r| Some((r.get("id")?.as_str()?, r))).collect()
 }
 
 /// The ids to take, each one of the list's, in the list's order.
@@ -246,7 +281,7 @@ fn row(ui: &mut Ui, fields: &mut DialogFields, _: &mut CustomContext, field: &Fi
     let mut picked = Selection::new(before.clone(), lead, lead);
     let positions: Vec<usize> = (0..rows.len()).collect();
     let t = Tongue::of(ui);
-    let text = |at: &usize| rows.get(*at).map(|(_, text)| t.message(text).into_owned()).unwrap_or_default();
+    let text = |at: &usize| rows.get(*at).map(|(_, row)| drawn(&t, row)).unwrap_or_default();
     let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(text(at)));
     let out = List::<usize>::new(Label::from(field.shown_label(&t).into_owned()))
         .max_rows(LIST_ROWS)
@@ -321,7 +356,7 @@ mod tests {
     #[test]
     fn a_difference_reads_as_a_line() {
         let words = MergeWords::english();
-        let line = |change| describe(&change, &words);
+        let line = |change| describe(&change, &words).line();
         assert_eq!(
             line(json!({"part": "glyphs", "kind": "changed", "glyph": "A", "master": "Bold", "field": "width", "a": 500, "b": 520})),
             "A, Bold: width changed (500 → 520)"

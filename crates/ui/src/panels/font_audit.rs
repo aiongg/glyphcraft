@@ -239,10 +239,9 @@ fn header(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &mu
         }
         match model.progress {
             Some(p) => {
+                let t = Tongue::of(ui);
                 let fraction = if p.total == 0 { 0.0 } else { (p.done as f32 / p.total as f32).clamp(0.0, 1.0) };
-                Progress::new(fraction)
-                    .label(words.done_of.fill(&[("done", p.done.to_string().as_str()), ("total", p.total.to_string().as_str())]))
-                    .show(ui);
+                Progress::new(fraction).label(words.done_of.fill(&[("done", &count(&t, p.done)), ("total", &count(&t, p.total))])).show(ui);
                 if Button::new(words.cancel.clone()).tooltip(words.cancel_tip.clone()).show(ui).clicked() {
                     sent.push(shell("audit.panel.cancel", json!({})));
                 }
@@ -300,26 +299,31 @@ fn export_row(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent:
     });
 }
 
+/// `n` as the region writes it.
+fn count(t: &Tongue, n: u64) -> String {
+    t.count(usize::try_from(n).unwrap_or(usize::MAX))
+}
+
 fn summary(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel) {
     let t = Tongue::of(ui);
     let c = model.counts;
     let mut parts = vec![
-        words.fail_count.fill(&[("n", c.fail.to_string().as_str())]),
-        words.warn_count.fill(&[("n", c.warn.to_string().as_str())]),
-        words.info_count.fill(&[("n", c.info.to_string().as_str())]),
-        words.passed_count.fill(&[("n", c.passed.to_string().as_str())]),
-        words.skipped_count.fill(&[("n", c.skipped.to_string().as_str())]),
+        words.fail_count.fill(&[("n", &count(&t, c.fail))]),
+        words.warn_count.fill(&[("n", &count(&t, c.warn))]),
+        words.info_count.fill(&[("n", &count(&t, c.info))]),
+        words.passed_count.fill(&[("n", &count(&t, c.passed))]),
+        words.skipped_count.fill(&[("n", &count(&t, c.skipped))]),
     ];
     if c.ignored > 0 {
-        parts.push(words.ignored_count.fill(&[("n", c.ignored.to_string().as_str())]));
+        parts.push(words.ignored_count.fill(&[("n", &count(&t, c.ignored))]));
     }
     if c.errors > 0 {
-        parts.push(words.error_count.fill(&[("n", c.errors.to_string().as_str())]));
+        parts.push(words.error_count.fill(&[("n", &count(&t, c.errors))]));
     }
     Text::new(parts.join(" · ")).show(ui);
     if model.partial {
         let text = match model.partial_steps {
-            Some(s) => words.partial_after.fill(&[("done", s.done.to_string().as_str()), ("total", s.total.to_string().as_str())]),
+            Some(s) => words.partial_after.fill(&[("done", &count(&t, s.done)), ("total", &count(&t, s.total))]),
             None => words.partial.as_str().to_string(),
         };
         Text::new(text).show(ui);
@@ -601,7 +605,7 @@ fn details(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel) {
     };
     Text::new(fix).shade(Shade::Muted).show(ui);
     if d.previewed {
-        Text::new(words.fix_preview.fill(&[("n", d.preview_count.to_string().as_str())])).show(ui);
+        Text::new(words.fix_preview.fill(&[("n", &t.count(d.preview_count))])).show(ui);
         if d.planned.is_empty() {
             Text::new(words.nothing_changes.clone()).shade(Shade::Muted).show(ui);
         }

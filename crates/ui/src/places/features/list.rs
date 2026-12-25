@@ -209,7 +209,7 @@ impl FeaturesPlace {
                 for (tag, name) in &ready {
                     let name = t.name(name);
                     let forms = self.suggested.of(tag);
-                    let count = forms.map(|forms| forms.count.to_string()).unwrap_or_default();
+                    let count = forms.map(|forms| t.count(forms.count)).unwrap_or_default();
                     let paint = |ui: &Ui, rect: Rect| {
                         if let Some(forms) = forms {
                             picture::small(ui, right_of(rect), (&cx.view, cx.ink), &forms.few, GLYPHS, look.between);
@@ -316,7 +316,7 @@ impl FeaturesPlace {
         let look = Look::of(ui);
         let feature = key.kind == EntryKind::Feature;
         let title = name_of(cx, key.kind, row, key.index, words);
-        let count = if key.kind == EntryKind::Class { self.counts.of(&row.name, cx).map(|n| n.to_string()) } else { None };
+        let count = if key.kind == EntryKind::Class { self.counts.of(&row.name, cx).map(|n| cx.app.tongue.count(n)) } else { None };
         let quiet = match &count {
             Some(count) => count.as_str(),
             None if feature && title != row.name => row.name.as_str(),

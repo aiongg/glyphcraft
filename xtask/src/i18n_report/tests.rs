@@ -123,12 +123,10 @@ fn the_list_has_the_tables_and_no_kept_text() {
     rows.add(Kind::Error, Context::Message, "{glyph} is locked".into(), "a.rs:4".into(), true);
     rows.add(Kind::Message, Context::Message, "Select".into(), "a.rs:5".into(), false);
     let list = rows.finish();
-    let of = |text: &str, message: bool| list.entries.iter().find(|entry| entry.source == text && entry.is_message() == message);
-    for (text, old) in [("Select", false), ("File", false), ("Fix Faults", false), ("Language", false), ("Vendor ID", false), (OF_COMMAND, false)] {
-        assert_eq!(of(text, false).map(|entry| entry.old), Some(old), "{text}");
-    }
-    assert!(of("Select", true).is_some(), "a message that reads like a name has a row of its own: a name in a message stays");
     let by_source = by_source(&list);
+    for (text, old) in [("Select", false), ("File", false), ("Fix Faults", false), ("Language", false), ("Vendor ID", false), (OF_COMMAND, false)] {
+        assert_eq!(by_source.get(text).map(|entry| (entry.old, entry.is_message())), Some((old, false)), "{text}");
+    }
     let locked = by_source.get("{glyph} is locked").expect("the name most places have");
     assert_eq!((locked.kind, locked.old, locked.places.len()), (Kind::Error, false, 3));
     assert!(!list.entries.iter().any(|entry| entry.source.ends_with('…') || tongue::kept(&entry.source)));

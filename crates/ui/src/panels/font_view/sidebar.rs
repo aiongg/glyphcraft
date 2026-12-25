@@ -201,9 +201,9 @@ fn entries(ui: &mut Ui, model: &SidebarModel, words: &SidebarWords, sent: &mut V
             } else if row.complete() {
                 item.trailing_icon(icons::id("check"), words.complete.clone())
             } else if let (Some(p), Some(e)) = (row.present, row.expected) {
-                item.trailing(format!("{p}/{e}"))
+                item.trailing(format!("{}/{}", t.count(p), t.count(e)))
             } else {
-                item.trailing(row.count.to_string())
+                item.trailing(t.count(row.count))
             }
         });
     if picked.items != before {

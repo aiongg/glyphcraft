@@ -13,8 +13,11 @@ placeholders, plural forms and folder names. One context more is in use, which c
 
 Rules:
 
-- A text may have two rows: a plain one where it is a name in the window, and an `@msg` one where the engine says it. In a
-  message the plain row does not count, since `Bold` may be a style of the font there.
+- One row serves a text that is a name in the window and a message of the engine: the plain one. Inside a longer message it
+  counts only where the app knows that the word is its own, since `Bold` may be a style of the font there.
+- `@id` is for a command that needs another word than the rest: the id of the command stands in place of the English. A
+  control of the window takes no such row, or it would lose what is typed in it when the language changes. The one other
+  row of this kind is `language.name`.
 - `{command}: {why}` and `“{name}”` are plain rows, though they have placeholders. As `@msg` the first would catch every
   message with a colon.
 - A build with a checkout of craft-i18n also has its `common.tsv`, with texts that several apps show, such as Save. A

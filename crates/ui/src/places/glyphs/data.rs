@@ -1,6 +1,7 @@
 //! What Glyphs knows of the font beside its letters: how many carry which mark, what the followed languages and the
 //! ready-made sets lack, and the person's own sets. Each is worked out when the font changes, never in a pass that changes nothing.
 
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;

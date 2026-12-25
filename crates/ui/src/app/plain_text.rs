@@ -5,16 +5,35 @@
 //! [`message`] in English, as the control channel has them. All of them take a message apart in the same order.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use glyphcraft_engine::interp::labels::layer_title;
 use glyphcraft_model::Font;
 
+use super::names;
 use super::tongue::Tongue;
 
 /// The name of the command `id`.
-fn label_of(id: &str) -> Option<&'static str> {
+pub(super) fn label_of(id: &str) -> Option<&'static str> {
     let label = glyphcraft_engine::find_command(id).map(|spec| spec.label).or_else(|| crate::shell::commands::find(id).map(|(_, c)| c.label));
     label.map(|label| label.trim_end_matches('…'))
+}
+
+/// The labels of all commands and the titles of the dialogs, as the engine writes them and as the window does, without a
+/// final "…".
+static OURS: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    let engine = glyphcraft_engine::command_specs().iter().map(|c| (c.id, c.label));
+    let window = crate::shell::commands::MODULES.iter().flat_map(|module| module.commands).map(|c| (c.id, c.label));
+    let labels = engine.chain(window).flat_map(|(id, label)| [label.to_owned(), names::label(id, label).into_owned()]);
+    let titles = crate::dialogs::titles().into_iter().flat_map(|title| [title.to_owned(), names::step(title).into_owned()]);
+    labels.chain(titles).map(|name| name.trim_end_matches('…').to_owned()).collect()
+});
+
+/// Whether `text` is the label of a command or the title of a dialog. A word of the app that is neither, such as Bold, may
+/// be the name of something in a font.
+pub fn is_ours(text: &str) -> bool {
+    OURS.contains(text.trim_end_matches('…'))
 }
 
 /// The label of the command whose id `text` starts with, and the rest of `text`. No label when it starts with none, and
@@ -268,6 +287,8 @@ fn body(t: &Tongue, text: &str, font: Option<&Font>) -> String {
 /// `text` for the line of the window that says what happened: the command as the window calls it (`called`), then what
 /// it says, in the language of `t`. The names of `font` stand for its ids.
 pub fn said(t: &Tongue, text: &str, font: Option<&Font>, called: fn(&str) -> Cow<'_, str>) -> String {
+    // What a batch calls itself is no command's label. The app puts it in front of what the batch says.
+    let batch = text.split_once(": ").filter(|(_, rest)| rest.starts_with(BATCH)).map(|(name, _)| name);
     let text = for_a_person(text);
     let (label, rest) = split(&text);
     let (command, why) = match label {
@@ -281,9 +302,14 @@ pub fn said(t: &Tongue, text: &str, font: Option<&Font>, called: fn(&str) -> Cow
     if names_no_command(why) {
         return body(t, why, font);
     }
-    if label.is_none() && !t.is_english() && (t.name(command) == command || is_of_the_font(command, font)) {
-        // No command: a sentence with a colon in it, or what a style of the font has to say.
-        return body(t, rest, font);
+    if label.is_none() && !t.is_english() {
+        if (batch != Some(command) && !is_ours(command)) || is_of_the_font(command, font) {
+            // No command: a sentence with a colon in it, or what a style of the font has to say.
+            return body(t, rest, font);
+        }
+        if let Some(whole) = t.of_command_whole(command, &held_names(rest, font)) {
+            return in_quotes(t, &whole);
+        }
     }
     let command = called(command);
     let command = t.name(&command);

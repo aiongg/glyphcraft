@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 
 use super::reading::free_forms;
 use super::values;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::properties::p28_groups::Pick;
 use crate::places::shared::doc::Doc;
@@ -364,11 +365,11 @@ impl Gone {
         (!pairs.is_empty()).then(|| Gone { groups: groups.into_iter().collect(), pairs: pairs.len() })
     }
 
-    pub fn told(&self, words: &GoneWords) -> String {
-        let pairs = self.pairs.to_string();
+    pub fn told(&self, words: &GoneWords, t: &Tongue) -> String {
+        let pairs = t.count(self.pairs);
         match self.groups.as_slice() {
             [group] => super::fill(&words.one.text(self.pairs as u64, &pairs), "group", group),
-            groups => words.groups.fill(&[("groups", &groups.len().to_string()), ("count", &pairs)]),
+            groups => words.groups.fill(&[("groups", &t.count(groups.len())), ("count", &pairs)]),
         }
     }
 }

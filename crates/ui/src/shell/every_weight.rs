@@ -28,7 +28,7 @@ use glyphcraft_engine::model::{Font, LayerSide};
 use glyphcraft_engine::selection_targets::takes_param;
 use serde_json::{Map, Value, json};
 
-use crate::app::notices::{Told, because};
+use crate::app::notices::{Told, because, plain};
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg, Preview};
 
@@ -196,7 +196,7 @@ pub struct Everywhere {
 impl Everywhere {
     /// Which weights did not take the change, as a line for the status.
     pub fn notice(&self) -> Option<String> {
-        self.written(&Tongue::default())
+        self.written(&Tongue::default()).map(plain)
     }
 
     /// [`Self::notice`] in English and in the language of `t`.
