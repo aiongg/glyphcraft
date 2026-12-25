@@ -10,7 +10,7 @@
 //!   in a slanted master, and [`MAX_OVERHANG`] does not count.
 //! - Above, it gets none where a mark is drawn higher than its letters, and below none where one is drawn lower, in any
 //!   master and by more than [`MAX_OVERHANG`]: é does not end where e does, ş not where s does. Most fonts state no height
-//!   for a glyph as they do a width, so what the letters draw is the edge.
+//!   for a glyph as they do a width, so what the letters draw is the edge, also in a layer that states one.
 //! - A master in which the letters or the mark have nothing drawn says nothing. So a letter whose base or mark is empty in
 //!   every master gets all groups of its base, and keeps them when the drawing comes later.
 //! - A side on which the base has no group gets none.
