@@ -36,6 +36,10 @@ fn command_replies_become_notices_and_selections() {
     assert_eq!(out["notice"]["args"]["warnings"], 2);
     assert_eq!(out["notice"]["text"], "Compile: 2 warnings");
 
+    let reply = json!({"counts": {"features": 2}, "features": ["smcp", "liga"], "replaced": ["liga"], "sharedTags": [], "tagsLeftOut": []});
+    let out = describe(&mut s, "file.importFeatures", json!({}), reply);
+    assert_eq!(out["notice"]["text"], "Import Features: added smcp; replaced liga");
+
     assert_eq!(describe(&mut s, "glyph.newGlyph", json!({}), json!("not an object")), json!({}));
     assert!(s.execute("commands.describeResult", &json!({"command": "glyph.newGlyph"})).is_err(), "a missing reply is refused");
 }

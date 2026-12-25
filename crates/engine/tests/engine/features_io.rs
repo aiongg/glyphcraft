@@ -237,6 +237,77 @@ fn a_language_system_the_font_has_is_not_brought_in_again() {
     assert_eq!(r["languageSystemsLeftOut"], json!(["DFLT dflt", "latn dflt", "latn dflt"]));
 }
 
+/// A feature the font has with other code comes in beside it, in its place, or not at all, and the reply says which.
+#[test]
+fn a_feature_the_font_has_is_asked_about_replaced_or_left_out() {
+    let font = || {
+        let mut f = Font::new("Features Test");
+        let fx = Arc::make_mut(&mut f.features);
+        fx.prefixes.push(snippet("Forms", "feature calt useExtension {\n  sub a by b;\n} calt;"));
+        fx.features = vec![
+            snippet("liga", "sub f i by fi;"),
+            snippet("case", "sub a by b;"),
+            snippet("liga", "sub f l by fl;"),
+            snippet("ss01", "sub c by d;"),
+        ];
+        f
+    };
+    let text = "feature smcp { sub a by c; } smcp;\nfeature liga { sub f f by ff; } liga;\nfeature calt { sub b by a; } calt;\nfeature ss01 {\n  sub c\n    by d;\n} ss01;\n";
+    let import = |how: &str| {
+        let mut s = session(font());
+        let reply = run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": how}));
+        let code: Vec<(String, String)> = features(&s).features.iter().map(|f| (f.name.clone(), f.code.trim().to_string())).collect();
+        (reply, code.into_iter().map(|(tag, code)| format!("{tag}: {code}")).collect::<Vec<_>>())
+    };
+    let own = ["liga: sub f i by fi;", "case: sub a by b;", "liga: sub f l by fl;", "ss01: sub c by d;"];
+    let same = json!([{"tag": "liga", "entry": true, "sharedCode": false}, {"tag": "calt", "entry": false, "sharedCode": true}]);
+
+    let (asked, code) = import("ask");
+    assert_eq!((&asked["sameTags"], asked.get("counts"), code), (&same, None, own.map(String::from).to_vec()), "nothing is imported yet");
+
+    let (reply, code) = import("replace");
+    assert_eq!(code, ["liga: sub f f by ff;", "case: sub a by b;", "ss01: sub c by d;", "smcp: sub a by c;", "calt: sub b by a;"]);
+    assert_eq!((&reply["replaced"], &reply["sharedTags"]), (&json!(["liga"]), &json!(["calt"])), "a block in shared code stays");
+    assert_eq!(reply["alreadyThere"]["features"], json!(["ss01"]), "the same code laid out in another way");
+
+    let (reply, code) = import("leaveOut");
+    assert_eq!(code, [&own[..], &["smcp: sub a by c;"]].concat());
+    assert_eq!(reply["tagsLeftOut"], json!(["liga", "calt"]));
+
+    let (reply, code) = import("add");
+    assert_eq!(code, [&own[..], &["smcp: sub a by c;", "liga: sub f f by ff;", "calt: sub b by a;"]].concat());
+    assert_eq!((&reply["sharedTags"], &reply["replaced"]), (&json!(["liga", "calt"]), &json!([])));
+
+    let e = refused(&mut session(font()), "file.importFeatures", json!({"text": text, "onSameTag": "merge"}));
+    assert!(e.contains("add, ask, replace or leaveOut"), "{e}");
+}
+
+/// What a font exported adds nothing to it, though the export runs its shared code together.
+#[test]
+fn what_the_font_has_word_for_word_is_not_brought_in_again() {
+    let mut f = Font::new("Features Test");
+    {
+        let fx = Arc::make_mut(&mut f.features);
+        fx.prefixes = vec![snippet("Languagesystems", "languagesystem DFLT dflt;"), snippet("Lookups", "lookup L {\n  sub a by b;\n} L;")];
+        fx.classes = vec![snippet("Upper", "A B"), snippet("Letters", "@Upper a b")];
+        fx.features = vec![snippet("liga", "sub f i by fi;"), snippet("smcp", "sub a by @Letters;")];
+    }
+    let mut s = session(f);
+    let before = s.doc().unwrap().font.clone();
+    let text = run(&mut s, "file.exportFeatures", json!({}))["text"].as_str().unwrap().to_string();
+    let r = run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": "ask"}));
+    assert_eq!(r["counts"], json!({"prefixes": 0, "classes": 0, "features": 0}));
+    assert_eq!(r["alreadyThere"], json!({"prefixes": ["Prefix"], "classes": ["Upper", "Letters"], "features": ["liga", "smcp"]}));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "no change and no undo step");
+
+    // With other glyphs in one class, whatever is built on it is other code too.
+    let r = run(&mut s, "file.importFeatures", json!({"text": text.replace("A B", "A C"), "onSameTag": "replace"}));
+    assert_eq!((&r["classes"], &r["replaced"]), (&json!(["Upper2", "Letters2"]), &json!(["smcp"])));
+    let fx = features(&s);
+    assert_eq!(fx.classes[3].code.trim(), "@Upper2 a b");
+    assert_eq!((names(&fx.features), fx.features[1].code.trim()), (vec!["liga", "smcp"], "sub a by @Letters2;"));
+}
+
 #[test]
 fn import_features_refuses_hostile_files_with_messages() {
     let mut s = session(Font::new("Features Test"));

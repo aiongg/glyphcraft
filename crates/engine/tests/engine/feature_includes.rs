@@ -67,6 +67,40 @@ fn the_rules_of_a_file_are_those_of_its_changed_text() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The exported file holds the code of included files, with what was changed in them here, or says that it needs them.
+#[test]
+fn an_exported_feature_file_stands_on_its_own_or_names_what_it_needs() {
+    let (mut s, dir) = including("includes-export", "rules.fea");
+    run(&mut s, "font.features.setIncluded", json!({"include": "rules.fea", "code": "sub b by a;\n"}));
+    let whole = run(&mut s, "file.exportFeatures", json!({}));
+    let text = whole["text"].as_str().unwrap();
+    assert!(text.contains("sub b by a;") && !text.contains("include"), "{text}");
+    assert_eq!((&whole["includes"], &whole["dependsOn"], &whole["warnings"]), (&json!(["rules.fea"]), &json!([]), &json!([])));
+
+    let kept = run(&mut s, "file.exportFeatures", json!({"includes": "keep"}));
+    assert!(kept["text"].as_str().unwrap().contains("include(rules.fea);"), "{kept}");
+    assert_eq!(kept["dependsOn"], json!(["rules.fea"]));
+    assert!(kept["warnings"][0].as_str().unwrap().contains("rules.fea"), "{kept}");
+
+    run(&mut s, "edit.undo", json!({}));
+    std::fs::remove_file(dir.join("rules.fea")).unwrap();
+    let e = refused(&mut s, "file.exportFeatures", json!({"path": dir.join("out.fea")}));
+    assert!(e.contains("rules.fea") && !dir.join("out.fea").exists(), "{e}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A block in an included file is not the font's to replace: the reply names the file, and both apply.
+#[test]
+fn a_feature_in_an_included_file_is_not_replaced_by_an_import() {
+    let (mut s, dir) = including("includes-import", "rules.fea");
+    std::fs::write(dir.join("case.fea"), "feature case {\n  sub a by b;\n} case;\n").unwrap();
+    run(&mut s, "font.features.addPrefix", json!({"name": "Files", "code": "include(case.fea);"}));
+    let r = run(&mut s, "file.importFeatures", json!({"text": "feature case { sub b by a; } case;", "onSameTag": "replace"}));
+    assert_eq!(r["sameTags"], json!([{"tag": "case", "entry": false, "sharedCode": true, "file": "case.fea"}]));
+    assert_eq!((&r["replaced"], &r["sharedTags"]), (&json!([]), &json!(["case"])));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The compiler goes on to the next file of that name too.
 #[cfg(unix)]
 #[test]
