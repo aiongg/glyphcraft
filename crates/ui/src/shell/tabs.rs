@@ -114,12 +114,23 @@ pub struct EditTabs {
     document: Option<u64>,
     /// The tab sets of the other open documents, by document id.
     others: BTreeMap<u64, DocumentTabs>,
+    /// The glyph renames seen, for Undo and Redo.
+    renamed: upkeep::Renamed,
 }
 
 impl Default for EditTabs {
     /// A window opens on Font View with no Edit View tab.
     fn default() -> Self {
-        EditTabs { tabs: Vec::new(), active: None, live: None, closed: Vec::new(), next_id: 1, document: None, others: BTreeMap::new() }
+        EditTabs {
+            tabs: Vec::new(),
+            active: None,
+            live: None,
+            closed: Vec::new(),
+            next_id: 1,
+            document: None,
+            others: BTreeMap::new(),
+            renamed: upkeep::Renamed::default(),
+        }
     }
 }
 
