@@ -16,3 +16,4 @@ would change it. Add a page when you make such a choice; never rewrite an old on
 | [0009](0009-framework-gaps-staged-here.md) | Framework pieces craft lacks are built in `crates/craft-ext`, in craft-libs' layout and free of GlyphCraft code, so they can move there later | accepted 2026-11-20 |
 | [0010](0010-hosting-the-engine.md) | A second UI calls the engine in-process; shared edit state and dialogs live in the engine | accepted 2026-12-22 |
 | [0011](0011-interface-languages.md) | Interface languages: English in the app and on every wire, translated where it is drawn, from catalogs in the format of craft-i18n | accepted 2026-12-24 |
+| [0012](0012-ids-of-shapes-and-nodes.md) | Shapes, nodes, guides, notes and hints have ids while a document is open; files, commands and selections keep numbers | accepted 2026-12-25 |

@@ -240,6 +240,8 @@ fn select_instructions(s: &mut Session, v: &Value) -> Result<Value> {
             (edited.glyph, layer_given.or(edited.layer).or(Some(edited.master)))
         }
     };
+    // An earlier step of a batch may have changed the list.
+    s.follow_instructions();
     let doc = s.active().ok_or_else(|| p.bad("no document open"))?;
     let font = doc.font.clone();
     let layer = layer.unwrap_or_else(|| main_master(&font));
