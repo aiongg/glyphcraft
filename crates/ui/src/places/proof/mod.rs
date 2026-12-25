@@ -594,6 +594,10 @@ impl Proof {
 }
 
 impl Place for Proof {
+    fn another_font(&mut self) {
+        self.mark = None;
+    }
+
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {
         Parts { right: true, ..Parts::NONE }
     }

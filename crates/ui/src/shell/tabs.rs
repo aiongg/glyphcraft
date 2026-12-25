@@ -481,6 +481,13 @@ pub(crate) fn master_of(app: &GlyphCraftApp, font: &Font) -> Option<String> {
 
 /// Takes the edit-view fields out of the view state, leaving fresh ones.
 fn take_live(app: &mut GlyphCraftApp) -> TabState {
+    // Parking ends the gesture of a tool, and nothing else would end the change it has open. The drags of an image and of
+    // a color's knob open theirs the same way.
+    if app.tools.changes() && app.session.interaction().is_some() {
+        let _ = app.session.cancel();
+    }
+    app.images.let_go();
+    app.knobs = Default::default();
     let selection = app.tools.park(&app.session, app.view.tabs.live());
     let view = &mut app.view;
     view.layers.item = None;

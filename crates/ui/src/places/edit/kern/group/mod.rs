@@ -252,6 +252,18 @@ impl Default for Page {
 }
 
 impl Page {
+    /// Another font is in front, which may have the same groups and glyphs: what is chosen, asked or dragged was of the one
+    /// before.
+    pub(super) fn another_font(&mut self) {
+        self.choose(None);
+        // The group of the held glyph shows first.
+        self.begun = false;
+        (self.wanted, self.dragged, self.dialog) = (None, None, None);
+        (self.naming, self.growing) = (false, false);
+        (self.adding, self.beginning) = (Default::default(), Default::default());
+        self.pairs = pairs::State::default();
+    }
+
     /// The name of the group that shows; `None` for the glyphs without one.
     pub(super) fn shown(&self) -> Option<&str> {
         self.chosen.last().map(String::as_str)
