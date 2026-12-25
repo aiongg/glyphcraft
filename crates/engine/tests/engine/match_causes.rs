@@ -26,6 +26,8 @@ fn session(drawings: Vec<Vec<Shape>>) -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
         font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        // The glyphs of a new font have layers of its first master, which goes.
+        font.glyphs.retain(|_| false);
         let masters = Arc::make_mut(&mut font.masters);
         masters.clear();
         for i in 0..drawings.len() {
@@ -249,5 +251,21 @@ fn a_master_that_crosses_itself_or_has_a_handle_that_points_back_is_named() {
             assert_eq!((&found[0]["cause"], &found[0]["layer"], &found[0]["how"]), (&json!("broken"), &layer, &json!(how)), "{found:?}");
             assert_eq!((&found[0]["stops"], found[0].get("repair")), (&json!(false), None), "{found:?}");
         }
+    }
+}
+
+/// A bow without a node at its top has handles above both of its ends. That is a way to draw it, in whichever master.
+#[test]
+fn a_bow_that_rises_over_its_ends_in_one_master_is_no_fault() {
+    use NodeKind::{Curve, Line, OffCurve};
+    let bow = |points: [(f64, f64); 8]| {
+        let kinds = [Line, OffCurve, OffCurve, Curve, OffCurve, OffCurve, Curve, Line];
+        let nodes = points.iter().zip(kinds).map(|(&(x, y), kind)| Node::new(x, y, kind)).collect();
+        vec![Shape::Path(Path::new(true, nodes))]
+    };
+    let level = [(0.0, 100.0), (0.0, 220.0), (130.0, 300.0), (200.0, 300.0), (250.0, 300.0), (400.0, 220.0), (400.0, 100.0), (200.0, 0.0)];
+    let risen = [(100.0, 100.0), (110.0, 200.0), (162.0, 268.0), (200.0, 300.0), (253.0, 345.0), (340.0, 380.0), (420.0, 250.0), (200.0, 0.0)];
+    for drawings in [vec![level, risen], vec![risen, level], vec![level, risen, level]] {
+        assert_eq!(causes(&mut session(drawings.iter().copied().map(bow).collect())), Vec::<Value>::new(), "{drawings:?}");
     }
 }
