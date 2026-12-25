@@ -7,11 +7,11 @@ use egui::{Rect, Ui, pos2, vec2};
 use super::eye::ZOOM;
 use super::hand::ZoomBarWords;
 use super::{Edit, EditWords};
-use crate::places::PlaceCx;
 use crate::places::kit::panel::{IconButton, Number};
 use crate::places::kit::{Icon, Way};
 use crate::places::shared::turned;
 use crate::places::tokens::{part, size};
+use crate::places::{Place as _, PlaceCx};
 
 const COMMON: [f64; 6] = [25.0, 50.0, 100.0, 200.0, 400.0, 800.0];
 /// The width of the field.
@@ -19,7 +19,7 @@ const WIDE: f32 = 84.0;
 
 impl Edit {
     /// The field and the buttons. At 100 % a line has the size its label says.
-    pub(super) fn zoom_field(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>) {
+    pub(super) fn zoom_field(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<EditWords>();
         let names = Env::of(ui).words::<ZoomBarWords>();
         let rows = [names.fit_glyph.as_str(), names.fit_line.as_str(), names.fit_all.as_str()];
@@ -40,6 +40,18 @@ impl Edit {
             let button = Rect::from_min_size(pos2(left, field.top()), vec2(high, high));
             if IconButton::new(sign, name).key(key).off(view.is_none()).show(ui, way.rect(button)).clicked() {
                 fit = Some(nth);
+            }
+            left = button.right();
+        }
+        left += part::M;
+        let alone = self.canvas.is_alone();
+        for (sign, name, one) in [(Icon::ViewLines, &words.lines, false), (Icon::ViewOne, &words.one_glyph, true)] {
+            let button = Rect::from_min_size(pos2(left, field.top()), vec2(high, high));
+            if IconButton::new(sign, name.as_str()).on(alone == one).show(ui, way.rect(button)).clicked() && alone != one {
+                // Of an empty line there is none to show.
+                let _ = self.show_one_glyph(one, cx);
+                ui.ctx().request_repaint();
+                return;
             }
             left = button.right();
         }

@@ -193,7 +193,9 @@ fn edit_base_glyph(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if font.glyph(&base).is_none() {
         return Err(format!("no glyph is named `{}`", quoted(&base)));
     }
-    edit(app, base);
+    if !crate::places::commands::bring_behind(app, &base) {
+        edit(app, base);
+    }
     Ok(())
 }
 

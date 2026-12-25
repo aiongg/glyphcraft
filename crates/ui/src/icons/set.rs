@@ -221,6 +221,7 @@ icon_set![
     "view-grid",
     "view-lines",
     "view-list",
+    "view-one",
     "view-table",
     "warning",
     "weights",

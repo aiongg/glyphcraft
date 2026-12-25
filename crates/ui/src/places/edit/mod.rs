@@ -49,6 +49,7 @@ pub mod outline;
 mod pane;
 pub mod panels;
 pub mod preview;
+mod row;
 pub mod shows;
 pub mod space;
 pub mod texts;
@@ -141,6 +142,11 @@ craft::ui::words! {
         kern: "glyphcraftEdit.kern" = "Kerning";
         hand: "glyphcraftEdit.hand" = "Hand";
         zoom: "glyphcraftEdit.zoom" = "Zoom";
+        /// The two views of the canvas: the lines of text, or one glyph of them.
+        lines: "glyphcraftEdit.lines" = "Lines";
+        one_glyph: "glyphcraftEdit.oneGlyph" = "One Glyph";
+        previous_in_line: "glyphcraftEdit.previousInLine" = "Previous Glyph in Line";
+        next_in_line: "glyphcraftEdit.nextInLine" = "Next Glyph in Line";
         /// Gives the held letter a drawing at a weight that lies between two drawings.
         draw_here: template "glyphcraftEdit.drawHere" = "Draw {weight} here";
         this_text: "glyphcraftEdit.thisText" = "This text";
@@ -1484,6 +1490,20 @@ impl Canvas {
         !still
     }
 
+    /// The paper is `paper` from now on, and what it shows stays where it is on the screen.
+    fn stays_put(&mut self, paper: Rect) {
+        let by = paper.min - self.eye.paper.min;
+        if !self.eye.paper.is_positive() || !by.is_finite() {
+            return;
+        }
+        let moved = |eye: Eye| Eye { at: eye.at + craft::behavior::kurbo::Vec2::new(f64::from(by.x), f64::from(by.y)) / eye.zoom, ..eye };
+        if self.is_apart() {
+            let lines = moved(self.lines_eye());
+            self.keep_lines_eye(lines);
+        }
+        self.eye = moved(self.eye);
+    }
+
     /// Begins to fit the texts anew when the paper has another width or the window another size than they were fitted to.
     /// The first thing the person does to the view, or to words nobody asked for, ends that. While an offered
     /// text shows, the view is that of this one, and the others wait.
@@ -2228,6 +2248,8 @@ pub struct Edit {
     pressed: Option<(Pos2, Option<Hit>)>,
     /// Empty between two passes.
     waits: Vec<Waits>,
+    /// The panels were hidden in the last pass.
+    bare: bool,
     /// A key of this pass changed the tool. What the keys after it write comes with them ([`Press::text`]), as
     /// [`Edit::write`] is over by then. On a slow computer several keys come in one pass.
     late: bool,
@@ -2258,6 +2280,7 @@ impl Default for Edit {
             left: Vec::new(),
             pressed: None,
             waits: Vec::new(),
+            bare: false,
             late: false,
             checks: checks::Checks::default(),
             lacks: lacks::Lacks::default(),
@@ -2869,6 +2892,10 @@ impl Place for Edit {
             kern.group_dialogs(ui, cx);
         }
         self.panels.compare.tend(ui, cx);
+        let bare = cx.old_window().view.lent.bare;
+        if std::mem::replace(&mut self.bare, bare) != bare {
+            self.canvas.stays_put(ui.max_rect());
+        }
         self.canvas.eye.paper = ui.max_rect();
         self.canvas.edge = if cx.old_window().view.display.rulers { rulers::band() } else { 0.0 };
         self.canvas.paper = Some(paper.id);
@@ -3052,6 +3079,37 @@ impl Place for Edit {
 
     fn held_tool(&self) -> &'static str {
         self.button
+    }
+
+    fn one_glyph(&self) -> Option<bool> {
+        (!self.covers()).then(|| self.canvas.is_alone())
+    }
+
+    fn show_one_glyph(&mut self, on: bool, cx: &mut PlaceCx<'_>) -> Result<(), &'static str> {
+        self.begin(cx);
+        if !on {
+            self.canvas.among_lines();
+            return Ok(());
+        }
+        if self.needs_lines() {
+            self.choose("select", cx);
+        }
+        if self.canvas.go_alone(cx) { Ok(()) } else { Err("the line in use has no glyph") }
+    }
+
+    fn has_in_line(&self, next: bool) -> bool {
+        self.canvas.held().is_some_and(|(line, _)| self.canvas.beside_held(next != line.to_left).is_some())
+    }
+
+    fn step_in_line(&mut self, next: bool, cx: &mut PlaceCx<'_>) -> bool {
+        self.begin(cx);
+        let to_left = self.canvas.held().is_some_and(|(line, _)| line.to_left);
+        self.canvas.step_in_line(next != to_left, cx)
+    }
+
+    fn bring_behind(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) -> bool {
+        self.begin(cx);
+        self.canvas.bring_behind(name, cx)
     }
 
     fn line(&self, doc: &Rc<Doc>) -> Option<InUse> {

@@ -16,6 +16,11 @@ use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// The row as the window's title bar, with room for the system's buttons.
 pub fn title_bar(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
+    if places.strips() {
+        // The system's buttons, and the room to drag the window by.
+        let _ = TitleBar::new().edge_pad(Pad::None).show_fitted(ui, |_, _| {}, |_, _| {});
+        return;
+    }
     // Lent to both ends of the bar, which run one after the other.
     let state = std::cell::RefCell::new((places, app));
     let _ = TitleBar::new().edge_pad(Pad::None).show_fitted(
@@ -161,7 +166,8 @@ fn trailing(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         if kit::icon_button(ui, Icon::Redo, words.redo.as_str(), "Ctrl Shift Z", None, can_redo || places.redoes()).clicked() {
             fire(places, app, CommandRef::new("edit.redo"));
         }
-        if kit::icon_button(ui, Icon::Panes, words.panes.as_str(), "\\", None, true).clicked() {
+        // The row at the bottom has it where there is one.
+        if super::foot_of(places).is_none() && kit::icon_button(ui, Icon::Panes, words.panes.as_str(), "F", None, true).clicked() {
             places.show_panes(None);
         }
         search_button(ui, places, app, &words, wide);

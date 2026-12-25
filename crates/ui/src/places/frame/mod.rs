@@ -78,7 +78,7 @@ use super::shared::pan::{Move, Off};
 use super::shared::rows::Rows;
 use super::shared::stand::Stand;
 use super::shared::store::{Store, View};
-use super::tokens::{Look, gap, size};
+use super::tokens::{Look, gap, part, size};
 use super::{Ask, Parts, Place, PlaceCx, PlaceDef, Press, Reads, def};
 use super::{info, moved, used};
 use crate::app::about::About;
@@ -95,6 +95,8 @@ craft::ui::words! {
         redo: "glyphcraftFrame.redo" = "Redo";
         nothing_to_delete: "glyphcraftFrame.nothingToDelete" = "Nothing is selected to delete in the panel you used last";
         panes: "glyphcraftFrame.panes" = "Show or Hide Panels";
+        hide_panels: "glyphcraftFrame.hidePanels" = "Hide Panels";
+        show_panels: "glyphcraftFrame.showPanels" = "Show Panels";
         search: "glyphcraftFrame.search" = "Search";
         weights: "glyphcraftFrame.weights" = "Masters";
         /// The weights of a font that has no axes.
@@ -575,6 +577,18 @@ impl Places {
     /// The slot the keys go to.
     pub fn active(&self) -> &Slot {
         self.second.as_ref().filter(|_| self.on_second).unwrap_or(&self.first)
+    }
+
+    /// Whether the place that has the keys shows one glyph of a line alone; `None` where it shows no lines.
+    pub fn one_glyph(&self) -> Option<bool> {
+        let slot = self.active();
+        slot.made.get(slot.place)?.one_glyph()
+    }
+
+    /// Whether that place has a glyph after (`next`) or before the held one in the line.
+    pub fn has_in_line(&self, next: bool) -> bool {
+        let slot = self.active();
+        slot.made.get(slot.place).is_some_and(|made| made.has_in_line(next))
     }
 
     /// The tool that is on in the place that has the keys; empty where it has none.
@@ -1223,6 +1237,7 @@ fn pass(app: &mut GlyphCraftApp, ui: &mut Ui) {
     // The menus are the title bar and the places a row under it, else the places are the title bar. Both rows have a
     // fixed height: a slot as high as its content would run it twice in a pass, and each of its buttons with it.
     let menus = menu_bar::drawn(app);
+    let strips = app.view.lent.bare;
     AppShell::new(WindowKey::main())
         .title_bar(
             |_: &GlyphCraftApp| None,
@@ -1233,7 +1248,7 @@ fn pass(app: &mut GlyphCraftApp, ui: &mut Ui) {
             },
         )
         .top(
-            ShellSlot::new("glyphcraft.places").visible(menus),
+            ShellSlot::new("glyphcraft.places").visible(menus && !strips),
             |_: &GlyphCraftApp| None,
             |ui, cx, app: &mut GlyphCraftApp| timing::time("top", || lent(app, |places, app| top::row(ui, cx.rect, places, app))),
         )
@@ -1534,7 +1549,7 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         return;
     }
     match press.key {
-        Key::Backslash => places.show_panes(None),
+        Key::Backslash | Key::F => places.show_panes(None),
         Key::Escape => {
             let to = places.back().unwrap_or(&super::glyphs::DEF);
             places.go(app, second, to.id, &Value::Null);
@@ -1567,11 +1582,21 @@ fn foot(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp, se
     ui.painter().rect_filled(row, 0.0, look.frame);
     ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
     let inside = Rect::from_min_max(row.min + vec2(gap::S, 1.0), row.max - vec2(gap::S, 0.0));
-    places.with(app, second, |made, cx| {
+    let (way, high) = (Way::of(inside), part::slot().min(inside.height()));
+    let button = Rect::from_min_size(pos2(inside.right() - high, inside.center().y - high / 2.0), vec2(high, high));
+    let inside = way.rect(inside.with_max_x(button.left() - gap::S));
+    let (words, hidden) = (Env::of(ui).words::<FrameWords>(), places.window.bare);
+    let name = if hidden { &words.show_panels } else { &words.hide_panels };
+    let shows = places.with(app, second, |made, cx| {
         if !made.clean() {
             kit::part(ui, inside, "foot", egui::Layout::left_to_right(egui::Align::Center), |ui| made.foot(ui, cx));
         }
+        !made.clean()
     });
+    if shows == Some(true) && kit::panel::IconButton::new(kit::Icon::Expand, name.as_str()).key("F").on(hidden).show(ui, way.rect(button)).clicked() {
+        places.show_panes(None);
+        ui.ctx().request_repaint();
+    }
 }
 
 /// The app committed the change a place had open, or it could not begin.

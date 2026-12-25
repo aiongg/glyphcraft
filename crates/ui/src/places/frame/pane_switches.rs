@@ -108,6 +108,12 @@ impl Places {
         !self.window.bare && (open || self.second.is_some())
     }
 
+    /// Whether only the middle and the row at the bottom show: the panels are hidden, and that row has the button that brings
+    /// everything back.
+    pub(in crate::places) fn strips(&self) -> bool {
+        self.window.bare && super::foot_of(self).is_some()
+    }
+
     /// Shows or hides all panes and the second place; without `on`, the other of what is.
     pub fn show_panes(&mut self, on: Option<bool>) {
         let on = on.unwrap_or(!self.panes_show());
