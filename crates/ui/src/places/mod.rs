@@ -162,6 +162,12 @@ pub trait Place {
         let _ = (id, ui, cx);
     }
 
+    /// Why the icon of the panel `id` has a dot, for the place that has the dock ([`edit::frame::panels::PanelDef::dot`]).
+    fn panel_dot(&mut self, id: &str, ui: &Ui, cx: &mut PlaceCx<'_>) -> Option<String> {
+        let _ = (id, ui, cx);
+        None
+    }
+
     /// The tool that is on, by its button, where a place has tools the dock follows.
     fn held_tool(&self) -> &'static str {
         ""

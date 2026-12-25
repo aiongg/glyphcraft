@@ -2349,6 +2349,10 @@ impl Place for Edit {
         self.show_panel_head(id, ui, cx);
     }
 
+    fn panel_dot(&mut self, id: &str, ui: &Ui, cx: &mut PlaceCx<'_>) -> Option<String> {
+        self.dot_of(id, ui, cx)
+    }
+
     fn after(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         let waited = std::mem::take(&mut self.waits);
         if waited.is_empty() {
