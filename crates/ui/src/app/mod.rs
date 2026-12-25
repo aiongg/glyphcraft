@@ -1240,6 +1240,7 @@ impl GlyphCraftApp {
             }
             ViewMsg::SelectForNext(selection) => self.tools.select_for_next(&self.session, self.view.tabs.live(), *selection),
             ViewMsg::SelectGlyph(glyph) => self.view.glyph = Some(glyph),
+            ViewMsg::Agents(change) => return crate::control::agents::change(self, change),
             ViewMsg::TogglePanel(panel) => dock::toggle(&mut self.view.workspace, panel),
             ViewMsg::LayerMenu(row) => self.view.layers.menu_row = row,
             ViewMsg::TextPreviewArea(area) => self.view.text_preview.area = area,

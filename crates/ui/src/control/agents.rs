@@ -1,0 +1,264 @@
+//! Agents in the open window: Settings › AI Agents › Let AI agents use this window.
+//!
+//! The server, its token, its sign-in and the file by which `glyphcraft-cli` finds the window are the suite's
+//! (`craft::automation::agents`). Its requests go through `calls.rs` to the same queue as those of `--control`, and run
+//! inside the folders chosen for agents. [`Agents::follow`] runs before the requests of each frame.
+//!
+//! Only the person changes what agents may do: no command does it, and a click that a request queued is refused
+//! ([`change`]). Turning agents off is always taken.
+//!
+//! The way the link is followed is after DesignCraft's `agents.rs` (MIT OR Apache-2.0).
+
+use craft::automation::agents::WhenAppClosed;
+use serde_json::{Value, json};
+
+use super::Method;
+use crate::app::GlyphCraftApp;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use link::Agents;
+
+pub const METHODS: &[(&str, Method)] = &[("agent.folders", folders)];
+
+/// `{}` → `{read_folder, write_folder}`, as every app of the suite answers; without folders `unrestricted` too.
+fn folders(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
+    let shown = |path: Option<&std::path::Path>| path.map(|p| p.to_string_lossy().into_owned());
+    Ok(match &app.control.roots {
+        Some(roots) => json!({"read_folder": shown(roots.read_root()), "write_folder": shown(roots.write_root())}),
+        None => json!({
+            "read_folder": null,
+            "write_folder": null,
+            "unrestricted": true,
+            "note": "The app was started with --control and without automation roots: files are opened and saved wherever the person can.",
+        }),
+    })
+}
+
+/// A change on the page AI Agents.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Change {
+    Allow(bool),
+    /// 0 is any free port.
+    Port(u16),
+    /// The folder agents open from; empty is the default one.
+    Read(String),
+    /// The folder agents save to; empty is the default one.
+    Write(String),
+    Closed(WhenAppClosed),
+}
+
+/// Carries out `change` for whoever this thread works for.
+pub fn change(app: &mut GlyphCraftApp, change: Change) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(agents) = &mut app.control.agents {
+        let done = agents.change(change);
+        if let Some(ctx) = &app.window {
+            ctx.request_repaint();
+        }
+        return done;
+    }
+    let _ = (app, change);
+    Err("agents can't use this window".into())
+}
+
+/// Settings opened: what Cancel puts back is what stands now.
+pub fn opened(app: &mut GlyphCraftApp) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(agents) = &mut app.control.agents {
+        agents.opened();
+    }
+    let _ = app;
+}
+
+/// Settings closed. With `cancel` everything is as it was when they opened, and agents let in since then are out.
+pub fn closed(app: &mut GlyphCraftApp, cancel: bool) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(agents) = &mut app.control.agents {
+        let done = agents.closed(cancel);
+        if let Some(ctx) = &app.window {
+            ctx.request_repaint();
+        }
+        return done;
+    }
+    let _ = (app, cancel);
+    Ok(())
+}
+
+/// Before the requests of a frame: starts, moves or stops the server as the settings and the launcher say.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn follow(app: &mut GlyphCraftApp, ctx: &egui::Context) {
+    let Some(mut agents) = app.control.agents.take() else { return };
+    agents.follow(&mut app.control, ctx);
+    app.control.agents = Some(agents);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod link {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use craft::automation::agents::{AgentLink, AgentLinkStatus, AgentSwitch, LinkProblem};
+    use craft::ui::runtime::windows::WindowHost;
+    use glyphcraft_engine::file_access::{self, AutomationRoots};
+    use glyphcraft_host::agents::{self, Saved, suite};
+
+    use super::super::server::Server;
+    use super::super::{By, Control, Input};
+    use super::Change;
+
+    /// What a request gets that would change what agents may do.
+    const PERSON_ONLY: &str = "only the person at the computer changes what agents may do, in Settings › AI Agents";
+
+    pub struct Agents {
+        /// `None` while `--control` runs the control channel.
+        link: Option<AgentLink>,
+        /// What the page says while `--control` does.
+        launched: AgentLinkStatus,
+        switch: AgentSwitch,
+        saved: Saved,
+        /// What was saved when Settings opened, while they are open.
+        opened: Option<Saved>,
+        /// The settings folder.
+        dir: Option<PathBuf>,
+        default_folder: Option<PathBuf>,
+        /// The folders agents had last. The same ones stay one `Arc`: what is kept for agents is kept by it.
+        roots: Option<Arc<AutomationRoots>>,
+    }
+
+    impl Agents {
+        /// The agents of a window with the settings folder `dir`. With `launched`, the port of `--control`, that channel is
+        /// the only one of this run.
+        pub fn new(dir: Option<PathBuf>, launched: Option<u16>, ctx: &egui::Context) -> Agents {
+            let ctx = ctx.clone();
+            let switch = match &dir {
+                Some(_) => AgentSwitch::watch(agents::LAUNCHER_ID, move || ctx.request_repaint()),
+                None => AgentSwitch::fixed(false, false),
+            };
+            let mut status = AgentLinkStatus::default();
+            (status.port, status.launch_flags) = (launched, launched.is_some());
+            let version = format!("{} {}", agents::APP_NAME, env!("CARGO_PKG_VERSION"));
+            Agents {
+                link: launched.is_none().then(|| AgentLink::new(dir.clone(), version)),
+                launched: status,
+                switch,
+                saved: dir.as_deref().map(Saved::read).unwrap_or_default(),
+                opened: None,
+                dir,
+                default_folder: suite::default_folder(agents::APP_NAME),
+                roots: None,
+            }
+        }
+
+        /// `folder` in place of the one in Documents.
+        #[cfg(test)]
+        pub fn with_default_folder(mut self, folder: PathBuf) -> Agents {
+            self.default_folder = Some(folder);
+            self
+        }
+
+        pub fn saved(&self) -> &Saved {
+            &self.saved
+        }
+
+        pub fn status(&self) -> &AgentLinkStatus {
+            self.link.as_ref().map_or(&self.launched, AgentLink::status)
+        }
+
+        /// The launcher has the switch, by the suite's `AI-MCP` flag.
+        pub fn launcher_decides(&self) -> bool {
+            self.switch.mcp_flag()
+        }
+
+        /// The folder an empty setting stands for.
+        pub fn default_folder(&self) -> Option<&Path> {
+            self.default_folder.as_deref()
+        }
+
+        fn allowed(&self) -> bool {
+            self.switch.allows(self.saved.consent)
+        }
+
+        pub(super) fn change(&mut self, change: Change) -> Result<(), String> {
+            let mut next = self.saved.clone();
+            match change {
+                Change::Allow(on) => next.consent = on,
+                Change::Port(port) => next.settings.control_port = u32::from(port),
+                Change::Read(folder) => next.settings.read_root = folder,
+                Change::Write(folder) => next.settings.write_root = folder,
+                Change::Closed(choice) => next.settings.when_app_closed = choice,
+            }
+            self.put(next)
+        }
+
+        fn put(&mut self, next: Saved) -> Result<(), String> {
+            if next == self.saved {
+                return Ok(());
+            }
+            let only_off = !next.consent && next.settings == self.saved.settings;
+            if file_access::scope().is_request() && !only_off {
+                return Err(PERSON_ONLY.into());
+            }
+            let dir = self.dir.as_deref().ok_or("the app has no settings folder, so agents can't be let in")?;
+            let written = next.write(dir);
+            // Off holds for this run also when it could not be saved.
+            if written.is_ok() || only_off {
+                self.saved = next;
+            }
+            written.map_err(|e| format!("what agents may do was not saved: {e}"))
+        }
+
+        pub(super) fn opened(&mut self) {
+            self.opened = Some(self.saved.clone());
+        }
+
+        pub(super) fn closed(&mut self, cancel: bool) -> Result<(), String> {
+            match self.opened.take() {
+                Some(before) if cancel => self.put(before),
+                _ => Ok(()),
+            }
+        }
+
+        pub(super) fn follow(&mut self, control: &mut Control, ctx: &egui::Context) {
+            let allowed = self.allowed();
+            let Some(link) = &mut self.link else { return };
+            let update = link.sync(allowed.then_some(&self.saved.settings), &WindowHost::of(ctx));
+            if update.stopped {
+                control.close();
+            }
+            if link.status().port.is_none() {
+                // What a request began may still go on (a dialog's answer some frames later), and without the folders it
+                // would run as the person's.
+                if control.roots.is_some() && control.by == By::Person && control.input == Input::Idle {
+                    control.roots = None;
+                }
+                return;
+            }
+            if update.changed {
+                let folders = self.saved.settings.folders_with(self.default_folder.as_deref());
+                let roots = agents::roots(&folders, self.dir.as_deref()).or_else(|why| {
+                    link.note(LinkProblem::App(format!("Agents can't open or save files: {why}")));
+                    AutomationRoots::for_agents(None, None, self.dir.as_deref())
+                });
+                match roots {
+                    Ok(roots) if self.roots.as_ref().is_some_and(|old| **old == *roots) => {}
+                    Ok(roots) => self.roots = Some(roots),
+                    // Not even no folder at all could be made sure of: no request runs.
+                    Err(why) => {
+                        link.note(LinkProblem::App(why));
+                        control.close();
+                        return;
+                    }
+                }
+            }
+            let Some(roots) = &self.roots else { return };
+            // Before a request can be answered.
+            control.roots = Some(Arc::clone(roots));
+            if let Some(requests) = update.requests {
+                match Server::agents(requests, ctx.clone()) {
+                    Ok(server) => control.server = Some(server),
+                    Err(why) => link.note(LinkProblem::App(format!("Agents can't connect: {why}"))),
+                }
+            }
+        }
+    }
+}

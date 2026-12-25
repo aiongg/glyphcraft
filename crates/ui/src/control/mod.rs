@@ -15,7 +15,10 @@
 //!   window is idle ([`after_ui`]). A request that reads the windows' elements (`elements::reads`) is answered once
 //!   the frames after it have been drawn.
 
+pub mod agents;
 mod app;
+#[cfg(not(target_arch = "wasm32"))]
+mod calls;
 mod context_menu;
 mod dialogs;
 mod elements;
@@ -34,6 +37,9 @@ mod times;
 mod wait;
 mod window_input;
 
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod agents_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod audit_tests;
@@ -79,6 +85,7 @@ pub type Method = fn(&mut GlyphCraftApp, &Value) -> Result<Value, String>;
 
 /// Every module's methods.
 pub const MODULES: &[&[(&str, Method)]] = &[
+    agents::METHODS,
     app::METHODS,
     context_menu::METHODS,
     dialogs::METHODS,
@@ -98,6 +105,9 @@ pub const MODULES: &[&[(&str, Method)]] = &[
 /// (`answer` takes them before [`dispatch`]). Headless hosts refuse them.
 const WINDOW_METHODS: &[&str] = &["control.cancel", "ui.screenshot", "ui.wait"];
 
+/// Methods for agents a person let into the window, answered beside the window's thread (`calls.rs`).
+const CALLS: &[&str] = &["call.cancel", "call.start", "call.wait"];
+
 /// Methods of the protocol whose package is not built yet: `(method or prefix ending in `.`, package)`. A package
 /// that adds its methods to [`MODULES`] removes its line here.
 pub const LATER: &[(&str, &str)] = &[];
@@ -105,6 +115,7 @@ pub const LATER: &[(&str, &str)] = &[];
 /// Methods that only read, beside `engine.execute` of a query ([`only_reads`]). A request for one of them leaves what
 /// happens next to whoever acted last; any other method, also one that is missing here, makes that the request.
 const READS: &[&str] = &[
+    "agent.folders",
     "app.state",
     "control.cancel",
     "control.methods",
@@ -210,6 +221,9 @@ pub struct Control {
     written: u64,
     #[cfg(not(target_arch = "wasm32"))]
     server: Option<server::Server>,
+    /// Agents the person lets into this window.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub agents: Option<agents::Agents>,
 }
 
 impl Control {
@@ -222,10 +236,15 @@ impl Control {
     /// Answers requests from a listener on `127.0.0.1:port`, bound earlier; `ctx` is woken when one arrives.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn listen(&mut self, listener: std::net::TcpListener, ctx: &egui::Context) -> std::io::Result<std::net::SocketAddr> {
-        let server = server::Server::start(listener, ctx.clone())?;
-        let addr = server.addr;
+        let (server, addr) = server::Server::start(listener, ctx.clone())?;
         self.server = Some(server);
         Ok(addr)
+    }
+
+    /// Answers no more requests; those that wait are dropped.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn close(&mut self) {
+        (self.server, self.stage) = (None, None);
     }
 
     /// The scope of whoever acted last. Without automation roots only the frames that carry a request's window input are
@@ -425,15 +444,20 @@ pub fn dispatch(app: &mut GlyphCraftApp, name: &str, params: &Value) -> Result<V
     if let Some(method) = method {
         return method(app, params);
     }
+    if CALLS.contains(&name) {
+        return Err(format!("`{name}` is for agents let into the open window: here a request takes a `cancelKey` and `progress`"));
+    }
     if let Some((_, package)) = LATER.iter().find(|(m, _)| *m == name || (m.ends_with('.') && name.starts_with(m))) {
         return Err(format!("`{name}` is not built yet in this app (it arrives with package {package})"));
     }
     Err(format!("unknown method `{name}` (see control.methods)"))
 }
 
-/// Every method name the channel answers: what [`dispatch`] runs, in table order, then the window methods.
+/// Every method name the channel answers: what [`dispatch`] runs, in table order, then the window methods and those for
+/// agents let into the window.
 pub fn method_names() -> Vec<&'static str> {
-    MODULES.iter().flat_map(|methods| methods.iter().map(|(n, _)| *n)).chain(WINDOW_METHODS.iter().copied()).collect()
+    let beside = WINDOW_METHODS.iter().chain(CALLS).copied();
+    MODULES.iter().flat_map(|methods| methods.iter().map(|(n, _)| *n)).chain(beside).collect()
 }
 
 /// The control channel's work before the frame: notes the window for window input and, in the desktop app,
@@ -447,7 +471,10 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
         app.control.drawn = Some(now);
     }
     #[cfg(not(target_arch = "wasm32"))]
-    server::logic(app, ctx);
+    {
+        agents::follow(app, ctx);
+        server::logic(app, ctx);
+    }
 }
 
 /// The control channel's work at the end of a UI pass: screenshots due are issued, and replies waiting on window

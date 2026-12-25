@@ -207,6 +207,9 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
             st.design = None;
         }
         st.design = design.or(st.design);
+        if !was_open {
+            crate::control::agents::opened(app);
+        }
         return Ok(());
     }
     let Some(opened) = st.opened.take() else { return Ok(()) };
@@ -221,8 +224,9 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     } else {
         keep_theme(app, draft)
     };
+    let agents = crate::control::agents::closed(app, cancel);
     if cancel {
-        return put_back(app.session.settings_mut(), &opened);
+        return put_back(app.session.settings_mut(), &opened).and(agents);
     }
     let id = crate::places::commands::SETTING;
     if let Some(on) = design {
