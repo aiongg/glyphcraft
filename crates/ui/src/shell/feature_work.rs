@@ -10,7 +10,8 @@
 //!   runs at a time. An answer stands for the draft together with what it was checked against ([`CheckOn`]): once
 //!   either changed, the draft is checked again after the pause, and a check that lands for the old one is dropped. The
 //!   answer goes to the view state (`FeaturesView::checked`), which the code editor underlines.
-//! - **Compile.** After a command that changes the feature entries, and when they changed in another way (undo, a macro),
+//! - **Compile.** After a command that changes the feature entries, when they changed in another way (undo, a macro), and
+//!   when the last compile no longer describes the document or may not (`glyphcraft_engine::feature_state::Standing`),
 //!   the current master is compiled in the background, and the code checked for every other master, instance and the
 //!   variable font, once the document has stood still for [`CHECK_PAUSE`] seconds, and at once when the tab's Compile button
 //!   asks ([`ask`]; the button is busy meanwhile). The job runs all of `font.features.compile` but the keeping of its
@@ -28,7 +29,7 @@ use std::sync::{Arc, Mutex};
 
 use glyphcraft_engine::cmd::features_check::{CheckContext, check_context, check_font, compile_instance};
 use glyphcraft_engine::cmd::features_expand::expand_font;
-use glyphcraft_engine::feature_state::{AheadCompile, SessionFeaturesExt as _, compile_ahead};
+use glyphcraft_engine::feature_state::{AheadCompile, SessionFeaturesExt as _, Standing, compile_ahead};
 use glyphcraft_engine::include_files::IncludeTexts;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Features, Font, Snippet};
@@ -106,6 +107,9 @@ pub struct FeatureWork {
     entries: Option<(u64, Arc<Features>, IncludeTexts, Option<u64>)>,
     /// The document and its state last seen while a compile waits, and the time it was first seen.
     still: Option<((u64, Reads), f64)>,
+    /// The document and its state last asked whether the last compile still describes it, the time it was first seen, and
+    /// whether it was asked: once per state, so a compile that fails is not tried again.
+    doubted: Option<((u64, Reads), f64, bool)>,
     /// The compile under way.
     compile: Option<CompileJob>,
     /// The document and master the Compile button asked for, until that compile lands.
@@ -128,6 +132,9 @@ impl FeatureWork {
             *since = f64::NEG_INFINITY;
         }
         if let Some((_, since)) = &mut self.still {
+            *since = f64::NEG_INFINITY;
+        }
+        if let Some((_, since, _)) = &mut self.doubted {
             *since = f64::NEG_INFINITY;
         }
         if let Some((_, since)) = &mut self.shown {
@@ -174,6 +181,35 @@ fn watch_entries(app: &mut GlyphCraftApp) {
         work.compile_wanted = true;
     }
     work.entries = now;
+}
+
+/// Wants a compile when the last one no longer describes the active document, or may not (`Standing::Unsure`: the automatic
+/// code has to be written again to tell), whatever changed: a glyph, an anchor, a kerning pair. It is asked once the
+/// document stands still. Returns the time since when it does, or how many seconds until it may be asked.
+fn watch_last_compile(app: &mut GlyphCraftApp, now: f64) -> Result<Option<f64>, f64> {
+    let Some(doc) = app.session.active() else { return Ok(None) };
+    let Some(state) = app.session.feature_state_of(doc.id) else { return Ok(None) };
+    let read = reads(&app.session, doc);
+    // Files too many to follow begin no compile.
+    if read.1.is_none() || (state.revision == doc.revision && state.includes == app.session.includes_seen(doc).key) {
+        return Ok(None);
+    }
+    let active = (doc.id, read);
+    let since = match &app.feature_work.doubted {
+        Some((seen, _, true)) if *seen == active => return Ok(None),
+        Some((seen, since, false)) if *seen == active => *since,
+        _ => {
+            app.feature_work.doubted = Some((active, now, false));
+            now
+        }
+    };
+    let wait = CHECK_PAUSE - (now - since);
+    if wait > 0.0 {
+        return Err(wait.max(POLL));
+    }
+    let current = state.standing(&app.session, doc) == Standing::Current;
+    app.feature_work.doubted = Some((active, since, true));
+    Ok((!current).then_some(since))
 }
 
 /// Compiles the active document's code in the background once it stands still, without a notice when it is done.
@@ -333,6 +369,8 @@ fn step_compile(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
         let overtaken = result.as_ref().is_some_and(|made| Some(made.state.includes) != files);
         if active != Some((key.0, key.1)) || overtaken || (stopped && app.feature_work.asked.is_none()) {
             app.feature_work.compile_wanted = true;
+            // The compile that is made now may be of another document, and the one this was of is in doubt still.
+            app.feature_work.doubted = None;
         } else if !stopped {
             land_compile(app, key, result);
         }
@@ -341,14 +379,22 @@ fn step_compile(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
             start_compile(app);
         }
     }
-    let work = &mut app.feature_work;
-    if work.compile.is_some() {
+    if app.feature_work.compile.is_some() {
         return Some(POLL);
     }
-    if !work.compile_wanted {
-        work.still = None;
-        return None;
+    if !app.feature_work.compile_wanted {
+        app.feature_work.still = None;
+        match watch_last_compile(app, now) {
+            // The document stood still long enough while it was in doubt.
+            Ok(Some(since)) => {
+                app.feature_work.compile_wanted = true;
+                app.feature_work.still = active.map(|active| (active, since));
+            }
+            Ok(None) => return None,
+            Err(wait) => return Some(wait),
+        }
     }
+    let work = &mut app.feature_work;
     let Some(active) = active else {
         work.compile_wanted = false;
         return None;

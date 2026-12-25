@@ -53,6 +53,44 @@ fn shaped(s: &Session, script: &[u8; 4], direction: Direction, features: &[Featu
         .collect()
 }
 
+/// A rename leaves the stored automatic code as it is, so it names a glyph the font no longer has. An export writes the
+/// code anew, and the editor compiles what an export writes: neither, once that is turned off.
+#[test]
+fn after_a_rename_the_editor_shapes_as_an_export_does() {
+    let mut s = updated(&[("f_i", None), ("t_t.liga", None)]);
+    let stored = Arc::clone(&s.doc().unwrap().font.features);
+    let liga = stored.features.iter().find(|e| e.name == "liga").unwrap().code.clone();
+    let line = liga.lines().position(|l| l.contains("sub f i by f_i;")).unwrap() + 1;
+    s.execute("glyph.rename", &json!({"glyph": "f", "newName": "eff"})).unwrap();
+    let r = s.execute("font.features.compile", &json!({"targets": "all"})).unwrap();
+    assert_eq!((&r["ok"], &r["preview"]), (&json!(true), &json!(true)), "{r}");
+    assert_eq!(s.doc().unwrap().font.features, stored, "the code stays as it is stored");
+
+    let texts = ["fi", "tt"];
+    let export = compile_ttf(&s.doc().unwrap().font, &Options::default()).unwrap();
+    let shaper = ShapingFont::new(Arc::from(export.bytes.as_slice()), &[]).unwrap();
+    let exported: Vec<Vec<String>> = texts
+        .iter()
+        .map(|text| {
+            let req = ShapeRequest { script: Some(Tag::new(b"Latn")), direction: Direction::LeftToRight, ..ShapeRequest::new(text) };
+            shape(&shaper, &req).unwrap().iter().map(|g| export.glyph_order[usize::from(g.glyph)].clone()).collect()
+        })
+        .collect();
+    let previewed = shaped(&s, b"Latn", Direction::LeftToRight, &[], &texts);
+    assert_eq!(previewed, exported);
+    assert_eq!(previewed[1], ["t_t.liga"]);
+
+    s.edit("as stored", |font| {
+        Arc::make_mut(&mut font.info).params.set("Update Features", glyphcraft_model::plist::Value::Bool(false));
+        Ok(())
+    })
+    .unwrap();
+    assert!(compile_ttf(&s.doc().unwrap().font, &Options::default()).is_err());
+    let r = s.execute("font.features.compile", &json!({})).unwrap();
+    let error = r["diagnostics"].as_array().unwrap().iter().find(|d| d["severity"] == "error").unwrap();
+    assert_eq!((&error["entry"]["name"], &error["line"]), (&json!("liga"), &json!(line)), "{r}");
+}
+
 #[test]
 fn syriac_words_take_every_positional_form() {
     let s = updated(&[
