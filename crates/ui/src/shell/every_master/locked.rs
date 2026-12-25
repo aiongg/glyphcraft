@@ -10,7 +10,7 @@ use glyphcraft_engine::interp::labels::layer_title;
 use glyphcraft_engine::model::{Font, Layer, Shape};
 use serde_json::{Map, Value, json};
 
-use super::{EveryMasterWords, Told, every_name, listed_names};
+use super::{EveryMasterWords, Told, every_name, listed_names, with_sentences};
 use crate::app::notices::counted;
 use crate::app::tongue::Tongue;
 use crate::places::shared::doc::Doc;
@@ -117,7 +117,7 @@ impl<'a> Found<'a> {
     pub fn nothing(&self, t: &Tongue, glyphs: usize, replies: &[&Value]) -> Option<Told> {
         let passed_over = self.passed_over(replies);
         let words = t.words::<LockedWords>();
-        let told = |why: &str, button| Told::new(words.nothing.fill(&[("why", why)]), button);
+        let told = |why: &str, button| Told::new(with_sentences(words.nothing.as_str(), &[("why", why)]), button);
         if glyphs > 1 {
             let all = self.locks.len() == glyphs && self.locks.iter().all(|locks| locks.is_all() || self.whole(&locks.glyph));
             let parts = self.locks.iter().any(|locks| !self.whole(&locks.glyph));

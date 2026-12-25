@@ -292,7 +292,10 @@ const JOINING: &[&str] = &["and", "as", "at", "by", "for", "from", "in", "into",
 /// `{name} is locked`. With none it fits any text that has such a word in it.
 pub fn own_words(template: &str) -> usize {
     let mut depth = 0_usize;
+    // Two braces are one that is written.
     let own: String = template
+        .replace("{{", " ")
+        .replace("}}", " ")
         .chars()
         .map(|c| {
             match c {
@@ -527,7 +530,9 @@ impl Work<'_> {
                 wrong.set(wrong.get() || !fits);
             }
             let kind = kind(found.english, key);
-            let is_name = matches!(kind, ValueKind::Kept | ValueKind::Name | ValueKind::Title);
+            // `step {step}: {why}`
+            let is_digits = value.bytes().all(|b| b.is_ascii_digit());
+            let is_name = !is_digits && matches!(kind, ValueKind::Kept | ValueKind::Name | ValueKind::Title);
             wrong.set(wrong.get() || (whose == Whose::Unknown && is_name && own_words(found.english) < 2));
             let shown = match kind {
                 ValueKind::Kept => {
@@ -537,7 +542,16 @@ impl Work<'_> {
                 ValueKind::Name | ValueKind::Message => self.translated(value, Whose::Ours, depth),
                 ValueKind::Title => plain_text::is_ours(value).then(|| self.translated(value, Whose::Ours, depth)).flatten(),
                 ValueKind::Word(ours) => ours.contains(&value).then(|| self.translated(value, Whose::Ours, depth)).flatten(),
-                ValueKind::Number => number(i18n, value),
+                ValueKind::Number => number(i18n, value).or_else(|| {
+                    // `layer at {at}: {n}` has a note there.
+                    if found.english.ends_with(&format!(": {{{key}}}")) {
+                        return self.translated(value, Whose::Ours, depth);
+                    }
+                    // `Clean Up {count}` is no template for a layer called Clean Up Stems.
+                    let is_number = value.contains(|c: char| c.is_ascii_digit()) && !value.contains(char::is_alphabetic);
+                    wrong.set(wrong.get() || !is_number);
+                    None
+                }),
                 ValueKind::List => self.parts(value, if value.contains("; ") { "; " } else { ", " }, depth),
             };
             Some(format!("{}{}{}", VALUE[0], shown.as_deref().unwrap_or(value), VALUE[1]))

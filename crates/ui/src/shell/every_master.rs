@@ -239,8 +239,16 @@ fn with_sentences(template: &str, values: &[(&str, &str)]) -> String {
     out
 }
 
-/// `sentence`, which has no full stop, with one.
-fn full(t: &Tongue, sentence: &str) -> String {
+/// Whether `sentence` has its full stop. A value that ends it may have one, with a mark of direction behind it.
+fn has_stop(sentence: &str) -> bool {
+    sentence.trim_end_matches('\u{2069}').ends_with(STOPS)
+}
+
+/// `sentence`, which may lack its full stop, with one.
+pub fn full(t: &Tongue, sentence: &str) -> String {
+    if has_stop(sentence) {
+        return sentence.to_owned();
+    }
     with_sentences(t.words::<EveryMasterWords>().full.as_str(), &[("sentence", sentence)])
 }
 
@@ -251,8 +259,7 @@ fn next(t: &Tongue, first: &str, second: &str) -> String {
 
 /// The sentence `first`, which may lack its full stop, and `more` after it.
 pub fn and_then(t: &Tongue, first: &str, more: &str) -> String {
-    // A value that ends the sentence may have a mark of direction behind its full stop.
-    if first.trim_end_matches('\u{2069}').ends_with(STOPS) {
+    if has_stop(first) {
         return next(t, first, more);
     }
     with_sentences(t.words::<EveryMasterWords>().both.as_str(), &[("done", first), ("more", more)])
