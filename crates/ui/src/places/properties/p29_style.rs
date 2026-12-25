@@ -1,6 +1,7 @@
 //! A style (card P29, [`Thing::Style`](super::Thing::Style)).
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
@@ -70,15 +71,18 @@ impl Form {
 
         let drawn = font.masters.iter().find(|m| !font.axes.is_empty() && family::same(&family::full(font, &m.location), &location));
         let drawn = drawn.map(|m| m.id.clone());
-        let weight = Weight { name: name.to_string(), location: location.clone(), drawn, along: 0.0, blend: Vec::new() };
+        let blend = if drawn.is_none() && !font.axes.is_empty() { cx.blend(&location) } else { Vec::new() };
+        let weight = Weight { name: name.to_string(), location: location.clone(), drawn, along: 0.0, blend };
         // Without axes the style shows as the master in use.
-        let letter = scripts::plain_letter(&doc).map(|n| if font.axes.is_empty() { cx.view.get(&n) } else { cx.view.letter_at(&weight, &n) });
+        let shown = |n: Arc<str>| if font.axes.is_empty() { (cx.view.get(&n), None) } else { cx.view.shown_at(&weight, &n) };
+        let letter = scripts::plain_letter(&doc).map(shown);
         let (ink, em) = (cx.ink, cx.view.em() as f32);
         let paint = |ui: &Ui, rect: Rect| {
-            let Some(letter) = &letter else { return };
+            let Some((letter, instead)) = &letter else { return };
+            let look = Look::of(ui);
             let scale = LETTER / em;
             let at = pos2(rect.center().x - letter.width as f32 * scale / 2.0, rect.center().y + LETTER * 0.26);
-            ink.letter(ui.painter(), letter, at, scale, Look::of(ui).ink);
+            ink.letter(ui.painter(), letter, at, scale, if instead.is_some() { look.pale } else { look.ink });
         };
         what(ui, Kind::Paint(&paint), name, words.style.as_str(), vec![]);
 

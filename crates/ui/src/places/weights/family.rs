@@ -5,6 +5,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::interp::instance::master_weights;
+use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
 use glyphcraft_model::{Font, Instance, Master, axes, is_ufo_family};
 use serde_json::{Value, json};
 
@@ -21,7 +23,7 @@ const MAX_STYLES: usize = 400;
 /// A style.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Style {
-    /// Its name, its place on the axes, and the master drawn there.
+    /// Its name, its place on the axes, the master drawn there, and the masters it blends.
     pub weight: Weight,
     /// Its place among the font's instances; `None` for a drawing that no style is made of.
     pub instance: Option<usize>,
@@ -101,6 +103,19 @@ impl Family {
             let name = font.master_name(master).to_string();
             let weight = Weight { name, location, drawn: Some(master.id.clone()), along: 0.0, blend: Vec::new() };
             styles.push(Style { weight, instance: None, class, row });
+        }
+        // Only a style beside the row needs the masters looked through for what it blends.
+        let space = if styles.iter().any(|s| s.row.is_none() && s.weight.drawn.is_none()) { Designspace::new(font).ok() } else { None };
+        for style in &mut styles {
+            let there = style.row.and_then(|row| doc.weights.get(row));
+            style.weight.blend = match (&style.weight.drawn, there, &space) {
+                (Some(id), ..) => vec![(id.clone(), 1.0)],
+                (None, Some(there), _) => there.blend.clone(),
+                (None, None, Some(space)) => {
+                    master_weights(space, &Location(style.weight.location.clone()), &InterpOptions::default()).unwrap_or_default()
+                }
+                (None, None, None) => Vec::new(),
+            };
         }
         let mut family = Family { styles, along: Some(along) };
         // The line the font starts from comes first, the others by their places on the other axes.

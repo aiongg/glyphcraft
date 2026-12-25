@@ -213,6 +213,28 @@ fn tells(t: &mut TestApp, at: egui::Pos2, part: &str) -> bool {
     t.frames.texts().iter().any(|run| run.text.contains(part))
 }
 
+/// Narrow Medium stands beside the row, which is at the full breadth. Its name in Export is set with the kerning and, for a
+/// letter that does not blend, the drawings of the narrow masters.
+#[test]
+fn a_style_beside_the_row_knows_the_masters_it_blends() {
+    let mut s = two_axes();
+    s.edit("a narrow style", |font| {
+        let narrow = Instance { name: "Narrow Medium".into(), location: vec![500.0, 75.0], ..Instance::default() };
+        std::sync::Arc::make_mut(&mut font.instances).push(narrow);
+        Ok(())
+    })
+    .unwrap();
+    let doc = crate::places::shared::doc::Doc::read(&mut s, None).unwrap();
+    let family = super::family::Family::read(&doc);
+    let sources = |name: &str| {
+        let style = family.styles.iter().find(|style| style.weight.name == name).unwrap();
+        (style.row.is_some(), style.weight.sources().map(str::to_string).collect::<Vec<_>>())
+    };
+    let [regular, bold, narrow, narrow_bold] = masters(&s).try_into().unwrap();
+    assert_eq!(sources("Medium"), (true, vec![regular, bold]));
+    assert_eq!(sources("Narrow Medium"), (false, vec![narrow, narrow_bold]));
+}
+
 /// The box of o turns by half on the way to Bold, so nothing is left of it in Medium.
 #[test]
 fn a_start_that_distorts_a_style_names_the_part_the_master_and_the_style() {

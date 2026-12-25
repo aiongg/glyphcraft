@@ -241,6 +241,15 @@ ref = "docs/ui-places.md"
 status = "inferred"
 
 [[behavior]]
+id = "places.weights.standsIn"
+area = "interpolation"
+milestone = "M5"
+summary = "A letter whose masters don't match has no form of its own in a calculated weight. Wherever letters are set in one, in the row of weights, the texts and lists of Masters, the names of the styles and the samples in Export and in the form of a style, it stands pale as the nearest master has it, with that master's width and the kerning of the weight, so that no letter goes missing from a word."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["A letter that can't be calculated shows as the nearest master has it, pale, and not as a gap or a sign."]
+
+[[behavior]]
 id = "places.weights.toLook"
 area = "interpolation"
 milestone = "M5"

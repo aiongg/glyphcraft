@@ -66,6 +66,7 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **A letter without a picture** never leaves a silent gap. One that is not drawn yet has the sign of the window's font,
   pale, on the baseline and as high as the font's own heights say; one whose masters
   don't match shows pale, as the nearest master has it, and the strip under the canvas has it in a dashed frame with a sign.
+  Lines of letters outside the canvas, such as the names of the styles, follow the same rule (`View::shown_at`).
   A style that can be calculated and comes out broken shows as it is, in the strip with the sign alone.
 
 ### Colors

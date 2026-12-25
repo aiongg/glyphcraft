@@ -387,10 +387,12 @@ pub fn row<'n>(
     }
 }
 
-/// Draws the letters of `line` where `stage` stands them, those that are not drawn pale in the room they have.
+/// Draws the letters of `line` where `stage` stands them, pale those another weight stands in for. One that is not drawn
+/// yet shows pale in the room it has.
 pub fn line(painter: &Painter, look: &Look, view: &View, ink: &Ink, line: &Line, stage: Stage, colour: Color32) {
     let em = view.em() as f32 * stage.scale;
     for placed in &line.letters {
+        let colour = placed.colour(look, colour);
         if stands(view, &placed.name) {
             ink.letter(painter, &placed.letter, stage.point(placed.x, 0.0), stage.scale, colour);
         } else {

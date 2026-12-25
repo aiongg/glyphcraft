@@ -355,6 +355,16 @@ impl View {
         self.store.get(&self.doc.font, weight, name)
     }
 
+    /// The letter `name` at `weight` as a line, a list or a sample shows it, and the glyph whose drawings do not blend where
+    /// it has no picture there. It then stands as the nearest master has it, so that it keeps its room; who draws it draws
+    /// it pale. Without a drawing in that master it is what [`View::letter_at`] gives.
+    pub fn shown_at(&self, weight: &Weight, name: &str) -> (Rc<Drawn>, Option<Arc<str>>) {
+        let letter = self.letter_at(weight, name);
+        let part = if let Some(Lacks::Blend(part)) = &letter.lacks { Some(Arc::clone(part)) } else { None };
+        let near = part.as_ref().and_then(|_| self.nearest_to(weight)).map(|near| self.letter_at(&near, name));
+        (near.filter(|near| near.bounds.is_some()).unwrap_or(letter), part)
+    }
+
     /// The place of the master nearest to `weight`: the weight of the row it is drawn at, or its own place beside the row.
     pub fn nearest_to(&self, weight: &Weight) -> Option<Weight> {
         let id = weight.nearest()?;

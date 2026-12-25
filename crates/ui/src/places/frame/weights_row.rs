@@ -21,10 +21,9 @@ use crate::places::kit::controls::shortcut;
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{Icon, icon, icon_button, lay, part, press_on};
 use crate::places::shared::doc::Doc;
-use crate::places::shared::line::{Line, Placed, Stage};
+use crate::places::shared::line::{Line, Stage};
 use crate::places::shared::missing;
 use crate::places::shared::part_names::PartWords;
-use crate::places::shared::store::{Lacks, View};
 use crate::places::shared::weights::{self, APART, Weight};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::weights::{WeightsWords, add, fill, names};
@@ -256,19 +255,6 @@ fn closed_axis(ui: &mut Ui, cell: Rect, id: Id, axis: &Axis, words: &FrameWords)
     (did.pressed, did.to.or(went))
 }
 
-/// The letters at `weight`, a place that need not stand in the row, with the kerning they have at the held one.
-fn line_at(view: &View, weight: &Weight, names: &[Arc<str>]) -> Line {
-    let mut line = Line::default();
-    for name in names {
-        let kern = line.letters.last().map_or(0.0, |before| view.kern(&before.name, name));
-        let letter = view.letter_at(weight, name);
-        let x = line.width + kern;
-        line.width = x + letter.width;
-        line.letters.push(Placed { name: Arc::clone(name), letter, x, kern });
-    }
-    line
-}
-
 /// The held letter at the stops of an open axis, and the track under them. Returns where the axis was led to.
 fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn Place, cx: &mut PlaceCx<'_>) -> Option<f64> {
     let look = Look::of(ui);
@@ -327,30 +313,24 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
         let letters = match (&cluster, stop.weight) {
             (Some(_), _) => Line::default(),
             (None, Some(_)) => Line::of(&view, &names),
-            (None, None) => line_at(&view, &weight, &names),
+            // A place that need not stand in the row has the kerning of the held one.
+            (None, None) => Line::kerned(&view, &weight, &names, |left, right| view.kern(left, right)),
         };
+        let stacked = cluster.iter().flat_map(|c| &c.glyphs).map(|(name, x, y)| (view.shown_at(&weight, name), (*x, *y)));
+        let stacked: Vec<_> = stacked.collect();
         // A style that can't be calculated shows as the nearest master has it.
-        let blocked = letters.letters.iter().find_map(|placed| match &placed.letter.lacks {
-            Some(Lacks::Blend(part)) => Some(Arc::clone(part)),
-            _ => None,
-        });
-        let near = blocked.as_ref().and_then(|_| view.nearest_to(&weight)).map(|near| line_at(&view, &near, &names));
-        let letters = near.unwrap_or(letters);
+        let blocked = letters.letters.iter().find_map(|placed| placed.instead.clone());
+        let blocked = blocked.or_else(|| stacked.iter().find_map(|((_, instead), _)| instead.clone()));
         let width = cluster.as_ref().map_or(letters.width, |c| c.width);
         let scale = (size::WEIGHT_LETTER * part / (view.em() as f32 * 1.14)).min((column - 6.0).max(6.0) / width.max(1.0) as f32);
         let wide = width as f32 * scale;
-        let ink = if blocked.is_some() {
-            look.pale
-        } else if on || stop.drawn {
-            look.ink
-        } else {
-            look.between
-        };
+        let ink = if on || stop.drawn { look.ink } else { look.between };
         let clip = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
         let stage = Stage { origin: pos2(cell.center().x - wide / 2.0, cell.top() + BASELINE * part), scale };
-        stage.draw(&clip, cx.ink, &letters, |_| ink);
-        for (name, x, y) in cluster.iter().flat_map(|c| &c.glyphs) {
-            cx.ink.letter(&clip, &view.letter_at(&weight, name), stage.point(*x, *y), scale, ink);
+        stage.draw(&clip, look, cx.ink, &letters, ink);
+        for ((letter, instead), (x, y)) in &stacked {
+            let colour = if instead.is_some() { look.pale } else { ink };
+            cx.ink.letter(&clip, letter, stage.point(*x, *y), scale, colour);
         }
         let most = column - ROOM / 2.0;
         let words = if named || stop.short.is_empty() { stop.name.as_str() } else { stop.short.as_str() };

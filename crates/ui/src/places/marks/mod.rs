@@ -488,7 +488,7 @@ impl Place for Marks {
         let known = self.keeper.last()?;
         let font = &cx.view.doc.font;
         let puts = compose_by(&[Arc::clone(&base), mark], &|glyph| live(font, &known.data, weight, glyph))?;
-        let width = cx.view.letter_at(weight, &base).width;
+        let width = cx.view.shown_at(weight, &base).0.width;
         Some(Cluster { glyphs: puts.into_iter().map(|p| (p.name, p.dx, p.dy)).collect(), width })
     }
 
