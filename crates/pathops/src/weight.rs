@@ -148,13 +148,24 @@ impl<'r> Track<'r> {
 
     /// Whether the white at node `j` is a notch: an acute corner that opens to the outside, as between a stem and the arch
     /// that comes out of it. One of its two edges is straight and ends in an outer corner of the ink; the sides of a
-    /// counter end in corners of the white, or go on smoothly.
+    /// counter end in corners of the white, or go on smoothly. Beside a curve that edge has to be a stem: a level bar
+    /// above a bowl, as in an e, closes an opening that needs its room.
     fn notch(&self, j: usize, outward: f64) -> bool {
-        let ends_outside = |segment: Option<usize>, end: Option<usize>| {
-            segment.is_some_and(|s| self.straight(s)) && end.and_then(|end| self.turn(end, outward)).is_some_and(|turn| turn >= OUTER_CORNER_DEGREES)
-        };
+        if self.turn(j, outward).is_none_or(|turn| turn >= -90.0) {
+            return false;
+        }
         let next = self.ring.next(j);
-        self.turn(j, outward).is_some_and(|turn| turn < -90.0) && (ends_outside(Some(j), self.ring.prev(j)) || ends_outside(next, next))
+        let edges = [(Some(j), self.ring.prev(j)), (next, next)];
+        let is_straight = |segment: Option<usize>| segment.is_some_and(|s| self.straight(s));
+        let both = edges.iter().all(|(segment, _)| is_straight(*segment));
+        let stands = |segment: Option<usize>| {
+            segment.is_some_and(|s| {
+                let (a, b) = self.ends(s);
+                (b.y - a.y).abs() >= (b.x - a.x).abs()
+            })
+        };
+        let ends_outside = |end: Option<usize>| end.and_then(|end| self.turn(end, outward)).is_some_and(|turn| turn >= OUTER_CORNER_DEGREES);
+        edges.into_iter().any(|(segment, end)| is_straight(segment) && (both || stands(segment)) && ends_outside(end))
     }
 
     /// The degrees by which the path turns at node `j`.
@@ -891,4 +902,43 @@ pub fn flaws(before: &[Contour], after: &[Contour], em: f64, work: &mut usize) -
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::contour::contours_from_bez;
+    use glyphcraft_geom::BezPath;
+
+    #[test]
+    fn a_notch_is_a_corner_at_a_stem_or_between_two_straight_strokes() {
+        // The shape, whether its ink lies left of the path, and its notches.
+        let table: [(&str, &str, bool, &[(f64, f64)]); 5] = [
+            (
+                "n with a foot and a round arch",
+                "M50 0 L110 0 L110 8 L100 10 L100 380 C100 440 130 460 170 460 C230 460 250 430 250 380 L250 0 L300 0 L300 390 C300 470 260 510 200 510 C160 510 120 490 100 440 L100 500 L50 500 Z",
+                true,
+                &[(100.0, 440.0)],
+            ),
+            ("two arches", "M0 0 L300 0 L300 100 C300 200 200 200 150 100 C100 200 0 200 0 100 Z", true, &[]),
+            (
+                "the opening of an e",
+                "M310 250 L100 250 C120 150 160 60 300 70 L300 20 C120 -20 30 100 30 250 C30 400 90 480 170 480 C260 480 310 400 310 250 Z",
+                false,
+                &[],
+            ),
+            ("z", "M0 0 L300 0 L300 50 L80 50 L290 450 L290 500 L10 500 L10 450 L210 450 L0 50 Z", true, &[(80.0, 50.0), (210.0, 450.0)]),
+            ("the counter of an A", "M0 0 L50 200 L100 0 Z", true, &[]),
+        ];
+        for (name, svg, ink_left, notches) in table {
+            let contours = contours_from_bez(&BezPath::from_svg(svg).unwrap());
+            let ring = Ring::from_contour(&contours[0]).unwrap();
+            let track = Track::new(&ring);
+            let outward = if ink_left { 1.0 } else { -1.0 };
+            let mut found: Vec<(f64, f64)> =
+                (0..ring.len()).filter(|j| track.notch(*j, outward)).map(|j| track.node(j)).map(|p| (p.x, p.y)).collect();
+            found.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert_eq!(found, notches, "{name}");
+        }
+    }
 }
