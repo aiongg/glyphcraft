@@ -498,6 +498,9 @@ struct ClipMaster {
     id: String,
     #[serde(default)]
     name: String,
+    /// What messages call it ([`Font::master_label`]), where that is not `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
     /// In design coordinates, one for each axis.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     location: Vec<f64>,
@@ -590,12 +593,16 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
             .collect();
         glyphs.push(ClipGlyph { glyph: Glyph::clone(g), metrics });
     }
+    let clip_master = |m: &Master| {
+        let label = Some(font.master_label(m)).filter(|label| *label != m.name).map(str::to_string);
+        ClipMaster { id: m.id.clone(), name: m.name.clone(), label, location: m.location.clone() }
+    };
     let clip = GlyphClip {
         format: GLYPHS_FORMAT.into(),
         version: GLYPHS_VERSION,
         units_per_em: Some(font.units_per_em),
         glyphs_version: Some(paste_scale::mask_version(font)),
-        masters: font.masters.iter().map(|m| ClipMaster { id: m.id.clone(), name: m.name.clone(), location: m.location.clone() }).collect(),
+        masters: font.masters.iter().map(clip_master).collect(),
         axes: Some(font.axes.iter().map(|axis| axis.tag.clone()).collect()),
         document: from.document,
         session: from.session,
@@ -674,7 +681,7 @@ pub(super) fn drawing(text: &str) -> std::result::Result<Option<(Fragment, Optio
     let [ClipGlyph { glyph, .. }] = clip.glyphs.as_slice() else { return Ok(None) };
     let shown = clip.active_layer.as_ref().or(clip.active_master.as_ref()).filter(|_| !clip.active_background);
     let master = shown.and_then(|id| clip.masters.iter().find(|m| m.id == *id));
-    let master = master.map(|m| m.name.clone()).filter(|name| (1..=MAX_SAID_NAME).contains(&name.len()));
+    let master = master.map(|m| m.label.as_ref().unwrap_or(&m.name).clone()).filter(|name| (1..=MAX_SAID_NAME).contains(&name.len()));
     let Some(layer) = clip.shown(glyph) else { return Ok(Some((Fragment::default(), master))) };
     let side = if clip.active_background { LayerSide::Background } else { LayerSide::Foreground };
     let (t, fragment) = super::clipboard::whole_side(&glyph.name, layer, side);

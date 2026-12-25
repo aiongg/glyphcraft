@@ -797,7 +797,9 @@ fn a_glyph_copied_whole_pastes_as_its_drawing() {
                 for layer in &mut Arc::make_mut(&mut wanted).layers {
                     let there = before.layers.iter().find(|was| was.id == layer.id).map(|was| was.anchors.as_slice()).unwrap_or_default();
                     for anchor in &mut layer.anchors {
-                        anchor.clone_from(there.iter().find(|was| was.name == anchor.name).unwrap_or(anchor));
+                        if let Some(was) = there.iter().find(|was| was.name == anchor.name) {
+                            anchor.clone_from(was);
+                        }
                     }
                 }
                 assert!(after == wanted, "{case}: {reply} and not {of_drawing}");
@@ -890,10 +892,34 @@ fn a_glyph_copied_whole_leaves_the_anchors_that_are_there() {
     // Of a glyph with anchors alone nothing is left to paste where all of them are.
     let mut s = font(&PLACES);
     s.edit("anchors alone", |font| Ok(font.glyph_mut("n")?.layers.iter_mut().for_each(|layer| layer.shapes.clear()))).unwrap();
-    let (text, before) = (whole(&mut s), glyph(&s, "w"));
+    let (text, before) = (whole(&mut s), s.font().unwrap().clone());
     let (reply, matched, _) = every(&mut s, "edit.paste", on("w", "m01", &whole_into(&text)));
     assert_eq!((&reply["pasted"], matched.len()), (&json!(0), 0));
-    assert!(*glyph(&s, "w") == *before);
+    assert!(s.font().unwrap().same_as(&before));
+    // It is no step to undo: that goes back to the one before.
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert!(!glyph(&s, "n").layers[0].shapes.is_empty());
+
+    // Moved to a place, and scaled to other units per em, what is there stays too.
+    let mut s = font(&PLACES);
+    let (n, text) = (glyph(&s, "n"), whole(&mut s));
+    into(&mut s);
+    s.edit("em", |font| Ok(font.units_per_em = 2000)).unwrap();
+    let mut params = whole_into(&text);
+    params["at"] = json!([0, 0]);
+    every(&mut s, "edit.paste", on("w", "m01", &params));
+    let w = glyph(&s, "w");
+    assert_eq!((place(&w, 0, "top"), place(&w, 1, "bottom")), (here, here));
+    // As far from the shapes as in the copy.
+    let from_shape = |glyph: &Glyph, layer: usize, shape: usize, name: &str| {
+        let (x, y) = place(glyph, layer, name).unwrap();
+        let first = nodes(glyph, shape)[layer][0];
+        (x - first.0, y - first.1)
+    };
+    for (layer, name) in [(0, "bottom"), (1, "top"), (2, "top"), (2, "bottom")] {
+        let (dx, dy) = from_shape(&n, layer, 0, name);
+        assert_eq!(from_shape(&w, layer, 3, name), (2.0 * dx, 2.0 * dy), "{layer} {name}");
+    }
 }
 
 /// Without `intoGlyph` a copied glyph is added to the font, and so are several with it. Text of a glyph that doesn't say where the
@@ -938,10 +964,16 @@ fn an_empty_or_broken_copied_glyph_pastes_no_drawing() {
         clip["glyphs"][0]["glyph"]["layers"] = json!([]);
         clip["masters"][0]["name"] = json!("x".repeat(1_000_000));
     });
+    // A master without a name is called as elsewhere.
+    s.edit("no name", |font| Ok(Arc::make_mut(&mut font.masters)[0].name.clear())).unwrap();
+    let unnamed = s.execute("edit.copy", &json!({"glyphs": ["e"], "shown": {"layer": "m01"}})).unwrap()["json"].clone();
+    let called = s.font().map(|font| font.master_label(&font.masters[0]).to_string()).unwrap();
+    let called = format!("Nothing pasted. The copied glyph has no drawing in {called}.");
     let nowhere = "Nothing pasted. The copied glyph has no drawing on the layer it was copied from.";
     let before = s.font().unwrap().clone();
     for (text, why) in [
         (&copied["json"], "Nothing pasted. The copied glyph has no drawing in Master 1."),
+        (&unnamed, called.as_str()),
         (&far, "beyond"),
         (&gone, nowhere),
         (&behind, nowhere),
