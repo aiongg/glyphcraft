@@ -142,7 +142,8 @@ impl AutomationRoots {
         let Some(first) = roots.first() else {
             return Err(format!("automation filesystem access is not granted: {} authority is absent: {path}", access.word()));
         };
-        let kept = |resolved: &Path| access == Access::Write && self.kept.as_ref().is_some_and(|kept| inside(resolved, kept));
+        let kept =
+            |resolved: &Path| access == Access::Write && self.kept.as_ref().is_some_and(|kept| inside(resolved, kept) || within(resolved, kept));
         match resolve(path)? {
             Some(resolved) if roots.iter().any(|root| inside(&resolved, &root.resolved)) && !kept(&resolved) && self.climbs_from_known(path) => {
                 Ok(resolved)
@@ -373,6 +374,20 @@ fn resolve(path: &str) -> Result<Option<PathBuf>, String> {
 fn inside(path: &Path, root: &Path) -> bool {
     let mut path = path.components();
     root.components().all(|r| path.next().is_some_and(|p| same_component(p, r)))
+}
+
+/// Whether `path`, or a folder above it, is the folder `dir` under another name, as a second mount gives it.
+#[cfg(unix)]
+fn within(path: &Path, dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let of = |path: &Path| std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()));
+    of(dir).is_some_and(|dir| path.ancestors().any(|above| of(above) == Some(dir)))
+}
+
+/// Following links gives a folder one name here.
+#[cfg(not(unix))]
+fn within(_: &Path, _: &Path) -> bool {
+    false
 }
 
 fn same_component(a: Component, b: Component) -> bool {

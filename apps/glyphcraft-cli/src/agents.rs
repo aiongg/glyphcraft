@@ -37,6 +37,10 @@ fn not_let_in() -> String {
 
 /// The open window that takes agents, by the settings folder `dir`. It never opens the app.
 pub fn open_window(dir: &Path) -> Result<Window, String> {
+    // A window may take a moment to see that agents were turned off in another one.
+    if !Saved::read(dir).allows() {
+        return Err(not_let_in());
+    }
     let found = suite::find_window(dir, APP_NAME)?
         .ok_or_else(|| format!("no GlyphCraft window takes agents: open GlyphCraft and turn on {}", the_switch()))?;
     Window::connect(found.port, &found.token)
@@ -202,8 +206,17 @@ impl Backend for Live {
         self.call(|b| b.edit(method, params))
     }
 
+    /// Asked beside the calls too, whatever became of them ([`glyphcraft_mcp`] over HTTP): what runs already is looked at or
+    /// ended, and the app is not opened for it.
     fn interaction(&mut self, method: &str, params: &Value) -> Result<Value, String> {
-        self.call(|b| b.interaction(method, params))
+        if !matches!(method, "interaction.state" | "interaction.cancel") {
+            return self.call(|b| b.interaction(method, params));
+        }
+        if !Saved::read(&self.dir).allows() {
+            return Err(not_let_in());
+        }
+        let held = self.settled().ok_or("nothing runs: no window of GlyphCraft is open for agents")?;
+        held.run(|b| b.interaction(method, params))
     }
 
     fn folders(&mut self) -> Result<Value, String> {
@@ -270,6 +283,9 @@ mod tests {
         assert!(live.has_app() && !live.has_edit() && !live.at_hand());
         live.describe();
         live.record_error("refused");
+        for method in ["interaction.state", "interaction.cancel"] {
+            assert!(live.interaction(method, &Value::Null).is_err());
+        }
         assert_eq!(starts.load(Ordering::Relaxed), 0, "asking what is there opens nothing");
         assert!(live.inspect().unwrap_err().contains("no display"));
         assert_eq!(starts.load(Ordering::Relaxed), 1);

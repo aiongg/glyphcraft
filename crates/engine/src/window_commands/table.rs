@@ -783,7 +783,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Quit GlyphCraft",
         &["File"],
         Some("Cmd+Q"),
-        "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true, and while typed feature code can't go into its font or there is no room to keep an unsaved script: then a question about it opens (window.fileQuestion; proceed quits without it). In the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
+        "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true, and while typed feature code can't go into its font or there is no room to keep an unsaved script: then a question about it opens (window.fileQuestion; proceed quits without it). For a request, feature code that is only typed counts as unsaved: discard quits without it, and the result is then {discardedTyped: [name]}. In the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
     ),
     window(
         "window.closePrompt",
@@ -846,7 +846,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Settings…",
         &["Edit"],
         Some("Cmd+Comma"),
-        "{section?: \"userSettings\" | \"theme\" | \"appearance\" | \"canvas\" | \"editing\" | \"export\" | \"sampleStrings\" | \"languages\" | \"wordLists\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id, language?: id, newWindow?: bool} open the Settings window (open: false closes it and keeps the changes; cancel: true closes it and puts the settings back as they were when it opened), on a section or else on the section last shown; a section that is not available is refused, and theme and canvas exist only in the window with places. group marks a group of the Sample Strings section, list a list of the Word Lists section, language a language of the Languages section. newWindow chooses the window with places (true) or the one with panels (false) while the window is open: closing it with its changes stores the choice and changes the window. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, list, language, shortcutsOpen}",
+        "{section?: \"userSettings\" | \"theme\" | \"appearance\" | \"canvas\" | \"editing\" | \"export\" | \"sampleStrings\" | \"languages\" | \"wordLists\" | \"sharing\" | \"agents\" | \"addons\" | \"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id, language?: id, newWindow?: bool} open the Settings window (open: false closes it and keeps the changes; cancel: true closes it and puts the settings back as they were when it opened), on a section or else on the section last shown; a section that is not available is refused, and theme, canvas and agents exist only in the window with places, agents not on the web. group marks a group of the Sample Strings section, list a list of the Word Lists section, language a language of the Languages section. newWindow chooses the window with places (true) or the one with panels (false) while the window is open: closing it with its changes stores the choice and changes the window. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, list, language, shortcutsOpen}",
     ),
     window(
         "app.appearance",

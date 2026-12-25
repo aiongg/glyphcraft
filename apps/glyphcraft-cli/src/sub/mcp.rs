@@ -61,7 +61,8 @@ const USAGE: &str = "\
       without a window.
       --transport http serves the streamable HTTP transport at http://ADDR/mcp instead;
       --listen ADDR sets the address (default 127.0.0.1:7986, this computer only). The HTTP
-      server has no authentication: a non-loopback address lets anyone who can reach it edit.
+      server has no authentication: a non-loopback address lets anyone who can reach it edit,
+      also in the open window that lets agents in.
       --automation-read-root DIR: the files commands read must lie inside DIR;
       --automation-write-root DIR: the files they write must lie inside DIR. Each is given once
       (also as --flag=DIR) and must be an existing folder. A root left out grants none of its

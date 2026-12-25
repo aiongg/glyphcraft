@@ -6,8 +6,9 @@ says how to set that up; the rest of this page is the reference.
 
 ## Let an agent work in the open window
 
-1. In GlyphCraft open Settings › AI Agents and turn on **Let AI agents use this window**. It is off until you do. The line
-   below it says when agents can connect, or why they can't.
+1. In GlyphCraft open Settings › AI Agents and turn on **Let AI agents use this window**. It is off until you do. (No such
+   page? It is in the new window: Settings › Appearance › New Window Design, then OK.) The line below the
+   switch says when agents can connect, or why they can't.
 2. Give your agent program this command, once. It needs no port and no password:
 
    | System | The command line tool |
@@ -38,7 +39,8 @@ works on a font of its own, without a window, until you restart it (or reconnect
 
 What to know:
 
-- **You see everything it does, and can undo it.** Each command is a step in Edit › Undo, as if you had done it.
+- **You see everything it does, and can undo it.** Each change to a font is a step in Edit › Undo, as if you had made it. Files
+  it saved or exported stay as they are.
 - **It sees what the window shows,** as pictures and as text. That includes feature code your font takes from files outside
   the agent's folders.
 - **It works in the fonts you have open,** wherever they are stored. It opens, saves and exports only in the folders on the
@@ -46,8 +48,8 @@ What to know:
 - **It leaves alone what you are typing.** Feature code that is still only in its field is not saved by the agent, and the
   agent is told so. It can close the font or quit over it only by saying that it gives the text up, as with unsaved changes.
 - **It can't change these settings,** and it can't run macros or open recent files.
-- **Turning the switch off stops it at once.** So does closing the window. Cancel in Settings puts the switch back to how it
-  was when you opened them.
+- **Turning the switch off stops it at once.** In any other GlyphCraft window it answers nothing more a second later. Closing
+  the window stops it too. Cancel in Settings puts the switch back to how it was when you opened them.
 - **While GlyphCraft is closed,** the page decides: open GlyphCraft (the usual choice), work without a window in the same
   folders, or have the agent ask you to open it.
 
