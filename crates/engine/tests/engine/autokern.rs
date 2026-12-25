@@ -295,6 +295,101 @@ fn build_groups_tells_letters_apart_in_real_fonts() {
     }
 }
 
+/// The groups `kerning.buildGroups` proposes on the left with `p` besides, each sorted, and the whole reply.
+fn left_groups(s: &mut Session, glyphs: &[&str], p: Value) -> (Vec<Vec<String>>, Value) {
+    let mut params = json!({"glyphs": glyphs, "side": "left"});
+    params.as_object_mut().unwrap().extend(p.as_object().unwrap().clone());
+    let out = run(s, "kerning.buildGroups", params);
+    let names = |group: &Value| {
+        let mut names: Vec<String> = group["glyphs"].as_array().unwrap().iter().map(|name| name.as_str().unwrap().to_string()).collect();
+        names.sort();
+        names
+    };
+    let mut groups: Vec<Vec<String>> = out["groups"]["left"].as_array().unwrap().iter().map(names).collect();
+    groups.sort();
+    (groups, out)
+}
+
+/// The glyphs whose left side is like that of `glyph`, sorted.
+fn like(s: &mut Session, glyph: &str, glyphs: &[&str], p: Value) -> Vec<String> {
+    let mut params = json!({"glyph": glyph, "side": "left", "glyphs": glyphs});
+    params.as_object_mut().unwrap().extend(p.as_object().unwrap().clone());
+    let out = run(s, "kerning.similarGlyphs", params);
+    let mut names: Vec<String> = out["glyphs"].as_array().unwrap().iter().map(|row| row["glyph"].as_str().unwrap().to_string()).collect();
+    names.sort();
+    names
+}
+
+fn draw_letters(s: &mut Session) {
+    let o = oval(250.0, 350.0, 200.0, 350.0);
+    draw(s, "H", &[rect(50.0, 0.0, 130.0, 700.0), rect(130.0, 320.0, 450.0, 380.0)], 500.0);
+    draw(s, "I", &[rect(60.0, 0.0, 140.0, 700.0)], 200.0);
+    draw(s, "O", std::slice::from_ref(&o), 500.0);
+    draw(s, "T", &[rect(20.0, 620.0, 480.0, 700.0), rect(210.0, 0.0, 290.0, 620.0)], 500.0);
+    draw(s, "n", &[rect(50.0, 0.0, 130.0, 500.0), rect(130.0, 420.0, 400.0, 500.0)], 450.0);
+    draw(s, "r", &[rect(60.0, 0.0, 140.0, 500.0)], 300.0);
+    draw(s, "o", &[oval(250.0, 250.0, 200.0, 250.0)], 500.0);
+}
+
+const LETTERS: [&str; 7] = ["H", "I", "O", "T", "n", "r", "o"];
+
+/// Many font files hold 0 for the x-height and the cap height. The letters are then compared over their own height, and not
+/// at the baseline alone, where all are alike.
+#[test]
+fn groups_from_shapes_do_without_the_heights_of_the_font() {
+    let mut s = Session::with_document();
+    draw_letters(&mut s);
+    let expected = [["H", "I"], ["n", "r"]];
+    assert_eq!(left_groups(&mut s, &LETTERS, json!({})).0, expected, "with the heights");
+    for metric in ["x-Height", "Cap Height", "baseline"] {
+        let mut p = json!({"masters": ["m01"], "metric": metric, "zone": 0});
+        if metric != "baseline" {
+            p["position"] = json!(0);
+        }
+        run(&mut s, "font.master.setMetric", p);
+    }
+    let (groups, out) = left_groups(&mut s, &LETTERS, json!({}));
+    assert_eq!(groups, expected, "{out}");
+    assert_eq!(out["skipped"], json!([]));
+    assert_eq!(like(&mut s, "H", &LETTERS, json!({})), ["I"]);
+}
+
+/// The x-height says nothing of a script without one: letters that agree below it and differ elsewhere are not alike. A
+/// letter that reaches a little further than another one, as a round does, is.
+#[test]
+fn groups_from_shapes_measure_other_scripts_over_their_own_height() {
+    let mut s = Session::with_document();
+    let scripts = [["alef-ar", "lam-ar", "reh-ar"], ["alef-hb", "bet-hb", "gimel-hb"], ["ka-deva", "kha-deva", "ga-deva"]];
+    for [first, alike, other] in scripts {
+        for name in [first, alike, other] {
+            run(&mut s, "glyph.newGlyph", json!({"name": name}));
+        }
+        draw(&mut s, first, &[rect(50.0, 0.0, 150.0, 700.0)], 200.0);
+        draw(&mut s, alike, &[rect(80.0, 0.0, 300.0, 710.0)], 350.0);
+        // The same stem to the x-height, on a bowl below the baseline.
+        draw(&mut s, other, &[rect(50.0, 0.0, 150.0, 700.0), rect(50.0, -250.0, 400.0, 0.0)], 450.0);
+    }
+    let all = scripts.concat();
+    let (groups, out) = left_groups(&mut s, &all, json!({}));
+    assert_eq!(groups, [["alef-ar", "lam-ar"], ["alef-hb", "bet-hb"], ["ka-deva", "kha-deva"]], "{out}");
+    for [first, alike, _] in scripts {
+        assert_eq!(like(&mut s, first, &all, json!({})), [alike]);
+    }
+}
+
+/// Clipped to a small depth, all sides are alike. That tells nothing, so no group is made of them.
+#[test]
+fn groups_from_shapes_need_a_depth_that_tells_sides_apart() {
+    let mut s = Session::with_document();
+    draw_letters(&mut s);
+    for depth in [0, 10, 20] {
+        let (groups, out) = left_groups(&mut s, &LETTERS, json!({"depth": depth}));
+        assert!(groups.is_empty(), "depth {depth}: {out}");
+        assert_eq!(out["skipped"].as_array().unwrap().len(), LETTERS.len(), "{out}");
+        assert!(like(&mut s, "H", &LETTERS, json!({"depth": depth})).is_empty(), "depth {depth}");
+    }
+}
+
 /// T's right group `T`, o and e's left group `o`; a group pair, two exceptions, a small pair.
 fn rule_font() -> Session {
     let mut s = Session::with_document();

@@ -78,7 +78,7 @@ spacing. At the left are a search over every field and the pages; a sign stands 
 | `answer` | the reply to a command you gave to `cx.ask` |
 | `save`, `restore` | how this place looks: the page, the tool, sizes, folds. The arrangement of the window and every named workspace keep it |
 | `work`, `take_work` | the work this computer keeps, in named parts: typed texts, marks, recipes, paths. The window keeps it once |
-| `notes`, `noted` | what the place noted about a font by itself, such as the pairs looked at, and what a font took |
+| `notes`, `noted` | what the place noted about a font by itself, such as the kerning pairs one checked, and what a font took |
 
 `features/` is an example of a place of its own, `edit/` and `glyphs/` of today's canvas and panels in the frame.
 
