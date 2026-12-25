@@ -939,7 +939,7 @@ fn export_blocks(doc: &ProjectDoc) -> Vec<Value> {
     let mut add = |code: &str, message: &str| out.push(json!({"code": code, "message": message}));
     if doc.data.font.is_none() {
         add("noFont", "no font is linked");
-    } else if doc.font.is_none() {
+    } else if !doc.font_read() {
         add("fontUnread", "the linked font could not be read");
     }
     if doc.data.destination.is_none() {

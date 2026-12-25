@@ -214,8 +214,7 @@ fn font_files_outside_the_read_root_are_not_read() {
         }
         assert!(refused(&mut s, "textPreview.fontFiles", json!({"folder": outside})).contains("outside the read root"));
         let last = run(&mut s, "textPreview.fontFiles", json!({"source": "lastExport"}));
-        assert!(last["files"][0]["error"].as_str().unwrap().contains("outside the read root"), "{last}");
-        assert_eq!(last["files"][0]["family"], "");
+        assert_eq!(last["files"], json!([]), "neither the person's file nor whether it is still there: {last}");
         #[cfg(unix)]
         {
             let list = run(&mut s, "textPreview.fontFiles", json!({"folder": inside}));

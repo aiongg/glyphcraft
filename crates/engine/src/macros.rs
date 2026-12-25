@@ -43,6 +43,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::EngineError;
+use crate::file_access::Reader;
 
 pub mod text;
 use crate::extensions::{ExtensionState, FileStamp, FolderStamps, MAX_FOLDER_FILES, MAX_MACRO_FOLDER_DEPTH};
@@ -892,11 +893,13 @@ pub struct Recording {
     /// Commands that were not recorded because they named a document or project that was not the active one, or a tab of the
     /// window.
     pub left_out: usize,
+    /// Whose steps these are: the one who began, or the person once a step of theirs is among them.
+    pub reader: Reader,
 }
 
 impl Recording {
     pub fn new() -> Self {
-        Self::default()
+        Recording { reader: Reader::here(), ..Self::default() }
     }
 
     /// Whether `command` can be a recorded step.
@@ -909,6 +912,10 @@ impl Recording {
     pub fn record(&mut self, command: &str, params: &Value) {
         if self.full || !Self::takes(command) {
             return;
+        }
+        let here = Reader::here();
+        if here.is_free() {
+            self.reader = here;
         }
         let size = json_size(params).saturating_add(command.len());
         let Some(bytes) = self.bytes.checked_add(size).filter(|b| *b <= MAX_RECORDED_BYTES) else {

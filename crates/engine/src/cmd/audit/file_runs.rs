@@ -2,7 +2,7 @@
 //! what a `runId` is checked against.
 //!
 //! The runs live in a session slot, keyed by the resolved path, at most [`MAX_FILE_RUNS`] of
-//! them. They hold the result document only; a file that changed on disk since makes every
+//! them for each reader. They hold the result document only; a file that changed on disk since makes every
 //! result stale.
 
 use std::path::{Path, PathBuf};
@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::super::file_io::resolved;
 use super::checks_run::ChecksRun;
+use crate::file_access::Reader;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::io::Stamp;
 use crate::{Result, Session};
@@ -29,6 +30,8 @@ struct FileRuns(Vec<FileRun>);
 /// The last run of one file target.
 pub(super) struct FileRun {
     path: PathBuf,
+    /// For whom it ran: the results tell of the files the target reads.
+    reader: Reader,
     /// The files as they were before the run read them.
     stamp: Option<Stamp>,
     pub(super) report: Value,
@@ -53,7 +56,7 @@ impl FileRun {
     pub(super) fn around<T>(path: &str, read: impl FnOnce() -> Result<T>) -> Result<(T, FileRun)> {
         let path = resolved(Path::new(path));
         let stamp = stamp_of(&path);
-        let run = FileRun { path, stamp, report: Value::Null, checks: ChecksRun::default(), run_id: String::new() };
+        let run = FileRun { path, reader: Reader::here(), stamp, report: Value::Null, checks: ChecksRun::default(), run_id: String::new() };
         Ok((read()?, run))
     }
 
@@ -69,28 +72,30 @@ impl FileRun {
     }
 }
 
-/// Keeps `run` in place of the one kept for the same path.
+/// Keeps `run` in place of the one kept for the same path and reader.
 pub(super) fn keep(s: &mut Session, run: FileRun) {
     let runs = &mut s.slot_mut::<FileRuns>().0;
-    runs.retain(|r| r.path != run.path);
+    runs.retain(|r| r.path != run.path || r.reader != run.reader);
     if runs.len() >= MAX_FILE_RUNS {
         runs.drain(..runs.len().saturating_sub(MAX_FILE_RUNS).saturating_add(1));
     }
     runs.push(run);
 }
 
-/// The run kept for `path`.
+/// The run of `path` kept for the reader this thread works for.
 pub(super) fn find<'s>(s: &'s Session, path: &str) -> Option<&'s FileRun> {
     let path = resolved(Path::new(path));
-    s.slot::<FileRuns>()?.0.iter().find(|r| r.path == path)
+    let here = Reader::here();
+    s.slot::<FileRuns>()?.0.iter().find(|r| r.path == path && r.reader == here)
 }
 
-/// Drops the run kept for `path`; whether there was one.
+/// Drops the run of `path` kept for the reader this thread works for; whether there was one.
 pub(super) fn clear(s: &mut Session, path: &str) -> bool {
     let path = resolved(Path::new(path));
     let runs = &mut s.slot_mut::<FileRuns>().0;
     let before = runs.len();
-    runs.retain(|r| r.path != path);
+    let here = Reader::here();
+    runs.retain(|r| r.path != path || r.reader != here);
     runs.len() != before
 }
 
