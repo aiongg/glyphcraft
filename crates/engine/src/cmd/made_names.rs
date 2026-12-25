@@ -30,7 +30,7 @@ fn built(font: &Font, of: Of<'_>, basis: Basis) -> Option<Names> {
         }
     };
     let mut resolved = resolve(&read, &target).ok()?;
-    leave_out(&mut resolved.properties, &mut resolved.params, basis);
+    leave_out(&mut resolved.properties, &mut resolved.params, of, basis);
     let info = derive(&resolved, "", &mut Vec::new());
     let name = |id: u16| info.name(id);
     let (linked_family, linked_style) = (name(1).unwrap_or_default(), name(2).unwrap_or_default());

@@ -87,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Master",
             [],
             None,
-            "{masters: [id|name|index], name?: string, icon?: string, axes?: {tag: number}, metrics?: {metric: {position?: number, zone?: number}}, stems?: {stem: number}, numbers?: {name: number}} write the given properties on every master named, in one step. A metric is named by its name, else its kind (`ascender`, `x-height`…); `icon` is a built-in icon name or a glyph of the font; the baseline stays at 0, Italic Angle takes a position from -89 to 89 degrees and no zone, a stem is from 0 to 16384 wide. Parameters that name a master (Disable Masters, the origin, linked metrics, the source of hints) follow a new name; the warnings say where a name two masters share cannot → {masters: [id], warnings: [string]}",
+            "{masters: [id|name|index], name?: string, icon?: string, axes?: {tag: number}, metrics?: {metric: {position?: number, zone?: number}}, stems?: {stem: number}, numbers?: {name: number}} write the given properties on every master named, in one step. A metric is named by its name, else its kind (`ascender`, `x-height`…); `icon` is a built-in icon name or a glyph of the font; the baseline stays at 0, Italic Angle takes a position from -89 to 89 degrees and no zone, a stem is from 0 to 16384 wide. Parameters that name a master (Disable Masters, the origin, linked metrics, the source of hints) follow a new name, and so do stated names an export would build itself (full, PostScript, name table entries…); the warnings say where a name two masters share cannot, and which stated names stay as they are → {masters: [id], warnings: [string]}",
             has_doc,
             set
         ),

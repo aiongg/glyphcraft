@@ -306,12 +306,13 @@ fn font_instance_style_name_warnings() {
     assert!(w[0].contains("styleNames"), "{w:?}");
     assert_eq!(names(&mut s), ["Extra Condensed Bold", "Grâce"]);
 
-    // An abbreviated PostScript name silences the length warning.
+    // An abbreviated PostScript name silences the length warning; the reply says that it stays.
     let mut long = instance("Regular");
     long.properties.set("postscriptFontName", "TestSans-XCnBd", false);
     let mut s = font(vec![long]);
     let out = run(&mut s, "font.instance.set", json!({"instances": ["Regular"], "styleName": "Extra Condensed Bold"}));
-    assert!(warnings(&out).is_empty());
+    let w = warnings(&out);
+    assert!(matches!(&w[..], [one] if one.contains("stay as they are") && one.contains("postscriptFontName `TestSans-XCnBd`")), "{w:?}");
 }
 
 /// The queries give each entry's warnings by field, in the words the edits return them.

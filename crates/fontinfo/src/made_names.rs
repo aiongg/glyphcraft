@@ -122,9 +122,11 @@ fn kind_of(key: &str, id: u16) -> Option<Kind> {
     })
 }
 
-/// Takes the names out that an export has to build itself on `basis`.
-pub fn leave_out(properties: &mut Properties, params: &mut Params, basis: Basis) {
+/// Takes the names out that an export has to build itself on `basis`. The style-linked family that a field of an export
+/// entry states stays: it belongs to the entry's Link Style.
+pub fn leave_out(properties: &mut Properties, params: &mut Params, of: Of<'_>, basis: Basis) {
     let stays = |key: &str| match kind_of(key, 0) {
+        Some(Kind::LinkedFamily) => matches!(of, Of::Entry(_)),
         Some(Kind::Family | Kind::Style) => basis == Basis::Typographic,
         Some(Kind::StyleName) => basis != Basis::Plain,
         Some(_) => false,
@@ -168,7 +170,7 @@ impl Made {
             Kind::LinkedFamily => [all(&|n| Some(n.linked_family.clone())), all(&|n| Some(as_regular(n)))].concat(),
             Kind::Full => [all(&|n| Some(n.full.clone())), all(&|n| Some(as_regular(n))), self.names(Kind::PostScript)].concat(),
             Kind::PostScript | Kind::Unique => {
-                [all(&|n| fitted(&n.postscript, &n.family)), all(&|n| fitted(&as_regular_postscript(n), &n.family))].concat()
+                [all(&|n| fitted(&n.postscript, &n.family)), all(&|n| fitted(&as_regular_postscript(n)?, &n.family))].concat()
             }
         };
         for name in &mut out {
@@ -194,11 +196,11 @@ fn as_regular(names: &Names) -> String {
     words.join(" ")
 }
 
-/// The PostScript name without `Regular`.
-fn as_regular_postscript(names: &Names) -> String {
-    let style = held_as(Form::PostScript, &without_regular(&names.style).concat());
-    let family = held_as(Form::PostScript, &names.family);
-    if style.is_empty() { family } else { format!("{family}-{style}") }
+/// The PostScript name without `Regular`; `None` for another style that has nothing a PostScript name can hold.
+fn as_regular_postscript(names: &Names) -> Option<String> {
+    let words = without_regular(&names.style).concat();
+    let (family, style) = (held_as(Form::PostScript, &names.family), held_as(Form::PostScript, &words));
+    if words.is_empty() { Some(family) } else { (!style.is_empty()).then(|| format!("{family}-{style}")) }
 }
 
 /// The PostScript name `name` of a style of `family` with the family cut short to the greatest length; `None` where the
@@ -299,8 +301,8 @@ impl Edit<'_> {
                 said.stay.add(&Kept { text: text.clone(), ..*name }, of);
             }
             let Some(new) = new.filter(|new| *new != name.text) else { return };
-            let families = self.after.on.iter().map(|n| n.family.as_str()).chain([self.family.1]);
-            if kind == Kind::PostScript && !families.into_iter().any(|family| new.starts_with(&held_as(name.form, family))) {
+            let mut families = self.after.on.iter().map(|n| n.family.as_str()).chain([self.family.1]);
+            if kind == Kind::PostScript && !families.any(|family| new.starts_with(&held_as(name.form, family))) {
                 said.short.add(&Kept { text: new.clone(), ..*name }, of);
             }
             out.insert(id_of(name), new);
@@ -437,6 +439,31 @@ fn follow_masters(before: &Font, font: &mut Font, build: Build<'_>, said: &mut S
                 m.properties.0.extend(own.0);
                 m.params.0.extend(own.1);
             }
+        }
+    }
+}
+
+/// The style names that export entries state under another key, for the entries that got a new name: Link Style reads them,
+/// so they go before it. [`follow`] does the rest.
+pub fn follow_style_names(before: &Font, font: &mut Font) {
+    if before.instances.len() != font.instances.len() {
+        return;
+    }
+    for i in 0..font.instances.len() {
+        let (Some(old), Some(now)) = (before.instances.get(i), font.instances.get(i)) else { continue };
+        if old.name == now.name || old.name.trim().is_empty() || now.name.trim().is_empty() {
+            continue;
+        }
+        let (from, to) = (old.name.clone(), now.name.clone());
+        let mut stood = HashSet::new();
+        look_at(&old.properties, &old.params, &old.user_data, &mut |name| {
+            stood.insert(id_of(name));
+        });
+        let goes = |name: &Kept<'_>| kind_of(name.key, name.id) == Some(Kind::StyleName) && name.text == from && stood.contains(&id_of(name));
+        let mut any = false;
+        look_at(&now.properties, &now.params, &now.user_data, &mut |name| any |= goes(name));
+        if any && let Some(entry) = Arc::make_mut(&mut font.instances).get_mut(i) {
+            each(&mut entry.properties, &mut entry.params, &mut entry.user_data, &mut |name| goes(name).then(|| to.clone()));
         }
     }
 }

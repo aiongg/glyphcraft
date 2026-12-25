@@ -1250,6 +1250,7 @@ status = "handbook"
 notes = "Documented, not yet observed. `axes` writes the stored coordinates; the M9 command font.master.setAxisLocation adds the axis rules. `numbers` sets values of the font's number definitions by name; a name the font has no number for is refused. M7 plan § 4: M7.5. A new name, here or in Font Info's name field, is followed by the parameters that name the master: Disable Masters, Variable Font Origin and Variation Font Origin, Link Metrics With Master, Get Hints From Master. Metric and stem values have the limits of font.master.setMetric and font.master.setStem."
 guesses = [
   "Parameters that name a master by its name follow a new name. When two masters share the name, one that takes ids gets the master's id, and Disable Masters keeps the shared name and adds the new one; a warning says when names alone can no longer tell masters apart. Settle by renaming a master a Disable Masters parameter names in the reference app and saving.",
+  "A new master name also goes into the names the master states, by the rule of a new style name in font.instance.set. The names the font states are judged as those of the default master; where they change, another master that had them from the font and for which they were right keeps them as its own.",
 ]
 
 [[command]]
@@ -2052,11 +2053,13 @@ milestone = "M7"
 summary = "Writes built-in properties of one or several export entries in one step."
 ref = "Font Info › Exports"
 status = "inferred"
-notes = "`axes` writes the stored coordinates; the M9 command font.instance.setAxisLocation adds the axis rules. M7 plan § 4: M7.7."
+notes = "`axes` writes the stored coordinates; the M9 command font.instance.setAxisLocation adds the axis rules. M7 plan § 4: M7.7. Stated names that follow a new style name: crates/fontinfo/src/made_names.rs."
 guesses = [
   "Several entries change in one undo step, and a value one of them cannot take refuses the whole call; editing several exports at once in the running app would settle it.",
   "The styles that an export puts into one style-linked family stay in one when a style gets another name, here and in font.info.set: the bold and the italics of a renamed regular are linked to its new name, unless another regular keeps the old one, and a renamed bold or italic is linked to the regular it had by its name. Renaming the base of a linked style, and a bold that only its name links, in the running app would settle it.",
   "Where Link Style cannot name the regular (the export reads Regular there as no link, so a style called Heavy cannot be the bold of Regular by it), the style gets a styleMapFamilyNames field beside Link Style Regular, or in a designspace an empty Link Style. A font without a family name of its own gets no such field: the style keeps Link Style alone and a warning says that it left the family. The field follows a new family name, in whatever way the font gets it, and goes when Link Style is given another value; one that a source states for what the name or Link Style says follows too. A merge that takes everything leaves the styles as the other font has them. Linking Heavy to Regular in the running app and reading name ID 1 of its export would settle whether the reference needs it.",
+  "A new style name also goes into the names an export would build itself but the font states: full, PostScript, unique, typographic and style-linked names and entries of the name table, in every language, of the renamed export entry or master, in the same step. A stated name that is the one the export built before becomes the one it builds after; every other name stays, and the reply names those that a new style name would have changed. Renaming an export entry that states a PostScript name in the running app would settle it.",
+  "Beside the names an export writes, a stated name also counts as built when it is the family and the style without Regular, or a full name in the form of the PostScript name. A PostScript name that gets too long has its family part shortened.",
 ]
 
 [[command]]
